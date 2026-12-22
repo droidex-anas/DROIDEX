@@ -255,6 +255,8 @@ test('a plateau write that fails after handover is sent on the next poll', async
 test('restart reconciling a delivered fix keeps the plateau already on record', async (t) => {
   const h = await setupWatchHarness(t);
   await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  // The plateau notice stays queued for the test to read, however slowly it runs.
+  await h.service.holdInbox(Date.now() + 600_000);
   h.view.statusCheckRollup = [{ name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }];
   h.setChecks(['ci'], [failingCi]);
   const commit = h.service.commitWatchDelivery.bind(h.service);

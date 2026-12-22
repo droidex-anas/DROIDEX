@@ -5,12 +5,14 @@ import {
   BOT_DEFAULT_NAME,
   type BotDecisionChoice,
   type BotHomeSettings,
+  type BotLogin,
   type BotSnapshot,
   type BotToolRole,
   type ProviderStatus,
   type ServerEvent,
 } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { enabledDroidProfiles } from '../droidProfiles.js';
 import { droidexUserDataDir } from '../droidexPaths.js';
 import { errMsg } from '../errors.js';
 import type { LibraryService } from '../library/LibraryService.js';
@@ -30,7 +32,7 @@ import {
   settingsNotice,
   userTurn,
 } from './botGuidance.js';
-import type { BotService } from './BotService.js';
+import type { BotHomeSettingsCommand, BotService } from './BotService.js';
 import { isActiveChildIntent, type BotInboxItem, type BotRecord } from './botStore.js';
 import { BotTimer, nextBotDeadline } from './botTimers.js';
 import { homeToolHandlers } from './botTools.js';
@@ -44,6 +46,14 @@ import {
 import { awaitedDelivery, recoverChildMessages } from './childMessages.js';
 import { childToolHandlers } from './childTools.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
+import { homeCheckpoint } from './homeCheckpoint.js';
+import {
+  BotHomeSwitch,
+  homeCommand,
+  homeModelPool,
+  newHomeSegment,
+  type HomeLoginStatus,
+} from './homeSwitch.js';
 import { BotWatches, type BotPrWatchService, type BotWatchOptions } from './watches.js';
 
 /** Home runs on the first of these that is signed in, in this order. */
@@ -69,6 +79,13 @@ export interface BotHomeHost {
     launch: AutomaticSessionLaunch,
   ) => Promise<boolean>;
   resume: (appSessionId: string) => Promise<void>;
+  /** This account's models and readiness; undefined when DROIDEX does not know the harness. */
+  loginStatus: (login: BotLogin) => Promise<HomeLoginStatus | undefined>;
+  /** Moves an open chat to another model or effort; false when it closed before that applied. */
+  updateSettings: (
+    appSessionId: string,
+    settings: { modelId: string; reasoningEffort: BotHomeSettings['reasoningEffort'] | null },
+  ) => Promise<boolean>;
   stop: (appSessionId: string) => Promise<void>;
   /** Ends a running turn so a message can go now. */
   interrupt: (appSessionId: string) => Promise<void>;
@@ -99,7 +116,11 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
     // Its persisted row counts too, but not a launch's reservation, which is still creating it.
     exists: (id) =>
       manager.sessionSummary(id) !== undefined || manager.registry.hasPersistedSession(id),
-    isLive: (id) => manager.registry.getLive(id) !== undefined,
+    // A runtime that exited or is closing can stay registered until its cleanup ends.
+    isLive: (id) => {
+      const live = manager.registry.getLive(id);
+      return live !== undefined && !live.session.isClosed && !live.turn.closeMode;
+    },
     create: (command, id, launch) =>
       launch.startedBy?.by === 'bot'
         ? manager.chatLaunches.createBotChild(command, id, launch)
@@ -107,6 +128,8 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
     resume: async (id) => {
       await manager.lifecycle.resume(id, true);
     },
+    loginStatus: (login) => loginStatus(manager, login),
+    updateSettings: (id, settings) => manager.setChatModel(id, settings),
     stop: async (id) => {
       try {
         await manager.lifecycle.interrupt(id);
@@ -119,6 +142,21 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
       manager.lifecycle.deliverScheduled(id, prompt, isCurrent, { deliveryId }),
     reconcile: (id, deliveryId) => reconcileSegment(manager, id, deliveryId),
   };
+}
+
+async function loginStatus(
+  manager: SessionManager,
+  { provider, droidProfile }: BotLogin,
+): Promise<HomeLoginStatus | undefined> {
+  const status = (await manager.chatProviderCatalog()).find((item) => item.provider === provider);
+  if (!status || !droidProfile) return status;
+  if (!enabledDroidProfiles().includes(droidProfile)) return undefined;
+  const alt = manager.altCatalog(droidProfile);
+  // Main's sign-in says nothing about this account's, which being enabled already proves.
+  const readiness = status.readiness === 'unauthenticated' ? 'ready' : status.readiness;
+  // Empty until a chat is open on this account. Main's models say nothing about what it offers.
+  const { models, defaultModelId } = alt;
+  return { readiness, models, ...(defaultModelId && { defaultModelId }) };
 }
 
 /** Bot's side of SessionInteractions: its children's open requests, answered on the user's or Bot's word. */
@@ -182,24 +220,6 @@ async function defaultHomeSettings(host: BotHomeHost): Promise<BotHomeSettings |
   return undefined;
 }
 
-function homeCommand(settings: BotHomeSettings, cwd: string, title: string): SessionCreateCommand {
-  const { login, modelId, reasoningEffort } = settings;
-  return {
-    type: 'session.create',
-    clientRef: 'bot-home',
-    title,
-    goal: '',
-    cwd,
-    sessionPurpose: 'bot',
-    provider: login.provider,
-    ...(login.droidProfile && { droidProfile: login.droidProfile }),
-    modelId,
-    ...(reasoningEffort && { reasoningEffort }),
-    interactionMode: 'auto',
-    autonomy: 'medium',
-  };
-}
-
 /**
  * The user's queued messages go first, together, past any background hold;
  * background items wait for a turn of their own, after their window.
@@ -243,10 +263,13 @@ export class BotRuntime {
   private draining?: Promise<void>;
   private pending = false;
   private turn?: HomeTurn;
+  /** Resolves once the last accepted Home turn has ended in the store. */
+  private turnEnded = Promise.resolve();
   private stopped = false;
   private readonly children: BotChildLauncher;
   private readonly decisions?: BotDecisions;
   private readonly watches: BotWatches;
+  private readonly homeSwitch: BotHomeSwitch;
   /** This sidecar run, which holds the native callbacks of the decisions it opens. */
   private readonly runId = Date.now();
 
@@ -262,6 +285,19 @@ export class BotRuntime {
       if (this.stopped) throw new Error('Bot is shutting down.');
     });
     if (interactions) this.decisions = new BotDecisions(service, interactions, this.runId);
+    this.homeSwitch = new BotHomeSwitch(service, host, {
+      handedOver: async () => {
+        await this.draining;
+      },
+      ended: () => this.turnEnded,
+      isStopped: () => this.stopped,
+      resume: () => {
+        this.wake();
+      },
+      closed: (segment) => {
+        this.launchedWith.delete(segment);
+      },
+    });
     this.watches = new BotWatches(
       service,
       host,
@@ -304,6 +340,12 @@ export class BotRuntime {
     const id = await this.service.queueInboxItem(item, Date.now() + COALESCE_MS);
     this.wake();
     return id;
+  }
+
+  /** `bot.home.updateSettings`: replies once recorded; fields still pending settle in later batches. */
+  async updateHomeSettings(command: BotHomeSettingsCommand) {
+    await this.start();
+    return this.homeSwitch.update(command);
   }
 
   /** `bot.decision.settle`: the user's choice, recorded before the request it answers is settled. */
@@ -374,11 +416,14 @@ export class BotRuntime {
     this.watches.detach();
   }
 
-  /** What a Bot session opens with. Only Home's active segment opens, on create or resume. */
+  /** What a Bot session opens with. Only Home's active segment or its candidate replacement opens. */
   serve(appSessionId: string, role: BotToolRole): BotSessionServe {
     if (role !== 'home') return this.serveChild(appSessionId, role);
     const bot = this.service.readRecord();
-    if (bot.home.activeAppSessionId !== appSessionId) {
+    if (
+      bot.home.activeAppSessionId !== appSessionId &&
+      !this.homeSwitch.isCandidate(appSessionId)
+    ) {
       throw new Error('This Bot Home segment is no longer active, so it was not opened.');
     }
     this.launchedWith.set(appSessionId, settingsKey(bot));
@@ -459,6 +504,7 @@ export class BotRuntime {
 
   private async openOnce(): Promise<BotSnapshot> {
     await this.start();
+    await this.homeSwitch.prepareSegment();
     const active = this.activeSegment() ?? (await this.startSegment());
     if (active && this.host.exists(active) && !this.host.isLive(active)) {
       await this.host.resume(active);
@@ -485,6 +531,7 @@ export class BotRuntime {
       );
     }
     await this.service.endHomeTurn();
+    await this.homeSwitch.recover();
     await this.service.recoverDecisions(this.runId);
     await recoverChildMessages(this.service, this.host);
     await this.recoverChildren();
@@ -554,12 +601,9 @@ export class BotRuntime {
     // With no signed-in harness Home has no segment yet; Customize says why.
     const settings = await defaultHomeSettings(this.host);
     if (!settings) return undefined;
-    const appSessionId = randomUUID();
-    await this.service.startHomeSegment(
-      { appSessionId, login: settings.login, botTools: botToolSet('home'), startedAt: Date.now() },
-      settings,
-    );
-    return appSessionId;
+    const segment = newHomeSegment(settings.login);
+    await this.service.startHomeSegment(segment, settings);
+    return segment.appSessionId;
   }
 
   private wake(): void {
@@ -585,6 +629,7 @@ export class BotRuntime {
   private async deliverNext(): Promise<void> {
     if (!this.recovered || this.turn) return;
     await this.watches.fireDue();
+    if (!(await this.homeSwitch.prepareSegment())) return;
     const bot = this.service.readRecord();
     const { activeAppSessionId: segment, settings } = bot.home;
     if (!segment || !settings || bot.delivery) return;
@@ -593,7 +638,7 @@ export class BotRuntime {
     const input = nextHomeInput(bot, now);
     if (!input) return;
     // Background wakes pass admission; the user's own messages always go.
-    if (input.messageIds.length === 0 && !(await this.admitBackground(bot, settings.login))) {
+    if (input.messageIds.length === 0 && !(await this.admitBackground(bot, segment, settings))) {
       return;
     }
     const key = settingsKey(bot);
@@ -618,7 +663,7 @@ export class BotRuntime {
       );
     const sourceMessageId = input.messageIds.at(-1) ?? bot.lastUserMessageId;
     this.turn = { segment, deliveryId, ...(sourceMessageId && { sourceMessageId }) };
-    const prompt = this.withSettingsNotice(bot, segment, input.text);
+    const prompt = this.withContext(bot, segment, input.text);
     const receipt = await this.handOver(bot, segment, prompt, deliveryId, isCurrent);
     if (receipt.status !== 'accepted') this.turn = undefined;
     await this.settle(segment, deliveryId, receipt, key);
@@ -642,19 +687,40 @@ export class BotRuntime {
     }
   }
 
-  private async admitBackground(bot: BotRecord, login: BotHomeSettings['login']): Promise<boolean> {
+  private async admitBackground(
+    bot: BotRecord,
+    segment: string,
+    settings: BotHomeSettings,
+  ): Promise<boolean> {
     if (bot.paused) return false;
-    if ((await this.service.admit(login)) === 'admitted') return true;
+    let pool = await homeModelPool(this.host, settings);
+    if (!pool && this.host.exists(segment) && !this.host.isLive(segment)) {
+      // Opening Home lists its account's models, and spends nothing.
+      await this.host.resume(segment).catch((error: unknown) => {
+        console.error('Bot could not open Home to read its models', error);
+      });
+      pool = await homeModelPool(this.host, settings);
+    }
+    // A model whose pool is unknown is held, never charged to another pool's line.
+    if (pool && (await this.service.admit(settings.login, { pool })) === 'admitted') return true;
     await this.service.holdInbox(Date.now() + QUOTA_RETRY_MS);
     return false;
   }
 
-  // A runtime that resumes is given the current settings; a live one launched on older ones is told.
-  private withSettingsNotice(bot: BotRecord, segment: string, text: string): string {
+  /**
+   * Leads a turn with what its runtime does not know. One that resumes is given
+   * the current settings; a live one launched on older ones is told. A segment
+   * that replaced another first hears the checkpoint.
+   */
+  private withContext(bot: BotRecord, segment: string, text: string): string {
     const launched = this.host.isLive(segment) ? this.launchedWith.get(segment) : undefined;
-    return launched !== undefined && launched !== settingsKey(bot)
-      ? `${settingsNotice(bot)}\n\n${text}`
-      : text;
+    return [
+      launched !== undefined && launched !== settingsKey(bot) ? settingsNotice(bot) : undefined,
+      bot.handoffTo === segment ? homeCheckpoint(bot) : undefined,
+      text,
+    ]
+      .filter((part) => part !== undefined)
+      .join('\n\n');
   }
 
   private async createSegment(
@@ -707,7 +773,7 @@ export class BotRuntime {
       case 'accepted':
         this.launchedWith.set(segment, key);
         // Hooked first, so the turn's end frees Home even if the receipt write fails.
-        void receipt.settled
+        this.turnEnded = receipt.settled
           .catch(() => undefined)
           .then(async () => {
             this.turn = undefined;

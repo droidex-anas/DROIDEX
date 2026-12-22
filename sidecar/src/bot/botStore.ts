@@ -95,6 +95,11 @@ const commitmentSchema = botActivityRowSchema
 
 export type BotCommitment = z.infer<typeof commitmentSchema>;
 
+/** Whether Bot still owes the user this outcome. */
+export function isOpenCommitment({ status }: Pick<BotCommitment, 'status'>): boolean {
+  return status !== 'verified' && status !== 'failed' && status !== 'cancelled';
+}
+
 export function activityRow(commitment: BotCommitment): BotActivityRow {
   const {
     status,
@@ -306,7 +311,7 @@ export type BotHomeSegment = z.infer<typeof segmentSchema>;
 const inboxItemSchema = z
   .object({
     id: z.string().min(1),
-    source: z.enum(['child', 'timer', 'pr', 'decision']),
+    source: z.enum(['child', 'timer', 'pr', 'decision', 'home']),
     text: z.string().min(1),
     at: counter,
     commitmentId: z.string().regex(BOT_COMMITMENT_ID).optional(),
@@ -352,6 +357,10 @@ const recordSchema = botSnapshotSchema
     watches: z.array(watchSchema).default([]),
     admission: z.object({ lastAdmittedAt: z.record(counter) }).strict(),
     segments: z.array(segmentSchema),
+    /** A replacement segment, until its first delivered turn has given it the checkpoint. */
+    handoffTo: z.string().min(1).optional(),
+    /** The user's latest messages Home heard, stamped when it heard them, for the next checkpoint. */
+    heard: z.array(queuedMessageSchema).default([]),
     inbox: z.array(inboxItemSchema),
     delivery: homeDeliverySchema.optional(),
     /** User messages whose delivery could not be confirmed. They are never sent again; the user checks them. */
@@ -371,6 +380,11 @@ const documentSchema = z.object({ version: z.literal(VERSION), bot: recordSchema
 const versionSchema = z.object({ version: counter });
 
 export type BotRecord = z.infer<typeof recordSchema>;
+
+/** Whether a settings change is still being applied. Home takes no turn until it settles. */
+export function homeChanging({ request }: Pick<BotRecord['home'], 'request'>): boolean {
+  return Object.values(request?.fields ?? {}).some(({ state }) => state === 'pending');
+}
 
 export function newBotRecord(): BotRecord {
   return {
@@ -400,6 +414,7 @@ export function newBotRecord(): BotRecord {
     watches: [],
     admission: { lastAdmittedAt: {} },
     segments: [],
+    heard: [],
     inbox: [],
     unconfirmed: [],
     unconfirmedItems: [],

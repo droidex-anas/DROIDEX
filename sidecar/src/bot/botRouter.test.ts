@@ -98,7 +98,7 @@ const DROID_KIMI_OVERAGE = model('kimi-k3', 'Kimi K3', 'factory', ['low', 'mediu
 const DROID_LOOKALIKE_STANDARD = model(
   'droid-core',
   'Kimi K2.7 Code (Droid Core)',
-  'factory',
+  'openai',
   ['low', 'medium'],
   'medium',
 );
@@ -478,7 +478,8 @@ test('ranking honors prefer, independent review harness, continuity, headroom, r
 });
 
 test('Droid Core detection uses catalog metadata (never regex) and Standard-to-Core fallback honors policy', () => {
-  // Real catalog metadata (`costTier: 'overage'`, `Droid Core`, or `defaultCoreModelId`) identifies Core.
+  // Catalog metadata (Factory as the provider, a Core `costTier`, or `defaultCoreModelId`) identifies Core.
+  assert.equal(droidModelPool({ id: 'glm-5.4', provider: 'factory' }), 'core');
   assert.equal(droidModelPool(DROID_GLM_OVERAGE), 'core');
   assert.equal(droidModelPool({ id: 'm1', costTier: 'Droid Core' }), 'core');
   assert.equal(droidModelPool(DROID_NEON), 'standard');

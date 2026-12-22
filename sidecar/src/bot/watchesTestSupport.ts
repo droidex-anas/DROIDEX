@@ -76,6 +76,8 @@ export function fakeHost(
   const live = new Set<string>();
   const host: BotHomeHost = {
     whenSessionsKnown: () => Promise.resolve(),
+    loginStatus: () => Promise.resolve(undefined),
+    updateSettings: () => Promise.resolve(true),
     catalog: () =>
       Promise.resolve([
         {

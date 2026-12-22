@@ -42,7 +42,7 @@ function isBotChild(bot: Readonly<BotRecord>, chat: string): boolean {
   return bot.intents.some(({ child }) => child?.appSessionId === chat);
 }
 
-function asked({ subject }: BotDecision): string {
+export function asked({ subject }: BotDecision): string {
   switch (subject.kind) {
     case 'native-permission':
       return `${subject.chat} asks to run ${subject.target}`;

@@ -96,6 +96,8 @@ async function fixture(t: TestContext) {
         },
       ]),
     whenSessionsKnown: () => Promise.resolve(),
+    loginStatus: () => Promise.resolve(undefined),
+    updateSettings: () => Promise.resolve(true),
     homeFolder: () => Promise.resolve(dir),
     canRunHome: () => Promise.resolve(true),
     reserve: () => () => undefined,

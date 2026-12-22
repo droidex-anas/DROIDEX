@@ -366,11 +366,16 @@ export function botHarnessRoles(
   });
 }
 
+/**
+ * Droid Core is the models Factory serves itself. Droid lists each with
+ * Factory as its provider and, as of 1.39, without a tier.
+ */
 export function droidModelPool(
-  model: Pick<ModelInfo, 'id' | 'costTier'>,
+  model: Pick<ModelInfo, 'id' | 'provider' | 'costTier'>,
   defaultCoreModelId?: string,
 ): BotDroidPool {
   if (defaultCoreModelId !== undefined && model.id === defaultCoreModelId) return 'core';
+  if (model.provider === 'factory') return 'core';
   const tier = model.costTier?.trim().toLowerCase();
   if (tier !== undefined && DROID_CORE_COST_TIERS.has(tier)) return 'core';
   return 'standard';
@@ -607,7 +612,7 @@ export function evaluateLoginQuota(input: {
   );
 }
 
-function sameLogin(left: BotLogin, right: BotLogin): boolean {
+export function sameLogin(left: BotLogin, right: BotLogin): boolean {
   return left.provider === right.provider && left.droidProfile === right.droidProfile;
 }
 
@@ -617,13 +622,16 @@ function loginFromRow(row: HarnessLimitRow): BotLogin {
     : { provider: row.harness };
 }
 
-function labelForLogin(login: BotLogin, multipleDroidLogins: boolean): string {
+export function labelForLogin(login: BotLogin, multipleDroidLogins: boolean): string {
   if (login.provider !== 'droid') return harnessNames[login.provider];
   if (login.droidProfile) return `Droid ${droidProfileLabel(login.droidProfile)}`;
   return multipleDroidLogins ? 'Droid Main' : harnessNames.droid;
 }
 
-function isLoginEnabled(login: BotLogin, delegation: Pick<BotDelegation, 'logins'>): boolean {
+export function isLoginEnabled(
+  login: BotLogin,
+  delegation: Pick<BotDelegation, 'logins'>,
+): boolean {
   const entry = delegation.logins.find((item) => sameLogin(item.login, login));
   return entry ? entry.enabled : true;
 }
@@ -635,7 +643,7 @@ function catalogForLogin(login: BotLogin, provider: BotProviderAvailability): Bo
   return provider.profileCatalogs?.[login.droidProfile] ?? { models: [] };
 }
 
-function defaultModelOf(catalog: BotLoginCatalog): ModelInfo | undefined {
+export function defaultModelOf(catalog: BotLoginCatalog): ModelInfo | undefined {
   if (catalog.defaultModelId) {
     const matched = catalog.models.find((model) => model.id === catalog.defaultModelId);
     if (matched) return matched;
@@ -653,7 +661,7 @@ function coreFallbackModelOf(catalog: BotLoginCatalog): ModelInfo | undefined {
   );
 }
 
-function supportsEffort(model: ModelInfo, effort: ReasoningEffort): boolean {
+export function supportsEffort(model: ModelInfo, effort: ReasoningEffort): boolean {
   return model.supportedReasoningEfforts !== undefined
     ? model.supportedReasoningEfforts.includes(effort)
     : model.defaultReasoningEffort === effort;
