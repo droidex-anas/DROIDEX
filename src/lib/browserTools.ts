@@ -1,16 +1,15 @@
 import type { TranscriptEvent } from '@droidex/protocol';
 import { callInFlight } from './callInFlight';
 import { describeLink } from './linkPresentation';
+import { splitToolName } from './toolNames';
 
 // How DROIDEX's own browser tools read in the transcript: what the agent did on
 // the page, in plain words, and the page that work left the browser on.
 
-// The bare tool behind a call's name, whichever way the harness spells the
-// server: `droidex-browser___browser_open`, `mcp__droidex-browser__browser_open`.
-const BROWSER_TOOL = /^(?:mcp__)?droidex[-_]browser_{2,3}(browser_[a-z_]+)$/i;
-
+/** The browser tool a call named, whichever way the harness spells the server. */
 export function browserToolOf(name?: string): string | null {
-  return BROWSER_TOOL.exec(name ?? '')?.[1].toLowerCase() ?? null;
+  const { server, tool } = splitToolName(name ?? '');
+  return server === 'droidex-browser' && tool.startsWith('browser_') ? tool : null;
 }
 
 export interface BrowserStep {

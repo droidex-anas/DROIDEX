@@ -15,6 +15,7 @@ import {
   COMPUTER_USE_CONFIRMATION,
   shouldAutoApproveComputerUse,
 } from './computerUse/computerUsePolicy.js';
+import { shouldAutoApproveLoadTools } from './deferredTools.js';
 import { shouldAutoApproveLibraryTool } from './library/libraryMcpPolicy.js';
 import { shouldAutoApproveSessionsTool } from './sessionsMcpPolicy.js';
 import { shouldAutoApproveProjectTool } from './projects/projectMcpPolicy.js';
@@ -368,6 +369,7 @@ export class SessionInteractions {
             (liveSession.summary.interactionMode !== 'spec' &&
               shouldAutoApproveBrowserTool(tool.serverName, autonomy)) ||
             shouldAutoApproveComputerUse(tool.serverName, tool.toolName) ||
+            shouldAutoApproveLoadTools(tool.serverName, tool.toolName) ||
             (projectRole
               ? shouldAutoApproveProjectTool(tool.serverName, tool.toolName, projectRole)
               : shouldAutoApproveLibraryTool(tool.serverName, tool.toolName)),

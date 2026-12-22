@@ -4,7 +4,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   describeToolCall,
-  splitToolName,
   isImageGenerationTool,
   isWebSearchTool,
   isWebFetchTool,
@@ -19,6 +18,7 @@ import {
   summarizeRoutine,
   type TodoItem,
 } from './tools';
+import { splitToolName } from './toolNames';
 import type { TranscriptEvent } from '@droidex/protocol';
 
 function todoCall(id: string, toolArgs: unknown): TranscriptEvent {
