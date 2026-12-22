@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir, userInfo } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 // get their own, and every worktree and agent has to meet at the same lock.
 const lockPath = join(
   process.platform === 'win32' ? tmpdir() : '/tmp',
-  `droidex-tests-${userInfo().uid}.lock`,
+  `droidex-tests-${process.getuid?.() ?? 'user'}.lock`,
 );
 const holderPath = `${lockPath}.holder`;
 const RETRY_MS = 500;
@@ -29,7 +29,8 @@ function tryLock() {
  * Waits until no other DROIDEX test run is active on this machine, then holds
  * that place until this process ends. SQLite's exclusive transaction is an
  * operating-system file lock, so a crashed or killed run releases it and no
- * stale lock file ever needs cleaning up.
+ * stale lock file ever needs cleaning up. After `kill -9` its test processes may
+ * briefly overlap the next run.
  */
 export default async function takeTestLock() {
   if (lock) return;

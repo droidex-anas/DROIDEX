@@ -196,7 +196,9 @@ if (groups.length > 0) {
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
     process.on(signal, () => {
       stopped = true;
-      child?.kill(signal);
+      process.exitCode = 1;
+      // Node's test runner ends its own children on this signal, but not on SIGHUP.
+      child?.kill('SIGTERM');
     });
 }
 for (const group of groups) {
