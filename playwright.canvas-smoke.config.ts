@@ -2,6 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests/smoke',
+  globalSetup: './tools/test-lock.mjs',
   testMatch: [
     'electronCanvas.smoke.spec.ts',
     'electronCanvasKit.smoke.spec.ts',
