@@ -73,11 +73,10 @@ export class ProviderProbes {
   private inFlight?: Promise<void>;
   /** The newest check of each provider still being asked, which can end long before its siblings'. */
   private readonly checks = new Map<ProviderKind, Promise<void>>();
+  // The newest check's controller, kept past its answer: a probe's catalog can
+  // still be streaming from its process, and the next check or shutdown has to end it.
+  private readonly aborts = new Map<ProviderKind, AbortController>();
   private queued?: Promise<void>;
-  // The live round's controller, kept past its answers: a probe's catalog can
-  // still be streaming from its process, and shutdown has to reach it.
-  private abort?: AbortController;
-  private generation = 0;
   private closed = false;
 
   constructor(
@@ -101,10 +100,13 @@ export class ProviderProbes {
     if (isSignedIn(this.latest.get(provider))) return;
     if (!this.inFlight && !this.latest.has(provider)) void this.requestRound(true);
     const probe = this.probes.get(provider);
-    if (!probe || !this.abort) return;
-    // Asked alone, so a catalog another provider is still streaming is not cut off.
-    const check = this.checks.get(provider) ?? this.check(provider, probe, this.abort.signal);
-    await check.catch(() => undefined);
+    if (!probe || this.closed) return;
+    let check: Promise<void> | undefined = this.checks.get(provider) ?? this.check(provider, probe);
+    // A refresh can replace the check while it runs, and only the newest one answers.
+    while (check) {
+      await check.catch(() => undefined);
+      check = this.checks.get(provider);
+    }
   }
 
   // Startup discovery must not race the first chat. When it fires it runs
@@ -143,12 +145,7 @@ export class ProviderProbes {
       startup && this.latest.has(provider) ? [] : [[provider, probe] as const],
     );
     if (probes.length === 0) return Promise.resolve();
-    // A new round supersedes whatever the last one is still streaming.
-    this.abort?.abort();
-    const abort = new AbortController();
-    this.abort = abort;
-    this.generation += 1;
-    const checks = probes.map(([provider, probe]) => this.check(provider, probe, abort.signal));
+    const checks = probes.map(([provider, probe]) => this.check(provider, probe));
     // Settled, not all: a provider whose probe rejects must not end the round
     // for its siblings or clear `inFlight` while they are still running.
     const round = Promise.allSettled(checks)
@@ -160,8 +157,12 @@ export class ProviderProbes {
     return round;
   }
 
-  private check(provider: ProviderKind, probe: ProviderProbe, signal: AbortSignal): Promise<void> {
-    const check = this.ask(provider, probe, signal).finally(() => {
+  /** Supersedes this provider's last check and whatever it is still streaming, and no other provider's. */
+  private check(provider: ProviderKind, probe: ProviderProbe): Promise<void> {
+    this.aborts.get(provider)?.abort();
+    const abort = new AbortController();
+    this.aborts.set(provider, abort);
+    const check = this.ask(provider, probe, abort.signal).finally(() => {
       if (this.checks.get(provider) === check) this.checks.delete(provider);
     });
     this.checks.set(provider, check);
@@ -173,12 +174,11 @@ export class ProviderProbes {
     probe: ProviderProbe,
     signal: AbortSignal,
   ): Promise<void> {
-    const { generation } = this;
     let status: ProviderStatus | undefined;
     let items: SkillInfo[] | undefined;
     let models: ModelInfo[] | undefined;
     const publishItems = (rows: SkillInfo[]): void => {
-      if (generation !== this.generation) return;
+      if (signal.aborted) return;
       items = rows;
       // Rows that beat the status ride on it when it lands.
       if (!status) return;
@@ -187,7 +187,7 @@ export class ProviderProbes {
       this.onStatus(provider);
     };
     const publishModels = (rows: ModelInfo[]): void => {
-      if (generation !== this.generation) return;
+      if (signal.aborted) return;
       models = rows;
       if (!status) return;
       status = { ...status, models: rows };
@@ -195,7 +195,7 @@ export class ProviderProbes {
       this.onStatus(provider);
     };
     const answered = await probe(signal, publishItems, publishModels);
-    if (generation !== this.generation) return;
+    if (signal.aborted) return;
     status = {
       ...answered,
       ...(items ? { items } : {}),
@@ -210,9 +210,7 @@ export class ProviderProbes {
   cancel(): void {
     this.closed = true;
     this.startupWork.cancel();
-    this.generation += 1;
-    this.abort?.abort();
-    this.abort = undefined;
+    for (const abort of this.aborts.values()) abort.abort();
     this.queued = undefined;
   }
 }

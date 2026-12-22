@@ -4,8 +4,9 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import type { ProviderKind, ProviderStatus } from '@droidex/protocol';
+import type { BotSnapshot, ProviderKind, ProviderStatus } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { droidexUserDataDir } from '../droidexPaths.js';
 import { HistoryIndex } from '../history.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import type { ProviderProbe } from '../providers/providerProbes.js';
@@ -130,6 +131,7 @@ function fakeHost(
     homeFolder: () => Promise.resolve('/bot-home'),
     reserve: () => () => undefined,
     exists: (id) => sessions.has(id),
+    isResumable: (id) => sessions.has(id),
     isLive: (id) => sessions.has(id),
     create: (command, id, launch) => {
       created.push({ command, id, launch });
@@ -577,11 +579,15 @@ test('a Home transcript kept without its display summary still decides whether a
 
   const host = sessionManagerHomeHost(h.manager);
   assert.equal(host.exists('home'), true);
-  assert.equal(await host.reconcile('home', 'sent'), 'unknown');
-  assert.equal(await host.reconcile('home', 'other'), 'not-delivered');
-  assert.equal(await host.reconcile('never-created', 'sent'), 'not-delivered');
-  assert.equal(await host.reconcile('home-compacted', 'other'), 'unknown');
-  assert.equal(await host.reconcile('home-reused', 'other'), 'unknown');
+  assert.equal(host.isResumable('home'), false);
+  // An unreadable Droid record says nothing about a chat on another harness.
+  mkdirSync(droidexUserDataDir(), { recursive: true });
+  writeFileSync(join(droidexUserDataDir(), 'droid-deliveries'), 'not a folder');
+  assert.equal(await host.reconcile('home', 'sent', 'claude'), 'unknown');
+  assert.equal(await host.reconcile('home', 'other', 'claude'), 'not-delivered');
+  assert.equal(await host.reconcile('never-created', 'sent', 'claude'), 'not-delivered');
+  assert.equal(await host.reconcile('home-compacted', 'other', 'claude'), 'unknown');
+  assert.equal(await host.reconcile('home-reused', 'other', 'claude'), 'unknown');
 });
 
 test('only the active Home segment opens, and it opens with what the user set in Customize', async (t) => {
@@ -779,19 +785,19 @@ test('a tracked first prompt withdrawn before its turn leaves the chat ready for
   assert.deepEqual(unasked, { status: 'busy', retryOn: 'target' });
 });
 
-test('with nothing signed in, bot.open keeps no login and shows none connected, then picks one up after the user signs in', async (t) => {
+test('with nothing signed in, bot.open keeps no login and shows none connected, then picks up each one the user signs in to', async (t) => {
   // As their CLIs answer: signed out they still start and list models, but name no account.
-  let signedIn = false;
-  const answer = (provider: 'claude' | 'codex', accountLabel?: string) =>
+  const signedIn = new Set<ProviderKind>();
+  const answer = (provider: 'claude' | 'codex') =>
     Promise.resolve<ProviderStatus>({
       provider,
       readiness: 'ready',
       models: catalog.find((item) => item.provider === provider)?.models ?? [],
-      ...(accountLabel && { accountLabel }),
+      ...(signedIn.has(provider) && { accountLabel: 'you@example.com' }),
     });
   const h = createSessionManagerTestContext({
     providerProbes: new Map<ProviderKind, ProviderProbe>([
-      ['claude', () => answer('claude', signedIn ? 'you@example.com' : undefined)],
+      ['claude', () => answer('claude')],
       ['codex', () => answer('codex')],
     ]),
   });
@@ -803,15 +809,69 @@ test('with nothing signed in, bot.open keeps no login and shows none connected, 
     runtime.stop();
   });
 
+  const connected = ({ customize }: BotSnapshot) =>
+    customize.flatMap(({ provider, logins }) =>
+      logins.some((item) => item.connected) ? [provider] : [],
+    );
   const signedOut = await runtime.open();
   assert.equal(signedOut.home.settings, undefined);
   assert.equal(signedOut.home.activeAppSessionId, undefined);
-  assert.deepEqual(
-    signedOut.customize.flatMap(({ logins }) => logins.filter((item) => item.connected)),
-    [],
-  );
+  assert.deepEqual(connected(signedOut), []);
 
-  signedIn = true;
+  signedIn.add('claude');
   const { home } = await runtime.open();
   assert.equal(home.settings?.login.provider, 'claude');
+
+  // Home has its harness now, and one signed in to later still becomes available to Bot.
+  signedIn.add('codex');
+  assert.deepEqual(connected(await runtime.open()).sort(), ['claude', 'codex']);
+});
+
+test('a harness that failed to answer is asked again without holding up what Bot reads', async () => {
+  const asked: ProviderKind[] = [];
+  const statuses: ProviderStatus[] = [{ ...catalog[0], readiness: 'error' }];
+  const host = sessionManagerHomeHost({
+    whenHarnessChecked: (provider: ProviderKind) => {
+      asked.push(provider);
+      return provider === 'codex' ? new Promise(() => undefined) : Promise.resolve();
+    },
+    chatProviderCatalog: () => Promise.resolve(statuses),
+  } as unknown as SessionManager);
+  assert.deepEqual(await host.catalog(), statuses);
+  assert.deepEqual(asked, ['codex', 'claude', 'droid']);
+});
+
+test('Home stays closed while its account is signed out, and keeps the message until it is back', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const { service, wired } = await openService(t);
+  const { host, turns, resumed } = fakeHost();
+  const runtime = new BotRuntime(service, host);
+  wired.runtime = runtime;
+  t.after(() => {
+    runtime.stop();
+  });
+  const { home } = await runtime.open();
+  await runtime.send('Review PR 904');
+  await until(() => turns.length === 1);
+  turns[0]?.end();
+  await until(() => !service.snapshot().home.busy);
+
+  // DROIDEX restarts after the user signed out of the harness.
+  t.mock.method(host, 'isLive', () => false);
+  const signedOut = t.mock.method(host, 'loginStatus', () =>
+    Promise.resolve({ readiness: 'unauthenticated', models: [] }),
+  );
+  await runtime.open();
+  assert.deepEqual(resumed, []);
+  await runtime.send('Status?');
+  await until(() => service.readRecord().retryAt !== undefined);
+  assert.equal(turns.length, 1);
+  assert.equal(service.snapshot().home.queued.length, 1);
+
+  signedOut.mock.restore();
+  await runtime.open();
+  assert.deepEqual(resumed, [home.activeAppSessionId]);
+  t.mock.timers.runAll();
+  await until(() => turns.length === 2);
+  assert.equal(turns[1]?.prompt, 'Status?');
 });

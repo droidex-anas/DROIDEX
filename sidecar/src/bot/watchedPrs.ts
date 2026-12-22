@@ -19,6 +19,7 @@ import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
 import {
   activeChild,
+  chatProvider,
   isPaused,
   type BotChildLaunch,
   type BotPrFix,
@@ -254,7 +255,7 @@ export class WatchedPrs {
     });
     const prompt = newsPrompt(pr, due, PR_FIX_TASK);
     const receipt = await deliver(this.host, chat, prompt, mayGo, fix.deliveryId);
-    const state = await receiptState(this.host, chat, fix.deliveryId, receipt);
+    const state = await receiptState(this.host, child, fix.deliveryId, receipt);
     if (receipt.status === 'accepted') {
       live.isFixing = true;
       // Followed even when the receipt cannot be saved, which the end of the turn makes up for.
@@ -317,7 +318,10 @@ export class WatchedPrs {
     const watch = this.watch(id);
     if (!watch?.fix) return;
     const { chat, fix } = watch;
-    const state = fix.taken ? 'delivered' : await this.host.reconcile(chat, fix.deliveryId);
+    const provider = this.service.peek((bot) => chatProvider(bot, chat));
+    const state = fix.taken
+      ? 'delivered'
+      : await this.host.reconcile(chat, fix.deliveryId, provider);
     const notices = {
       delivered: {
         kind: 'fix-failed',

@@ -111,6 +111,7 @@ export function fakeHost(
     homeFolder: () => Promise.resolve(tmpdir()),
     reserve: () => () => undefined,
     exists: (id) => exists.has(id),
+    isResumable: (id) => exists.has(id),
     isLive: (id) => live.has(id),
     create: (_cmd, id, launch) => {
       exists.add(id);

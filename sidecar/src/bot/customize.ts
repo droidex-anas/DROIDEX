@@ -8,6 +8,7 @@ import {
   type BotQuotaLine,
   type ModelInfo,
   type ProviderKind,
+  type ProviderStatus,
   type ReasoningEffort,
 } from '@droidex/protocol';
 import { repositoryRoot } from '../gitWorktrees.js';
@@ -52,9 +53,9 @@ interface Harness {
 }
 
 async function readHarnesses(
-  host: Pick<BotHomeHost, 'catalog' | 'loginStatus' | 'canRunHome'>,
+  host: Pick<BotHomeHost, 'loginStatus' | 'canRunHome'>,
+  catalog: readonly ProviderStatus[],
 ): Promise<Harness[]> {
-  const catalog = await host.catalog();
   return Promise.all(
     catalog.map(async (status) => {
       const { provider, models } = status;
@@ -92,8 +93,9 @@ export interface HarnessReading {
 export async function readHarnessState(
   host: Parameters<typeof readHarnesses>[0],
   service: Pick<BotService, 'readQuota'>,
+  catalog: readonly ProviderStatus[],
 ): Promise<HarnessReading> {
-  const harnesses = await readHarnesses(host);
+  const harnesses = await readHarnesses(host, catalog);
   const connected = harnesses.flatMap(({ accounts }) => accounts.filter((item) => item.connected));
   const usage = await Promise.all(
     connected.map(async ({ login }) => ({
@@ -216,7 +218,7 @@ function invalid(message: string): BotMutationError {
 export async function checkDelegation(
   input: BotDelegationUpdate,
   current: Readonly<BotDelegation>,
-  host: Parameters<typeof readHarnesses>[0],
+  host: Pick<BotHomeHost, 'catalog' | 'loginStatus' | 'canRunHome'>,
 ): Promise<BotDelegationUpdate> {
   const { logins, pins, depthModels } = input;
   requireDistinct(
@@ -249,7 +251,8 @@ export async function checkDelegation(
       throw invalid(`Let Bot use ${labelForLogin(login, false)} before pinning work to it.`);
   }
   if (choices.some(({ modelId }) => modelId !== undefined)) {
-    const accounts = (await readHarnesses(host)).flatMap((harness) => harness.accounts);
+    const harnesses = await readHarnesses(host, await host.catalog());
+    const accounts = harnesses.flatMap((harness) => harness.accounts);
     for (const choice of choices) requireOffered(accounts, choice, input);
   }
   const workspaces = await Promise.all(

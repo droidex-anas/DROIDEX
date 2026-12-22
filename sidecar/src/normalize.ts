@@ -99,6 +99,8 @@ export interface NormalizedEvent {
   sessionTitle?: string;
   // Every MCP server the harness could not start; empty once none has failed.
   failedMcpServers?: string[];
+  // Droid has taken up the prompt of this turn.
+  promptTaken?: true;
   done?: boolean;
 }
 

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { DroidErrorType, type DroidStreamEvent } from '@factory/droid-sdk/node';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { droidexUserDataDir } from '../droidexPaths.js';
 import { createSessionManagerTestContext } from '../testing/sessionManagerTestContext.js';
@@ -58,23 +59,39 @@ for (const chat of ['home', 'child'] as const) {
     const { host, receipt, droid } = await openDroidBotChat(t, chat);
     assert.equal(receipt?.status, 'accepted');
     await receipt.settled;
-    assert.equal(await host.reconcile(chat, 'first'), 'delivered');
+    assert.equal(await host.reconcile(chat, 'first', 'droid'), 'delivered');
 
     const answer = droid.deferNextStream();
     const next = host.deliver(chat, 'Second', () => true, 'second');
     await droid.waitForPrompts(2);
     // A crash here leaves only what is on disk: Droid has the prompt and has not answered.
-    assert.equal(await host.reconcile(chat, 'second'), 'unknown');
+    assert.equal(await host.reconcile(chat, 'second', 'droid'), 'unknown');
     answer.resolve();
     const accepted = await next;
     assert.equal(accepted.status, 'accepted');
     await accepted.settled;
-    assert.equal(await host.reconcile(chat, 'second'), 'delivered');
+    assert.equal(await host.reconcile(chat, 'second', 'droid'), 'delivered');
     assert.deepEqual(droid.prompts, ['First', 'Second']);
     // One claimed but never handed over is safe to send again.
-    assert.equal(await host.reconcile(chat, 'third'), 'not-delivered');
+    assert.equal(await host.reconcile(chat, 'third', 'droid'), 'not-delivered');
   });
 }
+
+test('a prompt Droid hands back is never recorded as delivered', async (t) => {
+  const { host, receipt: first, droid } = await openDroidBotChat(t, 'home');
+  assert.equal(first?.status, 'accepted');
+  await first.settled;
+  const failure: DroidStreamEvent = {
+    type: 'error',
+    message: 'The prompt was refused.',
+    errorType: DroidErrorType.ERROR,
+    timestamp: new Date().toISOString(),
+  };
+  droid.queueStreamEvents([failure]);
+  const receipt = await host.deliver('home', 'Second', () => true, 'second');
+  assert.equal(receipt.status, 'unknown');
+  assert.equal(await host.reconcile('home', 'second', 'droid'), 'unknown');
+});
 
 test('a Bot chat on Droid is sent nothing while its delivery cannot be recorded', async (t) => {
   const { receipt, droid } = await openDroidBotChat(t, 'home', () => {
