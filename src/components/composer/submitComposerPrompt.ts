@@ -1,4 +1,5 @@
 import type { Action, AppState } from '../../hooks/useStore';
+import { isAppTool, promptTextWithTools } from '../../lib/appTools';
 import { pathsInSequence } from '../../hooks/attachmentStaging';
 import { commitOwnedAttachments } from './commitOwnedAttachments';
 import type {
@@ -268,24 +269,25 @@ export async function submitComposerPrompt({
   if (visibleTarget.kind === 'child' && !visibleTarget.canSend) return;
 
   const promptText = promptTextWithVisualize(text, visualizeSelected);
+  const harnessRows = activeSkills.filter((row) => !isAppTool(row));
   // A harness command is classified from the typed text before any skill
   // expansion can strip its token: the provider's own command wins, so an
   // invocable skill sharing the name never even expands.
   const slashSkill =
-    activeSkills.length === 0 &&
+    harnessRows.length === 0 &&
     !isVisualizeCommand(promptText) &&
     !isHarnessCommandPrompt(promptText, harnessCommands)
       ? parseSlashSkillInvocation(promptText, invocableSkills)
       : undefined;
   const displayText = formatLibraryArtifactsForPrompt(
     stagedArtifacts,
-    slashSkill?.prompt ?? promptText,
+    promptTextWithTools(slashSkill?.prompt ?? promptText, activeSkills),
   );
   const responseFormat = responseFormatForPrompt(displayText, hasAppContext, harnessCommands);
-  const skillNames = slashSkill ? [slashSkill.skillName] : activeSkills.map((skill) => skill.name);
+  const skillNames = slashSkill ? [slashSkill.skillName] : harnessRows.map((skill) => skill.name);
   // What the harness takes as structured items travels beside the prompt, so
   // it must not also be written into the prompt's words.
-  const mentions = mentionsForRows(provider, activeSkills);
+  const mentions = mentionsForRows(provider, harnessRows);
   const mentioned = new Set(mentions.map((mention) => mention.name));
   const composed = references.compose(
     composePrompt(

@@ -235,6 +235,11 @@ which tool a script calls. So there each server lists one small `load_tools`
 (`sidecar/src/onDemandMcpServer.ts`); calling it swaps in the real tools, under
 their own names, for the next step.
 
+The user can also ask for a set by name, with `@` or the composer's `+`
+(`src/lib/appTools.ts`). A tag travels as one plain sentence naming the server, the
+same on every harness, and shows as a chip. A Project's chats offer no tags, since a
+Project gives them tools of its own.
+
 Nothing runs before its first use. A computer use call is one short process,
 its session ends after five idle minutes, and an unused page is unloaded.
 
@@ -280,7 +285,9 @@ A read covers one window: the one the call names, the one the chat read last, or
 the front one. It lists the app's other windows by ID.
 
 A chat's first call starts its `agent-desktop` session, which holds its snapshots
-and draws the agent's cursor. The cursor carries the harness's name, or the chat's
+and draws the agent's cursor. It is drawn on the screen only while the user can see
+what it points at: with another window over the app, the card in the chat shows it
+instead. The cursor carries the harness's name, or the chat's
 title while another chat of that harness is working. Its looks are the
 pictures in `src/components/computer-use/cursors`, which Settings shows and the
 sidecar build copies: the user picks one, `droidex` (the browser's cursor) at
@@ -300,7 +307,8 @@ done. A screen that is put away streams and asks for nothing.
   Browser pane has the page, or once a later turn has begun.
 - An app's screen asks the sidecar for a picture after each result
   (`computerUse.picture`). The answer says where the agent last acted, read from
-  the element's place at that moment.
+  the element's place at that moment. The screenshots the agent itself takes of an app
+  stay in their step's row until the reader opens it.
 - Codex's own computer use sends pictures in the transcript, which its card shows.
 - `agentName` in the protocol names every agent cursor, in the pane, on a screen
   and on the desktop.

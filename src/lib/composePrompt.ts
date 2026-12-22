@@ -1,5 +1,6 @@
 import type { SkillInfo, TranscriptEvent } from '@droidex/protocol';
 import { hasCompleteAppBlock } from './appBlocks';
+import { promptTools } from './appTools';
 
 export const VISUALIZE_COMMAND = {
   cmd: '/visualize',
@@ -146,11 +147,12 @@ function afterSlash(text: string, name: string): string | null {
   return match ? match[1] : null;
 }
 
-// Inverse of promptTextWithVisualize + composePrompt: chips in, slash text out.
+// Inverse of promptTextWithTools + promptTextWithVisualize + composePrompt: chips
+// in, slash text out.
 export function promptDisplayParts(
   text: string,
   skills?: readonly string[],
-): { text: string; skills: string[]; visualize: boolean } {
+): { text: string; skills: string[]; visualize: boolean; tools: SkillInfo[] } {
   let body = text;
   let visualize = false;
   let names = skills?.length ? [...skills] : [];
@@ -196,13 +198,19 @@ export function promptDisplayParts(
   // A skill named in the sentence shows there, where it was written, and not
   // again as a chip above it.
   const chips = names.filter((name) => !body.includes(inlineSkillToken(name)));
-  return { text: body, skills: chips, visualize };
+  return { ...promptTools(body), skills: chips, visualize };
 }
 
 export function promptDisplayText(text: string, skills?: readonly string[]): string {
   const display = promptDisplayParts(text, skills);
   return (
     display.text.replace(/\s+/g, ' ').trim() ||
-    [display.visualize ? 'Visualize' : '', ...display.skills].filter(Boolean).join(', ')
+    [
+      display.visualize ? 'Visualize' : '',
+      ...display.tools.map((tool) => tool.name),
+      ...display.skills,
+    ]
+      .filter(Boolean)
+      .join(', ')
   );
 }
