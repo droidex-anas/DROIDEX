@@ -261,6 +261,91 @@ test('a review without a PR and a review of an untargeted PR cannot verify a wri
   assert.equal((await finish(clean.evidence)).status, 'unverified');
 });
 
+test('an exact PR review requires a clean writer before and after watch_cancel', async (t) => {
+  const h = await setup(t);
+  const finish = h.finish();
+  await h.setCriteria(criterion('review', 'review', { pr: h.prUrl }));
+  await h.reserveChild(WRITER_CHAT, 'implement', h.view.headRefName);
+  await h.reserveChild(READER_CHAT, 'review', h.readerBranch);
+  h.view.headRefOid = await h.head();
+  await h.saveOutput({
+    title: 'Reviewed PR',
+    content: 'No issues at the published head.',
+    review: { pr: h.prUrl, head: h.view.headRefOid },
+  });
+  const clean = await finish();
+  assert.equal(clean.evidence.length, 1);
+
+  await writeFile(join(h.worktree, 'README.md'), 'unreviewed edits\n');
+  const unwatched = await finish();
+  const tools = h.tools();
+  const { watchId } = (await tools.watch_set({
+    commitmentId: id,
+    kind: 'pr',
+    pr: h.prUrl,
+    chat: WRITER_CHAT,
+    until: new Date(Date.now() + 60_000).toISOString(),
+    reason: 'Track the reviewed PR',
+  })) as { watchId: string };
+  assert.equal((await finish()).evidence.length, 0);
+  await tools.watch_cancel({ watchId });
+  const cancelled = await finish(clean.evidence);
+  assert.deepEqual(
+    [unwatched, cancelled].map(({ evidence, status }) => ({ evidence, status })),
+    [
+      { evidence: [], status: 'unverified' },
+      { evidence: [], status: 'unverified' },
+    ],
+  );
+  await git('git', ['restore', 'README.md'], { cwd: h.worktree });
+  assert.equal((await finish(clean.evidence)).status, 'verified');
+});
+
+test('green CI and PR state still verify against a stopped writer’s worktree', async (t) => {
+  const h = await setup(t);
+  const finish = h.finish();
+  await h.setCriteria(
+    criterion('ci', 'ci', { pr: h.prUrl }),
+    criterion('pr', 'pr', { prState: 'open' }),
+  );
+  await h.reserveChild(WRITER_CHAT, 'implement', h.view.headRefName);
+  h.view.headRefOid = await h.head();
+  await h.tools().watch_set({
+    commitmentId: id,
+    kind: 'pr',
+    pr: h.prUrl,
+    chat: WRITER_CHAT,
+    until: new Date(Date.now() + 60_000).toISOString(),
+    reason: 'Track the fix PR',
+  });
+  const running = await finish();
+  assert.equal(running.evidence.length, 2);
+  const stop = h.served.handlers.chat_stop;
+  assert.ok(stop);
+  await stop({ chat: WRITER_CHAT });
+  const watch = h.service.readRecord().watches.at(0);
+  assert.ok(watch?.kind === 'pr');
+  assert.equal(watch.endedReason, 'child-stopped');
+  const stopped = await finish();
+  assert.deepEqual(
+    stopped.evidence.map(({ evidenceId }) => evidenceId),
+    running.evidence.map(({ evidenceId }) => evidenceId),
+  );
+  await writeFile(join(h.worktree, 'README.md'), 'edited after stopping\n');
+  const dirty = await finish(stopped.evidence);
+  assert.equal(dirty.status, 'unverified');
+  assert.deepEqual(
+    dirty.stale.map(({ criterionId }) => criterionId),
+    ['ci', 'pr'],
+  );
+  await git('git', ['restore', 'README.md'], { cwd: h.worktree });
+  const writerBranch = h.view.headRefName;
+  h.view.headRefName = 'bot/another-branch';
+  assert.deepEqual((await finish()).evidence, []);
+  h.view.headRefName = writerBranch;
+  assert.equal((await finish(stopped.evidence)).status, 'verified');
+});
+
 test('an exact approved replacement repairs a frozen PR criterion without supplying answer evidence', async (t) => {
   const h = await setup(t);
   const save = h.tools().item_save;

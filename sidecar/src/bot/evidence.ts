@@ -3,12 +3,7 @@ import type { BotEvidenceState, BotFileRef } from '@droidex/protocol';
 import type { LibraryService } from '../library/LibraryService.js';
 import { canonicalPrRepo } from '../pullRequests/prSnapshot.js';
 import { isDeepStrictEqual } from 'node:util';
-import {
-  activeChild,
-  type BotChildLaunch,
-  type BotCommitment,
-  type BotRecord,
-} from './botStore.js';
+import type { BotChildLaunch, BotCommitment, BotRecord } from './botStore.js';
 import { BotMutationError, type BotService } from './BotService.js';
 import { readControlledWorktreeRepo } from './childAllowList.js';
 import { checkChildWorkspace } from './childLaunch.js';
@@ -123,27 +118,27 @@ interface Candidates {
   state?: 'stale' | 'not-verifiable';
 }
 
-function evidenceWatches(bot: BotRecord, item: BotCommitment) {
-  return bot.watches.flatMap((watch) => {
+function watchedPr(bot: BotRecord, item: BotCommitment) {
+  if (
+    !item.criteria.some(
+      ({ evidence, target }) =>
+        !target?.pr && !target?.localCheck && ['ci', 'pr', 'review'].includes(evidence),
+    )
+  )
+    return undefined;
+  const watches = bot.watches.flatMap((watch) => {
     if (
       watch.kind !== 'pr' ||
       watch.commitmentId !== item.commitmentId ||
       watch.state === 'cancelled' ||
-      ['binding-invalid', 'registration-failed', 'child-stopped'].includes(watch.endedReason ?? '')
+      watch.endedReason === 'binding-invalid' ||
+      watch.endedReason === 'registration-failed'
     )
       return [];
-    const child = activeChild(bot, watch.chat);
-    if (
-      child?.kind !== 'implement' ||
-      child.commitmentId !== item.commitmentId ||
-      child.epoch !== watch.bindingEpoch ||
-      child.workspace.branch !== watch.branch ||
-      !bot.delegation.workspaces.includes(child.workspaceGrant)
-    )
-      return [];
-    const { watchId, pr, repo, branch, chat, bindingEpoch, state } = watch;
-    return [{ watchId, pr, repo, branch, chat, bindingEpoch, state }];
+    return [{ pr: watch.pr, state: watch.state }];
   });
+  const active = watches.filter(({ state }) => state === 'active');
+  return active.length > 1 ? undefined : (active.at(0) ?? watches.at(-1))?.pr;
 }
 
 function collector(
@@ -151,25 +146,24 @@ function collector(
   item: BotCommitment,
   sources: EvidenceSources,
   requireCurrent: () => void,
+  defaultPr: string | undefined,
 ) {
-  const watches = evidenceWatches(bot, item);
-  const findWatch = (target?: string) => {
-    const matches = target ? watches.filter(({ pr }) => samePr(pr, target)) : watches;
-    const active = matches.filter(({ state }) => state === 'active');
-    return { watch: active.at(0) ?? matches.at(-1), ambiguous: active.length > 1 };
-  };
+  // Stopping a child revokes its authority, not its worktree assignment.
+  const writers = bot.intents.flatMap(({ child }) =>
+    child?.commitmentId === item.commitmentId && child.kind === 'implement' ? [child] : [],
+  );
   const prReads = new Map<string, Promise<PrRead | undefined>>();
-  const trees = new Map<string, Promise<Worktree | undefined>>();
+  const trees = new Map<BotChildLaunch, Promise<Worktree | undefined>>();
   const tree = (child: BotChildLaunch) => {
     if (!bot.delegation.workspaces.includes(child.workspaceGrant))
       return Promise.resolve(undefined);
     const cwd = child.workspace.cwd;
-    let read = trees.get(cwd);
+    let read = trees.get(child);
     if (!read) {
       read = checkChildWorkspace(child)
         .then(() => readWorktreeEvidence(cwd, child.workspace.branch))
         .catch(() => undefined);
-      trees.set(cwd, read);
+      trees.set(child, read);
     }
     return read;
   };
@@ -184,60 +178,65 @@ function collector(
     return read;
   };
 
-  const writerReads = new Map<string, Promise<Worktree | undefined>>();
-  function readWriter(watch: (typeof watches)[number], snapshot: PrRead['snapshot']) {
+  async function verifyWriter(snapshot: PrRead['snapshot']) {
+    const { headRepo, headRefName, headRefOid } = snapshot;
     if (
-      snapshot.headRepo !== watch.repo ||
-      snapshot.headRefName !== watch.branch ||
+      !headRepo ||
+      !headRefName ||
+      headRepo !== canonicalPrRepo(snapshot.url) ||
       snapshot.isCrossRepository === true
     )
-      return Promise.resolve(undefined);
-    const child = activeChild(bot, watch.chat);
-    if (!child) return Promise.resolve(undefined);
-    let read = writerReads.get(watch.watchId);
-    if (!read) {
-      read = readControlledWorktreeRepo(child.workspace.cwd, child.workspace.root).then((repo) =>
-        repo === watch.repo ? tree(child) : undefined,
-      );
-      writerReads.set(watch.watchId, read);
-    }
-    return read.then((local) =>
-      local?.clean && local.head === snapshot.headRefOid ? local : undefined,
+      return undefined;
+    const matches = await Promise.all(
+      writers
+        .filter(
+          (child) =>
+            child.workspace.branch === headRefName &&
+            bot.delegation.workspaces.includes(child.workspaceGrant),
+        )
+        .map(async (child) =>
+          (await readControlledWorktreeRepo(child.workspace.cwd, child.workspace.root)) === headRepo
+            ? child
+            : undefined,
+        ),
     );
+    const matchingWriters = matches.filter((child) => child !== undefined);
+    const writer = matchingWriters.at(0);
+    if (!writer || matchingWriters.length !== 1) return undefined;
+    const local = await tree(writer);
+    return local?.clean && local.head === headRefOid ? local : undefined;
+  }
+
+  const writerReads = new Map<PrRead['snapshot'], Promise<Worktree | undefined>>();
+  function readWriter(snapshot: PrRead['snapshot']) {
+    if (!writers.length) return Promise.resolve(undefined);
+    let read = writerReads.get(snapshot);
+    if (!read) {
+      read = verifyWriter(snapshot);
+      writerReads.set(snapshot, read);
+    }
+    return read;
   }
 
   async function pullRequest(criterion: Criterion): Promise<Candidates> {
-    const target = criterion.target?.pr;
-    const { watch, ambiguous } = findWatch(target);
-    const url = target ?? watch?.pr;
-    if (!url || ambiguous)
+    const url = criterion.target?.pr ?? defaultPr;
+    if (!url)
       return {
         facts: [],
         reason: 'Set an exact PR target or bind one PR watch to this commitment.',
       };
-    if (
-      !watch &&
-      bot.intents.some(
-        ({ child }) => child?.commitmentId === item.commitmentId && child.kind === 'implement',
-      )
-    )
-      return { facts: [], reason: 'Bind the PR to the commitment’s writer using watch_set.' };
     const read = await readPr(url);
     if (!read) return { facts: [], reason: 'The current pull request could not be verified.' };
     const { snapshot, requiredChecks } = read;
     if (!snapshot.headRefName || !snapshot.headRefOid || !samePr(url, snapshot.url))
       return { facts: [], reason: 'GitHub did not return the requested PR, branch and head.' };
-    let worktree: string | undefined;
-    if (watch) {
-      const local = await readWriter(watch, snapshot);
-      if (!local)
-        return {
-          facts: [],
-          state: 'stale',
-          reason: 'The writer worktree is unbound, has edits or is not at the current PR head.',
-        };
-      worktree = local.worktree;
-    }
+    const writer = await readWriter(snapshot);
+    if (writers.length && !writer)
+      return {
+        facts: [],
+        state: 'stale',
+        reason: 'The writer worktree is unbound, has edits or is not at the current PR head.',
+      };
     const isGreen =
       requiredChecks.head === snapshot.headRefOid &&
       requiredChecks.status === 'passed' &&
@@ -272,7 +271,7 @@ function collector(
             snapshot.url,
             snapshot.headRefName,
             snapshot.headRefOid,
-            worktree,
+            writer?.worktree,
             ...(criterion.evidence === 'ci' || wanted === 'ready-to-merge'
               ? [
                   requiredChecks.checks
@@ -295,10 +294,8 @@ function collector(
     const facts: Fact[] = [];
     let stale = false;
     const isReview = criterion.evidence === 'review';
-    const target = criterion.target?.pr;
-    const bound = findWatch(target);
-    const reviewPr = target ?? bound.watch?.pr;
-    if (isReview && (!reviewPr || bound.ambiguous))
+    const reviewPr = criterion.target?.pr ?? defaultPr;
+    if (isReview && !reviewPr)
       return { facts, reason: 'Set an exact PR target or bind one PR watch for review evidence.' };
     for (const receipt of bot.intents) {
       const origin = receipt.artifactOrigin;
@@ -322,19 +319,16 @@ function collector(
       let writerTree: string | undefined;
       if (origin.reviewPr) {
         const pr = await readPr(origin.reviewPr);
-        const { watch, ambiguous } = findWatch(origin.reviewPr);
-        if (!pr || pr.snapshot.headRefOid !== origin.reviewedHead || ambiguous) {
+        if (!pr || pr.snapshot.headRefOid !== origin.reviewedHead) {
           stale = true;
           continue;
         }
-        if (watch) {
-          const writer = await readWriter(watch, pr.snapshot);
-          if (!writer) {
-            stale = true;
-            continue;
-          }
-          writerTree = writer.worktree;
+        const writer = await readWriter(pr.snapshot);
+        if (writers.length && !writer) {
+          stale = true;
+          continue;
         }
+        writerTree = writer?.worktree;
       }
       const current = await tree(child);
       if (current?.worktree !== origin.worktree || current.head !== origin.head) {
@@ -497,7 +491,8 @@ export async function finishItem(
   )
     blockers.push({ kind: 'commitment', state: item.status });
   if (!item.criteria.length) blockers.push({ kind: 'commitment', state: 'empty' });
-  const collect = collector(bot, item, sources, requireCurrent);
+  const defaultPr = watchedPr(bot, item);
+  const collect = collector(bot, item, sources, requireCurrent, defaultPr);
   const read = blockers.some(({ kind }) => kind === 'commitment')
     ? []
     : await Promise.all(
@@ -547,7 +542,7 @@ export async function finishItem(
         pendingDecisions(draft, input.id),
         blockers.filter((blocker) => blocker.kind === 'decision'),
       ) ||
-      !isDeepStrictEqual(evidenceWatches(draft, current), evidenceWatches(bot, item)) ||
+      watchedPr(draft, current) !== defaultPr ||
       !isDeepStrictEqual(
         draft.intents.filter(({ child }) => child?.commitmentId === input.id),
         bot.intents.filter(({ child }) => child?.commitmentId === input.id),
