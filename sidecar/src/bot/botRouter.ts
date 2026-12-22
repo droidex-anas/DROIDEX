@@ -24,12 +24,13 @@ import {
   admissionSampleFromLimitRow,
   checkAdmission,
   loginKey,
+  type BotAdmissionOutcome,
   type BotAdmissionSample,
   type BotDroidPool,
-  type BotQuotaReader,
   type BotService,
 } from './BotService.js';
 import type { BotRecord } from './botStore.js';
+import { childRole } from './childScope.js';
 
 const MAX_CANDIDATES = 5;
 
@@ -196,6 +197,11 @@ export interface BotRouteInput {
   readonly kind: BotChildKind;
   readonly depth: BotDepth;
   readonly prefer?: string;
+  readonly requested?: BotHomeSettings;
+  readonly launchBlock?: (
+    login: BotLogin,
+    role: Exclude<BotToolRole, 'home'>,
+  ) => Pick<BotRouteSkipped, 'blockReason' | 'reason'> | undefined;
   /** For review work, the harness that authored the change so another harness ranks first. */
   readonly authorHarness?: ProviderKind;
   readonly continuityLogins?: readonly BotLogin[];
@@ -290,9 +296,9 @@ export interface BotHomeSelectionInput {
 }
 
 export interface BotAdmitCandidateInput {
-  readonly service: Pick<BotService, 'admit' | 'readRecord'>;
-  readonly limits: BotQuotaReader;
+  readonly service: Pick<BotService, 'admit' | 'readRecord' | 'readQuota'>;
   readonly kind: BotChildKind;
+  readonly requireCurrent?: () => void;
   readonly candidate: Pick<
     BotRouteCandidate,
     'login' | 'modelId' | 'reasoningEffort' | 'pool' | 'observedAt'
@@ -317,10 +323,6 @@ export type BotAdmitCandidateResult =
       readonly reason: string;
       readonly resetsAt?: number;
     };
-
-export function botRoleForChildKind(kind: BotChildKind): Exclude<BotToolRole, 'home'> {
-  return kind === 'implement' ? 'writer' : 'reader';
-}
 
 export function isBotRoleEnabled(
   provider: ProviderKind,
@@ -749,7 +751,7 @@ function candidateReason(parts: {
   readonly label: string;
   readonly pinned: boolean;
   readonly preferred: boolean;
-  readonly differentFromAuthor: boolean;
+  readonly reviewHarness?: 'independent' | 'author';
   readonly continuity: boolean;
   readonly fallbackFrom?: 'standard';
   readonly usesExtraUsage?: boolean;
@@ -759,7 +761,8 @@ function candidateReason(parts: {
   const tags: string[] = [];
   if (parts.pinned) tags.push('pinned');
   if (parts.preferred) tags.push('preferred');
-  if (parts.differentFromAuthor) tags.push('independent review harness');
+  if (parts.reviewHarness === 'independent') tags.push('independent review harness');
+  if (parts.reviewHarness === 'author') tags.push('author harness, last resort');
   if (parts.continuity) tags.push('continuity');
   if (parts.fallbackFrom === 'standard') tags.push('Droid Core fallback');
   if (parts.usesExtraUsage) tags.push('extra usage');
@@ -797,6 +800,8 @@ function collectLogins(input: BotRouteInput): {
   }
   const pin = input.delegation.pins.find((entry) => entry.kind === input.kind);
   if (pin?.login) addLogin(pin.login);
+  if (input.requested) addLogin(input.requested.login);
+  for (const { login } of input.delegation.logins) addLogin(login);
   return { logins: [...loginsByKey.values()], rowsByKey };
 }
 
@@ -871,6 +876,10 @@ function checkLoginEligibility(params: {
   if (!roleCheck.enabled) {
     return { ok: false, skipped: skipEntry(login, label, roleCheck.blockReason, roleCheck.reason) };
   }
+  const launchBlock = input.launchBlock?.(login, role);
+  if (launchBlock) {
+    return { ok: false, skipped: { login, label, ...launchBlock } };
+  }
   if (!isLoginEnabled(login, input.delegation)) {
     return {
       ok: false,
@@ -912,7 +921,21 @@ function resolveLoginModel(
   const depthModel = input.delegation.depthModels.find(
     (entry) => sameLogin(entry.login, login) && entry.depth === input.depth,
   );
-  const explicitModelId = pin?.modelId ?? depthModel?.modelId;
+  const configuredModelId = pin?.modelId ?? depthModel?.modelId;
+  const requestedModelId = input.requested?.modelId;
+  if (requestedModelId && configuredModelId && requestedModelId !== configuredModelId) {
+    const setting = pin?.modelId ? 'the delegation pin' : `Customize for ${input.depth} work`;
+    return {
+      ok: false,
+      skipped: skipEntry(
+        login,
+        label,
+        'model-unavailable',
+        `Requested model ${requestedModelId} conflicts with ${setting}, which requires ${configuredModelId}.`,
+      ),
+    };
+  }
+  const explicitModelId = requestedModelId ?? configuredModelId;
   const model = explicitModelId
     ? catalog.models.find((entry) => entry.id === explicitModelId)
     : defaultModelOf(catalog);
@@ -1170,7 +1193,7 @@ function buildRouteCandidate(params: {
   readonly fallbackFrom?: 'standard';
   readonly quota: QuotaAdmitted;
   readonly prefRank: number;
-  readonly differentFromAuthor: boolean;
+  readonly reviewHarness?: 'independent' | 'author';
   readonly hasContinuity: boolean;
   readonly ctx: RouteContext;
 }): Omit<BotRouteCandidate, 'rank'> {
@@ -1182,7 +1205,7 @@ function buildRouteCandidate(params: {
     fallbackFrom,
     quota,
     prefRank,
-    differentFromAuthor,
+    reviewHarness,
     hasContinuity,
     ctx,
   } = params;
@@ -1202,7 +1225,7 @@ function buildRouteCandidate(params: {
       label,
       pinned: Boolean(ctx.pin),
       preferred: prefRank < 2,
-      differentFromAuthor,
+      reviewHarness,
       continuity: hasContinuity,
       ...(fallbackFrom !== undefined ? { fallbackFrom } : {}),
       ...(metered.usesExtraUsage ? { usesExtraUsage: true } : {}),
@@ -1226,14 +1249,17 @@ function scoreCandidate(params: {
   const { login, label, model, pool, fallbackFrom, quota, ctx } = params;
   const key = loginKey(login);
   const prefRank = preferRank(login, ctx.parsedPrefer);
-  const needsDifferentAuthor = ctx.input.kind === 'review' && ctx.input.authorHarness !== undefined;
-  const differentFromAuthor = needsDifferentAuthor && login.provider !== ctx.input.authorHarness;
+  const { kind, authorHarness } = ctx.input;
+  let reviewHarness: 'independent' | 'author' | undefined;
+  if (kind === 'review' && authorHarness !== undefined) {
+    reviewHarness = login.provider === authorHarness ? 'author' : 'independent';
+  }
   const hasContinuity = ctx.continuityKeys.has(key);
   const isMetered = quota.usage === 'metered';
 
   return {
     preferOrder: prefRank,
-    reviewDiffOrder: needsDifferentAuthor && !differentFromAuthor ? 1 : 0,
+    reviewDiffOrder: reviewHarness === 'author' ? 1 : 0,
     fallbackOrder: fallbackFrom ? 1 : 0,
     continuityOrder: hasContinuity ? 0 : 1,
     usageOrder: isMetered ? 0 : 1,
@@ -1250,7 +1276,7 @@ function scoreCandidate(params: {
       ...(fallbackFrom !== undefined ? { fallbackFrom } : {}),
       quota,
       prefRank,
-      differentFromAuthor,
+      reviewHarness,
       hasContinuity,
       ctx,
     }),
@@ -1259,8 +1285,8 @@ function scoreCandidate(params: {
 
 function compareScored(left: ScoredCandidate, right: ScoredCandidate): number {
   return (
-    left.preferOrder - right.preferOrder ||
     left.reviewDiffOrder - right.reviewDiffOrder ||
+    left.preferOrder - right.preferOrder ||
     left.fallbackOrder - right.fallbackOrder ||
     left.continuityOrder - right.continuityOrder ||
     left.usageOrder - right.usageOrder ||
@@ -1327,11 +1353,19 @@ function earliestSkippedReset(
 
 export function routeWork(input: BotRouteInput): BotRouteResult {
   const { logins, rowsByKey } = collectLogins(input);
+  const pin = input.delegation.pins.find((entry) => entry.kind === input.kind);
   const ctx: RouteContext = {
     input,
-    role: botRoleForChildKind(input.kind),
+    role: childRole(input.kind),
     now: input.now ?? Date.now(),
-    pin: input.delegation.pins.find((entry) => entry.kind === input.kind),
+    pin: input.requested
+      ? {
+          kind: input.kind,
+          ...pin,
+          login: input.requested.login,
+          reasoningEffort: input.requested.reasoningEffort ?? pin?.reasoningEffort,
+        }
+      : pin,
     parsedPrefer: parsePrefer(input.prefer),
     continuityKeys: new Set((input.continuityLogins ?? []).map(loginKey)),
     rowsByKey,
@@ -1457,7 +1491,7 @@ function checkCandidatePolicy(
       reason: `${kind} work is pinned to ${pinnedLabel}.`,
     };
   }
-  const role = botRoleForChildKind(kind);
+  const role = childRole(kind);
   const roleCheck = isBotRoleEnabled(candidate.login.provider, role, record.delegation);
   if (!roleCheck.enabled) {
     return { admitted: false, blockReason: roleCheck.blockReason, reason: roleCheck.reason };
@@ -1487,14 +1521,13 @@ function checkCandidatePolicy(
   return undefined;
 }
 
-async function readCachedLimitRow(
-  limits: BotQuotaReader,
+async function readLimitRow(
+  service: Pick<BotService, 'readQuota'>,
   login: BotLogin,
+  pool: BotDroidPool,
 ): Promise<HarnessLimitRow | undefined> {
-  const profile = login.provider === 'droid' ? (login.droidProfile ?? 'main') : undefined;
   try {
-    const result = await limits.read(login.provider, profile ? { profile } : undefined);
-    return result.harnesses.find((entry) => sameLogin(loginFromRow(entry), login));
+    return await service.readQuota(login, pool);
   } catch {
     return undefined;
   }
@@ -1509,14 +1542,14 @@ function blockingWindowsForOutcome(
 }
 
 async function recoveryResetFromLimits(params: {
-  readonly limits: BotQuotaReader;
+  readonly service: Pick<BotService, 'readQuota'>;
   readonly login: BotLogin;
   readonly pool: BotDroidPool;
   readonly outcome: 'at-line' | 'extra-usage';
   readonly quotaShare: number;
   readonly now: number;
 }): Promise<number | undefined> {
-  const row = await readCachedLimitRow(params.limits, params.login);
+  const row = await readLimitRow(params.service, params.login, params.pool);
   const sample = admissionSampleFromLimitRow(row, params.pool);
   if (sample.kind !== 'metered') return undefined;
   return blockedWindowStats(
@@ -1527,7 +1560,7 @@ async function recoveryResetFromLimits(params: {
 }
 
 async function classifyStaleOrConsumedRefusal(params: {
-  readonly limits: BotQuotaReader;
+  readonly service: Pick<BotService, 'readQuota'>;
   readonly login: BotLogin;
   readonly pool: BotDroidPool;
   readonly observedAt: number | undefined;
@@ -1535,8 +1568,8 @@ async function classifyStaleOrConsumedRefusal(params: {
   readonly lastAdmittedAt: number | undefined;
   readonly now: number;
 }): Promise<Extract<BotAdmitCandidateResult, { admitted: false }>> {
-  const { limits, login, pool, observedAt, delegation, lastAdmittedAt, now } = params;
-  const row = await readCachedLimitRow(limits, login);
+  const { service, login, pool, observedAt, delegation, lastAdmittedAt, now } = params;
+  const row = await readLimitRow(service, login, pool);
   const sample = admissionSampleFromLimitRow(row, pool);
   const consumed =
     lastAdmittedAt !== undefined &&
@@ -1566,17 +1599,28 @@ async function classifyStaleOrConsumedRefusal(params: {
 export async function admitRouteCandidate(
   input: BotAdmitCandidateInput,
 ): Promise<BotAdmitCandidateResult> {
-  const { service, limits, kind, candidate } = input;
+  const { service, kind, candidate, requireCurrent } = input;
+  requireCurrent?.();
   const preRefusal = checkCandidatePolicy(kind, candidate, service.readRecord());
   if (preRefusal) return preRefusal;
 
   const outcome = await service.admit(
     candidate.login,
     candidate.pool ? { pool: candidate.pool } : undefined,
+    requireCurrent,
   );
+  requireCurrent?.();
   if (outcome === 'admitted') {
     return checkCandidatePolicy(kind, candidate, service.readRecord()) ?? { admitted: true };
   }
+  return explainAdmissionRefusal(service, candidate, outcome);
+}
+
+export async function explainAdmissionRefusal(
+  service: Pick<BotService, 'readQuota' | 'readRecord'>,
+  candidate: BotAdmitCandidateInput['candidate'],
+  outcome: Exclude<BotAdmissionOutcome, 'admitted'>,
+): Promise<Extract<BotAdmitCandidateResult, { admitted: false }>> {
   if (outcome === 'paused' || outcome === 'unmetered') {
     return { admitted: false, ...ADMIT_REFUSALS[outcome] };
   }
@@ -1586,7 +1630,7 @@ export async function admitRouteCandidate(
   const pool: BotDroidPool = candidate.pool ?? 'standard';
   if (outcome === 'at-line' || outcome === 'extra-usage') {
     const resetsAt = await recoveryResetFromLimits({
-      limits,
+      service,
       login: candidate.login,
       pool,
       outcome,
@@ -1601,7 +1645,7 @@ export async function admitRouteCandidate(
   }
 
   return classifyStaleOrConsumedRefusal({
-    limits,
+    service,
     login: candidate.login,
     pool,
     observedAt: candidate.observedAt,

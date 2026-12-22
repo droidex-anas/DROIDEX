@@ -76,6 +76,7 @@ export const SAMPLE_MAX_AGE_MS = 60_000;
 export type BotDroidPool = 'standard' | 'core';
 export type BotQuotaReader = Pick<HarnessLimits, 'read'>;
 export type BotAdmissionOutcome = ReturnType<typeof checkAdmission> | 'paused';
+type ChildReservation = BotIntent | Exclude<BotAdmissionOutcome, 'admitted'>;
 
 type BotBatch = Extract<BotServerEvent, { type: 'bot.batch' }>;
 type ProfileChanges = Extract<BotCommand, { type: 'bot.profile.update' }>['changes'];
@@ -236,6 +237,25 @@ export function checkAdmission(
   return bounding.some(({ usedPercent }) => usedPercent >= policy.quotaShare)
     ? 'at-line'
     : 'admitted';
+}
+
+function consumeAdmission(
+  draft: BotRecord,
+  login: string,
+  reading: BotAdmissionSample,
+): BotAdmissionOutcome {
+  if (draft.paused) return 'paused';
+  const now = Date.now();
+  const outcome = checkAdmission(
+    draft.delegation,
+    reading,
+    draft.admission.lastAdmittedAt[login],
+    now,
+  );
+  if (outcome === 'admitted' && reading.kind === 'metered') {
+    draft.admission.lastAdmittedAt[login] = now;
+  }
+  return outcome;
 }
 
 function parseLimitWindow(
@@ -770,11 +790,27 @@ export class BotService {
     return value;
   }
 
+  reserveChild(
+    key: EffectKey,
+    child: BotChildLaunch,
+    requireCurrent: () => void,
+  ): Promise<BotIntent>;
+  reserveChild(
+    key: EffectKey,
+    child: BotChildLaunch,
+    requireCurrent: () => void,
+    admission: 'admit',
+  ): Promise<ChildReservation>;
   async reserveChild(
     key: EffectKey,
     child: BotChildLaunch,
     requireCurrent: () => void,
-  ): Promise<BotIntent> {
+    admission?: 'admit',
+  ): Promise<ChildReservation> {
+    const { login } = child.settings;
+    const reading = admission
+      ? admissionSampleFromLimitRow(await this.readQuota(login, child.pool), child.pool)
+      : undefined;
     const { value } = await this.mutate((draft) => {
       requireCurrent();
       const existing = draft.intents.find(
@@ -822,6 +858,10 @@ export class BotService {
           'The commitment or delegation policy changed. Check it before starting a child.',
         );
       }
+      if (reading) {
+        const outcome = consumeAdmission(draft, loginKey(login), reading);
+        if (outcome !== 'admitted') return outcome;
+      }
       const intent: BotIntent = { ...key, state: 'queued', child: structuredClone(child) };
       draft.intents.push(intent);
       commitment.criteriaFrozenAt ??= commitment.revision;
@@ -832,7 +872,7 @@ export class BotService {
         commitment.revision += 1;
       }
       return intent;
-    });
+    }, requireCurrent);
     return value;
   }
 
@@ -1013,7 +1053,7 @@ export class BotService {
     }
     if (this.bot.paused) return 'paused';
     const pool = input?.pool ?? 'standard';
-    const row = await this.readQuotaRow(login, key, pool);
+    const row = await this.readQuota(login, pool);
     return this.commitAdmission(key, admissionSampleFromLimitRow(row, pool), requireCurrent);
   }
 
@@ -1024,14 +1064,7 @@ export class BotService {
   ): Promise<BotAdmissionOutcome> {
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
-      if (draft.paused) return 'paused';
-      const now = Date.now();
-      const lastAdmittedAt = draft.admission.lastAdmittedAt[key];
-      const outcome = checkAdmission(draft.delegation, reading, lastAdmittedAt, now);
-      if (outcome === 'admitted' && reading.kind === 'metered') {
-        draft.admission.lastAdmittedAt[key] = now;
-      }
-      return outcome;
+      return consumeAdmission(draft, key, reading);
     });
     return value;
   }
@@ -1042,7 +1075,7 @@ export class BotService {
    * unreadable quota proves nothing.
    */
   async isExhausted(login: BotLogin, pool: BotDroidPool): Promise<boolean> {
-    const row = await this.readQuotaRow(login, loginKey(login), pool);
+    const row = await this.readQuota(login, pool);
     const { extraUsage } = this.bot.delegation;
     const outcome = checkAdmission(
       { quotaShare: 100, unmetered: true, extraUsage },
@@ -1054,22 +1087,34 @@ export class BotService {
   }
 
   /** This login's limits as admission would read them now; undefined when nothing reports them. */
-  readQuota(login: BotLogin): Promise<HarnessLimitRow | undefined> {
-    return this.readQuotaRow(login, loginKey(login), 'standard');
+  async readQuota(
+    login: BotLogin,
+    pool: BotDroidPool | 'both' = 'standard',
+  ): Promise<HarnessLimitRow | undefined> {
+    if (!this.limits) return undefined;
+    const cached = await this.readQuotaRow(login, false);
+    const lastAdmittedAt = this.bot.admission.lastAdmittedAt[loginKey(login)];
+    const now = Date.now();
+    const pools: BotDroidPool[] = pool === 'both' ? ['standard', 'core'] : [pool];
+    const needsRefresh = pools.some(
+      (pool) =>
+        checkAdmission(
+          this.bot.delegation,
+          admissionSampleFromLimitRow(cached, pool),
+          lastAdmittedAt,
+          now,
+        ) === 'stale',
+    );
+    return needsRefresh ? this.readQuotaRow(login, true) : cached;
   }
 
-  // Coalesce concurrent quota reads on the same login so simultaneous callers
-  // evaluate the same sample and only the first serialized commit admits.
-  private readQuotaRow(
-    login: BotLogin,
-    key: string,
-    pool: BotDroidPool,
-  ): Promise<HarnessLimitRow | undefined> {
-    if (!this.limits) return Promise.resolve(undefined);
+  // Coalesce provider reads, not pool checks. The same row carries both Droid pools.
+  private readQuotaRow(login: BotLogin, immediate: boolean): Promise<HarnessLimitRow | undefined> {
+    const key = `${loginKey(login)}:${immediate ? 'refresh' : 'cached'}`;
     const active = this.pendingQuotaReads.get(key);
     if (active) return active;
     const profile = login.provider === 'droid' ? (login.droidProfile ?? 'main') : undefined;
-    const fetchRow = async (immediate: boolean): Promise<HarnessLimitRow | undefined> => {
+    const reading = (async () => {
       const result = await this.limits?.read(login.provider, {
         ...(immediate ? { immediate: true } : {}),
         ...(profile ? { profile } : {}),
@@ -1079,16 +1124,6 @@ export class BotService {
           ? row.harness === 'droid' && row.profile === profile
           : row.harness === login.provider,
       );
-    };
-    const reading = (async () => {
-      const cached = await fetchRow(false);
-      const sample = admissionSampleFromLimitRow(cached, pool);
-      if (sample.kind === 'unmetered') return cached;
-      const lastAdmittedAt = this.bot.admission.lastAdmittedAt[key];
-      if (checkAdmission(this.bot.delegation, sample, lastAdmittedAt, Date.now()) !== 'stale') {
-        return cached;
-      }
-      return fetchRow(true);
     })().finally(() => {
       if (this.pendingQuotaReads.get(key) === reading) this.pendingQuotaReads.delete(key);
     });
