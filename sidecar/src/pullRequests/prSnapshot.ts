@@ -21,6 +21,7 @@ const reading = z.object({
   state: z.enum(['OPEN', 'MERGED', 'CLOSED']),
   isDraft: z.boolean().optional(),
   mergeable: z.enum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']).optional(),
+  mergeStateStatus: z.string().optional(),
   reviewDecision: z.string().nullable(),
   statusCheckRollup: z.array(
     z.union([
@@ -180,7 +181,7 @@ export function viewPr(run: GhRunner, target?: string, cwd?: string, signal?: Ab
       'view',
       ...(target ? [target] : []),
       '--json',
-      'number,url,title,state,isDraft,mergeable,reviewDecision,statusCheckRollup,author,headRefOid,baseRefName,headRefName,headRepository,headRepositoryOwner,isCrossRepository',
+      'number,url,title,state,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,author,headRefOid,baseRefName,headRefName,headRepository,headRepositoryOwner,isCrossRepository',
     ],
     cwd,
     signal,
@@ -353,10 +354,25 @@ export async function enrichPr(
 }
 export type PrSnapshot = Awaited<ReturnType<typeof readPrSnapshot>>;
 
+/** What GitHub says of a PR whose branch is out of date, or that its rules still hold back. */
+const HELD_BACK = new Set(['BEHIND', 'BLOCKED']);
+
+/** Whether the PR could be merged now, its checks aside. */
+export function isMergeable(pr: PrSnapshot): boolean {
+  return (
+    pr.state === 'OPEN' &&
+    !pr.isDraft &&
+    pr.mergeable === 'MERGEABLE' &&
+    !HELD_BACK.has(pr.mergeStateStatus ?? '') &&
+    pr.threads.length === 0 &&
+    (!pr.reviewDecision || pr.reviewDecision === 'APPROVED')
+  );
+}
+
 const PROBE_BATCH = 50;
 // A rerun can end with the same counts, so each check's own id tells it apart.
 const PROBE = `fragment Probe on PullRequest{
- state isDraft headRefOid updatedAt mergeable reviewDecision
+ state isDraft headRefOid baseRefName updatedAt mergeable mergeStateStatus reviewDecision
  reviewThreads(last:100){nodes{isResolved isOutdated}}
  commits(last:1){nodes{commit{statusCheckRollup{state contexts(last:100){
  checkRunCountsByState{state count} statusContextCountsByState{state count}
@@ -365,7 +381,12 @@ const PROBE = `fragment Probe on PullRequest{
 const probed = z.object({
   data: z.record(
     z
-      .object({ pullRequest: z.object({ mergeable: z.string() }).passthrough().nullable() })
+      .object({
+        pullRequest: z
+          .object({ mergeable: z.string(), mergeStateStatus: z.string().optional() })
+          .passthrough()
+          .nullable(),
+      })
       .nullable(),
   ),
 });
@@ -387,9 +408,13 @@ export async function probePrs(run: GhRunner, urls: readonly string[], signal?: 
     );
     batch.forEach((url, index) => {
       const pr = data[`p${String(index)}`]?.pullRequest;
-      // GitHub works out mergeability late, so only a conflict is a change.
+      // GitHub works out mergeability late, so only what stops a merge is a change.
       if (!pr) return;
-      const read = JSON.stringify({ ...pr, mergeable: pr.mergeable === 'CONFLICTING' });
+      const read = JSON.stringify({
+        ...pr,
+        mergeable: pr.mergeable === 'CONFLICTING',
+        mergeStateStatus: HELD_BACK.has(pr.mergeStateStatus ?? ''),
+      });
       probes.set(url, createHash('sha1').update(read).digest('base64'));
     });
   }

@@ -74,6 +74,9 @@ export interface PrObserver {
   unread: (error: unknown) => void;
 }
 
+/** Reads a PR in full, once per check however many follow it. */
+type ReadPr = (url: string) => Promise<PrSnapshot>;
+
 interface Observed {
   observer: PrObserver;
   probe?: string;
@@ -192,10 +195,15 @@ export class PrWatchService {
     return this.status(appSessionId);
   }
 
-  /** Shows an owner its PR at every check, starting now. Returns how to stop. */
+  /**
+   * Shows an owner its PR at every check, starting now. Returns how to stop. Only
+   * one may fix a PR, so Auto-fix goes off for a chat that turned it on meanwhile.
+   */
   observe(prUrl: string, observer: PrObserver): () => void {
     const entry: Observed = { observer };
     this.observed.set(prUrl, entry);
+    const watch = this.watches.get(prUrl);
+    if (watch?.saved.autoFix) this.disarm(watch, watch.saved.autoFix.appSessionId);
     void this.check();
     return () => {
       if (this.observed.get(prUrl) === entry) this.observed.delete(prUrl);
@@ -296,17 +304,28 @@ export class PrWatchService {
         if (this.isObserved(url, entry)) entry.observer.unread(error);
       return;
     }
-    for (const watch of open) await this.read(watch, probes.get(watch.saved.prUrl));
-    for (const [url, entry] of observed) await this.show(url, entry, probes.get(url));
+    const reads = new Map<string, Promise<PrSnapshot>>();
+    const readOnce = (url: string) => {
+      const read = reads.get(url) ?? readPrSnapshot(this.run, url, this.stop.signal);
+      reads.set(url, read);
+      return read;
+    };
+    for (const watch of open) await this.read(watch, probes.get(watch.saved.prUrl), readOnce);
+    for (const [url, entry] of observed) await this.show(url, entry, probes.get(url), readOnce);
   }
 
-  private async show(url: string, entry: Observed, probe: string | undefined): Promise<void> {
+  private async show(
+    url: string,
+    entry: Observed,
+    probe: string | undefined,
+    readPr: ReadPr,
+  ): Promise<void> {
     if (!this.isObserved(url, entry)) return;
     try {
       if (probe === undefined) throw new Error(`GitHub did not answer for ${url}.`);
       // GitHub works out whether a PR can merge only once asked, which the probe leaves out.
       if (!entry.pr || probe !== entry.probe || entry.pr.mergeable === 'UNKNOWN') {
-        entry.pr = await readPrSnapshot(this.run, url, this.stop.signal);
+        entry.pr = await readPr(url);
         entry.probe = probe;
       }
     } catch (error) {
@@ -320,7 +339,7 @@ export class PrWatchService {
     return !this.stop.signal.aborted && this.observed.get(url) === entry;
   }
 
-  private async read(watch: Watch, probe: string | undefined): Promise<void> {
+  private async read(watch: Watch, probe: string | undefined, readPr: ReadPr): Promise<void> {
     const { saved } = watch;
     // Without a read in memory, a wake has nothing to say and running checks nothing to time.
     const needsRead = !watch.pr && (!!saved.autoFix || (saved.checks?.pending ?? 0) > 0);
@@ -332,7 +351,7 @@ export class PrWatchService {
       if (probe !== saved.probe || needsRead) {
         // A wake still on its way would now say something out of date.
         watch.pr = undefined;
-        const pr = await readPrSnapshot(this.run, saved.prUrl, this.stop.signal);
+        const pr = await readPr(saved.prUrl);
         if (!this.isCurrent(watch)) return;
         watch.pr = pr;
         saved.probe = probe;

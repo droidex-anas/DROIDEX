@@ -555,6 +555,9 @@ export class BotRuntime {
       case 'question.answered':
         decisions.requestClosed(event.appSessionId, event.requestId).catch(failed);
         return;
+      case 'session.updated':
+        if (!event.session.streaming) this.watches.childIdle(event.session.appSessionId);
+        return;
       default:
         return;
     }
@@ -862,8 +865,9 @@ export class BotRuntime {
   }
 
   private async deliverNext(): Promise<void> {
-    if (!this.recovered || this.turn) return;
+    if (!this.recovered) return;
     await this.watches.fireDue();
+    if (this.turn) return;
     if (!(await this.homeSwitch.prepareSegment())) return;
     const bot = this.service.readRecord();
     const { activeAppSessionId: segment, settings } = bot.home;

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { BotEvidenceState, BotFileRef } from '@droidex/protocol';
 import type { LibraryService } from '../library/LibraryService.js';
 import { canonicalPrRepo } from '../pullRequests/prRepo.js';
+import { isMergeable } from '../pullRequests/prSnapshot.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { BotChildLaunch, BotCommitment, BotRecord } from './botStore.js';
 import { BotMutationError, type BotService } from './BotService.js';
@@ -100,13 +101,7 @@ function prMatches(
     case 'merged':
       return snapshot.state === 'MERGED';
     case 'ready-to-merge':
-      return (
-        snapshot.state === 'OPEN' &&
-        !snapshot.isDraft &&
-        snapshot.mergeable === 'MERGEABLE' &&
-        (snapshot.reviewDecision === 'APPROVED' || snapshot.reviewDecision === null) &&
-        snapshot.threads.length === 0
-      );
+      return isMergeable(snapshot);
     default:
       return false;
   }

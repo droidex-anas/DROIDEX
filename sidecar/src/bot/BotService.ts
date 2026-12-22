@@ -41,7 +41,7 @@ import {
 } from './decisions.js';
 import { recentMessages } from './homeCheckpoint.js';
 import { addDivider, addHomeMessage, markDelivery } from './homeConversation.js';
-import { activePrWatch, addPrWatch, closePrWatch } from './prWatchRecord.js';
+import { activePrWatch, addPrWatch, closePrWatch, tellPrOpened } from './prWatchRecord.js';
 import { addEvent, recordStatusChanges, showEvent } from './timeline.js';
 import { activityDetail, activityRow, activityRows } from './views.js';
 import type { ArtifactOrigin } from './evidenceSchema.js';
@@ -1636,10 +1636,17 @@ export class BotService {
     });
   }
 
-  async addPrWatch(watch: BotPrWatch, requireCurrent?: () => void): Promise<BotPrWatch> {
+  /** Home hears of a PR that its child opened, with the watch on it. */
+  async addPrWatch(
+    watch: BotPrWatch,
+    requireCurrent?: () => void,
+    isOpening = false,
+  ): Promise<BotPrWatch> {
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
-      return addPrWatch(draft, structuredClone(watch));
+      const saved = addPrWatch(draft, structuredClone(watch));
+      if (isOpening) tellPrOpened(draft, saved);
+      return saved;
     });
     return value;
   }
@@ -1681,7 +1688,7 @@ export class BotService {
             draft,
             watch,
             'expired',
-            `PR #${String(watch.prNumber)} is still open, and the watch on it reached its end. Set it again with watch_set to go on.`,
+            `The watch on PR #${String(watch.prNumber)} reached its end. Set it again with watch_set to go on.`,
           );
           continue;
         }

@@ -4,7 +4,9 @@ import { isSettled, newsLine, newsPrompt, prNews, type PrNews } from '../pullReq
 import type { PrWatchService } from '../pullRequests/PrWatchService.js';
 import {
   attachFailureLogs,
+  isMergeable,
   pollError,
+  readPrFacts,
   type GhRunner,
   type PrSnapshot,
 } from '../pullRequests/prSnapshot.js';
@@ -47,8 +49,9 @@ interface Live {
   unread: number;
   /** The writer runs the turn a fix started. */
   isFixing: boolean;
-  /** What news waits for before it can go to the writer. */
-  heldBy?: 'pause' | 'turn';
+  /** The writer was busy when news came for it. */
+  isWaiting: boolean;
+  isPaused: boolean;
   /** One look at a time. */
   work: Promise<void>;
 }
@@ -70,7 +73,7 @@ export class WatchedPrs {
     private readonly wake: () => void,
   ) {}
 
-  /** Follows each live watch in the store, lets go of the others, and takes up what a pause held. */
+  /** Follows each live watch in the store, lets go of the others, and reads GitHub after a pause. */
   sync(): void {
     const active = this.service.peek((bot) =>
       bot.watches.flatMap((watch) =>
@@ -80,21 +83,24 @@ export class WatchedPrs {
       ),
     );
     for (const [id, live] of this.live) {
-      if (active.some((watch) => watch.id === id)) continue;
+      // A fix outlives its watch, and nothing else may fix the PR alongside it.
+      if (live.isFixing || active.some((watch) => watch.id === id)) continue;
       live.leave();
       this.live.delete(id);
     }
-    for (const watch of active) {
-      const live = this.live.get(watch.id);
-      if (!live) this.follow(watch.id, watch.pr);
-      else if (live.heldBy === 'pause' && !watch.isPaused) this.look(watch.id, live);
+    let isResumed = false;
+    for (const { id, pr, isPaused } of active) {
+      const live = this.live.get(id) ?? this.follow(id, pr);
+      if (live.isPaused && !isPaused) isResumed = true;
+      live.isPaused = isPaused;
     }
+    if (isResumed) void this.polls.check();
   }
 
   /** The writer is free, so news it was too busy for can go to it. */
   available(chat: string): void {
     for (const [id, live] of this.live)
-      if (live.heldBy === 'turn' && this.watch(id)?.chat === chat) this.look(id, live);
+      if (live.isWaiting && this.watch(id)?.chat === chat) this.look(id, live);
   }
 
   stop(): void {
@@ -102,11 +108,13 @@ export class WatchedPrs {
     this.live.clear();
   }
 
-  private follow(id: string, pr: string): void {
+  private follow(id: string, pr: string): Live {
     const live: Live = {
       leave: () => undefined,
       unread: 0,
       isFixing: false,
+      isWaiting: false,
+      isPaused: false,
       work: Promise.resolve(),
     };
     this.live.set(id, live);
@@ -124,18 +132,21 @@ export class WatchedPrs {
         this.notice(id, { kind: 'unreadable', text }).catch(report);
       },
     });
+    // What a restart cut short is settled now, whether or not GitHub answers.
+    this.look(id, live);
+    return live;
   }
 
   private look(id: string, live: Live): void {
-    live.heldBy = undefined;
+    live.isWaiting = false;
     live.work = live.work.then(() => this.review(id, live)).catch(report);
   }
 
   private async review(id: string, live: Live): Promise<void> {
+    if (!live.isFixing) await this.settleEarlierFix(id);
     const { pr } = live;
     const isCurrent = () => this.live.get(id) === live && live.pr === pr;
     if (!pr || !isCurrent()) return;
-    if (!live.isFixing) await this.settleEarlierFix(id);
     const bound = await this.bound(id, pr);
     if (!isCurrent()) return;
     if (!bound) {
@@ -154,10 +165,10 @@ export class WatchedPrs {
       });
       return;
     }
-    if (!live.checks || live.checks.status === 'unknown')
-      live.checks = await readRequiredChecks(this.run, pr);
+    const known = live.checks?.status === 'unknown' ? undefined : live.checks;
+    const checks = known ?? (await readRequiredChecks(this.run, pr));
     if (!isCurrent()) return;
-    const { checks } = live;
+    live.checks = checks;
     const now = Date.now();
     const news = prNews(pr, now).filter(({ kind }) => kind !== 'passed');
     const due = news.filter(({ key }) => !bound.watch.handled.includes(key));
@@ -192,25 +203,27 @@ export class WatchedPrs {
     due: PrNews[],
     isCurrent: () => boolean,
   ): Promise<void> {
-    const { chat, commitmentId } = watch;
-    const isOnHold = () => this.service.peek((bot) => isPaused(bot, commitmentId));
-    if (isOnHold()) {
-      live.heldBy = 'pause';
-      return;
-    }
+    const { chat } = watch;
+    const mayGo = () => {
+      try {
+        requireBinding(this.service, chat, child.epoch);
+        return isCurrent() && Date.now() < watch.until;
+      } catch {
+        return false;
+      }
+    };
+    if (!mayGo()) return;
     const subject = `PR #${String(pr.number)}`;
     try {
       await checkChildWorkspace(child);
     } catch (error) {
       const text = `${subject} needs a fix, but ${chat} cannot work on it: ${errMsg(error)}`;
-      await this.notice(id, { kind: 'fix-failed', text });
+      if (mayGo()) await this.notice(id, { kind: 'fix-failed', text });
       return;
     }
+    if (!mayGo()) return;
     const admission = await this.service.admit(child.settings.login);
-    if (isOnHold()) {
-      live.heldBy = 'pause';
-      return;
-    }
+    if (!mayGo()) return;
     if (admission !== 'admitted') {
       const text = `${subject} needs a fix (${newsLine(due)}), but the login of ${chat} has no room for it now. It goes to ${chat} once there is. To go on sooner, stop ${chat} and start the work on another login.`;
       await this.notice(id, { kind: 'held', text });
@@ -218,14 +231,11 @@ export class WatchedPrs {
     }
     const failures = due.flatMap((item) => (item.kind === 'failed' ? [item.check] : []));
     await attachFailureLogs(this.run, undefined, pr.url, failures);
-    const mayGo = () => {
-      try {
-        requireBinding(this.service, chat, child.epoch);
-        return isCurrent();
-      } catch {
-        return false;
-      }
-    };
+    const { headRefOid } = await readPrFacts(this.run, pr.url);
+    if (headRefOid !== pr.headRefOid) {
+      void this.polls.check();
+      return;
+    }
     if (!mayGo()) return;
     const fix: BotPrFix = {
       deliveryId: randomUUID(),
@@ -250,17 +260,15 @@ export class WatchedPrs {
       await this.settle(id, fix, 'delivered', true);
       return;
     }
-    if (receipt.status === 'busy') live.heldBy = 'turn';
-    const refused = `${chat} could not take a fix for ${subject}`;
-    await this.settle(
-      id,
-      fix,
-      state === 'cancelled' ? 'not-delivered' : state,
-      false,
-      receipt.status === 'unavailable'
-        ? { kind: 'fix-failed', text: `${refused}: ${receipt.error}` }
-        : undefined,
-    );
+    if (receipt.status === 'busy') live.isWaiting = true;
+    let notice: PrNotice | undefined;
+    if (state === 'unknown') notice = unconfirmed(watch, fix);
+    else if (receipt.status === 'unavailable')
+      notice = {
+        kind: 'fix-failed',
+        text: `${chat} could not take a fix for ${subject}: ${receipt.error}`,
+      };
+    await this.settle(id, fix, state === 'cancelled' ? 'not-delivered' : state, false, notice);
   }
 
   /** Records what became of a handover. A fix whose turn runs stays on record until that ends. */
@@ -292,9 +300,11 @@ export class WatchedPrs {
       .then(async (failed) => {
         // The receipt goes first, however soon the turn ends.
         await live.work;
-        const fix = this.watch(id)?.fix;
         live.isFixing = false;
+        if (this.live.get(id) !== live) return;
+        const fix = this.watch(id)?.fix;
         if (fix) await this.settle(id, fix, 'delivered', false, failed);
+        this.sync();
         await this.polls.check();
       })
       .catch(report);
@@ -304,18 +314,14 @@ export class WatchedPrs {
   private async settleEarlierFix(id: string): Promise<void> {
     const watch = this.watch(id);
     if (!watch?.fix) return;
-    const { chat, prNumber, fix } = watch;
+    const { chat, fix } = watch;
     const state = fix.taken ? 'delivered' : await this.host.reconcile(chat, fix.deliveryId);
-    const subject = `a fix for PR #${String(prNumber)} (${fix.summary})`;
     const notices = {
       delivered: {
         kind: 'fix-failed',
-        text: `DROIDEX stopped while ${chat} worked on ${subject}, so its turn may have ended early. Read it with chat_read, and continue it with chat_message if it did not finish.`,
+        text: `DROIDEX stopped while ${chat} worked on ${fixSubject(watch, fix)}, so its turn may have ended early. Read it with chat_read, and continue it with chat_message if it did not finish.`,
       },
-      unknown: {
-        kind: 'unconfirmed',
-        text: `It is not certain that ${chat} got ${subject}, and it is not sent again. Read ${chat} with chat_read.`,
-      },
+      unknown: unconfirmed(watch, fix),
       'not-delivered': undefined,
     } as const;
     await this.settle(id, fix, state, false, notices[state]);
@@ -332,13 +338,24 @@ export class WatchedPrs {
     return this.update(id, (draft, watch) => noticePr(draft, watch, notice));
   }
 
-  /** Saves a change to the watch, and wakes Home when the change says so. */
+  /** Saves a change to the watch while it is followed, and wakes Home when the change says so. */
   private async update(
     id: string,
     change: (draft: BotRecord, watch: BotPrWatch) => boolean,
   ): Promise<void> {
-    if (await this.service.updatePrWatch(id, change)) this.wake();
+    const apply: typeof change = (...saved) => this.live.has(id) && change(...saved);
+    if (await this.service.updatePrWatch(id, apply)) this.wake();
   }
+}
+
+function fixSubject({ prNumber }: BotPrWatch, { summary }: BotPrFix): string {
+  return `a fix for PR #${String(prNumber)} (${summary})`;
+}
+
+function unconfirmed(watch: BotPrWatch, fix: BotPrFix): PrNotice {
+  const { chat } = watch;
+  const text = `It is not certain that ${chat} got ${fixSubject(watch, fix)}, and it is not sent again. Read ${chat} with chat_read.`;
+  return { kind: 'unconfirmed', text };
 }
 
 interface Bound {
@@ -363,13 +380,7 @@ function passedNotice(
 ): PrNotice | undefined {
   if (status !== 'passed') return undefined;
   const checks = `checks passed at ${pr.headRefOid.slice(0, 9)} (${String(passed)}/${String(total)})`;
-  const isReady =
-    isQuiet &&
-    !pr.isDraft &&
-    pr.mergeable === 'MERGEABLE' &&
-    pr.threads.length === 0 &&
-    (!pr.reviewDecision || pr.reviewDecision === 'APPROVED');
-  return isReady
+  return isQuiet && isMergeable(pr)
     ? { kind: 'ready', text: `PR #${String(pr.number)} is ready to merge: ${checks}.` }
     : { kind: 'green', text: `PR #${String(pr.number)}: ${checks}. It is not ready to merge yet.` };
 }

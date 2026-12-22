@@ -15,6 +15,8 @@ import { showEvent } from './timeline.js';
 // commits them; WatchedPrs decides when.
 
 const COALESCE_MS = 500;
+/** Green, ready and ended take each other's place, so Home hears only the last. */
+const STATUS = 'status';
 
 export interface PrNotice {
   kind: BotPrNotice;
@@ -89,14 +91,27 @@ export function addPrWatch(draft: BotRecord, next: BotPrWatch): BotPrWatch {
 export function noticePr(draft: BotRecord, watch: BotPrWatch, notice: PrNotice): boolean {
   if (watch.told.includes(notice.kind)) return false;
   watch.told.push(notice.kind);
-  tell(draft, watch, notice.kind, notice.text);
+  const isStatus = notice.kind === 'green' || notice.kind === 'ready';
+  tell(draft, watch, isStatus ? STATUS : notice.kind, notice.text);
   return true;
+}
+
+/** Tells Home that a child opened a PR, which is watched from now on. */
+export function tellPrOpened(draft: BotRecord, { chat, commitmentId, pr, watchId }: BotPrWatch) {
+  const at = Date.now();
+  const text = `${chat} opened ${pr}. DROIDEX watches it (${watchId}).`;
+  const key = prKey(pr, 'opened');
+  queueForHome(draft, { id: randomUUID(), source: 'pr', commitmentId, key, text, at }, at);
+}
+
+export function prKey(pr: string, subject: string): string {
+  return `pr:${pr}:${subject}`;
 }
 
 function tell(draft: BotRecord, watch: BotPrWatch, subject: string, text: string): void {
   const at = Date.now();
   const { commitmentId, chat, pr } = watch;
-  const key = `pr:${pr}:${subject}`;
+  const key = prKey(pr, subject);
   queueForHome(
     draft,
     { id: randomUUID(), source: 'pr', commitmentId, key, text, at },
@@ -115,9 +130,24 @@ export function recordPrReading(
   watch.lastCheckStatus = checks;
   watch.handled = watch.handled.filter((key) => news.includes(key));
   if (checks === 'passed') watch.attempted = {};
+  // What Home has not heard yet goes when it is no longer so.
+  if (withdrawStatus(draft, watch, notice?.text))
+    watch.told = watch.told.filter((kind) => kind !== 'green' && kind !== 'ready');
   // Ready says that checks passed too, so Home hears one of them.
   const isTold = notice?.kind === 'green' && watch.told.includes('ready');
   return notice !== undefined && !isTold && noticePr(draft, watch, notice);
+}
+
+/** Takes back a status Home has not heard, unless it still says `text`. */
+function withdrawStatus(draft: BotRecord, { pr }: BotPrWatch, text: string | undefined): boolean {
+  const key = prKey(pr, STATUS);
+  const claimed = new Set(draft.delivery?.itemIds);
+  const kept = draft.inbox.filter(
+    (item) => item.key !== key || item.text === text || claimed.has(item.id),
+  );
+  const isWithdrawn = kept.length < draft.inbox.length;
+  draft.inbox = kept;
+  return isWithdrawn;
 }
 
 /**
@@ -150,5 +180,5 @@ export function closePrWatch(
   text: string,
 ): void {
   endPrWatch(watch, reason);
-  tell(draft, watch, 'ended', text);
+  tell(draft, watch, STATUS, text);
 }

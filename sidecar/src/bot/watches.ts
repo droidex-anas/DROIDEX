@@ -17,7 +17,7 @@ import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
 import { activeChild, type BotPrWatch } from './botStore.js';
 import { readControlledWorktreeRepo } from './childAllowList.js';
-import { requireWriter } from './prWatchRecord.js';
+import { prKey, requireWriter } from './prWatchRecord.js';
 import { WatchedPrs, type ReadWorktreeRepo } from './watchedPrs.js';
 
 /** How long a PR is followed when nobody says. */
@@ -92,20 +92,14 @@ export class BotWatches {
     )
       return;
     const until = Date.now() + PR_WATCH_MS;
-    const text = await this.watchPr({
-      commitmentId,
-      chat,
-      pr,
-      until,
-      reason: 'Opened by this child',
-    })
-      .then(({ watchId }) => `${chat} opened ${pr}. DROIDEX watches it (${watchId}).`)
-      .catch((error: unknown) => `${chat} opened ${pr}, but it is not watched: ${errMsg(error)}`);
-    const now = Date.now();
-    await this.service.queueInboxItem(
-      { source: 'pr', commitmentId, key: `pr:${pr}:opened`, text },
-      now,
-    );
+    const reason = 'Opened by this child';
+    try {
+      await this.watchPr({ commitmentId, chat, pr, until, reason }, undefined, true);
+    } catch (error) {
+      const text = `${chat} opened ${pr}, but it is not watched: ${errMsg(error)}`;
+      const key = prKey(pr, 'opened');
+      await this.service.queueInboxItem({ source: 'pr', commitmentId, key, text }, Date.now());
+    }
     this.wake();
   }
 
@@ -156,8 +150,10 @@ export class BotWatches {
       'headRefOid',
       'headRefName',
       'headRepo',
+      'baseRefName',
       'isDraft',
       'mergeable',
+      'mergeStateStatus',
       'reviewDecision',
     ] as const;
     if (fields.some((field) => again[field] !== snapshot[field]))
@@ -243,6 +239,7 @@ export class BotWatches {
       reason,
     }: Pick<BotPrWatch, 'commitmentId' | 'chat' | 'pr' | 'until' | 'reason'>,
     requireCurrent?: () => void,
+    isOpening = false,
   ): Promise<BotPrWatch> {
     if (!this.polls) throw new Error('Pull requests cannot be watched here.');
     const repo = canonicalPrRepo(pr);
@@ -290,6 +287,7 @@ export class BotWatches {
         if (this.polls?.watching(pr))
           throw new Error('Another chat has Auto-fix on for this pull request, and only one may.');
       },
+      isOpening,
     );
   }
 }
