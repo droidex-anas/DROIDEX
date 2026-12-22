@@ -16,7 +16,7 @@ const failingCi = {
   isRequired: true,
 };
 
-async function watchPr(h: Harness, watchId: string) {
+async function watchPr(h: Harness, watchId: string, attemptedChecks: Record<string, string> = {}) {
   const until = Date.now() + 60_000;
   const pollerState = {
     baseline: true,
@@ -24,7 +24,7 @@ async function watchPr(h: Harness, watchId: string) {
     seenCommentIds: [],
     seenReviewIds: [],
     seenThreadIds: [],
-    attemptedChecks: {},
+    attemptedChecks,
   };
   await h.service.createWatch({
     watchId,
@@ -145,7 +145,7 @@ test('a remote change while GitHub confirms the head never reaches the writer', 
   assert.deepEqual(writerPrompts(h), []);
 });
 
-test('an unreadable GitHub at head confirmation waits for the next scheduled poll', async (t) => {
+test('an unreadable GitHub at head confirmation waits for the next scheduled poll and signals no plateau', async (t) => {
   const h = await setupWatchHarness(t);
   await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
   h.view.statusCheckRollup = [{ name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }];
@@ -159,12 +159,35 @@ test('an unreadable GitHub at head confirmation waits for the next scheduled pol
     readsAtFailure = h.readRepoCalls();
     throw new Error('HTTP 403: API rate limit exceeded');
   });
-  await watchPr(h, 'w_rate_limited');
+  // The writer already tried to fix ci at an older head.
+  await watchPr(h, 'w_rate_limited', { [JSON.stringify(['', 'ci'])]: '0000aaaa' });
 
   await h.prAutoFix.checkBotWatch(WRITER_CHAT);
 
   // An immediate re-poll would already have started its local Git read by now.
   assert.equal(confirmations, 1);
   assert.equal(h.readRepoCalls(), readsAtFailure);
+  assert.deepEqual(writerPrompts(h), []);
+  const prSignals = h.service.readRecord().inbox.filter((item) => item.source === 'pr');
+  assert.ok(!prSignals.some((item) => item.key?.includes(':plateau:')));
+});
+
+test('a head commit missing from GitHub at confirmation waits for the next scheduled poll', async (t) => {
+  const h = await setupWatchHarness(t);
+  await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  h.view.statusCheckRollup = [{ name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }];
+  h.setChecks(['ci'], [failingCi]);
+  const queued = trackQueuedIntent(h);
+  h.setOmitHeadCommit(queued);
+  let readsAtConfirmation = 0;
+  h.setOnViewPr(() => {
+    if (queued()) readsAtConfirmation = h.readRepoCalls();
+  });
+  await watchPr(h, 'w_no_head_commit');
+
+  await h.prAutoFix.checkBotWatch(WRITER_CHAT);
+
+  assert.ok(readsAtConfirmation > 0);
+  assert.equal(h.readRepoCalls(), readsAtConfirmation);
   assert.deepEqual(writerPrompts(h), []);
 });

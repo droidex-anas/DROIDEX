@@ -184,6 +184,7 @@ export async function setupWatchHarness(t: TestContext, branch = 'bot/ship') {
     author: { login: string };
   }[] = [];
   let onViewPr: (() => Promise<void> | void) | undefined;
+  let omitHeadCommit = () => false;
 
   const ghRun = async (args: string[]) => {
     if (args[0] === 'pr' && args[1] === 'view') {
@@ -202,19 +203,21 @@ export async function setupWatchHarness(t: TestContext, branch = 'bot/ship') {
               baseRefName: view.baseRefName,
               baseRef: { refUpdateRule: { requiredStatusCheckContexts: requiredContexts } },
               commits: {
-                nodes: [
-                  {
-                    commit: {
-                      oid: view.headRefOid,
-                      statusCheckRollup: {
-                        contexts: {
-                          nodes: headContexts,
-                          pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: omitHeadCommit()
+                  ? []
+                  : [
+                      {
+                        commit: {
+                          oid: view.headRefOid,
+                          statusCheckRollup: {
+                            contexts: {
+                              nodes: headContexts,
+                              pageInfo: { hasNextPage: false, endCursor: null },
+                            },
+                          },
                         },
                       },
-                    },
-                  },
-                ],
+                    ],
               },
             },
           },
@@ -374,6 +377,10 @@ export async function setupWatchHarness(t: TestContext, branch = 'bot/ship') {
     },
     setOnViewPr: (fn: (() => Promise<void> | void) | undefined) => {
       onViewPr = fn;
+    },
+    /** GraphQL head-checks replies leave out the head commit while `fn` returns true. */
+    setOmitHeadCommit: (fn: () => boolean) => {
+      omitHeadCommit = fn;
     },
     setOnReadRepo: (fn: (() => Promise<void> | void) | undefined) => {
       onReadRepo = fn;

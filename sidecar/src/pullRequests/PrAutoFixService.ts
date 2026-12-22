@@ -994,8 +994,17 @@ export class PrAutoFixService {
         await host.saveWatchState?.(reg.watchId, snapshotPollerState(state));
         if (!this.botCurrent(state, signal)) return;
       }
+      // Taken before the wake marks feedback seen.
+      const plateauRevision = computeSourceRevision(state, pr, requiredChecks);
+      const wake = await this.wakeBotChild(state, pr, requiredChecks, unresolved, signal);
+      if (!this.botCurrent(state, signal)) return;
+      if (wake) {
+        // Signal nothing from an unconfirmed head. Poll again now only when GitHub showed
+        // a new head; an unreadable GitHub waits for the normal poll delay.
+        if (wake === 'stale-head') this.botPollRequested.add(reg.chat);
+        return;
+      }
       if (plateauChecks.length > 0) {
-        const sourceRevision = computeSourceRevision(state, pr, requiredChecks);
         await this.emitBotSignal(state, {
           watchId: reg.watchId,
           commitmentId: reg.commitmentId,
@@ -1006,20 +1015,11 @@ export class PrAutoFixService {
           kind: 'plateau',
           checks: requiredChecks,
           unresolved,
-          sourceRevision,
+          sourceRevision: plateauRevision,
           failingChecks: plateauChecks,
           summary: `PR #${String(pr.number)} hit a fix plateau at ${pr.headRefOid.slice(0, 8)}: ${plateauChecks.join(', ')} still failing after an attempted fix.`,
         });
         if (!this.botCurrent(state, signal)) return;
-      }
-
-      const wake = await this.wakeBotChild(state, pr, requiredChecks, unresolved, signal);
-      if (!this.botCurrent(state, signal)) return;
-      if (wake) {
-        // Signal nothing more from an unconfirmed head. Poll again now only when GitHub showed
-        // a new head; an unreadable GitHub waits for the normal poll delay.
-        if (wake === 'stale-head') this.botPollRequested.add(reg.chat);
-        return;
       }
 
       // Strict green checks: never green on empty rollup, missing/pending required checks, or failed reads.

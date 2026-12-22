@@ -911,7 +911,8 @@ export async function readPrStatus(
  * Revalidates the live PR metadata and authoritative GraphQL head commit right before
  * handing off a fix turn. Returns the live PR snapshot metadata when still OPEN at
  * `expectedHead`, or `undefined` when GitHub shows the head moved or the PR is no longer
- * open. Throws when GitHub cannot be read, so callers never mistake an outage for a push.
+ * open. Throws when GitHub cannot be read or omits the head commit, so callers never mistake
+ * an outage for a push.
  */
 export async function confirmPrHead(
   run: GhRunner,
@@ -947,7 +948,8 @@ export async function confirmPrHead(
   );
   const pullRequest = headChecksResponseSchema.parse(JSON.parse(json)).data.repository.pullRequest;
   const headCommit = pullRequest?.commits.nodes.at(-1)?.commit;
-  if (pullRequest?.headRefOid !== pr.headRefOid || headCommit?.oid !== pr.headRefOid) {
+  if (!pullRequest || !headCommit) throw new Error(`GitHub did not return the head of ${pr.url}`);
+  if (pullRequest.headRefOid !== pr.headRefOid || headCommit.oid !== pr.headRefOid) {
     return undefined;
   }
   const { statusCheckRollup, headRepository, headRepositoryOwner, ...metadata } = raw;
