@@ -910,8 +910,8 @@ export async function readPrStatus(
 /**
  * Revalidates the live PR metadata and authoritative GraphQL head commit right before
  * handing off a fix turn. Returns the live PR snapshot metadata when still OPEN at
- * `expectedHead`, or `undefined` if the head drifted, the PR is no longer open, or
- * GitHub could not confirm the head.
+ * `expectedHead`, or `undefined` when GitHub shows the head moved or the PR is no longer
+ * open. Throws when GitHub cannot be read, so callers never mistake an outage for a push.
  */
 export async function confirmPrHead(
   run: GhRunner,
@@ -921,56 +921,50 @@ export async function confirmPrHead(
 ): Promise<PrSnapshot | undefined> {
   signal?.throwIfAborted();
   const coords = parsePrCoordinates(pr.url);
-  if (!coords) return undefined;
-  try {
-    const raw = fullReading.parse(JSON.parse(await viewPr(run, pr.url, cwd, signal)));
-    if (raw.state !== 'OPEN' || raw.number !== pr.number || raw.headRefOid !== pr.headRefOid) {
-      return undefined;
-    }
-    signal?.throwIfAborted();
-    const json = await run(
-      [
-        'api',
-        'graphql',
-        '--hostname',
-        coords.hostname,
-        '-f',
-        `query=${headChecksQuery}`,
-        '-f',
-        `owner=${coords.owner}`,
-        '-f',
-        `repo=${coords.repo}`,
-        '-F',
-        `number=${String(pr.number)}`,
-      ],
-      cwd,
-      signal,
-    );
-    const pullRequest = headChecksResponseSchema.parse(JSON.parse(json)).data.repository
-      .pullRequest;
-    const headCommit = pullRequest?.commits.nodes.at(-1)?.commit;
-    if (pullRequest?.headRefOid !== pr.headRefOid || headCommit?.oid !== pr.headRefOid) {
-      return undefined;
-    }
-    const { statusCheckRollup, headRepository, headRepositoryOwner, ...metadata } = raw;
-    const headOwner = headRepositoryOwner?.login.trim();
-    const headName = headRepository?.name.trim();
-    const headRepo =
-      headOwner && headName
-        ? `${new URL(raw.url).hostname.toLowerCase()}/${headOwner.toLowerCase()}/${headName.toLowerCase()}`
-        : undefined;
-    return {
-      ...metadata,
-      ...(headRepo ? { headRepo } : {}),
-      ...rollup(statusCheckRollup),
-      comments: [],
-      reviews: [],
-      threads: [],
-    };
-  } catch (error) {
-    if (signal?.aborted) throw error;
+  if (!coords) throw new Error(`Not a GitHub pull request URL: ${pr.url}`);
+  const raw = fullReading.parse(JSON.parse(await viewPr(run, pr.url, cwd, signal)));
+  if (raw.state !== 'OPEN' || raw.number !== pr.number || raw.headRefOid !== pr.headRefOid) {
     return undefined;
   }
+  signal?.throwIfAborted();
+  const json = await run(
+    [
+      'api',
+      'graphql',
+      '--hostname',
+      coords.hostname,
+      '-f',
+      `query=${headChecksQuery}`,
+      '-f',
+      `owner=${coords.owner}`,
+      '-f',
+      `repo=${coords.repo}`,
+      '-F',
+      `number=${String(pr.number)}`,
+    ],
+    cwd,
+    signal,
+  );
+  const pullRequest = headChecksResponseSchema.parse(JSON.parse(json)).data.repository.pullRequest;
+  const headCommit = pullRequest?.commits.nodes.at(-1)?.commit;
+  if (pullRequest?.headRefOid !== pr.headRefOid || headCommit?.oid !== pr.headRefOid) {
+    return undefined;
+  }
+  const { statusCheckRollup, headRepository, headRepositoryOwner, ...metadata } = raw;
+  const headOwner = headRepositoryOwner?.login.trim();
+  const headName = headRepository?.name.trim();
+  const headRepo =
+    headOwner && headName
+      ? `${new URL(raw.url).hostname.toLowerCase()}/${headOwner.toLowerCase()}/${headName.toLowerCase()}`
+      : undefined;
+  return {
+    ...metadata,
+    ...(headRepo ? { headRepo } : {}),
+    ...rollup(statusCheckRollup),
+    comments: [],
+    reviews: [],
+    threads: [],
+  };
 }
 
 /** Canonical `host/owner/repo` extracted from a GitHub PR URL, lowercased. */

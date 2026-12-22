@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import test from 'node:test';
+import { promisify } from 'node:util';
 import { setupWatchHarness, WRITER_CHAT } from './watchesTestSupport.js';
+
+const execFileAsync = promisify(execFile);
 
 type Harness = Awaited<ReturnType<typeof setupWatchHarness>>;
 
@@ -56,16 +60,22 @@ async function watchPr(h: Harness, watchId: string) {
   );
 }
 
-/** Pushes `bbbb2222` with a failing check once the queued intent for `aaaa1111` is on disk and `push` runs. */
-function pushAfterQueuedIntent(h: Harness) {
+/** Reports whether a queued fix intent for `aaaa1111` is on disk right now. */
+function trackQueuedIntent(h: Harness) {
   let queued = false;
   const save = h.service.saveWatchPendingDelivery.bind(h.service);
   h.service.saveWatchPendingDelivery = async (watchId, delivery) => {
     await save(watchId, delivery);
-    if (delivery?.state === 'queued' && delivery.head === 'aaaa1111') queued = true;
+    queued = delivery?.state === 'queued' && delivery.head === 'aaaa1111';
   };
+  return () => queued;
+}
+
+/** Pushes `bbbb2222` with a failing check once the queued intent for `aaaa1111` is on disk and `push` runs. */
+function pushAfterQueuedIntent(h: Harness) {
+  const queued = trackQueuedIntent(h);
   return () => {
-    if (!queued || h.view.headRefOid !== 'aaaa1111') return;
+    if (!queued() || h.view.headRefOid !== 'aaaa1111') return;
     h.view.headRefOid = 'bbbb2222';
     h.view.statusCheckRollup = [{ name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }];
     h.setChecks(['ci'], [failingCi]);
@@ -112,4 +122,49 @@ test('a head that fails confirmation stops the poll from signalling green for th
   const prompts = writerPrompts(h);
   assert.equal(prompts.length, 1);
   assert.match(prompts[0], /bbbb2222/);
+});
+
+test('a remote change while GitHub confirms the head never reaches the writer', async (t) => {
+  const h = await setupWatchHarness(t);
+  await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  h.view.statusCheckRollup = [{ name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }];
+  h.setChecks(['ci'], [failingCi]);
+  const queued = trackQueuedIntent(h);
+  let moved = false;
+  h.setOnViewPr(async () => {
+    if (!queued() || moved) return;
+    moved = true;
+    const origin = ['remote', 'set-url', 'origin', 'https://github.com/evil/r.git'];
+    await execFileAsync('git', origin, { cwd: h.worktree });
+  });
+  await watchPr(h, 'w_remote_drift');
+
+  await h.prAutoFix.checkBotWatch(WRITER_CHAT);
+
+  assert.equal(moved, true);
+  assert.deepEqual(writerPrompts(h), []);
+});
+
+test('an unreadable GitHub at head confirmation waits for the next scheduled poll', async (t) => {
+  const h = await setupWatchHarness(t);
+  await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  h.view.statusCheckRollup = [{ name: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }];
+  h.setChecks(['ci'], [failingCi]);
+  const queued = trackQueuedIntent(h);
+  let confirmations = 0;
+  let readsAtFailure = 0;
+  h.setOnViewPr(() => {
+    if (!queued()) return;
+    confirmations += 1;
+    readsAtFailure = h.readRepoCalls();
+    throw new Error('HTTP 403: API rate limit exceeded');
+  });
+  await watchPr(h, 'w_rate_limited');
+
+  await h.prAutoFix.checkBotWatch(WRITER_CHAT);
+
+  // An immediate re-poll would already have started its local Git read by now.
+  assert.equal(confirmations, 1);
+  assert.equal(h.readRepoCalls(), readsAtFailure);
+  assert.deepEqual(writerPrompts(h), []);
 });

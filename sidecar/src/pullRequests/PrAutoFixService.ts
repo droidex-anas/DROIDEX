@@ -81,8 +81,15 @@ export interface BotPrFeedbackBatch {
   consumed: BotPrWatchPollerState;
 }
 
-/** `stale-head`: GitHub no longer confirms the batch's head, so nothing was sent and the poll is stale. */
-export type BotPrFixReceipt = AutomationDeliveryReceipt | { status: 'stale-head' };
+/**
+ * Nothing was sent because the batch's head is not confirmed. `stale-head`: GitHub shows the
+ * head moved or the PR closed. `head-unverified`: GitHub could not be read.
+ */
+export type BotPrHeadMiss = 'stale-head' | 'head-unverified';
+export type BotPrFixReceipt =
+  | AutomationDeliveryReceipt
+  | { status: 'stale-head' }
+  | { status: 'head-unverified' };
 
 export interface BotPrHost {
   verifyBinding: (watch: BotPrWatchRegistration, snapshot?: PrSnapshot) => Promise<boolean>;
@@ -1008,9 +1015,10 @@ export class PrAutoFixService {
 
       const wake = await this.wakeBotChild(state, pr, requiredChecks, unresolved, signal);
       if (!this.botCurrent(state, signal)) return;
-      if (wake === 'stale-head') {
-        // This snapshot's head is superseded: signal nothing more from it and poll again now.
-        this.botPollRequested.add(reg.chat);
+      if (wake) {
+        // Signal nothing more from an unconfirmed head. Poll again now only when GitHub showed
+        // a new head; an unreadable GitHub waits for the normal poll delay.
+        if (wake === 'stale-head') this.botPollRequested.add(reg.chat);
         return;
       }
 
@@ -1105,7 +1113,7 @@ export class PrAutoFixService {
     requiredChecks: RequiredChecksEvaluation,
     unresolved: number,
     signal: AbortSignal,
-  ): Promise<'stale-head' | undefined> {
+  ): Promise<BotPrHeadMiss | undefined> {
     const host = this.botHost;
     if (!host) return;
     if (state.deferredFeedback) {
@@ -1186,9 +1194,9 @@ export class PrAutoFixService {
         error: error instanceof Error ? error.message : 'Could not deliver the PR fix prompt.',
       };
     }
-    if (receipt.status === 'stale-head') {
+    if (receipt.status === 'stale-head' || receipt.status === 'head-unverified') {
       this.activeWakes.delete(pr.url);
-      return 'stale-head';
+      return receipt.status;
     }
     if (receipt.status === 'busy' || receipt.status === 'cancelled') {
       this.activeWakes.delete(pr.url);

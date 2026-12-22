@@ -4,6 +4,7 @@ import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import type {
   BotPrFeedbackBatch,
   BotPrFixReceipt,
+  BotPrHeadMiss,
   BotPrHost,
   BotPrSignal,
   BotPrWatchPollerState,
@@ -647,23 +648,30 @@ export class BotWatches {
   }
 
   /**
-   * The last check before handover. Local checks run first, so GitHub's word that the
-   * PR is still OPEN at `feedback.head` is the final wait; nothing after it awaits.
+   * The last check before handover. Local Git checks bracket GitHub's head confirmation:
+   * GitHub catches a push during the first local read, and the second local read catches
+   * a remote change while GitHub answers. Only synchronous checks run after it.
    */
   private async headCheck(
     reg: BotPrWatchRegistration,
     feedback: BotPrFeedbackBatch,
     current: () => boolean,
-  ): Promise<'current' | 'stale-head' | 'cancelled'> {
+  ): Promise<'current' | BotPrHeadMiss | 'cancelled'> {
     if (!current() || !(await this.verifyBinding(reg))) return 'cancelled';
     if (this.prAutoFix) {
-      const confirmed = await this.prAutoFix.confirmPrHead(reg.repoCwd, {
-        url: reg.prUrl,
-        number: reg.prNumber,
-        headRefOid: feedback.head,
-      });
+      let confirmed: PrSnapshot | undefined;
+      try {
+        confirmed = await this.prAutoFix.confirmPrHead(reg.repoCwd, {
+          url: reg.prUrl,
+          number: reg.prNumber,
+          headRefOid: feedback.head,
+        });
+      } catch (error) {
+        console.error('Bot could not confirm the PR head before handover', error);
+        return current() ? 'head-unverified' : 'cancelled';
+      }
       if (!confirmed) return 'stale-head';
-      if (!this.snapshotMatches(reg, confirmed)) return 'cancelled';
+      if (!current() || !(await this.verifyBinding(reg, confirmed))) return 'cancelled';
     }
     const allowed = current() && this.syncDispatchAllowed(this.service.readRecord(), reg);
     return allowed ? 'current' : 'cancelled';
@@ -775,7 +783,7 @@ export class BotWatches {
     } catch (error) {
       console.error('Bot could not update PR watch pending delivery state', error);
     }
-    return head === 'stale-head' ? { status: 'stale-head' } : receipt;
+    return head === 'stale-head' || head === 'head-unverified' ? { status: head } : receipt;
   }
 
   private hasResumablePausedDelivery(bot: BotRecord): boolean {

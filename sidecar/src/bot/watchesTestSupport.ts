@@ -287,8 +287,10 @@ export async function setupWatchHarness(t: TestContext, branch = 'bot/ship') {
     deliverSettle: () => deliverSettleFn?.() ?? Promise.resolve(),
   });
   let onReadRepo: (() => Promise<void> | void) | undefined;
+  let readRepoCalls = 0;
   const runtime = new BotRuntime(service, f.host, undefined, undefined, prAutoFix, {
     readRepo: async (cwd, root) => {
+      readRepoCalls += 1;
       const read = await readControlledWorktreeRepo(cwd, root);
       await onReadRepo?.();
       return read;
@@ -376,6 +378,8 @@ export async function setupWatchHarness(t: TestContext, branch = 'bot/ship') {
     setOnReadRepo: (fn: (() => Promise<void> | void) | undefined) => {
       onReadRepo = fn;
     },
+    /** Local Git binding reads started so far; every poll and handover starts one. */
+    readRepoCalls: () => readRepoCalls,
     setOnLimitsRead: (fn: (() => Promise<void> | void) | undefined) => {
       onLimitsRead = fn;
     },
