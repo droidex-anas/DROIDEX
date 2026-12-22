@@ -59,6 +59,7 @@ export default function RightPanel() {
   const githubSetup = useGithubSetup(isGitHub, git.env?.repoRoot ?? cwd);
   const pr = usePullRequest(cwd, git.env?.branch ?? null, {
     enabled: isGitHub && githubSetup.isReady,
+    appSessionId: activeSession?.appSessionId,
   });
 
   const visibleTarget = visibleSessionTarget(
