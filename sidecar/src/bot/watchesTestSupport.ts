@@ -339,10 +339,12 @@ export async function setupWatchHarness(
     },
   });
   holder.runtime = runtime;
+  /** Every run on this store, so none still writes once its folder is removed. */
+  const runs = [{ runtime, service }];
   t.after(async () => {
-    runtime.stop();
+    for (const run of runs) run.runtime.stop();
     await prWatch.close();
-    await service.idle();
+    for (const run of runs) await run.service.idle();
     await rm(dir, { recursive: true, force: true });
   });
   await runtime.start();
@@ -410,6 +412,7 @@ export async function setupWatchHarness(
   const served = runtime.serve(homeId, 'home');
   return {
     dir,
+    runs,
     repo,
     worktree,
     readerWorktree,
