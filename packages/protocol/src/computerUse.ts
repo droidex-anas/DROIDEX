@@ -61,7 +61,7 @@ export interface ComputerUsePictureEvent {
     width: number;
     height: number;
     /** Where the agent last acted, as a share of the window's width and height. */
-    cursor: { x: number; y: number } | null;
+    cursor: { x: number; y: number; look: AgentCursorLook } | null;
   } | null;
   /** macOS does not let DROIDEX picture other apps. */
   isRefused?: boolean;

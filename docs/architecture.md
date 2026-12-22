@@ -290,7 +290,7 @@ what it points at: with another window over the app, the card in the chat shows 
 instead. The cursor carries the harness's name, or the chat's
 title while another chat of that harness is working. Its looks are the
 pictures in `src/components/computer-use/cursors`, which Settings shows and the
-sidecar build copies: the user picks one, `droidex` (the browser's cursor) at
+sidecar build copies: the user picks one, `droidex` at
 first, and chats that work at the same time each take the next. The session ends
 after five idle minutes or with the chat.
 
@@ -310,6 +310,11 @@ done. A screen that is put away streams and asks for nothing.
   the element's place at that moment. The screenshots the agent itself takes of an app
   stay in their step's row until the reader opens it.
 - Codex's own computer use sends pictures in the transcript, which its card shows.
+- `AgentCursor` draws the cursor over a page and over an app's picture, with the
+  look, name and motion it has on the desktop. The sidecar sends the look with each
+  browser request. The main process says where the cursor goes and what it presses
+  or fills, and holds the agent's input until the cursor has arrived, but only
+  while the page is in the pane or on a screen.
 - `agentName` in the protocol names every agent cursor, in the pane, on a screen
   and on the desktop.
 

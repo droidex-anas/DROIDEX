@@ -153,6 +153,7 @@ function createDesktopApi({ invoke, on }) {
     onNativeBrowserLoadFailed: (handler) => on('native-browser-load-failed', handler),
     onNativeBrowserWorking: (handler) => on('native-browser-working', handler),
     onNativeBrowserAgentPoint: (handler) => on('native-browser-agent-point', handler),
+    onNativeBrowserAgentTouch: (handler) => on('native-browser-agent-touch', handler),
     onNativeBrowserAgentPress: (handler) => on('native-browser-agent-press', handler),
     onNativeBrowserFrame: (handler) => on('native-browser-frame', handler),
     onNativeBrowserClosed: (handler) => on('native-browser-closed', handler),

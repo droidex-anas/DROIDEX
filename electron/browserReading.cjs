@@ -159,7 +159,8 @@ function createBrowserReading({ runWithWebContentsDebugger, savedSecretsFor, red
       const { quad, local, document, sessionId } = await visibleQuad(dbg, entry, ref, before);
       // The point in the ref's own frame stays unrounded, so mapped out of its
       // frame for the cover check it lands on the point that is clicked.
-      return { ...centrePixelOf(quad), local: centreOf(local), document, sessionId };
+      const point = centrePixelOf(quad);
+      return { ...point, box: boundsOf(quad), local: centreOf(local), document, sessionId };
     });
   }
 

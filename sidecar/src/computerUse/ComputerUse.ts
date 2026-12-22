@@ -311,6 +311,11 @@ export class ComputerUse {
     }
   }
 
+  /** How a chat's agent's cursor looks, over the user's apps and on a web page. */
+  cursorLook(chat: string): AgentCursorLook {
+    return this.desktop.cursorLook(chat);
+  }
+
   /** The app a chat's agent is in, as it looks now, for the user to watch. */
   async picture(
     chat: string,

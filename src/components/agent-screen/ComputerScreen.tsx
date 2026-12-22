@@ -5,7 +5,6 @@ import { bridge } from '../../lib/bridge';
 import { requestComputerUsePicture } from '../../lib/commands';
 import { imageSrc } from '../../lib/localImage';
 import { AgentCursor } from '../AgentCursor';
-import design from '../browser/browserAgentCursorDesign.json';
 import { ImageLightbox } from '../media/ImageLightbox';
 import { useStoreDispatch } from '../../hooks/useStore';
 import { Button } from '../ui/Button';
@@ -105,21 +104,15 @@ export function ComputerScreen({
             className="h-full w-full select-none object-contain"
           />
           {picture?.cursor && (
-            // As large as the picture, so a share of itself is a share of the app's window.
             <span
               aria-hidden
-              className="agent-cursor pointer-events-none absolute inset-0"
-              style={
-                {
-                  transform: `translate(${String(picture.cursor.x * 100)}%, ${String(picture.cursor.y * 100)}%)`,
-                  '--glide': '220ms',
-                } as CSSProperties
-              }
+              className="agent-cursor-layer pointer-events-none absolute inset-0 overflow-hidden"
             >
               <AgentCursor
-                size={design.size.min}
-                working={working}
-                agent={{ name: latest?.agent ?? 'Agent' }}
+                x={`${String(picture.cursor.x * 100)}cqw`}
+                y={`${String(picture.cursor.y * 100)}cqh`}
+                look={picture.cursor.look}
+                name={latest?.agent ?? 'Agent'}
               />
             </span>
           )}

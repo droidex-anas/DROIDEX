@@ -1,6 +1,7 @@
 import { desktopApi, isDesktop, isRemoteClient } from './desktop';
 import type { NativeBrowserChord } from './shortcuts';
 import type {
+  AgentCursorLook,
   BrowserBox,
   BrowserViewportMode,
   DesignAnchor,
@@ -73,11 +74,22 @@ export type NativeBrowserKeyPress = Required<
   Pick<KeyboardEventInit, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'repeat'>
 >;
 
-/** Where an agent's pointer action lands, in the page's own CSS pixels. */
+/** Where an agent's cursor goes, in the page's own CSS pixels. */
 export interface NativeBrowserAgentPoint {
+  browserSessionId: string;
+  look?: AgentCursorLook;
+  x: number;
+  y: number;
+}
+
+/** What the agent's cursor does once it is there: a press, or a field filled. */
+export interface NativeBrowserAgentTouch {
   browserSessionId: string;
   x: number;
   y: number;
+  /** The element it acts on, unless the agent gave a bare point. */
+  box?: BrowserBox;
+  isPress: boolean;
 }
 
 /** An agent's mouse press on a page is about to go out, or is done. */
@@ -215,6 +227,12 @@ export function onNativeBrowserAgentPoint(
   handler: (event: NativeBrowserAgentPoint) => void,
 ): () => void {
   return window.droidex?.onNativeBrowserAgentPoint(handler) ?? (() => undefined);
+}
+
+export function onNativeBrowserAgentTouch(
+  handler: (event: NativeBrowserAgentTouch) => void,
+): () => void {
+  return window.droidex?.onNativeBrowserAgentTouch(handler) ?? (() => undefined);
 }
 
 export function onNativeBrowserAgentPress(

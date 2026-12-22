@@ -8,6 +8,8 @@ const { callPageScript } = require('./browserPageScript.cjs');
 const { useDevice } = require('./browserDevice.cjs');
 
 const VIEWPORT_WAIT_MS = 2_000;
+// The longest the agent's cursor takes to a target (cursorTravel in the renderer).
+const CURSOR_TRAVEL_MS = 320;
 
 function createNativeBrowserPage({
   appName,
@@ -18,6 +20,7 @@ function createNativeBrowserPage({
   devTools,
   runWithWebContentsDebugger,
   sendToRenderer,
+  isWatched,
   findEntryForContents,
   nativeImage,
   clipboard,
@@ -40,8 +43,15 @@ function createNativeBrowserPage({
     unthrottled,
     redactUrl: redactBrowserPageUrl,
     clipboard,
-    onPoint: ({ browserSessionId }, { x, y }) =>
-      sendToRenderer('native-browser-agent-point', { browserSessionId, x, y }),
+    // Input waits for the cursor only while someone can see it. Says if it did.
+    onPoint: async ({ browserSessionId, shown }, look, { x, y }) => {
+      sendToRenderer('native-browser-agent-point', { browserSessionId, look, x, y });
+      const isSeen = shown || isWatched(browserSessionId);
+      if (isSeen) await new Promise((resolve) => setTimeout(resolve, CURSOR_TRAVEL_MS));
+      return isSeen;
+    },
+    onTouch: ({ browserSessionId }, touch) =>
+      sendToRenderer('native-browser-agent-touch', { browserSessionId, ...touch }),
     onPress: ({ browserSessionId }, { pressedAt, done }) =>
       sendToRenderer('native-browser-agent-press', { browserSessionId, pressedAt, done }),
   });
