@@ -1,6 +1,7 @@
 import { Check } from '@droidex/icons';
 import { useEffect, useState } from 'react';
 import type { MacPermission } from '../../lib/desktopContract';
+import { relaunchApp } from '../../lib/onboarding';
 import { AppLevels } from './AppLevels';
 import { SettingRow } from '../settingsKit';
 import { Badge } from '../ui/Badge';
@@ -115,14 +116,21 @@ function MacPermissions() {
                 </Badge>
               )}
               {status?.[name] === false && (
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    allow(name);
-                  }}
-                >
-                  Allow
-                </Button>
+                <div className="flex gap-2">
+                  {name === 'screenRecording' && (
+                    <Button variant="ghost" size="sm" onClick={() => void relaunchApp()}>
+                      Restart DROIDEX
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      allow(name);
+                    }}
+                  >
+                    Allow
+                  </Button>
+                </div>
               )}
             </SettingRow>
           ))}

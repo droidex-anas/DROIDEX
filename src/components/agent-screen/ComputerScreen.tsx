@@ -78,7 +78,7 @@ export function ComputerScreen({
           </Button>
         }
       >
-        Allow Screen Recording to watch the app here.
+        To watch the app here, allow Screen Recording, then restart DROIDEX.
       </ScreenNotice>
     );
   if (!src)
