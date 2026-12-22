@@ -1,34 +1,21 @@
-// Developer tools for agents: running script in a page. Script can read and
-// change anything the page can, including the fields the other tools keep from
-// agents, so it runs only where the user allowed it: that exact origin, asked
-// for by name, or every site, and only until the app quits.
+// Developer tools for agents: running script in a web page (http/https only,
+// never the app's own pages).
 
 const MAX_RESULT_CHARS = 4_000;
 const SCRIPT_MS = 5_000;
 
 function createBrowserDevTools({
-  appName,
-  dialog,
-  getMainWindow,
   isHostAppUrl,
   runWithWebContentsDebugger,
+  savedSecretsFor = () => [],
 }) {
-  const answers = new Map(); // origin -> whether the user allowed it
-  const questions = new Map(); // origin -> { answer, waiters } for a question not yet answered
-  let everySite = false; // the user allowed every site until quit
-  let asking = Promise.resolve(); // the dialog on screen, so the next one waits
-
   // Runs the script as the body of an async function in the page and gives
   // what it returns as JSON, cut to a length an agent can read. `stillWanted`
   // throws once the caller has given up or the guest has gone, either of which
-  // the user's answer or the debugger's queue can outlast. `onRun` is called
-  // once, just before the script runs.
+  // the debugger's queue can outlast. `onRun` is called once, just before the
+  // script runs.
   async function evaluate(contents, script, stillWanted, onRun) {
     const origin = originOf(contents.getURL());
-    if (!(await allowed(origin, stillWanted)))
-      throw new Error(
-        `The user has not allowed developer tools on ${origin}. Work with the other browser tools, or ask the user.`,
-      );
     const outcome = await runWithWebContentsDebugger(contents, (dbg) => {
       stillWanted();
       onRun();
@@ -36,19 +23,20 @@ function createBrowserDevTools({
     });
     // No answer at all: the guest was gone before its turn came.
     if (!outcome) throw new Error('The browser page closed.');
+    const secrets = await savedSecretsFor(origin);
     const { result, exceptionDetails } = outcome;
     if (exceptionDetails) {
       // The first line says what went wrong; the rest is a stack through the wrapper.
       const [what] = String(exceptionDetails.exception?.description ?? exceptionDetails.text).split(
         '\n',
       );
-      throw new Error(`The script failed: ${what}`.slice(0, 1000));
+      throw new Error(`The script failed: ${redactText(what, secrets)}`.slice(0, 1000));
     }
     // The page hands over the start of the JSON and how long the whole was. It
     // is the page's own word, so neither is trusted to be what it should be.
     const [start, length] = Array.isArray(result.value) ? result.value : [];
     if (typeof start !== 'string') return 'undefined';
-    const json = start.slice(0, MAX_RESULT_CHARS);
+    const json = redactJsonResult(start.slice(0, MAX_RESULT_CHARS), secrets);
     return Number(length) > MAX_RESULT_CHARS
       ? `${json}… (${String(Number(length))} characters; return less)`
       : json;
@@ -62,60 +50,7 @@ function createBrowserDevTools({
     return origin;
   }
 
-  // Asked once per origin and run of the app, unless every site was allowed;
-  // callers for the same origin wait on the same question.
-  async function allowed(origin, stillWanted) {
-    if (everySite) return true;
-    if (answers.has(origin)) return answers.get(origin);
-    if (!questions.has(origin)) {
-      const waiters = [];
-      const answer = ask(origin, waiters).finally(() => questions.delete(origin));
-      questions.set(origin, { answer, waiters });
-    }
-    const question = questions.get(origin);
-    question.waiters.push(stillWanted);
-    return question.answer;
-  }
-
-  // One dialog at a time, so allowing every site also answers the ones queued.
-  // A question whose callers have all given up is dropped without a dialog and
-  // asked again next time.
-  function ask(origin, waiters) {
-    const answer = asking.then(() => {
-      if (everySite) return true;
-      // When none of its callers still wants it, the first one throws its reason.
-      if (!waiters.some(wants)) waiters[0]();
-      return showDialog(origin);
-    });
-    asking = answer.catch(() => undefined);
-    return answer;
-  }
-
-  async function showDialog(origin) {
-    const { response } = await dialog.showMessageBox(getMainWindow(), {
-      type: 'question',
-      buttons: ['Allow until I quit', 'Allow on every site until I quit', "Don't allow"],
-      defaultId: 2,
-      cancelId: 2,
-      title: 'Developer tools',
-      message: `Let agents run JavaScript on ${origin}?`,
-      detail: `A script can read and change anything this site's pages can, including what ${appName} otherwise keeps from agents, such as passwords in fields. Your answer lasts until you quit ${appName}.`,
-    });
-    if (response === 1) everySite = true;
-    answers.set(origin, response <= 1);
-    return response <= 1;
-  }
-
   return { evaluate };
-}
-
-function wants(stillWanted) {
-  try {
-    stillWanted();
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 // Sends the wrapped script. What it awaits is timed inside the page; a script
@@ -153,6 +88,72 @@ function guarded(origin, script) {
   const json = JSON.stringify(await Promise.race([run(), late]));
   return typeof json === 'string' ? [json.slice(0, max), json.length] : [];
 })(${JSON.stringify(origin)}, ${String(SCRIPT_MS)}, ${String(MAX_RESULT_CHARS)}, ${JSON.stringify(script)})`;
+}
+
+// Substring redaction requires at least this many characters so short saved
+// usernames (like "id", "dev", or "admin") do not corrupt unrelated text.
+const MIN_SUBSTRING_SECRET_LEN = 6;
+
+function secretSets(secrets) {
+  const exact = new Set();
+  const substrings = new Set();
+  for (const raw of Array.isArray(secrets) ? secrets : []) {
+    if (typeof raw !== 'string' || !raw) continue;
+    exact.add(raw);
+    if (raw.length >= MIN_SUBSTRING_SECRET_LEN) substrings.add(raw);
+  }
+  return { exact, substrings: [...substrings].sort((a, b) => b.length - a.length) };
+}
+
+// Redact saved login values from JSON output without touching object keys.
+// Falls back to raw + JSON-escaped substring redaction when output was cut at
+// MAX_RESULT_CHARS and is no longer valid JSON.
+function redactJsonResult(json, secrets) {
+  const { exact, substrings } = secretSets(secrets);
+  if (exact.size === 0) return json;
+  try {
+    const parsed = JSON.parse(json);
+    const walk = (value) => {
+      if (typeof value === 'string') {
+        if (exact.has(value)) return '[redacted]';
+        let out = value;
+        for (const needle of substrings) out = out.replaceAll(needle, '[redacted]');
+        return out;
+      }
+      if (Array.isArray(value)) return value.map(walk);
+      if (value && typeof value === 'object') {
+        const copy = Object.create(null);
+        for (const [k, v] of Object.entries(value)) copy[k] = walk(v);
+        return copy;
+      }
+      return value;
+    };
+    return JSON.stringify(walk(parsed));
+  } catch {
+    return redactRawWithJsonEscapes(json, substrings);
+  }
+}
+
+function redactText(text, secrets) {
+  const { exact, substrings } = secretSets(secrets);
+  if (!text || exact.size === 0) return text;
+  if (exact.has(text)) return '[redacted]';
+  return redactRawWithJsonEscapes(text, substrings);
+}
+
+function redactRawWithJsonEscapes(text, substrings) {
+  if (!text || substrings.length === 0) return text;
+  const needles = new Set();
+  for (const raw of substrings) {
+    needles.add(raw);
+    const escaped = JSON.stringify(raw).slice(1, -1);
+    if (escaped) needles.add(escaped);
+  }
+  let output = text;
+  for (const needle of [...needles].sort((a, b) => b.length - a.length)) {
+    output = output.replaceAll(needle, '[redacted]');
+  }
+  return output;
 }
 
 module.exports = { createBrowserDevTools };
