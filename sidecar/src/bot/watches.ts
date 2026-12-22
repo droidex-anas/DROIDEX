@@ -26,7 +26,8 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { readControlledWorktreeRepo } from './childAllowList.js';
-import { checkChildWorkspace, requireChildDispatch } from './childLaunch.js';
+import { checkChildWorkspace } from './childLaunch.js';
+import { requireChildDispatch } from './childScope.js';
 
 const COALESCE_MS = 500;
 const CLOSED_COMMITMENTS = new Set(['verified', 'failed', 'cancelled']);

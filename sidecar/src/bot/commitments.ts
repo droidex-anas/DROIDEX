@@ -10,7 +10,7 @@ import {
   type BotOutput,
   type BotRecord,
 } from './botStore.js';
-import { childRole } from './childLaunch.js';
+import { childRole } from './childScope.js';
 import { expireGrants, refreshBlockers, voidApprovals } from './decisions.js';
 import { addEvent } from './timeline.js';
 

@@ -24,7 +24,7 @@ import {
   type BotPrWatch,
   type BotRecord,
 } from './botStore.js';
-import { childRole } from './childLaunch.js';
+import { childRole } from './childScope.js';
 import { awaitedDelivery, awaitsAnswer } from './childMessages.js';
 import { asked, awaitsUser } from './decisions.js';
 import { readWorkspaceFile, reservedWorktree } from './workspaceFiles.js';

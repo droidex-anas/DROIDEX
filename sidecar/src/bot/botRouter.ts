@@ -30,6 +30,7 @@ import {
   type BotService,
 } from './BotService.js';
 import type { BotRecord } from './botStore.js';
+import { childRole } from './childScope.js';
 
 const MAX_CANDIDATES = 5;
 
@@ -322,10 +323,6 @@ export type BotAdmitCandidateResult =
       readonly reason: string;
       readonly resetsAt?: number;
     };
-
-export function botRoleForChildKind(kind: BotChildKind): Exclude<BotToolRole, 'home'> {
-  return kind === 'implement' ? 'writer' : 'reader';
-}
 
 export function isBotRoleEnabled(
   provider: ProviderKind,
@@ -1359,7 +1356,7 @@ export function routeWork(input: BotRouteInput): BotRouteResult {
   const pin = input.delegation.pins.find((entry) => entry.kind === input.kind);
   const ctx: RouteContext = {
     input,
-    role: botRoleForChildKind(input.kind),
+    role: childRole(input.kind),
     now: input.now ?? Date.now(),
     pin: input.requested
       ? {
@@ -1494,7 +1491,7 @@ function checkCandidatePolicy(
       reason: `${kind} work is pinned to ${pinnedLabel}.`,
     };
   }
-  const role = botRoleForChildKind(kind);
+  const role = childRole(kind);
   const roleCheck = isBotRoleEnabled(candidate.login.provider, role, record.delegation);
   if (!roleCheck.enabled) {
     return { admitted: false, blockReason: roleCheck.blockReason, reason: roleCheck.reason };

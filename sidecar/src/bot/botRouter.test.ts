@@ -12,7 +12,6 @@ import { BotService, SAMPLE_MAX_AGE_MS, loginKey } from './BotService.js';
 import {
   admitRouteCandidate,
   botHarnessRoles,
-  botRoleForChildKind,
   droidModelPool,
   effortForDepth,
   evaluateLoginQuota,
@@ -26,6 +25,7 @@ import {
   type BotRouteBlockReason,
   type BotRouteInput,
 } from './botRouter.js';
+import { childRole } from './childScope.js';
 
 const NOW = 1_000_000;
 const FRESH_AT = NOW - 5_000;
@@ -213,10 +213,10 @@ async function tempHistory(t: TestContext): Promise<string> {
 }
 
 test('default capability matrix gates unproven adapters, Droid writers and Claude writer grant', () => {
-  assert.equal(botRoleForChildKind('implement'), 'writer');
-  assert.equal(botRoleForChildKind('review'), 'reader');
-  assert.equal(botRoleForChildKind('investigate'), 'reader');
-  assert.equal(botRoleForChildKind('write'), 'reader');
+  assert.equal(childRole('implement'), 'writer');
+  assert.equal(childRole('review'), 'reader');
+  assert.equal(childRole('investigate'), 'reader');
+  assert.equal(childRole('write'), 'reader');
 
   const off = delegation({ claudeShell: false });
   assert.equal(isBotRoleEnabled('codex', 'writer', off).enabled, true);
