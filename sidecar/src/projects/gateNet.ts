@@ -389,6 +389,15 @@ function githubGate(args: string[]): PromptGate | undefined {
   }
 }
 
+/**
+ * The pull request number of a plain `gh pr merge <number>`, with a merge
+ * strategy at most. Any other flag, target or shell syntax stays a gate.
+ */
+export function pullRequestMergeTarget(command: string): string | undefined {
+  const strategy = '(?: --(?:merge|squash|rebase))?';
+  return new RegExp(`^gh pr merge${strategy} ([1-9]\\d*)${strategy}$`).exec(command.trim())?.[1];
+}
+
 function githubApi(args: string[]): PromptGate | undefined {
   const fields = ['-f', '-F', '--field', '--raw-field', '--input'];
   let endpoint: string | undefined;

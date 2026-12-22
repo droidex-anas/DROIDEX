@@ -145,7 +145,11 @@ Claude Code worker runs at full access. Actions that need review still become
 Project gates. When a worker's harness asks permission for a step no gate holds,
 DROIDEX allows it once and wakes no one; the gate check is the review. Sandbox
 access and a Codex writable root outlast the step, so they wait for the user,
-and a step asked for after Stop is cancelled. The lead answers worker
+and a step asked for after Stop is cancelled. A worker's lone
+`gh pr merge <number>` runs once without the user when `gh pr view` shows
+the pull request's base is not `main`, `master` or the repository's default
+branch, such as the Project's integration branch; a merge into one of those, or
+one whose base cannot be read, stays a gate. The lead answers worker
 questions, never permissions. A worker's composer shows its autonomy
 read-only, its plan card offers no autonomy choice, and the sidecar refuses to
 change it: at full access Codex and Droid stop asking, so gated steps would no

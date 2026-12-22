@@ -3,7 +3,12 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { classifyGatePrompt, type GateClassification, type GatePrompt } from './gateNet.js';
+import {
+  classifyGatePrompt,
+  pullRequestMergeTarget,
+  type GateClassification,
+  type GatePrompt,
+} from './gateNet.js';
 
 const context = {
   worktree: '/tmp/wt',
@@ -504,4 +509,16 @@ test('SQL string literals are not destructive statements', () => {
     `mysql -e "SELECT 'safe'; TRUNCATE TABLE jobs"`,
     `mysql -e 'SELECT "safe"; DROP TABLE jobs'`,
   ]);
+});
+
+test('only a plain merge of a numbered pull request can skip the user', () => {
+  assert.equal(pullRequestMergeTarget('gh pr merge 7 --squash'), '7');
+  for (const command of [
+    'gh pr merge 7 --admin',
+    'gh pr merge 7 --squash>notes.md',
+    'gh pr merge 7 && git push origin main',
+    'gh pr merge 7 --repo other/repo',
+    'gh pr merge',
+  ])
+    assert.equal(pullRequestMergeTarget(command), undefined, command);
 });
