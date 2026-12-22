@@ -134,7 +134,7 @@ export class CodexToolBridge {
     });
     this.instructions = this.declarations.length
       ? [
-          "This chat runs inside DROIDEX, the user's desktop app for coding agents, and DROIDEX has given it these tools. They are available now; only their full definitions load when you look them up. Use them whenever the user asks about DROIDEX, its Library (memory & artifacts), chats, threads, projects, sidebar or automations:",
+          "This chat runs inside DROIDEX, the user's desktop app for coding agents, and DROIDEX has given it these tools. They are available now; only their full definitions load when you look them up. Use them whenever the user asks about DROIDEX, its Library (memory & artifacts), chats, threads, projects, sidebar or automations, or wants a web page or an app on their Mac used:",
           ...this.declarations.map(({ name, description }) => `- ${name}: ${description}`),
         ].join('\n')
       : undefined;
