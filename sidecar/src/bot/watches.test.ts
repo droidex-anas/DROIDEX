@@ -167,7 +167,7 @@ test('news during a fix waits for its turn to end', async (t) => {
   h.setDeliverSettle(() => turn.promise);
   h.github.checks(check('ci', 'FAILURE'));
   await h.opened();
-  await h.waitFor(() => h.watch()?.fix?.taken === true);
+  await h.waitFor(() => h.watch()?.fix !== undefined && h.fixes().length === 1);
   h.github.push('bbbb2222', check('ci', 'FAILURE', 2));
   await h.prWatch.check();
   await h.waitFor(() => h.watch()?.lastHead === 'bbbb2222');
@@ -175,6 +175,22 @@ test('news during a fix waits for its turn to end', async (t) => {
   h.setDeliverSettle(undefined);
   turn.resolve();
   await h.waitFor(() => h.fixes().length === 2);
+});
+
+test('Home hears of a fix whose turn fails before its receipt is saved', async (t) => {
+  const h = await setup(t);
+  h.host.host.isWorking = () => false;
+  const { deliver } = h.host.host;
+  h.host.host.deliver = (chat, ...handover) => {
+    const receipt = deliver(chat, ...handover);
+    if (chat === WRITER_CHAT) h.runtime.childTurnEnded(chat, '', 'The model is overloaded.');
+    return receipt;
+  };
+  h.github.checks(check('ci', 'FAILURE'));
+  await h.opened();
+  await h.waitFor(() =>
+    h.host.delivered.some(({ prompt }) => prompt.includes('The model is overloaded.')),
+  );
 });
 
 test('a push while the fix is on its way keeps the old head from the writer', async (t) => {

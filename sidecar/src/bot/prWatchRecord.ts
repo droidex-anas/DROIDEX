@@ -151,27 +151,41 @@ function withdrawStatus(draft: BotRecord, { pr }: BotPrWatch, text: string | und
   return isWithdrawn;
 }
 
+export function fixActionId({ deliveryId }: Pick<BotPrFix, 'deliveryId'>): string {
+  return `${FIX_ACTION}:${deliveryId}`;
+}
+
+/** Records a fix before the writer gets it. Like a message from Bot, it is owed a report. */
+export function reservePrFix(draft: BotRecord, watch: BotPrWatch, fix: BotPrFix): void {
+  const { chat, commitmentId } = watch;
+  const { deliveryId } = fix;
+  watch.fix = fix;
+  draft.intents.push({
+    actionId: fixActionId(fix),
+    fingerprint: deliveryId,
+    state: 'queued',
+    destination: { chat, commitmentId, deliveryId },
+  });
+}
+
 /**
- * The writer has the fix. A check it was already asked to fix at an earlier
- * head is a plateau, which Home hears.
+ * What became of a hand-over. A fix that did not arrive leaves nothing. One the
+ * writer has is never sent again, and a check it was already asked to fix at an
+ * earlier head is a plateau, which Home hears.
  */
-export function takePrFix(
+export function settlePrFix(
   draft: BotRecord,
   watch: BotPrWatch,
   fix: BotPrFix,
-  state: 'delivered' | 'unknown',
+  state: 'delivered' | 'not-delivered' | 'unknown',
 ): boolean {
-  if (fix.taken) return false;
-  fix.taken = true;
-  const { chat, commitmentId } = watch;
-  const { deliveryId } = fix;
-  // Like a message from Bot, it is owed a report.
-  draft.intents.push({
-    actionId: `${FIX_ACTION}:${deliveryId}`,
-    fingerprint: deliveryId,
-    state,
-    destination: { chat, commitmentId, deliveryId },
-  });
+  const intent = draft.intents.find(({ actionId }) => actionId === fixActionId(fix));
+  if (intent?.state !== 'queued') return false;
+  if (state === 'not-delivered') {
+    draft.intents = draft.intents.filter((item) => item !== intent);
+    return false;
+  }
+  intent.state = state;
   const again = fix.checks.filter((check) => (watch.attempted[check] ?? fix.head) !== fix.head);
   for (const check of fix.checks) watch.attempted[check] = fix.head;
   watch.handled = [...new Set([...watch.handled, ...fix.keys])];

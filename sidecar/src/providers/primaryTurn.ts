@@ -5,6 +5,7 @@ import type { LiveOperationTarget, SessionContext } from '../SessionContext.js';
 import type { SessionEventFlow } from '../SessionEventFlow.js';
 import { errMsg, isUserCancellation } from '../errors.js';
 
+import { reportsTurns } from '../PrimaryTurnState.js';
 import type { LiveSession } from '../SessionLifecycle.js';
 import type { ScheduledTurnDelivery } from '../sessionAutomationDelivery.js';
 import { isReportedStreamingTranscriptError, type SessionTimeline } from '../SessionTimeline.js';
@@ -252,8 +253,7 @@ export async function runPrimaryTurn(
         // Once any turn has begun since this one, this turn's end is stale: the
         // source is that turn's, and whoever finishes last closes it.
         if (normalized.done && !liveSession.turn.isCurrentDelegated(delegatedTurn)) continue;
-        const starter = liveSession.summary.startedBy;
-        if (starter?.by === 'chat' && starter.reportBack)
+        if (reportsTurns(liveSession.summary))
           liveSession.turn.recordReportEvent(ownership, normalized);
         d.eventFlow.apply(appSessionId, appSessionId, 'primary', normalized);
         if (normalized.transcript?.kind === 'error') {

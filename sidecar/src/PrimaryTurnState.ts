@@ -35,6 +35,14 @@ type Runtime =
   | { kind: 'live'; activity: Activity }
   | { kind: 'closing'; mode: SessionCloseMode; activity: Activity };
 
+/** Whether somebody outside this chat hears how its turns end. */
+export function reportsTurns({
+  startedBy,
+  botTools,
+}: Pick<SessionSummary, 'startedBy' | 'botTools'>): boolean {
+  return botTools !== undefined || (startedBy?.by === 'chat' && startedBy.reportBack);
+}
+
 export class PrimaryTurnState {
   private runtime: Runtime = { kind: 'live', activity: { kind: 'idle' } };
   private stopRequested = false;

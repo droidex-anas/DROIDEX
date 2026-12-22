@@ -5,6 +5,7 @@ import { readCheckoutGit } from './childAllowList.js';
 import { openQuestion } from './childMessages.js';
 import { asked, decisionsOf } from './decisions.js';
 import { childState } from './views.js';
+import { reservedWorktree } from './workspaceFiles.js';
 
 // What Home learns of a child when it looks: what DROIDEX records and reads for
 // itself, beside what the child says.
@@ -12,6 +13,7 @@ import { childState } from './views.js';
 export type ChildStatusHost = Pick<BotHomeHost, 'isWorking' | 'readLatest'>;
 
 const LISTED_FILES = 40;
+const UNREADABLE = 'It could not be read. The worktree may be gone.';
 
 export function listChildren(service: BotService, host: ChildStatusHost, commitmentId: unknown) {
   return service.peek((bot) =>
@@ -92,15 +94,16 @@ function pullRequest(bot: BotRecord, chat: string) {
 }
 
 /** What Git says of the child's checkout now, whatever the child claims. */
-async function readCheckout({ workspace: { cwd, baseCommit: base } }: BotChildLaunch) {
+async function readCheckout(child: BotChildLaunch) {
+  const { cwd, baseCommit: base } = child.workspace;
+  if (reservedWorktree(child) !== 'available') return UNREADABLE;
   const run = (args: string[]) => readCheckoutGit(cwd, args);
   const [head, commits, status] = await Promise.all([
     run(['rev-parse', 'HEAD']),
     run(['rev-list', '--count', `${base}..HEAD`]),
     run(['status', '--porcelain=v1']),
   ]);
-  if (head === undefined || commits === undefined || status === undefined)
-    return 'It could not be read. The worktree may be gone.';
+  if (head === undefined || commits === undefined || status === undefined) return UNREADABLE;
   const changed = status.split('\n').filter(Boolean);
   return {
     base,

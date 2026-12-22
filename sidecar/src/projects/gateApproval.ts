@@ -288,8 +288,12 @@ export function worktreeGateContext(worktree: string): GateContext {
 // DROIDEX already watches the PR, and a second watch would hold the turn open for nothing.
 const WATCHES_CI = /\bgh\s+(?:run\s+watch\b|pr\s+checks\b[^|;&\n]*--watch\b)/;
 
+export function isCiWatch(command: string): boolean {
+  return WATCHES_CI.test(command);
+}
+
 export function watchesCi(approval: GateApproval): boolean {
-  return gatePrompts(approval).some(({ command }) => !!command && WATCHES_CI.test(command));
+  return gatePrompts(approval).some(({ command }) => !!command && isCiWatch(command));
 }
 
 export function blockedDuringAutoFix(approval: GateApproval, worktree: string): boolean {

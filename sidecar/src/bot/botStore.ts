@@ -160,7 +160,7 @@ const childLaunchSchema = z
       .strict(),
     /** The branch or pull request Home named, and what the worktree started from. */
     from: z.string().optional(),
-    base: z.object({ name: z.string(), since: z.string() }).strict(),
+    base: z.object({ name: z.string(), since: z.string().optional() }).strict(),
     title: z.string(),
     prompt: z.string(),
     /** The user stopped this child, so no other takes its role until they allow a replacement. */
@@ -243,8 +243,6 @@ const prFixSchema = z
     summary: z.string(),
     /** The failing checks in it. */
     checks: z.array(z.string()),
-    /** The writer has it, so it is never sent again. */
-    taken: z.literal(true).optional(),
   })
   .strict();
 

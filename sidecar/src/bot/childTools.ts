@@ -3,6 +3,7 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import type { ArtifactKind } from '@droidex/protocol';
 import type { BotArtifactDestination, LibraryService } from '../library/LibraryService.js';
 import { withoutOwnFolder } from '../projects/gateApproval.js';
+import { isCiWatch } from '../projects/gateApproval.js';
 import { objectValue } from '../values.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotService } from './BotService.js';
@@ -170,6 +171,10 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
       };
       // As the step itself will read, so the grant matches it.
       const command = request.command && withoutOwnFolder(request.command, child.workspace.cwd);
+      if (command && isCiWatch(command))
+        throw new Error(
+          'DROIDEX watches the pull request and brings you what fails, so do not wait for its checks.',
+        );
       // A policy edit withdraws an open gate, so asking again under the new policy is a new gate.
       const policyRevision = service.peek((bot) => bot.policyRevision);
       const { key, decisionId } = service.peek((bot) =>

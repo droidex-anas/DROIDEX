@@ -97,10 +97,14 @@ export function refreshBlockers(draft: BotRecord, now: number): void {
   }
 }
 
-/** Takes back a question of Home's own. Whether a stopped child may be replaced stays the user's to say. */
+/** Takes back a question of Home's own. Replacing a stopped child and changing the goal stay the user's to say. */
 export function closeQuestion(draft: BotRecord, decisionId: string, now: number): void {
   const decision = draft.decisions.find(({ id }) => id === decisionId);
-  if (decision?.subject.kind !== 'user-choice' || decision.replaces !== undefined)
+  if (
+    decision?.subject.kind !== 'user-choice' ||
+    decision.replaces !== undefined ||
+    decision.criteriaChange !== undefined
+  )
     throw new Error('Only a question you asked with ask_user can be closed.');
   if (!awaitsUser(decision, draft.policyRevision))
     throw new Error(`That question is already ${decision.state}.`);

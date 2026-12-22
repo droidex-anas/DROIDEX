@@ -516,7 +516,13 @@ export class BotChildLauncher {
     const { provider } = child.settings.login;
     if (this.host.exists(id)) {
       const receipt = await this.host.reconcile(id, deliveryId, provider);
-      if (receipt !== 'not-delivered') return settle(receipt);
+      if (receipt !== 'not-delivered') {
+        const settled = await settle(receipt);
+        // The turn that had the brief went with the run that started it.
+        if (receipt === 'delivered' && !this.host.isWorking(id))
+          await this.service.childStopped(id, key.actionId, 'restart');
+        return settled;
+      }
     }
     requireCurrent();
     if (id !== admittedChat) {

@@ -7,7 +7,7 @@ import { readCheckoutGit } from './childAllowList.js';
 // the newest base, and the user's own checkout may hold neither.
 
 const FETCH_MS = 20_000;
-const DEFAULT_BRANCH = 'refs/remotes/origin/HEAD';
+const ORIGIN_HEAD = 'refs/remotes/origin/HEAD';
 const MAX_COMMITS = 50;
 const MAX_FILES = 300;
 const MAX_PATCH_CHARS = 60_000;
@@ -20,8 +20,8 @@ export interface ChildBase {
   commit: string;
   /** What that commit is, in the words Home and the child read. */
   name: string;
-  /** Where the work at `commit` began. The commit itself when there is none to read. */
-  since: string;
+  /** Where the work at `commit` began: the commit itself when it holds none, absent when Git cannot say. */
+  since?: string;
 }
 
 export function namesPr(from: string): boolean {
@@ -44,7 +44,11 @@ export async function prBase(root: string, readPr: ReadPr): Promise<ChildBase> {
   return {
     commit,
     name: `pull request #${String(number)} at ${short(commit)}`,
-    since: await forkPoint(root, commit, baseRefName ? remoteRef(baseRefName) : DEFAULT_BRANCH),
+    since: await forkPoint(
+      root,
+      commit,
+      baseRefName ? remoteRef(baseRefName) : await defaultBranch(root),
+    ),
   };
 }
 
@@ -89,16 +93,16 @@ async function workBegan(
   commit: string,
   branch: string,
   children: readonly BotChildLaunch[],
-): Promise<string> {
+): Promise<string | undefined> {
   const author = children.find(
     ({ workspace }) => workspace.root === root && workspace.branch === branch,
   );
-  return author?.workspace.baseCommit ?? (await forkPoint(root, commit, DEFAULT_BRANCH));
+  return author?.workspace.baseCommit ?? (await forkPoint(root, commit, await defaultBranch(root)));
 }
 
 /** Whether the child starts from work somebody did, which there is something to read of. */
 export function startsInWork({ base, workspace }: Pick<BotChildLaunch, 'base' | 'workspace'>) {
-  return base.since !== workspace.baseCommit;
+  return base.since !== undefined && base.since !== workspace.baseCommit;
 }
 
 /** Reader tool `changes_read`: the files the work changed, or the patch of one. */
@@ -112,6 +116,10 @@ export async function readChanges(child: BotChildLaunch, path?: string): Promise
     if (text === undefined) throw new Error('That could not be read. Read the files themselves.');
     return text;
   };
+  if (since === undefined)
+    throw new Error(
+      'Git does not know which branch this work left, so its changes cannot be listed. Read the files themselves.',
+    );
   if (!startsInWork(child))
     return {
       startsAt: name,
@@ -156,7 +164,17 @@ export async function readChanges(child: BotChildLaunch, path?: string): Promise
 function fetchRefs(root: string, refspecs: string[]): Promise<string> {
   return git(
     root,
-    ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', ...refspecs],
+    [
+      'fetch',
+      '--quiet',
+      '--no-tags',
+      '--no-write-fetch-head',
+      '--no-recurse-submodules',
+      // Only what is named here, whatever else the user's own fetch updates.
+      '--refmap=',
+      'origin',
+      ...refspecs,
+    ],
     FETCH_MS,
   );
 }
@@ -169,9 +187,22 @@ function remoteRefspec(branch: string): string {
   return `+refs/heads/${branch}:${remoteRef(branch)}`;
 }
 
-/** Where `commit` left another branch, or itself when that branch is not known here. */
-function forkPoint(root: string, commit: string, other: string): Promise<string> {
-  return git(root, ['merge-base', commit, other]).catch(() => commit);
+/** Where `commit` left another branch, when Git knows of both. */
+function forkPoint(root: string, commit: string, other: string): Promise<string | undefined> {
+  return git(root, ['merge-base', commit, other]).catch(() => undefined);
+}
+
+/** Origin's default branch. A repository that was not cloned knows it only by asking. */
+async function defaultBranch(root: string): Promise<string> {
+  const known = await resolveCommit(root, ORIGIN_HEAD);
+  if (known) return ORIGIN_HEAD;
+  const answer = await git(root, ['ls-remote', '--symref', 'origin', 'HEAD'], FETCH_MS).catch(
+    () => '',
+  );
+  const branch = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(answer)?.[1];
+  if (!branch) return ORIGIN_HEAD;
+  await fetchRefs(root, [remoteRefspec(branch)]).catch(() => undefined);
+  return remoteRef(branch);
 }
 
 function isAncestor(root: string, older: string, newer: string): Promise<boolean> {

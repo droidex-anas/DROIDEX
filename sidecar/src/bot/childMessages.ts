@@ -21,10 +21,10 @@ const COALESCE_MS = 500;
 /** Names a fix for the chat's own pull request, which DROIDEX hands over by itself. */
 export const FIX_ACTION = 'pr_fix';
 
-/** Messages whose hand-over has started and whose receipt is not saved yet, by actionId. */
+/** Messages and fixes whose hand-over has started and whose receipt is not saved yet, by actionId. */
 const handingOver = new WeakMap<BotService, Set<string>>();
 
-function handoversOf(service: BotService): Set<string> {
+export function handoversOf(service: BotService): Set<string> {
   let started = handingOver.get(service);
   if (!started) handingOver.set(service, (started = new Set()));
   return started;

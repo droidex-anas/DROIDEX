@@ -127,8 +127,9 @@ function waitsOn(
       (watch) =>
         isOwn(watch) &&
         watch.state === 'active' &&
-        // Home has the word on this PR, and only a fix held for quota goes on by itself.
-        (watch.kind === 'time' || watch.told.every((kind) => kind === 'held')),
+        // Once Home has the word on a PR only a fix held for quota goes on by itself, and one with no checks has none to come.
+        (watch.kind === 'time' ||
+          (watch.lastCheckStatus !== 'empty' && watch.told.every((kind) => kind === 'held'))),
     ) ||
     bot.inbox.some((update) => isOwn(update) && update.key !== standstillKey(item)) ||
     bot.decisions.some((decision) => isOwn(decision) && awaitsUser(decision, bot.policyRevision))

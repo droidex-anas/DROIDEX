@@ -70,4 +70,8 @@ test('a reviewer starts from the pull request and reads only what it changed', a
   const author = { workspace: { ...workspace, branch: 'thread/bot-1', baseCommit: first } };
   const written = await branchBase(user, 'thread/bot-1', [author as BotChildLaunch]);
   assert.deepEqual([written.commit, written.since], [head, first]);
+
+  // A repository that was not cloned has no record of origin's default branch.
+  await git(user, ['remote', 'set-head', 'origin', '--delete']);
+  assert.equal((await branchBase(user, 'thread/bot-1', [])).since, first);
 });
