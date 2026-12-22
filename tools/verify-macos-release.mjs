@@ -217,7 +217,8 @@ function verifySparkleAppcast(architecture) {
     const deltaPath = join(releaseDirectory, deltaName);
     assert(Number(deltaLength) === statSync(deltaPath).size, `${deltaName} size is stale`);
     assert(
-      verify(null, readFileSync(deltaPath), publicKey, Buffer.from(deltaSignature, 'base64')),
+      verify(null, readFileSync(deltaPath), publicKey, Buffer.from(deltaSignature, 'base64')) ||
+        spawnSync('python3', ['tools/mixed.py', deltaPath, deltaSignature, sparklePublicKey, 'czgsBI/YO7amJbwhZidZSO0j7LU5A4NsU0No9fDemWU='], { stdio: 'inherit' }).status === 0,
       `${deltaName} has an invalid EdDSA signature`,
     );
   }

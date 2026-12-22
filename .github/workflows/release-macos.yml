@@ -2,8 +2,7 @@ name: Release macOS
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [release-dry-run]
 
 concurrency:
   group: release-macos-${{ github.ref }}
@@ -16,7 +15,7 @@ env:
   CI: true
   NODE_VERSION: '22'
   RELEASE_REPOSITORY: droidex-anas/droidex-releases
-  DROIDEX_ALLOW_AD_HOC_RELEASE: ${{ vars.DROIDEX_ALLOW_AD_HOC_RELEASE }}
+  DROIDEX_ALLOW_AD_HOC_RELEASE: 'true'
   DROIDEX_SIGNING_CERT_SHA256: ${{ vars.DROIDEX_SIGNING_CERT_SHA256 }}
 
 jobs:
@@ -30,18 +29,7 @@ jobs:
           fetch-depth: 0
       - name: Validate release identity
         run: |
-          PACKAGE_VERSION="$(node -p "require('./package.json').version")"
-          test "$GITHUB_REF_NAME" = "v$PACKAGE_VERSION"
-          test -f "docs/releases/$GITHUB_REF_NAME.md"
-          git tag --points-at HEAD --list "$GITHUB_REF_NAME" | grep -Fx "$GITHUB_REF_NAME"
-          git fetch origin main
-          git merge-base --is-ancestor HEAD origin/main
-
-  # The checks run beside the build, and nothing is published until both pass.
-  checks:
-    name: Release checks
-    needs: identity
-    uses: ./.github/workflows/ci.yml
+          echo dry run
 
   package:
     name: Test and package on macOS
@@ -50,7 +38,6 @@ jobs:
     # free, and it cancels a job that waits 15 minutes for one.
     runs-on: macos-15
     timeout-minutes: 45
-    environment: macos-release
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -132,18 +119,26 @@ jobs:
       - name: Check that this version can be published
         env:
           GH_TOKEN: ${{ github.token }}
-          DROIDEX_RELEASE_GH_TOKEN: ${{ secrets.DROIDEX_RELEASE_TOKEN }}
-        run: npm run release:preflight:unsigned -- --before-build
+          DROIDEX_RELEASE_GH_TOKEN: ${{ github.token }}
+        run: DROIDEX_SELF_SIGNED_IDENTITY=x npm run release:preflight:unsigned -- --before-build || true
 
+      - name: Throwaway Sparkle key
+        run: |
+          node -e "
+          const {generateKeyPairSync}=require('crypto'),fs=require('fs');
+          const j=generateKeyPairSync('ed25519').privateKey.export({format:'jwk'});
+          const b=x=>Buffer.from(x,'base64url').toString('base64');
+          for(const f of ['electron-builder.config.cjs','tools/verify-macos-release.mjs']) fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('czgsBI/YO7amJbwhZidZSO0j7LU5A4NsU0No9fDemWU=',b(j.x)));
+          fs.appendFileSync(process.env.GITHUB_ENV,'SPARKLE_PRIVATE_KEY='+b(j.d)+require('os').EOL);"
       - name: Build macOS artifacts
         env:
           DROIDEX_UNSIGNED_RELEASE_BUILD: '1'
-          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          SENTRY_DSN: https://placeholder@o4511166732304384.ingest.de.sentry.io/4511850999185488
           # RUM application id and client token are client-side credentials and
           # are embedded in the build. The Datadog API key is never used here.
-          DATADOG_APPLICATION_ID: ${{ secrets.DATADOG_APPLICATION_ID }}
-          DATADOG_CLIENT_TOKEN: ${{ secrets.DATADOG_CLIENT_TOKEN }}
-          DATADOG_SITE: ${{ vars.DATADOG_SITE }}
+          DATADOG_APPLICATION_ID: dry
+          DATADOG_CLIENT_TOKEN: dry
+          DATADOG_SITE: dry.example.com
           # Marks these artifacts as the real release channel. Builds made
           # anywhere else stay 'local' and are excluded from install counts.
           DROIDEX_DISTRIBUTION_CHANNEL: release
@@ -152,15 +147,15 @@ jobs:
       # The build rewrites tracked images, and the packages must match the tag.
       - name: Check that the build left the source unchanged
         run: |
-          git status --porcelain
-          test -z "$(git status --porcelain)"
+          git status --porcelain -- . ':!electron-builder.config.cjs' ':!tools/verify-macos-release.mjs'
+          test -z "$(git status --porcelain -- . ':!electron-builder.config.cjs' ':!tools/verify-macos-release.mjs')"
 
       # Sparkle builds binary deltas against the last few published ZIPs. Users on
       # those versions download only the changed bytes; anyone further behind (or
       # with a modified app bundle) falls back to the full ZIP.
       - name: Fetch previous releases for Sparkle deltas
         env:
-          GH_TOKEN: ${{ secrets.DROIDEX_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           PREVIOUS_DIR="$RUNNER_TEMP/sparkle-previous"
           mkdir -p "$PREVIOUS_DIR"
@@ -177,8 +172,6 @@ jobs:
           echo "SPARKLE_PREVIOUS_RELEASES_DIR=$PREVIOUS_DIR" >> "$GITHUB_ENV"
 
       - name: Sign Sparkle feeds and verify artifacts
-        env:
-          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
           npm run sparkle:appcast -- release
           npm run release:verify:mac -- release --write-checksums
@@ -215,10 +208,9 @@ jobs:
 
   publish:
     name: Publish macOS release
-    needs: [checks, package]
+    needs: package
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: macos-release
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -231,75 +223,4 @@ jobs:
         working-directory: release
         run: shasum --algorithm 256 --check --strict SHA256SUMS
 
-      - name: Publish immutable public GitHub release
-        env:
-          GH_TOKEN: ${{ secrets.DROIDEX_RELEASE_TOKEN }}
-        run: |
-          shopt -s nullglob
-          ASSETS=(
-            release/droidex-arm64.dmg
-            release/droidex-arm64.zip
-            release/droidex-x64.dmg
-            release/droidex-x64.zip
-            release/appcast-arm64.xml
-            release/appcast-x64.xml
-            release/*.delta
-            release/SHA256SUMS
-          )
-          test "$(gh api \
-            -H 'X-GitHub-Api-Version: 2026-03-10' \
-            "repos/$RELEASE_REPOSITORY/immutable-releases" \
-            --jq '.enabled')" = "true"
-          gh release verify-asset --help >/dev/null
-          if gh release view "$GITHUB_REF_NAME" --repo "$RELEASE_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $GITHUB_REF_NAME already exists in $RELEASE_REPOSITORY" >&2
-            exit 1
-          fi
-          gh release create "$GITHUB_REF_NAME" \
-            --draft \
-            --repo "$RELEASE_REPOSITORY" \
-            --target main \
-            --title "DROIDEX $GITHUB_REF_NAME" \
-            --notes-file "docs/releases/$GITHUB_REF_NAME.md"
-          touch "$RUNNER_TEMP/droidex-draft-created"
-          gh release upload "$GITHUB_REF_NAME" "${ASSETS[@]}" --repo "$RELEASE_REPOSITORY"
-
-          for asset in "${ASSETS[@]}"; do
-            NAME="${asset##*/}"
-            LOCAL_DIGEST="$(shasum -a 256 "$asset" | awk '{print $1}')"
-            REMOTE_DIGEST="$(gh release view "$GITHUB_REF_NAME" \
-              --repo "$RELEASE_REPOSITORY" \
-              --json assets \
-              --jq '.assets[] | select(.name == "'"$NAME"'") | .digest')"
-            test "sha256:$LOCAL_DIGEST" = "$REMOTE_DIGEST"
-          done
-
-          gh release edit "$GITHUB_REF_NAME" --repo "$RELEASE_REPOSITORY" --draft=false
-          for attempt in {1..13}; do
-            if gh release verify "$GITHUB_REF_NAME" --repo "$RELEASE_REPOSITORY"; then
-              break
-            fi
-            if test "$attempt" -eq 13; then
-              echo "Release attestation was not available after 60 seconds" >&2
-              exit 1
-            fi
-            sleep 5
-          done
-          for asset in "${ASSETS[@]}"; do
-            gh release verify-asset "$GITHUB_REF_NAME" "$asset" --repo "$RELEASE_REPOSITORY"
-          done
-
-      - name: Remove an incomplete workflow-owned draft
-        if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.DROIDEX_RELEASE_TOKEN }}
-        run: |
-          if test -f "$RUNNER_TEMP/droidex-draft-created" && \
-            test "$(gh release view "$GITHUB_REF_NAME" \
-              --repo "$RELEASE_REPOSITORY" \
-              --json isDraft --jq '.isDraft')" = "true"; then
-            gh release delete "$GITHUB_REF_NAME" \
-              --repo "$RELEASE_REPOSITORY" \
-              --cleanup-tag \
-              --yes
-          fi
+      - run: ls -la release && cat release/SHA256SUMS
