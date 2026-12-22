@@ -17,11 +17,16 @@ const appSchema = z
     level: z.enum(COMPUTER_USE_LEVELS),
   })
   .strict();
-const fileSchema = z.array(appSchema);
+const fileSchema = z
+  .object({ others: z.enum(COMPUTER_USE_LEVELS), apps: z.array(appSchema) })
+  .strict();
 
 export const computerUseCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('computerUse.list') }).strict(),
   z.object({ type: z.literal('computerUse.setLevel'), app: appSchema }).strict(),
+  z
+    .object({ type: z.literal('computerUse.setOthers'), level: z.enum(COMPUTER_USE_LEVELS) })
+    .strict(),
   z
     .object({
       type: z.literal('computerUse.picture'),
@@ -43,6 +48,21 @@ const BROWSERS: ComputerUseApp[] = [
   { bundleId: 'company.thebrowser.Browser', name: 'Arc', level: 'read' },
   { bundleId: 'com.brave.Browser', name: 'Brave Browser', level: 'read' },
 ];
+
+// These change the Mac itself, so they keep asking whatever the other apps may do.
+const SYSTEM_APPS: ComputerUseApp[] = [
+  { bundleId: 'com.apple.DiskUtility', name: 'Disk Utility', level: 'ask' },
+  { bundleId: 'com.apple.systempreferences', name: 'System Settings', level: 'ask' },
+  { bundleId: 'com.apple.Terminal', name: 'Terminal', level: 'ask' },
+];
+// The same for the parts of macOS that are no app of their own.
+const SYSTEM_PARTS = new Set([
+  'com.apple.controlcenter',
+  'com.apple.dock',
+  'com.apple.notificationcenterui',
+  'com.apple.spotlight',
+  'com.apple.systemuiserver',
+]);
 
 // The user answers these: DROIDEX's own approvals, the prompts macOS shows for
 // passwords and permissions, and the keychain that holds the secrets vault.
@@ -67,34 +87,57 @@ export function levelAllows(level: ComputerUseLevel, needed: ComputerUseLevel): 
   return COMPUTER_USE_LEVELS.indexOf(level) >= COMPUTER_USE_LEVELS.indexOf(needed);
 }
 
+interface Levels {
+  /** Every app that has no level of its own. */
+  others: ComputerUseLevel;
+  apps: Map<string, ComputerUseApp>;
+}
+
 /** The level the user gave each app. The sidecar is its one owner. */
 export class AppLevels {
-  private apps: Map<string, ComputerUseApp> | null = null;
+  private levels: Levels | null = null;
   private writes: Promise<void> = Promise.resolve();
 
   constructor(private readonly file = join(droidexUserDataDir(), 'computer-use.json')) {}
 
-  /** The apps the user set a level for, and the installed browsers. */
+  get others(): ComputerUseLevel {
+    return this.load().others;
+  }
+
+  /** The apps with a level of their own: the user's, or the one they start with. */
   list(): ComputerUseApp[] {
-    const saved = this.load();
-    const browsers = BROWSERS.filter(
-      ({ bundleId, name }) =>
-        !saved.has(bundleId.toLowerCase()) && existsSync(`/Applications/${name}.app`),
+    const { apps } = this.load();
+    const browsers = BROWSERS.filter(({ name }) => existsSync(`/Applications/${name}.app`));
+    const untouched = [...browsers, ...SYSTEM_APPS].filter(
+      ({ bundleId }) => !apps.has(bundleId.toLowerCase()),
     );
-    return [...saved.values(), ...browsers].sort((a, b) => a.name.localeCompare(b.name));
+    return [...apps.values(), ...untouched].sort((a, b) => a.name.localeCompare(b.name));
   }
 
   of(bundleId: string): ComputerUseLevel {
     const id = bundleId.toLowerCase();
-    const app = this.load().get(id) ?? BROWSERS.find((it) => it.bundleId.toLowerCase() === id);
-    return app?.level ?? 'ask';
+    const { apps, others } = this.load();
+    const app =
+      apps.get(id) ??
+      [...BROWSERS, ...SYSTEM_APPS].find(({ bundleId: known }) => known.toLowerCase() === id);
+    return app?.level ?? (SYSTEM_PARTS.has(id) ? 'ask' : others);
   }
 
   /** Applies at once; resolves when it is saved. */
   set(app: ComputerUseApp): Promise<void> {
-    const apps = this.load();
-    apps.set(app.bundleId.toLowerCase(), app);
-    const content = `${JSON.stringify([...apps.values()], null, 2)}\n`;
+    this.load().apps.set(app.bundleId.toLowerCase(), app);
+    return this.save();
+  }
+
+  /** Applies at once; resolves when it is saved. */
+  setOthers(level: ComputerUseLevel): Promise<void> {
+    this.load().others = level;
+    return this.save();
+  }
+
+  private save(): Promise<void> {
+    const { others, apps } = this.load();
+    const content = `${JSON.stringify({ others, apps: [...apps.values()] }, null, 2)}\n`;
     const write = this.writes.then(() => writeFileAtomically(this.file, content));
     this.writes = write.catch(() => undefined);
     return write;
@@ -102,9 +145,9 @@ export class AppLevels {
 
   // A file that cannot be read stops computer use rather than reopening apps
   // the user had restricted.
-  private load(): Map<string, ComputerUseApp> {
-    if (this.apps) return this.apps;
-    let saved: ComputerUseApp[] = [];
+  private load(): Levels {
+    if (this.levels) return this.levels;
+    let saved: z.infer<typeof fileSchema> = { others: 'ask', apps: [] };
     try {
       saved = fileSchema.parse(JSON.parse(readFileSync(this.file, 'utf8')));
     } catch (error) {
@@ -113,7 +156,10 @@ export class AppLevels {
           cause: error,
         });
     }
-    this.apps = new Map(saved.map((app) => [app.bundleId.toLowerCase(), app] as const));
-    return this.apps;
+    this.levels = {
+      others: saved.others,
+      apps: new Map(saved.apps.map((app) => [app.bundleId.toLowerCase(), app] as const)),
+    };
+    return this.levels;
   }
 }

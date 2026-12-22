@@ -24,12 +24,15 @@ export type ComputerUseCommand =
   | { type: 'computerUse.list' }
   | { type: 'computerUse.dismiss'; bundleId: string }
   | { type: 'computerUse.picture'; appSessionId: string; app: string }
-  | { type: 'computerUse.setLevel'; app: ComputerUseApp };
+  | { type: 'computerUse.setLevel'; app: ComputerUseApp }
+  | { type: 'computerUse.setOthers'; level: ComputerUseLevel };
 
 /** `running` are open apps with no level of their own yet. */
 export interface ComputerUseAppsEvent {
   type: 'computerUse.apps';
   apps: ComputerUseApp[];
+  /** The level of every app that is not in `apps`. */
+  others: ComputerUseLevel;
   proposed: ComputerUseProposal[];
   running: { bundleId: string; name: string }[];
 }

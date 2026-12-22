@@ -1839,6 +1839,7 @@ export class SessionManager {
       },
       'computerUse.list': () => this.emitComputerUseApps(),
       'computerUse.setLevel': (cmd) => this.computerUse?.setLevel(cmd.app),
+      'computerUse.setOthers': (cmd) => this.computerUse?.setOthers(cmd.level),
       'computerUse.dismiss': (cmd) => this.computerUse?.dismiss(cmd.bundleId),
       'needsYou.settle': (cmd) => this.sidebarSessions.needsYou.settle(cmd.itemId, cmd),
     };

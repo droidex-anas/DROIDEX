@@ -841,6 +841,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   }),
   'computerUse.apps': z.object({
     apps: z.array(computerUseAppSchema),
+    others: z.enum(COMPUTER_USE_LEVELS),
     proposed: z.array(computerUseAppSchema.extend({ agent: z.string(), reason: z.string() })),
     running: z.array(computerUseAppSchema.omit({ level: true })),
   }),
