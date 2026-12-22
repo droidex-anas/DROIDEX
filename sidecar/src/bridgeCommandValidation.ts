@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { DROID_PROFILES, NATIVE_IMPORT_PROVIDERS, githubPrUrl } from '@droidex/protocol';
 import { assertValidInteractionResponse } from './interactionResponses.js';
 import { assertValidResponseFormat } from './appPrompt.js';
+import { computerUseCommandSchema } from './computerUse/appLevels.js';
 import { assertValidMentions } from './providers/catalog.js';
 import { isSafeNativeSessionId, MAX_NATIVE_SESSION_LIST_LIMIT } from './nativeSessionImport.js';
 import { providerKind } from './providers/providerKind.js';
@@ -37,6 +38,8 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
   }
   if ('type' in command && (command.type === 'chats.organize' || command.type === 'chats.import'))
     chatsCommandSchema.parse(command);
+  if ('type' in command && String(command.type).startsWith('computerUse.'))
+    computerUseCommandSchema.parse(command);
   if ('type' in command && command.type === 'needsYou.settle') needsYouSettleSchema.parse(command);
   assertValidSteerId(command);
   assertValidInteractionResponse(command);

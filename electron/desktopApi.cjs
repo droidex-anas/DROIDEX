@@ -47,6 +47,7 @@ function createDesktopApi({ invoke, on }) {
     repoStatus: (dir) => invoke('repo-status', { dir }),
     listEditors: () => invoke('list-editors'),
     editorIcon: (editor) => invoke('editor-icon', { editor }),
+    macAppIcon: ({ bundleId, name }) => invoke('mac-app-icon', { bundleId, name }),
     openProject: (dir, editor, target) => invoke('open-project', { dir, editor, target }),
 
     gitEnvironment: (dir) => invoke('git-environment', { dir }),

@@ -16,6 +16,7 @@ import type {
   ProviderMention,
   ResponseFormat,
   ChatOrganizationChange,
+  ComputerUseApp,
   ChatOrganizationMap,
   TranscriptTurnRange,
 } from '@droidex/protocol';
@@ -562,6 +563,15 @@ export const sendDesignPrompt = (
 export const organizeChat = (appSessionId: string, change: ChatOrganizationChange) => {
   bridge.send({ type: 'chats.organize', appSessionId, change });
 };
+
+/** Asks for the apps agents may use; the answer comes as `computerUse.apps`. */
+export const listComputerUseApps = () => bridge.send({ type: 'computerUse.list' });
+
+export const setComputerUseLevel = (app: ComputerUseApp) =>
+  bridge.send({ type: 'computerUse.setLevel', app });
+
+export const dismissComputerUseProposal = (bundleId: string) =>
+  bridge.send({ type: 'computerUse.dismiss', bundleId });
 
 /**
  * Settles one Needs You item with the user's answer. Resolves once the list

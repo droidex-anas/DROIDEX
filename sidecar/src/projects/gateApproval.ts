@@ -2,6 +2,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { ProviderKind } from '@droidex/protocol';
 import { effectivePermissionToolUses } from '../automations/permissionPolicy.js';
+import { COMPUTER_USE_CONFIRMATION } from '../computerUse/computerUsePolicy.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { objectValue, stringValue, trimmedString, uniqueStrings } from '../values.js';
 import { classifyGatePrompt, type GateContext, type GateKind, type GatePrompt } from './gateNet.js';
@@ -51,6 +52,7 @@ const userOnly = new Set([
   'propose_mission',
   'start_mission_run',
   'switch_mode',
+  COMPUTER_USE_CONFIRMATION,
 ]);
 const shells = new Set(['exec', 'bash', 'execute', 'commandexecution', 'shell']);
 

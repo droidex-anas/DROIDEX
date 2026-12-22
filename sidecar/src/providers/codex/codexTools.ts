@@ -13,6 +13,7 @@ import { objectValue } from '../../values.js';
 import { canvasToolFailure } from '../../canvas/canvasMcpValidation.js';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
 import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
+import { COMPUTER_USE_MCP_SERVER_NAME } from '../../computerUse/computerUsePolicy.js';
 import { LIBRARY_MCP_SERVER_NAME, libraryToolDisplay } from '../../library/libraryMcpPolicy.js';
 import type { OpenPrompts } from './codexApprovals.js';
 import type { JsonRpcId } from './appServer.js';
@@ -64,6 +65,10 @@ const NAMESPACE_DESCRIPTIONS = new Map([
   [
     PROJECT_MCP_SERVER_NAME,
     'DROIDEX Project: plan the goal, start and steer workers, check pull requests, set wakes, and ask or tell the user.',
+  ],
+  [
+    COMPUTER_USE_MCP_SERVER_NAME,
+    "DROIDEX computer use: read, click and type in the user's Mac apps in the background.",
   ],
   [
     LIBRARY_MCP_SERVER_NAME,

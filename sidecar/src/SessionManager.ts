@@ -21,7 +21,12 @@ import type { DroidTool } from '@factory/droid-sdk/node';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isRecord, OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
+import {
+  agentName,
+  isRecord,
+  OUTSIDE_CHATS_SERVER,
+  OUTSIDE_SECRETS_SERVER,
+} from '@droidex/protocol';
 import type {
   AutomationBridgeCommand,
   CanvasCommand,
@@ -80,6 +85,7 @@ import type { SessionFileChange } from './sessionFileCache.js';
 import { SessionBrowser, type SessionBrowsers } from './SessionBrowser.js';
 import { appendSessionNotice } from './sessionNotices.js';
 import type { RequestBrowser } from './browser/desktopBrowserChannel.js';
+import { ComputerUse } from './computerUse/ComputerUse.js';
 import type { SecretsChannel } from './secrets/secretsChannel.js';
 import type { SecretToolsHost } from './secrets/secretTools.js';
 import { ChatOrganizationStore, isHidden } from './sidebar/chatOrganization.js';
@@ -170,7 +176,11 @@ import { droidCatalogItems, droidCommandItems } from './providers/catalog.js';
 import { DroidProvider } from './providers/droid/DroidProvider.js';
 import { runPrimaryTurn, type PrimaryTurnRequest } from './providers/primaryTurn.js';
 import { agentWakePrompt, AGENT_WAKE_NOTICE } from './childWaveWake.js';
-import { assertProviderUnchanged, DEFAULT_PROVIDER } from './providers/providerKind.js';
+import {
+  assertProviderUnchanged,
+  DEFAULT_PROVIDER,
+  harnessNames,
+} from './providers/providerKind.js';
 import { HarnessCliInstaller } from './providers/harnessCli.js';
 import { DroidProxyController } from './droidproxy/droidProxyController.js';
 import { LazyProvider } from './providers/lazyProvider.js';
@@ -392,6 +402,8 @@ export class SessionManager {
   readonly sessionFiles: SessionFileServing;
   private readonly sessionBrowser: SessionBrowser;
   private readonly secretTools: SecretToolsHost;
+  /** Absent where DROIDEX ships no agent-desktop, such as a sidecar with no app around it. */
+  private readonly computerUse?: ComputerUse;
   readonly chatOrganization: ChatOrganizationStore;
   private readonly windowOpen: SessionManagerOptions['windowOpen'];
   /** Opens the chats DROIDEX starts on its own; the sidecar entry feeds it events and first turns. */
@@ -1173,6 +1185,7 @@ export class SessionManager {
       // shutdown is kept for the next sidecar to take up.
       closeBrowserSession: async (appSessionId) => {
         await this.browsers.close(appSessionId);
+        await this.computerUse?.closeChat(appSessionId);
         if (!this.shutdownStarted && !this.browsers.hasSession(appSessionId))
           emit({ type: 'browser.closed', appSessionId, keepPane: true });
       },
@@ -1312,6 +1325,22 @@ export class SessionManager {
       projectFolder: (appSessionId) => this.projectFolder(appSessionId),
       emit,
     };
+    const agentDesktop = process.env.DROIDEX_AGENT_DESKTOP;
+    if (agentDesktop)
+      this.computerUse = new ComputerUse(agentDesktop, {
+        interactionsFor: (id) => this.interactions.interactionsFor({ id }),
+        agentName: (id) => {
+          const chat = this.sessionSummary(id);
+          if (!chat) return 'Agent';
+          const live = this.registry.liveSessionsSnapshot().map(({ summary }) => summary);
+          return agentName(chat, live, harnessNames[chat.provider]);
+        },
+        changed: () => {
+          this.emitComputerUseApps().catch((error: unknown) => {
+            console.error('Could not list the apps for computer use:', error);
+          });
+        },
+      });
     this.commandHandlers = this.buildCommandHandlers();
   }
 
@@ -1791,6 +1820,9 @@ export class SessionManager {
       'chats.import': (cmd) => {
         this.chatOrganization.handle(cmd);
       },
+      'computerUse.list': () => this.emitComputerUseApps(),
+      'computerUse.setLevel': (cmd) => this.computerUse?.setLevel(cmd.app),
+      'computerUse.dismiss': (cmd) => this.computerUse?.dismiss(cmd.bundleId),
       'needsYou.settle': (cmd) => this.sidebarSessions.needsYou.settle(cmd.itemId, cmd),
     };
   }
@@ -1862,6 +1894,10 @@ export class SessionManager {
       ...(requestId !== undefined ? { requestId } : {}),
       message: `This DROIDEX build does not support the "${commandType}" command. Restart the app to pick up the current sidecar.`,
     });
+  }
+
+  private async emitComputerUseApps(): Promise<void> {
+    if (this.computerUse) this.emit(await this.computerUse.apps());
   }
 
   /** A new window starts from the chats' current organization and Needs You. */
@@ -2316,6 +2352,7 @@ export class SessionManager {
     const managesChats =
       ordinary && (await this.projectsKnown()) && !this.projects?.hasSession(ref.id);
     const canvas = await this.canvasMcpServer(kind, ref);
+    const computer = await this.computerUseMcpServers(appSessionId);
     const makeSessionsServer = () =>
       createSessionsMcpServer(
         appSessionId,
@@ -2331,6 +2368,7 @@ export class SessionManager {
         ...(attended ? [createAutomationMcpServer(appSessionId)] : []),
         ...(libraryServer ? [libraryServer] : []),
         canvas,
+        ...computer,
       ];
       requireUniqueMcpNames(inAppServers.map((server) => server.name));
       return { servers: [], configs: [], inAppServers };
@@ -2339,6 +2377,7 @@ export class SessionManager {
     const servers: StartableLocalMcpResource[] = [
       browserServer,
       canvas,
+      ...computer,
       ...(libraryServer ? [libraryServer] : []),
     ];
     if (attended) {
@@ -2371,17 +2410,29 @@ export class SessionManager {
         return { servers: [], configs: [], inAppServers: [project], projectRole: role };
       return { ...(await this.startListeners([project], [])), projectRole: role };
     }
-    const canvas = await this.canvasMcpServer(kind, ref);
-    if (kind === 'codex')
-      return { servers: [], configs: [], inAppServers: [project, canvas], projectRole: role };
-    const { createBrowserMcpServer } = await import('./browser/browserMcpServer.js');
     const appSessionId = () => ref.id;
+    const canvas = await this.canvasMcpServer(kind, ref);
+    const computer = await this.computerUseMcpServers(appSessionId);
+    if (kind === 'codex')
+      return {
+        servers: [],
+        configs: [],
+        inAppServers: [project, canvas, ...computer],
+        projectRole: role,
+      };
+    const { createBrowserMcpServer } = await import('./browser/browserMcpServer.js');
     const browser = this.browserMcpServer(createBrowserMcpServer, appSessionId);
-    const servers = [project, browser, canvas];
+    const servers = [project, browser, canvas, ...computer];
     return {
       ...(await this.startListeners(servers, this.configuredMcpServers(cwd))),
       projectRole: role,
     };
+  }
+
+  private async computerUseMcpServers(appSessionId: () => string) {
+    if (!this.computerUse) return [];
+    const { createComputerUseMcpServer } = await import('./computerUse/computerUseMcpServer.js');
+    return [createComputerUseMcpServer(this.computerUse, appSessionId)];
   }
 
   private browserMcpServer(
@@ -3190,6 +3241,7 @@ export class SessionManager {
       this.compaction.clearAll();
     });
     await run(() => this.browsers.closeAll());
+    await run(() => this.computerUse?.close());
     await run(() => {
       this.timeline.flushStreaming();
     });

@@ -216,6 +216,36 @@ Extra expansion is bounded by the transcript reader's 5 MB window budget;
 an oversized span reports a history error instead of cutting the reply.
 Selected native messages retain their complete text within that budget.
 
+### Computer use
+
+Every harness gets the same tool, `computer_use` in the `droidex-computer`
+server (`sidecar/src/computerUse/`). It runs the pinned `agent-desktop` program,
+one short process per call and always without `--headed`, so the pointer and the
+focused window stay the user's. Electron passes the program's path as
+`DROIDEX_AGENT_DESKTOP`; without it no session gets the tool.
+
+`ComputerUse` owns every decision, so no harness or prompt can loosen it:
+
+- A call names its app. The sidecar resolves the name to a bundle ID among the
+  running apps and passes only that on. Refs are looked up in that app's own
+  snapshot before the user is asked, so one can never reach another app, or
+  another element than the card named.
+- `AppLevels` keeps what the user allows in each app without being asked: `ask`,
+  `read`, `click` or `full`. Browsers start at `read`, everything else at `ask`.
+  Anything above the level raises the ordinary approval card. Always allow saves
+  the level that call needed, for every chat.
+- DROIDEX's own windows, macOS's password and permission prompts, Keychain Access
+  and Passwords are refused with no card. Only the user can answer the card: not
+  a Project lead, and not an Auto-fix turn at high autonomy.
+- An agent can `propose` a level for an app. It waits in Settings > Computer use,
+  and only the user's Allow there changes anything.
+- The levels bound this tool, not a shell. A command an agent may run has the
+  macOS permissions DROIDEX has.
+
+A chat's first call starts its `agent-desktop` session, which holds its snapshots
+and draws the agent's cursor. The cursor carries the harness's name, or the chat's
+title while two chats of one harness are at work. It ends after five idle minutes or with the chat.
+
 ### Renderer computer-use preview
 
 `ComputerUsePictureInPicture` follows the focused conversation's current turn,

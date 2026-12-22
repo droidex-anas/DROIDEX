@@ -1,6 +1,7 @@
 import { Check } from '@droidex/icons';
 import { useEffect, useState } from 'react';
 import type { MacPermission } from '../../lib/desktopContract';
+import { AppLevels } from './AppLevels';
 import { SettingRow } from '../settingsKit';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -33,9 +34,10 @@ export function ComputerUseSettings() {
     <div>
       <PageHeader
         title="Computer use"
-        description="What agents need from macOS to work in your other apps."
+        description="Lets agents work in your other apps, in the background, without taking your pointer."
       />
       <MacPermissions />
+      <AppLevels />
     </div>
   );
 }

@@ -25,6 +25,15 @@ function canvasRuntimeDir() {
   return app.isPackaged ? path.join(process.resourcesPath, 'sidecar/canvas-runtime') : undefined;
 }
 
+// The program behind agents' computer use. Its cursor only starts from a file
+// with this name or the package's own.
+function agentDesktop() {
+  if (process.platform !== 'darwin') return undefined;
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'agent-desktop/agent-desktop')
+    : path.join(appRoot(), `node_modules/agent-desktop/bin/agent-desktop-darwin-${process.arch}`);
+}
+
 function sidecarCwd() {
   return app.isPackaged ? process.resourcesPath : appRoot();
 }
@@ -73,4 +82,11 @@ function readDatadogMetadata(source) {
   };
 }
 
-module.exports = { appRoot, sidecarEntry, canvasRuntimeDir, sidecarCwd, readBuildMetadata };
+module.exports = {
+  appRoot,
+  sidecarEntry,
+  canvasRuntimeDir,
+  agentDesktop,
+  sidecarCwd,
+  readBuildMetadata,
+};

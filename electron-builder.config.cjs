@@ -111,7 +111,15 @@ module.exports = {
     enableEmbeddedAsarIntegrityValidation: true,
     onlyLoadAppFromAsar: true,
   },
-  files: ['package.json', 'NOTICE', 'dist/**', 'electron/**', '!**/*.test.*', '!**/*.map'],
+  files: [
+    'package.json',
+    'LICENSE',
+    'NOTICE',
+    'dist/**',
+    'electron/**',
+    '!**/*.test.*',
+    '!**/*.map',
+  ],
   asarUnpack: [
     'node_modules/node-pty/**',
     'node_modules/@droidex/sparkle-updater/**',
@@ -144,6 +152,10 @@ module.exports = {
     {
       from: 'sidecar/canvas-runtime/${arch}/manifest.json',
       to: 'sidecar/canvas-runtime/manifest.json',
+    },
+    {
+      from: 'node_modules/agent-desktop/bin/agent-desktop-darwin-${arch}',
+      to: 'agent-desktop/agent-desktop',
     },
   ],
   npmRebuild: true,

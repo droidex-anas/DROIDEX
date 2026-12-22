@@ -1,4 +1,5 @@
 import { z } from 'zod/v3';
+import { COMPUTER_USE_LEVELS } from '../computerUse.js';
 import { isRecord } from '../record.js';
 import type { ServerEvent, ServerWireMessage } from '../events.js';
 import { NATIVE_IMPORT_PROVIDERS } from '../environment.js';
@@ -29,6 +30,12 @@ import {
   skillInfoSchema,
   usageWindowSchema,
 } from './providers.js';
+
+const computerUseAppSchema = z.object({
+  bundleId: z.string(),
+  name: z.string(),
+  level: z.enum(COMPUTER_USE_LEVELS),
+});
 
 const processSchema = z.object({
   pid: posInt,
@@ -813,6 +820,11 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'chats.organization': z.object({
     chats: z.record(z.string(), chatOrganizationSchema),
     imported: z.boolean(),
+  }),
+  'computerUse.apps': z.object({
+    apps: z.array(computerUseAppSchema),
+    proposed: z.array(computerUseAppSchema.extend({ agent: z.string(), reason: z.string() })),
+    running: z.array(computerUseAppSchema.omit({ level: true })),
   }),
   'needsYou.items': z.object({ items: z.array(needsYouItemSchema) }),
   'mcp.authRequested': z.object({ requestId: z.string() }),
