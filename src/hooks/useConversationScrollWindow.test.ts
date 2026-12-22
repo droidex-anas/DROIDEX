@@ -41,7 +41,8 @@ test('disclosure anchoring captures, holds, adjusts both directions, and release
       return connected;
     },
     getBoundingClientRect: () => ({ top }),
-  } as HTMLElement;
+    getAttribute: () => null,
+  } as unknown as HTMLElement;
   const container = {
     contains: (element: HTMLElement) => element === button,
     getBoundingClientRect: () => ({ top: 100 }),
@@ -477,4 +478,26 @@ test('the way back to the tail is offered only a full screen above it', () => {
   assert.equal(away(false, 300), false, 'a nudge up while reading the latest reply');
   assert.equal(away(false, 700), true, 'a screen above the tail');
   assert.equal(away(true, 900), false, 'output landed before the follow write');
+});
+
+test('a Show more holds the content it controls unless it closes content scrolled away', () => {
+  let contentTop = 160;
+  const content = { getBoundingClientRect: () => ({ top: contentTop }) } as HTMLElement;
+  const toggle = (expanded: string) =>
+    ({
+      getBoundingClientRect: () => ({ top: 300 }),
+      getAttribute: (name: string) => (name === 'aria-controls' ? 'preview' : expanded),
+      ownerDocument: { getElementById: () => content },
+    }) as unknown as HTMLElement;
+  const container = {
+    contains: () => true,
+    getBoundingClientRect: () => ({ top: 100 }),
+  } as unknown as HTMLElement;
+  assert.equal(captureDisclosureAnchor(container, toggle('false'), 0)?.element, content);
+  assert.equal(captureDisclosureAnchor(container, toggle('true'), 0)?.element, content);
+  // A key press holds the focused toggle.
+  assert.equal(captureDisclosureAnchor(container, toggle('false'), 0, true)?.viewportTop, 200);
+  contentTop = 40;
+  // Holds the toggle: its top 300 sits 200 below the container's 100.
+  assert.equal(captureDisclosureAnchor(container, toggle('true'), 0)?.viewportTop, 200);
 });
