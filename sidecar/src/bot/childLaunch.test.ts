@@ -14,7 +14,8 @@ import { homeToolHandlers } from './botTools.js';
 import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
 import { BotService, DROID_CORE_POOL } from './BotService.js';
 import { BotStore } from './botStore.js';
-import { BotChildLauncher, requireChildScope, type ChildStartInput } from './childLaunch.js';
+import { BotChildLauncher, type ChildStartInput } from './childLaunch.js';
+import { requireChildScope } from './childScope.js';
 
 async function fixture(t: TestContext) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'droidex-bot-child-')));

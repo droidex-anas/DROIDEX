@@ -10,7 +10,7 @@ import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import type { BotService } from './BotService.js';
 import { activeChild, type BotDecision, type BotGrant, type BotRecord } from './botStore.js';
 import { allowBotChildStep, resolveWorktreeGitBinding } from './childAllowList.js';
-import { childInScope } from './childLaunch.js';
+import { childInScope } from './childScope.js';
 import { showEvent } from './timeline.js';
 
 // Typed decisions (docs/internal/bot-architecture.md 4.4). The functions below
