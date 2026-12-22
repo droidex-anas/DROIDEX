@@ -560,13 +560,13 @@ export const FeedItemView = memo(function FeedItemView({
     case 'screen': {
       const ScreenKind = item.screen === 'browser' ? BrowserCard : ComputerCard;
       return (
-        <Suspense fallback={<div className="my-1.5 h-14" />}>
+        <LazyBoundary loading={<div className="my-1.5 h-14" />}>
           <ScreenKind
             events={item.events}
             working={!item.ended && (sessionLive ?? live)}
             ended={item.ended}
           />
-        </Suspense>
+        </LazyBoundary>
       );
     }
     case 'tools':

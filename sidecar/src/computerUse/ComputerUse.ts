@@ -202,8 +202,12 @@ export class ComputerUse {
 
   /** Settles every question that the levels answer now. */
   private settleAllowed(): void {
-    for (const [key, { bundleId, level }] of [...this.requests, ...this.cards])
-      if (this.allows(bundleId, level)) this.settle(key);
+    for (const [key, { bundleId, level }] of [...this.requests, ...this.cards]) {
+      if (!this.allows(bundleId, level)) continue;
+      this.settle(key);
+      // The level answers from here on, so taking it back leaves no Allow behind.
+      this.cards.delete(key);
+    }
     this.host.changed();
   }
 
