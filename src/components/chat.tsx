@@ -492,14 +492,13 @@ export const FeedItemView = memo(function FeedItemView({
       );
     }
     case 'status': {
-      if (item.event.modelSwitch) return <TranscriptNotice event={item.event} />;
+      if (isSettingsStatus(item.event)) return <TranscriptNotice event={item.event} />;
       const text = item.event.text ?? '';
       if (item.event.kind === 'compaction') return <CompactionDivider compactType="auto" />;
       if (compacting) return <CompactingIndicator />;
       if (isCompactionCompleteStatus(text))
         return <CompactionDivider compactType={item.event.compactType} />;
-      if (live && !isSettingsStatus(item.event))
-        return <span className="shimmer-text text-body-strong">{text}</span>;
+      if (live) return <span className="shimmer-text text-body-strong">{text}</span>;
       const notice = statusNotice(text);
       return notice ? (
         <ChatNotices notices={[notice]} />

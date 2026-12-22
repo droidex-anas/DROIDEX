@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -24,7 +24,8 @@ import {
   type AppWindow,
   type RunningApp,
 } from './agentDesktop.js';
-import { AppLevels, isUserOnlyApp, levelAllows } from './appLevels.js';
+import { AppLevels, isPartOfMacOs, isUserOnlyApp, levelAllows } from './appLevels.js';
+import { permissionsIn } from './appPermissions.js';
 import { COMPUTER_USE_CONFIRMATION, COMPUTER_USE_TOOL } from './computerUsePolicy.js';
 import { readSnapshot, type Snapshot } from './snapshotText.js';
 
@@ -250,6 +251,38 @@ export class ComputerUse {
       : `${app.name} does not allow this yet. Go on: the user is asked for each step until they allow it.`;
   }
 
+  /**
+   * Follows what the user said in a message about using an app from now on, and
+   * returns what changed, for the chat. Pass it only what the user typed.
+   */
+  async heardUser(message: string): Promise<string[]> {
+    const permissions = permissionsIn(message);
+    if (!permissions.length) return [];
+    const running = await this.desktop.listApps();
+    const changes: string[] = [];
+    for (const { names, level } of permissions) {
+      const apps = await Promise.all(names.map((name) => findApp(name, running)));
+      if (!apps.every((app) => app !== undefined)) continue;
+      for (const app of apps) {
+        if (isOffLimits(app.bundleId, running)) {
+          changes.push(`Agents can never use ${app.name}.`);
+        } else if (level === 'full' && isPartOfMacOs(app.bundleId)) {
+          changes.push(
+            `${app.name} is part of macOS, so agents still ask. You can change that in Settings > Computer use.`,
+          );
+        } else {
+          await this.setLevel({ name: app.name, bundleId: app.bundleId, level });
+          changes.push(
+            level === 'full'
+              ? `Agents can now always use ${app.name}.`
+              : `Agents now ask before they use ${app.name}.`,
+          );
+        }
+      }
+    }
+    return changes;
+  }
+
   async listForAgent(): Promise<string> {
     const apps = await this.openApps();
     return apps
@@ -320,8 +353,9 @@ export class ComputerUse {
   /** The one app a call may touch. Everything after this uses its bundle ID. */
   private async resolve(asked: string, { installed }: { installed: boolean }): Promise<Target> {
     const running = await this.desktop.listApps();
-    let app: Target | undefined = running.find((target) => isNamed(target, asked));
-    if (!app && installed) app = await installedApp(asked);
+    const app = await (installed
+      ? findApp(asked, running)
+      : running.find((target) => isNamed(target, asked)));
     if (!app)
       throw new Error(
         `${asked} is not open. Use launch with its name to open it, or apps to list open apps.`,
@@ -542,17 +576,28 @@ function isOffLimits(bundleId: string, running: RunningApp[]): boolean {
   );
 }
 
+/** An app by the name people use for it: "chrome" is Google Chrome. */
+async function findApp(asked: string, running: RunningApp[]): Promise<Target | undefined> {
+  for (const name of [asked, `Google ${asked}`, `Microsoft ${asked}`]) {
+    const app = running.find((target) => isNamed(target, name)) ?? (await installedApp(name));
+    if (app) return app;
+  }
+  return undefined;
+}
+
 // AppleScript could also answer this, but asks the user to pick an app when it
 // finds none.
 async function installedApp(name: string): Promise<Target | undefined> {
   if (name !== basename(name)) return undefined;
   for (const folder of APP_FOLDERS) {
-    const plist = join(folder, `${name}.app`, 'Contents/Info.plist');
+    const app = join(folder, `${name}.app`);
+    const plist = join(app, 'Contents/Info.plist');
     if (!existsSync(plist)) continue;
     const { stdout } = await execFileAsync('/usr/bin/plutil', [
       ...['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', plist],
     ]);
-    return { name, bundleId: stdout.trim() };
+    // The disk finds an app in any case, and knows how its name is written.
+    return { name: basename(realpathSync.native(app), '.app'), bundleId: stdout.trim() };
   }
   return undefined;
 }

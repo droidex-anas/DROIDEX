@@ -56,7 +56,7 @@ export function AppLevels() {
       <section className="mt-8">
         <SectionHeader
           title="Apps"
-          description="What agents may do in each app on their own. Anything more waits for your OK in the chat."
+          description="What agents may do in each app on their own. Anything more waits for your OK in the chat, unless you say there that they can always use the app."
           action={
             <AddApp
               apps={listing.running}

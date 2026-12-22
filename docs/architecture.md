@@ -228,7 +228,8 @@ driver attached to the page from outside would skip them.
 ### Loading the agent tools on demand
 
 A chat carries no definitions for the browser or computer use until the agent
-wants them. Claude Code, Droid, Codex and Devin each look tools up themselves.
+wants them, only a line on what each server is for (`MCP_SERVER_DESCRIPTIONS`).
+Claude Code, Droid, Codex and Devin each look tools up themselves.
 OpenCode cannot, unless it is given its script tool, whose approvals do not say
 which tool a script calls. So there each server lists one small `load_tools`
 (`sidecar/src/onDemandMcpServer.ts`); calling it swaps in the real tools, under
@@ -264,6 +265,14 @@ focused window stay the user's. Electron passes the program's path as
   answers on a card in the chat or in Settings > Computer use, and either one
   settles both. Only a lasting Allow changes the level, so an Allow once given
   elsewhere, such as by a Project, never does.
+- The user can also say it in the chat: "you can always use Safari" sets Full
+  access, "ask me before you use Safari" takes it back, and a line in the chat says
+  so. The sidecar reads the sentence itself (`appPermissions.ts`), so it works the
+  same on every harness and no agent can ask for it. The sentence must be nothing
+  but the permission and name an app that is on this Mac. A message with a line
+  break, a mention, quotation marks or 500 characters may hold text that is not the
+  user's, so it is not read, and nor is what another chat or an automation says. The parts of macOS
+  still need a card or Settings.
 - The levels bound this tool, not a shell. A command an agent may run has the
   macOS permissions DROIDEX has.
 

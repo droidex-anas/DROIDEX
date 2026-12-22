@@ -376,7 +376,7 @@ const handleProjectCommand = createProjectCommandHandler(loadProjectRuntime, (ev
   server.broadcast(event);
 });
 async function startTidySession(prompt: string, model: TidyModel): Promise<void> {
-  await manager.handle({
+  await manager.startChat({
     type: 'session.create',
     clientRef: `${TIDY_CLIENT_REF_PREFIX}${Date.now().toString(36)}`,
     title: TIDY_SESSION_TITLE,
@@ -444,7 +444,7 @@ const handleLibraryCommand = createLibraryCommandHandler({
   startImportAgentSession: async ({ sourcePaths, provider, modelId, cwd }) => {
     const clientRef = `library-import:${Date.now().toString(36)}`;
     const prompt = buildAgentImportPrompt(sourcePaths);
-    await manager.handle({
+    await manager.startChat({
       type: 'session.create',
       clientRef,
       title: 'Import memory to Library',
@@ -555,7 +555,7 @@ function loadAutomationManager(): Promise<AutomationManager> {
           emit: (event) => {
             server.broadcast(event);
           },
-          launchSession: (command) => manager.handle(command),
+          launchSession: (command) => manager.startChat(command),
           deliverMessage: (id, prompt, isCurrent) =>
             manager.lifecycle.deliverScheduled(id, prompt, isCurrent),
           closeSession: (appSessionId) => manager.handle({ type: 'session.close', appSessionId }),
