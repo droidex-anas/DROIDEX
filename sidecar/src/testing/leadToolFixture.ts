@@ -104,7 +104,7 @@ export async function project(t: TestContext, initialTasks: ProjectTask[] = []) 
       Promise.resolve({
         available: true,
         overLimit: false,
-        models: ['test'],
+        models: [{ id: 'test', displayName: 'Test', alias: 'family', isCustom: false }],
         defaultModel: 'test',
       }),
     worker: (workerId) => workers.get(workerId),

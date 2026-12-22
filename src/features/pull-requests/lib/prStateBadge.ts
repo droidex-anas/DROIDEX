@@ -13,6 +13,6 @@ import type { PrKind, PrTone } from '../../../lib/github';
 export const PR_STATE_BADGE: Record<PrKind, { tone: PrTone; icon: IconComponent }> = {
   open: { tone: 'success', icon: GitPullRequest },
   draft: { tone: 'neutral', icon: GitPullRequestDraft },
-  merged: { tone: 'accent', icon: GitPullRequestMerged },
+  merged: { tone: 'violet', icon: GitPullRequestMerged },
   closed: { tone: 'danger', icon: GitPullRequestClosed },
 };

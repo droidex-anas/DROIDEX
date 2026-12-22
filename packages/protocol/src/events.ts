@@ -1,4 +1,4 @@
-import type { PrAutoFixEvent, PrAutoFixWatch } from './pullRequests.js';
+import type { PrWatch, PrWatchEvent } from './pullRequests.js';
 import type {
   BridgeFeature,
   ChildSessionSummary,
@@ -87,7 +87,7 @@ export interface WorktreeCleanupResult {
 export type ServerEvent =
   | CanvasEvent
   | ProjectEvent
-  | PrAutoFixEvent
+  | PrWatchEvent
   | { type: 'voice.answer'; appSessionId: string; sdp: string; attempt: string }
   | { type: 'voice.state'; appSessionId: string; status: 'live' | 'closed' }
   | {
@@ -355,7 +355,7 @@ export type ServerEvent =
     }
   | { type: 'browser.error'; appSessionId?: string; message: string };
 
-export const BRIDGE_PROTOCOL_VERSION = 15 as const;
+export const BRIDGE_PROTOCOL_VERSION = 16 as const;
 
 export interface SequencedServerEvent {
   seq: number;
@@ -385,13 +385,16 @@ export interface InterruptedSessionRecord {
 }
 
 export interface BridgeRuntimeSnapshot {
-  prAutoFixWatches?: PrAutoFixWatch[];
+  prWatches?: PrWatch[];
   runtime: { mode: 'cli_auth'; droidPath: string; apiKeyConfigured: boolean };
   sessions: SessionSummary[];
   children: ChildSessionSummary[];
   processes: Record<string, AgentProcess[]>;
   persistence: PersistenceRecovery;
   interrupted: InterruptedSessionRecord[];
+  /** What still waits on the user, for a window that missed the event asking it. */
+  approvals: PermissionRequest[];
+  questions: SessionQuestion[];
 }
 
 export interface BridgeResetMessage {

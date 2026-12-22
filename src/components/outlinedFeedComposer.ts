@@ -202,21 +202,13 @@ export function createOutlinedTailSplitter(): (
       };
     }
 
-    // O(1) fast path during live streaming when cachedTailStartIndex is still exact.
-    let tailStartIndex: number;
-    const cachedCandidate = allTranscript.at(cachedTailStartIndex);
-    const beforeCandidate =
-      cachedTailStartIndex > 0 ? allTranscript.at(cachedTailStartIndex - 1) : undefined;
-    if (
-      cachedCandidate &&
-      (cachedCandidate.seq === undefined || cachedCandidate.seq >= tailStartSeq) &&
-      (!beforeCandidate ||
-        (beforeCandidate.seq !== undefined && beforeCandidate.seq < tailStartSeq))
-    ) {
-      tailStartIndex = cachedTailStartIndex;
-    } else {
-      tailStartIndex = lowerBoundBySeq(allTranscript, tailStartSeq);
-    }
+    // While the tail streams, its prompt stays where it was, so skip the search.
+    // Only the prompt itself proves that: once an older slice shifts the rows,
+    // the same position can hold a live event of an earlier turn.
+    const tailStartIndex =
+      allTranscript.at(cachedTailStartIndex)?.seq === tailStartSeq
+        ? cachedTailStartIndex
+        : lowerBoundBySeq(allTranscript, tailStartSeq);
 
     const nextLength = allTranscript.length - tailStartIndex;
     const nextFirst = allTranscript[tailStartIndex];
@@ -300,7 +292,7 @@ function sliceOptionsKey(options: GroupedFeedOptions): string {
     Boolean(options.childSessionCards),
   )}\u0000${String(Boolean(options.groupChildSessions))}\u0000${String(
     Boolean(options.foldLiveTurn),
-  )}\u0000${options.pullRequestTurn?.turnId ?? ''}\u0000${options.pullRequestTurn?.action ?? ''}`;
+  )}\u0000${JSON.stringify(options.pullRequestTurns ?? [])}`;
 }
 
 // Compose the full-session virtualized feed from:

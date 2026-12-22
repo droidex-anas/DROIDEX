@@ -25,7 +25,7 @@ const MICROTOKENS_PER_MTOK = 1_000_000n;
 const MAX_SAFE_INTEGER = BigInt(Number.MAX_SAFE_INTEGER);
 const OPENAI_SHORT_CONTEXT_LIMIT = 272_000;
 
-// Standard, global API list prices checked 2026-10-23. The exact model IDs,
+// Standard, global API list prices checked 2026-12-22. The exact model IDs,
 // rates, and effective dates come from the providers' pricing and release notes:
 // https://platform.claude.com/docs/en/about-claude/pricing
 // https://platform.claude.com/docs/en/release-notes/overview
@@ -43,9 +43,14 @@ const OFFICIAL_PRICES: readonly ModelPrice[] = [
   anthropic('claude-opus-5', '2026-07-24', 5, 25, 0.5),
   anthropic('claude-fable-5', '2026-06-30', 10, 50, 1),
   anthropic('claude-fable-5-1', '2026-09-01', 10, 50, 0.25),
+  anthropic('claude-mythos-5-1', '2026-09-01', 10, 50, 0.25),
   anthropic('claude-opus-5-5', '2026-09-23', 4, 20, 0.2),
   anthropic('claude-sonnet-5-5', '2026-09-28', 2, 10, 0.2),
   anthropic('claude-sonnet-5-5', '2026-10-07', 2, 10, 0.1),
+  anthropic('claude-fable-5-2', '2026-11-09', 8, 40, 0.2),
+  anthropic('claude-mythos-5-2', '2026-11-09', 8, 40, 0.2),
+  anthropic('claude-opus-5-6', '2026-12-21', 4, 20, 0.2),
+  anthropic('claude-sonnet-5-6', '2026-12-21', 2, 10, 0.1),
   anthropic('claude-haiku-5-5', '2026-10-07', 0.1, 0.5, 0.01, 100_000),
   openai('gpt-5.1-codex-mini', '2025-11-13', 0.25, 2, 0.025, 0, null),
   openai('gpt-5.2', '2025-12-11', 1.75, 14, 0.175, 0, null),
@@ -68,19 +73,17 @@ const OFFICIAL_PRICES: readonly ModelPrice[] = [
 ];
 
 export function latestModelPrice(model: string): Readonly<ModelPrice> | undefined {
-  const family = ['haiku', 'sonnet', 'opus'].includes(model) ? `claude-${model}` : model;
-  let latest: ModelPrice | undefined;
-  let variant: ModelPrice | undefined;
-  for (const price of OFFICIAL_PRICES) {
-    if (price.model === model && (!latest || price.effectiveFrom > latest.effectiveFrom))
-      latest = price;
-    if (
-      price.model.startsWith(`${family}-`) &&
-      (!variant || price.effectiveFrom > variant.effectiveFrom)
-    )
-      variant = price;
-  }
-  return latest ?? variant;
+  const newest = (matches: (listed: string) => boolean) =>
+    OFFICIAL_PRICES.filter((price) => matches(price.model))
+      .sort((a, b) => b.effectiveFrom - a.effectiveFrom)
+      .at(0);
+  // A Claude version released after this build ranks at its family's newest price.
+  const family = /^(?:claude-)?(haiku|sonnet|opus|fable|mythos)\b/.exec(model)?.[1];
+  return (
+    newest((listed) => listed === model) ??
+    newest((listed) => listed.startsWith(`${model}-`)) ??
+    (family ? newest((listed) => listed.startsWith(`claude-${family}-`)) : undefined)
+  );
 }
 
 export class UsagePricer {
@@ -291,7 +294,17 @@ function serviceTierMultiplier(event: UsagePricingInput): number | null {
   if (tier === 'flex' && event.model?.startsWith('gpt-')) return 0.5;
   if (tier !== 'fast' && tier !== 'priority') return null;
   if (event.model?.startsWith('gpt-') && event.tsMs >= utcDate('2026-07-30')) return 2;
-  if (['claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8'].includes(event.model ?? '')) return 2;
+  if (
+    [
+      'claude-fable-5-2',
+      'claude-mythos-5-2',
+      'claude-opus-5-6',
+      'claude-opus-5-5',
+      'claude-opus-5',
+      'claude-opus-4-8',
+    ].includes(event.model ?? '')
+  )
+    return 2;
   return null;
 }
 

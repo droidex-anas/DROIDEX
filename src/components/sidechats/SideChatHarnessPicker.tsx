@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown } from '@droidex/icons';
+import { catalogModel } from '@droidex/protocol';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import HarnessSegments from '../../features/providers/HarnessSegments';
 import {
@@ -34,7 +35,7 @@ export function SideChatHarnessPicker({
   const { provider, modelId, reasoningEffort } = settings;
   const catalog = providerModelCatalog(provider, droidModels, statuses);
   const model = modelId
-    ? catalog.find((entry) => entry.id === modelId)
+    ? catalogModel(catalog, modelId)
     : providerDefaultModel(provider, catalog, statuses);
   const label = model?.displayName ?? modelId ?? PROVIDER_LABELS[provider];
 

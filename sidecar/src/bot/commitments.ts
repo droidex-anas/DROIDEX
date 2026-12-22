@@ -8,6 +8,7 @@ import {
   type BotInboxItem,
   type BotIntent,
   type BotOutput,
+  type BotPrWatch,
   type BotRecord,
 } from './botStore.js';
 import { childRole } from './childScope.js';
@@ -118,14 +119,20 @@ export function unreleasedUserStop(
   )?.child;
 }
 
+export function endPrWatch(
+  watch: BotPrWatch,
+  reason: NonNullable<BotPrWatch['endedReason']>,
+): void {
+  watch.state = 'ended';
+  watch.endedReason = reason;
+  delete watch.fix;
+}
+
 export function endCommitmentWatches(draft: BotRecord, commitmentId: string): void {
   for (const watch of draft.watches) {
     if (watch.commitmentId !== commitmentId || watch.state !== 'active') continue;
-    watch.state = 'ended';
-    if (watch.kind === 'pr') {
-      watch.endedReason = 'commitment-settled';
-      if (watch.pendingDelivery?.state !== 'queued') delete watch.pendingDelivery;
-    }
+    if (watch.kind === 'pr') endPrWatch(watch, 'commitment-settled');
+    else watch.state = 'ended';
   }
 }
 
@@ -148,11 +155,8 @@ export function stopChild(draft: BotRecord, intent: BotIntent, now: number): voi
   expireDecisions(draft, ({ subject }) => subject.kind !== 'user-choice' && subject.chat === chat);
   expireGrants(draft, now, chat);
   for (const watch of draft.watches) {
-    if (watch.kind === 'pr' && watch.chat === chat && watch.state === 'active') {
-      watch.state = 'ended';
-      watch.endedReason = 'child-stopped';
-      delete watch.pendingDelivery;
-    }
+    if (watch.kind === 'pr' && watch.chat === chat && watch.state === 'active')
+      endPrWatch(watch, 'child-stopped');
   }
   addEvent(draft, { commitmentId, at: now, kind: 'status', chat, text: `Stopped ${title}.` });
   refreshBlockers(draft, now);

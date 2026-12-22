@@ -301,27 +301,17 @@ test('a long gate reads in full in the chat, and the composer stays on screen', 
   await expect(page.getByTestId('project-answered')).toHaveCount(0);
 });
 
-test("a gate on a worker's later request shows that request in full and takes the approval, panel hidden", async ({
+test("a gate carries the worker's request in full and takes the approval, panel hidden", async ({
   page,
 }) => {
   const bridge = await openProject(page);
   await page.getByRole('button', { name: 'Hide tasks' }).click();
+  // The window never got the request itself, as after a missed event.
+  const request = { requestId: 'deploy-1', detail: 'vercel --prod\n--yes' };
   const gate = { id: 'gate-1', kind: 'gate' as const, taskId: 'T2', workerId: 'W2', options: [] };
-  const waiting = [{ ...gate, requestId: 'deploy-1', text: 'deploy: vercel --prod', createdAt: 2 }];
+  const waiting = [{ ...gate, request, text: 'deploy: vercel --prod', createdAt: 2 }];
   bridge.emit({ type: 'projects.snapshot', projects: [{ ...PROJECT, waiting }] });
   const prompt = page.getByTestId('project-prompt').filter({ hasText: 'wants your approval' });
-  // Until the worker's request itself reaches the window, the gate can only be denied.
-  await expect(prompt).toContainText("This window doesn't have the worker's request");
-  await expect(prompt.getByRole('button', { name: /Approve/ })).toHaveCount(0);
-  const request = { appSessionId: 'worker-2', kind: 'exec' as const, canAlwaysAllow: false };
-  for (const [requestId, detail] of [
-    ['run-1', 'npm test'],
-    ['deploy-1', 'vercel --prod\n--yes'],
-  ])
-    bridge.emit({
-      type: 'approval.requested',
-      request: { ...request, requestId, detail, title: 'Run a shell command', raw: null },
-    });
   await expect(prompt.getByLabel('Request')).toHaveText('vercel --prod\n--yes');
   await prompt.getByRole('button', { name: /Approve/ }).click();
   await expect.poll(() => bridge.answers).toEqual([{ waitingId: 'gate-1', answer: 'Approve' }]);

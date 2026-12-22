@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import type { ClientCommand, PrAutoFixWatch, ServerEvent } from '@droidex/protocol';
+import type { ClientCommand, ServerEvent } from '@droidex/protocol';
 import { droidexUserDataDir, providerSessionsDir } from './droidexPaths.js';
 import { HistoryIndex } from './history.js';
 import { LiveRuntimeJournal, liveRuntimeJournalPath } from './liveRuntimeJournal.js';
-import { ordinaryEvent, prWatchesWhenSessionsKnown } from './ownedSession.js';
+import { ordinaryEvent } from './ownedSession.js';
 import { persistTestSummaries } from './testing/historyPersistenceFixture.js';
 import { providerIdentityCli } from './testing/providerIdentityCli.js';
 import { botToolSet } from './bot/botMcpServer.js';
@@ -61,8 +61,7 @@ function ordinaryCommands(appSessionId: string): ClientCommand[] {
     { type: 'browser.design.sendPrompt', appSessionId, instruction: 'x', references: [] },
     { type: 'child.send', ...child, text: 'hi' },
     { type: 'child.interrupt', ...child },
-    { type: 'pr_autofix.set', appSessionId, enabled: false },
-    { type: 'pr_autofix.check', appSessionId },
+    { type: 'pr_watch.set', appSessionId, mode: 'off' },
     { type: 'chats.organize', appSessionId, change: { kind: 'archive' } },
     { type: 'catalog.skills', providerSessionId: appSessionId },
     { type: 'canvas.detach', requestId: 'r', appSessionId },
@@ -91,7 +90,7 @@ test('ordinary commands, tools, history and startup can neither list nor reach a
   t.mock.method(h.history, 'summaryPatchesAndHidden', () => index.summaryPatchesAndHidden());
   for (const chat of STORED) writeStartedDroidConversation(h.home, provider(chat.appSessionId));
   persistTestSummaries(STORED);
-  t.after(h.manager.reserveBotSession('claimed'));
+  t.after(h.manager.botChats.reserve('claimed'));
   // Each was running when the last run died; only the ordinary chat comes back.
   new LiveRuntimeJournal(liveRuntimeJournalPath(droidexUserDataDir())).write({
     sessions: STORED.map((chat) => ({
@@ -186,7 +185,7 @@ test('a live chat the Bot claims leaves the runtime snapshot and every ordinary 
   assert.ok(created?.type === 'session.created');
   const { appSessionId, providerSessionId } = created.session;
   assert.ok(providerSessionId);
-  t.after(h.manager.reserveBotSession(appSessionId));
+  t.after(h.manager.botChats.reserve(appSessionId));
 
   const snapshot = await h.manager.runtimeSnapshot();
   assert.deepEqual(snapshot.sessions, []);
@@ -209,7 +208,7 @@ test('an ordinary message waiting behind a compaction is dropped once the Bot cl
   const compacting = h.handle({ type: 'session.compact', appSessionId });
   const sending = h.handle({ type: 'session.send', appSessionId, text: 'Later' });
   await h.waitForIdle();
-  t.after(h.manager.reserveBotSession(appSessionId));
+  t.after(h.manager.botChats.reserve(appSessionId));
   gate.resolve();
   await Promise.all([compacting, sending]);
   await h.waitForIdle();
@@ -272,7 +271,7 @@ test('an ordinary resume still opening stops once the Bot claims its chat', asyn
   const gate = h.runtime.deferNextLoad();
   const resuming = h.handle({ type: 'session.resume', appSessionId: 'chat' });
   while (h.runtime.loadCalls.length === 0) await h.waitForIdle();
-  t.after(h.manager.reserveBotSession('chat'));
+  t.after(h.manager.botChats.reserve('chat'));
   gate.resolve();
   await resuming;
   assert.equal(h.manager.registry.getLive('chat'), undefined);
@@ -351,28 +350,9 @@ test('a restored Bot transcript with a path but no display summary is omitted fr
   }
 });
 
-test('ordinaryEvent filters Bot PR watches and drops Bot-scoped skill catalog updates', () => {
+test('ordinaryEvent drops Bot-scoped skill catalog updates', () => {
   const isBot = (id: string) => id === 'bot';
   const shown = (event: ServerEvent) => ordinaryEvent(event, isBot);
-
-  const watch = (appSessionId: string): PrAutoFixWatch => ({
-    appSessionId,
-    repoCwd: '/tmp/repo',
-    enabled: true,
-    prUrl: 'https://github.com/org/repo/pull/1',
-    prNumber: 1,
-    status: 'watching',
-    wakesUsed: 0,
-    maxWakes: 3,
-  });
-  const prSnapshot = shown({
-    type: 'pr_autofix.snapshot',
-    prAutoFixWatches: [watch('bot'), watch('chat')],
-  });
-  assert.deepEqual(prSnapshot, {
-    type: 'pr_autofix.snapshot',
-    prAutoFixWatches: [watch('chat')],
-  });
 
   assert.equal(
     shown({
@@ -520,44 +500,4 @@ test('a restored Codex Bot transcript with a distinct native resumeId and no dis
   assert.equal(imported.ok, false);
   assert.match(imported.message, /Bot manages this chat/);
   assert.deepEqual(h.history.targetedReconcileCalls, []);
-});
-
-test('startup and reconnect PR watch snapshot paths publish only after successful boot reconciliation', async () => {
-  const sampleWatch: PrAutoFixWatch = {
-    appSessionId: 'chat',
-    repoCwd: '/tmp/repo',
-    enabled: true,
-    prUrl: 'https://github.com/org/repo/pull/1',
-    prNumber: 1,
-    status: 'watching',
-    wakesUsed: 0,
-    maxWakes: 3,
-  };
-
-  let snapshotReads = 0;
-  const readSnapshot = (): PrAutoFixWatch[] => {
-    snapshotReads += 1;
-    return [sampleWatch];
-  };
-
-  // Failed history reconciliation: neither reconnect (getSnapshot) nor startup (onWindowConnected) publishes.
-  const failedReconcile = () => Promise.reject(new Error('boot reconcile failed'));
-  const reconnectAfterFailure = await prWatchesWhenSessionsKnown(failedReconcile, readSnapshot);
-  const startupAfterFailure = await prWatchesWhenSessionsKnown(failedReconcile, readSnapshot);
-  assert.equal(reconnectAfterFailure, undefined);
-  assert.equal(startupAfterFailure, undefined);
-  assert.equal(snapshotReads, 0);
-
-  // Successful history reconciliation: both paths read and publish PR watches only after boot settles.
-  let releaseBoot!: () => void;
-  const bootGate = new Promise<void>((resolve) => {
-    releaseBoot = resolve;
-  });
-  const pendingReconnect = prWatchesWhenSessionsKnown(() => bootGate, readSnapshot);
-  const pendingStartup = prWatchesWhenSessionsKnown(() => bootGate, readSnapshot);
-  assert.equal(snapshotReads, 0);
-  releaseBoot();
-  assert.deepEqual(await pendingReconnect, [sampleWatch]);
-  assert.deepEqual(await pendingStartup, [sampleWatch]);
-  assert.equal(snapshotReads, 2);
 });

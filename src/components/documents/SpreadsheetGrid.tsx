@@ -11,6 +11,7 @@ import {
 } from '../../features/library/sheetEngine';
 import { Button } from '../ui/Button';
 import { Tooltip } from '../ui/Tooltip';
+import { useEscapeLayer } from '../ui/useEscapeLayer';
 import { cn } from '../ui/cn';
 
 export interface SpreadsheetSelection {
@@ -76,6 +77,10 @@ export function SpreadsheetGrid({
       setInternalEditing(next);
     }
   };
+
+  useEscapeLayer(editing, () => {
+    setEditing(false);
+  });
 
   const copyTimerRef = useRef<number | null>(null);
   useEffect(() => {
@@ -366,9 +371,6 @@ export function SpreadsheetGrid({
                               } else {
                                 setEditing(false);
                               }
-                            } else if (event.key === 'Escape') {
-                              event.preventDefault();
-                              setEditing(false);
                             }
                           }}
                           className="size-full bg-transparent text-body text-primary focus:outline-none"

@@ -49,13 +49,7 @@ async function setup(t: TestContext) {
   t.after(() => library.close());
   const requireCurrent = () => undefined;
   const watches = (service: BotService) =>
-    new BotWatches(
-      service,
-      h.host.host,
-      h.prAutoFix,
-      () => undefined,
-      () => false,
-    );
+    new BotWatches(service, h.host.host, h.prWatch, () => undefined, { run: h.ghRun });
   const tools = (service = h.service, guard = requireCurrent) =>
     homeToolHandlers({
       service,
@@ -514,7 +508,7 @@ test('finish prefers a renewed PR watch and ignores unrelated poll bookkeeping',
   h.view.headRefOid = await h.head();
   const now = Date.now();
   const addWatch = (watchId: string, until: number) =>
-    h.service.createWatch({
+    h.service.addPrWatch({
       watchId,
       kind: 'pr',
       commitmentId: id,
@@ -528,7 +522,9 @@ test('finish prefers a renewed PR watch and ignores unrelated poll bookkeeping',
       reason: 'Track CI',
       createdAt: now,
       until,
-      emittedSignals: [],
+      handled: [],
+      attempted: {},
+      told: [],
     });
   const old = await addWatch('w_old', now + 1000);
   await h.service.fireDueWatches(old.until);
@@ -537,13 +533,8 @@ test('finish prefers a renewed PR watch and ignores unrelated poll bookkeeping',
   assert.equal(evidence.length, 1);
   h.setOnViewPr(async () => {
     h.setOnViewPr(undefined);
-    await h.service.saveWatchPollerState(renewed.watchId, {
-      baseline: true,
-      seenFailedChecks: [],
-      seenCommentIds: ['new comment'],
-      seenReviewIds: [],
-      seenThreadIds: [],
-      attemptedChecks: {},
+    await h.service.updatePrWatch(renewed.watchId, (_draft, watch) => {
+      watch.handled = ['new comment'];
     });
   });
   assert.equal((await h.finish()(evidence)).status, 'verified');

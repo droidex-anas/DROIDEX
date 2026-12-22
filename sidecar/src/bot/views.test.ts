@@ -10,6 +10,7 @@ import { LibraryService } from '../library/LibraryService.js';
 import { BotRuntime } from './BotRuntime.js';
 import { BotService } from './BotService.js';
 import { BotStore } from './botStore.js';
+import { recordPrReading } from './prWatchRecord.js';
 import { setupWatchHarness, WRITER_CHAT } from './watchesTestSupport.js';
 
 const execFileAsync = promisify(execFile);
@@ -96,7 +97,7 @@ test('each commit is one batch at the next seq, and a change no commitment holds
   const start = h.service.snapshot().seq;
   const child = h.service.readRecord().intents.find((intent) => intent.child)?.child;
   assert.ok(child);
-  const watch = await h.service.createWatch({
+  const watch = await h.service.addPrWatch({
     watchId: 'w_1',
     kind: 'pr',
     commitmentId: 'c_1',
@@ -110,7 +111,9 @@ test('each commit is one batch at the next seq, and a change no commitment holds
     reason: 'Land it',
     state: 'active',
     createdAt: Date.now(),
-    emittedSignals: [],
+    handled: [],
+    attempted: {},
+    told: [],
     lastHead: 'aaaa1111',
     lastCheckStatus: 'passed',
   });
@@ -118,7 +121,9 @@ test('each commit is one batch at the next seq, and a change no commitment holds
     { url: h.prUrl, head: 'aaaa1111', state: 'open', ci: 'passed', owner: WRITER_CHAT },
   ]);
 
-  await h.service.recordWatchReading(watch.watchId, 'bbbb2222', 'unknown');
+  await h.service.updatePrWatch(watch.watchId, (draft, saved) =>
+    recordPrReading(draft, saved, { head: 'bbbb2222', checks: 'unknown', news: [] }),
+  );
   assert.deepEqual(h.detail().pullRequests[0]?.head, 'bbbb2222');
   assert.equal(h.detail().pullRequests[0]?.ci, 'unknown');
   assert.deepEqual(

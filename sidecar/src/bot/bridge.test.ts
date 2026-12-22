@@ -160,7 +160,7 @@ test('every bot.* command is answered over the bridge, and the commits behind th
       type: 'bot.home.updateSettings',
       expectedGeneration: snapshot.home.generation,
       expectedRevision: snapshot.home.settingsRevision,
-      changes: { modelId: 'gpt-5' },
+      changes: { modelId: 'gpt-unlisted' },
     },
     'bot.home.settings',
   );

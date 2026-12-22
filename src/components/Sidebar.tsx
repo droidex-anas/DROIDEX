@@ -38,6 +38,7 @@ import { useForkChat } from '../hooks/useForkChat';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { toast } from '../lib/toast';
 import { SessionRow } from './SidebarSessionRow';
+import { prNewsAt, prWatchOn } from '../lib/prWatches';
 import { sameSessionsExceptTelemetry, sessionIsLive, sessionIsUnread } from '../lib/sessions';
 import { isListedChat } from '../lib/listedChats';
 import { prKind } from '../lib/github';
@@ -65,7 +66,7 @@ function selectSidebarState(current: AppState) {
     // this one is rewritten only when an agent starts or stops.
     agentsWorkingByParent: current.agentsWorkingByParent,
     chatMetadata: current.chatMetadata,
-    prAutoFixWatches: current.prAutoFixWatches,
+    prWatches: current.prWatches,
     needsYou: current.needsYou,
     draftChat: current.draftChat,
     earlierSessionsByCwd: current.earlierSessionsByCwd,
@@ -93,7 +94,7 @@ function equalSidebarState(previous: SidebarState, next: SidebarState): boolean 
     previous.activeAppSessionId === next.activeAppSessionId &&
     Object.is(previous.agentsWorkingByParent, next.agentsWorkingByParent) &&
     Object.is(previous.chatMetadata, next.chatMetadata) &&
-    previous.prAutoFixWatches === next.prAutoFixWatches &&
+    previous.prWatches === next.prWatches &&
     previous.needsYou === next.needsYou &&
     Object.is(previous.draftChat, next.draftChat) &&
     Object.is(previous.earlierSessionsByCwd, next.earlierSessionsByCwd) &&
@@ -146,8 +147,14 @@ export default function Sidebar({
   const lastSeen = state.sessionLastSeen;
   const chatMetadata = state.chatMetadata;
   const isUnread = useCallback(
-    (m: SessionSummary) => sessionIsUnread(m, activeId, lastSeen[m.appSessionId]),
-    [activeId, lastSeen],
+    (m: SessionSummary) =>
+      sessionIsUnread(
+        m,
+        activeId,
+        lastSeen[m.appSessionId],
+        prNewsAt(state.prWatches, m.appSessionId),
+      ),
+    [activeId, lastSeen, state.prWatches],
   );
 
   // Counting what the list cannot show would leave unread-only empty with a
@@ -325,9 +332,9 @@ export default function Sidebar({
   );
   const rowPr = (link: ChatPullRequest | undefined, id: string) => {
     if (!link) return undefined;
-    const w = state.prAutoFixWatches[id];
+    const autoFix = prWatchOn(state.prWatches, link.url)?.autoFix;
     return {
-      watching: w?.prUrl === link.url && (w.status === 'watching' || w.status === 'fixing'),
+      watching: autoFix?.appSessionId === id && autoFix.status !== 'paused',
       kind: prKind(link),
       checks: link.checks ?? null,
       number: link.number,

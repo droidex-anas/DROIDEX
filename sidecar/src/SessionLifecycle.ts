@@ -26,6 +26,7 @@ import {
   type SessionSummary,
   type SkillInfo,
   type ProviderKind,
+  type ProviderStatus,
 } from '@droidex/protocol';
 import type { CanvasTurnLeases, CanvasTurns } from './canvas/canvasTurnContext.js';
 import { readDesignSystemManifest } from './canvas/designSystemManifest.js';
@@ -65,6 +66,7 @@ import {
 } from './sessionOpening.js';
 import type { ProviderInteractions } from './providers/interactions.js';
 import { requireProviderKind } from './providers/providerKind.js';
+import { modelToRun } from './providers/providerStatus.js';
 import { failedTurnSummary, type PrimaryTurnRequest } from './providers/primaryTurn.js';
 import { UsageLimitError, usageLimitDetails } from './providers/usageLimit.js';
 import {
@@ -268,7 +270,7 @@ export interface SessionLifecycleDependencies {
   // A scheduled runtime slot was released without a session closing.
   onScheduledCapacityChanged?: (() => void) | undefined;
   provider: (kind: ProviderKind) => Provider;
-  providerDefaultModelId?: (kind: ProviderKind) => string | undefined;
+  providerStatus?: (kind: ProviderKind) => ProviderStatus | undefined;
   // The Library's context for a chat outside any Project: its memory header,
   // outputs folder and the harness's own memory switch.
   prepareSessionLaunch?: (input: {
@@ -607,9 +609,8 @@ export class SessionLifecycle {
       autonomy: input.autonomy,
       ...primary,
       ...(kind !== 'droid' && !primary.modelId
-        ? { modelId: d.providerDefaultModelId?.(kind) }
+        ? { modelId: d.providerStatus?.(kind)?.defaultModelId }
         : {}),
-      contextWindowTokens: command.contextWindowTokens,
       mcpServers: mcp.configs,
       ...(mcp.ownedMcpServerNames ? { ownedMcpServerNames: mcp.ownedMcpServerNames } : {}),
       ...(kind === 'claude'
@@ -631,6 +632,8 @@ export class SessionLifecycle {
     const interactionMode = createInteractionModeForCommand(command, defaults);
     const defaultsMode = createDefaultsModeForCommand(command, interactionMode);
     const primary = createModelDefaultsForProvider(kind, defaultsMode, command, defaults);
+    // A Claude chat keeps the exact version it starts on, so a release never moves it.
+    if (kind === 'claude') Object.assign(primary, modelToRun(d.providerStatus?.(kind), primary));
     const agents = createMissionAgentDefaultsForMode(defaultsMode, command, defaults);
     const compactionModel = command.compactionModel ?? defaults.compactionModel ?? 'current-model';
     const compactionTokenLimit = await d.compaction.resolveLimit({
@@ -717,6 +720,7 @@ export class SessionLifecycle {
     launch?: AutomaticSessionLaunch,
   ): Promise<void> {
     const { firstTurn, startedBy, checkStarter, botTools } = launch ?? {};
+    const opensIdle = launch !== undefined && !firstTurn && !startedBy;
     if (command.canvas) command = { ...command, sessionPurpose: 'design' };
     const d = this.dependencies;
     d.ensureConnected();
@@ -799,6 +803,8 @@ export class SessionLifecycle {
         botTools: mcp.botTools,
         branch,
       });
+      // No first prompt is on its way, so `intake` would hold every delivery back for good.
+      if (opensIdle) summary.phase = 'paused';
       ref.id = appSessionId;
       const liveSession = createLiveSession(summary, providerSession, droid, mcp, workerPorts);
       pendingLiveSession = liveSession;
@@ -843,7 +849,10 @@ export class SessionLifecycle {
                   ...(deliveryId && { deliveryId }),
                 },
                 delivery,
-              ),
+              ).finally(() => {
+                // Its sender keeps a tracked prompt that did not run, and delivers it again.
+                if (deliveryId) this.endIntake(liveSession);
+              }),
             firstTurn.isCurrent,
             () =>
               firstTurn.isCurrent() &&
@@ -1089,7 +1098,8 @@ export class SessionLifecycle {
     const d = this.dependencies;
     const { appSessionId, historical, kind, mcp, restoredContext } = input;
     const modelId =
-      historical?.modelId ?? (kind === 'droid' ? undefined : d.providerDefaultModelId?.(kind));
+      historical?.modelId ??
+      (kind === 'droid' ? undefined : d.providerStatus?.(kind)?.defaultModelId);
     const historyFields = historical
       ? {
           sessionPurpose: historical.sessionPurpose,
@@ -1259,6 +1269,9 @@ export class SessionLifecycle {
       // this build cannot route fails before it costs anything. A summary that
       // predates the binding has none and resumes on the default provider.
       const kind = requireProviderKind(historical?.provider);
+      // A chat saved as a family ("opus") or on the default takes its exact version here.
+      if (historical && kind === 'claude')
+        Object.assign(historical, modelToRun(d.providerStatus?.(kind), historical));
       const mcp = await d.startLocalMcpServers(ref, kind, historical?.cwd);
       pendingMcpServers = mcp.servers;
       if (mcp.validateWorkspace) await mcp.validateWorkspace(historical?.cwd ?? '');
@@ -1717,9 +1730,7 @@ export class SessionLifecycle {
   ): Promise<Pick<SessionPrompt, 'text' | 'mentions'> | undefined> {
     const liveSession = this.dependencies.registry.getLive(appSessionId);
     if (!liveSession) return undefined;
-    const prompt = [...liveSession.turn.steers, ...liveSession.turn.pendingSends].find(
-      (pending) => pending.steerId === steerId,
-    );
+    const prompt = liveSession.turn.untaken.find((pending) => pending.steerId === steerId);
     if (!prompt) {
       const outcome = this.steerOutcomes.get(liveSession)?.get(steerId);
       return outcome === 'delivered' ? undefined : outcome;
@@ -1846,13 +1857,13 @@ export class SessionLifecycle {
     if (liveSession.compacting || liveSession.autoCompacting) return false;
     if (liveSession.summary.sessionPurpose === 'mission-control') return true;
     if (liveSession.turn.streaming || liveSession.turn.pendingSends.length > 0) return true;
-    this.continueTurn(liveSession.summary.appSessionId, prompt, notice);
+    void this.continueTurn(liveSession.summary.appSessionId, prompt, notice);
     return true;
   }
 
   // A turn nobody typed: the chat never shows its prompt, only the notice if one is given.
-  continueTurn(appSessionId: string, prompt: string, notice?: string): void {
-    void this.driveInBackground(appSessionId, {
+  continueTurn(appSessionId: string, prompt: string, notice?: string): Promise<void> {
+    return this.driveInBackground(appSessionId, {
       ...sessionPrompt(prompt),
       appStarted: notice ? { notice } : {},
     });
@@ -3031,6 +3042,17 @@ export class SessionLifecycle {
     return this.drive(appSessionId, input, delivery).catch((error: unknown) => {
       this.reportTurnError(appSessionId, error);
     });
+  }
+
+  /** Once no first prompt is on its way, the chat takes deliveries as any idle one does. */
+  private endIntake(liveSession: LiveSession): void {
+    const { appSessionId, phase } = liveSession.summary;
+    if (phase === 'intake' && this.dependencies.registry.getLive(appSessionId) === liveSession)
+      this.dependencies.registry.updateSummary(
+        appSessionId,
+        { phase: 'paused' },
+        { touchActivity: false },
+      );
   }
 
   private reportTurnError(appSessionId: string, error: unknown): void {

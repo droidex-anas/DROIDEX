@@ -190,7 +190,7 @@ test('a target invalidated while awaiting native ack never writes delivery_accep
     const outcomes: string[] = [];
     dependencies.isCurrent = () => current;
     dependencies.timeline.announcePrompt = () => Promise.resolve();
-    dependencies.timeline.hasTranscript = () => true;
+    dependencies.timeline.canRecordDelivery = () => true;
     dependencies.timeline.recordDeliveryAccepted = (_id, deliveryId) => {
       recordedAcks.push(deliveryId);
       return Promise.resolve();

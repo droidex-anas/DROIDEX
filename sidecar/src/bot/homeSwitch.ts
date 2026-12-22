@@ -267,14 +267,15 @@ export class BotHomeSwitch {
    * harness does not save.
    */
   private async renewIfUnopenable(): Promise<void> {
-    const { active, handoffTo } = this.service.peek(({ home, segments, handoffTo }) => ({
-      active: segments.find(({ appSessionId }) => appSessionId === home.activeAppSessionId),
-      handoffTo,
+    const { active, neverHeard } = this.service.peek((bot) => ({
+      active: bot.segments.find(({ appSessionId }) => appSessionId === bot.home.activeAppSessionId),
+      // The first Home replaced nothing, so only the user's own messages tell.
+      neverHeard:
+        bot.handoffTo === bot.home.activeAppSessionId || bot.lastUserMessageId === undefined,
     }));
     if (!active || this.host.isLive(active.appSessionId)) return;
     const outdated = active.botTools !== botToolSet('home');
-    const unheard = handoffTo === active.appSessionId && this.host.exists(handoffTo);
-    if (!outdated && !unheard) return;
+    if (!outdated && !(neverHeard && this.host.exists(active.appSessionId))) return;
     await this.service.renewHomeSegment(active.appSessionId, newHomeSegment(active.login));
     if (this.activeSegment() !== active.appSessionId) this.close(active.appSessionId);
   }

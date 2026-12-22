@@ -9,8 +9,7 @@ import { mergeModelCatalog } from '../modelCatalog.js';
 import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import type { SessionManager } from '../SessionManager.js';
-import { createHarness } from '../testing/sessionLifecycleHarness.js';
-import { botToolSet, startBotSessionMcp } from './botMcpServer.js';
+import { botToolSet } from './botMcpServer.js';
 import { BotRuntime, sessionManagerHomeHost, type BotHomeHost } from './BotRuntime.js';
 import {
   BotService,
@@ -19,7 +18,6 @@ import {
   type BotQuotaReader,
 } from './BotService.js';
 import { BotStore, type BotRecord } from './botStore.js';
-import { homeCommand } from './homeSwitch.js';
 
 const model = (id: string, efforts: ModelInfo['supportedReasoningEfforts']): ModelInfo => ({
   id,
@@ -639,6 +637,7 @@ test("background work on a Droid Core model keeps to the user's line for the Cor
     },
   ]);
   const { loginStatus } = sessionManagerHomeHost({
+    whenHarnessChecked: () => Promise.resolve(),
     chatProviderCatalog: () => Promise.resolve([{ provider: 'droid', readiness: 'ready', models }]),
   } as unknown as SessionManager);
   t.mock.method(host, 'loginStatus', loginStatus);
@@ -776,6 +775,10 @@ test('a candidate retired during a long turn is opened again before the switch c
 test('a restart rejects a switch it cut short and applies an in-place change again', async (t) => {
   for (const changes of [toCodex, { modelId: 'haiku' }]) {
     const first = await home(t);
+    await first.runtime.send('Hello');
+    await until(() => first.service.readRecord().heard.length === 1);
+    first.turns[0]?.end();
+    await until(() => !first.service.readRecord().home.busy);
     // The host never answers, as when the sidecar dies mid-change.
     const never = () => {
       progressed();
@@ -830,29 +833,12 @@ test('a new Home closed before its first turn is replaced by one that still hear
   );
 });
 
-test('a candidate opens live and idle through the real session lifecycle', async (t) => {
-  const h = createHarness([], undefined, {
-    startLocalMcpServers: (ref, kind) =>
-      startBotSessionMcp(
-        ref,
-        kind,
-        () => Promise.resolve({ servers: [], configs: [] }),
-        () => ({ guidance: 'Home', handlers: {} }),
-      ),
-  });
-  const opened = await h.lifecycle.createAutomatic(
-    homeCommand({ login: { provider: 'droid' }, modelId: 'glm-5' }, '/tmp', 'Bot'),
-    'candidate',
-    { botTools: botToolSet('home') },
-  );
-  t.after(() => h.lifecycle.close('candidate'));
-  assert.equal(opened, true);
-  const created = h.events.find((event) => event.type === 'session.created');
-  assert.equal(created?.session.appSessionId, 'candidate');
-  assert.equal(created.session.sessionPurpose, 'bot');
-  assert.equal(created.session.streaming, false);
-  assert.equal(
-    h.events.some((event) => event.type === 'error'),
-    false,
-  );
+test('a first Home closed before it ever took a turn gives way to a fresh one', async (t) => {
+  const { runtime, service, turns, live } = await home(t);
+  live.delete(OLD_HOME);
+  await runtime.send('Status?');
+  await until(() => turns.length === 1);
+  assert.notEqual(turns[0]?.segment, OLD_HOME);
+  assert.equal(turns[0]?.segment, service.readRecord().home.activeAppSessionId);
+  assert.equal(turns[0]?.prompt, 'Status?');
 });

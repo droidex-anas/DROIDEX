@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { droidexUserDataDir } from '../droidexPaths.js';
+import { createSessionManagerTestContext } from '../testing/sessionManagerTestContext.js';
+import { botToolSet } from './botMcpServer.js';
+import { sessionManagerHomeHost } from './BotRuntime.js';
+
+/** Opens a Bot chat on Droid through the real session manager, with its first prompt tracked. */
+async function openDroidBotChat(
+  t: TestContext,
+  chat: 'home' | 'child',
+  beforeOpen: () => void = () => undefined,
+) {
+  const h = createSessionManagerTestContext({ realSessionTools: true });
+  t.after(() => h.dispose());
+  beforeOpen();
+  h.manager.serveBot = () => ({ guidance: 'Bot.', handlers: {} });
+  const host = sessionManagerHomeHost(h.manager);
+  const release = host.reserve(chat);
+  const first: { receipt?: Promise<AutomationDeliveryReceipt> } = {};
+  await host.create(
+    {
+      type: 'session.create',
+      clientRef: chat,
+      title: chat,
+      goal: '',
+      cwd: h.home,
+      provider: 'droid',
+      sessionPurpose: chat === 'home' ? 'bot' : 'chat',
+      interactionMode: 'auto',
+      autonomy: 'off',
+    },
+    chat,
+    {
+      ...(chat === 'child' && { startedBy: { by: 'bot', botId: 'bot', commitmentId: 'c_1' } }),
+      botTools: botToolSet(chat === 'home' ? 'home' : 'reader'),
+      firstTurn: {
+        prompt: () => 'First',
+        isCurrent: () => true,
+        deliveryId: 'first',
+        dispatched: (receipt) => {
+          first.receipt = receipt;
+        },
+      },
+    },
+  );
+  release();
+  const providerId = h.manager.sessionSummary(chat)?.providerSessionId;
+  assert.ok(providerId, JSON.stringify(h.events));
+  return { host, receipt: await first.receipt, droid: h.provider.session(providerId) };
+}
+
+for (const chat of ['home', 'child'] as const) {
+  test(`a Bot ${chat} on Droid takes tracked prompts, and a crash never sends one Droid may have`, async (t) => {
+    const { host, receipt, droid } = await openDroidBotChat(t, chat);
+    assert.equal(receipt?.status, 'accepted');
+    await receipt.settled;
+    assert.equal(await host.reconcile(chat, 'first'), 'delivered');
+
+    const answer = droid.deferNextStream();
+    const next = host.deliver(chat, 'Second', () => true, 'second');
+    await droid.waitForPrompts(2);
+    // A crash here leaves only what is on disk: Droid has the prompt and has not answered.
+    assert.equal(await host.reconcile(chat, 'second'), 'unknown');
+    answer.resolve();
+    const accepted = await next;
+    assert.equal(accepted.status, 'accepted');
+    await accepted.settled;
+    assert.equal(await host.reconcile(chat, 'second'), 'delivered');
+    assert.deepEqual(droid.prompts, ['First', 'Second']);
+    // One claimed but never handed over is safe to send again.
+    assert.equal(await host.reconcile(chat, 'third'), 'not-delivered');
+  });
+}
+
+test('a Bot chat on Droid is sent nothing while its delivery cannot be recorded', async (t) => {
+  const { receipt, droid } = await openDroidBotChat(t, 'home', () => {
+    mkdirSync(droidexUserDataDir(), { recursive: true });
+    writeFileSync(join(droidexUserDataDir(), 'droid-deliveries'), 'not a folder');
+  });
+  assert.equal(receipt?.status, 'unavailable');
+  assert.deepEqual(droid.prompts, []);
+});

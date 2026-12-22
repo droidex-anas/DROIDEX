@@ -77,6 +77,8 @@ export interface ClaudeSessionInput {
   interactions: ProviderInteractions;
   // Set when reopening a stored session instead of starting a new one.
   resumeId?: string;
+  // Claude Code never saved the stored session, so it starts again under resumeId.
+  resumeUnsaved?: boolean;
   onUsage?: UsageMetersListener;
 }
 
@@ -304,7 +306,9 @@ export class ClaudeSession implements ProviderSession {
       });
       if (!sent) return;
     } catch (error) {
-      if (canSend && !canSend()) return;
+      // A CLI that failed before it took the prompt fails the turn. Asking the
+      // sender first would hand the prompt back to be sent to the dead CLI again.
+      if (!this.failure && canSend && !canSend()) return;
       throw error;
     } finally {
       this.startingTurnId = undefined;

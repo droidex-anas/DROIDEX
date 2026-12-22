@@ -4,69 +4,62 @@ import test from 'node:test';
 import type { ModelInfo } from '@anthropic-ai/claude-agent-sdk';
 
 import { claudeContextModel } from './claudeContextWindow.js';
-import { claudeDefaultModel, claudeLaunchModel, claudeModelRows } from './claudeModels.js';
+import { ClaudeProvider } from './ClaudeProvider.js';
+import {
+  CLAUDE_MODEL_PICKER,
+  claudeCatalog,
+  claudeDefaultModel,
+  claudeLaunchModel,
+  claudeModelRows,
+} from './claudeModels.js';
 
-// Shaped like the rows the installed CLI publishes: no row carries the `[1m]`
-// suffix in its `value`, and the recommendation names an extended variant.
-const catalog: ModelInfo[] = [
+const row = (value: string, resolvedModel: string, displayName: string, description = '') => ({
+  value,
+  resolvedModel,
+  displayName,
+  description,
+});
+// The rows DROIDEX asks for, as the CLI describes them.
+const requested = (value: string, resolvedModel: string, displayName: string): ModelInfo => {
+  const option = CLAUDE_MODEL_PICKER.options.find(({ model }) => model === value);
+  assert.ok(option, `${value} is not requested`);
+  return row(value, resolvedModel, displayName, option.description);
+};
+
+// Shaped like the rows the installed CLI publishes: its lineup by alias, with no
+// `[1m]` anywhere, then a gateway's models, then the versions DROIDEX asked for.
+const models: ModelInfo[] = [
+  row('default', 'claude-opus-5-6', 'Default (recommended)', 'Opus 5.6 · For complex work'),
   {
-    value: 'default',
-    resolvedModel: 'claude-opus-5[1m]',
-    displayName: 'Default (recommended)',
-    description: 'Opus 5 · Best for everyday, complex tasks',
-  },
-  {
-    value: 'claude-opus-5-5',
-    resolvedModel: 'claude-opus-5-5',
-    displayName: 'Opus 5.5',
-    description: 'Best for everyday, complex tasks',
+    ...row('opus', 'claude-opus-5-6', 'Opus', 'Opus 5.6 · For complex work'),
     supportedEffortLevels: ['low', 'high', 'xhigh'],
     supportsFastMode: true,
   },
-  {
-    value: 'claude-opus-5',
-    resolvedModel: 'claude-opus-5',
-    displayName: 'Opus 5',
-    description: '',
-  },
-  {
-    value: 'sonnet',
-    resolvedModel: 'claude-sonnet-5[1m]',
-    displayName: 'Sonnet 5',
-    description: '',
-  },
-  { value: 'haiku', resolvedModel: 'claude-haiku-4-5', displayName: 'Haiku 4.5', description: '' },
+  row('haiku', 'claude-haiku-5-5', 'Haiku', 'Haiku 5.5 · Fastest for quick answers'),
+  row('claude-gpt-6-astra[1m]', 'claude-gpt-6-astra[1m]', 'GPT-6-astra (Codex)', 'From gateway'),
+  row('claude-grok-4.5[1m]', 'claude-grok-4.5[1m]', 'Grok 4.5', 'From gateway'),
+  requested('claude-opus-5-5[1m]', 'claude-opus-5-5', 'Opus 5.5'),
+  requested('claude-opus-4-6[1m]', 'claude-opus-4-6[1m]', 'Opus 4.6 (1M context)'),
+  requested('claude-haiku-4-5', 'claude-haiku-4-5', 'Haiku 4.5'),
 ];
+const catalog = claudeCatalog(models, 'firstParty');
 
-test('the default model resolves past its extended-context suffix to a listed row', () => {
-  assert.deepEqual(claudeDefaultModel(catalog, undefined), {
-    modelId: 'claude-opus-5',
-    launchModelId: 'claude-opus-5[1m]',
-    contextWindowTokens: 1000000,
-  });
-  assert.deepEqual(claudeDefaultModel(catalog, 'claude-sonnet-5[1m]'), {
-    modelId: 'sonnet',
-    launchModelId: 'claude-sonnet-5[1m]',
-    contextWindowTokens: 1000000,
-  });
-  assert.deepEqual(claudeDefaultModel(catalog, 'claude-opus-5'), {
-    modelId: 'claude-opus-5',
-    launchModelId: 'claude-opus-5',
-  });
-  assert.equal(claudeDefaultModel([], undefined), undefined);
-});
-
-test('a default that names a family alias is published as its own entry', () => {
-  const [entry, ...rest] = claudeModelRows(
-    catalog,
-    undefined,
-    claudeDefaultModel(catalog, 'opus[1m]'),
+test('the catalog lists exact Anthropic versions, the current lineup first', () => {
+  const rows = claudeModelRows(catalog, undefined);
+  assert.deepEqual(
+    rows.map(({ id, displayName, maxContextTokens }) => [id, displayName, maxContextTokens]),
+    [
+      ['claude-opus-5-6', 'Opus 5.6', 1000000],
+      ['claude-haiku-5-5', 'Haiku 5.5', 1000000],
+      ['claude-opus-5-5', 'Opus 5.5', 1000000],
+      ['claude-opus-4-6', 'Opus 4.6', 1000000],
+      ['claude-haiku-4-5', 'Haiku 4.5', 200000],
+    ],
   );
-  assert.deepEqual(claudeDefaultModel(catalog, 'opus[1m]')?.modelId, 'opus[1m]');
-  assert.deepEqual(entry, {
-    id: 'opus[1m]',
-    // Never a version: the app does not know which Opus the alias resolves to.
-    displayName: 'Opus',
+  assert.deepEqual(rows[0], {
+    id: 'claude-opus-5-6',
+    displayName: 'Opus 5.6',
+    alias: 'opus',
     provider: 'anthropic',
     isCustom: false,
     maxContextTokens: 1000000,
@@ -74,48 +67,77 @@ test('a default that names a family alias is published as its own entry', () => 
     supportedReasoningEfforts: ['low', 'high', 'xhigh', 'ultra'],
     defaultReasoningEffort: 'high',
   });
-  assert.deepEqual(
-    rest.map((row) => row.id),
-    ['claude-opus-5-5', 'claude-opus-5', 'sonnet', 'haiku'],
+});
+
+test('a cloud keeps its own ids and none of the first-party ones', () => {
+  const cloud = claudeCatalog(
+    [
+      row('us.anthropic.claude-opus-4-1-v1:0', 'us.anthropic.claude-opus-4-1-v1:0', 'Opus 4.1'),
+      row(
+        'us.anthropic.claude-opus-5-6',
+        'us.anthropic.claude-opus-5-6',
+        'Opus',
+        'Opus 5.6 · For complex work',
+      ),
+      requested('claude-opus-5-5[1m]', 'claude-opus-5-5', 'Opus 5.5'),
+    ],
+    'bedrock',
   );
-  const [plain] = claudeModelRows(catalog, undefined, claudeDefaultModel(catalog, 'opus'));
-  assert.equal(plain?.maxContextTokens, 200000);
-  assert.throws(() => claudeContextModel('opus', 1000000, catalog), /no 1M context window/);
-  assert.equal(claudeDefaultModel(catalog, 'my-proxy-model')?.modelId, 'my-proxy-model');
-  assert.equal(claudeModelRows(catalog, undefined, claudeDefaultModel(catalog, 'x')).length, 4);
+  assert.deepEqual(
+    claudeModelRows(cloud, undefined).map(({ id, displayName, alias }) => [id, displayName, alias]),
+    [
+      ['us.anthropic.claude-opus-4-1-v1:0', 'Opus 4.1', undefined],
+      ['us.anthropic.claude-opus-5-6', 'Opus 5.6', 'opus'],
+    ],
+  );
+});
+
+test('the default model is an exact version and keeps the window it asks for', () => {
+  const opus = { modelId: 'claude-opus-5-6', launchModelId: 'claude-opus-5-6' };
+  const extendedOpus = {
+    modelId: 'claude-opus-5-6',
+    launchModelId: 'claude-opus-5-6[1m]',
+    contextWindowTokens: 1000000,
+  };
+  assert.deepEqual(claudeDefaultModel(models, catalog, undefined), opus);
+  assert.deepEqual(claudeDefaultModel(models, catalog, 'opus'), opus);
+  assert.equal(
+    claudeDefaultModel(models, catalog, 'claude-haiku-4-5-20251001')?.modelId,
+    'claude-haiku-4-5',
+  );
+  assert.deepEqual(claudeDefaultModel(models, catalog, 'opus[1m]'), extendedOpus);
+  assert.deepEqual(claudeDefaultModel(models, catalog, 'claude-opus-5-6[1m]'), extendedOpus);
+  assert.equal(
+    claudeDefaultModel(models, catalog, 'my-proxy-model')?.launchModelId,
+    'my-proxy-model',
+  );
+  assert.equal(claudeDefaultModel([], [], undefined), undefined);
 });
 
 test('the window a row offers is the window the launch accepts', () => {
-  const ceilings = new Map(
-    claudeModelRows(catalog, undefined, undefined).map((row) => [row.id, row.maxContextTokens]),
-  );
-  assert.deepEqual(
-    [...ceilings],
-    [
-      ['claude-opus-5-5', 200000],
-      ['claude-opus-5', 1000000],
-      ['sonnet', 1000000],
-      ['haiku', 200000],
-    ],
-  );
-  for (const [id, ceiling] of ceilings) {
+  for (const { id, maxContextTokens } of claudeModelRows(catalog, undefined)) {
     assert.equal(claudeContextModel(id, 200000, catalog), id);
-    if (ceiling === 1000000) assert.ok(claudeContextModel(id, 1000000, catalog));
+    if (maxContextTokens === 1000000)
+      assert.equal(claudeContextModel(id, 1000000, catalog), `${id}[1m]`);
     else assert.throws(() => claudeContextModel(id, 1000000, catalog), /no 1M context window/);
   }
-  assert.equal(claudeContextModel('claude-opus-5', 1000000, catalog), 'claude-opus-5[1m]');
-  assert.equal(claudeContextModel('sonnet', 1000000, catalog), 'claude-sonnet-5[1m]');
-  assert.equal(claudeContextModel('opus[1m]', 1000000, catalog), 'opus[1m]');
-  assert.equal(claudeContextModel('opus[1m]', 200000, catalog), 'opus');
+});
+
+test('a chat pinned to 1M is accepted before the CLI has answered', () => {
+  const provider = new ClaudeProvider();
+  const pin = (modelId: string) => () => {
+    provider.validateModelSettings({ modelId, contextWindowTokens: 1000000 });
+  };
+  assert.doesNotThrow(pin('claude-opus-4-6'));
+  assert.throws(pin('claude-haiku-4-5'), /no 1M context window/);
 });
 
 test('a chat on the default model that pins no window launches what the CLI default would', () => {
-  const defaultModel = claudeDefaultModel(catalog, undefined);
-  assert.equal(claudeLaunchModel(undefined, undefined, catalog, defaultModel), 'claude-opus-5[1m]');
-  assert.equal(
-    claudeLaunchModel('claude-opus-5', undefined, catalog, defaultModel),
-    'claude-opus-5[1m]',
-  );
-  assert.equal(claudeLaunchModel('claude-opus-5', 200000, catalog, defaultModel), 'claude-opus-5');
-  assert.equal(claudeLaunchModel('haiku', undefined, catalog, defaultModel), 'haiku');
+  const defaultModel = claudeDefaultModel(models, catalog, 'opus[1m]');
+  const launch = (modelId?: string, window?: 200000) =>
+    claudeLaunchModel(modelId, window, catalog, defaultModel);
+  assert.equal(launch(), 'claude-opus-5-6[1m]');
+  assert.equal(launch('claude-opus-5-6'), 'claude-opus-5-6[1m]');
+  assert.equal(launch('claude-opus-5-6', 200000), 'claude-opus-5-6');
+  assert.equal(launch('claude-haiku-5-5'), 'claude-haiku-5-5');
 });

@@ -28,8 +28,7 @@ async function fixture(t: TestContext) {
     'user.email=bot@example.com',
     'commit',
     '--allow-empty',
-    '-m',
-    'base',
+    '-mbase',
   ]);
   const quota: HarnessLimitRow = {
     harness: 'codex',
@@ -109,7 +108,8 @@ async function fixture(t: TestContext) {
         },
       ]),
     whenSessionsKnown: () => Promise.resolve(),
-    loginStatus: () => Promise.resolve(undefined),
+    loginStatus: async ({ provider }) =>
+      (await host.catalog()).find((status) => status.provider === provider),
     updateSettings: () => Promise.resolve(true),
     homeFolder: () => Promise.resolve(dir),
     canRunHome: () => Promise.resolve(true),

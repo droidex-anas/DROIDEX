@@ -4,7 +4,6 @@ import {
   CircleCheck,
   CircleCheckFilled,
   CircleDashed,
-  CircleDot,
   CircleHalf,
   CirclePause,
   Clock,
@@ -13,9 +12,11 @@ import {
   Queued,
   RotateCcw,
   ShieldCheck,
+  Spinner as SpinnerIcon,
   type IconComponent,
 } from '@droidex/icons';
 import { ACTIVITY_LABELS, type ActivityStatus } from '../lib/sidebarActivity';
+import { Spinner } from './ui/Spinner';
 
 export type GlyphStatus = ActivityStatus | 'queued' | 'waiting';
 const LABELS: Record<GlyphStatus, string> = {
@@ -45,7 +46,7 @@ const TONE: Record<GlyphStatus, string> = {
 const ICON: Record<GlyphStatus, IconComponent> = {
   queued: Queued,
   waiting: Clock,
-  working: CircleDot,
+  working: SpinnerIcon,
   approval: ShieldCheck,
   input: ChatText,
   plan: Plan,
@@ -74,13 +75,12 @@ export function ActivityStatusGlyph({
   // Skip the announcement when the adjacent label already names the status.
   decorative?: boolean;
 }) {
+  const label = decorative ? undefined : LABELS[status];
+  const look = `size-icon-sm shrink-0 ${TONE[status]} ${className}`;
+  if (status === 'working')
+    return <Spinner aria-label={label} className={`${look} motion-safe:animate-spin-slow`} />;
   const Icon = ICON[status];
-  return (
-    <Icon
-      aria-label={decorative ? undefined : LABELS[status]}
-      className={`size-icon-sm shrink-0 ${TONE[status]} ${className}`}
-    />
-  );
+  return <Icon aria-label={label} className={look} />;
 }
 
 export function ActivityToggleGlyph({ settled }: { settled: boolean }) {

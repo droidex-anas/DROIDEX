@@ -17,6 +17,7 @@ import {
   mockWorkerChats,
   projectRuntime,
   queuedWorker,
+  runningWorker,
 } from '../testing/projectRuntimeFixture.js';
 import { errorEvents } from '../testing/sessionManagerTestContext.js';
 import { PortRanges } from './portRanges.js';
@@ -772,3 +773,32 @@ test('native worker interactions wake the lead once and retire unanswered delive
   await flush();
   assert.deepEqual(inbox(), []);
 });
+
+for (const putAway of ['archive', 'delete'] as const)
+  test(`a Project's running worker and its approval request end on ${putAway}`, async (t) => {
+    const { h, runtime, projects, id, worker, appSessionId, server } = await runningWorker(t);
+    const stream = worker.deferNextStream();
+    const sending = h.handle({ type: 'session.send', appSessionId, text: 'Check the tests' });
+    await worker.waitForPrompts(2);
+    await toolCaller(server)('request_gate', {
+      kind: 'deploy',
+      what: 'release v2',
+      why: 'Ready',
+      command: 'vercel --prod',
+    });
+    assert.equal(projects.find(id)?.waiting.length, 1);
+    const interrupted = new Promise<void>((resolve) => {
+      t.mock.method(worker, 'interrupt', () => {
+        resolve();
+        stream.resolve();
+        return Promise.resolve();
+      });
+    });
+    await (putAway === 'archive' ? runtime.archive(id, true) : runtime.delete(id));
+    await interrupted;
+    await sending;
+    await h.waitForIdle();
+    assert.equal(h.manager.chatLaunches.get(appSessionId)?.streaming, false);
+    const left = putAway === 'archive' ? [] : undefined;
+    await t.waitFor(() => assert.deepEqual(projects.find(id)?.waiting, left));
+  });

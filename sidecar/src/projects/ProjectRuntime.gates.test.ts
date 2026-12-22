@@ -82,12 +82,36 @@ test('a gated working worker accepts a manual turn but cannot automatically cont
 });
 
 test('a worker step no gate holds runs once without waking the lead', async (t) => {
-  const { record, ask, flush, runtime } = await gateWorker(t);
+  const { h, record, ask, flush, runtime } = await gateWorker(t);
   const wake = t.mock.method(runtime['projects'], 'notifyWorkerPrompt');
   assert.equal(await ask('inspect', 'git status'), 'proceed_once');
   await flush();
+  assert.ok(!h.events.some((event) => event.type === 'approval.requested'));
   assert.equal(wake.mock.callCount(), 0);
   assert.deepEqual(record().waiting, []);
+});
+
+test('a worker merges into a non-default branch on its own but a merge into the default branch waits', async (t) => {
+  const { runtime, record, ask, flush, worktree } = await gateWorker(t);
+  const bases: Record<string, string> = { '7': 'project/integration', '8': 'trunk' };
+  t.mock.method(runtime['pullRequests'], 'view', (target: string) =>
+    Promise.resolve({
+      status: 'ok',
+      state: 'OPEN',
+      checks: 'passed',
+      review: '',
+      baseRefName: bases[target],
+    }),
+  );
+  const integration = ask(
+    'integration',
+    `cd ${worktree} && gh pr merge 7 --squash && gh pr view 7`,
+  );
+  void ask('main', 'gh pr merge 8 --squash');
+  while (!record().waiting.length) await flush();
+  assert.equal(record().waiting.length, 1);
+  assert.match(record().waiting[0].text, /gh pr merge 8/);
+  assert.equal(await integration, 'proceed_once');
 });
 
 test('only the user can answer gated and opaque prompts, including pushes to origin HEAD', async (t) => {
@@ -144,12 +168,12 @@ test('the strip answers both kinds of gate through project.answer, never through
   // A prompt only the user may answer shows once, as the gate holding its request.
   const prompt = ask('deploy', 'vercel --prod');
   await flush();
-  assert.equal(projects.read(id).waiting[0]?.requestId, 'deploy');
+  assert.equal(projects.read(id).waiting[0]?.request?.requestId, 'deploy');
   assert.equal(await tap('Ship it'), 'Answer Approve or Deny.');
   assert.equal(await tap('Deny'), 'ok');
   assert.equal(await prompt, 'refuse');
   await openGate();
-  assert.equal(projects.read(id).waiting[0]?.requestId, undefined);
+  assert.equal(projects.read(id).waiting[0]?.request, undefined);
   const count = worker.prompts.length;
   assert.equal(await tap('Approve'), 'ok');
   await worker.waitForPrompts(count + 1);

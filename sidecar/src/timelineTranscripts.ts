@@ -1,9 +1,11 @@
 import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
 import { appendSessionNotice } from './sessionNotices.js';
 import { errMsg } from './errors.js';
+import { isBotSummary } from './ownedSession.js';
+import { recordDroidAcceptance, recordDroidPrompt } from './providers/droid/droidDeliveries.js';
 
 // Native providers store the full transcript; Droid stores only app notices
-// separately from its harness-owned session file.
+// and Bot's deliveries, separately from its harness-owned session file.
 export interface TimelineTranscript {
   /** The file it writes, which the history index learns of when the session closes. */
   readonly path: string;
@@ -38,17 +40,32 @@ export class TimelineTranscripts {
     return this.byId.get(appSessionId)?.path;
   }
 
+  /** Whether a tracked prompt can be saved before it is sent. Ordinary Droid chats keep no such record. */
+  canRecordDelivery(appSessionId: string): boolean {
+    return this.byId.has(appSessionId) || this.isDroidBotChat(appSessionId);
+  }
+
+  private isDroidBotChat(appSessionId: string): boolean {
+    const summary = this.summary(appSessionId);
+    return summary?.provider === 'droid' && isBotSummary(summary);
+  }
+
   recordPrompt(
     appSessionId: string,
     prompt: string,
     steered = false,
     deliveryId?: string,
   ): void | Promise<void> {
-    return this.byId.get(appSessionId)?.appendPrompt(prompt, steered, deliveryId);
+    const transcript = this.byId.get(appSessionId);
+    if (transcript) return transcript.appendPrompt(prompt, steered, deliveryId);
+    if (deliveryId && this.isDroidBotChat(appSessionId))
+      return recordDroidPrompt(appSessionId, deliveryId);
   }
 
   recordDeliveryAccepted(appSessionId: string, deliveryId: string): void | Promise<void> {
-    return this.byId.get(appSessionId)?.appendDeliveryAccepted?.(deliveryId);
+    const transcript = this.byId.get(appSessionId);
+    if (transcript) return transcript.appendDeliveryAccepted?.(deliveryId);
+    if (this.isDroidBotChat(appSessionId)) return recordDroidAcceptance(appSessionId, deliveryId);
   }
 
   // After coalescing, so one stored block is one settled run of output. A write

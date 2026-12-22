@@ -81,6 +81,20 @@ test('an unprobed provider keeps a saved model pin until its catalog is judged',
   );
 });
 
+test('a Claude model saved before exact versions selects the version it runs', () => {
+  const models = [
+    { id: 'claude-opus-4-6', displayName: 'Opus 4.6', isCustom: false },
+    { id: 'claude-opus-5-6', displayName: 'Opus 5.6', alias: 'opus', isCustom: false },
+  ];
+  const statuses: ProviderStatus[] = [{ provider: 'claude', readiness: 'ready', models }];
+  const selected = (saved: string) => providerModelSelection('claude', saved, models, statuses);
+  assert.equal(selected('opus'), 'claude-opus-5-6');
+  assert.equal(selected('opus[1m]'), 'claude-opus-5-6');
+  assert.equal(selected('claude-opus-4-6[1m]'), 'claude-opus-4-6');
+  assert.equal(selected('claude-opus-4-6-20260205[1m]'), 'claude-opus-4-6');
+  assert.equal(selected('sonnet'), undefined);
+});
+
 test('a settled missing Droid drops a saved pin that unprobed or ready Droid keeps', () => {
   const pin = 'factory/custom-model';
   assert.equal(providerModelSelection('droid', pin, [], []), pin);

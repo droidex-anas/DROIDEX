@@ -45,6 +45,9 @@ export function childMessage(text: string, questionId?: string): string {
   );
 }
 
+/** What a writer does with news about its pull request. DROIDEX adds the news. */
+export const PR_FIX_TASK = `Decide what this needs: a fix, a question for Bot, or nothing. Read the PR as it is now first, since these are excerpts and some may be settled. To fix it, verify each issue is real, make the change, run focused checks, commit and push only to the PR branch, and reply briefly to the comments you addressed. End with report, naming the new head, or with ask when you need a decision. Never merge the PR, merge to main, force push or run destructive resets.`;
+
 // Home's prompt comes in layers: the stable role below, then what the user set
 // in Customize, then each turn's input. User messages arrive as the user's own
 // words; everything DROIDEX adds is wrapped in a <droidex> block, so neither a
