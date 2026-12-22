@@ -341,7 +341,7 @@ test('PR signals reach Home inbox and deduplicate across sidecar restart by (pr,
   restartedRuntime.stop();
 });
 
-test('a rerun on the same head shows as pending, then green again, without waking Home', async (t) => {
+test('Activity follows required checks on the same head, and only those, without waking Home', async (t) => {
   const { service, runtime, reserveChild, prAutoFix, prUrl, view, setChecks } =
     await setupWatchHarness(t);
   await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
@@ -394,6 +394,25 @@ test('a rerun on the same head shows as pending, then green again, without wakin
   await prAutoFix.checkBotWatch(WRITER_CHAT);
   assert.equal(ci(), 'pending');
   report('COMPLETED', 'SUCCESS');
+  await prAutoFix.checkBotWatch(WRITER_CHAT);
+  assert.equal(ci(), 'passed');
+
+  // Every reported check passed, but one newly required has not reported at this head.
+  const passed = {
+    __typename: 'CheckRun',
+    name: 'ci',
+    status: 'COMPLETED',
+    conclusion: 'SUCCESS',
+    isRequired: true,
+  };
+  setChecks(['ci', 'e2e'], [passed]);
+  await prAutoFix.checkBotWatch(WRITER_CHAT);
+  assert.equal(ci(), 'pending');
+
+  // An optional check still running holds nothing back.
+  const lint = { name: 'lint', status: 'IN_PROGRESS', conclusion: null };
+  view.statusCheckRollup.push(lint);
+  setChecks(['ci'], [passed, { __typename: 'CheckRun', ...lint, isRequired: false }]);
   await prAutoFix.checkBotWatch(WRITER_CHAT);
   assert.equal(ci(), 'passed');
   assert.equal(signals(), woken);

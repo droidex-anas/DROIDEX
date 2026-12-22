@@ -94,22 +94,6 @@ function parseTimestamp(value: string, field: string): number {
   return parsed;
 }
 
-/**
- * What one poll shows of a PR's checks. A failed or pending check shows at
- * once. All passing is green only at a head whose required checks were already
- * confirmed: one of them may not have reported yet, and its signal says so.
- */
-function observedChecks(
-  { pollerState, lastHead, lastCheckStatus }: BotPrWatch,
-  { headRefOid, checks }: PrSnapshot,
-): NonNullable<BotPrWatch['lastCheckStatus']> {
-  if (checks !== 'passed') return checks;
-  const confirmed =
-    pollerState?.lastGreenHead === headRefOid ||
-    (lastHead === headRefOid && lastCheckStatus === 'passed');
-  return confirmed ? 'passed' : 'unknown';
-}
-
 function registrationOf(watch: BotPrWatch, cwd: string): BotPrWatchRegistration {
   return {
     watchId: watch.watchId,
@@ -153,7 +137,8 @@ export class BotWatches {
   async attach(): Promise<void> {
     if (!this.prAutoFix || this.isStopped()) return;
     this.prAutoFix.setBotHost({
-      verifyBinding: (watch, snapshot) => this.verifyBinding(watch, snapshot),
+      verifyBinding: (watch, snapshot, requiredChecks) =>
+        this.verifyBinding(watch, snapshot, requiredChecks),
       deliverFix: (watch, feedback, current) => this.deliverFix(watch, feedback, current),
       saveWatchState: (watchId, state) => this.service.saveWatchPollerState(watchId, state),
       clearPendingDelivery: (watchId) => this.clearPendingDelivery(watchId),
@@ -651,6 +636,7 @@ export class BotWatches {
   private async verifyBinding(
     reg: BotPrWatchRegistration,
     snapshot?: PrSnapshot,
+    requiredChecks?: RequiredChecksEvaluation,
   ): Promise<boolean> {
     const bot = this.service.readRecord();
     const child = this.syncBindingValid(bot, reg);
@@ -660,10 +646,11 @@ export class BotWatches {
     if (!worktreeRepo || worktreeRepo !== watch.repo) return false;
     if (!snapshot) return true;
     if (!this.snapshotMatches(reg, snapshot)) return false;
-    const head = snapshot.headRefOid;
-    const checks = observedChecks(watch, snapshot);
-    if (watch.lastHead !== head || watch.lastCheckStatus !== checks)
-      await this.service.recordWatchReading(watch.watchId, head, checks);
+    if (requiredChecks) {
+      // Activity shows what required CI is now, whether or not this poll wakes Home.
+      const { headRefOid: head } = snapshot;
+      await this.service.recordWatchReading(watch.watchId, head, requiredChecks.status);
+    }
     return true;
   }
 
