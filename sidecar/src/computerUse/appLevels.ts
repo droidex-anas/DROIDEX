@@ -36,11 +36,14 @@ const BROWSERS: ComputerUseApp[] = [
 // The user answers these: DROIDEX's own approvals, the prompts macOS shows for
 // passwords and permissions, and the keychain that holds the secrets vault.
 const USER_ONLY = new Set([
+  'com.apple.accessibility.universalaccessauthwarn',
+  'com.apple.coreservices.uiagent',
   'com.apple.keychainaccess',
   'com.apple.localauthentication.uiagent',
+  'com.apple.loginwindow',
+  'com.apple.netauthagent',
   'com.apple.passwords',
   'com.apple.securityagent',
-  'com.apple.universalaccessauthwarn',
   'com.apple.usernotificationcenter',
 ]);
 

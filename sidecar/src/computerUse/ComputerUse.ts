@@ -49,8 +49,9 @@ const ACTIONS = {
   screenshot: { level: 'read', says: (place) => `Take a screenshot of ${place}` },
   launch: { level: 'click', says: (place) => `Open ${place}` },
   click: { level: 'click', says: (place) => `Click ${place}` },
+  // An editable combo box takes any text here, as set_value does.
   select: {
-    level: 'click',
+    level: 'full',
     says: (place, { text = '' }) => `Choose an option in ${place}\n${text}`,
   },
   scroll: { level: 'click', says: (place) => `Scroll ${place}` },
@@ -61,6 +62,8 @@ const ACTIONS = {
 } satisfies Record<string, ActionRule>;
 
 type AppAction = keyof typeof ACTIONS;
+/** These act on the app, so a ref given with them means nothing. */
+const WHOLE_APP_ACTIONS = new Set<AppAction>(['launch', 'screenshot', 'press']);
 export const APP_ACTIONS = Object.keys(ACTIONS) as [AppAction, ...AppAction[]];
 
 export interface AppRequest {
@@ -77,6 +80,13 @@ export interface AppRequest {
 interface Target {
   name: string;
   bundleId: string;
+}
+
+/** One call, tied to the element it named when it was made, whatever is read later. */
+interface Step {
+  app: Target;
+  request: AppRequest;
+  ref?: string | undefined;
 }
 
 /** What computer use needs from the chats it works for. */
@@ -97,9 +107,10 @@ export class ComputerUse {
   private readonly desktop: AgentDesktop;
   /** The latest snapshot of each app a chat has read, by chat and bundle ID. */
   private readonly snapshots = new Map<string, Map<string, Snapshot>>();
-  /** The app each chat's agent last worked in, and the element it last acted on there. */
-  private readonly lastSteps = new Map<string, { app: Target; ref?: string | undefined }>();
-  private readonly approvals = new Map<string, Promise<PermissionOutcome>>();
+  /** The app each chat's agent last worked in, and the element it last used there. */
+  private readonly lastSteps = new Map<string, Pick<Step, 'app' | 'ref'>>();
+  /** The user's answers to steps above an app's level, asked for and not used yet. */
+  private readonly cards = new Map<string, Promise<PermissionOutcome>>();
   /** The latest level asked for in each app, by bundle ID, until the user answers. */
   private readonly proposals = new Map<string, ComputerUseProposal>();
 
@@ -154,10 +165,15 @@ export class ComputerUse {
 
   async run(chat: string, request: AppRequest): Promise<ToolHandlerResult> {
     const app = await this.resolve(request.app, { installed: request.action === 'launch' });
-    const refusal = await this.refusal(chat, app, request);
+    const ref =
+      request.ref && !WHOLE_APP_ACTIONS.has(request.action)
+        ? this.qualifiedRef(chat, app, request.ref)
+        : undefined;
+    const step = { app, request, ref };
+    const refusal = await this.refusal(chat, step);
     if (refusal) return refusal;
     try {
-      return await this.perform(chat, app, request);
+      return await this.perform(chat, step);
     } catch (error) {
       if (error instanceof AgentDesktopError && error.code === 'PERM_DENIED')
         throw new Error(
@@ -225,103 +241,92 @@ export class ComputerUse {
       );
     if (isOffLimits(app.bundleId, running))
       throw new Error(`Agents can never use ${app.name}. Ask the user to do this step.`);
-    return app;
+    return { name: app.name, bundleId: app.bundleId };
   }
 
   /** What to tell the agent instead of acting, or undefined when it may act. */
-  private async refusal(
-    chat: string,
-    app: Target,
-    request: AppRequest,
-  ): Promise<string | undefined> {
+  private async refusal(chat: string, step: Step): Promise<string | undefined> {
+    const { app, request } = step;
     const needed = ACTIONS[request.action].level;
-    if (levelAllows(this.levels.of(app.bundleId), needed)) return undefined;
-    const outcome = await this.ask(chat, app, request);
+    const isAllowed = () => levelAllows(this.levels.of(app.bundleId), needed);
+    if (isAllowed()) return undefined;
+    const key = JSON.stringify([chat, step]);
+    const card = this.cards.get(key) ?? this.openCard(chat, step, key);
+    const outcome = await within(APPROVAL_WAIT_MS, card);
     if (outcome === undefined)
       return 'Still waiting for the user to allow this. Call again with the same arguments to keep waiting.';
-    if (outcome === 'proceed_always') await this.setLevel({ ...app, level: needed });
-    if (outcome.startsWith('proceed')) return undefined;
-    return `The user did not allow this in ${app.name}. Go on without it.`;
+    // One answer covers one call, so the first call it reaches takes it.
+    const isUnused = this.cards.get(key) === card;
+    if (isUnused) this.cards.delete(key);
+    if (!outcome.startsWith('proceed'))
+      return `The user did not allow this in ${app.name}. Go on without it.`;
+    return isUnused || isAllowed()
+      ? undefined
+      : 'The user allowed this once, for another call. Call again to ask them again.';
   }
 
-  /** The user's answer, or undefined while the card is still open. */
-  private async ask(
-    chat: string,
-    app: Target,
-    request: AppRequest,
-  ): Promise<PermissionOutcome | undefined> {
-    const key = JSON.stringify([chat, request]);
-    let answer = this.approvals.get(key);
-    if (!answer) {
-      answer = this.openCard(chat, app, request).finally(() => {
-        setTimeout(() => this.approvals.delete(key), ANSWER_KEPT_MS).unref();
-      });
-      this.approvals.set(key, answer);
-    }
-    let timer: NodeJS.Timeout | undefined;
-    const outcome = await Promise.race([
-      answer,
-      new Promise<undefined>((resolve) => {
-        timer = setTimeout(() => {
-          resolve(undefined);
-        }, APPROVAL_WAIT_MS);
-      }),
-    ]).finally(() => {
-      clearTimeout(timer);
-    });
-    // One answer covers one call.
-    if (outcome !== undefined) this.approvals.delete(key);
-    return outcome;
-  }
-
-  private openCard(chat: string, app: Target, request: AppRequest): Promise<PermissionOutcome> {
+  /** Asks the user. The answer is kept a while for the call that repeats this step. */
+  private openCard(chat: string, step: Step, key: string): Promise<PermissionOutcome> {
+    const { app, request } = step;
     const requestId = nextInteractionRequestId();
-    return this.host.interactionsFor(chat).requestApproval({
-      request: {
-        appSessionId: chat,
-        requestId,
-        kind: 'mcp',
-        title: `Always allow applies to ${app.name} in every chat`,
-        detail: this.describe(chat, app, request),
-        canAlwaysAllow: true,
-        raw: { toolName: COMPUTER_USE_TOOL, input: request },
-      },
-      confirmationType: COMPUTER_USE_CONFIRMATION,
-      // The level keeps an Always allow, so a chat's own grant must never match again.
-      signature: requestId,
-    });
+    const card = this.host
+      .interactionsFor(chat)
+      .requestApproval({
+        request: {
+          appSessionId: chat,
+          requestId,
+          kind: 'mcp',
+          title: `Always allow applies to ${app.name} in every chat`,
+          detail: this.describe(chat, step),
+          canAlwaysAllow: true,
+          raw: { toolName: COMPUTER_USE_TOOL, input: request },
+        },
+        confirmationType: COMPUTER_USE_CONFIRMATION,
+        // The level keeps an Always allow, so a chat's own grant must never match again.
+        signature: requestId,
+      })
+      .then(async (outcome) => {
+        const { level } = ACTIONS[request.action];
+        // An app may have been given more while the card was open.
+        if (outcome === 'proceed_always' && !levelAllows(this.levels.of(app.bundleId), level))
+          await this.setLevel({ ...app, level });
+        return outcome;
+      });
+    this.cards.set(key, card);
+    const forget = () => {
+      if (this.cards.get(key) === card) this.cards.delete(key);
+    };
+    card.then((outcome) => {
+      // A stopped turn cancels its card, which says nothing about the next turn.
+      if (outcome === 'cancel') forget();
+      else setTimeout(forget, ANSWER_KEPT_MS).unref();
+    }, forget);
+    return card;
   }
 
-  private describe(chat: string, app: Target, request: AppRequest): string {
-    const label =
-      request.ref && this.snapshots.get(chat)?.get(app.bundleId)?.labels.get(request.ref);
-    const place = label ? `${label} in ${app.name}` : app.name;
-    return ACTIONS[request.action].says(place, request);
+  private describe(chat: string, { app, request, ref }: Step): string {
+    const label = ref && this.snapshots.get(chat)?.get(app.bundleId)?.labels.get(ref.split(':')[1]);
+    return ACTIONS[request.action].says(label ? `${label} in ${app.name}` : app.name, request);
   }
 
-  private async perform(
-    chat: string,
-    app: Target,
-    request: AppRequest,
-  ): Promise<ToolHandlerResult> {
+  private async perform(chat: string, step: Step): Promise<ToolHandlerResult> {
+    const { app, request } = step;
     const { action, text, surface } = request;
     const target = ['--app', app.bundleId];
-    const ref = () => {
-      const qualified = this.qualifiedRef(chat, app, request.ref);
-      this.lastSteps.set(chat, { app, ref: qualified });
-      return qualified;
-    };
-    if (this.lastSteps.get(chat)?.app.bundleId !== app.bundleId) this.lastSteps.set(chat, { app });
+    const ref = () => required(step.ref, 'ref');
+    const last = this.lastSteps.get(chat);
+    const isSameApp = last?.app.bundleId === app.bundleId;
+    this.lastSteps.set(chat, { app, ref: step.ref ?? (isSameApp ? last.ref : undefined) });
     const act = async (args: string[], input?: string) =>
       acted(await this.desktop.run(chat, args, input));
     switch (action) {
       case 'read': {
-        const part = request.ref ? ['--root', ref()] : [];
+        const part = step.ref ? ['--root', step.ref] : [];
         const data = await this.desktop.run(chat, [
           ...['snapshot', '--compact', ...target, ...part],
           ...(surface ? ['--surface', surface] : []),
         ]);
-        const snapshot = readSnapshot(data);
+        const snapshot = readSnapshot(data, surface);
         this.remember(chat, app, snapshot);
         return snapshot.text;
       }
@@ -360,11 +365,27 @@ export class ComputerUse {
     read.set(app.bundleId, snapshot);
   }
 
-  // Looked up in this app's own snapshot, so a ref can never reach another app.
-  private qualifiedRef(chat: string, app: Target, ref: string | undefined): string {
+  // Looked up in what this chat read of this app, so a ref can never reach another.
+  private qualifiedRef(chat: string, app: Target, ref: string): string {
     const snapshot = this.snapshots.get(chat)?.get(app.bundleId);
-    if (!snapshot) throw new Error(`Read ${app.name} first to get refs.`);
-    return `@${snapshot.id}:${required(ref, 'ref')}`;
+    if (!snapshot?.labels.has(ref))
+      throw new Error(
+        `${ref} is not in the latest read of ${app.name}. Read it again to get refs.`,
+      );
+    return `@${snapshot.id}:${ref}`;
+  }
+}
+
+/** What a promise resolves to, or undefined when that takes longer. */
+async function within<T>(ms: number, promise: Promise<T>): Promise<T | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(resolve, ms, undefined);
+  });
+  try {
+    return await Promise.race([promise, late]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

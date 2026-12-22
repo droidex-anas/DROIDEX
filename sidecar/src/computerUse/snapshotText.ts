@@ -43,17 +43,19 @@ export interface Snapshot {
   labels: Map<string, string>;
 }
 
-export function readSnapshot(data: unknown): Snapshot {
+export function readSnapshot(data: unknown, surface?: string): Snapshot {
   const { snapshot_id: id, window, tree } = snapshotSchema.parse(data);
   const labels = new Map<string, string>();
   const lines = window?.title ? [`Window: ${window.title}`] : [];
   const add = (node: Node, depth: number) => {
+    // Every app's menu bar holds the Apple menu, which can lock, restart and log out the Mac.
+    if (surface === 'menubar' && node.name === 'Apple') return;
     // agent-desktop qualifies a ref with its snapshot, which every ref here shares.
     const ref = node.ref_id?.split(':').at(-1);
     const name = node.name ?? node.description;
     const value = node.value === name ? undefined : node.value;
     const said = Boolean(ref ?? name ?? value);
-    if (ref) labels.set(ref, name ? `“${name}”` : node.role);
+    if (ref) labels.set(ref, name ? JSON.stringify(name) : node.role);
     if (said) {
       const isCut = node.subtree_truncated ?? node.children_count !== undefined;
       lines.push(
