@@ -181,7 +181,7 @@ function waitsOn(
   const quiet = watches.flatMap((watch) =>
     // Home has the word on one it was told of, and one with no checks has no word to come.
     watch.kind === 'pr' && watch.told.length === 0 && watch.lastCheckStatus !== 'empty'
-      ? [`${watch.pr} ${watch.lastHead ?? ''} ${watch.lastCheckStatus ?? ''}`]
+      ? [[watch.pr, watch.lastHead, watch.lastCheckStatus, watch.lastChecksDone].join(' ')]
       : [],
   );
   return quiet.length > 0 ? { checks: quiet.join() } : {};

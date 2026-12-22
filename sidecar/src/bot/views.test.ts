@@ -127,7 +127,7 @@ test('each commit is one batch at the next seq, and a change no commitment holds
   ]);
 
   await h.service.updatePrWatch(watch.watchId, (draft, saved) =>
-    recordPrReading(draft, saved, { head: 'bbbb2222', checks: 'unknown', news: [] }),
+    recordPrReading(draft, saved, { head: 'bbbb2222', checks: 'unknown', checksDone: 0, news: [] }),
   );
   assert.deepEqual(h.detail().pullRequests[0]?.head, 'bbbb2222');
   assert.equal(h.detail().pullRequests[0]?.ci, 'unknown');

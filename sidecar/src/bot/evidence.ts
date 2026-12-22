@@ -228,7 +228,7 @@ function collector(
         reason: 'Set an exact PR target or bind one PR watch to this commitment.',
       };
     const read = await readPr(url);
-    if (!read) return { facts: [], reason: 'The current pull request could not be verified.' };
+    if (!read) return { facts: [], reason: UNREAD_PR };
     const { snapshot, requiredChecks } = read;
     if (!snapshot.headRefName || !snapshot.headRefOid || !samePr(url, snapshot.url))
       return { facts: [], reason: 'GitHub did not return the requested PR, branch and head.' };
@@ -295,6 +295,7 @@ function collector(
     if (!library) return { facts: [], reason: 'Library is unavailable.' };
     const facts: Fact[] = [];
     let stale = false;
+    let unread = false;
     const isReview = criterion.evidence === 'review';
     const reviewPr = criterion.target?.pr ?? defaultPr;
     if (isReview && !reviewPr)
@@ -321,7 +322,11 @@ function collector(
       let writerTree: string | undefined;
       if (origin.reviewPr) {
         const pr = await readPr(origin.reviewPr);
-        if (!pr || pr.snapshot.headRefOid !== origin.reviewedHead) {
+        if (!pr) {
+          unread = true;
+          continue;
+        }
+        if (pr.snapshot.headRefOid !== origin.reviewedHead) {
           stale = true;
           continue;
         }
@@ -354,7 +359,7 @@ function collector(
     return {
       facts,
       ...(stale && { isStale: true }),
-      reason: artifactReason(isReview, stale),
+      reason: facts.length > 0 ? SELECT_OUTPUT : artifactReason(isReview, stale, unread),
     };
   }
 
@@ -401,7 +406,11 @@ function collector(
   };
 }
 
-function artifactReason(isReview: boolean, isStale: boolean): string {
+const SELECT_OUTPUT = 'Select the saved output that proves this.';
+const UNREAD_PR = 'The current pull request could not be verified.';
+
+function artifactReason(isReview: boolean, isStale: boolean, isUnread: boolean): string {
+  if (isUnread) return UNREAD_PR;
   if (isReview)
     return isStale
       ? 'The pull request, the review or its worktree changed since the review was saved. Have the pull request reviewed again as it is now.'

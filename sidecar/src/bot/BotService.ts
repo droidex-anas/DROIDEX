@@ -201,6 +201,8 @@ export type BotAdmissionSample =
       requiresExtraUsage?: boolean;
       // Windows that still bound admission when paid extra usage covers an exhausted plan pool.
       extraUsageWindows?: readonly { usedPercent: number; resetsAt?: number }[];
+      /** The extra usage is a sum of money rather than a share of a limit. */
+      isPaidBalance?: true;
     };
 
 function currentWindow(window: { usedPercent: number; resetsAt?: number }, now: number): boolean {
@@ -251,8 +253,8 @@ export function checkAdmission(
   }
   const bounding = sample.requiresExtraUsage ? (sample.extraUsageWindows ?? []) : sample.windows;
   const unread = unreadUsage(sample, admittedAt);
-  // A paid balance has no percentage to add to, so each turn waits for a reading of its own.
-  if (bounding.length === 0) return unread > 0 ? 'stale' : 'admitted';
+  // No reading says what share of a balance a turn uses, so each one waits for a reading of its own.
+  if (sample.isPaidBalance && unread > 0) return 'stale';
   const used = Math.max(...bounding.map(({ usedPercent }) => usedPercent));
   if (used >= policy.quotaShare) return 'at-line';
   return used + unread >= policy.quotaShare ? 'stale' : 'admitted';
@@ -324,7 +326,7 @@ function extraUsageForRow(
   poolWindows: readonly ParsedLimitWindow[],
   allWindows: readonly ParsedLimitWindow[],
   sharedWindows: readonly ParsedLimitWindow[],
-): Pick<MeteredSample, 'requiresExtraUsage' | 'extraUsageWindows'> {
+): Pick<MeteredSample, 'requiresExtraUsage' | 'extraUsageWindows' | 'isPaidBalance'> {
   if (
     row.harness === 'droid' &&
     pool !== 'core' &&
@@ -338,6 +340,7 @@ function extraUsageForRow(
     return {
       requiresExtraUsage: true,
       extraUsageWindows: toSampleWindows([...remaining, ...sharedWindows]),
+      isPaidBalance: true,
     };
   }
   if (
@@ -1103,6 +1106,14 @@ export class BotService {
       }
     });
     return seq;
+  }
+
+  /** Puts a message or fix last as its turn starts, since one recorded earlier can reach the child later. */
+  async startHandover(actionId: string): Promise<void> {
+    await this.mutate((draft) => {
+      const intent = draft.intents.find((item) => item.actionId === actionId);
+      if (intent) draft.intents = [...draft.intents.filter((item) => item !== intent), intent];
+    });
   }
 
   /** `event` joins the timeline once the effect is delivered. */

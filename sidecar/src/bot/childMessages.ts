@@ -194,14 +194,18 @@ export async function messageChild(
     const question = kind && ({ native: 'stale', ask: 'answered' } as const)[kind];
 
     // One turn is admitted once for the model that runs it, and before a running one is cut short for it.
-    let admittedModel: string | undefined;
+    let admittedModel: string | null | undefined;
+    const nextModel = () =>
+      service.peek((bot) => nextSettings(activeChild(bot, chat))?.modelId ?? null);
     const admit = async () => {
-      const modelId = service.peek((bot) => nextSettings(activeChild(bot, chat))?.modelId);
-      if (admittedModel !== undefined && modelId === admittedModel) return undefined;
-      const refusal = await refuseTurn(service, host, chat);
-      if (refusal !== undefined) return `${refusal} ${NO_ROOM}`;
-      admittedModel = modelId;
-      return undefined;
+      // The model can change while its account is read, as when the user edits Delegation.
+      for (;;) {
+        const modelId = nextModel();
+        if (modelId === admittedModel) return undefined;
+        const refusal = await refuseTurn(service, host, chat);
+        if (refusal !== undefined) return `${refusal} ${NO_ROOM}`;
+        admittedModel = modelId;
+      }
     };
     const send = () =>
       deliver(service, host, {
@@ -303,9 +307,11 @@ export async function deliver(
       if (refusal !== undefined)
         return `${chat} did not take the settings you asked for (${refusal}). It stays on what it runs on, so send again to go on with that.`;
       const full = await admit?.();
+      if (full !== undefined) return full;
+      await service.startHandover(actionId);
       // The turn that takes it may report before the receipt is saved. Until now a report was an earlier turn's.
-      if (full === undefined) started.add(actionId);
-      return full;
+      started.add(actionId);
+      return undefined;
     });
     if (receipt.status !== 'accepted' && receipt.status !== 'unknown') started.delete(actionId);
     return receipt;

@@ -12,7 +12,7 @@ import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
 import { BotStore, type BotChildLaunch, type BotIntent } from './botStore.js';
 import { homeToolHandlers } from './botTools.js';
-import { awaitedDelivery } from './childDeliveries.js';
+import { awaitedDelivery, lastDelivery } from './childDeliveries.js';
 import { codexWithoutLimits } from './childLaunchTestSupport.js';
 import { messageChild } from './childMessages.js';
 import { childToolHandlers } from './childTools.js';
@@ -566,12 +566,11 @@ test('a report the interrupted turn sends on its way out does not answer the mes
 
 test('a message sent now leaves a fix alone that began while its account was checked', async (t) => {
   const { service } = await seeded(t);
-  const admit = service.admit.bind(service);
-  service.admit = async (...args) => {
+  service.admit = async () => {
     const fix = { actionId: 'pr_fix:fix-1', fingerprint: 'fix-1' };
     await service.reserveEffect(fix, { chat, commitmentId: child.commitmentId }, () => undefined);
     await service.recordEffect(fix, 'queued', 'delivered');
-    return admit(...args);
+    return 'admitted';
   };
   let interrupts = 0;
   const host = {
@@ -588,6 +587,26 @@ test('a message sent now leaves a fix alone that began while its account was che
 
   assert.equal(sent.state, 'not-delivered');
   assert.equal(interrupts, 0);
+});
+
+test('a message the child got after a later fix is the one its next report answers', async (t) => {
+  const { service } = await seeded(t);
+  service.admit = async () => {
+    const fix = { actionId: 'pr_fix:fix-1', fingerprint: 'fix-1' };
+    await service.reserveEffect(fix, { chat, commitmentId: child.commitmentId }, () => undefined);
+    await service.recordEffect(fix, 'queued', 'delivered');
+    return 'admitted';
+  };
+  const host = {
+    ...unchanged,
+    deliver: takes(() => Promise.resolve()),
+    reconcile: () => Promise.resolve('unknown' as const),
+    interrupt: () => Promise.resolve(),
+  };
+  const context = { service, host, requireCurrent: () => undefined };
+  await messageChild(context, 'turn-2', { chat, text: 'Rebase first.' });
+
+  assert.match(lastDelivery(service, chat)?.actionId ?? '', /^chat_message:/);
 });
 
 test('a report the interrupted turn sends does not stand in for its replacement after a restart', async (t) => {

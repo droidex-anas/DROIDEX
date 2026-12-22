@@ -621,7 +621,10 @@ test('a paid balance takes one turn per reading, since it shows no percentage to
         observedAt: FRESH_AT,
         afterStandard: 'extra_usage',
         extra: { kind: 'extra_balance', cents: 500 },
-        windows: [win(100, RESET_2H, 'five_hour', STANDARD_POOL)],
+        windows: [
+          win(100, RESET_2H, 'five_hour', STANDARD_POOL),
+          win(40, RESET_2H, 'weekly', STANDARD_POOL),
+        ],
       }),
       pool: 'standard',
       delegation: delegation({ extraUsage: true }),

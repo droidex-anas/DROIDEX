@@ -186,6 +186,7 @@ export class WatchedPrs {
       recordPrReading(draft, watch, {
         head: pr.headRefOid,
         checks: checks.status,
+        checksDone: checks.passed + checks.failed,
         news: news.map(({ key }) => key),
         notice,
       }),
@@ -199,9 +200,10 @@ export class WatchedPrs {
     const watch = this.watch(id);
     const child = watch && this.service.peek((bot) => writerOf(bot, watch));
     if (!child) return undefined;
+    const policy = this.policy();
     const repo = await this.readRepo(child.workspace.cwd, child.workspace.root);
     const isOwn = repo === watch.repo && pr.headRepo === repo && !pr.isCrossRepository;
-    return isOwn && pr.headRefName === watch.branch ? { watch, child } : undefined;
+    return isOwn && pr.headRefName === watch.branch ? { watch, child, policy } : undefined;
   }
 
   private async fix(
@@ -214,13 +216,11 @@ export class WatchedPrs {
   ): Promise<void> {
     const { watch, child } = bound;
     const { chat } = watch;
-    const policy = () => this.service.peek(({ delegation }) => delegation.revision);
-    const checked = policy();
     const mayGo = () => {
       try {
         requireBinding(this.service, chat, child.epoch);
         // Under a new policy the next look at the PR asks for room again.
-        return isCurrent() && Date.now() < watch.until && policy() === checked;
+        return isCurrent() && Date.now() < watch.until && this.policy() === bound.policy;
       } catch {
         return false;
       }
@@ -362,6 +362,10 @@ export class WatchedPrs {
     if (state === 'delivered') await this.service.childStopped(chat, fixActionId(fix), 'restart');
   }
 
+  private policy(): number {
+    return this.service.peek(({ delegation }) => delegation.revision);
+  }
+
   private watch(id: string): BotPrWatch | undefined {
     return this.service.peek((bot) => {
       const watch = activePrWatch(bot, id);
@@ -396,6 +400,8 @@ function unconfirmed(watch: BotPrWatch, fix: BotPrFix): PrNotice {
 interface Bound {
   watch: BotPrWatch;
   child: BotChildLaunch;
+  /** The Delegation revision this look at the PR began under. */
+  policy: number;
 }
 
 function writerOf(bot: Readonly<BotRecord>, watch: BotPrWatch): BotChildLaunch | undefined {
