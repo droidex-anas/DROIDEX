@@ -73,6 +73,7 @@ function createNativeBrowserManager(options) {
     devTools,
     runWithWebContentsDebugger,
     sendToRenderer: options.sendToRenderer,
+    isWatched: (browserSessionId) => preview.isWatched(browserSessionId),
     findEntryForContents: findNativeBrowserEntryForWebContents,
     nativeImage: options.nativeImage,
     clipboard: options.clipboard,

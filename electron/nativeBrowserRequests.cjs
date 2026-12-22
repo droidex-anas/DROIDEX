@@ -309,6 +309,7 @@ function agentAction(request) {
     button: request.button,
     count: request.count,
     modifiers: request.modifiers,
+    cursor: request.cursor,
     direction: request.direction,
     pixels: request.pixels,
     viewport: request.viewport,

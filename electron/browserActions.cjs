@@ -26,6 +26,7 @@ function createBrowserActions({
   redactUrl,
   clipboard,
   onPoint,
+  onTouch,
   onPress,
 }) {
   const { refuseCovered } = createBrowserCover({ reading });
@@ -72,7 +73,7 @@ function createBrowserActions({
     }
   }
 
-  function perform(contents, entry, request, step) {
+  async function perform(contents, entry, request, step) {
     switch (request.action) {
       case 'click':
       case 'hover':
@@ -80,11 +81,13 @@ function createBrowserActions({
       case 'scroll':
         return scroll(contents, entry, request, step);
       case 'type':
+        if (request.ref) await showField(contents, entry, request, step);
         return type(contents, entry, request, step);
       case 'press':
         return press(contents, request, step);
       case 'fill':
         if (!request.ref) throw new Error('Filling a field needs its ref from browser_read_page.');
+        await showField(contents, entry, request, step);
         return reading.callOnRef(
           contents,
           entry,
@@ -102,10 +105,11 @@ function createBrowserActions({
   }
 
   async function pointer(contents, entry, request, step) {
-    const target = await targetOf(contents, entry, request, step);
-    const { x, y } = target;
-    // Where the pane draws the agent's cursor; the input does not wait for it.
-    onPoint(entry, { x, y });
+    let target = await targetOf(contents, entry, request, step);
+    // The page can move the target while the agent's cursor travels to it.
+    if (await onPoint(entry, request.cursor, target))
+      target = await targetOf(contents, entry, request, step);
+    const { x, y, box } = target;
     const modifiers = modifiersOf(request.modifiers);
     await dispatchMouse(contents, step, target, [{ type: 'mouseMoved', x, y, modifiers }]);
     if (request.action !== 'click') return;
@@ -122,6 +126,7 @@ function createBrowserActions({
           throw new Error(`${request.ref} moved when the pointer reached it; try again.`);
         await refuseCovered(contents, entry, request.ref, now);
       }
+      onTouch(entry, { x, y, box, isPress: true });
       const press = { x, y, button, clickCount, modifiers };
       // A press moves the app's keyboard focus into the page; the pane hands
       // it back if the user's focus left after the press began.
@@ -138,6 +143,17 @@ function createBrowserActions({
     }
   }
 
+  // Takes the agent's cursor to a field and outlines it. This is only for
+  // whoever watches: a field with no place on the page is filled all the same.
+  async function showField(contents, entry, request, step) {
+    const field = await reading
+      .pointForRef(contents, entry, request.ref, () => notLate(step))
+      .catch(() => undefined);
+    if (!field) return;
+    await onPoint(entry, request.cursor, field);
+    onTouch(entry, { x: field.x, y: field.y, box: field.box, isPress: false });
+  }
+
   // A wheel turn at the ref (scrolling whatever scrolls under it) or at the
   // given point; a ref with no direction is only brought into view.
   async function scroll(contents, entry, request, step) {
@@ -149,7 +165,7 @@ function createBrowserActions({
     const target = request.ref
       ? await reading.pointForRef(contents, entry, request.ref, () => notLate(step))
       : await targetOf(contents, entry, request, step);
-    onPoint(entry, { x: target.x, y: target.y });
+    await onPoint(entry, request.cursor, target);
     const pixels = Math.max(1, Math.round(Number(request.pixels) || 500));
     const sign = request.direction === 'up' || request.direction === 'left' ? -1 : 1;
     const horizontal = request.direction === 'left' || request.direction === 'right';

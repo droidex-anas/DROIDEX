@@ -92,7 +92,7 @@ function createBrowserPreview({ liveContentsOf, runWithWebContentsDebugger, send
     };
   }
 
-  return { watch, sync, forget };
+  return { watch, sync, forget, isWatched: (browserSessionId) => watched.has(browserSessionId) };
 }
 
 module.exports = { createBrowserPreview };

@@ -116,6 +116,13 @@ export class AgentDesktop {
     private readonly cursor: (chat: string) => { name: string; look: AgentCursorLook },
   ) {}
 
+  /** The first chat at work has the look the user chose, the ones beside it the next. */
+  cursorLook(chat: string): AgentCursorLook {
+    const turn =
+      AGENT_CURSORS.indexOf(this.cursor(chat).look) + (this.sessions.get(chat)?.place ?? 0);
+    return AGENT_CURSORS[turn % AGENT_CURSORS.length];
+  }
+
   /** Runs one command for a chat. */
   async run(chat: string, args: string[], { input, target }: Call = {}): Promise<unknown> {
     const session = this.session(chat);
@@ -184,13 +191,14 @@ export class AgentDesktop {
     chat: string,
     ref: string,
     { bounds: frame }: AppWindow,
-  ): Promise<{ x: number; y: number } | null> {
+  ): Promise<{ x: number; y: number; look: AgentCursorLook } | null> {
     const session = await this.sessions.get(chat)?.id;
     if (!session || !frame) return null;
     const middle = await this.middleOf(ref, session);
     const x = (middle.x - frame.x) / frame.width;
     const y = (middle.y - frame.y) / frame.height;
-    return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
+    const isInside = x >= 0 && x <= 1 && y >= 0 && y <= 1;
+    return isInside ? { x, y, look: this.cursorLook(chat) } : null;
   }
 
   private async middleOf(ref: string, session: string): Promise<ScreenPoint> {
@@ -242,10 +250,8 @@ export class AgentDesktop {
   ): Promise<void> {
     const id = await session.id;
     const isInView = await showsAppOf(windowId, this.middleOf(ref, id)).catch(() => false);
-    const { name, look: first } = this.cursor(chat);
-    // The first chat has the look the user chose, the ones beside it the next.
-    const turn = AGENT_CURSORS.indexOf(first) + session.place;
-    const look = AGENT_CURSORS[turn % AGENT_CURSORS.length];
+    const { name } = this.cursor(chat);
+    const look = this.cursorLook(chat);
     const cursor = isInView ? `${look} ${name}` : undefined;
     if (session.cursor === cursor) return;
     // As a picture, a cursor appears without the program's own greeting.

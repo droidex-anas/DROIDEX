@@ -5,7 +5,6 @@ import { useDocumentVisible } from '../../hooks/useDocumentVisible';
 import { useBrowserHost, watchBrowserPage } from '../../lib/browserHost';
 import type { NativeBrowserFrame } from '../../lib/nativeBrowser';
 import { BrowserAgentCursor } from '../browser/BrowserAgentCursor';
-import design from '../browser/browserAgentCursorDesign.json';
 import { ScreenNotice } from './ScreenCard';
 
 interface PageSize {
@@ -25,7 +24,6 @@ export function BrowserScreen({ browser }: { browser: BrowserState }) {
   const [width, setWidth] = useState(0);
   const visible = useDocumentVisible();
   const host = useBrowserHost();
-  const working = browserSessionId in host.working;
   const crashed = browserSessionId in host.crashed;
 
   useEffect(() => {
@@ -99,13 +97,7 @@ export function BrowserScreen({ browser }: { browser: BrowserState }) {
           aria-label="Agent's browser"
           className={`h-full w-full select-none ${shown ? 'block' : 'hidden'}`}
         />
-        <BrowserAgentCursor
-          browserSessionId={browserSessionId}
-          scale={fit}
-          shown={shown}
-          working={working}
-          size={design.size.min}
-        />
+        <BrowserAgentCursor browserSessionId={browserSessionId} scale={fit} shown={shown} />
       </div>
     </div>
   );

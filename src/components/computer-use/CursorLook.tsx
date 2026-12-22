@@ -1,5 +1,6 @@
 import { AGENT_CURSORS, type AgentCursorLook } from '@droidex/protocol';
 import { setAgentCursor } from '../../lib/commands';
+import { cursorPicture } from '../AgentCursor';
 import { SettingRow } from '../settingsKit';
 import { Card } from '../ui/Card';
 import { SectionHeader } from '../ui/SectionHeader';
@@ -14,17 +15,11 @@ const LABELS: Record<AgentCursorLook, string> = {
 const LOOKS = AGENT_CURSORS.map((value) => ({
   value,
   label: LABELS[value],
-  // The very picture the sidecar puts over the apps, with its empty edge tucked in.
-  mark: (
-    <img
-      src={new URL(`./cursors/${value}.png`, import.meta.url).href}
-      alt=""
-      className="-m-2 size-9 max-w-none"
-    />
-  ),
+  // Its empty edge is tucked in.
+  mark: <img src={cursorPicture(value)} alt="" className="-m-2 size-9 max-w-none" />,
 }));
 
-/** How the agents' cursor looks over the user's apps. */
+/** How the agents' cursor looks over the user's apps and on web pages. */
 export function CursorLook({ value }: { value: AgentCursorLook }) {
   return (
     <section className="mt-8">
@@ -32,7 +27,7 @@ export function CursorLook({ value }: { value: AgentCursorLook }) {
       <Card>
         <SettingRow
           label={LABELS[value]}
-          description="How an agent’s cursor looks over your apps. Agents that work at the same time get different ones."
+          description="How an agent’s cursor looks over your apps and on web pages. Agents that work at the same time get different ones."
         >
           <SegmentedControl
             size="md"

@@ -1317,10 +1317,14 @@ export class SessionManager {
       sendPrompt: (appSessionId, prompt, mentions, canvasContext) =>
         this.lifecycle.send(appSessionId, prompt, mentions, undefined, canvasContext),
       waitForPendingClose: (appSessionId) => this.lifecycle.waitForPendingClose(appSessionId),
-      requestBrowser:
-        options.requestBrowser ??
-        (() =>
-          Promise.reject(new Error('The browser is only available in the DROIDEX desktop app.'))),
+      requestBrowser: (request) => {
+        if (!options.requestBrowser)
+          return Promise.reject(
+            new Error('The browser is only available in the DROIDEX desktop app.'),
+          );
+        const cursor = this.computerUse?.cursorLook(request.appSessionId);
+        return options.requestBrowser({ ...request, cursor });
+      },
     });
     const noSecrets = () => Promise.reject(new Error('Secrets need the DROIDEX desktop app.'));
     this.secretTools = {

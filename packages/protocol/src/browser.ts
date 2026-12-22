@@ -1,3 +1,5 @@
+import type { AgentCursorLook } from './computerUse.js';
+
 export interface BrowserViewport {
   width: number;
   height: number;
@@ -82,6 +84,8 @@ interface BrowserNativeRequestEnvelope {
   appSessionId: string;
   browserSessionId: string;
   viewport?: BrowserViewport;
+  /** How the agent's cursor looks on the page. */
+  cursor?: AgentCursorLook | undefined;
 }
 
 type BrowserNativeTarget = { ref: string } | { x: number; y: number };
