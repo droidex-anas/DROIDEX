@@ -223,7 +223,10 @@ function createNativeBrowserManager(options) {
     if (nativeBrowsers.get(entry.browserSessionId) !== entry)
       throw new Error(`${options.appName} browser is not open.`);
     before?.();
-    await loadNativeBrowserUrl(entry, url, { force: true });
+    const { error } = await loadNativeBrowserUrl(entry, url, { force: true });
+    // A load that something else replaced, such as a download, has not failed.
+    if (error && !urls.isLoadAbortError(error))
+      throw new Error(`The page did not load: ${error.message}`);
   }
 
   // Only an open browser is shown or hidden: the renderer hides a page it

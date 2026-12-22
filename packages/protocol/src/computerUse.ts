@@ -7,6 +7,13 @@ import type { SessionSummary } from './sessions.js';
 export const COMPUTER_USE_LEVELS = ['ask', 'read', 'click', 'full'] as const;
 export type ComputerUseLevel = (typeof COMPUTER_USE_LEVELS)[number];
 
+/**
+ * The looks an agent's cursor can have over the user's apps, in the order that
+ * agents at work together take them. `droidex` is the cursor of DROIDEX's browser.
+ */
+export const AGENT_CURSORS = ['droidex', 'blue', 'lavender', 'light'] as const;
+export type AgentCursorLook = (typeof AGENT_CURSORS)[number];
+
 export interface ComputerUseApp {
   bundleId: string;
   name: string;
@@ -24,12 +31,17 @@ export type ComputerUseCommand =
   | { type: 'computerUse.list' }
   | { type: 'computerUse.dismiss'; bundleId: string }
   | { type: 'computerUse.picture'; appSessionId: string; app: string }
-  | { type: 'computerUse.setLevel'; app: ComputerUseApp };
+  | { type: 'computerUse.setLevel'; app: ComputerUseApp }
+  | { type: 'computerUse.setOthers'; level: ComputerUseLevel }
+  | { type: 'computerUse.setCursor'; cursor: AgentCursorLook };
 
 /** `running` are open apps with no level of their own yet. */
 export interface ComputerUseAppsEvent {
   type: 'computerUse.apps';
   apps: ComputerUseApp[];
+  /** The level of every app that is not in `apps`. */
+  others: ComputerUseLevel;
+  cursor: AgentCursorLook;
   proposed: ComputerUseProposal[];
   running: { bundleId: string; name: string }[];
 }

@@ -12,6 +12,8 @@ const CHAT = 'chat-1';
 const APPS = [
   { name: 'Notes', pid: 11, bundle_id: 'com.apple.Notes', presentation: 'foreground' },
   { name: 'Safari', pid: 12, bundle_id: 'com.apple.Safari', presentation: 'foreground' },
+  { name: 'System Settings', pid: 14, bundle_id: 'com.apple.systempreferences' },
+  { name: 'Control Centre', pid: 15, bundle_id: 'com.apple.controlcenter' },
   { name: 'DROIDEX', pid: 13, bundle_id: 'app.droidex', presentation: 'foreground' },
   // The window of a development run, whose main process started this one.
   { name: 'Electron', pid: process.ppid, bundle_id: 'com.github.Electron', presentation: null },
@@ -53,7 +55,7 @@ console.log(JSON.stringify({ ok: true, data: answers[args[0]] ?? {} }));
     },
   };
   const computerUse = new ComputerUse(
-    binary,
+    { program: binary, cursors: folder },
     {
       interactionsFor: () => interactions as ProviderInteractions,
       agentName: () => 'Claude Code',
@@ -112,6 +114,18 @@ test('DROIDEX itself is refused without a card, by name or bundle ID', async (t)
   assert.deepEqual([cards, acted()], [[], []]);
 });
 
+test('every other app follows one level, and macOS itself still asks', async (t) => {
+  const { computerUse, cards } = setup(t);
+  await computerUse.setOthers('full');
+  await computerUse.run(CHAT, { action: 'read', app: 'Notes' });
+  await computerUse.run(CHAT, { action: 'click', app: 'Notes', ref: 'e1' });
+  assert.deepEqual(cards, []);
+  await computerUse.run(CHAT, { action: 'read', app: 'System Settings' });
+  await computerUse.run(CHAT, { action: 'read', app: 'Control Centre' });
+  assert.deepEqual(cards, ['Read System Settings', 'Read Control Centre']);
+  await assert.rejects(computerUse.run(CHAT, { action: 'read', app: 'DROIDEX' }), /never use/);
+});
+
 test('a ref only reaches the app the call names', async (t) => {
   const { computerUse, acted } = setup(t, 'proceed_once');
   await computerUse.run(CHAT, { action: 'read', app: 'Safari' });
@@ -168,4 +182,18 @@ test('access answered in Settings closes the card in the chat', async (t) => {
   await computerUse.setLevel({ bundleId: proposal.bundleId, name: 'Notes', level: 'click' });
   assert.equal(await asked, 'Notes now allows this, in every chat.');
   assert.deepEqual((await computerUse.apps()).proposed, []);
+});
+
+test('a level set in Settings lets the step that waits go on', async (t) => {
+  let cardOpened = () => undefined as void;
+  const opened = new Promise<void>((resolve) => (cardOpened = resolve));
+  const { computerUse, acted } = setup(t, (signal) => {
+    cardOpened();
+    return new Promise((resolve) => signal?.addEventListener('abort', () => resolve('cancel')));
+  });
+  const step = computerUse.run(CHAT, { action: 'read', app: 'Notes' });
+  await opened;
+  await computerUse.setOthers('read');
+  await step;
+  assert.equal(acted().length, 1);
 });

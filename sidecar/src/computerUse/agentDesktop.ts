@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { AGENT_CURSORS, type AgentCursorLook } from '@droidex/protocol';
 import { z } from 'zod';
 import { childEnv } from '../childEnv.js';
 
@@ -47,6 +48,13 @@ const appsSchema = z.object({
   ),
 });
 
+/** What DROIDEX ships for computer use. */
+export interface AgentDesktopFiles {
+  program: string;
+  /** A picture of each cursor look, all with the tip at the same place. */
+  cursors: string;
+}
+
 export class AgentDesktopError extends Error {
   constructor(
     readonly code: string,
@@ -74,8 +82,10 @@ interface Screenshot {
 
 interface Session {
   id: Promise<string>;
-  /** What its cursor says now. */
-  cursorName?: string;
+  /** Its place among the chats at work, which picks its cursor's look. */
+  place: number;
+  /** How its cursor was last set up. */
+  cursor?: string;
   idle?: NodeJS.Timeout;
 }
 
@@ -90,9 +100,9 @@ export class AgentDesktop {
   private ready?: Promise<void>;
 
   constructor(
-    private readonly binary: string,
+    private readonly files: AgentDesktopFiles,
     private readonly home: string,
-    private readonly cursorName: (chat: string) => string,
+    private readonly cursor: (chat: string) => { name: string; look: AgentCursorLook },
   ) {}
 
   /** Runs one command for a chat. Text goes in through `input`, never as an argument other programs can list. */
@@ -101,7 +111,7 @@ export class AgentDesktop {
     clearTimeout(session.idle);
     try {
       const id = await session.id;
-      await this.nameCursor(chat, session);
+      await this.setUpCursor(chat, session);
       return await this.exec(args, { session: id, input });
     } finally {
       // Calls can overlap: only the last one to finish starts the wait.
@@ -178,7 +188,10 @@ export class AgentDesktop {
   private session(chat: string): Session {
     const current = this.sessions.get(chat);
     if (current) return current;
-    const session: Session = { id: this.startSession() };
+    const places = [...this.sessions.values()].map(({ place }) => place);
+    let place = 0;
+    while (places.includes(place)) place += 1;
+    const session: Session = { id: this.startSession(), place };
     this.sessions.set(chat, session);
     // A start that failed is tried again by the next call.
     session.id.catch(() => {
@@ -187,15 +200,26 @@ export class AgentDesktop {
     return session;
   }
 
-  private async nameCursor(chat: string, session: Session): Promise<void> {
-    const name = this.cursorName(chat);
-    if (session.cursorName === name) return;
+  private async setUpCursor(chat: string, session: Session): Promise<void> {
+    const { name, look: first } = this.cursor(chat);
+    // The first chat has the look the user chose, the ones beside it the next.
+    const turn = AGENT_CURSORS.indexOf(first) + session.place;
+    const look = AGENT_CURSORS[turn % AGENT_CURSORS.length];
+    const cursor = `${look} ${name}`;
+    if (session.cursor === cursor) return;
+    // As a picture, a cursor appears without the program's own greeting.
+    const style = [
+      ...['--image', join(this.files.cursors, `${look}.png`), '--hotspot', '41.7,34.75'],
+      ...['--size', '0.5', '--accent', '#508bff'],
+    ];
     const label = [`--label=${name.slice(0, CURSOR_NAME_CHARS)}`, '--max-words', '12'];
     try {
-      await this.exec(['cursor-overlay', 'enable', ...label], { session: await session.id });
-      session.cursorName = name;
+      await this.exec(['cursor-overlay', 'enable', ...label, ...style], {
+        session: await session.id,
+      });
+      session.cursor = cursor;
     } catch (error) {
-      console.error('Could not name an agent cursor:', error);
+      console.error('Could not set up an agent cursor:', error);
     }
   }
 
@@ -211,7 +235,7 @@ export class AgentDesktop {
     args: string[],
     { session, input }: { session?: string; input?: string } = {},
   ): Promise<unknown> {
-    const running = execFileAsync(this.binary, args, {
+    const running = execFileAsync(this.files.program, args, {
       env: {
         ...childEnv(),
         AGENT_DESKTOP_HOME: this.home,

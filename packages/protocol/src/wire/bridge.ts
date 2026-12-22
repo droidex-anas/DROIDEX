@@ -1,5 +1,5 @@
 import { z } from 'zod/v3';
-import { COMPUTER_USE_LEVELS } from '../computerUse.js';
+import { AGENT_CURSORS, COMPUTER_USE_LEVELS } from '../computerUse.js';
 import { isRecord } from '../record.js';
 import type { ServerEvent, ServerWireMessage } from '../events.js';
 import { NATIVE_IMPORT_PROVIDERS } from '../environment.js';
@@ -841,6 +841,8 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   }),
   'computerUse.apps': z.object({
     apps: z.array(computerUseAppSchema),
+    others: z.enum(COMPUTER_USE_LEVELS),
+    cursor: z.enum(AGENT_CURSORS),
     proposed: z.array(computerUseAppSchema.extend({ agent: z.string(), reason: z.string() })),
     running: z.array(computerUseAppSchema.omit({ level: true })),
   }),

@@ -3,6 +3,7 @@ import { PrAutoFixService } from './pullRequests/PrAutoFixService.js';
 import { PrAutoFixStore } from './pullRequests/prAutoFixStore.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { CanvasStorageLoader, type CanvasStorage } from './canvas/canvasStorage.js';
 import type { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import type { createCanvasCommandHandler } from './canvas/canvasBridge.js';
@@ -243,6 +244,10 @@ const prAutoFix = new PrAutoFixService(new PrAutoFixStore(droidexUserDataDir()),
   },
 });
 const secretsChannel = createSecretsChannel();
+const agentDesktop = process.env.DROIDEX_AGENT_DESKTOP;
+const cursors = import.meta.url.endsWith('.ts')
+  ? '../../src/components/computer-use/cursors'
+  : './cursors';
 manager = new SessionManager(
   (event) => {
     if (event.type === 'session.created') void usageSessions.queue([event.session.appSessionId]);
@@ -269,6 +274,12 @@ manager = new SessionManager(
     importProjectImage: projectImages.importImage,
     requestBrowser: createDesktopBrowserChannel(),
     secretsChannel,
+    agentDesktop: agentDesktop
+      ? {
+          program: agentDesktop,
+          cursors: fileURLToPath(new URL(cursors, import.meta.url)),
+        }
+      : undefined,
     windowOpen: () => server.windowOpen(),
     beforeFirstTurn: (session, clientRef, canvas, admission): Promise<void> =>
       prepareSessionFirstTurn(

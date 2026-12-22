@@ -1,11 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
-import type { ComputerUseApp, ComputerUseAppsEvent, ComputerUseProposal } from '@droidex/protocol';
-import { Plus } from '@droidex/icons';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type {
+  ComputerUseAppsEvent,
+  ComputerUseLevel,
+  ComputerUseProposal,
+} from '@droidex/protocol';
+import { AppWindow, Plus } from '@droidex/icons';
 import { bridge } from '../../lib/bridge';
 import {
   dismissComputerUseProposal,
   listComputerUseApps,
   setComputerUseLevel,
+  setOtherAppsLevel,
 } from '../../lib/commands';
 import { LEVELS, levelLabel, MEANING } from '../../lib/computerUseLevels';
 import { MacAppIcon } from '../MacAppIcon';
@@ -15,6 +20,7 @@ import { Card } from '../ui/Card';
 import { Menu } from '../ui/Menu';
 import { SectionHeader } from '../ui/SectionHeader';
 import { Select } from '../ui/Select';
+import { CursorLook } from './CursorLook';
 
 type OpenApp = ComputerUseAppsEvent['running'][number];
 
@@ -62,10 +68,25 @@ export function AppLevels() {
         />
         <Card>
           {listing.apps.map((app) => (
-            <AppRow key={app.bundleId} app={app} />
+            <LevelRow
+              key={app.bundleId}
+              icon={<MacAppIcon app={app} size={32} />}
+              name={app.name}
+              level={app.level}
+              onChange={(level) => {
+                setComputerUseLevel({ ...app, level });
+              }}
+            />
           ))}
+          <LevelRow
+            icon={<AppWindow size={32} className="shrink-0 text-muted" aria-hidden />}
+            name="Every other app"
+            level={listing.others}
+            onChange={setOtherAppsLevel}
+          />
         </Card>
       </section>
+      <CursorLook value={listing.cursor} />
     </div>
   );
 }
@@ -101,21 +122,25 @@ function ProposalRow({ proposal }: { proposal: ComputerUseProposal }) {
   );
 }
 
-function AppRow({ app }: { app: ComputerUseApp }) {
+function LevelRow({
+  icon,
+  name,
+  level,
+  onChange,
+}: {
+  icon: ReactNode;
+  name: string;
+  level: ComputerUseLevel;
+  onChange: (level: ComputerUseLevel) => void;
+}) {
   return (
-    <SettingRow
-      icon={<MacAppIcon app={app} size={32} />}
-      label={app.name}
-      description={MEANING[app.level]}
-    >
+    <SettingRow icon={icon} label={name} description={MEANING[level]}>
       <Select
-        label={`What agents may do in ${app.name}`}
+        label={`What agents may do in ${name}`}
         className="w-36"
         options={LEVELS}
-        value={app.level}
-        onChange={(level) => {
-          setComputerUseLevel({ ...app, level });
-        }}
+        value={level}
+        onChange={onChange}
       />
     </SettingRow>
   );

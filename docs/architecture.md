@@ -252,7 +252,9 @@ focused window stay the user's. Electron passes the program's path as
   snapshot before the user is asked, so one can never reach another app, or
   another element than the card named.
 - `AppLevels` keeps what the user allows in each app without being asked: `ask`,
-  `read`, `click` or `full`. Browsers start at `read`, everything else at `ask`.
+  `read`, `click` or `full`. Browsers start at `read`. The apps and parts of macOS
+  that change the Mac itself, such as System Settings and Control Centre, start at
+  `ask`. Every other app follows one level the user sets, `ask` at first.
   Anything above the level raises the ordinary approval card. Always allow saves
   the level that call needed, for every chat.
 - DROIDEX's own windows, macOS's password and permission prompts, Keychain Access
@@ -270,8 +272,11 @@ the front one. It lists the app's other windows by ID.
 
 A chat's first call starts its `agent-desktop` session, which holds its snapshots
 and draws the agent's cursor. The cursor carries the harness's name, or the chat's
-title while another chat of that harness is working. The session ends after five
-idle minutes or with the chat.
+title while another chat of that harness is working. Its looks are the
+pictures in `src/components/computer-use/cursors`, which Settings shows and the
+sidecar build copies: the user picks one, `droidex` (the browser's cursor) at
+first, and chats that work at the same time each take the next. The session ends
+after five idle minutes or with the chat.
 
 ### Agent screens in the chat
 

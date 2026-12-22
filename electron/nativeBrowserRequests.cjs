@@ -69,7 +69,7 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
   // for a later run is left alone.
   async function handle(message, reply, runEnded) {
     const request = browserRequestFrom(message);
-    if (!request || runEnded()) return;
+    if (!request) return;
     const timeoutMs = sidecarTimeoutMs(message.timeoutMs);
     const receivedAt = Date.now();
     // Nothing starts once the caller has given up, by its own expiry when it
@@ -87,6 +87,8 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
 
   async function perform(request, timeoutMs) {
     try {
+      // Answered all the same: a stopping sidecar waits for it to clean up.
+      if (request.runEnded()) throw new Error(CLOSED);
       if (request.action === 'close') {
         // Actions still queued on it never start.
         const queue = queues.get(request.browserSessionId);
