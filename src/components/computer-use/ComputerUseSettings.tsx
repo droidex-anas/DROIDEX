@@ -6,6 +6,7 @@ import { SettingRow } from '../settingsKit';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
+import { Collapse, FoldChevron } from '../ui/Collapse';
 import { PageHeader } from '../ui/Page';
 import { SectionHeader } from '../ui/SectionHeader';
 
@@ -45,6 +46,7 @@ export function ComputerUseSettings() {
 function MacPermissions() {
   const [status, setStatus] = useState<Record<MacPermission, boolean> | null>(null);
   const [error, setError] = useState('');
+  const [choice, setChoice] = useState<boolean | null>(null);
   const permissions = window.droidex?.macPermissions;
 
   // Permissions change in System Settings, so coming back is the moment to look.
@@ -78,34 +80,58 @@ function MacPermissions() {
     });
   };
 
+  const working = PERMISSIONS.filter(({ name }) => status?.[name]).length;
+  const allWork = working === PERMISSIONS.length;
+  // Nothing to do here once they all work, so the list folds itself away.
+  const open = choice ?? (status !== null && !allWork);
   return (
     <>
       <SectionHeader title="macOS permissions" />
       <Card>
-        {PERMISSIONS.map(({ name, label, description }) => (
-          <SettingRow key={name} label={label} description={description}>
-            {status?.[name] === true && (
-              <Badge tone="success" icon={Check}>
-                Working
-              </Badge>
-            )}
-            {status?.[name] === false && (
-              <Button
-                size="sm"
-                onClick={() => {
-                  allow(name);
-                }}
-              >
-                Allow
-              </Button>
-            )}
-          </SettingRow>
-        ))}
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => {
+            setChoice(!open);
+          }}
+          className="group flex w-full items-center gap-2 px-4 py-3.5 text-left transition-colors hover:bg-elevated/40"
+        >
+          <span className="min-w-0 flex-1 truncate text-body text-primary">
+            {allWork ? 'DROIDEX has every permission it needs' : 'What macOS lets DROIDEX do'}
+          </span>
+          {status && (
+            <span className="text-caption tabular-nums text-muted">
+              {`${String(working)} of ${String(PERMISSIONS.length)} working`}
+            </span>
+          )}
+          <FoldChevron open={open} />
+        </button>
+        <Collapse open={open}>
+          {PERMISSIONS.map(({ name, label, description }) => (
+            <SettingRow key={name} label={label} description={description}>
+              {status?.[name] === true && (
+                <Badge tone="success" icon={Check}>
+                  Working
+                </Badge>
+              )}
+              {status?.[name] === false && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    allow(name);
+                  }}
+                >
+                  Allow
+                </Button>
+              )}
+            </SettingRow>
+          ))}
+          <p className="px-4 pb-3.5 text-pretty text-caption text-muted">
+            DROIDEX tests each one when you open this page, so this can differ from the switches in
+            System Settings.
+          </p>
+        </Collapse>
       </Card>
-      <p className="mt-3 text-body text-muted">
-        DROIDEX tests each one when you open this page, so this can differ from the switches in
-        System Settings.
-      </p>
       {error && (
         <p role="alert" className="mt-3 text-body text-danger">
           {error}
