@@ -45,10 +45,11 @@ function isRegisteredWorktree(root: string, cwd: string, branch: string): boolea
   );
 }
 
-/** The branch ref a worktree's entry has checked out. A detached HEAD names none, and throws or gives a commit. */
+/** The branch ref a worktree's entry has checked out. A detached or malformed HEAD names none, and throws. */
 function checkedOutRef(entry: string): string {
   const head = readFileSync(join(entry, 'HEAD'), 'utf8').trim();
-  if (head !== REFTABLE_HEAD) return head.replace(/^ref: /, '');
+  if (!head.startsWith('ref: ')) throw new Error('HEAD names no branch.');
+  if (head !== REFTABLE_HEAD) return head.slice('ref: '.length);
   return execFileSync('git', ['--git-dir', entry, 'symbolic-ref', '--quiet', 'HEAD'], {
     encoding: 'utf8',
     env: controlledGitEnv(),
