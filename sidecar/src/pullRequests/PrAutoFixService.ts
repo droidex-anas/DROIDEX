@@ -92,7 +92,12 @@ export type BotPrFixReceipt =
   | { status: 'head-unverified' };
 
 export interface BotPrHost {
-  verifyBinding: (watch: BotPrWatchRegistration, snapshot?: PrSnapshot) => Promise<boolean>;
+  /** `requiredChecks` comes with the snapshot a poll just read, and only then. */
+  verifyBinding: (
+    watch: BotPrWatchRegistration,
+    snapshot?: PrSnapshot,
+    requiredChecks?: RequiredChecksEvaluation,
+  ) => Promise<boolean>;
   deliverFix: (
     watch: BotPrWatchRegistration,
     feedback: BotPrFeedbackBatch,
@@ -941,7 +946,7 @@ export class PrAutoFixService {
         signal,
       );
       if (!this.botCurrent(state, signal)) return;
-      if (!(await host.verifyBinding(reg, pr))) {
+      if (!(await host.verifyBinding(reg, pr, requiredChecks))) {
         this.endBotWatch(state, 'binding-invalid');
         return;
       }

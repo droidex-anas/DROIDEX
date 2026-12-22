@@ -19,6 +19,8 @@ export const WRITER_CHAT = '11111111-1111-4111-8111-111111111111';
 export const READER_CHAT = '22222222-2222-4222-8222-222222222222';
 export const WRITER_TWO = '33333333-3333-4333-8333-333333333333';
 
+const WAIT_LIMIT_MS = 30_000;
+
 function isChecksGraphql(args: string[]): boolean {
   return (
     args[0] === 'api' && args[1] === 'graphql' && args.some((a) => a.includes('refUpdateRule'))
@@ -51,11 +53,26 @@ export function createWaiter() {
   const progressed = () => {
     for (const resume of waiting.splice(0)) resume();
   };
+  /**
+   * Bot's timer is unref'd, so the wait itself keeps the event loop running. It
+   * uses an interval because some tests mock `setTimeout`.
+   */
   const waitFor = async (condition: () => boolean) => {
-    while (!condition()) {
-      await new Promise<void>((resume) => {
-        waiting.push(resume);
-      });
+    let hold: ReturnType<typeof setInterval> | undefined;
+    const timedOut = new Promise<never>((_resolve, reject) => {
+      hold = setInterval(() => {
+        reject(new Error('Timed out waiting for Bot to make progress'));
+      }, WAIT_LIMIT_MS);
+    });
+    try {
+      while (!condition()) {
+        const progress = new Promise<void>((resume) => {
+          waiting.push(resume);
+        });
+        await Promise.race([progress, timedOut]);
+      }
+    } finally {
+      clearInterval(hold);
     }
   };
   return { progressed, waitFor };

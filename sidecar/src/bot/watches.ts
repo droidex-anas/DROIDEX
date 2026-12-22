@@ -18,7 +18,13 @@ import {
 } from '../pullRequests/prSnapshot.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
-import { activeChild, type BotChildLaunch, type BotPrWatch, type BotRecord } from './botStore.js';
+import {
+  activeChild,
+  isPaused,
+  type BotChildLaunch,
+  type BotPrWatch,
+  type BotRecord,
+} from './botStore.js';
 import { readControlledWorktreeRepo } from './childAllowList.js';
 import { checkChildWorkspace, requireChildDispatch } from './childLaunch.js';
 
@@ -131,7 +137,8 @@ export class BotWatches {
   async attach(): Promise<void> {
     if (!this.prAutoFix || this.isStopped()) return;
     this.prAutoFix.setBotHost({
-      verifyBinding: (watch, snapshot) => this.verifyBinding(watch, snapshot),
+      verifyBinding: (watch, snapshot, requiredChecks) =>
+        this.verifyBinding(watch, snapshot, requiredChecks),
       deliverFix: (watch, feedback, current) => this.deliverFix(watch, feedback, current),
       saveWatchState: (watchId, state) => this.service.saveWatchPollerState(watchId, state),
       clearPendingDelivery: (watchId) => this.clearPendingDelivery(watchId),
@@ -464,6 +471,8 @@ export class BotWatches {
           attemptedChecks: {},
         },
         emittedSignals: [],
+        lastHead: status.snapshot.headRefOid,
+        lastCheckStatus: status.requiredChecks.status,
       },
       requireCurrent,
     )) as BotPrWatch;
@@ -624,15 +633,10 @@ export class BotWatches {
     return child;
   }
 
-  private isPaused(bot: BotRecord, commitmentId: string): boolean {
-    if (bot.paused) return true;
-    const commitment = bot.commitments.find((item) => item.commitmentId === commitmentId);
-    return commitment?.status === 'paused';
-  }
-
   private async verifyBinding(
     reg: BotPrWatchRegistration,
     snapshot?: PrSnapshot,
+    requiredChecks?: RequiredChecksEvaluation,
   ): Promise<boolean> {
     const bot = this.service.readRecord();
     const child = this.syncBindingValid(bot, reg);
@@ -640,7 +644,14 @@ export class BotWatches {
     if (!child || !watch) return false;
     const worktreeRepo = await this.readRepo(child.workspace.cwd, child.workspace.root);
     if (!worktreeRepo || worktreeRepo !== watch.repo) return false;
-    return !snapshot || this.snapshotMatches(reg, snapshot);
+    if (!snapshot) return true;
+    if (!this.snapshotMatches(reg, snapshot)) return false;
+    if (requiredChecks) {
+      // Activity shows what required CI is now, whether or not this poll wakes Home.
+      const { headRefOid: head } = snapshot;
+      await this.service.recordWatchReading(watch.watchId, head, requiredChecks.status);
+    }
+    return true;
   }
 
   private snapshotMatches(reg: BotPrWatchRegistration, snapshot: PrSnapshot): boolean {
@@ -762,7 +773,7 @@ export class BotWatches {
     const deliveryId = this.stableDeliveryId(bot, reg.watchId, feedback);
 
     // Hold PR fix deliveries while Bot or the commitment is paused; re-poll on resume.
-    if (this.isPaused(bot, reg.commitmentId)) {
+    if (isPaused(bot, reg.commitmentId)) {
       await this.persistDeliveryIntent(reg.watchId, deliveryId, 'paused', feedback);
       return { status: 'busy', retryOn: 'target' };
     }
@@ -783,7 +794,7 @@ export class BotWatches {
     if (!current() || !(await this.verifyBinding(reg))) return { status: 'cancelled' };
 
     const latestBeforeSend = this.service.readRecord();
-    if (admission === 'paused' || this.isPaused(latestBeforeSend, reg.commitmentId)) {
+    if (admission === 'paused' || isPaused(latestBeforeSend, reg.commitmentId)) {
       await this.persistDeliveryIntent(reg.watchId, deliveryId, 'paused', feedback);
       return { status: 'busy', retryOn: 'target' };
     }
@@ -817,7 +828,7 @@ export class BotWatches {
       return receipt;
     }
     try {
-      if (this.isPaused(this.service.readRecord(), reg.commitmentId)) {
+      if (isPaused(this.service.readRecord(), reg.commitmentId)) {
         await this.persistDeliveryIntent(reg.watchId, deliveryId, 'paused', feedback);
       } else {
         await this.service.saveWatchPendingDelivery(reg.watchId, undefined);

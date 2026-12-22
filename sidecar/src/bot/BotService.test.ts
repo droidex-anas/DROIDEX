@@ -11,7 +11,7 @@ import { AccountUsage, UsageReadError } from '../providers/accountUsage.js';
 import { readClaudeUsage } from '../providers/claude/claudeRateLimits.js';
 import { HarnessLimits } from '../providers/harnessLimits.js';
 import { BotMutationError, BotService, checkAdmission } from './BotService.js';
-import { BotStore, type BotCommitment } from './botStore.js';
+import { BotStore, type BotCommitment, type BotRecord } from './botStore.js';
 
 async function history(t: TestContext): Promise<string> {
   const path = await mkdtemp(join(tmpdir(), 'droidex-bot-store-'));
@@ -134,13 +134,15 @@ test('reopening ignores interrupted temp writes and preserves unsupported or mal
   }
 });
 
-test('a store saved before grants existed reopens with its Home and commitments', async (t) => {
+test('a store saved before grants and outputs existed reopens with its Home and commitments', async (t) => {
   const directory = await history(t);
   const { path } = new BotStore(directory);
   const saved = await BotService.open(directory, () => {});
   await saved.saveCommitment(undefined, commitment);
   const document = JSON.parse(await readFile(path, 'utf8')) as { bot: Record<string, unknown> };
   delete document.bot.grants;
+  delete document.bot.timeline;
+  delete document.bot.outputs;
   await writeFile(path, JSON.stringify(document), 'utf8');
 
   const restored = await BotService.open(directory, () => {});
@@ -652,4 +654,45 @@ test('extra_usage still enforces unexhausted plan windows, shared Droid meters, 
   droidScenario = 'room';
   t.mock.timers.tick(65_000);
   assert.equal(await bot.admit(droid, { pool: 'standard' }), 'admitted');
+});
+
+test('a delegation commit carries the Customize view it leaves, in its own batch', async (t) => {
+  const batches: BotServerEvent[] = [];
+  const bot = await BotService.open(await history(t), (batch) => batches.push(batch));
+  const { revision, ...delegation } = bot.snapshot().delegation;
+  const quota = [{ login: { provider: 'codex' as const }, state: 'at-line' as const }];
+  bot.projections.projectHarnesses = ({ quotaShare }) => ({
+    customize: [],
+    quota: quotaShare === 10 ? quota : [],
+  });
+  await bot.updateDelegation(revision, { ...delegation, quotaShare: 10 });
+  const last = batches.at(-1);
+  assert.ok(last?.type === 'bot.batch');
+  assert.deepEqual(last.events, [
+    { kind: 'changed', changes: { delegation: bot.snapshot().delegation, customize: [], quota } },
+  ]);
+});
+
+test('a delegation batch never carries an older harness reading than a snapshot returned during its save', async (t) => {
+  const batches: BotServerEvent[] = [];
+  const bot = await BotService.open(await history(t), (batch) => batches.push(batch));
+  const { revision, ...delegation } = bot.snapshot().delegation;
+  let usedPercent = 5;
+  bot.projections.projectHarnesses = () => ({
+    customize: [],
+    quota: [{ login: { provider: 'codex' }, state: 'below', usedPercent }],
+  });
+  const save = BotStore.prototype.save;
+  t.mock.method(BotStore.prototype, 'save', async function (this: BotStore, record: BotRecord) {
+    const saved = await save.call(this, record);
+    usedPercent = 80;
+    assert.equal(bot.snapshot().quota[0]?.usedPercent, 80);
+    return saved;
+  });
+  const seq = await bot.updateDelegation(revision, { ...delegation, quotaShare: 90 });
+  const last = batches.at(-1);
+  assert.ok(last?.type === 'bot.batch' && last.seq === seq);
+  const [event] = last.events;
+  assert.ok(event?.kind === 'changed');
+  assert.equal(event.changes.quota?.[0]?.usedPercent, 80);
 });

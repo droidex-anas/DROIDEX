@@ -7,6 +7,7 @@ import type {
   BotDepth,
   BotHomeSettings,
   BotToolRole,
+  ProviderKind,
   ProviderStatus,
 } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
@@ -43,20 +44,27 @@ export function childRole(kind: BotChildKind): Exclude<BotToolRole, 'home'> {
   return kind === 'implement' ? 'writer' : 'reader';
 }
 
-function loginEnabled(
-  bot: Readonly<BotRecord>,
-  kind: BotChildKind,
+/** Only the Codex adapter currently contains writer tools; Claude Code and Droid contain readers. */
+export function runsChildRole(provider: ProviderKind, role: Exclude<BotToolRole, 'home'>): boolean {
+  return provider === 'codex' || (role === 'reader' && ['claude', 'droid'].includes(provider));
+}
+
+/** Whether the launcher can start this role on this account. It opens each harness's default account only. */
+export function launchesChild(
+  { provider, droidProfile }: BotHomeSettings['login'],
+  role: Exclude<BotToolRole, 'home'>,
+): boolean {
+  return droidProfile === undefined && runsChildRole(provider, role);
+}
+
+/** Whether the launcher can start this role on this account and the delegation lets it. */
+export function mayLaunch(
+  { logins }: Pick<BotRecord['delegation'], 'logins'>,
+  role: Exclude<BotToolRole, 'home'>,
   login: BotHomeSettings['login'],
-) {
-  const { provider } = login;
-  // Only the Codex adapter currently contains writer tools; Claude Code and Droid contain readers.
-  const contained =
-    provider === 'codex' ||
-    (kind !== 'implement' && (provider === 'claude' || provider === 'droid'));
-  if (!contained) return false;
-  return bot.delegation.logins.some(
-    (grant) => grant.enabled && isDeepStrictEqual(grant.login, login),
-  );
+): boolean {
+  if (!launchesChild(login, role)) return false;
+  return logins.some((grant) => grant.enabled && isDeepStrictEqual(grant.login, login));
 }
 
 /** Whether the user's delegation still covers this child: its open commitment, workspace, login and tools. */
@@ -66,7 +74,7 @@ export function childInScope(bot: Readonly<BotRecord>, child: BotChildLaunch): b
     commitment !== undefined &&
     !['verified', 'failed', 'cancelled'].includes(commitment.status) &&
     bot.delegation.workspaces.includes(child.workspaceGrant) &&
-    loginEnabled(bot, child.kind, child.settings.login) &&
+    mayLaunch(bot.delegation, childRole(child.kind), child.settings.login) &&
     child.manifest === botToolSet(childRole(child.kind))
   );
 }
@@ -129,7 +137,8 @@ async function chooseSettings(
   for (const status of catalog) {
     const login = { provider: status.provider };
     if (requested?.login && !isDeepStrictEqual(login, requested.login)) continue;
-    if (status.readiness !== 'ready' || !loginEnabled(bot, input.kind, login)) continue;
+    if (status.readiness !== 'ready' || !mayLaunch(bot.delegation, childRole(input.kind), login))
+      continue;
     const depthModel = bot.delegation.depthModels.find(
       (row) => row.depth === input.depth && isDeepStrictEqual(row.login, login),
     );

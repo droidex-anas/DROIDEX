@@ -3,10 +3,11 @@ import { isDeepStrictEqual } from 'node:util';
 import type { BotEvidenceKind } from '@droidex/protocol';
 import { canonicalPrRepo } from '../pullRequests/prSnapshot.js';
 import type { BotToolHandler } from './botMcpServer.js';
-import type { BotService } from './BotService.js';
-import type { BotCommitment } from './botStore.js';
+import { UserStopError, type BotService } from './BotService.js';
+import type { BotChildLaunch, BotCommitment } from './botStore.js';
 import type { BotChildLauncher, ChildStartInput } from './childLaunch.js';
 import { messageChild, type ChildMessageContext, type ChildMessageInput } from './childMessages.js';
+import { ALLOW_REPLACEMENT } from './commitments.js';
 import type { BotDecisions } from './decisions.js';
 import { finishItem, type EvidenceSources, type FinishInput } from './evidence.js';
 import type { EvidenceTarget } from './evidenceSchema.js';
@@ -176,11 +177,53 @@ async function startChild(context: HomeToolContext, input: ChildStartInput) {
   requireCurrent();
   const turn = context.turn();
   if (!children || !turn) throw new Error('Start a child from an active Home turn.');
-  return children.start(input, () => {
+  const requireTurn = () => {
     requireCurrent();
     if (context.turn()?.deliveryId !== turn.deliveryId)
       throw new Error('The Home turn ended before the child was reserved.');
-  });
+  };
+  try {
+    return await children.start(input, requireTurn);
+  } catch (error) {
+    if (!(error instanceof UserStopError)) throw error;
+    return askToReplace(context, error.stopped, turn.sourceMessageId, requireTurn);
+  }
+}
+
+/**
+ * Asks the user whether another child may take the place of one they stopped.
+ * A question they have not answered is reused. An answered one stands for the
+ * message that opened it, so a later message can lead to another.
+ */
+async function askToReplace(
+  { service }: HomeToolContext,
+  { appSessionId: chat, commitmentId, title }: BotChildLaunch,
+  sourceMessageId: string | undefined,
+  requireCurrent: () => void,
+) {
+  const digest = createHash('sha256')
+    .update(JSON.stringify(['replace', chat, sourceMessageId]))
+    .digest('hex');
+  const { id, state } = await service.openDecision(
+    {
+      id: `d_${digest.slice(0, 32)}`,
+      commitmentId,
+      replaces: chat,
+      subject: {
+        kind: 'user-choice',
+        question: `You stopped "${title}". May Bot start another child in its place?`,
+        options: ['Keep it stopped', ALLOW_REPLACEMENT],
+      },
+    },
+    requireCurrent,
+  );
+  return {
+    decisionId: id,
+    next:
+      state === 'approved'
+        ? 'The user stopped this child and did not allow a replacement. Start none.'
+        : 'The user stopped this child, so no replacement started. Call chat_start again once they allow it.',
+  };
 }
 
 async function stopChild(context: HomeToolContext, chat: unknown) {

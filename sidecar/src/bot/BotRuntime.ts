@@ -3,7 +3,9 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   BOT_DEFAULT_NAME,
+  type BotCommitmentStatus,
   type BotDecisionChoice,
+  type BotFileRef,
   type BotHomeSettings,
   type BotLogin,
   type BotSnapshot,
@@ -32,19 +34,32 @@ import {
   settingsNotice,
   userTurn,
 } from './botGuidance.js';
-import type { BotHomeSettingsCommand, BotService } from './BotService.js';
+import {
+  BotMutationError,
+  type BotDelegationUpdate,
+  type BotHomeSettingsCommand,
+  type BotService,
+} from './BotService.js';
 import { isActiveChildIntent, type BotInboxItem, type BotRecord } from './botStore.js';
 import { BotTimer, nextBotDeadline } from './botTimers.js';
 import { homeToolHandlers } from './botTools.js';
 import {
   BotChildLauncher,
   checkChildWorkspace,
+  childInScope,
   childRole,
   requireChildDispatch,
   requireChildScope,
 } from './childLaunch.js';
 import { awaitedDelivery, recoverChildMessages } from './childMessages.js';
 import { childToolHandlers } from './childTools.js';
+import { isControlNotice } from './commitments.js';
+import {
+  checkDelegation,
+  harnessView,
+  readHarnessState,
+  type HarnessReading,
+} from './customize.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
 import { homeCheckpoint } from './homeCheckpoint.js';
 import {
@@ -54,6 +69,7 @@ import {
   newHomeSegment,
   type HomeLoginStatus,
 } from './homeSwitch.js';
+import { activityDetail, activityRows, fileRows, openFile } from './views.js';
 import { BotWatches, type BotPrWatchService, type BotWatchOptions } from './watches.js';
 
 /** Home runs on the first of these that is signed in, in this order. */
@@ -221,15 +237,18 @@ async function defaultHomeSettings(host: BotHomeHost): Promise<BotHomeSettings |
 }
 
 /**
- * The user's queued messages go first, together, past any background hold;
- * background items wait for a turn of their own, after their window.
+ * The user's queued messages go first, together, past any background hold, and
+ * with them whatever the user did with a control, so Home never answers
+ * without knowing it. Other items wait for a turn of their own, after their window.
  */
 function nextHomeInput(bot: BotRecord, now: number) {
   if (bot.home.queued.length > 0) {
+    const controls = bot.inbox.filter(isControlNotice);
+    const words = userTurn(bot.home.queued);
     return {
       messageIds: bot.home.queued.map(({ messageId }) => messageId),
-      itemIds: [],
-      text: userTurn(bot.home.queued),
+      itemIds: controls.map(({ id }) => id),
+      text: controls.length > 0 ? `${inboxDigest(controls, bot.commitments)}\n\n${words}` : words,
     };
   }
   if (bot.inbox.length === 0 || (bot.inboxAt ?? 0) > now) return undefined;
@@ -270,6 +289,7 @@ export class BotRuntime {
   private readonly decisions?: BotDecisions;
   private readonly watches: BotWatches;
   private readonly homeSwitch: BotHomeSwitch;
+  private harnesses?: HarnessReading;
   /** This sidecar run, which holds the native callbacks of the decisions it opens. */
   private readonly runId = Date.now();
 
@@ -284,6 +304,9 @@ export class BotRuntime {
     this.children = new BotChildLauncher(service, host, () => {
       if (this.stopped) throw new Error('Bot is shutting down.');
     });
+    service.projections.projectFiles = (bot) => fileRows(bot, library);
+    service.projections.projectHarnesses = (delegation) =>
+      this.harnesses && harnessView(this.harnesses, delegation);
     if (interactions) this.decisions = new BotDecisions(service, interactions, this.runId);
     this.homeSwitch = new BotHomeSwitch(service, host, {
       handedOver: async () => {
@@ -358,6 +381,88 @@ export class BotRuntime {
     if (!this.decisions) throw new Error('Bot decisions are unavailable.');
     await this.start();
     return this.decisions.settle(decisionId, revision, choice, eventId);
+  }
+
+  /** `bot.snapshot`: the record, with the harnesses and quota as their owners report them now. */
+  async snapshot(): Promise<BotSnapshot> {
+    this.harnesses = await readHarnessState(this.host, this.service);
+    return this.service.snapshot();
+  }
+
+  /** `bot.activity.list`: every row, at one `seq`. */
+  activity(statuses?: readonly BotCommitmentStatus[]) {
+    return this.service.peek((bot) => ({ seq: bot.seq, rows: activityRows(bot, statuses) }));
+  }
+
+  /** `bot.activity.read` */
+  commitment(commitmentId: string) {
+    return this.service.peek((bot) => {
+      const item = bot.commitments.find((entry) => entry.commitmentId === commitmentId);
+      if (!item) throw new BotMutationError('not-found', 'That Bot commitment does not exist.');
+      return { seq: bot.seq, detail: activityDetail(bot, item, (chat) => this.host.isLive(chat)) };
+    });
+  }
+
+  /** `bot.files.list`: every output Bot recorded, at one `seq`. */
+  files() {
+    return this.service.peek((bot) => ({ seq: bot.seq, rows: fileRows(bot, this.library) }));
+  }
+
+  /** `bot.files.open`: only a recorded output opens, and only while its owner still allows it. */
+  openFile(ref: BotFileRef) {
+    const opened = this.service.peek((bot) => openFile(bot, ref, this.library));
+    if (!opened) throw new BotMutationError('not-found', 'Bot recorded no such file.');
+    return opened;
+  }
+
+  /** `bot.delegation.update`: the next launch, route and admission read it, and children it no longer covers stop working. */
+  async updateDelegation(expectedRevision: number, input: BotDelegationUpdate): Promise<number> {
+    const current = this.service.peek((bot) => bot.delegation);
+    const delegation = await checkDelegation(input, current, this.host);
+    const seq = await this.service.updateDelegation(expectedRevision, delegation);
+    await this.interruptRevoked();
+    this.wake();
+    return seq;
+  }
+
+  /** `bot.pause` and `bot.resume` */
+  async setPaused(paused: boolean): Promise<number> {
+    const seq = await this.service.setPaused(paused);
+    this.wake();
+    return seq;
+  }
+
+  /** `bot.commitment.pause` */
+  pauseCommitment(commitmentId: string, revision: number): Promise<number> {
+    return this.service.pauseCommitment(commitmentId, revision);
+  }
+
+  /** `bot.commitment.resume` */
+  async resumeCommitment(commitmentId: string, revision: number): Promise<number> {
+    const seq = await this.service.resumeCommitment(commitmentId, revision);
+    this.wake();
+    return seq;
+  }
+
+  /** `bot.commitment.cancel`: its children lose their bindings in the same commit, then close. */
+  async cancelCommitment(commitmentId: string, revision: number): Promise<number> {
+    const { value: chats, seq } = await this.service.cancelCommitment(commitmentId, revision);
+    await this.closeStopped(chats);
+    return seq;
+  }
+
+  /** `bot.commitment.steer` */
+  async steerCommitment(commitmentId: string, revision: number, text: string): Promise<number> {
+    const seq = await this.service.steerCommitment(commitmentId, revision, text);
+    this.wake();
+    return seq;
+  }
+
+  /** `bot.chat.stop` */
+  async stopChat(chat: string, epoch: number): Promise<number> {
+    const seq = await this.service.stopChildByUser(chat, epoch);
+    await this.closeStopped([chat]);
+    return seq;
   }
 
   /** Section 4.3 writer child allow-list: safe single commands allowed once with no wake or decision. */
@@ -498,6 +603,15 @@ export class BotRuntime {
     };
   }
 
+  /** An older output's title and time as Library keeps them; undefined when it no longer does. */
+  private describeOutput(ref: BotFileRef) {
+    if (ref.kind !== 'library' || !this.library?.hasExactVersion(ref.artifactId, ref.version))
+      return undefined;
+    const { artifact, versions } = this.library.readArtifact(ref.artifactId, ref.version);
+    const saved = versions.find(({ version }) => version === ref.version);
+    return { title: artifact.title, createdAt: saved?.createdAt ?? artifact.createdAt };
+  }
+
   private activeSegment(): string | undefined {
     return this.service.peek((bot) => bot.home.activeAppSessionId);
   }
@@ -510,7 +624,38 @@ export class BotRuntime {
       await this.host.resume(active);
     }
     this.wake();
-    return this.service.snapshot();
+    return this.snapshot();
+  }
+
+  /** Closes chats whose binding a committed stop already ended. One that will not close can no longer act. */
+  private async closeStopped(chats: readonly string[]): Promise<void> {
+    await Promise.all(
+      chats.map((chat) =>
+        this.host.stop(chat).catch((error: unknown) => {
+          console.error(`Bot could not close stopped child ${chat}`, error);
+        }),
+      ),
+    );
+  }
+
+  /** Ends the turn of each child the new delegation no longer covers. Its binding stays, so a restored grant can use it. */
+  private async interruptRevoked(): Promise<void> {
+    const revoked = this.service.peek((bot) =>
+      bot.intents.flatMap((intent) =>
+        intent.child && isActiveChildIntent(intent) && !childInScope(bot, intent.child)
+          ? [intent.child.appSessionId]
+          : [],
+      ),
+    );
+    await Promise.all(
+      revoked
+        .filter((chat) => this.host.isLive(chat))
+        .map((chat) =>
+          this.host.interrupt(chat).catch((error: unknown) => {
+            console.error(`Bot could not interrupt child ${chat}`, error);
+          }),
+        ),
+    );
   }
 
   /**
@@ -522,6 +667,12 @@ export class BotRuntime {
    */
   private async recover(): Promise<void> {
     await this.host.whenSessionsKnown();
+    await this.service
+      .indexOutputs((ref) => this.describeOutput(ref))
+      .catch((error: unknown) => {
+        // An unreadable Library must not keep Bot from starting. The next boot tries again.
+        console.error('Bot could not list its older outputs in Files', error);
+      });
     const { delivery } = this.service.readRecord();
     if (delivery) {
       const found = await this.host.reconcile(delivery.segment, delivery.deliveryId);
@@ -638,9 +789,8 @@ export class BotRuntime {
     const input = nextHomeInput(bot, now);
     if (!input) return;
     // Background wakes pass admission; the user's own messages always go.
-    if (input.messageIds.length === 0 && !(await this.admitBackground(bot, segment, settings))) {
-      return;
-    }
+    const background = input.messageIds.length === 0;
+    if (background && !(await this.admitBackground(bot, segment, settings))) return;
     const key = settingsKey(bot);
     const deliveryId = randomUUID();
     const claimed = await this.service.claimHomeDelivery({
@@ -658,6 +808,7 @@ export class BotRuntime {
       !this.stopped &&
       this.service.peek(
         (current) =>
+          !(background && current.paused) &&
           current.delivery?.deliveryId === deliveryId &&
           current.home.activeAppSessionId === segment,
       );
