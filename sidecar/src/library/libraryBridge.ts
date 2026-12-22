@@ -73,6 +73,8 @@ export function createLibraryCommandHandler(deps: LibraryBridgeDeps) {
             kind: command.kind,
             excludeKind: command.excludeKind,
             uploads: command.uploads,
+            // Browsing shows the work; only words typed in search look through the rest.
+            teamFiles: Boolean(command.query?.trim()),
             projectId: command.projectId,
             includeArchived: command.includeArchived,
           });

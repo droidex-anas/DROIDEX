@@ -570,6 +570,11 @@ export function renderLead(record: ProjectRecord, plan: ProjectPlan | undefined)
       tasks.map((task) => task.state),
     )}`,
     field('your words', record.goal),
+    ...(record.integrationBranch
+      ? [
+          `integration branch: ${record.integrationBranch}, checked out where you run. Push it to origin before the first pull request if it is not there yet. Workers open their pull requests against it and merge them into it. Only its final merge into main involves the user.`,
+        ]
+      : []),
     `plan: ${plan ? 'PLAN.md' : 'not written yet'}`,
     'tasks:',
     ...(tasks.length

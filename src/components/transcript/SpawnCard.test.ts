@@ -52,6 +52,7 @@ test('started chats read as one card that follows each chat live', () => {
     pendingSecrets: {},
     activeAppSessionId: 'lead',
     sessionLastSeen: {},
+    prWatches: {},
     chatMetadata: {},
   } as unknown as AppState;
   const html = renderToStaticMarkup(

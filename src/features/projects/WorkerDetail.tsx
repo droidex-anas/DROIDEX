@@ -14,6 +14,7 @@ import {
   parseHandoff,
 } from './handoffFile';
 import { PanelSection, PanelText } from './PanelSection';
+import { workerIsRunning } from './projectActivity';
 import { readProjectFile } from './projectCommands';
 import { SessionFeed } from './SessionFeed';
 import { workerStatus } from './statusWords';
@@ -42,18 +43,19 @@ export function WorkerDetail({
   onOpenFile: (path: string) => void;
 }) {
   const { appSessionId } = worker;
-  // An archived Project drops its Auto-fix PR watches.
+  // An archived Project drops its PR watches.
   const archived = project.archivedAt !== undefined;
   const session = useStoreSelector((state): SessionSummary | undefined => {
     const sessions: Partial<AppState['sessions']> = state.sessions;
     return appSessionId ? sessions[appSessionId] : undefined;
   });
+  const takingTurn = useStoreSelector((state) => workerIsRunning(worker, state.sessions));
   // Only a running worker takes turns, a gated one included so its requests can
   // be answered here: a paused or queued one waits for a slot under the worker
   // cap, a finished one's checkout is the lead's to verify, and an archived
   // Project's chats no longer carry its tools.
   const running = !archived && (worker.state === 'working' || worker.state === 'waiting on you');
-  // Auto-fix PR follows the sidecar's own targets: a running or done worker's PR.
+  // Auto-fix follows the sidecar's own targets: a running or done worker's PR.
   const watchable = running || (!archived && worker.state === 'done');
   const parts = useMemo(() => (appSessionId ? [{ appSessionId }] : []), [appSessionId]);
   const harness = session?.provider ?? worker.harness;
@@ -82,7 +84,7 @@ export function WorkerDetail({
     <div data-testid="project-worker-detail" className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-5 pb-1 text-caption text-muted">
         <StatusWithHarness
-          status={workerStatus(worker)}
+          status={workerStatus(worker, takingTurn)}
           provider={harness}
           modelId={session?.modelId ?? worker.modelId}
         />

@@ -41,12 +41,11 @@ import {
 } from './decisions.js';
 import { recentMessages } from './homeCheckpoint.js';
 import { addDivider, addHomeMessage, markDelivery } from './homeConversation.js';
+import { activePrWatch, addPrWatch, closePrWatch } from './prWatchRecord.js';
 import { addEvent, recordStatusChanges, showEvent } from './timeline.js';
 import { activityDetail, activityRow, activityRows } from './views.js';
-import type { BotPrSignal } from '../pullRequests/PrAutoFixService.js';
 import type { ArtifactOrigin } from './evidenceSchema.js';
 import {
-  activeChild,
   BotStore,
   decisionView,
   homeChanging,
@@ -62,9 +61,7 @@ import {
   type BotInboxItem,
   type BotIntent,
   type BotOutput,
-  type BotPendingPrDelivery,
   type BotPrWatch,
-  type BotPrWatchPollerStateRecord,
   type BotRecord,
   type BotTimelineEvent,
   type BotWatch,
@@ -1620,67 +1617,29 @@ export class BotService {
     return value;
   }
 
-  /** Creates a PR or time watch, enforcing one watch slot per chat and one fix owner per PR. */
-  async createWatch(watch: BotWatch, requireCurrent?: () => void): Promise<BotWatch> {
-    const input = structuredClone(watch);
+  /** At boot: lists in Files the outputs an older record only links from its commitments. */
+  async indexOutputs(describe: Parameters<typeof indexOutputs>[1]): Promise<void> {
+    await this.mutate((draft) => {
+      indexOutputs(draft, describe);
+    });
+  }
+
+  async addTimeWatch(
+    watch: Extract<BotWatch, { kind: 'time' }>,
+    requireCurrent?: () => void,
+  ): Promise<void> {
+    await this.mutate((draft) => {
+      requireCurrent?.();
+      if (!isOpenCommitment(findCommitment(draft, watch.commitmentId)))
+        throw new BotMutationError('refused', `${watch.commitmentId} is no longer open.`);
+      draft.watches.push(structuredClone(watch));
+    });
+  }
+
+  async addPrWatch(watch: BotPrWatch, requireCurrent?: () => void): Promise<BotPrWatch> {
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
-      const commitment = draft.commitments.find((item) => item.commitmentId === input.commitmentId);
-      if (!commitment || ['verified', 'failed', 'cancelled'].includes(commitment.status)) {
-        throw new BotMutationError(
-          'refused',
-          `Set a watch on an open commitment from item_list; ${input.commitmentId} is not one.`,
-        );
-      }
-      if (input.kind === 'pr') {
-        const child = activeChild(draft, input.chat);
-        if (child?.commitmentId !== input.commitmentId) {
-          throw new BotMutationError(
-            'refused',
-            `Choose an active writer child belonging to ${input.commitmentId} from chat_list.`,
-          );
-        }
-        if (child.kind !== 'implement') {
-          throw new BotMutationError(
-            'refused',
-            'A read-only child cannot own a pull request watch; bind the watch to the writer child.',
-          );
-        }
-        if (child.epoch !== input.bindingEpoch || child.workspace.branch !== input.branch) {
-          throw new BotMutationError(
-            'stale',
-            'The writer child binding changed before the watch was saved. Check chat_read and retry.',
-          );
-        }
-        if (!draft.delegation.workspaces.includes(child.workspaceGrant)) {
-          throw new BotMutationError(
-            'refused',
-            'Grant this repository in Bot delegation settings before watching a pull request.',
-          );
-        }
-        if (
-          draft.watches.some(
-            (item) => item.state === 'active' && item.kind === 'pr' && item.chat === input.chat,
-          )
-        ) {
-          throw new BotMutationError(
-            'refused',
-            'This child already has a live pull request watch; cancel it with watch_cancel before setting another.',
-          );
-        }
-        if (
-          draft.watches.some(
-            (item) => item.state === 'active' && item.kind === 'pr' && item.pr === input.pr,
-          )
-        ) {
-          throw new BotMutationError(
-            'refused',
-            'Another chat already owns a live watch on this pull request; only one fix owner per pull request is allowed.',
-          );
-        }
-      }
-      draft.watches.push(input);
-      return input;
+      return addPrWatch(draft, structuredClone(watch));
     });
     return value;
   }
@@ -1692,227 +1651,56 @@ export class BotService {
       if (!watch) throw new BotMutationError('not-found', `There is no watch ${watchId}.`);
       if (watch.state === 'active') {
         watch.state = 'cancelled';
-        if (watch.kind === 'pr') delete watch.pendingDelivery;
+        if (watch.kind === 'pr') delete watch.fix;
       }
       return watch;
     });
     return value;
   }
 
-  async endWatch(watchId: string, reason: string): Promise<BotWatch | undefined> {
+  /** Changes a PR watch while it is live. Undefined when it has ended. */
+  async updatePrWatch<T>(
+    watchId: string,
+    change: (draft: BotRecord, watch: BotPrWatch) => T,
+  ): Promise<T | undefined> {
     const { value } = await this.mutate((draft) => {
-      const watch = draft.watches.find((item) => item.watchId === watchId);
-      if (watch?.state !== 'active') return undefined;
-      watch.state = 'ended';
-      if (watch.kind === 'pr') {
-        watch.endedReason = reason;
-        delete watch.pendingDelivery;
-      }
-      return watch;
+      const watch = activePrWatch(draft, watchId);
+      return watch && change(draft, watch);
     });
     return value;
   }
 
-  async saveWatchPendingDelivery(
-    watchId: string,
-    delivery: BotPendingPrDelivery | undefined,
-  ): Promise<void> {
-    const payload = structuredClone(delivery);
+  /** Tells Home of each time watch that is due, once, and of each PR watch that ran out. */
+  async fireDueWatches(now: number): Promise<void> {
     await this.mutate((draft) => {
-      const watch = draft.watches.find(
-        (item) => item.watchId === watchId && item.kind === 'pr' && item.state === 'active',
-      );
-      if (watch?.kind !== 'pr') return;
-      if (payload === undefined) delete watch.pendingDelivery;
-      else watch.pendingDelivery = payload;
-    });
-  }
-
-  /** The PR as a poll just read it, shown without waking Home. */
-  async recordWatchReading(
-    watchId: string,
-    head: string,
-    checks: BotPrWatch['lastCheckStatus'],
-  ): Promise<void> {
-    await this.mutate((draft) => {
-      const watch = draft.watches.find((item) => item.watchId === watchId);
-      if (watch?.kind !== 'pr' || watch.state !== 'active') return;
-      watch.lastHead = head;
-      watch.lastCheckStatus = checks;
-    });
-  }
-
-  /** At boot: lists in Files the outputs an older record only links from its commitments. */
-  async indexOutputs(describe: Parameters<typeof indexOutputs>[1]): Promise<void> {
-    await this.mutate((draft) => {
-      indexOutputs(draft, describe);
-    });
-  }
-
-  async saveWatchPollerState(watchId: string, state: BotPrWatchPollerStateRecord): Promise<void> {
-    const payload = structuredClone(state);
-    await this.mutate((draft) => {
-      const watch = draft.watches.find(
-        (item) => item.watchId === watchId && item.kind === 'pr' && item.state === 'active',
-      );
-      if (watch?.kind !== 'pr') return;
-      watch.pollerState = payload;
-    });
-  }
-
-  async commitWatchDelivery(
-    watchId: string,
-    deliveryId: string,
-    consumed: BotPrWatchPollerStateRecord | undefined,
-    unconfirmedNotice?: { text: string; now: number; coalesceUntil: number },
-  ): Promise<boolean> {
-    const payload = structuredClone(consumed);
-    const { value } = await this.mutate((draft) => {
-      const watch = draft.watches.find((item) => item.watchId === watchId && item.kind === 'pr');
-      if (watch?.kind !== 'pr') return false;
-      const pending =
-        watch.pendingDelivery?.deliveryId === deliveryId ? watch.pendingDelivery : undefined;
-      if (pending) delete watch.pendingDelivery;
-      if (payload) {
-        // A plateau committed after handover marks checks attempted at the delivery head; keep it.
-        for (const [key, head] of Object.entries(watch.pollerState?.attemptedChecks ?? {})) {
-          if (head === pending?.head) payload.attemptedChecks[key] = head;
-        }
-        watch.pollerState = payload;
-      }
-      if (unconfirmedNotice) {
-        draft.inbox.push({
-          id: randomUUID(),
-          source: 'pr',
-          commitmentId: watch.commitmentId,
-          key: `pr:${watch.pr}:unconfirmed:${deliveryId}`,
-          text: unconfirmedNotice.text,
-          at: unconfirmedNotice.now,
-        });
-        draft.inboxAt = Math.max(draft.inboxAt ?? 0, unconfirmedNotice.coalesceUntil);
-        return true;
-      }
-      return false;
-    });
-    return value;
-  }
-
-  /**
-   * Fires due time watches (once each) and expires watches past `until` or
-   * belonging to settled commitments. Returns expired PR chats for unregistration.
-   */
-  async fireDueWatches(
-    now: number,
-  ): Promise<{ firedTimeWatches: string[]; expiredPrChats: string[] }> {
-    const { value } = await this.mutate((draft) => {
-      const open = new Set(
-        draft.commitments
-          .filter(({ status }) => !['verified', 'failed', 'cancelled'].includes(status))
-          .map(({ commitmentId }) => commitmentId),
-      );
-      const firedTimeWatches: string[] = [];
-      const expiredPrChats: string[] = [];
       for (const watch of draft.watches) {
         if (watch.state !== 'active') continue;
-        if (!open.has(watch.commitmentId)) {
-          watch.state = 'ended';
-          if (watch.kind === 'pr') {
-            watch.endedReason = 'commitment-settled';
-            delete watch.pendingDelivery;
-            expiredPrChats.push(watch.chat);
-          }
+        if (watch.kind === 'pr') {
+          if (watch.until > now) continue;
+          closePrWatch(
+            draft,
+            watch,
+            'expired',
+            `PR #${String(watch.prNumber)} is still open, and the watch on it reached its end. Set it again with watch_set to go on.`,
+          );
           continue;
         }
-        if (watch.kind === 'time') {
-          if (watch.at <= now && watch.at <= watch.until) {
-            watch.state = 'fired';
-            firedTimeWatches.push(watch.watchId);
-            draft.inbox.push({
-              id: randomUUID(),
-              source: 'timer',
-              commitmentId: watch.commitmentId,
-              key: `watch:${watch.watchId}`,
-              text: `Time watch ${watch.watchId} is due: ${watch.reason}`,
-              at: now,
-            });
-            draft.inboxAt = draft.inboxAt === undefined ? now : Math.min(draft.inboxAt, now);
-          } else if (watch.until <= now) {
-            watch.state = 'ended';
-          }
-        } else if (watch.until <= now) {
-          watch.state = 'ended';
-          watch.endedReason = 'expired';
-          delete watch.pendingDelivery;
-          expiredPrChats.push(watch.chat);
-        }
+        if (watch.at > now) continue;
+        watch.state = 'fired';
+        const { watchId, commitmentId, reason } = watch;
+        queueForHome(
+          draft,
+          {
+            id: randomUUID(),
+            source: 'timer',
+            commitmentId,
+            key: `watch:${watchId}`,
+            text: `Time watch ${watchId} is due: ${reason}`,
+            at: now,
+          },
+          now,
+        );
       }
-      return { firedTimeWatches, expiredPrChats };
     });
-    return value;
-  }
-
-  /**
-   * Records a typed actionable PR signal on its watch and queues one Home inbox
-   * item, deduped by `(pr, head, kind, bindingEpoch, sourceRevision)`.
-   */
-  async recordPrSignal(
-    signal: BotPrSignal,
-    now: number,
-    coalesceUntil: number,
-    pollerState?: BotPrWatchPollerStateRecord,
-  ): Promise<boolean> {
-    const nextPollerState = structuredClone(pollerState);
-    const dedupeKey = JSON.stringify([
-      signal.pr,
-      signal.head,
-      signal.kind,
-      signal.bindingEpoch,
-      signal.sourceRevision,
-    ]);
-    const { value } = await this.mutate((draft) => {
-      const watch = draft.watches.find(
-        (item) => item.watchId === signal.watchId && item.kind === 'pr',
-      );
-      if (watch?.kind !== 'pr') return false;
-      if (watch.bindingEpoch !== signal.bindingEpoch) return false;
-      if (watch.state !== 'active' && signal.kind !== 'merged' && signal.kind !== 'closed') {
-        return false;
-      }
-      if (watch.emittedSignals.includes(dedupeKey)) return false;
-      watch.emittedSignals.push(dedupeKey);
-      if (nextPollerState) watch.pollerState = nextPollerState;
-      // A watch that could not read its PR signals without a head.
-      if (signal.head) watch.lastHead = signal.head;
-      watch.lastCheckStatus = signal.checks.status;
-      watch.lastUnresolved = signal.unresolved;
-      // A green or terminal PR makes a held fix moot, but a queued delivery may already
-      // be with the child: only its receipt or reconciliation may settle that record.
-      if (
-        (signal.kind === 'green' ||
-          signal.kind === 'ready-to-merge' ||
-          signal.kind === 'merged' ||
-          signal.kind === 'closed') &&
-        watch.pendingDelivery?.state !== 'queued'
-      ) {
-        delete watch.pendingDelivery;
-      }
-      if (signal.kind === 'merged' || signal.kind === 'closed') {
-        watch.state = 'ended';
-        watch.endedReason = signal.kind;
-      }
-      draft.inbox.push({
-        id: randomUUID(),
-        source: 'pr',
-        commitmentId: signal.commitmentId,
-        key: `pr:${signal.pr}:${signal.kind}:${signal.sourceRevision}`,
-        text: signal.summary,
-        at: now,
-      });
-      draft.inboxAt = Math.max(draft.inboxAt ?? 0, coalesceUntil);
-      const { commitmentId, chat, summary: text } = signal;
-      showEvent(draft, { commitmentId, at: now, chat, kind: 'pr', text }, text);
-      return true;
-    });
-    return value;
   }
 }

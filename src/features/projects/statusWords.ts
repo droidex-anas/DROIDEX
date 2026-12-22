@@ -52,17 +52,27 @@ const working = (text: string): StatusWords => ({
 /** A task whose answer from the user is on its way, as its card in the lead's chat says too. */
 export const SENDING = working('Sending…');
 /** A failure the user has answered, which stays open until the lead settles it. */
-export const SENT = working('Sent to the lead');
+export const SENT = quiet('Sent to the lead', 'interrupted');
+
+/** What goes on around a task now, which its state alone does not tell. */
+interface TaskActivity {
+  /** Its worker with a turn in flight. */
+  runner: ProjectWorkerView | undefined;
+  /** What that worker does now, in the sidebar's words ("Running npm test"). */
+  activity?: string;
+  /** The lead has a turn in flight. */
+  leadRunning: boolean;
+  pullRequestOpen?: boolean;
+}
 
 /**
- * A task's sentence: what waits on the user first, then what its workers do.
- * `activity` is what its running worker is doing now, in the sidebar's words
- * ("Running npm test"), when its chat shows a step in flight.
+ * A task's sentence: what waits on the user first, then what its workers do,
+ * then what a task whose workers finished waits for.
  */
 export function taskStatus(
   task: ProjectTaskView,
   waited: Waited | undefined,
-  activity?: string,
+  { runner, activity, leadRunning, pullRequestOpen }: TaskActivity,
 ): StatusWords {
   if (waited) return waiting(WAITED[waited], WAITED_GLYPH[waited]);
   const state = shownTaskState(task);
@@ -70,14 +80,20 @@ export function taskStatus(
     case 'done':
       return quiet(task.resolvedSummary ?? 'Done', 'settled');
     case 'working': {
-      const runner = task.workers.findLast((worker) => worker.state === 'working');
-      const harness = runner ? ` on ${PROVIDER_LABELS[runner.harness]}` : '';
-      return working(`${activity ?? 'Working'}${harness}`);
+      const worker = runner ?? task.workers.findLast(({ state }) => state === 'working');
+      const harness = worker ? ` on ${PROVIDER_LABELS[worker.harness]}` : '';
+      return runner
+        ? working(`${activity ?? 'Working'}${harness}`)
+        : quiet(`Idle${harness}`, 'interrupted');
     }
     case 'queued':
       return quiet(QUEUED, 'queued');
     case 'checking':
-      return quiet('The lead is checking the result', 'working');
+      if (leadRunning) return working('The lead is checking the result');
+      return quiet(
+        pullRequestOpen ? 'Waiting on its pull request' : 'Waiting for the lead',
+        'interrupted',
+      );
     case 'planned':
       return quiet('Not started yet', 'ready');
     case 'waiting on you':
@@ -88,10 +104,10 @@ export function taskStatus(
 }
 
 // The worker view names the harness beside it, so a working worker's words need not.
-export function workerStatus(worker: ProjectWorkerView): StatusWords {
+export function workerStatus(worker: ProjectWorkerView, running: boolean): StatusWords {
   switch (worker.state) {
     case 'working':
-      return working('Working');
+      return running ? working('Working') : quiet('Idle', 'interrupted');
     case 'waiting on you':
       return waiting('Waiting for you');
     case 'queued':

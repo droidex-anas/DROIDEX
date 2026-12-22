@@ -1,9 +1,4 @@
-import type {
-  PrAutoFixWatch,
-  PrAutoFixEvent,
-  ServerEvent,
-  TimedPullRequestUpdate,
-} from '@droidex/protocol';
+import type { PrWatchEvent, ServerEvent, TimedPullRequestUpdate } from '@droidex/protocol';
 import { withPullRequestUpdates } from '../lib/pullRequestNews';
 import type { ReactNode } from 'react';
 import {
@@ -136,12 +131,14 @@ import {
   isChatHidden,
   loadChatMetadata,
   linkChatsPullRequest,
+  refreshPullRequestLinks,
   markDesignChat,
   type ChatPullRequest,
   type ChatMetadataMap,
   chatOrganization,
   withChatOrganization,
 } from '../lib/chatMetadata';
+import type { PrWatches } from '../lib/prWatches';
 import { createSnapshotScheduler, loadSessionSnapshot } from '../lib/sessionSnapshot';
 import { createComposerSeed, type ComposerSeed } from '../lib/composerReset';
 import { toast } from '../lib/toast';
@@ -238,7 +235,8 @@ export interface UnreadMark {
 }
 
 export interface AppState {
-  prAutoFixWatches: Partial<Record<string, PrAutoFixWatch>>;
+  /** Every watched pull request, by its canonical URL. */
+  prWatches: PrWatches;
   // What chats started by other chats wait on the user for, as the sidecar
   // lists it; each starter shows its own in a Needs You list.
   needsYou: NeedsYouItem[];
@@ -381,6 +379,7 @@ export interface AppState {
   diffView: DiffViewMode;
   sidebarCollapsed: boolean;
   sidebarWidth: number;
+  sidebarProjectsCollapsed: boolean;
   mainView: MainView;
   // The Project the 'project' view shows; kept while another view is in front.
   activeProjectId: string | null;
@@ -390,12 +389,8 @@ export interface AppState {
   // above (mainView, activeAppSessionId, draftChat); see features/tabs/tabStrip.
   tabStrip: TabStrip;
   automationEditorRequest: AutomationEditorRequest | null;
-  libraryRequest: {
-    tab?: 'artifacts' | 'memory';
-    openImport?: boolean;
-    artifactId?: string;
-    reset?: boolean;
-  } | null;
+  // Counts each time Library is asked for; the next one starts on its first page.
+  libraryVisit: number;
   prWorkspaceCwd: string | null;
   prWorkspaceNumber: number | null;
   prBacklogIds: string[];
@@ -536,7 +531,7 @@ interface PendingFork {
 }
 
 export type Action =
-  | PrAutoFixEvent
+  | PrWatchEvent
   | { type: 'BATCH'; actions: Action[] }
   // Connection
   | {
@@ -663,6 +658,7 @@ export type Action =
   | { type: 'TOGGLE_SIDEBAR' }
   | { type: 'COLLAPSE_SIDEBAR' }
   | { type: 'SET_SIDEBAR_WIDTH'; widthPx: number }
+  | { type: 'TOGGLE_SIDEBAR_PROJECTS' }
   | { type: 'TOGGLE_SETTINGS' }
   | { type: 'OPEN_SETTINGS'; request: SettingsRequest }
   | { type: 'OPEN_AUTOMATIONS'; automationId?: string }
@@ -670,14 +666,8 @@ export type Action =
   | { type: 'OPEN_PROJECT'; projectId: string }
   | { type: 'PROJECT_FEED_SHOWN'; appSessionId: string; shown: boolean }
   | { type: 'AUTOMATION_EDITOR_REQUEST_HANDLED'; requestId: number }
-  | {
-      type: 'OPEN_LIBRARY';
-      tab?: 'artifacts' | 'memory';
-      openImport?: boolean;
-      artifactId?: string;
-    }
+  | { type: 'OPEN_LIBRARY' }
   | { type: 'CLOSE_LIBRARY' }
-  | { type: 'LIBRARY_REQUEST_HANDLED' }
   | PrInboxAction
   | PrReviewAction
   | TabAction
@@ -755,7 +745,7 @@ function createAutomationEditorRequest(automationId: string): AutomationEditorRe
 }
 
 export const initialState: AppState = {
-  prAutoFixWatches: {},
+  prWatches: {},
   needsYou: [],
   pullRequestUpdates: {},
   connection: 'idle',
@@ -813,12 +803,13 @@ export const initialState: AppState = {
   chatModeAppSessionId: null,
   sidebarCollapsed: persistedUiState.sidebarCollapsed ?? false,
   sidebarWidth: persistedUiState.sidebarWidth ?? SIDEBAR_DEFAULT_WIDTH_PX,
+  sidebarProjectsCollapsed: persistedUiState.sidebarProjectsCollapsed ?? false,
   mainView: persistedUiState.mainView ?? 'session',
   activeProjectId: persistedUiState.activeProjectId ?? null,
   projectFeeds: [],
   tabStrip: restoredTabStrip,
   automationEditorRequest: null,
-  libraryRequest: null,
+  libraryVisit: 0,
   prWorkspaceCwd: persistedUiState.prWorkspaceCwd ?? null,
   prWorkspaceNumber: persistedUiState.prWorkspaceNumber ?? null,
   prBacklogIds: persistedUiState.prBacklogIds ?? [],
@@ -981,6 +972,7 @@ const QUEUE_ACTIONS = [
   'QUEUE_PROMPT',
   'REMOVE_QUEUED_PROMPT',
   'REORDER_QUEUE',
+  'MOVE_QUEUE',
 ] as const satisfies readonly QueueAction['type'][];
 
 const UTILITY_PANEL_ACTIONS = [
@@ -1087,14 +1079,13 @@ type InlineReducerAction = ActionOf<
   | 'SET_DRAFT_PRODUCT'
   | 'OPEN_PROJECT'
   | 'PROJECT_FEED_SHOWN'
-  | 'pr_autofix.snapshot'
-  | 'pr_autofix.updated'
+  | 'pr_watch.snapshot'
+  | 'pr_watch.updated'
   | 'needsYou.items'
   | 'OPEN_AUTOMATIONS'
   | 'CLOSE_AUTOMATIONS'
   | 'OPEN_LIBRARY'
   | 'CLOSE_LIBRARY'
-  | 'LIBRARY_REQUEST_HANDLED'
   | 'AUTOMATION_EDITOR_REQUEST_HANDLED'
   | 'DROP_CHAT'
   | 'SET_UTILITY_PANE_EXPANDED'
@@ -1107,6 +1098,7 @@ type InlineReducerAction = ActionOf<
   | 'TOGGLE_SIDEBAR'
   | 'COLLAPSE_SIDEBAR'
   | 'SET_SIDEBAR_WIDTH'
+  | 'TOGGLE_SIDEBAR_PROJECTS'
   | 'TOGGLE_SETTINGS'
   | 'OPEN_SETTINGS'
   | 'ADD_WORKSPACE'
@@ -1205,7 +1197,6 @@ function reduceChatOrg(state: AppState, action: Action): AppState | undefined {
         ids,
         action.pr,
         state.activeAppSessionId,
-        state.prAutoFixWatches,
       );
       return chatMetadata ? { ...state, chatMetadata } : state;
     }
@@ -1472,18 +1463,22 @@ function reduceCanvasChatSettled(
 
 function reduceSessionData(state: AppState, action: Action): AppState | undefined {
   switch (action.type) {
-    case 'pr_autofix.snapshot':
+    case 'pr_watch.snapshot':
       return {
         ...state,
-        prAutoFixWatches: Object.fromEntries(
-          action.prAutoFixWatches.map((w) => [w.appSessionId, w]),
-        ),
+        prWatches: Object.fromEntries(action.prWatches.map((watch) => [watch.prUrl, watch])),
+        chatMetadata: refreshPullRequestLinks(state.chatMetadata, action.prWatches),
       };
-    case 'pr_autofix.updated': {
-      const prAutoFixWatches = { ...state.prAutoFixWatches };
-      if (action.watch) prAutoFixWatches[action.appSessionId] = action.watch;
-      else Reflect.deleteProperty(prAutoFixWatches, action.appSessionId);
-      return { ...state, prAutoFixWatches };
+    case 'pr_watch.updated': {
+      const prWatches = { ...state.prWatches };
+      if (action.watch) prWatches[action.prUrl] = action.watch;
+      else Reflect.deleteProperty(prWatches, action.prUrl);
+      const read = action.watch ? [action.watch] : [];
+      return {
+        ...state,
+        prWatches,
+        chatMetadata: refreshPullRequestLinks(state.chatMetadata, read),
+      };
     }
     case 'needsYou.items':
       return { ...state, needsYou: action.items };
@@ -1727,23 +1722,12 @@ function reduceViewNavigation(state: AppState, action: Action): AppState | undef
         ...state,
         mainView: 'library',
         automationEditorRequest: null,
-        libraryRequest:
-          action.tab !== undefined ||
-          action.openImport !== undefined ||
-          action.artifactId !== undefined
-            ? { tab: action.tab, openImport: action.openImport, artifactId: action.artifactId }
-            : state.mainView === 'library'
-              ? { reset: true }
-              : state.libraryRequest,
+        libraryVisit: state.libraryVisit + 1,
         rightPanelOpen: false,
         tabStrip: showView(state, { kind: 'library' }),
       };
     case 'CLOSE_LIBRARY':
-      return state.mainView === 'library'
-        ? { ...state, mainView: 'session', libraryRequest: null }
-        : state;
-    case 'LIBRARY_REQUEST_HANDLED':
-      return state.libraryRequest ? { ...state, libraryRequest: null } : state;
+      return state.mainView === 'library' ? { ...state, mainView: 'session' } : state;
 
     case 'AUTOMATION_EDITOR_REQUEST_HANDLED':
       return state.automationEditorRequest?.requestId === action.requestId
@@ -1796,6 +1780,8 @@ function reduceChrome(state: AppState, action: Action): AppState | undefined {
       return { ...state, sidebarCollapsed: true };
     case 'SET_SIDEBAR_WIDTH':
       return { ...state, sidebarWidth: clampSidebarWidth(action.widthPx) };
+    case 'TOGGLE_SIDEBAR_PROJECTS':
+      return { ...state, sidebarProjectsCollapsed: !state.sidebarProjectsCollapsed };
     case 'TOGGLE_SETTINGS':
       return { ...state, settingsOpen: !state.settingsOpen, settingsRequest: null };
     case 'OPEN_SETTINGS':

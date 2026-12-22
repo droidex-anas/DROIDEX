@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useSyncExternalStore } from 'react';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { sendSteerNow, withdrawSteer } from '../../lib/commands';
 import {
@@ -15,6 +15,7 @@ import { toast } from '../../lib/toast';
 import type { ProviderMention, TranscriptEvent } from '@droidex/protocol';
 import { chatNotices } from './chatNoticeText';
 import { ChatNotices } from './ChatNotices';
+import { ProjectTranscript } from './projectTranscript';
 import { PromptActions } from './ResponseActions';
 import { restoreSteer } from './restoreSteers';
 import { UserBubble } from './UserBubble';
@@ -46,8 +47,10 @@ export function PendingSteers({ appSessionId }: { appSessionId: string }) {
       ? state.sessions[appSessionId].pendingSteers
       : undefined,
   );
+  const project = useContext(ProjectTranscript);
   const dispatch = useStoreDispatch();
-  const local = useSyncExternalStore(subscribeLocalSteers, () => localSteersOf(appSessionId));
+  const readLocal = () => localSteersOf(appSessionId);
+  const local = useSyncExternalStore(subscribeLocalSteers, readLocal, readLocal);
   const live = useStoreSelector(
     (state) =>
       Object.hasOwn(state.sessions, appSessionId) && sessionIsLive(state.sessions[appSessionId]),
@@ -135,7 +138,7 @@ export function PendingSteers({ appSessionId }: { appSessionId: string }) {
           void withdraw();
         }
       : undefined;
-    const notices = chatNotices(steer.text);
+    const notices = chatNotices(steer.text, project?.notices);
     return (
       <div key={steer.id} className="prompt-enter mx-auto min-w-0 max-w-transcript pb-2 pt-2">
         {notices ? (

@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ChatMetadata } from '../lib/chatMetadata';
 import { detectPullRequest } from '../lib/github';
+import { prWatchOn, type PrWatches } from '../lib/prWatches';
+import { shownPullRequest } from '../lib/shownPullRequest';
 import type { PullRequest } from '../types/vcs';
+import { useStoreSelector } from './useStore';
 
 export interface PullRequestState {
   pr: PullRequest | null;
@@ -11,16 +15,22 @@ const DETECT_MS = 20000;
 
 // Detects the PR for the session's branch (the Context panel's PR row and the
 // "Create pull request" action). Each detection spawns a `gh` child process, so this
-// polls only while the window is visible. Checks, comments, and conversation
-// detail belong to the PR workspace (features/pull-requests), which loads and
-// polls them while open.
+// polls only while the window is visible, and never for an open PR DROIDEX already
+// watches: its watch and the chat's link keep that one current. Checks, comments,
+// and conversation detail belong to the PR workspace (features/pull-requests),
+// which loads and polls them while open.
 export function usePullRequest(
   cwd: string,
   branch: string | null,
-  opts: { enabled: boolean },
+  { enabled, appSessionId }: { enabled: boolean; appSessionId: string | undefined },
 ): PullRequestState {
-  const { enabled } = opts;
-  const [pr, setPr] = useState<PullRequest | null>(null);
+  const [detected, setDetected] = useState<PullRequest | null>(null);
+  const metadata = useStoreSelector((state) =>
+    appSessionId ? state.chatMetadata[appSessionId] : undefined,
+  );
+  const watches = useStoreSelector((state) => state.prWatches);
+  const watched = enabled && detected ? openWatchedPr(detected, metadata, watches) : undefined;
+  const isWatched = !!watched;
   const detectReq = useRef(0);
   // gh can outlive the cadence on a slow network; consecutive failures back
   // the poll off exponentially instead of re-paying full-rate failing lookups.
@@ -32,7 +42,7 @@ export function usePullRequest(
     // it was disabled) can no longer resolve and restore a stale PR.
     const id = ++detectReq.current;
     if (!enabled || !cwd) {
-      setPr(null);
+      setDetected(null);
       return;
     }
     void detectPullRequest(cwd, branch ?? undefined).then((res) => {
@@ -49,7 +59,7 @@ export function usePullRequest(
       // when the payload is unchanged so consumers aren't re-rendered on every
       // detection cycle.
       if (res.ok) {
-        setPr((prev) =>
+        setDetected((prev) =>
           prev && res.pr && JSON.stringify(prev) === JSON.stringify(res.pr) ? prev : res.pr,
         );
       }
@@ -60,10 +70,11 @@ export function usePullRequest(
   // never shows or acts on a stale PR while the new detection is in flight.
   useEffect(() => {
     detectReq.current++;
-    setPr(null);
+    setDetected(null);
   }, [cwd, branch]);
 
   useEffect(() => {
+    if (isWatched) return;
     detect();
     if (!enabled) return;
     const tick = () => {
@@ -76,7 +87,18 @@ export function usePullRequest(
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', tick);
     };
-  }, [detect, enabled]);
+  }, [detect, enabled, isWatched]);
 
-  return { pr, refresh: detect };
+  return { pr: watched ?? detected, refresh: detect };
+}
+
+/** The pull request as the chat's card shows it, while it is watched and open. */
+function openWatchedPr(
+  pr: PullRequest,
+  metadata: ChatMetadata | undefined,
+  watches: PrWatches,
+): PullRequest | undefined {
+  if (!prWatchOn(watches, pr.url)) return undefined;
+  const { state, isDraft, title = pr.title, checks } = shownPullRequest(pr.url, metadata, watches);
+  return state?.toLowerCase() === 'open' ? { ...pr, state, isDraft, title, checks } : undefined;
 }

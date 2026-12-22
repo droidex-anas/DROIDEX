@@ -1,4 +1,4 @@
-import type { PrAutoFixSet } from './pullRequests.js';
+import type { PrWatchSet } from './pullRequests.js';
 import type { CanvasCommand } from './canvas.js';
 import type { ProjectCommand } from './projects.js';
 import type { AutomationBridgeCommand } from './automations.js';
@@ -37,8 +37,8 @@ import type { ChatOrganizationChange, ChatOrganizationMap, NeedsYouAnswer } from
 export type ClientCommand =
   | CanvasCommand
   | ProjectCommand
-  | PrAutoFixSet
-  | { type: 'pr_autofix.check'; appSessionId: string }
+  | PrWatchSet
+  | { type: 'pr_watch.check' }
   | AutomationBridgeCommand
   | BotCommand
   | LibraryCommand

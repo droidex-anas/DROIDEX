@@ -1,76 +1,44 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import {
-  ExternalLink,
-  StickyNote,
-  Lock,
-  DesignCanvasFilled,
-  ImageOff,
-  Pin,
-  PinOff,
-} from '@droidex/icons';
-import type { ArtifactRecord } from '@droidex/protocol';
+import { useState } from 'react';
+import { StickyNote, Lock, DesignCanvasFilled, ImageOff, Pin, PinOff } from '@droidex/icons';
 import type { ParsedLibraryArtifactRef } from './libraryArtifactTags';
-import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
+import { useStoreSelector } from '../../hooks/useStore';
 import { composerDraftKey } from '../composer-drafts/composerDrafts';
 import { activeDraftTileId } from '../tabs/tabNavigation';
 import { useCanvasCover } from '../canvas/canvasCovers';
 import { toast } from '../../lib/toast';
-import {
-  buildLibraryObjectUrl,
-  deleteLibraryArtifact,
-  loadBridgeHttpInfo,
-  readLibraryArtifact,
-  updateLibraryArtifact,
-} from './libraryClient';
+import { readLibraryArtifact, updateLibraryArtifact } from './libraryClient';
 import { ARTIFACT_KIND_META } from './libraryFormat';
-import { stageLibraryArtifact, stageLibraryArtifactForNextDraft } from './stagedLibraryArtifacts';
-
-const LazyArtifactViewerDialog = lazy(async () => {
-  const mod = await import('./ArtifactViewerDialog');
-  return { default: mod.ArtifactViewerDialog };
-});
+import { openArtifact } from './openedArtifact';
+import { useLibraryObjectUrl } from './useLibrary';
 
 /**
  * Tactile in-chat artifact thumbnail card: calm visual preview on top, crisp title
- * and quiet metadata below, plus Share/Open and Pin actions. Clicking anywhere on
+ * and quiet metadata below, plus a Pin action. Clicking anywhere on
  * the thumbnail or card opens the artifact directly over the chat.
  */
 export function ChatArtifactCard({ item }: { item: ParsedLibraryArtifactRef }) {
-  const dispatch = useStoreDispatch();
   const activeDraftKey = useStoreSelector((state) =>
     composerDraftKey(state.activeAppSessionId, activeDraftTileId(state)),
   );
-  const [viewerArtifact, setViewerArtifact] = useState<ArtifactRecord | null>(null);
   const [opening, setOpening] = useState(false);
   const [pinned, setPinned] = useState(false);
-  const [httpInfo, setHttpInfo] = useState<{ port: number; token: string } | null>(null);
-
-  useEffect(() => {
-    if (item.kind !== 'image' && !viewerArtifact) return;
-    let active = true;
-    void loadBridgeHttpInfo()
-      .then((info) => {
-        if (active) setHttpInfo(info);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [item.kind, viewerArtifact]);
-
-  const objectUrl = (id: string, options?: { version?: number; download?: boolean }) =>
-    httpInfo ? buildLibraryObjectUrl(httpInfo, id, options) : null;
+  const objectUrl = useLibraryObjectUrl();
 
   const openViewer = async () => {
     if (opening) return;
     setOpening(true);
     try {
-      const response = await readLibraryArtifact(item.id);
-      setPinned(response.artifact.pinned);
-      setViewerArtifact(response.artifact);
-    } catch {
-      // Fallback: navigate to Library directly if the artifact could not be read inline.
-      dispatch({ type: 'OPEN_LIBRARY', tab: 'artifacts', artifactId: item.id });
+      const { artifact } = await readLibraryArtifact(item.id);
+      setPinned(artifact.pinned);
+      openArtifact({
+        artifact,
+        draftKey: activeDraftKey,
+        onUpdated: (updated) => {
+          setPinned(updated.pinned);
+        },
+      });
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : `Could not open ${item.title}.`);
     } finally {
       setOpening(false);
     }
@@ -136,17 +104,6 @@ export function ChatArtifactCard({ item }: { item: ParsedLibraryArtifactRef }) {
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
-              aria-label={`Open ${item.title} in Library`}
-              title="Open in Library"
-              onClick={() => {
-                dispatch({ type: 'OPEN_LIBRARY', tab: 'artifacts', artifactId: item.id });
-              }}
-              className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-secondary transition-colors hover:bg-active hover:text-primary"
-            >
-              <ExternalLink className="size-4" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
               aria-label={pinned ? `Unpin ${item.title}` : `Pin ${item.title}`}
               title={pinned ? 'Unpin' : 'Pin'}
               onClick={() => {
@@ -165,39 +122,6 @@ export function ChatArtifactCard({ item }: { item: ParsedLibraryArtifactRef }) {
           </div>
         </div>
       </div>
-
-      {viewerArtifact && (
-        <Suspense fallback={null}>
-          <LazyArtifactViewerDialog
-            artifact={viewerArtifact}
-            objectUrl={objectUrl}
-            onUpdate={async (patch) => {
-              const snapshot = await updateLibraryArtifact(patch);
-              const refreshed = snapshot.artifacts.find((a) => a.id === viewerArtifact.id);
-              if (refreshed) {
-                setViewerArtifact(refreshed);
-                setPinned(refreshed.pinned);
-              }
-            }}
-            onDelete={async (id) => {
-              await deleteLibraryArtifact(id);
-              setViewerArtifact(null);
-            }}
-            onAddToChat={(artifact, content) => {
-              if (activeDraftKey) {
-                stageLibraryArtifact(activeDraftKey, { artifact, content });
-              } else {
-                stageLibraryArtifactForNextDraft({ artifact, content });
-              }
-              setViewerArtifact(null);
-              toast.success(`Attached "${artifact.title}"`);
-            }}
-            onClose={() => {
-              setViewerArtifact(null);
-            }}
-          />
-        </Suspense>
-      )}
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
 import { AlertTriangle } from '@droidex/icons';
 import { stripAnsi } from '../../lib/tools';
 import { Button } from '../ui/Button';
@@ -176,6 +176,7 @@ export function ToolScroll({ active = true, children }: { active?: boolean; chil
   const contentRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
+  const regionId = useId();
   useScrolling(ref, active && expanded);
   // The content box reports its real height whatever the cap, including when
   // lazy detail or an image settles later.
@@ -197,6 +198,7 @@ export function ToolScroll({ active = true, children }: { active?: boolean; chil
     <div>
       <div
         ref={ref}
+        id={regionId}
         role="region"
         aria-label="Tool details"
         tabIndex={expanded ? 0 : undefined}
@@ -223,6 +225,7 @@ export function ToolScroll({ active = true, children }: { active?: boolean; chil
           variant="ghost"
           size="sm"
           aria-expanded={expanded}
+          aria-controls={regionId}
           className="mt-0.5"
           onClick={() => {
             if (expanded) ref.current?.scrollTo({ top: 0 });

@@ -14,6 +14,7 @@ import type { LiveOperationTarget, SessionContext, UsageOffset } from './Session
 import type { LiveSession } from './SessionLifecycle.js';
 import type { SessionRegistry } from './SessionRegistry.js';
 import { errMsg } from './errors.js';
+import { projectToolRole } from './projects/projectSessionTools.js';
 import type { SessionTimeline } from './SessionTimeline.js';
 
 export type CompactionExecutionResult =
@@ -206,6 +207,7 @@ export class SessionCompactionExecution {
         this.dependencies.runtime,
         liveSession.summary.autonomy,
         liveSession.summary.droidProfile,
+        projectToolRole(liveSession.summary),
       );
       const autonomy = liveSession.summary.autonomy;
       await provider.setAutonomy(autonomy);

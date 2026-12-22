@@ -10,7 +10,7 @@ import {
   worktreeGateContext,
 } from '../projects/gateApproval.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
-import { canonicalPrRepo, canonicalRemoteRepo } from '../pullRequests/prSnapshot.js';
+import { canonicalPrRepo, canonicalRemoteRepo } from '../pullRequests/prRepo.js';
 
 const execFileAsync = promisify(execFile);
 

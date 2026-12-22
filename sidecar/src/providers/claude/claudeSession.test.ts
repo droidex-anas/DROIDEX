@@ -10,6 +10,7 @@ import { PrimaryTurnState } from '../../PrimaryTurnState.js';
 import type { LiveSession } from '../../SessionLifecycle.js';
 import { runPrimaryTurn, type PrimaryTurnDependencies } from '../primaryTurn.js';
 import { ClaudeSession, type ClaudeSessionInput } from './claudeSession.js';
+import { ClaudeProvider } from './ClaudeProvider.js';
 import { CLAUDE_SIGN_IN_MESSAGE } from './claudeEvents.js';
 import { DESIGN_SESSION_GUIDANCE } from '../../canvas/designSessionGuidance.js';
 import { PROJECT_WORKER_GUIDE } from '../../sessionGuidance.js';
@@ -262,6 +263,55 @@ test('Design and Project worker guidance use Claude native system append on crea
       rmSync(directory, { recursive: true, force: true });
     }
   }
+});
+
+test('a Claude chat the CLI never saved reopens under its id instead of resuming nothing', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'claude-unsaved-resume-'));
+  const executable = join(directory, 'fake-cli.mjs');
+  writeFileSync(executable, fakeCli);
+  chmodSync(executable, 0o755);
+  t.after(() => {
+    delete process.env.CLAUDE_PATH;
+    rmSync(directory, { recursive: true, force: true });
+  });
+  process.env.CLAUDE_PATH = executable;
+  const appSessionId = randomUUID();
+  const session = await new ClaudeProvider().resume(appSessionId, {
+    appSessionId,
+    cwd: directory,
+    interactions: unusedInteractions,
+  });
+  // Settings wait for the CLI to initialize, by when it has recorded its launch.
+  await session.setModel({ fastMode: false });
+  await session.close();
+  const args: string[] = JSON.parse(readFileSync(join(directory, 'launch.json'), 'utf8'));
+  assert.ok(args.includes(`--session-id=${appSessionId}`));
+  assert.ok(!args.some((arg) => arg.startsWith('--resume')));
+});
+
+// What Claude Code does when asked to resume a conversation it has no transcript for.
+const unresumableCli = String.raw`#!/usr/bin/env node
+process.stdout.write(JSON.stringify({
+  type: 'result', subtype: 'success', is_error: true, uuid: 'failed', session_id: 'gone',
+  result: 'No conversation found with session ID: gone', permission_denials: [], modelUsage: {},
+  usage: { input_tokens: 0, output_tokens: 0 },
+}) + '\n', () => process.exit(1));
+`;
+
+test('a CLI that fails before taking the prompt fails the turn instead of handing the prompt back', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'claude-unresumable-'));
+  const executable = join(directory, 'fake-cli.mjs');
+  writeFileSync(executable, unresumableCli);
+  chmodSync(executable, 0o755);
+  const session = claudeSession({ executable, cwd: directory, resumeId: 'gone' });
+  t.after(async () => {
+    await session.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  await session.start();
+  // A sender that withdraws a prompt once the chat has closed, as a Project wake does.
+  const turn = session.stream('wake', undefined, false, () => !session.isClosed);
+  await assert.rejects(turn.next(), /No conversation found/);
 });
 
 test('native child text continues after the parent settles without a delegated parent turn', async () => {

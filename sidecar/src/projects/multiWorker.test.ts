@@ -254,12 +254,7 @@ test('ending an explicitly selected queued worker unblocks task resolution', asy
 test('review separation follows actual workers in both directions, with strict ids and same-task review targets', async (t) => {
   const { call, record } = await lead(t);
   await call('start_agent', { ...start, role: 'x'.repeat(41) }, /^role:/);
-  for (const title of [
-    'Build',
-    'Run all the parser tests',
-    'Test\nparser',
-    `Test ${'x'.repeat(76)}`,
-  ])
+  for (const title of ['Test\nparser', `Test ${'x'.repeat(76)}`])
     await call('start_agent', { ...start, title }, /^title:/);
   await call('start_agent', { ...start, worker: 'W0' }, /^worker:/);
   await call('start_agent', { ...start, review_of: 'T1' }, /^review_of:/);
@@ -514,7 +509,14 @@ test('concurrent workers keep questions, gates and grants isolated across reload
   assert.equal(await restored.consumeCommandGrant(id, 'W1', builderGrant), true);
   assert.equal(await restored.consumeCommandGrant(id, 'W1', builderGrant), false);
   assert.equal(await restored.consumeCommandGrant(id, 'W2', reviewerGrant), true);
-  await restored.openPromptGate(id, 'T1', review, 'native', 'unreadable', 'Unrecognized action');
+  await restored.openPromptGate(
+    id,
+    'T1',
+    review,
+    { requestId: 'native', detail: '' },
+    'unreadable',
+    'Unrecognized action',
+  );
   assert.match(
     restored.leadRecord(id).waiting[0]?.text ?? '',
     /^Build T1 \(T1\/W2\) needs your approval/,

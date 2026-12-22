@@ -7,6 +7,7 @@ import type { DroidProfile, Autonomy } from '@droidex/protocol';
 import { normalizeAutonomy } from '../../values.js';
 import type { FactoryRuntime, FactorySession } from '../../DroidRuntime.js';
 import { sessionFilePath } from '../../history.js';
+import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 import type { StoredMessageLine } from '../../sessionTranscriptParser.js';
 import type {
   Provider,
@@ -72,7 +73,7 @@ export class DroidProvider implements Provider {
       interactionMode,
       ...(modelId !== undefined ? { modelId } : {}),
       ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
-      autonomyLevel: autonomy,
+      autonomyLevel: projectRole === 'worker' ? 'off' : autonomy,
       mcpServers,
       // Design's guidance and Library memory append ride the process, which every
       // load passes again; a chat's guidance is kept with the session.
@@ -119,6 +120,7 @@ export class DroidProvider implements Provider {
         this.runtime,
         autonomy,
         droidProfile,
+        projectRole,
       );
       return providerSession;
     } catch (error) {
@@ -183,6 +185,7 @@ export class DroidProvider implements Provider {
         this.runtime,
         autonomy ?? 'off',
         droidProfile,
+        projectRole,
       );
       // The SDK's stored level cannot distinguish Supervised from edits-only.
       await providerSession.setAutonomy(
@@ -311,10 +314,16 @@ function droidSessionAppend(systemPromptAppend?: string, outputsDir?: string): s
 // keeps only the built-in tools that read. The built-in set differs by Droid
 // version and model, so it is read from the session. ToolSearch cannot be
 // disabled; with nothing else left it finds nothing.
+//
+// The Project tools are also kept by name: on a slow resume Droid has listed
+// them without source `mcp`, and disabling them leaves the lead with only
+// ToolSearch.
 async function removeBuiltInTools(session: FactorySession, role: 'lead' | 'rescue'): Promise<void> {
   const tools = await session.listTools();
   const kept = (tool: (typeof tools)[number]) =>
-    tool.source === 'mcp' || (role === 'rescue' && tool.category === 'read');
+    tool.source === 'mcp' ||
+    tool.id.startsWith(`${PROJECT_MCP_SERVER_NAME}__`) ||
+    (role === 'rescue' && tool.category === 'read');
   await session.updateSettings({
     disabledToolIds: tools.filter((tool) => !kept(tool)).map((tool) => tool.id),
   });

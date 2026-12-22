@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import type {
-  LibrarySnapshot,
-  MemoryEntry,
-  MemoryTidyState,
-  ProviderKind,
+import {
+  catalogModel,
+  type LibrarySnapshot,
+  type MemoryEntry,
+  type MemoryTidyState,
+  type ProviderKind,
 } from '@droidex/protocol';
 import { SettingRow } from '../../components/settingsKit';
 import { Switch } from '../../components/Switch';
@@ -106,7 +107,8 @@ export function MemoryTidySettings({
     { value: '', label: 'Default model' },
     ...catalog.map((model) => ({ value: model.id, label: model.displayName })),
   ];
-  if (tidy.modelId && !catalog.some((model) => model.id === tidy.modelId)) {
+  const tidyModel = catalogModel(catalog, tidy.modelId);
+  if (tidy.modelId && !tidyModel) {
     modelOptions.push({ value: tidy.modelId, label: tidy.modelId });
   }
 
@@ -149,7 +151,7 @@ export function MemoryTidySettings({
             {tidy.provider && (
               <Select
                 label="Tidy-up model"
-                value={tidy.modelId ?? ''}
+                value={tidyModel?.id ?? tidy.modelId ?? ''}
                 className="w-44"
                 options={modelOptions}
                 onChange={(next) => {

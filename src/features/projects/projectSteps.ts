@@ -3,6 +3,7 @@ import type { FeedItem } from '../../components/chatFeed';
 import { isToolsStatus } from '../../components/transcript/chatNoticeText';
 import type { ProjectSteps, QuietStep } from '../../components/transcript/projectTranscript';
 import { correlateResults } from '../../components/transcript/rows';
+import { splitScriptSteps } from '../../components/transcript/scriptCard';
 import { droidexTool, loadedTool, selectedToolsOf } from '../../lib/tools';
 import { argsOf } from './leadConversation';
 import { sidecarName, splitSubject } from './projectNames';
@@ -62,8 +63,9 @@ export function projectSteps(project: ProjectView): ProjectSteps {
         hidden.add(call);
         hidden.add(result);
       }
+      if (!result?.isError) return;
       const action = retryOf(call);
-      if (!result?.isError || action === undefined) return;
+      if (action === undefined) return;
       const answered = order.get(result) ?? Infinity;
       const retried = calls.slice(index + 1).some((later) => {
         if (retryOf(later) !== action || (order.get(later) ?? -1) < answered) return false;
@@ -75,6 +77,20 @@ export function projectSteps(project: ProjectView): ProjectSteps {
         hidden.add(result);
       }
     });
+    // A script that ended on a refused call is one of those attempts too, once
+    // every call it was refused was retried.
+    for (const [script, steps] of hidden.size ? splitScriptSteps(events).stepsOf : []) {
+      const result = resultByCall.get(script);
+      const refusals = steps.flatMap((step) => (step.result?.isError ? [step.result] : []));
+      if (
+        result?.isError &&
+        refusals.some((refusal) => endedOn(result, refusal)) &&
+        refusals.every((refusal) => hidden.has(refusal))
+      ) {
+        hidden.add(script);
+        hidden.add(result);
+      }
+    }
     return hidden.size ? events.filter((event) => !hidden.has(event)) : events;
   };
   // A settled fold's step that leaves nothing on screen.
@@ -86,10 +102,19 @@ export function projectSteps(project: ProjectView): ProjectSteps {
   return {
     visibleEvents,
     isStepRun,
-    splitSteps: (item) =>
-      item.type === 'tools' && item.events.some(isAgentStep)
-        ? splitSteps(item, visibleEvents(item.events, false))
-        : [item],
+    splitSteps: (turn) => {
+      const toolEvents = turn.flatMap((item) => (item.type === 'tools' ? item.events : []));
+      // A retry often comes after a thought, so in another tool run than the failure.
+      const visible = new Set(visibleEvents(toolEvents, false));
+      return turn.flatMap((item) =>
+        item.type === 'tools' && item.events.some((event) => isAgentStep(event) || event.isError)
+          ? splitToolRun(
+              item,
+              item.events.filter((event) => visible.has(event)),
+            )
+          : [item],
+      );
+    },
     hidesItem: (item) => {
       if (item.type === 'status') return isToolsStatus(item.event.text ?? '');
       return item.type === 'worked' && item.runningSince == null && item.items.every(emptyStep);
@@ -142,7 +167,7 @@ function isStepRun(events: readonly TranscriptEvent[]): boolean {
 // A lead's steps with its workers are its conversation with them, so they
 // leave the run of look-ups they were made in, in order, each call with its
 // own result. Consecutive steps stay one run.
-function splitSteps(item: FeedItem & { type: 'tools' }, events: TranscriptEvent[]): FeedItem[] {
+function splitToolRun(item: FeedItem & { type: 'tools' }, events: TranscriptEvent[]): FeedItem[] {
   const { resultByCall } = correlateResults(events);
   const placed = new Set(resultByCall.values());
   const runs: { step: boolean; events: TranscriptEvent[] }[] = [];
@@ -162,14 +187,25 @@ function splitSteps(item: FeedItem & { type: 'tools' }, events: TranscriptEvent[
   }));
 }
 
-/** Retries target the same task, worker and named subject. */
+/** Whether a script's own error, the JSON its output closes with, is this call's error. */
+function endedOn(script: TranscriptEvent, refusal: TranscriptEvent): boolean {
+  const error = JSON.stringify(`: ${refusal.text ?? ''}`).slice(1);
+  return script.text?.endsWith(`${error}}`) ?? false;
+}
+
+/**
+ * Retries target the same task, worker and named subject. A new worker has no ID
+ * yet, so its title names it, or its role when it has none.
+ */
 function retryOf(call: TranscriptEvent): string | undefined {
   const tool = droidexTool(call.toolName);
   if (tool?.family !== 'project') return undefined;
   if (tool.tool === 'update_plan' || tool.tool === 'notify_user') return tool.tool;
-  const { task, worker, title, name, path } = argsOf(call);
+  const { task, worker, role, review_of: reviewOf, title, name, path } = argsOf(call);
+  const review = typeof reviewOf === 'string' ? `review of ${reviewOf}` : undefined;
+  const who = worker ?? title ?? review ?? role;
   return JSON.stringify(
-    [tool.tool, task, worker, title, name, path].map((part) =>
+    [tool.tool, task, who, name, path].map((part) =>
       typeof part === 'string' ? part.trim() || null : null,
     ),
   );

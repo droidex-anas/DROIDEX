@@ -1,10 +1,12 @@
 import type {
   DroidProfile,
+  PermissionRequest,
   ProjectLead,
   StartedLead,
   ProjectTaskState,
   ProjectWorkerView,
   ProviderKind,
+  ReasoningEffort,
 } from '@droidex/protocol';
 import type { GateKind } from './gateNet.js';
 
@@ -13,7 +15,7 @@ export interface QueuedWorkerLaunch {
   harness: ProviderKind;
   model: string;
   profile?: DroidProfile;
-  effort?: 'low' | 'medium' | 'high';
+  effort?: ReasoningEffort;
   restart: boolean;
   /** A restart on another harness, after the user's move tap. */
   moved?: true;
@@ -132,6 +134,9 @@ export interface LeadWake {
   nativeRequest?: { appSessionId: string; requestId: string };
 }
 
+/** What a worker's harness asked to do, as the gate that holds it shows it. */
+export type WorkerRequest = Pick<PermissionRequest, 'requestId' | 'detail' | 'diff'>;
+
 /** Something the Project cannot move past without the user. */
 export type ProjectWaiting = {
   id: string;
@@ -161,7 +166,7 @@ export type ProjectWaiting = {
       options: ['Approve', 'Deny'];
       appSessionId: string;
       assignmentId: string;
-      step: { requestId: string } | { kind: GateKind; what: string; command?: string; why: string };
+      step: WorkerRequest | { kind: GateKind; what: string; command?: string; why: string };
     }
 );
 
@@ -172,6 +177,8 @@ export interface ProjectRecord {
   /** The user's words, verbatim. */
   goal: string;
   cwd: string;
+  /** The branch `cwd` has checked out, which the Project's pull requests merge into. */
+  integrationBranch?: string;
   lead: ProjectLead;
   /** Replaced leads that had a chat, oldest first. */
   earlierLeads?: StartedLead[];

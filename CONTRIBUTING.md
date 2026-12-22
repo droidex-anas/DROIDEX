@@ -158,6 +158,11 @@ move it to another commit, then rerun the guard and renew any held-out approval.
 Delivering these files to another branch does not activate it or configure
 branch protection.
 
+GitHub blocks `pull_request_target` in public repositories by default, which
+stops the guard with `startup_failure`. An Actions policy (Settings > Actions >
+Policies) must allow that event for `.github/workflows/regression-guard.yml`
+only. The guard must never check out or run pull request code.
+
 ## Validating your change
 
 Run the checks that match what you touched. For a broad change, run all of them:

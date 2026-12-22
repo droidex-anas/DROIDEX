@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type RefObject,
@@ -79,9 +80,17 @@ export function LeadChat({
     dispatch({ type: 'SEED_COMPOSER', appSessionId: leadChat, text: wakeDraft, focus: true });
     setWakeDraft('');
   }, [leadChat, wakeDraft, dispatch]);
+  // So do messages queued for a lead it replaced: only the composer on screen sends its queue.
+  // Each goes ahead of what waits already, so the latest lead's move first.
+  const { earlierLeads } = project;
+  useEffect(() => {
+    if (!leadChat) return;
+    for (const { appSessionId } of earlierLeads?.toReversed() ?? [])
+      dispatch({ type: 'MOVE_QUEUE', fromAppSessionId: appSessionId, toAppSessionId: leadChat });
+  }, [leadChat, earlierLeads, dispatch]);
   const leads = useMemo(
-    () => [...(project.earlierLeads ?? []), project.lead],
-    [project.earlierLeads, project.lead],
+    () => [...(earlierLeads ?? []), project.lead],
+    [earlierLeads, project.lead],
   );
   // The lead chats there were when the Project was shown; any later one opened in view.
   const [shownLeads] = useState(() => new Set(leads.map((entry) => entry.appSessionId)));
@@ -92,7 +101,6 @@ export function LeadChat({
           ? [
               {
                 appSessionId: entry.appSessionId,
-                takesOver: index > 0,
                 opened: !shownLeads.has(entry.appSessionId),
                 divider: index > 0 && <LeadSwitch lead={entry} previous={leads[index - 1]} />,
               },
@@ -101,7 +109,6 @@ export function LeadChat({
       ),
     [leads, shownLeads],
   );
-  const previous = project.earlierLeads?.at(-1);
   // Only what the feed shows, so an earlier lead's hidden update claims no output.
   const transcripts = useStoreSelector((state) => shownTranscripts(state, parts), shallowEqual);
   const live = lead !== undefined && sessionIsLive(lead);
@@ -206,7 +213,7 @@ export function LeadChat({
                 tail={
                   <>
                     {newLeadSilent(project, shownLeads, transcripts) && (
-                      <LeadSwitch lead={project.lead} previous={previous} />
+                      <LeadSwitch lead={project.lead} previous={earlierLeads?.at(-1)} />
                     )}
                     {prompts}
                   </>
@@ -223,7 +230,7 @@ export function LeadChat({
               title={archived ? 'This project is archived' : 'The lead is getting ready'}
               description={
                 archived
-                  ? 'Unarchive it in settings to wake the lead again.'
+                  ? 'Unarchive it from its menu to wake the lead again.'
                   : 'It reads the goal and writes a plan first. Anything you send reaches it then.'
               }
             />
@@ -246,7 +253,7 @@ export function LeadChat({
           <PromptInput
             appSessionId={lead.appSessionId}
             placeholder="Message the lead"
-            modelControl={<LeadModelChip project={project} />}
+            modelControl={<LeadModelChip project={project} leadBusy={lead.streaming} />}
           />
         </div>
       ) : (
@@ -299,20 +306,34 @@ function useLeadLabel(lead: ProjectLead): string {
 
 /* The composer's harness and model chip, for the lead: another model carries
    on in this chat, and another harness takes over below it at once. */
-function LeadModelChip({ project }: { project: ProjectView }) {
+function LeadModelChip({
+  project,
+  leadBusy = false,
+}: {
+  project: ProjectView;
+  /** The lead's chat is running a turn. */
+  leadBusy?: boolean;
+}) {
   const [choice, setChoice] = useState<ProjectLeadChoice | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const latestChoice = useRef<ProjectLeadChoice | null>(null);
+  // A model on the same harness may wait for the lead's turn to end.
+  const waiting = choice?.provider === project.lead.provider && leadBusy;
 
   const choose = async (next: ProjectLeadChoice) => {
+    latestChoice.current = next;
     setChoice(next);
     setError(null);
+    let problem: string | null = null;
     try {
       await setProjectLead(project.id, next);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
-    } finally {
-      setChoice(null);
+      problem = failure instanceof Error ? failure.message : String(failure);
     }
+    // A later pick shows its own outcome.
+    if (latestChoice.current !== next) return;
+    setError(problem);
+    setChoice(null);
   };
 
   return (
@@ -328,6 +349,7 @@ function LeadModelChip({ project }: { project: ProjectView }) {
               from the Project&apos;s notes and plan.
             </Menu.Note>
           )}
+          {waiting && <Menu.Note role="status">Applies after this turn.</Menu.Note>}
           {error && <Menu.Note role="alert">{error}</Menu.Note>}
         </>
       }

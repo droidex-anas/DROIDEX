@@ -80,6 +80,8 @@ function snapshotMessage(generation: string, lastSeq: number, reason: string, sn
       processes: {},
       persistence: { durable: true, hadUnflushedWork: false },
       interrupted: [],
+      approvals: [],
+      questions: [],
       ...snapshot,
     },
   };
@@ -208,7 +210,7 @@ test('bridge refreshes sidecar identity before reconnecting', async () => {
   assert.ok(first);
   assert.equal(
     withoutPageId(first.url),
-    'ws://127.0.0.1:43001?token=first-token&bridgeProtocol=15',
+    'ws://127.0.0.1:43001?token=first-token&bridgeProtocol=16',
   );
   assert.equal(bridge.sendIfConnected({ type: 'runtime.status' }), false);
   assert.deepEqual(first.sent, []);
@@ -222,7 +224,7 @@ test('bridge refreshes sidecar identity before reconnecting', async () => {
   assert.ok(second);
   assert.equal(
     withoutPageId(second.url),
-    'ws://127.0.0.1:43002?token=second-token&bridgeProtocol=15',
+    'ws://127.0.0.1:43002?token=second-token&bridgeProtocol=16',
   );
   second.open();
   assert.equal(bridge.sendIfConnected({ type: 'runtime.status' }), true);
@@ -283,7 +285,7 @@ test('[R1] Renderer command round trip', async () => {
     socket.message(batch('test-generation', seq, seq, [event]));
   };
 
-  assert.equal(withoutPageId(socket.url), 'ws://127.0.0.1:43123?token=r1-token&bridgeProtocol=15');
+  assert.equal(withoutPageId(socket.url), 'ws://127.0.0.1:43123?token=r1-token&bridgeProtocol=16');
   assert.deepEqual(socket.sent, []);
   socket.open();
   assert.equal(socket.sent.length, 6);
@@ -403,7 +405,7 @@ test('reconnect carries the last fully applied generation and sequence', async (
   const second = await reconnect();
   const url = new URL(second.url);
   const pageId = new URL(first.url).searchParams.get('pageId');
-  assert.equal(url.searchParams.get('bridgeProtocol'), '15');
+  assert.equal(url.searchParams.get('bridgeProtocol'), '16');
   assert.ok(pageId);
   assert.equal(url.searchParams.get('pageId'), pageId);
   assert.deepEqual(resumeCursor(second), { generation: 'generation-1', seq: '1' });
@@ -528,6 +530,42 @@ test('recovery snapshots replace process lists, including sessions that disappea
   socket.message(snapshotMessage('generation-2', 42, 'generation_changed'));
   assert.deepEqual(state.agentProcesses, {});
   assert.equal(replaced, 1);
+});
+
+test('a recovery snapshot leaves exactly the approvals and questions still waiting', async () => {
+  const { bridge, socket } = await startBridge();
+  let state = initialState;
+  bridge.subscribeBatch((events, fromSnapshot) => {
+    if (fromSnapshot) state = reducer(state, { type: 'BRIDGE_SNAPSHOT' });
+    for (const event of events) {
+      const action = adaptEvent(event);
+      if (action) state = reducer(state, action);
+    }
+  });
+  const approval = (requestId: string) => ({
+    appSessionId: 'chat-1',
+    requestId,
+    kind: 'exec' as const,
+    title: 'Run command',
+    detail: 'gh pr merge 947 --merge',
+    canAlwaysAllow: false,
+    raw: null,
+  });
+  const question = { appSessionId: 'chat-1', requestId: 'question-1', questions: [] };
+  socket.message(
+    batch('generation-1', 1, 2, [
+      { type: 'approval.requested', request: approval('answered elsewhere') },
+      { type: 'approval.requested', request: approval('seen') },
+    ]),
+  );
+  socket.message(
+    snapshotMessage('generation-1', 42, 'replay_unavailable', {
+      approvals: [approval('seen'), approval('missed')],
+      questions: [question],
+    }),
+  );
+  assert.deepEqual(state.pendingPermissions, { 'chat-1': [approval('seen'), approval('missed')] });
+  assert.deepEqual(state.pendingQuestions, { 'chat-1': [question] });
 });
 
 test('duplicate replay batches are ignored and sequence gaps reconnect', async () => {

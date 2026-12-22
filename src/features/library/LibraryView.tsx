@@ -51,11 +51,6 @@ interface LibraryViewProps {
   defaultProvider?: ProviderKind;
   defaultModelId?: string;
   defaultCwd?: string;
-  initialTab?: LibraryTab | null;
-  initialArtifactId?: string | null;
-  openImportOnMount?: boolean;
-  resetOpenArtifact?: boolean;
-  onInitialRequestHandled?: () => void;
   onAddArtifactToChat: (artifact: ArtifactRecord, content?: string) => void;
   onOpenSession?: (sessionId: string) => void;
 }
@@ -73,11 +68,6 @@ export function LibraryView({
   defaultProvider,
   defaultModelId,
   defaultCwd,
-  initialTab,
-  initialArtifactId,
-  openImportOnMount = false,
-  resetOpenArtifact = false,
-  onInitialRequestHandled,
   onAddArtifactToChat,
   onOpenSession,
 }: LibraryViewProps) {
@@ -88,12 +78,12 @@ export function LibraryView({
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const [memoryPanel, setMemoryPanel] = useState<'personal' | 'settings' | null>(null);
-  const [tab, setTab] = useState<LibraryTab>(initialTab ?? 'artifacts');
-  const [openArtifactId, setOpenArtifactId] = useState<string | null>(initialArtifactId ?? null);
+  const [tab, setTab] = useState<LibraryTab>('artifacts');
+  const [openArtifactId, setOpenArtifactId] = useState<string | null>(null);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const [creatingArtifact, setCreatingArtifact] = useState(false);
   const [memoryEditorEntry, setMemoryEditorEntry] = useState<MemoryEntry | 'new' | null>(null);
-  const [importOpen, setImportOpen] = useState(openImportOnMount);
+  const [importOpen, setImportOpen] = useState(false);
   const [syncingWorkspace, setSyncingWorkspace] = useState(false);
   const {
     busyId,
@@ -123,35 +113,6 @@ export function LibraryView({
     if (record !== undefined) setFallbackArtifact(record);
     else if (id === null) setFallbackArtifact(null);
   }, []);
-
-  useEffect(() => {
-    if (initialTab || initialArtifactId || resetOpenArtifact || openImportOnMount) {
-      setMemoryPanel(null);
-      scrollRef.current?.scrollTo(0, 0);
-    }
-    if (initialTab) setTab(initialTab);
-    if (initialArtifactId) {
-      setTab('artifacts');
-      selectOpenArtifact(initialArtifactId);
-    } else if (resetOpenArtifact || initialTab || openImportOnMount) {
-      if (resetOpenArtifact) setTab('artifacts');
-      selectOpenArtifact(null);
-    }
-    if (openImportOnMount) {
-      setTab('memory');
-      setImportOpen(true);
-    }
-    if (initialTab || initialArtifactId || openImportOnMount || resetOpenArtifact) {
-      onInitialRequestHandled?.();
-    }
-  }, [
-    initialTab,
-    initialArtifactId,
-    openImportOnMount,
-    resetOpenArtifact,
-    onInitialRequestHandled,
-    selectOpenArtifact,
-  ]);
 
   const snapshotArtifact = useMemo(
     () => snapshot?.artifacts.find((item) => item.id === openArtifactId) ?? null,
@@ -702,7 +663,6 @@ export function LibraryView({
           <ArtifactWorkspaceView
             key={openArtifact.id}
             artifact={openArtifact}
-            objectUrl={objectUrl}
             onBack={() => {
               setTab(openArtifact.kind === 'change' ? 'changes' : 'artifacts');
               selectOpenArtifact(null);

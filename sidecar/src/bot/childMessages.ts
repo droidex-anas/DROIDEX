@@ -97,7 +97,7 @@ function requireUnanswered(
  * Checked again at every hand-over: the user may have stopped the child,
  * revoked its workspace or login, or paused or closed its commitment.
  */
-function requireBinding(service: BotService, chat: string, epoch: number): void {
+export function requireBinding(service: BotService, chat: string, epoch: number): void {
   service.peek((bot) => {
     const current = activeChild(bot, chat);
     if (current?.epoch !== epoch) throw new Error(`${chat} was stopped; nothing was sent.`);
@@ -234,8 +234,8 @@ async function answeredInPlace(
   );
 }
 
-async function deliver(
-  host: ChildMessageContext['host'],
+export async function deliver(
+  host: Pick<BotHomeHost, 'deliver'>,
   chat: string,
   prompt: string,
   isCurrent: () => boolean,
@@ -249,12 +249,12 @@ async function deliver(
   }
 }
 
-async function receiptState(
-  host: ChildMessageContext['host'],
+export async function receiptState(
+  host: Pick<BotHomeHost, 'reconcile'>,
   chat: string,
   deliveryId: string,
   receipt: AutomationDeliveryReceipt,
-): Promise<Exclude<BotReceiptState, 'queued'>> {
+): Promise<'delivered' | 'not-delivered' | 'unknown' | 'cancelled'> {
   switch (receipt.status) {
     case 'accepted':
       return 'delivered';

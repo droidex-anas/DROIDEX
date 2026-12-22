@@ -442,7 +442,8 @@ function StepRun({ rows }: { rows: ToolRow[] }) {
   const project = useContext(ProjectTranscript);
   const summary = folds ? summarizeRun(steps, project?.labelTool) : '';
   const folded = folds && !open;
-  const foldedImages = folded
+  // A folding run keeps its folded rows' pictures under its header, open or closed.
+  const runImages = folds
     ? [...new Set(rows.flatMap((row) => (row.step?.foldable ? row.images : [])))]
     : [];
   const keepOpen = () => {
@@ -466,12 +467,12 @@ function StepRun({ rows }: { rows: ToolRow[] }) {
           <Caret open={open} />
         </RowToggle>
       )}
-      <RunImages images={foldedImages} className="pt-1.5" />
+      <RunImages images={runImages} className="pt-1.5" />
       <div onClickCapture={keepOpen} onFocusCapture={keepOpen} className={folds ? 'pl-5' : ''}>
         {rows.map((row, index) => {
           const shown = !folded || row.step?.foldable !== true;
           return (
-            <ImageFold key={row.key} open={shown}>
+            <ImageFold key={row.key} owns={folds && row.step?.foldable === true}>
               <Expand open={shown}>
                 <div className={`tool-run-row ${index > 0 ? 'pt-2.5' : folds ? 'pt-1.5' : ''}`}>
                   {row.node}

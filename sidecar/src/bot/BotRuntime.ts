@@ -125,7 +125,7 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
       await mkdir(folder, { recursive: true });
       return folder;
     },
-    reserve: (id) => manager.reserveBotSession(id),
+    reserve: (id) => manager.botChats.reserve(id),
     // Its persisted row counts too, but not a launch's reservation, which is still creating it.
     exists: (id) =>
       manager.sessionSummary(id) !== undefined || manager.registry.hasPersistedSession(id),
@@ -313,7 +313,7 @@ export class BotRuntime {
     private readonly host: BotHomeHost,
     private readonly library?: LibraryService,
     interactions?: BotInteractionPort,
-    prAutoFix?: BotPrWatchService,
+    prWatch?: BotPrWatchService,
     watchOptions?: BotWatchOptions,
   ) {
     this.children = new BotChildLauncher(service, host, () => {
@@ -339,11 +339,10 @@ export class BotRuntime {
     this.watches = new BotWatches(
       service,
       host,
-      prAutoFix,
+      prWatch,
       () => {
         this.wake();
       },
-      () => this.stopped,
       watchOptions,
     );
   }
@@ -561,6 +560,14 @@ export class BotRuntime {
     }
   }
 
+  /** A Bot chat opened a pull request, so nobody has to ask for it to be watched. */
+  pullRequestOpened(chat: string, url: string): void {
+    if (this.stopped) return;
+    this.watches.prOpened(chat, url).catch((error: unknown) => {
+      console.error('Bot could not watch a pull request its child opened', error);
+    });
+  }
+
   private observeHome(event: ServerEvent): void {
     if (event.type === 'event.appended') {
       const row = event.event;
@@ -585,7 +592,8 @@ export class BotRuntime {
   /** Called after every store commit: the next deadline may have moved. */
   committed(): void {
     this.timer.schedule(this.service.peek(nextBotDeadline));
-    this.watches.syncFromStore();
+    // Recovery settles what the last run left first.
+    if (this.recovered && !this.stopped) this.watches.sync();
     this.decisions?.releaseStale().catch((error: unknown) => {
       console.error('Bot could not release a withdrawn request', error);
     });
@@ -595,7 +603,7 @@ export class BotRuntime {
   stop(): void {
     this.stopped = true;
     this.timer.stop();
-    this.watches.detach();
+    this.watches.stop();
   }
 
   /** What a Bot session opens with. Only Home's active segment or its candidate replacement opens. */
@@ -763,7 +771,6 @@ export class BotRuntime {
     await this.service.recoverDecisions(this.runId);
     await recoverChildMessages(this.service, this.host);
     await this.recoverChildren();
-    await this.watches.attach();
     this.recovered = true;
     this.committed();
     if (this.stopped) return;

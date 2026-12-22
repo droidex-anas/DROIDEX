@@ -3,12 +3,10 @@ import type { ProjectView } from '@droidex/protocol';
 import { Button } from '../../components/ui/Button';
 import { Dialog, DialogActions, DialogBody, DialogTitle } from '../../components/ui/Dialog';
 import { Field, Input } from '../../components/ui/Field';
-import { archiveProject, renameProject } from './projectCommands';
+import { renameProject } from './projectCommands';
 
-type Busy = 'save' | 'archive' | null;
-
-/* The Project's name, and archiving it. The lead's harness and model are the
-   composer's to pick, and deleting lives in the Project's menu. */
+/* The Project's name. The lead's harness and model are the composer's to
+   pick, and archiving and deleting live in the Project's menu. */
 export function ProjectSettingsDialog({
   project,
   onClose,
@@ -17,21 +15,20 @@ export function ProjectSettingsDialog({
   onClose: () => void;
 }) {
   const [name, setName] = useState(project.name);
-  const [busy, setBusy] = useState<Busy>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const nameRef = useRef<HTMLInputElement>(null);
-  const archived = project.archivedAt !== undefined;
   const renamed = name.trim() !== project.name;
 
-  const run = async (kind: Exclude<Busy, null>, work: () => Promise<void>) => {
-    setBusy(kind);
+  const save = async () => {
+    setBusy(true);
     setError(undefined);
     try {
-      await work();
+      await renameProject(project.id, name.trim());
       onClose();
-    } catch (runError) {
-      setError(runError instanceof Error ? runError.message : String(runError));
-      setBusy(null);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : String(saveError));
+      setBusy(false);
     }
   };
 
@@ -39,16 +36,15 @@ export function ProjectSettingsDialog({
     <Dialog
       size="form"
       onClose={onClose}
-      dismissible={busy === null}
+      dismissible={!busy}
       initialFocusRef={nameRef}
-      aria-busy={busy !== null}
+      aria-busy={busy}
     >
       <form
         className="flex min-h-0 flex-col"
         onSubmit={(event) => {
           event.preventDefault();
-          if (busy === null && name.trim() && renamed)
-            void run('save', () => renameProject(project.id, name.trim()));
+          if (!busy && name.trim() && renamed) void save();
         }}
       >
         <DialogTitle>Project settings</DialogTitle>
@@ -70,23 +66,14 @@ export function ProjectSettingsDialog({
           )}
         </DialogBody>
         <DialogActions>
-          <Button
-            variant="ghost"
-            loading={busy === 'archive'}
-            disabled={busy !== null}
-            onClick={() => void run('archive', () => archiveProject(project.id, !archived))}
-          >
-            {archived ? 'Unarchive' : 'Archive'}
-          </Button>
-          <span className="flex-1" />
-          <Button variant="ghost" disabled={busy !== null} onClick={onClose}>
+          <Button variant="ghost" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
           <Button
             type="submit"
             variant="primary"
-            loading={busy === 'save'}
-            disabled={busy !== null || !name.trim() || !renamed}
+            loading={busy}
+            disabled={busy || !name.trim() || !renamed}
           >
             Save
           </Button>

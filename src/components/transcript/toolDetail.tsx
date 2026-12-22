@@ -735,77 +735,69 @@ function PullRequestPreview({ result }: { result: Fields }) {
   );
 }
 
-// An Auto-fix PR watch's status (PrAutoFixWatch), as the user would say it.
-const WATCH_STATES = new Map([
-  ['watching', 'Watching'],
-  ['fixing', 'Fixing'],
-  ['paused', 'Paused'],
-  ['stopped', 'Stopped'],
+// What a chat's watch on a pull request does (PrWatchMode), and Auto-fix's own
+// status over it, as the user would say them.
+const WATCH_MODES = new Map([
+  ['notify', 'Watching'],
+  ['fix', 'Auto-fix is on'],
+  ['once', 'Reports when checks finish'],
+  ['off', 'Not watching'],
 ]);
-
-const WATCH_ASKS = new Map<unknown, string>([
-  [true, 'Turning on'],
-  [false, 'Turning off'],
+const AUTO_FIX_STATES = new Map([
+  ['settling', 'Waiting for checks and reviewers to finish'],
+  ['fixing', 'Working on it'],
+  ['paused', 'Paused'],
 ]);
 
 function WatchPreview({ args, answer }: { args: Fields; answer: Answer }) {
   // Until the call answers, or once it was cut off, show what it asked for: a
   // call that never answered says nothing about the watch.
   if (answer.kind === 'none' || answer.kind === 'interrupted') {
-    const asked = WATCH_ASKS.get(args.enabled) ?? 'Checking';
     const number =
       typeof args.pr === 'number' ? args.pr : githubPrUrl.exec(textOf(args.pr) ?? '')?.[1];
     return (
       <FieldRows
         rows={[
-          [
-            'Status',
-            answer.kind === 'interrupted' ? `Interrupted while ${asked.toLowerCase()}` : asked,
-          ],
+          ['Status', answer.kind === 'interrupted' ? 'Interrupted' : 'Checking'],
+          ['Asked for', WATCH_MODES.get(textOf(args.mode) ?? '')],
           ['Pull request', number === undefined ? undefined : `PR #${String(number)}`],
         ]}
       />
     );
   }
-  const result = answer.kind === 'value' ? fieldsOf(answer.value) : {};
-  // Only the tool's own answer can say the watch is off; anything else is shown as it came.
-  if (!('watch' in result) && !('wakesRemaining' in result)) return <AnswerView answer={answer} />;
-  const watch = fieldsOf(result.watch);
-  if (Object.keys(watch).length === 0) return <Empty>Auto-fix PR is off for this chat.</Empty>;
+  const { watches } = answer.kind === 'value' ? fieldsOf(answer.value) : {};
+  // Only the tool's own answer can say nothing is watched; anything else is shown as it came.
+  if (!Array.isArray(watches)) return <AnswerView answer={answer} />;
+  if (watches.length === 0) return <Empty>This chat watches no pull requests.</Empty>;
+  return (
+    <div className="space-y-2">
+      {watches.map(fieldsOf).map((watch, index) => (
+        <WatchRows key={textOf(watch.prUrl) ?? index} watch={watch} />
+      ))}
+    </div>
+  );
+}
+
+function WatchRows({ watch }: { watch: Fields }) {
   const url = textOf(watch.prUrl);
   const number = scalarText(watch.prNumber);
-  const failing = fieldsOf(watch.checks).failing;
-  const failingCount = Array.isArray(failing) ? failing.length : 0;
-  const threads = typeof watch.unresolvedThreads === 'number' ? watch.unresolvedThreads : undefined;
-  const wakes = typeof result.wakesRemaining === 'number' ? result.wakesRemaining : undefined;
-  let status = WATCH_STATES.get(textOf(watch.status) ?? '');
-  if (watch.status === 'error') {
-    status = watch.enabled === true ? 'Hit an error, will try again' : 'Stopped by an error';
-  } else if (watch.enabled === false) {
-    status = 'Off';
-  }
   return (
     <FieldRows
       rows={[
-        ['Status', status],
+        [
+          'Status',
+          AUTO_FIX_STATES.get(textOf(watch.status) ?? '') ??
+            WATCH_MODES.get(textOf(watch.mode) ?? ''),
+        ],
         [
           'Pull request',
-          url ? (
-            <ExternalLink url={url}>{number ? `PR #${number}` : 'Open'}</ExternalLink>
-          ) : (
-            number && `PR #${number}`
-          ),
+          url && <ExternalLink url={url}>{number ? `PR #${number}` : 'Open'}</ExternalLink>,
         ],
-        [
-          'Checks',
-          checkCounts(watch.checks) ??
-            (failingCount > 0 ? `${String(failingCount)} failing` : undefined),
-        ],
-        ['Open threads', threads === undefined ? undefined : String(threads)],
-        ['Wakes left', wakes === undefined ? undefined : String(wakes)],
-        ['Last change', textOf(watch.lastTriggerSummary)],
+        ['Checks', checkCounts(watch.checks)],
+        ['Open threads', scalarText(watch.unresolvedThreads)],
+        ['Wakes left', scalarText(watch.wakesRemaining)],
         ['Paused', textOf(watch.pausedReason)],
-        ['Error', textOf(watch.lastError)],
+        ['Error', textOf(watch.error) ?? textOf(watch.lastError)],
       ]}
     />
   );

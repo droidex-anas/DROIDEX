@@ -30,6 +30,9 @@ async function askingWorker(t: test.TestContext) {
   return { ...context, ask, respond };
 }
 
+// Gated, so it waits for the user.
+const outsideDelete = { changes: [{ path: '/outside/example.ts', kind: { type: 'delete' } }] };
+
 /** A worker its Project stopped, whose chat the user goes on answering. */
 async function stoppedWorker(t: test.TestContext) {
   const context = await askingWorker(t);
@@ -42,8 +45,8 @@ test('the lead can replay which native action each answer covered', async (t) =>
   const lead = projects.leadRecord(id).lead.appSessionId;
   assert.ok(lead);
   for (const [command, outcome] of [
-    ['npm test', 'proceed_once'],
-    ['npm run lint', 'refuse'],
+    ['npm publish', 'proceed_once'],
+    ['vercel --prod', 'refuse'],
   ] as const) {
     const pending = ask(command, command);
     await flush();
@@ -58,7 +61,7 @@ test('the lead can replay which native action each answer covered', async (t) =>
       title: 'Apply patch',
       detail: ' ',
       diff: '--- a.ts\n+++ b.ts',
-      raw: { filePath: 'b.ts' },
+      raw: outsideDelete,
       canAlwaysAllow: false,
     },
     confirmationType: 'apply_patch',
@@ -74,8 +77,8 @@ test('the lead can replay which native action each answer covered', async (t) =>
       (notice) => notice.text,
     ),
     [
-      'Asked: Run: npm test\nAnswered: Allow once',
-      'Asked: Run: npm run lint\nAnswered: Deny',
+      'Asked: Run: npm publish\nAnswered: Allow once',
+      'Asked: Run: vercel --prod\nAnswered: Deny',
       'Asked: Apply patch: --- a.ts\n+++ b.ts\nAnswered: Deny',
     ],
   );
@@ -99,7 +102,7 @@ test('each answer to a change of the same file keeps the change it covered', asy
         title: 'Apply patch',
         detail: 'example.ts',
         diff,
-        raw: { filePath: 'example.ts' },
+        raw: outsideDelete,
         canAlwaysAllow: false,
       },
       confirmationType: 'apply_patch',
@@ -193,7 +196,7 @@ test('two changes that differ only in trailing spaces replay apart', async (t) =
         title: 'Edit file',
         detail: 'example.ts',
         diff,
-        raw: { filePath: 'example.ts' },
+        raw: outsideDelete,
         canAlwaysAllow: false,
       },
       confirmationType: 'edit',
@@ -221,7 +224,7 @@ test('Always allow never answers a gated step for the user the next time it asks
     await flush();
     assert.equal(cards().at(-1)?.requestId, requestId);
     assert.equal(cards().at(-1)?.canAlwaysAllow, false);
-    assert.equal(projects.read(id).waiting[0]?.requestId, requestId);
+    assert.equal(projects.read(id).waiting[0]?.request?.requestId, requestId);
     await respond(requestId, 'proceed_always');
     assert.equal(await pending, 'proceed_once');
     await flush();

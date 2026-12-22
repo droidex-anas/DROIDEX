@@ -128,6 +128,8 @@ function shellSequenceGate(
       if (script) kind = shellSequenceGate(shellCommands(script), context, commandCwd);
     } else {
       kind = classifyCommand(tool, args, context, commandCwd);
+      if (tool === 'git' && checksOutDefault(args, context))
+        context = { ...context, branchForDir: () => 'main' };
     }
     if (kind === 'send-outside') sending = true;
     else if (kind) return kind;
@@ -321,14 +323,36 @@ function git(args: string[], context: GateContext, cwd: string): PromptGate | un
   if (action === 'reset' && flags.includes('--hard')) return 'delete';
   if (action === 'merge' && !flags.includes('--abort')) {
     const branch = branchAt(context, cwd);
-    if (branch && ['main', 'master', context.defaultBranch].includes(branch))
-      return 'merge-to-main';
+    if (branch && defaultBranches(context).includes(branch)) return 'merge-to-main';
   }
   if (action === 'clean') {
     const paths = operands(flags, ['-e', '--exclude']);
     if ((paths.length ? paths : ['.']).some((path) => outside(path, context, cwd))) return 'delete';
   }
   if (action === 'push') return pushGate(flags, context, cwd);
+}
+
+export function defaultBranches({ defaultBranch }: GateContext) {
+  return ['main', 'master', defaultBranch?.replace(/^refs\/heads\//, '')];
+}
+
+// The branch is read before the command runs, so the rest of a command that
+// checks out a default branch is read as on it, even once it switches back.
+function checksOutDefault(args: string[], context: GateContext): boolean {
+  const action = args.findIndex((arg) => arg === 'checkout' || arg === 'switch');
+  const rest = args.slice(action + 1);
+  // `--` restores files.
+  if (action < 0 || rest.includes('--')) return false;
+  const startsBranch = ['-b', '-B', '-c', '-C', '--create', '--force-create', '--orphan'];
+  const defaults = defaultBranches(context);
+  const names: string[] = [];
+  let tracks = false;
+  for (const arg of cliArguments(rest, startsBranch, true)) {
+    if ('operand' in arg) names.push(arg.operand);
+    else if (startsBranch.includes(arg.flag)) return defaults.includes(arg.value);
+    else if (arg.flag === '-t' || arg.flag === '--track') tracks = true;
+  }
+  return names.some((name) => defaults.includes(tracks ? name.replace(/^origin\//, '') : name));
 }
 
 function branchAt(context: GateContext, cwd: string) {
@@ -361,7 +385,7 @@ function pushGate(args: string[], context: GateContext, cwd: string): PromptGate
     return 'delete';
   }
   if (remote === 'heroku') return 'deploy';
-  const defaults = ['main', 'master', context.defaultBranch?.replace(/^refs\/heads\//, '')];
+  const defaults = defaultBranches(context);
   for (const ref of refs.length ? refs : ['HEAD']) {
     const target = ref.slice(ref.lastIndexOf(':') + 1).replace(/^\+?(?:refs\/heads\/)?/, '');
     const branch =
@@ -382,6 +406,24 @@ function githubGate(args: string[]): PromptGate | undefined {
   if (['issue create', 'issue comment', 'pr comment', 'pr review'].includes(operation)) {
     return 'send-outside';
   }
+}
+
+const mergeStrategy = '(?: --(?:merge|squash|rebase))?';
+// The merge itself is spelled out, so no quoting or substitution can hide in it.
+const mergeFirst = new RegExp(
+  `^gh pr merge${mergeStrategy} ([1-9]\\d*)${mergeStrategy}(?: 2>&1)?(?: \\| tail -\\d+)?(?: *(?:&&|;)(.+))?$`,
+  's',
+);
+
+/**
+ * The pull request number of a plain `gh pr merge <number>`, with a merge
+ * strategy at most. What follows it after `&&` or `;` must need no gate of its
+ * own. Any other flag, target or shell syntax stays a gate.
+ */
+export function pullRequestMergeTarget(command: string, context: GateContext): string | undefined {
+  const [, number, rest] = mergeFirst.exec(command.trim()) ?? [];
+  if (rest && classifyGatePrompt({ command: rest }, context).kind !== 'none') return;
+  return number;
 }
 
 function githubApi(args: string[]): PromptGate | undefined {

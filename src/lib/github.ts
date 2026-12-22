@@ -248,7 +248,7 @@ export function prKindLabel(kind: PrKind): string {
 // A PR fact rendered as a small colored label (checks rollup, review
 // decision). Shared by the PR workspace and the context panel's PR row so both
 // phrase and color the same fact identically.
-export type PrTone = 'neutral' | 'success' | 'danger' | 'accent';
+export type PrTone = 'neutral' | 'success' | 'danger' | 'violet';
 
 export interface PrBadge {
   label: string;

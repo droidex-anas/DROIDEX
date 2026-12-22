@@ -52,6 +52,8 @@ async function openMcpSettings(page: Page) {
           processes: {},
           persistence: { durable: true, hadUnflushedWork: false },
           interrupted: [],
+          approvals: [],
+          questions: [],
         },
       }),
     );

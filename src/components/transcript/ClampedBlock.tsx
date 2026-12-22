@@ -1,8 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp } from '@droidex/icons';
 import { Button } from '../ui/Button';
 
-function ExpandButton({ expanded, onClick }: { expanded: boolean; onClick: () => void }) {
+function ExpandButton({
+  expanded,
+  controls,
+  onClick,
+}: {
+  expanded: boolean;
+  controls: string;
+  onClick: () => void;
+}) {
   return (
     <Button
       size="sm"
@@ -10,6 +18,7 @@ function ExpandButton({ expanded, onClick }: { expanded: boolean; onClick: () =>
       icon={expanded ? ChevronUp : ChevronDown}
       onClick={onClick}
       aria-expanded={expanded}
+      aria-controls={controls}
     >
       {expanded ? 'Show less' : 'Show more'}
     </Button>
@@ -35,6 +44,7 @@ export function ClampedBlock({
   const [expanded, setExpanded] = useState(false);
   const [contentLines, setContentLines] = useState<number | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const capId = useId();
 
   // The cap lives on the outer box, so the inner box always reports the real
   // content height, including when an image or code card settles later. The
@@ -69,6 +79,7 @@ export function ClampedBlock({
   return (
     <div className="relative w-full min-w-0">
       <div
+        id={capId}
         className="overflow-hidden duration-300 ease-out motion-reduce:transition-none"
         style={{
           transitionProperty: 'max-height',
@@ -86,6 +97,7 @@ export function ClampedBlock({
           <div className="pointer-events-auto">
             <ExpandButton
               expanded={false}
+              controls={capId}
               onClick={() => {
                 setExpanded(true);
               }}
@@ -97,6 +109,7 @@ export function ClampedBlock({
         <div className="mt-2 flex justify-center">
           <ExpandButton
             expanded
+            controls={capId}
             onClick={() => {
               setExpanded(false);
             }}

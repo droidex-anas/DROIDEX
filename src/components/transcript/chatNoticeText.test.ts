@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { ProjectView } from '@droidex/protocol';
 import { projectTranscriptFor } from '../../features/projects/projectTranscript';
+import { initialState, StaticStoreProvider } from '../../hooks/useStore';
+import { sessionSummary } from '../../test/sessionSummary';
 import { chatNotices } from './chatNoticeText';
+import { PendingSteers } from './PendingSteers';
+import { ProjectTranscript } from './projectTranscript';
 
 const project = {
   id: 'p',
@@ -49,6 +55,19 @@ test('a wake carrying several reports renders one card each, paragraphs intact',
     assert.deepEqual(instructions, [{ lead: 'Lead sent a message', body: 'Run the checks.' }]);
   }
   assert.equal(chatNotices('An ordinary user message'), null);
+});
+
+test('the prompt that wakes a chat for Auto-fix reads as one line, not as the user', () => {
+  const prompt = [
+    'Auto-fix PR https://github.com/o/r/pull/12 (head abc).',
+    'From DROIDEX, not the user.',
+    'Decide what this needs.',
+    'Checks failed: lint · 2 review comments',
+    '{"failures":[]}',
+  ].join('\n');
+  assert.deepEqual(chatNotices(prompt, projectTranscript.notices), [
+    { lead: 'Auto-fix on PR #12', body: '', preview: 'Checks failed: lint · 2 review comments' },
+  ]);
 });
 
 test('a message from another chat renders as a notice naming that chat, not a user bubble', () => {
@@ -157,6 +176,22 @@ test("a worker's chat shows the lead's brief and direction as the lead's, and fo
   // The same words typed in an ordinary chat stay the user's.
   assert.equal(chatNotices(direction), null);
   assert.equal(chatNotices(brief), null);
+
+  // A direction the worker has not taken yet already reads as the lead's.
+  const pendingSteers = [{ id: 's1', text: direction, canWithdraw: true }];
+  const waiting = renderToStaticMarkup(
+    createElement(StaticStoreProvider, {
+      state: { ...initialState, sessions: { w3: sessionSummary('w3', { pendingSteers }) } },
+      dispatch: () => {},
+      children: createElement(
+        ProjectTranscript.Provider,
+        { value: projectTranscript },
+        createElement(PendingSteers, { appSessionId: 'w3' }),
+      ),
+    }),
+  );
+  assert.match(waiting, /data-testid="chat-notice"/);
+  assert.doesNotMatch(waiting, /From the lead:/);
 });
 test('a started chat opens with the task it was handed, named by the chat that started it', () => {
   const brief = (head: string) => `${head}\n\nTask:\nWrite the changelog entry.`;

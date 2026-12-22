@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { BotEvidenceState, BotFileRef } from '@droidex/protocol';
 import type { LibraryService } from '../library/LibraryService.js';
-import { canonicalPrRepo } from '../pullRequests/prSnapshot.js';
+import { canonicalPrRepo } from '../pullRequests/prRepo.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { BotChildLaunch, BotCommitment, BotRecord } from './botStore.js';
 import { BotMutationError, type BotService } from './BotService.js';
@@ -134,8 +134,7 @@ function watchedPr(bot: BotRecord, item: BotCommitment) {
       watch.kind !== 'pr' ||
       watch.commitmentId !== item.commitmentId ||
       watch.state === 'cancelled' ||
-      watch.endedReason === 'binding-invalid' ||
-      watch.endedReason === 'registration-failed'
+      watch.endedReason === 'binding-invalid'
     )
       return [];
     const writer = writers.find((child) => child.appSessionId === watch.chat);

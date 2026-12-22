@@ -48,13 +48,13 @@ export function filterSessionListSummaries(
     return { sessions: [], earlierSessionsByCwd: {} };
   }
 
-  const { byCwd, plainChats } = groupByWorkspace(
+  const { byCwd, unboundChats } = groupByWorkspace(
     summaries,
     new Set(requestedByCanonicalCwd.keys()),
   );
-  // Folder-less chats only exist because DROIDEX created them, so the
-  // pre-existing bound has nothing to say about them.
-  const listed = options.includePlainChats ? plainChats : [];
+  // Folder-less and Project chats only exist because DROIDEX created them, so
+  // the pre-existing bound has nothing to say about them.
+  const listed = options.includePlainChats ? unboundChats : [];
   const revealed = new Set((options.revealEarlierCwds ?? []).filter(Boolean).map(canonicalPath));
   const earlierSessionsByCwd: Record<string, number> = {};
 
@@ -75,13 +75,14 @@ export function filterSessionListSummaries(
 function groupByWorkspace(
   summaries: SessionSummary[],
   requested: Set<string>,
-): { byCwd: Map<string, SessionSummary[]>; plainChats: SessionSummary[] } {
+): { byCwd: Map<string, SessionSummary[]>; unboundChats: SessionSummary[] } {
   const byCwd = new Map<string, SessionSummary[]>();
-  const plainChats: SessionSummary[] = [];
+  const unboundChats: SessionSummary[] = [];
   const canonicalByCwd = new Map<string, string>();
   for (const summary of summaries) {
-    if (!summary.cwd) {
-      plainChats.push(summary);
+    // The Project view reads its chats wherever its folder is, open in the sidebar or not.
+    if (!summary.cwd || summary.projectTools) {
+      unboundChats.push(summary);
       continue;
     }
     if (requested.size === 0) continue;
@@ -95,7 +96,7 @@ function groupByWorkspace(
     group.push(summary);
     byCwd.set(canonicalCwd, group);
   }
-  return { byCwd, plainChats };
+  return { byCwd, unboundChats };
 }
 
 // Keeps every app-owned session plus the newest few pre-existing ones. The
