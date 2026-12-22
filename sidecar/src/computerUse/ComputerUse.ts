@@ -315,7 +315,8 @@ export class ComputerUse {
     const ref = () => required(step.ref, 'ref');
     const last = this.lastSteps.get(chat);
     const isSameApp = last?.app.bundleId === app.bundleId;
-    this.lastSteps.set(chat, { app, ref: step.ref ?? (isSameApp ? last.ref : undefined) });
+    const lastRef = isSameApp && !request.window ? last.ref : undefined;
+    this.lastSteps.set(chat, { app, ref: step.ref ?? lastRef });
     const act = async (args: string[], input?: string) =>
       acted(await this.desktop.run(chat, args, input));
     switch (action) {
@@ -387,6 +388,8 @@ export class ComputerUse {
     const read = this.snapshots.get(chat) ?? new Map<string, Snapshot>();
     this.snapshots.set(chat, read);
     const previous = read.get(app.bundleId);
+    // A menu has no window of its own, and leaves the chat in the one it was in.
+    snapshot.windowId ??= previous?.windowId;
     if (previous?.id === snapshot.id)
       snapshot.labels = new Map([...previous.labels, ...snapshot.labels]);
     read.set(app.bundleId, snapshot);

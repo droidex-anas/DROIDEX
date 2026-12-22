@@ -58,7 +58,7 @@ export function ComputerScreen({
   const answer = latest?.app === app ? latest : null;
   const picture = answer?.picture;
   const image = app ? picture?.image : sent;
-  const isDue = app ? !answer : working;
+  const isDue = !answer?.isRefused && (working || (app !== undefined && !answer));
   const src = image ? imageSrc(image) : null;
   if (!src)
     return (

@@ -35,6 +35,7 @@ const computerUsePictureSchema = z.object({
   appSessionId: z.string(),
   app: z.string(),
   agent: z.string(),
+  isRefused: z.boolean().optional(),
   picture: z
     .object({
       image: z.string(),
