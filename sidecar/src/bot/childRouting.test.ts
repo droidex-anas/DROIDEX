@@ -238,7 +238,8 @@ test('a Droid Alt login runs read-only children on its own models and quota, and
 test('an Alt login Droid cannot open is skipped with its reason and leaves the others routable', async (t) => {
   const f = await fixture(t);
   await f.enable(f.claude, { provider: 'droid', droidProfile: 'alt' });
-  f.host.readAltLogin = () => Promise.reject(new Error('Its login could not be read.'));
+  const message = 'Its login could not be read.';
+  f.host.readAltLogin = () => Promise.resolve({ readiness: 'error', models: [], message });
   const { candidates, skipped } = await f.launcher().route(f.input, () => undefined);
   assert.deepEqual(
     candidates.map(({ login }) => login),
@@ -246,6 +247,6 @@ test('an Alt login Droid cannot open is skipped with its reason and leaves the o
   );
   assert.equal(
     skipped.find(({ login }) => login.droidProfile === 'alt')?.reason,
-    'Droid Alt is unavailable: Its login could not be read.',
+    `Droid Alt is unavailable: ${message}`,
   );
 });

@@ -135,7 +135,7 @@ export interface FactoryRuntime {
   createSession(options: CreateRuntimeSessionOptions): Promise<FactorySession>;
   loadSession(providerSessionId: string, handlers?: RuntimeHandlers): Promise<FactorySession>;
   readContextBreakdown(session: FactorySession): Promise<unknown>;
-  readLoginModels(droidProfile?: DroidProfile): Promise<LoginModels>;
+  readLoginModels(droidProfile: DroidProfile): Promise<LoginModels>;
   processIdOf(session: FactorySession): number | undefined;
   isProcessAlive(session: FactorySession): boolean;
   // Hears the daemon end outside close(), after which every request fails.
@@ -579,6 +579,10 @@ export class DroidRuntime implements FactoryRuntime {
   private readonly retiringDaemons = new Set<Promise<DaemonHost>>();
   private readonly retiredHosts = new Set<DaemonHost>();
   private readonly closingHosts = new Set<Promise<void>>();
+  private readonly loginModels = new Map<
+    DroidProfile,
+    { login: string; models: Promise<LoginModels> }
+  >();
   private readonly sessionHosts = new WeakMap<
     object,
     { host: DaemonHost; entry: RegisteredSession }
@@ -730,17 +734,48 @@ export class DroidRuntime implements FactoryRuntime {
     }
   }
 
-  // Asked of the daemon rather than of a scratch session, which would leave a
-  // transcript in the login's history. Only the daemon knows Factory's default
-  // Core model and which models the login's organization turned off.
-  async readLoginModels(droidProfile?: DroidProfile): Promise<LoginModels> {
-    const host = await this.getDaemon(droidProfile);
-    const settings = await host.controller.getDefaultSettings();
-    return {
-      models: (settings.availableModels ?? []).filter((model) => !model.disabled),
-      defaultModelId: settings.newSessionModelId ?? settings.modelId,
-      defaultCoreModelId: settings.droidCoreModel ?? settings.droidCoreModelFallback,
-    };
+  /**
+   * What an Alt login can run. Kept while its stored login and settings stay the
+   * same, because the daemon that answers takes seconds to start. An expired
+   * login is refused.
+   */
+  async readLoginModels(droidProfile: DroidProfile): Promise<LoginModels> {
+    const login = await readLoginState(droidHome(droidProfile));
+    const kept = this.loginModels.get(droidProfile);
+    if (kept?.login === login) return kept.models;
+    // One read at a time, so none reuses a daemon that connected on the earlier login.
+    const models = Promise.resolve(kept?.models)
+      .catch(ignoreError)
+      .then(() => this.listLoginModels(droidProfile, login));
+    const reading = { login, models };
+    this.loginModels.set(droidProfile, reading);
+    try {
+      return await models;
+    } catch (error) {
+      if (this.loginModels.get(droidProfile) === reading) this.loginModels.delete(droidProfile);
+      throw error;
+    }
+  }
+
+  // Asked of a daemon of its own: a chat's may have connected on an earlier
+  // login, and a scratch session would leave a transcript. Its environment is
+  // what keeps it apart from the chats' and closes it once it has answered.
+  // Only the daemon knows Factory's default Core model and which models the
+  // login's organization turned off.
+  private async listLoginModels(droidProfile: DroidProfile, login: string): Promise<LoginModels> {
+    const host = await this.getDaemon(droidProfile, { FACTORY_REQUIRE_FOLDER_TRUST: '1' });
+    try {
+      const settings = await host.controller.getDefaultSettings();
+      if ((await readLoginState(host.home)) !== login)
+        throw new Error("This account's Droid login changed while its models were read. Retry.");
+      return {
+        models: (settings.availableModels ?? []).filter((model) => !model.disabled),
+        defaultModelId: settings.newSessionModelId ?? settings.modelId,
+        defaultCoreModelId: settings.droidCoreModel ?? settings.droidCoreModelFallback,
+      };
+    } finally {
+      this.retireHostIfEmpty(host);
+    }
   }
 
   // Sessions multiplex on a shared daemon process; returning undefined prevents
@@ -1384,11 +1419,18 @@ export async function droidRunsBot(): Promise<boolean> {
   return order > 0 || (order === 0 && !prerelease);
 }
 
-export async function requireDroidRunsBot(): Promise<void> {
+async function requireDroidRunsBot(): Promise<void> {
   if (!(await droidRunsBot()))
     throw new Error(
       `A Bot chat on Droid needs Droid ${FOLDER_TRUST_DROID} or later. Update Droid and retry.`,
     );
+}
+
+// What a daemon answers from: the stored login, and the settings that name its default models.
+async function readLoginState(home: string): Promise<string> {
+  const login = await readDroidLogin(home);
+  const settings = resolve(home, '.factory', 'settings.json');
+  return JSON.stringify([login, existsSync(settings) ? readFileSync(settings, 'utf8') : '']);
 }
 
 function nativeSessionCwd(home: string, sessionId: string): string | undefined {

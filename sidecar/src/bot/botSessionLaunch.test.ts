@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
 import type { BotStarter, SessionSummary } from '@droidex/protocol';
 import type { AutomaticSessionLaunch } from '../SessionLifecycle.js';
 import type { ProviderOpenInput, ProviderResumeInput } from '../providers/session.js';
+import { enableAlt } from '../testing/leadToolFixture.js';
 import { createCommand, createHarness, summary } from '../testing/sessionLifecycleHarness.js';
 import { botToolSet } from './botMcpServer.js';
 
@@ -64,6 +68,23 @@ test('a Bot session opens its servers and harness with its role on create and on
   await h.lifecycle.resume('child');
   assert.deepEqual(served, [botToolSet('writer')]);
   assert.equal(opened[0]?.botTools, botToolSet('writer'));
+});
+
+test("a Bot reader on Droid Alt compacts on its own model, not on the login's saved one", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'droidex-bot-compaction-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await enableAlt(t, root);
+  // A Bot daemon loads no custom model, and an Alt launch refuses one it does not list.
+  const settings = join(root, '.droid-alt-home', '.factory', 'settings.json');
+  await writeFile(settings, JSON.stringify({ compactionModel: 'custom:own' }));
+  const { h, opened } = launchHarness();
+  await h.lifecycle.createAutomatic(
+    { ...createCommand(), provider: 'droid', droidProfile: 'alt' },
+    'bot-chat',
+    { startedBy: starter, firstTurn: homeTurn, botTools: botToolSet('reader') },
+  );
+  const [input] = opened as ProviderOpenInput[];
+  assert.equal(input?.droidLaunch?.compactionModel, 'current-model');
 });
 
 test('a launch whose Bot marks and tools disagree is refused before any server starts', async () => {

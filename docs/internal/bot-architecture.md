@@ -276,11 +276,13 @@ a reviewer were offered no shell, edit or foreign MCP tool, while an
 uncontained writer at Medium wrote outside its worktree without asking.
 
 An Alt login routes only on its own models, default, Droid Core fallback and
-quota, never on Main's. Routing asks that login's daemon for them
-(`DroidRuntime.readLoginModels`), starting it when none runs; that opens no
-session and runs no turn. Models its organization turned off are left out, and
-so are the login's custom models, which a Bot home does not load. A login that
-cannot be read is skipped with the reason, and the others stay routable.
+quota, never on Main's. Routing, and Customize for a newly chosen Alt model, ask
+a short-lived daemon on that login (`DroidRuntime.readLoginModels`); that opens
+no session and runs no turn. The answer is kept only while the stored login and
+its settings are unchanged. Models its organization turned off are left out, and
+so are the login's custom models, which a Bot home does not load; a Bot chat on
+Droid therefore compacts on its own model, not on the login's saved one. A login
+that cannot be read is skipped with the reason, and the others stay routable.
 
 OpenCode and Devin stay "not available to Bot" in Customize until the adapter
 slice proves each role's entry paths on the real adapter: built-in tools,

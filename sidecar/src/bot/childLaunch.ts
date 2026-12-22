@@ -10,9 +10,9 @@ import {
   type BotLogin,
   type DroidProfile,
   type ProviderKind,
+  type ProviderReadiness,
 } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
-import { errMsg } from '../errors.js';
 import { repositoryRoot, resolveCommit } from '../gitWorktrees.js';
 import {
   hasThreadWorkspace,
@@ -158,7 +158,7 @@ export class BotChildLauncher {
         const ready = status.readiness === 'ready' && permitted({ provider });
         const [signedIn, profileCatalogs] = await Promise.all([
           !ready || this.host.canRunHome(provider),
-          provider === 'droid' ? this.readAltLogins(permitted) : undefined,
+          provider === 'droid' ? this.readAltLogins(status.readiness, permitted) : undefined,
         ]);
         availability[provider] = {
           ...status,
@@ -223,23 +223,22 @@ export class BotChildLauncher {
     });
   }
 
-  /** The Alt logins this work may use. One that cannot be read says why and leaves the others routable. */
-  private async readAltLogins(permitted: (login: BotLogin) => boolean) {
-    const logins: Partial<Record<DroidProfile, BotLoginAvailability>> = {};
-    await Promise.all(
-      DROID_PROFILES.map(async (droidProfile) => {
-        if (!permitted({ provider: 'droid', droidProfile })) return;
-        try {
-          logins[droidProfile] = (await this.host.readAltLogin(droidProfile)) ?? {
-            readiness: 'unauthenticated',
-            models: [],
-          };
-        } catch (error) {
-          logins[droidProfile] = { readiness: 'error', models: [], message: errMsg(error) };
-        }
-      }),
+  /** The Alt logins this work may use. Main's sign-in says nothing about theirs. */
+  private async readAltLogins(
+    droid: ProviderReadiness,
+    permitted: (login: BotLogin) => boolean,
+  ): Promise<Partial<Record<DroidProfile, BotLoginAvailability>>> {
+    const runs = droid === 'ready' || droid === 'unauthenticated';
+    const logins = await Promise.all(
+      DROID_PROFILES.filter((droidProfile) => permitted({ provider: 'droid', droidProfile })).map(
+        async (droidProfile) =>
+          [
+            droidProfile,
+            runs ? await this.host.readAltLogin(droidProfile) : { readiness: droid, models: [] },
+          ] as const,
+      ),
     );
-    return logins;
+    return Object.fromEntries(logins);
   }
 
   start(input: ChildStartInput, requireHome: () => void) {

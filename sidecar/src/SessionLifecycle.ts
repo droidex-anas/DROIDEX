@@ -621,7 +621,7 @@ export class SessionLifecycle {
     };
   }
 
-  private async prepareCreateLaunch(command: SessionCreateCommand) {
+  private async prepareCreateLaunch(command: SessionCreateCommand, botTools?: BotToolSet) {
     const d = this.dependencies;
     const { autonomy, kind } = validateCreateCommand(command);
     const provider = d.provider(kind);
@@ -632,7 +632,9 @@ export class SessionLifecycle {
     const defaultsMode = createDefaultsModeForCommand(command, interactionMode);
     const primary = createModelDefaultsForProvider(kind, defaultsMode, command, defaults);
     const agents = createMissionAgentDefaultsForMode(defaultsMode, command, defaults);
-    const compactionModel = command.compactionModel ?? defaults.compactionModel ?? 'current-model';
+    // A Bot daemon loads none of the login's custom models, so its saved choice may be missing there.
+    const savedCompactionModel = botTools ? undefined : defaults.compactionModel;
+    const compactionModel = command.compactionModel ?? savedCompactionModel ?? 'current-model';
     const compactionTokenLimit = await d.compaction.resolveLimit({
       modelId: primary.modelId,
       uiOverride: {
@@ -740,7 +742,7 @@ export class SessionLifecycle {
         (botTools && !isCurrentBotToolSet(botTools))
       )
         throw new Error('A Bot chat opens only with its role and current Bot tools.');
-      const launch = await this.prepareCreateLaunch(command);
+      const launch = await this.prepareCreateLaunch(command, botTools);
       const runtimeCwd = await sessionRuntimeCwd(appCwd);
       const appDesignSystem = appCwd ? await readDesignSystemManifest(appCwd) : undefined;
       this.requireOpenAdmission();

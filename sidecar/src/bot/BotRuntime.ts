@@ -22,7 +22,7 @@ import type { LibraryService } from '../library/LibraryService.js';
 import { storedProviderSessionIds, sessionFilePath } from '../history.js';
 import { codexBotSignedIn } from '../providers/codex/CodexProvider.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
-import { droidRunsBot, requireDroidRunsBot } from '../DroidRuntime.js';
+import { droidRunsBot } from '../DroidRuntime.js';
 import { reconcileDelivery, type DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import type { AutomaticSessionLaunch, SessionCreateCommand } from '../SessionLifecycle.js';
 import type { SessionManager } from '../SessionManager.js';
@@ -42,6 +42,7 @@ import {
   type BotService,
 } from './BotService.js';
 import { isActiveChildIntent, type BotInboxItem, type BotRecord } from './botStore.js';
+import type { BotLoginAvailability } from './botRouter.js';
 import { BotTimer, nextBotDeadline } from './botTimers.js';
 import { homeToolHandlers } from './botTools.js';
 import { BotChildLauncher, checkChildWorkspace } from './childLaunch.js';
@@ -93,8 +94,8 @@ export interface BotHomeHost {
   resume: (appSessionId: string) => Promise<void>;
   /** This account's models and readiness; undefined when DROIDEX does not know the harness. */
   loginStatus: (login: BotLogin) => Promise<HomeLoginStatus | undefined>;
-  /** The same for a child about to run on this Alt account, with its models read from Droid, which this may start. */
-  readAltLogin: (profile: DroidProfile) => Promise<HomeLoginStatus | undefined>;
+  /** What a child could run on this Alt account, asked of Droid itself, or why it cannot be read. */
+  readAltLogin: (profile: DroidProfile) => Promise<BotLoginAvailability>;
   /** Moves an open chat to another model or effort; false when it closed before that applied. */
   updateSettings: (
     appSessionId: string,
@@ -177,13 +178,20 @@ async function loginStatus(
 async function readAltLogin(
   manager: SessionManager,
   droidProfile: DroidProfile,
-): Promise<HomeLoginStatus | undefined> {
-  const status = await loginStatus(manager, { provider: 'droid', droidProfile });
-  if (status?.readiness !== 'ready') return status;
-  await requireDroidRunsBot();
-  const { models, ...defaults } = await manager.readAltCatalog(droidProfile);
-  // A Bot chat opens on its own Factory home, which holds none of the login's custom models.
-  return { ...status, ...defaults, models: models.filter(({ isCustom }) => !isCustom) };
+): Promise<BotLoginAvailability> {
+  if (!enabledDroidProfiles().includes(droidProfile))
+    return { readiness: 'unauthenticated', models: [] };
+  try {
+    const { models, ...defaults } = await manager.readAltCatalog(droidProfile);
+    // A Bot chat opens on its own Factory home, which holds none of the login's custom models.
+    return {
+      readiness: 'ready',
+      ...defaults,
+      models: models.filter(({ isCustom }) => !isCustom),
+    };
+  } catch (error) {
+    return { readiness: 'error', models: [], message: errMsg(error) };
+  }
 }
 
 /** Bot's side of SessionInteractions: its children's open requests, answered on the user's or Bot's word. */

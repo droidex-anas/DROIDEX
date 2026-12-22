@@ -480,7 +480,7 @@ export class SessionManager {
     };
   }
 
-  /** The same from the account's own daemon, which needs no open chat but is started when none is running. */
+  /** The same as Droid lists it for the account now, which needs no open chat but may take seconds. */
   async readAltCatalog(profile: DroidProfile) {
     const { models, ...defaults } = await this.runtime.readLoginModels(profile);
     return { ...defaults, models: mergeModelCatalog([...models]) };

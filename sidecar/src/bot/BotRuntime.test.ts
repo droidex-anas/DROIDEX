@@ -126,7 +126,7 @@ function fakeHost(
     catalog: () => Promise.resolve(providers),
     canRunHome: () => Promise.resolve(true),
     homeFolder: () => Promise.resolve('/bot-home'),
-    readAltLogin: () => Promise.resolve(undefined),
+    readAltLogin: () => Promise.resolve({ readiness: 'unauthenticated', models: [] }),
     reserve: () => () => undefined,
     exists: (id) => sessions.has(id),
     isLive: (id) => sessions.has(id),
@@ -269,23 +269,10 @@ test('Home passes over a Droid older than 1.38.0, which cannot hold a Bot chat t
   }
 });
 
-test('an Alt login lists its own models with no chat open on it, while Main is signed out', async (t) => {
+test('an Alt login is ready on the models Droid lists for it, or says why it cannot be read', async (t) => {
   const folder = await mkdtemp(join(tmpdir(), 'droidex-alt-login-'));
-  const previous = process.env.DROID_PATH;
-  const droid = join(folder, 'droid');
-  writeFileSync(droid, '#!/bin/sh\necho 1.39.0\n', { mode: 0o755 });
-  process.env.DROID_PATH = droid;
-  t.after(async () => {
-    if (previous === undefined) delete process.env.DROID_PATH;
-    else process.env.DROID_PATH = previous;
-    await rm(folder, { recursive: true, force: true });
-  });
+  t.after(() => rm(folder, { recursive: true, force: true }));
   const manager = {
-    chatProviderCatalog: () =>
-      Promise.resolve([
-        { provider: 'droid', readiness: 'unauthenticated', models: [{ id: 'main-only' }] },
-      ]),
-    altCatalog: () => ({ models: [], renewableLogin: true }),
     readAltCatalog: () =>
       Promise.resolve({
         models: [
@@ -295,9 +282,9 @@ test('an Alt login lists its own models with no chat open on it, while Main is s
         defaultModelId: 'glm',
         defaultCoreModelId: 'glm',
       }),
-  } as unknown as SessionManager;
-  const { readAltLogin } = sessionManagerHomeHost(manager);
-  assert.equal(await readAltLogin('alt'), undefined);
+  };
+  const { readAltLogin } = sessionManagerHomeHost(manager as unknown as SessionManager);
+  assert.equal((await readAltLogin('alt')).readiness, 'unauthenticated');
 
   await enableAlt(t, folder);
   assert.deepEqual(await readAltLogin('alt'), {
@@ -306,6 +293,13 @@ test('an Alt login lists its own models with no chat open on it, while Main is s
     models: [{ id: 'glm', isCustom: false }],
     defaultModelId: 'glm',
     defaultCoreModelId: 'glm',
+  });
+
+  manager.readAltCatalog = () => Promise.reject(new Error('The login has expired.'));
+  assert.deepEqual(await readAltLogin('alt'), {
+    readiness: 'error',
+    models: [],
+    message: 'The login has expired.',
   });
 });
 
