@@ -27,7 +27,7 @@ import {
   finishReceiptSchema,
 } from './evidenceSchema.js';
 
-const VERSION = 1;
+const VERSION = 2;
 const counter = z.number().int().nonnegative().safe();
 
 const decisionSchema = botDecisionViewSchema
@@ -134,6 +134,7 @@ const childLaunchSchema = z
     brief: z.string(),
     doneWhen: z.string(),
     settings: botHomeSettingsSchema,
+    pool: z.enum(['standard', 'core']).optional(),
     manifest: z.string(),
     workspaceGrant: z.string(),
     policyRevision: counter,
@@ -151,7 +152,11 @@ const childLaunchSchema = z
     /** The user stopped this child, so no other takes its role until they allow a replacement. */
     stoppedByUser: z.literal(true).optional(),
   })
-  .strict();
+  .strict()
+  .refine((child) => (child.settings.login.provider === 'droid') === (child.pool !== undefined), {
+    path: ['pool'],
+    message: 'A quota pool is required for Droid children only.',
+  });
 
 export type BotChildLaunch = z.infer<typeof childLaunchSchema>;
 

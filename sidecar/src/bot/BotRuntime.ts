@@ -43,14 +43,8 @@ import {
 import { isActiveChildIntent, type BotInboxItem, type BotRecord } from './botStore.js';
 import { BotTimer, nextBotDeadline } from './botTimers.js';
 import { homeToolHandlers } from './botTools.js';
-import {
-  BotChildLauncher,
-  checkChildWorkspace,
-  childInScope,
-  childRole,
-  requireChildDispatch,
-  requireChildScope,
-} from './childLaunch.js';
+import { BotChildLauncher, checkChildWorkspace } from './childLaunch.js';
+import { childInScope, childRole, requireChildDispatch, requireChildScope } from './childScope.js';
 import { awaitedDelivery, recoverChildMessages } from './childMessages.js';
 import { childToolHandlers } from './childTools.js';
 import { isControlNotice } from './commitments.js';

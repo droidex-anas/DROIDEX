@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { BotEvidenceKind } from '@droidex/protocol';
 import { canonicalPrRepo } from '../pullRequests/prSnapshot.js';
 import type { BotToolHandler } from './botMcpServer.js';
+import type { BotRouteInput } from './botRouter.js';
 import { UserStopError, type BotService } from './BotService.js';
 import type { BotChildLaunch, BotCommitment } from './botStore.js';
 import type { BotChildLauncher, ChildStartInput } from './childLaunch.js';
@@ -77,11 +78,18 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
         input as unknown as FinishInput,
         itemTurn(context, requireRuntime),
       ),
-    chat_start: (input) => startChild(context, input as unknown as ChildStartInput),
+    chat_start: (input, requireRuntime) =>
+      startChild(context, input as unknown as ChildStartInput, requireRuntime),
     chat_list: (input) => Promise.resolve(listChildren(context, input.commitmentId)),
     chat_read: (input) => Promise.resolve(readChild(context, input.chat)),
     chat_message: (input) => sendToChild(context, input as unknown as ChildMessageInput),
     chat_stop: (input) => stopChild(context, input.chat),
+    route: (input, requireRuntime) =>
+      routeChildWork(
+        context,
+        input as unknown as Pick<BotRouteInput, 'commitmentId' | 'kind' | 'depth' | 'prefer'>,
+        requireRuntime,
+      ),
     pr_status: (input) => readPrStatusTool(context, input as unknown as PrStatusInput),
     watch_set: (input) => setWatchTool(context, input as unknown as WatchSetInput),
     watch_cancel: (input) => cancelWatchTool(context, input as unknown as WatchCancelInput),
@@ -172,12 +180,29 @@ async function askUser(context: HomeToolContext, input: AskUserInput) {
   };
 }
 
-async function startChild(context: HomeToolContext, input: ChildStartInput) {
+async function routeChildWork(
+  { children, requireCurrent }: HomeToolContext,
+  input: Pick<BotRouteInput, 'commitmentId' | 'kind' | 'depth' | 'prefer'>,
+  requireRuntime?: () => void,
+) {
+  if (!children) throw new Error('Child routing is unavailable.');
+  return children.route(input, () => {
+    requireRuntime?.();
+    requireCurrent();
+  });
+}
+
+async function startChild(
+  context: HomeToolContext,
+  input: ChildStartInput,
+  requireRuntime?: () => void,
+) {
   const { requireCurrent, children } = context;
   requireCurrent();
   const turn = context.turn();
   if (!children || !turn) throw new Error('Start a child from an active Home turn.');
   const requireTurn = () => {
+    requireRuntime?.();
     requireCurrent();
     if (context.turn()?.deliveryId !== turn.deliveryId)
       throw new Error('The Home turn ended before the child was reserved.');

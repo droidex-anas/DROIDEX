@@ -7,7 +7,7 @@ import { childMessage } from './botGuidance.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
 import { activeChild, type BotIntent } from './botStore.js';
-import { requireChildDispatch, requireChildScope } from './childLaunch.js';
+import { requireChildDispatch, requireChildScope } from './childScope.js';
 import type { BotDecisions } from './decisions.js';
 
 // chat_message: Home's message to its child, recorded before the runtime gets
