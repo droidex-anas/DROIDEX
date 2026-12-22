@@ -47,10 +47,13 @@ async function bridgedBot(t: TestContext) {
     isQuestionPending: () => false,
     answerQuestion: () => Promise.resolve(false),
   });
-  const handle = createBotCommandHandler(async () => {
-    await runtime.start();
-    return { runtime, service };
-  });
+  const { handle } = createBotCommandHandler(
+    async () => {
+      await runtime.start();
+      return { runtime, service };
+    },
+    () => false,
+  );
   const server = startBridgeServer({
     requestedPort: 0,
     token: 'token',
@@ -239,6 +242,75 @@ test('a repeated request gets its first reply without running again, and a reuse
   await h.quiet();
 });
 
+test('a message sent again after its reply was forgotten or Bot restarted is not queued twice', async (t) => {
+  const h = await bridgedBot(t);
+  // Stopped runtimes deliver nothing, so every queued message stays countable.
+  h.runtime.stop();
+  const { revision } = h.runtime.commitment('c_1').detail;
+  const send = { type: 'bot.home.send', requestId: 'send', text: 'Ship it' } as const;
+  const steer = {
+    type: 'bot.commitment.steer',
+    requestId: 'steer',
+    commitmentId: 'c_1',
+    revision,
+    text: 'Keep the API as it is.',
+  } as const;
+  const handlerFor = (service: BotService) => {
+    const runtime = new BotRuntime(service, h.host.host);
+    runtime.stop();
+    const open = () => Promise.resolve({ runtime, service });
+    return createBotCommandHandler(open, () => false).handle;
+  };
+  const userMessages = (service: BotService) =>
+    service.readRecord().conversation.filter(({ kind }) => kind === 'user').length;
+
+  const handle = handlerFor(h.service);
+  const first = await handle(send);
+  assert.equal(first.type, 'bot.home.queued');
+  await handle(steer);
+  for (let read = 0; read < 128; read += 1)
+    await handle({ type: 'bot.home.read', requestId: `read-${String(read)}` });
+  assert.deepEqual(await handle(send), first);
+  await handle(steer);
+  assert.equal(userMessages(h.service), 2);
+
+  const reopened = await BotService.open(h.dir, () => undefined);
+  const afterRestart = handlerFor(reopened);
+  assert.deepEqual(await afterRestart(send), first);
+  await afterRestart(steer);
+  assert.equal(userMessages(reopened), 2);
+  assert.equal(reopened.readRecord().home.queued.length, 2);
+
+  const changed = await handlerFor(reopened)({ ...send, text: 'Do not ship it' });
+  assert.equal(changed.type === 'bot.result' && !changed.ok && changed.code, 'refused');
+  assert.equal(userMessages(reopened), 2);
+});
+
+test('once shutdown starts new commands are refused, and the admitted ones finish first', async (t) => {
+  const h = await bridgedBot(t);
+  let shuttingDown = false;
+  let finishStart: () => void = () => undefined;
+  const started = new Promise<void>((resolve) => {
+    finishStart = resolve;
+  });
+  const commands = createBotCommandHandler(
+    () => started.then(() => h),
+    () => shuttingDown,
+  );
+  const admitted = commands.handle({ type: 'bot.pause', requestId: 'admitted' });
+  shuttingDown = true;
+  const settled = commands.settled().then(() => h.service.snapshot().paused);
+
+  const refusal = commands.handle({ type: 'bot.resume', requestId: 'late' });
+  finishStart();
+  const late = await refusal;
+  assert.equal(late.type === 'bot.result' && !late.ok && late.code, 'unavailable');
+  assert.equal(await settled, true);
+  const reply = await admitted;
+  assert.ok(reply.type === 'bot.result' && reply.ok);
+  assert.equal(await commands.handle({ type: 'bot.pause', requestId: 'admitted' }), reply);
+});
+
 test('a commit made while the window is away reaches it whole and once after it reconnects', async (t) => {
   const h = await bridgedBot(t);
   const before = await h.connect();
@@ -308,10 +380,13 @@ test('a stale command returns what is current, and a malformed one never reaches
 
 test('a Bot that cannot start answers unavailable, and the next request tries again', async () => {
   let starts = 0;
-  const handle = createBotCommandHandler(() => {
-    starts += 1;
-    return Promise.reject(new Error(`No store, try ${String(starts)}`));
-  });
+  const { handle } = createBotCommandHandler(
+    () => {
+      starts += 1;
+      return Promise.reject(new Error(`No store, try ${String(starts)}`));
+    },
+    () => false,
+  );
   for (const requestId of ['a', 'b']) {
     const reply = await handle({ type: 'bot.open', requestId });
     assert.ok(botReplyTable['bot.result'].safeParse(reply).success);

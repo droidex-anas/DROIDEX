@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { BotEvent, BotHomeMessage, TranscriptEvent } from '@droidex/protocol';
+import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { botToolSet } from './botMcpServer.js';
 import { BotRuntime } from './BotRuntime.js';
 import { BotService } from './BotService.js';
@@ -136,6 +137,55 @@ test('Stop ends only a running Home turn', async (t) => {
   await h.runtime.stopHome();
   assert.deepEqual(interrupted, [h.segment]);
   await h.waitFor(() => !h.service.snapshot().home.busy);
+});
+
+test('Stop leaves alone a turn that began after it, though both share one drain', async (t) => {
+  const h = await talking(t);
+  const interrupted: string[] = [];
+  h.host.interrupt = (id) => {
+    interrupted.push(id);
+    return Promise.resolve();
+  };
+  const { deliver } = h.host;
+  let accept: (receipt: AutomationDeliveryReceipt) => void = () => undefined;
+  const handedOver = new Promise<void>((resolve) => {
+    h.host.deliver = () => {
+      h.host.deliver = deliver;
+      resolve();
+      return new Promise((settle) => {
+        accept = settle;
+      });
+    };
+  });
+  await h.runtime.send('First');
+  await handedOver;
+  const stopped = h.runtime.stopHome();
+  await h.runtime.send('Second');
+  accept({ status: 'accepted', settled: Promise.resolve() });
+  await stopped;
+
+  assert.match(h.delivered.at(-1)?.prompt ?? '', /Second/);
+  assert.equal(h.service.snapshot().home.busy, true);
+  assert.deepEqual(interrupted, []);
+});
+
+test('what Home was saying when its session closed is saved, and stays out of its next reply', async (t) => {
+  const h = await talking(t);
+  await h.runtime.send('Explain the failure');
+  await h.waitFor(() => h.delivered.length === 2);
+  h.say({ text: 'The lock is' });
+  h.runtime.observe({ type: 'session.closed', appSessionId: 'some-child' });
+  h.say({ text: ' never' });
+  h.runtime.observe({ type: 'session.closed', appSessionId: h.segment });
+  h.say({ text: 'Released now.' });
+  h.endTurn();
+  await h.service.idle();
+
+  const reopened = await h.open();
+  assert.deepEqual(spoken(reopened.readRecord().conversation).slice(-2), [
+    ['bot', 'The lock is never'],
+    ['bot', 'Released now.'],
+  ]);
 });
 
 test('a recovery that failed runs again at the next start', async (t) => {

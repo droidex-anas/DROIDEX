@@ -19,17 +19,24 @@ interface Request {
   settled: boolean;
 }
 
+export interface BotCommandHandler {
+  handle: (command: BotCommand) => Promise<BotReply>;
+  /** Resolves once every admitted command has its reply. */
+  settled: () => Promise<void>;
+}
+
 /**
  * Answers `bot.*` commands, already validated at the bridge. A request id sent
  * twice with the same command gets the first reply again instead of running
  * twice. Only the last requests are remembered; what must hold across a
- * restart is the store's to dedupe.
+ * restart is the store's to dedupe. Nothing new runs once shutdown starts.
  */
 export function createBotCommandHandler(
   ready: () => Promise<OpenBot>,
-): (command: BotCommand) => Promise<BotReply> {
+  isShuttingDown: () => boolean,
+): BotCommandHandler {
   const requests = new Map<string, Request>();
-  return (command) => {
+  const handle = (command: BotCommand): Promise<BotReply> => {
     const { requestId } = command;
     const known = requests.get(requestId);
     if (known) {
@@ -37,6 +44,8 @@ export function createBotCommandHandler(
         ? known.reply
         : Promise.resolve(refused(requestId, 'That request id was used for another command.'));
     }
+    if (isShuttingDown())
+      return Promise.resolve(failed(requestId, 'unavailable', 'DROIDEX is shutting down.'));
     for (const [id, { settled }] of requests) {
       if (requests.size < KEPT_REQUESTS) break;
       if (settled) requests.delete(id);
@@ -52,6 +61,12 @@ export function createBotCommandHandler(
       request.settled = true;
     });
     return reply;
+  };
+  return {
+    handle,
+    settled: async () => {
+      await Promise.all([...requests.values()].map(({ reply }) => reply));
+    },
   };
 }
 
@@ -74,7 +89,7 @@ async function run({ runtime, service }: OpenBot, command: BotCommand): Promise<
       return {
         type: 'bot.home.queued',
         requestId,
-        messageId: await runtime.send(command.text),
+        messageId: await runtime.send(command.text, requestId),
       };
     case 'bot.home.stop':
       return committed(runtime.stopHome());
@@ -112,7 +127,7 @@ async function run({ runtime, service }: OpenBot, command: BotCommand): Promise<
       return committed(runtime.resumeCommitment(command.commitmentId, command.revision));
     case 'bot.commitment.steer':
       return committed(
-        runtime.steerCommitment(command.commitmentId, command.revision, command.text),
+        runtime.steerCommitment(command.commitmentId, command.revision, command.text, requestId),
       );
     case 'bot.chat.stop':
       return committed(runtime.stopChat(command.chat, command.epoch));
@@ -143,7 +158,11 @@ async function settleDecision(
 }
 
 function refused(requestId: string, message: string): BotReply {
-  return { type: 'bot.result', requestId, ok: false, code: 'refused', message };
+  return failed(requestId, 'refused', message);
+}
+
+function failed(requestId: string, code: 'refused' | 'unavailable', message: string): BotReply {
+  return { type: 'bot.result', requestId, ok: false, code, message };
 }
 
 function failure({ type, requestId }: BotCommand, error: unknown): BotReply {
@@ -159,11 +178,5 @@ function failure({ type, requestId }: BotCommand, error: unknown): BotReply {
     };
   }
   console.error(`Bot could not run ${type}`, error);
-  return {
-    type: 'bot.result',
-    requestId,
-    ok: false,
-    code: 'unavailable',
-    message: errMsg(error) || 'Bot is unavailable.',
-  };
+  return failed(requestId, 'unavailable', errMsg(error) || 'Bot is unavailable.');
 }

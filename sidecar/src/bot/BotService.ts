@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   BOT_HOME_SETTING_FIELDS,
@@ -460,9 +460,18 @@ function settlementState(
   return choice.kind === 'later' ? 'deferred' : 'settling';
 }
 
+/** Names the message one request sends, so the ledger keeps a repeat from sending it again. */
+function messageKey(requestId: string, text: string): EffectKey {
+  return {
+    actionId: `home_message:${requestId}`,
+    fingerprint: createHash('sha256').update(text).digest('hex'),
+  };
+}
+
 /** Stores the user's message for Home. The user is present, so nothing held waits for it. */
-function queueUserMessage(draft: BotRecord, text: string, at: number): string {
+function queueUserMessage(draft: BotRecord, key: EffectKey, text: string, at: number): string {
   const messageId = randomUUID();
+  draft.intents.push({ ...key, state: 'delivered', result: messageId });
   draft.home.queued.push({ messageId, text, at });
   addHomeMessage(draft, { kind: 'user', id: messageId, at, text, delivery: 'queued' });
   delete draft.retryAt;
@@ -867,9 +876,16 @@ export class BotService {
   }
 
   /** The user's words about one commitment, which reach Home as a message of theirs. */
-  steerCommitment(id: string, revision: number, text: string): Promise<number> {
+  steerCommitment(
+    id: string,
+    revision: number,
+    text: string,
+    requestId: string = randomUUID(),
+  ): Promise<number> {
+    const key = messageKey(requestId, text);
     return this.controlCommitment(id, revision, (draft, item, at) => {
-      queueUserMessage(draft, `About "${item.title}" (${id}): ${text}`, at);
+      if (findIntent(draft, key)) return;
+      queueUserMessage(draft, key, `About "${item.title}" (${id}): ${text}`, at);
       showEvent(draft, { commitmentId: id, at, kind: 'message', text }, 'You sent a message.');
     }).then(({ seq }) => seq);
   }
@@ -1347,8 +1363,13 @@ export class BotService {
     });
   }
 
-  async queueHomeMessage(text: string): Promise<string> {
-    const { value } = await this.mutate((draft) => queueUserMessage(draft, text, Date.now()));
+  /** Returns the message's id, the first one when `requestId` already sent it. */
+  async queueHomeMessage(text: string, requestId: string = randomUUID()): Promise<string> {
+    const key = messageKey(requestId, text);
+    const { value } = await this.mutate((draft) => {
+      const sent = findIntent(draft, key)?.result;
+      return typeof sent === 'string' ? sent : queueUserMessage(draft, key, text, Date.now());
+    });
     return value;
   }
 

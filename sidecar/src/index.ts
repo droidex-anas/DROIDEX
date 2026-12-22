@@ -3,6 +3,7 @@ import { PrAutoFixService } from './pullRequests/PrAutoFixService.js';
 import { PrAutoFixStore } from './pullRequests/prAutoFixStore.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { CanvasStorageLoader, type CanvasStorage } from './canvas/canvasStorage.js';
 import type { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import type { createCanvasCommandHandler } from './canvas/canvasBridge.js';
@@ -23,7 +24,7 @@ import { startOutsideEndpoint } from './secrets/outsideEndpoint.js';
 import { createSecretsChannel } from './secrets/secretsChannel.js';
 import { createDesktopImageChannel } from './canvas/desktopImageChannel.js';
 import { canvasDir, droidexHistoryDir, droidexUserDataDir } from './droidexPaths.js';
-import type { createBotCommandHandler, OpenBot } from './bot/bridge.js';
+import type { BotCommandHandler, OpenBot } from './bot/bridge.js';
 import { readRemovalIntents } from './worktreeRemovalIntents.js';
 import { canvasShutdownReply, shutdownCanvas, shutdownSidecar } from './shutdown.js';
 import type { BotCommand, BotReply, ClientCommand } from '@droidex/protocol';
@@ -701,12 +702,17 @@ function isBotCommand(command: ClientCommand): command is BotCommand {
   return command.type.startsWith('bot.');
 }
 
-let botCommands: Promise<ReturnType<typeof createBotCommandHandler>> | undefined;
+let botCommands: Promise<BotCommandHandler> | undefined;
 async function handleBotCommand(command: BotCommand): Promise<BotReply> {
   botCommands ??= import('./bot/bridge.js').then((bridge) =>
-    bridge.createBotCommandHandler(loadBot),
+    bridge.createBotCommandHandler(loadBot, () => shuttingDown),
   );
-  return (await botCommands)(command);
+  return (await botCommands).handle(command);
+}
+
+/** Lets admitted Bot commands finish, but one waiting on a slow harness cannot hold the quit. */
+async function settleBotCommands(): Promise<void> {
+  await Promise.race([botCommands?.then((commands) => commands.settled()), delay(2_000)]);
 }
 
 async function shutdown(): Promise<void> {
@@ -732,7 +738,7 @@ async function shutdown(): Promise<void> {
         canvasAdmission.abort();
       },
       shutdownSessions: async () => {
-        await Promise.all([manager.shutdown(), savedWatches]);
+        await Promise.all([manager.shutdown(), savedWatches, settleBotCommands()]);
         // Closing Home's session ends its turn in the store.
         await openBot?.service.idle();
       },

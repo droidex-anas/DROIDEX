@@ -263,6 +263,8 @@ function nextHomeInput(bot: BotRecord, now: number) {
 interface HomeTurn {
   segment: string;
   deliveryId: string;
+  /** The user's messages this turn answers; none for a background turn. */
+  messageIds: readonly string[];
   sourceMessageId?: string;
 }
 
@@ -357,9 +359,9 @@ export class BotRuntime {
     return this.opening;
   }
 
-  /** `bot.home.send`: stored first, then delivered ahead of any background item, even over the quota line. */
-  async send(text: string): Promise<string> {
-    const messageId = await this.service.queueHomeMessage(text);
+  /** `bot.home.send`: stored first, once per request, then delivered ahead of any background item, even over the quota line. */
+  async send(text: string, requestId?: string): Promise<string> {
+    const messageId = await this.service.queueHomeMessage(text, requestId);
     this.wake();
     return messageId;
   }
@@ -371,12 +373,20 @@ export class BotRuntime {
     return structuredClone(page);
   }
 
-  /** `bot.home.stop`: ends the running Home turn, if any. Messages still queued go next. */
+  /**
+   * `bot.home.stop`: ends the Home turn running now, or with none running the
+   * one about to take the messages already sent. Any later turn is left alone.
+   */
   async stopHome(): Promise<number> {
-    // A turn still being handed over has nothing to interrupt yet.
+    const running = this.turn;
+    const waiting = this.service.peek(({ home }) =>
+      home.busy ? [] : home.queued.map(({ messageId }) => messageId),
+    );
+    // A turn still being handed over has nothing to interrupt yet, and may be over once it has.
     await this.draining;
     const { turn } = this;
-    if (turn) await this.host.interrupt(turn.segment);
+    if (turn && (turn === running || turn.messageIds.some((id) => waiting.includes(id))))
+      await this.host.interrupt(turn.segment);
     return this.service.peek(({ seq }) => seq);
   }
 
@@ -474,8 +484,13 @@ export class BotRuntime {
   }
 
   /** `bot.commitment.steer` */
-  async steerCommitment(commitmentId: string, revision: number, text: string): Promise<number> {
-    const seq = await this.service.steerCommitment(commitmentId, revision, text);
+  async steerCommitment(
+    commitmentId: string,
+    revision: number,
+    text: string,
+    requestId?: string,
+  ): Promise<number> {
+    const seq = await this.service.steerCommitment(commitmentId, revision, text, requestId);
     this.wake();
     return seq;
   }
@@ -536,6 +551,9 @@ export class BotRuntime {
     } else if (event.type === 'session.updated' && !event.session.streaming) {
       const { appSessionId } = event.session;
       if (appSessionId === this.activeSegment()) this.saveReply(appSessionId, this.reply.finish());
+    } else if (event.type === 'session.closed' && event.appSessionId === this.activeSegment()) {
+      // A session that closes mid-turn never reports itself idle.
+      this.saveReply(event.appSessionId, this.reply.finish());
     }
   }
 
@@ -854,7 +872,8 @@ export class BotRuntime {
           current.home.activeAppSessionId === segment,
       );
     const sourceMessageId = input.messageIds.at(-1) ?? bot.lastUserMessageId;
-    this.turn = { segment, deliveryId, ...(sourceMessageId && { sourceMessageId }) };
+    const { messageIds } = input;
+    this.turn = { segment, deliveryId, messageIds, ...(sourceMessageId && { sourceMessageId }) };
     const prompt = this.withContext(bot, segment, input.text);
     const receipt = await this.handOver(bot, segment, prompt, deliveryId, isCurrent);
     if (receipt.status !== 'accepted') this.turn = undefined;

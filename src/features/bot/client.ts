@@ -263,23 +263,27 @@ const EMPTY_LIVE_HOME: LiveHomeDuringRead = {
   addedIds: new Set(),
 };
 
+/**
+ * Joins the newest page onto the cached conversation. When the cache does not
+ * hold the page's oldest message, unread ones may lie between them, so the
+ * cache is dropped and paging goes on from the page's own cursor.
+ */
 function mergeLatestHomePage(
   state: BotClientState,
   replyMessages: readonly BotHomeMessage[],
   replyNextCursor: string | undefined,
   liveDuring: LiveHomeDuringRead,
 ): { homeMessages: BotHomeMessage[]; homeNextCursor: string | undefined } {
-  let merged: BotHomeMessage[];
+  let merged = [...replyMessages];
   let homeNextCursor = replyNextCursor;
-  if (state.homeLoaded) {
+  const cached = state.homeMessages.filter((msg) => !liveDuring.addedIds.has(msg.id));
+  const oldestId = replyMessages.at(0)?.id;
+  const joins = replyNextCursor === undefined || cached.some((msg) => msg.id === oldestId);
+  if (state.homeLoaded && joins) {
     const replyIds = new Set(replyMessages.map((msg) => msg.id));
-    const preservedOlder = state.homeMessages.filter(
-      (msg) => !replyIds.has(msg.id) && !liveDuring.addedIds.has(msg.id),
-    );
+    const preservedOlder = cached.filter((msg) => !replyIds.has(msg.id));
     merged = [...preservedOlder, ...replyMessages];
     if (preservedOlder.length > 0) homeNextCursor = state.homeNextCursor;
-  } else {
-    merged = [...replyMessages];
   }
   for (const msg of liveDuring.messages) merged = upsertHomeMessage(merged, msg);
   return { homeMessages: merged, homeNextCursor };
@@ -366,11 +370,19 @@ interface BatchApplyResult {
   homeMessagesReceived: LiveHomeMessage[];
 }
 
-function applyBatch(state: BotClientState, base: BotSnapshot, batch: BotBatch): BatchApplyResult {
+function applyBatch(
+  state: BotClientState,
+  base: BotSnapshot,
+  batch: BotBatch,
+  detailReadSeq: ReadonlyMap<string, number>,
+): BatchApplyResult {
   let snapshot: BotSnapshot = { ...base, seq: batch.seq };
   let { homeMessages, files, filesLoaded } = state;
   let filesUpdated = false;
   const details = new Map(Object.entries(state.activityDetails));
+  // A direct reply can overtake batches, so a detail may already be past this one.
+  const olderDetail = (commitmentId: string) =>
+    (detailReadSeq.get(commitmentId) ?? -1) < batch.seq ? details.get(commitmentId) : undefined;
   const activityChangedIds: string[] = [];
   const activityRemovedIds: string[] = [];
   const homeMessagesReceived: LiveHomeMessage[] = [];
@@ -383,7 +395,7 @@ function applyBatch(state: BotClientState, base: BotSnapshot, batch: BotBatch): 
       case 'activityChanged': {
         snapshot.activity = upsertActivityRow(snapshot.activity, event.row);
         activityChangedIds.push(event.row.commitmentId);
-        const detail = details.get(event.row.commitmentId);
+        const detail = olderDetail(event.row.commitmentId);
         if (detail) details.set(event.row.commitmentId, mergeRowOntoDetail(detail, event.row));
         break;
       }
@@ -402,7 +414,7 @@ function applyBatch(state: BotClientState, base: BotSnapshot, batch: BotBatch): 
       }
       case 'decisionChanged': {
         snapshot.decisions = applyOpenDecision(snapshot.decisions, event.decision);
-        const detail = details.get(event.decision.commitmentId);
+        const detail = olderDetail(event.decision.commitmentId);
         if (detail) {
           details.set(event.decision.commitmentId, {
             ...detail,
@@ -1136,7 +1148,7 @@ export class BotClient {
       if (batch.botId !== current.botId || batch.seq !== current.seq + 1) {
         return { state: next, snapshot: current, remaining: batches.slice(index) };
       }
-      const applied = applyBatch(next, current, batch);
+      const applied = applyBatch(next, current, batch, this.detailReadSeq);
       next = applied.state;
       current = applied.snapshot;
       if (applied.filesUpdated) this.filesSeq = Math.max(this.filesSeq, batch.seq);

@@ -5,6 +5,7 @@ import {
   flush,
   makeActivityDetail,
   makeActivityRow,
+  makeDecision,
   openClient,
   sentCount,
 } from './client.test-fixtures';
@@ -104,4 +105,35 @@ test('a failed or late re-read of an open detail neither loops nor replaces newe
   client.dispose();
   await flush();
   assert.equal(reads(), 4);
+});
+
+test('a batch the open detail is already past changes the row but not the detail', async () => {
+  const { transport, client } = await openClient({ seq: 9 });
+  const read = client.readActivity('c_1');
+  transport.emitReply({
+    type: 'bot.activity.detail',
+    requestId: transport.lastCommand('bot.activity.read').requestId,
+    seq: 11,
+    detail: makeActivityDetail({ revision: 6, title: 'Newest title', decisions: [] }),
+  });
+  assert.equal((await read).ok, true);
+  const detail = () => client.getState().activityDetails.c_1;
+
+  transport.emitBatch(10, [
+    { kind: 'activityChanged', row: makeActivityRow({ revision: 5, title: 'Older title' }) },
+    { kind: 'decisionChanged', decision: makeDecision() },
+  ]);
+  assert.equal(client.getState().snapshot?.activity[0]?.title, 'Older title');
+  assert.equal(detail()?.title, 'Newest title');
+  assert.equal(detail()?.revision, 6);
+  assert.deepEqual(detail()?.decisions, []);
+
+  transport.emitBatch(11, [
+    { kind: 'activityChanged', row: makeActivityRow({ revision: 6, title: 'Newest title' }) },
+  ]);
+  transport.emitBatch(12, [
+    { kind: 'activityChanged', row: makeActivityRow({ revision: 7, title: 'Later title' }) },
+  ]);
+  assert.equal(detail()?.title, 'Later title');
+  client.dispose();
 });
