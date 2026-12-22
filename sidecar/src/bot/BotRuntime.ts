@@ -32,6 +32,7 @@ import type { SessionManager } from '../SessionManager.js';
 import { botToolSet, type BotSessionServe } from './botMcpServer.js';
 import {
   childGuidance,
+  fromDroidex,
   homeGuidance,
   inboxDigest,
   settingsKey,
@@ -74,6 +75,7 @@ import {
   newHomeSegment,
   type HomeLoginStatus,
 } from './homeSwitch.js';
+import { localTime } from './reminders.js';
 import { activityDetail, activityRows, fileRows, openFile } from './views.js';
 import { BotWatches, type BotPrWatchService, type BotWatchOptions } from './watches.js';
 
@@ -335,6 +337,8 @@ interface HomeTurn {
   /** The user's messages this turn answers; none for a background turn. */
   messageIds: readonly string[];
   sourceMessageId?: string;
+  /** The user's last edit of Bot's memory that this turn knows. */
+  memoryRevision: number;
 }
 
 /**
@@ -969,11 +973,19 @@ export class BotRuntime {
         (current) =>
           !(background && current.paused) &&
           current.delivery?.deliveryId === deliveryId &&
-          current.home.activeAppSessionId === segment,
+          current.home.activeAppSessionId === segment &&
+          // What the user took back meanwhile goes to Home no more.
+          input.itemIds.every((id) => current.inbox.some((item) => item.id === id)),
       );
     const sourceMessageId = input.messageIds.at(-1) ?? bot.lastUserMessageId;
     const { messageIds } = input;
-    this.turn = { segment, deliveryId, messageIds, ...(sourceMessageId && { sourceMessageId }) };
+    this.turn = {
+      segment,
+      deliveryId,
+      messageIds,
+      memoryRevision: bot.memory.userRevision,
+      ...(sourceMessageId && { sourceMessageId }),
+    };
     const prompt = this.withContext(bot, segment, input.text);
     const receipt = await this.handOver(bot, segment, prompt, deliveryId, isCurrent);
     if (receipt.status !== 'accepted') this.turn = undefined;
@@ -1026,13 +1038,15 @@ export class BotRuntime {
   }
 
   /**
-   * Leads a turn with what its runtime does not know. One that resumes is given
+   * Leads a turn with what its runtime does not know: the time, since Home's
+   * conversation spans days, and changed settings. One that resumes is given
    * the current settings; a live one launched on older ones is told. A segment
    * that replaced another first hears the checkpoint.
    */
   private withContext(bot: BotRecord, segment: string, text: string): string {
     const launched = this.host.isLive(segment) ? this.launchedWith.get(segment) : undefined;
     return [
+      fromDroidex(`It is ${localTime(Date.now())}.`),
       launched !== undefined && launched !== settingsKey(bot) ? settingsNotice(bot) : undefined,
       bot.handoffTo === segment ? homeCheckpoint(bot) : undefined,
       text,

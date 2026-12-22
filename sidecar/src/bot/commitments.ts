@@ -13,6 +13,7 @@ import {
 } from './botStore.js';
 import { childRole } from './childScope.js';
 import { expireGrants, refreshBlockers, voidApprovals } from './decisions.js';
+import { removeReminders } from './reminders.js';
 import { addEvent } from './timeline.js';
 
 // The user's controls over a commitment, and what ends with it
@@ -73,6 +74,11 @@ export function isControlNotice({ key }: Pick<BotInboxItem, 'key'>): boolean {
   return key?.startsWith(controlKey('')) ?? false;
 }
 
+/** Takes back what the user did before Home heard of it. */
+export function withdrawNotice(draft: BotRecord, subject: string): void {
+  draft.inbox = draft.inbox.filter(({ key }) => key !== controlKey(subject));
+}
+
 /** Tells Home what the user did with a control, the latest one per subject. */
 export function tellHome(
   draft: BotRecord,
@@ -129,10 +135,10 @@ export function endPrWatch(
 }
 
 export function endCommitmentWatches(draft: BotRecord, commitmentId: string): void {
+  removeReminders(draft, (watch) => watch.commitmentId === commitmentId);
   for (const watch of draft.watches) {
-    if (watch.commitmentId !== commitmentId || watch.state !== 'active') continue;
-    if (watch.kind === 'pr') endPrWatch(watch, 'commitment-settled');
-    else watch.state = 'ended';
+    if (watch.kind === 'pr' && watch.commitmentId === commitmentId && watch.state === 'active')
+      endPrWatch(watch, 'commitment-settled');
   }
 }
 

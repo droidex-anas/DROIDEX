@@ -7,7 +7,9 @@ import {
   BOT_COMMITMENT_ID,
   BOT_DEPTHS,
   BOT_EVIDENCE_KINDS,
+  BOT_MEMORY_ITEM_LIMIT,
   BOT_MESSAGE_LIMIT,
+  BOT_REMINDER_REPEATS,
   BOT_TOOL_ROLES,
   type BotToolRole,
   type BotToolSet,
@@ -143,13 +145,19 @@ const HOME_TOOLS = [
   ),
   declare(
     'watch_set',
-    'Wake at a time, or follow a pull request for its writer child: failed checks and reviews go to the child, and you hear when it is green, ready, merged, closed or stuck. A PR that a writer opens is watched already.',
+    'Wake at a time: a reminder or routine for the user, or a check on your own work. Or follow a pull request for its writer child: failed checks and reviews go to the child, and you hear when it is green, ready, merged, closed or stuck. A PR that a writer opens is watched already.',
     {
-      commitmentId,
+      commitmentId: commitmentId
+        .optional()
+        .describe('Required for a PR. Leave it out of a reminder that serves no commitment.'),
       kind: z.enum(['pr', 'time']),
       pr: text(500).optional(),
       chat: chat.optional(),
-      at: text(64).optional().describe('An ISO 8601 time, for a time watch.'),
+      at: text(64).optional().describe('An ISO 8601 time with its offset, for a time watch.'),
+      repeat: z
+        .enum(BOT_REMINDER_REPEATS)
+        .optional()
+        .describe('For a time watch that comes back at the same local time until cancelled.'),
       until: text(64)
         .optional()
         .describe('An ISO 8601 time when a PR watch ends, 30 days from now unless you say.'),
@@ -157,6 +165,18 @@ const HOME_TOOLS = [
     },
   ),
   declare('watch_cancel', 'Cancel a watch.', { watchId: text(64) }),
+  declare(
+    'react',
+    "React to the user's latest message with one emoji, as in a chat app. It can be your whole answer.",
+    { emoji: text(32) },
+  ),
+  declare('memory_list', 'Read everything you remember, with its ids.', {}),
+  declare(
+    'memory_save',
+    'Remember one thing across every later conversation. Pass an id to correct what you already remember.',
+    { text: text(BOT_MEMORY_ITEM_LIMIT), id: text(64).optional() },
+  ),
+  declare('memory_forget', 'Forget one thing you remember.', { id: text(64) }),
   declare('ask_user', 'Ask the user what only they can decide, with your recommendation.', {
     items: z
       .array(

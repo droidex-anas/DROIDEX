@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { canonicalPrUrl } from '@droidex/protocol';
+import { createHash, randomUUID } from 'node:crypto';
+import { canonicalPrUrl, type BotReminderRepeat } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
 import { isAnswered, prNews } from '../pullRequests/prNews.js';
 import { canonicalPrRepo } from '../pullRequests/prRepo.js';
@@ -18,6 +18,7 @@ import type { BotService } from './BotService.js';
 import { activeChild, type BotPrWatch } from './botStore.js';
 import { readControlledWorktreeRepo } from './childAllowList.js';
 import { prKey, requireWriter } from './prWatchRecord.js';
+import { localTime, routine } from './reminders.js';
 import { WatchedPrs, type ReadWorktreeRepo } from './watchedPrs.js';
 
 /** How long a PR is followed when nobody says. */
@@ -28,11 +29,12 @@ const NOT_GRANTED = 'The user has not granted this repository in Bot delegation 
 export type BotPrWatchService = Pick<PrWatchService, 'observe' | 'check' | 'watching'>;
 
 export interface WatchSetInput {
-  commitmentId: string;
+  commitmentId?: string;
   kind: 'pr' | 'time';
   pr?: string;
   chat?: string;
   at?: string;
+  repeat?: BotReminderRepeat;
   until?: string;
   reason: string;
 }
@@ -195,21 +197,32 @@ export class BotWatches {
   }
 
   /** Home tool: `watch_set`. */
-  async setWatch(input: WatchSetInput, requireCurrent: () => void) {
+  async setWatch(input: WatchSetInput, turnId: string, requireCurrent: () => void) {
     requireCurrent();
-    const { commitmentId, reason } = input;
+    const { commitmentId, reason, repeat } = input;
     if (input.kind === 'time') {
       if (!input.at) throw new Error('Pass the ISO 8601 time to wake at in at.');
       const at = futureTime(input.at, 'at');
-      const watchId = newWatchId();
+      // The same call repeated in one turn names the same reminder.
+      const call = JSON.stringify([turnId, commitmentId, at, repeat, reason]);
+      const watchId = `w_${createHash('sha256').update(call).digest('hex').slice(0, 12)}`;
       await this.service.addTimeWatch(
-        { watchId, kind: 'time', commitmentId, at, reason, state: 'active', createdAt: Date.now() },
+        {
+          watchId,
+          kind: 'time',
+          ...(commitmentId && { commitmentId }),
+          at,
+          ...(repeat && { repeat: routine(at, repeat) }),
+          reason,
+          state: 'active',
+          createdAt: Date.now(),
+        },
         requireCurrent,
       );
-      return { watchId, kind: input.kind, commitmentId, at: new Date(at).toISOString() };
+      return { watchId, at: localTime(at), ...(repeat && { repeat }) };
     }
-    if (!input.pr || !input.chat)
-      throw new Error('Pass both pr and chat for a pull request watch.');
+    if (!commitmentId || !input.pr || !input.chat)
+      throw new Error('Pass commitmentId, pr and chat for a pull request watch.');
     const watch = await this.watchPr(
       {
         commitmentId,
@@ -263,7 +276,7 @@ export class BotWatches {
     const now = Date.now();
     return this.service.addPrWatch(
       {
-        watchId: newWatchId(),
+        watchId: `w_${randomUUID().slice(0, 12)}`,
         kind: 'pr',
         commitmentId,
         pr: canonicalPrUrl(found.url),
@@ -290,10 +303,6 @@ export class BotWatches {
       isOpening,
     );
   }
-}
-
-function newWatchId(): string {
-  return `w_${randomUUID().slice(0, 12)}`;
 }
 
 function futureTime(value: string, field: string): number {

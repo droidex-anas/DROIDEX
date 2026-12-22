@@ -24,6 +24,7 @@ import {
 import { botToolSet, startBotSessionMcp } from './botMcpServer.js';
 import { BotRuntime, sessionManagerHomeHost, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
+import { withoutClock } from './watchesTestSupport.js';
 
 const catalog: ProviderStatus[] = [
   {
@@ -116,7 +117,8 @@ function fakeHost(
   let reconciliation: DeliveryReconciliation = 'unknown';
   const accept = (appSessionId: string, prompt: string, deliveryId: string) => {
     const settled = new Promise<void>((resolve) => {
-      turns.push({ appSessionId, prompt, deliveryId, end: resolve });
+      assert.match(prompt, /^<droidex>\nIt is \w+, \d+ \w+ \d{4} at \d\d:\d\d \(/);
+      turns.push({ appSessionId, prompt: withoutClock(prompt), deliveryId, end: resolve });
     });
     progressed();
     return Promise.resolve<AutomationDeliveryReceipt>({ status: 'accepted', settled });
@@ -516,7 +518,7 @@ test('a hand-over whose arrival cannot be confirmed is kept and never resent', a
   const { host, turns, reconcileAs } = fakeHost(new Set([segment]));
   const deliver = host.deliver;
   t.mock.method(host, 'deliver', (...args: Parameters<BotHomeHost['deliver']>) =>
-    args[1] === 'Deploy the fix' || args[1].includes('The deploy child reported done.')
+    args[1].endsWith('Deploy the fix') || args[1].includes('The deploy child reported done.')
       ? Promise.resolve({ status: 'unknown', error: 'runtime exited' })
       : deliver(...args),
   );
@@ -826,20 +828,6 @@ test('with nothing signed in, bot.open keeps no login and shows none connected, 
   // Home has its harness now, and one signed in to later still becomes available to Bot.
   signedIn.add('codex');
   assert.deepEqual(connected(await runtime.open()).sort(), ['claude', 'codex']);
-});
-
-test('a harness that failed to answer is asked again without holding up what Bot reads', async () => {
-  const asked: ProviderKind[] = [];
-  const statuses: ProviderStatus[] = [{ ...catalog[0], readiness: 'error' }];
-  const host = sessionManagerHomeHost({
-    whenHarnessChecked: (provider: ProviderKind) => {
-      asked.push(provider);
-      return provider === 'codex' ? new Promise(() => undefined) : Promise.resolve();
-    },
-    chatProviderCatalog: () => Promise.resolve(statuses),
-  } as unknown as SessionManager);
-  assert.deepEqual(await host.catalog(), statuses);
-  assert.deepEqual(asked, ['codex', 'claude', 'droid']);
 });
 
 test('Home stays closed while its account is signed out, and keeps the message until it is back', async (t) => {

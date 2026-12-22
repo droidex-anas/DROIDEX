@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import type { ProviderKind, ProviderStatus } from '@droidex/protocol';
+import type { SessionManager } from '../SessionManager.js';
+import { sessionManagerHomeHost } from './BotRuntime.js';
 import type { BotDelegationUpdate } from './BotService.js';
 import { setupWatchHarness, WRITER_CHAT } from './watchesTestSupport.js';
 
@@ -192,4 +195,18 @@ test('revoking a workspace ends its child’s turn at once and refuses its next 
     async () => report({ status: 'done', summary: 'Done.', next: 'Merge.' }),
     /no longer has an active assignment/,
   );
+});
+
+test('a harness that failed to answer is asked again without holding up what Bot reads', async () => {
+  const asked: ProviderKind[] = [];
+  const statuses: ProviderStatus[] = [{ provider: 'codex', readiness: 'error', models: [] }];
+  const host = sessionManagerHomeHost({
+    whenHarnessChecked: (provider: ProviderKind) => {
+      asked.push(provider);
+      return provider === 'codex' ? new Promise(() => undefined) : Promise.resolve();
+    },
+    chatProviderCatalog: () => Promise.resolve(statuses),
+  } as unknown as SessionManager);
+  assert.deepEqual(await host.catalog(), statuses);
+  assert.deepEqual(asked, ['codex', 'claude', 'droid']);
 });

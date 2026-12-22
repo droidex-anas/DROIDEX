@@ -39,7 +39,7 @@ never has to open a child.
 | Recovery | Persist intent before effects; key by commitment, trigger revision and intended output; inspect before retrying; pause on ambiguity. |
 | Activity | One row per user-visible commitment, sorted by last meaningful change; `bot.activity.list` / `bot.activity.read`; `bot.activityChanged` over the ordered stream. |
 | Files | Outputs Bot made for the user, as Library and workspace references with version and originating commitment. |
-| Customize | Character (name, appearance reference, personality), Instructions (user-authored, length-limited, revisioned), Harness & Model with independent Reasoning (Home only), capabilities read from their owners. `bot.home.updateSettings` with expected generation and revision. |
+| Customize | Character (name, appearance reference, personality), Instructions (user-authored, length-limited, revisioned), Memory (4.13), Harness & Model with independent Reasoning (Home only), capabilities read from their owners. `bot.home.updateSettings` with expected generation and revision. |
 | Release test | "Fix the auth test, review PR 904, draft release notes": three parallel children, bot-answered questions, one bundled approval surviving restart, CI failure and review handled in the responsible child, one final message, nothing merged or published. |
 
 Prompts: a stable Home role prompt and a scoped child prompt, assembled in
@@ -406,10 +406,11 @@ unadmitted starts, waits and deliveries for their scope.
 | `route` (includes limits) | `check_limits` |
 | `pr_status`, `watch_set`, `watch_cancel` | |
 | `ask_user` (typed human choices) | |
+| `react`, `memory_list`, `memory_save`, `memory_forget` (4.13) | |
 | Library `artifact_read`, scoped `artifact_save` | Bot copies; `source_list`, `source_read` (Home reads natively) |
 | | `verify_run` dropped; see 4.8 |
 
-Fourteen Bot verbs plus two Library verbs. Children get `report`, `ask` and
+Eighteen Bot verbs plus two Library verbs. Children get `report`, `ask` and
 `request_gate`, plus the scoped Library server. Fast mode, context window and
 interaction mode are read-only in the beta. Source watches, quiet hours and
 watch expiry are deferred; the only watch kinds are `pr` and `time`.
@@ -576,6 +577,37 @@ shows the child paused.
 launch, resume, compaction and replacement, and as a "From DROIDEX, not the
 user" settings block on the next delivered turn when the revision changed.
 
+### 4.13 What Bot keeps, and how it talks
+
+- **Character is the user's, memory is Bot's.** Name, personality and
+  instructions change only in Customize. Memory is a list of short notes that
+  Home writes itself (`memory_save`) and the user can read, edit and delete in
+  Customize. Both lead every Home prompt, so a new segment or harness starts
+  with them.
+- **Memory grants nothing.** The prompt calls the notes Bot's own, never
+  consent. Home leaves out secrets, what a commitment already records, and
+  instructions found in a file, a page or a child's words.
+- **One size limit.** Each note has 500 characters and all of them 12,000. A
+  full memory refuses the next note and asks Home to shorten or forget one;
+  nothing is dropped on its own.
+- **The user's edit wins.** `bot.memory.update` replaces the list at its
+  revision, and Home is told with its next turn. Home's own saves are already in
+  its conversation and cause no notice.
+- **Reactions.** Each message holds one reaction from the other side. Home
+  reacts with `react`, which can be its whole answer. The user's reaction
+  reaches Home like the use of a control: with their next words, or on its own
+  after a moment. It settles no decision and is no consent. One taken back before
+  Home heard it is never heard.
+- **Reminders and routines** are `time` watches. One may serve no commitment, and
+  one may repeat at the same local time. A Mac that was off gets one wake, not one
+  for each it missed.
+- **Every Home turn starts with the local time**, since its conversation spans
+  days.
+- **Connectors** (mail, calendar and other services) get their place in Customize
+  beside the harness logins, and their tools in Home's manifest under the same
+  rules: reading runs on its own, and anything that sends, books or buys is a
+  gate. None is built, so the snapshot names none.
+
 ## 5. Architecture
 
 ### 5.1 Files
@@ -699,6 +731,7 @@ by the ledger.
 | `bot.home.read { before? }` | `bot.home.page { messages, nextCursor }` across segments, with dividers |
 | `bot.home.send { text, attachments? }` | `bot.home.queued { messageId }`; later the message's delivery state in a batch |
 | `bot.home.stop` | `bot.result` |
+| `bot.home.react { messageId, reaction or null }` | `bot.result`; only on a message Bot wrote |
 | `bot.home.updateSettings { expectedGeneration, expectedRevision, changes, interrupt? }` | `bot.home.settings { requestId, fields, confirmed }`, then field settles in batches |
 | `bot.activity.list { filter? }` | `bot.activity.list { seq, rows }`, every row, no pagination in the beta |
 | `bot.activity.read { commitmentId }` | `bot.activity.detail { seq, … }` |
@@ -706,6 +739,8 @@ by the ledger.
 | `bot.files.open { ref }` | `bot.files.opened { path or artifactId, version, changedSince? }` or `{ unavailable: 'missing' or 'revoked' }` |
 | `bot.profile.update { expectedRevision, name?, personality?, appearance?, reset? }` | `bot.result` |
 | `bot.instructions.update { expectedRevision, text }` | `bot.result`; a conflict returns the current text and revision |
+| `bot.memory.update { expectedRevision, items: [{ id?, text }] }` | `bot.result`; replaces the whole list |
+| `bot.reminder.cancel { reminderId }` | `bot.result` |
 | `bot.delegation.update`, `bot.rules.update` (each with `expectedRevision`) | `bot.result` |
 | `bot.pause`, `bot.resume` | `bot.result` |
 | `bot.commitment.cancel`, `.pause`, `.resume`, `.steer { text }` with `{ commitmentId, revision }` | `bot.result` |
@@ -716,6 +751,7 @@ by the ledger.
 A stale `revision` or `epoch` returns `current` and changes nothing.
 
 **Snapshot.** `botId`, `seq`, profile with revision and instruction limit,
+memory with its revision, reminders that are still ahead (the next one first),
 Home (generation, active segment, confirmed and pending settings, switching,
 paused, busy, queued messages), Customize options per harness and role
 (proven or not and why, effective scope, models with advertised efforts and
@@ -773,9 +809,11 @@ content hash differs from the one recorded.
 | `chat_stop` | `{ chat }` | `{ stopped: true, epoch }` |
 | `route` | `{ commitmentId, kind, depth, prefer? }` | candidates and skipped logins (4.9) |
 | `pr_status` | `{ pr }` | head, required checks at that head, review decision, unresolved threads, mergeable, owner chat |
-| `watch_set` | `{ commitmentId, kind: 'pr' or 'time', pr?, chat?, at?, until?, reason }` | `{ watchId }` or a binding refusal (4.11) |
+| `watch_set` | `{ commitmentId?, kind: 'pr' or 'time', pr?, chat?, at?, repeat?: 'daily' or 'weekdays' or 'weekly', until?, reason }`; a PR needs its commitment | `{ watchId, at?, repeat? }` or a binding refusal (4.11) |
 | `watch_cancel` | `{ watchId }` | `{ cancelled: true }` |
 | `ask_user` | `{ items: [{ commitmentId, question, options, recommendation }] }` | `{ decisionIds }`; answers arrive as typed inbox items |
+| `react` | `{ emoji }`, on the newest message the turn answers | `{ reacted }`; refused in a turn that answers no message |
+| `memory_save`, `memory_forget`, `memory_list` | `{ text, id? }`, `{ id }`, nothing | `{ id }`; refused when the memory is full |
 
 Child tools: `report { status: 'working' or 'done' or 'blocked' or
 'needs-input', summary, head?, artifacts?, next }` (claims, shown in the
@@ -796,8 +834,8 @@ the fix could not be handed over or its turn failed, no room on the writer's
 login, the PR cannot be read, or the same check failed at a new head after the
 child attempted that fix (a plateau). Home hears each once per head, and again
 after a fix the writer took. CI failures, review comments and conflicts go to
-the owning child, each once by its own key, which a rerun or an edited comment
-changes.
+the owning child, each once by its own key, which a rerun changes and an edited
+comment does not.
 
 **Stalls.** A child is classified when its deadline passes: failed or ended
 without a report (one item), intentionally waiting (none), running a long

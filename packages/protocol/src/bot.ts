@@ -16,7 +16,9 @@ import type {
   botHomeSettingsSchema,
   botHomeSettingsRequestSchema,
   botLoginSchema,
+  botMemorySchema,
   botQuotaLineSchema,
+  botReminderSchema,
   botRuleSchema,
   botServerEventSchema,
   botSnapshotSchema,
@@ -31,6 +33,21 @@ export const BOT_NAME_LIMIT = 40;
 export const BOT_PERSONALITY_LIMIT = 2_000;
 export const BOT_INSTRUCTIONS_LIMIT = 4_000;
 export const BOT_MESSAGE_LIMIT = 20_000;
+/** One thing Bot remembers, and everything it remembers together: all of it is in each Home prompt. */
+export const BOT_MEMORY_ITEM_LIMIT = 500;
+export const BOT_MEMORY_LIMIT = 12_000;
+
+/** How often a reminder comes back, at the same local time. */
+export const BOT_REMINDER_REPEATS = ['daily', 'weekdays', 'weekly'] as const;
+export type BotReminderRepeat = (typeof BOT_REMINDER_REPEATS)[number];
+
+const ONE_EMOJI =
+  /^(?:\p{RI}{2}|\p{ExtPict}(?:\uFE0F|\p{EMod})?(?:\u200D\p{ExtPict}(?:\uFE0F|\p{EMod})?)*)$/u;
+
+/** A reaction to a message is exactly one emoji. */
+export function isBotReaction(value: string): boolean {
+  return ONE_EMOJI.test(value);
+}
 
 /**
  * A Bot session's tool role. Home talks to the user; a reader child reviews,
@@ -217,6 +234,8 @@ export type BotFileRow = z.infer<typeof botFileRowSchema>;
 export type BotActivityRow = z.infer<typeof botActivityRowSchema>;
 export type BotActivityDetail = z.infer<typeof botActivityDetailSchema>;
 export type BotHomeMessage = z.infer<typeof botHomeMessageSchema>;
+export type BotMemory = z.infer<typeof botMemorySchema>;
+export type BotReminder = z.infer<typeof botReminderSchema>;
 export type BotSnapshot = z.infer<typeof botSnapshotSchema>;
 export type BotEvent = z.infer<typeof botEventSchema>;
 export type BotCommand = z.infer<typeof botCommandSchema>;

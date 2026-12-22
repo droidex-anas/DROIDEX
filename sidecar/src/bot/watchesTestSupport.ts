@@ -78,6 +78,11 @@ export function createWaiter() {
   return { progressed, waitFor };
 }
 
+/** The time leads every turn Home gets; the rest of the prompt is what a test is about. */
+export function withoutClock(prompt: string): string {
+  return prompt.replace(/^<droidex>\nIt is [^<]+\n<\/droidex>\n\n/, '');
+}
+
 export function fakeHost(
   progressed: () => void,
   options: {
@@ -118,7 +123,7 @@ export function fakeHost(
       exists.add(id);
       live.add(id);
       if (launch.firstTurn) {
-        const prompt = launch.firstTurn.prompt() ?? '';
+        const prompt = withoutClock(launch.firstTurn.prompt() ?? '');
         delivered.push({ id, prompt, deliveryId: launch.firstTurn.deliveryId ?? '' });
         progressed();
         launch.firstTurn.dispatched(
@@ -141,7 +146,7 @@ export function fakeHost(
     interrupt: () => Promise.resolve(),
     deliver: (id, prompt, isCurrent, deliveryId) => {
       if (!isCurrent()) return Promise.resolve({ status: 'cancelled' });
-      delivered.push({ id, prompt, deliveryId });
+      delivered.push({ id, prompt: withoutClock(prompt), deliveryId });
       progressed();
       return Promise.resolve({
         status: 'accepted',

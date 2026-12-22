@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type { BotEvidenceKind } from '@droidex/protocol';
+import { isBotReaction, type BotEvidenceKind } from '@droidex/protocol';
 import { canonicalPrRepo } from '../pullRequests/prRepo.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotRouteInput } from './botRouter.js';
@@ -29,9 +29,17 @@ export interface HomeToolContext extends EvidenceSources {
   requireCurrent: () => void;
   /**
    * The Home turn calling: its delivery, so a call the model repeats in that
-   * turn is one effect, and the user message it answers.
+   * turn is one effect, the user's messages it answers, if any, the one a new
+   * commitment comes from, and the user's last edit of its memory that it knows.
    */
-  turn: () => { deliveryId: string; sourceMessageId?: string } | undefined;
+  turn: () =>
+    | {
+        deliveryId: string;
+        messageIds?: readonly string[];
+        sourceMessageId?: string;
+        memoryRevision: number;
+      }
+    | undefined;
 }
 
 interface CriterionInput {
@@ -93,8 +101,44 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
     pr_status: (input) => readPrStatusTool(context, input as unknown as { pr: string }),
     watch_set: (input) => setWatchTool(context, input as unknown as WatchSetInput),
     watch_cancel: (input) => cancelWatchTool(context, input as unknown as { watchId: string }),
+    react: (input) => react(context, input as { emoji: string }),
+    memory_list: () => {
+      context.requireCurrent();
+      return Promise.resolve(context.service.peek(({ memory }) => memory.items));
+    },
+    memory_save: async (input) => {
+      const { text, id } = input as { text: string; id?: string };
+      // A new note overwrites nothing the user wrote.
+      const requireCurrent = id === undefined ? context.requireCurrent : memoryAsRead(context);
+      return { id: await context.service.remember(text, id, requireCurrent) };
+    },
+    memory_forget: async (input) => {
+      const { id } = input as { id: string };
+      await context.service.forget(id, memoryAsRead(context));
+      return { id, forgotten: true };
+    },
     ask_user: (input) => askUser(context, input as unknown as AskUserInput),
   };
+}
+
+/** Refuses a change to what Home remembers once the user edited it during this turn. */
+function memoryAsRead({ requireCurrent, turn }: HomeToolContext) {
+  const calling = turn();
+  return ({ userRevision }: { userRevision: number }) => {
+    requireCurrent();
+    if (calling && calling.memoryRevision !== userRevision)
+      throw new Error(
+        'The user edited your memory during this turn, so nothing was changed. You get their version with your next turn.',
+      );
+  };
+}
+
+async function react(context: HomeToolContext, { emoji }: { emoji: string }) {
+  if (!isBotReaction(emoji)) throw new Error('React with exactly one emoji.');
+  const messageId = context.turn()?.messageIds?.at(-1);
+  if (!messageId) throw new Error('This turn answers no message from the user.');
+  await context.service.reactToUser(messageId, emoji, context.requireCurrent);
+  return { reacted: emoji };
 }
 
 function itemTurn(context: HomeToolContext, requireRuntime?: () => void) {
@@ -117,7 +161,7 @@ async function setWatchTool(context: HomeToolContext, input: WatchSetInput) {
   context.requireCurrent();
   const turn = context.turn();
   if (!context.watches || !turn) throw new Error('Set a watch from an active Home turn.');
-  return context.watches.setWatch(input, () => {
+  return context.watches.setWatch(input, turn.deliveryId, () => {
     context.requireCurrent();
     if (context.turn()?.deliveryId !== turn.deliveryId) {
       throw new Error('The Home turn ended before the watch was saved.');

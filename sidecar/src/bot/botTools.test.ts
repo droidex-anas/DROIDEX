@@ -13,7 +13,8 @@ test('item_save makes one commitment per turn and title, and criteria only grow 
   const directory = await mkdtemp(join(tmpdir(), 'droidex-bot-tools-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const service = await BotService.open(directory, () => undefined);
-  const home: { turn?: { deliveryId: string; sourceMessageId?: string } } = {};
+  const home: { turn?: { deliveryId: string; sourceMessageId?: string; memoryRevision: number } } =
+    {};
   const tools = homeToolHandlers({
     service,
     requireCurrent: () => undefined,
@@ -24,7 +25,7 @@ test('item_save makes one commitment per turn and title, and criteria only grow 
 
   await assert.rejects(itemSave({ ...save, criteria: [criterion] }), /after they ask/);
 
-  home.turn = { deliveryId: 'delivery-1', sourceMessageId: 'message-1' };
+  home.turn = { deliveryId: 'delivery-1', sourceMessageId: 'message-1', memoryRevision: 0 };
   const first = await itemSave({ ...save, criteria: [criterion] });
   // The model repeating the call in the same turn gets the same commitment.
   assert.deepEqual(await itemSave({ ...save, criteria: [criterion] }), first);

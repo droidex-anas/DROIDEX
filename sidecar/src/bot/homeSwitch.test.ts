@@ -18,6 +18,7 @@ import {
   type BotQuotaReader,
 } from './BotService.js';
 import { BotStore, type BotRecord } from './botStore.js';
+import { withoutClock } from './watchesTestSupport.js';
 
 const model = (id: string, efforts: ModelInfo['supportedReasoningEfforts']): ModelInfo => ({
   id,
@@ -129,7 +130,7 @@ async function home(
   const settings: unknown[] = [];
   const accept = (segment: string, prompt: string) => {
     const settled = new Promise<void>((resolve) => {
-      turns.push({ segment, prompt, end: resolve });
+      turns.push({ segment, prompt: withoutClock(prompt), end: resolve });
     });
     progressed();
     return Promise.resolve<AutomationDeliveryReceipt>({ status: 'accepted', settled });

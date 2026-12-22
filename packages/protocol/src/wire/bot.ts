@@ -15,13 +15,16 @@ import {
   BOT_EVIDENCE_STATES,
   BOT_HOME_SETTING_FIELDS,
   BOT_INSTRUCTIONS_LIMIT,
+  BOT_MEMORY_ITEM_LIMIT,
   BOT_MESSAGE_LIMIT,
   BOT_NAME_LIMIT,
   BOT_PERSONALITY_LIMIT,
   BOT_RECEIPT_STATES,
+  BOT_REMINDER_REPEATS,
   BOT_RESULT_CODES,
   BOT_TIMELINE_KINDS,
   BOT_TOOL_ROLES,
+  isBotReaction,
 } from '../bot.js';
 import { GATE_KINDS } from '../projects.js';
 import { githubPrUrl } from '../pullRequests.js';
@@ -122,6 +125,21 @@ const botInstructionsSchema = z.object({
   text: z.string().max(BOT_INSTRUCTIONS_LIMIT),
   limit: z.literal(BOT_INSTRUCTIONS_LIMIT),
   revision,
+});
+
+/** What Bot wrote down to keep across conversations. The user can read, change and delete all of it. */
+export const botMemorySchema = z.object({
+  items: z.array(z.object({ id: wireId, text: text(BOT_MEMORY_ITEM_LIMIT), at }).strict()),
+  revision,
+});
+
+/** A time Bot set to come back at: for the user, or to go on with a commitment. */
+export const botReminderSchema = z.object({
+  id: wireId,
+  at,
+  repeat: z.enum(BOT_REMINDER_REPEATS).optional(),
+  text: z.string(),
+  commitmentId: commitmentIdSchema.optional(),
 });
 
 const childKindSchema = z.enum(BOT_CHILD_KINDS);
@@ -357,6 +375,8 @@ export const botActivityDetailSchema = botActivityRowSchema.extend({
   decisions: z.array(botDecisionViewSchema),
 });
 
+const reactionSchema = z.string().refine(isBotReaction, 'React with one emoji.');
+
 export const botHomeMessageSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('user'),
@@ -364,8 +384,18 @@ export const botHomeMessageSchema = z.discriminatedUnion('kind', [
     at,
     text: z.string(),
     delivery: z.enum(BOT_RECEIPT_STATES),
+    /** Bot's reaction to it. */
+    reaction: reactionSchema.optional(),
   }),
-  z.object({ kind: z.literal('bot'), id: wireId, at, text: z.string(), segment: chat }),
+  z.object({
+    kind: z.literal('bot'),
+    id: wireId,
+    at,
+    text: z.string(),
+    segment: chat,
+    /** The user's reaction to it. */
+    reaction: reactionSchema.optional(),
+  }),
   /** Where a new Home segment begins, with the settings it started on. */
   z.object({
     kind: z.literal('divider'),
@@ -382,9 +412,12 @@ export const botSnapshotSchema = z.object({
   paused: z.boolean(),
   profile: botProfileSchema,
   instructions: botInstructionsSchema,
+  memory: botMemorySchema,
   home: botHomeSchema,
   delegation: botDelegationSchema,
   rules: z.object({ items: z.array(botRuleSchema), revision }),
+  /** What is still due, the next one first. */
+  reminders: z.array(botReminderSchema),
   quota: z.array(botQuotaLineSchema),
   customize: z.array(botHarnessOptionSchema),
   /** Open and deferred decisions. */
@@ -400,9 +433,11 @@ export const botEventSchema = z.discriminatedUnion('kind', [
         paused: true,
         profile: true,
         instructions: true,
+        memory: true,
         home: true,
         delegation: true,
         rules: true,
+        reminders: true,
         quota: true,
         customize: true,
       })
@@ -429,6 +464,15 @@ export const botCommandSchema = z.discriminatedUnion('type', [
     .object({ type: z.literal('bot.home.send'), ...request, text: text(BOT_MESSAGE_LIMIT) })
     .strict(),
   z.object({ type: z.literal('bot.home.stop'), ...request }).strict(),
+  /** The user's reaction to one of Bot's messages, which Bot hears. Null takes it back. */
+  z
+    .object({
+      type: z.literal('bot.home.react'),
+      ...request,
+      messageId: wireId,
+      reaction: reactionSchema.nullable(),
+    })
+    .strict(),
   z
     .object({
       type: z.literal('bot.home.updateSettings'),
@@ -473,6 +517,17 @@ export const botCommandSchema = z.discriminatedUnion('type', [
       text: z.string().max(BOT_INSTRUCTIONS_LIMIT),
     })
     .strict(),
+  /** The user's edit of what Bot remembers: the whole list, an item with its id or a new one without. */
+  z
+    .object({
+      type: z.literal('bot.memory.update'),
+      ...expected,
+      items: z.array(
+        z.object({ id: wireId.optional(), text: text(BOT_MEMORY_ITEM_LIMIT) }).strict(),
+      ),
+    })
+    .strict(),
+  z.object({ type: z.literal('bot.reminder.cancel'), ...request, reminderId: wireId }).strict(),
   z
     .object({
       type: z.literal('bot.delegation.update'),
