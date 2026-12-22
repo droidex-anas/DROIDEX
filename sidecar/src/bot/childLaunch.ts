@@ -157,6 +157,19 @@ function assignmentKey(commitmentId: string, workspace: string, kind: BotChildKi
   return digest([commitmentId, workspace, kind]);
 }
 
+function implementationHarness(intents: readonly BotIntent[], commitmentId: string) {
+  const author = intents.findLast(
+    ({ child, state }) =>
+      child?.commitmentId === commitmentId &&
+      child.kind === 'implement' &&
+      (state === 'delivered' ||
+        state === 'unknown' ||
+        // Stopping a child clears its delivery state, not its authorship.
+        (state === 'cancelled' && child.epoch > 0)),
+  );
+  return author?.child?.settings.login.provider;
+}
+
 export class BotChildLauncher {
   private readonly launching = new Map<
     string,
@@ -225,6 +238,10 @@ export class BotChildLauncher {
       lastAdmittedAt: current.admission.lastAdmittedAt,
       activeCounts,
       continuityLogins,
+      authorHarness:
+        input.kind === 'review' && input.commitmentId !== undefined
+          ? implementationHarness(current.intents, input.commitmentId)
+          : undefined,
       launchBlock: (login, role) => {
         const label = labelForLogin(login, true);
         if (!launchesChild(login, role))

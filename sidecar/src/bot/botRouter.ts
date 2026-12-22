@@ -754,7 +754,7 @@ function candidateReason(parts: {
   readonly label: string;
   readonly pinned: boolean;
   readonly preferred: boolean;
-  readonly differentFromAuthor: boolean;
+  readonly reviewHarness?: 'independent' | 'author';
   readonly continuity: boolean;
   readonly fallbackFrom?: 'standard';
   readonly usesExtraUsage?: boolean;
@@ -764,7 +764,8 @@ function candidateReason(parts: {
   const tags: string[] = [];
   if (parts.pinned) tags.push('pinned');
   if (parts.preferred) tags.push('preferred');
-  if (parts.differentFromAuthor) tags.push('independent review harness');
+  if (parts.reviewHarness === 'independent') tags.push('independent review harness');
+  if (parts.reviewHarness === 'author') tags.push('author harness, last resort');
   if (parts.continuity) tags.push('continuity');
   if (parts.fallbackFrom === 'standard') tags.push('Droid Core fallback');
   if (parts.usesExtraUsage) tags.push('extra usage');
@@ -923,7 +924,21 @@ function resolveLoginModel(
   const depthModel = input.delegation.depthModels.find(
     (entry) => sameLogin(entry.login, login) && entry.depth === input.depth,
   );
-  const explicitModelId = pin?.modelId ?? depthModel?.modelId;
+  const configuredModelId = pin?.modelId ?? depthModel?.modelId;
+  const requestedModelId = input.requested?.modelId;
+  if (requestedModelId && configuredModelId && requestedModelId !== configuredModelId) {
+    const setting = pin?.modelId ? 'the delegation pin' : `Customize for ${input.depth} work`;
+    return {
+      ok: false,
+      skipped: skipEntry(
+        login,
+        label,
+        'model-unavailable',
+        `Requested model ${requestedModelId} conflicts with ${setting}, which requires ${configuredModelId}.`,
+      ),
+    };
+  }
+  const explicitModelId = requestedModelId ?? configuredModelId;
   const model = explicitModelId
     ? catalog.models.find((entry) => entry.id === explicitModelId)
     : defaultModelOf(catalog);
@@ -1181,7 +1196,7 @@ function buildRouteCandidate(params: {
   readonly fallbackFrom?: 'standard';
   readonly quota: QuotaAdmitted;
   readonly prefRank: number;
-  readonly differentFromAuthor: boolean;
+  readonly reviewHarness?: 'independent' | 'author';
   readonly hasContinuity: boolean;
   readonly ctx: RouteContext;
 }): Omit<BotRouteCandidate, 'rank'> {
@@ -1193,7 +1208,7 @@ function buildRouteCandidate(params: {
     fallbackFrom,
     quota,
     prefRank,
-    differentFromAuthor,
+    reviewHarness,
     hasContinuity,
     ctx,
   } = params;
@@ -1213,7 +1228,7 @@ function buildRouteCandidate(params: {
       label,
       pinned: Boolean(ctx.pin),
       preferred: prefRank < 2,
-      differentFromAuthor,
+      reviewHarness,
       continuity: hasContinuity,
       ...(fallbackFrom !== undefined ? { fallbackFrom } : {}),
       ...(metered.usesExtraUsage ? { usesExtraUsage: true } : {}),
@@ -1237,14 +1252,17 @@ function scoreCandidate(params: {
   const { login, label, model, pool, fallbackFrom, quota, ctx } = params;
   const key = loginKey(login);
   const prefRank = preferRank(login, ctx.parsedPrefer);
-  const needsDifferentAuthor = ctx.input.kind === 'review' && ctx.input.authorHarness !== undefined;
-  const differentFromAuthor = needsDifferentAuthor && login.provider !== ctx.input.authorHarness;
+  const { kind, authorHarness } = ctx.input;
+  let reviewHarness: 'independent' | 'author' | undefined;
+  if (kind === 'review' && authorHarness !== undefined) {
+    reviewHarness = login.provider === authorHarness ? 'author' : 'independent';
+  }
   const hasContinuity = ctx.continuityKeys.has(key);
   const isMetered = quota.usage === 'metered';
 
   return {
     preferOrder: prefRank,
-    reviewDiffOrder: needsDifferentAuthor && !differentFromAuthor ? 1 : 0,
+    reviewDiffOrder: reviewHarness === 'author' ? 1 : 0,
     fallbackOrder: fallbackFrom ? 1 : 0,
     continuityOrder: hasContinuity ? 0 : 1,
     usageOrder: isMetered ? 0 : 1,
@@ -1261,7 +1279,7 @@ function scoreCandidate(params: {
       ...(fallbackFrom !== undefined ? { fallbackFrom } : {}),
       quota,
       prefRank,
-      differentFromAuthor,
+      reviewHarness,
       hasContinuity,
       ctx,
     }),
@@ -1270,8 +1288,8 @@ function scoreCandidate(params: {
 
 function compareScored(left: ScoredCandidate, right: ScoredCandidate): number {
   return (
-    left.preferOrder - right.preferOrder ||
     left.reviewDiffOrder - right.reviewDiffOrder ||
+    left.preferOrder - right.preferOrder ||
     left.fallbackOrder - right.fallbackOrder ||
     left.continuityOrder - right.continuityOrder ||
     left.usageOrder - right.usageOrder ||
@@ -1343,7 +1361,14 @@ export function routeWork(input: BotRouteInput): BotRouteResult {
     input,
     role: botRoleForChildKind(input.kind),
     now: input.now ?? Date.now(),
-    pin: input.requested ? { kind: input.kind, ...pin, ...input.requested } : pin,
+    pin: input.requested
+      ? {
+          kind: input.kind,
+          ...pin,
+          login: input.requested.login,
+          reasoningEffort: input.requested.reasoningEffort ?? pin?.reasoningEffort,
+        }
+      : pin,
     parsedPrefer: parsePrefer(input.prefer),
     continuityKeys: new Set((input.continuityLogins ?? []).map(loginKey)),
     rowsByKey,
