@@ -175,7 +175,7 @@ const macPermissions = createMacPermissions({
   systemPreferences,
   desktopCapturer,
   shell,
-  hasStableSignature: buildMetadata.hasStableSignature,
+  isSignedRelease: buildMetadata.isSignedRelease,
   logError: (message, error) => console.error('[permissions] %s:', message, error),
 });
 const sidecarSupervisor = createSidecarSupervisor({

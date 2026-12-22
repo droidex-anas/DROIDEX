@@ -43,6 +43,7 @@ const hasApiKeyCredentials = Boolean(
 );
 const canNotarize = Boolean(
   !isUnsignedReleaseBuild &&
+  !selfSignedIdentity &&
   hasSigningCredentials &&
   ((process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID) ||
     hasApiKeyCredentials),
@@ -91,9 +92,9 @@ module.exports = {
     datadog,
     sparkleFeedUrl,
     updateInstallMode: isReleaseBuild ? 'automatic' : 'sparkle',
-    // An ad-hoc signature is new in every build, so macOS permissions granted to
-    // one never carry over (see electron/macPermissions.cjs).
-    hasStableSignature: identity !== '-',
+    // Only these may remove the macOS permission entries of older releases (see
+    // electron/macPermissions.cjs).
+    isSignedRelease: (isReleaseBuild || isUnsignedReleaseBuild) && identity !== '-',
   },
   directories: {
     output: 'release',

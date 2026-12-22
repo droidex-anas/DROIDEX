@@ -23,7 +23,8 @@ const PERMISSIONS: { name: MacPermission; label: string; description: string }[]
   {
     name: 'fullDiskAccess',
     label: 'Full Disk Access',
-    description: 'Lets agents open files anywhere on this Mac without macOS asking each time.',
+    description:
+      'Lets agents open files anywhere on this Mac without macOS asking each time. If DROIDEX is not in the list, add it with the + button.',
   },
 ];
 

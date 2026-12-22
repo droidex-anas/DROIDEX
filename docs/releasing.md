@@ -159,7 +159,8 @@ Settings stays on while the permission does nothing. On its first launch a
 self-signed build removes DROIDEX's own entries that do not work, and Settings >
 Computer use asks for them again. Later updates keep every grant. Verification
 unpacks the previous releases downloaded for the Sparkle deltas and fails if
-their designated requirement differs from the new one; replacing the certificate
+their designated requirement differs from the new one, or if there is none to
+compare with; replacing the certificate
 or reverting to ad-hoc signing changes it. Self-signing does
 not remove Gatekeeper's first-launch approval. Before the first signed release,
 update the public releases README to disclose `self-signed` and `not notarized`;
@@ -178,7 +179,8 @@ for tag in $(gh release list --repo droidex-anas/droidex-releases \
   gh release download "$tag" --repo droidex-anas/droidex-releases \
     --pattern 'droidex-*.zip' --dir "release/previous/$tag"
 done
-SPARKLE_PREVIOUS_RELEASES_DIR=release/previous npm run sparkle:appcast -- release
+export SPARKLE_PREVIOUS_RELEASES_DIR=release/previous
+npm run sparkle:appcast -- release
 npm run release:verify:mac -- release --write-checksums
 npm run release:preflight:unsigned
 ```

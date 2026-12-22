@@ -23,7 +23,7 @@ function createMacPermissions({
   systemPreferences,
   desktopCapturer,
   shell,
-  hasStableSignature,
+  isSignedRelease,
   run = execFileAsync,
   logError,
 }) {
@@ -55,9 +55,7 @@ function createMacPermissions({
       prompt: canOpenProtectedFile,
     },
   };
-  // Any other build shares the bundle ID, so its reset would remove the grants
-  // of the installed release.
-  const ownsEntries = app.isPackaged && hasStableSignature;
+  let cleanup = Promise.resolve();
 
   async function canOpenProtectedFile() {
     try {
@@ -77,36 +75,44 @@ function createMacPermissions({
     return Object.fromEntries(entries);
   }
 
-  function removeEntry({ service }) {
-    return run('/usr/bin/tccutil', ['reset', service, BUNDLE_ID]);
-  }
-
-  /** Raises macOS's own request, first clearing an entry that cannot work. */
+  /**
+   * Raises macOS's own request. It never removes an entry: a permission granted
+   * a moment ago can still read as missing until DROIDEX restarts.
+   */
   async function request(name) {
     if (!Object.hasOwn(permissions, name)) throw new Error('Unknown macOS permission.');
     const permission = permissions[name];
+    await cleanup;
     if (await permission.works()) return;
-    if (ownsEntries) await removeEntry(permission);
     await permission.prompt();
     await shell.openExternal(SETTINGS_URL + permission.pane);
   }
 
   /**
    * Runs at launch and does its work once per profile: removes the entries
-   * earlier ad-hoc releases left behind. A permission that works is kept.
+   * earlier ad-hoc releases left behind. A permission that works is kept. Any
+   * other build shares the bundle ID and would remove the release's grants.
    */
-  async function removeOutdatedEntries() {
-    if (!ownsEntries) return;
+  function removeOutdatedEntries() {
+    if (app.isPackaged && isSignedRelease)
+      cleanup = removeBrokenEntries().catch((error) => {
+        logError('could not remove outdated permission entries', error);
+      });
+    return cleanup;
+  }
+
+  async function removeBrokenEntries() {
     const marker = path.join(app.getPath('userData'), 'permission-entries.json');
-    try {
-      if (await exists(marker)) return;
-      for (const permission of Object.values(permissions)) {
-        if (!(await permission.works())) await removeEntry(permission);
-      }
-      await writeJsonFile(fsp, marker, { version: 1 });
-    } catch (error) {
-      logError('could not remove outdated permission entries', error);
-    }
+    if (await exists(marker)) return;
+    const results = await Promise.allSettled(
+      Object.values(permissions).map(async ({ service, works }) => {
+        if (!(await works())) await run('/usr/bin/tccutil', ['reset', service, BUNDLE_ID]);
+      }),
+    );
+    // Without the marker, the next launch tries again.
+    const failed = results.find(({ status }) => status === 'rejected');
+    if (failed) throw failed.reason;
+    await writeJsonFile(fsp, marker, { version: 1 });
   }
 
   return { status, request, removeOutdatedEntries };

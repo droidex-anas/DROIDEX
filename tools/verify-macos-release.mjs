@@ -292,18 +292,25 @@ function verifyFreeReleaseApp(appPath, label) {
   }
 }
 
+// codesign puts a # before a requirement it derived itself, as for ad-hoc builds.
 function designatedRequirement(signature) {
-  return signature.match(/^designated => (.+)$/m)?.[1];
+  return signature.match(/^(?:# )?designated => (.+)$/m)?.[1];
 }
 
 // macOS saves an app's designated requirement with each permission the user
 // grants and checks every later build against it, so an update keeps the
 // grants only while the requirement stays the same.
 function verifyPermissionsCarryOver(appPath, architecture) {
-  if (!previousReleasesDirectory) return;
   const readRequirement = (path) =>
     designatedRequirement(runWithDiagnostics('/usr/bin/codesign', ['-d', '-r-', path]));
   const requirement = readRequirement(appPath);
+  // An ad-hoc release was allowed explicitly and can never keep them.
+  if (requirement?.startsWith('cdhash')) return;
+  assert(
+    previousReleasesDirectory,
+    'SPARKLE_PREVIOUS_RELEASES_DIR is needed to compare the signature with earlier releases',
+  );
+  let compared = 0;
   for (const tag of readdirSync(previousReleasesDirectory)) {
     const archive = join(previousReleasesDirectory, tag, `droidex-${architecture}.zip`);
     if (!existsSync(archive)) continue;
@@ -317,8 +324,10 @@ function verifyPermissionsCarryOver(appPath, architecture) {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+    compared += 1;
     process.stdout.write(`${architecture}: macOS permissions carry over from ${tag}.\n`);
   }
+  assert(compared > 0, `no earlier ${architecture} release to compare the signature with`);
 }
 
 async function verifyLockedRuntime(appPath, label) {
@@ -661,7 +670,7 @@ for (const architecture of architectures) {
   if (requireSignedArtifacts) verifyDeveloperIdApp(appPath, `${name} staged app`);
   else verifyFreeReleaseApp(appPath, `${name} staged app`);
   await verifyLockedRuntime(appPath, `${name} staged app`);
-  if (process.env.DROIDEX_ALLOW_AD_HOC_RELEASE !== 'true') verifyPermissionsCarryOver(appPath, name);
+  verifyPermissionsCarryOver(appPath, name);
 }
 
 for (const architecture of architectures) {
