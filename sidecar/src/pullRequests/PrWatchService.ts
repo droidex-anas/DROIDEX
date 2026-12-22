@@ -58,8 +58,6 @@ interface Watch {
   /** The last full read. An unchanged probe says it still stands. */
   pr?: PrSnapshot;
   readError?: string;
-  /** A wake is on its way to the chat, or the turn it started is running. */
-  waking: boolean;
   /** News waits for checks and reviewers to finish. */
   settling: boolean;
   wakeError?: string;
@@ -74,6 +72,11 @@ interface Watch {
  */
 export class PrWatchService {
   private readonly watches = new Map<string, Watch>();
+  /**
+   * The PRs with a wake on its way to a chat, or the turn it started running. Kept
+   * apart from the watches, since that turn runs on when its watch is stopped.
+   */
+  private readonly waking = new Set<string>();
   private readonly stop = new AbortController();
   private timer: NodeJS.Timeout | undefined;
   private polling: Promise<void> | undefined;
@@ -101,12 +104,12 @@ export class PrWatchService {
   }
 
   snapshot(): PrWatch[] {
-    return [...this.watches.values()].map(view);
+    return [...this.watches.values()].map((watch) => view(watch, this.waking));
   }
 
   /** The PRs a chat follows. */
   status(appSessionId: string): PrWatch[] {
-    return this.followed(appSessionId).map(view);
+    return this.followed(appSessionId).map((watch) => view(watch, this.waking));
   }
 
   /** Whether Auto-fix is on for any PR in this chat. */
@@ -337,7 +340,7 @@ export class PrWatchService {
       (item) => (isFinal || !saved.handled.includes(item.key)) && (!fix.once || isCiNews(item)),
     );
     watch.settling = due.length > 0;
-    if (fix.pausedReason || watch.waking || due.length === 0) return;
+    if (fix.pausedReason || this.waking.has(saved.prUrl) || due.length === 0) return;
     if (watch.heldUntil > this.now() || !isSettled(fix.once ? [] : due, pr, this.now())) return;
     void this.wake(watch, fix, pr, due);
   }
@@ -352,7 +355,7 @@ export class PrWatchService {
       saved.autoFix === fix &&
       this.mayWake(fix) === true;
     if (!isCurrent()) return;
-    watch.waking = true;
+    this.waking.add(saved.prUrl);
     const failures = due.flatMap((item) => (item.kind === 'failed' ? [item.check] : []));
     await attachFailureLogs(this.run, undefined, saved.prUrl, failures, this.stop.signal).catch(
       () => undefined,
@@ -384,9 +387,9 @@ export class PrWatchService {
       this.changed(watch);
       await receipt.settled.catch(() => undefined);
     }
-    watch.waking = false;
-    if (!this.isCurrent(watch)) return;
-    this.changed(watch);
+    this.waking.delete(saved.prUrl);
+    // A chat may have taken the PR over with a new watch meanwhile.
+    this.changed(this.watches.get(saved.prUrl) ?? watch);
     // The turn may have pushed, and news may have come in while it ran.
     if (receipt.status === 'accepted') await this.check();
   }
@@ -445,7 +448,7 @@ export class PrWatchService {
 
   private publish(watch: Watch): void {
     const { prUrl } = watch.saved;
-    this.host.emit({ type: 'pr_watch.updated', prUrl, watch: view(watch) });
+    this.host.emit({ type: 'pr_watch.updated', prUrl, watch: view(watch, this.waking) });
   }
 }
 
@@ -454,7 +457,7 @@ function newRecord(prUrl: string): StoredPrWatch {
 }
 
 function newWatch(saved: StoredPrWatch): Watch {
-  return { saved, waking: false, settling: false, heldUntil: 0 };
+  return { saved, settling: false, heldUntil: 0 };
 }
 
 function isOpen({ saved }: Watch): boolean {
@@ -508,7 +511,10 @@ function countWake(fix: AutoFix, due: PrNews[], receipt: AutomationDeliveryRecei
 }
 
 /** What the chats see of a watch, without what the watcher remembers for itself. */
-function view({ saved, readError, waking, settling, wakeError }: Watch): PrWatch {
+function view(
+  { saved, readError, settling, wakeError }: Watch,
+  waking: ReadonlySet<string>,
+): PrWatch {
   const fix = saved.autoFix;
   return {
     prUrl: saved.prUrl,
@@ -525,7 +531,7 @@ function view({ saved, readError, waking, settling, wakeError }: Watch): PrWatch
     lastError: readError,
     autoFix: fix && {
       appSessionId: fix.appSessionId,
-      status: fixStatus(fix, waking, settling),
+      status: fixStatus(fix, waking.has(saved.prUrl), settling),
       once: fix.once || undefined,
       maxWakes: fix.maxWakes,
       wakesUsed: fix.wakesUsed,

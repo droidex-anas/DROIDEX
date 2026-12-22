@@ -328,6 +328,34 @@ test('news that comes in during a fix waits for that turn to end', async (t) => 
   assert.match(p.chat.prompts[1], /Checks failed: build$/m);
 });
 
+test('a chat that takes a PR over after its watch was stopped still waits for the fix under way', async (t) => {
+  const p = await fixture(t);
+  const turn = deferred();
+  p.chat.settled = turn.promise;
+  p.github.checks = [check('lint', 'FAILURE')];
+  await p.set('fix');
+  await p.set('off');
+  await p.set('fix', { appSessionId: 'other' });
+  assert.deepEqual(p.chat.targets, [id]);
+  turn.resolve();
+  await p.settle();
+  assert.deepEqual(p.chat.targets, [id, 'other']);
+});
+
+test('a chat that takes a PR over from a wake that was stopped on its way is not shown fixing it', async (t) => {
+  const p = await fixture(t);
+  const opening = deferred();
+  p.chat.opening = opening.promise;
+  p.github.checks = [check('lint', 'FAILURE')];
+  await p.set('fix');
+  await p.set('off');
+  await p.set('fix', { appSessionId: 'other' });
+  opening.resolve();
+  await p.settle();
+  assert.deepEqual(p.chat.targets, []);
+  assert.equal(p.events.at(-1)?.autoFix?.status, 'settling');
+});
+
 test('a watch outlives a chat that cannot be found for a moment, but not one that is gone', async (t) => {
   const p = await fixture(t);
   await p.set('fix');
