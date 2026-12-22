@@ -352,9 +352,11 @@ if (interruptedRemovals.size > 0) {
   void reconcileInterruptedRemovals();
 }
 registerTerminalAdmission((cwd) => manager.lifecycle.acquireTerminalAdmission(cwd), process);
-void loadProjectRuntime().catch((error: unknown) => {
-  console.error('Projects did not open during startup:', error);
-});
+void loadProjectRuntime()
+  .then(({ runtime }) => runtime.reportStoppedWorkers())
+  .catch((error: unknown) => {
+    console.error('Projects did not open during startup:', error);
+  });
 void usageSessions.queue(manager.history.appSessionIds());
 
 const handleProjectCommand = createProjectCommandHandler(loadProjectRuntime, (event) => {

@@ -2,7 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { PrAutoFixWatch, ProjectView } from '@droidex/protocol';
 import { sessionSummary } from '../../test/sessionSummary';
-import { projectIsBusy, projectIsWatching, projectSessionIds } from './projectActivity';
+import {
+  projectIsBusy,
+  projectIsWatching,
+  projectSessionIds,
+  workerIsRunning,
+} from './projectActivity';
+import { taskStatus } from './statusWords';
 
 const project: ProjectView = {
   id: 'p',
@@ -69,6 +75,20 @@ test('a finished worker winding down its last turn leaves the Project idle', () 
   assert.deepEqual(ids, ['lead', 'w2']);
   assert.equal(projectIsBusy(ids, { w1: running('w1') }), false);
   assert.equal(projectIsBusy(ids, { w2: running('w2') }), true);
+});
+
+test('a worker on its task reads Working only while its chat takes a turn', () => {
+  const task = project.tasks[1];
+  const words = (sessions: Parameters<typeof workerIsRunning>[1]) =>
+    taskStatus(
+      task,
+      undefined,
+      task.workers.find((worker) => workerIsRunning(worker, sessions)),
+    ).text;
+  assert.equal(words({ w2: running('w2') }), 'Working on Droid');
+  assert.equal(words({ w2: { ...running('w2'), streaming: false } }), 'Idle on Droid');
+  // Its chat is still opening.
+  assert.equal(words({}), 'Working on Droid');
 });
 
 test("a paused worker's chat still counts: it can take a turn or be watched", () => {

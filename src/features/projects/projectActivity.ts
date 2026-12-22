@@ -2,6 +2,7 @@ import type {
   PrAutoFixWatch,
   ProjectView,
   ProjectWorkerState,
+  ProjectWorkerView,
   SessionSummary,
 } from '@droidex/protocol';
 import { sessionIsLive } from '../../lib/sessions';
@@ -39,6 +40,19 @@ export function projectIsBusy(
     const session = sessions[id];
     return session !== undefined && sessionIsLive(session);
   });
+}
+
+/**
+ * Whether a worker on its task has a turn in flight. One whose chat is still
+ * opening or loading counts, so it never reads as idle on the way in.
+ */
+export function workerIsRunning(
+  { state, appSessionId }: ProjectWorkerView,
+  sessions: Partial<Record<string, SessionSummary>>,
+): boolean {
+  if (state !== 'working') return false;
+  const session = appSessionId ? sessions[appSessionId] : undefined;
+  return !session || sessionIsLive(session);
 }
 
 /**

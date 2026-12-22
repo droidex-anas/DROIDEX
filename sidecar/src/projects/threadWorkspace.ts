@@ -175,7 +175,14 @@ export async function removeThreadWorkspace(
 ): Promise<void> {
   if (existsSync(workspace.cwd)) await removeManagedWorktree(workspace.cwd);
   if (existsSync(workspace.cwd)) return;
-  await git(projectCwd, ['branch', '-D', workspace.branch]);
+  // Only while it still points at its first commit: a failed add can name a
+  // branch someone else created meanwhile.
+  await git(projectCwd, [
+    'update-ref',
+    '-d',
+    `refs/heads/${workspace.branch}`,
+    workspace.baseCommit,
+  ]);
 }
 
 // Threads live under one prefix so a repository's branch list says which

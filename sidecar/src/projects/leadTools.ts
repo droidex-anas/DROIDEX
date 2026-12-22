@@ -836,7 +836,7 @@ export function leadTools(
     ),
     define(
       'list_agents',
-      'Read the plan version, worker states, pending requests and latest report lines.',
+      'Read the plan version, worker states, pending requests and latest report lines. A working worker is only at work while its activity is busy; continue an idle or stopped one with message_agent.',
       z.object({}),
       async (_, record) => {
         const plan = await planFor(record);
@@ -862,6 +862,7 @@ export function leadTools(
                   harness: worker.harness,
                   model: worker.modelId ?? null,
                   state: worker.state,
+                  activity: live?.activity ?? null,
                   app_session_id: worker.appSessionId ?? null,
                   queue_position: queued.indexOf(worker.id) + 1 || null,
                   worktree: worker.worktree ?? null,

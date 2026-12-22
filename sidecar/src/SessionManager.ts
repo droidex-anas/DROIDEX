@@ -388,6 +388,7 @@ export class SessionManager {
   readonly runtimeRetirement: SessionRuntimeRetirement;
   readonly runtimeWarmUp: SessionRuntimeWarmUp;
   private readonly adoption: SessionAdoption;
+  private readonly continuedTurns = new Map<string, Promise<void>>();
   readonly agentProcesses: AgentProcessMonitor;
   readonly sessionFiles: SessionFileServing;
   private readonly sessionBrowser: SessionBrowser;
@@ -1243,7 +1244,7 @@ export class SessionManager {
       lifecycle: {
         resume: (id) => this.lifecycle.resume(id, true),
         continueTurn: (id, prompt) => {
-          this.lifecycle.continueTurn(id, prompt);
+          this.continuedTurns.set(id, this.lifecycle.continueTurn(id, prompt));
         },
       },
       liveChildren: () =>
@@ -1335,6 +1336,12 @@ export class SessionManager {
   /** Resolves once every stored conversation is known, without waiting for boot adoption. */
   whenSessionsKnown(): Promise<void> {
     return this.sessionFiles.whenBootReconciled();
+  }
+
+  /** The turns the last run cut off that carry on, by chat, once boot adoption has settled. */
+  async turnsContinuedAtStart(): Promise<ReadonlyMap<string, Promise<void>>> {
+    await this.adoption.adopt();
+    return this.continuedTurns;
   }
 
   /** Delivers the chat reports the last run left undelivered, once every chat is known. */
@@ -3168,6 +3175,10 @@ export class SessionManager {
       }
     };
 
+    // First, since closing a session ends its turn.
+    void run(() => {
+      this.adoption.persistForQuit();
+    });
     const closingSessions = run(() => this.lifecycle.closeAll());
     await stoppingCleanup;
     await run(() => this.sessionFiles.close());

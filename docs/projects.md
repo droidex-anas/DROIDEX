@@ -212,6 +212,13 @@ what `ProjectService` has saved, so a restart picks up where it stopped.
 A wake is delivered at least once. If DROIDEX stops after the lead took a wake
 and before that was recorded, the wake is delivered again.
 
+Quitting DROIDEX, updating it or a crash cuts running turns off. At the next
+launch the lead and each worker that were mid-turn carry on by themselves. The
+lead is woken for a worker that is still on its task and did not: one whose
+chat could not reopen, or whose turn had ended without a report. A worker that
+waits on the user or on its limit reset is left to that. The Tasks panel says
+"Working" only while a worker's turn runs, and "Idle" otherwise.
+
 ## Bridge commands
 
 `projects.list` answers with a `projects.snapshot`. `project.create`,
