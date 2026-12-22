@@ -17,7 +17,7 @@ export interface PrimaryTurnDependencies {
     SessionTimeline,
     'recordPrompt' | 'announcePrompt' | 'settleStreaming' | 'appendStatus' | 'appendError'
   > &
-    Partial<Pick<SessionTimeline, 'hasTranscript' | 'recordDeliveryAccepted'>>;
+    Partial<Pick<SessionTimeline, 'canRecordDelivery' | 'recordDeliveryAccepted'>>;
   // Absent for a provider without Droid's context accounting.
   contextTarget: (liveSession: LiveSession) => LiveOperationTarget | undefined;
   isCurrent: (liveSession: LiveSession) => boolean;
@@ -109,10 +109,12 @@ export async function runPrimaryTurn(
     return;
   }
   // Receipted deliveries must persist their deliveryId durably before dispatch;
-  // harnesses without a durable transcript writer (such as Droid) fail closed.
+  // a chat with nowhere to record one (such as an ordinary Droid chat) fails closed.
   if (
     deliveryId &&
-    (appStarted || !prompt || (d.timeline.hasTranscript && !d.timeline.hasTranscript(appSessionId)))
+    (appStarted ||
+      !prompt ||
+      (d.timeline.canRecordDelivery && !d.timeline.canRecordDelivery(appSessionId)))
   ) {
     decline('failed');
     return;

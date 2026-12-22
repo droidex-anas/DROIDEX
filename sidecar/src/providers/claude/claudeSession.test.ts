@@ -616,7 +616,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
         refresh: () => Promise.resolve(),
       },
       timeline: {
-        hasTranscript: () => true,
+        canRecordDelivery: () => true,
         recordPrompt: () => Promise.resolve(),
         announcePrompt: () => Promise.resolve(),
         recordDeliveryAccepted: (_id, deliveryId) => {

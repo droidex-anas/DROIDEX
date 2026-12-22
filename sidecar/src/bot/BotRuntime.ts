@@ -20,6 +20,7 @@ import { errMsg } from '../errors.js';
 import type { LibraryService } from '../library/LibraryService.js';
 import { storedProviderSessionIds, sessionFilePath } from '../history.js';
 import { codexBotSignedIn } from '../providers/codex/CodexProvider.js';
+import { reconcileDroidDelivery } from '../providers/droid/droidDeliveries.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { droidRunsBot } from '../DroidRuntime.js';
 import { reconcileDelivery, type DeliveryReconciliation } from '../sessionAutomationDelivery.js';
@@ -198,7 +199,8 @@ export function sessionManagerInteractions(manager: SessionManager): BotInteract
 }
 
 /**
- * Reads every transcript the segment's persisted row names, since a Bot
+ * A Droid chat's deliveries are read from DROIDEX's own record of them. For any
+ * other, reads every transcript the segment's persisted row names, since a Bot
  * transcript can outlive its display summary. Only a segment with no session,
  * row or transcript at all surely never had the delivery; otherwise every
  * provider transcript in its chain must be read before "not delivered" holds.
@@ -208,7 +210,10 @@ async function reconcileSegment(
   appSessionId: string,
   deliveryId: string,
 ): Promise<DeliveryReconciliation> {
-  const current = manager.sessionSummary(appSessionId)?.providerSessionId ?? appSessionId;
+  const summary = manager.sessionSummary(appSessionId);
+  const recorded = await reconcileDroidDelivery(appSessionId, deliveryId);
+  if (recorded !== 'not-delivered' || summary?.provider === 'droid') return recorded;
+  const current = summary?.providerSessionId ?? appSessionId;
   const providerIds = storedProviderSessionIds(appSessionId, current);
   const chain = [...new Set([appSessionId, ...providerIds])].map((id) => ({
     id,
