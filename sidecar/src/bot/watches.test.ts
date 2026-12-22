@@ -75,9 +75,7 @@ async function setup(t: TestContext) {
       run: h.ghRun,
     });
     holder.runtime = runtime;
-    t.after(() => {
-      runtime.stop();
-    });
+    h.runs.push({ runtime, service });
     await runtime.start();
     return {
       service,
