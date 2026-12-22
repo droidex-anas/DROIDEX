@@ -97,12 +97,15 @@ export async function openProject(
   let drop: (() => void) | undefined;
   // One sequence across connections, so a reconnected app takes what follows.
   let seq = 0;
+  // As last published, so a delete takes away the Project it names.
+  let projects: ProjectView[] = [];
 
   await page.routeWebSocket(
     (url) => url.searchParams.has('bridgeProtocol'),
     (socket) => {
       drop = () => void socket.close();
       const send = (event: ServerEvent) => {
+        if (event.type === 'projects.snapshot') projects = event.projects;
         seq++;
         socket.send(
           JSON.stringify({
@@ -215,6 +218,14 @@ export async function openProject(
             return;
           case 'project.answer':
             answers.push({ waitingId: command.waitingId, answer: command.answer });
+            reply({ type: 'project.result', requestId: command.requestId, ok: true });
+            return;
+          // As the sidecar does: the list first, the reply once the folder is gone.
+          case 'project.delete':
+            send({
+              type: 'projects.snapshot',
+              projects: projects.filter(({ id }) => id !== command.projectId),
+            });
             reply({ type: 'project.result', requestId: command.requestId, ok: true });
             return;
           default:

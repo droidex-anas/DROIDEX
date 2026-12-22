@@ -51,18 +51,18 @@ const AutomationSessionBadge = lazy(async () => {
 // Row controls are bare icons over the row: hover brightens the glyph instead
 // of adding a filled square on top of the row's own hover tint. The slot lets
 // the pointer through to the row while the control is hidden.
-const HOVER_SLOT = 'pointer-events-none absolute top-1/2 -translate-y-1/2';
-const HOVER_ACTION =
+export const HOVER_SLOT = 'pointer-events-none absolute top-1/2 -translate-y-1/2';
+export const HOVER_ACTION =
   'flex size-6 cursor-pointer items-center justify-center rounded-sm text-muted opacity-0 pointer-events-none transition hover:text-primary group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100';
 
 // The 24px hover target is centred on the glyph inside the row's 12px inset.
-const hoverInset = 'calc(var(--size-icon-md) / 2)';
+export const hoverInset = 'calc(var(--size-icon-md) / 2)';
 
 // A blocked chat cannot move until the user acts, so list rows still mark it.
 const WAITING_ON_USER: ReadonlySet<ActivityStatus> = new Set(['approval', 'input', 'plan']);
 
 // Hover-swapped slots hide while the row's own hover controls take their place.
-const HIDE_ON_HOVER = 'group-hover:invisible group-focus-within:invisible';
+export const HIDE_ON_HOVER = 'group-hover:invisible group-focus-within:invisible';
 
 function HarnessMark({
   provider,
