@@ -22,7 +22,7 @@ import {
   type PrOpenInput,
   type PrReplyInput,
 } from './childGit.js';
-import { askQuestionId, lastDelivery } from './childMessages.js';
+import { askQuestionId, lastDelivery } from './childDeliveries.js';
 import { recordOutput } from './commitments.js';
 import { captureArtifactOrigin } from './evidence.js';
 import { showEvent } from './timeline.js';

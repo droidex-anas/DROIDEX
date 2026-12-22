@@ -6,7 +6,7 @@ import {
   type BotCommitment,
   type BotRecord,
 } from './botStore.js';
-import { awaitedDelivery, isAnswered, openQuestion } from './childMessages.js';
+import { awaitedDelivery, isAnswered, openQuestion } from './childDeliveries.js';
 import { queueForHome } from './commitments.js';
 import { awaitsUser, decisionsOf } from './decisions.js';
 import { showEvent } from './timeline.js';
@@ -21,8 +21,11 @@ const SILENCE_MS = 60 * 60_000;
 
 type Standstill = NonNullable<BotCommitment['standstill']>;
 
-/** How a child stopped: its turn ended, with an error if it failed, or DROIDEX quit under it. */
-export type ChildEnding = { reply: string; error?: string } | 'restart';
+/**
+ * How a child stopped: its turn ended, with an error if it failed, DROIDEX quit
+ * under it, or a pause or the user's delegation held it.
+ */
+export type ChildEnding = { reply: string; error?: string } | 'restart' | 'held';
 
 /** Whether `chat` waits for Home's answer or the user's decision. */
 export function isWaiting(bot: Readonly<BotRecord>, chat: string): boolean {
@@ -31,8 +34,8 @@ export function isWaiting(bot: Readonly<BotRecord>, chat: string): boolean {
 
 /**
  * Tells Home that `chat` stopped without answering a brief, message or fix,
- * once for each. One that asked something is waiting, not stopped, unless
- * DROIDEX quit and its question with it.
+ * once for each. One that asked something is waiting, not stopped, unless its
+ * question ended with its turn.
  */
 export function childStopped(
   draft: BotRecord,
@@ -44,12 +47,14 @@ export function childStopped(
   const child = activeChild(draft, chat);
   const item = draft.commitments.find(({ commitmentId }) => commitmentId === child?.commitmentId);
   if (!item || !isOpenCommitment(item) || isAnswered(draft.intents, chat, deliveryActionId)) return;
-  if (ending !== 'restart' && isWaiting(draft, chat)) return;
+  if (typeof ending === 'object' && isWaiting(draft, chat)) return;
   const actionId = stoppedKey(deliveryActionId);
   if (isRecorded(draft, actionId)) return;
   draft.intents.push({ actionId, fingerprint: actionId, state: 'delivered' });
   const { heard, shown, preview } = describe(chat, ending);
-  const text = `${heard} Read it with chat_read, then continue it with chat_message or stop it with chat_stop.`;
+  const next =
+    ending === 'held' ? 'Once it may go on, read it with chat_read,' : 'Read it with chat_read,';
+  const text = `${heard} ${next} then continue it with chat_message or stop it with chat_stop.`;
   tell(draft, item, { key: `stopped:${chat}`, text, shown, preview, chat }, now);
 }
 
@@ -59,6 +64,12 @@ function describe(chat: string, ending: ChildEnding) {
       heard: `Child ${chat} had not reported since its last brief, message or fix when DROIDEX stopped, so its turn may have ended early.`,
       shown: 'DROIDEX stopped while it worked.',
       preview: 'A child was interrupted when DROIDEX stopped.',
+    };
+  if (ending === 'held')
+    return {
+      heard: `The turn of child ${chat} was cut short, because the user paused this or changed what you may use.`,
+      shown: 'Its turn was cut short.',
+      preview: 'A child was cut short.',
     };
   const { reply, error } = ending;
   if (error)

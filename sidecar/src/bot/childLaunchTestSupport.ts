@@ -15,6 +15,24 @@ const refuse = () => Promise.reject(new Error('This test reads no pull request.'
 export const noPrs = { readPr: refuse, followPr: refuse, isProtected: refuse };
 
 /** Bot with one granted repository, one commitment and Codex to start its children on. */
+/** Codex on an account that has no plan limits. */
+export const codexWithoutLimits: HarnessLimitRow = {
+  harness: 'codex',
+  profile: null,
+  label: 'Codex',
+  signed_in: true,
+  usage: 'unknown',
+  state: 'unknown',
+  windows: [],
+  unavailable: 'no_plan_limits',
+  five_hour_used_pct: null,
+  five_hour_resets_at: null,
+  weekly_used_pct: null,
+  weekly_resets_at: null,
+  extra: null,
+  note: null,
+};
+
 export async function fixture(t: TestContext) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'droidex-bot-child-')));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -28,22 +46,7 @@ export async function fixture(t: TestContext) {
     '--allow-empty',
     '-mbase',
   ]);
-  const quota: HarnessLimitRow = {
-    harness: 'codex',
-    profile: null,
-    label: 'Codex',
-    signed_in: true,
-    usage: 'unknown',
-    state: 'unknown',
-    windows: [],
-    unavailable: 'no_plan_limits',
-    five_hour_used_pct: null,
-    five_hour_resets_at: null,
-    weekly_used_pct: null,
-    weekly_resets_at: null,
-    extra: null,
-    note: null,
-  };
+  const quota = { ...codexWithoutLimits };
   const rows = [quota];
   let readQuota: (
     provider?: HarnessLimitRow['harness'],

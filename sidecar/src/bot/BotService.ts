@@ -253,8 +253,12 @@ export function checkAdmission(
   const bounding = sample.requiresExtraUsage ? (sample.extraUsageWindows ?? []) : sample.windows;
   const used = Math.max(...bounding.map(({ usedPercent }) => usedPercent));
   if (used >= policy.quotaShare) return 'at-line';
-  const unread = admittedAt?.filter((at) => at >= sample.observedAt).length ?? 0;
-  return used + unread * UNREAD_TURN_PERCENT >= policy.quotaShare ? 'stale' : 'admitted';
+  const unread = turnsSince(sample.observedAt, admittedAt).length * UNREAD_TURN_PERCENT;
+  return used + unread >= policy.quotaShare ? 'stale' : 'admitted';
+}
+
+function turnsSince(time: number, admittedAt: readonly number[] = []): number[] {
+  return admittedAt.filter((at) => at >= time);
 }
 
 function consumeAdmission(
@@ -265,7 +269,7 @@ function consumeAdmission(
   if (draft.paused) return 'paused';
   const now = Date.now();
   const { admittedAt } = draft.admission;
-  const recent = admittedAt[login]?.filter((at) => at > now - SAMPLE_MAX_AGE_MS) ?? [];
+  const recent = turnsSince(now - SAMPLE_MAX_AGE_MS, admittedAt[login]);
   const outcome = checkAdmission(draft.delegation, reading, recent, now);
   if (outcome === 'admitted' && reading.kind === 'metered') admittedAt[login] = [...recent, now];
   return outcome;

@@ -102,8 +102,8 @@ async function runningChild(t: TestContext, start: Partial<ChildStartInput>) {
         { service, host, children: f.launcher(), requireCurrent },
         { chat, expectedRevision, ...fields },
       ),
-    message: (bot: BotService = service) =>
-      messageChild({ service: bot, host, requireCurrent }, 'turn-1', { chat, text: 'Go on.' }),
+    message: (bot: BotService = service, now = false) =>
+      messageChild({ service: bot, host, requireCurrent }, 'turn-1', { chat, text: 'Go on.', now }),
     delegate: async (change: Partial<typeof delegation>) => {
       const { revision: expected, ...current } = service.readRecord().delegation;
       await service.updateDelegation(expected, { ...current, ...change });
@@ -213,4 +213,21 @@ test('a model its login does not offer, a pool over the quota line, or one the h
   });
   assert.equal(refused.pendingSettings, undefined);
   assert.equal(f.child().settings.modelId, 'glm');
+});
+
+test('a message its account has no room for is not sent, and leaves the running turn alone', async (t) => {
+  const f = await runningChild(t, writer);
+  const resetsAt = new Date(Date.now() + 3_600_000).toISOString();
+  const windows = [{ pool: null, window: 'five_hour' as const, used_pct: 95, resets_at: resetsAt }];
+  const full = { ...f.quota, unavailable: undefined, observedAt: Date.now(), windows };
+  f.setQuotaReader(() => [full]);
+  const interrupt = t.mock.method(f.host, 'interrupt');
+  const refused = await f.message();
+  assert.equal(refused.state, 'not-delivered');
+  assert.match(refused.next ?? '', /has room again .+ Nothing was sent/);
+
+  f.host.deliver = () => Promise.resolve({ status: 'busy', retryOn: 'target' });
+  assert.equal((await f.message(f.service, true)).state, 'not-delivered');
+  assert.equal(interrupt.mock.callCount(), 0);
+  assert.deepEqual(f.sent, []);
 });

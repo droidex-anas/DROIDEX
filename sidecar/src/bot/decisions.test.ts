@@ -12,7 +12,9 @@ import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
 import { BotStore, type BotChildLaunch, type BotIntent } from './botStore.js';
 import { homeToolHandlers } from './botTools.js';
-import { awaitedDelivery, messageChild } from './childMessages.js';
+import { awaitedDelivery } from './childDeliveries.js';
+import { codexWithoutLimits } from './childLaunchTestSupport.js';
+import { messageChild } from './childMessages.js';
 import { childToolHandlers } from './childTools.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
 
@@ -44,6 +46,7 @@ const unchanged = {
   summary: () => undefined,
   updateSettings: () => Promise.resolve(true),
   setAutonomy: () => Promise.resolve(true),
+  loginStatus: () => Promise.resolve(undefined),
 };
 
 /** A Bot with one commitment and one running writer child, as a launch leaves it. */
@@ -67,11 +70,13 @@ async function seeded(t: TestContext, extra: (intents: BotIntent[]) => void = ()
   });
   const record = service.readRecord();
   record.delegation.workspaces = ['/repo'];
+  record.delegation.unmetered = true;
   record.delegation.logins = [{ login: { provider: 'codex' }, enabled: true }];
   record.intents.push({ actionId: 'launch', fingerprint: 'f', state: 'delivered', child });
   extra(record.intents);
   await new BotStore(directory).save(record);
-  return { directory, service: await BotService.open(directory, () => undefined) };
+  const limits = { read: () => Promise.resolve({ harnesses: [codexWithoutLimits] }) };
+  return { directory, service: await BotService.open(directory, () => undefined, limits) };
 }
 
 const shell = (requestId: string, command: string, cwd = child.workspace.cwd) =>

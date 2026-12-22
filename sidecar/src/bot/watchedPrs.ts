@@ -28,7 +28,8 @@ import {
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
 import { checkChildWorkspace } from './childLaunch.js';
-import { deliver, handoversOf, receiptState, requireBinding } from './childMessages.js';
+import { handoversOf } from './childDeliveries.js';
+import { deliver, receiptState, refuseTurn, requireBinding } from './childMessages.js';
 import type { ChildSettingsHost } from './childSettings.js';
 import {
   activePrWatch,
@@ -71,7 +72,8 @@ export class WatchedPrs {
 
   constructor(
     private readonly service: BotService,
-    private readonly host: ChildSettingsHost & Pick<BotHomeHost, 'deliver' | 'reconcile'>,
+    private readonly host: ChildSettingsHost &
+      Pick<BotHomeHost, 'deliver' | 'reconcile' | 'loginStatus'>,
     private readonly polls: Pick<PrWatchService, 'observe' | 'check'>,
     private readonly run: GhRunner,
     private readonly readRepo: ReadWorktreeRepo,
@@ -230,10 +232,10 @@ export class WatchedPrs {
       return;
     }
     if (!mayGo()) return;
-    const admission = await this.service.admit(child.settings.login);
+    const refusal = await refuseTurn(this.service, this.host, chat);
     if (!mayGo()) return;
-    if (admission !== 'admitted') {
-      const text = `${subject} needs a fix (${newsLine(due)}), but the login of ${chat} has no room for it now. It goes to ${chat} once there is. To go on sooner, stop ${chat} and start the work on another login.`;
+    if (refusal !== undefined) {
+      const text = `${subject} needs a fix (${newsLine(due)}), but the account of ${chat} has no room for it now: ${refusal} It goes to ${chat} once there is. To go on sooner, stop ${chat} and start the work on another account.`;
       await this.notice(id, { kind: 'held', text });
       return;
     }

@@ -44,11 +44,15 @@ export function requireChildScope(bot: Readonly<BotRecord>, child: BotChildLaunc
     throw new Error('This child no longer has an active assignment and workspace grant.');
 }
 
-export function requireChildDispatch(bot: Readonly<BotRecord>, child: BotChildLaunch): void {
+/** Whether a child may take or go on with a turn: neither Bot nor its commitment is paused or over. */
+export function mayWork(bot: Readonly<BotRecord>, child: BotChildLaunch): boolean {
   const commitment = bot.commitments.find((item) => item.commitmentId === child.commitmentId);
-  if (
-    bot.paused ||
-    !['ready', 'running', 'needs-user'].some((status) => status === commitment?.status)
-  )
-    throw new Error('Resume the commitment before dispatching this child.');
+  return (
+    !bot.paused &&
+    ['ready', 'running', 'needs-user'].some((status) => status === commitment?.status)
+  );
+}
+
+export function requireChildDispatch(bot: Readonly<BotRecord>, child: BotChildLaunch): void {
+  if (!mayWork(bot, child)) throw new Error('Resume the commitment before dispatching this child.');
 }

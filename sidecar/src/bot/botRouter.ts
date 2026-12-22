@@ -20,7 +20,6 @@ import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import { harnessNames } from '../providers/providerKind.js';
 import {
   DROID_CORE_POOL,
-  SAMPLE_MAX_AGE_MS,
   admissionSampleFromLimitRow,
   checkAdmission,
   loginKey,
@@ -31,6 +30,7 @@ import {
 } from './BotService.js';
 import type { BotRecord } from './botStore.js';
 import { childRole } from './childScope.js';
+import { localTime } from './reminders.js';
 
 const MAX_CANDIDATES = 5;
 
@@ -1558,6 +1558,11 @@ export async function admitRouteCandidate(
     return checkCandidatePolicy(kind, candidate, service.readRecord()) ?? { admitted: true };
   }
   return explainAdmissionRefusal(service, candidate, outcome);
+}
+
+/** A refused account as Home reads it, with when it has room again. */
+export function refusalText({ reason, resetsAt }: { reason: string; resetsAt?: number }): string {
+  return resetsAt === undefined ? reason : `${reason} It has room again ${localTime(resetsAt)}.`;
 }
 
 export async function explainAdmissionRefusal(

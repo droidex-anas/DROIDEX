@@ -26,6 +26,7 @@ import {
   admitRouteCandidate,
   checkCandidatePolicy,
   explainAdmissionRefusal,
+  refusalText,
   labelForLogin,
   routeWork,
   sameLogin,
@@ -461,11 +462,11 @@ export class BotChildLauncher {
       if (typeof reservation !== 'string') return reservation;
       requireCurrent();
       const admission = await explainAdmissionRefusal(this.service, candidate, reservation);
-      refused.push(`${candidate.label}: ${admission.reason}`);
+      refused.push(`${candidate.label}: ${refusalText(admission)}`);
     }
     const skipped = ranked.skipped
       .filter(({ blockReason }) => blockReason !== 'not-pinned')
-      .map(({ label, reason }) => `${label}: ${reason}`);
+      .map((login) => `${login.label}: ${refusalText(login)}`);
     const reasons = [...refused, ...skipped].join(' ');
     throw new Error(`No child route is available. ${reasons || 'No eligible harness is ready.'}`);
   }
