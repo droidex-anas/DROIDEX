@@ -7,12 +7,13 @@ import {
   BOT_DEPTHS,
   BOT_INSTRUCTIONS_LIMIT,
   BOT_RECEIPT_STATES,
-  type BotActivityRow,
+  BOT_TIMELINE_KINDS,
   type BotDecisionView,
 } from '@droidex/protocol';
 import {
   botActivityRowSchema,
   botDecisionViewSchema,
+  botFileRefSchema,
   botHomeSettingsSchema,
   botLoginSchema,
   botSnapshotSchema,
@@ -90,6 +91,8 @@ const commitmentSchema = botActivityRowSchema
       }),
     ),
     finish: finishReceiptSchema.optional(),
+    /** The user message `sourceMessageId` names, kept because Home's own queue moves on. */
+    source: z.object({ text: z.string(), at: counter }).strict().optional(),
   })
   .strict();
 
@@ -98,46 +101,6 @@ export type BotCommitment = z.infer<typeof commitmentSchema>;
 /** Whether Bot still owes the user this outcome. */
 export function isOpenCommitment({ status }: Pick<BotCommitment, 'status'>): boolean {
   return status !== 'verified' && status !== 'failed' && status !== 'cancelled';
-}
-
-export function activityRow(commitment: BotCommitment): BotActivityRow {
-  const {
-    status,
-    commitmentId,
-    revision,
-    title,
-    sourceMessageId,
-    preview,
-    criteria,
-    blocker,
-    changedAt,
-    outputs,
-  } = commitment;
-  const actions: BotActivityRow['actions'] = [];
-  if (status !== 'verified' && status !== 'failed' && status !== 'cancelled') {
-    actions.push(
-      { command: 'bot.commitment.cancel', commitmentId, revision },
-      {
-        command: status === 'paused' ? 'bot.commitment.resume' : 'bot.commitment.pause',
-        commitmentId,
-        revision,
-      },
-      { command: 'bot.commitment.steer', commitmentId, revision },
-    );
-  }
-  return {
-    status,
-    commitmentId,
-    revision,
-    title,
-    sourceMessageId,
-    preview,
-    criteria: botActivityRowSchema.shape.criteria.parse(criteria),
-    blocker,
-    changedAt,
-    outputs,
-    actions,
-  };
 }
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -337,6 +300,33 @@ const homeDeliverySchema = z
 
 export type BotHomeDelivery = z.infer<typeof homeDeliverySchema>;
 
+/** What happened on a commitment and no other part of the record keeps. views.ts adds the rest. */
+const timelineEventSchema = z
+  .object({
+    commitmentId: z.string().regex(BOT_COMMITMENT_ID),
+    at: counter,
+    kind: z.enum(BOT_TIMELINE_KINDS),
+    text: z.string(),
+    chat: z.string().min(1).optional(),
+  })
+  .strict();
+
+export type BotTimelineEvent = z.infer<typeof timelineEventSchema>;
+
+/** One output as its child handed it over. A workspace file may change later; its hash tells. */
+const outputSchema = z
+  .object({
+    ref: botFileRefSchema,
+    commitmentId: z.string().regex(BOT_COMMITMENT_ID),
+    chat: z.string().min(1),
+    title: z.string(),
+    createdAt: counter,
+    sha256: z.string().optional(),
+  })
+  .strict();
+
+export type BotOutput = z.infer<typeof outputSchema>;
+
 const queuedMessageSchema = botSnapshotSchema.shape.home.shape.queued.element;
 
 const recordSchema = botSnapshotSchema
@@ -352,9 +342,11 @@ const recordSchema = botSnapshotSchema
     commitments: z.array(commitmentSchema),
     decisions: z.array(decisionSchema),
     intents: z.array(intentSchema),
-    // Stores written before grants or watches existed load with none.
+    // Stores written before one of these four existed load with none.
     grants: z.array(grantSchema).default([]),
     watches: z.array(watchSchema).default([]),
+    timeline: z.array(timelineEventSchema).default([]),
+    outputs: z.array(outputSchema).default([]),
     admission: z.object({ lastAdmittedAt: z.record(counter) }).strict(),
     segments: z.array(segmentSchema),
     /** A replacement segment, until its first delivered turn has given it the checkpoint. */
@@ -412,6 +404,8 @@ export function newBotRecord(): BotRecord {
     intents: [],
     grants: [],
     watches: [],
+    timeline: [],
+    outputs: [],
     admission: { lastAdmittedAt: {} },
     segments: [],
     heard: [],

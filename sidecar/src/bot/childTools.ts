@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 import type { ArtifactKind } from '@droidex/protocol';
 import type { BotArtifactDestination, LibraryService } from '../library/LibraryService.js';
 import { objectValue } from '../values.js';
@@ -7,7 +7,10 @@ import type { BotToolHandler } from './botMcpServer.js';
 import type { BotService } from './BotService.js';
 import type { BotChildLaunch, BotInboxItem, BotIntent, BotRecord } from './botStore.js';
 import { askQuestionId, lastDelivery } from './childMessages.js';
+import { recordOutput } from './commitments.js';
 import { captureArtifactOrigin, type EvidenceSources } from './evidence.js';
+import { showEvent } from './timeline.js';
+import { readWorkspaceFile } from './views.js';
 
 interface ChildToolContext {
   service: BotService;
@@ -26,6 +29,14 @@ interface ReportInput {
   head?: string;
   artifacts?: string[];
 }
+
+/** The row's own words for a report, whose text is the model's and stays in the timeline. */
+const REPORT_PREVIEW: Record<ReportInput['status'], string> = {
+  working: 'progress',
+  done: 'its work done',
+  blocked: 'that it is blocked',
+  'needs-input': 'that it needs input',
+};
 
 interface AskInput {
   question: string;
@@ -61,6 +72,7 @@ function scopeEffect(child: BotChildLaunch, name: string, payload: readonly unkn
 
 export function childToolHandlers(context: ChildToolContext): Record<string, BotToolHandler> {
   const { child, service } = context;
+  const { appSessionId: chat, commitmentId } = child;
   const checked =
     (
       handler: (input: Record<string, unknown>, requireCurrent: () => void) => Promise<object>,
@@ -95,7 +107,13 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         artifacts,
         answering?.actionId,
       ]);
+      const files = (artifacts ?? []).flatMap((artifact) => worktreeFile(child, artifact));
       const reportId = await queue(context, text, key, requireCurrent, {
+        record: (draft, at) => {
+          const event = { commitmentId, at, chat, kind: 'report' as const, text: summary };
+          showEvent(draft, event, `A child reported ${REPORT_PREVIEW[status]}.`);
+          for (const file of files) recordWorkspaceOutput(draft, child, file, at);
+        },
         ...(status === 'working' && { key: `progress:${child.appSessionId}` }),
         ...(answering && { destination: { answers: answering.actionId } }),
       });
@@ -106,7 +124,12 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
       const key = scopeEffect(child, 'ask', [question, options]);
       const questionId = askQuestionId(key.actionId);
       const text = `Child ${child.appSessionId} asked (${questionId}): ${question}${options ? ` Options: ${options.join(' / ')}.` : ''}`;
-      await queue(context, text, key, requireCurrent);
+      await queue(context, text, key, requireCurrent, {
+        record: (draft, at) => {
+          const event = { commitmentId, at, chat, kind: 'question' as const, text: question };
+          showEvent(draft, event, 'A child asked Bot a question.');
+        },
+      });
       return { questionId, state: 'queued' };
     }),
     request_gate: checked(async (input, requireCurrent) => {
@@ -172,7 +195,15 @@ async function queue(
   text: string,
   effectKey: ReturnType<typeof scopeEffect>,
   requireCurrent: () => void,
-  { key, destination }: { key?: string; destination?: BotIntent['destination'] } = {},
+  {
+    key,
+    destination,
+    record,
+  }: {
+    key?: string;
+    destination?: BotIntent['destination'];
+    record?: (draft: BotRecord, at: number) => void;
+  } = {},
 ): Promise<string> {
   const id = await service.queueInboxItem(
     {
@@ -182,10 +213,40 @@ async function queue(
       ...(key && { key }),
     },
     Date.now() + 500,
-    { key: effectKey, requireCurrent, destination },
+    { key: effectKey, requireCurrent, destination, record },
   );
   wake();
   return id;
+}
+
+type WorkspaceFile = ReturnType<typeof readWorkspaceFile>;
+
+/** A reported artifact that is a file in the child's worktree. Anything else stays a claim in the report. */
+function worktreeFile({ workspace: { cwd } }: BotChildLaunch, artifact: string): WorkspaceFile[] {
+  try {
+    return [readWorkspaceFile(resolve(cwd, artifact), cwd)];
+  } catch {
+    return [];
+  }
+}
+
+function recordWorkspaceOutput(
+  draft: BotRecord,
+  { appSessionId: chat, commitmentId, workspace }: BotChildLaunch,
+  { path, sha256 }: WorkspaceFile,
+  createdAt: number,
+): void {
+  const recorded = draft.outputs.some(
+    (output) =>
+      output.commitmentId === commitmentId &&
+      output.ref.kind === 'workspace' &&
+      output.ref.path === path &&
+      output.sha256 === sha256,
+  );
+  if (recorded) return;
+  const ref = { kind: 'workspace' as const, outputId: `o_${randomUUID()}`, path };
+  const title = relative(workspace.cwd, path);
+  recordOutput(draft, { ref, commitmentId, chat, title, createdAt, sha256 });
 }
 
 function libraryFor({ library }: ChildToolContext) {
@@ -267,10 +328,12 @@ async function saveArtifact(
     destination: BotArtifactDestination,
     version: number,
   ) => {
-    if (!readVersion(library, destination.artifactId, version).objectPath)
-      throw new Error('Library could not verify the saved output.');
+    const saved = readVersion(library, destination.artifactId, version);
+    if (!saved.objectPath) throw new Error('Library could not verify the saved output.');
     const ref = { kind: 'library' as const, artifactId: destination.artifactId, version };
-    await service.recordChildArtifact(intent, child.commitmentId, ref, requireCurrent);
+    const { appSessionId: chat, commitmentId } = child;
+    const output = { ref, commitmentId, chat, title: saved.artifact.title };
+    await service.recordChildArtifact(intent, output, requireCurrent);
     return ref;
   };
   // Settle a Library write that survived an interrupted Bot receipt before making another write.

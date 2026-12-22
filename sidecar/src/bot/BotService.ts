@@ -5,7 +5,7 @@ import {
   type BotCommand,
   type BotDecisionChoice,
   type BotEvent,
-  type BotFileRef,
+  type BotFileRow,
   type BotHomeSettings,
   type BotLogin,
   type BotServerEvent,
@@ -15,6 +15,16 @@ import { botServerEventTable } from '@droidex/protocol/wire';
 import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import type { HarnessLimitRow, HarnessLimits } from '../providers/harnessLimits.js';
 import { objectValue } from '../values.js';
+import {
+  cancelCommitment,
+  endCommitmentWatches,
+  pauseCommitment,
+  queueForHome,
+  recordOutput,
+  resumeCommitment,
+  stopChild,
+  tellHome,
+} from './commitments.js';
 import {
   answerReachesHome,
   awaitsUser,
@@ -28,11 +38,12 @@ import {
   type CallbackOutcome,
 } from './decisions.js';
 import { recentMessages } from './homeCheckpoint.js';
+import { addEvent, recordStatusChanges, showEvent } from './timeline.js';
+import { activityDetail, activityRow, activityRows } from './views.js';
 import type { BotPrSignal } from '../pullRequests/PrAutoFixService.js';
 import type { ArtifactOrigin } from './evidenceSchema.js';
 import {
   activeChild,
-  activityRow,
   BotStore,
   decisionView,
   homeChanging,
@@ -46,9 +57,11 @@ import {
   type BotHomeSegment,
   type BotInboxItem,
   type BotIntent,
+  type BotOutput,
   type BotPendingPrDelivery,
   type BotPrWatchPollerStateRecord,
   type BotRecord,
+  type BotTimelineEvent,
   type BotWatch,
 } from './botStore.js';
 
@@ -61,7 +74,10 @@ export type BotAdmissionOutcome = ReturnType<typeof checkAdmission> | 'paused';
 
 type BotBatch = Extract<BotServerEvent, { type: 'bot.batch' }>;
 type ProfileChanges = Extract<BotCommand, { type: 'bot.profile.update' }>['changes'];
-type DelegationUpdate = Extract<BotCommand, { type: 'bot.delegation.update' }>['delegation'];
+export type BotDelegationUpdate = Extract<
+  BotCommand,
+  { type: 'bot.delegation.update' }
+>['delegation'];
 type RulesUpdate = Extract<BotCommand, { type: 'bot.rules.update' }>['rules'];
 type DecisionSettlement = NonNullable<BotDecision['settlement']>;
 type EffectKey = Pick<BotIntent, 'actionId' | 'fingerprint'>;
@@ -70,13 +86,14 @@ export type BotHomeSettingsCommand = Pick<
   Extract<BotCommand, { type: 'bot.home.updateSettings' }>,
   'requestId' | 'expectedGeneration' | 'expectedRevision' | 'changes' | 'interrupt'
 >;
-type SnapshotOptions = Pick<BotSnapshot, 'quota' | 'customize'>;
+/** What a snapshot shows of the harnesses' own state, which the record never holds. */
+export type BotHarnessView = Pick<BotSnapshot, 'quota' | 'customize'>;
 
 export class BotMutationError extends Error {
   constructor(
     readonly code: 'stale' | 'not-found' | 'refused' | 'invalid',
     message: string,
-    readonly current?: { revision: number; generation?: number; text?: string },
+    readonly current?: { revision?: number; epoch?: number; generation?: number; text?: string },
   ) {
     super(message);
   }
@@ -318,19 +335,33 @@ function snapshotFields(bot: BotRecord) {
   };
 }
 
-function commitEvents(before: BotRecord | undefined, after: BotRecord): BotEvent[] {
+function commitEvents(
+  before: BotRecord | undefined,
+  after: BotRecord,
+  projectFiles: (bot: BotRecord) => BotFileRow[],
+  harnesses: BotHarnessView | undefined,
+): BotEvent[] {
   const previous = new Map(before && Object.entries(snapshotFields(before)));
-  const changes = Object.fromEntries(
-    Object.entries(snapshotFields(after)).filter(
-      ([key, value]) => !isDeepStrictEqual(previous.get(key), value),
+  const changes = {
+    ...Object.fromEntries(
+      Object.entries(snapshotFields(after)).filter(
+        ([key, value]) => !isDeepStrictEqual(previous.get(key), value),
+      ),
     ),
-  );
+    ...harnesses,
+  };
   const events: BotEvent[] = [];
   if (Object.keys(changes).length > 0) events.push({ kind: 'changed', changes });
   const previousCommitments = new Map(before?.commitments.map((item) => [item.commitmentId, item]));
   for (const item of after.commitments) {
-    if (!isDeepStrictEqual(previousCommitments.get(item.commitmentId), item)) {
-      events.push({ kind: 'activityChanged', row: activityRow(item) });
+    const earlier = previousCommitments.get(item.commitmentId);
+    // A child, watch or decision can change what a commitment shows without touching it.
+    if (
+      !before ||
+      !earlier ||
+      !isDeepStrictEqual(activityDetail(before, earlier), activityDetail(after, item))
+    ) {
+      events.push({ kind: 'activityChanged', row: activityRow(after, item) });
     }
   }
   const previousDecisions = new Map(before?.decisions.map((decision) => [decision.id, decision]));
@@ -339,8 +370,21 @@ function commitEvents(before: BotRecord | undefined, after: BotRecord): BotEvent
       events.push({ kind: 'decisionChanged', decision: decisionView(decision) });
     }
   }
+  if (
+    before &&
+    (!isDeepStrictEqual(before.outputs, after.outputs) ||
+      !isDeepStrictEqual(before.delegation.workspaces, after.delegation.workspaces))
+  ) {
+    events.push({ kind: 'filesChanged', rows: projectFiles(after) });
+  }
   // Internal commits still advance the cursor even when no snapshot fields change.
   return events.length ? events : [{ kind: 'changed', changes: {} }];
+}
+
+function findCommitment(bot: BotRecord, id: string): BotCommitment {
+  const item = bot.commitments.find(({ commitmentId }) => commitmentId === id);
+  if (!item) throw new BotMutationError('not-found', 'That Bot commitment does not exist.');
+  return item;
 }
 
 function findDecision(bot: BotRecord, id: string): BotDecision {
@@ -391,6 +435,14 @@ function settlementState(
   return choice.kind === 'later' ? 'deferred' : 'settling';
 }
 
+/** Stores the user's message for Home. The user is present, so nothing held waits for it. */
+function queueUserMessage(draft: BotRecord, text: string, at: number): string {
+  const messageId = randomUUID();
+  draft.home.queued.push({ messageId, text, at });
+  delete draft.retryAt;
+  return messageId;
+}
+
 /** Makes `segment` Home. Until a turn reaches it, it holds none of the conversation. */
 function activateHomeSegment(draft: BotRecord, segment: BotHomeSegment): void {
   const { home } = draft;
@@ -410,9 +462,16 @@ function renewActiveSegment(draft: BotRecord, segment: BotHomeSegment): void {
   activateHomeSegment(draft, segment);
 }
 
+interface CommitOptions {
+  requireSaved?: () => void;
+  harnesses?: BotHarnessView;
+}
+
 /** Owns the committed record. Mutation callbacks run synchronously on an isolated draft. */
 export class BotService {
   private tail = Promise.resolve();
+  /** The Files rows of a record. BotRuntime, which holds the Library, provides them. */
+  projectFiles: (bot: Readonly<BotRecord>) => BotFileRow[] = () => [];
   private readonly pendingQuotaReads = new Map<string, Promise<HarnessLimitRow | undefined>>();
 
   private constructor(
@@ -434,10 +493,8 @@ export class BotService {
     return service;
   }
 
-  snapshot(options: SnapshotOptions = { customize: [], quota: [] }): BotSnapshot {
+  snapshot(options: BotHarnessView = { customize: [], quota: [] }): BotSnapshot {
     const bot = this.bot;
-    const activity = bot.commitments.map(activityRow);
-    activity.sort((left, right) => right.changedAt - left.changedAt);
     return structuredClone({
       ...snapshotFields(bot),
       ...options,
@@ -446,7 +503,7 @@ export class BotService {
       decisions: bot.decisions
         .filter((decision) => awaitsUser(decision, bot.policyRevision))
         .map(decisionView),
-      activity,
+      activity: activityRows(bot),
     });
   }
 
@@ -460,16 +517,21 @@ export class BotService {
     return read(this.bot);
   }
 
-  /** `requireSaved` rechecks, once the draft is on disk, what may have changed while it was written. */
+  /**
+   * `requireSaved` rechecks, once the draft is on disk, what may have changed
+   * while it was written. `harnesses` goes out with the commit it belongs to.
+   */
   private mutate<T>(
     apply: (draft: BotRecord) => T,
-    requireSaved?: () => void,
+    { requireSaved, harnesses }: CommitOptions = {},
   ): Promise<{ value: T; seq: number }> {
     const operation = this.tail.then(async () => {
       const before = this.bot;
       const draft = structuredClone(before);
       const value = apply(draft);
-      if (!isDeepStrictEqual(before, draft)) await this.commit(before, draft, requireSaved);
+      recordStatusChanges(before, draft, Date.now());
+      if (!isDeepStrictEqual(before, draft))
+        await this.commit(before, draft, { requireSaved, harnesses });
       return { value: structuredClone(value), seq: this.bot.seq };
     });
     this.tail = operation.then(
@@ -482,14 +544,14 @@ export class BotService {
   private async commit(
     before: BotRecord | undefined,
     draft: BotRecord,
-    requireSaved?: () => void,
+    { requireSaved, harnesses }: CommitOptions = {},
   ): Promise<void> {
     draft.seq += 1;
     const batch = botServerEventTable['bot.batch'].parse({
       type: 'bot.batch',
       botId: draft.botId,
       seq: draft.seq,
-      events: commitEvents(before, draft),
+      events: commitEvents(before, draft, this.projectFiles, harnesses),
     });
     const saved = await this.store.save(draft);
     try {
@@ -538,13 +600,23 @@ export class BotService {
     return seq;
   }
 
-  async updateDelegation(expectedRevision: number, delegation: DelegationUpdate): Promise<number> {
+  /** `harnesses` is Customize as this delegation leaves it. */
+  async updateDelegation(
+    expectedRevision: number,
+    delegation: BotDelegationUpdate,
+    harnesses?: BotHarnessView,
+  ): Promise<number> {
     const input = structuredClone(delegation);
-    const { seq } = await this.mutate((draft) => {
-      checkRevision(expectedRevision, { revision: draft.delegation.revision });
-      draft.delegation = { ...input, revision: expectedRevision + 1 };
-      advancePolicyRevision(draft);
-    });
+    const { seq } = await this.mutate(
+      (draft) => {
+        checkRevision(expectedRevision, { revision: draft.delegation.revision });
+        draft.delegation = { ...input, revision: expectedRevision + 1 };
+        // A quota hold was about the old line and grants.
+        delete draft.inboxAt;
+        advancePolicyRevision(draft);
+      },
+      { harnesses },
+    );
     return seq;
   }
 
@@ -589,21 +661,9 @@ export class BotService {
         }
         commitments.push(saved);
       }
-      if (['verified', 'failed', 'cancelled'].includes(saved.status))
-        this.endCommitmentWatches(draft, saved.commitmentId);
+      if (!isOpenCommitment(saved)) endCommitmentWatches(draft, saved.commitmentId);
     });
     return seq;
-  }
-
-  private endCommitmentWatches(draft: BotRecord, commitmentId: string): void {
-    for (const watch of draft.watches) {
-      if (watch.commitmentId !== commitmentId || watch.state !== 'active') continue;
-      watch.state = 'ended';
-      if (watch.kind === 'pr') {
-        watch.endedReason = 'commitment-settled';
-        if (watch.pendingDelivery?.state !== 'queued') delete watch.pendingDelivery;
-      }
-    }
   }
 
   async applyFinish<T>(
@@ -612,11 +672,10 @@ export class BotService {
     apply: (draft: BotRecord, item: BotCommitment) => T,
   ): Promise<T> {
     const { value } = await this.mutate((draft) => {
-      const item = draft.commitments.find(({ commitmentId }) => commitmentId === id);
-      if (!item) throw new BotMutationError('not-found', 'That Bot commitment does not exist.');
+      const item = findCommitment(draft, id);
       if (item.status !== 'verified') checkRevision(revision, item);
       const result = apply(draft, item);
-      if (item.status === 'verified') this.endCommitmentWatches(draft, id);
+      if (item.status === 'verified') endCommitmentWatches(draft, id);
       return result;
     });
     return value;
@@ -719,31 +778,7 @@ export class BotService {
       if (!intent?.child) {
         throw new BotMutationError('not-found', 'Choose an owned child from chat_list.');
       }
-      if (isActiveChildIntent(intent)) {
-        // The epoch moves first: every approval and grant of this binding ends with it.
-        intent.state = 'cancelled';
-        intent.child.epoch += 1;
-        const now = Date.now();
-        for (const decision of draft.decisions) {
-          if (
-            decision.subject.kind !== 'user-choice' &&
-            decision.subject.chat === appSessionId &&
-            ['open', 'deferred', 'stale'].includes(decision.state)
-          ) {
-            decision.state = 'expired';
-            decision.revision += 1;
-          }
-        }
-        expireGrants(draft, now, appSessionId);
-        for (const watch of draft.watches) {
-          if (watch.kind === 'pr' && watch.chat === appSessionId && watch.state === 'active') {
-            watch.state = 'ended';
-            watch.endedReason = 'child-stopped';
-            delete watch.pendingDelivery;
-          }
-        }
-        refreshBlockers(draft, now);
-      }
+      stopChild(draft, intent, Date.now());
       return {
         chat: appSessionId,
         delivery: intent.state,
@@ -753,11 +788,94 @@ export class BotService {
     return value;
   }
 
+  /** The user's own stop. Home is told not to undo it. */
+  async stopChildByUser(chat: string, epoch: number): Promise<number> {
+    const { seq } = await this.mutate((draft) => {
+      const intent = draft.intents.find(({ child }) => child?.appSessionId === chat);
+      if (!intent?.child) throw new BotMutationError('not-found', 'That Bot child does not exist.');
+      if (intent.child.epoch !== epoch) {
+        throw new BotMutationError('stale', 'That child has changed. Read it and retry.', {
+          epoch: intent.child.epoch,
+        });
+      }
+      if (!isActiveChildIntent(intent))
+        throw new BotMutationError('refused', 'That child is not running.');
+      const now = Date.now();
+      const { commitmentId, title } = intent.child;
+      stopChild(draft, intent, now);
+      const text = `The user stopped child ${chat} (${title}). Do not start a replacement unless they ask for one.`;
+      tellHome(draft, chat, text, now, commitmentId);
+    });
+    return seq;
+  }
+
+  pauseCommitment(id: string, revision: number): Promise<number> {
+    return this.controlCommitment(id, revision, (draft, item, now) => {
+      if (item.status === 'paused')
+        throw new BotMutationError('refused', 'That commitment is already paused.');
+      pauseCommitment(draft, item, now);
+    }).then(({ seq }) => seq);
+  }
+
+  resumeCommitment(id: string, revision: number): Promise<number> {
+    return this.controlCommitment(id, revision, (draft, item, now) => {
+      if (item.status !== 'paused')
+        throw new BotMutationError('refused', 'That commitment is not paused.');
+      resumeCommitment(draft, item, now);
+    }).then(({ seq }) => seq);
+  }
+
+  /** Returns the chats whose bindings ended, for the caller to close. */
+  cancelCommitment(id: string, revision: number): Promise<{ value: string[]; seq: number }> {
+    return this.controlCommitment(id, revision, cancelCommitment);
+  }
+
+  /** The user's words about one commitment, which reach Home as a message of theirs. */
+  steerCommitment(id: string, revision: number, text: string): Promise<number> {
+    return this.controlCommitment(id, revision, (draft, item, at) => {
+      queueUserMessage(draft, `About "${item.title}" (${id}): ${text}`, at);
+      showEvent(draft, { commitmentId: id, at, kind: 'message', text }, 'You sent a message.');
+    }).then(({ seq }) => seq);
+  }
+
+  private controlCommitment<T>(
+    id: string,
+    revision: number,
+    apply: (draft: BotRecord, item: BotCommitment, now: number) => T,
+  ): Promise<{ value: T; seq: number }> {
+    return this.mutate((draft) => {
+      const item = findCommitment(draft, id);
+      checkRevision(revision, { revision: item.revision });
+      if (!isOpenCommitment(item))
+        throw new BotMutationError('refused', `That commitment is already ${item.status}.`);
+      return apply(draft, item, Date.now());
+    });
+  }
+
+  /** Pauses or resumes all of Bot's own work. The user's messages still reach Home. */
+  async setPaused(paused: boolean): Promise<number> {
+    const { seq } = await this.mutate((draft) => {
+      if (draft.paused === paused) return;
+      const now = Date.now();
+      draft.paused = paused;
+      if (paused) {
+        for (const { child } of draft.intents) {
+          if (child) expireGrants(draft, now, child.appSessionId);
+        }
+      } else if (draft.commitments.some(isOpenCommitment)) {
+        tellHome(draft, 'bot', 'The user resumed you. Carry on with your open commitments.', now);
+      }
+    });
+    return seq;
+  }
+
+  /** `event` joins the timeline once the effect is delivered. */
   async recordEffect(
     key: EffectKey,
     expectedState: 'queued' | 'unknown',
     state: Exclude<BotIntent['state'], 'queued'>,
     result?: BotIntent['result'],
+    event?: Omit<BotTimelineEvent, 'at'>,
   ): Promise<BotIntent> {
     const input = { ...key, result: structuredClone(result) };
     const { value } = await this.mutate((draft) => {
@@ -770,6 +888,7 @@ export class BotService {
       intent.state = state;
       if (input.result === undefined) delete intent.result;
       else intent.result = input.result;
+      if (event && state === 'delivered') addEvent(draft, { ...event, at: Date.now() });
       if (state === 'unknown' && intent.child) {
         const { appSessionId, commitmentId } = intent.child;
         draft.inbox.push({
@@ -787,24 +906,20 @@ export class BotService {
 
   async recordChildArtifact(
     key: EffectKey,
-    commitmentId: string,
-    ref: Extract<BotFileRef, { kind: 'library' }>,
+    output: Omit<BotOutput, 'createdAt'>,
     requireCurrent?: () => void,
   ): Promise<void> {
+    const { ref } = output;
     await this.mutate((draft) => {
       requireCurrent?.();
       const intent = findIntent(draft, key);
-      const item = draft.commitments.find((entry) => entry.commitmentId === commitmentId);
-      if (!intent || !item)
-        throw new Error('The Bot artifact has no saved destination or commitment.');
+      if (!intent) throw new Error('The Bot artifact has no saved destination.');
       if (intent.state === 'delivered' && isDeepStrictEqual(intent.result, ref)) return;
       if (intent.state !== 'queued')
         throw new Error('The Bot artifact already has another receipt.');
       intent.state = 'delivered';
       intent.result = ref;
-      if (!item.outputs.some((output) => isDeepStrictEqual(output, ref))) item.outputs.push(ref);
-      item.revision += 1;
-      item.changedAt = Date.now();
+      recordOutput(draft, { ...structuredClone(output), createdAt: Date.now() });
     });
   }
 
@@ -857,6 +972,11 @@ export class BotService {
       Date.now(),
     );
     return outcome === 'at-line' || outcome === 'extra-usage';
+  }
+
+  /** This login's limits as admission would read them now; undefined when nothing reports them. */
+  readQuota(login: BotLogin): Promise<HarnessLimitRow | undefined> {
+    return this.readQuotaRow(login, loginKey(login), 'standard');
   }
 
   // Coalesce concurrent quota reads on the same login so simultaneous callers
@@ -933,9 +1053,7 @@ export class BotService {
           return existing;
         throw new BotMutationError('refused', 'That Bot decision already exists.');
       }
-      const item = draft.commitments.find((item) => item.commitmentId === commitmentId);
-      if (!item) throw new BotMutationError('not-found', 'That Bot commitment does not exist.');
-      if (['verified', 'failed', 'cancelled'].includes(item.status))
+      if (!isOpenCommitment(findCommitment(draft, commitmentId)))
         throw new BotMutationError('refused', 'That Bot commitment is already closed.');
       const decision: BotDecision = {
         id,
@@ -1145,29 +1263,32 @@ export class BotService {
     requireCurrent: () => void,
   ): Promise<void> {
     const { requestId, replaces, segment, settings, interrupted } = structuredClone(change);
-    await this.mutate((draft) => {
-      requireCurrent();
-      const { home } = draft;
-      if (home.activeAppSessionId !== replaces || home.busy || draft.delivery) {
-        throw new BotMutationError('stale', 'Home changed while the new one was opening.');
-      }
-      settleHomeFields(home, requestId, { state: 'applied' });
-      home.settings = settings;
-      home.settingsRevision += 1;
-      activateHomeSegment(draft, segment);
-      // The old Home's holds were about its own runtime and quota.
-      delete draft.retryAt;
-      delete draft.inboxAt;
-      const open = draft.commitments.some(isOpenCommitment);
-      if (replaces !== undefined && (interrupted || open)) {
-        draft.inbox.push({
-          id: randomUUID(),
-          source: 'home',
-          text: 'The user moved you to another harness or account. Carry on from the checkpoint.',
-          at: Date.now(),
-        });
-      }
-    }, requireCurrent);
+    await this.mutate(
+      (draft) => {
+        requireCurrent();
+        const { home } = draft;
+        if (home.activeAppSessionId !== replaces || home.busy || draft.delivery) {
+          throw new BotMutationError('stale', 'Home changed while the new one was opening.');
+        }
+        settleHomeFields(home, requestId, { state: 'applied' });
+        home.settings = settings;
+        home.settingsRevision += 1;
+        activateHomeSegment(draft, segment);
+        // The old Home's holds were about its own runtime and quota.
+        delete draft.retryAt;
+        delete draft.inboxAt;
+        const open = draft.commitments.some(isOpenCommitment);
+        if (replaces !== undefined && (interrupted || open)) {
+          draft.inbox.push({
+            id: randomUUID(),
+            source: 'home',
+            text: 'The user moved you to another harness or account. Carry on from the checkpoint.',
+            at: Date.now(),
+          });
+        }
+      },
+      { requireSaved: requireCurrent },
+    );
   }
 
   /** Replaces a closed segment that can never open again, unless Home has moved on or is taking a turn. */
@@ -1179,14 +1300,9 @@ export class BotService {
     });
   }
 
-  /** Stores the user's message for Home. The user is present, so nothing held waits for it. */
   async queueHomeMessage(text: string): Promise<string> {
-    const messageId = randomUUID();
-    await this.mutate((draft) => {
-      draft.home.queued.push({ messageId, text, at: Date.now() });
-      delete draft.retryAt;
-    });
-    return messageId;
+    const { value } = await this.mutate((draft) => queueUserMessage(draft, text, Date.now()));
+    return value;
   }
 
   /** Stores a background update, replacing an unclaimed one with the same key, and opens a short coalescing window. */
@@ -1197,6 +1313,8 @@ export class BotService {
       key: EffectKey;
       requireCurrent?: () => void;
       destination?: BotIntent['destination'];
+      /** What else this effect records, in the same commit and so only once. */
+      record?: (draft: BotRecord, now: number) => void;
     },
   ): Promise<string> {
     const queued = { ...structuredClone(item), id: randomUUID(), at: Date.now() };
@@ -1204,12 +1322,8 @@ export class BotService {
       effect?.requireCurrent?.();
       const existing = effect && findIntent(draft, effect.key)?.result;
       if (typeof existing === 'string') return existing;
-      const claimed = new Set(draft.delivery?.itemIds);
-      draft.inbox = draft.inbox.filter(
-        ({ id, key }) => queued.key === undefined || key !== queued.key || claimed.has(id),
-      );
-      draft.inbox.push(queued);
-      draft.inboxAt = Math.max(draft.inboxAt ?? 0, coalesceUntil);
+      queueForHome(draft, queued, coalesceUntil);
+      effect?.record?.(draft, queued.at);
       if (effect) {
         const { key, destination } = effect;
         draft.intents.push({
@@ -1331,6 +1445,10 @@ export class BotService {
       if (draft.commitments.some((item) => item.commitmentId === saved.commitmentId)) {
         throw new BotMutationError('refused', 'That Bot commitment already exists.');
       }
+      const source = [...draft.home.queued, ...draft.heard, ...draft.unconfirmed].find(
+        ({ messageId }) => messageId === saved.sourceMessageId,
+      );
+      if (source) saved.source = { text: source.text, at: source.at };
       draft.commitments.push(saved);
       draft.intents.push({
         ...key,
@@ -1447,6 +1565,16 @@ export class BotService {
       if (watch?.kind !== 'pr') return;
       if (payload === undefined) delete watch.pendingDelivery;
       else watch.pendingDelivery = payload;
+    });
+  }
+
+  /** A push moved the PR: its checks say nothing about the new head until they are read again. */
+  async recordWatchHead(watchId: string, head: string): Promise<void> {
+    await this.mutate((draft) => {
+      const watch = draft.watches.find((item) => item.watchId === watchId);
+      if (watch?.kind !== 'pr' || watch.state !== 'active' || watch.lastHead === head) return;
+      watch.lastHead = head;
+      watch.lastCheckStatus = 'unknown';
     });
   }
 
@@ -1582,7 +1710,8 @@ export class BotService {
       if (watch.emittedSignals.includes(dedupeKey)) return false;
       watch.emittedSignals.push(dedupeKey);
       if (nextPollerState) watch.pollerState = nextPollerState;
-      watch.lastHead = signal.head;
+      // A watch that could not read its PR signals without a head.
+      if (signal.head) watch.lastHead = signal.head;
       watch.lastCheckStatus = signal.checks.status;
       watch.lastUnresolved = signal.unresolved;
       // A green or terminal PR makes a held fix moot, but a queued delivery may already
@@ -1609,6 +1738,8 @@ export class BotService {
         at: now,
       });
       draft.inboxAt = Math.max(draft.inboxAt ?? 0, coalesceUntil);
+      const { commitmentId, chat, summary: text } = signal;
+      showEvent(draft, { commitmentId, at: now, chat, kind: 'pr', text }, text);
       return true;
     });
     return value;

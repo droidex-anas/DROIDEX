@@ -134,13 +134,15 @@ test('reopening ignores interrupted temp writes and preserves unsupported or mal
   }
 });
 
-test('a store saved before grants existed reopens with its Home and commitments', async (t) => {
+test('a store saved before grants and outputs existed reopens with its Home and commitments', async (t) => {
   const directory = await history(t);
   const { path } = new BotStore(directory);
   const saved = await BotService.open(directory, () => {});
   await saved.saveCommitment(undefined, commitment);
   const document = JSON.parse(await readFile(path, 'utf8')) as { bot: Record<string, unknown> };
   delete document.bot.grants;
+  delete document.bot.timeline;
+  delete document.bot.outputs;
   await writeFile(path, JSON.stringify(document), 'utf8');
 
   const restored = await BotService.open(directory, () => {});
@@ -652,4 +654,17 @@ test('extra_usage still enforces unexhausted plan windows, shared Droid meters, 
   droidScenario = 'room';
   t.mock.timers.tick(65_000);
   assert.equal(await bot.admit(droid, { pool: 'standard' }), 'admitted');
+});
+
+test('a delegation commit carries the Customize view it leaves, in its own batch', async (t) => {
+  const batches: BotServerEvent[] = [];
+  const bot = await BotService.open(await history(t), (batch) => batches.push(batch));
+  const { revision, ...delegation } = bot.snapshot().delegation;
+  const quota = [{ login: { provider: 'codex' as const }, state: 'at-line' as const }];
+  await bot.updateDelegation(revision, { ...delegation, quotaShare: 10 }, { customize: [], quota });
+  const last = batches.at(-1);
+  assert.ok(last?.type === 'bot.batch');
+  assert.deepEqual(last.events, [
+    { kind: 'changed', changes: { delegation: bot.snapshot().delegation, customize: [], quota } },
+  ]);
 });

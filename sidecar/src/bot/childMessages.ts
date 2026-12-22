@@ -154,11 +154,12 @@ export async function messageChild(
     requireBinding(service, chat, child.epoch);
   };
   const kind = questionKind(context, chat, questionId);
+  const { commitmentId } = child;
   const { key, intent, created } = await reserveMessage(
     service,
     `${ACTION}:${turnId}`,
     input,
-    { commitmentId: child.commitmentId, native: kind === 'native' },
+    { commitmentId, native: kind === 'native' },
     requireBound,
   );
   const deliveryId = String(objectValue(intent.destination)?.deliveryId);
@@ -183,12 +184,13 @@ export async function messageChild(
     await service.recordEffect(key, 'queued', 'cancelled');
     return reply('cancelled');
   }
+  const sent = { commitmentId, chat, kind: kind ? 'answer' : 'message', text } as const;
   // From here the child's turn may report before the receipt is saved, and that report answers this message.
   const started = handoversOf(service);
   started.add(key.actionId);
   try {
     if (kind === 'native' && (await answeredInPlace(context, input, deliveryId, isCurrent))) {
-      await service.recordEffect(key, 'queued', 'delivered', 'answered-in-place');
+      await service.recordEffect(key, 'queued', 'delivered', 'answered-in-place', sent);
       return reply('delivered', 'answered');
     }
     // A native question nothing waits on any more gets its answer as a framed message.
@@ -206,7 +208,7 @@ export async function messageChild(
     const state = await receiptState(host, chat, deliveryId, receipt);
     // A message that surely did not arrive answers no report, even one sent while its receipt is saved.
     if (state === 'not-delivered' || state === 'cancelled') started.delete(key.actionId);
-    await service.recordEffect(key, 'queued', state);
+    await service.recordEffect(key, 'queued', state, undefined, sent);
     if (state === 'not-delivered' && receipt.status === 'busy')
       return reply(
         state,
@@ -348,4 +350,13 @@ export function awaitedDelivery(
       objectValue(destination)?.answers === last?.actionId,
   );
   return answered ? undefined : last;
+}
+
+/** Whether the last thing between Bot and `chat` is a question from it, which Bot has not answered. */
+export function awaitsAnswer(intents: readonly BotIntent[], chat: string): boolean {
+  const isQuestion = ({ actionId }: BotIntent) =>
+    actionId.startsWith(`question:${chat}:`) ||
+    (actionId.startsWith(`child:${chat}:`) && actionId.includes(':ask:'));
+  const last = intents.findLast((intent) => isDeliveryTo(intent, chat) || isQuestion(intent));
+  return last !== undefined && isQuestion(last);
 }

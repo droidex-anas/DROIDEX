@@ -11,6 +11,7 @@ import type { BotService } from './BotService.js';
 import { activeChild, type BotDecision, type BotGrant, type BotRecord } from './botStore.js';
 import { allowBotChildStep, resolveWorktreeGitBinding } from './childAllowList.js';
 import { childInScope } from './childLaunch.js';
+import { showEvent } from './timeline.js';
 
 // Typed decisions (docs/internal/bot-architecture.md 4.4). The functions below
 // are the store's rules, applied by BotService inside one commit; BotDecisions
@@ -439,7 +440,13 @@ export class BotDecisions {
         text: `Child ${chat} asks ${requestId}: ${asked} Answer it with chat_message and questionId ${requestId}.`,
       },
       Date.now() + NOTICE_WINDOW_MS,
-      { key: nativeQuestionKey(chat, requestId) },
+      {
+        key: nativeQuestionKey(chat, requestId),
+        record: (draft, at) => {
+          const event = { commitmentId: child.commitmentId, at, chat, text: asked };
+          showEvent(draft, { ...event, kind: 'question' }, 'A child asked Bot a question.');
+        },
+      },
     );
     return true;
   }

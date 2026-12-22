@@ -464,6 +464,8 @@ export class BotWatches {
           attemptedChecks: {},
         },
         emittedSignals: [],
+        lastHead: status.snapshot.headRefOid,
+        lastCheckStatus: status.requiredChecks.status,
       },
       requireCurrent,
     )) as BotPrWatch;
@@ -640,7 +642,11 @@ export class BotWatches {
     if (!child || !watch) return false;
     const worktreeRepo = await this.readRepo(child.workspace.cwd, child.workspace.root);
     if (!worktreeRepo || worktreeRepo !== watch.repo) return false;
-    return !snapshot || this.snapshotMatches(reg, snapshot);
+    if (!snapshot) return true;
+    if (!this.snapshotMatches(reg, snapshot)) return false;
+    if (watch.lastHead !== snapshot.headRefOid)
+      await this.service.recordWatchHead(watch.watchId, snapshot.headRefOid);
+    return true;
   }
 
   private snapshotMatches(reg: BotPrWatchRegistration, snapshot: PrSnapshot): boolean {

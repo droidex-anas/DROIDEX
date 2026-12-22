@@ -14,15 +14,12 @@ const CHECKPOINT_STATE_CHARS = 16_000;
 const CHECKPOINT_ENTRY_CHARS = 4_000;
 type HomeMessage = BotRecord['heard'][number];
 
-/** The newest messages that fit a checkpoint, oldest first. Only a single oversized one is cut. */
+/** The newest messages that fit a checkpoint, oldest first. The newest is kept even when it alone does not fit. */
 export function recentMessages(messages: readonly HomeMessage[]): HomeMessage[] {
   const kept: HomeMessage[] = [];
   let room = CHECKPOINT_MESSAGE_CHARS;
   for (const message of messages.toReversed()) {
-    if (message.text.length > room) {
-      if (kept.length === 0) kept.push({ ...message, text: message.text.slice(0, room) });
-      break;
-    }
+    if (kept.length > 0 && message.text.length > room) break;
     room -= message.text.length;
     kept.push(message);
   }
@@ -78,9 +75,10 @@ export function homeCheckpoint(bot: BotRecord): string | undefined {
     ],
     ['Active watches:', watchEntries(bot, withheld)],
   ]);
-  const heard = messages.map(({ messageId, text }) =>
-    unconfirmed.has(messageId) ? `- (may never have been read) ${text}` : `- ${text}`,
-  );
+  const heard = messages.map(({ messageId, text }) => {
+    const said = text.slice(0, CHECKPOINT_MESSAGE_CHARS);
+    return unconfirmed.has(messageId) ? `- (may never have been read) ${said}` : `- ${said}`;
+  });
   if (heard.length > 0) {
     state.push(
       ["The user's messages since the last verified result, in their own words:", ...heard].join(

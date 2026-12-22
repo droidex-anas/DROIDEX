@@ -7,6 +7,7 @@ import type {
   BotDepth,
   BotHomeSettings,
   BotToolRole,
+  ProviderKind,
   ProviderStatus,
 } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
@@ -43,17 +44,17 @@ export function childRole(kind: BotChildKind): Exclude<BotToolRole, 'home'> {
   return kind === 'implement' ? 'writer' : 'reader';
 }
 
+/** Only the Codex adapter currently contains writer tools; Claude Code and Droid contain readers. */
+export function runsChildRole(provider: ProviderKind, role: Exclude<BotToolRole, 'home'>): boolean {
+  return provider === 'codex' || (role === 'reader' && ['claude', 'droid'].includes(provider));
+}
+
 function loginEnabled(
   bot: Readonly<BotRecord>,
   kind: BotChildKind,
   login: BotHomeSettings['login'],
 ) {
-  const { provider } = login;
-  // Only the Codex adapter currently contains writer tools; Claude Code and Droid contain readers.
-  const contained =
-    provider === 'codex' ||
-    (kind !== 'implement' && (provider === 'claude' || provider === 'droid'));
-  if (!contained) return false;
+  if (!runsChildRole(login.provider, childRole(kind))) return false;
   return bot.delegation.logins.some(
     (grant) => grant.enabled && isDeepStrictEqual(grant.login, login),
   );

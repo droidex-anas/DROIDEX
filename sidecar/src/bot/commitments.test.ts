@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { BotService } from './BotService.js';
+import { READER_CHAT, setupWatchHarness, WRITER_CHAT } from './watchesTestSupport.js';
+
+function commitment(service: BotService) {
+  const found = service.readRecord().commitments.find(({ commitmentId }) => commitmentId === 'c_1');
+  assert.ok(found);
+  return found;
+}
+
+const deploy = {
+  id: 'd_deploy',
+  commitmentId: 'c_1',
+  bindingEpoch: 1,
+  subject: {
+    kind: 'gate-request' as const,
+    chat: WRITER_CHAT,
+    toolCallId: 'd_deploy',
+    action: 'deploy',
+    command: 'npm run deploy',
+  },
+};
+
+test('pausing a commitment spends its approvals and holds its work until the user resumes it', async (t) => {
+  const { service, runtime, reserveChild } = await setupWatchHarness(t);
+  await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  await service.openDecision(deploy);
+  const settled = await service.beginDecisionSettlement(
+    deploy.id,
+    0,
+    { by: 'user', eventId: 'e1' },
+    { kind: 'approve' },
+  );
+  await service.finishDecisionSettlement(deploy.id, settled.decision.revision, 'e1', 'gone');
+
+  const { revision } = commitment(service);
+  await runtime.pauseCommitment('c_1', revision);
+  assert.equal(commitment(service).status, 'paused');
+  await assert.rejects(runtime.pauseCommitment('c_1', revision), {
+    code: 'stale',
+    current: { revision: commitment(service).revision },
+  });
+
+  await runtime.resumeCommitment('c_1', commitment(service).revision);
+  assert.equal(commitment(service).status, 'running');
+  assert.equal(await service.spendGrant(WRITER_CHAT, 'npm run deploy'), false);
+  assert.deepEqual(
+    runtime
+      .commitment('c_1')
+      .detail.timeline.filter(({ kind }) => kind === 'status')
+      .map(({ text }) => text)
+      .slice(-2),
+    ['Paused.', 'Work is under way.'],
+  );
+});
+
+test('cancelling a commitment ends its children and decisions in one commit, then closes the chats', async (t) => {
+  const { service, runtime, reserveChild, host } = await setupWatchHarness(t);
+  await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  await service.openDecision(deploy);
+  const { revision } = commitment(service);
+  const { seq } = service.snapshot();
+
+  assert.equal(await runtime.cancelCommitment('c_1', revision), seq + 1);
+  const { detail } = runtime.commitment('c_1');
+  assert.equal(detail.status, 'cancelled');
+  assert.equal(detail.blocker, undefined);
+  assert.deepEqual(detail.actions, []);
+  assert.deepEqual(detail.decisions, []);
+  assert.equal(detail.children[0]?.state, 'stopped');
+  assert.equal(host.live.has(WRITER_CHAT), false);
+  await assert.rejects(runtime.resumeCommitment('c_1', commitment(service).revision), {
+    code: 'refused',
+  });
+});
+
+test('a user stop needs the current epoch, ends only that child, and tells Home to leave it stopped', async (t) => {
+  const { runtime, reserveChild, host, waitFor } = await setupWatchHarness(t);
+  await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  await reserveChild(READER_CHAT, 'review', 'bot/ship');
+  await assert.rejects(runtime.stopChat(WRITER_CHAT, 0), { code: 'stale', current: { epoch: 1 } });
+
+  await runtime.stopChat(WRITER_CHAT, 1);
+  assert.equal(host.live.has(WRITER_CHAT), false);
+  assert.deepEqual(
+    runtime.commitment('c_1').detail.children.map(({ state }) => state),
+    ['stopped', 'running'],
+  );
+  const told = () =>
+    host.delivered.some(({ prompt }) => prompt.includes('Do not start a replacement'));
+  await waitFor(told);
+});
+
+test('steering reaches Home as the user’s own message, even while Bot is paused', async (t) => {
+  const { service, runtime, host, waitFor } = await setupWatchHarness(t);
+  await runtime.setPaused(true);
+  await runtime.steerCommitment('c_1', commitment(service).revision, 'Target the release branch.');
+  await waitFor(() => host.delivered.length > 0);
+  assert.equal(host.delivered[0]?.prompt, 'About "Ship PR" (c_1): Target the release branch.');
+  assert.equal(service.snapshot().paused, true);
+});

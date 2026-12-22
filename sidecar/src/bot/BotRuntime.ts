@@ -3,7 +3,9 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   BOT_DEFAULT_NAME,
+  type BotCommitmentStatus,
   type BotDecisionChoice,
+  type BotFileRef,
   type BotHomeSettings,
   type BotLogin,
   type BotSnapshot,
@@ -32,19 +34,26 @@ import {
   settingsNotice,
   userTurn,
 } from './botGuidance.js';
-import type { BotHomeSettingsCommand, BotService } from './BotService.js';
+import {
+  BotMutationError,
+  type BotDelegationUpdate,
+  type BotHomeSettingsCommand,
+  type BotService,
+} from './BotService.js';
 import { isActiveChildIntent, type BotInboxItem, type BotRecord } from './botStore.js';
 import { BotTimer, nextBotDeadline } from './botTimers.js';
 import { homeToolHandlers } from './botTools.js';
 import {
   BotChildLauncher,
   checkChildWorkspace,
+  childInScope,
   childRole,
   requireChildDispatch,
   requireChildScope,
 } from './childLaunch.js';
 import { awaitedDelivery, recoverChildMessages } from './childMessages.js';
 import { childToolHandlers } from './childTools.js';
+import { checkDelegation, readCustomize, readHarnesses } from './customize.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
 import { homeCheckpoint } from './homeCheckpoint.js';
 import {
@@ -54,6 +63,7 @@ import {
   newHomeSegment,
   type HomeLoginStatus,
 } from './homeSwitch.js';
+import { activityDetail, activityRows, fileRows, openFile } from './views.js';
 import { BotWatches, type BotPrWatchService, type BotWatchOptions } from './watches.js';
 
 /** Home runs on the first of these that is signed in, in this order. */
@@ -284,6 +294,7 @@ export class BotRuntime {
     this.children = new BotChildLauncher(service, host, () => {
       if (this.stopped) throw new Error('Bot is shutting down.');
     });
+    service.projectFiles = (bot) => fileRows(bot, library);
     if (interactions) this.decisions = new BotDecisions(service, interactions, this.runId);
     this.homeSwitch = new BotHomeSwitch(service, host, {
       handedOver: async () => {
@@ -358,6 +369,91 @@ export class BotRuntime {
     if (!this.decisions) throw new Error('Bot decisions are unavailable.');
     await this.start();
     return this.decisions.settle(decisionId, revision, choice, eventId);
+  }
+
+  /** `bot.snapshot`: the record, with the harnesses and quota as their owners report them now. */
+  async snapshot(): Promise<BotSnapshot> {
+    const harnesses = await readHarnesses(this.host);
+    const delegation = this.service.peek((bot) => bot.delegation);
+    return this.service.snapshot(await readCustomize(this.service, harnesses, delegation));
+  }
+
+  /** `bot.activity.list`: every row, at one `seq`. */
+  activity(statuses?: readonly BotCommitmentStatus[]) {
+    return this.service.peek((bot) => ({ seq: bot.seq, rows: activityRows(bot, statuses) }));
+  }
+
+  /** `bot.activity.read` */
+  commitment(commitmentId: string) {
+    return this.service.peek((bot) => {
+      const item = bot.commitments.find((entry) => entry.commitmentId === commitmentId);
+      if (!item) throw new BotMutationError('not-found', 'That Bot commitment does not exist.');
+      return { seq: bot.seq, detail: activityDetail(bot, item, (chat) => this.host.isLive(chat)) };
+    });
+  }
+
+  /** `bot.files.list`: every output Bot recorded, at one `seq`. */
+  files() {
+    return this.service.peek((bot) => ({ seq: bot.seq, rows: fileRows(bot, this.library) }));
+  }
+
+  /** `bot.files.open`: only a recorded output opens, and only while its owner still allows it. */
+  openFile(ref: BotFileRef) {
+    const opened = this.service.peek((bot) => openFile(bot, ref, this.library));
+    if (!opened) throw new BotMutationError('not-found', 'Bot recorded no such file.');
+    return opened;
+  }
+
+  /** `bot.delegation.update`: the next launch, route and admission read it, and children it no longer covers stop working. */
+  async updateDelegation(expectedRevision: number, input: BotDelegationUpdate): Promise<number> {
+    const harnesses = await readHarnesses(this.host);
+    const current = this.service.peek((bot) => bot.delegation);
+    const delegation = await checkDelegation(input, current, harnesses);
+    const view = await readCustomize(this.service, harnesses, delegation);
+    const seq = await this.service.updateDelegation(expectedRevision, delegation, view);
+    await this.interruptRevoked();
+    this.wake();
+    return seq;
+  }
+
+  /** `bot.pause` and `bot.resume` */
+  async setPaused(paused: boolean): Promise<number> {
+    const seq = await this.service.setPaused(paused);
+    this.wake();
+    return seq;
+  }
+
+  /** `bot.commitment.pause` */
+  pauseCommitment(commitmentId: string, revision: number): Promise<number> {
+    return this.service.pauseCommitment(commitmentId, revision);
+  }
+
+  /** `bot.commitment.resume` */
+  async resumeCommitment(commitmentId: string, revision: number): Promise<number> {
+    const seq = await this.service.resumeCommitment(commitmentId, revision);
+    this.wake();
+    return seq;
+  }
+
+  /** `bot.commitment.cancel`: its children lose their bindings in the same commit, then close. */
+  async cancelCommitment(commitmentId: string, revision: number): Promise<number> {
+    const { value: chats, seq } = await this.service.cancelCommitment(commitmentId, revision);
+    await this.closeStopped(chats);
+    return seq;
+  }
+
+  /** `bot.commitment.steer` */
+  async steerCommitment(commitmentId: string, revision: number, text: string): Promise<number> {
+    const seq = await this.service.steerCommitment(commitmentId, revision, text);
+    this.wake();
+    return seq;
+  }
+
+  /** `bot.chat.stop` */
+  async stopChat(chat: string, epoch: number): Promise<number> {
+    const seq = await this.service.stopChildByUser(chat, epoch);
+    await this.closeStopped([chat]);
+    return seq;
   }
 
   /** Section 4.3 writer child allow-list: safe single commands allowed once with no wake or decision. */
@@ -510,7 +606,38 @@ export class BotRuntime {
       await this.host.resume(active);
     }
     this.wake();
-    return this.service.snapshot();
+    return this.snapshot();
+  }
+
+  /** Closes chats whose binding a committed stop already ended. One that will not close can no longer act. */
+  private async closeStopped(chats: readonly string[]): Promise<void> {
+    await Promise.all(
+      chats.map((chat) =>
+        this.host.stop(chat).catch((error: unknown) => {
+          console.error(`Bot could not close stopped child ${chat}`, error);
+        }),
+      ),
+    );
+  }
+
+  /** Ends the turn of each child the new delegation no longer covers. Its binding stays, so a restored grant can use it. */
+  private async interruptRevoked(): Promise<void> {
+    const revoked = this.service.peek((bot) =>
+      bot.intents.flatMap((intent) =>
+        intent.child && isActiveChildIntent(intent) && !childInScope(bot, intent.child)
+          ? [intent.child.appSessionId]
+          : [],
+      ),
+    );
+    await Promise.all(
+      revoked
+        .filter((chat) => this.host.isLive(chat))
+        .map((chat) =>
+          this.host.interrupt(chat).catch((error: unknown) => {
+            console.error(`Bot could not interrupt child ${chat}`, error);
+          }),
+        ),
+    );
   }
 
   /**

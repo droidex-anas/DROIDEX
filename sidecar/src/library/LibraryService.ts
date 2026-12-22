@@ -2328,6 +2328,11 @@ export class LibraryService {
     };
   }
 
+  /** Whether this version still opens under this very id. A folded artifact's versions were renumbered. */
+  hasExactVersion(id: string, version: number): boolean {
+    return this.liveId(id) === id && this.resolveObjectFile(id, version) !== null;
+  }
+
   resolveObjectFile(
     requestedId: string,
     version?: number,
