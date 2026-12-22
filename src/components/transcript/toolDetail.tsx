@@ -7,8 +7,10 @@ import {
   type DroidexTool,
   type LoadedTool,
 } from '../../lib/tools';
+import { isComputerUseTool } from '../../lib/computerUseTool';
 import { pathFileName } from '../../lib/pathDisplay';
 import { Markdown } from '../Markdown';
+import { ImageStrip } from '../media/ImageStrip';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ChoiceLetter } from '../ui/Choice';
@@ -1201,12 +1203,14 @@ function LoadedTools({ tools }: { tools: LoadedTool[] }) {
 export default function ToolDetail({
   event,
   output,
+  images = [],
   error,
   interrupted = false,
   onEmpty,
 }: {
   event: TranscriptEvent;
   output: string;
+  images?: string[];
   error: boolean;
   interrupted?: boolean;
   /** Called when the call carries nothing to show, so its row stops offering to open. */
@@ -1216,7 +1220,7 @@ export default function ToolDetail({
   // What shows is decided by many previews, so the rendered result is what is checked.
   useLayoutEffect(() => {
     const shown = ref.current;
-    if (shown && !shown.textContent.trim()) onEmpty();
+    if (shown && !shown.textContent.trim() && images.length === 0) onEmpty();
   });
   const args = fieldsOf(event.toolArgs);
   const answer: Answer = interrupted
@@ -1239,15 +1243,21 @@ export default function ToolDetail({
   } else if (droidex && !error) {
     body = droidexPreview(droidex, args, answer, event, project) ?? <AnswerView answer={answer} />;
   } else if (!droidex) {
-    body = callPreview(args, error ? { kind: 'none' } : answer);
+    // A computer use row already says what was done, and in which app.
+    const asked = isComputerUseTool(event.toolName)
+      ? { ...args, action: undefined, app: undefined }
+      : args;
+    body = callPreview(asked, error ? { kind: 'none' } : answer);
   }
   return (
     <div ref={ref} className="space-y-1.5">
+      <ImageStrip images={images} />
       {body && (
         <ToolPanel
           // Usage meters read at the width of the chat's other cards, not as a table.
           className={cn(
-            'space-y-2.5 text-body',
+            // A picture on its own needs no panel.
+            'space-y-2.5 text-body empty:hidden',
             droidex?.tool === 'check_limits' && 'max-w-chat-card',
           )}
         >

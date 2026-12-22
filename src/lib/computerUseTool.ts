@@ -1,3 +1,4 @@
+import { isRecord, type TranscriptEvent } from '@droidex/protocol';
 import { splitToolName } from './toolNames';
 
 // How the computer_use tool reads in the transcript. Some harnesses drop its server.
@@ -37,4 +38,10 @@ export function describeComputerUse(
   const { action, app } = args;
   if (typeof action !== 'string' || !Object.hasOwn(STEPS, action)) return null;
   return { verbs: STEPS[action], app: typeof app === 'string' ? app : '' };
+}
+
+/** The app a computer use call worked in, or undefined for any other call. */
+export function computerUseApp({ toolName, toolArgs }: TranscriptEvent): string | undefined {
+  if (!isComputerUseTool(toolName) || !isRecord(toolArgs) || isInNoApp(toolArgs)) return undefined;
+  return describeComputerUse(toolArgs)?.app;
 }
