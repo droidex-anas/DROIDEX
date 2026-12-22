@@ -230,9 +230,15 @@ The panel opens with the goal and the integration branch, then lists the tasks
 under Needs you, In progress, Up next and Done. A task that is under way shows
 its workers and what they do now; its pull request, or else its count of
 changed files, ends the row. Done shows the five tasks that finished last until
-you ask for all of them. Outputs lists what the Project saved to the Library;
-pull requests stay on their tasks. Hover a task for what finishes it and how it
-was verified.
+you ask for all of them. Hover a task for what finishes it and how it was
+verified.
+
+Outputs lists the four latest things the Project saved to the Library, and Show
+all opens the rest on a page of the panel, under the task each came from. Pull
+requests stay on their tasks, and the team's own files (handoffs, evidence,
+files collected from a worker's checkout) are left out. Hover an output for a
+look at it. Opening one shows it in the panel; Open full size shows it over the
+Project, where it can be edited, and closing it leads back to the panel.
 
 ## In the sidebar
 

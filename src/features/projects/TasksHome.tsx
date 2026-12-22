@@ -51,6 +51,7 @@ export function TasksHome({
   onDoneOpen,
   onOpenWorker,
   onOpenArtifact,
+  onShowOutputs,
 }: {
   project: ProjectView;
   plan: ProjectRead<ProjectPlan | null>;
@@ -63,6 +64,7 @@ export function TasksHome({
   onDoneOpen: (open: boolean) => void;
   onOpenWorker: (workerId: string) => void;
   onOpenArtifact: (artifact: ArtifactRecord) => void;
+  onShowOutputs: () => void;
 }) {
   const needsYou = useTasksNeedingYou(project);
   const leadRunning = useStoreSelector((state) => leadIsRunning(project, state.sessions));
@@ -91,11 +93,12 @@ export function TasksHome({
         <p className="line-clamp-2 text-body text-muted">{project.goal}</p>
       </Tooltip>
       {project.integrationBranch && (
-        <Row
-          icon={<GitBranch aria-hidden="true" className="size-icon-sm" />}
-          label={<span className="text-secondary">{project.integrationBranch}</span>}
-          title={project.integrationBranch}
-        />
+        <Tooltip label={project.integrationBranch} className="block min-w-0">
+          <Row
+            icon={<GitBranch aria-hidden="true" className="size-icon-sm" />}
+            label={<span className="text-secondary">{project.integrationBranch}</span>}
+          />
+        </Tooltip>
       )}
       {plan.error && (
         <div role="alert" className="flex items-center gap-2 px-3 pt-4 text-caption text-danger">
@@ -110,27 +113,37 @@ export function TasksHome({
       </Group>
       <Group title="In progress">{rows(groups.inProgress)}</Group>
       <Group title="Up next">{rows(groups.upNext)}</Group>
-      <Group title="Done">{rows(doneOpen ? done : done.slice(0, LATEST_DONE))}</Group>
-      {done.length > LATEST_DONE && (
-        <Row
-          icon={null}
-          label={
-            <span className="text-muted">
+      <Group
+        title="Done"
+        action={
+          done.length > LATEST_DONE && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="-my-1.5 -mr-2.5"
+              aria-expanded={doneOpen}
+              onClick={() => {
+                onDoneOpen(!doneOpen);
+              }}
+            >
               {doneOpen ? 'Show fewer' : `Show all ${String(done.length)}`}
-            </span>
-          }
-          aria-expanded={doneOpen}
-          onClick={() => {
-            onDoneOpen(!doneOpen);
-          }}
-        />
-      )}
+            </Button>
+          )
+        }
+      >
+        {rows(doneOpen ? done : done.slice(0, LATEST_DONE))}
+      </Group>
       {tasks.length === 0 && plan.value !== undefined && (
         <p className="px-3 pt-4 text-body text-muted">
           No tasks yet. The lead writes the plan once it has read the goal.
         </p>
       )}
-      <OutputsShelf artifacts={artifacts} onOpenArtifact={onOpenArtifact} />
+      <OutputsShelf
+        project={project}
+        artifacts={artifacts}
+        onOpenArtifact={onOpenArtifact}
+        onShowAll={onShowOutputs}
+      />
     </div>
   );
 }
@@ -139,11 +152,13 @@ export function TasksHome({
 function Group({
   ref,
   title,
+  action,
   testId,
   children,
 }: {
   ref?: Ref<HTMLElement>;
   title: string;
+  action?: ReactNode;
   testId?: string;
   children: ReactNode[];
 }) {
@@ -156,7 +171,7 @@ function Group({
       data-testid={testId}
       className="flex flex-col focus:outline-none"
     >
-      <SectionHeader inset title={title} />
+      <SectionHeader inset title={title} action={action} />
       <ul className="flex flex-col">{children}</ul>
     </section>
   );
@@ -236,15 +251,16 @@ function TaskRow({
           <span className="pointer-events-none flex h-5 w-icon-md shrink-0 items-center justify-center">
             <ActivityStatusGlyph status={status.glyph} decorative />
           </span>
-          <div className="pointer-events-none flex min-w-0 flex-1 flex-col gap-0.5">
-            <div className="flex h-5 min-w-0 items-center gap-2">
+          <div className="pointer-events-none flex min-w-0 flex-1 flex-col">
+            <div className="flex min-w-0 gap-2">
               <span
-                className={`min-w-0 flex-1 truncate ${oneLine ? 'text-body' : 'text-body-strong'} ${done ? 'text-secondary' : 'text-primary'}`}
+                className={`min-w-24 flex-1 truncate ${oneLine ? 'text-body' : 'text-body-strong'} ${done ? 'text-secondary' : 'text-primary'}`}
               >
                 {task.title}
               </span>
               {agents.length > 0 && (
-                <span className="pointer-events-auto relative">
+                // Over the chips below, whose hit areas reach up to the faces.
+                <span className="pointer-events-auto relative z-10">
                   <ProjectAgentStack
                     agents={agents}
                     onOpen={(agent) => {
@@ -256,7 +272,7 @@ function TaskRow({
               {oneLine && made}
             </div>
             {!oneLine && (
-              <div className="flex min-w-0 items-center gap-2 text-label">
+              <div className="flex h-5 min-w-0 items-center gap-2 text-label">
                 <span className="flex min-w-0 flex-1">
                   <StatusLine status={status} />
                 </span>
@@ -272,7 +288,7 @@ function TaskRow({
 
 /* What a task made so far, at the end of its row: its pull requests, else its
    changed files. The words end on the faces' edge; the fill hangs into the
-   row's padding. */
+   row's padding. A finished task with many wraps them, so its name stays. */
 function TaskMade({
   task,
   pullRequests,
@@ -287,7 +303,7 @@ function TaskMade({
   const filesWorker = task.workers.findLast((worker) => worker.changedFiles);
   if (pullRequests.length === 0 && !filesWorker) return null;
   return (
-    <span className="pointer-events-auto relative -my-1.5 -mr-2.5 flex shrink-0">
+    <span className="pointer-events-auto relative -my-1 -mr-2.5 flex min-w-0 flex-wrap justify-end">
       {pullRequests.map((read) => {
         // That a finished task's pull request is merged goes without saying.
         const merged = done && read.state?.toUpperCase() === 'MERGED';

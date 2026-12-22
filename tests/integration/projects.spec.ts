@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import type { ArtifactRecord, ProjectView } from '@droidex/protocol';
-import { PROJECT, openProject, LEAD } from './projectsFixture';
+import type { ProjectView } from '@droidex/protocol';
+import { PROJECT, openProject, LEAD, savedDoc } from './projectsFixture';
 
 test('words typed while a message is on its way to the lead stay in the composer', async ({
   page,
@@ -259,25 +259,7 @@ test('a task waiting on the user keeps its workers and outputs in the panel whil
       },
     ],
   };
-  const report: ArtifactRecord = {
-    id: 'report',
-    kind: 'doc',
-    title: 'Tokenizer report',
-    mimeType: 'text/markdown',
-    ext: 'md',
-    sizeBytes: 1,
-    authorKind: 'agent',
-    appSessionId: 'session-W5',
-    projectId: project.id,
-    tags: [],
-    previewText: '',
-    versionCount: 1,
-    currentVersion: 1,
-    pinned: false,
-    archived: false,
-    createdAt: 1,
-    updatedAt: 1,
-  };
+  const report = savedDoc('report', 'Tokenizer report', 'session-W5');
   const bridge = await openProject(page, { project, artifacts: [report] });
   const ask = { kind: 'gate' as const, taskId: 'T3', workerId: 'W4', options: [], createdAt: 2 };
   const waiting = [
@@ -301,6 +283,33 @@ test('a task waiting on the user keeps its workers and outputs in the panel whil
   ).toBeVisible();
   await workers.click();
   await expect(panel.getByTestId('project-worker-detail')).toContainText('Waiting for you');
+});
+
+test('outputs are listed by task in the panel and open full size over the Project', async ({
+  page,
+}) => {
+  const artifacts = [
+    savedDoc('report', 'Tokenizer report', 'worker-1'),
+    ...['Goal', 'Notes', 'Risks', 'Sizes'].map((title) => savedDoc(title, title)),
+  ];
+  await openProject(page, { artifacts });
+  const panel = page.getByTestId('project-panel');
+  await panel.getByRole('button', { name: 'Show all 5' }).click();
+  await expect(panel.getByRole('region', { name: 'Lead' }).getByRole('listitem')).toHaveCount(4);
+  await panel
+    .getByRole('region', { name: 'Parser step 1' })
+    .getByRole('button', { name: 'Open Tokenizer report' })
+    .click();
+  await expect(panel.getByTestId('project-artifact')).toContainText('Tokenizer report in full');
+
+  const fullSize = panel.getByRole('button', { name: 'Open full size' });
+  await fullSize.click();
+  const viewer = page.getByRole('dialog', { name: 'Tokenizer report' });
+  await expect(viewer.getByRole('button', { name: 'Close' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(viewer).toHaveCount(0);
+  await expect(fullSize).toBeFocused();
+  await expect(panel.getByTestId('project-artifact')).toBeVisible();
 });
 
 test('deleting asks first, and Cancel gives focus back to the project menu', async ({ page }) => {

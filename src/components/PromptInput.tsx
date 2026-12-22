@@ -62,6 +62,7 @@ import {
   removeStagedLibraryArtifact,
   useStagedLibraryArtifacts,
 } from '../features/library/stagedLibraryArtifacts';
+import { openArtifact } from '../features/library/openedArtifact';
 import { draftEffortFor, resolveReasoningEffortDisplay } from '../lib/reasoningEffort';
 import { displayedModelSettings } from '../lib/pendingModelSettings';
 import { FAST_MODE_HINT, offersFastMode } from '../lib/fastMode';
@@ -2201,12 +2202,8 @@ export default function PromptInput({
             (hasAttachmentChips || designMarks.length > 0 || libraryArtifacts.length > 0) && (
               <ComposerAttachments
                 libraryArtifacts={libraryArtifacts}
-                onOpenLibraryArtifact={(item) => {
-                  dispatch({
-                    type: 'OPEN_LIBRARY',
-                    tab: 'artifacts',
-                    artifactId: item.artifact.id,
-                  });
+                onOpenLibraryArtifact={({ artifact }) => {
+                  openArtifact({ artifact, draftKey });
                 }}
                 onRemoveLibraryArtifact={(artifactId) => {
                   removeStagedLibraryArtifact(draftKey, artifactId);

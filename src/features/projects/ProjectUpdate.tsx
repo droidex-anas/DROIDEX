@@ -60,7 +60,6 @@ export function ReplyOutputs({ id }: { id: string }) {
         <LibraryArtifactChip
           key={artifact.id}
           item={{ artifact }}
-          openLabel={`Open ${artifact.title}`}
           onOpen={() => {
             outputs.open(artifact);
           }}

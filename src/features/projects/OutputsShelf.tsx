@@ -1,56 +1,79 @@
-import { useEffect, useState } from 'react';
-import type { ArtifactRecord } from '@droidex/protocol';
-import { useStoreDispatch } from '../../hooks/useStore';
+import { useState } from 'react';
+import type { ArtifactRecord, ProjectView } from '@droidex/protocol';
 import { formatRelativeTime } from '../../lib/time';
+import { Button } from '../../components/ui/Button';
+import { HoverCard } from '../../components/ui/HoverCard';
 import { Row } from '../../components/ui/Row';
 import { SectionHeader } from '../../components/ui/SectionHeader';
-import { buildLibraryObjectUrl, loadBridgeHttpInfo } from '../library/libraryClient';
-import { ARTIFACT_KIND_META } from '../library/libraryFormat';
+import { Tooltip } from '../../components/ui/Tooltip';
+import { ARTIFACT_KIND_META, cleanMarkdownExcerpt } from '../library/libraryFormat';
+import { useLibraryObjectUrl } from '../library/useLibrary';
+import { outputSource, outputsBySource } from './projectOutputs';
 
-const SHELF_SIZE = 6;
+/** How many outputs the Tasks home shows, the latest first. */
+const LATEST_OUTPUTS = 4;
 
-/* What the Project saved to the Library, at the bottom of its home: pictures
-   as pictures, then everything else as rows, each opening in the panel. Pull
-   requests are on their tasks. Nothing saved, no shelf. */
-export function OutputsShelf({
-  artifacts,
-  onOpenArtifact,
-}: {
+interface OutputsProps {
+  project: ProjectView;
   artifacts: readonly ArtifactRecord[];
   onOpenArtifact: (artifact: ArtifactRecord) => void;
+}
+
+/* What the Project made for the user, under its tasks and listed like them:
+   the latest few, and the rest on a page of the panel. Nothing made, no shelf. */
+export function OutputsShelf({
+  onShowAll,
+  ...outputs
+}: OutputsProps & {
+  onShowAll: () => void;
 }) {
-  const shown = artifacts.slice(0, SHELF_SIZE);
-  const images = shown.filter((artifact) => artifact.kind === 'image');
-  const files = shown.filter((artifact) => artifact.kind !== 'image');
-  const imageUrl = useImageUrls(images.length > 0);
-  if (shown.length === 0) return null;
+  const { artifacts } = outputs;
+  if (artifacts.length === 0) return null;
   return (
     <section aria-label="Outputs" className="flex flex-col">
       <SectionHeader
         inset
         title="Outputs"
-        action={shown.length < artifacts.length ? <ViewAll /> : undefined}
+        action={
+          artifacts.length > LATEST_OUTPUTS && (
+            <Button variant="ghost" size="sm" className="-my-1.5 -mr-2.5" onClick={onShowAll}>
+              Show all {artifacts.length}
+            </Button>
+          )
+        }
       />
-      {images.length > 0 && (
-        <ul className="grid grid-cols-2 gap-2 px-3 py-1">
-          {images.map((artifact) => (
-            <li key={artifact.id} className="min-w-0">
-              <ImageTile
-                artifact={artifact}
-                url={imageUrl(artifact.id)}
-                onOpen={() => {
-                  onOpenArtifact(artifact);
-                }}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
-      <ul className="flex flex-col">
-        {files.map((artifact) => {
-          const KindIcon = ARTIFACT_KIND_META[artifact.kind].icon;
-          return (
-            <li key={artifact.id}>
+      <OutputRows {...outputs} artifacts={artifacts.slice(0, LATEST_OUTPUTS)} />
+    </section>
+  );
+}
+
+/** Every output, under the task it came from. */
+export function OutputsPage(outputs: OutputsProps) {
+  return (
+    <div data-testid="project-outputs" className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+      {outputsBySource(outputs.project, outputs.artifacts).map(({ key, source, artifacts }) => (
+        <section key={key} aria-label={source}>
+          <SectionHeader inset title={source} />
+          <OutputRows {...outputs} artifacts={artifacts} />
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function OutputRows({ project, artifacts, onOpenArtifact }: OutputsProps) {
+  return (
+    <ul className="flex flex-col">
+      {artifacts.map((artifact) => {
+        const KindIcon = ARTIFACT_KIND_META[artifact.kind].icon;
+        return (
+          <li key={artifact.id}>
+            <Tooltip
+              label={<OutputCard artifact={artifact} source={outputSource(project, artifact)} />}
+              variant="card"
+              placement="left-start"
+              className="block min-w-0"
+            >
               <Row
                 icon={<KindIcon aria-hidden="true" className="size-icon-sm" />}
                 label={artifact.title}
@@ -60,80 +83,43 @@ export function OutputsShelf({
                   onOpenArtifact(artifact);
                 }}
               />
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+            </Tooltip>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
-/** A picture with its name under it; its space is kept while it loads, or when it cannot. */
-function ImageTile({
-  artifact,
-  url,
-  onOpen,
-}: {
-  artifact: ArtifactRecord;
-  url: string | null;
-  onOpen: () => void;
-}) {
+/* A look at the output before opening it: the picture, or a document's first lines. */
+function OutputCard({ artifact, source }: { artifact: ArtifactRecord; source: string }) {
+  const objectUrl = useLibraryObjectUrl();
   const [failed, setFailed] = useState(false);
+  const { icon: KindIcon } = ARTIFACT_KIND_META[artifact.kind];
+  const picture = artifact.kind === 'image' && !failed ? objectUrl(artifact.id) : null;
+  // A document often opens with its own title.
+  const lines =
+    artifact.kind === 'doc'
+      ? cleanMarkdownExcerpt(artifact.previewText, 4).filter((line) => line !== artifact.title)
+      : [];
   return (
-    <button
-      type="button"
-      aria-label={`Open ${artifact.title}`}
-      onClick={onOpen}
-      className="group flex w-full flex-col gap-1.5 rounded-md pb-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-    >
-      <span className="block aspect-video w-full overflow-hidden rounded-md bg-elevated">
-        {url && !failed && (
+    <HoverCard
+      media={
+        picture && (
           <img
-            src={url}
+            src={picture}
             alt=""
             onError={() => {
               setFailed(true);
             }}
-            className="size-full object-cover object-top transition-opacity duration-150 ease-out group-hover:opacity-80"
+            className="aspect-video w-full bg-elevated object-cover object-top"
           />
-        )}
-      </span>
-      <span className="truncate text-label text-secondary">{artifact.title}</span>
-    </button>
+        )
+      }
+      icon={<KindIcon aria-hidden="true" className="size-icon-sm shrink-0" />}
+      context={source}
+      title={artifact.title}
+      description={lines.length > 0 ? lines.join(' ') : undefined}
+    />
   );
-}
-
-function ViewAll() {
-  const dispatch = useStoreDispatch();
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        dispatch({ type: 'OPEN_LIBRARY', tab: 'artifacts' });
-      }}
-      className="-my-1.5 inline-flex h-control-sm items-center rounded-sm text-label text-muted transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-    >
-      View all
-    </button>
-  );
-}
-
-/** Where the Library serves each image, once the bridge says where it listens. */
-function useImageUrls(hasImage: boolean) {
-  const [http, setHttp] = useState<Awaited<ReturnType<typeof loadBridgeHttpInfo>> | null>(null);
-  useEffect(() => {
-    if (!hasImage) return;
-    let current = true;
-    loadBridgeHttpInfo().then(
-      (info) => {
-        if (current) setHttp(info);
-      },
-      // Without the bridge's address the tile stays empty over its name.
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, [hasImage]);
-  return (id: string) => (http ? buildLibraryObjectUrl(http, id) : null);
 }

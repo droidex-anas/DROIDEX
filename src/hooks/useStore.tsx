@@ -391,12 +391,8 @@ export interface AppState {
   // above (mainView, activeAppSessionId, draftChat); see features/tabs/tabStrip.
   tabStrip: TabStrip;
   automationEditorRequest: AutomationEditorRequest | null;
-  libraryRequest: {
-    tab?: 'artifacts' | 'memory';
-    openImport?: boolean;
-    artifactId?: string;
-    reset?: boolean;
-  } | null;
+  // Counts each time Library is asked for; the next one starts on its first page.
+  libraryVisit: number;
   prWorkspaceCwd: string | null;
   prWorkspaceNumber: number | null;
   prBacklogIds: string[];
@@ -672,14 +668,8 @@ export type Action =
   | { type: 'OPEN_PROJECT'; projectId: string }
   | { type: 'PROJECT_FEED_SHOWN'; appSessionId: string; shown: boolean }
   | { type: 'AUTOMATION_EDITOR_REQUEST_HANDLED'; requestId: number }
-  | {
-      type: 'OPEN_LIBRARY';
-      tab?: 'artifacts' | 'memory';
-      openImport?: boolean;
-      artifactId?: string;
-    }
+  | { type: 'OPEN_LIBRARY' }
   | { type: 'CLOSE_LIBRARY' }
-  | { type: 'LIBRARY_REQUEST_HANDLED' }
   | PrInboxAction
   | PrReviewAction
   | TabAction
@@ -821,7 +811,7 @@ export const initialState: AppState = {
   projectFeeds: [],
   tabStrip: restoredTabStrip,
   automationEditorRequest: null,
-  libraryRequest: null,
+  libraryVisit: 0,
   prWorkspaceCwd: persistedUiState.prWorkspaceCwd ?? null,
   prWorkspaceNumber: persistedUiState.prWorkspaceNumber ?? null,
   prBacklogIds: persistedUiState.prBacklogIds ?? [],
@@ -1098,7 +1088,6 @@ type InlineReducerAction = ActionOf<
   | 'CLOSE_AUTOMATIONS'
   | 'OPEN_LIBRARY'
   | 'CLOSE_LIBRARY'
-  | 'LIBRARY_REQUEST_HANDLED'
   | 'AUTOMATION_EDITOR_REQUEST_HANDLED'
   | 'DROP_CHAT'
   | 'SET_UTILITY_PANE_EXPANDED'
@@ -1732,23 +1721,12 @@ function reduceViewNavigation(state: AppState, action: Action): AppState | undef
         ...state,
         mainView: 'library',
         automationEditorRequest: null,
-        libraryRequest:
-          action.tab !== undefined ||
-          action.openImport !== undefined ||
-          action.artifactId !== undefined
-            ? { tab: action.tab, openImport: action.openImport, artifactId: action.artifactId }
-            : state.mainView === 'library'
-              ? { reset: true }
-              : state.libraryRequest,
+        libraryVisit: state.libraryVisit + 1,
         rightPanelOpen: false,
         tabStrip: showView(state, { kind: 'library' }),
       };
     case 'CLOSE_LIBRARY':
-      return state.mainView === 'library'
-        ? { ...state, mainView: 'session', libraryRequest: null }
-        : state;
-    case 'LIBRARY_REQUEST_HANDLED':
-      return state.libraryRequest ? { ...state, libraryRequest: null } : state;
+      return state.mainView === 'library' ? { ...state, mainView: 'session' } : state;
 
     case 'AUTOMATION_EDITOR_REQUEST_HANDLED':
       return state.automationEditorRequest?.requestId === action.requestId

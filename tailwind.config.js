@@ -236,6 +236,7 @@ export default {
         'dialog-form': '560px',
         'dialog-content': '720px',
         'dialog-expanded': '768px',
+        'dialog-full': '1152px',
         palette: '576px',
       },
       size: sizes,

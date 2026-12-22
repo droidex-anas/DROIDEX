@@ -1,6 +1,11 @@
 import type { ReactNode } from 'react';
 import { FileDiff, GitPullRequest } from '@droidex/icons';
-import { catalogModel, type ProjectWorkerView, type ProviderKind } from '@droidex/protocol';
+import {
+  canonicalPrUrl,
+  catalogModel,
+  type ProjectWorkerView,
+  type ProviderKind,
+} from '@droidex/protocol';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import type { ChatMetadataMap } from '../../lib/chatMetadata';
 import { prKind, prKindLabel } from '../../lib/github';
@@ -90,14 +95,20 @@ export function useWorkerPullRequest(worker: ProjectWorkerView | undefined) {
 export function useTaskPullRequest(reporters: readonly ProjectWorkerView[]) {
   const metadata: Partial<ChatMetadataMap> = useStoreSelector((state) => state.chatMetadata);
   const watches = useStoreSelector((state) => state.prAutoFixWatches);
-  const pullRequests = reporters.flatMap(
-    ({ pullRequestUrl, appSessionId = '' }) =>
-      shownPullRequest(pullRequestUrl, metadata[appSessionId], watches[appSessionId])?.pr ?? [],
-  );
+  const byUrl = new Map<string, NonNullable<ReturnType<typeof shownPullRequest>>['pr']>();
+  for (const { pullRequestUrl, appSessionId = '' } of reporters) {
+    const chat = metadata[appSessionId];
+    const read = shownPullRequest(pullRequestUrl, chat, watches[appSessionId])?.pr;
+    if (!read) continue;
+    // Of workers that report the same one, the last that knows its state speaks for it.
+    const key = canonicalPrUrl(read.url);
+    if (read.state !== undefined || !byUrl.has(key)) byUrl.set(key, read);
+  }
+  const pullRequests = [...byUrl.values()];
   // One whose state has not been read yet counts as open.
   const open = pullRequests.findLast(({ state = 'OPEN' }) => state.toUpperCase() === 'OPEN');
   return {
-    pullRequests: [...new Map(pullRequests.map((read) => [read.url, read])).values()],
+    pullRequests,
     pullRequest: open ?? pullRequests.at(-1),
     pullRequestOpen: open !== undefined,
   };
