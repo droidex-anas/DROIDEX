@@ -70,6 +70,23 @@ function scopeEffect(child: BotChildLaunch, name: string, payload: readonly unkn
   };
 }
 
+/**
+ * The gate this exact request opens or repeats. An approval of it that ended
+ * unspent, as a pause ends it, makes the next ask a new gate; no other request counts.
+ */
+function gateRequest(
+  { decisions }: Readonly<BotRecord>,
+  child: BotChildLaunch,
+  request: readonly unknown[],
+) {
+  for (let attempt = 0; ; attempt += 1) {
+    const key = scopeEffect(child, 'gate', attempt === 0 ? request : [...request, attempt]);
+    const decisionId = `d_${hash(key.actionId).slice(0, 32)}`;
+    const result = decisions.find(({ id }) => id === decisionId)?.result;
+    if (result !== 'refused' && result !== 'grant-expired') return { key, decisionId };
+  }
+}
+
 export function childToolHandlers(context: ChildToolContext): Record<string, BotToolHandler> {
   const { child, service } = context;
   const { appSessionId: chat, commitmentId } = child;
@@ -142,20 +159,9 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
       };
       // A policy edit withdraws an open gate, so asking again under the new policy is a new gate.
       const policyRevision = service.peek((bot) => bot.policyRevision);
-      // An approval that ended unspent, as a pause ends it, is asked for again as a new gate too.
-      const ended = service.peek(
-        ({ decisions }) =>
-          decisions.filter(
-            ({ subject, result }) =>
-              subject.kind === 'gate-request' &&
-              subject.chat === chat &&
-              subject.action === action &&
-              subject.command === command &&
-              (result === 'refused' || result === 'grant-expired'),
-          ).length,
+      const { key, decisionId } = service.peek((bot) =>
+        gateRequest(bot, child, [action, command, reason, policyRevision]),
       );
-      const key = scopeEffect(child, 'gate', [action, command, reason, policyRevision, ended]);
-      const decisionId = `d_${hash(key.actionId).slice(0, 32)}`;
       const decision = await service.openDecision(
         {
           id: decisionId,

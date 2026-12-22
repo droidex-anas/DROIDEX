@@ -73,11 +73,40 @@ test('a pin is refused when no account that offers its model could launch that c
   }
   await runtime.updateDelegation(revision, {
     ...delegation,
+    logins: [...delegation.logins, { login: { provider: 'claude' }, enabled: true }],
     pins: [
       { kind: 'review', modelId: 'opus' },
       { kind: 'implement', modelId: 'gpt-5' },
     ],
   });
+});
+
+test('a new pin needs an account the same delegation lets Bot use, and a saved one never blocks turning it off', async (t) => {
+  const { runtime, host, service } = await setupWatchHarness(t);
+  const model = (id: string) => ({ id, displayName: id, isCustom: false });
+  host.host.catalog = () =>
+    Promise.resolve([
+      { provider: 'codex', readiness: 'ready', models: [model('gpt-5')] },
+      { provider: 'claude', readiness: 'ready', models: [model('opus')] },
+    ]);
+  const { revision, ...delegation } = service.snapshot().delegation;
+  const login = { provider: 'claude' } as const;
+  const [codex] = delegation.logins;
+  assert.ok(codex);
+  const off = [codex, { login, enabled: false }];
+  for (const logins of [[codex], off]) {
+    for (const pin of [{ modelId: 'opus' }, { login }, { login, modelId: 'opus' }]) {
+      const pins = [{ kind: 'review' as const, ...pin }];
+      await assert.rejects(runtime.updateDelegation(revision, { ...delegation, logins, pins }), {
+        code: 'invalid',
+      });
+    }
+  }
+  const pins = [{ kind: 'review' as const, login, modelId: 'opus' }];
+  const on = [codex, { login, enabled: true }];
+  await runtime.updateDelegation(revision, { ...delegation, logins: on, pins });
+  await runtime.updateDelegation(revision + 1, { ...delegation, logins: off, pins });
+  assert.deepEqual(service.snapshot().delegation.logins, off);
 });
 
 test('a Claude Code writer is never offered while the launcher cannot run one', async (t) => {

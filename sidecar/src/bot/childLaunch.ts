@@ -57,15 +57,14 @@ export function launchesChild(
   return droidProfile === undefined && runsChildRole(provider, role);
 }
 
-function loginEnabled(
-  bot: Readonly<BotRecord>,
-  kind: BotChildKind,
+/** Whether the launcher can start this role on this account and the delegation lets it. */
+export function mayLaunch(
+  { logins }: Pick<BotRecord['delegation'], 'logins'>,
+  role: Exclude<BotToolRole, 'home'>,
   login: BotHomeSettings['login'],
-) {
-  if (!launchesChild(login, childRole(kind))) return false;
-  return bot.delegation.logins.some(
-    (grant) => grant.enabled && isDeepStrictEqual(grant.login, login),
-  );
+): boolean {
+  if (!launchesChild(login, role)) return false;
+  return logins.some((grant) => grant.enabled && isDeepStrictEqual(grant.login, login));
 }
 
 /** Whether the user's delegation still covers this child: its open commitment, workspace, login and tools. */
@@ -75,7 +74,7 @@ export function childInScope(bot: Readonly<BotRecord>, child: BotChildLaunch): b
     commitment !== undefined &&
     !['verified', 'failed', 'cancelled'].includes(commitment.status) &&
     bot.delegation.workspaces.includes(child.workspaceGrant) &&
-    loginEnabled(bot, child.kind, child.settings.login) &&
+    mayLaunch(bot.delegation, childRole(child.kind), child.settings.login) &&
     child.manifest === botToolSet(childRole(child.kind))
   );
 }
@@ -138,7 +137,8 @@ async function chooseSettings(
   for (const status of catalog) {
     const login = { provider: status.provider };
     if (requested?.login && !isDeepStrictEqual(login, requested.login)) continue;
-    if (status.readiness !== 'ready' || !loginEnabled(bot, input.kind, login)) continue;
+    if (status.readiness !== 'ready' || !mayLaunch(bot.delegation, childRole(input.kind), login))
+      continue;
     const depthModel = bot.delegation.depthModels.find(
       (row) => row.depth === input.depth && isDeepStrictEqual(row.login, login),
     );

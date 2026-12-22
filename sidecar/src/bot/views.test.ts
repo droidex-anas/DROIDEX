@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { promisify } from 'node:util';
 import type { BotEvent, BotFileRef, BotServerEvent } from '@droidex/protocol';
 import { botActivityDetailSchema, botFileRowSchema } from '@droidex/protocol/wire';
 import { LibraryService } from '../library/LibraryService.js';
@@ -9,6 +11,8 @@ import { BotRuntime } from './BotRuntime.js';
 import { BotService } from './BotService.js';
 import { BotStore } from './botStore.js';
 import { setupWatchHarness, WRITER_CHAT } from './watchesTestSupport.js';
+
+const execFileAsync = promisify(execFile);
 
 type Batch = Extract<BotServerEvent, { type: 'bot.batch' }>;
 
@@ -203,6 +207,13 @@ test('Files follows the reserved worktree, never whatever else stands at its pat
   await rename(h.worktree, h.otherWorktree);
   await rename(moved, h.worktree);
   assert.equal(h.runtime.openFile(ref).availability, 'available');
+
+  // Nor is one Git registered at that very path for another branch.
+  const git = (...args: string[]) => execFileAsync('git', args, { cwd: h.repo });
+  await git('worktree', 'remove', '--force', h.worktree);
+  await git('worktree', 'add', '-b', 'bot/other', h.worktree);
+  await writeFile(join(h.worktree, 'notes.md'), 'draft');
+  revoked();
 });
 
 test('an output saved before Files kept its own list is listed after a restart, with its Library title', async (t) => {

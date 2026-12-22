@@ -11,7 +11,7 @@ import { AccountUsage, UsageReadError } from '../providers/accountUsage.js';
 import { readClaudeUsage } from '../providers/claude/claudeRateLimits.js';
 import { HarnessLimits } from '../providers/harnessLimits.js';
 import { BotMutationError, BotService, checkAdmission } from './BotService.js';
-import { BotStore, type BotCommitment } from './botStore.js';
+import { BotStore, type BotCommitment, type BotRecord } from './botStore.js';
 
 async function history(t: TestContext): Promise<string> {
   const path = await mkdtemp(join(tmpdir(), 'droidex-bot-store-'));
@@ -671,4 +671,28 @@ test('a delegation commit carries the Customize view it leaves, in its own batch
   assert.deepEqual(last.events, [
     { kind: 'changed', changes: { delegation: bot.snapshot().delegation, customize: [], quota } },
   ]);
+});
+
+test('a delegation batch never carries an older harness reading than a snapshot returned during its save', async (t) => {
+  const batches: BotServerEvent[] = [];
+  const bot = await BotService.open(await history(t), (batch) => batches.push(batch));
+  const { revision, ...delegation } = bot.snapshot().delegation;
+  let usedPercent = 5;
+  bot.projections.projectHarnesses = () => ({
+    customize: [],
+    quota: [{ login: { provider: 'codex' }, state: 'below', usedPercent }],
+  });
+  const save = BotStore.prototype.save;
+  t.mock.method(BotStore.prototype, 'save', async function (this: BotStore, record: BotRecord) {
+    const saved = await save.call(this, record);
+    usedPercent = 80;
+    assert.equal(bot.snapshot().quota[0]?.usedPercent, 80);
+    return saved;
+  });
+  const seq = await bot.updateDelegation(revision, { ...delegation, quotaShare: 90 });
+  const last = batches.at(-1);
+  assert.ok(last?.type === 'bot.batch' && last.seq === seq);
+  const [event] = last.events;
+  assert.ok(event?.kind === 'changed');
+  assert.equal(event.changes.quota?.[0]?.usedPercent, 80);
 });

@@ -29,7 +29,7 @@ import {
   type BotHarnessView,
   type BotService,
 } from './BotService.js';
-import { childRole, launchesChild, runsChildRole } from './childLaunch.js';
+import { childRole, launchesChild, mayLaunch, runsChildRole } from './childLaunch.js';
 
 // Customize (docs/internal/bot-architecture.md 5.5): what each harness offers
 // Bot, read from its owners each time, and the check a delegation passes before
@@ -231,8 +231,12 @@ export async function checkDelegation(
     depthModels.map(({ login, depth }) => `${loginKey(login)}:${depth}`),
     'Choose one model per account and depth.',
   );
+  const newPins = added(pins, current.pins).map(({ kind, ...pin }) => ({
+    ...pin,
+    role: childRole(kind),
+  }));
   const choices = [
-    ...added(pins, current.pins).map(({ kind, ...pin }) => ({ ...pin, role: childRole(kind) })),
+    ...newPins,
     // Any child of that depth may use the model, so its account must run at least readers.
     ...added(depthModels, current.depthModels).map((row) => ({ ...row, role: 'reader' as const })),
   ];
@@ -240,9 +244,13 @@ export async function checkDelegation(
     if (login && !launchesChild(login, role))
       throw invalid(cannotRun(labelForLogin(login, false), role));
   }
+  for (const { login, role } of newPins) {
+    if (login && !mayLaunch(input, role, login))
+      throw invalid(`Let Bot use ${labelForLogin(login, false)} before pinning work to it.`);
+  }
   if (choices.some(({ modelId }) => modelId !== undefined)) {
     const accounts = (await readHarnesses(host)).flatMap((harness) => harness.accounts);
-    for (const choice of choices) requireOffered(accounts, choice);
+    for (const choice of choices) requireOffered(accounts, choice, input);
   }
   const workspaces = await Promise.all(
     input.workspaces.map(async (path) =>
@@ -267,19 +275,22 @@ interface ModelChoice {
   role: ReturnType<typeof childRole>;
 }
 
-/** Refuses a model no account that could launch the child offers. An account that lists none yet proves nothing. */
+/** Refuses a model unless an account this delegation may use offers it. An account that lists none yet proves nothing. */
 function requireOffered(
   accounts: readonly Account[],
   { login, modelId, reasoningEffort: effort, role }: ModelChoice,
+  delegation: BotDelegationUpdate,
 ): void {
   if (!modelId) return;
   const matching = accounts.filter((item) =>
-    login ? sameLogin(item.login, login) : item.connected && launchesChild(item.login, role),
+    login
+      ? sameLogin(item.login, login)
+      : item.connected && mayLaunch(delegation, role, item.login),
   );
   if (matching.some(({ models }) => models.length === 0)) return;
   const offered = matching.flatMap(({ models }) => models).filter(({ id }) => id === modelId);
   if (offered.length === 0)
-    throw invalid(`${modelId} is not offered by an account that can run a Bot ${role}.`);
+    throw invalid(`${modelId} is not offered by an account Bot may use for a ${role}.`);
   if (effort && !offered.some((model) => supportsEffort(model, effort)))
     throw invalid(`${modelId} does not offer ${effort} reasoning.`);
 }

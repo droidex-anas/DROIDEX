@@ -22,10 +22,10 @@ import {
   pauseCommitment,
   queueForHome,
   recordOutput,
-  releaseUserStops,
   resumeCommitment,
   stopChild,
   tellHome,
+  unreleasedUserStop,
 } from './commitments.js';
 import {
   answerReachesHome,
@@ -39,7 +39,6 @@ import {
   voidApprovals,
   type CallbackOutcome,
 } from './decisions.js';
-import { childRole } from './childLaunch.js';
 import { recentMessages } from './homeCheckpoint.js';
 import { addEvent, recordStatusChanges, showEvent } from './timeline.js';
 import { activityDetail, activityRow, activityRows } from './views.js';
@@ -101,6 +100,16 @@ export class BotMutationError extends Error {
     readonly current?: { revision?: number; epoch?: number; generation?: number; text?: string },
   ) {
     super(message);
+  }
+}
+
+/** The user stopped the child that held this role, and has not allowed another in its place. */
+export class UserStopError extends BotMutationError {
+  constructor(readonly stopped: BotChildLaunch) {
+    super(
+      'refused',
+      `The user stopped child ${stopped.appSessionId} in this role and has not allowed a replacement.`,
+    );
   }
 }
 
@@ -556,15 +565,17 @@ export class BotService {
     requireSaved?: () => void,
   ): Promise<void> {
     draft.seq += 1;
-    const batch = botServerEventTable['bot.batch'].parse({
-      type: 'bot.batch',
-      botId: draft.botId,
-      seq: draft.seq,
-      events: commitEvents(before, draft, this.projections),
-    });
     const saved = await this.store.save(draft);
+    let batch: BotBatch;
     try {
       requireSaved?.();
+      // Projected only now: a snapshot returned during the write may have read newer usage or files.
+      batch = botServerEventTable['bot.batch'].parse({
+        type: 'bot.batch',
+        botId: saved.botId,
+        seq: saved.seq,
+        events: commitEvents(before, saved, this.projections),
+      });
     } catch (error) {
       // Nobody has read the draft yet, so the record it replaced goes back as if it was never saved.
       if (before) await this.store.save(before);
@@ -746,19 +757,8 @@ export class BotService {
           );
         }
       }
-      const userStopped = draft.intents.find(
-        ({ child: stopped }) =>
-          stopped?.stoppedByUser &&
-          stopped.commitmentId === child.commitmentId &&
-          stopped.workspaceGrant === child.workspaceGrant &&
-          childRole(stopped.kind) === childRole(child.kind),
-      );
-      if (userStopped?.child) {
-        throw new BotMutationError(
-          'refused',
-          `The user stopped child ${userStopped.child.appSessionId} in this role. Start no replacement before they next write to you.`,
-        );
-      }
+      const userStopped = unreleasedUserStop(draft, child);
+      if (userStopped) throw new UserStopError(userStopped);
       const commitment = draft.commitments.find((item) => item.commitmentId === child.commitmentId);
       if (
         !commitment ||
@@ -821,7 +821,7 @@ export class BotService {
       const { commitmentId, title } = intent.child;
       stopChild(draft, intent, now);
       intent.child.stoppedByUser = true;
-      const text = `The user stopped child ${chat} (${title}). Do not start a replacement unless they ask for one.`;
+      const text = `The user stopped child ${chat} (${title}). Do not start a replacement unless they ask for one; chat_start then has them allow it.`;
       tellHome(draft, chat, text, now, commitmentId);
     });
     return seq;
@@ -1035,7 +1035,14 @@ export class BotService {
   async openDecision(
     input: Pick<
       BotDecision,
-      'id' | 'commitmentId' | 'subject' | 'gate' | 'bindingEpoch' | 'command' | 'criteriaChange'
+      | 'id'
+      | 'commitmentId'
+      | 'subject'
+      | 'gate'
+      | 'bindingEpoch'
+      | 'command'
+      | 'criteriaChange'
+      | 'replaces'
     > & { policyRevision?: number },
     requireCurrent?: () => void,
   ): Promise<BotDecision> {
@@ -1048,6 +1055,7 @@ export class BotService {
       command,
       policyRevision,
       criteriaChange,
+      replaces,
     } = structuredClone(input);
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
@@ -1078,6 +1086,7 @@ export class BotService {
         ...(bindingEpoch !== undefined && { bindingEpoch }),
         ...(command !== undefined && { command }),
         ...(criteriaChange && { criteriaChange }),
+        ...(replaces !== undefined && { replaces }),
         revision: 0,
         state: 'open',
         createdAt: Date.now(),
@@ -1424,7 +1433,6 @@ export class BotService {
       const lastMessage = delivery.messageIds.at(-1);
       if (lastMessage !== undefined) {
         draft.lastUserMessageId = lastMessage;
-        releaseUserStops(draft);
       }
     });
   }

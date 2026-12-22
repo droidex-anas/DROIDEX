@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BotService } from './BotService.js';
+import { homeToolHandlers } from './botTools.js';
+import { BotChildLauncher } from './childLaunch.js';
 import { READER_CHAT, setupWatchHarness, WRITER_CHAT, WRITER_TWO } from './watchesTestSupport.js';
 
 function commitment(service: BotService) {
@@ -158,21 +160,84 @@ test('a user stop needs the current epoch, ends only that child, and tells Home 
   await waitFor(told);
 });
 
-test('no child takes the role of one the user stopped until they next write, and Home hears of the stop by then', async (t) => {
-  const { service, runtime, reserveChild, host, waitFor } = await setupWatchHarness(t);
+test('only the user’s own answer lets another child take the role of one they stopped', async (t) => {
+  const { service, runtime, reserveChild, host, repo, waitFor } = await setupWatchHarness(t);
   await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  // One message waits for Home when the stop lands, and one is written after it.
+  await service.queueHomeMessage('Also check the docs.');
   await runtime.stopChat(WRITER_CHAT, 1);
-  await assert.rejects(reserveChild(WRITER_TWO, 'implement', 'bot/ship'), /The user stopped child/);
   await reserveChild(READER_CHAT, 'review', 'bot/ship');
-
-  await runtime.send('Start it over.');
-  await waitFor(() => !service.readRecord().intents.some(({ child }) => child?.stoppedByUser));
+  const status = await runtime.send('How is it going? Leave the writer stopped.');
+  await waitFor(() => service.readRecord().lastUserMessageId === status);
   const prompts = host.delivered.map(({ prompt }) => prompt);
   const heard = prompts.findIndex((prompt) => prompt.includes('Do not start a replacement'));
-  assert.ok(
-    heard >= 0 && heard <= prompts.findIndex((prompt) => prompt.includes('Start it over.')),
+  assert.ok(heard >= 0 && heard <= prompts.findIndex((prompt) => prompt.includes('Leave the')));
+
+  let sourceMessageId = status;
+  const { chat_start: chatStart } = homeToolHandlers({
+    service,
+    children: new BotChildLauncher(service, host.host, () => undefined),
+    requireCurrent: () => undefined,
+    turn: () => ({ deliveryId: 'turn', sourceMessageId }),
+  });
+  assert.ok(chatStart);
+  const start = async () => {
+    const input = { commitmentId: 'c_1', workspace: repo, kind: 'implement', depth: 'standard' };
+    const reply = await chatStart({ ...input, brief: 'Go on.', doneWhen: 'Done.', route: 'auto' });
+    const { decisionId } = reply as { decisionId?: string };
+    assert.ok(decisionId);
+    return decisionId;
+  };
+  const answer = (id: string, option: string) =>
+    service.beginDecisionSettlement(id, 0, { by: 'user', eventId: id }, { kind: 'option', option });
+  const replace = () => reserveChild(WRITER_TWO, 'implement', 'bot/ship');
+
+  const kept = await start();
+  await assert.rejects(replace(), /has not allowed a replacement/);
+  await answer(kept, 'Keep it stopped');
+  assert.equal(await start(), kept);
+  await assert.rejects(replace(), /has not allowed a replacement/);
+
+  // A later message lets Home ask again, and still allows nothing by itself.
+  sourceMessageId = 'm_later';
+  const allowed = await start();
+  assert.notEqual(allowed, kept);
+  await assert.rejects(replace(), /has not allowed a replacement/);
+  await answer(allowed, 'Allow a replacement');
+  await replace();
+
+  // That answer was about the first stop only.
+  await runtime.stopChat(WRITER_TWO, 1);
+  assert.notEqual(await start(), allowed);
+});
+
+test('voiding one gate leaves another request for the same command as it was', async (t) => {
+  const { service, runtime, reserveChild } = await setupWatchHarness(t);
+  await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  const { request_gate: requestGate } = runtime.serve(WRITER_CHAT, 'writer').handlers;
+  assert.ok(requestGate);
+  const ask = async (reason: string) => {
+    const reply = await requestGate({ action: 'deploy', command: 'npm run deploy', reason });
+    return (reply as { decisionId: string }).decisionId;
+  };
+  const staging = await ask('Staging is green.');
+  const hotfix = await ask('The hotfix is ready.');
+  const { decision } = await service.beginDecisionSettlement(
+    staging,
+    0,
+    { by: 'user', eventId: 'e1' },
+    { kind: 'approve' },
   );
-  await reserveChild(WRITER_TWO, 'implement', 'bot/ship');
+  await runtime.pauseCommitment('c_1', commitment(service).revision);
+  await runtime.resumeCommitment('c_1', commitment(service).revision);
+  await service.finishDecisionSettlement(staging, decision.revision, 'e1', 'gone');
+
+  assert.equal(await ask('The hotfix is ready.'), hotfix);
+  assert.deepEqual(
+    service.snapshot().decisions.map(({ id }) => id),
+    [hotfix],
+  );
+  assert.notEqual(await ask('Staging is green.'), staging);
 });
 
 test('steering reaches Home as the user’s own message, even while Bot is paused', async (t) => {

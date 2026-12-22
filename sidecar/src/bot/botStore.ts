@@ -33,6 +33,8 @@ const decisionSchema = botDecisionViewSchema
   .extend({
     policyRevision: counter,
     criteriaChange: z.literal(true).optional(),
+    /** The child the user stopped, when this asks whether another may take its place. */
+    replaces: z.string().min(1).optional(),
     bindingEpoch: counter.optional(),
     // Recovery uses the grant path when the native callback is gone, even after deferral.
     callbackGone: z.literal(true).optional(),
@@ -145,7 +147,7 @@ const childLaunchSchema = z
       .strict(),
     title: z.string(),
     prompt: z.string(),
-    /** The user stopped this child, so no other takes its role until they next write to Home. */
+    /** The user stopped this child, so no other takes its role until they allow a replacement. */
     stoppedByUser: z.literal(true).optional(),
   })
   .strict();

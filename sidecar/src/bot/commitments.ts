@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   isActiveChildIntent,
+  type BotChildLaunch,
   type BotCommitment,
   type BotDecision,
   type BotInboxItem,
@@ -9,6 +10,7 @@ import {
   type BotOutput,
   type BotRecord,
 } from './botStore.js';
+import { childRole } from './childLaunch.js';
 import { expireGrants, refreshBlockers, voidApprovals } from './decisions.js';
 import { addEvent } from './timeline.js';
 
@@ -89,13 +91,31 @@ export function tellHome(
   queueForHome(draft, item, now + NOTICE_WINDOW_MS);
 }
 
-/** Home heard a new message from the user, and with it of every stop before it: those roles may be filled again. */
-export function releaseUserStops(draft: BotRecord): void {
-  for (const { child } of draft.intents) {
-    if (!child?.stoppedByUser) continue;
-    const unheard = draft.inbox.some(({ key }) => key === controlKey(child.appSessionId));
-    if (!unheard) delete child.stoppedByUser;
-  }
+/** The answer that lets another child take the place of one the user stopped. Nothing else does. */
+export const ALLOW_REPLACEMENT = 'Allow a replacement';
+
+/** The child the user stopped in the role `next` would fill, until they allow a replacement for it. */
+export function unreleasedUserStop(
+  bot: Readonly<BotRecord>,
+  next: BotChildLaunch,
+): BotChildLaunch | undefined {
+  const allowed = new Set(
+    bot.decisions.flatMap(({ replaces, state, settlement }) =>
+      state === 'approved' &&
+      settlement?.choice.kind === 'option' &&
+      settlement.choice.option === ALLOW_REPLACEMENT
+        ? [replaces]
+        : [],
+    ),
+  );
+  return bot.intents.find(
+    ({ child }) =>
+      child?.stoppedByUser &&
+      child.commitmentId === next.commitmentId &&
+      child.workspaceGrant === next.workspaceGrant &&
+      childRole(child.kind) === childRole(next.kind) &&
+      !allowed.has(child.appSessionId),
+  )?.child;
 }
 
 export function endCommitmentWatches(draft: BotRecord, commitmentId: string): void {

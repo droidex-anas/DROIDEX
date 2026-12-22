@@ -10,28 +10,31 @@ import type { BotChildLaunch } from './botStore.js';
 /**
  * Whether the child's worktree is still the one reserved for it: the granted
  * checkout has not moved, and the reserved path is the worktree Git registered
- * there. Whatever else now stands at that path was never granted.
+ * there on the reserved branch, which is how threadWorkspace.ts knows it too.
+ * Whatever else now stands at that path was never granted.
  */
 export function reservedWorktree({
   workspaceGrant,
-  workspace: { root, cwd },
+  workspace: { root, cwd, branch },
 }: Pick<BotChildLaunch, 'workspaceGrant' | 'workspace'>): 'available' | 'missing' | 'revoked' {
   if (!existsSync(cwd)) return 'missing';
   try {
     const inPlace =
       realpathSync.native(workspaceGrant) === root && realpathSync.native(cwd) === cwd;
-    return inPlace && isRegisteredWorktree(root, cwd) ? 'available' : 'revoked';
+    return inPlace && isRegisteredWorktree(root, cwd, branch) ? 'available' : 'revoked';
   } catch {
     return 'revoked';
   }
 }
 
 /** Git links a worktree both ways: its `.git` file names its entry in the repository, which names it back. */
-function isRegisteredWorktree(root: string, cwd: string): boolean {
+function isRegisteredWorktree(root: string, cwd: string, branch: string): boolean {
   const entry = gitDirectory(cwd);
   const registered = resolve(entry, readFileSync(join(entry, 'gitdir'), 'utf8').trim());
   return (
-    registered === join(cwd, '.git') && dirname(entry) === join(commonDirectory(root), 'worktrees')
+    registered === join(cwd, '.git') &&
+    dirname(entry) === join(commonDirectory(root), 'worktrees') &&
+    readFileSync(join(entry, 'HEAD'), 'utf8').trim() === `ref: refs/heads/${branch}`
   );
 }
 
