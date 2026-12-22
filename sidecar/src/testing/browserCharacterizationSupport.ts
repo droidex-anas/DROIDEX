@@ -90,7 +90,7 @@ export class FakeBrowserSessionManager implements SessionBrowserDependencies {
 
   private requireOpenSession(appSessionId: string): BrowserState {
     const state = this.states.get(appSessionId);
-    if (!state) throw new Error('Browser session is not open yet.');
+    if (!state) throw new Error('No page is open in this chat yet; open one with browser_open.');
     return state;
   }
 

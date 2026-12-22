@@ -68,7 +68,7 @@ export function createDesktopBrowserChannel(
       const timer = setTimeout(() => {
         settle(request.requestId)?.reject(
           new Error(
-            `DROIDEX browser did not respond to ${request.action} within ${String(limitMs)}ms.`,
+            `The browser gave no answer to ${request.action} in ${String(limitMs / 1000)} seconds. The page may still be busy: read it, or reload it.`,
           ),
         );
       }, limitMs);

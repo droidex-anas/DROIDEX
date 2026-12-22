@@ -108,7 +108,7 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
         const releaseBy = request.receivedAt + timeoutMs + DEADLINE_MARGIN_MS;
         return inTurn(request.browserSessionId, request.startBy, releaseBy, async () => {
           if (INPUT_ACTIONS.has(request.action)) await painting.get(request.browserSessionId);
-          return performOnPage(request);
+          return manager.during(request.browserSessionId, request, () => performOnPage(request));
         });
       });
     } catch (error) {
@@ -217,13 +217,14 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
       return result(request, true, await snapshotAfter(request, (await loaded)?.url));
     }
     if (request.action === 'goBack' || request.action === 'goForward') {
+      const isBack = request.action === 'goBack';
       const loaded = manager.nextLoad(browserSessionId, LOAD_WAIT_MS);
-      const moved =
-        request.action === 'goBack'
-          ? await manager.goBack(browserSessionId, stillWanted)
-          : await manager.goForward(browserSessionId, stillWanted);
-      const url = moved ? (await loaded)?.url : undefined;
-      return result(request, true, await snapshotAfter(request, url));
+      const moved = await (isBack ? manager.goBack : manager.goForward)(
+        browserSessionId,
+        stillWanted,
+      );
+      if (!moved) throw new Error(`There is no page to go ${isBack ? 'back' : 'forward'} to.`);
+      return result(request, true, await snapshotAfter(request, (await loaded)?.url));
     }
     return performAction(request);
   }
@@ -237,6 +238,7 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
       consoleEvents: outcome.consoleEvents,
       text: outcome.text,
       matches: outcome.matches,
+      scrolled: outcome.scrolled,
       image: outcome.image,
       mimeType: outcome.mimeType,
       error: outcome.error,
@@ -288,6 +290,7 @@ function agentAction(request) {
     ref: request.ref,
     filter: request.filter,
     maxChars: request.maxChars,
+    offset: request.offset,
     query: request.query,
     region: request.region,
     fullPage: request.fullPage,
@@ -303,6 +306,7 @@ function agentAction(request) {
     startBy: request.startBy,
     runEnded: request.runEnded,
     value: request.value,
+    folder: request.folder,
     submit: request.submit,
     key: request.key,
     repeat: request.repeat,

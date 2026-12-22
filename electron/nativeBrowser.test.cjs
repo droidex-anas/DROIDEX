@@ -19,6 +19,7 @@ function createBrowser() {
         setDevicePermissionHandler: (handler) => (ses.device = handler),
         setPermissionCheckHandler: (handler) => (ses.check = handler),
         setPermissionRequestHandler: (handler) => (ses.request = handler),
+        on() {},
         webRequest: { onSendHeaders() {}, onCompleted() {}, onErrorOccurred() {} },
       };
       sessions.set(partition, ses);
@@ -52,6 +53,7 @@ function createBrowser() {
       getType: () => 'webview',
       isDestroyed: () => false,
       getURL: () => guest.url,
+      isLoadingMainFrame: () => false,
       navigationHistory: {
         getActiveIndex: () => 0,
         canGoBack: () => false,

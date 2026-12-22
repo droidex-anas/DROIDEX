@@ -4,7 +4,11 @@ import { createBrowserMcpServer } from './browserMcpServer.js';
 import type { BrowserSessionManager } from './BrowserSessionManager.js';
 
 test('browser MCP server exposes agent-facing names and typed inputs', () => {
-  const server = createBrowserMcpServer({} as BrowserSessionManager, () => 'm1');
+  const server = createBrowserMcpServer(
+    {} as BrowserSessionManager,
+    () => 'm1',
+    () => null,
+  );
 
   assert.equal(server.name, 'droidex-browser');
   assert.deepEqual(
@@ -47,7 +51,11 @@ test('browser MCP handlers return visible tool errors', async () => {
       throw new Error('Browser session is not open yet.');
     },
   } as unknown as BrowserSessionManager;
-  const server = createBrowserMcpServer(manager, () => 'm1');
+  const server = createBrowserMcpServer(
+    manager,
+    () => 'm1',
+    () => null,
+  );
   const designMode = server.tools.find((tool) => tool.name === 'design-mode');
 
   const result = await designMode?.handler({});
@@ -78,9 +86,11 @@ test('a browser the agent opens starts on Fit, and browser_open goes back, forwa
       return outcome('History', 'https://example.com/history');
     },
   } as unknown as BrowserSessionManager;
-  const browserOpen = createBrowserMcpServer(manager, () => 'm1').tools.find(
-    (tool) => tool.name === 'browser_open',
-  );
+  const browserOpen = createBrowserMcpServer(
+    manager,
+    () => 'm1',
+    () => null,
+  ).tools.find((tool) => tool.name === 'browser_open');
 
   const opened = await browserOpen?.handler({ url: 'https://example.com' });
   await browserOpen?.handler({ url: 'https://example.org' });

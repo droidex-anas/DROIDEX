@@ -7,7 +7,7 @@
 
 const { send, frameHolds, focusedFrame, ELEMENT_TAKES_TEXT } = require('./browserFrames.cjs');
 const { callPageScript } = require('./browserPageScript.cjs');
-const { keyOf, modifiersOf, createBrowserKeys } = require('./browserKeys.cjs');
+const { keyOf, modifiersOf, pressOn, insertTextOn } = require('./browserKeys.cjs');
 const { observeNavigation, NAVIGATION_GRACE_MS } = require('./browserNavigation.cjs');
 const { createBrowserCover } = require('./browserCover.cjs');
 
@@ -22,15 +22,15 @@ function createBrowserActions({
   reading,
   runWithWebContentsDebugger,
   credentials,
+  interruptions,
+  files,
   unthrottled,
   redactUrl,
-  clipboard,
   onPoint,
   onTouch,
   onPress,
 }) {
   const { refuseCovered } = createBrowserCover({ reading });
-  const { pressOn, insertTextOn } = createBrowserKeys({ clipboard });
 
   async function act(contents, entry, request) {
     // After a navigation or a wait, errors count from when the request came.
@@ -47,26 +47,36 @@ function createBrowserActions({
           sent: false,
           startBy: request.startBy,
           runEnded: request.runEnded,
+          scrolled: undefined,
         };
         // The action's own input ends before it reports, even when a navigation
         // settles first, so nothing of it lands under the next one.
-        let failure;
-        await perform(contents, entry, request, step).catch((error) => {
-          failure = error;
-        });
-        if (navigation.started() && !step.sent) throw new Error(PAGE_CHANGED);
-        // Once its input went out, a navigation that started is the answer,
-        // whatever that navigation then cut short.
-        if (failure && !navigation.started()) throw failure;
-        // An action that started a navigation reports the page it led to; a
-        // click on a link starts one a moment after the input lands.
-        const mayNavigate =
+        const run = async () => {
+          let failure;
+          await perform(contents, entry, request, step).catch((error) => {
+            failure = error;
+          });
+          if (navigation.started() && !step.sent) throw new Error(PAGE_CHANGED);
+          // Once its input went out, a navigation that started is the answer,
+          // whatever that navigation then cut short.
+          if (failure && !navigation.started()) throw failure;
+        };
+        const activates =
           ['click', 'press'].includes(request.action) ||
           (request.action === 'type' && request.submit);
-        if (mayNavigate && step.sent && !navigation.started())
-          await navigation.startsWithin(NAVIGATION_GRACE_MS);
+        if (activates)
+          await files.withoutChooser(contents, entry, async () => {
+            await run();
+            // A click starts a navigation, or opens a file chooser, a moment
+            // after the input lands.
+            if (step.sent && !navigation.started())
+              await navigation.startsWithin(NAVIGATION_GRACE_MS);
+          });
+        else await run();
+        // An action that started a navigation reports the page it led to.
         if (navigation.started()) await navigation.wait();
-        return result(request, contents, entry, since, urlBefore);
+        const outcome = await result(request, contents, entry, since, urlBefore);
+        return { ...outcome, scrolled: step.scrolled };
       });
     } finally {
       navigation.dispose();
@@ -86,22 +96,27 @@ function createBrowserActions({
       case 'press':
         return press(contents, request, step);
       case 'fill':
-        if (!request.ref) throw new Error('Filling a field needs its ref from browser_read_page.');
-        await showField(contents, entry, request, step);
-        return reading.callOnRef(
-          contents,
-          entry,
-          request.ref,
-          [request.value, step.startBy],
-          FILL,
-          () => startInput(step),
-        );
+        return fill(contents, entry, request, step);
       case 'fillCredentials':
         startInput(step);
         return credentials.fillForAgent(contents, step.startBy);
       default:
         throw new Error(`Unsupported browser action: ${request.action}`);
     }
+  }
+
+  async function fill(contents, entry, request, step) {
+    if (!request.ref) throw new Error('Filling a field needs its ref from browser_read_page.');
+    await showField(contents, entry, request, step);
+    const { value: isFile } = await reading.callOnRef(
+      contents,
+      entry,
+      request.ref,
+      [request.value, step.startBy],
+      FILL,
+      () => startInput(step),
+    );
+    if (isFile) await files.setFiles(contents, entry, request);
   }
 
   async function pointer(contents, entry, request, step) {
@@ -187,21 +202,23 @@ function createBrowserActions({
         deltaY: horizontal ? 0 : sign * pixels,
       },
     ]);
-    await scrollSettled(contents, target, before);
+    step.scrolled = await scrollSettled(contents, target, before);
   }
 
   // Wheel scrolling animates, so the page is read once it has moved and
   // stopped, or once nothing has moved for a moment (nothing could scroll).
+  // Says whether anything moved.
   async function scrollSettled(contents, point, before) {
     const started = Date.now();
     let last = before;
     while (Date.now() - started < SCROLL_SETTLE_MS) {
       await new Promise((resolve) => setTimeout(resolve, SCROLL_POLL_MS));
       const now = await scrollPosition(contents, point);
-      if (now === before && Date.now() - started > SCROLL_START_MS) return;
-      if (now !== before && now === last) return;
+      if (now === before && Date.now() - started > SCROLL_START_MS) return false;
+      if (now !== before && now === last) return true;
       last = now;
     }
+    return true;
   }
 
   // Where the page and every box around the element at the point are
@@ -403,6 +420,8 @@ function createBrowserActions({
     const snapshot = await pageSnapshot(contents);
     const notes = [];
     if (snapshot.url !== urlBefore) notes.push('The page went to a new address.');
+    if (contents.isLoadingMainFrame()) notes.push('The page is still loading.');
+    notes.push(...(await interruptions.told(entry)));
     const errors = entry.errorTimes.filter((at) => at >= since).length;
     if (errors)
       notes.push(
@@ -449,8 +468,12 @@ function notLate(step) {
 // Run on the ref's own element. A value goes through the element's own
 // setter and the input and change events, so frameworks that track it (React
 // and others) see the change; a checkbox or radio is clicked when it needs to
-// change. Nothing is read back, so a masked field stays unread.
-const FILL = `function (value, startBy) {
+// change. The value is never handed back, so a masked field stays unread. Says
+// whether the field takes a file, which a page's own script cannot give it.
+const FILL = `function fill(value, startBy) {
+  // A date or time field reads as its parts; filling one fills the field.
+  const whole = this.getRootNode().host;
+  if (whole instanceof HTMLInputElement) return fill.call(whole, value, startBy);
   // The page can run this late, and its focus handlers can take their time;
   // nothing changes once the caller has given up, or once a focus handler has
   // swapped the field for another.
@@ -480,10 +503,18 @@ const FILL = `function (value, startBy) {
       throw new Error(this.type === 'radio' ? 'a radio turns off when another one is chosen' : 'the page kept it as it was');
     return;
   } else if (this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) {
-    if (this.type === 'file') throw new Error('file inputs need the user');
+    if (this.type === 'file') return true;
     const proto = this instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
     focus();
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(this, String(value));
+    // The browser empties a typed field, such as a date, of what it cannot read.
+    if (String(value) && !this.value) {
+      const takes = {
+        number: 'a plain number', date: 'YYYY-MM-DD', time: 'HH:MM', month: 'YYYY-MM',
+        week: 'YYYY-Www', 'datetime-local': 'YYYY-MM-DDTHH:MM',
+      };
+      throw new Error('this field takes ' + (takes[this.type] ?? 'something else') + ', so it is empty now');
+    }
   } else if (this.isContentEditable) {
     focus();
     this.textContent = String(value);

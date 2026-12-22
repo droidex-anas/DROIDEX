@@ -2485,7 +2485,11 @@ export class SessionManager {
     ]);
     return [
       ...(this.browserSessionManager
-        ? [createBrowserMcpServer(this.browserSessionManager, appSessionId)]
+        ? [
+            createBrowserMcpServer(this.browserSessionManager, appSessionId, (id) =>
+              this.projectFolder(id),
+            ),
+          ]
         : []),
       ...(this.computerUse ? [createComputerUseMcpServer(this.computerUse, appSessionId)] : []),
     ];

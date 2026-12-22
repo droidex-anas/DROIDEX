@@ -93,9 +93,9 @@ function createBrowserReading({ runWithWebContentsDebugger, savedSecretsFor, red
       return finish(
         render,
         render.lines.map(indent).join('\n'),
-        options.maxChars,
+        options,
         contents,
-        'read one ref, raise max_chars, or use filter "interactive"',
+        ', read one ref, or use filter "interactive"',
       );
     });
   }
@@ -110,7 +110,7 @@ function createBrowserReading({ runWithWebContentsDebugger, savedSecretsFor, red
       const skip = await masking.sensitiveNodes(dbg, tree, frame);
       const folded = foldedNames(tree.nodes);
       const text = markdownOf(tree, render, { redactUrl, maxNodes: MAX_NODES, skip, folded });
-      return finish(render, text, options.maxChars, contents, 'raise max_chars');
+      return finish(render, text, options, contents);
     });
   }
 
@@ -406,21 +406,26 @@ function createBrowserReading({ runWithWebContentsDebugger, savedSecretsFor, red
     return text;
   }
 
-  function finish(render, text, maxChars = DEFAULT_MAX_CHARS, contents, hint) {
+  // The part of the text the agent asked for, whole lines at most `maxChars`
+  // long from `offset` on, with how to read the rest.
+  function finish(render, text, { maxChars, offset }, contents, hint = '') {
     render.forget();
     const limit = Math.max(500, Math.min(Number(maxChars) || DEFAULT_MAX_CHARS, 100_000));
-    let body = text;
+    const start = Math.max(0, Math.round(Number(offset) || 0));
     const notes = [];
-    if (body.length > limit) {
-      const lastLine = body.lastIndexOf('\n', limit);
-      body = body.slice(0, lastLine > 0 ? lastLine : limit);
-      notes.push(`cut at ${limit} characters; ${hint}`);
+    let end = text.length;
+    if (end - start > limit) {
+      const lastLine = text.lastIndexOf('\n', start + limit);
+      end = lastLine > start ? lastLine + 1 : start + limit;
+      notes.push(`${text.length - end} characters more; pass offset ${end} to read on${hint}`);
     }
+    let body = text.slice(start, end).trimEnd();
     if (render.exhausted) notes.push(`stopped after ${MAX_NODES} elements`);
     if (render.skipped) notes.push(SKIPPED_FRAME);
     if (render.refsCut) notes.push(`refs stop after ${MAX_REFS} elements; read one ref for more`);
     if (notes.length) body += `\n… (${notes.join('; ')})`;
-    return `${body || '(The page has no readable content.)'}\n${footer(contents)}`;
+    const none = start ? '(Nothing is left to read.)' : '(The page has no readable content.)';
+    return `${body || none}\n${footer(contents)}`;
   }
 
   function footer(contents) {
