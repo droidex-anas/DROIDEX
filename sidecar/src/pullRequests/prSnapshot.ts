@@ -9,6 +9,7 @@ const execFileAsync = promisify(execFile);
 
 const reading = z.object({
   headRefOid: z.string().optional(),
+  baseRefName: z.string().optional(),
   author: z.object({ login: z.string() }).nullish(),
   number: z.number().int().optional(),
   url: z.string().min(1).optional(),
@@ -51,6 +52,7 @@ const PENDING = new Set(['PENDING', 'EXPECTED']);
 export function readPullRequest(json: string) {
   const {
     headRefOid,
+    baseRefName,
     author,
     state,
     reviewDecision,
@@ -72,6 +74,7 @@ export function readPullRequest(json: string) {
     mergeable,
     counts,
     ...(headRefOid ? { headRefOid, author: author?.login } : {}),
+    ...(baseRefName ? { baseRefName } : {}),
   };
 }
 function rollup(statusCheckRollup: z.infer<typeof reading>['statusCheckRollup']) {
@@ -173,7 +176,7 @@ export function viewPr(run: GhRunner, target?: string, cwd?: string, signal?: Ab
       'view',
       ...(target ? [target] : []),
       '--json',
-      'number,url,title,state,isDraft,mergeable,reviewDecision,statusCheckRollup,author,headRefOid',
+      'number,url,title,state,isDraft,mergeable,reviewDecision,statusCheckRollup,author,headRefOid,baseRefName',
     ],
     cwd,
     signal,

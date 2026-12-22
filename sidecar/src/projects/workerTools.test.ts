@@ -133,7 +133,14 @@ test('request_gate validates the step and waits for the user alone, once per wor
 test('restart drops live permission gates but keeps an explicit request for the same assignment', async (t) => {
   const { second, service, id, open } = await workers(t);
   const [task] = service.leadRecord(id).tasks;
-  await service.openPromptGate(id, task.id, task.workers[0], 'request', 'unreadable', 'Tool');
+  await service.openPromptGate(
+    id,
+    task.id,
+    task.workers[0],
+    { requestId: 'request', detail: '' },
+    'unreadable',
+    'Tool',
+  );
   await second('request_gate', step);
   assert.equal(service.leadRecord(id).waiting.length, 2);
   const restarted = (await open()).leadRecord(id);

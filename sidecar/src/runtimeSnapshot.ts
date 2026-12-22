@@ -2,7 +2,9 @@ import type {
   BridgeRuntimeSnapshot,
   ChildSessionSummary,
   InterruptedSessionRecord,
+  PermissionRequest,
   PersistenceRecovery,
+  SessionQuestion,
   SessionSummary,
 } from '@droidex/protocol';
 
@@ -22,6 +24,8 @@ export function emptyRuntimeSnapshot(
     processes: {},
     persistence: { durable: true, hadUnflushedWork: false },
     interrupted: [],
+    approvals: [],
+    questions: [],
   };
 }
 
@@ -32,6 +36,8 @@ export function buildRuntimeSnapshot(input: {
   processes: BridgeRuntimeSnapshot['processes'];
   persistence: PersistenceRecovery;
   interrupted: readonly InterruptedSessionRecord[];
+  approvals: PermissionRequest[];
+  questions: SessionQuestion[];
 }): BridgeRuntimeSnapshot {
   return {
     runtime: { ...input.runtime },
@@ -40,5 +46,7 @@ export function buildRuntimeSnapshot(input: {
     processes: { ...input.processes },
     persistence: { ...input.persistence },
     interrupted: [...input.interrupted],
+    approvals: input.approvals,
+    questions: input.questions,
   };
 }

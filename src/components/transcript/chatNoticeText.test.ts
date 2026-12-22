@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { ProjectView } from '@droidex/protocol';
 import { projectTranscriptFor } from '../../features/projects/projectTranscript';
+import { initialState, StaticStoreProvider } from '../../hooks/useStore';
+import { sessionSummary } from '../../test/sessionSummary';
 import { chatNotices } from './chatNoticeText';
+import { PendingSteers } from './PendingSteers';
+import { ProjectTranscript } from './projectTranscript';
 
 const project = {
   id: 'p',
@@ -170,6 +176,22 @@ test("a worker's chat shows the lead's brief and direction as the lead's, and fo
   // The same words typed in an ordinary chat stay the user's.
   assert.equal(chatNotices(direction), null);
   assert.equal(chatNotices(brief), null);
+
+  // A direction the worker has not taken yet already reads as the lead's.
+  const pendingSteers = [{ id: 's1', text: direction, canWithdraw: true }];
+  const waiting = renderToStaticMarkup(
+    createElement(StaticStoreProvider, {
+      state: { ...initialState, sessions: { w3: sessionSummary('w3', { pendingSteers }) } },
+      dispatch: () => {},
+      children: createElement(
+        ProjectTranscript.Provider,
+        { value: projectTranscript },
+        createElement(PendingSteers, { appSessionId: 'w3' }),
+      ),
+    }),
+  );
+  assert.match(waiting, /data-testid="chat-notice"/);
+  assert.doesNotMatch(waiting, /From the lead:/);
 });
 test('a started chat opens with the task it was handed, named by the chat that started it', () => {
   const brief = (head: string) => `${head}\n\nTask:\nWrite the changelog entry.`;

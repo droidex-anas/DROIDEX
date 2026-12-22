@@ -17,10 +17,7 @@ export interface PromptFrom {
 }
 
 export function promptFrom(project: ProjectView, entry: WaitingEntry): PromptFrom {
-  const workerId =
-    entry.kind === 'permission'
-      ? entry.workerId
-      : (entry.item.workerId ?? entry.permission?.workerId);
+  const { workerId } = entry.kind === 'permission' ? entry : entry.item;
   const worker = workerId ? findWorker(project, workerId)?.worker : undefined;
   const phrase = promptPhrase(entry);
   if (!worker) return { agent: leadAgent(project), phrase };

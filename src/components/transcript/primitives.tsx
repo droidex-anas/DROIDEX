@@ -12,7 +12,7 @@ import { openExternal } from '../../lib/onboarding';
 import { useStoreSelector } from '../../hooks/useStore';
 import { PROVIDER_LABELS, providerModelCatalog } from '../../features/providers/providerIdentity';
 import { resetLabel } from '../../lib/usageLimit';
-import type { ModelInfo, TranscriptEvent, TranscriptTurnOutline } from '@droidex/protocol';
+import { catalogModel, type TranscriptEvent, type TranscriptTurnOutline } from '@droidex/protocol';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 
@@ -367,19 +367,6 @@ export function CompactingIndicator() {
   );
 }
 
-// The switch record stores the ids the session ran on; a Claude Code session can
-// carry the dated wire id while the catalog lists the CLI's alias, so an alias
-// matches the wire id that begins with it. The id itself is the last resort.
-function catalogModelName(models: readonly ModelInfo[] | undefined, id: string): string {
-  const match = models?.find(
-    (model) =>
-      model.id === id ||
-      id.startsWith(`claude-${model.id}-`) ||
-      model.id.startsWith(`claude-${id}-`),
-  );
-  return match?.displayName ?? id;
-}
-
 export function TranscriptNotice({ event }: { event: TranscriptEvent }) {
   const models = useStoreSelector((state) =>
     event.modelSwitch
@@ -396,7 +383,7 @@ export function TranscriptNotice({ event }: { event: TranscriptEvent }) {
       ? PROVIDER_LABELS[state.sessions[event.appSessionId].provider]
       : undefined,
   );
-  const name = (id: string) => catalogModelName(models, id);
+  const name = (id: string) => catalogModel(models ?? [], id)?.displayName ?? id;
   let text: string;
   if (event.modelSwitch) {
     const { from, to, cause } = event.modelSwitch;

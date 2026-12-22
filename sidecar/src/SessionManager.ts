@@ -21,7 +21,12 @@ import type { DroidTool } from '@factory/droid-sdk/node';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isRecord, OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
+import {
+  catalogModel,
+  isRecord,
+  OUTSIDE_CHATS_SERVER,
+  OUTSIDE_SECRETS_SERVER,
+} from '@droidex/protocol';
 import type {
   AutomationBridgeCommand,
   CanvasCommand,
@@ -187,7 +192,7 @@ import {
 } from './providers/ProviderTranscriptFile.js';
 import { SessionVoice } from './providers/SessionVoice.js';
 import { SessionModelSettings } from './SessionModelSettings.js';
-import { providerStatuses } from './providers/providerStatus.js';
+import { modelToRun, providerStatuses } from './providers/providerStatus.js';
 import type { Provider } from './providers/session.js';
 
 type Emit = (event: ServerEvent) => void;
@@ -388,6 +393,7 @@ export class SessionManager {
   readonly runtimeRetirement: SessionRuntimeRetirement;
   readonly runtimeWarmUp: SessionRuntimeWarmUp;
   private readonly adoption: SessionAdoption;
+  private readonly continuedTurns = new Map<string, Promise<void>>();
   readonly agentProcesses: AgentProcessMonitor;
   readonly sessionFiles: SessionFileServing;
   private readonly sessionBrowser: SessionBrowser;
@@ -508,8 +514,7 @@ export class SessionManager {
       return this.interactions.respondToApproval(appSessionId, requestId, outcome, true);
     },
     respondToQuestion: (appSessionId, requestId, answers) => {
-      if (this.interactions.respondToQuestion(appSessionId, requestId, false, answers, true))
-        this.emit({ type: 'question.answered', appSessionId, requestId });
+      this.interactions.respondToQuestion(appSessionId, requestId, false, answers, true);
     },
     needsYouChanged: (items) => {
       this.emit({ type: 'needsYou.items', items });
@@ -1021,17 +1026,24 @@ export class SessionManager {
     this.modelSettings = new SessionModelSettings({
       validateModelSettings: async (summary, settings) => {
         if (settings.contextWindowTokens !== undefined)
-          await this.providers[summary.provider].validateModelSettings?.(settings);
+          await this.providers[summary.provider].validateModelSettings?.({
+            ...settings,
+            modelId: modelToRun(this.providerProbes.status(summary.provider), {
+              modelId: settings.modelId ?? undefined,
+            }).modelId,
+          });
       },
       registry: this.registry,
       runtime: this.runtime,
       getFactoryDefaults,
       providerDefaultModelId: (provider) => this.providerProbes.status(provider)?.defaultModelId,
       knownModel: (provider, modelId) =>
-        (provider === DEFAULT_PROVIDER
-          ? this.droidModels.known()
-          : (this.providerProbes.status(provider)?.models ?? [])
-        ).find((model) => model.id === modelId),
+        catalogModel(
+          provider === DEFAULT_PROVIDER
+            ? this.droidModels.known()
+            : (this.providerProbes.status(provider)?.models ?? []),
+          modelId,
+        ),
       maxContextTokensForModel,
       isShutdownStarted,
       refreshPrimary: async (live, modelChanged) => {
@@ -1090,7 +1102,7 @@ export class SessionManager {
       },
       beforeFirstTurn: options.beforeFirstTurn,
       provider: (kind) => this.providers[kind],
-      providerDefaultModelId: (kind) => this.providerProbes.status(kind)?.defaultModelId,
+      providerStatus: (kind) => this.providerProbes.status(kind),
       prepareSessionLaunch: ({ appSessionId, provider, cwd }) =>
         this.prepareSessionLaunch(appSessionId, provider, cwd),
       restoreSessionLaunch: ({ appSessionId, provider, cwd }) =>
@@ -1237,7 +1249,7 @@ export class SessionManager {
       lifecycle: {
         resume: (id) => this.lifecycle.resume(id, true),
         continueTurn: (id, prompt) => {
-          this.lifecycle.continueTurn(id, prompt);
+          this.continuedTurns.set(id, this.lifecycle.continueTurn(id, prompt));
         },
       },
       liveChildren: () =>
@@ -1329,6 +1341,12 @@ export class SessionManager {
   /** Resolves once every stored conversation is known, without waiting for boot adoption. */
   whenSessionsKnown(): Promise<void> {
     return this.sessionFiles.whenBootReconciled();
+  }
+
+  /** The turns the last run cut off that carry on, by chat, once boot adoption has settled. */
+  async turnsContinuedAtStart(): Promise<ReadonlyMap<string, Promise<void>>> {
+    await this.adoption.adopt();
+    return this.continuedTurns;
   }
 
   /** Delivers the chat reports the last run left undelivered, once every chat is known. */
@@ -1427,6 +1445,7 @@ export class SessionManager {
       processes: this.agentProcesses.snapshot(),
       persistence,
       interrupted: [...this.adoption.records()],
+      ...this.interactions.waiting(),
     });
   }
 
@@ -1923,7 +1942,7 @@ export class SessionManager {
     | 'pendingApprovals'
     | 'respondToApproval'
     | 'consumeProjectGrant'
-    | 'isProjectGate'
+    | 'projectGate'
     | 'onPermissionAnswered'
   > {
     return this.interactions;
@@ -2923,8 +2942,8 @@ export class SessionManager {
       emitFailure('Autonomy can only be changed on a live session.');
       return false;
     }
-    // At Full access Codex and Droid stop asking, so a worker's gated steps
-    // would never reach the user. Its Project sets its autonomy.
+    // At Full access Codex stops asking, so a worker's gated steps would never
+    // reach the user. Its Project sets its autonomy.
     if (projectToolRole(liveSession.summary) === 'worker') {
       emitFailure("A Project worker's autonomy is set by its Project.");
       return false;
@@ -3171,6 +3190,10 @@ export class SessionManager {
       }
     };
 
+    // First, since closing a session ends its turn.
+    void run(() => {
+      this.adoption.persistForQuit();
+    });
     const closingSessions = run(() => this.lifecycle.closeAll());
     await stoppingCleanup;
     await run(() => this.sessionFiles.close());

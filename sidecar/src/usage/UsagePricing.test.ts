@@ -35,6 +35,16 @@ test('UsagePricer applies catalog rates, effective dates, and service multiplier
       pricer.price({ ...event, cacheWrite1hTokens: 50_000 }).estimatedCostMicrousd,
       4_970_000,
     );
+    // Fast mode bills twice the standard rate.
+    assert.equal(
+      pricer.price({
+        ...event,
+        model: 'claude-mythos-5-2',
+        serviceTier: 'fast',
+        tsMs: Date.parse('2026-12-22'),
+      }).estimatedCostMicrousd,
+      19_240_000,
+    );
 
     const historical = {
       ...event,

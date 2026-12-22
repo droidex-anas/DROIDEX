@@ -94,6 +94,11 @@ export interface SaveArtifactInput {
 const UPLOAD_SQL = `(a.author_kind = 'user' AND a.tags_json LIKE '%"attachment"%')`;
 // A file captured from a project's folder.
 const PROJECT_FILE_SQL = `tags_json LIKE '%"project"%'`;
+// One nobody renamed, tagged or pinned since: a team's plan, handoffs and evidence.
+const TEAM_FILE_SQL = `(tags_json = '["project"]' AND pinned = 0 AND EXISTS (
+  SELECT 1 FROM library_meta WHERE value = title AND key IN (
+    'capture:title:' || source_path,
+    'capture:title:project:' || project_id || ':' || source_path)))`;
 const PROJECT_SOURCE_PREFIX = 'capture:artifact:';
 // A folded repeat's id points at the card it joined, so chat cards saved with it still open.
 const FOLDED_PREFIX = 'folded:artifact:';
@@ -108,6 +113,8 @@ interface SearchArtifactsInput {
   kind?: ArtifactKind;
   excludeKind?: ArtifactKind;
   uploads?: ArtifactUploads;
+  /** False leaves out the files a Project's team keeps for itself. */
+  teamFiles?: boolean;
   projectId?: string;
   provider?: ProviderKind;
   includeArchived?: boolean;
@@ -1333,6 +1340,7 @@ export class LibraryService {
       baseParams.push(input.excludeKind);
     }
     if (input.uploads === 'exclude') baseClauses.push(`NOT ${UPLOAD_SQL}`);
+    if (input.teamFiles === false) baseClauses.push(`NOT ${TEAM_FILE_SQL}`);
     if (input.projectId) {
       baseClauses.push('a.project_id = ?');
       baseParams.push(input.projectId);
@@ -1605,7 +1613,7 @@ export class LibraryService {
     );
     const activeFileRows = this.store.db
       .prepare(
-        "SELECT * FROM artifacts WHERE archived = 0 AND kind != 'change' ORDER BY pinned DESC, updated_at DESC, id LIMIT ?",
+        `SELECT * FROM artifacts WHERE archived = 0 AND kind != 'change' AND NOT ${TEAM_FILE_SQL} ORDER BY pinned DESC, updated_at DESC, id LIMIT ?`,
       )
       .all(SNAPSHOT_ARTIFACT_LIMIT) as unknown as ArtifactRow[];
     const activeChangeRows = this.store.db
@@ -1657,7 +1665,7 @@ export class LibraryService {
     if (artifacts.length < SNAPSHOT_ARTIFACT_LIMIT && artifactBytes < artifactBudget) {
       const archivedRows = this.store.db
         .prepare(
-          'SELECT * FROM artifacts WHERE archived = 1 ORDER BY pinned DESC, updated_at DESC, id LIMIT ?',
+          `SELECT * FROM artifacts WHERE archived = 1 AND NOT ${TEAM_FILE_SQL} ORDER BY pinned DESC, updated_at DESC, id LIMIT ?`,
         )
         .all(SNAPSHOT_ARTIFACT_LIMIT - artifacts.length) as unknown as ArtifactRow[];
       for (const row of archivedRows) {
@@ -1667,7 +1675,7 @@ export class LibraryService {
 
     const artifactCountRows = this.store.db
       .prepare(
-        "SELECT CASE WHEN kind = 'change' THEN 1 ELSE 0 END AS is_change, archived, COUNT(*) AS count FROM artifacts GROUP BY is_change, archived",
+        `SELECT CASE WHEN kind = 'change' THEN 1 ELSE 0 END AS is_change, archived, COUNT(*) AS count FROM artifacts WHERE NOT ${TEAM_FILE_SQL} GROUP BY is_change, archived`,
       )
       .all() as unknown as { is_change: number; archived: number; count: number }[];
     let activeFiles = 0;

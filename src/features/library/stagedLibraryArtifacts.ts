@@ -59,6 +59,12 @@ export function stageLibraryArtifact(targetKey: string, item: StagedLibraryArtif
   notify();
 }
 
+/** Gives a staged artifact its newer copy; one that is not staged stays out. */
+export function updateStagedLibraryArtifact(targetKey: string, item: StagedLibraryArtifact): void {
+  if (byTarget[targetKey]?.some(({ artifact }) => artifact.id === item.artifact.id))
+    stageLibraryArtifact(targetKey, item);
+}
+
 /** Queues an artifact for the next draft composer that activates (e.g. after START_CHAT). */
 export function stageLibraryArtifactForNextDraft(item: StagedLibraryArtifact): void {
   pendingForNextDraft = [...mergeUnique(pendingForNextDraft, [item])];

@@ -94,7 +94,15 @@ export function reduceAgentSettings(state: AppState, action: Action): AppState |
         const known = state.usage[provider];
         if (known) usage[provider] = { ...known, stale: true };
       }
-      return { ...state, usage, outsideSecrets: [], outsideSecretsShown: false };
+      return {
+        ...state,
+        usage,
+        outsideSecrets: [],
+        outsideSecretsShown: false,
+        // The snapshot carries every request still waiting; one it leaves out was answered.
+        pendingPermissions: {},
+        pendingQuestions: {},
+      };
     }
 
     case 'SKILLS_LIST':

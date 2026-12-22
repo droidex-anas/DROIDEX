@@ -140,8 +140,8 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
     setNeedsYouAsked((count) => count + 1);
   };
   // Stable, so the lead's updates keep their rows while the chat streams.
-  const openArtifact = useCallback((artifact: ArtifactRecord) => {
-    setViews((stack) => pushView(stack, { kind: 'artifact', artifact }));
+  const openArtifact = useCallback(({ id }: ArtifactRecord) => {
+    setViews((stack) => pushView(stack, { kind: 'artifact', artifactId: id }));
     setPanelOpen(true);
   }, []);
   // A handoff the lead read opens beside its chat, as one opened from its task does.
@@ -274,7 +274,8 @@ function viewKey(view: PanelView): string {
   if (view.kind === 'worker') return `worker:${view.workerId}`;
   if (view.kind === 'handoff') return `handoff:${view.path}`;
   if (view.kind === 'diff') return `diff:${view.workerId}:${view.path}`;
-  return `artifact:${view.artifact.id}`;
+  if (view.kind === 'outputs') return 'outputs';
+  return `artifact:${view.artifactId}`;
 }
 
 /** An element's width as laid out, or 0 before its first layout. */

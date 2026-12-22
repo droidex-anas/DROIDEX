@@ -1,5 +1,5 @@
-import { lazy, Suspense, useState, type MouseEvent } from 'react';
-import { Archive, GitPullRequest, Plus, Project } from '@droidex/icons';
+import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Archive, Ellipsis, GitPullRequest, Plus, Project } from '@droidex/icons';
 import type { ProjectView } from '@droidex/protocol';
 import {
   shallowEqual,
@@ -7,22 +7,57 @@ import {
   useStoreSelector,
   type AppState,
 } from '../../hooks/useStore';
+import type { RowMenuAnchor } from '../../hooks/useSidebarRowActions';
 import { isEmbedded } from '../../lib/embed';
 import { sessionIsUnread } from '../../lib/sessions';
 import { opensInNewTab } from '../../lib/shortcuts';
+import { toast } from '../../lib/toast';
+import {
+  HIDE_ON_HOVER,
+  HOVER_ACTION,
+  HOVER_SLOT,
+  hoverInset,
+} from '../../components/SidebarSessionRow';
+import { SidebarSectionHeading } from '../../components/SidebarSectionHeading';
+import { Expand } from '../../components/SidebarWorkspaceList';
 import { CountBadge } from '../../components/ui/Badge';
-import { Button } from '../../components/ui/Button';
+import { LazyBoundary } from '../../components/ui/LazyBoundary';
 import { Row, RowCaret } from '../../components/ui/Row';
-import { SectionHeader } from '../../components/ui/SectionHeader';
 import { Spinner } from '../../components/ui/Spinner';
 import { Tooltip } from '../../components/ui/Tooltip';
+import type { AnchorPoint } from '../../components/ui/usePopoverPosition';
 import { useProjects } from './client';
+import type { ProjectDialogKind } from './ProjectMenu';
 import { projectIsBusy, projectIsWatching, projectSessionIds } from './projectActivity';
 import { gatedRequests, workerPermissions } from './workerPermissions';
 
 const NewProjectDialog = lazy(async () => ({
   default: (await import('./NewProjectDialog')).NewProjectDialog,
 }));
+// The menu loads on the first approach to the Projects, off the first paint.
+const loadProjectMenu = () => import('./ProjectMenu');
+const ProjectActionsMenu = lazy(async () => ({
+  default: (await loadProjectMenu()).ProjectActionsMenu,
+}));
+const ProjectDialog = lazy(async () => ({ default: (await loadProjectMenu()).ProjectDialog }));
+
+interface RowMenu extends RowMenuAnchor {
+  projectId: string;
+  open: boolean;
+}
+
+interface RowDialog {
+  project: ProjectView;
+  kind: ProjectDialogKind;
+}
+
+function focusAfterRemoval(projectIds: string[]) {
+  const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-project-id]'));
+  const next = projectIds
+    .map((projectId) => rows.find((row) => row.dataset.projectId === projectId))
+    .find((row) => row !== undefined);
+  (next ?? document.querySelector<HTMLElement>('[data-new-project]'))?.focus();
+}
 
 function selectSidebarState(state: AppState) {
   return {
@@ -31,6 +66,7 @@ function selectSidebarState(state: AppState) {
     prWatches: state.prWatches,
     sessionLastSeen: state.sessionLastSeen,
     projectFeeds: state.projectFeeds,
+    collapsed: state.sidebarProjectsCollapsed,
     activeProjectId: state.mainView === 'project' ? state.activeProjectId : null,
   };
 }
@@ -59,6 +95,7 @@ export function SidebarNewProject() {
   return (
     <>
       <Row
+        data-new-project
         icon={<Project className="size-icon-md" />}
         label="New project"
         onClick={() => {
@@ -82,28 +119,59 @@ export function SidebarProjects() {
   const state = useStoreSelector(selectSidebarState, shallowEqual);
   const [creating, setCreating] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const [menu, setMenu] = useState<RowMenu | null>(null);
+  const [dialog, setDialog] = useState<RowDialog | null>(null);
+  // Where focus goes once the Project leaves its row: the next row, else the
+  // previous one, else New project.
+  const focusAfter = useRef<string[] | null>(null);
 
-  if (isEmbedded() || (projects.length === 0 && !error)) return null;
+  // Runs once the dialog is gone. It gives focus back to what opened it, so
+  // focus is on nothing only when the Project has left its row.
+  useEffect(() => {
+    if (dialog || !focusAfter.current) return;
+    if (document.activeElement === document.body) focusAfterRemoval(focusAfter.current);
+    focusAfter.current = null;
+  }, [dialog]);
 
+  const open = !state.collapsed;
+  const hidden = isEmbedded() || (projects.length === 0 && !error);
   const live = projects.filter((project) => project.archivedAt === undefined);
   const archived = projects.filter((project) => project.archivedAt !== undefined);
+  const listed = showArchived ? [...live, ...archived] : live;
+  const menuProject = menu && listed.find((project) => project.id === menu.projectId);
+  // Archived or deleted meanwhile, maybe in another window: the menu goes with its row.
+  if (menu && !menuProject) setMenu(null);
 
-  const open = (event: MouseEvent, projectId: string) => {
+  const openProject = (event: MouseEvent, projectId: string) => {
     const newTab = opensInNewTab(event);
     if (event.button !== 0 && !newTab) return;
     if (newTab) dispatch({ type: 'OPEN_TAB', page: { kind: 'project', projectId } });
     dispatch({ type: 'OPEN_PROJECT', projectId });
   };
 
-  const row = (project: ProjectView) => {
+  const toggleMenu = (projectId: string, anchor: HTMLElement, anchorPoint?: AnchorPoint) => {
+    setMenu((current) =>
+      current?.open && current.projectId === projectId && !anchorPoint
+        ? { ...current, open: false }
+        : { projectId, anchorRef: { current: anchor }, anchorPoint, open: true },
+    );
+  };
+
+  const choose = (project: ProjectView, kind: ProjectDialogKind) => {
+    const index = listed.findIndex((candidate) => candidate.id === project.id);
+    const next = listed.at(index + 1);
+    const previous = index > 0 ? listed.at(index - 1) : undefined;
+    focusAfter.current = [next, previous].flatMap((neighbour) => (neighbour ? [neighbour.id] : []));
+    setDialog({ project, kind });
+  };
+
+  const standing = (project: ProjectView) => {
     const gated = gatedRequests(project);
     const waiting =
       project.waiting.length +
       Object.values(workerPermissions(state, project)).filter(
         (request) => !gated.has(request.requestId),
       ).length;
-    const busy = projectIsBusy(projectSessionIds(project), state.sessions);
-    const watching = projectIsWatching(project, state.prWatches);
     const leadId = project.lead.appSessionId;
     const lead = leadId ? state.sessions[leadId] : undefined;
     // The lead posted since the user last looked at it.
@@ -111,48 +179,61 @@ export function SidebarProjects() {
       lead !== undefined &&
       !state.projectFeeds.includes(lead.appSessionId) &&
       sessionIsUnread(lead, null, state.sessionLastSeen[lead.appSessionId]);
+    return {
+      waiting,
+      unread,
+      busy: projectIsBusy(projectSessionIds(project), state.sessions),
+      watching: projectIsWatching(project, state.prWatches),
+    };
+  };
+
+  const row = (project: ProjectView) => {
+    const { waiting, unread, busy, watching } = standing(project);
     // What is new for the user: each request, and the lead's unread reply.
     const count = waiting + (unread ? 1 : 0);
     const click = (event: MouseEvent) => {
-      open(event, project.id);
+      openProject(event, project.id);
     };
     return (
-      <Row
-        key={project.id}
-        data-testid="sidebar-project"
-        aria-current={state.activeProjectId === project.id ? 'page' : undefined}
-        // Needing the user outranks working, as on a chat's row.
-        icon={
-          waiting > 0 ? (
-            <span className="relative flex" data-testid="sidebar-project-waiting">
-              <Project className="size-icon-md" />
-              <span
-                aria-hidden
-                className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-warning"
+      <div key={project.id} className="group relative">
+        <Row
+          data-testid="sidebar-project"
+          data-project-id={project.id}
+          aria-current={state.activeProjectId === project.id ? 'page' : undefined}
+          // Needing the user outranks working, as on a chat's row.
+          icon={
+            waiting > 0 ? (
+              <span className="relative flex" data-testid="sidebar-project-waiting">
+                <Project className="size-icon-md" />
+                <span
+                  aria-hidden
+                  className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-warning"
+                />
+              </span>
+            ) : busy ? (
+              <Spinner
+                size={14}
+                aria-label="Working"
+                className="text-muted motion-safe:animate-spin-slow"
               />
-            </span>
-          ) : busy ? (
-            <Spinner
-              size={14}
-              aria-label="Working"
-              className="text-muted motion-safe:animate-spin-slow"
-            />
-          ) : (
-            <Project className="size-icon-md" />
-          )
-        }
-        label={
-          <>
-            {unread && <span className="sr-only">Unread: </span>}
-            {project.name}
-            {waiting > 0 && <span className="sr-only">, {waiting} waiting on you</span>}
-            {watching && <span className="sr-only">, Auto-fix on</span>}
-          </>
-        }
-        labelClassName={unread ? 'font-semibold' : undefined}
-        meta={
-          watching || count > 0 ? (
-            <span className="flex items-center gap-1.5">
+            ) : (
+              <Project className="size-icon-md" />
+            )
+          }
+          label={
+            <>
+              {unread && <span className="sr-only">Unread: </span>}
+              {project.name}
+              {waiting > 0 && <span className="sr-only">, {waiting} waiting on you</span>}
+              {watching && <span className="sr-only">, Auto-fix on</span>}
+            </>
+          }
+          labelClassName={unread ? 'font-semibold' : undefined}
+          // The "..." button takes this slot on hover, so it is always kept.
+          meta={
+            <span
+              className={`flex min-w-icon-md items-center justify-end gap-1.5 ${HIDE_ON_HOVER}`}
+            >
               {watching && (
                 <Tooltip label="Auto-fix is watching this pull request" className="flex">
                   <GitPullRequest
@@ -168,59 +249,139 @@ export function SidebarProjects() {
                 </CountBadge>
               )}
             </span>
-          ) : undefined
-        }
-        active={state.activeProjectId === project.id}
-        onClick={click}
-        onAuxClick={click}
-      />
+          }
+          active={state.activeProjectId === project.id}
+          onClick={click}
+          onAuxClick={click}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            toggleMenu(project.id, event.currentTarget, { x: event.clientX, y: event.clientY });
+          }}
+        />
+        <Tooltip
+          label="Project options"
+          placement="right"
+          className={HOVER_SLOT}
+          style={{ right: hoverInset }}
+        >
+          <button
+            type="button"
+            aria-label={`Options for ${project.name}`}
+            aria-haspopup="menu"
+            aria-expanded={menu?.open === true && menu.projectId === project.id}
+            onClick={(event) => {
+              toggleMenu(project.id, event.currentTarget);
+            }}
+            className={HOVER_ACTION}
+          >
+            <Ellipsis className="size-icon-md" />
+          </button>
+        </Tooltip>
+      </div>
     );
   };
 
+  // What the folded heading still says for the rows it hides.
+  const folded = open ? [] : live.map(standing);
+
+  const preloadMenu = () => {
+    void loadProjectMenu().catch(() => undefined);
+  };
+
   return (
-    <section aria-label="Projects">
-      <SectionHeader
-        inset
-        title="Projects"
-        action={
-          <Tooltip label="New project">
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={Plus}
-              aria-label="New project"
-              className="-my-1 -mr-1.5"
-              onClick={() => {
-                setCreating(true);
+    <>
+      {!hidden && (
+        <section aria-label="Projects" onPointerEnter={preloadMenu} onFocus={preloadMenu}>
+          <SidebarSectionHeading
+            label="Projects"
+            open={open}
+            onToggle={() => {
+              dispatch({ type: 'TOGGLE_SIDEBAR_PROJECTS' });
+            }}
+            working={folded.some(({ busy }) => busy)}
+            unread={folded.some(({ waiting, unread }) => waiting > 0 || unread)}
+            action={
+              <Tooltip label="New project">
+                <button
+                  type="button"
+                  data-new-project
+                  aria-label="New project"
+                  onClick={() => {
+                    setCreating(true);
+                  }}
+                  className="-m-1 flex size-control-sm shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted -outline-offset-2 transition-colors hover:text-primary"
+                >
+                  <Plus className="size-icon-md" />
+                </button>
+              </Tooltip>
+            }
+          />
+          {error && <p className="px-3 py-1 text-caption text-danger">{error}</p>}
+          <Expand open={open}>
+            {/* Each row scans its workers, so none is built while folded. */}
+            {open && live.map(row)}
+            {open && archived.length > 0 && (
+              <>
+                <Row
+                  icon={<Archive className="size-icon-md" />}
+                  label="Archived"
+                  labelClassName="text-muted"
+                  aria-expanded={showArchived}
+                  meta={archived.length}
+                  trailing={<RowCaret open={showArchived} />}
+                  onClick={() => {
+                    setShowArchived((shown) => !shown);
+                  }}
+                />
+                {showArchived && archived.map(row)}
+              </>
+            )}
+          </Expand>
+          {menu && menuProject && (
+            <LazyBoundary
+              onError={() => {
+                setMenu(null);
+                toast.error('Project actions could not load. Reload the window to try again.');
               }}
-            />
-          </Tooltip>
-        }
-      />
-      {error && <p className="px-3 py-1 text-caption text-danger">{error}</p>}
-      {live.map(row)}
-      {archived.length > 0 && (
-        <>
-          <Row
-            icon={<Archive className="size-icon-md" />}
-            label="Archived"
-            labelClassName="text-muted"
-            aria-expanded={showArchived}
-            meta={archived.length}
-            trailing={<RowCaret open={showArchived} />}
-            onClick={() => {
-              setShowArchived((shown) => !shown);
+            >
+              <ProjectActionsMenu
+                // A fresh menu per row, so one reopened on another row keeps no
+                // placement from the first.
+                key={menuProject.id}
+                project={menuProject}
+                open={menu.open}
+                anchorRef={menu.anchorRef}
+                anchorPoint={menu.anchorPoint}
+                onClose={() => {
+                  setMenu((current) => current && { ...current, open: false });
+                }}
+                onChoose={(kind) => {
+                  choose(menuProject, kind);
+                }}
+              />
+            </LazyBoundary>
+          )}
+          <NewProject
+            open={creating}
+            onClose={() => {
+              setCreating(false);
             }}
           />
-          {showArchived && archived.map(row)}
-        </>
+        </section>
       )}
-      <NewProject
-        open={creating}
-        onClose={() => {
-          setCreating(false);
-        }}
-      />
-    </section>
+      {/* Outside the section, and up even with no Projects left: the snapshot
+          takes the row away before the reply to its archive or delete arrives. */}
+      {dialog && (
+        <Suspense fallback={null}>
+          <ProjectDialog
+            project={dialog.project}
+            kind={dialog.kind}
+            onClose={() => {
+              setDialog(null);
+            }}
+          />
+        </Suspense>
+      )}
+    </>
   );
 }

@@ -39,6 +39,7 @@ import type { ChildAccess } from './hooks/storeChildSession';
 import Sidebar from './components/Sidebar';
 import EditorOpenMenu from './components/EditorOpenMenu';
 import Toaster from './components/ui/Toaster';
+import { ArtifactViewer } from './features/library/ArtifactViewer';
 import { OutsideSecrets } from './components/secrets/OutsideSecrets';
 import { Button } from './components/ui/Button';
 import { Tooltip } from './components/ui/Tooltip';
@@ -1297,6 +1298,7 @@ export default function App() {
             </Suspense>
           ))}
         {!embedded && <OutsideSecrets />}
+        <ArtifactViewer />
         <Toaster />
 
         {!isRemoteClient() && (

@@ -73,7 +73,8 @@ export async function deliverScheduledMessage(
       current() &&
       !captured.turn.interrupting &&
       !captured.turn.interruptingToSend &&
-      !d.hasActiveSettingsChanges(appSessionId),
+      // A Claude model change waits for the turn this delivery holds, so it must not withdraw it.
+      (captured.summary.provider === 'claude' || !d.hasActiveSettingsChanges(appSessionId)),
   );
 }
 

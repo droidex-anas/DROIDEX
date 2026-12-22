@@ -1,9 +1,13 @@
 import {
   DROID_PROFILES,
   PROVIDER_KINDS,
+  catalogModel,
   type DroidProfile,
+  type ModelInfo,
   type ProviderKind,
+  type ReasoningEffort,
 } from '@droidex/protocol';
+import { reasoningEffortSchema } from '@droidex/protocol/wire';
 import { z } from 'zod';
 
 import { droidProfileLabel, enabledDroidProfiles } from '../droidProfiles.js';
@@ -17,6 +21,7 @@ import type { ApprovalGate } from './gateApproval.js';
 import type { PullRequestPort } from './pullRequests.js';
 import { failureOffer, moveChoices } from './failureOffers.js';
 import { routeTask } from './routing.js';
+import { effortFor } from './sessions.js';
 import {
   checkTaskOrder,
   checkReview,
@@ -45,7 +50,7 @@ import type {
 } from './types.js';
 
 type Pending = { requestId: string; summary: string } & (
-  | { kind: 'permission'; gate: ApprovalGate }
+  | { kind: 'permission'; gate: Exclude<ApprovalGate, 'none'> }
   | { kind: 'question'; options: string[] }
 );
 
@@ -94,7 +99,7 @@ export interface LeadToolPort {
       overLimit: boolean;
     } & (
       | { available: false }
-      | { available: true; models: readonly string[]; defaultModel: string }
+      | { available: true; models: readonly ModelInfo[]; defaultModel: string }
     )
   >;
   worker(workerId: string, appSessionId?: string): Worker | undefined;
@@ -133,7 +138,7 @@ const task = z.string().regex(/^T[1-9][0-9]*$/, 'Use a task id such as T1.');
 const line = (max: number) =>
   bounded(max)
     .min(1)
-    .refine((value) => /^(?=.*\S)[^\r\n]+$/.test(value), 'Write one line.');
+    .refine((value) => /^(?=.*\S)[^\r\n\u2028\u2029]+$/.test(value), 'Write one line.');
 const harness = z.enum(PROVIDER_KINDS);
 const profileInput = z.enum(['main', ...DROID_PROFILES]).optional();
 const worker = workerId.optional();
@@ -141,10 +146,6 @@ const startInput = z.object({
   task,
   worker: worker.describe('Restart a paused or done worker in place. Omit for a new worker.'),
   title: line(80)
-    .refine(
-      (value) => !/[\u2028\u2029]/.test(value) && /^\S+(?:\s+\S+){1,3}$/.test(value.trim()),
-      'Write two to four words on one line.',
-    )
     .optional()
     .describe(
       'Give this worker a two- to four-word title that makes sense on a button, like "Add auth tests", with no IDs or role names such as "T2 tests" or "tester".',
@@ -155,11 +156,16 @@ const startInput = z.object({
     'Review a worker on this task in a fresh checkout from its branch head.',
   ),
   model: bounded(80).optional(),
-  effort: z.enum(['low', 'medium', 'high']).optional(),
+  effort: reasoningEffortSchema
+    .optional()
+    .describe(
+      'The reasoning level. When the user named one for this model or this kind of work, pass exactly that, for small steps such as opening or merging a pull request too. Leave it out for high. check_limits with a harness lists each model’s levels.',
+    ),
   profile: profileInput,
-  task_text: text(600),
-  context: bounded(800).optional(),
-  already_decided: bounded(800).optional(),
+  // A model can't count characters, so each field takes more than it advises.
+  task_text: text(1_000).describe('Keep it under 600 characters.'),
+  context: bounded(1_200).optional().describe('Keep it under 800 characters.'),
+  already_decided: bounded(1_200).optional().describe('Keep it under 800 characters.'),
   may_touch: z.array(line(200)).max(20).describe('Globs relative to the repository.'),
   your_words: bounded(4_000)
     .optional()
@@ -320,7 +326,7 @@ export function leadTools(
   }
 
   async function start(input: z.infer<typeof startInput>, initial: RecordSnapshot) {
-    const { task: id, effort } = input;
+    const { task: id } = input;
     const known = initial.tasks.find((t) => t.id === id);
     for (const worker of known?.workers ?? []) {
       if (
@@ -374,11 +380,15 @@ export function leadTools(
       reviewNote = `Review ${source.id}'s committed changes read-only${diff}. Report your findings. Do not commit or push.`;
     }
     checkReview(record.tasks, plan, spec, { label, harness: provider });
+    const pullRequestNote =
+      record.integrationBranch &&
+      `Open pull requests against ${record.integrationBranch}, the Project's integration branch.`;
     const words = briefWords(input, record, port);
     const profile = launchProfile(provider, input.profile);
     const info = await port.harness(provider, profile);
     current();
     const model = workerModel(provider, info, input.model);
+    const effort = workerEffort(info, model, input.effort);
     const path = `${workerFolder(id, workerId)}/BRIEF.md`;
     const baseVersion = await projects.briefVersion(projectId, id, workerId);
     const queue =
@@ -409,7 +419,9 @@ export function leadTools(
           'your words': words,
           task: input.task_text,
           'done when': spec.doneWhen,
-          context: [reviewNote, input.context?.trim()].filter(Boolean).join('\n') || 'none',
+          context:
+            [reviewNote, pullRequestNote, input.context?.trim()].filter(Boolean).join('\n') ||
+            'none',
           'already decided': input.already_decided?.trim() ? input.already_decided : 'none',
           'may touch': input.may_touch.map((glob) => `- ${glob}`).join('\n') || 'none',
           'needs a yes': 'merge to main, deploy, delete, spend, send outside, change goal',
@@ -425,6 +437,7 @@ export function leadTools(
       state: queuePosition === undefined ? 'working' : 'queued',
       harness: provider,
       model,
+      effort,
       worktree: result.worktree,
       branch: result.branch,
       ports: result.ports,
@@ -433,6 +446,16 @@ export function leadTools(
         ? { app_session_id: result.appSessionId }
         : { queue_position: queuePosition }),
     };
+  }
+
+  async function modelLevels(provider: ProviderKind, profile: DroidProfile | 'main' | null) {
+    const info = await port.harness(provider, launchProfile(provider, profile ?? undefined));
+    if (!info.available) return [];
+    return info.models.map(({ id, supportedReasoningEfforts, defaultReasoningEffort }) => ({
+      id,
+      levels: supportedReasoningEfforts,
+      default: defaultReasoningEffort,
+    }));
   }
 
   async function answer(input: z.infer<typeof answerInput>, record: RecordSnapshot) {
@@ -645,12 +668,20 @@ export function leadTools(
     ),
     define(
       'check_limits',
-      'Check sign-in, usage windows and reset times for one or all harnesses, including each enabled Droid login.',
+      'Check sign-in, usage windows and reset times for one or all harnesses, including each enabled Droid login. With a harness, also list its models and their reasoning levels.',
       z.object({ harness: harness.optional() }),
       async ({ harness }) => {
         const result = await port.limits(harness);
         current();
-        return result;
+        if (!harness) return result;
+        const harnesses = await Promise.all(
+          result.harnesses.map(async (row) => ({
+            ...row,
+            models: await modelLevels(harness, row.profile),
+          })),
+        );
+        current();
+        return { harnesses };
       },
     ),
     define(
@@ -831,7 +862,7 @@ export function leadTools(
     ),
     define(
       'list_agents',
-      'Read the plan version, worker states, pending requests and latest report lines.',
+      'Read the plan version, worker states, pending requests and latest report lines. A working worker is only at work while its activity is busy; continue an idle or stopped one with message_agent.',
       z.object({}),
       async (_, record) => {
         const plan = await planFor(record);
@@ -857,6 +888,7 @@ export function leadTools(
                   harness: worker.harness,
                   model: worker.modelId ?? null,
                   state: worker.state,
+                  activity: live?.activity ?? null,
                   app_session_id: worker.appSessionId ?? null,
                   queue_position: queued.indexOf(worker.id) + 1 || null,
                   worktree: worker.worktree ?? null,
@@ -869,7 +901,7 @@ export function leadTools(
                         request.kind === 'question'
                           ? request.summary
                           : Array.from(request.summary).slice(0, 200).join(''),
-                      gated: request.kind === 'permission' && request.gate !== 'none',
+                      gated: request.kind === 'permission',
                     })),
                   last_report: worker.lastReport ?? null,
                   handoff_updated_at: isoTime(updatedAt),
@@ -1162,10 +1194,30 @@ export function workerModel(
       `${name} is past its usage limit${until}. Ask route for another harness, or set_wake for the reset.`,
     );
   }
-  const model = requested ?? info.defaultModel;
-  if (!info.models.includes(model))
-    throw new Error(`${model} is not a ${name} model here. Models: ${info.models.join(', ')}.`);
-  return model;
+  if (requested === undefined || requested === info.defaultModel) return info.defaultModel;
+  const model = catalogModel(info.models, requested);
+  if (!model) {
+    const offered = info.models.map(({ id }) => id).join(', ') || info.defaultModel;
+    throw new Error(`${requested} is not a ${name} model here. Models: ${offered}.`);
+  }
+  return model.id;
+}
+
+/** The level a worker runs at. One its model does not list is refused, never swapped. */
+function workerEffort(
+  info: Awaited<ReturnType<LeadToolPort['harness']>>,
+  model: string,
+  asked: ReasoningEffort | undefined,
+) {
+  const row = info.available ? catalogModel(info.models, model) : undefined;
+  const levels = row?.supportedReasoningEfforts;
+  if (asked && levels && !levels.includes(asked))
+    throw new Error(
+      `${model} has no reasoning level ${asked}. ${
+        levels.length ? `Its levels: ${levels.join(', ')}.` : 'It takes none, so leave effort out.'
+      } If the user asked for ${asked}, tell them what you use instead.`,
+    );
+  return effortFor(row, asked);
 }
 
 function workerAnswer(input: z.infer<typeof answerInput>, request: Pending): Answer {
@@ -1175,8 +1227,6 @@ function workerAnswer(input: z.infer<typeof answerInput>, request: Pending): Ans
     throw new Error(
       `DROIDEX can't read what ${input.task}'s harness is asking, so it waits for the user.`,
     );
-  if (gate === 'none')
-    throw new Error('DROIDEX is already allowing this step; there is nothing to answer.');
   throw new Error(
     `This is a gated step (${gate.kind}: \`${gate.detail}\`). It waits for the user in Waiting on you.`,
   );

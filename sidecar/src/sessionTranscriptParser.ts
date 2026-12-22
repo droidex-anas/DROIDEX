@@ -12,6 +12,7 @@ import { designPromptDisplayFromText } from './browser/designPromptDisplay.js';
 import { appPromptDisplayFromText, hasAppFence } from './appPrompt.js';
 import { branchPromptDisplayFromText } from './branchPrompt.js';
 import { sideChatPromptDisplayFromText } from './sideChatPrompt.js';
+import { wakeWithoutHandover } from './projects/projectMessages.js';
 import { canvasPinsFromPrompt } from './canvas/canvasPinsPrompt.js';
 import { sideChatRepliesFromPrompt } from './sideChatReplies.js';
 import { parseSkillActivation } from './skillSignals.js';
@@ -223,9 +224,13 @@ function nonAssistantBlockEvent(
 // side-chat framing it was sent with.
 export function userPromptDisplay(storedText: string) {
   const outer = attachedToPrompt(storedText);
-  // A branch prompt carries a whole copied conversation after its request; it
-  // is cut back to the request before the cap could cut the request off.
-  const rawText = trimText(branchPromptDisplayFromText(outer.text) ?? outer.text, MAX_TEXT_CHARS);
+  // A branch prompt carries a whole copied conversation after its request, and
+  // a lead that takes over gets the Project's files ahead of its wake. Each is
+  // cut to the part the user should see before the cap could cut that off.
+  const rawText = trimText(
+    branchPromptDisplayFromText(outer.text) ?? wakeWithoutHandover(outer.text) ?? outer.text,
+    MAX_TEXT_CHARS,
+  );
   // Design prompts once went out inside the App frame; both frames come off.
   const designDisplay = designPromptDisplayFromText(appPromptDisplayFromText(rawText) ?? rawText);
   // An App request wraps the whole composed prompt, frames and answers included.

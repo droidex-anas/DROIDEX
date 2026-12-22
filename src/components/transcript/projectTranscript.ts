@@ -16,8 +16,8 @@ export interface ProjectSteps {
   visibleEvents: (events: TranscriptEvent[], live: boolean) => TranscriptEvent[];
   /** Whether a tool run is only the lead's steps with its workers, each with its result. */
   isStepRun: (events: readonly TranscriptEvent[]) => boolean;
-  /** A tool run split so the lead's steps with its workers stand apart from its look-ups, hidden steps left out. */
-  splitSteps: (item: FeedItem) => FeedItem[];
+  /** A turn's items, its tool runs split so the lead's steps with its workers stand apart from its look-ups, hidden steps left out. */
+  splitSteps: (turn: FeedItem[]) => FeedItem[];
   /** Whether a Project chat leaves a feed item out: Droid's MCP notice, or a finished fold left empty by hidden steps. */
   hidesItem: (item: FeedItem) => boolean;
   /** A Project step said quietly: tools it loaded, or a failure that stood and why it did. */

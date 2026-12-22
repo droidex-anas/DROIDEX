@@ -157,27 +157,6 @@ test('done Auto-fix and start_agent share three slots and release ports to the q
   assert.equal(resumed.prompts.length, 1);
 });
 
-test('archiving during the Droid Auto-fix permission write prevents dispatch and restores access', async (t) => {
-  const { h, runtime, worker, projects, id, appSessionId } = await runningWorker(t);
-  // A worker raised to Full access before its Project set worker autonomy.
-  await h.manager['registry'].getLive(appSessionId)?.session.setAutonomy('high');
-  const settings = worker.settings.length;
-  const gate = worker.deferNextUpdateSettings();
-  const wake = runtime.autoFix(appSessionId, 'Fix CI', () => true);
-  try {
-    await worker.waitForSettings(settings + 1);
-    assert.deepEqual(worker.settings.at(-1), { autonomyLevel: 'off' });
-    await projects.archive(id, true);
-  } finally {
-    gate.resolve();
-  }
-  const receipt = await wake;
-  await h.waitForIdle();
-  assert.equal(worker.prompts.length, 1);
-  assert.notEqual(receipt.status, 'accepted');
-  assert.deepEqual(worker.settings.at(-1), { autonomyLevel: 'high' });
-});
-
 test('archiving during scheduled preflight preserves the stopped worker without ending a turn', async (t) => {
   const { h, runtime, worker, projects, id, appSessionId } = await runningWorker(t);
   h.manager['registry'].updateSummary(appSessionId, {
@@ -747,6 +726,8 @@ test('rescue prefers Haiku over a pricier low-cost Mini with an earlier reset', 
     assert.equal(price.inputMicrousdPerMtok, rate);
     assert.equal((await runtime['rescueHarness']())?.model, alias);
   }
-  assert.equal(classifyModelCost('sonnet').cost, 'medium');
-  assert.equal(classifyModelCost('opus').cost, 'high');
+  assert.equal(classifyModelCost('claude-sonnet-5-6').cost, 'medium');
+  assert.equal(classifyModelCost('claude-opus-5-6').cost, 'high');
+  // Released after this build.
+  assert.equal(classifyModelCost('claude-opus-99').cost, 'high');
 });

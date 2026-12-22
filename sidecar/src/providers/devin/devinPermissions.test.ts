@@ -8,6 +8,7 @@ import {
 } from '../../testing/sessionInteractionsSupport.js';
 import type { ProviderApprovalRequest } from '../interactions.js';
 import { devinPermission } from './devinPermissions.js';
+import { fixture } from '../../testing/devinProviderFixture.js';
 
 function request(toolCall: RequestPermissionRequest['toolCall']): RequestPermissionRequest {
   return {
@@ -281,4 +282,20 @@ test('Devin grants isolate inference tool identities even when display titles ma
   assert.equal(next.title, 'rewrite_file');
   await h.interactions.respondToApproval('thread', next.requestId, 'refuse');
   assert.deepEqual(await different, { outcome: { outcome: 'selected', optionId: 'no' } });
+});
+
+test("Devin asks before the commands of a Project worker, whatever the worker's level", async (t) => {
+  const h = await fixture(t);
+  const session = await h.provider.create({
+    ...h.input,
+    projectRole: 'worker',
+    autonomy: 'medium',
+  });
+  h.sessions.push(session);
+  assert.equal(session.autonomy, 'medium');
+  const modes = (await h.requests()).filter((request) => request.params?.configId === 'mode');
+  assert.deepEqual(
+    modes.map((request) => request.params?.value),
+    ['accept-edits'],
+  );
 });

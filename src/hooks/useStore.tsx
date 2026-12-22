@@ -379,6 +379,7 @@ export interface AppState {
   diffView: DiffViewMode;
   sidebarCollapsed: boolean;
   sidebarWidth: number;
+  sidebarProjectsCollapsed: boolean;
   mainView: MainView;
   // The Project the 'project' view shows; kept while another view is in front.
   activeProjectId: string | null;
@@ -388,12 +389,8 @@ export interface AppState {
   // above (mainView, activeAppSessionId, draftChat); see features/tabs/tabStrip.
   tabStrip: TabStrip;
   automationEditorRequest: AutomationEditorRequest | null;
-  libraryRequest: {
-    tab?: 'artifacts' | 'memory';
-    openImport?: boolean;
-    artifactId?: string;
-    reset?: boolean;
-  } | null;
+  // Counts each time Library is asked for; the next one starts on its first page.
+  libraryVisit: number;
   prWorkspaceCwd: string | null;
   prWorkspaceNumber: number | null;
   prBacklogIds: string[];
@@ -661,6 +658,7 @@ export type Action =
   | { type: 'TOGGLE_SIDEBAR' }
   | { type: 'COLLAPSE_SIDEBAR' }
   | { type: 'SET_SIDEBAR_WIDTH'; widthPx: number }
+  | { type: 'TOGGLE_SIDEBAR_PROJECTS' }
   | { type: 'TOGGLE_SETTINGS' }
   | { type: 'OPEN_SETTINGS'; request: SettingsRequest }
   | { type: 'OPEN_AUTOMATIONS'; automationId?: string }
@@ -668,14 +666,8 @@ export type Action =
   | { type: 'OPEN_PROJECT'; projectId: string }
   | { type: 'PROJECT_FEED_SHOWN'; appSessionId: string; shown: boolean }
   | { type: 'AUTOMATION_EDITOR_REQUEST_HANDLED'; requestId: number }
-  | {
-      type: 'OPEN_LIBRARY';
-      tab?: 'artifacts' | 'memory';
-      openImport?: boolean;
-      artifactId?: string;
-    }
+  | { type: 'OPEN_LIBRARY' }
   | { type: 'CLOSE_LIBRARY' }
-  | { type: 'LIBRARY_REQUEST_HANDLED' }
   | PrInboxAction
   | PrReviewAction
   | TabAction
@@ -811,12 +803,13 @@ export const initialState: AppState = {
   chatModeAppSessionId: null,
   sidebarCollapsed: persistedUiState.sidebarCollapsed ?? false,
   sidebarWidth: persistedUiState.sidebarWidth ?? SIDEBAR_DEFAULT_WIDTH_PX,
+  sidebarProjectsCollapsed: persistedUiState.sidebarProjectsCollapsed ?? false,
   mainView: persistedUiState.mainView ?? 'session',
   activeProjectId: persistedUiState.activeProjectId ?? null,
   projectFeeds: [],
   tabStrip: restoredTabStrip,
   automationEditorRequest: null,
-  libraryRequest: null,
+  libraryVisit: 0,
   prWorkspaceCwd: persistedUiState.prWorkspaceCwd ?? null,
   prWorkspaceNumber: persistedUiState.prWorkspaceNumber ?? null,
   prBacklogIds: persistedUiState.prBacklogIds ?? [],
@@ -979,6 +972,7 @@ const QUEUE_ACTIONS = [
   'QUEUE_PROMPT',
   'REMOVE_QUEUED_PROMPT',
   'REORDER_QUEUE',
+  'MOVE_QUEUE',
 ] as const satisfies readonly QueueAction['type'][];
 
 const UTILITY_PANEL_ACTIONS = [
@@ -1092,7 +1086,6 @@ type InlineReducerAction = ActionOf<
   | 'CLOSE_AUTOMATIONS'
   | 'OPEN_LIBRARY'
   | 'CLOSE_LIBRARY'
-  | 'LIBRARY_REQUEST_HANDLED'
   | 'AUTOMATION_EDITOR_REQUEST_HANDLED'
   | 'DROP_CHAT'
   | 'SET_UTILITY_PANE_EXPANDED'
@@ -1105,6 +1098,7 @@ type InlineReducerAction = ActionOf<
   | 'TOGGLE_SIDEBAR'
   | 'COLLAPSE_SIDEBAR'
   | 'SET_SIDEBAR_WIDTH'
+  | 'TOGGLE_SIDEBAR_PROJECTS'
   | 'TOGGLE_SETTINGS'
   | 'OPEN_SETTINGS'
   | 'ADD_WORKSPACE'
@@ -1728,23 +1722,12 @@ function reduceViewNavigation(state: AppState, action: Action): AppState | undef
         ...state,
         mainView: 'library',
         automationEditorRequest: null,
-        libraryRequest:
-          action.tab !== undefined ||
-          action.openImport !== undefined ||
-          action.artifactId !== undefined
-            ? { tab: action.tab, openImport: action.openImport, artifactId: action.artifactId }
-            : state.mainView === 'library'
-              ? { reset: true }
-              : state.libraryRequest,
+        libraryVisit: state.libraryVisit + 1,
         rightPanelOpen: false,
         tabStrip: showView(state, { kind: 'library' }),
       };
     case 'CLOSE_LIBRARY':
-      return state.mainView === 'library'
-        ? { ...state, mainView: 'session', libraryRequest: null }
-        : state;
-    case 'LIBRARY_REQUEST_HANDLED':
-      return state.libraryRequest ? { ...state, libraryRequest: null } : state;
+      return state.mainView === 'library' ? { ...state, mainView: 'session' } : state;
 
     case 'AUTOMATION_EDITOR_REQUEST_HANDLED':
       return state.automationEditorRequest?.requestId === action.requestId
@@ -1797,6 +1780,8 @@ function reduceChrome(state: AppState, action: Action): AppState | undefined {
       return { ...state, sidebarCollapsed: true };
     case 'SET_SIDEBAR_WIDTH':
       return { ...state, sidebarWidth: clampSidebarWidth(action.widthPx) };
+    case 'TOGGLE_SIDEBAR_PROJECTS':
+      return { ...state, sidebarProjectsCollapsed: !state.sidebarProjectsCollapsed };
     case 'TOGGLE_SETTINGS':
       return { ...state, settingsOpen: !state.settingsOpen, settingsRequest: null };
     case 'OPEN_SETTINGS':

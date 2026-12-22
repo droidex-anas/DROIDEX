@@ -353,7 +353,7 @@ export type ServerEvent =
     }
   | { type: 'browser.error'; appSessionId?: string; message: string };
 
-export const BRIDGE_PROTOCOL_VERSION = 15 as const;
+export const BRIDGE_PROTOCOL_VERSION = 16 as const;
 
 export interface SequencedServerEvent {
   seq: number;
@@ -390,6 +390,9 @@ export interface BridgeRuntimeSnapshot {
   processes: Record<string, AgentProcess[]>;
   persistence: PersistenceRecovery;
   interrupted: InterruptedSessionRecord[];
+  /** What still waits on the user, for a window that missed the event asking it. */
+  approvals: PermissionRequest[];
+  questions: SessionQuestion[];
 }
 
 export interface BridgeResetMessage {

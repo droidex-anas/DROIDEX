@@ -480,6 +480,9 @@ function collapseRun(
   project?: ProjectSteps,
 ): FeedItem[] {
   if (run.length === 0) return [];
+  // Named before splitting, which can drop the first item once its retry gets through.
+  const foldKey = `worked-${firstEventId(run[0])}`;
+  if (project) run = project.splitSteps(run);
   const update = running ? undefined : findTurnReply(run, project);
   const closing = findTurnAnswer(run, specContent, running);
   const reply = update && !(closing && closing.index > update.index) ? update : undefined;
@@ -489,8 +492,8 @@ function collapseRun(
   // One fold per turn: every foldable item joins the same Worked group even
   // when work continues past the last assistant text, so a turn never shatters
   // into several folds. The group renders before the turn's top-level
-  // survivors (below the latest steer while the turn runs), with browser
-  // references following the final answer.
+  // survivors (below the latest steer while the turn runs, and below a steer
+  // that opens the run), with browser references following the final answer.
   // Foldables carry their run index so compaction markers land at their
   // transcript position inside the fold.
   const foldables: { index: number; item: FeedItem }[] = [];
@@ -536,17 +539,14 @@ function collapseRun(
   const tail = foldables.at(-1);
   const step =
     running && tail && run.slice(tail.index + 1).every(isSteer) ? liveStep(tail.item) : undefined;
-  const fold = workedFold(
-    `worked-${firstEventId(run[0])}`,
-    [...foldables, ...markers],
-    running,
-    step,
-  );
+  const fold = workedFold(foldKey, [...foldables, ...markers], running, step);
   // Markers moved into the fold; drop their provisional top-level copies.
   const rest = survivors.filter((it) => !isCompactionMarker(it));
+  // Loaded history can open at a steer, which stays above the work it asked for.
+  let foldAt = isSteer(run[0]) ? 1 : 0;
   // While the turn runs, its fold sits below the user's latest steer, right
   // above whatever the agent says next.
-  const foldAt = running ? rest.findLastIndex(isSteer) + 1 : 0;
+  if (running) foldAt = rest.findLastIndex(isSteer) + 1;
   rest.splice(foldAt, 0, fold);
   return rest;
 }
@@ -653,7 +653,6 @@ export function groupTurns(
     pullRequestTurns?: readonly PullRequestTurn[];
   } = {},
 ): FeedItem[] {
-  if (project) items = items.flatMap(project.splitSteps);
   const out: FeedItem[] = [];
   const liveFrom = pending ? liveTurnStart(items) : items.length;
   let opener: TranscriptEvent | undefined;
@@ -680,7 +679,7 @@ export function groupTurns(
     } else if (foldLiveTurn) {
       out.push(...foldLiveRun(run, specContent, project));
     } else {
-      out.push(...run);
+      out.push(...(project?.splitSteps(run) ?? run));
     }
   }
   return out;
