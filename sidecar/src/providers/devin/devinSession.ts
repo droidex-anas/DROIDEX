@@ -223,7 +223,10 @@ export class DevinSession extends AcpSession {
     autonomy: Autonomy,
     autoFix = this.autoFix,
   ): Promise<void> {
-    const level = autoFix && autonomy === 'high' ? 'low' : autonomy;
+    // Smart mode runs what Devin's own model judges safe without asking, so a
+    // Project worker's steps would never reach the Project's gates.
+    const asksFirst = this.input.projectRole === 'worker' || (autoFix && autonomy === 'high');
+    const level = asksFirst ? 'low' : autonomy;
     return this.configure('mode', mode === 'spec' ? 'plan' : MODES[level]);
   }
 

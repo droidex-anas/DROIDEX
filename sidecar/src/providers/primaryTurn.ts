@@ -17,7 +17,7 @@ export interface PrimaryTurnDependencies {
     SessionTimeline,
     'recordPrompt' | 'announcePrompt' | 'settleStreaming' | 'appendStatus' | 'appendError'
   > &
-    Partial<Pick<SessionTimeline, 'hasTranscript' | 'recordDeliveryAccepted'>>;
+    Partial<Pick<SessionTimeline, 'canRecordDelivery' | 'recordDeliveryAccepted'>>;
   // Absent for a provider without Droid's context accounting.
   contextTarget: (liveSession: LiveSession) => LiveOperationTarget | undefined;
   isCurrent: (liveSession: LiveSession) => boolean;
@@ -109,10 +109,12 @@ export async function runPrimaryTurn(
     return;
   }
   // Receipted deliveries must persist their deliveryId durably before dispatch;
-  // harnesses without a durable transcript writer (such as Droid) fail closed.
+  // a chat with nowhere to record one (such as an ordinary Droid chat) fails closed.
   if (
     deliveryId &&
-    (appStarted || !prompt || (d.timeline.hasTranscript && !d.timeline.hasTranscript(appSessionId)))
+    (appStarted ||
+      !prompt ||
+      (d.timeline.canRecordDelivery && !d.timeline.canRecordDelivery(appSessionId)))
   ) {
     decline('failed');
     return;
@@ -234,8 +236,14 @@ export async function runPrimaryTurn(
         },
       )) {
         // Only provider-backed events prove the runtime accepted the prompt;
-        // local adapter status notices before native output must not.
-        if (isProviderAck(normalized)) await acceptDelivery();
+        // local adapter status notices before native output must not. Droid can
+        // also hand a prompt back with an error and a result, so a receipted
+        // one waits for Droid to say it took the prompt.
+        const accepted =
+          deliveryId && providerSession.provider === 'droid'
+            ? normalized.promptTaken
+            : isProviderAck(normalized);
+        if (accepted) await acceptDelivery();
         if (!isCurrent()) {
           streamExit.early = true;
           break;

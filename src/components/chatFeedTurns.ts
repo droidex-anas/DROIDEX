@@ -132,8 +132,8 @@ export type GroupedFeedOptions = BuildFeedOptions & {
   // agent's steps verbatim (the agent pane) pass false; the grouping-only
   // options above then have no effect.
   foldTurns?: boolean;
-  // The turn the chat's pull request card follows.
-  pullRequestTurn?: PullRequestTurn;
+  // The turns the chat's pull request cards follow.
+  pullRequestTurns?: readonly PullRequestTurn[];
 };
 
 export function buildGroupedFeed(
@@ -144,13 +144,13 @@ export function buildGroupedFeed(
     changes = false,
     foldLiveTurn = false,
     foldTurns = true,
-    pullRequestTurn,
+    pullRequestTurns,
     ...feedOptions
   }: GroupedFeedOptions = {},
 ): FeedItem[] {
   const items = buildFeed(events, feedOptions);
   if (!foldTurns) return items;
-  return groupTurns(items, pending, specContent, changes, { foldLiveTurn, pullRequestTurn });
+  return groupTurns(items, pending, specContent, changes, { foldLiveTurn, pullRequestTurns });
 }
 
 // Best-effort end timestamp of a feed item, used to time the live working cue.
@@ -400,6 +400,17 @@ function findTurnReply(run: FeedItem[], project: ProjectSteps | undefined): Turn
   return undefined;
 }
 
+// A mid-turn note long enough to be a report rather than narration: findings,
+// a question, a plan. Folding it would hide what the user needed to read, so
+// it stays in the chat as a short preview that opens in place.
+// "Running the tests now." folds, however many paragraphs it runs to.
+const REPORT_MIN_CHARS = 280;
+
+function isReportNote(it: FeedItem): it is Extract<FeedItem, { type: 'message' }> {
+  if (it.type !== 'message' || it.event.author === 'user' || isSpokenLine(it)) return false;
+  return (it.event.text ?? '').trim().length >= REPORT_MIN_CHARS;
+}
+
 // Inside a turn's run a user message is a steer: a prompt opens a new turn.
 function isSteer(it: FeedItem): boolean {
   return it.type === 'message' && it.event.author === 'user';
@@ -469,6 +480,9 @@ function collapseRun(
   project?: ProjectSteps,
 ): FeedItem[] {
   if (run.length === 0) return [];
+  // Named before splitting, which can drop the first item once its retry gets through.
+  const foldKey = `worked-${firstEventId(run[0])}`;
+  if (project) run = project.splitSteps(run);
   const update = running ? undefined : findTurnReply(run, project);
   const closing = findTurnAnswer(run, specContent, running);
   const reply = update && !(closing && closing.index > update.index) ? update : undefined;
@@ -478,8 +492,8 @@ function collapseRun(
   // One fold per turn: every foldable item joins the same Worked group even
   // when work continues past the last assistant text, so a turn never shatters
   // into several folds. The group renders before the turn's top-level
-  // survivors (below the latest steer while the turn runs), with browser
-  // references following the final answer.
+  // survivors (below the latest steer while the turn runs, and below a steer
+  // that opens the run), with browser references following the final answer.
   // Foldables carry their run index so compaction markers land at their
   // transcript position inside the fold.
   const foldables: { index: number; item: FeedItem }[] = [];
@@ -495,6 +509,11 @@ function collapseRun(
       if (i === answer.index) survivors.push(answer.message);
     } else if (staysTopLevel(it, running, update !== undefined, project)) {
       survivors.push(it);
+    } else if (it.type === 'message' && isSpecBody(it.event.text, specContent)) {
+      // The pinned spec card already shows it.
+      continue;
+    } else if (!project && isReportNote(it)) {
+      survivors.push({ ...it, clamped: true });
     } else if (it.type === 'browser') {
       // The page the turn worked on stays in reach; its steps fold as usual.
       if (final) browserCards.push(it);
@@ -503,7 +522,7 @@ function collapseRun(
       // Provisional: the marker moves into the fold when the run has real work.
       markers.push({ index: i, item: it });
       survivors.push(it);
-    } else if (!(it.type === 'message' && isSpecBody(it.event.text, specContent))) {
+    } else {
       foldables.push({ index: i, item: it });
     }
   }
@@ -520,17 +539,14 @@ function collapseRun(
   const tail = foldables.at(-1);
   const step =
     running && tail && run.slice(tail.index + 1).every(isSteer) ? liveStep(tail.item) : undefined;
-  const fold = workedFold(
-    `worked-${firstEventId(run[0])}`,
-    [...foldables, ...markers],
-    running,
-    step,
-  );
+  const fold = workedFold(foldKey, [...foldables, ...markers], running, step);
   // Markers moved into the fold; drop their provisional top-level copies.
   const rest = survivors.filter((it) => !isCompactionMarker(it));
+  // Loaded history can open at a steer, which stays above the work it asked for.
+  let foldAt = isSteer(run[0]) ? 1 : 0;
   // While the turn runs, its fold sits below the user's latest steer, right
   // above whatever the agent says next.
-  const foldAt = running ? rest.findLastIndex(isSteer) + 1 : 0;
+  if (running) foldAt = rest.findLastIndex(isSteer) + 1;
   rest.splice(foldAt, 0, fold);
   return rest;
 }
@@ -601,7 +617,7 @@ function turnChangesSummary(run: FeedItem[]): FeedItem[] {
   ];
 }
 
-// The chat's pull request card, under the turn that last worked on the PR.
+// A pull request's card, under the turn that last worked on the PR.
 function pullRequestCard(
   run: FeedItem[],
   opener: TranscriptEvent,
@@ -609,9 +625,10 @@ function pullRequestCard(
 ): FeedItem {
   return {
     type: 'pullRequest',
-    key: `pull-request-${run[0].key}`,
+    key: `pull-request-${turn.url}`,
     tailEventId: feedItemTailId(run[run.length - 1]),
     appSessionId: opener.appSessionId,
+    url: turn.url,
     action: turn.action,
   };
 }
@@ -619,8 +636,8 @@ function pullRequestCard(
 // Fold completed assistant turns into "Worked for …" groups. The in-flight turn
 // (while pending) is left expanded so live thinking/tools/status keep streaming,
 // unless `foldLiveTurn` asks for one running fold above its latest note.
-// `changes` adds each completed turn's changes summary, and `pullRequestTurn`
-// names the completed turn the pull request card follows.
+// `changes` adds each completed turn's changes summary, and `pullRequestTurns`
+// names the completed turn each pull request's card follows.
 export function groupTurns(
   items: FeedItem[],
   pending: boolean,
@@ -629,10 +646,13 @@ export function groupTurns(
   {
     foldLiveTurn = false,
     project,
-    pullRequestTurn,
-  }: { foldLiveTurn?: boolean; project?: ProjectSteps; pullRequestTurn?: PullRequestTurn } = {},
+    pullRequestTurns = [],
+  }: {
+    foldLiveTurn?: boolean;
+    project?: ProjectSteps;
+    pullRequestTurns?: readonly PullRequestTurn[];
+  } = {},
 ): FeedItem[] {
-  if (project) items = items.flatMap(project.splitSteps);
   const out: FeedItem[] = [];
   const liveFrom = pending ? liveTurnStart(items) : items.length;
   let opener: TranscriptEvent | undefined;
@@ -654,12 +674,12 @@ export function groupTurns(
     if (runStart < liveFrom) {
       out.push(...collapseRun(run, specContent, false, project));
       if (changes) out.push(...turnChangesSummary(run));
-      if (opener && opener.id === pullRequestTurn?.turnId)
-        out.push(pullRequestCard(run, opener, pullRequestTurn));
+      for (const turn of pullRequestTurns)
+        if (opener?.id === turn.turnId) out.push(pullRequestCard(run, opener, turn));
     } else if (foldLiveTurn) {
       out.push(...foldLiveRun(run, specContent, project));
     } else {
-      out.push(...run);
+      out.push(...(project?.splitSteps(run) ?? run));
     }
   }
   return out;

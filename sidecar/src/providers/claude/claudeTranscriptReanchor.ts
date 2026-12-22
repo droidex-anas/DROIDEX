@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, linkSync, mkdirSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import type { SessionSummary } from '@droidex/protocol';
@@ -31,6 +31,17 @@ function pathHash(value: string): number {
 
 function configDir(): string {
   return nonEmptyEnv(process.env.CLAUDE_CONFIG_DIR, join(homedir(), '.claude'));
+}
+
+/** Whether Claude Code saved this conversation, in whichever directory it ran. */
+export function hasClaudeTranscript(providerSessionId: string): boolean {
+  const projects = join(configDir(), 'projects');
+  return (
+    existsSync(projects) &&
+    readdirSync(projects).some((key) =>
+      existsSync(join(projects, key, `${providerSessionId}.jsonl`)),
+    )
+  );
 }
 
 function copyTranscript(providerSessionId: string, fromCwd: string, toCwd: string): void {

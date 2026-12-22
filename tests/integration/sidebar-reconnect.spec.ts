@@ -68,6 +68,8 @@ async function openSidebar(page: Page, loseInitialResponse: boolean) {
               processes: {},
               persistence: { durable: true, hadUnflushedWork: false },
               interrupted: [],
+              approvals: [],
+              questions: [],
             },
           }),
         );

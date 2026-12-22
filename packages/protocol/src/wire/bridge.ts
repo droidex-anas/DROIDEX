@@ -18,7 +18,7 @@ import {
   projectsSnapshotSchema,
 } from './projects.js';
 import {
-  prAutoFixWatchSchema,
+  prWatchSchema,
   pullRequestUpdateSchema,
   timedPullRequestUpdateSchema,
 } from './pullRequests.js';
@@ -161,14 +161,43 @@ const childSessionSummarySchema = z.object({
   tokensUsed: nonNegInt.optional(),
 });
 
+const permissionRequestSchema = z
+  .object({
+    appSessionId: z.string(),
+    requestId: z.string(),
+    kind: z.enum(['edit', 'exec', 'create', 'apply_patch', 'mcp', 'spec', 'mission_plan', 'other']),
+    title: z.string(),
+    detail: z.string(),
+    canAlwaysAllow: z.boolean(),
+    diff: z.string().optional(),
+    raw: z.unknown(),
+  })
+  .refine((value) => 'raw' in value);
+
+const sessionQuestionSchema = z.object({
+  appSessionId: z.string(),
+  requestId: z.string(),
+  questions: z.array(
+    z.object({
+      index: finiteNum,
+      question: z.string(),
+      header: z.string().optional(),
+      multiSelect: z.boolean().optional(),
+      options: z.array(z.object({ label: z.string(), description: z.string().optional() })),
+    }),
+  ),
+});
+
 const runtimeSnapshotSchema = z.object({
   runtime: runtimeStatusSchema,
   sessions: z.array(sessionSummarySchema),
   children: z.array(childSessionSummarySchema),
-  prAutoFixWatches: z.array(prAutoFixWatchSchema).optional(),
+  prWatches: z.array(prWatchSchema).optional(),
   processes: processSnapshotSchema,
   persistence: persistenceRecoverySchema,
   interrupted: z.array(interruptedRecordSchema),
+  approvals: z.array(permissionRequestSchema),
+  questions: z.array(sessionQuestionSchema),
 });
 
 function hasOrderedBatchEntries(
@@ -381,33 +410,6 @@ const transcriptEventSchema = z
   // A Bot delivery id or a Bot answer marks a user row only.
   .refine((e) => (e.deliveryId === undefined && e.answeredBy === undefined) || e.author === 'user');
 
-const permissionRequestSchema = z
-  .object({
-    appSessionId: z.string(),
-    requestId: z.string(),
-    kind: z.enum(['edit', 'exec', 'create', 'apply_patch', 'mcp', 'spec', 'mission_plan', 'other']),
-    title: z.string(),
-    detail: z.string(),
-    canAlwaysAllow: z.boolean(),
-    diff: z.string().optional(),
-    raw: z.unknown(),
-  })
-  .refine((value) => 'raw' in value);
-
-const sessionQuestionSchema = z.object({
-  appSessionId: z.string(),
-  requestId: z.string(),
-  questions: z.array(
-    z.object({
-      index: finiteNum,
-      question: z.string(),
-      header: z.string().optional(),
-      multiSelect: z.boolean().optional(),
-      options: z.array(z.object({ label: z.string(), description: z.string().optional() })),
-    }),
-  ),
-});
-
 const needsYouItemSchema = z.object({
   id: posInt,
   parentAppSessionId: z.string(),
@@ -593,13 +595,10 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'project.files.result': projectFilesResultSchema,
   'project.plan.result': projectPlanResultSchema,
   'project.file.result': projectFileResultSchema,
-  'pr_autofix.snapshot': z.object({ prAutoFixWatches: z.array(prAutoFixWatchSchema) }),
-  'pr_autofix.updated': z
-    .object({
-      appSessionId: nonEmptyStr,
-      watch: prAutoFixWatchSchema.nullable(),
-    })
-    .refine((event) => event.watch === null || event.watch.appSessionId === event.appSessionId),
+  'pr_watch.snapshot': z.object({ prWatches: z.array(prWatchSchema) }),
+  'pr_watch.updated': z
+    .object({ prUrl: nonEmptyStr, watch: prWatchSchema.nullable() })
+    .refine((event) => event.watch === null || event.watch.prUrl === event.prUrl),
   'canvas.summaries': canvasEventSchema,
   'canvas.snapshot': canvasEventSchema,
   'canvas.change': canvasEventSchema,

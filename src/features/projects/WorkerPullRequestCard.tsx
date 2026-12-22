@@ -5,7 +5,8 @@ import { viewPullRequest } from '../../lib/github';
 import { PullRequestCard } from '../../components/PullRequestCard';
 import type { PullRequestDetail } from '../../types/vcs';
 import { PanelSection } from './PanelSection';
-import { shownPullRequest } from '../../lib/shownPullRequest';
+import { prWatchOn } from '../../lib/prWatches';
+import { useWorkerPullRequest } from './TaskBadges';
 
 /* The worker's pull request card, with what GitHub answers when the worker is
    opened for its checks and reviews. Nothing is drawn without a PR. */
@@ -20,21 +21,10 @@ export function WorkerPullRequestCard({
   /** Auto-fix can watch this worker's PR. */
   watchable: boolean;
 }) {
-  const { appSessionId } = worker;
-  const metadata = useStoreSelector((state) =>
-    appSessionId && appSessionId in state.chatMetadata
-      ? state.chatMetadata[appSessionId]
-      : undefined,
-  );
-  const watch = useStoreSelector((state) =>
-    appSessionId && appSessionId in state.prAutoFixWatches
-      ? state.prAutoFixWatches[appSessionId]
-      : undefined,
-  );
-  const shown = shownPullRequest(worker.pullRequestUrl, metadata, watch);
-  const read = usePullRequestRead(cwd, shown?.pr);
-  if (!shown) return null;
-  const { pr } = shown;
+  const pr = useWorkerPullRequest(worker);
+  const watch = useStoreSelector((state) => pr && prWatchOn(state.prWatches, pr.url));
+  const read = usePullRequestRead(cwd, pr);
+  if (!pr) return null;
   const detail = read.pr;
   // Merged or closed is final, so the chat's or Auto-fix's later word outranks
   // what GitHub answered when the worker was opened.
@@ -50,8 +40,7 @@ export function WorkerPullRequestCard({
         detail={detail}
         loading={read.loading}
         watch={watch}
-        // A merged PR has nothing left to fix.
-        autoFixFor={watchable && shown.watchable ? appSessionId : undefined}
+        autoFixFor={watchable ? worker.appSessionId : undefined}
       />
     </PanelSection>
   );

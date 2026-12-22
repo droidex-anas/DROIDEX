@@ -141,15 +141,21 @@ const HOME_TOOLS = [
     "Read a pull request's head, required checks at that head, review decision, threads and owner chat.",
     { pr: text(500).describe('A pull request URL.') },
   ),
-  declare('watch_set', 'Wake when a pull request changes or at a time, for one commitment.', {
-    commitmentId,
-    kind: z.enum(['pr', 'time']),
-    pr: text(500).optional(),
-    chat: chat.optional(),
-    at: text(64).optional().describe('An ISO 8601 time, for a time watch.'),
-    until: text(64).describe('An ISO 8601 time when the watch ends.'),
-    reason: text(500),
-  }),
+  declare(
+    'watch_set',
+    'Wake at a time, or follow a pull request for its writer child: failed checks and reviews go to the child, and you hear when it is green, ready, merged, closed or stuck. A PR that a writer opens is watched already.',
+    {
+      commitmentId,
+      kind: z.enum(['pr', 'time']),
+      pr: text(500).optional(),
+      chat: chat.optional(),
+      at: text(64).optional().describe('An ISO 8601 time, for a time watch.'),
+      until: text(64)
+        .optional()
+        .describe('An ISO 8601 time when a PR watch ends, 30 days from now unless you say.'),
+      reason: text(500),
+    },
+  ),
   declare('watch_cancel', 'Cancel a watch.', { watchId: text(64) }),
   declare('ask_user', 'Ask the user what only they can decide, with your recommendation.', {
     items: z

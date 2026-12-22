@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import type { ArtifactRecord, ProjectView } from '@droidex/protocol';
-import { PROJECT, openProject, LEAD } from './projectsFixture';
+import type { ProjectView } from '@droidex/protocol';
+import { PROJECT, openProject, LEAD, savedDoc } from './projectsFixture';
 
 test('words typed while a message is on its way to the lead stay in the composer', async ({
   page,
@@ -20,7 +20,6 @@ test('words typed while a message is on its way to the lead stay in the composer
 test("a finished worker's handoff opens in the panel, and Back leads home", async ({ page }) => {
   await openProject(page);
   const panel = page.getByTestId('project-panel');
-  await panel.getByRole('button', { name: /^Done 1/ }).click();
   await panel.getByRole('button', { name: /^Open Parser step 1, / }).click();
   await expect(panel.getByRole('heading', { name: 'Parser step 1' })).toBeVisible();
   const detail = panel.getByTestId('project-worker-detail');
@@ -35,10 +34,33 @@ test("a finished worker's handoff opens in the panel, and Back leads home", asyn
   await expect(detail).toBeVisible();
   await panel.getByRole('button', { name: 'Back' }).click();
   await expect(panel.getByRole('heading', { name: 'Tasks' })).toBeFocused();
-  await expect(panel.getByRole('button', { name: /^Done 1/ })).toHaveAttribute(
-    'aria-expanded',
-    'true',
-  );
+});
+
+test('Done shows its five latest tasks until all are asked for, also after opening one', async ({
+  page,
+}) => {
+  const [finished] = PROJECT.tasks;
+  const tasks = Array.from({ length: 7 }, (_, index) => ({
+    ...finished,
+    id: `T${String(index + 1)}`,
+    title: `Step ${String(index + 1)}`,
+    resolvedAt: index + 1,
+    workers: finished.workers.map((worker) => ({
+      ...worker,
+      id: `W${String(index + 1)}`,
+      appSessionId: `done-${String(index + 1)}`,
+    })),
+  }));
+  await openProject(page, { project: { ...PROJECT, tasks } });
+  const panel = page.getByTestId('project-panel');
+  const rows = panel.getByRole('region', { name: 'Done' }).getByTestId('project-task');
+  await expect(rows).toHaveText(['Step 7', 'Step 6', 'Step 5', 'Step 4', 'Step 3']);
+  await panel.getByRole('button', { name: 'Show all 7' }).click();
+  await rows.last().getByRole('button').click();
+  await panel.getByRole('button', { name: 'Back' }).click();
+  await expect(rows).toHaveCount(7);
+  await panel.getByRole('button', { name: 'Show fewer' }).click();
+  await expect(rows).toHaveCount(5);
 });
 
 test('a task with several workers lists each under it and opens the one picked', async ({
@@ -49,15 +71,10 @@ test('a task with several workers lists each under it and opens the one picked',
   await expect(page.getByTestId('sidebar-project-waiting')).toHaveCount(0);
   const panel = page.getByTestId('project-panel');
   await expect(panel.getByRole('tab')).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: /^Done 1/ })).toBeVisible();
   const task = panel.getByTestId('project-task').filter({ hasText: 'Parser step 2' });
-  // The pull request shows on its task's row and once more on the outputs shelf.
+  // The pull request shows once, on its task's row.
+  await expect(panel.getByRole('button', { name: 'Open pull request #7' })).toHaveCount(1);
   await expect(task.getByRole('button', { name: 'Open pull request #7' })).toHaveCount(1);
-  await expect(
-    panel
-      .getByRole('region', { name: 'Outputs' })
-      .getByRole('button', { name: 'Open pull request #7' }),
-  ).toHaveCount(1);
 
   await expect(task.getByTestId('project-worker')).toHaveCount(2);
   await expect(
@@ -74,41 +91,74 @@ test('a task with several workers lists each under it and opens the one picked',
   await expect(detail.getByRole('switch', { name: 'Auto-fix PR #7: Off' })).toBeVisible();
 
   await expect(page.getByTestId('sidebar-project-watching')).toHaveCount(0);
+  const prUrl = 'https://github.com/o/r/pull/7';
+  const watch = { prUrl, prNumber: 7, chats: ['worker-3'], prState: 'OPEN', lastCheckedAt: 1 };
   bridge.emit({
-    type: 'pr_autofix.updated',
-    appSessionId: 'worker-3',
+    type: 'pr_watch.updated',
+    prUrl,
     watch: {
-      appSessionId: 'worker-3',
-      repoCwd: '/repo',
-      prUrl: 'https://github.com/o/r/pull/7',
-      prNumber: 7,
-      enabled: true,
-      status: 'watching',
-      maxWakes: 10,
-      wakesUsed: 0,
+      ...watch,
+      autoFix: { appSessionId: 'worker-3', status: 'watching', maxWakes: 5, wakesUsed: 0 },
     },
   });
   await expect(page.getByTestId('sidebar-project-watching')).toBeVisible();
 
   // Once the watch reads the PR merged, the card only links out.
   bridge.emit({
-    type: 'pr_autofix.updated',
-    appSessionId: 'worker-3',
-    watch: {
-      appSessionId: 'worker-3',
-      repoCwd: '/repo',
-      prUrl: 'https://github.com/o/r/pull/7',
-      prNumber: 7,
-      prState: 'MERGED',
-      enabled: false,
-      status: 'stopped',
-      maxWakes: 10,
-      wakesUsed: 0,
-    },
+    type: 'pr_watch.updated',
+    prUrl,
+    watch: { ...watch, prState: 'MERGED', lastCheckedAt: 2 },
   });
   await expect(detail.getByRole('button', { name: 'Open pull request #7' })).toBeVisible();
   await expect(detail.getByRole('switch', { name: /Auto-fix PR/ })).toHaveCount(0);
   await expect(page.getByTestId('sidebar-project-watching')).toHaveCount(0);
+});
+
+test('a task whose workers finished says what it waits for while the lead sleeps', async ({
+  page,
+}) => {
+  const [done, building] = PROJECT.tasks;
+  const pullRequest = (number: number) => `https://github.com/o/r/pull/${String(number)}`;
+  const project: ProjectView = {
+    ...PROJECT,
+    lead: { provider: 'droid', appSessionId: LEAD.appSessionId },
+    tasks: [
+      done,
+      {
+        ...building,
+        workers: building.workers.map((worker, index) => ({
+          ...worker,
+          state: 'done',
+          pullRequestUrl: pullRequest(7 + index),
+        })),
+      },
+    ],
+  };
+  const bridge = await openProject(page, { project, lead: { session: LEAD, transcript: [] } });
+  const row = page.getByTestId('project-task').filter({ hasText: 'Parser step 2' });
+  const readPullRequest = (worker: number, prState: 'MERGED' | 'CLOSED') => {
+    const prUrl = pullRequest(worker + 5);
+    const chats = [`worker-${String(worker)}`];
+    bridge.emit({
+      type: 'pr_watch.updated',
+      prUrl,
+      watch: { prUrl, prNumber: worker + 5, chats, prState, lastCheckedAt: 1 },
+    });
+  };
+  // The row keeps to the pull request still open, whichever worker's merged first.
+  await expect(row).toContainText('Waiting on its pull request');
+  await expect(row).toContainText('#8');
+  readPullRequest(3, 'MERGED');
+  await expect(row).toContainText('#7');
+  await expect(row).toContainText('Waiting on its pull request');
+  await expect(row.locator('.shimmer-text')).toHaveCount(0);
+  readPullRequest(2, 'CLOSED');
+  await expect(row).toContainText('Waiting for the lead');
+  await expect(row).toContainText('#8 · Merged');
+
+  const lead = { ...LEAD, phase: 'running' as const, streaming: true };
+  bridge.emit({ type: 'session.updated', session: lead });
+  await expect(row.locator('.shimmer-text')).toHaveText('The lead is checking the result');
 });
 
 test('a lead question about a paused task asks in the chat, and the panel only marks the task', async ({
@@ -186,25 +236,7 @@ test('a task waiting on the user keeps its workers and outputs in the panel whil
       },
     ],
   };
-  const report: ArtifactRecord = {
-    id: 'report',
-    kind: 'doc',
-    title: 'Tokenizer report',
-    mimeType: 'text/markdown',
-    ext: 'md',
-    sizeBytes: 1,
-    authorKind: 'agent',
-    appSessionId: 'session-W5',
-    projectId: project.id,
-    tags: [],
-    previewText: '',
-    versionCount: 1,
-    currentVersion: 1,
-    pinned: false,
-    archived: false,
-    createdAt: 1,
-    updatedAt: 1,
-  };
+  const report = savedDoc('report', 'Tokenizer report', 'session-W5');
   const bridge = await openProject(page, { project, artifacts: [report] });
   const ask = { kind: 'gate' as const, taskId: 'T3', workerId: 'W4', options: [], createdAt: 2 };
   const waiting = [
@@ -230,6 +262,33 @@ test('a task waiting on the user keeps its workers and outputs in the panel whil
   await expect(panel.getByTestId('project-worker-detail')).toContainText('Waiting for you');
 });
 
+test('outputs are listed by task in the panel and open full size over the Project', async ({
+  page,
+}) => {
+  const artifacts = [
+    savedDoc('report', 'Tokenizer report', 'worker-1'),
+    ...['Goal', 'Notes', 'Risks', 'Sizes'].map((title) => savedDoc(title, title)),
+  ];
+  await openProject(page, { artifacts });
+  const panel = page.getByTestId('project-panel');
+  await panel.getByRole('button', { name: 'Show all 5' }).click();
+  await expect(panel.getByRole('region', { name: 'Lead' }).getByRole('listitem')).toHaveCount(4);
+  await panel
+    .getByRole('region', { name: 'Parser step 1' })
+    .getByRole('button', { name: 'Open Tokenizer report' })
+    .click();
+  await expect(panel.getByTestId('project-artifact')).toContainText('Tokenizer report in full');
+
+  const fullSize = panel.getByRole('button', { name: 'Open full size' });
+  await fullSize.click();
+  const viewer = page.getByRole('dialog', { name: 'Tokenizer report' });
+  await expect(viewer.getByRole('button', { name: 'Close' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(viewer).toHaveCount(0);
+  await expect(fullSize).toBeFocused();
+  await expect(panel.getByTestId('project-artifact')).toBeVisible();
+});
+
 test('deleting asks first, and Cancel gives focus back to the project menu', async ({ page }) => {
   await openProject(page);
   const options = page.getByRole('button', { name: 'Project options' });
@@ -241,6 +300,46 @@ test('deleting asks first, and Cancel gives focus back to the project menu', asy
   await page.keyboard.press('Enter');
   await expect(dialog).toHaveCount(0);
   await expect(options).toBeFocused();
+});
+
+test('a Project deleted from its sidebar row asks first, then hands focus to the next row', async ({
+  page,
+}) => {
+  const bridge = await openProject(page);
+  const next: ProjectView = { ...PROJECT, id: 'project-2', name: 'Docs refresh' };
+  bridge.emit({ type: 'projects.snapshot', projects: [PROJECT, next] });
+  await page.getByRole('button', { name: 'Options for Parser rewrite' }).click();
+  await page.getByRole('menuitem', { name: 'Delete project…' }).click();
+  const dialog = page.getByRole('alertdialog');
+  bridge.hold('project.delete');
+  const confirm = dialog.getByRole('button', { name: 'Delete project' });
+  await confirm.click();
+  // The row goes before the reply arrives.
+  await expect(page.getByTestId('sidebar-project')).toHaveCount(1);
+  await page.keyboard.press('Tab');
+  await expect(confirm).toBeFocused();
+  bridge.release();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('This project no longer exists')).toHaveCount(0);
+  await expect(
+    page.getByTestId('sidebar-project').filter({ hasText: 'Docs refresh' }),
+  ).toBeFocused();
+});
+
+test('deleting the last Project keeps its dialog busy until the reply, then focuses New project', async ({
+  page,
+}) => {
+  const bridge = await openProject(page);
+  await page.getByRole('button', { name: 'Options for Parser rewrite' }).click();
+  await page.getByRole('menuitem', { name: 'Delete project…' }).click();
+  const dialog = page.getByRole('alertdialog');
+  bridge.hold('project.delete');
+  await dialog.getByRole('button', { name: 'Delete project' }).click();
+  await expect(page.getByTestId('sidebar-project')).toHaveCount(0);
+  await expect(dialog).toHaveAttribute('aria-busy', 'true');
+  bridge.release();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New project' })).toBeFocused();
 });
 
 test('a task no worker has started shows what done means from the keyboard', async ({ page }) => {
@@ -346,13 +445,17 @@ test("a lead on another harness carries on below the old lead's chat, which stay
   const bridge = await openProject(page, {
     project: { ...PROJECT, lead: droid },
     lead: {
-      session: LEAD,
+      session: { ...LEAD, phase: 'running', streaming: true },
       transcript: [said(LEAD.appSessionId, 'old', 'Parser step 2 is building.')],
     },
   });
   const chat = page.getByRole('region', { name: 'Project chat' });
   const old = chat.getByText('Parser step 2 is building.');
   await expect(old).toBeVisible();
+  await chat.getByRole('textbox', { name: 'Prompt' }).fill('Also update the changelog');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  const queued = chat.getByText('Also update the changelog');
+  await expect(chat.getByText('Queued · sends after the current turn')).toBeVisible();
 
   // The divider stands where the new lead will speak.
   bridge.emit({
@@ -371,6 +474,8 @@ test("a lead on another harness carries on below the old lead's chat, which stay
     provider: 'codex' as const,
     providerSessionId: 'codex-lead',
     goal: '',
+    phase: 'running' as const,
+    streaming: true,
   };
   bridge.emit({ type: 'session.created', clientRef: 'project-lead', session: next });
   bridge.emit({
@@ -383,13 +488,14 @@ test("a lead on another harness carries on below the old lead's chat, which stay
       },
     ],
   });
-  // What was typed meanwhile moves into the new lead's composer.
+  // What was typed meanwhile, or queued for the old lead, moves into the new lead's composer.
   await expect(chat.getByRole('textbox', { name: 'Prompt' })).toHaveText('Keep step 2 small');
+  await expect(queued).toBeVisible();
   await expect(old).toBeVisible();
   await expect(chat.getByText('Loading conversation…')).toHaveCount(0);
   await expect(divider).toBeVisible();
 
-  const wake = `LEAD.md\n# Parser\n\nFrom DROIDEX, not the user: your Project woke you.\n\nA worker reported (wake 0b0e8d1c-5a7f-4c3e-9d2a-1f6b7c8d9e0f):\nYou are the Project's lead now: the user moved the lead to you from another chat, which has stopped.\n`;
+  const wake = `From DROIDEX, not the user: your Project woke you.\n\nA worker reported (wake 0b0e8d1c-5a7f-4c3e-9d2a-1f6b7c8d9e0f):\nYou are the Project's lead now: the user moved the lead to you from another chat, which has stopped.\n`;
   bridge.emit({ type: 'event.appended', event: said(next.appSessionId, 'wake', wake, 'user') });
   bridge.emit({
     type: 'event.appended',

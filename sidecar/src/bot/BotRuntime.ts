@@ -11,6 +11,7 @@ import {
   type BotSnapshot,
   type BotToolRole,
   type DroidProfile,
+  type ProviderKind,
   type ProviderStatus,
   type ServerEvent,
 } from '@droidex/protocol';
@@ -21,8 +22,10 @@ import { errMsg } from '../errors.js';
 import type { LibraryService } from '../library/LibraryService.js';
 import { storedProviderSessionIds, sessionFilePath } from '../history.js';
 import { codexBotSignedIn } from '../providers/codex/CodexProvider.js';
+import { reconcileDroidDelivery } from '../providers/droid/droidDeliveries.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { droidRunsBot } from '../DroidRuntime.js';
+import { isSignedIn } from '../providers/providerProbes.js';
 import { reconcileDelivery, type DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import type { AutomaticSessionLaunch, SessionCreateCommand } from '../SessionLifecycle.js';
 import type { SessionManager } from '../SessionManager.js';
@@ -41,7 +44,12 @@ import {
   type BotHomeSettingsCommand,
   type BotService,
 } from './BotService.js';
-import { isActiveChildIntent, type BotInboxItem, type BotRecord } from './botStore.js';
+import {
+  chatProvider,
+  isActiveChildIntent,
+  type BotInboxItem,
+  type BotRecord,
+} from './botStore.js';
 import type { BotLoginAvailability } from './botRouter.js';
 import { BotTimer, nextBotDeadline } from './botTimers.js';
 import { homeToolHandlers } from './botTools.js';
@@ -85,6 +93,8 @@ export interface BotHomeHost {
   homeFolder: () => Promise<string>;
   reserve: (appSessionId: string) => () => void;
   exists: (appSessionId: string) => boolean;
+  /** Whether it has a conversation to go on with. One cut short while it opened exists without one. */
+  isResumable: (appSessionId: string) => boolean;
   isLive: (appSessionId: string) => boolean;
   create: (
     command: SessionCreateCommand,
@@ -92,7 +102,7 @@ export interface BotHomeHost {
     launch: AutomaticSessionLaunch,
   ) => Promise<boolean>;
   resume: (appSessionId: string) => Promise<void>;
-  /** This account's models and readiness; undefined when DROIDEX does not know the harness. */
+  /** This account's models and readiness, once its sign-in was checked; undefined when DROIDEX does not know the harness. */
   loginStatus: (login: BotLogin) => Promise<HomeLoginStatus | undefined>;
   /** What a child could run on this Alt account, asked of Droid itself, or why it cannot be read. */
   readAltLogin: (profile: DroidProfile) => Promise<BotLoginAvailability>;
@@ -110,13 +120,18 @@ export interface BotHomeHost {
     isCurrent: () => boolean,
     deliveryId: string,
   ) => Promise<AutomationDeliveryReceipt>;
-  reconcile: (appSessionId: string, deliveryId: string) => Promise<DeliveryReconciliation>;
+  /** Settles a delivery from what the chat's own harness, `provider`, keeps of it. */
+  reconcile: (
+    appSessionId: string,
+    deliveryId: string,
+    provider: ProviderKind | undefined,
+  ) => Promise<DeliveryReconciliation>;
 }
 
 export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
   return {
     whenSessionsKnown: () => manager.whenSessionsKnown(),
-    catalog: () => manager.chatProviderCatalog(),
+    catalog: () => botCatalog(manager),
     canRunHome: (provider) => {
       if (provider === 'codex') return codexBotSignedIn();
       if (provider === 'droid') return droidRunsBot();
@@ -127,10 +142,11 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
       await mkdir(folder, { recursive: true });
       return folder;
     },
-    reserve: (id) => manager.reserveBotSession(id),
+    reserve: (id) => manager.botChats.reserve(id),
     // Its persisted row counts too, but not a launch's reservation, which is still creating it.
     exists: (id) =>
       manager.sessionSummary(id) !== undefined || manager.registry.hasPersistedSession(id),
+    isResumable: (id) => manager.sessionSummary(id) !== undefined,
     // A runtime that exited or is closing can stay registered until its cleanup ends.
     isLive: (id) => {
       const live = manager.registry.getLive(id);
@@ -156,20 +172,53 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
     interrupt: (id) => manager.lifecycle.interrupt(id),
     deliver: (id, prompt, isCurrent, deliveryId) =>
       manager.lifecycle.deliverScheduled(id, prompt, isCurrent, { deliveryId }),
-    reconcile: (id, deliveryId) => reconcileSegment(manager, id, deliveryId),
+    // Droid's own transcript does not show whether a prompt arrived, so DROIDEX keeps a record of its own.
+    reconcile: (id, deliveryId, provider) =>
+      provider === 'droid'
+        ? reconcileDroidDelivery(id, deliveryId)
+        : reconcileSegment(manager, id, deliveryId),
   };
+}
+
+/**
+ * Checks every harness Bot runs on, all at once, so one the user has just
+ * signed in to counts. One that failed to answer last time is asked again
+ * without waiting, so a harness that hangs does not hold up Bot on every read.
+ */
+async function botCatalog(manager: SessionManager): Promise<ProviderStatus[]> {
+  const known = await harnessStatuses(manager);
+  await Promise.all(
+    HOME_HARNESSES.map((provider) => {
+      const checked = manager.whenHarnessChecked(provider);
+      const last = known.find((status) => status.provider === provider);
+      return last?.readiness === 'error' ? Promise.resolve() : checked;
+    }),
+  );
+  return harnessStatuses(manager);
+}
+
+/** What Bot may start on its own: a chat can open on a harness that names no account, but Bot needs one signed in. */
+async function harnessStatuses(manager: SessionManager): Promise<ProviderStatus[]> {
+  return (await manager.chatProviderCatalog()).map((status) =>
+    status.readiness === 'ready' && !isSignedIn(status)
+      ? { ...status, readiness: 'unauthenticated' }
+      : status,
+  );
 }
 
 async function loginStatus(
   manager: SessionManager,
   { provider, droidProfile }: BotLogin,
 ): Promise<HomeLoginStatus | undefined> {
-  const status = (await manager.chatProviderCatalog()).find((item) => item.provider === provider);
+  await manager.whenHarnessChecked(provider);
+  const status = (await harnessStatuses(manager)).find((item) => item.provider === provider);
   if (!status || !droidProfile) return status;
   if (!enabledDroidProfiles().includes(droidProfile)) return undefined;
   const alt = manager.altCatalog(droidProfile);
-  // Main's sign-in says nothing about this account's, which being enabled already proves.
-  const readiness = status.readiness === 'unauthenticated' ? 'ready' : status.readiness;
+  let { readiness } = status;
+  // Main's sign-in says nothing about this account's.
+  if (readiness === 'ready' || readiness === 'unauthenticated')
+    readiness = alt.renewableLogin ? 'ready' : 'unauthenticated';
   // Empty until a chat is open on this account. Main's models say nothing about what it offers.
   const { models, defaultModelId } = alt;
   return { readiness, models, ...(defaultModelId && { defaultModelId }) };
@@ -241,8 +290,10 @@ async function reconcileSegment(
 }
 
 /** Home's first settings: the first harness Bot is signed in to, on its default model and effort. */
-async function defaultHomeSettings(host: BotHomeHost): Promise<BotHomeSettings | undefined> {
-  const catalog = await host.catalog();
+async function defaultHomeSettings(
+  host: BotHomeHost,
+  catalog: readonly ProviderStatus[],
+): Promise<BotHomeSettings | undefined> {
   for (const provider of HOME_HARNESSES) {
     const status = catalog.find((item) => item.provider === provider);
     if (status?.readiness !== 'ready') continue;
@@ -320,7 +371,7 @@ export class BotRuntime {
     private readonly host: BotHomeHost,
     private readonly library?: LibraryService,
     interactions?: BotInteractionPort,
-    prAutoFix?: BotPrWatchService,
+    prWatch?: BotPrWatchService,
     watchOptions?: BotWatchOptions,
   ) {
     this.children = new BotChildLauncher(service, host, () => {
@@ -346,11 +397,10 @@ export class BotRuntime {
     this.watches = new BotWatches(
       service,
       host,
-      prAutoFix,
+      prWatch,
       () => {
         this.wake();
       },
-      () => this.stopped,
       watchOptions,
     );
   }
@@ -441,8 +491,8 @@ export class BotRuntime {
   }
 
   /** `bot.snapshot`: the record, with the harnesses and quota as their owners report them now. */
-  async snapshot(): Promise<BotSnapshot> {
-    this.harnesses = await readHarnessState(this.host, this.service);
+  async snapshot(catalog = this.host.catalog()): Promise<BotSnapshot> {
+    this.harnesses = await readHarnessState(this.host, this.service, await catalog);
     return this.service.snapshot();
   }
 
@@ -563,9 +613,20 @@ export class BotRuntime {
       case 'question.answered':
         decisions.requestClosed(event.appSessionId, event.requestId).catch(failed);
         return;
+      case 'session.updated':
+        if (!event.session.streaming) this.watches.childIdle(event.session.appSessionId);
+        return;
       default:
         return;
     }
+  }
+
+  /** A Bot chat opened a pull request, so nobody has to ask for it to be watched. */
+  pullRequestOpened(chat: string, url: string): void {
+    if (this.stopped) return;
+    this.watches.prOpened(chat, url).catch((error: unknown) => {
+      console.error('Bot could not watch a pull request its child opened', error);
+    });
   }
 
   private observeHome(event: ServerEvent): void {
@@ -592,7 +653,8 @@ export class BotRuntime {
   /** Called after every store commit: the next deadline may have moved. */
   committed(): void {
     this.timer.schedule(this.service.peek(nextBotDeadline));
-    this.watches.syncFromStore();
+    // Recovery settles what the last run left first.
+    if (this.recovered && !this.stopped) this.watches.sync();
     this.decisions?.releaseStale().catch((error: unknown) => {
       console.error('Bot could not release a withdrawn request', error);
     });
@@ -602,7 +664,7 @@ export class BotRuntime {
   stop(): void {
     this.stopped = true;
     this.timer.stop();
-    this.watches.detach();
+    this.watches.stop();
   }
 
   /** What a Bot session opens with. Only Home's active segment or its candidate replacement opens. */
@@ -702,13 +764,26 @@ export class BotRuntime {
 
   private async openOnce(): Promise<BotSnapshot> {
     await this.start();
+    // One reading serves Home and the reply, so no harness is waited for twice.
+    const catalog = this.host.catalog();
+    await Promise.all([catalog, this.openHome(catalog)]);
+    this.wake();
+    return this.snapshot(catalog);
+  }
+
+  private async openHome(catalog: ReturnType<BotHomeHost['catalog']>): Promise<void> {
+    const ready = await this.isLoginReady(this.service.peek(({ home }) => home.settings));
     await this.homeSwitch.prepareSegment();
-    const active = this.activeSegment() ?? (await this.startSegment());
-    if (active && this.host.exists(active) && !this.host.isLive(active)) {
+    const active = this.activeSegment() ?? (await this.startSegment(await catalog));
+    if (ready && active && this.host.exists(active) && !this.host.isLive(active)) {
       await this.host.resume(active);
     }
-    this.wake();
-    return this.snapshot();
+  }
+
+  /** A harness can open without an account, so Home's sign-in is checked before its runtime starts. */
+  private async isLoginReady(settings: BotHomeSettings | undefined): Promise<boolean> {
+    if (!settings) return false;
+    return (await this.host.loginStatus(settings.login))?.readiness === 'ready';
   }
 
   /** Closes chats whose binding a committed stop already ended. One that will not close can no longer act. */
@@ -759,7 +834,7 @@ export class BotRuntime {
       });
     const { delivery } = this.service.readRecord();
     if (delivery) {
-      const found = await this.host.reconcile(delivery.segment, delivery.deliveryId);
+      const found = await this.reconcileHome(delivery.segment, delivery.deliveryId);
       await this.service.settleHomeDelivery(
         delivery.deliveryId,
         found === 'not-delivered' ? 'held' : found,
@@ -770,7 +845,6 @@ export class BotRuntime {
     await this.service.recoverDecisions(this.runId);
     await recoverChildMessages(this.service, this.host);
     await this.recoverChildren();
-    await this.watches.attach();
     this.recovered = true;
     this.committed();
     if (this.stopped) return;
@@ -832,9 +906,9 @@ export class BotRuntime {
     }
   }
 
-  private async startSegment(): Promise<string | undefined> {
+  private async startSegment(catalog: readonly ProviderStatus[]): Promise<string | undefined> {
     // With no signed-in harness Home has no segment yet; Customize says why.
-    const settings = await defaultHomeSettings(this.host);
+    const settings = await defaultHomeSettings(this.host, catalog);
     if (!settings) return undefined;
     const segment = newHomeSegment(settings.login);
     await this.service.startHomeSegment(segment, settings);
@@ -862,8 +936,9 @@ export class BotRuntime {
   }
 
   private async deliverNext(): Promise<void> {
-    if (!this.recovered || this.turn) return;
+    if (!this.recovered) return;
     await this.watches.fireDue();
+    if (this.turn) return;
     if (!(await this.homeSwitch.prepareSegment())) return;
     const bot = this.service.readRecord();
     const { activeAppSessionId: segment, settings } = bot.home;
@@ -914,6 +989,8 @@ export class BotRuntime {
     isCurrent: () => boolean,
   ): Promise<AutomationDeliveryReceipt> {
     try {
+      if (!this.host.isLive(segment) && !(await this.isLoginReady(bot.home.settings)))
+        return { status: 'unavailable', error: 'Its account is not signed in.' };
       return this.host.exists(segment)
         ? await this.host.deliver(segment, prompt, isCurrent, deliveryId)
         : await this.createSegment(bot, segment, prompt, deliveryId, isCurrent);
@@ -930,7 +1007,12 @@ export class BotRuntime {
   ): Promise<boolean> {
     if (bot.paused) return false;
     let pool = await homeModelPool(this.host, settings);
-    if (!pool && this.host.exists(segment) && !this.host.isLive(segment)) {
+    if (
+      !pool &&
+      this.host.exists(segment) &&
+      !this.host.isLive(segment) &&
+      (await this.isLoginReady(settings))
+    ) {
       // Opening Home lists its account's models, and spends nothing.
       await this.host.resume(segment).catch((error: unknown) => {
         console.error('Bot could not open Home to read its models', error);
@@ -997,6 +1079,11 @@ export class BotRuntime {
     return (await first.receipt) ?? { status: 'unavailable', error: 'Home did not open.' };
   }
 
+  private reconcileHome(segment: string, deliveryId: string) {
+    const provider = this.service.peek((bot) => chatProvider(bot, segment));
+    return this.host.reconcile(segment, deliveryId, provider);
+  }
+
   private async settle(
     segment: string,
     deliveryId: string,
@@ -1023,7 +1110,7 @@ export class BotRuntime {
         return;
       case 'unknown': {
         // The runtime may have the prompt, so only a delivery it surely never had is sent again.
-        const found = await this.host.reconcile(segment, deliveryId);
+        const found = await this.reconcileHome(segment, deliveryId);
         if (found === 'not-delivered') return hold(BUSY_RETRY_MS);
         await this.service.settleHomeDelivery(deliveryId, found);
         if (found === 'delivered') await this.service.endHomeTurn();

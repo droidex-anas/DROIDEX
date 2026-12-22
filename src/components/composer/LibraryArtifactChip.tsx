@@ -30,19 +30,17 @@ export function LibraryArtifactChip({
   item,
   onOpen,
   onRemove,
-  openLabel = `Open ${item.artifact.title} in Library`,
 }: {
   item: StagedLibraryArtifact;
   onOpen: () => void;
   onRemove?: () => void;
-  openLabel?: string;
 }) {
   const { artifact } = item;
   const KindIcon = KIND_ICON[artifact.kind];
 
   return (
     <span className="group relative inline-flex max-w-60 shrink-0 items-center rounded-lg bg-accent-soft transition-colors duration-150 ease-out hover:bg-accent/18">
-      <Tooltip label={openLabel} className="min-w-0">
+      <Tooltip label={`Open ${artifact.title}`} className="min-w-0">
         <button
           type="button"
           onClick={onOpen}

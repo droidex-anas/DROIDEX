@@ -244,14 +244,27 @@ export function singleShellCommand(
   if (prompts.length !== 1 || prompts[0].toolKind !== 'shell') return;
   const raw = objectValue(approval.request.raw);
   if (Array.isArray(raw?.toolUses) && raw.toolUses.length !== 1) return;
-  if (Array.isArray(raw?.commandActions) && raw.commandActions.length > 1) return;
+  const actions: unknown[] = Array.isArray(raw?.commandActions) ? raw.commandActions : [];
+  if (actions.length > 1) return;
   const { command, cwd } = prompts[0];
   if (worker) {
     if (cwd === undefined) {
       if (worker.provider === 'opencode' || worker.provider === 'codex') return;
     } else if (!cwd || resolve(cwd) !== resolve(worker.worktree)) return;
   }
-  return command;
+  // Codex wraps a step in its shell, `/bin/zsh -lc '…'`. The one action it could
+  // not sort into a read or a search is the step as the worker wrote it.
+  const action = objectValue(actions[0]);
+  const step = action?.type === 'unknown' ? stringValue(action.command) : command;
+  return worker && step ? withoutOwnFolder(step, worker.worktree) : step;
+}
+
+/** A Droid worker opens most steps with a `cd` into the worktree it is already in. */
+export function withoutOwnFolder(command: string, worktree: string): string {
+  const cd = [worktree, `"${worktree}"`, `'${worktree}'`]
+    .map((folder) => `cd ${folder} && `)
+    .find((start) => command.startsWith(start));
+  return cd ? command.slice(cd.length) : command;
 }
 
 // Access that outlives the step: a sandbox permissions request, or a Codex
@@ -272,9 +285,13 @@ export function worktreeGateContext(worktree: string): GateContext {
   };
 }
 
+// DROIDEX already watches the PR, and a second watch would hold the turn open for nothing.
+const WATCHES_CI = /\bgh\s+(?:run\s+watch\b|pr\s+checks\b[^|;&\n]*--watch\b)/;
+
 export function blockedDuringAutoFix(approval: GateApproval, worktree: string): boolean {
   if (requestsSandboxAccess(approval.request.kind, approval.request.raw)) return true;
   return gatePrompts(approval).some((prompt) => {
+    if (prompt.command && WATCHES_CI.test(prompt.command)) return true;
     const { kind } = classifyGatePrompt(prompt, {
       ...(prompt.command ? worktreeGateContext(worktree) : { worktree }),
       cwd: prompt.cwd,

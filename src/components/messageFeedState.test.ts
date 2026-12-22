@@ -144,3 +144,16 @@ test('live final-response keys keep their reference while the live key is unchan
   assert.deepEqual([...answered.liveKeys], ['answer-2']);
   assert.notEqual(answered.liveKeys, streamed.liveKeys);
 });
+
+test('a clamped report before a steer is never a final response', () => {
+  const report = { ...message('report', 'assistant'), clamped: true } as FeedItem;
+  const items = [
+    message('prompt', 'user'),
+    report,
+    message('steer', 'user'),
+    message('answer', 'assistant'),
+    message('next', 'user'),
+  ];
+  const keys = projectFinalResponseKeys(null, 'm:primary', items, 'full');
+  assert.deepEqual([...keys.settledKeys], ['answer']);
+});

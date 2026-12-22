@@ -201,8 +201,6 @@ export default {
         panel: '0.09em',
         rail: '0.15em',
       },
-      // Cards that fill a row as it widens: one on a narrow panel, three on a wide one.
-      gridTemplateColumns: { cards: 'repeat(auto-fill, minmax(9rem, 1fr))' },
       spacing: {
         // Optically centres spec-list bullets on their first line.
         bullet: '7px',
@@ -238,6 +236,7 @@ export default {
         'dialog-form': '560px',
         'dialog-content': '720px',
         'dialog-expanded': '768px',
+        'dialog-full': '1152px',
         palette: '576px',
       },
       size: sizes,

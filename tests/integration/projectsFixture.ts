@@ -64,6 +64,29 @@ export const PROJECT: ProjectView = {
   updatedAt: 1,
 };
 
+/** A document the Project saved, by the chat that saved it. */
+export function savedDoc(id: string, title: string, appSessionId?: string): ArtifactRecord {
+  return {
+    id,
+    kind: 'doc',
+    title,
+    mimeType: 'text/markdown',
+    ext: '.md',
+    sizeBytes: 1,
+    authorKind: 'agent',
+    appSessionId,
+    projectId: PROJECT.id,
+    tags: [],
+    previewText: `${title} in full`,
+    versionCount: 1,
+    currentVersion: 1,
+    pinned: false,
+    archived: false,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+}
+
 /* A bridge that answers the Project commands from an in-memory folder.
    Replies to the held command types wait until the test releases them. */
 export async function openProject(
@@ -97,12 +120,15 @@ export async function openProject(
   let drop: (() => void) | undefined;
   // One sequence across connections, so a reconnected app takes what follows.
   let seq = 0;
+  // As last published, so a delete takes away the Project it names.
+  let projects: ProjectView[] = [];
 
   await page.routeWebSocket(
     (url) => url.searchParams.has('bridgeProtocol'),
     (socket) => {
       drop = () => void socket.close();
       const send = (event: ServerEvent) => {
+        if (event.type === 'projects.snapshot') projects = event.projects;
         seq++;
         socket.send(
           JSON.stringify({
@@ -195,6 +221,41 @@ export async function openProject(
                 transcripts: lead.transcript,
               });
             return;
+          case 'library.snapshot':
+            send({
+              type: 'library.snapshot',
+              requestId: command.requestId,
+              snapshot: {
+                artifacts,
+                memories: [],
+                personalReads: [],
+                profile: {
+                  preferredName: '',
+                  howToAddress: '',
+                  timezone: 'UTC',
+                  roleTitle: '',
+                  workingStyle: '',
+                  libraryOnlyHarnesses: {
+                    claude: false,
+                    codex: false,
+                    droid: false,
+                    opencode: false,
+                  },
+                  updatedAt: 1,
+                },
+                headerPreview: {
+                  text: '',
+                  charCount: 0,
+                  charLimit: 2000,
+                  approxTokens: 0,
+                  includedRuleCount: 0,
+                  truncatedRuleCount: 0,
+                  topicCounts: [],
+                },
+                memoryTidy: { enabled: false, pendingCount: 0, threshold: 10 },
+              },
+            });
+            return;
           case 'library.artifact.search':
             send({
               type: 'library.artifact.search.result',
@@ -202,6 +263,16 @@ export async function openProject(
               artifacts,
             });
             return;
+          case 'library.artifact.read': {
+            const artifact = artifacts.find(({ id }) => id === command.id);
+            if (artifact)
+              send({
+                type: 'library.artifact.content',
+                requestId: command.requestId,
+                content: { artifact, version: 1, versions: [], content: artifact.previewText },
+              });
+            return;
+          }
           // Left unanswered, so the chip keeps naming the lead it was given.
           case 'project.lead.set':
             leadSets.push(command.lead);
@@ -215,6 +286,14 @@ export async function openProject(
             return;
           case 'project.answer':
             answers.push({ waitingId: command.waitingId, answer: command.answer });
+            reply({ type: 'project.result', requestId: command.requestId, ok: true });
+            return;
+          // As the sidecar does: the list first, the reply once the folder is gone.
+          case 'project.delete':
+            send({
+              type: 'projects.snapshot',
+              projects: projects.filter(({ id }) => id !== command.projectId),
+            });
             reply({ type: 'project.result', requestId: command.requestId, ok: true });
             return;
           default:
@@ -277,7 +356,7 @@ export function gateWaiting(bridge: Awaited<ReturnType<typeof openProject>>) {
             workerId: 'W2',
             text: 'deploy: vercel --prod',
             options: ['Approve', 'Deny'],
-            requestId: 'deploy-1',
+            request: { requestId: 'deploy-1', detail: 'vercel --prod' },
             createdAt: 2,
           },
         ],

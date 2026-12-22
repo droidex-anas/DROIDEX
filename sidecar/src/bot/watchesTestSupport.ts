@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { promisify } from 'node:util';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
-import { PrAutoFixService } from '../pullRequests/PrAutoFixService.js';
-import { PrAutoFixStore } from '../pullRequests/prAutoFixStore.js';
+import { PrWatchService } from '../pullRequests/PrWatchService.js';
+import { PrWatchStore } from '../pullRequests/prWatchStore.js';
 import { botToolSet } from './botMcpServer.js';
 import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
@@ -93,7 +93,10 @@ export function fakeHost(
   const live = new Set<string>();
   const host: BotHomeHost = {
     whenSessionsKnown: () => Promise.resolve(),
-    loginStatus: () => Promise.resolve(undefined),
+    loginStatus: async ({ provider, droidProfile }) =>
+      droidProfile
+        ? undefined
+        : (await host.catalog()).find((status) => status.provider === provider),
     updateSettings: () => Promise.resolve(true),
     catalog: () =>
       Promise.resolve([
@@ -109,6 +112,7 @@ export function fakeHost(
     readAltLogin: () => Promise.resolve({ readiness: 'unauthenticated', models: [] }),
     reserve: () => () => undefined,
     exists: (id) => exists.has(id),
+    isResumable: (id) => exists.has(id),
     isLive: (id) => live.has(id),
     create: (_cmd, id, launch) => {
       exists.add(id);
@@ -162,7 +166,6 @@ export async function setupWatchHarness(
     await execFileAsync('git', ['worktree', 'add', '-b', readerBranch, readerWorktree], {
       cwd: repo,
     });
-  const botSessions = new Set<string>([WRITER_CHAT, READER_CHAT, WRITER_TWO]);
   const { progressed, waitFor } = createWaiter();
 
   const prUrl = 'https://github.com/o/r/pull/42';
@@ -171,6 +174,7 @@ export async function setupWatchHarness(
     number: number;
     author: { login: string };
     state: string;
+    title: string;
     mergeable: string;
     isDraft: boolean;
     headRefOid: string;
@@ -186,6 +190,7 @@ export async function setupWatchHarness(
     number: 42,
     author: { login: 'owner' },
     state: 'OPEN',
+    title: 'Ship it',
     mergeable: 'MERGEABLE',
     isDraft: false,
     headRefOid: 'aaaa1111',
@@ -214,7 +219,6 @@ export async function setupWatchHarness(
     author: { login: string };
   }[] = [];
   let onViewPr: (() => Promise<void> | void) | undefined;
-  let omitHeadCommit = () => false;
 
   const ghRun = async (args: string[]) => {
     if (args[0] === 'pr' && args[1] === 'view') {
@@ -233,32 +237,42 @@ export async function setupWatchHarness(
               baseRefName: view.baseRefName,
               baseRef: { refUpdateRule: { requiredStatusCheckContexts: requiredContexts } },
               commits: {
-                nodes: omitHeadCommit()
-                  ? []
-                  : [
-                      {
-                        commit: {
-                          oid: view.headRefOid,
-                          statusCheckRollup: {
-                            contexts: {
-                              nodes: headContexts,
-                              pageInfo: { hasNextPage: false, endCursor: null },
-                            },
-                          },
+                nodes: [
+                  {
+                    commit: {
+                      oid: view.headRefOid,
+                      statusCheckRollup: {
+                        contexts: {
+                          nodes: headContexts,
+                          pageInfo: { hasNextPage: false, endCursor: null },
                         },
                       },
-                    ],
+                    },
+                  },
+                ],
               },
             },
           },
         },
       });
     }
+    const query = args.find((arg) => arg.startsWith('query=')) ?? '';
+    if (query.includes('...Probe')) {
+      // Whatever changes on the PR changes its probe.
+      const probe = { ...view, comments, headContexts };
+      return JSON.stringify({
+        data: Object.fromEntries(
+          [...query.matchAll(/(p\d+):/g)].map(([, key]) => [key, { pullRequest: probe }]),
+        ),
+      });
+    }
+    if (args[0] === 'run') return 'missing semicolon';
     if (args[0] === 'api') {
       return JSON.stringify({
         data: {
           repository: {
             pullRequest: {
+              commits: { nodes: [{ commit: { committedDate: '2026-01-01T00:00:00Z' } }] },
               comments: { nodes: comments },
               reviews: { nodes: [] },
               reviewThreads: { nodes: [] },
@@ -270,20 +284,17 @@ export async function setupWatchHarness(
     return '';
   };
 
-  const makePrService = () =>
-    new PrAutoFixService(
-      new PrAutoFixStore(dir),
-      {
-        cwd: () => repo,
-        isBotSession: (id) => botSessions.has(id),
-        emit: () => undefined,
-        canRunOutsideWatch: () => true,
-        deliver: () => Promise.reject(new Error('Ordinary delivery must not run for Bot PR watch')),
-      },
-      ghRun,
-    );
-
-  const prAutoFix = makePrService();
+  const prWatch = new PrWatchService(
+    new PrWatchStore(dir),
+    {
+      cwd: () => repo,
+      isAutoFixTurn: () => false,
+      emit: () => undefined,
+      canRunOutsideWatch: () => true,
+      deliver: () => Promise.reject(new Error('An ordinary wake must not run for Bot')),
+    },
+    ghRun,
+  );
 
   let onLimitsRead: (() => Promise<void> | void) | undefined;
   const limits = {
@@ -320,26 +331,27 @@ export async function setupWatchHarness(
     deliverSettle: () => deliverSettleFn?.() ?? Promise.resolve(),
   });
   let onReadRepo: (() => Promise<void> | void) | undefined;
-  let readRepoCalls = 0;
-  const runtime = new BotRuntime(service, f.host, undefined, undefined, prAutoFix, {
+  const runtime = new BotRuntime(service, f.host, undefined, undefined, prWatch, {
+    run: ghRun,
     readRepo: async (cwd, root) => {
-      readRepoCalls += 1;
       const read = await readControlledWorktreeRepo(cwd, root);
       await onReadRepo?.();
       return read;
     },
   });
   holder.runtime = runtime;
+  /** Every run on this store, so none still writes once its folder is removed. */
+  const runs = [{ runtime, service }];
   t.after(async () => {
-    runtime.stop();
-    await prAutoFix.close();
+    for (const run of runs) run.runtime.stop();
+    await prWatch.close();
+    for (const run of runs) await run.service.idle();
     await rm(dir, { recursive: true, force: true });
   });
   await runtime.start();
   await runtime.open();
   const homeId = service.readRecord().home.activeAppSessionId;
   assert.ok(homeId, 'expected active Bot Home session');
-  botSessions.add(homeId);
   await service.createCommitment(
     { actionId: 'c_act', fingerprint: 'c_fp' },
     {
@@ -401,6 +413,7 @@ export async function setupWatchHarness(
   const served = runtime.serve(homeId, 'home');
   return {
     dir,
+    runs,
     repo,
     worktree,
     readerWorktree,
@@ -415,23 +428,17 @@ export async function setupWatchHarness(
     setOnViewPr: (fn: (() => Promise<void> | void) | undefined) => {
       onViewPr = fn;
     },
-    /** GraphQL head-checks replies leave out the head commit while `fn` returns true. */
-    setOmitHeadCommit: (fn: () => boolean) => {
-      omitHeadCommit = fn;
-    },
     setOnReadRepo: (fn: (() => Promise<void> | void) | undefined) => {
       onReadRepo = fn;
     },
-    /** Local Git binding reads started so far; every poll and handover starts one. */
-    readRepoCalls: () => readRepoCalls,
     setOnLimitsRead: (fn: (() => Promise<void> | void) | undefined) => {
       onLimitsRead = fn;
     },
     setDeliverSettle: (fn: (() => Promise<void>) | undefined) => {
       deliverSettleFn = fn;
     },
-    makePrService,
-    prAutoFix,
+    prWatch,
+    ghRun,
     limits,
     service,
     runtime,

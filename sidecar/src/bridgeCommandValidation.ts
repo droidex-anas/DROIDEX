@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { DROID_PROFILES, NATIVE_IMPORT_PROVIDERS, githubPrUrl } from '@droidex/protocol';
+import {
+  DROID_PROFILES,
+  NATIVE_IMPORT_PROVIDERS,
+  PR_WATCH_MODES,
+  githubPrUrl,
+} from '@droidex/protocol';
 import { botCommandSchema } from '@droidex/protocol/wire';
 import { assertValidInteractionResponse } from './interactionResponses.js';
 import { assertValidResponseFormat } from './appPrompt.js';
@@ -13,29 +18,18 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
   if (typeof command !== 'object' || command === null) throw new Error('Invalid bridge command.');
   if ('responseFormat' in command) assertValidResponseFormat(command.responseFormat);
   if ('mentions' in command) assertValidMentions(command);
-  if (
-    'type' in command &&
-    (command.type === 'pr_autofix.set' || command.type === 'pr_autofix.check')
-  ) {
-    const appSessionId = z.string().min(1);
-    if (command.type === 'pr_autofix.check')
-      z.object({ type: z.literal('pr_autofix.check'), appSessionId })
-        .strict()
-        .parse(command);
-    else
-      z.object({
-        type: z.literal('pr_autofix.set'),
-        appSessionId,
-        enabled: z.boolean(),
-        prUrl: z.string().regex(githubPrUrl).optional(),
-        prNumber: z.number().int().positive().safe().optional(),
-        cwd: z.string().min(1).optional(),
-        resetCap: z.boolean().optional(),
-        maxWakes: z.number().int().min(1).max(10).optional(),
-      })
-        .strict()
-        .parse(command);
-  }
+  if ('type' in command && command.type === 'pr_watch.set')
+    z.object({
+      type: z.literal('pr_watch.set'),
+      appSessionId: z.string().min(1),
+      mode: z.enum(PR_WATCH_MODES),
+      prUrl: z.string().regex(githubPrUrl).optional(),
+      prNumber: z.number().int().positive().safe().optional(),
+      resetCap: z.boolean().optional(),
+      maxWakes: z.number().int().min(1).max(10).optional(),
+    })
+      .strict()
+      .parse(command);
   if ('type' in command && (command.type === 'chats.organize' || command.type === 'chats.import'))
     chatsCommandSchema.parse(command);
   if ('type' in command && command.type === 'needsYou.settle') needsYouSettleSchema.parse(command);

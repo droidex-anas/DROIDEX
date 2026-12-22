@@ -57,6 +57,7 @@ interface PersistedUiState {
   utilityPanels: Record<string, UtilityPanelState>;
   sidebarCollapsed: boolean;
   sidebarWidth: number;
+  sidebarProjectsCollapsed: boolean;
   specMode: boolean;
   missionControlMode: boolean;
   browsers: Record<string, BrowserState>;
@@ -74,6 +75,7 @@ export interface PersistedUiStateSource {
   utilityPanels: Record<string, UtilityPanelState>;
   sidebarCollapsed: boolean;
   sidebarWidth: number;
+  sidebarProjectsCollapsed: boolean;
   specMode: boolean;
   missionControlMode: boolean;
   browsers: Record<string, BrowserState>;
@@ -326,6 +328,7 @@ export function loadPersistedUiState(): Partial<PersistedUiState> {
     sidebarCollapsed: optionalBoolean(parsed.sidebarCollapsed),
     sidebarWidth:
       typeof parsed.sidebarWidth === 'number' ? clampSidebarWidth(parsed.sidebarWidth) : undefined,
+    sidebarProjectsCollapsed: optionalBoolean(parsed.sidebarProjectsCollapsed),
     specMode: optionalBoolean(parsed.specMode),
     missionControlMode: optionalBoolean(parsed.missionControlMode),
     browsers: loadPersistedBrowsers(parsed.browsers),
@@ -346,6 +349,7 @@ export function savePersistedUiState(state: PersistedUiStateSource): void {
     utilityPanels: persistUtilityPanels(state.utilityPanels),
     sidebarCollapsed: state.sidebarCollapsed,
     sidebarWidth: state.sidebarWidth,
+    sidebarProjectsCollapsed: state.sidebarProjectsCollapsed,
     specMode: state.specMode,
     missionControlMode: state.missionControlMode,
     browsers: state.browsers,

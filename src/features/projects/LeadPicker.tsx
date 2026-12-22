@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { ModelInfo, ProjectLead, ProviderKind } from '@droidex/protocol';
+import {
+  catalogModel,
+  type ModelInfo,
+  type ProjectLead,
+  type ProviderKind,
+} from '@droidex/protocol';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import ModelPicker from '../../components/ModelPicker';
 import { ModelIcon, shortModelName } from '../../components/ModelIcon';
@@ -11,17 +16,18 @@ import { listModels, refreshProviders } from '../../lib/commands';
 import {
   PROVIDER_LABELS,
   PROVIDER_MARKS,
+  providerDefaultModel,
   providerModelCatalog,
 } from '../providers/providerIdentity';
-import { sessionModelDisplay } from '../providers/sessionModelDisplay';
 import type { ProjectLeadChoice } from './projectCommands';
 
 /** A lead as it is, or as a new Project will start it. */
 type Lead = ProjectLeadChoice & Pick<Partial<ProjectLead>, 'appSessionId'>;
 
 /**
- * The model the lead runs on: its own pick, else what its chat runs on. The
- * chip names it, the picker highlights it and the chat's lead switches say it.
+ * The model the lead runs on: its chat's, which names the exact version, else
+ * its own pick. The chip names it, the picker highlights it and the chat's lead
+ * switches say it.
  * A lead with neither has no model yet: it starts on its harness's lowest-cost
  * one, which only the sidecar ranks.
  */
@@ -35,12 +41,11 @@ export function useLeadModel(lead: Lead): ModelInfo | undefined {
     shallowEqual,
   );
   const catalog = providerModelCatalog(lead.provider, models, providerStatuses);
-  const named = (id: string) =>
-    catalog.find((model) => model.id === id) ?? { id, displayName: id, isCustom: false };
-  if (lead.modelId) return named(lead.modelId);
-  if (session?.provider !== lead.provider) return undefined;
-  const { modelInfo } = sessionModelDisplay(session, { models, providerStatuses });
-  return modelInfo ?? (session.modelId ? named(session.modelId) : undefined);
+  const chat = session?.provider === lead.provider ? session : undefined;
+  const modelId = chat?.modelId ?? lead.modelId;
+  if (modelId)
+    return catalogModel(catalog, modelId) ?? { id: modelId, displayName: modelId, isCustom: false };
+  return chat && providerDefaultModel(lead.provider, catalog, providerStatuses);
 }
 
 /* The lead's chip: its harness and model, opening the same picker a chat's

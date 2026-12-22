@@ -661,6 +661,7 @@ test('boot recovery settles messages and children from the store, and Home hears
     readAltLogin: () => Promise.resolve({ readiness: 'unauthenticated', models: [] }),
     reserve: () => () => undefined,
     exists: () => true,
+    isResumable: () => true,
     isLive: (id) => id === stopped && !closed.includes(id),
     create: () => assert.fail('Recovery never creates a chat'),
     resume: () => Promise.resolve(),

@@ -447,11 +447,8 @@ function eventsFromSnapshot(message: BridgeSnapshotMessage): ServerEvent[] {
       recoverable: false,
     });
   }
-  if (message.snapshot.prAutoFixWatches)
-    events.push({
-      type: 'pr_autofix.snapshot',
-      prAutoFixWatches: message.snapshot.prAutoFixWatches,
-    });
+  if (message.snapshot.prWatches)
+    events.push({ type: 'pr_watch.snapshot', prWatches: message.snapshot.prWatches });
   for (const session of message.snapshot.sessions) {
     events.push({ type: 'session.updated', session });
   }
@@ -464,6 +461,11 @@ function eventsFromSnapshot(message: BridgeSnapshotMessage): ServerEvent[] {
       runtimeGeneration: 0,
     });
   }
+  // The window drops its cards on a snapshot, so these are all the ones still waiting.
+  for (const request of message.snapshot.approvals)
+    events.push({ type: 'approval.requested', request });
+  for (const question of message.snapshot.questions)
+    events.push({ type: 'question.requested', question });
   for (const interrupted of message.snapshot.interrupted) {
     events.push({
       type: 'error',

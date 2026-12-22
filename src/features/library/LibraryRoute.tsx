@@ -16,7 +16,7 @@ export function LibraryRoute({ workspaceScopes }: { workspaceScopes: readonly Wo
         ? current.sessions[current.activeAppSessionId]
         : null,
       draftChat: current.draftChat,
-      libraryRequest: current.libraryRequest,
+      libraryVisit: current.libraryVisit,
       models: current.models,
     }),
     shallowEqual,
@@ -44,12 +44,9 @@ export function LibraryRoute({ workspaceScopes }: { workspaceScopes: readonly Wo
     [dispatch],
   );
 
-  const handleInitialRequestHandled = useCallback(() => {
-    dispatch({ type: 'LIBRARY_REQUEST_HANDLED' });
-  }, [dispatch]);
-
   return (
     <LibraryView
+      key={state.libraryVisit}
       projects={projects}
       workspaceScopes={workspaceScopes}
       defaultProvider={state.activeSession?.provider}
@@ -59,11 +56,6 @@ export function LibraryRoute({ workspaceScopes }: { workspaceScopes: readonly Wo
         state.models.at(0)?.id
       }
       defaultCwd={newChatCwd || undefined}
-      initialTab={state.libraryRequest?.tab ?? null}
-      initialArtifactId={state.libraryRequest?.artifactId ?? null}
-      openImportOnMount={state.libraryRequest?.openImport ?? false}
-      resetOpenArtifact={state.libraryRequest?.reset ?? false}
-      onInitialRequestHandled={handleInitialRequestHandled}
       onAddArtifactToChat={handleAddArtifactToChat}
       onOpenSession={handleOpenSession}
     />

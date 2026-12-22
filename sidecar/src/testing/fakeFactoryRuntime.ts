@@ -1,6 +1,7 @@
 import {
   type AutonomyLevel,
   ContextStatsAccuracy,
+  FactoryDroidMessageRole,
   InitializeSessionResultSchema,
   MissionSnapshotSchema,
   ReasoningEffort as SdkReasoningEffort,
@@ -157,7 +158,7 @@ export class FakeFactorySession implements FactorySession {
     await this.streamGates.shift()?.promise;
     const streamError = this.nextStreamError;
     delete this.nextStreamError;
-    const events = this.streamEventQueue.shift() ?? [];
+    const events = this.streamEventQueue.shift() ?? promptTakenEvents(options.turnId, prompt);
     for (const event of events) yield event;
     if (streamError) throw streamError;
     if (!events.some((event) => event.type === 'result')) {
@@ -677,6 +678,24 @@ export function successfulResultEvent(sessionId: string): DroidResultMessage {
     subtype: 'success',
     error: null,
   };
+}
+
+function promptTakenEvents(turnId: string | undefined, text: string): DroidStreamEvent[] {
+  if (!turnId) return [];
+  const now = Date.now();
+  const content = [{ type: 'text' as const, text }];
+  return [
+    {
+      type: 'user',
+      message: {
+        id: turnId,
+        role: FactoryDroidMessageRole.User,
+        content,
+        createdAt: now,
+        updatedAt: now,
+      },
+    },
+  ];
 }
 
 export function assistantTextDelta(text: string, messageId = 'message-1'): DroidStreamEvent {

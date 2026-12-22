@@ -12,7 +12,7 @@ import {
   type StartableLocalMcpResource,
 } from '../SessionManager.js';
 import { HistoryIndex } from '../history.js';
-import { NO_PROVIDER_PROBES } from '../providers/providerProbes.js';
+import { NO_PROVIDER_PROBES, type ProviderProbeMap } from '../providers/providerProbes.js';
 import type * as Protocol from '@droidex/protocol';
 import type { SessionFileChange } from '../sessionFileCache.js';
 import { FakeBrowserSessionManager } from './browserCharacterizationSupport.js';
@@ -122,6 +122,7 @@ export function createSessionManagerTestContext(
     startSessionFileWatcher?: SessionManagerDependencies['startSessionFileWatcher'];
     startFactorySettingsWatcher?: SessionManagerDependencies['startFactorySettingsWatcher'];
     initialModels?: Protocol.ModelInfo[];
+    providerProbes?: ProviderProbeMap;
     streamingCoalesceMs?: number;
     childRuntimeIdleMs?: number;
     sessionRuntimeIdleMs?: number;
@@ -224,7 +225,7 @@ export function createSessionManagerTestContext(
       dependencies,
       library: options.library,
       initialModels: options.initialModels ?? INITIAL_MODELS,
-      providerProbes: NO_PROVIDER_PROBES,
+      providerProbes: options.providerProbes ?? NO_PROVIDER_PROBES,
       loadProjects: options.loadProjects,
       projectTools: options.projectTools,
       ...(options.canvasTurns ? { canvasTurns: options.canvasTurns } : {}),

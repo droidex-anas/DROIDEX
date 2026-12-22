@@ -25,6 +25,7 @@ export const projectTaskViewSchema = z.object({
   title: nonEmptyStr,
   workers: z.array(projectWorkerViewSchema),
   resolvedSummary: nonEmptyStr.optional(),
+  resolvedAt: finiteNum.optional(),
   state: z.enum(PROJECT_TASK_STATES),
 });
 
@@ -36,7 +37,10 @@ export const projectWaitingSchema = z
     workerId: workerId.optional(),
     text: z.string(),
     options: z.array(z.string()),
-    requestId: nonEmptyStr.optional(),
+    /** The worker's own request a gate holds, so whoever sees the gate can read it. */
+    request: z
+      .object({ requestId: nonEmptyStr, detail: z.string(), diff: z.string().optional() })
+      .optional(),
     command: nonEmptyStr.optional(),
     createdAt: finiteNum,
   })
@@ -73,6 +77,7 @@ export const projectViewSchema = z
     goal: z.string(),
     cwd: nonEmptyStr,
     folder: nonEmptyStr,
+    integrationBranch: nonEmptyStr.optional(),
     lead: projectLeadSchema,
     earlierLeads: z.array(startedLeadSchema).optional(),
     tasks: z.array(projectTaskViewSchema),

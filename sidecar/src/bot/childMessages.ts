@@ -6,7 +6,7 @@ import { botAnswerDeliveryId } from './answeredBy.js';
 import { childMessage } from './botGuidance.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
-import { activeChild, type BotIntent } from './botStore.js';
+import { activeChild, chatProvider, type BotChildLaunch, type BotIntent } from './botStore.js';
 import { requireChildDispatch, requireChildScope } from './childScope.js';
 import type { BotDecisions } from './decisions.js';
 
@@ -97,7 +97,7 @@ function requireUnanswered(
  * Checked again at every hand-over: the user may have stopped the child,
  * revoked its workspace or login, or paused or closed its commitment.
  */
-function requireBinding(service: BotService, chat: string, epoch: number): void {
+export function requireBinding(service: BotService, chat: string, epoch: number): void {
   service.peek((bot) => {
     const current = activeChild(bot, chat);
     if (current?.epoch !== epoch) throw new Error(`${chat} was stopped; nothing was sent.`);
@@ -205,7 +205,7 @@ export async function messageChild(
       started.add(key.actionId);
       receipt = await deliver(host, chat, prompt, isCurrent, deliveryId);
     }
-    const state = await receiptState(host, chat, deliveryId, receipt);
+    const state = await receiptState(host, child, deliveryId, receipt);
     // A message that surely did not arrive answers no report, even one sent while its receipt is saved.
     if (state === 'not-delivered' || state === 'cancelled') started.delete(key.actionId);
     await service.recordEffect(key, 'queued', state, undefined, sent);
@@ -234,8 +234,8 @@ async function answeredInPlace(
   );
 }
 
-async function deliver(
-  host: ChildMessageContext['host'],
+export async function deliver(
+  host: Pick<BotHomeHost, 'deliver'>,
   chat: string,
   prompt: string,
   isCurrent: () => boolean,
@@ -249,12 +249,12 @@ async function deliver(
   }
 }
 
-async function receiptState(
-  host: ChildMessageContext['host'],
-  chat: string,
+export async function receiptState(
+  host: Pick<BotHomeHost, 'reconcile'>,
+  { appSessionId, settings }: BotChildLaunch,
   deliveryId: string,
   receipt: AutomationDeliveryReceipt,
-): Promise<Exclude<BotReceiptState, 'queued'>> {
+): Promise<'delivered' | 'not-delivered' | 'unknown' | 'cancelled'> {
   switch (receipt.status) {
     case 'accepted':
       return 'delivered';
@@ -264,7 +264,7 @@ async function receiptState(
     case 'unavailable':
       return 'not-delivered';
     case 'unknown':
-      return host.reconcile(chat, deliveryId);
+      return host.reconcile(appSessionId, deliveryId, settings.login.provider);
   }
 }
 
@@ -286,7 +286,8 @@ export async function recoverChildMessages(
     const destination = objectValue(intent.destination);
     const { chat, deliveryId, commitmentId, native } = destination ?? {};
     if (typeof chat !== 'string' || typeof deliveryId !== 'string') continue;
-    const reconciled = await host.reconcile(chat, deliveryId);
+    const provider = service.peek((bot) => chatProvider(bot, chat));
+    const reconciled = await host.reconcile(chat, deliveryId, provider);
     // A chat with no transcript of its own (Droid) cannot show that an in-place answer never landed.
     const found = native === true && reconciled !== 'delivered' ? 'unknown' : reconciled;
     if (found !== 'delivered') {

@@ -437,6 +437,10 @@ export class SessionTimeline {
     return this.transcripts.path(appSessionId) !== undefined;
   }
 
+  canRecordDelivery(appSessionId: string): boolean {
+    return this.transcripts.canRecordDelivery(appSessionId);
+  }
+
   readTranscript(appSessionId: string): Promise<string> | undefined {
     return this.transcripts.read(appSessionId);
   }

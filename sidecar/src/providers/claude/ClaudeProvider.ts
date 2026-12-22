@@ -2,7 +2,6 @@ import {
   forkSession,
   getSessionMessages,
   query,
-  type ModelInfo as ClaudeModelInfo,
   type McpServerConfig as SdkMcpServerConfig,
   type Query,
   type SDKUserMessage,
@@ -36,14 +35,18 @@ import { claudeCatalogItems } from './claudeCatalog.js';
 import { childEnv } from '../../childEnv.js';
 import { claudeContextEnv } from './claudeContextWindow.js';
 import {
+  CLAUDE_MODEL_PICKER,
+  claudeCatalog,
   claudeDefaultModel,
   claudeLaunchModel,
   claudeModelRows,
+  LISTED_VERSIONS,
   type ClaudeDefaultModel,
 } from './claudeModels.js';
 import { readClaudeUsage } from './claudeRateLimits.js';
 import { ClaudeSession, type ClaudeSessionInput } from './claudeSession.js';
 import { requireNoManagedExecutables } from './claudeOptions.js';
+import { hasClaudeTranscript } from './claudeTranscriptReanchor.js';
 import { botToolRole } from '../../bot/botMcpServer.js';
 
 const PROBE_TIMEOUT_MS = 25_000;
@@ -52,7 +55,7 @@ const INSTALL_HINT = 'Claude Code CLI not found. Install it, then refresh.';
 
 export class ClaudeProvider implements Provider {
   readonly kind = 'claude' as const;
-  private models: ClaudeModelInfo[] = [];
+  private models = LISTED_VERSIONS;
   // The model a chat that pins none runs on: the row published for it and the
   // CLI's own name for it, suffix included.
   private defaultModel?: ClaudeDefaultModel;
@@ -73,10 +76,14 @@ export class ClaudeProvider implements Provider {
     return this.open(claudeSessionInput(input.appSessionId ?? randomUUID(), input));
   }
 
+  // Claude Code saves a conversation once it reads the first prompt. One closed
+  // before then, such as a CLI stopped while it booted, has nothing to resume:
+  // it starts again under the same id instead of failing every later prompt.
   resume(providerSessionId: string, input: ProviderResumeInput): Promise<ProviderSession> {
     return this.open({
       ...claudeSessionInput(input.appSessionId, input),
       resumeId: providerSessionId,
+      ...(hasClaudeTranscript(providerSessionId) ? {} : { resumeUnsaved: true }),
     });
   }
 
@@ -152,12 +159,13 @@ export class ClaudeProvider implements Provider {
     try {
       const init = await probe.initializationResult();
       const account = accountLabel(init.account);
-      const [catalog, commands] = await Promise.all([
+      const [models, commands] = await Promise.all([
         probe.supportedModels(),
         probe.supportedCommands(),
       ]);
+      const catalog = claudeCatalog(models, init.account.apiProvider);
       const settings = claudeSettings();
-      const defaultModel = claudeDefaultModel(catalog, settings.model);
+      const defaultModel = claudeDefaultModel(models, catalog, settings.model);
       this.models = catalog;
       this.defaultModel = defaultModel;
       return {
@@ -168,7 +176,7 @@ export class ClaudeProvider implements Provider {
         ...(defaultModel?.contextWindowTokens !== undefined
           ? { defaultContextWindowTokens: defaultModel.contextWindowTokens }
           : {}),
-        models: claudeModelRows(catalog, settings.effortLevel, defaultModel),
+        models: claudeModelRows(catalog, settings.effortLevel),
         items: claudeCatalogItems(commands),
       };
     } catch (error) {
@@ -213,17 +221,20 @@ export class ClaudeProvider implements Provider {
   }
 }
 
-// The claude.ai sign-in or configured key the CLI reports. The CLI reports
-// 'none' for a source it does not have, so a blank or 'none' value is no
-// sign-in. That does not block a session: the CLI may reach its models through
-// a gateway its own settings configure, and it reports its own auth failures.
+// The claude.ai sign-in or configured key the CLI reports, or the backend it is
+// signed in to instead, such as Bedrock. The CLI reports 'none' for a source it
+// does not have, so a blank or 'none' value is no sign-in. That does not block
+// a session: the CLI may reach its models through a gateway its own settings
+// configure, and it reports its own auth failures.
 function accountLabel(account: {
   email?: string;
   organization?: string;
   tokenSource?: string;
   apiKeySource?: string;
+  apiProvider?: string;
 }): string | undefined {
-  return [account.email, account.organization, account.tokenSource, account.apiKeySource]
+  const backend = account.apiProvider === 'firstParty' ? undefined : account.apiProvider;
+  return [account.email, account.organization, account.tokenSource, account.apiKeySource, backend]
     .map((value) => value?.trim() ?? '')
     .find((value) => value !== '' && value.toLowerCase() !== 'none');
 }
@@ -361,7 +372,7 @@ function idleQuery(executable: string, abort: AbortController, env: NodeJS.Proce
       mcpServers: {},
       strictMcpConfig: true,
       settingSources: ['user'],
-      settings: { disableAllHooks: true },
+      settings: { disableAllHooks: true, modelPicker: CLAUDE_MODEL_PICKER },
     },
   });
 }
