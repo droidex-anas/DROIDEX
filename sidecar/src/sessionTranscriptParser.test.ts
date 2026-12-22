@@ -6,6 +6,7 @@ import { parseStoredNotice, storedNoticeLine } from './sessionNotices.js';
 import { formatBranchPrompt } from './branchPrompt.js';
 import { formatSideChatPrompt } from './sideChatPrompt.js';
 import { normalizeNotification } from './normalize.js';
+import { wakePrompt } from './projects/projectMessages.js';
 
 function messageLine(opts: {
   role: string;
@@ -262,6 +263,20 @@ test('a prompt wrapped in DROIDEX guidance, side-chat answers or pinned frames r
   assert.equal(app?.text, 'Use this');
   assert.deepEqual(app?.sideChatReplies, ['Sort by date first.', 'Then by name.']);
   assert.deepEqual(app?.canvasFrames, ['Pricing · Compact']);
+});
+
+test('a lead that takes over shows only its wake, however long the Project files sent ahead of it', () => {
+  const wake = wakePrompt([
+    { id: 'w1', kind: 'message', text: 'Ship the pricing page next.', at: 0 },
+  ]);
+  const handover = [
+    `LEAD.md\n${'# Project state\n'.repeat(1_000)}`,
+    'TEAM.md\n- worker one',
+    'PLAN.md\n- [ ] pricing page',
+    wake,
+  ].join('\n\n');
+  assert.ok(handover.length > 12_000);
+  assert.equal(replay(userText(handover))[0]?.text, wake);
 });
 
 test('a stored prompt shows its tagged kit components as chips, with their options and their kit named once there are two', () => {

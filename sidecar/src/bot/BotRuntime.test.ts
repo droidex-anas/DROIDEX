@@ -664,7 +664,7 @@ test('a Home moved to another harness opens idle and takes the next message as i
           accountLabel: 'you@example.com',
         })),
       ),
-    reserveBotSession: () => () => undefined,
+    botChats: { reserve: () => () => undefined },
     sessionSummary: (id: string) => h.registry.resolveSummary(id),
     setChatModel: () => Promise.resolve(true),
     registry: h.registry,

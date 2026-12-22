@@ -6,6 +6,8 @@ import type { ProjectWake, PullRequestSeen } from './types.js';
 
 /** Wakes that arrive within this time of each other go to the lead in one turn. */
 const COALESCE_MS = 500;
+/** The longest a wake waits after deliveries the lead keeps refusing or failing. */
+const MAX_REDELIVERY_MS = 60_000;
 const PULL_REQUEST_POLL_MS = 3 * 60_000;
 /** How long to wait before trying again when a due wake could not be saved. */
 const FIRE_RETRY_MS = 30_000;
@@ -53,6 +55,8 @@ interface Watch {
   stalled: boolean;
   /** Counts kicks, so one that lands while a delivery is awaiting its receipt is not undone by it. */
   kicks: number;
+  /** Failed or at once retried deliveries in a row; each one doubles the wait before the next. */
+  refused: number;
   timer?: { handle: NodeJS.Timeout; at: number };
   poll?: NodeJS.Timeout;
   polling: boolean;
@@ -115,18 +119,24 @@ export class ProjectWakeQueue {
       watch.lead = record.lead.appSessionId;
       watch.turn = undefined;
       watch.stalled = false;
+      watch.refused = 0;
+      clearTimeout(watch.coalescing);
+      watch.coalescing = undefined;
     }
     this.armTimer(projectId, watch, record.wakes);
     this.armPoll(projectId, watch, record.wakes);
     if (record.inbox.length && !watch.turn && !watch.stalled && !watch.coalescing)
-      watch.coalescing = setTimeout(() => {
-        watch.coalescing = undefined;
-        watch.steps = watch.steps
-          .then(() => this.deliver(projectId, watch))
-          .catch((error: unknown) => {
-            this.failed(projectId, describe(error));
-          });
-      }, COALESCE_MS);
+      watch.coalescing = setTimeout(
+        () => {
+          watch.coalescing = undefined;
+          watch.steps = watch.steps
+            .then(() => this.deliver(projectId, watch))
+            .catch((error: unknown) => {
+              this.failed(projectId, describe(error));
+            });
+        },
+        Math.min(COALESCE_MS * 2 ** watch.refused, MAX_REDELIVERY_MS),
+      );
   }
 
   private watch(projectId: string): Watch {
@@ -136,6 +146,7 @@ export class ProjectWakeQueue {
         steps: Promise.resolve(),
         stalled: false,
         kicks: 0,
+        refused: 0,
         polling: false,
         problems: new Map(),
       };
@@ -225,10 +236,14 @@ export class ProjectWakeQueue {
     const currentBatch = isCurrent();
     if (receipt.status === 'busy' || receipt.status === 'unavailable') {
       if (currentBatch) {
+        const retryNow = receipt.status === 'busy' && watch.kicks !== kicks;
+        // A lead that fails each delivery at once kicks as it fails: waiting
+        // longer each time keeps that from becoming a loop.
+        if (retryNow || receipt.status === 'unavailable') watch.refused += 1;
         if (receipt.status === 'unavailable') this.failed(projectId, receipt.error);
         // A kick during a busy delivery says the lead can take it now. A launch
         // that failed kicks as it frees its room, and that is no reason to retry.
-        if (receipt.status === 'busy' && watch.kicks !== kicks) this.react(projectId);
+        if (retryNow) this.react(projectId);
         else watch.stalled = true;
       }
     } else if (
@@ -236,6 +251,7 @@ export class ProjectWakeQueue {
       // A lead replaced while this awaited its receipt keeps its turn to itself.
       (lead === undefined || this.projects.find(projectId)?.lead.appSessionId === lead)
     ) {
+      watch.refused = 0;
       this.trackTurn(projectId, watch, receipt.settled);
     } else if (receipt.status === 'unknown' && currentBatch) {
       // The lead may have taken these wakes, so they are settled and never sent again.

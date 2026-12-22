@@ -9,4 +9,4 @@ export * from './wire/canvasInputs.js';
 export * from './wire/canvasDocument.js';
 export * from './wire/canvas.js';
 export * from './wire/bridge.js';
-export { prAutoFixWatchSchema } from './wire/pullRequests.js';
+export { prWatchSchema } from './wire/pullRequests.js';

@@ -34,6 +34,16 @@ test('a workspace open lists only the newest pre-existing sessions and reports t
   assert.deepEqual(page.earlierSessionsByCwd, { '/repo/app': 2 });
 });
 
+test("a Project's chats are listed though its folder is not open", () => {
+  const worker = { ...summary('worker', '/repo/other', 5), projectTools: 'worker-5' as const };
+  const page = filterSessionListSummaries(
+    [worker, summary('other-workspace', '/repo/other', 200)],
+    { workspaceCwds: ['/repo/app'], includePlainChats: true },
+    nothingIsAppOwned,
+  );
+  assert.deepEqual(page.sessions, [worker]);
+});
+
 test('sessions DROIDEX ran are listed regardless of age, outside the pre-existing budget', () => {
   const ancient = [
     summary('ours-ancient', '/repo/app', 1),

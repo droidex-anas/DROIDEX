@@ -16,11 +16,13 @@ export function nextBotDeadline(
   else if (bot.inbox.length > 0) deadlines.push(Math.max(retryAt, bot.inboxAt ?? 0));
   for (const watch of bot.watches ?? []) {
     if (watch.state !== 'active') continue;
-    if (watch.kind === 'time') deadlines.push(Math.min(watch.at, watch.until));
-    else deadlines.push(watch.until);
+    deadlines.push(watch.kind === 'time' ? watch.at : watch.until);
   }
   return deadlines.length > 0 ? Math.min(...deadlines) : undefined;
 }
+
+/** The longest wait a Node timer holds. It fires at once when asked for more. */
+const MAX_WAIT_MS = 2 ** 31 - 1;
 
 /**
  * One timer at the next deadline in the store, rescheduled after every
@@ -40,12 +42,14 @@ export class BotTimer {
     if (this.handle) clearTimeout(this.handle);
     this.handle = undefined;
     if (this.stopped || deadline === undefined) return;
+    const wait = Math.max(0, deadline - this.now());
     this.handle = setTimeout(
       () => {
         this.handle = undefined;
-        this.fire();
+        if (wait > MAX_WAIT_MS) this.schedule(deadline);
+        else this.fire();
       },
-      Math.max(0, deadline - this.now()),
+      Math.min(wait, MAX_WAIT_MS),
     );
     this.handle.unref();
   }

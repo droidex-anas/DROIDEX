@@ -5,20 +5,22 @@ import type {
   SteeredReportDelivery,
 } from '../SessionLifecycle.js';
 import { randomUUID } from 'node:crypto';
+import { appPromptDisplayFromText } from '../appPrompt.js';
 import type { SessionManager } from '../SessionManager.js';
 import type { ScheduledTurnOptions } from '../SessionLifecycle.js';
 import type { ProjectRole } from './projectMcpPolicy.js';
-import type {
-  Autonomy,
-  ContextWindowTokens,
-  DroidProfile,
-  ModelInfo,
-  PermissionRequest,
-  ProviderKind,
-  ProviderStatus,
-  ReasoningEffort,
-  ServerEvent,
-  SessionSummary,
+import {
+  catalogModel,
+  type Autonomy,
+  type ContextWindowTokens,
+  type DroidProfile,
+  type ModelInfo,
+  type PermissionRequest,
+  type ProviderKind,
+  type ProviderStatus,
+  type ReasoningEffort,
+  type ServerEvent,
+  type SessionSummary,
 } from '@droidex/protocol';
 
 /** Everything a chat DROIDEX starts on its own is opened with. */
@@ -180,7 +182,7 @@ export class ProjectSessions implements ProjectPort {
     // An Alt profile can offer models the main catalog does not list.
     const alt = provider === 'droid' && droidProfile ? this.host.altModels(droidProfile) : [];
     const main = (await this.catalog()).find((status) => status.provider === provider)?.models;
-    return [...alt, ...(main ?? [])].find((entry) => entry.id === modelId);
+    return catalogModel([...alt, ...(main ?? [])], modelId);
   }
 
   /** Null when capacity refused the start. */
@@ -252,6 +254,14 @@ export class ProjectSessions implements ProjectPort {
     return this.host.registry.getLive(appSessionId) !== undefined;
   }
 
+  /** The steers a chat has not taken yet, whole: its summary lists them shortened. */
+  pendingSteers(appSessionId: string): string[] {
+    const untaken = this.host.registry.getLive(appSessionId)?.turn.untaken ?? [];
+    return untaken.flatMap(({ steerId, text }) =>
+      steerId ? [appPromptDisplayFromText(text) ?? text] : [],
+    );
+  }
+
   awaitingApproval(appSessionId: string): boolean {
     return this.host.interactions.hasPendingApproval(appSessionId);
   }
@@ -276,7 +286,7 @@ export class ProjectSessions implements ProjectPort {
  * a level its model offers. Left unset, the harness would apply its own
  * default, which the user set for some other model.
  */
-function effortFor(
+export function effortFor(
   model: ModelInfo | undefined,
   asked: ReasoningEffort | undefined,
 ): ReasoningEffort | undefined {

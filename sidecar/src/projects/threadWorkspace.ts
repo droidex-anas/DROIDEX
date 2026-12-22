@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, realpath } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import {
   addWorktree,
   ensureWorktreeDirectoryIgnored,
@@ -12,6 +12,7 @@ import {
   requireRealDirectoryPath,
   resolveCommit,
   sanitizeSegment,
+  worktreeHome,
 } from '../gitWorktrees.js';
 
 /* A thread's own checkout: a worktree on its own branch, cut from a base the
@@ -158,12 +159,71 @@ export async function createThreadWorkspace(
   }
 
   const branch = await freeBranch(root, threadBranchName(request.branch ?? request.title));
-  const target = freeWorktreePath(root, branch.replaceAll('/', '-'));
+  const home = await worktreeHome(root);
+  const target = freeWorktreePath(home, branch.replaceAll('/', '-'));
 
   await ensureWorktreeDirectoryIgnored(root);
-  await requireRealDirectoryPath(root, target, OUTSIDE_REPOSITORY);
+  await requireRealDirectoryPath(home, target, OUTSIDE_REPOSITORY);
   await addWorktree(root, target, commit, branch);
   return { cwd: target, branch, baseCommit: commit };
+}
+
+/**
+ * A Project's own checkout: a worktree on `integration/<project>`, cut from the
+ * chosen checkout's HEAD, where the lead runs and its workers' pull requests
+ * merge. `folder` is the chosen folder inside it. Undefined when the folder is
+ * not in a Git repository, or is not in the commit the branch starts from.
+ */
+export async function createIntegrationWorkspace(
+  cwd: string,
+  projectName: string,
+): Promise<(ThreadWorkspace & { folder: string }) | undefined> {
+  const root = await repositoryRoot(cwd);
+  if (!root) return undefined;
+  const commit = await resolveCommit(root);
+  if (!commit) throw new Error('The repository does not have a commit to branch from yet.');
+  // An ignored or never committed folder would not be in the new checkout.
+  if (!(await git(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD:./']).catch(() => '')))
+    return undefined;
+  const prefix = await git(cwd, ['rev-parse', '--show-prefix']);
+  // A Git ref may not hold "..", nor end in "." or ".lock".
+  const stem =
+    sanitizeSegment(projectName)
+      .replace(/\.{2,}/g, '.')
+      .slice(0, 48)
+      .replace(/(\.|\.lock)+$/, '') || 'project';
+  const branch = await freeBranch(root, `integration/${stem}`);
+  const home = await worktreeHome(root);
+  const workspace = {
+    cwd: freeWorktreePath(home, branch.replaceAll('/', '-')),
+    branch,
+    baseCommit: commit,
+  };
+  await ensureWorktreeDirectoryIgnored(root);
+  await requireRealDirectoryPath(home, workspace.cwd, OUTSIDE_REPOSITORY);
+  try {
+    await addWorktree(root, workspace.cwd, commit, branch);
+  } catch (error) {
+    // A failed add can leave its new branch behind, and a failing hook its checkout too.
+    await removeThreadWorkspace(root, workspace).catch(() => undefined);
+    throw error;
+  }
+  return { ...workspace, folder: resolve(workspace.cwd, prefix) };
+}
+
+/**
+ * Brings a Project's checkout up to the work merged on origin, so the next worker
+ * starts from it. Offline, or before the branch is first pushed, it stays as it is.
+ */
+export async function updateIntegrationCheckout(cwd: string, branch: string): Promise<void> {
+  const merged = `refs/remotes/origin/${branch}`;
+  try {
+    await git(cwd, ['fetch', '--quiet', 'origin', `+refs/heads/${branch}:${merged}`]);
+  } catch {
+    return;
+  }
+  if ((await git(cwd, ['branch', '--show-current'])) === branch)
+    await git(cwd, ['merge', '--ff-only', '--quiet', '--no-overwrite-ignore', merged]);
 }
 
 const CHANGE_COUNT_TIMEOUT_MS = 1_000;
@@ -207,16 +267,23 @@ export async function countChangedFiles(
 }
 
 /**
- * Takes back a worktree cut for a thread that never started. A worktree that
- * holds changes is kept, and its branch with it.
+ * Takes back a worktree cut for a thread or Project that never started. A
+ * worktree that holds changes is kept, and its branch with it.
  */
 export async function removeThreadWorkspace(
   projectCwd: string,
   workspace: ThreadWorkspace,
 ): Promise<void> {
-  await removeManagedWorktree(workspace.cwd);
+  if (existsSync(workspace.cwd)) await removeManagedWorktree(workspace.cwd);
   if (existsSync(workspace.cwd)) return;
-  await git(projectCwd, ['branch', '-D', workspace.branch]);
+  // Only while it still points at its first commit: a failed add can name a
+  // branch someone else created meanwhile.
+  await git(projectCwd, [
+    'update-ref',
+    '-d',
+    `refs/heads/${workspace.branch}`,
+    workspace.baseCommit,
+  ]);
 }
 
 // Threads live under one prefix so a repository's branch list says which
@@ -234,10 +301,12 @@ function threadBranchName(value: string): string {
 async function freeBranch(root: string, name: string): Promise<string> {
   for (let suffix = 1; suffix < 50; suffix += 1) {
     const candidate = suffix === 1 ? name : `${name}-${String(suffix)}`;
-    const exists = await git(root, ['rev-parse', '--verify', `refs/heads/${candidate}`]).catch(
-      () => '',
-    );
-    if (!exists) return candidate;
+    const taken = await git(root, [
+      'for-each-ref',
+      `refs/heads/${candidate}`,
+      `refs/remotes/origin/${candidate}`,
+    ]);
+    if (!taken) return candidate;
   }
-  throw new Error('Too many branches already use this thread name.');
+  throw new Error('Too many branches already use this name.');
 }

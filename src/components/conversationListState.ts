@@ -184,6 +184,9 @@ function estimateMessageHeight(author: string | undefined, text: string): number
   return Math.max(44, Math.min(2_400, 20 + estimateWrappedLines(text, 80) * 23 + fences * 32));
 }
 
+// A clamped report's five-line preview and its Show more (ReportClamp).
+const CLAMPED_REPORT_HEIGHT = 160;
+
 const FIXED_ITEM_HEIGHT: Partial<Record<FeedItem['type'], number>> = {
   worked: 36,
   turnChanges: 28,
@@ -202,8 +205,10 @@ export function estimateConversationItemHeight(item: FeedItem): number {
   const fixed = FIXED_ITEM_HEIGHT[item.type];
   if (fixed !== undefined) return fixed;
   switch (item.type) {
-    case 'message':
-      return estimateMessageHeight(item.event.author, item.event.text ?? '');
+    case 'message': {
+      const height = estimateMessageHeight(item.event.author, item.event.text ?? '');
+      return item.clamped ? Math.min(height, CLAMPED_REPORT_HEIGHT) : height;
+    }
     case 'tools':
       return Math.min(220, 12 + item.events.length * 30);
     case 'diffs':

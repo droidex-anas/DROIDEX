@@ -112,13 +112,16 @@ export function requireAutonomyForCommand(command: { autonomy?: Autonomy }): Aut
 export function createModelDefaultsForProvider(
   provider: ProviderKind,
   mode: SessionInteractionMode,
-  command: { modelId?: string; reasoningEffort?: ReasoningEffort },
+  command: Pick<SessionSummary, 'modelId' | 'reasoningEffort' | 'contextWindowTokens'>,
   defaults: Parameters<typeof createModelDefaultsForMode>[2],
-): { modelId?: string; reasoningEffort?: ReasoningEffort } {
+): Pick<SessionSummary, 'modelId' | 'reasoningEffort' | 'contextWindowTokens'> {
   if (provider === DEFAULT_PROVIDER) return createModelDefaultsForMode(mode, command, defaults);
   return {
     ...(command.modelId !== undefined ? { modelId: command.modelId } : {}),
     ...(command.reasoningEffort !== undefined ? { reasoningEffort: command.reasoningEffort } : {}),
+    ...(command.contextWindowTokens !== undefined
+      ? { contextWindowTokens: command.contextWindowTokens }
+      : {}),
   };
 }
 
@@ -195,7 +198,7 @@ export function buildCreatedSessionSummary(input: {
   command: SessionCreateCommand;
   appSessionId: string;
   interactionMode: SessionInteractionMode;
-  primary: { modelId?: string; reasoningEffort?: ReasoningEffort };
+  primary: ReturnType<typeof createModelDefaultsForProvider>;
   compactionModel: string;
   agents: Pick<
     SessionSummary,
@@ -231,8 +234,8 @@ export function buildCreatedSessionSummary(input: {
     cwd,
     workspaceKind: cwd ? 'folder' : 'none',
     ...(primary.modelId !== undefined ? { modelId: primary.modelId } : {}),
-    ...(input.command.contextWindowTokens !== undefined
-      ? { contextWindowTokens: input.command.contextWindowTokens }
+    ...(primary.contextWindowTokens !== undefined
+      ? { contextWindowTokens: primary.contextWindowTokens }
       : {}),
     ...(primary.reasoningEffort !== undefined ? { reasoningEffort: primary.reasoningEffort } : {}),
     compactionModel: input.compactionModel,

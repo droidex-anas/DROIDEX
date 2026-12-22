@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { LibrarySnapshot } from '@droidex/protocol';
 import {
   buildLibraryObjectUrl,
@@ -10,7 +10,6 @@ import {
   setCachedLibrarySnapshot,
   subscribeBridgeHttpInfo,
   subscribeLibrarySnapshot,
-  type BridgeHttpInfo,
 } from './libraryClient';
 
 interface UseLibraryResult {
@@ -19,17 +18,31 @@ interface UseLibraryResult {
   error: string | null;
   refresh: () => Promise<void>;
   setSnapshot: (next: LibrarySnapshot) => void;
-  objectUrl: (
-    artifactId: string,
-    options?: { version?: number; download?: boolean },
-  ) => string | null;
+  objectUrl: ReturnType<typeof useLibraryObjectUrl>;
+}
+
+/** Where the Library serves an artifact's file, null until the bridge says where it listens. */
+export function useLibraryObjectUrl() {
+  const info = useSyncExternalStore(
+    subscribeBridgeHttpInfo,
+    getCachedBridgeHttpInfo,
+    getCachedBridgeHttpInfo,
+  );
+  useEffect(() => {
+    if (!info) void loadBridgeHttpInfo().catch(() => undefined);
+  }, [info]);
+  return useCallback(
+    (artifactId: string, options?: { version?: number; download?: boolean }) =>
+      info ? buildLibraryObjectUrl(info, artifactId, options) : null,
+    [info],
+  );
 }
 
 export function useLibrary(): UseLibraryResult {
   const [snapshot, setSnapshotState] = useState<LibrarySnapshot | null>(getCachedLibrarySnapshot);
   const [loading, setLoading] = useState<boolean>(() => getCachedLibrarySnapshot() === null);
   const [error, setError] = useState<string | null>(null);
-  const [httpInfo, setHttpInfo] = useState<BridgeHttpInfo | null>(getCachedBridgeHttpInfo);
+  const objectUrl = useLibraryObjectUrl();
   const requestSeq = useRef(0);
 
   const setSnapshot = useCallback((next: LibrarySnapshot) => {
@@ -75,9 +88,6 @@ export function useLibrary(): UseLibraryResult {
         setError(cause.message || 'Could not load Library.');
       },
     );
-    const unsubscribeHttpInfo = subscribeBridgeHttpInfo((info) => {
-      setHttpInfo(info);
-    });
 
     const cached = getCachedLibrarySnapshot();
     if (cached !== null) {
@@ -87,28 +97,8 @@ export function useLibrary(): UseLibraryResult {
     if (isLibrarySnapshotStale()) {
       void loadSnapshot(false);
     }
-    const cachedInfo = getCachedBridgeHttpInfo();
-    if (cachedInfo) {
-      setHttpInfo(cachedInfo);
-    } else {
-      void loadBridgeHttpInfo().catch(() => {
-        /* desktop bridge unavailable */
-      });
-    }
-
-    return () => {
-      unsubscribeSnapshot();
-      unsubscribeHttpInfo();
-    };
+    return unsubscribeSnapshot;
   }, [loadSnapshot]);
-
-  const objectUrl = useCallback(
-    (artifactId: string, options?: { version?: number; download?: boolean }) => {
-      if (!httpInfo) return null;
-      return buildLibraryObjectUrl(httpInfo, artifactId, options);
-    },
-    [httpInfo],
-  );
 
   return { snapshot, loading, error, refresh, setSnapshot, objectUrl };
 }

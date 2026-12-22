@@ -1,36 +1,16 @@
-import type { PrAutoFixWatch } from '@droidex/protocol';
+import type { PrWatch } from '@droidex/protocol';
 import { Button } from '../../components/ui/Button';
-import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
-import { shownPullRequest } from '../../lib/shownPullRequest';
-import { backgroundWatch, droidWatches } from './backgroundActivity';
+import { useStoreDispatch, useStoreSelector, type AppState } from '../../hooks/useStore';
+import { backgroundWatches, droidWatches } from './backgroundActivity';
 
 /* Beside the last reply of a chat with work going on after its turn: processes
-   its commands left running, or Auto-fix or Droid's own auto-fix watching its
-   pull requests, whose cards moved from the chat to the Background tab. Opens
-   that tab. */
+   its commands left running, or Auto-fix or Droid's own auto-fix on its pull
+   requests. Opens the Background tab, which lists them. */
 export function BackgroundLine({ appSessionId }: { appSessionId: string }) {
   const dispatch = useStoreDispatch();
-  const { count, watch, droid, metadata } = useStoreSelector(
-    (state) => ({
-      count: Object.hasOwn(state.agentProcesses, appSessionId)
-        ? state.agentProcesses[appSessionId].length
-        : 0,
-      watch: backgroundWatch(state, appSessionId),
-      // A string, so a streamed token that changes nothing re-renders nothing.
-      droid: droidWatches(state, appSessionId)
-        .map((update) => `#${String(update.number)}`)
-        .join(', '),
-      metadata: state.chatMetadata[appSessionId],
-    }),
-    shallowEqual,
-  );
-  const words: string[] = [];
-  if (droid) words.push(`Droid watching ${droid}`);
-  const pr = watch && shownPullRequest(watch.prUrl, metadata, watch)?.pr;
-  if (watch && pr) words.push(`Auto-fix ${autoFixDoing(watch.status)} #${String(pr.number)}`);
-  if (count > 0) words.push(`${String(count)} background ${count === 1 ? 'process' : 'processes'}`);
-  if (words.length === 0) return null;
-  const label = words.join(' · ');
+  // A string, so a streamed token that changes nothing re-renders nothing.
+  const label = useStoreSelector((state) => backgroundWords(state, appSessionId));
+  if (!label) return null;
   return (
     <Button
       variant="ghost"
@@ -47,8 +27,20 @@ export function BackgroundLine({ appSessionId }: { appSessionId: string }) {
   );
 }
 
-// A watch that failed to read the PR keeps trying, and says so.
-function autoFixDoing(status: PrAutoFixWatch['status']) {
-  if (status === 'error') return 'retrying';
-  return status === 'fixing' || status === 'paused' ? status : 'watching';
+function backgroundWords(state: AppState, appSessionId: string): string {
+  const droid = droidWatches(state, appSessionId).map(({ number }) => `#${String(number)}`);
+  const count = Object.hasOwn(state.agentProcesses, appSessionId)
+    ? state.agentProcesses[appSessionId].length
+    : 0;
+  return [
+    ...(droid.length > 0 ? [`Droid watching ${droid.join(', ')}`] : []),
+    ...backgroundWatches(state, appSessionId).map(
+      ({ autoFix, prNumber }) => `Auto-fix ${autoFixDoing(autoFix)} #${String(prNumber)}`,
+    ),
+    ...(count > 0 ? [`${String(count)} background ${count === 1 ? 'process' : 'processes'}`] : []),
+  ].join(' · ');
+}
+
+function autoFixDoing(autoFix: PrWatch['autoFix']): string {
+  return autoFix?.status === 'fixing' || autoFix?.status === 'paused' ? autoFix.status : 'watching';
 }

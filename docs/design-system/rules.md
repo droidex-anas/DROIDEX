@@ -196,7 +196,7 @@ panel edge
 | Icons | `icon-sm` 14 in 12–13px text, `icon-md` 16 in controls, `icon-lg` 20 in empty states |
 | Menus | 200–320 wide, items 30 tall |
 | Tooltips | up to 240 wide |
-| Dialogs | 440 (confirm), 560 (form), 720 (content), 768 wide × 82vh tall (expanded), `radius-2xl` |
+| Dialogs | 440 (confirm), 560 (form), 720 (content), 768 wide × 82vh tall (expanded), 1152 wide × the window's height (full, a document over the view it opened from), `radius-2xl` |
 | Command palette | 576 (`max-w-palette`), `radius-2xl` |
 | Sidebar | 288 by default, resizable to 480; the Settings nav matches it ([Frame](#frame)) |
 | Page column | 672 reading (`max-w-page-reading`), 960 wide (`max-w-page-wide`) |
@@ -221,6 +221,7 @@ If a screen has more than three colours besides the neutrals, something is decor
 - **No exclamation marks, no emoji, no "please"** in UI chrome.
 - **Status words are states:** Waiting, Working, Ready to review, Done.
 - **A running turn's fold names the kind of step it is on,** in plain words on one line: "Thinking 12s", "Running a command 12s", "Reading files 12s". The command, pattern or path is in the open fold, never on this line. Once a note follows below the fold it reads "Working", and when the turn ends, "Worked for 44s".
+- **A report never folds.** A note the agent writes mid-turn that runs to 280 characters or more is a report to the reader (findings, a question, a plan), not narration. It stays in the chat as a five-line `preview-fade` preview with a quiet **Show more** that opens it in place. Short narration ("Running the tests now.") folds with the work. Pictures in a fold stay under its header, open or closed, and a picture the user attached is never shown back to them.
 - **Numbers and units:** "2m ago", "14 files", "+42 −7".
 
 ## Illustrations, frames and design systems

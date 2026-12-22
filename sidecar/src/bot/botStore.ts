@@ -28,7 +28,7 @@ import {
   finishReceiptSchema,
 } from './evidenceSchema.js';
 
-const VERSION = 1;
+const VERSION = 2;
 const counter = z.number().int().nonnegative().safe();
 
 const decisionSchema = botDecisionViewSchema
@@ -135,6 +135,7 @@ const childLaunchSchema = z
     brief: z.string(),
     doneWhen: z.string(),
     settings: botHomeSettingsSchema,
+    pool: z.enum(['standard', 'core']).optional(),
     manifest: z.string(),
     workspaceGrant: z.string(),
     policyRevision: counter,
@@ -152,7 +153,11 @@ const childLaunchSchema = z
     /** The user stopped this child, so no other takes its role until they allow a replacement. */
     stoppedByUser: z.literal(true).optional(),
   })
-  .strict();
+  .strict()
+  .refine((child) => (child.settings.login.provider === 'droid') === (child.pool !== undefined), {
+    path: ['pool'],
+    message: 'A quota pool is required for Droid children only.',
+  });
 
 export type BotChildLaunch = z.infer<typeof childLaunchSchema>;
 
@@ -215,32 +220,30 @@ const grantSchema = z
 
 export type BotGrant = z.infer<typeof grantSchema>;
 
-const prWatchPollerStateSchema = z
+/** A fix handed to the writer, kept until its turn ends so a restart can tell what it cut short. */
+const prFixSchema = z
   .object({
-    baseline: z.boolean(),
-    seenFailedChecks: z.array(z.string()),
-    seenCommentIds: z.array(z.string()),
-    seenReviewIds: z.array(z.string()),
-    seenThreadIds: z.array(z.string()),
-    pendingConflictSha: z.string().optional(),
-    attemptedChecks: z.record(z.string()),
-    lastGreenHead: z.string().optional(),
+    deliveryId: z.string().min(1),
+    head: z.string().min(1),
+    /** The news it carries, as `prNews` keys it, and in a line. */
+    keys: z.array(z.string()),
+    summary: z.string(),
+    /** The failing checks in it. */
+    checks: z.array(z.string()),
+    /** The writer has it, so it is never sent again. */
+    taken: z.literal(true).optional(),
   })
   .strict();
 
-const pendingPrDeliverySchema = z
-  .object({
-    deliveryId: z.string().min(1).optional(),
-    state: z.enum(['paused', 'queued']).optional(),
-    head: z.string(),
-    summary: z.string(),
-    prompt: z.string(),
-    sourceRevision: z.string(),
-    failedCheckKeys: z.array(z.string()),
-    consumed: prWatchPollerStateSchema.optional(),
-    queuedAt: counter,
-  })
-  .strict();
+const PR_NOTICES = [
+  'green',
+  'ready',
+  'plateau',
+  'held',
+  'fix-failed',
+  'unconfirmed',
+  'unreadable',
+] as const;
 
 const prWatchSchema = z
   .object({
@@ -256,14 +259,26 @@ const prWatchSchema = z
     until: counter,
     reason: z.string().min(1),
     state: z.enum(['active', 'cancelled', 'ended']),
-    endedReason: z.string().optional(),
+    endedReason: z
+      .enum([
+        'merged',
+        'closed',
+        'expired',
+        'binding-invalid',
+        'commitment-settled',
+        'child-stopped',
+      ])
+      .optional(),
     createdAt: counter,
-    pollerState: prWatchPollerStateSchema.optional(),
-    pendingDelivery: pendingPrDeliverySchema.optional(),
-    emittedSignals: z.array(z.string()).default([]),
     lastHead: z.string().optional(),
     lastCheckStatus: z.enum(['passed', 'failed', 'pending', 'empty', 'unknown']).optional(),
-    lastUnresolved: counter.optional(),
+    /** The news the writer already had, for as long as it is still true. */
+    handled: z.array(z.string()),
+    /** The head at which the writer was last asked to fix each check. */
+    attempted: z.record(z.string()),
+    /** What Home already heard about `lastHead`. */
+    told: z.array(z.enum(PR_NOTICES)),
+    fix: prFixSchema.optional(),
   })
   .strict();
 
@@ -273,7 +288,6 @@ const timeWatchSchema = z
     kind: z.literal('time'),
     commitmentId: z.string().regex(BOT_COMMITMENT_ID),
     at: counter,
-    until: counter,
     reason: z.string().min(1),
     state: z.enum(['active', 'fired', 'cancelled', 'ended']),
     createdAt: counter,
@@ -282,8 +296,8 @@ const timeWatchSchema = z
 
 const watchSchema = z.discriminatedUnion('kind', [prWatchSchema, timeWatchSchema]);
 
-export type BotPrWatchPollerStateRecord = z.infer<typeof prWatchPollerStateSchema>;
-export type BotPendingPrDelivery = z.infer<typeof pendingPrDeliverySchema>;
+export type BotPrFix = z.infer<typeof prFixSchema>;
+export type BotPrNotice = (typeof PR_NOTICES)[number];
 export type BotPrWatch = z.infer<typeof prWatchSchema>;
 export type BotWatch = z.infer<typeof watchSchema>;
 

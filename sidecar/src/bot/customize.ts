@@ -30,7 +30,7 @@ import {
   type BotHarnessView,
   type BotService,
 } from './BotService.js';
-import { childRole, launchesChild, mayLaunch, runsChildRole } from './childLaunch.js';
+import { childRole, launchesChild, mayLaunch, runsChildRole } from './childScope.js';
 
 // Customize (docs/internal/bot-architecture.md 5.5): what each harness offers
 // Bot, read from its owners each time, and the check a delegation passes before

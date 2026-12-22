@@ -21,7 +21,7 @@ import { TRANSITION } from '../lib/motion';
 // Animated expand/collapse for sidebar sections, no chrome. Reduced-motion
 // users get an instantaneous toggle (zero-duration transitions, same pattern
 // as SubagentsDock).
-function Expand({ open, children }: { open: boolean; children: ReactNode }) {
+export function Expand({ open, children }: { open: boolean; children: ReactNode }) {
   const reduceMotion = useReducedMotion();
   return (
     <AnimatePresence initial={false}>

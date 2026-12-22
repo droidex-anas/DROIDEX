@@ -19,13 +19,14 @@ import { cn } from './cn';
 import { pushEscapeLayer } from './escapeStack';
 import { FloatingLayerRoot } from './floatingLayerRoot';
 
-type DialogSize = 'confirm' | 'form' | 'content' | 'expanded';
+type DialogSize = 'confirm' | 'form' | 'content' | 'expanded' | 'full';
 
 const SIZE: Record<DialogSize, string> = {
   confirm: 'max-w-dialog-confirm',
   form: 'max-w-dialog-form',
   content: 'max-w-dialog-content',
   expanded: 'max-w-dialog-expanded h-dialog-expanded',
+  full: 'max-w-dialog-full h-full',
 };
 
 // feel.md: dialogs enter in 180ms smooth-out and leave in 120ms ease-in.

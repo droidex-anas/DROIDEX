@@ -158,9 +158,9 @@ owner for that job.
 
 | Symbol | File | Verdict |
 | --- | --- | --- |
-| `PrAutoFixService` | `sidecar/src/pullRequests/PrAutoFixService.ts` | **Extend.** One canonical owner per PR, seen-item baselines, fast polling while checks are pending, `unknown` receipts that pause. Bot adds a Bot-owned watch without `maxWakes`, a typed signal callback and delivery through Bot admission. |
-| `watchFolder`, `deliver` wiring | `sidecar/src/index.ts` | **Extend.** Lines 198 to 237 resolve the folder and deliver a fix prompt to any chat; a Bot-owned chat is refused there until the PR slice routes it through `BotRuntime`. |
-| `viewPr`, `readPrSnapshot` | `sidecar/src/pullRequests/prSnapshot.ts` | **Extend.** `viewPr` reads `statusCheckRollup` (line 158) with no required set, and an empty rollup reads as passed. Required checks come from `gh pr checks --required` (4.8). |
+| `PrWatchService` | `sidecar/src/pullRequests/PrWatchService.ts` | **Reuse.** It polls every watched PR in one GitHub request and reads one in full only when it changed. `observe` shows Bot its own PRs on that poll; Bot decides what they need and delivers it (`sidecar/src/bot/watchedPrs.ts`). |
+| `watchFolder`, `followOpened` wiring | `sidecar/src/index.ts` | **Extend.** A Bot chat never joins an ordinary watch. A PR it opens goes to `BotRuntime` instead. |
+| `viewPr`, `readPrSnapshot` | `sidecar/src/pullRequests/prSnapshot.ts` | **Reuse.** The rollup has no required set, and an empty one reads as passed, so Bot reads required checks with `readRequiredChecks` (`sidecar/src/pullRequests/requiredChecks.ts`, 4.8). |
 | `prWatchTools` | `sidecar/src/pullRequests/prWatchTools.ts` | **Extend** with an owner check so an ordinary chat cannot set a watch on a Bot chat. |
 
 ## 4. Decisions, and where the specification is changed
@@ -442,9 +442,9 @@ judged by the model from the task.
    default effort, `deep` the highest advertised effort below `max`, `light`
    the lowest advertised effort. A user can set a model per depth in
    Delegation; nothing else changes the model.
-4. **Order.** `prefer` (review on a different harness from the author);
-   continuity; headroom on the binding window; earliest reset; spread across
-   logins.
+4. **Order.** For reviews, a harness other than the author's ranks first,
+   ahead of `prefer`. Then rank by `prefer`, continuity, headroom on the
+   binding window, earliest reset, and spread across logins.
 5. **Droid pools.** See 4.10.
 
 The result lists up to five candidates with a reason each and the skipped
@@ -483,8 +483,10 @@ The beta promises a stop line, not a budget:
 
 ### 4.11 PR work: one writer, bound watches
 
-- **One fix owner per PR**, as `PrAutoFixService` enforces, and one watch
-  slot per chat. A second `watch_set` on a chat with a live watch is refused.
+- **One fix owner per PR.** Bot does not watch a PR another chat has Auto-fix
+  on for, and Auto-fix refuses a PR Bot watches. One watch slot per chat.
+- **Watched without asking.** The PR a writer opens is watched from then on, for
+  30 days, and Home hears so. `watch_set` is for a PR that is not watched yet.
 - **Binding checked at set, dispatch and stop:** canonical repository (from
   the child's worktree remote), PR number, head branch equal to the binding's
   branch, owner chat equal to the binding, and the repository inside the
@@ -492,11 +494,15 @@ The beta promises a stop line, not a budget:
 - **Read and fix are separate authorities.** A read-only child never gets a
   watch. `chat_start` refuses a second writer on a branch an owned child
   writes.
-- **Delivery.** A fix prompt for a Bot child goes through `BotRuntime`:
-  admission, epoch, pause and cancellation checks, with a `deliveryId`. A
-  paused delivery is stored with its feedback and sent on resume.
-- **End.** The watch ends when its commitment settles, its child is stopped,
-  or the PR merges or closes.
+- **Delivery.** Failed checks, conflicts and comments go to the writer once they
+  are all in, after admission, epoch, pause and workspace checks, with a
+  `deliveryId`. The prompt names the head it was read at and is dropped when the
+  PR changes on the way. The fix stays on record until its turn ends, so a
+  restart tells Home what it cut short and sends nothing twice. What a pause
+  held is read again on resume.
+- **End.** The watch ends when its commitment settles, its child is stopped, the
+  PR merges, closes or leaves the writer's branch or repository, or its time
+  runs out.
 
 ### 4.12 Home segments, settings and replacement
 
@@ -649,7 +655,7 @@ flowchart LR
   Children -- report / ask / request_gate --> BotService
   Children -- native asks --> SI[SessionInteractions] -->|allow-listed| Allow[allow once]
   SI -->|gated or unreadable| Decisions --> User
-  PrAutoFixService -- signal --> BotService
+  PrWatchService -- PR as read --> WatchedPrs[watchedPrs] --> BotService
   BotService -- fix prompt, admitted --> Children
   BotService -- one batch per commit --> Renderer
 ```
@@ -663,7 +669,7 @@ flowchart LR
 | User message to Home | bridge `bot.home.send` | Stored, then delivered before background items, even over the quota line. |
 | Child report, ask, gate | child tools; `SessionInteractions` | Inbox item; escalations allow-listed, gated or "cannot be checked" per 4.3. |
 | Child turn ends | session observer, `transcriptEnding` | With a report: settled by the report. Without one: one inbox item "ended without a report". Never treated as done. |
-| PR change | `PrAutoFixService` signal | Update the PR record and evidence; wake Home only for the kinds in 5.7. |
+| PR change | `PrWatchService.observe` | Record the reading; send the writer what needs a fix; wake Home only for the kinds in 5.7. |
 | Timer due | `botTimers` | Stalls, resets, `time` watches; the next deadline is recomputed from the store after every commit. |
 | Home turn ends | observer | Deliver the next batch if any. |
 | Before a tool effect | `botTools` handler | Caller is the active segment at the current generation; binding owned at its epoch; revisions checked; checked again before the effect. |
@@ -756,7 +762,7 @@ content hash differs from the one recorded.
 | `chat_stop` | `{ chat }` | `{ stopped: true, epoch }` |
 | `route` | `{ commitmentId, kind, depth, prefer? }` | candidates and skipped logins (4.9) |
 | `pr_status` | `{ pr }` | head, required checks at that head, review decision, unresolved threads, mergeable, owner chat |
-| `watch_set` | `{ commitmentId, kind: 'pr' or 'time', pr?, chat?, at?, until, reason }` | `{ watchId }` or a binding refusal (4.11) |
+| `watch_set` | `{ commitmentId, kind: 'pr' or 'time', pr?, chat?, at?, until?, reason }` | `{ watchId }` or a binding refusal (4.11) |
 | `watch_cancel` | `{ watchId }` | `{ cancelled: true }` |
 | `ask_user` | `{ items: [{ commitmentId, question, options, recommendation }] }` | `{ decisionIds }`; answers arrive as typed inbox items |
 
@@ -771,17 +777,16 @@ the user).
 | Source | Mechanism | Cadence |
 | --- | --- | --- |
 | Children | Session events (turn ended, question, permission, failure, limit). | event |
-| Pull requests | `PrAutoFixService` only: one watch per PR, seen-item baselines per head, fast polling while checks are pending. | its existing cadence |
+| Pull requests | `PrWatchService` only: one request for every watched PR, a full read of one that changed. | every minute while checks run or news waits, else every three |
 | Quota resets, stalls, `time` watches | `botTimers`: one timer at the earliest deadline in the store. | deadline |
 
-**PR signals to Bot** (typed `{ pr, head, kind, checks, unresolved }`):
-green at a new head, ready to merge, merged or closed, the child's fix turn
-failed, the watch errored persistently, or the same check failed at a new
-head after the child attempted that fix (a plateau). CI failures, review
-comments and conflicts go to the owning child. Signals are deduped by
-`(pr, head, kind, binding epoch, source revision)`, where the source
-revision is the seen-item baseline, so a new comment at the same head is a
-new signal.
+**PR signals to Bot:** green at a new head, ready to merge, merged or closed,
+the fix could not be handed over or its turn failed, no room on the writer's
+login, the PR cannot be read, or the same check failed at a new head after the
+child attempted that fix (a plateau). Home hears each once per head, and again
+after a fix the writer took. CI failures, review comments and conflicts go to
+the owning child, each once by its own key, which a rerun or an edited comment
+changes.
 
 **Stalls.** A child is classified when its deadline passes: failed or ended
 without a report (one item), intentionally waiting (none), running a long
@@ -845,7 +850,7 @@ sidecar/src/bot (new).
 | S9 | Decisions and questions | B/decisions.ts, `sidecar/src/SessionInteractions.ts` (Bot routing, grant consumption), `sidecar/src/SessionTimeline.ts` (`answeredBy`), B/BotRuntime.ts, B/botTools.ts (`ask_user`, `questionId`) | S7, S8 | Settle is intent first; crash in `settling` recovers; stale approval issues a grant the re-ask uses once; Stop before consumption expires it; Bot's answer never settles a permission. |
 | S10 | Router | B/botRouter.ts, B/botTools.ts (`route`) | S9 | Pins, depth to effort, Droid pools, proven roles only; stale candidate refused at admission. |
 | S11 | Additional harness adapters | the adapter file for each of Droid, OpenCode, Devin, B/botRouter.ts (matrix rows) | S10 | Per harness and role, 4.3 acceptance on the real adapter; only then is its row enabled. |
-| S12 | PR signals and watches | `sidecar/src/pullRequests/PrAutoFixService.ts`, `sidecar/src/pullRequests/prSnapshot.ts` (required checks), `sidecar/src/index.ts` (Bot delivery through BotRuntime), B/BotRuntime.ts, B/botTimers.ts, B/botTools.ts (`pr_status`, `watch_*`) | S10 | Watch binding checked at set, dispatch and stop; one slot per chat; typed signals deduped by source revision; paused delivery kept and sent on resume. |
+| S12 | PR signals and watches | `sidecar/src/pullRequests/PrWatchService.ts`, `sidecar/src/pullRequests/requiredChecks.ts`, B/watches.ts, B/watchedPrs.ts, B/prWatchRecord.ts, B/BotRuntime.ts, B/botTimers.ts, B/botTools.ts (`pr_status`, `watch_*`) | S10 | Watch binding checked at set, dispatch and stop; one slot per chat; typed signals deduped by source revision; paused delivery kept and sent on resume. |
 | S13 | Evidence and finish | B/evidence.ts, B/botTools.ts (`item_finish`) | S12 | Each kind in 4.8 read from its owner; a new head stales evidence; a never-run required check is not green; frozen criteria enforced. |
 | S14 | Home settings and replacement | B/homeSwitch.ts, B/BotRuntime.ts (turn gate, segment activation), `sidecar/src/SessionModelSettings.ts` (field acks for the active segment) | S12 | Field-level settle with effort reset; failed candidate leaves old Home, its questions and queued input intact; commit rechecks revision and grant; late results refused. |
 | S15 | Activity and Files views | B/views.ts | S13, S14 | Rows with criteria and exact action targets; detail; Files open with revoked, missing and changed. |

@@ -1,6 +1,7 @@
 import './utilityParent.js';
-import { PrAutoFixService } from './pullRequests/PrAutoFixService.js';
-import { PrAutoFixStore } from './pullRequests/prAutoFixStore.js';
+import { openedPullRequests } from './pullRequests/openedPullRequests.js';
+import { PrWatchService } from './pullRequests/PrWatchService.js';
+import { PrWatchStore } from './pullRequests/prWatchStore.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -34,7 +35,7 @@ import { UsageSessionQueue } from './usage/usageSessionQueue.js';
 import { requestFactoryApiKey } from './factoryApiKeyHandoff.js';
 import { errMsg } from './errors.js';
 import { LibraryService } from './library/LibraryService.js';
-import { ordinaryEvent, prWatchesWhenSessionsKnown } from './ownedSession.js';
+import { ordinaryEvent } from './ownedSession.js';
 import { captureRecentHistory } from './library/libraryHistory.js';
 import { buildAgentImportPrompt, createLibraryCommandHandler } from './library/libraryBridge.js';
 import {
@@ -94,14 +95,16 @@ function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: Proj
       },
       undefined,
       library,
-      prAutoFix,
+      prWatch,
     );
     try {
       await runtime.start();
       openProjects = projects;
       openProjectRuntime = runtime;
-      projects.onChange(reconcileWatches);
-      reconcileWatches();
+      projects.onChange(() => {
+        prWatch.reconcile();
+      });
+      prWatch.reconcile();
       return { projects, runtime };
     } catch (error) {
       runtime.close();
@@ -172,31 +175,14 @@ const server = startBridgeServer({
       return;
     await manager.handle(command);
   },
-  getSnapshot: async () => {
-    const runtime = await manager.runtimeSnapshot();
-    const prAutoFixWatches = await prWatchesWhenSessionsKnown(
-      () => manager.whenSessionsKnown(),
-      () => prAutoFix.snapshot(),
-    );
-    return {
-      ...runtime,
-      ...(prAutoFixWatches ? { prAutoFixWatches } : {}),
-    };
-  },
+  getSnapshot: async () => ({
+    ...(await manager.runtimeSnapshot()),
+    prWatches: prWatch.snapshot(),
+  }),
   visibleEvent: (event) => ordinaryEvent(event, (id) => manager.isBotSession(id)),
   onWindowConnected: () => {
     manager.windowConnected();
-    void prWatchesWhenSessionsKnown(
-      () => manager.whenSessionsKnown(),
-      () => prAutoFix.snapshot(),
-    ).then((prAutoFixWatches) => {
-      if (prAutoFixWatches && !shuttingDown) {
-        server.broadcast({
-          type: 'pr_autofix.snapshot',
-          prAutoFixWatches,
-        });
-      }
-    });
+    server.broadcast({ type: 'pr_watch.snapshot', prWatches: prWatch.snapshot() });
   },
   workingSessionCount: () => manager.workingSessionCount(),
   reportWakesDue: () => manager.reportWakesDue(),
@@ -222,10 +208,14 @@ const canvasTurns = new CanvasTurns(
   (appSessionId) => canvasStorage.workspace?.attachedCanvasId(appSessionId) ?? null,
 );
 
-// Bot chats are refused until the Bot delivers their PR fixes itself.
-function watchFolder(id: string) {
+// A closing chat is unknown for a moment, until history lists it again, so
+// undefined says only that it cannot be found now.
+function watchFolder(id: string): string | null | undefined {
+  // Bot follows the pull requests of its own chats.
+  if (manager.isBotSession(id)) return null;
   const summary = manager.sessionSummary(id);
-  if (summary?.appSessionId !== id || manager.isBotSession(id)) return null;
+  if (summary?.appSessionId !== id) return undefined;
+  if (manager.isChatHidden(id)) return null;
   if (
     openProjects &&
     (summary.projectTools || openProjects.hasSession(id)) &&
@@ -234,16 +224,11 @@ function watchFolder(id: string) {
     return null;
   return manager.projectFolder(id);
 }
-function reconcileWatches() {
-  void prAutoFix.reconcile().catch((error: unknown) => {
-    console.error('Could not remove Auto-fix PR watch', error);
-  });
-}
-const prAutoFix = new PrAutoFixService(new PrAutoFixStore(droidexUserDataDir()), {
+const prWatch = new PrWatchService(new PrWatchStore(droidexUserDataDir()), {
   cwd: watchFolder,
-  isBotSession: (id) => manager.isBotSession(id),
   canRunOutsideWatch: (id, clientId) =>
     manager.canRunOutsideWatch(id, clientId, (client) => outsideSecrets.chatCap(client)),
+  isAutoFixTurn: (id) => manager.isAutoFixTurn(id),
   emit: (event) => {
     server.broadcast(event);
   },
@@ -268,12 +253,26 @@ const prAutoFix = new PrAutoFixService(new PrAutoFixStore(droidexUserDataDir()),
     );
   },
 });
+const followOpened = openedPullRequests((appSessionId, prUrl) => {
+  if (manager.isBotSession(appSessionId)) {
+    openBot?.runtime.pullRequestOpened(appSessionId, prUrl);
+    return;
+  }
+  // A Project shows its workers' PRs itself.
+  if (manager.sessionSummary(appSessionId)?.projectTools) return;
+  prWatch.set({ appSessionId, mode: 'notify', prUrl }).catch((error: unknown) => {
+    console.error(`Could not follow the PR a chat opened: ${errMsg(error)}`);
+  });
+});
 const secretsChannel = createSecretsChannel();
 manager = new SessionManager(
   (event) => {
     if (event.type === 'session.created') void usageSessions.queue([event.session.appSessionId]);
     manager.chatLaunches.observe(event);
     openBot?.runtime.observe(event);
+    if (event.type === 'event.appended') followOpened(event.event);
+    if (event.type === 'session.updated' && !event.session.streaming)
+      prWatch.available(event.session.appSessionId);
     whenProjectsOpen((runtime) => {
       runtime.observe(event);
     });
@@ -286,7 +285,7 @@ manager = new SessionManager(
   },
   {
     loadProjects,
-    prAutoFix,
+    prWatch,
     initialFactoryApiKey: initialFactoryApiKey ?? undefined,
     canvasTurns,
     canvasWorkspace: () => loadCanvasWorkspace(),
@@ -311,7 +310,7 @@ manager = new SessionManager(
     library,
     projectForSession: (id) => openProjects?.projectForSession(id),
     onSessionAvailable: (appSessionId) => {
-      prAutoFix.available(appSessionId);
+      prWatch.available(appSessionId);
       void automationManager?.observeSessionAvailability(appSessionId).catch((error: unknown) => {
         console.error('Automation availability observer failed', error);
       });
@@ -334,7 +333,7 @@ manager = new SessionManager(
       },
     },
     onScheduledCapacityChanged: () => {
-      prAutoFix.available();
+      prWatch.available();
       whenProjectsOpen((runtime) => {
         runtime.capacityChanged();
       });
@@ -383,9 +382,11 @@ if (interruptedRemovals.size > 0) {
   void reconcileInterruptedRemovals();
 }
 registerTerminalAdmission((cwd) => manager.lifecycle.acquireTerminalAdmission(cwd), process);
-void loadProjectRuntime().catch((error: unknown) => {
-  console.error('Projects did not open during startup:', error);
-});
+void loadProjectRuntime()
+  .then(({ runtime }) => runtime.reportStoppedWorkers())
+  .catch((error: unknown) => {
+    console.error('Projects did not open during startup:', error);
+  });
 void usageSessions.queue(manager.history.appSessionIds());
 
 const handleProjectCommand = createProjectCommandHandler(loadProjectRuntime, (event) => {
@@ -620,12 +621,12 @@ server.ready
         .whenSessionsKnown()
         .then(() => {
           if (!shuttingDown) {
-            reconcileWatches();
-            prAutoFix.start();
+            prWatch.reconcile();
+            prWatch.start();
           }
         })
         .catch((error: unknown) => {
-          console.error('Auto-fix PR could not load chats:', errMsg(error));
+          console.error('PR watches could not load chats:', errMsg(error));
         });
       void syncLibrary().catch((error: unknown) => {
         if (!shuttingDown) server.broadcast({ type: 'library.error', message: errMsg(error) });
@@ -689,7 +690,7 @@ async function createBot(): Promise<OpenBot> {
     sessionManagerHomeHost(manager),
     library,
     sessionManagerInteractions(manager),
-    prAutoFix,
+    prWatch,
   );
   manager.serveBot = (appSessionId, role) => runtime.serve(appSessionId, role);
   manager.projectInteractions.allowBotStep = (chat, approval) => runtime.allowStep(chat, approval);
@@ -719,7 +720,7 @@ async function shutdown(): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
   openBot?.runtime.stop();
-  const savedWatches = prAutoFix.close();
+  const savedWatches = prWatch.close();
   stopReconciliationTimer();
   void outsideSecrets.close();
   whenProjectsOpen((runtime) => {

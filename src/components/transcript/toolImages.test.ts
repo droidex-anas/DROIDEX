@@ -36,3 +36,12 @@ test('a run shows the pictures its finished calls returned or read, each once', 
   ];
   assert.deepEqual(toolEventImages(events), ['/store/tool-a.png', '/tmp/b.png', '/tmp/f.png']);
 });
+
+test("a read of the user's own attachment shows no picture", () => {
+  const attachment = `/data/chat-attachments/objects/${'a'.repeat(64)}.png`;
+  const events = [
+    read('mine', attachment),
+    event({ kind: 'tool_result', toolUseId: 'mine', images: ['/store/copy.png'] }),
+  ];
+  assert.deepEqual(toolEventImages(events), []);
+});

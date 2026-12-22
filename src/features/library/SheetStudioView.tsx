@@ -2,14 +2,21 @@
 // formula bar, A1-style grid with live formulas, direct keyboard editing,
 // floating formatting dock, CSV import/export, and auto-save.
 
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type Ref,
+} from 'react';
 import {
   AlignCenter,
   AlignLeft,
   AlignRight,
   Archive,
   ArchiveRestore,
-  ArrowLeft,
   Bold,
   ChatPlus,
   Check,
@@ -26,18 +33,20 @@ import type { ArtifactContentResponse, ArtifactRecord } from '@droidex/protocol'
 import { Button } from '../../components/ui/Button';
 import { Menu } from '../../components/ui/Menu';
 import { Tooltip } from '../../components/ui/Tooltip';
+import { useEscapeLayer } from '../../components/ui/useEscapeLayer';
 import { useStoreSelector } from '../../hooks/useStore';
 import { toast } from '../../lib/toast';
 import { WINDOW_CONTROLS_LEAD_PX } from '../../lib/windowChrome';
 import { cn } from '../../components/ui/cn';
 import { SpreadsheetGrid } from '../../components/documents/SpreadsheetGrid';
 import { parseCsvToGrid, serializeGridToCsv, type CellAlign, type CellFormat } from './sheetEngine';
+import { ArtifactWayOut } from './ArtifactWayOut';
 import { formatRelativeTime, triggerDownload } from './libraryFormat';
 
 interface SheetStudioViewProps {
   artifact: ArtifactRecord;
   detail: ArtifactContentResponse;
-
+  closeRef?: Ref<() => void>;
   onBack: () => void;
   onSave: (patch: {
     id: string;
@@ -54,6 +63,7 @@ interface SheetStudioViewProps {
 export function SheetStudioView({
   artifact,
   detail,
+  closeRef,
   onBack,
   onSave,
   onDelete,
@@ -81,6 +91,9 @@ export function SheetStudioView({
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  useEscapeLayer(confirmDelete, () => {
+    setConfirmDelete(false);
+  });
   const [confirmLeave, setConfirmLeave] = useState(false);
 
   const mountedRef = useRef(true);
@@ -326,6 +339,7 @@ export function SheetStudioView({
     }
     onBack();
   };
+  useImperativeHandle(closeRef, () => handleBack);
 
   const AlignIcon =
     activeFormat.align === 'center'
@@ -339,18 +353,11 @@ export function SheetStudioView({
       {/* Slim header bar — aligned across all Library studios */}
       <header
         data-electron-drag-region
-        style={sidebarCollapsed ? { paddingLeft: WINDOW_CONTROLS_LEAD_PX } : undefined}
+        style={sidebarCollapsed && !closeRef ? { paddingLeft: WINDOW_CONTROLS_LEAD_PX } : undefined}
         className="flex h-12 shrink-0 items-center justify-between gap-3 bg-bg px-4"
       >
         <div className="flex min-w-0 items-center gap-2">
-          <Tooltip label="Back to Library" placement="bottom">
-            <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={handleBack}>
-              Library
-            </Button>
-          </Tooltip>
-          <span className="text-caption text-muted" aria-hidden="true">
-            /
-          </span>
+          <ArtifactWayOut overView={closeRef !== undefined} onBack={handleBack} />
           <input
             type="text"
             aria-label="Sheet title"

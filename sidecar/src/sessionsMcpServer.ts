@@ -1,4 +1,4 @@
-import type { PrAutoFixService } from './pullRequests/PrAutoFixService.js';
+import type { PrWatchService } from './pullRequests/PrWatchService.js';
 import { prWatchTools } from './pullRequests/prWatchTools.js';
 import type { DroidTool } from '@factory/droid-sdk/node';
 import { PROVIDER_KINDS } from '@droidex/protocol';
@@ -28,7 +28,7 @@ export function outsideSessionTools(
   sidebar: SidebarSessions,
   chats: SpawnedChats,
   limits: HarnessLimits,
-  watches?: PrAutoFixService,
+  watches?: PrWatchService,
 ): DroidTool[] {
   return [
     outsideSessionStartTool(caller, chats),
@@ -47,7 +47,7 @@ export function createSessionsMcpServer(
   chats: SpawnedChats,
   limits: HarnessLimits,
   secrets: SecretToolsHost,
-  watches?: PrAutoFixService,
+  watches?: PrWatchService,
 ) {
   const appSessionId = () => {
     const id = appSessionIdForTool();

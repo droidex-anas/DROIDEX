@@ -1,7 +1,6 @@
 import {
   isRecord,
   type ClientCommand,
-  type PrAutoFixWatch,
   type ServerEvent,
   type SessionSummary,
 } from '@droidex/protocol';
@@ -109,29 +108,7 @@ export function ordinaryEvent(
           (item) => ordinary(item.parentAppSessionId) && ordinary(item.sourceAppSessionId),
         ),
       };
-    case 'pr_autofix.snapshot':
-      return {
-        ...event,
-        prAutoFixWatches: event.prAutoFixWatches.filter((watch) => ordinary(watch.appSessionId)),
-      };
     default:
       return namedChats(event).every(ordinary) ? event : undefined;
   }
-}
-
-/**
- * Reads the PR watch snapshot only after boot reconciliation succeeds, so a
- * failed history load never publishes unfiltered Bot watches on startup or
- * reconnect.
- */
-export async function prWatchesWhenSessionsKnown(
-  whenSessionsKnown: () => Promise<void>,
-  readSnapshot: () => PrAutoFixWatch[],
-): Promise<PrAutoFixWatch[] | undefined> {
-  try {
-    await whenSessionsKnown();
-  } catch {
-    return undefined;
-  }
-  return readSnapshot();
 }

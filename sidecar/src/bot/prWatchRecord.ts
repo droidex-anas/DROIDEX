@@ -1,0 +1,184 @@
+import { randomUUID } from 'node:crypto';
+import {
+  activeChild,
+  isOpenCommitment,
+  type BotChildLaunch,
+  type BotPrFix,
+  type BotPrNotice,
+  type BotPrWatch,
+  type BotRecord,
+} from './botStore.js';
+import { endPrWatch, queueForHome } from './commitments.js';
+import { showEvent } from './timeline.js';
+
+// What a pull request watch records, as changes to a store draft. BotService
+// commits them; WatchedPrs decides when.
+
+const COALESCE_MS = 500;
+/** Green, ready and ended take each other's place, so Home hears only the last. */
+const STATUS = 'status';
+
+export interface PrNotice {
+  kind: BotPrNotice;
+  text: string;
+}
+
+/** One check of a watched PR. */
+export interface PrReading {
+  head: string;
+  checks: NonNullable<BotPrWatch['lastCheckStatus']>;
+  /** Everything there is to tell about the PR now, by key. */
+  news: readonly string[];
+  notice?: PrNotice;
+}
+
+export function activePrWatch(
+  { watches }: Readonly<Pick<BotRecord, 'watches'>>,
+  watchId: string,
+): BotPrWatch | undefined {
+  const watch = watches.find((item) => item.watchId === watchId);
+  return watch?.kind === 'pr' && watch.state === 'active' ? watch : undefined;
+}
+
+/** The writer whose pull requests this commitment may have watched. */
+export function requireWriter(
+  bot: Readonly<BotRecord>,
+  commitmentId: string,
+  chat: string,
+): BotChildLaunch {
+  const commitment = bot.commitments.find((item) => item.commitmentId === commitmentId);
+  if (!commitment || !isOpenCommitment(commitment))
+    throw new Error(
+      `Set a watch on an open commitment from item_list; ${commitmentId} is not one.`,
+    );
+  const child = activeChild(bot, chat);
+  if (child?.commitmentId !== commitmentId)
+    throw new Error(`Choose an active writer child belonging to ${commitmentId} from chat_list.`);
+  if (child.kind !== 'implement')
+    throw new Error('A read-only child cannot own a pull request watch. Name the writer child.');
+  if (!bot.delegation.workspaces.includes(child.workspaceGrant))
+    throw new Error('The user has not granted this repository in Bot delegation settings.');
+  return child;
+}
+
+/** One watch per writer and one per PR. Watching the same PR again only moves its end. */
+export function addPrWatch(draft: BotRecord, next: BotPrWatch): BotPrWatch {
+  const child = requireWriter(draft, next.commitmentId, next.chat);
+  if (child.epoch !== next.bindingEpoch || child.workspace.branch !== next.branch)
+    throw new Error('The writer child changed while its pull request was read. Try again.');
+  const watching = draft.watches.find(
+    (item): item is BotPrWatch =>
+      item.kind === 'pr' &&
+      item.state === 'active' &&
+      (item.chat === next.chat || item.pr === next.pr),
+  );
+  if (!watching) {
+    draft.watches.push(next);
+    return next;
+  }
+  if (watching.pr !== next.pr)
+    throw new Error(
+      `This child already has a live watch on ${watching.pr}. Cancel ${watching.watchId} first.`,
+    );
+  if (watching.chat !== next.chat)
+    throw new Error(`${watching.chat} already fixes this pull request, and only one chat may.`);
+  watching.until = next.until;
+  watching.reason = next.reason;
+  return watching;
+}
+
+/** Tells Home once per head. True when Home has something new to hear. */
+export function noticePr(draft: BotRecord, watch: BotPrWatch, notice: PrNotice): boolean {
+  if (watch.told.includes(notice.kind)) return false;
+  watch.told.push(notice.kind);
+  const isStatus = notice.kind === 'green' || notice.kind === 'ready';
+  tell(draft, watch, isStatus ? STATUS : notice.kind, notice.text);
+  return true;
+}
+
+/** Tells Home that a child opened a PR, which is watched from now on. */
+export function tellPrOpened(draft: BotRecord, { chat, commitmentId, pr, watchId }: BotPrWatch) {
+  const at = Date.now();
+  const text = `${chat} opened ${pr}. DROIDEX watches it (${watchId}).`;
+  const key = prKey(pr, 'opened');
+  queueForHome(draft, { id: randomUUID(), source: 'pr', commitmentId, key, text, at }, at);
+}
+
+export function prKey(pr: string, subject: string): string {
+  return `pr:${pr}:${subject}`;
+}
+
+function tell(draft: BotRecord, watch: BotPrWatch, subject: string, text: string): void {
+  const at = Date.now();
+  const { commitmentId, chat, pr } = watch;
+  const key = prKey(pr, subject);
+  queueForHome(
+    draft,
+    { id: randomUUID(), source: 'pr', commitmentId, key, text, at },
+    at + COALESCE_MS,
+  );
+  showEvent(draft, { commitmentId, at, chat, kind: 'pr', text }, text);
+}
+
+export function recordPrReading(
+  draft: BotRecord,
+  watch: BotPrWatch,
+  { head, checks, news, notice }: PrReading,
+): boolean {
+  watch.told = watch.lastHead === head ? watch.told.filter((kind) => kind !== 'unreadable') : [];
+  watch.lastHead = head;
+  watch.lastCheckStatus = checks;
+  watch.handled = watch.handled.filter((key) => news.includes(key));
+  if (checks === 'passed') watch.attempted = {};
+  // What Home has not heard yet goes when it is no longer so.
+  if (withdrawStatus(draft, watch, notice?.text))
+    watch.told = watch.told.filter((kind) => kind !== 'green' && kind !== 'ready');
+  // Ready says that checks passed too, so Home hears one of them.
+  const isTold = notice?.kind === 'green' && watch.told.includes('ready');
+  return notice !== undefined && !isTold && noticePr(draft, watch, notice);
+}
+
+/** Takes back a status Home has not heard, unless it still says `text`. */
+function withdrawStatus(draft: BotRecord, { pr }: BotPrWatch, text: string | undefined): boolean {
+  const key = prKey(pr, STATUS);
+  const claimed = new Set(draft.delivery?.itemIds);
+  const kept = draft.inbox.filter(
+    (item) => item.key !== key || item.text === text || claimed.has(item.id),
+  );
+  const isWithdrawn = kept.length < draft.inbox.length;
+  draft.inbox = kept;
+  return isWithdrawn;
+}
+
+/**
+ * The writer has the fix. A check it was already asked to fix at an earlier
+ * head is a plateau, which Home hears.
+ */
+export function takePrFix(draft: BotRecord, watch: BotPrWatch, fix: BotPrFix): boolean {
+  if (fix.taken) return false;
+  fix.taken = true;
+  const again = fix.checks.filter((check) => (watch.attempted[check] ?? fix.head) !== fix.head);
+  for (const check of fix.checks) watch.attempted[check] = fix.head;
+  watch.handled = [...new Set([...watch.handled, ...fix.keys])];
+  // What it changes can make the rest news again. Green stands until a check fails.
+  const isGreen = watch.told.some((kind) => kind === 'green' || kind === 'ready');
+  watch.told = isGreen && fix.checks.length === 0 ? ['green'] : [];
+  return (
+    again.length > 0 &&
+    noticePr(draft, watch, {
+      kind: 'plateau',
+      text: `PR #${String(watch.prNumber)}: ${again.join(', ')} failed again after the last fix. ${watch.chat} has the new failure. If it repeats, a stronger model or a second opinion may help.`,
+    })
+  );
+}
+
+/** Ends a watch for a reason Home has to hear. */
+export function closePrWatch(
+  draft: BotRecord,
+  watch: BotPrWatch,
+  reason: NonNullable<BotPrWatch['endedReason']>,
+  text: string,
+): void {
+  endPrWatch(watch, reason);
+  tell(draft, watch, STATUS, text);
+}
