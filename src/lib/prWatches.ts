@@ -20,3 +20,20 @@ export function autoFixedPrs(watches: PrWatches, appSessionId: string): PrWatch[
     ({ autoFix }) => autoFix?.appSessionId === appSessionId,
   );
 }
+
+// The sidebar asks for every chat at once, so the watches are read through only once.
+const newsByChat = new WeakMap<PrWatches, Map<string, number>>();
+
+/** When a pull request the chat follows last had news. */
+export function prNewsAt(watches: PrWatches, appSessionId: string): number | undefined {
+  let news = newsByChat.get(watches);
+  if (!news) {
+    news = new Map();
+    for (const watch of Object.values(watches)) {
+      if (watch?.newsAt === undefined) continue;
+      for (const id of watch.chats) news.set(id, Math.max(news.get(id) ?? 0, watch.newsAt));
+    }
+    newsByChat.set(watches, news);
+  }
+  return news.get(appSessionId);
+}

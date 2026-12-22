@@ -38,7 +38,7 @@ import { useForkChat } from '../hooks/useForkChat';
 import { LazyBoundary } from './ui/LazyBoundary';
 import { toast } from '../lib/toast';
 import { SessionRow } from './SidebarSessionRow';
-import { prWatchOn } from '../lib/prWatches';
+import { prNewsAt, prWatchOn } from '../lib/prWatches';
 import { sameSessionsExceptTelemetry, sessionIsLive, sessionIsUnread } from '../lib/sessions';
 import { isListedChat } from '../lib/listedChats';
 import { prKind } from '../lib/github';
@@ -147,8 +147,14 @@ export default function Sidebar({
   const lastSeen = state.sessionLastSeen;
   const chatMetadata = state.chatMetadata;
   const isUnread = useCallback(
-    (m: SessionSummary) => sessionIsUnread(m, activeId, lastSeen[m.appSessionId]),
-    [activeId, lastSeen],
+    (m: SessionSummary) =>
+      sessionIsUnread(
+        m,
+        activeId,
+        lastSeen[m.appSessionId],
+        prNewsAt(state.prWatches, m.appSessionId),
+      ),
+    [activeId, lastSeen, state.prWatches],
   );
 
   // Counting what the list cannot show would leave unread-only empty with a

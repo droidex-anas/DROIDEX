@@ -4,6 +4,9 @@ import type { PrWatch } from '@droidex/protocol';
 import { isServerEvent } from '@droidex/protocol/wire';
 import { adaptEvent } from '../hooks/storeEvents';
 import { initialState, reducer } from '../hooks/useStore';
+import { sessionSummary } from '../test/sessionSummary';
+import { prNewsAt } from './prWatches';
+import { sessionIsUnread } from './sessions';
 import { chatPrUrls, shownPullRequest } from './shownPullRequest';
 
 const url = 'https://github.com/Org/Repo/pull/7';
@@ -54,4 +57,13 @@ test('a chat shows its own PR and the others it follows, each once', () => {
   assert.deepEqual(chatPrUrls({ pullRequests: [link] }, watches, 'a'), [url, other]);
   assert.deepEqual(chatPrUrls(undefined, watches, 'b'), []);
   assert.equal(shownPullRequest(prUrl, undefined, watches).title, 'Parser');
+});
+
+test('news on a followed PR makes a chat unread until it is opened', () => {
+  const session = { ...sessionSummary('a'), updatedAt: 10 };
+  const newsAt = prNewsAt({ [prUrl]: watch({ newsAt: 30 }) }, 'a');
+  assert.ok(sessionIsUnread(session, null, 20, newsAt));
+  assert.ok(!sessionIsUnread(session, null, 40, newsAt));
+  assert.ok(!sessionIsUnread(session, 'a', 20, newsAt));
+  assert.equal(prNewsAt({ [prUrl]: watch({ newsAt: 30 }) }, 'b'), undefined);
 });
