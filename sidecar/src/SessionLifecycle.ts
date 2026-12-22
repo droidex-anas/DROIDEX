@@ -164,7 +164,8 @@ export type AutomaticSessionLaunch = (
     }
   | {
       firstTurn?: never;
-      startedBy: NonNullable<SessionSummary['startedBy']>;
+      /** Absent only for a Bot Home opened idle, before it replaces the current one. */
+      startedBy?: SessionSummary['startedBy'];
       checkStarter?: () => void;
     }
 ) & {

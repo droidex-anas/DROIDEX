@@ -633,6 +633,8 @@ test('boot recovery settles messages and children from the store, and Home hears
   const closed: string[] = [];
   const host: BotHomeHost = {
     whenSessionsKnown: () => Promise.resolve(),
+    loginStatus: () => Promise.resolve(undefined),
+    updateSettings: () => Promise.resolve(true),
     catalog: () => Promise.resolve([]),
     canRunHome: () => Promise.resolve(false),
     homeFolder: () => Promise.resolve(directory),

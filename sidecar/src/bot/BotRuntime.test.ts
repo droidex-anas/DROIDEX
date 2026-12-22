@@ -120,6 +120,8 @@ function fakeHost(
   };
   const host: BotHomeHost = {
     whenSessionsKnown: () => Promise.resolve(),
+    loginStatus: () => Promise.resolve(undefined),
+    updateSettings: () => Promise.resolve(true),
     catalog: () => Promise.resolve(providers),
     canRunHome: () => Promise.resolve(true),
     homeFolder: () => Promise.resolve('/bot-home'),

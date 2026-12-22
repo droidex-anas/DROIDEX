@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type {
-  BotCommand,
-  BotDecisionChoice,
-  BotEvent,
-  BotFileRef,
-  BotLogin,
-  BotServerEvent,
-  BotSnapshot,
+import {
+  BOT_HOME_SETTING_FIELDS,
+  type BotCommand,
+  type BotDecisionChoice,
+  type BotEvent,
+  type BotFileRef,
+  type BotHomeSettings,
+  type BotLogin,
+  type BotServerEvent,
+  type BotSnapshot,
 } from '@droidex/protocol';
 import { botServerEventTable } from '@droidex/protocol/wire';
 import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
@@ -25,13 +27,16 @@ import {
   stalePolicyDecisions,
   type CallbackOutcome,
 } from './decisions.js';
+import { recentMessages } from './homeCheckpoint.js';
 import type { BotPrSignal } from '../pullRequests/PrAutoFixService.js';
 import {
   activeChild,
   activityRow,
   BotStore,
   decisionView,
+  homeChanging,
   isActiveChildIntent,
+  isOpenCommitment,
   newBotRecord,
   type BotCommitment,
   type BotChildLaunch,
@@ -59,13 +64,18 @@ type DelegationUpdate = Extract<BotCommand, { type: 'bot.delegation.update' }>['
 type RulesUpdate = Extract<BotCommand, { type: 'bot.rules.update' }>['rules'];
 type DecisionSettlement = NonNullable<BotDecision['settlement']>;
 type EffectKey = Pick<BotIntent, 'actionId' | 'fingerprint'>;
+type HomeRequestFields = NonNullable<BotRecord['home']['request']>['fields'];
+export type BotHomeSettingsCommand = Pick<
+  Extract<BotCommand, { type: 'bot.home.updateSettings' }>,
+  'requestId' | 'expectedGeneration' | 'expectedRevision' | 'changes' | 'interrupt'
+>;
 type SnapshotOptions = Pick<BotSnapshot, 'quota' | 'customize'>;
 
 export class BotMutationError extends Error {
   constructor(
     readonly code: 'stale' | 'not-found' | 'refused' | 'invalid',
     message: string,
-    readonly current?: { revision: number; text?: string },
+    readonly current?: { revision: number; generation?: number; text?: string },
   ) {
     super(message);
   }
@@ -75,6 +85,43 @@ function checkRevision(expected: number, current: { revision: number; text?: str
   if (expected !== current.revision) {
     throw new BotMutationError('stale', 'The Bot record has changed. Read it and retry.', current);
   }
+}
+
+/** Whether this settings request may start. False when it is the one already recorded. */
+export function admitHomeRequest(
+  home: BotRecord['home'],
+  command: BotHomeSettingsCommand,
+): boolean {
+  if (home.request?.requestId === command.requestId) {
+    if (isDeepStrictEqual(home.request.changes, command.changes)) return false;
+    throw new BotMutationError('refused', 'That request already changed other Home settings.');
+  }
+  const { generation, settingsRevision: revision } = home;
+  if (command.expectedGeneration !== generation || command.expectedRevision !== revision) {
+    throw new BotMutationError('stale', 'Home has changed. Read it and retry.', {
+      revision,
+      generation,
+    });
+  }
+  if (homeChanging(home)) {
+    throw new BotMutationError('refused', 'Home is still applying the last settings change.');
+  }
+  return true;
+}
+
+function settleHomeFields(
+  home: BotRecord['home'],
+  requestId: string,
+  outcome: { state: 'applied' } | { state: 'rejected'; reason: string },
+): void {
+  const { request } = home;
+  if (request?.requestId !== requestId || !homeChanging(home)) {
+    throw new BotMutationError('stale', 'That Home settings request has already settled.');
+  }
+  for (const field of BOT_HOME_SETTING_FIELDS) {
+    if (request.fields[field]?.state === 'pending') request.fields[field] = { ...outcome };
+  }
+  delete home.switching;
 }
 
 export type BotAdmissionSample =
@@ -341,6 +388,15 @@ function settlementState(
     throw new BotMutationError('stale', 'Bot policy changed. Request the permission again.');
   }
   return choice.kind === 'later' ? 'deferred' : 'settling';
+}
+
+/** Makes `segment` Home. Until a turn reaches it, it holds none of the conversation. */
+function activateHomeSegment(draft: BotRecord, segment: BotHomeSegment): void {
+  const { home } = draft;
+  draft.segments.push(segment);
+  draft.handoffTo = segment.appSessionId;
+  home.activeAppSessionId = segment.appSessionId;
+  home.generation += 1;
 }
 
 /** Owns the committed record. Mutation callbacks run synchronously on an isolated draft. */
@@ -733,6 +789,23 @@ export class BotService {
     return value;
   }
 
+  /**
+   * Whether this login surely cannot serve a turn on this model pool now. The
+   * user's quota line does not count, since their own messages pass it, and an
+   * unreadable quota proves nothing.
+   */
+  async isExhausted(login: BotLogin, pool: BotDroidPool): Promise<boolean> {
+    const row = await this.readQuotaRow(login, loginKey(login), pool);
+    const { extraUsage } = this.bot.delegation;
+    const outcome = checkAdmission(
+      { quotaShare: 100, unmetered: true, extraUsage },
+      admissionSampleFromLimitRow(row, pool),
+      undefined,
+      Date.now(),
+    );
+    return outcome === 'at-line' || outcome === 'extra-usage';
+  }
+
   // Coalesce concurrent quota reads on the same login so simultaneous callers
   // evaluate the same sample and only the first serialized commit admits.
   private readQuotaRow(
@@ -933,12 +1006,102 @@ export class BotService {
   ): Promise<void> {
     const input = structuredClone({ segment, settings });
     await this.mutate((draft) => {
+      // The harness the user is choosing right now becomes Home instead of this default.
+      if (homeChanging(draft.home)) return;
       if (draft.home.activeAppSessionId !== undefined) {
         throw new BotMutationError('refused', 'Home already has an active segment.');
       }
       draft.segments.push(input.segment);
       draft.home.activeAppSessionId = input.segment.appSessionId;
       draft.home.settings = input.settings;
+    });
+  }
+
+  /**
+   * Records a Home settings request and how each field stands before any of it
+   * is applied. False when it was already recorded, so a repeat starts nothing.
+   */
+  async startHomeRequest(
+    command: BotHomeSettingsCommand,
+    fields: HomeRequestFields,
+    switchTo?: BotHomeSettings,
+  ): Promise<boolean> {
+    const { requestId, changes, interrupt = false } = command;
+    const input = structuredClone({ requestId, changes, fields });
+    const { value } = await this.mutate(({ home }) => {
+      if (!admitHomeRequest(home, command)) return false;
+      home.request = input;
+      if (switchTo) home.switching = { target: structuredClone(switchTo), interrupt };
+      return true;
+    });
+    return value;
+  }
+
+  /** The active segment took the change in place. */
+  async confirmHomeSettings(requestId: string, settings: BotHomeSettings): Promise<void> {
+    await this.mutate(({ home }) => {
+      settleHomeFields(home, requestId, { state: 'applied' });
+      home.settings = structuredClone(settings);
+      home.settingsRevision += 1;
+    });
+  }
+
+  /** The change failed: Home keeps the segment and settings it had. */
+  async rejectHomeSettings(requestId: string, reason: string): Promise<void> {
+    await this.mutate(({ home }) => {
+      settleHomeFields(home, requestId, { state: 'rejected', reason });
+    });
+  }
+
+  /**
+   * Moves Home to an open candidate in one write: before it the old segment is
+   * Home, after it the candidate is. `requireCurrent` rechecks what only the
+   * running sidecar knows, in the same transaction.
+   */
+  async commitHomeSwitch(
+    change: {
+      requestId: string;
+      replaces?: string;
+      segment: BotHomeSegment;
+      settings: BotHomeSettings;
+      interrupted: boolean;
+    },
+    requireCurrent: () => void,
+  ): Promise<void> {
+    const { requestId, replaces, segment, settings, interrupted } = structuredClone(change);
+    await this.mutate((draft) => {
+      requireCurrent();
+      const { home } = draft;
+      if (home.activeAppSessionId !== replaces || home.busy || draft.delivery) {
+        throw new BotMutationError('stale', 'Home changed while the new one was opening.');
+      }
+      settleHomeFields(home, requestId, { state: 'applied' });
+      home.settings = settings;
+      home.settingsRevision += 1;
+      activateHomeSegment(draft, segment);
+      // The old Home's retry hold was about its own runtime.
+      delete draft.retryAt;
+      const open = draft.commitments.some(isOpenCommitment);
+      if (replaces === undefined || !(interrupted || open)) return;
+      draft.inbox.push({
+        id: randomUUID(),
+        source: 'home',
+        text: 'The user moved you to another harness or account. Carry on from the checkpoint.',
+        at: Date.now(),
+      });
+    });
+  }
+
+  /** Replaces a closed segment that can never open again, unless Home has moved on or is taking a turn. */
+  async renewHomeSegment(replaces: string, segment: BotHomeSegment): Promise<void> {
+    const input = structuredClone(segment);
+    await this.mutate((draft) => {
+      if (draft.home.activeAppSessionId !== replaces || draft.home.busy || draft.delivery) return;
+      // One that never took a turn holds no conversation, so it leaves no history.
+      if (draft.handoffTo === replaces) {
+        draft.segments = draft.segments.filter(({ appSessionId }) => appSessionId !== replaces);
+      }
+      activateHomeSegment(draft, input);
     });
   }
 
@@ -990,7 +1153,8 @@ export class BotService {
   /**
    * Records the Home turn about to be handed over, one at a time. False when
    * the selection went stale while it was chosen: a background turn yields to
-   * any queued user message, and every claimed item must still be queued.
+   * any queued user message, every claimed item must still be queued, and
+   * no turn starts while a settings change is being applied.
    */
   async claimHomeDelivery(delivery: BotHomeDelivery): Promise<boolean> {
     const claim = structuredClone(delivery);
@@ -999,6 +1163,7 @@ export class BotService {
       if (draft.home.activeAppSessionId !== claim.segment) {
         throw new BotMutationError('stale', 'That Home segment is no longer active.');
       }
+      if (homeChanging(draft.home)) return false;
       const queued = new Set(draft.home.queued.map(({ messageId }) => messageId));
       const items = new Set(draft.inbox.map(({ id }) => id));
       const current =
@@ -1048,6 +1213,12 @@ export class BotService {
         draft.home.busy = false;
         return;
       }
+      if (draft.handoffTo === delivery.segment) delete draft.handoffTo;
+      const heardAt = Date.now();
+      draft.heard = recentMessages([
+        ...draft.heard,
+        ...sent.map((message) => ({ ...message, at: heardAt })),
+      ]);
       const lastMessage = delivery.messageIds.at(-1);
       if (lastMessage !== undefined) draft.lastUserMessageId = lastMessage;
     });

@@ -51,7 +51,7 @@ export function childMessage(text: string, questionId?: string): string {
 // consenting, and the user's words beside it stay theirs.
 
 /** Encode markup in the payload so only the wrapper can delimit the block. */
-function fromDroidex(text: string): string {
+export function fromDroidex(text: string): string {
   return `<droidex>\n${text.replaceAll('&', '&amp;').replaceAll('<', '&lt;')}\n</droidex>`;
 }
 
