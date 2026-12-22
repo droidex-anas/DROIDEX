@@ -21,6 +21,9 @@ import type { SkillInfo } from './catalog.js';
 export interface ModelInfo {
   id: string;
   displayName: string;
+  // The family name this row is the current version of (`opus`), where the
+  // harness has one. Read through `catalogModel`, never shown.
+  alias?: string;
   provider?: string;
   isCustom: boolean;
   isDefault?: boolean;
@@ -34,6 +37,22 @@ export interface ModelInfo {
   // label with its one-line summary. Absent when the catalog publishes none.
   costTier?: string;
   costSummary?: string;
+}
+
+/**
+ * The row a saved model id names. Chats, Projects and preferences saved before
+ * the Claude catalog listed exact versions hold a family name (`opus`), which is
+ * its current version, or an id with the CLI's `[1m]` suffix; Claude itself
+ * reports older models under a dated id (`claude-haiku-4-5-20251001`).
+ */
+export function catalogModel(
+  models: readonly ModelInfo[],
+  modelId: string | undefined,
+): ModelInfo | undefined {
+  const exact = models.find((model) => model.id === modelId);
+  if (exact || modelId === undefined) return exact;
+  const name = modelId.replace(/(-\d{8})?(\[1m\])?$/i, '');
+  return models.find((model) => model.id === name || model.alias === name);
 }
 
 export interface ProviderStatus {

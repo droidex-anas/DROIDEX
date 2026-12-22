@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { FileDiff, GitPullRequest } from '@droidex/icons';
-import type { ProjectWorkerView, ProviderKind } from '@droidex/protocol';
+import { catalogModel, type ProjectWorkerView, type ProviderKind } from '@droidex/protocol';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import { prKind, prKindLabel } from '../../lib/github';
 import { describeLink } from '../../lib/linkPresentation';
@@ -103,8 +103,7 @@ export function useModelName(provider: ProviderKind, modelId: string | undefined
   );
   if (!modelId) return undefined;
   return (
-    providerModelCatalog(provider, models, statuses).find((entry) => entry.id === modelId)
-      ?.displayName ?? modelId
+    catalogModel(providerModelCatalog(provider, models, statuses), modelId)?.displayName ?? modelId
   );
 }
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import type { AgentKind, HarnessModel } from '../hooks/persistedUiPreferences';
-import type { ProviderKind, ReasoningEffort } from '@droidex/protocol';
+import { catalogModel, type ProviderKind, type ReasoningEffort } from '@droidex/protocol';
 import {
   draftEffortFor,
   reasoningAfterModelSwitch,
@@ -135,7 +135,7 @@ export default function useModelPicker({
   // Saved ids remain authoritative even while the catalog omits their row.
   const resolvedModelId =
     childTarget || scopedAppSessionId
-      ? effModelId
+      ? (catalogModel(source, effModelId)?.id ?? effModelId)
       : providerModelSelection(state.provider, effModelId, source, state.providerStatuses);
   const selectedLabel = resolvedModelId
     ? (source.find((model) => model.id === resolvedModelId)?.displayName ?? resolvedModelId)
@@ -179,7 +179,7 @@ export default function useModelPicker({
         updateSession(scopedAppSessionId, { reasoningEffort: reasoning });
         return;
       }
-      saveDefault({ modelId: cfg.modelId, reasoning });
+      saveDefault({ modelId: resolvedModelId ?? cfg.modelId, reasoning });
       updateAgentSettings({
         appSessionId: state.activeSessionAppSessionId,
         agent,
@@ -190,6 +190,7 @@ export default function useModelPicker({
       agent,
       cfg.modelId,
       childTarget,
+      resolvedModelId,
       saveDefault,
       scopedAppSessionId,
       state.activeSessionAppSessionId,

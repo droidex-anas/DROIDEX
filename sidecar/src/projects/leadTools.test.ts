@@ -268,9 +268,16 @@ test('a start respects order, model, provenance and the three-worker limit even 
   await call('start_agent', { ...start, may_touch: ['../file'] }, /^may_touch:/);
   const results = await Promise.all(
     tasks.map(({ id }) =>
-      call('start_agent', { ...start, task: id, your_words: 'Keep the examples.' }),
+      // A family name from before exact versions still starts, as its exact version.
+      call('start_agent', {
+        ...start,
+        task: id,
+        model: 'family',
+        your_words: 'Keep the examples.',
+      }),
     ),
   );
+  assert.equal(service.read(id).tasks[0].workers[0].modelId, 'test');
   assert.match(results[3], /"state":"queued"/);
   assert.equal(
     service

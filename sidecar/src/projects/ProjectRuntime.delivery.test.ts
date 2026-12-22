@@ -752,6 +752,8 @@ test('rescue prefers Haiku over a pricier low-cost Mini with an earlier reset', 
     assert.equal(price.inputMicrousdPerMtok, rate);
     assert.equal((await runtime['rescueHarness']())?.model, alias);
   }
-  assert.equal(classifyModelCost('sonnet').cost, 'medium');
-  assert.equal(classifyModelCost('opus').cost, 'high');
+  assert.equal(classifyModelCost('claude-sonnet-5-6').cost, 'medium');
+  assert.equal(classifyModelCost('claude-opus-5-6').cost, 'high');
+  // Released after this build.
+  assert.equal(classifyModelCost('claude-opus-99').cost, 'high');
 });

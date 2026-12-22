@@ -24,6 +24,7 @@ import type {
   SessionSummary,
   SkillInfo,
   ProviderKind,
+  ProviderStatus,
 } from '@droidex/protocol';
 import type { CanvasTurnLeases, CanvasTurns } from './canvas/canvasTurnContext.js';
 import { readDesignSystemManifest } from './canvas/designSystemManifest.js';
@@ -61,6 +62,7 @@ import {
 } from './sessionOpening.js';
 import type { ProviderInteractions } from './providers/interactions.js';
 import { requireProviderKind } from './providers/providerKind.js';
+import { modelToRun } from './providers/providerStatus.js';
 import { failedTurnSummary, type PrimaryTurnRequest } from './providers/primaryTurn.js';
 import { UsageLimitError, usageLimitDetails } from './providers/usageLimit.js';
 import {
@@ -238,7 +240,7 @@ export interface SessionLifecycleDependencies {
   // A scheduled runtime slot was released without a session closing.
   onScheduledCapacityChanged?: (() => void) | undefined;
   provider: (kind: ProviderKind) => Provider;
-  providerDefaultModelId?: (kind: ProviderKind) => string | undefined;
+  providerStatus?: (kind: ProviderKind) => ProviderStatus | undefined;
   // The Library's context for a chat outside any Project: its memory header,
   // outputs folder and the harness's own memory switch.
   prepareSessionLaunch?: (input: {
@@ -576,9 +578,8 @@ export class SessionLifecycle {
       autonomy: input.autonomy,
       ...primary,
       ...(kind !== 'droid' && !primary.modelId
-        ? { modelId: d.providerDefaultModelId?.(kind) }
+        ? { modelId: d.providerStatus?.(kind)?.defaultModelId }
         : {}),
-      contextWindowTokens: command.contextWindowTokens,
       mcpServers: mcp.configs,
       ...(mcp.ownedMcpServerNames ? { ownedMcpServerNames: mcp.ownedMcpServerNames } : {}),
       ...(kind === 'claude'
@@ -600,6 +601,8 @@ export class SessionLifecycle {
     const interactionMode = createInteractionModeForCommand(command, defaults);
     const defaultsMode = createDefaultsModeForCommand(command, interactionMode);
     const primary = createModelDefaultsForProvider(kind, defaultsMode, command, defaults);
+    // A Claude chat keeps the exact version it starts on, so a release never moves it.
+    if (kind === 'claude') Object.assign(primary, modelToRun(d.providerStatus?.(kind), primary));
     const agents = createMissionAgentDefaultsForMode(defaultsMode, command, defaults);
     const compactionModel = command.compactionModel ?? defaults.compactionModel ?? 'current-model';
     const compactionTokenLimit = await d.compaction.resolveLimit({
@@ -1030,7 +1033,8 @@ export class SessionLifecycle {
     const d = this.dependencies;
     const { appSessionId, historical, kind, mcp, restoredContext } = input;
     const modelId =
-      historical?.modelId ?? (kind === 'droid' ? undefined : d.providerDefaultModelId?.(kind));
+      historical?.modelId ??
+      (kind === 'droid' ? undefined : d.providerStatus?.(kind)?.defaultModelId);
     const historyFields = historical
       ? {
           sessionPurpose: historical.sessionPurpose,
@@ -1184,6 +1188,9 @@ export class SessionLifecycle {
       // this build cannot route fails before it costs anything. A summary that
       // predates the binding has none and resumes on the default provider.
       const kind = requireProviderKind(historical?.provider);
+      // A chat saved as a family ("opus") or on the default takes its exact version here.
+      if (historical && kind === 'claude')
+        Object.assign(historical, modelToRun(d.providerStatus?.(kind), historical));
       const mcp = await d.startLocalMcpServers(ref, kind, historical?.cwd);
       pendingMcpServers = mcp.servers;
       const projectTools = mcp.projectRole && projectToolSet(mcp.projectRole);

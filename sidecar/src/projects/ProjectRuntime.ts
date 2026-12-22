@@ -2,19 +2,20 @@ import { randomUUID } from 'node:crypto';
 import { lstat, readFile, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import type {
-  DroidProfile,
-  PermissionOutcome,
-  PermissionRequest,
-  ProjectLead,
-  ProjectToolSet,
-  ProjectView,
-  ProviderKind,
-  ProviderStatus,
-  ServerEvent,
-  SessionQuestion,
-  SessionSummary,
-  TranscriptEvent,
+import {
+  catalogModel,
+  type DroidProfile,
+  type PermissionOutcome,
+  type PermissionRequest,
+  type ProjectLead,
+  type ProjectToolSet,
+  type ProjectView,
+  type ProviderKind,
+  type ProviderStatus,
+  type ServerEvent,
+  type SessionQuestion,
+  type SessionSummary,
+  type TranscriptEvent,
 } from '@droidex/protocol';
 
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
@@ -1478,7 +1479,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     return {
       available: true as const,
       ...limit,
-      models: selection.models.length ? selection.models.map(({ id }) => id) : [defaultModel],
+      models: selection.models,
       defaultModel,
     };
   }
@@ -2180,7 +2181,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (this.projects.leadRecord(projectId).tasks.find((t) => t.id === taskId)?.rescue)
       throw new Error(`A rescue for ${taskId} is still running. Try again once it reports.`);
     const info = await this.harness(harness, profile);
-    const offered = info.available && info.models.includes(model) ? model : undefined;
+    const offered = info.available && catalogModel(info.models, model) ? model : undefined;
     const launch = {
       harness,
       model: workerModel(harness, info, offered),

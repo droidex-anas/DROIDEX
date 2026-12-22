@@ -18,16 +18,8 @@ export function withoutExtendedContext(id: string | undefined): string {
 
 // The picker and launch share the catalog's 1M support: a suffixed id or a
 // native 1M model declared in its description, without inventing a suffix.
-export function claudeExtendedContextId(
-  model: ModelInfo,
-  catalog: ModelInfo[],
-): string | undefined {
-  if (hasExtendedContext(model.value)) return model.value;
+export function claudeExtendedContextId(model: ModelInfo): string | undefined {
   if (hasExtendedContext(model.resolvedModel)) return model.resolvedModel;
-  const names = [model.value, model.resolvedModel].map(withoutExtendedContext).filter(Boolean);
-  for (const row of catalog)
-    for (const id of [row.value, row.resolvedModel])
-      if (hasExtendedContext(id) && names.includes(withoutExtendedContext(id))) return id;
   return DESCRIBES_EXTENDED_CONTEXT.test(`${model.displayName} ${model.description}`)
     ? model.value
     : undefined;
@@ -43,12 +35,8 @@ export function claudeContextModel(
   if (window === 200000) return withoutExtendedContext(modelId);
   // An id that already names the extended variant is its own evidence.
   if (hasExtendedContext(modelId)) return modelId;
-  const row = catalog.find(
-    (model) =>
-      withoutExtendedContext(model.value) === modelId ||
-      withoutExtendedContext(model.resolvedModel) === modelId,
-  );
-  const extended = row && claudeExtendedContextId(row, catalog);
+  const row = catalog.find((model) => model.value === modelId);
+  const extended = row && claudeExtendedContextId(row);
   if (extended) return extended;
   throw new Error(`The Claude Code catalog offers no 1M context window for ${modelId}.`);
 }
