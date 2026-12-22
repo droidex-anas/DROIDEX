@@ -15,7 +15,12 @@ import type {
 import { droidexUserDataDir } from '../droidexPaths.js';
 import type { ToolHandlerResult } from '../mcpToolUtils.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../providers/interactions.js';
-import { AgentDesktop, AgentDesktopError, type RunningApp } from './agentDesktop.js';
+import {
+  AgentDesktop,
+  AgentDesktopError,
+  type AppWindow,
+  type RunningApp,
+} from './agentDesktop.js';
 import { AppLevels, isUserOnlyApp, levelAllows } from './appLevels.js';
 import { COMPUTER_USE_CONFIRMATION, COMPUTER_USE_TOOL } from './computerUsePolicy.js';
 import { readSnapshot, type Snapshot } from './snapshotText.js';
@@ -71,6 +76,7 @@ export interface AppRequest {
   app: string;
   ref?: string | undefined;
   surface?: string | undefined;
+  window?: string | undefined;
   text?: string | undefined;
   key?: string | undefined;
   direction?: string | undefined;
@@ -175,7 +181,7 @@ export class ComputerUse {
     try {
       return await this.perform(chat, step);
     } catch (error) {
-      if (error instanceof AgentDesktopError && error.code === 'PERM_DENIED')
+      if (isRefusal(error))
         throw new Error(
           `macOS refused: ${error.message}. Ask the user to allow it in DROIDEX Settings > Computer use.`,
           { cause: error },
@@ -185,20 +191,25 @@ export class ComputerUse {
   }
 
   /** The app a chat's agent is in, as it looks now, for the user to watch. */
-  async picture(chat: string, asked: string): Promise<ComputerUsePictureEvent['picture']> {
+  async picture(
+    chat: string,
+    asked: string,
+  ): Promise<Pick<ComputerUsePictureEvent, 'picture' | 'isRefused'>> {
     const step = this.lastSteps.get(chat);
-    if (!step || !isNamed(step.app, asked)) return null;
-    const { ref } = step;
-    const { bundleId } = step.app;
-    const window = { bundleId, windowId: this.snapshots.get(chat)?.get(bundleId)?.windowId };
-    // A window that has closed, or a missing macOS permission, leaves no picture.
-    const [shot, cursor] = await Promise.all([
-      this.desktop.screenshot(window).catch(() => null),
-      ref ? this.desktop.pointInWindow(chat, ref, window).catch(() => null) : null,
-    ]);
-    if (!shot) return null;
-    const { data, width, height } = shot;
-    return { image: `data:image/jpeg;base64,${data}`, width, height, cursor };
+    if (!step || !isNamed(step.app, asked)) return { picture: null };
+    const { app, ref } = step;
+    try {
+      const { window } = await this.windowFor(chat, app);
+      const [{ data, width, height }, cursor] = await Promise.all([
+        this.desktop.screenshot(window.id),
+        // The element may have gone with the step that used it.
+        ref ? this.desktop.pointInWindow(chat, ref, window).catch(() => null) : null,
+      ]);
+      return { picture: { image: `data:image/jpeg;base64,${data}`, width, height, cursor } };
+    } catch (error) {
+      // An app whose window has closed has no picture either.
+      return { picture: null, isRefused: isRefusal(error) };
+    }
   }
 
   async closeChat(chat: string): Promise<void> {
@@ -304,22 +315,31 @@ export class ComputerUse {
     const ref = () => required(step.ref, 'ref');
     const last = this.lastSteps.get(chat);
     const isSameApp = last?.app.bundleId === app.bundleId;
-    this.lastSteps.set(chat, { app, ref: step.ref ?? (isSameApp ? last.ref : undefined) });
+    const lastRef = isSameApp && !request.window ? last.ref : undefined;
+    this.lastSteps.set(chat, { app, ref: step.ref ?? lastRef });
     const act = async (args: string[], input?: string) =>
       acted(await this.desktop.run(chat, args, input));
     switch (action) {
       case 'read': {
-        const part = step.ref ? ['--root', step.ref] : [];
-        const data = await this.desktop.run(chat, [
-          ...['snapshot', '--compact', ...target, ...part],
-          ...(surface ? ['--surface', surface] : []),
-        ]);
-        const snapshot = readSnapshot(data, surface);
-        this.remember(chat, app, snapshot);
-        return snapshot.text;
+        const read = async (part: string[]) => {
+          const data = await this.desktop.run(chat, ['snapshot', '--compact', ...part]);
+          const snapshot = readSnapshot(data, surface);
+          this.remember(chat, app, snapshot);
+          return snapshot.text;
+        };
+        const inSurface = surface ? ['--surface', surface] : [];
+        if (step.ref) return read([...target, '--root', step.ref, ...inSurface]);
+        // Menus belong to the app, everything else to one of its windows.
+        if (surface === 'menubar' || surface === 'menu') return read([...target, ...inSurface]);
+        const { window, others } = await this.windowFor(chat, app, request.window);
+        const text = await read(['--window-id', window.id, ...inSurface]);
+        return others.length
+          ? `${text}\nOther windows: ${others.map(windowLabel).join(', ')}`
+          : text;
       }
       case 'screenshot': {
-        const { data } = await this.desktop.screenshot(app);
+        const { window } = await this.windowFor(chat, app, request.window);
+        const { data } = await this.desktop.screenshot(window.id);
         return { content: [{ type: 'image', data, mimeType: 'image/jpeg' }] };
       }
       case 'launch':
@@ -343,11 +363,33 @@ export class ComputerUse {
     }
   }
 
+  /** The window a call is for: the one it names, the one read last, or the front one. */
+  private async windowFor(
+    chat: string,
+    app: Target,
+    asked?: string,
+  ): Promise<{ window: AppWindow; others: AppWindow[] }> {
+    const windows = await this.desktop.windows(app.bundleId);
+    const find = (wanted?: string) => windows.find(({ id }) => id === wanted);
+    const window = asked
+      ? find(asked)
+      : (find(this.snapshots.get(chat)?.get(app.bundleId)?.windowId) ?? windows.at(0));
+    if (!window)
+      throw new Error(
+        windows.length
+          ? `${app.name} has no window ${String(asked)}. It has ${windows.map(windowLabel).join(', ')}.`
+          : `${app.name} has no open window.`,
+      );
+    return { window, others: windows.filter((other) => other !== window) };
+  }
+
   // A part read by its ref adds to its snapshot instead of replacing it.
   private remember(chat: string, app: Target, snapshot: Snapshot): void {
     const read = this.snapshots.get(chat) ?? new Map<string, Snapshot>();
     this.snapshots.set(chat, read);
     const previous = read.get(app.bundleId);
+    // A menu has no window of its own, and leaves the chat in the one it was in.
+    snapshot.windowId ??= previous?.windowId;
     if (previous?.id === snapshot.id)
       snapshot.labels = new Map([...previous.labels, ...snapshot.labels]);
     read.set(app.bundleId, snapshot);
@@ -380,6 +422,14 @@ async function within<T>(ms: number, promise: Promise<T>): Promise<T | undefined
 function required(value: string | undefined, field: string): string {
   if (value === undefined) throw new Error(`${field}: needed for this action.`);
   return value;
+}
+
+function isRefusal(error: unknown): error is AgentDesktopError {
+  return error instanceof AgentDesktopError && error.code === 'PERM_DENIED';
+}
+
+function windowLabel({ id, title }: AppWindow): string {
+  return title ? `${id} ${JSON.stringify(title)}` : id;
 }
 
 function isNamed({ name, bundleId }: Target, asked: string): boolean {

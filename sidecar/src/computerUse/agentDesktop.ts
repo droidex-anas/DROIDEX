@@ -33,7 +33,9 @@ const rectSchema = z.object({
   height: z.number().positive(),
 });
 const boundsSchema = z.object({ value: rectSchema });
-const windowsSchema = z.array(z.object({ id: z.string(), bounds: rectSchema.nullish() }));
+const windowsSchema = z.array(
+  z.object({ id: z.string(), title: z.string().nullish(), bounds: rectSchema.nullish() }),
+);
 const appsSchema = z.object({
   apps: z.array(
     z.object({
@@ -62,11 +64,7 @@ export interface RunningApp {
   isForeground: boolean;
 }
 
-/** An app's window, or the one it has in front when no window is named. */
-interface AppWindow {
-  bundleId: string;
-  windowId?: string | undefined;
-}
+export type AppWindow = z.infer<typeof windowsSchema>[number];
 
 interface Screenshot {
   data: string;
@@ -121,12 +119,16 @@ export class AgentDesktop {
     );
   }
 
-  /** A JPEG of an app's window, in base64. Needs no session, so it shows no cursor. */
-  async screenshot({ bundleId, windowId }: AppWindow): Promise<Screenshot> {
+  /** An app's windows, the front one first. */
+  async windows(bundleId: string): Promise<AppWindow[]> {
+    return windowsSchema.parse(await this.exec(['list-windows', '--app', bundleId]));
+  }
+
+  /** A JPEG of a window, in base64. Needs no session, so it shows no cursor. */
+  async screenshot(windowId: string): Promise<Screenshot> {
     const file = join(this.home, `${randomUUID()}.png`);
     try {
-      const target = windowId ? ['--window-id', windowId] : ['--app', bundleId];
-      const shot = await this.exec(['screenshot', ...target, file]);
+      const shot = await this.exec(['screenshot', '--window-id', windowId, file]);
       const { width, height } = screenshotSchema.parse(shot);
       await execFileAsync('/usr/bin/sips', [
         ...['-s', 'format', 'jpeg', '-s', 'formatOptions', '80'],
@@ -143,17 +145,13 @@ export class AgentDesktop {
   async pointInWindow(
     chat: string,
     ref: string,
-    { bundleId, windowId }: AppWindow,
+    { bounds: frame }: AppWindow,
   ): Promise<{ x: number; y: number } | null> {
     const session = await this.sessions.get(chat)?.id;
-    if (!session) return null;
-    const [element, windows] = await Promise.all([
-      this.exec(['get', ref, '--property', 'bounds'], { session }),
-      this.exec(['list-windows', '--app', bundleId]),
-    ]);
-    const { value } = boundsSchema.parse(element);
-    const frame = windowsSchema.parse(windows).find(({ id }) => id === windowId)?.bounds;
-    if (!frame) return null;
+    if (!session || !frame) return null;
+    const { value } = boundsSchema.parse(
+      await this.exec(['get', ref, '--property', 'bounds'], { session }),
+    );
     const x = (value.x + value.width / 2 - frame.x) / frame.width;
     const y = (value.y + value.height / 2 - frame.y) / frame.height;
     return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;

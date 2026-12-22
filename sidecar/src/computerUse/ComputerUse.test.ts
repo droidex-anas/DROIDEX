@@ -28,12 +28,15 @@ function setup(t: TestContext, answer: PermissionOutcome = 'refuse') {
 const args = process.argv.slice(2);
 require('node:fs').appendFileSync(${JSON.stringify(log)}, args.join(' ') + '\\n');
 const app = args[args.indexOf('--app') + 1];
+const window = args[args.indexOf('--window-id') + 1];
 const answers = {
   'list-apps': { apps: ${JSON.stringify(APPS)} },
   session: { session_id: 'run-1' },
+  'list-windows': [{ id: app }, { id: app + '-2', title: 'Second' }],
   snapshot: {
-    snapshot_id: app,
-    tree: { role: 'window', children: [{ role: 'button', name: 'Send', ref_id: '@' + app + ':e1' }] },
+    snapshot_id: window,
+    window: { id: window },
+    tree: { role: 'window', children: [{ role: 'button', name: 'Send', ref_id: '@' + window + ':e1' }] },
   },
 };
 console.log(JSON.stringify({ ok: true, data: answers[args[0]] ?? {} }));
@@ -65,7 +68,7 @@ console.log(JSON.stringify({ ok: true, data: answers[args[0]] ?? {} }));
     existsSync(log)
       ? readFileSync(log, 'utf8')
           .split('\n')
-          .filter((line) => line && !/^(list-apps|session|cursor-overlay)/.test(line))
+          .filter((line) => line && !/^(list-|session|cursor-overlay)/.test(line))
       : [];
   return { computerUse, cards, acted };
 }
@@ -117,6 +120,17 @@ test('a ref only reaches the app the call names', async (t) => {
   await computerUse.run(CHAT, { action: 'read', app: 'Notes' });
   await computerUse.run(CHAT, { action: 'click', app: 'Notes', ref: 'e1' });
   assert.equal(acted().at(-1), 'click @com.apple.Notes:e1');
+});
+
+test('a read names the other windows and stays with the one the agent chose', async (t) => {
+  const { computerUse, acted } = setup(t);
+  const read = (window?: string) =>
+    computerUse.run(CHAT, { action: 'read', app: 'Safari', window });
+  assert.match(String(await read()), /Other windows: com\.apple\.Safari-2 "Second"/);
+  await read('com.apple.Safari-2');
+  await read();
+  assert.equal(acted().at(-1), 'snapshot --compact --window-id com.apple.Safari-2');
+  await assert.rejects(read('com.apple.Notes'), /no window com\.apple\.Notes/);
 });
 
 test('a proposal waits in Settings and changes nothing until the user accepts it', async (t) => {

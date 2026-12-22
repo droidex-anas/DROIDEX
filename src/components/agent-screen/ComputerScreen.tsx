@@ -55,14 +55,19 @@ export function ComputerScreen({
   }, [appSessionId, app, results.length]);
 
   const sent = results.findLast((event) => event.images?.length)?.images?.at(-1);
-  const picture = latest?.app === app ? latest?.picture : null;
+  const answer = latest?.app === app ? latest : null;
+  const picture = answer?.picture;
   const image = app ? picture?.image : sent;
-  const isDue = working || (app !== undefined && latest?.app !== app);
+  const isDue = !answer?.isRefused && (working || (app !== undefined && !answer));
   const src = image ? imageSrc(image) : null;
   if (!src)
     return (
       <ScreenNotice icon={<ComputerUse className="size-icon-lg" aria-hidden="true" />}>
-        {isDue ? 'Waiting for the app…' : 'No picture of this app right now.'}
+        {isDue
+          ? 'Waiting for the app…'
+          : answer?.isRefused
+            ? 'Allow Screen Recording in Settings > Computer use to watch.'
+            : 'No picture of this app right now.'}
       </ScreenNotice>
     );
   return (

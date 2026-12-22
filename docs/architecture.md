@@ -263,6 +263,9 @@ focused window stay the user's. Electron passes the program's path as
 - The levels bound this tool, not a shell. A command an agent may run has the
   macOS permissions DROIDEX has.
 
+A read covers one window: the one the call names, the one the chat read last, or
+the front one. It lists the app's other windows by ID.
+
 A chat's first call starts its `agent-desktop` session, which holds its snapshots
 and draws the agent's cursor. The cursor carries the harness's name, or the chat's
 title while another chat of that harness is working. The session ends after five

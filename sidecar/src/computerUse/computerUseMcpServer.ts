@@ -17,6 +17,11 @@ const inputShape = {
     .enum(['menubar', 'menu', 'sheet', 'popover', 'alert'])
     .optional()
     .describe('read: this instead of the window.'),
+  window: z
+    .string()
+    .max(64)
+    .optional()
+    .describe('read, screenshot: another window of the app, by the ID that read lists.'),
   text: z
     .string()
     .max(10_000)
