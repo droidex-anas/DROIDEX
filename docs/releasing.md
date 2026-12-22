@@ -78,11 +78,13 @@ Pushing the tag starts `.github/workflows/release-macos.yml`. The protected
 `macos-release` environment must contain `SENTRY_DSN`, `SPARKLE_PRIVATE_KEY`,
 and `DROIDEX_RELEASE_TOKEN`.
 
-The workflow reruns the release gates, builds Intel and Apple silicon packages,
-signs the Sparkle feeds, verifies the packages and checksums, creates a public
-draft, compares every uploaded SHA-256 digest, publishes the immutable release,
-and verifies GitHub's asset attestations. A normal merge to `main` runs CI but
-does not publish a release.
+The workflow runs four things side by side: the CI checks on the tagged commit,
+the test suites on macOS, and one job per architecture that builds the package,
+signs its Sparkle feed and verifies it. When all of them pass, the last job
+checks the packages against their verified checksums, creates a public draft,
+compares every uploaded SHA-256 digest, publishes the immutable release, and
+verifies GitHub's asset attestations. A normal merge to `main` runs CI but does
+not publish a release.
 
 ## 3. What the pipeline publishes
 

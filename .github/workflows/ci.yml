@@ -5,6 +5,8 @@ on:
     branches: [main, providers/integration, browser/integration, 'integration/**', ui/design-system]
   push:
     branches: [main]
+  # A release runs these checks on the tagged commit.
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
