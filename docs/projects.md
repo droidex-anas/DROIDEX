@@ -110,8 +110,8 @@ the lead to use titles when writing for the user.
 ## Running and resolving tasks
 
 The lead uses `start_agent` to give each new worker its own ID, Git worktree
-and branch. Pass `title` to give the worker a display name of two to
-four words on one line, up to 80 characters. With no title, a new worker takes
+and branch. Pass `title` to give the worker a display name on one line of up to
+80 characters; two to four words read best. With no title, a new worker takes
 its task's `PLAN.md` title and a restarted worker keeps its current title on restart.
 Use plain words that make sense on a button for both plan and worker titles.
 For example, use “Add auth tests” in place of “T2 tests” or “tester”.

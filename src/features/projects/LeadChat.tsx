@@ -80,6 +80,13 @@ export function LeadChat({
     dispatch({ type: 'SEED_COMPOSER', appSessionId: leadChat, text: wakeDraft, focus: true });
     setWakeDraft('');
   }, [leadChat, wakeDraft, dispatch]);
+  // So do messages queued for the lead it replaced: only the composer on screen sends its queue.
+  const previous = project.earlierLeads?.at(-1);
+  const previousChat = previous?.appSessionId;
+  useEffect(() => {
+    if (!leadChat || !previousChat) return;
+    dispatch({ type: 'MOVE_QUEUE', fromAppSessionId: previousChat, toAppSessionId: leadChat });
+  }, [leadChat, previousChat, dispatch]);
   const leads = useMemo(
     () => [...(project.earlierLeads ?? []), project.lead],
     [project.earlierLeads, project.lead],
@@ -93,7 +100,6 @@ export function LeadChat({
           ? [
               {
                 appSessionId: entry.appSessionId,
-                takesOver: index > 0,
                 opened: !shownLeads.has(entry.appSessionId),
                 divider: index > 0 && <LeadSwitch lead={entry} previous={leads[index - 1]} />,
               },
@@ -102,7 +108,6 @@ export function LeadChat({
       ),
     [leads, shownLeads],
   );
-  const previous = project.earlierLeads?.at(-1);
   // Only what the feed shows, so an earlier lead's hidden update claims no output.
   const transcripts = useStoreSelector((state) => shownTranscripts(state, parts), shallowEqual);
   const live = lead !== undefined && sessionIsLive(lead);

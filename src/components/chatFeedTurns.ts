@@ -480,6 +480,9 @@ function collapseRun(
   project?: ProjectSteps,
 ): FeedItem[] {
   if (run.length === 0) return [];
+  // Named before splitting, which can drop the first item once its retry gets through.
+  const foldKey = `worked-${firstEventId(run[0])}`;
+  if (project) run = project.splitSteps(run);
   const update = running ? undefined : findTurnReply(run, project);
   const closing = findTurnAnswer(run, specContent, running);
   const reply = update && !(closing && closing.index > update.index) ? update : undefined;
@@ -536,12 +539,7 @@ function collapseRun(
   const tail = foldables.at(-1);
   const step =
     running && tail && run.slice(tail.index + 1).every(isSteer) ? liveStep(tail.item) : undefined;
-  const fold = workedFold(
-    `worked-${firstEventId(run[0])}`,
-    [...foldables, ...markers],
-    running,
-    step,
-  );
+  const fold = workedFold(foldKey, [...foldables, ...markers], running, step);
   // Markers moved into the fold; drop their provisional top-level copies.
   const rest = survivors.filter((it) => !isCompactionMarker(it));
   // While the turn runs, its fold sits below the user's latest steer, right
@@ -648,7 +646,6 @@ export function groupTurns(
     pullRequestTurn,
   }: { foldLiveTurn?: boolean; project?: ProjectSteps; pullRequestTurn?: PullRequestTurn } = {},
 ): FeedItem[] {
-  if (project) items = items.flatMap(project.splitSteps);
   const out: FeedItem[] = [];
   const liveFrom = pending ? liveTurnStart(items) : items.length;
   let opener: TranscriptEvent | undefined;
@@ -675,7 +672,7 @@ export function groupTurns(
     } else if (foldLiveTurn) {
       out.push(...foldLiveRun(run, specContent, project));
     } else {
-      out.push(...run);
+      out.push(...(project?.splitSteps(run) ?? run));
     }
   }
   return out;

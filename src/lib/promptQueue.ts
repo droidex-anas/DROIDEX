@@ -9,11 +9,6 @@ import type {
   TranscriptEvent,
 } from '@droidex/protocol';
 
-interface QueuedDesignContext {
-  browserKey: string;
-  references: DesignReference[];
-}
-
 export interface QueuedPrompt {
   id: string;
   text: string;
@@ -32,7 +27,7 @@ export interface QueuedPrompt {
   componentPins?: readonly ComponentPin[];
   /** What it runs under, fixed when it was queued: a later kit choice reaches only later prompts. */
   canvasContext?: CanvasTurnContext;
-  design?: QueuedDesignContext;
+  design?: { references: DesignReference[] };
 }
 
 export const newQueueId = () => `q-${String(Date.now())}-${Math.random().toString(36).slice(2, 7)}`;

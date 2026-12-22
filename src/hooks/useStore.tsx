@@ -984,6 +984,7 @@ const QUEUE_ACTIONS = [
   'QUEUE_PROMPT',
   'REMOVE_QUEUED_PROMPT',
   'REORDER_QUEUE',
+  'MOVE_QUEUE',
 ] as const satisfies readonly QueueAction['type'][];
 
 const UTILITY_PANEL_ACTIONS = [

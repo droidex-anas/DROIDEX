@@ -135,7 +135,7 @@ const task = z.string().regex(/^T[1-9][0-9]*$/, 'Use a task id such as T1.');
 const line = (max: number) =>
   bounded(max)
     .min(1)
-    .refine((value) => /^(?=.*\S)[^\r\n]+$/.test(value), 'Write one line.');
+    .refine((value) => /^(?=.*\S)[^\r\n\u2028\u2029]+$/.test(value), 'Write one line.');
 const harness = z.enum(PROVIDER_KINDS);
 const profileInput = z.enum(['main', ...DROID_PROFILES]).optional();
 const worker = workerId.optional();
@@ -143,10 +143,6 @@ const startInput = z.object({
   task,
   worker: worker.describe('Restart a paused or done worker in place. Omit for a new worker.'),
   title: line(80)
-    .refine(
-      (value) => !/[\u2028\u2029]/.test(value) && /^\S+(?:\s+\S+){1,3}$/.test(value.trim()),
-      'Write two to four words on one line.',
-    )
     .optional()
     .describe(
       'Give this worker a two- to four-word title that makes sense on a button, like "Add auth tests", with no IDs or role names such as "T2 tests" or "tester".',
@@ -159,9 +155,10 @@ const startInput = z.object({
   model: bounded(80).optional(),
   effort: z.enum(['low', 'medium', 'high']).optional(),
   profile: profileInput,
-  task_text: text(600),
-  context: bounded(800).optional(),
-  already_decided: bounded(800).optional(),
+  // A model can't count characters, so each field takes more than it advises.
+  task_text: text(1_000).describe('Keep it under 600 characters.'),
+  context: bounded(1_200).optional().describe('Keep it under 800 characters.'),
+  already_decided: bounded(1_200).optional().describe('Keep it under 800 characters.'),
   may_touch: z.array(line(200)).max(20).describe('Globs relative to the repository.'),
   your_words: bounded(4_000)
     .optional()
