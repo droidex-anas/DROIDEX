@@ -76,7 +76,6 @@ export async function openCodePermission(
         )
       : undefined;
   return resolveAcpPermissionApproval({
-    provider: 'opencode',
     appSessionId,
     toolCall: request.toolCall,
     options: request.options,
@@ -88,7 +87,6 @@ export async function openCodePermission(
     ...(mcpTool ? { mcpTools: [permissionTarget(mcpTool, input)] } : {}),
     autoApprove:
       allows(control.autonomy) && !interactions.requiresApprovalReview?.(kind, request.toolCall),
-    allows,
     interactions,
     signal,
   });

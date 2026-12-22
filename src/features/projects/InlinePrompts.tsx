@@ -51,15 +51,16 @@ export function InlinePrompts({
   const answer = async (entry: WaitingEntry, prompt: string, text: string): Promise<boolean> => {
     const sent = await answers.answer(entry, text);
     if (!sent || entry.kind === 'permission') return sent;
-    // The user's own words reach the lead in a wake; every other answer is
-    // already kept in the lead's chat.
+    // The user's own words, and any answer to a question, reach the lead in a
+    // wake; a gate's answer or a tap on an option is already kept in the lead's chat.
     const { kind, options } = entry.item;
-    if (kind === 'question' || (kind === 'failure' && options.length === 0))
+    const words = text.trim();
+    if (kind === 'question' || (kind !== 'gate' && !options.includes(words)))
       onAnswered({
         key: entry.key,
         prompt,
-        answer: text.trim(),
-        recordedAs: wakeWords(kind, prompt, text.trim()),
+        answer: words,
+        recordedAs: wakeWords(kind, prompt, words),
       });
     return true;
   };
@@ -134,17 +135,12 @@ function asked(entry: WaitingEntry): Asked {
         replyPlaceholder: 'Something else',
       };
     case 'failure':
-      // A failure's options are what DROIDEX can do about it; without them, the user tells the lead.
-      return item.options.length > 0
-        ? { text: item.text, approval: false, choices: item.options }
-        : {
-            text: item.text,
-            approval: false,
-            choices: [],
-            replyPlaceholder: 'Tell the lead what to do',
-          };
-    case 'wake-cap':
-      return { text: item.text, approval: false, choices: ['Continue', 'Stop'] };
+      return {
+        text: item.text,
+        approval: false,
+        choices: item.options,
+        replyPlaceholder: 'Tell the lead what to do',
+      };
     case 'gate': {
       const note = gateNote(item.requestId, permission?.request);
       return {

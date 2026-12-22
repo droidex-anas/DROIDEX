@@ -36,6 +36,7 @@ export const PROJECT_TOOL_SETS = [
   'lead-3',
   'lead-4',
   'lead-5',
+  'lead-6',
   'worker-1',
   'worker-2',
   'worker-3',
@@ -64,8 +65,7 @@ export type ProjectWorkerView = z.infer<typeof projectWorkerViewSchema>;
 
 export type ProjectTaskView = z.infer<typeof projectTaskViewSchema>;
 
-/** `wake-cap` is the one item the lead's wake cap raises; it takes Continue or Stop. */
-export const PROJECT_WAITING_KINDS = ['question', 'gate', 'failure', 'wake-cap'] as const;
+export const PROJECT_WAITING_KINDS = ['question', 'gate', 'failure'] as const;
 
 /** Something the Project cannot move past without the user. */
 export type ProjectWaiting = z.infer<typeof projectWaitingSchema>;
@@ -96,7 +96,7 @@ export type ProjectCommand =
     }
   | { type: 'project.read'; requestId: string; projectId: string }
   | { type: 'project.rename'; requestId: string; projectId: string; name: string }
-  /** A different harness or model leads from a new chat on the lead's next wake. */
+  /** Another model carries on in the lead's chat; another harness leads from a new chat on its next wake. */
   | {
       type: 'project.lead.set';
       requestId: string;

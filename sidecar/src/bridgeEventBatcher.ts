@@ -31,7 +31,6 @@ const IMMEDIATE_EVENT_TYPES = new Set<ServerEvent['type']>([
   'sessions.nativeList',
   'sessions.nativeImported',
   'history.persistenceRecovered',
-  'sidebar.request',
   'browser.closed',
   'browser.error',
   'mcp.authRequested',

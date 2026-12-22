@@ -18,10 +18,11 @@ export function SidebarSectionHeading({
   label: string;
   open: boolean;
   onToggle: () => void;
-  // Shown only while folded, standing in for the hidden rows: how many there
-  // are, and whether one of them is working or unread.
-  count?: number;
+  // A section of running chats leads with a spinner.
   working?: boolean;
+  // Shown only while folded, standing in for the hidden rows: how many there
+  // are, and whether one of them is unread.
+  count?: number;
   unread?: boolean;
   action?: ReactNode;
 }) {
@@ -37,21 +38,21 @@ export function SidebarSectionHeading({
             folded && unread ? 'font-semibold text-primary' : 'text-muted hover:text-secondary'
           }`}
         >
+          {working && (
+            <Spinner
+              className="size-icon-sm shrink-0 motion-safe:animate-spin-slow"
+              aria-hidden="true"
+            />
+          )}
           <span className="truncate">{label}</span>
           <ChevronRight
             className={`size-icon-sm shrink-0 opacity-50 transition group-hover/heading:opacity-100 ${open ? 'rotate-90' : ''}`}
           />
           {folded && unread && <span className="sr-only">, unread</span>}
-          {folded && (working || count !== undefined) && (
-            <span className="ml-auto flex shrink-0 items-center gap-1.5">
-              {working && (
-                <Spinner
-                  className="size-icon-sm text-muted motion-safe:animate-spin-slow"
-                  aria-label="working"
-                />
-              )}
-              {count !== undefined && <CountBadge size="sm">{count}</CountBadge>}
-            </span>
+          {folded && count !== undefined && (
+            <CountBadge size="sm" className="ml-auto shrink-0">
+              {count}
+            </CountBadge>
           )}
         </button>
       </h3>

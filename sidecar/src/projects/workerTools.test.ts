@@ -6,7 +6,6 @@ import test, { type TestContext } from 'node:test';
 
 import { project, projectLibrary, tasks, toolCaller } from '../testing/leadToolFixture.js';
 import { parseHandoff } from './formats.js';
-import { WAKE_CAP } from './ProjectService.js';
 import { ProjectFolder } from './projectFolder.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
 import { ProjectStore } from './projectStore.js';
@@ -639,54 +638,6 @@ test('a terminal report withdraws the worker question from the lead inbox', asyn
     inbox.map(({ text }) => text),
     [queued[1].text, `T1 (W1, builder, Codex) reported done: ${done.message}`],
   );
-});
-
-test('Stop cancels only worker questions whose wakes were still held', async (t) => {
-  const { first, second, service, id, open, bind } = await workers(t);
-  await first('ask', ask);
-  const delivered = service.leadRecord(id).tasks[0].workers[0].pendingQuestion;
-  assert.ok(delivered);
-  for (let i = 0; i < WAKE_CAP; i++) {
-    if (i > 0) await service.queueWake(id, { kind: 'report', text: 'Update' });
-    const wakes = await service.claimLeadWake(id);
-    await service.settleLeadWake(
-      id,
-      wakes.map((wake) => wake.id),
-    );
-  }
-  await second('ask', ask);
-  assert.deepEqual(await service.claimLeadWake(id), []);
-  await service.stopGoal(id);
-  const resumed = await open();
-  const record = resumed.leadRecord(id);
-  assert.deepEqual(record.inbox, []);
-  assert.deepEqual(record.tasks[0].workers[0].pendingQuestion, delivered);
-  assert.equal(record.tasks[1].workers[0].pendingQuestion, undefined);
-  await bind('T2', resumed).call('ask', ask);
-});
-
-test('Stop keeps a claimed worker question answerable before wake settlement', async (t) => {
-  const { first, call, service, id, messages } = await workers(t);
-  await first('ask', ask);
-  const request = service.leadRecord(id).tasks[0].workers[0].pendingQuestion;
-  assert.ok(request);
-  const claimed = await service.claimLeadWake(id);
-  assert.deepEqual(
-    claimed.map((wake) => wake.id),
-    [request.requestId],
-  );
-  await service.stopGoal(id);
-  await call('answer_agent', { task: 'T1', request_id: request.requestId, option: 'MySQL' });
-  await service.settleLeadWake(id, [request.requestId]);
-  assert.deepEqual(messages, ['From the lead:\n\nMySQL']);
-  assert.deepEqual(service.leadRecord(id).inbox, []);
-
-  await first('ask', ask);
-  const declined = await service.claimLeadWake(id);
-  assert.equal(declined.length, 1);
-  await service.settleLeadWake(id, [declined[0].id], false);
-  await service.stopGoal(id);
-  assert.equal(service.leadRecord(id).tasks[0].workers[0].pendingQuestion, undefined);
 });
 
 test('archiving drops queued questions so workers can ask again after unarchiving', async (t) => {

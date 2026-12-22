@@ -144,6 +144,7 @@ export function MessageFeed({
   dividers,
   pendingSteers,
   turnSteps,
+  needsYou,
 }: {
   events: TranscriptEvent[];
   items?: FeedItem[];
@@ -194,6 +195,8 @@ export function MessageFeed({
   pendingSteers?: ReactNode;
   // The running turn's plan and agents, under its latest note.
   turnSteps?: ReactNode;
+  // What the chats this chat started wait on the user for; it ends the feed.
+  needsYou?: ReactNode;
 }) {
   // Child session cards, waiting label, and live timers are enabled only for the
   // chat/spec feed (which supplies onOpenChildSession). Per-turn change summaries
@@ -484,6 +487,7 @@ export function MessageFeed({
             />
           </div>
         )}
+        {needsYou}
       </div>
     </ProseFileLinks>
   );

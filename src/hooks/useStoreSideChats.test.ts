@@ -3,6 +3,7 @@ import test from 'node:test';
 import { initialState, reducer, type AppState } from './useStore';
 import { currentSideChat } from '../lib/sideChats';
 import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
+import { organized } from '../test/chatOrganization';
 import { sessionSummary } from '../test/sessionSummary';
 
 const chat = (appSessionId: string, overrides: Partial<SessionSummary> = {}) =>
@@ -187,11 +188,8 @@ test('closing a side chat deletes it, so the next question starts a fresh one', 
     'side-6',
   );
 
-  state = reducer(state, {
-    type: 'CLOSE_SIDE_CHAT',
-    sourceAppSessionId: 'source',
-    appSessionId: 'side-6',
-  });
+  state = reducer(state, { type: 'CLOSE_SIDE_CHAT', sourceAppSessionId: 'source' });
+  state = reducer(state, organized(state, 'side-6', { deletedAt: 1 }));
 
   assert.equal(currentSideChat(state.sessions, state.chatMetadata, 'source'), undefined);
   assert.ok(state.chatMetadata['side-6']?.deletedAt);

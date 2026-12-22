@@ -1,10 +1,5 @@
 import { ChevronRight, Spinner } from '@droidex/icons';
-import {
-  DROID_PROFILES,
-  type SessionActivityStatus,
-  type SessionSummary,
-  type TranscriptEvent,
-} from '@droidex/protocol';
+import { DROID_PROFILES, type SessionSummary, type TranscriptEvent } from '@droidex/protocol';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { AccountMark } from '../../features/providers/AccountMark';
 import { digestTranscriptMemo } from '../../lib/activityDigest';
@@ -12,6 +7,7 @@ import {
   ACTIVITY_LABELS,
   chatActivitySignals,
   sessionActivityStatus,
+  type ActivityStatus,
 } from '../../lib/sidebarActivity';
 import { spawnedChat, splitToolName, toolArgString, type SpawnedChat } from '../../lib/tools';
 import { ActivityStatusGlyph, type GlyphStatus } from '../ActivityStatusGlyph';
@@ -40,7 +36,7 @@ const WORDS = {
 type SpawnKind = keyof typeof WORDS;
 
 // Statuses that ask for something, named on the line instead of the latest words.
-const NAMED: ReadonlySet<SessionActivityStatus> = new Set([
+const NAMED: ReadonlySet<ActivityStatus> = new Set([
   'approval',
   'input',
   'plan',

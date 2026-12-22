@@ -6,6 +6,7 @@ import { respondPermission, sendToSession } from '../lib/commands';
 import type { Autonomy, PermissionOutcome } from '@droidex/protocol';
 import { AUTONOMY_LABELS } from '../lib/autonomy';
 import { isAppUpdateInstalling, useAppUpdate } from '../lib/appUpdate';
+import { isProjectWorker } from '../lib/listedChats';
 import { inlineCardMotion } from './inlineCardMotion';
 import { Button } from './ui/Button';
 import { SegmentedControl } from './ui/SegmentedControl';
@@ -34,6 +35,9 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
   // Plan approvals are session-scoped: only surface the one belonging to the
   // chat given. A session waiting on more than one answers its oldest first.
   const req = useStoreSelector((current) => current.pendingPermissions[appSessionId]?.[0]);
+  // A Project worker's plan runs at the autonomy its Project set, so there is
+  // no level to choose.
+  const isWorker = useStoreSelector((current) => isProjectWorker(current.sessions[appSessionId]));
   const [autonomy, setAutonomy] = useState<Autonomy>('high');
   const [comment, setComment] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -137,7 +141,7 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
         </div>
 
         <div className="flex flex-wrap items-center gap-2 px-4 pb-3.5">
-          {isSpec && (
+          {isSpec && !isWorker && (
             <SegmentedControl
               size="md"
               label="Implementation autonomy"

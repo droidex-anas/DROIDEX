@@ -21,8 +21,7 @@ export type WaitingEntry =
     };
 
 /* Everything the Project waits on the user for, most blocking first: a
-   worker's approval, then failures, then the lead's questions, then the lead's
-   wake cap. */
+   worker's approval, then failures, then the lead's questions. */
 export function useWaitingEntries(project: ProjectView): WaitingEntry[] {
   const pending = useStoreSelector((state) => state.pendingPermissions);
   const gated = gatedRequests(project);
@@ -87,6 +86,5 @@ function waitedFor(entry: WaitingEntry): Waited {
 function rank(item: ProjectWaiting): number {
   if (item.kind === 'gate') return 0;
   if (item.kind === 'failure') return 1;
-  if (item.kind === 'question') return 2;
-  return 3;
+  return 2;
 }

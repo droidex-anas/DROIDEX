@@ -3,7 +3,6 @@ import type {
   PermissionRequest,
   QuestionAnswer,
   SessionQuestion,
-  SessionSummary,
 } from '@droidex/protocol';
 
 // An approval a provider runtime needs from the user, in DROIDEX's own terms:
@@ -20,8 +19,6 @@ export interface ProviderApprovalRequest {
   // The policies for DROIDEX's own servers approve their tools by the chat's
   // autonomy, and a request only when they approve every tool in it.
   mcpTools?: { serverName: string; toolName: string; input?: unknown }[];
-  /** Provider-verified action the owner could perform without a permission prompt. */
-  canApproveFor?: (actor: SessionSummary) => boolean;
 }
 
 export interface ProviderQuestionAnswers {

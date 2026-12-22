@@ -142,6 +142,12 @@ function StepDots({
   );
 }
 
+// The spinner hides Submit's label while the answer sends, so the button names
+// itself and reads as unavailable. It keeps focus; next() ignores repeat clicks.
+function sendingProps(busy: boolean | undefined) {
+  return busy === true ? { 'aria-label': 'Sending answer', 'aria-disabled': true } : {};
+}
+
 // One ask-user request as a stepper: a row per option plus a type-your-own row,
 // Back/Next across questions, Submit on the last one. Answers are held per
 // question, so stepping back and forward never loses one.
@@ -149,14 +155,18 @@ export function QuestionCard({
   question,
   className,
   surface = 'card',
+  busy,
   onAnswer,
   onCancel,
 }: {
   question: SessionQuestion;
   className?: string;
   surface?: QuestionSurface;
+  /** The answer is on its way: Submit shows it and sends nothing more. */
+  busy?: boolean;
   onAnswer: (answers: QuestionAnswer[]) => void;
-  onCancel: () => void;
+  /** Offers Dismiss and Escape; a host that cannot cancel the question leaves it out. */
+  onCancel?: () => void;
 }) {
   const reduceMotion = useReducedMotion();
   const total = question.questions.length;
@@ -191,13 +201,13 @@ export function QuestionCard({
   };
 
   const next = () => {
-    if (!advanceEnabled) return;
+    if (!advanceEnabled || busy) return;
     if (isLast) onAnswer(submissionAnswers(question.questions, stepper));
     else dispatchStep({ type: 'forward' });
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && onCancel) {
       // The hosts close their own surface on Escape; here it only backs out of the question.
       event.stopPropagation();
       onCancel();
@@ -311,10 +321,19 @@ export function QuestionCard({
           </Button>
         )}
         <div className="ml-auto flex items-center gap-1">
-          <Button variant="ghost" size="sm" onClick={onCancel}>
-            Dismiss
-          </Button>
-          <Button variant="primary" size="sm" onClick={next} disabled={!advanceEnabled}>
+          {onCancel && (
+            <Button variant="ghost" size="sm" onClick={onCancel}>
+              Dismiss
+            </Button>
+          )}
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={next}
+            disabled={!advanceEnabled}
+            loading={busy === true}
+            {...sendingProps(busy)}
+          >
             {isLast ? 'Submit' : 'Next'}
           </Button>
         </div>

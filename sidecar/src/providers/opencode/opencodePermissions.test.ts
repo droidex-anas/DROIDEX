@@ -44,7 +44,10 @@ test('OpenCode Full access asks for Project worker PR comments, including during
   live.summary.projectTools = projectToolSet('worker');
   live.summary.autonomy = 'high';
   for (const autoFix of [false, true]) {
-    live.turn = { typedTurn: { identity: Symbol(), reportReply: '', autoFix } };
+    live.turn = {
+      typedTurn: { identity: Symbol(), reportReply: '', autoFix },
+      interrupting: false,
+    };
     const pending = openCodePermission(
       'chat',
       {

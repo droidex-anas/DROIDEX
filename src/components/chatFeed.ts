@@ -99,7 +99,9 @@ export interface FeedChange {
 }
 
 export type FeedItem =
-  | { type: 'message'; key: string; event: TranscriptEvent }
+  // `clamped`: a report written mid-turn that stays out of the turn's fold,
+  // shown as a short preview that opens in place.
+  | { type: 'message'; key: string; event: TranscriptEvent; clamped?: boolean }
   | { type: 'thinking'; key: string; event: TranscriptEvent; durationMs?: number }
   | { type: 'status'; key: string; event: TranscriptEvent }
   // attempts counts consecutive connection retries folded into this one row.
@@ -205,6 +207,7 @@ function singleEventExtraKey(item: SingleEventFeedItem): unknown {
     case 'canvas_artifact':
       return item.activity.revisionId;
     case 'message':
+      return item.clamped;
     case 'status':
     case 'child_session':
       return undefined;

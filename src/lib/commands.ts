@@ -10,11 +10,13 @@ import type {
   HarnessCliProvider,
   InstallChannel,
   McpServerInput,
+  NeedsYouAnswer,
   PermissionOutcome,
   QuestionAnswer,
   ProviderMention,
   ResponseFormat,
-  SidebarResult,
+  ChatOrganizationChange,
+  ChatOrganizationMap,
   TranscriptTurnRange,
 } from '@droidex/protocol';
 
@@ -555,6 +557,41 @@ export const sendDesignPrompt = (
   });
 };
 
-export const sendSidebarResult = (result: SidebarResult) => {
-  bridge.send({ type: 'sidebar.result', result });
+// The sidecar owns how chats are organized; every window, and the session
+// tools, see the change when it broadcasts the result.
+export const organizeChat = (appSessionId: string, change: ChatOrganizationChange) => {
+  bridge.send({ type: 'chats.organize', appSessionId, change });
+};
+
+/**
+ * Settles one Needs You item with the user's answer. Resolves once the list
+ * the sidecar sends no longer holds it. Rejects with the sidecar's refusal of
+ * this request, or when the connection drops first and would lose that
+ * refusal, so the item stays to retry.
+ */
+export const settleNeedsYou = (itemId: number, answer: NeedsYouAnswer): Promise<void> => {
+  const requestId = newClientRef();
+  return new Promise((resolve, reject) => {
+    const finish = (failure?: string) => {
+      stopWatchingHealth();
+      stopListening();
+      if (failure === undefined) resolve();
+      else reject(new Error(failure));
+    };
+    const stopListening = bridge.subscribe((event) => {
+      if (event.type === 'needsYou.items' && !event.items.some((item) => item.id === itemId))
+        finish();
+      else if (event.type === 'error' && event.requestId === requestId) finish(event.message);
+    });
+    const stopWatchingHealth = subscribeRuntimeHealth(() => {
+      if (getRuntimeHealth().transport !== 'connected')
+        finish('The connection dropped before the answer was confirmed. Try again.');
+    });
+    if (!bridge.sendIfConnected({ type: 'needsYou.settle', requestId, itemId, ...answer }))
+      finish('Reconnect to DROIDEX to answer.');
+  });
+};
+
+export const importChatOrganization = (chats: ChatOrganizationMap) => {
+  bridge.send({ type: 'chats.import', chats });
 };

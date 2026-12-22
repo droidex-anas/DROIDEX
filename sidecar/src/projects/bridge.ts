@@ -49,7 +49,7 @@ type Command = Exclude<z.infer<typeof commandSchema>, { type: 'projects.list' }>
 type Reply = Exclude<ProjectEvent, { type: 'projects.snapshot' }>;
 interface Projects {
   projects: ProjectService;
-  runtime: Pick<ProjectRuntime, 'answerGate' | 'answerFailure' | 'recordAnswer'>;
+  runtime: Pick<ProjectRuntime, 'answerGate' | 'answerFailure' | 'recordAnswer' | 'setLead'>;
 }
 
 /**
@@ -152,7 +152,7 @@ async function runCommand(ready: () => Promise<Projects>, command: Command): Pro
       }
       case 'project.lead.set': {
         const { provider, modelId } = command.lead;
-        const project = await projects.setLead(
+        const project = await runtime.setLead(
           command.projectId,
           modelId === undefined ? { provider } : { provider, modelId },
         );
@@ -176,6 +176,8 @@ async function runCommand(ready: () => Promise<Projects>, command: Command): Pro
         const { projectId, waitingId, answer } = command;
         const item = projects.find(projectId)?.waiting.find(({ id }) => id === waitingId);
         let prompt = item?.text;
+        const options: readonly string[] = item?.options ?? [];
+        const tapped = options.includes(answer);
         // A gate goes back to the worker that asked, never to the lead; a
         // failure's one-tap choice is carried out by DROIDEX.
         if (item?.kind === 'failure' && item.choices)
@@ -184,9 +186,10 @@ async function runCommand(ready: () => Promise<Projects>, command: Command): Pro
         else if (answer === 'Approve' || answer === 'Deny')
           prompt = await runtime.answerGate(projectId, waitingId, answer);
         else throw new Error('Answer Approve or Deny.');
-        // A question's or a failure's own words reach the lead in a wake, which
-        // its chat shows; every other answer is kept in the lead's chat here.
-        if (item && prompt && item.kind !== 'question' && (item.kind !== 'failure' || item.choices))
+        // The user's own words, and any answer to a question, reach the lead
+        // in a wake, which its chat shows; a tap, a gate's included, is kept in
+        // the lead's chat here.
+        if (prompt && tapped && item?.kind !== 'question')
           runtime.recordAnswer(projectId, prompt, answer);
         return { type: 'project.result', requestId, ok: true };
       }

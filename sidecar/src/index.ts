@@ -81,9 +81,6 @@ function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: Proj
     const projects = await ProjectService.open(join(droidexUserDataDir(), 'projects'), (views) => {
       server.broadcast({ type: 'projects.snapshot', projects: views });
     });
-    projects.onGoalStop = async (appSessionId) => {
-      await prAutoFix.set({ type: 'pr_autofix.set', appSessionId, enabled: false });
-    };
     const runtime = new ProjectRuntime(
       projects,
       manager,
@@ -175,6 +172,7 @@ const server = startBridgeServer({
     server.broadcast({ type: 'pr_autofix.snapshot', prAutoFixWatches: prAutoFix.snapshot() });
   },
   workingSessionCount: () => manager.workingSessionCount(),
+  reportWakesDue: () => manager.reportWakesDue(),
   getProfileUsage: async () => {
     await usageSessions.queue([], true);
     return await usage.snapshot();
@@ -298,9 +296,9 @@ manager = new SessionManager(
         ) ?? false,
       refusedTurn: (appSessionId, projectTools) =>
         openProjectRuntime?.refusedTurn(appSessionId, projectTools),
-      heardUser: (appSessionId, text, kind) => {
+      heardUser: (appSessionId, text) => {
         whenProjectsOpen((runtime) => {
-          runtime.heardUser(appSessionId, text, kind);
+          runtime.heardUser(appSessionId, text);
         });
       },
     },
@@ -584,6 +582,9 @@ server.ready
     setImmediate(() => {
       if (shuttingDown) return;
       manager.sessionFiles.start();
+      void manager.resumeReports().catch((error: unknown) => {
+        console.error('Chat reports could not resume:', errMsg(error));
+      });
       void manager
         .whenSessionsKnown()
         .then(() => {

@@ -22,7 +22,7 @@ export function ApprovalBody({
   sentence: string;
   command?: string;
   /** The worker's own request, whose detail and change are what it would do. */
-  request?: PermissionRequest;
+  request?: Pick<PermissionRequest, 'detail' | 'diff'>;
   why?: string;
   /** Why it cannot be approved here; only Deny is offered then. */
   note?: string;

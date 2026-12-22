@@ -163,11 +163,8 @@ export function AgentsStep({
         className="droid-rise mt-3 flex h-7 items-center gap-3 pl-1.5"
         style={{ animationDelay: '160ms' }}
       >
-        <span
-          key={note}
-          className={`droid-rise min-w-0 flex-1 text-caption ${scanning ? 'shimmer-text' : 'text-muted'}`}
-        >
-          {note}
+        <span key={note} className="droid-rise min-w-0 flex-1 text-caption">
+          <span className={scanning ? 'shimmer-text' : 'text-muted'}>{note}</span>
         </span>
         <Button
           variant="ghost"

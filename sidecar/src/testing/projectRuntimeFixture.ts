@@ -45,8 +45,8 @@ export async function projectRuntime(
       refusedTurn(appSessionId, projectTools) {
         return observer.runtime?.refusedTurn(appSessionId, projectTools);
       },
-      heardUser(appSessionId, text, kind) {
-        observer.runtime?.heardUser(appSessionId, text, kind);
+      heardUser(appSessionId, text) {
+        observer.runtime?.heardUser(appSessionId, text);
       },
     },
     onEvent: (event) => {
@@ -83,8 +83,8 @@ export async function projectRuntime(
       handle: (command) => h.handle(command),
       retireSession: (id) => h.manager.retireSession(id),
       interruptProjectTurn: (id) => h.manager.interruptProjectTurn(id),
-      approveFor: (...args) => h.manager.approveFor(...args),
       answerQuestion: (...args) => h.manager.answerQuestion(...args),
+      setChatModel: (...args) => h.manager.setChatModel(...args),
       whenSessionsKnown: () => historyLoaded.promise.then(() => h.manager.whenSessionsKnown()),
     },
     { view: () => Promise.reject(new Error('no pull requests here')) },

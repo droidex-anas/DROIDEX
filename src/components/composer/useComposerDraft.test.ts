@@ -257,7 +257,11 @@ test('a paste settling after its chat is deleted discards the new uncommitted ob
     await saveRequested.promise;
   });
   await act(async () => {
-    harness.dispatch({ type: 'DELETE_CHAT', appSessionId: 'a' });
+    harness.dispatch({
+      type: 'chats.organization',
+      imported: true,
+      chats: { a: { deletedAt: 1 } },
+    });
   });
   await act(async () => {
     save.resolve('/objects/note.txt');

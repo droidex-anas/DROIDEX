@@ -15,10 +15,9 @@ import {
 } from './handoffFile';
 import { PanelSection, PanelText } from './PanelSection';
 import { readProjectFile } from './projectCommands';
-import { findWorker, workerAgent } from './projectNames';
 import { SessionFeed } from './SessionFeed';
 import { workerStatus } from './statusWords';
-import { SharedWorktreeMark, StatusWithHarness } from './TaskBadges';
+import { StatusWithHarness } from './TaskBadges';
 import { useProjectRead } from './useProjectRead';
 import { unreadable } from './waitingEntries';
 import { ownCheckout, useWorkerCheckout } from './useWorkerCheckout';
@@ -58,9 +57,6 @@ export function WorkerDetail({
   const watchable = running || (!archived && worker.state === 'done');
   const parts = useMemo(() => (appSessionId ? [{ appSessionId }] : []), [appSessionId]);
   const harness = session?.provider ?? worker.harness;
-  const sharedWith = worker.sharedWorktreeFrom
-    ? findWorker(project, worker.sharedWorktreeFrom)?.worker
-    : undefined;
   // The generic card allows a request that says nothing; the lead's chat offers only Deny for one.
   const readable = useStoreSelector((state) => {
     const request = appSessionId ? state.pendingPermissions[appSessionId]?.[0] : undefined;
@@ -90,7 +86,6 @@ export function WorkerDetail({
           provider={harness}
           modelId={session?.modelId ?? worker.modelId}
         />
-        {sharedWith && <SharedWorktreeMark from={workerAgent(sharedWith)} />}
       </div>
       {session ? (
         <SessionFeed

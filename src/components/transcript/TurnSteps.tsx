@@ -97,6 +97,8 @@ export default memo(function TurnSteps({
   plan?: boolean;
 }) {
   const { missionControl, selectedAgent } = useStoreSelector((state) => {
+    // A Project can show its new lead's chat a moment before the chat itself arrives.
+    const sessions: Partial<AppState['sessions']> = state.sessions;
     const visible = visibleSessionTarget(
       appSessionId,
       state.selectedChild,
@@ -105,7 +107,7 @@ export default memo(function TurnSteps({
     );
     return {
       // Mission control owns its own feature progress.
-      missionControl: state.sessions[appSessionId].sessionPurpose === 'mission-control',
+      missionControl: sessions[appSessionId]?.sessionPurpose === 'mission-control',
       selectedAgent: visible.kind === 'child' ? visible.childSessionId : null,
     };
   }, shallowEqual);

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { FileDiff, GitPullRequest, Worktree } from '@droidex/icons';
+import { FileDiff, GitPullRequest } from '@droidex/icons';
 import type { ProjectWorkerView, ProviderKind } from '@droidex/protocol';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import { prKind, prKindLabel } from '../../lib/github';
@@ -13,21 +13,16 @@ import { Tooltip } from '../../components/ui/Tooltip';
 import type { PrChecksRollup } from '../../types/vcs';
 import { PROVIDER_LABELS, providerModelCatalog } from '../providers/providerIdentity';
 import { shownPullRequest } from '../../lib/shownPullRequest';
-import { ProjectAgentAvatar } from './ProjectAgentAvatar';
-import type { ProjectAgent } from './projectNames';
 import type { StatusWords } from './statusWords';
 
 /** A task's or worker's status sentence, warm while it waits on the user and shimmering while it runs. */
 export function StatusLine({ status }: { status: StatusWords }) {
-  return (
-    <span
-      className={`min-w-0 truncate ${status.tone === 'warning' ? 'text-warning' : 'text-muted'} ${
-        status.live ? 'shimmer-text' : ''
-      }`}
-    >
-      {status.text}
-    </span>
-  );
+  const tone = status.live
+    ? 'shimmer-text'
+    : status.tone === 'warning'
+      ? 'text-warning'
+      : 'text-muted';
+  return <span className={`min-w-0 truncate ${tone}`}>{status.text}</span>;
 }
 
 function pullRequestNumber(url: string): string | undefined {
@@ -97,18 +92,6 @@ export function FilesChip({ count, onOpen }: { count: number; onOpen: () => void
     <Chip icon={FileDiff} aria-label={`${files} changed`} onClick={onOpen} className="shrink-0">
       {files}
     </Chip>
-  );
-}
-
-/** A worker that works in another worker's checkout, such as a reviewer on the builder's. */
-export function SharedWorktreeMark({ from }: { from: ProjectAgent }) {
-  return (
-    <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted">
-      <Worktree aria-hidden="true" className="size-icon-sm shrink-0" />
-      <span className="shrink-0">Shared with</span>
-      <ProjectAgentAvatar agent={from} />
-      <span className="truncate">{from.name}</span>
-    </span>
   );
 }
 

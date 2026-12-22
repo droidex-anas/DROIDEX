@@ -8,6 +8,7 @@ import type {
   PermissionRequest,
   ProjectLead,
   ProjectToolSet,
+  ProjectView,
   ProviderKind,
   ProviderStatus,
   ServerEvent,
@@ -38,13 +39,7 @@ import {
   type ApprovalGate,
 } from './gateApproval.js';
 import { classifyHarnessFailure, type HarnessFailure } from './harnessFailures.js';
-import {
-  launchWorker,
-  staleReason,
-  workerModel,
-  type LeadToolPort,
-  type NoteDelivery,
-} from './leadTools.js';
+import { launchWorker, staleReason, workerModel, type LeadToolPort } from './leadTools.js';
 import { parsePortRange, portRangeEnv, PortRanges, type PortRange } from './portRanges.js';
 import type { ProjectRole } from './projectMcpPolicy.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
@@ -62,6 +57,8 @@ import {
   checkReview,
   checkTaskOrder,
   projectHarnessNames as names,
+  NEW_LEAD,
+  type NewProject,
   type ProjectService,
 } from './ProjectService.js';
 import { errorMessage } from './projectTools.js';
@@ -69,7 +66,7 @@ import { ProjectWakeQueue, type LeadPort } from './ProjectWakeQueue.js';
 import type { PullRequestPort } from './pullRequests.js';
 import type { RescueToolPort } from './rescueTools.js';
 import { classifyModelCost, rankHarnesses, routeTask } from './routing.js';
-import type { ProjectSessions } from './sessions.js';
+import { switchedEffort, type ProjectSessions } from './sessions.js';
 import {
   createThreadWorkspace,
   removeThreadWorkspace,
@@ -90,13 +87,13 @@ type Manager = Pick<
   | 'retireSession'
   | 'interruptProjectTurn'
   | 'chatGeneration'
-  | 'approveFor'
   | 'answerQuestion'
   | 'whenSessionsKnown'
   | 'harnessLimits'
   | 'altCatalog'
   | 'projectInteractions'
   | 'appendStoredStatus'
+  | 'setChatModel'
 > & {
   readonly chatLaunches: ProjectSessions;
 };
@@ -236,6 +233,38 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   /**
+   * Another model on the lead's harness carries on in the lead's chat, at an
+   * effort that model offers. Another harness leads from a new chat, which
+   * takes over at once (ProjectService.setLead).
+   */
+  async setLead(projectId: string, lead: NewProject['lead']): Promise<ProjectView> {
+    const { provider, modelId } = lead;
+    const chat = this.projects.find(projectId)?.lead.appSessionId;
+    const session = chat ? this.sessions.get(chat) : undefined;
+    if (!chat || !modelId || session?.provider !== provider) {
+      const view = await this.projects.setLead(projectId, lead);
+      // A lead that could not start stalls its wakes; the new one gets its own try.
+      this.queue.kick(projectId);
+      return view;
+    }
+    const model = await this.sessions.modelRow({ provider, modelId });
+    if (this.projects.find(projectId)?.lead.appSessionId !== chat)
+      throw new Error("This Project's lead changed meanwhile. Pick the model again.");
+    if (provider === 'claude' && this.sessions.get(chat)?.streaming)
+      throw new Error(
+        "Claude Code changes model between turns. Pick it again once the lead's turn ends, or stop the turn first.",
+      );
+    const reasoningEffort = switchedEffort(model, session.reasoningEffort);
+    const settings = { modelId, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) };
+    if (!(await this.manager.setChatModel(chat, settings)))
+      throw new Error("The lead's chat restarted or closed before its model changed. Try again.");
+    const view = await this.projects.setLeadModel(projectId, chat, modelId);
+    // A wake refused while the model changed waits for this.
+    this.queue.kick(projectId);
+    return view;
+  }
+
+  /**
    * A replaced lead's tools stop working, so its turn ends too, and with it
    * any request it waits on that the Project view no longer shows.
    */
@@ -247,11 +276,15 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       return;
     }
     const { lead } = record;
-    // Binding the chat opened by this wake keeps the same selection.
+    // Binding the chat opened by this wake keeps the same selection, and a
+    // chat that moved to another model stays the lead.
+    const sameChat =
+      previous?.appSessionId !== undefined && previous.appSessionId === lead.appSessionId;
     const replaced =
-      previous?.provider !== lead.provider ||
-      previous.modelId !== lead.modelId ||
-      (previous.appSessionId !== undefined && lead.appSessionId === undefined);
+      !sameChat &&
+      (previous?.provider !== lead.provider ||
+        previous.modelId !== lead.modelId ||
+        (previous.appSessionId !== undefined && lead.appSessionId === undefined));
     this.leads.set(projectId, {
       lead,
       generation: this.leadGeneration(projectId) + (replaced ? 1 : 0),
@@ -637,12 +670,14 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     );
     if (!permission) return;
     const { gate, summary, requestId } = permission;
+    // No gate holds this step. The gate check was its review, so it runs once
+    // without waking the lead.
     if (gate === 'none') {
-      this.wakeForWorkerPrompt(
-        appSessionId,
-        requestId,
-        `is asking for permission (${requestId}): ${summary}\nCheck list_agents and reply with answer_agent.`,
-      );
+      void this.manager.projectInteractions
+        .respondToApproval(appSessionId, requestId, 'proceed_once')
+        .catch((error: unknown) => {
+          console.error(`Could not allow ${appSessionId}'s request ${requestId}:`, error);
+        });
       return;
     }
     const worker = this.findWorker(appSessionId);
@@ -874,7 +909,6 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
               taskId: id,
               workerId,
               label: task.label,
-              sharedWorktreeFrom: task.sharedWorktreeFrom,
               queue: false,
             },
             previous: task,
@@ -1008,13 +1042,9 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   /** What the user types to the lead are their words too, as a wake's messages are. */
-  heardUser(appSessionId: string, text: string, kind: 'turn' | 'steer'): void {
+  heardUser(appSessionId: string, text: string): void {
     const projectId = this.ledBy(appSessionId);
     if (!projectId || this.projects.find(projectId)?.archivedAt !== undefined) return;
-    if (kind === 'turn')
-      void this.projects.recordLeadTurn(projectId, appSessionId).catch((error: unknown) => {
-        this.failed(projectId, `Could not count the lead turn: ${errorMessage(error)}`);
-      });
     const wake = this.wakes.get(projectId) ?? { messages: [], posted: 0 };
     this.wakes.set(projectId, {
       ...wake,
@@ -1279,8 +1309,9 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         isCurrent() &&
         this.leadGeneration(projectId) === generation &&
         selected?.provider === lead.provider &&
-        selected.modelId === lead.modelId &&
-        selected.appSessionId === owner
+        selected.appSessionId === owner &&
+        // A lead's chat may move to another model; a new chat opens on the one picked.
+        (owner !== undefined || selected.modelId === lead.modelId)
       );
     };
     const prior = owner ? this.sessions.get(owner) : undefined;
@@ -1378,8 +1409,9 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       },
       answeredRequest: (appSessionId, requestId) =>
         this.answered.get(`${appSessionId}/${requestId}`),
-      answerWorker: (appSessionId, requestId, answer) =>
-        this.answerWorker(session.id, appSessionId, requestId, answer, isCurrent),
+      answerWorker: (appSessionId, requestId, answer) => {
+        this.answerWorker(appSessionId, requestId, answer, isCurrent);
+      },
       interruptWorker: (appSessionId, mode) => this.interruptWorker(appSessionId, mode, isCurrent),
       hasTranscript: (appSessionId) => this.hasTranscript(appSessionId),
       rescue: (taskId, worker) => this.startRescue(projectId, taskId, worker, undefined, isCurrent),
@@ -1500,7 +1532,6 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       throw new Error(`Close ${input.taskId}'s previous worker chat before restarting.`);
     const task = record.tasks.find((t) => t.id === input.taskId);
     const existing = task?.workers.find((w) => w.id === input.workerId);
-    const source = existing ?? task?.workers.find((w) => w.id === input.sharedWorktreeFrom);
     let created: ThreadWorkspace | undefined;
     let started = false;
     const removeUnstartedWorktree = async () => {
@@ -1521,26 +1552,27 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     const bindWorkspace: Bind = (assignment) =>
       bind({
         ...assignment,
-        baseCommit: created?.baseCommit ?? source?.baseCommit,
+        baseCommit: created?.baseCommit ?? existing?.baseCommit,
         ...(created && { removeUnstartedWorktree }),
       });
     this.startingWorkers.add(key);
     try {
       let workspace;
-      if (source || input.restart || input.sharedWorktreeFrom) {
+      if (existing || input.restart) {
         if (
-          !source?.worktree ||
-          !source.branch ||
-          !(await stat(source.worktree).catch(() => undefined))?.isDirectory()
+          !existing?.worktree ||
+          !existing.branch ||
+          !(await stat(existing.worktree).catch(() => undefined))?.isDirectory()
         )
           throw new Error(
-            `${source?.id ?? input.workerId}'s worktree is gone, so it cannot be continued.`,
+            `${existing?.id ?? input.workerId}'s worktree is gone, so it cannot be continued.`,
           );
-        workspace = { worktree: source.worktree, branch: source.branch };
+        workspace = { worktree: existing.worktree, branch: existing.branch };
       } else {
         created = await createThreadWorkspace({
           cwd: record.cwd,
           title: input.taskId,
+          base: input.reviewBase,
           branch: `project-${projectId.slice(0, 8)}-${input.taskId}-${input.workerId}`,
         });
         workspace = { worktree: created.cwd, branch: created.branch };
@@ -1592,7 +1624,10 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         modelId: input.model,
         ...(input.effort ? { reasoningEffort: input.effort } : {}),
         ...(input.profile ? { droidProfile: input.profile } : {}),
-        autonomy: 'medium',
+        // Claude's medium is its auto mode, whose model checker refuses every
+        // shell call while it is rate-limited. At full access DROIDEX's own
+        // review hook still turns gated actions into Project approvals.
+        autonomy: input.harness === 'claude' ? 'high' : 'medium',
         cwd: assignment.worktree,
         project: { projectId, role: 'worker', taskId: input.taskId, workerId: input.workerId },
       },
@@ -1635,85 +1670,44 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     );
   }
 
-  private async answerWorker(
-    lead: string,
+  private answerWorker(
     appSessionId: string,
     requestId: string,
     answer: Answer,
     isCurrent: () => boolean,
-  ): Promise<{ noteDelivery: NoteDelivery } | undefined> {
+  ): void {
     if (!isCurrent()) throw new Error('This lead was replaced. Nothing was answered.');
-    const generation = this.manager.chatGeneration(appSessionId);
-    let landed: boolean;
-    if ('decision' in answer) {
-      const permission = this.permissions(appSessionId).find(
-        (item) => item.requestId === requestId,
-      );
-      if (!permission) throw new Error('That request was already answered.');
-      if (permission.gate !== 'none') throw new Error('That step waits for the user.');
-      landed = await this.manager.approveFor(lead, appSessionId, requestId, answer.decision, {
-        projectLead: true,
-      });
-    } else {
-      const asked = this.questions.get(appSessionId)?.get(requestId)?.questions;
-      if (!asked?.length) throw new Error('That question is no longer waiting.');
-      const words = 'option' in answer ? answer.option : answer.text;
-      const replies = asked.length === 1 ? [words] : words.split(/\r?\n/);
-      if (
-        replies.length > asked.length ||
-        asked.some((field, i) => {
-          if ('optional' in field && field.optional) return false;
-          const reply = replies.at(i);
-          return (
-            reply === undefined ||
-            (!reply.trim() && !field.options.some((opt) => opt.label === reply))
-          );
-        })
-      )
-        throw new Error('Give one non-empty line per required question in text, in order.');
-      landed = this.manager.answerQuestion(
-        appSessionId,
-        requestId,
-        replies.map((reply, i) => {
-          const { index, question, options } = asked[i];
-          return {
-            index,
-            question,
-            answer: options.length || asked.length === 1 ? reply : reply.trim(),
-          };
-        }),
-      );
-      this.questions.get(appSessionId)?.delete(requestId);
-    }
+    const asked = this.questions.get(appSessionId)?.get(requestId)?.questions;
+    if (!asked?.length) throw new Error('That question is no longer waiting.');
+    const words = 'option' in answer ? answer.option : answer.text;
+    const replies = asked.length === 1 ? [words] : words.split(/\r?\n/);
+    if (
+      replies.length > asked.length ||
+      asked.some((field, i) => {
+        if ('optional' in field && field.optional) return false;
+        const reply = replies.at(i);
+        return (
+          reply === undefined ||
+          (!reply.trim() && !field.options.some((opt) => opt.label === reply))
+        );
+      })
+    )
+      throw new Error('Give one non-empty line per required question in text, in order.');
+    const landed = this.manager.answerQuestion(
+      appSessionId,
+      requestId,
+      replies.map((reply, i) => {
+        const { index, question, options } = asked[i];
+        return {
+          index,
+          question,
+          answer: options.length || asked.length === 1 ? reply : reply.trim(),
+        };
+      }),
+    );
+    this.questions.get(appSessionId)?.delete(requestId);
     if (!landed) throw new Error('That request was already answered.');
     this.noteAnswer(appSessionId, requestId, 'lead');
-    if ('decision' in answer && answer.decision === 'deny' && answer.text) {
-      const message = `From the lead:\n\n${answer.text}`;
-      if (this.findWorker(appSessionId)?.worker.state === 'done') {
-        // Admission precedes the provider response. Only an acknowledgement confirms delivery.
-        let noteDelivery: NoteDelivery = 'not_delivered';
-        const admitted = await this.sessions.steer(
-          appSessionId,
-          message,
-          () => isCurrent() && this.manager.chatGeneration(appSessionId) === generation,
-          false,
-          {
-            accepted: () => {
-              noteDelivery = 'unconfirmed';
-            },
-            declined: () => {
-              noteDelivery = 'not_delivered';
-            },
-            acknowledged: () => {
-              noteDelivery = 'delivered';
-            },
-          },
-        );
-        return { noteDelivery: admitted ? noteDelivery : 'not_delivered' };
-      }
-      await this.messageWorker(appSessionId, message, isCurrent);
-    }
-    return undefined;
   }
 
   /** Settles a gate the user answered from the lead's chat; resolves to what the answer is kept under. */
@@ -1952,7 +1946,6 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
           taskId,
           workerId,
           label: worker.label,
-          sharedWorktreeFrom: worker.sharedWorktreeFrom,
           ...launch,
           queue: this.projects.workerSlots(projectId, tasks).admission(workerId).state === 'queued',
           restart: true,
@@ -2094,18 +2087,22 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     );
   }
 
-  /** The user's tap on one of a failure item's choices. */
+  /**
+   * The user's tap on one of a failure item's choices, or their own words,
+   * which go to the lead. Either holds the item, so a tap and words from
+   * another window cannot both act on it.
+   */
   async answerFailure(projectId: string, waitingId: string, answer: string): Promise<void> {
     const item = this.projects.leadRecord(projectId).waiting.find(({ id }) => id === waitingId);
     if (item?.kind !== 'failure' || !item.choices)
       throw new Error('That is no longer waiting on you.');
     const index = item.options.indexOf(answer);
     const choice = index < 0 ? undefined : item.choices.at(index);
-    if (!choice) throw new Error(`Pick one of: ${item.options.join(', ')}.`);
     if (this.tapping.has(waitingId)) throw new Error('That choice is already being carried out.');
     this.tapping.add(waitingId);
     try {
-      await this.carryOut(projectId, item, choice);
+      if (choice) await this.carryOut(projectId, item, choice);
+      else await this.projects.answer(projectId, waitingId, answer);
     } finally {
       this.tapping.delete(waitingId);
     }
@@ -2151,7 +2148,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
           projectId,
           item.id,
           { provider: choice.harness, modelId: choice.model },
-          `You replace the Project's lead, which stopped. ${item.text} Carry on from LEAD.md, TEAM.md and PLAN.md above.`,
+          `${NEW_LEAD}, in place of a lead that stopped. ${item.text} Carry on from LEAD.md, TEAM.md and PLAN.md above.`,
         );
         this.queue.kick(projectId);
         return;

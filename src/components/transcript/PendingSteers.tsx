@@ -1,6 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
-import type { QueuedPrompt } from '../../lib/promptQueue';
 import { sendSteerNow, withdrawSteer } from '../../lib/commands';
 import {
   beginSteerWithdrawal,
@@ -9,7 +8,6 @@ import {
   localSteersOf,
   retainSteerPrompts,
   subscribeLocalSteers,
-  takeSteerPrompt,
 } from '../../lib/localSteers';
 import { getRuntimeHealth, subscribeRuntimeHealth } from '../../lib/runtimeHealth';
 import { sessionIsLive } from '../../lib/sessions';
@@ -18,6 +16,7 @@ import type { ProviderMention, TranscriptEvent } from '@droidex/protocol';
 import { chatNotices } from './chatNoticeText';
 import { ChatNotices } from './ChatNotices';
 import { PromptActions } from './ResponseActions';
+import { restoreSteer } from './restoreSteers';
 import { UserBubble } from './UserBubble';
 
 // How far back a delivered steer's row is looked for.
@@ -59,19 +58,8 @@ export function PendingSteers({ appSessionId }: { appSessionId: string }) {
     local.length > 0 ? state.transcripts[appSessionId] : undefined,
   );
 
-  // A taken-back steer always returns as a whole prompt, so the composer only
-  // adds it to whatever draft is there. Without the saved prompt (after a
-  // reload) the sidecar's text stands in; with neither there is nothing to add.
   const restore = (steerId: string, text?: string, mentions?: ProviderMention[]) => {
-    endSteerWithdrawal(steerId);
-    const saved = takeSteerPrompt(steerId);
-    const prompt: QueuedPrompt | undefined =
-      saved ??
-      (text === undefined
-        ? undefined
-        : { id: steerId, text, skills: [], files: [], ...(mentions ? { mentions } : {}) });
-    if (!prompt) return;
-    dispatch({ type: 'SEED_COMPOSER', text: prompt.text, appSessionId, focus: true, prompt });
+    restoreSteer(dispatch, appSessionId, steerId, text, mentions);
   };
 
   useEffect(() => {

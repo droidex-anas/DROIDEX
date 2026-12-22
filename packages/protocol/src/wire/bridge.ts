@@ -114,7 +114,12 @@ const sessionSummarySchema = z
     reportsHeld: z.literal(true).optional(),
     startedBy: z
       .discriminatedUnion('by', [
-        z.object({ by: z.literal('chat'), appSessionId: z.string(), reportBack: z.boolean() }),
+        z.object({
+          by: z.literal('chat'),
+          appSessionId: z.string(),
+          reportBack: z.boolean(),
+          coPiloted: z.literal(true).optional(),
+        }),
         z.object({ by: z.literal('outside'), clientId: z.string() }),
       ])
       .optional(),
@@ -390,6 +395,23 @@ const sessionQuestionSchema = z.object({
   ),
 });
 
+const needsYouItemSchema = z.object({
+  id: posInt,
+  parentAppSessionId: z.string(),
+  sourceAppSessionId: z.string(),
+  createdAt: finiteNum,
+  live: z.boolean(),
+  ask: z.discriminatedUnion('kind', [
+    z.object({
+      kind: z.literal('approval'),
+      title: z.string(),
+      detail: z.string(),
+      diff: z.string().optional(),
+    }),
+    z.object({ kind: z.literal('question'), questions: sessionQuestionSchema.shape.questions }),
+  ]),
+});
+
 const secretServiceSchema = z.enum(SECRET_SERVICES);
 const secretStatusSchema = z.enum(SECRET_STATUSES);
 
@@ -537,10 +559,11 @@ const browserStateSchema = z.object({
   scroll: plainRecord,
 });
 
-const sidebarRequestSchema = z.object({
-  requestId: z.string(),
-  expiresAt: finiteNum,
-  query: z.object({ kind: z.literal('rows'), appSessionIds: z.array(z.string()).optional() }),
+const chatOrganizationSchema = z.object({
+  displayTitle: z.string().optional(),
+  pinnedAt: finiteNum.optional(),
+  archivedAt: finiteNum.optional(),
+  deletedAt: finiteNum.optional(),
 });
 
 const appSessionIdOnly = z.object({ appSessionId: z.string() });
@@ -787,7 +810,11 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'history.persistenceRecovered': z.object({}),
   'history.list': z.object({ sessions: z.array(sessionHistoryEntrySchema) }),
   'browser.updated': z.object({ state: browserStateSchema }),
-  'sidebar.request': z.object({ request: sidebarRequestSchema }),
+  'chats.organization': z.object({
+    chats: z.record(z.string(), chatOrganizationSchema),
+    imported: z.boolean(),
+  }),
+  'needsYou.items': z.object({ items: z.array(needsYouItemSchema) }),
   'mcp.authRequested': z.object({ requestId: z.string() }),
   'mcp.catalog': z.object({
     requestId: z.string(),

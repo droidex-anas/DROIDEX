@@ -37,8 +37,8 @@ import type {
   WakeRequest,
 } from './types.js';
 
-/** Lead wakes per goal before the lead waits for the user. */
-export const WAKE_CAP = 10;
+/** How the first wake of a lead chat that takes over starts, which the chat reads as that (projectTranscript.tsx). */
+export const NEW_LEAD = "You are the Project's lead now";
 const STORED_WAKE_LIMIT = 5;
 export const MAX_WAKE_MINUTES = 24 * 60;
 export const WAKE_TOO_LATE =
@@ -49,6 +49,7 @@ const COMMAND_GRANT_LIMIT = 8;
 
 type WorkerAdmission = ReturnType<ReturnType<typeof workerSlots>['admission']>;
 type Gate = Extract<ProjectWaiting, { kind: 'gate' }>;
+type Failure = Extract<ProjectWaiting, { kind: 'failure' }>;
 type WorkerStep = Exclude<Gate['step'], { requestId: string }>;
 
 const gateActions = {
@@ -74,7 +75,6 @@ interface WorkerLaunch {
   label: string;
   harness: ProviderKind;
   model: string;
-  sharedWorktreeFrom?: string;
   worktree: string;
   branch: string;
   baseCommit?: string;
@@ -301,7 +301,6 @@ export class ProjectService {
         cwd: input.cwd,
         lead: input.lead,
         tasks: [],
-        goalWakes: 0,
         wakes: [],
         inbox: [],
         waiting: [],
@@ -334,13 +333,35 @@ export class ProjectService {
     });
   }
 
-  /** A different harness or model leads from a new chat, opened on the lead's next wake. */
+  /**
+   * A different harness or model leads from a new chat. One that takes over
+   * from a lead's chat starts at once, below it in the Project's conversation.
+   */
   setLead(projectId: string, lead: NewProject['lead']): Promise<ProjectView> {
     return this.change(async () => {
       const record = this.record(projectId);
       if (record.lead.provider === lead.provider && record.lead.modelId === lead.modelId)
         return this.view(record);
-      return this.view(await this.writeLeadAfter(await this.replace(withLead(record, lead))));
+      let next = withLead(withoutLeadFailure(record), lead);
+      if (record.lead.appSessionId && record.archivedAt === undefined)
+        next = this.takenOver(
+          next,
+          `${NEW_LEAD}: the user moved the lead to you from another chat, which has stopped. Carry on from LEAD.md, TEAM.md and PLAN.md above.`,
+        );
+      return this.view(await this.writeLeadAfter(await this.replace(next)));
+    });
+  }
+
+  /** The lead's chat moved to another model and stays the lead. */
+  setLeadModel(projectId: string, appSessionId: string, modelId: string): Promise<ProjectView> {
+    return this.change(async () => {
+      const record = this.record(projectId);
+      if (record.lead.appSessionId !== appSessionId)
+        throw new Error("This Project's lead changed meanwhile. Pick the model again.");
+      const lead = { ...record.lead, modelId };
+      return this.view(
+        await this.writeLeadAfter(await this.replace({ ...withoutLeadFailure(record), lead })),
+      );
     });
   }
 
@@ -356,7 +377,6 @@ export class ProjectService {
           const { pendingQuestion, ...rest } = task;
           return pendingQuestion ? rest : task;
         });
-        next.waiting = withoutCapItem(next);
       } else delete next.archivedAt;
       const saved = await this.replace(next);
       if (archived) this.claimedWakeIds.delete(projectId);
@@ -588,18 +608,8 @@ export class ProjectService {
       const spec = plan.tasks.find((t) => t.id === taskId);
       if (!task || !spec || task.state === 'done' || task.pendingQuestion)
         throw new Error(`${taskId} is not ready to start.`);
-      const {
-        workerId,
-        label,
-        harness,
-        model,
-        sharedWorktreeFrom,
-        worktree,
-        branch,
-        baseCommit,
-        appSessionId,
-        ports,
-      } = launch;
+      const { workerId, label, harness, model, worktree, branch, baseCommit, appSessionId, ports } =
+        launch;
       const previous = task.workers.find((w) => w.id === workerId);
       if (previous) this.assertWorkerSettled(previous);
       // Here, in the same change as the binding, so a concurrent move or start cannot slip past it.
@@ -610,7 +620,7 @@ export class ProjectService {
       if (previous !== launch.expectedWorker || (!previous && nextWorkerId(tasks) !== workerId))
         throw new Error('Worker availability changed. Try starting the task again.');
       if (previous) {
-        if (previous.state !== 'paused' && previous.state !== 'queued')
+        if (previous.state !== 'paused' && previous.state !== 'queued' && previous.state !== 'done')
           throw new Error(`${workerId} is not ready to start.`);
         if (
           (previous.harness !== harness && !launch.moved) ||
@@ -618,6 +628,9 @@ export class ProjectService {
           previous.branch !== branch
         )
           throw new Error(`${workerId} must restart on the same harness in its own worktree.`);
+        // Auto-fix may run in a done worker's chat; reserving it shares this queue.
+        if (previous.appSessionId && this.autoFixSlots.has(previous.appSessionId))
+          throw new Error(`${workerId} is fixing its pull request. Restart it once that is done.`);
       }
       const workers = workersOf(tasks);
       if (
@@ -626,25 +639,19 @@ export class ProjectService {
           workers.some((w) => w !== previous && w.appSessionId === appSessionId))
       )
         throw new Error(`${taskId} needs a worker session of its own.`);
-      if (sharedWorktreeFrom) {
-        const source = task.workers.find((w) => w.id === sharedWorktreeFrom);
-        if (
-          !source ||
-          source.pendingStart ||
-          source.worktree !== worktree ||
-          source.branch !== branch ||
-          !(await isDirectory(worktree))
-        )
-          throw new Error(
-            `${sharedWorktreeFrom} has no available worktree on ${taskId}. Choose another worker.`,
-          );
-      } else if (!previous) {
-        const other = workers.find((w) => w.worktree === worktree);
-        if (other)
-          throw new Error(
-            `${other.id} already uses this worktree. Start ${taskId} in its own worktree.`,
-          );
-      }
+      // Only Projects from before one checkout per worker share a checkout; its workers take turns.
+      const other = workers.find(
+        (w) =>
+          w !== previous &&
+          w.worktree === worktree &&
+          (w.pendingStart !== undefined ||
+            (w.state !== 'done' && w.state !== 'paused' && w.state !== 'stopped') ||
+            (w.appSessionId !== undefined && this.autoFixSlots.has(w.appSessionId))),
+      );
+      if (other)
+        throw new Error(
+          `${other.id} is still working in this checkout. Start ${workerId} once it is done.`,
+        );
       const admission = this.workerSlots(projectId, tasks, launch.skipped).admission(workerId);
       if ((admission.state === 'working') !== (appSessionId !== undefined))
         throw new Error('Worker availability changed. Try starting the task again.');
@@ -658,7 +665,6 @@ export class ProjectService {
         worktree,
         branch,
         baseCommit,
-        sharedWorktreeFrom,
         appSessionId: appSessionId ?? previous?.appSessionId,
         ports,
         state: admission.state,
@@ -709,7 +715,8 @@ export class ProjectService {
     const previous = launch.expectedWorker;
     bound.pendingStart = {
       previous:
-        previous && (previous.state === 'paused' || previous.state === 'queued')
+        previous &&
+        (previous.state === 'paused' || previous.state === 'queued' || previous.state === 'done')
           ? {
               state: previous.state,
               harness: previous.harness,
@@ -1738,7 +1745,7 @@ export class ProjectService {
 
   private appendWake(record: ProjectRecord, wake: LeadWake) {
     if (!wake.text.trim()) throw new Error('A wake needs text.');
-    // The user's own messages are never refused, even when held reports fill the inbox.
+    // The user's own messages are never refused, even when reports fill the inbox.
     if (wake.kind === 'report' && record.inbox.length >= INBOX_LIMIT)
       throw new Error(
         `The lead already has ${String(INBOX_LIMIT)} wakes waiting. Try again once it has read them.`,
@@ -1799,24 +1806,16 @@ export class ProjectService {
     });
   }
 
-  /**
-   * The wakes the lead should be woken with now: all of them, or only the
-   * user's messages once the goal's cap is reached. Anything held back raises
-   * the one "Waiting on you" item.
-   */
+  /** Claims pending wakes for the lead unless its chat is held after a failure. */
   claimLeadWake(projectId: string): Promise<LeadWake[]> {
-    return this.change(async () => {
+    return this.change(() => {
       const record = this.find(projectId);
       if (!record || record.archivedAt !== undefined) return [];
+      if (record.heldLead !== undefined && record.heldLead === record.lead.appSessionId) return [];
       const claimed = this.claimedWakeIds.get(projectId) ?? new Map<string, 'live' | 'retired'>();
-      const inbox = record.inbox.filter(
+      const wakes = record.inbox.filter(
         (wake) => !this.sentWakes.has(wake.id) && claimed.get(wake.id) !== 'retired',
       );
-      if (record.heldLead !== undefined && record.heldLead === record.lead.appSessionId) return [];
-      const wakes =
-        record.goalWakes < WAKE_CAP ? inbox : inbox.filter((wake) => wake.kind === 'message');
-      const heldBack = inbox.length > wakes.length;
-      if (heldBack) await this.showWakeCap(record);
       if (wakes.length) {
         for (const wake of wakes) claimed.set(wake.id, 'live');
         this.claimedWakeIds.set(projectId, claimed);
@@ -1826,7 +1825,7 @@ export class ProjectService {
   }
 
   admitAutoFix(projectId: string, id: string, current: () => boolean): Promise<boolean> {
-    return this.change(async () => {
+    return this.change(() => {
       const record = this.find(projectId);
       if (
         !record ||
@@ -1837,41 +1836,10 @@ export class ProjectService {
         record.inbox.length
       )
         return false;
-      if (record.goalWakes < WAKE_CAP) return true;
-      await this.showWakeCap(record);
-      return false;
+      return true;
     });
   }
 
-  recordLeadTurn(projectId: string, id: string): Promise<void> {
-    return this.change(async () => {
-      const record = this.find(projectId);
-      if (record?.lead.appSessionId !== id || record.archivedAt !== undefined) return;
-      const next = await this.writeLeadAfter(
-        await this.replace({ ...record, goalWakes: record.goalWakes + 1 }),
-      );
-      if (
-        next.goalWakes >= WAKE_CAP &&
-        next.inbox.some((wake) => wake.kind !== 'message' && !this.sentWakes.has(wake.id))
-      )
-        await this.showWakeCap(next);
-    });
-  }
-  private async showWakeCap(record: ProjectRecord) {
-    if (!record.waiting.some((item) => item.kind === 'wake-cap')) {
-      // Each cap is its own item, so an answer to an earlier one cannot settle it.
-      const item = {
-        id: randomUUID(),
-        kind: 'wake-cap' as const,
-        text: `The lead has been woken ${String(WAKE_CAP)} times on this goal. Continue for ${String(WAKE_CAP)} more wakes, or stop?`,
-        options: ['Continue', 'Stop'],
-        createdAt: this.now(),
-      };
-      await this.writeLeadAfter(
-        await this.replace({ ...record, waiting: [...record.waiting, item] }),
-      );
-    }
-  }
   isLeadWakeCurrent(projectId: string, wakeId: string): boolean {
     return (
       this.claimedWakeIds.get(projectId)?.get(wakeId) === 'live' &&
@@ -1879,10 +1847,7 @@ export class ProjectService {
     );
   }
 
-  /**
-   * Wakes the lead took or may have taken leave the inbox and count once against the goal.
-   * Retired wakes and wakes that were cleared meanwhile do not count.
-   */
+  /** Removes retired wakes and wakes the lead took or may have taken from the inbox. */
   settleLeadWake(projectId: string, wakeIds: readonly string[], sent = true): Promise<void> {
     const claimed = this.claimedWakeIds.get(projectId);
     if (sent) for (const id of wakeIds) if (claimed?.get(id) !== 'retired') this.sentWakes.add(id);
@@ -1896,20 +1861,13 @@ export class ProjectService {
         const taken = record.inbox.filter(
           ({ id }) => wakeIds.includes(id) && wasSent(id) && !retired(id),
         );
-        const delivered = taken.length > 0;
         const inbox = record.inbox.filter(
           ({ id }) => !wasSent(id) && !(wakeIds.includes(id) && retired(id)),
         );
-        if (delivered)
+        if (taken.length)
           this.leadBatches.set(projectId, { lead: record.lead.appSessionId, wakes: taken });
-        if (inbox.length !== record.inbox.length) {
-          const saved = await this.replace({
-            ...record,
-            inbox,
-            goalWakes: record.goalWakes + Number(delivered),
-          });
-          await this.writeLeadAfter(saved);
-        }
+        if (inbox.length !== record.inbox.length)
+          await this.writeLeadAfter(await this.replace({ ...record, inbox }));
         for (const { id } of record.inbox)
           if (wasSent(id) && this.sentWakes.delete(id)) claimed?.delete(id);
       }
@@ -1922,23 +1880,11 @@ export class ProjectService {
     });
   }
 
-  /** The user's "Continue" at the cap: ten more wakes, and what was held goes out. */
-  continueGoal(projectId: string): Promise<void> {
-    return this.change(() => this.continued(this.leadRecord(projectId)));
-  }
-
-  /** The user's "Stop" at the cap: held reports and every stored wake are dropped; the user's messages stay. */
-  stopGoal(projectId: string): Promise<void> {
-    return this.change(() => this.stopped(this.leadRecord(projectId)));
-  }
-
   /**
-   * The user's answer to a "Waiting on you" item. The wake cap takes Continue
-   * or Stop; a question goes back to the lead in the user's words. A failure
-   * stays until the lead settles it, so the answer only reaches the lead. A
-   * gate is not answered here: ProjectRuntime.answerGate delivers it to the
-   * worker that asked. Closing the item and queueing the answer are one save,
-   * so neither is lost without the other.
+   * Queues the user's words for the lead and closes the item in one save.
+   * A failure without choices stays until the lead settles it. Words on the
+   * lead's own failure let it carry on in its chat.
+   * ProjectRuntime.answerGate delivers gate answers to the worker that asked.
    */
   answer(projectId: string, waitingId: string, answer: string): Promise<void> {
     return this.change(async () => {
@@ -1947,22 +1893,21 @@ export class ProjectService {
       const item = record.waiting.find(({ id }) => id === waitingId);
       if (!item) throw new Error('That is no longer waiting on you.');
       if (item.kind === 'gate') throw new Error('A gate goes back to its worker, not the lead.');
-      if (item.kind === 'wake-cap') {
-        if (answer === 'Continue') return this.continued(record);
-        if (answer === 'Stop') return this.stopped(record);
-        throw new Error('Answer Continue or Stop.');
-      }
       const text =
         item.kind === 'question'
           ? `You asked: ${item.text}\nThe user answered: ${answer}`
           : `About: ${item.text}\nThe user said: ${answer}`;
       // Saving reconciles the task, which resumes once nothing else holds it.
-      const waiting =
-        item.kind === 'question'
-          ? record.waiting.filter((entry) => entry !== item)
-          : record.waiting;
-      const inbox = this.appendWake(record, this.leadWake('message', text));
-      await this.writeLeadAfter(await this.replace({ ...record, waiting, inbox }));
+      const stays = item.kind === 'failure' && !item.choices;
+      const answered = {
+        ...record,
+        waiting: stays ? record.waiting : record.waiting.filter((entry) => entry !== item),
+        inbox: this.appendWake(record, this.leadWake('message', text)),
+      };
+      const leadFailure = item.kind === 'failure' && item.taskId === undefined;
+      await this.writeLeadAfter(
+        await this.replace(leadFailure ? withoutHeldLead(answered) : answered),
+      );
     });
   }
 
@@ -2057,53 +2002,24 @@ export class ProjectService {
       if (!record.waiting.some((item) => item.id === waitingId))
         throw new Error('That is no longer waiting on you.');
       const waiting = record.waiting.filter((item) => item.id !== waitingId);
-      // Past the inbox limit too: the new lead must hear why it was started.
-      const inbox = [...record.inbox, this.leadWake('report', reason)];
-      // Past the wake cap too, for that one wake.
-      const goalWakes = Math.min(record.goalWakes, WAKE_CAP - 1);
       await this.writeLeadAfter(
-        await this.replace({
-          ...withLead(withoutHeldLead(record), lead),
-          waiting,
-          inbox,
-          goalWakes,
-        }),
+        await this.replace(
+          this.takenOver({ ...withLead(withoutHeldLead(record), lead), waiting }, reason),
+        ),
       );
     });
   }
 
-  private async continued(record: ProjectRecord): Promise<void> {
-    await this.writeLeadAfter(
-      await this.replace({ ...record, goalWakes: 0, waiting: withoutCapItem(record) }),
-    );
-  }
-
-  onGoalStop?: (id: string) => Promise<void>;
-
-  private async stopped(record: ProjectRecord): Promise<void> {
-    if (record.lead.appSessionId) await this.onGoalStop?.(record.lead.appSessionId);
-    const claimed = this.claimedWakeIds.get(record.id);
-    const dropped = new Set(
-      record.inbox
-        .filter((wake) => wake.kind === 'report' && !claimed?.has(wake.id))
-        .map((wake) => wake.id),
-    );
-    const tasks = mapWorkers(record.tasks, (worker) => {
-      const { pendingQuestion, ...rest } = worker;
-      return pendingQuestion && dropped.has(pendingQuestion.requestId) ? rest : worker;
-    });
-    await this.writeLeadAfter(
-      await this.replace({
-        ...record,
-        tasks,
-        inbox: record.inbox.filter((wake) => wake.kind === 'message'),
-        wakes: [],
-        waiting: withoutCapItem(record),
-      }),
-    );
-  }
   private leadWake(kind: LeadWake['kind'], text: string): LeadWake {
     return { id: randomUUID(), kind, text, at: this.now() };
+  }
+
+  /** A lead that takes over hears why even if the inbox is full. */
+  private takenOver(record: ProjectRecord, why: string): ProjectRecord {
+    return {
+      ...record,
+      inbox: [...record.inbox, this.leadWake('report', why)],
+    };
   }
 
   private async fire(
@@ -2191,7 +2107,6 @@ const waitingOrder: Record<ProjectWaiting['kind'], number> = {
   gate: 0,
   failure: 1,
   question: 2,
-  'wake-cap': 3,
 };
 
 export function workersOf(tasks: readonly ProjectTask[]) {
@@ -2222,6 +2137,23 @@ function ownsGate(record: ProjectRecord, gate: Gate): boolean {
   );
 }
 
+// A worker's failure asks about one stopped run. It goes once that run no
+// longer holds the task: the worker ran again, a later worker is on the task,
+// or the task is done. A start still settling has taken nothing yet.
+function failureStands(record: ProjectRecord, item: Failure): boolean {
+  if (item.workerId === undefined) return true;
+  const task = record.tasks.find((t) => t.id === item.taskId);
+  const run = task?.workers.find((w) => w.id === item.workerId);
+  if (!task || !run) return false;
+  if (run.pendingStart) return true;
+  if (task.state === 'done' || run.state !== 'paused') return false;
+  if (item.workerAppSessionId !== undefined && run.appSessionId !== item.workerAppSessionId)
+    return false;
+  return !task.workers
+    .slice(task.workers.indexOf(run) + 1)
+    .some((w) => !w.pendingStart && w.state !== 'done' && w.state !== 'stopped');
+}
+
 function taskState(task: ProjectTask, blocked: boolean): ProjectTaskState {
   if (task.state === 'done') return 'done';
   if (blocked) return 'waiting on you';
@@ -2234,6 +2166,7 @@ function taskState(task: ProjectTask, blocked: boolean): ProjectTaskState {
 function reconcileWaiting(record: ProjectRecord, now: number): ProjectRecord {
   const waiting = record.waiting
     .filter((item) => item.kind !== 'gate' || ownsGate(record, item))
+    .filter((item) => item.kind !== 'failure' || failureStands(record, item))
     .sort((a, b) => waitingOrder[a.kind] - waitingOrder[b.kind] || a.createdAt - b.createdAt);
   const updated = mapWorkers(record.tasks, (worker) => {
     if (worker.commandGrants) {
@@ -2280,6 +2213,18 @@ function withoutHeldLead(record: Readonly<ProjectRecord>): ProjectRecord {
   return released;
 }
 
+// A failed lead the user moves on from, as a restart would: its hold, its
+// failure item (the one without a task) and a reset it waits for go.
+function withoutLeadFailure(record: ProjectRecord): ProjectRecord {
+  const held = record.heldLead;
+  if (held === undefined || held !== record.lead.appSessionId) return record;
+  return {
+    ...withoutHeldLead(record),
+    waiting: record.waiting.filter((item) => item.kind !== 'failure' || item.taskId !== undefined),
+    wakes: record.wakes.filter((wake) => wake.kind !== 'time' || wake.resumes !== held),
+  };
+}
+
 // A replaced lead that had a chat stays on the record, so the Project's conversation keeps its words.
 function withLead(record: ProjectRecord, lead: ProjectLead): ProjectRecord {
   const { appSessionId } = record.lead;
@@ -2300,10 +2245,6 @@ export function unsettledStartText(taskId: string, workerId: string, title?: str
 
 function startItemId(task: ProjectWorker): string {
   return `start-${task.assignmentId ?? task.id}`;
-}
-
-function withoutCapItem(record: Readonly<ProjectRecord>): ProjectRecord['waiting'] {
-  return record.waiting.filter((item) => item.kind !== 'wake-cap');
 }
 
 function holdsSlot(task: ProjectWorker): boolean {
@@ -2473,7 +2414,6 @@ function view(record: ProjectRecord, folder: string): ProjectView {
             modelId,
             appSessionId,
             pullRequestUrl,
-            sharedWorktreeFrom,
             lastReport,
             reportedAt,
             changedFiles,
@@ -2488,11 +2428,10 @@ function view(record: ProjectRecord, folder: string): ProjectView {
             ...(modelId && { modelId }),
             ...(appSessionId && { appSessionId }),
             ...(pullRequestUrl && { pullRequestUrl }),
-            ...(sharedWorktreeFrom && { sharedWorktreeFrom }),
             ...(lastReport && { lastReport }),
             ...(reportedAt !== undefined && { reportedAt }),
             ...(changedFiles !== undefined && { changedFiles }),
-            ...(worktree && baseCommit && !sharedWorktreeFrom && { baseCommit }),
+            ...(worktree && baseCommit && { baseCommit }),
           }),
         ),
       };

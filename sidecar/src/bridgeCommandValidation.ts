@@ -5,6 +5,8 @@ import { assertValidResponseFormat } from './appPrompt.js';
 import { assertValidMentions } from './providers/catalog.js';
 import { isSafeNativeSessionId, MAX_NATIVE_SESSION_LIST_LIMIT } from './nativeSessionImport.js';
 import { providerKind } from './providers/providerKind.js';
+import { chatsCommandSchema } from './sidebar/chatOrganization.js';
+import { needsYouSettleSchema } from './sidebar/needsYou.js';
 
 export async function assertValidBridgeCommand(command: unknown): Promise<void> {
   if (typeof command !== 'object' || command === null) throw new Error('Invalid bridge command.');
@@ -33,6 +35,9 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
         .strict()
         .parse(command);
   }
+  if ('type' in command && (command.type === 'chats.organize' || command.type === 'chats.import'))
+    chatsCommandSchema.parse(command);
+  if ('type' in command && command.type === 'needsYou.settle') needsYouSettleSchema.parse(command);
   assertValidSteerId(command);
   assertValidInteractionResponse(command);
   assertValidChatPreferences(command);

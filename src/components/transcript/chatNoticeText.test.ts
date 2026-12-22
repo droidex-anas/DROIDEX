@@ -70,10 +70,8 @@ test('a message from another chat renders as a notice naming that chat, not a us
 });
 
 test("a Project wake renders one notice per wake, the user's words as theirs, without the lead-only guidance", () => {
-  // Written exactly as the sidecar's Project wakePrompt writes it.
   const wake = [
     'From DROIDEX, not the user: your Project woke you.',
-    'This is wake 2 of 10 on the current goal.',
     'LEAD.md shows the state of the Project. Act on what changed.',
     '',
     'A worker reported (wake 3f2a9c4e-1b7d-4e55-9a60-0c8d7e6f5a41):\nT1 done: the draft is in tasks/T1.\nWhy the timer fired (wake source):\nit was set at noon.',

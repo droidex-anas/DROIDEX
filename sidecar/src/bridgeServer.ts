@@ -77,6 +77,8 @@ export function startBridgeServer(options: {
   getSnapshot?: () => Promise<BridgeRuntimeSnapshot> | BridgeRuntimeSnapshot;
   // Electron reads it from /health to warn before a quit stops working agents.
   workingSessionCount?: () => number;
+  // Electron keeps a windowless sidecar running for these too.
+  reportWakesDue?: () => number;
   getProfileUsage?: () => unknown;
   library?: LibraryService;
   onChildHistoryWatch?: (
@@ -123,6 +125,7 @@ export function startBridgeServer(options: {
           return { generation: queue.generation, lastSeq: queue.lastSeq };
         },
         workingSessionCount: () => options.workingSessionCount?.() ?? 0,
+        reportWakesDue: () => options.reportWakesDue?.() ?? 0,
       })
     )
       return;
@@ -354,9 +357,6 @@ export function startBridgeServer(options: {
   }
 
   async function handleMessage(ws: WebSocket, raw: RawData, pageId: string | null): Promise<void> {
-    const reportFailure = (error: unknown) => {
-      sendDirectWire(ws, { type: 'error', ...commandFailure(error) });
-    };
     let parsed: unknown;
     try {
       parsed = JSON.parse(messageText(raw));
@@ -364,6 +364,22 @@ export function startBridgeServer(options: {
       sendDirectWire(ws, { type: 'error', message: 'Invalid JSON command' });
       return;
     }
+    // Echoed, so a waiter rejects only for its own command and not for
+    // another one failing from the same window.
+    const requestId =
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      'requestId' in parsed &&
+      typeof parsed.requestId === 'string'
+        ? parsed.requestId
+        : undefined;
+    const reportFailure = (error: unknown) => {
+      sendDirectWire(ws, {
+        type: 'error',
+        ...commandFailure(error),
+        ...(requestId !== undefined ? { requestId } : {}),
+      });
+    };
     try {
       await assertValidBridgeCommand(parsed);
       const command = parsed as ClientCommand;

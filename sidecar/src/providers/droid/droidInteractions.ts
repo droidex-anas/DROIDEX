@@ -1,6 +1,5 @@
 import {
   ToolConfirmationOutcome,
-  ToolConfirmationType,
   type ClientAskUserHandler,
   type AskUserRequestParams,
   type ClientPermissionHandler,
@@ -13,12 +12,7 @@ import {
   mcpPermissionTargets,
 } from '../../automations/permissionPolicy.js';
 import { classifyPermission, confirmationType, permissionSignature } from './droidPermissions.js';
-import type {
-  Autonomy,
-  PermissionOutcome,
-  SessionQuestion,
-  SessionSummary,
-} from '@droidex/protocol';
+import type { Autonomy, PermissionOutcome, SessionQuestion } from '@droidex/protocol';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import { objectValue } from '../../values.js';
 
@@ -61,9 +55,7 @@ export function droidInteractionHandlers(
         !interactions.requiresApprovalReview?.('edit', params)
       )
         return ToolConfirmationOutcome.ProceedOnce;
-      return permissionResult(
-        DROID_OUTCOMES[await requestApproval(ref.id, params, interactions, toolUses)],
-      );
+      return permissionResult(DROID_OUTCOMES[await requestApproval(ref.id, params, interactions)]);
     },
     askUserHandler: async (params) => {
       const result = await interactions.requestQuestion(askedQuestions(params));
@@ -89,7 +81,6 @@ async function requestApproval(
   appSessionId: string,
   params: RequestPermissionRequestParams,
   interactions: ProviderInteractions,
-  toolUses: Record<string, unknown>[],
 ): Promise<PermissionOutcome> {
   const signature = permissionSignature(params);
   return await interactions.requestApproval({
@@ -100,8 +91,6 @@ async function requestApproval(
       interactions.sessionFolder?.(),
     ),
     confirmationType: confirmationType(params),
-    canApproveFor: (actor) =>
-      toolUses.length > 0 && toolUses.every((toolUse) => canActorApproveToolUse(actor, toolUse)),
     ...(signature ? { signature } : {}),
     mcpTools: mcpPermissionTargets(params),
   });
@@ -110,18 +99,6 @@ async function requestApproval(
 function isEditToolUse(toolUse: Record<string, unknown>): boolean {
   const type = confirmationDetails(toolUse).type;
   return type === 'edit' || type === 'create' || type === 'apply_patch';
-}
-
-function canActorApproveToolUse(actor: SessionSummary, toolUse: Record<string, unknown>): boolean {
-  const details = confirmationDetails(toolUse);
-  if (isEditToolUse(toolUse))
-    return actor.autonomy === 'high' || (actor.provider === 'droid' && actor.autonomy !== 'off');
-  if (details.type !== ToolConfirmationType.Execute) return false;
-  return (
-    (actor.provider === 'droid' && actor.autonomy === 'medium' && details.impactLevel === 'low') ||
-    (actor.autonomy === 'high' &&
-      (details.impactLevel === 'low' || details.impactLevel === 'medium'))
-  );
 }
 
 function confirmationDetails(toolUse: Record<string, unknown>): Record<string, unknown> {

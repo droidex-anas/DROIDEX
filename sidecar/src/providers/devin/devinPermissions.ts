@@ -131,7 +131,6 @@ export async function devinPermission(
         ))
       : undefined;
   return resolveAcpPermissionApproval({
-    provider: 'devin',
     appSessionId,
     toolCall,
     options,

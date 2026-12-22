@@ -1,4 +1,13 @@
-import { Fragment, useCallback, useMemo, useState, type RefObject } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
 import { Project } from '@droidex/icons';
 import type {
   ArtifactRecord,
@@ -7,7 +16,12 @@ import type {
   SessionSummary,
   TranscriptEvent,
 } from '@droidex/protocol';
-import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';
+import {
+  shallowEqual,
+  useStoreDispatch,
+  useStoreSelector,
+  type AppState,
+} from '../../hooks/useStore';
 import { sessionIsLive } from '../../lib/sessions';
 import { CompactComposer } from '../../components/composer/CompactComposer';
 import { ModelIcon, shortModelName } from '../../components/ModelIcon';
@@ -32,9 +46,9 @@ const COLUMN = 'mx-auto w-full max-w-4xl px-10';
 const NOTE = 'mx-auto mb-4 min-w-0 max-w-transcript';
 
 /* The Project's main pane: one conversation across every lead the Project has
-   had, everything that waits on the user, answered in place, and the
-   composer. The user writes in the lead's chat as in any other; before the
-   lead has a chat, a message wakes it. */
+   had, each new lead's chat below a divider, everything that waits on the
+   user, answered in place, and the composer. The user writes in the lead's
+   chat as in any other; before the lead has a chat, a message wakes it. */
 export function LeadChat({
   project,
   artifacts,
@@ -56,10 +70,21 @@ export function LeadChat({
     return leadId ? sessions[leadId] : undefined;
   });
   const archived = project.archivedAt !== undefined;
+  // Words typed before the lead's chat opens move into its composer once it has.
+  const [wakeDraft, setWakeDraft] = useState('');
+  const dispatch = useStoreDispatch();
+  const leadChat = lead?.appSessionId;
+  useEffect(() => {
+    if (!leadChat || !wakeDraft) return;
+    dispatch({ type: 'SEED_COMPOSER', appSessionId: leadChat, text: wakeDraft, focus: true });
+    setWakeDraft('');
+  }, [leadChat, wakeDraft, dispatch]);
   const leads = useMemo(
     () => [...(project.earlierLeads ?? []), project.lead],
     [project.earlierLeads, project.lead],
   );
+  // The lead chats there were when the Project was shown; any later one opened in view.
+  const [shownLeads] = useState(() => new Set(leads.map((entry) => entry.appSessionId)));
   const parts = useMemo(
     () =>
       leads.flatMap((entry, index): FeedPart[] =>
@@ -68,20 +93,17 @@ export function LeadChat({
               {
                 appSessionId: entry.appSessionId,
                 takesOver: index > 0,
+                opened: !shownLeads.has(entry.appSessionId),
                 divider: index > 0 && <LeadSwitch lead={entry} previous={leads[index - 1]} />,
               },
             ]
           : [],
       ),
-    [leads],
+    [leads, shownLeads],
   );
   const previous = project.earlierLeads?.at(-1);
-  const leadIds = parts.map((part) => part.appSessionId).join(' ');
   // Only what the feed shows, so an earlier lead's hidden update claims no output.
-  const transcripts = useStoreSelector(
-    (state) => shownTranscripts(state, leadIds.split(' ')),
-    shallowEqual,
-  );
+  const transcripts = useStoreSelector((state) => shownTranscripts(state, parts), shallowEqual);
   const live = lead !== undefined && sessionIsLive(lead);
   const outputs = useMemo(
     () => ({
@@ -183,8 +205,8 @@ export function LeadChat({
                 leaves={conversation.answersShown}
                 tail={
                   <>
-                    {!leadId && previous && !archived && (
-                      <LeadSwitch lead={project.lead} previous={previous} pending />
+                    {newLeadSilent(project, shownLeads, transcripts) && (
+                      <LeadSwitch lead={project.lead} previous={previous} />
                     )}
                     {prompts}
                   </>
@@ -229,29 +251,33 @@ export function LeadChat({
         </div>
       ) : (
         <div className={`${COLUMN} shrink-0 pb-5`}>
-          <WakeComposer project={project} />
+          <WakeComposer project={project} text={wakeDraft} onText={setWakeDraft} />
         </div>
       )}
     </section>
   );
 }
 
+// A lead that took over and has not spoken yet, before its chat or in one
+// that opened in view: its divider waits below the conversation.
+function newLeadSilent(
+  project: ProjectView,
+  shownLeads: ReadonlySet<string | undefined>,
+  transcripts: Record<string, readonly TranscriptEvent[] | undefined>,
+): boolean {
+  const chat = project.lead.appSessionId;
+  const silent =
+    chat === undefined ||
+    (!shownLeads.has(chat) && !transcripts[chat]?.some((event) => event.kind === 'text'));
+  return Boolean(project.earlierLeads?.length) && project.archivedAt === undefined && silent;
+}
+
 /* Where the conversation moves on to another lead's chat, like the day
    divider: centred, quiet, with the new harness's mark. */
-function LeadSwitch({
-  lead,
-  previous,
-  pending = false,
-}: {
-  lead: ProjectLead;
-  previous: ProjectLead | undefined;
-  /** The new lead takes over on its next turn. */
-  pending?: boolean;
-}) {
+function LeadSwitch({ lead, previous }: { lead: ProjectLead; previous: ProjectLead | undefined }) {
   const label = useLeadLabel(lead);
   const same = previous?.provider === lead.provider && previous.modelId === lead.modelId;
-  let text = same ? `Restarted ${label}` : `Switched to ${label}`;
-  if (pending) text = `${label} takes over on its next turn`;
+  const text = same ? `Restarted ${label}` : `Switched to ${label}`;
   return (
     <div
       role="separator"
@@ -271,8 +297,8 @@ function useLeadLabel(lead: ProjectLead): string {
   return model ? `${harness} · ${shortModelName(model.displayName)}` : harness;
 }
 
-/* The composer's harness and model chip, for the lead: picking another makes
-   it the Project's lead, which takes over from a new chat. */
+/* The composer's harness and model chip, for the lead: another model carries
+   on in this chat, and another harness takes over below it at once. */
 function LeadModelChip({ project }: { project: ProjectView }) {
   const [choice, setChoice] = useState<ProjectLeadChoice | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -296,10 +322,12 @@ function LeadModelChip({ project }: { project: ProjectView }) {
       placement="top-end"
       note={
         <>
-          <Menu.Note>
-            Picking another harness or model starts the lead in a new chat on its next turn. This
-            chat stays.
-          </Menu.Note>
+          {project.lead.appSessionId && (
+            <Menu.Note>
+              Another model carries on in this chat. Another harness takes over below it at once,
+              from the Project&apos;s notes and plan.
+            </Menu.Note>
+          )}
           {error && <Menu.Note role="alert">{error}</Menu.Note>}
         </>
       }
@@ -308,8 +336,15 @@ function LeadModelChip({ project }: { project: ProjectView }) {
 }
 
 /* Before the lead has a chat, the user's message goes to its inbox and wakes it. */
-function WakeComposer({ project }: { project: ProjectView }) {
-  const [text, setText] = useState('');
+function WakeComposer({
+  project,
+  text,
+  onText: setText,
+}: {
+  project: ProjectView;
+  text: string;
+  onText: Dispatch<SetStateAction<string>>;
+}) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

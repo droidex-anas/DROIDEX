@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
+import { organizeChat } from '../lib/commands';
 import { Archive, ArchiveRestore, Trash } from '@droidex/icons';
-import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
+import { shallowEqual, useStoreSelector } from '../hooks/useStore';
 import { archivedChats, chatDisplayTitle } from '../lib/chatMetadata';
 import { formatRelativeTime } from '../lib/time';
 import { workspaceName } from '../lib/workspaces';
@@ -14,7 +15,6 @@ import { Card } from './ui/Card';
 // permanently. Both are app-level metadata only — the underlying conversation
 // data is never touched.
 export function ArchivedChatsSettings() {
-  const dispatch = useStoreDispatch();
   const { sessionOrder, sessions, chatMetadata } = useStoreSelector(
     (state) => ({
       sessionOrder: state.sessionOrder,
@@ -104,7 +104,7 @@ export function ArchivedChatsSettings() {
                       size="sm"
                       onClick={() => {
                         focusNeighborOfRemoved(index, session.appSessionId, 'delete');
-                        dispatch({ type: 'DELETE_CHAT', appSessionId: session.appSessionId });
+                        organizeChat(session.appSessionId, { kind: 'delete' });
                         setConfirmingDelete(null);
                       }}
                     >
@@ -143,7 +143,7 @@ export function ArchivedChatsSettings() {
                       autoFocus={rowFocus?.control === 'restore'}
                       onClick={() => {
                         focusNeighborOfRemoved(index, session.appSessionId, 'restore');
-                        dispatch({ type: 'RESTORE_CHAT', appSessionId: session.appSessionId });
+                        organizeChat(session.appSessionId, { kind: 'restore' });
                         setConfirmingDelete(null);
                       }}
                     />

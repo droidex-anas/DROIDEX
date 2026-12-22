@@ -96,8 +96,9 @@ export function useWaitingAnswers(project: ProjectView, reduceMotion: boolean): 
       sending.current.add(entry.key);
       try {
         await answerProject(project.id, entry.key, sent);
-        // A failure stays until the lead settles it; the user's answer has reached the lead.
-        update(entry.key, { busy: false, sent: entry.item.kind === 'failure' });
+        // A failure without options stays open until the lead settles it.
+        const { kind, options } = entry.item;
+        update(entry.key, { busy: false, sent: kind === 'failure' && options.length === 0 });
         return true;
       } catch (failure) {
         update(entry.key, {

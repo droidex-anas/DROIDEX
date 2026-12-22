@@ -920,3 +920,25 @@ test('consecutive connection retries fold into one row that keeps the latest sta
     ],
   );
 });
+
+test('a settled turn keeps a report note out of the fold and folds short narration', () => {
+  const report = `Wake limit: I was wrong earlier.\n\n${'It is a separate limit. '.repeat(12)}`;
+  const grouped = groupTurns(
+    buildFeed([
+      userMsg('q'),
+      asst('Running the tests.'),
+      grep(),
+      asst(report),
+      grep(),
+      asst('Done.'),
+    ]),
+    false,
+  );
+  assert.deepEqual(topLevelAnswers(grouped), [report, 'Done.']);
+  const kept = grouped.find((it) => it.type === 'message' && it.event.text === report);
+  assert.ok(kept?.type === 'message' && kept.clamped, 'the report shows as a preview');
+  assert.ok(
+    workedChildren(grouped).some((it) => it.type === 'message'),
+    'narration folds',
+  );
+});

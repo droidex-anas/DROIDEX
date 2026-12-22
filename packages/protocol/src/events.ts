@@ -37,7 +37,7 @@ import type {
   TranscriptTurnRange,
 } from './transcript.js';
 import type { BrowserState } from './browser.js';
-import type { SidebarRequest } from './sidebar.js';
+import type { ChatOrganizationMap, NeedsYouItem } from './sidebar.js';
 
 export type ChildUpdatedEvent =
   | {
@@ -234,7 +234,7 @@ export type ServerEvent =
       requestId: string;
       answeredByUser?: true;
     }
-  // A question another chat answered, so the window stops asking it.
+  // A question answered outside its chat, so the window stops asking it.
   | { type: 'question.answered'; appSessionId: string; requestId: string }
   | {
       type: 'context.updated';
@@ -341,7 +341,10 @@ export type ServerEvent =
   | { type: 'history.persistenceRecovered' }
   | { type: 'history.list'; sessions: SessionHistoryEntry[] }
   | { type: 'browser.updated'; state: BrowserState }
-  | { type: 'sidebar.request'; request: SidebarRequest }
+  /** Every chat's organization; `imported` once a window's older saved copy was taken in. */
+  | { type: 'chats.organization'; chats: ChatOrganizationMap; imported: boolean }
+  /** Every Needs You item, sent on each change and to a window that connects. */
+  | { type: 'needsYou.items'; items: NeedsYouItem[] }
   | {
       type: 'browser.closed';
       appSessionId: string;
@@ -350,7 +353,7 @@ export type ServerEvent =
     }
   | { type: 'browser.error'; appSessionId?: string; message: string };
 
-export const BRIDGE_PROTOCOL_VERSION = 14 as const;
+export const BRIDGE_PROTOCOL_VERSION = 15 as const;
 
 export interface SequencedServerEvent {
   seq: number;

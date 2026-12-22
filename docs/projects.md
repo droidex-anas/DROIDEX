@@ -21,7 +21,7 @@ the agents read and write:
 | File                                       | Written by            | Holds                                                                   |
 | ------------------------------------------ | --------------------- | ----------------------------------------------------------------------- |
 | `TEAM.md`                                  | the user and the lead | Rules, decisions and routing that carry across tasks                    |
-| `PLAN.md`                                  | the lead              | The goal and two to six tasks                                           |
+| `PLAN.md`                                  | the lead              | The goal and its tasks                                                  |
 | `LEAD.md`                                  | DROIDEX only          | The lead's view of the record, rewritten whenever what it shows changes |
 | `tasks/T<n>/BRIEF.md`                      | the lead              | The latest worker brief for the task                                    |
 | `tasks/T<n>/HANDOFF.md`                    | the worker            | The latest worker handoff for the task                                  |
@@ -55,7 +55,9 @@ over the following lines; a continuation line that could be read as a key is
 indented by two spaces. A list field is `- ` lines, or the word `none` when it
 is empty. Unknown keys and text outside a field are refused.
 
-`PLAN.md` has a `goal:` line and two to six task sections. Each task names its
+`PLAN.md` has a `goal:` line and one or more task sections, with no upper
+limit. Done tasks stay in the plan, and the lead adds tasks whenever the user
+brings more work, so a Project can run for days. Each task names its
 owner role, its harness, an order (tasks with the same order may run at once),
 a check for when it is done and its assumptions. A task may review another,
 on a different harness:
@@ -102,27 +104,52 @@ has a `question`. It may also carry `check`, `summary`, `changed`, `decisions`,
 
 `LEAD.md` opens with `# LEAD: <name>` and shows the status, the goal, each
 planned task with its harness, state and handoff path, what waits on the user
-and the next wake. It reminds the lead to use titles when writing for the user.
+and the next wake. A question the lead asked shows its `waiting_id`. It reminds
+the lead to use titles when writing for the user.
 
 ## Running and resolving tasks
 
-The lead uses `start_agent` to give each run a worker ID and a fresh Git
-worktree and branch. Pass `title` to give the worker a display name of two to
+The lead uses `start_agent` to give each new worker its own ID, Git worktree
+and branch. Pass `title` to give the worker a display name of two to
 four words on one line, up to 80 characters. With no title, a new worker takes
-its task's `PLAN.md` title and a paused worker keeps its current title on restart.
+its task's `PLAN.md` title and a restarted worker keeps its current title on restart.
 Use plain words that make sense on a button for both plan and worker titles.
 For example, use “Add auth tests” in place of “T2 tests” or “tester”.
-To run in another worker's checkout on the same task,
-pass `share_worktree_with`, for example `W1`. Workers sharing a checkout still
-have independent port blocks while running. Use `list_agents` to find a
-task's workers. Pass `worker` to tools such as `message_agent`, `read_handoff`
-or `set_wake` when more than one worker or branch matches.
+For a review, pass `review_of` with the builder's worker ID on the same task,
+such as `W1`, and choose a different harness. The reviewer gets a fresh worktree
+and branch at the builder's branch head. Builders commit their changes before
+reporting done. Reviewers work read-only and report their findings without
+committing or pushing. For fixes, pass `worker` with the builder's ID to restart
+the paused or done builder in its existing worktree.
+
+Use `list_agents` to find a task's workers. Pass `worker` to tools such as
+`message_agent`, `read_handoff` or `set_wake` when more than one worker or
+branch matches.
 
 In chat replies, `notify_user` updates, `ask_user` questions and options,
 `request_gate` explanations, worker reports, `resolve_task` summaries, and
 Library titles and notes, name each task by its title and each worker by its
 own title or its task's title. Keep task and worker IDs and role names in
 tool arguments and file paths. Copy exact commands and paths when required.
+
+The lead makes the engineering calls itself: it fixes the bugs a review
+confirms, decides when to re-review, picks workers and opens the pull request
+the goal implies. A review loop ends when a review confirms no bug worth
+fixing; when rounds keep finding new ones, the lead changes the approach and
+says so. `ask_user` is for what the goal leaves open and only the user can
+settle: scope, taste, or cost beyond the plan.
+
+Workers run at medium autonomy, except on Claude Code: its medium is auto mode,
+whose model checker refuses every shell command while it is rate-limited, so a
+Claude Code worker runs at full access. Actions that need review still become
+Project gates. When a worker's harness asks permission for a step no gate holds,
+DROIDEX allows it once and wakes no one; the gate check is the review. Sandbox
+access and a Codex writable root outlast the step, so they wait for the user,
+and a step asked for after Stop is cancelled. The lead answers worker
+questions, never permissions. A worker's composer shows its autonomy
+read-only, its plan card offers no autonomy choice, and the sidecar refuses to
+change it: at full access Codex and Droid stop asking, so gated steps would no
+longer reach the user.
 
 At most three workers run at once across the Project. Further workers queue
 in the order requested. Task order applies until a worker has started the task. Use
@@ -141,8 +168,7 @@ Each sent report also samples the worker's checkout for the panel's file count
 (`changedFiles`). It counts paths that differ from the worktree's creation
 commit, including committed, uncommitted and untracked changes. Ignored
 untracked files are excluded. A worker started before the creation commit was
-recorded has no count. Workers sharing a worktree
-each report that checkout's count when they send a report. Zero is published
+recorded has no count. Zero is published
 when no paths differ from the base. If the checkout is missing or Git fails or
 times out, the new report clears the count. Silent handoff updates leave it
 alone. The count stays with the latest report through pause, queue, restart and
@@ -179,14 +205,8 @@ what `ProjectService` has saved, so a restart picks up where it stopped.
 - A Project with nothing to wait for has no timer, no poll and makes no model
   call.
 
-The lead is woken ten times per goal (`goalWakes` in the record, which survives
-a restart). From then on the lead is not woken again, and the Project shows one
-"Waiting on you" item with Continue and Stop. Held reports and time wakes stay
-held. A message from the user still goes out, and counts. Continue grants ten
-more wakes and sends what was held; Stop drops held reports and every stored
-wake, and keeps the user's messages. A wake is delivered at least once: if
-DROIDEX stops after the lead took a wake and before that was recorded, the wake
-is delivered again.
+A wake is delivered at least once. If DROIDEX stops after the lead took a wake
+and before that was recorded, the wake is delivered again.
 
 ## Bridge commands
 
@@ -197,10 +217,16 @@ with `project.result`; `project.files.list` with `project.files.result`;
 `project.plan.read` with `project.plan.result`, PLAN.md parsed or null before
 the first plan; and `project.file.read` and `project.file.write` with
 `project.file.result`. `project.message` queues the user's message for the
-lead's next wake. `project.answer` answers a "Waiting on you" item: Continue or
-Stop at the wake cap; Approve or Deny at a gate, which goes straight to the
-worker that asked; for a question or a failure, the answer goes to the lead in
-the user's words, and a question leaves the list. A gate that holds a worker's
+lead's next wake. `project.answer` answers a "Waiting on you" item. Approve or
+Deny goes straight to the worker that asked for approval. DROIDEX carries out
+the selected choice on a failure. Any other answer goes to the lead in the
+user's words and closes the item, except a failure without choices, which
+stays until the lead settles it. Words on the
+lead's own failure let that lead carry on in its chat. A worker's failure also
+leaves once its stopped run no longer holds the task: that worker ran again, a
+later worker took the task on, or the task is done. A question from `ask_user`
+that the user answers in chat leaves when the lead calls `close_question` with
+its `waiting_id`. A gate that holds a worker's
 own permission prompt carries that prompt's `requestId`, so the app shows the
 prompt once, as the gate. An explicit gate from `request_gate` carries its
 optional `command` separately for the approval card and keeps the same command
@@ -211,8 +237,11 @@ first reply rather than running twice, and a reused id with other arguments is
 refused. Each change to a record publishes a new `projects.snapshot`.
 
 Creating a Project needs a name, a goal and an absolute path to a folder that
-exists. Changing the lead's harness or model starts the lead in a new chat on
-its next wake; the earlier chat is kept. Deleting one removes its record and folder; chats are never deleted.
+exists. Another model on the lead's harness carries on in the lead's chat.
+Another harness takes over at once in a new chat, woken from LEAD.md, TEAM.md
+and PLAN.md. The conversation shows the earlier chat above a divider that names
+the new lead, and words typed while that chat opens move into its composer.
+Deleting one removes its record and folder; chats are never deleted.
 
 ## The Projects beta
 

@@ -3,24 +3,15 @@ import test from 'node:test';
 import { withLocalStorageMap } from '../test/localStorage';
 import {
   archivedChats,
-  archiveChat,
   chatDisplayTitle,
-  deleteChat,
   draftChatTitle,
   forkNumbers,
-  isChatHidden,
-  isChatPinned,
   loadChatMetadata,
   linkChatsPullRequest,
   MAX_CHAT_PULL_REQUESTS,
-  MAX_CHAT_TITLE_LENGTH,
-  pinChat,
   pinnedChats,
   pullRequestMatchesQuery,
-  renameChat,
-  restoreChat,
   saveChatMetadata,
-  unpinChat,
   type ChatMetadataMap,
 } from './chatMetadata';
 import { sessionSummary } from '../test/sessionSummary';
@@ -54,28 +45,6 @@ const makeSession = (appSessionId: string, updatedAt = 1_000, title = appSession
     createdAt: updatedAt,
     updatedAt,
   });
-
-test('renameChat sets, changes, clears, trims, and caps the display title, preserving other flags', () => {
-  const renamed = renameChat({}, 's1', 'My chat');
-  assert.deepEqual(renamed, { s1: { displayTitle: 'My chat' } });
-
-  const changed = renameChat(renamed ?? {}, 's1', 'Better name');
-  assert.deepEqual(changed, { s1: { displayTitle: 'Better name' } });
-
-  // Re-renaming to the same title is a no-op; clearing when unset is too.
-  assert.equal(renameChat(changed ?? {}, 's1', 'Better name'), null);
-  assert.equal(renameChat({}, 's1', '   '), null);
-
-  // A blank title clears the override (back to the generated title).
-  assert.deepEqual(renameChat(changed ?? {}, 's1', '  '), {});
-
-  const pinned = pinChat({}, 's1', 100) ?? {};
-  assert.deepEqual(renameChat(pinned, 's1', '  padded  '), {
-    s1: { pinnedAt: 100, displayTitle: 'padded' },
-  });
-  const long = renameChat({}, 's1', 'x'.repeat(MAX_CHAT_TITLE_LENGTH + 50));
-  assert.equal(long?.s1.displayTitle?.length, MAX_CHAT_TITLE_LENGTH);
-});
 
 test('chatDisplayTitle prefers the override and humanizes commands and markdown for display only', () => {
   const session = makeSession('s1', 1_000, 'Generated title');
@@ -152,51 +121,6 @@ test('forkNumbers numbers the forks of each source chat in the order they were m
   assert.deepEqual(Object.fromEntries(numbers), { first: 1, latest: 3, other: 1 });
 });
 
-test('pinChat stamps pinnedAt and unpinChat removes the empty entry', () => {
-  const pinned = pinChat({}, 's1', 100);
-  assert.deepEqual(pinned, { s1: { pinnedAt: 100 } });
-
-  // Re-pinning and unpinning an unpinned chat are no-ops (null).
-  assert.equal(pinChat(pinned ?? {}, 's1', 200), null);
-  assert.equal(unpinChat({}, 's1'), null);
-
-  // Unpinning the only flag prunes the key entirely.
-  assert.deepEqual(unpinChat(pinned ?? {}, 's1'), {});
-});
-
-test('archiveChat hides the chat, unpins it, and keeps the rename; restoreChat undoes it', () => {
-  let map = pinChat({}, 's1', 100) ?? {};
-  map = renameChat(map, 's1', 'Keep this name') ?? map;
-  const archived = archiveChat(map, 's1', 500);
-  assert.deepEqual(archived, { s1: { displayTitle: 'Keep this name', archivedAt: 500 } });
-
-  const meta = (archived ?? {}).s1;
-  assert.equal(isChatHidden(meta), true);
-  assert.equal(isChatPinned(meta), false);
-
-  // Archiving twice is a no-op; the original timestamp stands.
-  assert.equal(archiveChat(archived ?? {}, 's1', 900), null);
-
-  const restored = restoreChat(archiveChat({}, 's1', 500) ?? {}, 's1');
-  assert.deepEqual(restored, {});
-  assert.equal(restoreChat(restored ?? {}, 's1'), null);
-});
-
-test('deleteChat tombstones, stays archived, and clears a conflicting pin', () => {
-  const archived = archiveChat({}, 's1', 500) ?? {};
-  const deleted = deleteChat(archived, 's1', 900);
-  assert.deepEqual(deleted, { s1: { archivedAt: 500, deletedAt: 900 } });
-  assert.equal(isChatHidden((deleted ?? {}).s1), true);
-  assert.equal(deleteChat(deleted ?? {}, 's1', 1000), null);
-
-  // A deleted chat cannot be pinned.
-  assert.equal(pinChat(deleteChat({}, 's1', 100) ?? {}, 's1', 200), null);
-
-  // Deleting a pinned chat drops the pin.
-  const pinned = pinChat({}, 's2', 100) ?? {};
-  assert.deepEqual(deleteChat(pinned, 's2', 300), { s2: { deletedAt: 300 } });
-});
-
 test('pinned and archived lists skip hidden chats; archived lists newest first', () => {
   const sessions = [makeSession('a'), makeSession('b'), makeSession('c'), makeSession('d')];
   const pinnedMetadata: ChatMetadataMap = {
@@ -224,9 +148,7 @@ test('pinned and archived lists skip hidden chats; archived lists newest first',
 
 test('chat metadata round-trips through localStorage and loads sanitize corrupt payloads', () => {
   withLocalStorageMap({}, () => {
-    let map = renameChat({}, 's1', 'Renamed everywhere') ?? {};
-    map = archiveChat(map, 's1', 200) ?? {};
-    saveChatMetadata(map);
+    saveChatMetadata({ s1: { displayTitle: 'Renamed everywhere', archivedAt: 200 } });
     assert.deepEqual(loadChatMetadata(), {
       s1: { displayTitle: 'Renamed everywhere', archivedAt: 200 },
     });
@@ -251,111 +173,6 @@ test('chat metadata round-trips through localStorage and loads sanitize corrupt 
   assert.deepEqual(loadStored('[1,2]'), {});
 });
 
-test('loadChatMetadata caps preferences without evicting hidden-chat tombstones', () => {
-  const pins: Record<string, { pinnedAt: number }> = {};
-  for (let i = 0; i < 1001; i += 1) pins[`s${String(i)}`] = { pinnedAt: i };
-  const loaded = loadStored(pins);
-  assert.equal(Object.keys(loaded).length, 1000);
-  // Storage order is recency (writes reinsert the touched id last), so the
-  // load cap drops the oldest entries — the same rule the write cap enforces.
-  assert.equal(loaded.s0, undefined);
-  assert.equal(loaded.s1.pinnedAt, 1);
-  assert.equal(loaded.s1000.pinnedAt, 1000);
-
-  // Same eviction rule as the write path: a restart must not resurrect hidden
-  // chats from an oversized-at-rest payload either.
-  const withTombstones: Record<string, Record<string, number>> = {
-    // Inserted first, so these are the OLDEST entries — and tombstones.
-    'old-archive': { archivedAt: 1 },
-    'old-delete': { deletedAt: 2 },
-  };
-  for (let i = 0; i < 1000; i += 1) withTombstones[`s${String(i)}`] = { pinnedAt: i };
-  const kept = loadStored(withTombstones);
-  assert.equal(Object.keys(kept).length, 1002);
-  assert.equal(kept.s0?.pinnedAt, 0);
-  assert.equal(kept.s1?.pinnedAt, 1);
-  assert.equal(kept['old-archive']?.archivedAt, 1);
-  assert.equal(kept['old-delete']?.deletedAt, 2);
-
-  const tombstones = Object.fromEntries(
-    Array.from({ length: 1001 }, (_, index) => [`hidden-${index}`, { deletedAt: index }]),
-  );
-  assert.deepEqual(loadStored(tombstones), tombstones);
-});
-
-test('loading and writing at capacity preserve old Design identity outside the preference budget', () => {
-  const stored: ChatMetadataMap = { design: { design: true } };
-  for (let index = 0; index < 1000; index += 1) stored[`chat-${index}`] = { pinnedAt: index };
-  const loaded = loadStored(stored);
-  assert.equal(loaded.design?.design, true);
-  assert.equal(Object.keys(loaded).length, 1001);
-
-  const written = pinChat(stored, 'new-chat', 1001);
-  assert.ok(written);
-  assert.equal(written.design?.design, true);
-  assert.equal(written['chat-0'], undefined);
-  assert.equal(written['new-chat']?.pinnedAt, 1001);
-  assert.equal(Object.keys(written).length, 1001);
-  assert.deepEqual(loadStored(written), written);
-});
-
-test('runtime updates cap preferences without evicting hidden-chat tombstones', () => {
-  // The load-time cap alone left a gap: metadata created after startup grew
-  // the map (and the stored payload) past the bound until the next restart.
-  let map: ChatMetadataMap = {};
-  for (let i = 0; i < 1000; i += 1) map = pinChat(map, `s${String(i)}`, i) ?? map;
-  assert.equal(Object.keys(map).length, 1000);
-
-  const next = pinChat(map, 's1000', 1000) ?? {};
-  assert.equal(Object.keys(next).length, 1000);
-  // The touched id is reinserted as most recent, so the oldest entry drops.
-  assert.equal(next.s0, undefined);
-  assert.equal(next.s1?.pinnedAt, 1);
-  assert.equal(next.s1000?.pinnedAt, 1000);
-
-  // Updating an existing id reorders instead of growing, so it survives too.
-  const renamed = renameChat(next, 's1', 'still here') ?? {};
-  assert.equal(Object.keys(renamed).length, 1000);
-  assert.equal(renamed.s1?.displayTitle, 'still here');
-
-  // Forgetting a pin or rename is harmless; forgetting an archived/deleted
-  // tombstone would resurface a chat the user explicitly hid.
-  // Tombstones do not consume the visible-preference budget.
-  map = archiveChat(map, 'hidden-1', 2000) ?? {};
-  map = deleteChat(map, 'hidden-2', 2001) ?? {};
-  assert.equal(Object.keys(map).length, 1002);
-  assert.equal(map.s0?.pinnedAt, 0);
-  assert.equal(map.s1?.pinnedAt, 1);
-  assert.equal(map['hidden-1']?.archivedAt, 2000);
-  assert.equal(map['hidden-2']?.deletedAt, 2001);
-
-  const tombstones: ChatMetadataMap = Object.fromEntries(
-    Array.from({ length: 1001 }, (_, index) => [`hidden-${index}`, { deletedAt: index }]),
-  );
-  const archived = archiveChat(tombstones, 'old-archive', 2003);
-  assert.ok(archived);
-  assert.equal(Object.keys(archived).length, 1002);
-  assert.deepEqual(archived['hidden-0'], tombstones['hidden-0']);
-  assert.equal(archived['old-archive']?.archivedAt, 2003);
-
-  const organized = pinChat(
-    renameChat(archived, 'visible', 'Still visible') ?? {},
-    'visible',
-    2004,
-  );
-  assert.ok(organized);
-  assert.deepEqual(organized.visible, { displayTitle: 'Still visible', pinnedAt: 2004 });
-  assert.deepEqual(loadStored(organized), organized);
-
-  // One more preference entry still evicts a pin, never the tombstones.
-  map = pinChat(map, 's1001', 2002) ?? {};
-  assert.equal(Object.keys(map).length, 1002);
-  assert.equal(map.s0, undefined);
-  assert.equal(map.s1?.pinnedAt, 1);
-  assert.equal(map['hidden-1']?.archivedAt, 2000);
-  assert.equal(map['hidden-2']?.deletedAt, 2001);
-});
-
 test('automatic PR discovery preserves names and pins and does not churn a full cache', () => {
   const pr = { ...pullRequest(42, 'Sidebar'), headRefName: 'sidebar' };
   const original: ChatMetadataMap = {
@@ -365,7 +182,8 @@ test('automatic PR discovery preserves names and pins and does not churn a full 
   const ids = Array.from({ length: 1100 }, (_, index) => `chat-${String(index)}`);
   const linked = linkChatsPullRequest(original, ids, pr);
   assert.ok(linked);
-  assert.equal(Object.keys(linked).length, 1001);
+  // Organization is the sidecar's, so only PR-only entries count against the cap.
+  assert.equal(Object.keys(linked).length, 1002);
   assert.deepEqual(linked.important, original.important);
   assert.equal(linkChatsPullRequest(linked, ids, pr), null);
   // A read stamps the link only when it says something new.
@@ -414,11 +232,6 @@ test('automatic PR discovery preserves names and pins and does not churn a full 
     linkChatsPullRequest(reopened ?? {}, ['chat-0'], { ...pr, observedAt: 40 }, null, closedBy(15)),
     null,
   );
-  const renamed = renameChat(linked, 'another', 'Explicit name');
-  assert.ok(renamed);
-  assert.deepEqual(renamed.important, original.important);
-  assert.equal(renamed.another.displayTitle, 'Explicit name');
-  assert.equal(Object.keys(renamed).length, 1001);
 });
 
 test('PR history and titles stay bounded at runtime and on reload, deduplicating stored links', () => {
@@ -449,11 +262,11 @@ test('PR history and titles stay bounded at runtime and on reload, deduplicating
 test('opening a chat can replace passive PR metadata at capacity without evicting user organization', () => {
   const pr = pullRequest(1);
   const full: ChatMetadataMap = { pinned: { pinnedAt: 1 }, hidden: { deletedAt: 2 } };
-  for (let i = 0; i < 999; i++) full[`cached-${i}`] = { pullRequests: [pr] };
+  for (let i = 0; i < 1000; i++) full[`cached-${i}`] = { pullRequests: [pr] };
   assert.equal(linkChatsPullRequest(full, ['active'], pr), null);
   const next = linkChatsPullRequest(full, ['active'], pr, 'active');
   assert.ok(next);
-  assert.equal(Object.keys(next).length, 1001);
+  assert.equal(Object.keys(next).length, 1002);
   assert.deepEqual(next.active.pullRequests, [pr]);
   assert.deepEqual(next.pinned, full.pinned);
   assert.deepEqual(next.hidden, full.hidden);

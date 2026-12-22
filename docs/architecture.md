@@ -43,6 +43,7 @@ flowchart LR
 - Main owns every browser page. The renderer mounts each chat's page as a `<webview>` only with a one-time token main issues, and main binds, hardens and navigates it. The sidecar's browser tools reach main directly over a private IPC channel opened when main spawns it (`sidecar/src/browser/desktopBrowserChannel.ts`, `electron/nativeBrowserRequests.cjs`): each request carries its own id and is answered on the same sidecar run, nothing is replayed after a restart, and while main works on a page it tells the renderer's Browser host to keep that page mounted and awake, pane open or not. A page is laid out at its session's viewport: Fit follows the pane, and a standard size (desktop, laptop, tablet, mobile) keeps its own CSS size in the pane, drawn scaled down with a CSS transform, so the user sees what the agent reads. Agents read pages from Chromium's accessibility tree, cross-site frames included through their own debugger sessions (`electron/browserReading.cjs`, `electron/browserFrames.cjs`), and screenshots have sensitive fields painted over in main before the image leaves (`electron/browserScreenshot.cjs`, `electron/browserMasking.cjs`). Agent actions are trusted CDP input sent from main (`electron/browserActions.cjs`, `electron/browserKeys.cjs`), keys to the frame that holds the focus. Actions that move a page on, and waits, run one at a time per page, in the order they came, while reads run alongside; `browser_wait` is checked in main as the page changes (`electron/browserWait.cjs`). The page script is called only in the preload's isolated world (`electron/browserPageScript.cjs`), never through the page's own world.
 - Main starts the sidecar as an Electron utility process (`electron/utilitySidecar.cjs`), and `sidecar/src/utilityParent.ts` presents that process's message port as Node's process IPC, so every private channel to main works unchanged. Packaged builds lock the runtime so no other program can run code under the app's Keychain identity, which unlocks saved secrets: Electron's RunAsNode, `NODE_OPTIONS` and inspector fuses are off, main loads only from the integrity-checked `app.asar`, every build is signed with the hardened runtime, and the installed app refuses to start with a remote-debugging switch. The sidecar and the Canvas runtime ship beside the archive under `resources/sidecar`, so the fuses do not check them. `npm run release:verify:mac` checks the fuse wire and the signature flags, and runs its runtime smokes on a copy with only RunAsNode turned back on.
 - The sidecar owns Droid SDK calls and child process environment shaping. It removes `FACTORY_API_KEY` unless a key is explicitly configured.
+- Before main first starts the sidecar it reads `PATH` from the user's login shell (`electron/loginPath.cjs`) and puts those entries first, so an app opened from the Dock finds Homebrew and user-installed tools the way Terminal does. If the shell fails or takes over five seconds, the inherited `PATH` stays.
 - Live canonical session state stays in the sidecar. A bounded write-behind queue sends lossless event rows and latest-wins summary/child snapshots to the history worker in ordered transactions.
 - Packaged builds require a bridge token. Development builds may allow local no-token access with `BRIDGE_ALLOW_LOCAL_NO_TOKEN=1`.
 - Agents outside DROIDEX (a Claude Code or Codex CLI in the user's terminal) reach the three secret tools on a separate loopback MCP endpoint in the sidecar (`sidecar/src/secrets/outsideEndpoint.ts`). It listens only while the user has connected one in Settings → Secrets, which puts the endpoint and a token into that harness's own MCP settings (`electron/outsideAgentSetup.cjs`), on a port main saved. It checks every request's bearer token with main, which keeps only SHA-256 hashes, encrypted, in `agent-secret-clients.bin` (`electron/agentSecretClients.cjs`), and it refuses any `Origin` header and any `Host` other than the loopback address. Its cards belong to no chat: they open in their own sheet in the window, and are answered through the same preload IPC as a chat's. Disconnecting a harness drops its pending entries in main, so nothing it opened can run afterwards. See `docs/internal/outside-agent-secrets.md`.
@@ -118,10 +119,10 @@ starting and steering other chats arrive the way the browser's and automations'
 do: the `droidex-sessions` in-app MCP server for Droid, Claude Code, Devin and
 OpenCode, or deferred dynamic tools using the same handlers for Codex. Codex
 does not start local MCP listeners, and unattended automation runs receive
-neither set. The sidebar tools never keep a copy of the sidebar: each call sends
-the window a `sidebar.request` and waits up to three seconds for its
-`sidebar.result`, which the app root answers from one read of the store, so it
-works with the sidebar collapsed. See [Session tools](session-tools.md) for the
+neither set. The sidebar tools read the sidecar's own chats and their
+organization (titles, pins, archived and deleted, owned by the sidecar and
+broadcast to windows as `chats.organization`), so they work with no window
+open. See [Session tools](session-tools.md) for the
 tool contract, and [Projects](projects.md) for the Project files.
 
 ### Child runtime residency
@@ -390,7 +391,7 @@ performance change.
 The sidecar assigns process-generation sequence numbers at the single outbound
 bridge boundary and groups ordinary events into short bounded batches. Only
 replaceable session/context telemetry can collapse, and never across a
-non-replaceable event. Approvals, questions, sidebar requests, errors,
+non-replaceable event. Approvals, questions, errors,
 lifecycle boundaries, history responses, and turn settlement flush immediately.
 Each event is serialized once at enqueue; byte accounting, batch assembly, and replay reuse that snapshot.
 

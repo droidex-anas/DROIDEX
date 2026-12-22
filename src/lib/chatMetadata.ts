@@ -1,20 +1,28 @@
-// App-level chat organization and naming: display title, pin, archive, and
-// delete flags for sidebar chats. Keyed by appSessionId — the harness-minted
-// session UUID — never by title, because the harness generates titles from
-// the first prompt and identical prompts produce identical titles.
+// What the app knows about each sidebar chat beyond its session, keyed by
+// appSessionId — the harness-minted session UUID — never by title, because the
+// harness generates titles from the first prompt and identical prompts produce
+// identical titles.
 //
-// - displayTitle overrides the generated title everywhere in the UI; the
-//   stored override stays the source of truth across every harness;
-// - pin moves a chat into the Pinned section at the top of the sidebar;
-// - archive hides it from the sidebar (restorable from Settings > Archived);
-// - delete tombstones it so it never appears in the app again;
-// - design marks a chat a design send created, so it opens as a design.
+// The user's organization — display title, pin, archive and delete — is the
+// sidecar's (ChatOrganization): this window renders the sidecar's broadcast
+// and sends changes with organizeChat, so the session tools see the same
+// sidebar with no window open. The window keeps its own:
+// - pullRequests, the PRs discovered for the chat;
+// - design, set when a design send created the chat, so it opens as a design.
 //
-// Everything persists in localStorage and survives restarts. Payloads loaded
-// from storage are sanitized: a corrupt or bloated entry degrades to an empty
-// map instead of breaking the sidebar.
+// Everything persists in localStorage, the organization as a cache that paints
+// the first frame before the sidecar answers. Payloads loaded from storage are
+// sanitized: a corrupt or bloated entry degrades to an empty map instead of
+// breaking the sidebar.
 
-import { canonicalPrUrl, type PrAutoFixWatch, type SessionSummary } from '@droidex/protocol';
+import {
+  canonicalPrUrl,
+  MAX_CHAT_TITLE_LENGTH,
+  type ChatOrganization,
+  type ChatOrganizationMap,
+  type PrAutoFixWatch,
+  type SessionSummary,
+} from '@droidex/protocol';
 import { markdownToPlainText } from './markdownText';
 import { toast } from './toast';
 import { prKind } from './github';
@@ -30,11 +38,7 @@ export type ChatPullRequest = Pick<
   observedAt?: number;
 };
 
-export interface ChatMetadata {
-  displayTitle?: string;
-  pinnedAt?: number;
-  archivedAt?: number;
-  deletedAt?: number;
+export interface ChatMetadata extends ChatOrganization {
   pullRequests?: ChatPullRequest[];
   design?: true;
 }
@@ -42,9 +46,8 @@ export interface ChatMetadata {
 export type ChatMetadataMap = Record<string, ChatMetadata>;
 
 export const CHAT_METADATA_STORAGE_KEY = 'droid-chat-metadata';
-// Bound expendable preferences; tombstones and Design identity outlive this budget.
+// Bounds chats tracked only for their PR links; organization and Design identity outlive it.
 const MAX_TRACKED_CHATS = 1000;
-export const MAX_CHAT_TITLE_LENGTH = 200;
 export const MAX_CHAT_PULL_REQUESTS = 10;
 
 function asTimestamp(value: unknown): number | undefined {
@@ -77,21 +80,54 @@ function sanitizeMetadata(value: unknown): ChatMetadata | null {
   return Object.keys(out).length > 0 ? out : null;
 }
 
-// Automatic PR links are expendable before names/pins; durable identity is never evicted.
-function metadataRetentionPriority(meta: ChatMetadata): number {
-  if (isChatHidden(meta) || meta.design) return 2;
-  return meta.displayTitle !== undefined || meta.pinnedAt !== undefined ? 1 : 0;
+// Only a chat tracked for nothing but its PR links can be dropped: the
+// organization is the sidecar's, and Design identity is durable.
+function isExpendable(meta: ChatMetadata): boolean {
+  return !meta.design && organizationOf(meta) === undefined;
 }
 
 function capMetadataEntries(entries: [string, ChatMetadata][]): [string, ChatMetadata][] {
-  // Hidden-chat tombstones and Design identity are durable, not expendable preferences.
-  const byEvictionOrder = entries.filter(([, meta]) => !isChatHidden(meta) && !meta.design);
-  if (byEvictionOrder.length <= MAX_TRACKED_CHATS) return entries;
-  byEvictionOrder.sort((a, b) => metadataRetentionPriority(a[1]) - metadataRetentionPriority(b[1]));
+  const expendable = entries.filter(([, meta]) => isExpendable(meta));
+  if (expendable.length <= MAX_TRACKED_CHATS) return entries;
   const dropped = new Set(
-    byEvictionOrder.slice(0, byEvictionOrder.length - MAX_TRACKED_CHATS).map(([id]) => id),
+    expendable.slice(0, expendable.length - MAX_TRACKED_CHATS).map(([id]) => id),
   );
   return entries.filter(([id]) => !dropped.has(id));
+}
+
+function organizationOf(meta: ChatMetadata): ChatOrganization | undefined {
+  const organization: ChatOrganization = {};
+  if (meta.displayTitle !== undefined) organization.displayTitle = meta.displayTitle;
+  if (meta.pinnedAt !== undefined) organization.pinnedAt = meta.pinnedAt;
+  if (meta.archivedAt !== undefined) organization.archivedAt = meta.archivedAt;
+  if (meta.deletedAt !== undefined) organization.deletedAt = meta.deletedAt;
+  return Object.keys(organization).length ? organization : undefined;
+}
+
+/** The organization this window holds: its cache, or what an older build saved here. */
+export function chatOrganization(map: ChatMetadataMap): ChatOrganizationMap {
+  const organization: ChatOrganizationMap = {};
+  for (const [id, meta] of Object.entries(map)) {
+    const chat = organizationOf(meta);
+    if (chat) organization[id] = chat;
+  }
+  return organization;
+}
+
+/** The sidecar's organization in place of whatever this window held. */
+export function withChatOrganization(
+  map: ChatMetadataMap,
+  organization: ChatOrganizationMap,
+): ChatMetadataMap {
+  const next: ChatMetadataMap = {};
+  for (const [id, meta] of Object.entries(map)) {
+    const local: ChatMetadata = {};
+    if (meta.pullRequests) local.pullRequests = meta.pullRequests;
+    if (meta.design) local.design = true;
+    if (Object.keys(local).length) next[id] = local;
+  }
+  for (const [id, chat] of Object.entries(organization)) next[id] = { ...next[id], ...chat };
+  return next;
 }
 
 export function loadChatMetadata(): ChatMetadataMap {
@@ -105,8 +141,7 @@ export function loadChatMetadata(): ChatMetadataMap {
       const meta = sanitizeMetadata(value);
       if (meta) entries.push([appSessionId, meta]);
     }
-    // Storage order is recency (writes reinsert the touched id last); the cap
-    // drops the oldest preferences while preserving tombstones and Design identity.
+    // Storage order is recency; the cap drops the oldest PR-only entries.
     return Object.fromEntries(capMetadataEntries(entries));
   } catch {
     return {};
@@ -232,125 +267,14 @@ export function archivedChats(
   return rows.sort((a, b) => b.archivedAt - a.archivedAt);
 }
 
-// Replaces one chat's metadata, dropping the key entirely once nothing is
-// stored for it so the map (and storage) stays free of empty entries.
-function withMetadata(
-  map: ChatMetadataMap,
-  appSessionId: string,
-  meta: ChatMetadata,
-): ChatMetadataMap {
-  const rest = Object.fromEntries(Object.entries(map).filter(([id]) => id !== appSessionId));
-  const hasContent =
-    meta.displayTitle !== undefined ||
-    meta.pinnedAt !== undefined ||
-    meta.archivedAt !== undefined ||
-    meta.deletedAt !== undefined ||
-    meta.design !== undefined ||
-    (meta.pullRequests?.length ?? 0) > 0;
-  const next = hasContent ? { ...rest, [appSessionId]: meta } : rest;
-  // Apply the load-time preference cap while keeping tombstones. Reinserting
-  // the touched id makes insertion order the eviction order for preferences.
-  return Object.fromEntries(capMetadataEntries(Object.entries(next)));
-}
-
-// The transforms below return null when nothing would change so the reducer
-// can keep the current state (no re-render, no storage write).
-
-// Sets the app-level display title. A blank title clears the override so the
-// chat shows its harness-generated title again.
-export function renameChat(
-  map: ChatMetadataMap,
-  appSessionId: string,
-  title: string,
-): ChatMetadataMap | null {
-  const byId: Partial<ChatMetadataMap> = map;
-  const meta = byId[appSessionId];
-  const trimmed = title.trim().slice(0, MAX_CHAT_TITLE_LENGTH);
-  if (trimmed.length === 0) {
-    if (meta?.displayTitle === undefined) return null;
-    return withMetadata(map, appSessionId, { ...meta, displayTitle: undefined });
-  }
-  if (meta?.displayTitle === trimmed) return null;
-  return withMetadata(map, appSessionId, { ...meta, displayTitle: trimmed });
-}
-
+// Returns null when nothing would change so the reducer can keep the current
+// state (no re-render, no storage write).
 export function markDesignChat(map: ChatMetadataMap, appSessionId: string): ChatMetadataMap | null {
   const byId: Partial<ChatMetadataMap> = map;
   const meta = byId[appSessionId];
   if (meta?.design) return null;
-  return withMetadata(map, appSessionId, { ...meta, design: true });
-}
-
-export function pinChat(
-  map: ChatMetadataMap,
-  appSessionId: string,
-  now: number,
-): ChatMetadataMap | null {
-  const byId: Partial<ChatMetadataMap> = map;
-  const meta = byId[appSessionId];
-  // Hidden chats cannot be pinned; pinning is only offered on visible rows.
-  if (isChatHidden(meta) || meta?.pinnedAt !== undefined) return null;
-  return withMetadata(map, appSessionId, { ...meta, pinnedAt: now });
-}
-
-export function unpinChat(map: ChatMetadataMap, appSessionId: string): ChatMetadataMap | null {
-  const byId: Partial<ChatMetadataMap> = map;
-  const meta = byId[appSessionId];
-  if (meta?.pinnedAt === undefined) return null;
-  const next: ChatMetadata = {};
-  if (meta.pullRequests) next.pullRequests = meta.pullRequests;
-  if (meta.displayTitle !== undefined) next.displayTitle = meta.displayTitle;
-  if (meta.archivedAt !== undefined) next.archivedAt = meta.archivedAt;
-  if (meta.deletedAt !== undefined) next.deletedAt = meta.deletedAt;
-  if (meta.design) next.design = true;
-  return withMetadata(map, appSessionId, next);
-}
-
-export function archiveChat(
-  map: ChatMetadataMap,
-  appSessionId: string,
-  now: number,
-): ChatMetadataMap | null {
-  const byId: Partial<ChatMetadataMap> = map;
-  const meta = byId[appSessionId];
-  if (meta?.archivedAt !== undefined) return null;
-  // Archiving a pinned chat unpins it: the Pinned section only lists visible
-  // chats.
-  const next: ChatMetadata = { archivedAt: now };
-  if (meta?.pullRequests) next.pullRequests = meta.pullRequests;
-  if (meta?.displayTitle !== undefined) next.displayTitle = meta.displayTitle;
-  if (meta?.deletedAt !== undefined) next.deletedAt = meta.deletedAt;
-  if (meta?.design) next.design = true;
-  return withMetadata(map, appSessionId, next);
-}
-
-export function restoreChat(map: ChatMetadataMap, appSessionId: string): ChatMetadataMap | null {
-  const byId: Partial<ChatMetadataMap> = map;
-  const meta = byId[appSessionId];
-  if (meta?.archivedAt === undefined) return null;
-  // archiveChat drops pinnedAt, so an archived chat never has a pin to carry.
-  const next: ChatMetadata = {};
-  if (meta.pullRequests) next.pullRequests = meta.pullRequests;
-  if (meta.displayTitle !== undefined) next.displayTitle = meta.displayTitle;
-  if (meta.deletedAt !== undefined) next.deletedAt = meta.deletedAt;
-  if (meta.design) next.design = true;
-  return withMetadata(map, appSessionId, next);
-}
-
-export function deleteChat(
-  map: ChatMetadataMap,
-  appSessionId: string,
-  now: number,
-): ChatMetadataMap | null {
-  const byId: Partial<ChatMetadataMap> = map;
-  const meta = byId[appSessionId];
-  if (meta?.deletedAt !== undefined) return null;
-  const next: ChatMetadata = { deletedAt: now };
-  if (meta?.pullRequests) next.pullRequests = meta.pullRequests;
-  if (meta?.displayTitle !== undefined) next.displayTitle = meta.displayTitle;
-  if (meta?.archivedAt !== undefined) next.archivedAt = meta.archivedAt;
-  if (meta?.design) next.design = true;
-  return withMetadata(map, appSessionId, next);
+  const rest = Object.fromEntries(Object.entries(map).filter(([id]) => id !== appSessionId));
+  return { ...rest, [appSessionId]: { ...meta, design: true } };
 }
 
 function sanitizePullRequest(value: unknown): ChatPullRequest | null {
@@ -460,14 +384,14 @@ export function linkChatsPullRequest(
       },
     ];
   });
-  let preferenceCount = entries.filter(([, meta]) => !isChatHidden(meta) && !meta.design).length;
+  let preferenceCount = entries.filter(([, meta]) => isExpendable(meta)).length;
   for (const id of targets) {
     if (Object.hasOwn(map, id)) continue;
     if (preferenceCount >= MAX_TRACKED_CHATS) {
       // Opening a chat gives its links priority over passive discovery. Never
-      // evict names, pins, Design identity, or tombstones, or churn the cache on polling.
+      // evict organization or Design identity, or churn the cache on polling.
       if (id !== activeAppSessionId) continue;
-      const expendable = entries.findIndex(([, meta]) => metadataRetentionPriority(meta) === 0);
+      const expendable = entries.findIndex(([, meta]) => isExpendable(meta));
       if (expendable < 0) continue;
       entries.splice(expendable, 1);
       preferenceCount -= 1;

@@ -12,7 +12,7 @@ const CANARY = 'canary-7f3a9c1e-never-leaves-main';
 // run. Everything the renderer receives and every sidecar message is recorded.
 function setup(t, { backend = 'keychain' } = {}) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'droidex-secrets-test-'));
-  t.after(() => fs.rmSync(userData, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(userData, { recursive: true, force: true, maxRetries: 5 }));
   const safeStorage = {
     isEncryptionAvailable: () => true,
     getSelectedStorageBackend: () => backend,
