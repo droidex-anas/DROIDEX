@@ -1,13 +1,12 @@
 import { readFile, rm } from 'node:fs/promises';
 import { z } from 'zod';
 import {
-  COMPUTER_USE_LEVELS,
   DROID_PROFILES,
   PROJECT_TASK_STATES,
   PROJECT_WORKER_STATES,
   PROVIDER_KINDS,
 } from '@droidex/protocol';
-import { reasoningEffortSchema } from '@droidex/protocol/wire';
+import { computerAccessSchema, reasoningEffortSchema } from '@droidex/protocol/wire';
 
 import { writeFileAtomically } from './atomicWrite.js';
 import type { ProjectRecord } from './types.js';
@@ -34,7 +33,7 @@ const gate = z
           requestId: text,
           detail: z.string().default(''),
           diff: z.string().optional(),
-          access: z.object({ level: z.enum(COMPUTER_USE_LEVELS), reason: z.string() }).optional(),
+          access: computerAccessSchema.optional(),
         })
         .strict(),
       gateInput,
