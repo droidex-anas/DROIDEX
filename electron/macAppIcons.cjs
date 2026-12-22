@@ -28,7 +28,9 @@ const APP_FOLDERS = [
 const iconsByBundle = new Map();
 
 async function readIcon(bundle) {
-  const icon = await nativeImage.createThumbnailFromPath(bundle, { width: 64, height: 64 });
+  // Safari's place in Applications is a link, and Quick Look would draw the link.
+  const app = await fs.promises.realpath(bundle);
+  const icon = await nativeImage.createThumbnailFromPath(app, { width: 64, height: 64 });
   return icon.isEmpty() ? null : icon.toDataURL();
 }
 
