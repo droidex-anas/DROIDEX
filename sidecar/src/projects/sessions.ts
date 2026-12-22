@@ -1,6 +1,7 @@
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import type { AutomaticSessionLaunch, SteeredReportDelivery } from '../SessionLifecycle.js';
 import { randomUUID } from 'node:crypto';
+import { appPromptDisplayFromText } from '../appPrompt.js';
 import type { SessionManager } from '../SessionManager.js';
 import type { ScheduledTurnOptions } from '../SessionLifecycle.js';
 import type { ProjectRole } from './projectMcpPolicy.js';
@@ -228,6 +229,14 @@ export class ProjectSessions implements ProjectPort {
 
   isLive(appSessionId: string): boolean {
     return this.host.registry.getLive(appSessionId) !== undefined;
+  }
+
+  /** The steers a chat has not taken yet, whole: its summary lists them shortened. */
+  pendingSteers(appSessionId: string): string[] {
+    const untaken = this.host.registry.getLive(appSessionId)?.turn.untaken ?? [];
+    return untaken.flatMap(({ steerId, text }) =>
+      steerId ? [appPromptDisplayFromText(text) ?? text] : [],
+    );
   }
 
   awaitingApproval(appSessionId: string): boolean {

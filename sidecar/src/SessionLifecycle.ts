@@ -1624,9 +1624,7 @@ export class SessionLifecycle {
   ): Promise<Pick<SessionPrompt, 'text' | 'mentions'> | undefined> {
     const liveSession = this.dependencies.registry.getLive(appSessionId);
     if (!liveSession) return undefined;
-    const prompt = [...liveSession.turn.steers, ...liveSession.turn.pendingSends].find(
-      (pending) => pending.steerId === steerId,
-    );
+    const prompt = liveSession.turn.untaken.find((pending) => pending.steerId === steerId);
     if (!prompt) {
       const outcome = this.steerOutcomes.get(liveSession)?.get(steerId);
       return outcome === 'delivered' ? undefined : outcome;

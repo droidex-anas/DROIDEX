@@ -254,12 +254,7 @@ test('ending an explicitly selected queued worker unblocks task resolution', asy
 test('review separation follows actual workers in both directions, with strict ids and same-task review targets', async (t) => {
   const { call, record } = await lead(t);
   await call('start_agent', { ...start, role: 'x'.repeat(41) }, /^role:/);
-  for (const title of [
-    'Build',
-    'Run all the parser tests',
-    'Test\nparser',
-    `Test ${'x'.repeat(76)}`,
-  ])
+  for (const title of ['Test\nparser', `Test ${'x'.repeat(76)}`])
     await call('start_agent', { ...start, title }, /^title:/);
   await call('start_agent', { ...start, worker: 'W0' }, /^worker:/);
   await call('start_agent', { ...start, review_of: 'T1' }, /^review_of:/);

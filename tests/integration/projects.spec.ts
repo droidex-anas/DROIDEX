@@ -346,13 +346,17 @@ test("a lead on another harness carries on below the old lead's chat, which stay
   const bridge = await openProject(page, {
     project: { ...PROJECT, lead: droid },
     lead: {
-      session: LEAD,
+      session: { ...LEAD, phase: 'running', streaming: true },
       transcript: [said(LEAD.appSessionId, 'old', 'Parser step 2 is building.')],
     },
   });
   const chat = page.getByRole('region', { name: 'Project chat' });
   const old = chat.getByText('Parser step 2 is building.');
   await expect(old).toBeVisible();
+  await chat.getByRole('textbox', { name: 'Prompt' }).fill('Also update the changelog');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  const queued = chat.getByText('Also update the changelog');
+  await expect(chat.getByText('Queued · sends after the current turn')).toBeVisible();
 
   // The divider stands where the new lead will speak.
   bridge.emit({
@@ -371,6 +375,8 @@ test("a lead on another harness carries on below the old lead's chat, which stay
     provider: 'codex' as const,
     providerSessionId: 'codex-lead',
     goal: '',
+    phase: 'running' as const,
+    streaming: true,
   };
   bridge.emit({ type: 'session.created', clientRef: 'project-lead', session: next });
   bridge.emit({
@@ -383,13 +389,14 @@ test("a lead on another harness carries on below the old lead's chat, which stay
       },
     ],
   });
-  // What was typed meanwhile moves into the new lead's composer.
+  // What was typed meanwhile, or queued for the old lead, moves into the new lead's composer.
   await expect(chat.getByRole('textbox', { name: 'Prompt' })).toHaveText('Keep step 2 small');
+  await expect(queued).toBeVisible();
   await expect(old).toBeVisible();
   await expect(chat.getByText('Loading conversation…')).toHaveCount(0);
   await expect(divider).toBeVisible();
 
-  const wake = `LEAD.md\n# Parser\n\nFrom DROIDEX, not the user: your Project woke you.\n\nA worker reported (wake 0b0e8d1c-5a7f-4c3e-9d2a-1f6b7c8d9e0f):\nYou are the Project's lead now: the user moved the lead to you from another chat, which has stopped.\n`;
+  const wake = `From DROIDEX, not the user: your Project woke you.\n\nA worker reported (wake 0b0e8d1c-5a7f-4c3e-9d2a-1f6b7c8d9e0f):\nYou are the Project's lead now: the user moved the lead to you from another chat, which has stopped.\n`;
   bridge.emit({ type: 'event.appended', event: said(next.appSessionId, 'wake', wake, 'user') });
   bridge.emit({
     type: 'event.appended',

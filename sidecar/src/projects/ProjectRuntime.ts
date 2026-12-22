@@ -290,6 +290,14 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       generation: this.leadGeneration(projectId) + (replaced ? 1 : 0),
     });
     if (!previous?.appSessionId || previous.appSessionId === lead.appSessionId) return;
+    // The interrupt drops what the user typed and the old lead has not taken, so the new lead gets it.
+    for (const text of this.sessions.pendingSteers(previous.appSessionId))
+      this.projects.queueWake(projectId, { kind: 'message', text }).catch((error: unknown) => {
+        this.failed(
+          projectId,
+          `A message still waiting for the previous lead could not reach the new one: ${errorMessage(error)}`,
+        );
+      });
     this.manager
       .handle({ type: 'session.interrupt', appSessionId: previous.appSessionId })
       .catch((error: unknown) => {
