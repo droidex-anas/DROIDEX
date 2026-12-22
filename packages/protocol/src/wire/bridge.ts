@@ -31,6 +31,20 @@ import {
   usageWindowSchema,
 } from './providers.js';
 
+const computerUsePictureSchema = z.object({
+  appSessionId: z.string(),
+  app: z.string(),
+  agent: z.string(),
+  picture: z
+    .object({
+      image: z.string(),
+      width: z.number(),
+      height: z.number(),
+      cursor: z.object({ x: z.number(), y: z.number() }).nullable(),
+    })
+    .nullable(),
+});
+
 const computerUseAppSchema = z.object({
   bundleId: z.string(),
   name: z.string(),
@@ -211,6 +225,7 @@ const serverWireMessageSchema = z.union([
     snapshot: runtimeSnapshotSchema,
   }),
   z.object({ type: z.literal('error'), message: z.string() }),
+  computerUsePictureSchema.extend({ type: z.literal('computerUse.picture') }),
 ]);
 
 function isServerWireMessage(value: unknown): value is ServerWireMessage {
@@ -826,19 +841,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     proposed: z.array(computerUseAppSchema.extend({ agent: z.string(), reason: z.string() })),
     running: z.array(computerUseAppSchema.omit({ level: true })),
   }),
-  'computerUse.picture': z.object({
-    appSessionId: z.string(),
-    app: z.string(),
-    agent: z.string(),
-    picture: z
-      .object({
-        image: z.string(),
-        width: z.number(),
-        height: z.number(),
-        cursor: z.object({ x: z.number(), y: z.number() }).nullable(),
-      })
-      .nullable(),
-  }),
+  'computerUse.picture': computerUsePictureSchema,
   'needsYou.items': z.object({ items: z.array(needsYouItemSchema) }),
   'mcp.authRequested': z.object({ requestId: z.string() }),
   'mcp.catalog': z.object({

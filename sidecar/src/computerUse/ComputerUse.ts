@@ -184,30 +184,21 @@ export class ComputerUse {
     }
   }
 
-  /** The app a chat's agent last worked in, as it looks now, for the user to watch. */
-  async picture(chat: string): Promise<ComputerUsePictureEvent | undefined> {
+  /** The app a chat's agent is in, as it looks now, for the user to watch. */
+  async picture(chat: string, asked: string): Promise<ComputerUsePictureEvent['picture']> {
     const step = this.lastSteps.get(chat);
-    if (!step) return undefined;
-    const { app, ref } = step;
-    const { bundleId } = app;
+    if (!step || !isNamed(step.app, asked)) return null;
+    const { ref } = step;
+    const { bundleId } = step.app;
     const window = { bundleId, windowId: this.snapshots.get(chat)?.get(bundleId)?.windowId };
     // A window that has closed, or a missing macOS permission, leaves no picture.
     const [shot, cursor] = await Promise.all([
       this.desktop.screenshot(window).catch(() => null),
       ref ? this.desktop.pointInWindow(chat, ref, window).catch(() => null) : null,
     ]);
-    return {
-      type: 'computerUse.picture',
-      appSessionId: chat,
-      app: app.name,
-      agent: this.host.agentName(chat),
-      picture: shot && {
-        image: `data:image/jpeg;base64,${shot.data}`,
-        width: shot.width,
-        height: shot.height,
-        cursor,
-      },
-    };
+    if (!shot) return null;
+    const { data, width, height } = shot;
+    return { image: `data:image/jpeg;base64,${data}`, width, height, cursor };
   }
 
   async closeChat(chat: string): Promise<void> {
@@ -230,10 +221,7 @@ export class ComputerUse {
   /** The one app a call may touch. Everything after this uses its bundle ID. */
   private async resolve(asked: string, { installed }: { installed: boolean }): Promise<Target> {
     const running = await this.desktop.listApps();
-    const wanted = asked.toLowerCase();
-    let app: Target | undefined = running.find(
-      ({ name, bundleId }) => bundleId.toLowerCase() === wanted || name.toLowerCase() === wanted,
-    );
+    let app: Target | undefined = running.find((target) => isNamed(target, asked));
     if (!app && installed) app = await installedApp(asked);
     if (!app)
       throw new Error(
@@ -392,6 +380,10 @@ async function within<T>(ms: number, promise: Promise<T>): Promise<T | undefined
 function required(value: string | undefined, field: string): string {
   if (value === undefined) throw new Error(`${field}: needed for this action.`);
   return value;
+}
+
+function isNamed({ name, bundleId }: Target, asked: string): boolean {
+  return [name, bundleId].some((known) => known.toLowerCase() === asked.toLowerCase());
 }
 
 /** Apps only the user may use, DROIDEX's own window in a development run included. */

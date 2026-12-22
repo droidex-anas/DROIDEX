@@ -38,7 +38,7 @@ export function ComputerCard({
       }
       doing={inFlight ? doing : null}
       working={working}
-      screen={ended ? undefined : <ComputerScreen events={events} working={working} />}
+      screen={ended ? undefined : <ComputerScreen events={events} app={app} working={working} />}
     />
   );
 }

@@ -1,6 +1,6 @@
 import type { TranscriptEvent } from '@droidex/protocol';
 import { browserToolOf } from './browserTools';
-import { isComputerUseTool } from './computerUseTool';
+import { isComputerUseTool, isInNoApp } from './computerUseTool';
 
 /** What an agent works in outside its files: the chat's browser, or an app on the Mac. */
 export type AgentScreen = 'browser' | 'computer';
@@ -23,5 +23,6 @@ function isCodexComputerCall(event: TranscriptEvent): boolean {
 /** The screen a tool call works on, if it works on one. */
 export function agentScreenOf(call: TranscriptEvent): AgentScreen | null {
   if (browserToolOf(call.toolName)) return 'browser';
-  return isComputerUseTool(call.toolName) || isCodexComputerCall(call) ? 'computer' : null;
+  if (isComputerUseTool(call.toolName)) return isInNoApp(call.toolArgs) ? null : 'computer';
+  return isCodexComputerCall(call) ? 'computer' : null;
 }

@@ -161,6 +161,10 @@ const server = startBridgeServer({
       (await (await loadAutomationManager()).handleBridgeCommand(command))
     )
       return;
+    if (command.type === 'computerUse.picture') {
+      reply?.(await manager.computerUsePicture(command));
+      return;
+    }
     await manager.handle(command);
   },
   getSnapshot: async () => ({
