@@ -428,7 +428,8 @@ const recordSchema = botSnapshotSchema
     watches: z.array(watchSchema).default([]),
     timeline: z.array(timelineEventSchema).default([]),
     outputs: z.array(outputSchema).default([]),
-    admission: z.object({ lastAdmittedAt: z.record(counter) }).strict(),
+    /** When turns were admitted on each login, for as long as a reading may miss them. */
+    admission: z.object({ admittedAt: z.record(z.array(counter)) }).strict(),
     segments: z.array(segmentSchema),
     /** A replacement segment, until its first delivered turn has given it the checkpoint. */
     handoffTo: z.string().min(1).optional(),
@@ -490,7 +491,7 @@ export function newBotRecord(): BotRecord {
     watches: [],
     timeline: [],
     outputs: [],
-    admission: { lastAdmittedAt: {} },
+    admission: { admittedAt: {} },
     segments: [],
     heard: [],
     conversation: [],

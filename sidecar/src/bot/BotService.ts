@@ -94,6 +94,8 @@ import { hasCurrentTools } from './childScope.js';
 
 export const DROID_CORE_POOL = 'Droid Core';
 export const SAMPLE_MAX_AGE_MS = 60_000;
+/** What an admitted turn is taken to cost until a reading shows it. */
+export const UNREAD_TURN_PERCENT = 2;
 
 export type BotDroidPool = 'standard' | 'core';
 export type BotQuotaReader = Pick<HarnessLimits, 'read'>;
@@ -229,13 +231,8 @@ interface ParsedLimitWindow {
   observedAt: number;
 }
 
-function isFreshMeteredSample(
-  sample: MeteredSample,
-  lastAdmittedAt: number | undefined,
-  now: number,
-): boolean {
+function isFreshMeteredSample(sample: MeteredSample, now: number): boolean {
   if (!currentSampleTime(sample.observedAt, sample.expiresAt, now)) return false;
-  if (lastAdmittedAt !== undefined && sample.observedAt <= lastAdmittedAt) return false;
   if (sample.windows.length === 0) return false;
   if (!sample.windows.every((window) => currentWindow(window, now))) return false;
   return sample.extraUsageWindows?.every((window) => currentWindow(window, now)) ?? true;
@@ -244,21 +241,20 @@ function isFreshMeteredSample(
 export function checkAdmission(
   policy: Pick<BotRecord['delegation'], 'quotaShare' | 'unmetered' | 'extraUsage'>,
   sample: BotAdmissionSample,
-  lastAdmittedAt: number | undefined,
+  admittedAt: readonly number[] | undefined,
   now: number,
 ): 'admitted' | 'stale' | 'at-line' | 'unmetered' | 'extra-usage' {
   if (sample.kind === 'unmetered') return policy.unmetered ? 'admitted' : 'unmetered';
-  if (sample.kind === 'unavailable' || !isFreshMeteredSample(sample, lastAdmittedAt, now)) {
-    return 'stale';
-  }
+  if (sample.kind === 'unavailable' || !isFreshMeteredSample(sample, now)) return 'stale';
   if (sample.requiresExtraUsage) {
     if (!policy.extraUsage) return 'extra-usage';
     if (!sample.extraUsageWindows) return 'stale';
   }
   const bounding = sample.requiresExtraUsage ? (sample.extraUsageWindows ?? []) : sample.windows;
-  return bounding.some(({ usedPercent }) => usedPercent >= policy.quotaShare)
-    ? 'at-line'
-    : 'admitted';
+  const used = Math.max(...bounding.map(({ usedPercent }) => usedPercent));
+  if (used >= policy.quotaShare) return 'at-line';
+  const unread = admittedAt?.filter((at) => at >= sample.observedAt).length ?? 0;
+  return used + unread * UNREAD_TURN_PERCENT >= policy.quotaShare ? 'stale' : 'admitted';
 }
 
 function consumeAdmission(
@@ -268,15 +264,10 @@ function consumeAdmission(
 ): BotAdmissionOutcome {
   if (draft.paused) return 'paused';
   const now = Date.now();
-  const outcome = checkAdmission(
-    draft.delegation,
-    reading,
-    draft.admission.lastAdmittedAt[login],
-    now,
-  );
-  if (outcome === 'admitted' && reading.kind === 'metered') {
-    draft.admission.lastAdmittedAt[login] = now;
-  }
+  const { admittedAt } = draft.admission;
+  const recent = admittedAt[login]?.filter((at) => at > now - SAMPLE_MAX_AGE_MS) ?? [];
+  const outcome = checkAdmission(draft.delegation, reading, recent, now);
+  if (outcome === 'admitted' && reading.kind === 'metered') admittedAt[login] = [...recent, now];
   return outcome;
 }
 
@@ -1206,7 +1197,7 @@ export class BotService {
   ): Promise<HarnessLimitRow | undefined> {
     if (!this.limits) return undefined;
     const cached = await this.readQuotaRow(login, false);
-    const lastAdmittedAt = this.bot.admission.lastAdmittedAt[loginKey(login)];
+    const admittedAt = this.bot.admission.admittedAt[loginKey(login)];
     const now = Date.now();
     const pools: BotDroidPool[] = pool === 'both' ? ['standard', 'core'] : [pool];
     const needsRefresh = pools.some(
@@ -1214,7 +1205,7 @@ export class BotService {
         checkAdmission(
           this.bot.delegation,
           admissionSampleFromLimitRow(cached, pool),
-          lastAdmittedAt,
+          admittedAt,
           now,
         ) === 'stale',
     );

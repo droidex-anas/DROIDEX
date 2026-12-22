@@ -10,7 +10,7 @@ import { z } from 'zod/v3';
 import { AccountUsage, UsageReadError } from '../providers/accountUsage.js';
 import { readClaudeUsage } from '../providers/claude/claudeRateLimits.js';
 import { HarnessLimits } from '../providers/harnessLimits.js';
-import { BotMutationError, BotService, checkAdmission } from './BotService.js';
+import { BotMutationError, BotService, checkAdmission, SAMPLE_MAX_AGE_MS } from './BotService.js';
 import { BotStore, type BotCommitment, type BotRecord } from './botStore.js';
 
 async function history(t: TestContext): Promise<string> {
@@ -344,9 +344,10 @@ test('concurrent admissions consume one sample per login across restart', async 
     kind: 'metered',
     observedAt,
     expiresAt: observedAt + 60_000,
-    windows: [{ usedPercent: 20 }],
+    windows: [{ usedPercent: 87 }],
   } as const;
-  assert.deepEqual(await Promise.all([bot.admit(login, sample), bot.admit(login, sample)]), [
+  assert.deepEqual(await Promise.all([1, 2, 3].map(() => bot.admit(login, sample))), [
+    'admitted',
     'admitted',
     'stale',
   ]);
@@ -354,7 +355,7 @@ test('concurrent admissions consume one sample per login across restart', async 
   const restored = await BotService.open(directory, () => {});
   assert.equal(await restored.admit(login, sample), 'stale');
   assert.equal(await restored.admit({ provider: 'claude' }, sample), 'admitted');
-  assert.equal(restored.snapshot().seq, 3);
+  assert.equal(restored.snapshot().seq, 4);
 });
 
 test('every applicable quota window must be current and below the line', () => {
@@ -365,30 +366,32 @@ test('every applicable quota window must be current and below the line', () => {
     expiresAt: 200,
     windows: [{ usedPercent: 80 }],
   } as const;
-  assert.equal(checkAdmission(policy, sample, 99, 150), 'admitted');
-  assert.equal(checkAdmission(policy, sample, 100, 150), 'stale');
-  assert.equal(checkAdmission(policy, sample, 99, 200), 'stale');
+  assert.equal(checkAdmission(policy, sample, [99], 150), 'admitted');
+  // A turn the reading cannot show yet takes some of the room that is left.
+  assert.equal(checkAdmission(policy, sample, [99, 100, 101], 150), 'admitted');
+  assert.equal(checkAdmission(policy, sample, [100, 101, 102, 103, 104], 150), 'stale');
+  assert.equal(checkAdmission(policy, sample, [], 200), 'stale');
   assert.equal(
     checkAdmission(
       policy,
       { ...sample, windows: [...sample.windows, { usedPercent: 90 }] },
-      99,
+      [],
       150,
     ),
     'at-line',
   );
   assert.equal(
-    checkAdmission(policy, { ...sample, windows: [{ usedPercent: 80, resetsAt: 141 }] }, 99, 150),
+    checkAdmission(policy, { ...sample, windows: [{ usedPercent: 80, resetsAt: 141 }] }, [], 150),
     'stale',
   );
   assert.equal(checkAdmission(policy, { kind: 'unmetered' }, undefined, 150), 'unmetered');
 });
 
-test('wired quota admission serializes simultaneous logins, refuses reread/restart without a fresh sample, and handles Droid pools and grants', async (t) => {
+test('wired quota admission shares one reading only while there is room, across a restart, and handles Droid pools and grants', async (t) => {
   t.mock.timers.enable({ apis: ['Date'] });
   t.mock.timers.setTime(100_000);
   const directory = await history(t);
-  const futureReset = 200_000;
+  const futureReset = 1_000_000;
   let codexBlocked = false;
   let droidMode: 'droid_core' | 'extra_usage' | 'refused' = 'droid_core';
 
@@ -398,7 +401,7 @@ test('wired quota admission serializes simultaneous logins, refuses reread/resta
       if (provider === 'codex') {
         if (codexBlocked) return Promise.reject(new UsageReadError('rate limited', 60_000));
         return Promise.resolve({
-          meters: [{ id: 'five', window: 'five_hour', usedPercent: 25, resetsAt: futureReset }],
+          meters: [{ id: 'five', window: 'five_hour', usedPercent: 88, resetsAt: futureReset }],
         });
       }
       if (provider === 'droid') {
@@ -433,7 +436,7 @@ test('wired quota admission serializes simultaneous logins, refuses reread/resta
   const bot = await BotService.open(directory, () => {}, limits);
   const codex = { provider: 'codex' } as const;
 
-  // Simultaneous admissions on one login share the reading and admit only one.
+  // Simultaneous admissions on one login share the reading, which has room for one more turn.
   assert.deepEqual(await Promise.all([bot.admit(codex), bot.admit(codex)]), ['admitted', 'stale']);
 
   // A reread at the same timestamp or while refresh is unavailable admits none, even after restart.
@@ -443,7 +446,7 @@ test('wired quota admission serializes simultaneous logins, refuses reread/resta
   const restored = await BotService.open(directory, () => {}, limits);
   assert.equal(await restored.admit(codex), 'stale');
 
-  // Once a fresh sample arrives after lastAdmittedAt, admission succeeds again.
+  // Once a reading taken after that turn arrives, admission succeeds again.
   codexBlocked = false;
   t.mock.timers.tick(65_000);
   assert.equal(await restored.admit(codex), 'admitted');
@@ -452,12 +455,11 @@ test('wired quota admission serializes simultaneous logins, refuses reread/resta
   const droid = { provider: 'droid' } as const;
   assert.equal(await restored.admit(droid, { pool: 'standard' }), 'at-line');
   assert.equal(await restored.admit(droid, { pool: 'core' }), 'admitted');
-  // Consuming the Droid login's sample blocks a second immediate Core admission without a fresher sample.
-  assert.equal(await restored.admit(droid, { pool: 'core' }), 'stale');
+  assert.equal(await restored.admit(droid, { pool: 'core' }), 'admitted');
 
   // Droid Standard with afterStandard: extra_usage requires the user's extraUsage grant.
   droidMode = 'extra_usage';
-  t.mock.timers.tick(1_000);
+  t.mock.timers.tick(SAMPLE_MAX_AGE_MS);
   assert.equal(await restored.admit(droid, { pool: 'standard' }), 'extra-usage');
   const { revision, ...delegation } = restored.snapshot().delegation;
   await restored.updateDelegation(revision, { ...delegation, extraUsage: true, unmetered: true });
@@ -466,7 +468,7 @@ test('wired quota admission serializes simultaneous logins, refuses reread/resta
 
   // Droid Standard with afterStandard: refused skips the login even when extraUsage is enabled.
   droidMode = 'refused';
-  t.mock.timers.tick(1_000);
+  t.mock.timers.tick(SAMPLE_MAX_AGE_MS);
   assert.equal(await restored.admit(droid, { pool: 'standard' }), 'at-line');
 
   // Unmetered harnesses require the unmetered grant; unsigned-in harnesses never admit.
@@ -478,7 +480,7 @@ test('wired quota admission serializes simultaneous logins, refuses reread/resta
   assert.equal(await restored.admit({ provider: 'opencode' }), 'unmetered');
 });
 
-test('Claude cached readings never admit twice across immediate refresh or sidecar restart', async (t) => {
+test('Claude cached readings admit no more than they have room for across immediate refresh or sidecar restart', async (t) => {
   t.mock.timers.enable({ apis: ['Date'] });
   t.mock.timers.setTime(200_000);
   const directory = await history(t);
@@ -499,7 +501,7 @@ test('Claude cached readings never admit twice across immediate refresh or sidec
         subscription_type: 'max',
         rate_limits_available: true,
         rate_limits: {
-          five_hour: { utilization: 25, resets_at: resetsAt },
+          five_hour: { utilization: 88, resets_at: resetsAt },
           seven_day: { utilization: 40, resets_at: resetsAt },
           ...(cachedFromCli ? {} : { model_scoped: [] }),
         },

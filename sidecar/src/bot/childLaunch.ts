@@ -232,7 +232,7 @@ export class BotChildLauncher {
       limits: limits.flat().filter((row) => row !== undefined),
       delegation,
       paused: current.paused,
-      lastAdmittedAt: current.admission.lastAdmittedAt,
+      admittedAt: current.admission.admittedAt,
       activeCounts,
       continuityLogins,
       authorHarness:
