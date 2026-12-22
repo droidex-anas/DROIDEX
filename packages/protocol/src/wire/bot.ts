@@ -226,7 +226,10 @@ const decisionSubjectSchema = z.discriminatedUnion('kind', [
     chat,
     requestId: wireId,
     runtime: nonNegInt,
+    /** The command, or what it would change. A decision without `gate` is one DROIDEX cannot sort. */
     target: z.string(),
+    /** Why, in the child's words. */
+    reason: z.string().optional(),
   }),
   z.object({
     kind: z.literal('gate-request'),
@@ -234,6 +237,8 @@ const decisionSubjectSchema = z.discriminatedUnion('kind', [
     toolCallId: wireId,
     action: z.string(),
     command: z.string().optional(),
+    /** Why, in the child's words. */
+    reason: z.string(),
   }),
   z.object({
     kind: z.literal('user-choice'),

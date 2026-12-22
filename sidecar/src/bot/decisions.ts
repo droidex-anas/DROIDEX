@@ -9,8 +9,19 @@ import {
 } from '../projects/gateApproval.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import type { BotService } from './BotService.js';
-import { activeChild, type BotDecision, type BotGrant, type BotRecord } from './botStore.js';
-import { allowBotChildStep, resolveWorktreeGitBinding } from './childAllowList.js';
+import {
+  activeChild,
+  COALESCE_MS,
+  type BotDecision,
+  type BotGrant,
+  type BotRecord,
+} from './botStore.js';
+import {
+  allowBotChildStep,
+  hasOwnTool,
+  isUntouched,
+  readControlledWorktreeRepo,
+} from './childAllowList.js';
 import { childInScope } from './childScope.js';
 import { showEvent } from './timeline.js';
 
@@ -21,7 +32,6 @@ import { showEvent } from './timeline.js';
 
 /** How long an approval of a step whose request is gone lets the child ask for it again. */
 const GRANT_TTL_MS = 30 * 60_000;
-const NOTICE_WINDOW_MS = 500;
 
 /** Whether this decision still waits on the user. A native request whose callback is gone can still be approved, as a grant. */
 export function awaitsUser(decision: BotDecision, policyRevision: number): boolean {
@@ -54,15 +64,24 @@ function isBotChild(bot: Readonly<BotRecord>, chat: string): boolean {
   return bot.intents.some(({ child }) => child?.appSessionId === chat);
 }
 
+/** What waits for the user, in words they can read. */
 export function asked({ subject }: BotDecision): string {
   switch (subject.kind) {
     case 'native-permission':
-      return `${subject.chat} asks to run ${subject.target}`;
+      return `A child asks to run ${subject.target}`;
     case 'gate-request':
-      return `${subject.chat} asks to ${subject.action}${subject.command ? ` (${subject.command})` : ''}`;
+      return `A child asks to ${subject.action}${subject.command ? ` (${subject.command})` : ''}`;
     case 'user-choice':
       return subject.question;
   }
+}
+
+/** The same for Home, which has to know whose request it is. */
+export function askedBy(decision: BotDecision): string {
+  const { subject } = decision;
+  return subject.kind === 'user-choice'
+    ? asked(decision)
+    : `${asked(decision)}, chat ${subject.chat}`;
 }
 
 /** Points each open commitment at the first decision it waits on, or releases it once none is left. */
@@ -123,7 +142,7 @@ function notifyHome(draft: BotRecord, decision: BotDecision, text: string, now: 
     text,
     at: now,
   });
-  draft.inboxAt = Math.max(draft.inboxAt ?? 0, now + NOTICE_WINDOW_MS);
+  draft.inboxAt = Math.max(draft.inboxAt ?? 0, now + COALESCE_MS);
 }
 
 function choiceText(choice: BotDecisionChoice): string {
@@ -204,7 +223,7 @@ export function finishSettlement(
   }
   if (!approved) {
     decision.result = native ? 'callback-gone' : 'callback-settled';
-    notifyHome(draft, decision, `The user denied ${decision.id}: ${asked(decision)}.`, now);
+    notifyHome(draft, decision, `The user denied ${decision.id}: ${askedBy(decision)}.`, now);
     return;
   }
   if (callback === 'uncertain') {
@@ -212,7 +231,7 @@ export function finishSettlement(
     notifyHome(
       draft,
       decision,
-      `The user approved ${decision.id}: ${asked(decision)}, but handing the approval over was interrupted, so it may or may not have run. Check with chat_read; if it did not run and the work still needs it, have the child ask again.`,
+      `The user approved ${decision.id}: ${askedBy(decision)}, but handing the approval over was interrupted, so it may or may not have run. Check with chat_read; if it did not run and the work still needs it, have the child ask again.`,
       now,
     );
     return;
@@ -222,7 +241,7 @@ export function finishSettlement(
     notifyHome(
       draft,
       decision,
-      `The user paused the work while their approval of ${decision.id} (${asked(decision)}) was being applied, so it allows nothing. If the work still needs it once they resume, have the child ask again.`,
+      `The user paused the work while their approval of ${decision.id} (${askedBy(decision)}) was being applied, so it allows nothing. If the work still needs it once they resume, have the child ask again.`,
       now,
     );
     return;
@@ -233,7 +252,7 @@ export function finishSettlement(
     notifyHome(
       draft,
       decision,
-      `The user approved ${decision.id}: ${asked(decision)}. ${grant.chat} may run \`${grant.command}\` once in its worktree until ${new Date(grant.expiresAt).toISOString()}. Tell it to run it now with chat_message.`,
+      `The user approved ${decision.id}: ${askedBy(decision)}. ${grant.chat} may run \`${grant.command}\` once in its worktree until ${new Date(grant.expiresAt).toISOString()}. Tell it to run it now with chat_message.`,
       now,
     );
     return;
@@ -243,7 +262,7 @@ export function finishSettlement(
     notifyHome(
       draft,
       decision,
-      `The user approved ${decision.id}: ${asked(decision)}. Tell the child to go ahead with chat_message; each step that leaves its worktree still asks.`,
+      `The user approved ${decision.id}: ${askedBy(decision)}. Tell the child to go ahead with chat_message; each step that leaves its worktree still asks.`,
       now,
     );
     return;
@@ -331,7 +350,7 @@ export function stalePolicyDecisions(draft: BotRecord, now: number): void {
     notifyHome(
       draft,
       decision,
-      `Bot's policy changed, so ${decision.id} (${asked(decision)}) was withdrawn from the user. If the work still needs it, have the child ask again.`,
+      `Bot's policy changed, so ${decision.id} (${askedBy(decision)}) was withdrawn from the user. If the work still needs it, have the child ask again.`,
       now,
     );
   }
@@ -422,8 +441,10 @@ export class BotDecisions {
       await this.interactions.respondToApproval(chat, requestId, 'cancel');
       return;
     }
-    // Its guide says that DROIDEX watches the PR, so the user is not asked.
-    if (watchesCi(approval)) {
+    const classified = classifyApproval(approval, worktreeGateContext(child.workspace.cwd));
+    const gate = typeof classified === 'object' ? classified.kind : undefined;
+    // Its guide says that DROIDEX watches the PR and gives it tools for Git, so the user is not asked.
+    if (watchesCi(approval) || (!gate && hasOwnTool(approval))) {
       await this.interactions.respondToApproval(chat, requestId, 'refuse');
       return;
     }
@@ -431,13 +452,10 @@ export class BotDecisions {
       worktree: child.workspace.cwd,
       provider: child.settings.login.provider,
     });
-    const classified = classifyApproval(approval, worktreeGateContext(child.workspace.cwd));
-    const gate = typeof classified === 'object' ? classified.kind : undefined;
     const { title, detail } = approval.request;
-    const baseTarget = command ?? (detail.trim() ? `${title}: ${detail.trim()}` : title);
-    // Section 4.3: an escalation that is neither allow-listed nor a recognized gate is labelled "cannot be checked".
-    const target = gate ? baseTarget : `${baseTarget} (cannot be checked)`;
-    await this.service.openDecision(
+    const target = command ?? (detail.trim() || title);
+    const reason = title.trim() && title !== target ? title.trim() : undefined;
+    const { id } = await this.service.openDecision(
       {
         id: nativeDecisionId(chat, this.runId, requestId),
         commitmentId: child.commitmentId,
@@ -449,6 +467,7 @@ export class BotDecisions {
           requestId,
           runtime: this.runId,
           target,
+          ...(reason && { reason }),
         },
         ...(command && { command }),
       },
@@ -458,6 +477,15 @@ export class BotDecisions {
             'This Bot child was stopped or lost its delegation before its request was recorded.',
           );
       },
+    );
+    await this.service.queueInboxItem(
+      {
+        source: 'decision',
+        commitmentId: child.commitmentId,
+        key: `asks:${id}`,
+        text: `Child ${chat} waits for the user to decide (${id}) whether it may run ${target}${reason ? `, because: ${reason}` : ''}. They see the request. Say what it does and what you would do, or have the child take another way.`,
+      },
+      Date.now() + COALESCE_MS,
     );
   }
 
@@ -493,7 +521,7 @@ export class BotDecisions {
         commitmentId: child.commitmentId,
         text: `Child ${chat} asks ${requestId}: ${asked} Answer it with chat_message and questionId ${requestId}.`,
       },
-      Date.now() + NOTICE_WINDOW_MS,
+      Date.now() + COALESCE_MS,
       {
         key: nativeQuestionKey(chat, requestId),
         record: (draft, at) => {
@@ -645,15 +673,14 @@ export class BotDecisions {
   async allowStep(chat: string, approval: ProviderApprovalRequest): Promise<boolean> {
     const child = this.activeWriterChild(chat);
     if (!child) return false;
-    const gitBinding = await resolveWorktreeGitBinding(child.workspace.cwd, child.workspace.root);
-    const current = this.activeWriterChild(chat);
-    if (current?.epoch !== child.epoch) return false;
-    return allowBotChildStep(approval, {
-      worktree: current.workspace.cwd,
-      branch: current.workspace.branch,
-      provider: current.settings.login.provider,
-      ...gitBinding,
+    const { cwd: worktree, root, baseCommit } = child.workspace;
+    const allowed = await allowBotChildStep(approval, {
+      worktree,
+      provider: child.settings.login.provider,
+      readRepo: () => readControlledWorktreeRepo(worktree, root),
+      isUntouched: () => isUntouched(worktree, baseCommit),
     });
+    return allowed && this.activeWriterChild(chat)?.epoch === child.epoch;
   }
 
   /** SessionInteractions asks before a writer child's step waits on the user: a grant may let it run once. */

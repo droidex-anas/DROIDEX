@@ -15,8 +15,18 @@ import type { PrWatchService } from '../pullRequests/PrWatchService.js';
 import { readPrStatus, type RequiredChecksEvaluation } from '../pullRequests/requiredChecks.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
-import { activeChild, type BotPrWatch } from './botStore.js';
+import type { BotChildLaunch, BotPrWatch } from './botStore.js';
 import { readControlledWorktreeRepo } from './childAllowList.js';
+import { pushBranch } from './childBase.js';
+import {
+  openPullRequest,
+  pushWork,
+  replyOnPullRequest,
+  updatePullRequest,
+  type PrOpenInput,
+  type PrReplyInput,
+  type PrUpdateInput,
+} from './childGit.js';
 import { prKey, requireWriter } from './prWatchRecord.js';
 import { localTime, routine } from './reminders.js';
 import { WatchedPrs, type ReadWorktreeRepo } from './watchedPrs.js';
@@ -77,24 +87,80 @@ export class BotWatches {
     this.prs?.available(chat);
   }
 
-  /** Watches the PR a writer just opened. Home hears which one, or why it is not watched. */
-  async prOpened(chat: string, url: string): Promise<void> {
-    const child = this.service.peek((bot) => activeChild(bot, chat));
-    if (child?.kind !== 'implement' || !this.polls) return;
-    const { commitmentId } = child;
+  /** Whether GitHub says that `branch` of the checkout's origin is protected. */
+  async isProtected(root: string, branch: string): Promise<boolean> {
+    const [hostname, owner, name] = (await this.readRepo(root, root))?.split('/') ?? [];
+    if (!name) return false;
+    const path = `repos/${owner}/${name}/branches/${encodeURIComponent(branch)}`;
+    // One that is not on origin yet is not found.
+    const answer = await this.run([
+      ...['api', '--hostname', hostname, path],
+      ...['--jq', '.protected'],
+    ]).catch(() => '');
+    return answer.trim() === 'true';
+  }
+
+  /** Writer tool `pr_open`: pushes, then opens the pull request and watches it. */
+  async openPr(child: BotChildLaunch, input: PrOpenInput, requireCurrent: () => void) {
+    const { cwd, root } = child.workspace;
+    const repo = await this.readRepo(cwd, root);
+    if (!repo) throw new Error('origin is not one GitHub repository, so no pull request can open.');
+    const { branch } = await pushWork(child, requireCurrent);
+    requireCurrent();
+    const pr = await openPullRequest(this.run, repo, branch, input, requireCurrent);
+    await this.followPr(child, pr);
+    return { pr, branch };
+  }
+
+  /** Writer tool `pr_update`. */
+  async updatePr(child: BotChildLaunch, input: PrUpdateInput, requireCurrent: () => void) {
+    const pr = this.watchedPrOf(child);
+    await updatePullRequest(this.run, pr, input, () => {
+      requireCurrent();
+      this.watchedPrOf(child, pr);
+    });
+    return { pr };
+  }
+
+  /** Writer tool `pr_reply`. */
+  async replyOnPr(child: BotChildLaunch, input: PrReplyInput, requireCurrent: () => void) {
+    const pr = this.watchedPrOf(child);
+    await replyOnPullRequest(this.run, pr, input, () => {
+      requireCurrent();
+      this.watchedPrOf(child, pr);
+    });
+    return { pr };
+  }
+
+  /** The pull request the child works on, which is still `expected` when that is named. */
+  private watchedPrOf(child: BotChildLaunch, expected?: string): string {
+    const pr = this.watchedPr(child);
+    if (pr === undefined || (expected !== undefined && pr !== expected))
+      throw new Error('DROIDEX watches no pull request of yours.');
+    return pr;
+  }
+
+  private watchedPr({ appSessionId }: BotChildLaunch): string | undefined {
+    return this.service.peek(
+      ({ watches }) =>
+        watches.find(
+          (item): item is BotPrWatch =>
+            item.kind === 'pr' && item.state === 'active' && item.chat === appSessionId,
+        )?.pr,
+    );
+  }
+
+  /** Watches the PR a writer opened or continues. Home hears which one, or why it is not watched. */
+  async followPr(child: BotChildLaunch, url: string): Promise<void> {
     const pr = canonicalPrUrl(url);
-    if (
-      this.service.peek(({ watches }) =>
-        watches.some((item) => item.kind === 'pr' && item.pr === pr),
-      )
-    )
-      return;
+    if (!this.polls || this.watchedPr(child) === pr) return;
+    const { appSessionId: chat, commitmentId } = child;
     const until = Date.now() + PR_WATCH_MS;
-    const reason = 'Opened by this child';
+    const reason = 'The pull request of this child';
     try {
       await this.watchPr({ commitmentId, chat, pr, until, reason }, undefined, true);
     } catch (error) {
-      const text = `${chat} opened ${pr}, but it is not watched: ${errMsg(error)}`;
+      const text = `${chat} works on ${pr}, but it is not watched: ${errMsg(error)}`;
       const key = prKey(pr, 'opened');
       await this.service.queueInboxItem({ source: 'pr', commitmentId, key, text }, Date.now());
     }
@@ -255,7 +321,8 @@ export class BotWatches {
     const repo = canonicalPrRepo(pr);
     if (!repo) throw new Error('Pass the full URL of a GitHub pull request.');
     const child = this.service.peek((bot) => requireWriter(bot, commitmentId, chat));
-    const { cwd, root, branch } = child.workspace;
+    const { cwd, root } = child.workspace;
+    const branch = pushBranch(child);
     if ((await this.readRepo(cwd, root)) !== repo)
       throw new Error('That pull request is in another repository than the writer child.');
     const found = await readPrSnapshot(this.run, pr).catch((error: unknown) => {
@@ -268,7 +335,7 @@ export class BotWatches {
       );
     if (found.headRefName !== branch)
       throw new Error(
-        `That pull request is on ${found.headRefName ?? 'an unknown branch'}, and the writer child works on ${branch}.`,
+        `That pull request is on ${found.headRefName ?? 'an unknown branch'}, and the writer child pushes to ${branch}.`,
       );
     const now = Date.now();
     return this.service.addPrWatch(

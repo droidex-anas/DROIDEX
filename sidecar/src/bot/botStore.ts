@@ -31,6 +31,8 @@ import {
 } from './evidenceSchema.js';
 
 const VERSION = 2;
+/** How long Home waits after news, so that what comes together wakes it once. */
+export const COALESCE_MS = 500;
 const counter = z.number().int().nonnegative().safe();
 
 const decisionSchema = botDecisionViewSchema
@@ -172,6 +174,8 @@ const childLaunchSchema = z
     /** The branch or pull request Home named, and what the worktree started from. */
     from: z.string().optional(),
     base: z.object({ name: z.string(), since: z.string().optional() }).strict(),
+    /** The branch of origin a writer adds to, when Home had it continue one. */
+    continues: z.string().optional(),
     title: z.string(),
     prompt: z.string(),
     /** The user stopped this child, so no other takes its role until they allow a replacement. */

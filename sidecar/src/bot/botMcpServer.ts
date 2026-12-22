@@ -105,6 +105,12 @@ const HOME_TOOLS = [
       .describe(
         'A branch or the full URL of a pull request to start from. Without it, the newest commit of the branch the folder is on.',
       ),
+    continue: z
+      .boolean()
+      .optional()
+      .describe(
+        'True to have a writer add its commits to the branch or pull request in from, to finish or fix it. Otherwise its work is a new branch.',
+      ),
     kind: z.enum(BOT_CHILD_KINDS),
     depth: z.enum(BOT_DEPTHS),
     route: z.union([
@@ -235,6 +241,52 @@ const REQUEST_GATE = declare(
   'Ask the user to allow an action that leaves your worktree, such as a merge, deploy or publish.',
   { action: text(200), command: text(2_000).optional(), reason: text(1_000) },
 );
+const COMMIT = declare('commit', 'Commit the changes in your worktree on your branch.', {
+  message: text(10_000),
+  paths: z
+    .array(text(4_096))
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('Only these files or folders. Everything that changed without it.'),
+});
+const BRANCH_UPDATE = declare(
+  'branch_update',
+  'Merge the newest commits origin has of the branch you push to, and of the one your pull request targets, into your worktree. Conflicts come back as a list of files for you to settle and commit.',
+  {
+    base: text(250)
+      .optional()
+      .describe('The branch your pull request targets. The default branch without it.'),
+  },
+);
+const PUSH = declare('push', 'Push your commits to your branch on origin.', {});
+const PR_OPEN = declare(
+  'pr_open',
+  'Push your commits and open the pull request of your branch, or get the one it has, which keeps its title, text and base. DROIDEX watches it from then on.',
+  {
+    title: text(300),
+    body: text(60_000),
+    base: text(250).optional().describe('The branch to merge into. The default branch without it.'),
+    draft: z.boolean().optional(),
+  },
+);
+const PR_UPDATE = declare(
+  'pr_update',
+  'Change the title or text of your pull request, or whether it is a draft.',
+  { title: text(300).optional(), body: text(60_000).optional(), draft: z.boolean().optional() },
+);
+const PR_REPLY = declare(
+  'pr_reply',
+  'Comment on your pull request, or answer a review thread by its threadId.',
+  {
+    body: text(20_000),
+    threadId: text(200).optional(),
+    resolve: z
+      .boolean()
+      .optional()
+      .describe('Also resolve the thread, once what it asked for is pushed.'),
+  },
+);
 const CHILD_ARTIFACT_SAVE = declare(
   'artifact_save',
   'Save an output for this commitment in the Library. Pass content or an absolute workspace path. To add a version, pass both artifactId and expectedVersion.',
@@ -277,7 +329,19 @@ const CHANGES_READ = declare(
 const MANIFESTS: Record<BotToolRole, readonly BotToolDeclaration[]> = {
   home: HOME_TOOLS,
   reader: [REPORT, ASK, CHANGES_READ, CHILD_ARTIFACT_SAVE, CHILD_ARTIFACT_READ],
-  writer: [REPORT, ASK, REQUEST_GATE, CHILD_ARTIFACT_SAVE, CHILD_ARTIFACT_READ],
+  writer: [
+    REPORT,
+    ASK,
+    COMMIT,
+    BRANCH_UPDATE,
+    PUSH,
+    PR_OPEN,
+    PR_UPDATE,
+    PR_REPLY,
+    REQUEST_GATE,
+    CHILD_ARTIFACT_SAVE,
+    CHILD_ARTIFACT_READ,
+  ],
 };
 
 /** The tool set `declaration` hashes to for `role`: every field of it, as sent. */

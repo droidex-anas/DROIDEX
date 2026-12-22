@@ -2,6 +2,7 @@ import type { BotService } from './BotService.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import type { BotChildLaunch, BotIntent, BotRecord } from './botStore.js';
 import { readCheckoutGit } from './childAllowList.js';
+import { pushBranch } from './childBase.js';
 import { openQuestion } from './childMessages.js';
 import { childSettingsView } from './childSettings.js';
 import { asked, decisionsOf } from './decisions.js';
@@ -40,7 +41,7 @@ export async function readChild(service: BotService, host: ChildStatusHost, chat
   // The record is read last, since the child worked on while its files were read.
   return service.peek((bot) => {
     const { intent } = find(bot);
-    const { brief, depth, doneWhen, from, route } = child;
+    const { brief, continues, depth, doneWhen, from, route } = child;
     return {
       ...summary(bot, intent, child, host),
       ...waitsFor(bot, child.appSessionId),
@@ -48,7 +49,11 @@ export async function readChild(service: BotService, host: ChildStatusHost, chat
       ...latest,
       pullRequest: pullRequest(bot, child.appSessionId),
       checkout,
-      start: { brief, depth, doneWhen, route, ...(from !== undefined && { from }) },
+      start: {
+        ...{ brief, depth, doneWhen, route },
+        ...(from !== undefined && { from }),
+        ...(continues !== undefined && { continue: true }),
+      },
     };
   });
 }
@@ -64,7 +69,7 @@ function summary(bot: BotRecord, intent: BotIntent, child: BotChildLaunch, host:
     delivery: intent.state,
     workspace: workspaceGrant,
     ...childSettingsView(child),
-    branch: child.workspace.branch,
+    branch: pushBranch(child),
   };
 }
 

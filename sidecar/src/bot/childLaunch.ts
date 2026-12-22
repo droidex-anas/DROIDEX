@@ -3,6 +3,7 @@ import { realpath } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
+  canonicalPrUrl,
   DROID_PROFILES,
   type BotChildKind,
   type BotDepth,
@@ -19,7 +20,6 @@ import {
   openThreadWorkspace,
   threadWorkspaceTarget,
 } from '../projects/threadWorkspace.js';
-import type { PrSnapshot } from '../pullRequests/prSnapshot.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import { botToolSet } from './botMcpServer.js';
 import {
@@ -33,9 +33,15 @@ import {
   type BotRouteInput,
 } from './botRouter.js';
 import { loginKey, UserStopError, type BotService } from './BotService.js';
-import { isActiveChildIntent, type BotChildLaunch, type BotIntent } from './botStore.js';
+import {
+  isActiveChildIntent,
+  type BotChildLaunch,
+  type BotIntent,
+  type BotPrWatch,
+  type BotRecord,
+} from './botStore.js';
 import { childBrief } from './botGuidance.js';
-import { branchBase, namesPr, prBase } from './childBase.js';
+import { branchBase, continuedBranch, namesPr, prBase, pushBranch } from './childBase.js';
 import {
   childRole,
   mayLaunch,
@@ -44,6 +50,7 @@ import {
   runsChildRole,
 } from './childScope.js';
 import { unreleasedUserStop } from './commitments.js';
+import type { BotWatches } from './watches.js';
 
 export interface ChildStartInput {
   commitmentId: string;
@@ -52,6 +59,8 @@ export interface ChildStartInput {
   workspace: string;
   /** A branch or pull request to start from, instead of what the checkout is on. */
   from?: string;
+  /** Whether a writer adds to `from` rather than starting a branch of its own. */
+  continue?: boolean;
   kind: BotChildKind;
   depth: BotDepth;
   route: 'auto' | BotHomeSettings;
@@ -77,7 +86,6 @@ function result(child: BotChildLaunch, delivery: BotIntent['state']) {
   const {
     appSessionId: chat,
     settings: { login, modelId, reasoningEffort },
-    workspace,
     kind,
   } = child;
   return {
@@ -87,10 +95,26 @@ function result(child: BotChildLaunch, delivery: BotIntent['state']) {
     model: modelId,
     effort: reasoningEffort,
     role: childRole(kind),
-    branch: workspace.branch,
+    branch: pushBranch(child),
     startsAt: child.base.name,
     delivery,
   };
+}
+
+/** The pull request the work is on, for a child whose findings or fixes have to name it. */
+function pullRequestOf(
+  { intents, watches }: Readonly<BotRecord>,
+  { from, workspace: { root } }: Pick<BotChildLaunch, 'from'> & { workspace: { root: string } },
+): string | undefined {
+  if (from === undefined) return undefined;
+  if (namesPr(from)) return canonicalPrUrl(from);
+  const isHere = (chat: string) =>
+    intents.some(({ child }) => child?.appSessionId === chat && child.workspace.root === root);
+  const watch = watches.findLast(
+    (item): item is BotPrWatch => item.kind === 'pr' && item.branch === from && isHere(item.chat),
+  );
+  const isOver = watch?.endedReason === 'merged' || watch?.endedReason === 'closed';
+  return isOver ? undefined : watch?.pr;
 }
 
 function matchesPin(settings: BotHomeSettings, pin?: Partial<BotHomeSettings>): boolean {
@@ -141,7 +165,7 @@ export class BotChildLauncher {
     private readonly service: BotService,
     private readonly host: BotHomeHost,
     private readonly requireRunning: () => void,
-    private readonly readPr: (url: string, requireCurrent: () => void) => Promise<PrSnapshot>,
+    private readonly pullRequests: Pick<BotWatches, 'readPr' | 'followPr' | 'isProtected'>,
   ) {}
 
   async route(
@@ -277,6 +301,7 @@ export class BotChildLauncher {
       input.commitmentId,
       input.workspace,
       input.from,
+      input.continue === true,
       input.kind,
       input.depth,
       input.doneWhen,
@@ -347,14 +372,22 @@ export class BotChildLauncher {
         throw new Error('Choose a granted Git checkout root.');
       requireAssignment();
       const { from } = input;
-      const { commit, ...base } =
+      const { commit, branch, ...base } =
         from !== undefined && namesPr(from)
-          ? await prBase(root, () => this.readPr(from, requireAssignment))
+          ? await prBase(
+              root,
+              async () => (await this.pullRequests.readPr(from, requireAssignment)).snapshot,
+            )
           : await branchBase(
               root,
               from,
               bot.intents.flatMap(({ child }) => child ?? []),
             );
+      const continues = input.continue ? await continuedBranch(root, input, branch) : undefined;
+      if (continues !== undefined && (await this.pullRequests.isProtected(root, continues)))
+        throw new Error(
+          `${continues} is protected, so it takes changes only through a pull request. Start from it without continue.`,
+        );
       requireAssignment();
       const appSessionId = randomUUID();
       const workspace = threadWorkspaceTarget(root, appSessionId, commit);
@@ -368,6 +401,7 @@ export class BotChildLauncher {
         brief: input.brief,
         doneWhen: input.doneWhen,
         ...(from !== undefined && { from }),
+        ...(continues !== undefined && { continues }),
         base,
         autonomy: input.kind === 'implement' ? 'medium' : 'off',
         settingsRevision: 0,
@@ -376,7 +410,11 @@ export class BotChildLauncher {
         policyRevision: bot.delegation.revision,
         workspaceGrant: input.workspace,
         epoch: 0,
-        prompt: childBrief(item, { ...input, base, workspace }),
+        prompt: childBrief(
+          item,
+          { ...input, base, workspace, continues },
+          pullRequestOf(bot, { from, workspace }),
+        ),
       };
       const reserved = await this.reserveRoute(
         { actionId: `chat_start:${appSessionId}`, fingerprint },
@@ -534,6 +572,11 @@ export class BotChildLauncher {
     };
     const settle = async (state: 'delivered' | 'unknown' | 'cancelled') => {
       this.requireRunning();
+      if (state === 'delivered' && child.continues !== undefined && isCurrent()) {
+        const pr = this.service.peek((bot) => pullRequestOf(bot, child));
+        if (pr !== undefined) await this.pullRequests.followPr(child, pr);
+        this.requireRunning();
+      }
       await this.service.recordEffect(key, 'queued', state);
       return result(child, state);
     };

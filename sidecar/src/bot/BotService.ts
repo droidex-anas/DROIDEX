@@ -89,6 +89,8 @@ import {
   type BotTimelineEvent,
   type BotWatch,
 } from './botStore.js';
+import { pushBranch } from './childBase.js';
+import { hasCurrentTools } from './childScope.js';
 
 export const DROID_CORE_POOL = 'Droid Core';
 export const SAMPLE_MAX_AGE_MS = 60_000;
@@ -913,12 +915,12 @@ export class BotService {
             isActiveChildIntent(intent) &&
             intent.child?.kind === 'implement' &&
             intent.child.workspace.root === child.workspace.root &&
-            intent.child.workspace.branch === child.workspace.branch,
+            pushBranch(intent.child) === pushBranch(child),
         );
         if (sameBranch?.child) {
           throw new BotMutationError(
             'refused',
-            `Writer child ${sameBranch.child.appSessionId} already owns branch ${child.workspace.branch}. Stop it with chat_stop before starting another writer on that branch.`,
+            `Writer child ${sameBranch.child.appSessionId} already owns branch ${pushBranch(child)}. Stop it with chat_stop before starting another writer on that branch.`,
           );
         }
       }
@@ -984,6 +986,27 @@ export class BotService {
       };
     });
     return value;
+  }
+
+  /** Ends each child an update left with old tools. Home hears where its work is, to go on from there. */
+  async retireChildren(): Promise<void> {
+    const isOutdated = (intent: BotIntent) =>
+      intent.child !== undefined && isActiveChildIntent(intent) && !hasCurrentTools(intent.child);
+    if (!this.peek(({ intents }) => intents.some(isOutdated))) return;
+    await this.mutate((draft) => {
+      const now = Date.now();
+      for (const intent of draft.intents.filter(isOutdated)) {
+        if (!intent.child) continue;
+        const { appSessionId: chat, commitmentId, kind, title, workspace } = intent.child;
+        stopChild(draft, intent, now);
+        const left =
+          kind === 'implement'
+            ? ` What it committed is on ${workspace.branch}, and what it had not is in ${workspace.cwd}. Another child can go on from ${pushBranch(intent.child)} with continue.`
+            : '';
+        const text = `DROIDEX was updated, so child ${chat} (${title}) was closed before it finished.${left}`;
+        tellHome(draft, chat, text, now, commitmentId);
+      }
+    });
   }
 
   /** The user's own stop. Home is told not to undo it. */

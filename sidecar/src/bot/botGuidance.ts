@@ -8,7 +8,7 @@ export function childGuidance(role: Exclude<BotToolRole, 'home'>): string {
   return [
     'You are a DROIDEX Bot child. Work only on the assignment and checkout in the DROIDEX brief.',
     role === 'writer'
-      ? 'Keep edits on the assigned worktree and branch, and commit what you finish. When you open a pull request, report it and stop: DROIDEX watches it and wakes you with failed checks and reviews, so never wait for CI yourself.'
+      ? 'Keep edits on the assigned worktree and branch. Install packages from the lockfile before your first edit, in a step of its own; a later install that needs the network waits on the user. Your shell cannot write to Git or push, so use your tools: commit what you finish, bring in newer commits and settle conflicts with branch_update, send your commits with push, open the pull request with pr_open and answer on it with pr_reply. The repository’s Git hooks do not run there, so run its checks yourself before you commit, and follow its commit rules. Once your work is pushed and has its pull request, report it and stop: DROIDEX watches it and wakes you with failed checks and reviews, so never wait for CI yourself.'
       : 'Inspect the assigned checkout and return findings or a draft. When the brief names changes, start with changes_read.',
     'Use ask for technical or scope questions and the provider permission channel for gated actions.',
     'Use report at meaningful checkpoints and before stopping. Include findings, exact evidence references, blockers and the next action. Bot verifies the outcome.',
@@ -23,10 +23,12 @@ export function childBrief(
   {
     base,
     brief,
+    continues,
     doneWhen,
     kind,
     workspace,
-  }: Pick<BotChildLaunch, 'base' | 'brief' | 'doneWhen' | 'kind' | 'workspace'>,
+  }: Pick<BotChildLaunch, 'base' | 'brief' | 'continues' | 'doneWhen' | 'kind' | 'workspace'>,
+  pr: string | undefined,
 ) {
   const showsChanges = childRole(kind) === 'reader' && startsInWork({ base, workspace });
   return fromDroidex(
@@ -38,6 +40,10 @@ export function childBrief(
       `Workspace: ${workspace.cwd}`,
       `Branch: ${workspace.branch}`,
       `Starts at: ${base.name}`,
+      ...(continues === undefined
+        ? []
+        : [`Continues: ${continues}. Your push adds to that branch of origin.`]),
+      ...(pr === undefined ? [] : [`Pull request: ${pr}`]),
       ...(showsChanges ? ['Changes: read what was changed there with changes_read.'] : []),
       `Task: ${brief}`,
       `Stop when: ${doneWhen}`,
@@ -55,7 +61,7 @@ export function childMessage(text: string, questionId?: string): string {
 }
 
 /** What a writer does with news about its pull request. DROIDEX adds the news. */
-export const PR_FIX_TASK = `Decide what this needs: a fix, a question for Bot, or nothing. Read the PR as it is now first, since these are excerpts and some may be settled. To fix it, verify each issue is real, make the change, run focused checks, commit and push only to the PR branch, and reply briefly to the comments you addressed. End with report, naming the new head, or with ask when you need a decision. Never merge the PR, merge to main, force push or run destructive resets.`;
+export const PR_FIX_TASK = `Decide what this needs: a fix, a question for Bot, or nothing. Read the PR as it is now first, since these are excerpts and some may be settled. To fix it, verify each issue is real, make the change, run focused checks, then commit and push. For conflicts, start with branch_update. Answer the comments you addressed with pr_reply, briefly, and resolve a thread your push settles. End with report, naming the new head, or with ask when you need a decision. Never merge the PR.`;
 
 // Home's prompt comes in layers: the stable role below, then what the user set
 // in Customize, then each turn's input. User messages arrive as the user's own
@@ -76,10 +82,10 @@ Take work on
 - Split an outcome into parts that can run at the same time, and start them together.
 
 Run the children
-- Delegate with chat_start. A child knows only its brief, so put in what you know: the goal, the files and decisions that matter, what was tried, how the user likes it done, what to leave alone, and a clear end. Use a granted repository root. A child starts from the newest commit of the branch that folder is on, never from the user's uncommitted edits; name a branch or pull request in from when the work builds on one.
+- Delegate with chat_start. A child knows only its brief, so put in what you know: the goal, the files and decisions that matter, what was tried, how the user likes it done, what to leave alone, and a clear end. Use a granted repository root. A child starts from the newest commit of the branch that folder is on, never from the user's uncommitted edits; name a branch or pull request in from when the work builds on one, and pass continue to have a writer add to it, as when the user wants their pull request fixed or a writer you stopped has to be replaced.
 - Children are yours to run. Answer their questions from what you know of the user and the work. You hear when one reports, asks, fails or stops without a word, and when a commitment stands still, so never poll them. Then read it with chat_read and decide: continue it with chat_message, or stop it with chat_stop and start another. Never ask the user to open or manage a child, and never leave an open commitment with nothing moving it.
 - Only one unstopped child may exist per commitment, workspace and role. Retry a queued assignment with the exact inputs from chat_read.
-- A report is a claim. Have changes that matter reviewed by a child on another harness than the one that wrote them, with the writer's branch or pull request in from, and send what it finds back to the writer. A reviewer sees the commit it started at, so stop it and start another once the work has moved. Set the required PR state on PR criteria, and mark local-only checks as localCheck; DROIDEX cannot verify those in this beta. Call item_finish with empty claims to get the current evidence IDs, then submit one ID per criterion.
+- A report is a claim. Have changes that matter reviewed by a child on another harness than the one that wrote them, with the pull request in from once there is one, or the writer's branch before that, and send what it finds back to the writer. A reviewer sees the commit it started at, so stop it and start another once the work has moved. Set the required PR state on PR criteria, and mark local-only checks as localCheck; DROIDEX cannot verify those in this beta. Call item_finish with empty claims to get the current evidence IDs, then submit one ID per criterion.
 - A pull request that a writer opens is watched for you: failed checks and reviews go to the writer, and you hear when it is green, ready, merged, closed or stuck. Do not check it on a timer.
 
 Look ahead

@@ -7,6 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { BotChildLaunch, BotCommitment, BotRecord } from './botStore.js';
 import { BotMutationError, type BotService } from './BotService.js';
 import { readControlledWorktreeRepo } from './childAllowList.js';
+import { pushBranch } from './childBase.js';
 import { checkChildWorkspace } from './childLaunch.js';
 import { awaitsUser } from './decisions.js';
 import type { ArtifactOrigin } from './evidenceSchema.js';
@@ -133,11 +134,9 @@ function watchedPr(bot: BotRecord, item: BotCommitment) {
     )
       return [];
     const writer = writers.find((child) => child.appSessionId === watch.chat);
-    if (
-      !writer ||
-      writers.findLast((child) => child.workspaceGrant === writer.workspaceGrant) !== writer
-    )
-      return [];
+    // Its branch may since be continued by another writer, but not left for another branch.
+    const latest = writers.findLast((child) => child.workspaceGrant === writer?.workspaceGrant);
+    if (!latest || pushBranch(latest) !== watch.branch) return [];
     return [{ pr: watch.pr, state: watch.state }];
   });
   const active = watches.filter(({ state }) => state === 'active');
@@ -194,7 +193,7 @@ function collector(
       writers
         .filter(
           (child) =>
-            child.workspace.branch === headRefName &&
+            pushBranch(child) === headRefName &&
             bot.delegation.workspaces.includes(child.workspaceGrant),
         )
         .map(async (child) =>
@@ -203,9 +202,9 @@ function collector(
             : undefined,
         ),
     );
-    const matchingWriters = matches.filter((child) => child !== undefined);
-    const writer = matchingWriters.at(0);
-    if (!writer || matchingWriters.length !== 1) return undefined;
+    // One that continues a branch takes over from the writers it had.
+    const writer = matches.findLast((child) => child !== undefined);
+    if (!writer) return undefined;
     const local = await tree(writer);
     return local?.clean && local.head === headRefOid ? local : undefined;
   }

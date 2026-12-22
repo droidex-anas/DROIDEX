@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { git } from '../gitWorktrees.js';
@@ -340,6 +341,21 @@ test('a reserved launch survives restart before creating a checkout', async (t) 
   assert.match(prompt, /Read back the draft \(artifact\)/);
 });
 
+test('an update that changes their tools closes the children, and Home hears of each once', async (t) => {
+  const f = await fixture(t);
+  const { chat } = await f.start();
+  await f.service.idle();
+  const path = join(f.dir, 'history', 'bot', 'bot.json');
+  const saved = await readFile(path, 'utf8');
+  await writeFile(path, saved.replaceAll(botToolSet('reader'), 'reader-00000000'));
+  const updated = await f.open();
+  await updated.retireChildren();
+  await updated.retireChildren();
+  const { inbox, intents } = updated.readRecord();
+  assert.equal(intents.find(({ child }) => child?.appSessionId === chat)?.state, 'cancelled');
+  assert.equal(inbox.filter(({ text }) => /was updated/.test(text)).length, 1);
+});
+
 test('retrying chat_start after a quota refusal in a new Home turn reuses the reserved child', async (t) => {
   const f = await fixture(t);
   let turn = { deliveryId: 'delivery-1', sourceMessageId: 'user-1', memoryRevision: 0 };
@@ -605,6 +621,7 @@ test('chat_read exposes reserved launch inputs, reworded retries do not duplicat
       chat: child.appSessionId,
       toolCallId: 'd_child_gate',
       action: 'git push',
+      reason: 'It is green',
     },
   });
   const stopped = (await handlers.chat_stop({ chat: child.appSessionId })) as {

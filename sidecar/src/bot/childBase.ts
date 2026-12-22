@@ -1,4 +1,6 @@
 import { git, resolveCommit } from '../gitWorktrees.js';
+import type { BotChildKind } from '@droidex/protocol';
+import { defaultBranches } from '../projects/gateNet.js';
 import type { PrSnapshot } from '../pullRequests/prSnapshot.js';
 import type { BotChildLaunch } from './botStore.js';
 import { readCheckoutGit } from './childAllowList.js';
@@ -13,13 +15,20 @@ const MAX_FILES = 300;
 const MAX_PATCH_CHARS = 60_000;
 const MAX_BUFFER = 8 * 1024 * 1024;
 
-type ReadPr = () => Promise<Pick<PrSnapshot, 'number' | 'headRefOid' | 'baseRefName'>>;
+type ReadPr = () => Promise<
+  Pick<
+    PrSnapshot,
+    'number' | 'headRefOid' | 'baseRefName' | 'state' | 'headRefName' | 'isCrossRepository'
+  >
+>;
 
-export interface ChildBase {
+interface ChildBase {
   /** Where its worktree starts. */
   commit: string;
   /** What that commit is, in the words Home and the child read. */
   name: string;
+  /** The branch of origin it is on, when a writer may add to it. */
+  branch?: string;
   /** Where the work at `commit` began: the commit itself when it holds none, absent when Git cannot say. */
   since?: string;
 }
@@ -30,7 +39,7 @@ export function namesPr(from: string): boolean {
 
 /** A pull request as GitHub has it now, with what it changes. */
 export async function prBase(root: string, readPr: ReadPr): Promise<ChildBase> {
-  const { number, headRefOid, baseRefName } = await readPr();
+  const { number, headRefOid, baseRefName, headRefName, isCrossRepository, state } = await readPr();
   const pr = `refs/droidex/pull/${String(number)}`;
   await fetchRefs(root, [
     `+refs/pull/${String(number)}/head:${pr}`,
@@ -44,11 +53,10 @@ export async function prBase(root: string, readPr: ReadPr): Promise<ChildBase> {
   return {
     commit,
     name: `pull request #${String(number)} at ${short(commit)}`,
-    since: await forkPoint(
-      root,
-      commit,
-      baseRefName ? remoteRef(baseRefName) : await defaultBranch(root),
-    ),
+    ...(state === 'OPEN' && !isCrossRepository && { branch: headRefName }),
+    since: await (baseRefName
+      ? forkPoint(root, commit, remoteRef(baseRefName))
+      : leftDefault(root, commit)),
   };
 }
 
@@ -65,12 +73,12 @@ export async function branchBase(
   const start = async (commit: string, name: string) => ({
     commit,
     name: `${name} at ${short(commit)}`,
+    branch: from,
     since: from === undefined ? commit : await workBegan(root, commit, branch, children),
   });
   if (branch) {
-    await git(root, ['check-ref-format', '--branch', branch]).catch(() => {
+    if (!(await isBranchName(root, branch)))
       throw new Error('Pass a branch name or the full URL of a pull request in from.');
-    });
     // Offline, or before the branch is pushed, the local copy is all there is.
     await fetchRefs(root, [remoteRefspec(branch)]).catch(() => undefined);
     const [local, remote] = await Promise.all([
@@ -87,6 +95,24 @@ export async function branchBase(
   return start(head, 'the checkout’s HEAD');
 }
 
+/** The branch of origin a writer adds to in place of its own, as Home asked with `continue`. */
+export async function continuedBranch(
+  root: string,
+  { kind, from }: { kind: BotChildKind; from?: string },
+  branch: string | undefined,
+): Promise<string> {
+  if (kind !== 'implement' || from === undefined)
+    throw new Error('Only an implement child can continue work, which from has to name.');
+  if (branch === undefined)
+    throw new Error(
+      'That pull request is closed or comes from a fork, so nobody can add to it from here. Start from it without continue.',
+    );
+  const current = (await askDefault(root)) ?? (await defaultBranch(root));
+  if (defaultBranches({ defaultBranch: current }).includes(branch))
+    throw new Error(`${branch} takes no commits directly. Start from it without continue.`);
+  return branch;
+}
+
 /** Where a branch's work began: a child's own base, else where it left the default branch. */
 async function workBegan(
   root: string,
@@ -95,9 +121,17 @@ async function workBegan(
   children: readonly BotChildLaunch[],
 ): Promise<string | undefined> {
   const author = children.find(
-    ({ workspace }) => workspace.root === root && workspace.branch === branch,
+    (child) => child.workspace.root === root && pushBranch(child) === branch,
   );
-  return author?.workspace.baseCommit ?? (await forkPoint(root, commit, await defaultBranch(root)));
+  return author?.workspace.baseCommit ?? (await leftDefault(root, commit));
+}
+
+/** The branch of origin a writer's commits go to: its own, unless it continues another. */
+export function pushBranch({
+  workspace,
+  continues,
+}: Pick<BotChildLaunch, 'workspace' | 'continues'>): string {
+  return continues ?? workspace.branch;
 }
 
 /** Whether the child starts from work somebody did, which there is something to read of. */
@@ -161,7 +195,7 @@ export async function readChanges(child: BotChildLaunch, path?: string): Promise
   };
 }
 
-function fetchRefs(root: string, refspecs: string[]): Promise<string> {
+export function fetchRefs(root: string, refspecs: string[]): Promise<string> {
   return git(
     root,
     [
@@ -179,11 +213,16 @@ function fetchRefs(root: string, refspecs: string[]): Promise<string> {
   );
 }
 
-function remoteRef(branch: string): string {
+/** Whether `branch` is one branch's literal name, not a pattern or a way to look one up. */
+export async function isBranchName(root: string, branch: string): Promise<boolean> {
+  return (await git(root, ['check-ref-format', '--branch', branch]).catch(() => '')) === branch;
+}
+
+export function remoteRef(branch: string): string {
   return `refs/remotes/origin/${branch}`;
 }
 
-function remoteRefspec(branch: string): string {
+export function remoteRefspec(branch: string): string {
   return `+refs/heads/${branch}:${remoteRef(branch)}`;
 }
 
@@ -193,18 +232,29 @@ function forkPoint(root: string, commit: string, other: string): Promise<string 
 }
 
 /** Origin's default branch. A repository that was not cloned knows it only by asking. */
-async function defaultBranch(root: string): Promise<string> {
-  if (await resolveCommit(root, ORIGIN_HEAD)) return ORIGIN_HEAD;
+export async function defaultBranch(root: string): Promise<string | undefined> {
+  const known = await git(root, ['symbolic-ref', '--short', ORIGIN_HEAD]).catch(() => '');
+  return known ? known.slice('origin/'.length) : await askDefault(root);
+}
+
+/** As origin has it now. The copy a clone keeps stays behind when the branch is renamed. */
+async function askDefault(root: string): Promise<string | undefined> {
   const answer = await git(root, ['ls-remote', '--symref', 'origin', 'HEAD'], FETCH_MS).catch(
     () => '',
   );
-  const branch = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(answer)?.[1];
-  if (!branch) return ORIGIN_HEAD;
-  await fetchRefs(root, [remoteRefspec(branch)]).catch(() => undefined);
-  return remoteRef(branch);
+  return /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(answer)?.[1];
 }
 
-function isAncestor(root: string, older: string, newer: string): Promise<boolean> {
+/** Where `commit` left origin's default branch. */
+async function leftDefault(root: string, commit: string): Promise<string | undefined> {
+  const branch = await defaultBranch(root);
+  if (branch === undefined) return undefined;
+  if (!(await resolveCommit(root, remoteRef(branch))))
+    await fetchRefs(root, [remoteRefspec(branch)]).catch(() => undefined);
+  return forkPoint(root, commit, remoteRef(branch));
+}
+
+export function isAncestor(root: string, older: string, newer: string): Promise<boolean> {
   return git(root, ['merge-base', '--is-ancestor', older, newer]).then(
     () => true,
     () => false,

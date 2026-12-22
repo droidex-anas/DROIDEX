@@ -87,6 +87,7 @@ async function setup(t: TestContext) {
       child,
       requireCurrent,
       checkWorkspace: () => Promise.resolve(),
+      requireDispatch: () => undefined,
       wake: () => undefined,
     }).artifact_save;
     assert.ok(save);
@@ -326,6 +327,9 @@ test('green CI and PR state still verify against a stopped writer’s worktree',
     stopped.evidence.map(({ evidenceId }) => evidenceId),
     running.evidence.map(({ evidenceId }) => evidenceId),
   );
+  // A writer that continues the branch takes it over.
+  await h.reserveChild(randomUUID(), 'implement', h.view.headRefName);
+  assert.equal((await finish()).evidence.length, 2);
   await writeFile(join(h.worktree, 'README.md'), 'edited after stopping\n');
   const dirty = await finish(stopped.evidence);
   assert.equal(dirty.status, 'unverified');

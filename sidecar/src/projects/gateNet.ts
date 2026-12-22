@@ -332,7 +332,7 @@ function git(args: string[], context: GateContext, cwd: string): PromptGate | un
   if (action === 'push') return pushGate(flags, context, cwd);
 }
 
-export function defaultBranches({ defaultBranch }: GateContext) {
+export function defaultBranches({ defaultBranch }: Pick<GateContext, 'defaultBranch'>) {
   return ['main', 'master', defaultBranch?.replace(/^refs\/heads\//, '')];
 }
 

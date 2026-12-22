@@ -51,7 +51,14 @@ test('a reviewer starts from the pull request and reads only what it changed', a
   const head = await commit(colleague, 'feature.txt');
   await git(colleague, ['push', '--quiet', 'origin', 'HEAD:refs/pull/7/head']);
   const pr = (headRefOid: string) => () =>
-    Promise.resolve({ number: 7, headRefOid, baseRefName: 'main' });
+    Promise.resolve({
+      number: 7,
+      headRefOid,
+      headRefName: 'feature',
+      baseRefName: 'main',
+      state: 'OPEN' as const,
+      isCrossRepository: false,
+    });
 
   await assert.rejects(prBase(user, pr(first)), /just moved/);
   const { commit: start, ...base } = await prBase(user, pr(head));

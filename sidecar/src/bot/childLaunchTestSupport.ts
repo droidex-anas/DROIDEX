@@ -11,7 +11,8 @@ import { BotChildLauncher, type ChildStartInput } from './childLaunch.js';
 import { fakeHost } from './watchesTestSupport.js';
 
 /** For a launcher whose children never start from a pull request. */
-export const noPr = () => Promise.reject(new Error('This test reads no pull request.'));
+const refuse = () => Promise.reject(new Error('This test reads no pull request.'));
+export const noPrs = { readPr: refuse, followPr: refuse, isProtected: refuse };
 
 /** Bot with one granted repository, one commitment and Codex to start its children on. */
 export async function fixture(t: TestContext) {
@@ -133,7 +134,7 @@ export async function fixture(t: TestContext) {
       Promise.resolve(accepted.has(deliveryId) ? 'delivered' : 'unknown'),
   };
   const launcher = (bot: BotService = service) =>
-    new BotChildLauncher(bot, host, () => undefined, noPr);
+    new BotChildLauncher(bot, host, () => undefined, noPrs);
   const holdBeforeWorktree = () => {
     const reserve = host.reserve;
     host.reserve = () => {
