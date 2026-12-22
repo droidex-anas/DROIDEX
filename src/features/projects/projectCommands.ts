@@ -6,17 +6,18 @@ export interface ProjectLeadChoice {
   modelId?: string;
 }
 
+// Checking out a large repository for the Project can outlast the usual wait.
 export async function createProject(input: {
   name: string;
   goal: string;
   cwd: string;
   lead: ProjectLeadChoice;
 }): Promise<ProjectView> {
-  const reply = await requestProject('project.result', (requestId) => ({
-    type: 'project.create',
-    requestId,
-    ...input,
-  }));
+  const reply = await requestProject(
+    'project.result',
+    (requestId) => ({ type: 'project.create', requestId, ...input }),
+    null,
+  );
   if (!reply.project) throw new Error('DROIDEX did not return the new Project.');
   return reply.project;
 }

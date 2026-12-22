@@ -88,8 +88,8 @@ function handleEvent(event: ServerEvent): void {
 
 // Requests never wait in the bridge's offline queue: a replay after a
 // reconnect could message the lead or delete a Project long after the caller
-// was told the request failed. One the sidecar answers only after a lead's
-// turn passes `null` and waits for its answer.
+// was told the request failed. One that can take as long as a lead's turn
+// or a checkout passes `null` and waits for its answer.
 export function requestProject<Type extends Reply['type']>(
   type: Type,
   build: (requestId: string) => Request,
