@@ -107,7 +107,11 @@ export async function continuedBranch(
     throw new Error(
       'That pull request is closed or comes from a fork, so nobody can add to it from here. Start from it without continue.',
     );
-  const current = (await askDefault(root)) ?? (await defaultBranch(root));
+  const current = await askDefault(root);
+  if (current === undefined)
+    throw new Error(
+      `origin did not say which branch is its default, so ${branch} cannot be continued now. Try again, or start from it without continue.`,
+    );
   if (defaultBranches({ defaultBranch: current }).includes(branch))
     throw new Error(`${branch} takes no commits directly. Start from it without continue.`);
   return branch;
@@ -195,10 +199,14 @@ export async function readChanges(child: BotChildLaunch, path?: string): Promise
   };
 }
 
+/** What keeps Git from running the repository's own hooks. */
+export const HOOKS_OFF = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];
+
 export function fetchRefs(root: string, refspecs: string[]): Promise<string> {
   return git(
     root,
     [
+      ...HOOKS_OFF,
       'fetch',
       '--quiet',
       '--no-tags',

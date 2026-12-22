@@ -992,7 +992,7 @@ export class BotService {
         stopChild(draft, intent, now);
         const left =
           kind === 'implement'
-            ? ` What it committed is on ${workspace.branch}, and what it had not is in ${workspace.cwd}. Another child can go on from ${pushBranch(intent.child)} with continue.`
+            ? ` What it pushed is on ${pushBranch(intent.child)}, which another child can continue. What it did not push is on ${workspace.branch} in ${workspace.cwd}.`
             : '';
         const text = `DROIDEX was updated, so child ${chat} (${title}) was closed before it finished.${left}`;
         tellHome(draft, chat, text, now, commitmentId);

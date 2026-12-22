@@ -13,6 +13,7 @@ import {
 } from '../pullRequests/prSnapshot.js';
 import type { PrWatchService } from '../pullRequests/PrWatchService.js';
 import { readPrStatus, type RequiredChecksEvaluation } from '../pullRequests/requiredChecks.js';
+import { objectValue } from '../values.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
 import type { BotChildLaunch, BotPrWatch } from './botStore.js';
@@ -34,6 +35,7 @@ import { WatchedPrs, type ReadWorktreeRepo } from './watchedPrs.js';
 /** How long a PR is followed when nobody says. */
 const PR_WATCH_MS = 30 * 24 * 60 * 60 * 1000;
 const NOT_GRANTED = 'The user has not granted this repository in Bot delegation settings.';
+const OTHER_REPO = 'That pull request is not in the repository of the checkout named in workspace.';
 
 /** Reads GitHub for Bot on the poll that every watched PR shares. */
 export type BotPrWatchService = Pick<PrWatchService, 'observe' | 'check' | 'watching'>;
@@ -92,12 +94,14 @@ export class BotWatches {
     const [hostname, owner, name] = (await this.readRepo(root, root))?.split('/') ?? [];
     if (!name) return false;
     const path = `repos/${owner}/${name}/branches/${encodeURIComponent(branch)}`;
-    // One that is not on origin yet is not found.
-    const answer = await this.run([
-      ...['api', '--hostname', hostname, path],
-      ...['--jq', '.protected'],
-    ]).catch(() => '');
-    return answer.trim() === 'true';
+    try {
+      const answer = await this.run(['api', '--hostname', hostname, path, '--jq', '.protected']);
+      return answer.trim() === 'true';
+    } catch (error) {
+      // One that is not on origin yet is not found.
+      if (String(objectValue(error)?.stderr).includes('HTTP 404')) return false;
+      throw new Error(`GitHub did not say whether ${branch} is protected. ${pollError(error)}`);
+    }
   }
 
   /** Writer tool `pr_open`: pushes, then opens the pull request and watches it. */
@@ -107,7 +111,8 @@ export class BotWatches {
     if (!repo) throw new Error('origin is not one GitHub repository, so no pull request can open.');
     const { branch } = await pushWork(child, requireCurrent);
     requireCurrent();
-    const pr = await openPullRequest(this.run, repo, branch, input, requireCurrent);
+    const own = this.watchedPr(child);
+    const pr = await openPullRequest(this.run, repo, branch, input, own, requireCurrent);
     await this.followPr(child, pr);
     return { pr, branch };
   }
@@ -227,20 +232,21 @@ export class BotWatches {
     return status;
   }
 
-  /** A pull request of a repository the user granted, as GitHub has it now. */
+  /** A pull request of a repository the user granted, or of `checkout` alone, as GitHub has it now. */
   async readPr(
     input: string,
     requireCurrent: () => void,
+    checkout?: string,
   ): Promise<{ snapshot: PrSnapshot; requiredChecks: RequiredChecksEvaluation }> {
     requireCurrent();
     const url = canonicalPrUrl(input.trim());
-    await this.requireGrantedRepo(url);
+    await this.requireGrantedRepo(url, checkout);
     requireCurrent();
     const status = await readPrStatus(this.run, url).catch((error: unknown) => {
       throw new Error(pollError(error));
     });
     // The user may have withdrawn the repository while GitHub answered.
-    await this.requireGrantedRepo(url);
+    await this.requireGrantedRepo(url, checkout);
     requireCurrent();
     if (canonicalPrUrl(status.snapshot.url) !== url)
       throw new Error('GitHub answered with another pull request.');
@@ -248,15 +254,18 @@ export class BotWatches {
   }
 
   /** GitHub is read with the user's own login, so only for repositories they granted Bot. */
-  private async requireGrantedRepo(pr: string): Promise<void> {
+  private async requireGrantedRepo(pr: string, checkout?: string): Promise<void> {
     const repo = canonicalPrRepo(pr);
     if (!repo) throw new Error('Pass the full URL of a GitHub pull request.');
-    const granted = () => this.service.peek(({ delegation }) => [...delegation.workspaces]);
+    const granted = () =>
+      this.service.peek(({ delegation }) =>
+        delegation.workspaces.filter((path) => checkout === undefined || path === checkout),
+      );
     for (const workspace of granted()) {
       const found = await this.readRepo(workspace, workspace).catch(() => undefined);
       if (found === repo && granted().includes(workspace)) return;
     }
-    throw new Error(NOT_GRANTED);
+    throw new Error(checkout === undefined || granted().length === 0 ? NOT_GRANTED : OTHER_REPO);
   }
 
   /** Home tool: `watch_set`. */

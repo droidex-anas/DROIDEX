@@ -918,6 +918,7 @@ export class BotRuntime {
     await this.service.endHomeTurn();
     await this.homeSwitch.recover();
     await this.service.recoverDecisions(this.runId);
+    await this.service.retireChildren();
     await recoverChildMessages(this.service, this.host);
     await this.recoverChildren();
     this.recovered = true;
@@ -945,7 +946,6 @@ export class BotRuntime {
    * short, which Home hears once per such delivery.
    */
   private async recoverChildren(): Promise<void> {
-    await this.service.retireChildren();
     const { intents } = this.service.readRecord();
     for (const intent of intents) {
       const child = intent.child;

@@ -3,10 +3,13 @@ import { join } from 'node:path';
 import { canonicalPrUrl, githubPrUrl } from '@droidex/protocol';
 import { git } from '../gitWorktrees.js';
 import type { GhRunner } from '../pullRequests/prSnapshot.js';
+import { objectValue } from '../values.js';
 import type { BotChildLaunch } from './botStore.js';
+import { requireNoOwnPrograms } from './childAllowList.js';
 import {
   defaultBranch,
   fetchRefs,
+  HOOKS_OFF,
   isAncestor,
   isBranchName,
   pushBranch,
@@ -19,15 +22,10 @@ import {
 // among its files are ones the child can edit. So DROIDEX runs these steps
 // itself, with nothing of the repository's own, and only on the child's branch.
 
-const HOOKS_OFF = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];
 const PUSH_MS = 120_000;
 const MERGE_MS = 90_000;
 const MAX_ERROR_CHARS = 2_000;
 const CONFLICT_MARKER = /^(?:<{7}|>{7}) /m;
-/** Programs Git starts for a file as it adds or merges it. */
-const FILE_PROGRAMS = String.raw`^(filter\..*\.(clean|smudge|process)|merge\..*\.driver)$`;
-/** One the repository sets up for itself. Git LFS is installed, and `true` does nothing. */
-const OWN_PROGRAM = /^(?:local|worktree)\t(\S+) (?!git-lfs |true$)/m;
 
 type Require = () => void;
 
@@ -37,16 +35,17 @@ export async function commitWork(
   { message, paths = ['.'] }: { message: string; paths?: string[] },
   requireCurrent: Require,
 ) {
+  await requireNoOwnPrograms(cwd);
   const unsettled = await unsettledFiles(cwd);
   if (unsettled.length > 0)
     throw new Error(`These files still hold conflict markers: ${unsettled.join(', ')}.`);
-  await requireNoOwnPrograms(cwd);
-  // Git commits a merge whole. Anything else takes only what is named, whatever an earlier call left staged.
-  const only = (await isMerging(cwd)) ? [] : ['--only', '--', ...paths];
+  const merging = await isMerging(cwd);
   requireCurrent();
+  // A merge is committed whole. Anything else takes only what is named, whatever an earlier call left staged.
+  if (!merging) await runGit(cwd, ['reset', '--quiet']);
   await runGit(cwd, ['--literal-pathspecs', 'add', '--all', '--', ...paths]);
   requireCurrent();
-  await runGit(cwd, ['--literal-pathspecs', 'commit', '--quiet', '-m', message, ...only]);
+  await runGit(cwd, ['commit', '--quiet', '-m', message]);
   return { branch, head: await headOf(cwd) };
 }
 
@@ -62,11 +61,13 @@ export async function updateBranch(
     throw new Error('Name the branch your pull request targets in base.');
   await requireNoOwnPrograms(cwd);
   const own = pushBranch(child);
+  requireCurrent();
   // Not on origin until it is first pushed.
   const hasOwn = await fetchRefs(root, [remoteRefspec(own)]).then(
     () => true,
     () => false,
   );
+  requireCurrent();
   await fetchRefs(root, [remoteRefspec(target)]).catch(() => {
     throw new Error(`origin has no branch ${target}, or it could not be reached.`);
   });
@@ -120,23 +121,28 @@ interface OpenPr {
   isCrossRepository: boolean;
 }
 
-/** The open pull request of this branch, opened now unless it has one. */
+/** The open pull request of this branch, `own` before others and into `base` when that is named, opened now unless it has one. */
 export async function openPullRequest(
   gh: GhRunner,
   repo: string,
   branch: string,
   { title, body, base, draft }: PrOpenInput,
+  own: string | undefined,
   requireCurrent: Require,
 ): Promise<string> {
   const target = ['-R', repo, `--head=${branch}`];
   const fields = 'url,baseRefName,isCrossRepository';
   const listed = await runGh(gh, ['pr', 'list', ...target, '--state', 'open', '--json', fields]);
   const open = (JSON.parse(listed) as OpenPr[]).filter((pr) => !pr.isCrossRepository);
-  const found = open.length > 1 ? open.find((pr) => pr.baseRefName === base) : open.at(0);
+  const found =
+    base === undefined
+      ? (open.find(({ url }) => canonicalPrUrl(url) === own) ??
+        (open.length === 1 ? open[0] : undefined))
+      : open.find((pr) => pr.baseRefName === base);
   if (found) return found.url;
   if (open.length > 0)
     throw new Error(
-      `This branch has several open pull requests. Name in base the one yours targets: ${open.map((pr) => pr.baseRefName).join(', ')}.`,
+      `This branch already has a pull request into ${open.map((pr) => pr.baseRefName).join(', and one into ')}. Name the one that is yours in base.`,
     );
   requireCurrent();
   const printed = await runGh(gh, [
@@ -212,19 +218,6 @@ export async function replyOnPullRequest(
   await runGh(gh, [...api, '-f', `query=${RESOLVE}`]);
 }
 
-/** Refuses a repository whose Git config runs a program of its own, which the child could have changed. */
-async function requireNoOwnPrograms(cwd: string): Promise<void> {
-  // Git fails when none is set.
-  const set = await git(cwd, ['config', '--show-scope', '--get-regexp', FILE_PROGRAMS]).catch(
-    () => '',
-  );
-  const own = OWN_PROGRAM.exec(set)?.[1];
-  if (own !== undefined)
-    throw new Error(
-      `This repository has Git run a program of its own for files (${own}), which DROIDEX does not do for you. Report it, so the user can take this step.`,
-    );
-}
-
 function runGit(cwd: string, args: string[], timeout?: number): Promise<string> {
   return explained(git(cwd, [...HOOKS_OFF, '-c', 'core.quotePath=false', ...args], timeout));
 }
@@ -253,7 +246,11 @@ function headOf(cwd: string): Promise<string> {
 function isMerging(cwd: string): Promise<boolean> {
   return git(cwd, ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD']).then(
     () => true,
-    () => false,
+    (error: unknown) => {
+      // What Git answers when there is none.
+      if (objectValue(error)?.code === 1) return false;
+      throw error;
+    },
   );
 }
 

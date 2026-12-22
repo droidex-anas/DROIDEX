@@ -158,9 +158,9 @@ test('a branch gets one pull request, and a reply reaches only its own threads',
     return Promise.reject(Object.assign(new Error('Command failed: gh'), { stderr: 'HTTP 403\n' }));
   };
   const input = { title: '--fill', body: 'Why', base: 'next', draft: true };
-  const opened = (base = 'next') =>
-    openPullRequest(gh, 'github.com/o/r', 'thread/bot-1', { ...input, base }, current);
-  assert.equal(await opened(), PR);
+  const opened = (base?: string, own?: string) =>
+    openPullRequest(gh, 'github.com/o/r', 'thread/bot-1', { ...input, base }, own, current);
+  assert.equal(await opened('next'), PR);
   assert.deepEqual(calls[1].slice(4), [
     '--head=thread/bot-1',
     '--title=--fill',
@@ -170,9 +170,11 @@ test('a branch gets one pull request, and a reply reaches only its own threads',
   ]);
   open = [{ url: PR, baseRefName: 'main', isCrossRepository: false }];
   assert.equal(await opened(), PR);
+  await assert.rejects(opened('next'), /already has a pull request into main\. /);
   open.push({ url: OTHER, baseRefName: 'next', isCrossRepository: false });
-  assert.equal(await opened(), OTHER);
-  await assert.rejects(opened('later'), /several open pull requests.*main, next/);
+  assert.equal(await opened('next'), OTHER);
+  await assert.rejects(opened(), /into main, and one into next/);
+  assert.equal(await opened(undefined, PR), PR);
   assert.equal(calls.filter(([, verb]) => verb === 'create').length, 1);
 
   await assert.rejects(

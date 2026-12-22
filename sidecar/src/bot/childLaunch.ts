@@ -110,11 +110,17 @@ function pullRequestOf(
   if (namesPr(from)) return canonicalPrUrl(from);
   const isHere = (chat: string) =>
     intents.some(({ child }) => child?.appSessionId === chat && child.workspace.root === root);
-  const watch = watches.findLast(
-    (item): item is BotPrWatch => item.kind === 'pr' && item.branch === from && isHere(item.chat),
+  const open = watches.filter(
+    (item): item is BotPrWatch =>
+      item.kind === 'pr' &&
+      item.branch === from &&
+      item.endedReason !== 'merged' &&
+      item.endedReason !== 'closed' &&
+      isHere(item.chat),
   );
-  const isOver = watch?.endedReason === 'merged' || watch?.endedReason === 'closed';
-  return isOver ? undefined : watch?.pr;
+  const active = open.filter(({ state }) => state === 'active');
+  const [pr, ...others] = new Set((active.length > 0 ? active : open).map((watch) => watch.pr));
+  return others.length === 0 ? pr : undefined;
 }
 
 function matchesPin(settings: BotHomeSettings, pin?: Partial<BotHomeSettings>): boolean {
@@ -376,7 +382,8 @@ export class BotChildLauncher {
         from !== undefined && namesPr(from)
           ? await prBase(
               root,
-              async () => (await this.pullRequests.readPr(from, requireAssignment)).snapshot,
+              async () =>
+                (await this.pullRequests.readPr(from, requireAssignment, input.workspace)).snapshot,
             )
           : await branchBase(
               root,
@@ -572,7 +579,7 @@ export class BotChildLauncher {
     };
     const settle = async (state: 'delivered' | 'unknown' | 'cancelled') => {
       this.requireRunning();
-      if (state === 'delivered' && child.continues !== undefined && isCurrent()) {
+      if (state === 'delivered' && child.continues !== undefined) {
         const pr = this.service.peek((bot) => pullRequestOf(bot, child));
         if (pr !== undefined) await this.pullRequests.followPr(child, pr);
         this.requireRunning();
