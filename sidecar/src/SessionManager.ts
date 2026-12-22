@@ -146,6 +146,7 @@ import {
 } from './SessionCompaction.js';
 import {
   SessionLifecycle,
+  type SessionCreateCommand,
   type SessionLifecycleDependencies,
   type LiveSession,
   type StartedLocalMcpResources,
@@ -1603,6 +1604,15 @@ export class SessionManager {
     };
   }
 
+  /** Starts a chat. DROIDEX's own, such as an automation's, come straight here: nobody typed their prompt. */
+  async startChat(command: SessionCreateCommand): Promise<void> {
+    if (this.shutdownStarted) throw new Error('Session manager is shutting down.');
+    await this.lifecycle.create({
+      ...command,
+      goal: this.sessionPrompt('', command.goal, command.responseFormat),
+    });
+  }
+
   async handle(cmd: ClientCommand): Promise<void> {
     if (this.shutdownStarted) throw new Error('Session manager is shutting down.');
     if (!Object.hasOwn(this.commandHandlers, cmd.type)) {
@@ -1672,9 +1682,11 @@ export class SessionManager {
         this.runtimeRetirement.arm();
       },
       'session.create': (cmd) =>
-        this.lifecycle.create({
+        this.startChat({
           ...cmd,
-          goal: this.sessionPrompt('', cmd.goal, cmd.responseFormat),
+          onUserDelivery: (appSessionId) => {
+            this.followAppPermissions(appSessionId, cmd.goal);
+          },
         }),
       'session.send': (cmd) =>
         this.lifecycle.send(
@@ -1683,7 +1695,10 @@ export class SessionManager {
           cmd.mentions,
           cmd.steerId,
           cmd.canvasContext,
-          (appSessionId) => this.projectTools?.heardUser(appSessionId, cmd.text),
+          (appSessionId) => {
+            this.projectTools?.heardUser(appSessionId, cmd.text);
+            this.followAppPermissions(appSessionId, cmd.text);
+          },
         ),
       'session.repairApp': (cmd) =>
         this.lifecycle.send(cmd.appSessionId, formatAppRepairPrompt(cmd.error, cmd.source)),
@@ -1992,8 +2007,27 @@ export class SessionManager {
     return this.interactions;
   }
 
+  /** Saves what the user's own message says about using an app from now on, and shows it in the chat. */
+  private followAppPermissions(appSessionId: string, message: string): void {
+    const follow = async () => {
+      const changes = await this.computerUse?.heardUser(message).catch((error: unknown) => {
+        console.error('Could not save what the user said about using an app:', error);
+        return ['Could not save that. You can change it in Settings > Computer use.'];
+      });
+      for (const change of changes ?? [])
+        await this.appendStoredStatus(appSessionId, change, { newSetting: true });
+    };
+    follow().catch((error: unknown) => {
+      console.error('Could not show what changed about using an app:', error);
+    });
+  }
+
   /** A row the chat's stored conversation keeps, open or closed, such as a Project answer. */
-  async appendStoredStatus(appSessionId: string, text: string): Promise<void> {
+  async appendStoredStatus(
+    appSessionId: string,
+    text: string,
+    mark: Pick<TranscriptEvent, 'newSetting'> = {},
+  ): Promise<void> {
     const summary = this.registry.resolveSummary(appSessionId);
     if (!summary) return;
     const event: TranscriptEvent = {
@@ -2004,6 +2038,7 @@ export class SessionManager {
       ts: Date.now(),
       kind: 'status',
       text,
+      ...mark,
     };
     // Droid's own session file takes no app rows; its notices file keeps them.
     if (summary.provider === DEFAULT_PROVIDER) {

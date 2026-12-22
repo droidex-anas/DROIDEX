@@ -36,7 +36,7 @@ export function isCompactionDivider(event: TranscriptEvent): boolean {
 }
 
 export function isSettingsStatus(event: TranscriptEvent): boolean {
-  return event.modelSwitch !== undefined;
+  return (event.modelSwitch ?? event.newSetting) !== undefined;
 }
 
 // A steer is the user's bubble inside a running turn, not the start of a new
@@ -50,12 +50,12 @@ function isNewPrompt(event: TranscriptEvent): boolean {
   return event.author === 'user' && !isSteeredPrompt(event);
 }
 
-// A prompt or a settings change opens a new turn of the chat. A switch the
-// harness made by itself can land mid-reply, so only the user's own switch
-// opens a turn, and a steer joins the turn it was sent into.
+// A prompt or the user's own model switch opens a new turn of the chat. A switch
+// the harness made by itself can land mid-reply, and a steer joins the turn it
+// was sent into.
 export function startsTurn(event: TranscriptEvent): boolean {
   if (event.author === 'user') return !isSteeredPrompt(event);
-  return isSettingsStatus(event) && event.modelSwitch?.cause === undefined;
+  return event.modelSwitch !== undefined && event.modelSwitch.cause === undefined;
 }
 
 // Whether `next` is the tool_result produced by the `call` event. Result events

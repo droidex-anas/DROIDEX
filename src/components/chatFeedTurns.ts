@@ -23,8 +23,11 @@ function isTurnBoundary(item: FeedItem): item is Extract<FeedItem, { type: 'mess
   return (item.type === 'message' || item.type === 'status') && startsTurn(item.event);
 }
 
-function isHarnessModelSwitch(item: FeedItem): boolean {
-  return item.type === 'status' && item.event.modelSwitch?.cause !== undefined;
+// The harness changed the model under the turn, often on a usage limit, or the
+// user's message changed a setting: the answer after it went by that.
+function isChangeToSee(item: FeedItem): boolean {
+  if (item.type !== 'status') return false;
+  return item.event.newSetting ?? item.event.modelSwitch?.cause !== undefined;
 }
 
 // Short preview of a message for the conversation timeline tooltip: whitespace
@@ -451,9 +454,7 @@ function staysTopLevel(
   // A running turn's subagent can still be running behind a later note. A wave
   // of them is the composer dock's to show, so its record folds with the turn.
   if (it.type === 'child_session') return turnIsLive;
-  // The harness changed the model under the turn, often on a usage limit; the
-  // answer after it ran on the new one.
-  return isHarnessModelSwitch(it);
+  return isChangeToSee(it);
 }
 
 // Collapse an assistant turn: everything the turn did — thinking,

@@ -90,6 +90,12 @@ export function isUserOnlyApp(bundleId: string): boolean {
   return id === 'app.droidex' || id.startsWith('app.droidex.') || USER_ONLY.has(id);
 }
 
+/** Whether an app is a part of macOS that asks unless a card or Settings says otherwise. */
+export function isPartOfMacOs(bundleId: string): boolean {
+  const id = bundleId.toLowerCase();
+  return SYSTEM_PARTS.has(id) || SYSTEM_APPS.some((app) => app.bundleId.toLowerCase() === id);
+}
+
 export function levelAllows(level: ComputerUseLevel, needed: ComputerUseLevel): boolean {
   return COMPUTER_USE_LEVELS.indexOf(level) >= COMPUTER_USE_LEVELS.indexOf(needed);
 }
