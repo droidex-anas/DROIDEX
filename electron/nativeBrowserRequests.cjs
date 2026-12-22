@@ -13,7 +13,9 @@ const ACTIONS = new Set([
   'readPage',
   'readText',
   'find',
+  'changes',
   'click',
+  'drag',
   'hover',
   'fill',
   'type',
@@ -33,7 +35,7 @@ const ACTIONS = new Set([
 ]);
 // Reading the logs or recording the viewport or scheme never needs the page itself.
 const PAGELESS_ACTIONS = new Set(['resize', 'colorScheme', 'network', 'console']);
-const INPUT_ACTIONS = new Set(['click', 'hover', 'fill', 'type', 'press', 'scroll']);
+const INPUT_ACTIONS = new Set(['click', 'drag', 'hover', 'fill', 'type', 'press', 'scroll']);
 // What moves a page on, and so takes its turn; reads run alongside.
 const TURN_ACTIONS = new Set([
   ...INPUT_ACTIONS,
@@ -298,6 +300,7 @@ function agentAction(request) {
     format: request.format,
     x: request.x,
     y: request.y,
+    to: request.to,
     selector: request.selector,
     text: request.text,
     textGone: request.textGone,

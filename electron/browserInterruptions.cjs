@@ -36,6 +36,7 @@ function createBrowserInterruptions({ findEntry, askToLeave, onStayed, redactUrl
           };
     Object.assign(current, {
       acts: !isWait,
+      startedAt: Date.now(),
       until: Infinity,
       refusal: undefined,
       downloaded: false,

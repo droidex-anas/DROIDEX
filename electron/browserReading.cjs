@@ -14,6 +14,7 @@ const {
 const { createBrowserMasking, fieldOf, foldedNames } = require('./browserMasking.cjs');
 const { markdownOf, cleanText, matcher, TEXT_ROLES } = require('./browserText.cjs');
 const { refFor, knownRef, forgetRefs } = require('./browserRefs.cjs');
+const { remember } = require('./browserChanges.cjs');
 
 const MAX_NODES = 20_000;
 const MAX_REFS = 5_000;
@@ -90,6 +91,7 @@ function createBrowserReading({ runWithWebContentsDebugger, savedSecretsFor, red
         await renderFrames(dbg, render);
       }
       await masking.maskFields(dbg, render);
+      if (!options.ref && !render.interactiveOnly) remember(entry, render.lines);
       return finish(
         render,
         render.lines.map(indent).join('\n'),
@@ -97,6 +99,17 @@ function createBrowserReading({ runWithWebContentsDebugger, savedSecretsFor, red
         contents,
         ', read one ref, or use filter "interactive"',
       );
+    });
+  }
+
+  // Every line of the page tree, for what changed since the last look.
+  async function pageLines(contents, entry) {
+    return withPage(contents, async (dbg) => {
+      const render = newRender(entry, {});
+      await renderFrames(dbg, render);
+      await masking.maskFields(dbg, render);
+      render.forget();
+      return render.lines;
     });
   }
 
@@ -435,6 +448,7 @@ function createBrowserReading({ runWithWebContentsDebugger, savedSecretsFor, red
   return {
     withPage,
     readPage,
+    pageLines,
     readText,
     find,
     pointForRef,

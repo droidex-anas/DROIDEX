@@ -27,6 +27,7 @@ const STEPS: Record<string, Verbs> = {
   browser_read_text: ['Read the page text', 'Reading the page text'],
   browser_screenshot: ['Took a screenshot', 'Taking a screenshot'],
   browser_click: ['Clicked', 'Clicking'],
+  browser_drag: ['Dragged', 'Dragging'],
   browser_hover: ['Hovered', 'Hovering'],
   browser_fill: ['Filled in a field', 'Filling in a field'],
   browser_fill_login: ['Filled in the saved login', 'Filling in the saved login'],

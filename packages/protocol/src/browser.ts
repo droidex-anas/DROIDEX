@@ -99,7 +99,7 @@ export type BrowserNativeActionPayload =
   | ({ action: 'open'; url: string } & BrowserNativeConfirm)
   | ({ action: 'reload' | 'goBack' | 'goForward' } & BrowserNativeConfirm)
   | {
-      action: 'snapshot' | 'network' | 'console' | 'close' | 'fillCredentials';
+      action: 'snapshot' | 'changes' | 'network' | 'console' | 'close' | 'fillCredentials';
     }
   | { action: 'resize'; viewport: BrowserViewport; viewportMode: BrowserViewportMode }
   | { action: 'colorScheme'; colorScheme: BrowserColorScheme }
@@ -118,6 +118,11 @@ export type BrowserNativeActionPayload =
       button?: 'left' | 'right' | 'middle';
       count?: number;
       modifiers?: string[];
+    } & BrowserNativeTarget &
+      BrowserNativeConfirm)
+  | ({
+      action: 'drag';
+      to: BrowserNativeTarget;
     } & BrowserNativeTarget &
       BrowserNativeConfirm)
   | ({ action: 'hover' } & BrowserNativeTarget)

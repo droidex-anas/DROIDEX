@@ -38,6 +38,13 @@ export const clickShape = {
     .describe('Keys held during the click.'),
   ...confirmShape,
 };
+export const dragShape = {
+  ...pointShape,
+  toRef: z.string().optional().describe('Ref of the element to drop on.'),
+  toX: z.number().optional().describe('Viewport x to drop at, when there is no toRef.'),
+  toY: z.number().optional().describe('Viewport y to drop at, when there is no toRef.'),
+  ...confirmShape,
+};
 export const fillShape = {
   ref: z.string().describe('Field ref from browser_read_page.'),
   value: z
@@ -79,6 +86,7 @@ export const waitShape = {
 };
 export const stepSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('click'), ...clickShape }),
+  z.object({ action: z.literal('drag'), ...dragShape }),
   z.object({ action: z.literal('hover'), ...pointShape }),
   z.object({ action: z.literal('fill'), ...fillShape }),
   z.object({ action: z.literal('type'), ...typeShape }),
@@ -112,6 +120,11 @@ export function browserActs(
         : CLICK_VERBS[count];
       const times = other && count > 1 ? ` ${String(count)} times` : '';
       return { done: `${verb} ${pointed(input)}${times}.`, outcome };
+    },
+    drag: async (id: string, input: Input<typeof dragShape>): Promise<Did> => {
+      const to = { ref: input.toRef, x: input.toX, y: input.toY };
+      const outcome = await manager.drag(id, input, to, { confirm: input.confirm });
+      return { done: `Dragged ${pointed(input)} to ${pointed(to)}.`, outcome };
     },
     hover: async (id: string, input: Input<typeof pointShape>): Promise<Did> => ({
       done: `Hovered ${pointed(input)}.`,
@@ -160,10 +173,12 @@ export function browserActs(
     },
   };
 
-  function runStep(id: string, step: Step): Promise<Did> {
+  function run(id: string, step: Step): Promise<Did> {
     switch (step.action) {
       case 'click':
         return act.click(id, step);
+      case 'drag':
+        return act.drag(id, step);
       case 'hover':
         return act.hover(id, step);
       case 'fill':
@@ -179,8 +194,20 @@ export function browserActs(
     }
   }
 
-  // Steps in order, until one fails; one line each, then the footer of the
-  // page the last one left.
+  // The answer to steps on the page: what they did, what that changed, and the
+  // footer. They happened even when the page can no longer be read.
+  async function withChanges(id: string, lines: string[], footer: string): Promise<string> {
+    const changes = await manager.changes(id).catch(() => '');
+    return [...lines, changes, footer].filter(Boolean).join('\n');
+  }
+
+  async function step(id: string, input: Step): Promise<string> {
+    const { done, outcome } = await run(id, input);
+    const { notes, footer } = partsOf(outcome);
+    return withChanges(id, [done, ...notes], footer);
+  }
+
+  // Steps in order, until one fails, with one line each.
   async function batch(id: string, steps: Step[]): Promise<string> {
     const lines: string[] = [];
     let footer = '';
@@ -190,11 +217,10 @@ export function browserActs(
       try {
         if (manager.state(id)?.browserSessionId !== browserSessionId)
           throw new Error('The browser was closed during the batch.');
-        const { done, outcome } = await runStep(id, step);
-        // An outcome's last line is its [Title · url] footer.
-        const notes = outcome.text.split('\n');
-        footer = notes.pop() ?? '';
-        lines.push(`${String(index + 1)}. ${[done, ...notes].join(' ')}`);
+        const { done, outcome } = await run(id, step);
+        const parts = partsOf(outcome);
+        footer = parts.footer;
+        lines.push(`${String(index + 1)}. ${[done, ...parts.notes].join(' ')}`);
       } catch (error) {
         const skipped = steps.length - index - 1;
         lines.push(`${String(index + 1)}. Failed: ${errorText(error)}`);
@@ -202,13 +228,19 @@ export function browserActs(
         break;
       }
     }
-    return [...lines, footer].filter(Boolean).join('\n');
+    return withChanges(id, lines, footer);
   }
 
-  return { act, batch };
+  return { step, batch };
 }
 
-// One line of what the action did, then what changed and the page footer.
+// An outcome's last line is its [Title · url] footer.
+function partsOf(outcome: BrowserOutcome): { notes: string[]; footer: string } {
+  const notes = outcome.text.split('\n');
+  return { footer: notes.pop() ?? '', notes };
+}
+
+// One line of what was done, then what came up and the page footer.
 export function said({ done, outcome }: Did): string {
   return `${done}\n${outcome.text}`;
 }
