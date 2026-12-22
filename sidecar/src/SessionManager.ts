@@ -1819,6 +1819,10 @@ export class SessionManager {
       'computerUse.list': () => this.emitComputerUseApps(),
       'computerUse.setLevel': (cmd) => this.computerUse?.setLevel(cmd.app),
       'computerUse.dismiss': (cmd) => this.computerUse?.dismiss(cmd.bundleId),
+      'computerUse.picture': async ({ appSessionId }) => {
+        const picture = await this.computerUse?.picture(appSessionId);
+        if (picture) this.emit(picture);
+      },
       'needsYou.settle': (cmd) => this.sidebarSessions.needsYou.settle(cmd.itemId, cmd),
     };
   }

@@ -3,8 +3,9 @@ import { Browser } from '@droidex/icons';
 import { useDocumentVisible } from '../../hooks/useDocumentVisible';
 import { useBrowserHost } from '../../lib/browserHost';
 import { watchNativeBrowser, type NativeBrowserFrame } from '../../lib/nativeBrowser';
-import { BrowserAgentCursor } from './BrowserAgentCursor';
-import design from './browserAgentCursorDesign.json';
+import { BrowserAgentCursor } from '../browser/BrowserAgentCursor';
+import design from '../browser/browserAgentCursorDesign.json';
+import { ScreenNotice } from './ScreenCard';
 
 interface PageSize {
   width: number;
@@ -12,7 +13,7 @@ interface PageSize {
 }
 
 /** A read-only live picture; the native page keeps its viewport and ownership. */
-export function BrowserPreview({ browserSessionId }: { browserSessionId: string }) {
+export function BrowserScreen({ browserSessionId }: { browserSessionId: string }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [frame, setFrame] = useState<PageSize | null>(null);
@@ -75,14 +76,11 @@ export function BrowserPreview({ browserSessionId }: { browserSessionId: string 
   const shown = frame !== null && !crashed;
 
   return (
-    <div ref={boxRef} className="relative aspect-browser overflow-hidden bg-elevated">
+    <div ref={boxRef} className="absolute inset-0">
       {!shown && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-muted">
-          <Browser className="size-icon-lg" aria-hidden="true" />
-          <span className="text-caption">
-            {crashed ? 'Open the browser to reload it.' : 'Waiting for the browser…'}
-          </span>
-        </div>
+        <ScreenNotice icon={<Browser className="size-icon-lg" aria-hidden="true" />}>
+          {crashed ? 'Open the browser to reload it.' : 'Waiting for the browser…'}
+        </ScreenNotice>
       )}
       <div
         className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"

@@ -17,6 +17,7 @@ const fileSchema = z.array(appSchema);
 export const computerUseCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('computerUse.list') }).strict(),
   z.object({ type: z.literal('computerUse.setLevel'), app: appSchema }).strict(),
+  z.object({ type: z.literal('computerUse.picture'), appSessionId: z.string().min(1) }).strict(),
   z
     .object({ type: z.literal('computerUse.dismiss'), bundleId: z.string().min(1).max(255) })
     .strict(),

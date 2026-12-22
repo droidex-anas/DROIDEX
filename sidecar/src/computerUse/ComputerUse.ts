@@ -3,10 +3,12 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
+import { z } from 'zod';
 import type {
   ComputerUseApp,
   ComputerUseAppsEvent,
   ComputerUseLevel,
+  ComputerUsePictureEvent,
   ComputerUseProposal,
   PermissionOutcome,
 } from '@droidex/protocol';
@@ -23,6 +25,11 @@ const execFileAsync = promisify(execFile);
 const APPROVAL_WAIT_MS = 45_000;
 /** How long an answer that came between two calls waits for the second one. */
 const ANSWER_KEPT_MS = 60_000;
+const actedSchema = z.object({
+  post_state: z.unknown(),
+  surfaces: z.unknown(),
+  effect: z.unknown(),
+});
 const APP_FOLDERS = [
   '/Applications',
   '/System/Applications',
@@ -90,6 +97,8 @@ export class ComputerUse {
   private readonly desktop: AgentDesktop;
   /** The latest snapshot of each app a chat has read, by chat and bundle ID. */
   private readonly snapshots = new Map<string, Map<string, Snapshot>>();
+  /** The app each chat's agent last worked in, and the element it last acted on there. */
+  private readonly lastSteps = new Map<string, { app: Target; ref?: string | undefined }>();
   private readonly approvals = new Map<string, Promise<PermissionOutcome>>();
   /** The latest level asked for in each app, by bundle ID, until the user answers. */
   private readonly proposals = new Map<string, ComputerUseProposal>();
@@ -159,8 +168,35 @@ export class ComputerUse {
     }
   }
 
+  /** The app a chat's agent last worked in, as it looks now, for the user to watch. */
+  async picture(chat: string): Promise<ComputerUsePictureEvent | undefined> {
+    const step = this.lastSteps.get(chat);
+    if (!step) return undefined;
+    const { app, ref } = step;
+    const { bundleId } = app;
+    const window = { bundleId, windowId: this.snapshots.get(chat)?.get(bundleId)?.windowId };
+    // A window that has closed, or a missing macOS permission, leaves no picture.
+    const [shot, cursor] = await Promise.all([
+      this.desktop.screenshot(window).catch(() => null),
+      ref ? this.desktop.pointInWindow(chat, ref, window).catch(() => null) : null,
+    ]);
+    return {
+      type: 'computerUse.picture',
+      appSessionId: chat,
+      app: app.name,
+      agent: this.host.agentName(chat),
+      picture: shot && {
+        image: `data:image/jpeg;base64,${shot.data}`,
+        width: shot.width,
+        height: shot.height,
+        cursor,
+      },
+    };
+  }
+
   async closeChat(chat: string): Promise<void> {
     this.snapshots.delete(chat);
+    this.lastSteps.delete(chat);
     await this.desktop.end(chat);
   }
 
@@ -270,7 +306,12 @@ export class ComputerUse {
   ): Promise<ToolHandlerResult> {
     const { action, text, surface } = request;
     const target = ['--app', app.bundleId];
-    const ref = () => this.qualifiedRef(chat, app, request.ref);
+    const ref = () => {
+      const qualified = this.qualifiedRef(chat, app, request.ref);
+      this.lastSteps.set(chat, { app, ref: qualified });
+      return qualified;
+    };
+    if (this.lastSteps.get(chat)?.app.bundleId !== app.bundleId) this.lastSteps.set(chat, { app });
     const act = async (args: string[], input?: string) =>
       acted(await this.desktop.run(chat, args, input));
     switch (action) {
@@ -285,7 +326,7 @@ export class ComputerUse {
         return snapshot.text;
       }
       case 'screenshot': {
-        const data = await this.desktop.screenshot(chat, app.bundleId);
+        const { data } = await this.desktop.screenshot(app);
         return { content: [{ type: 'image', data, mimeType: 'image/jpeg' }] };
       }
       case 'launch':
@@ -356,7 +397,8 @@ async function installedApp(name: string): Promise<Target | undefined> {
 }
 
 /** The parts of a result that tell the agent what its action changed. */
-function acted({ post_state: state, surfaces: opened, effect }: Record<string, unknown>): string {
+function acted(result: unknown): string {
+  const { post_state: state, surfaces: opened, effect } = actedSchema.parse(result);
   const changed = JSON.stringify({ state, opened, effect });
   return changed === '{}' ? 'Done.' : `Done. ${changed}`;
 }

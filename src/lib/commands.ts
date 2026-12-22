@@ -570,6 +570,10 @@ export const listComputerUseApps = () => bridge.send({ type: 'computerUse.list' 
 export const setComputerUseLevel = (app: ComputerUseApp) =>
   bridge.send({ type: 'computerUse.setLevel', app });
 
+/** Asks for the app a chat's agent is in, as it looks now; the answer comes as `computerUse.picture`. */
+export const requestComputerUsePicture = (appSessionId: string) =>
+  bridge.send({ type: 'computerUse.picture', appSessionId });
+
 export const dismissComputerUseProposal = (bundleId: string) =>
   bridge.send({ type: 'computerUse.dismiss', bundleId });
 

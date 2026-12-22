@@ -826,6 +826,19 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     proposed: z.array(computerUseAppSchema.extend({ agent: z.string(), reason: z.string() })),
     running: z.array(computerUseAppSchema.omit({ level: true })),
   }),
+  'computerUse.picture': z.object({
+    appSessionId: z.string(),
+    app: z.string(),
+    agent: z.string(),
+    picture: z
+      .object({
+        image: z.string(),
+        width: z.number(),
+        height: z.number(),
+        cursor: z.object({ x: z.number(), y: z.number() }).nullable(),
+      })
+      .nullable(),
+  }),
   'needsYou.items': z.object({ items: z.array(needsYouItemSchema) }),
   'mcp.authRequested': z.object({ requestId: z.string() }),
   'mcp.catalog': z.object({

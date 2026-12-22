@@ -14,7 +14,7 @@ const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
 const SCREENSHOT_EDGE_PX = 1568;
 
 const responseSchema = z.union([
-  z.object({ ok: z.literal(true), data: z.record(z.string(), z.unknown()) }),
+  z.object({ ok: z.literal(true), data: z.unknown() }),
   z.object({
     ok: z.literal(false),
     error: z.object({ code: z.string(), message: z.string() }),
@@ -24,6 +24,15 @@ const screenshotSchema = z.object({
   width: z.number().positive(),
   height: z.number().positive(),
 });
+const sessionSchema = z.object({ session_id: z.string() });
+const rectSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number().positive(),
+  height: z.number().positive(),
+});
+const boundsSchema = z.object({ value: rectSchema });
+const windowsSchema = z.array(z.object({ id: z.string(), bounds: rectSchema.nullish() }));
 const appsSchema = z.object({
   apps: z.array(
     z.object({
@@ -52,6 +61,18 @@ export interface RunningApp {
   isForeground: boolean;
 }
 
+/** An app's window, or the one it has in front when no window is named. */
+interface AppWindow {
+  bundleId: string;
+  windowId?: string | undefined;
+}
+
+interface Screenshot {
+  data: string;
+  width: number;
+  height: number;
+}
+
 interface Session {
   id: Promise<string>;
   /** What its cursor says now. */
@@ -76,7 +97,7 @@ export class AgentDesktop {
   ) {}
 
   /** Runs one command for a chat. Text goes in through `input`, never as an argument other programs can list. */
-  async run(chat: string, args: string[], input?: string): Promise<Record<string, unknown>> {
+  async run(chat: string, args: string[], input?: string): Promise<unknown> {
     const session = this.session(chat);
     clearTimeout(session.idle);
     try {
@@ -99,21 +120,42 @@ export class AgentDesktop {
     );
   }
 
-  /** A JPEG of the app's window, in base64. */
-  async screenshot(chat: string, bundleId: string): Promise<string> {
+  /** A JPEG of an app's window, in base64. Needs no session, so it shows no cursor. */
+  async screenshot({ bundleId, windowId }: AppWindow): Promise<Screenshot> {
     const file = join(this.home, `${randomUUID()}.png`);
     try {
-      const shot = await this.run(chat, ['screenshot', '--app', bundleId, file]);
+      const target = windowId ? ['--window-id', windowId] : ['--app', bundleId];
+      const shot = await this.exec(['screenshot', ...target, file]);
       const { width, height } = screenshotSchema.parse(shot);
       await execFileAsync('/usr/bin/sips', [
         ...['-s', 'format', 'jpeg', '-s', 'formatOptions', '80'],
         ...['-Z', String(Math.min(SCREENSHOT_EDGE_PX, Math.max(width, height)))],
         ...[file, '--out', file],
       ]);
-      return await readFile(file, 'base64');
+      return { data: await readFile(file, 'base64'), width, height };
     } finally {
       await rm(file, { force: true });
     }
+  }
+
+  /** The middle of an element now, as a share of its window's width and height. */
+  async pointInWindow(
+    chat: string,
+    ref: string,
+    { bundleId, windowId }: AppWindow,
+  ): Promise<{ x: number; y: number } | null> {
+    const session = await this.sessions.get(chat)?.id;
+    if (!session) return null;
+    const [element, windows] = await Promise.all([
+      this.exec(['get', ref, '--property', 'bounds'], { session }),
+      this.exec(['list-windows', '--app', bundleId]),
+    ]);
+    const { value } = boundsSchema.parse(element);
+    const frame = windowsSchema.parse(windows).find(({ id }) => id === windowId)?.bounds;
+    if (!frame) return null;
+    const x = (value.x + value.width / 2 - frame.x) / frame.width;
+    const y = (value.y + value.height / 2 - frame.y) / frame.height;
+    return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
   }
 
   /** Ends a chat's session, which removes its snapshots and its cursor. */
@@ -159,13 +201,13 @@ export class AgentDesktop {
     this.ready ??= rm(this.home, { recursive: true, force: true });
     await this.ready;
     const started = await this.exec(['session', 'start', '--no-trace']);
-    return z.string().parse(started.session_id);
+    return sessionSchema.parse(started).session_id;
   }
 
   private async exec(
     args: string[],
     { session, input }: { session?: string; input?: string } = {},
-  ): Promise<Record<string, unknown>> {
+  ): Promise<unknown> {
     const running = execFileAsync(this.binary, args, {
       env: {
         ...childEnv(),

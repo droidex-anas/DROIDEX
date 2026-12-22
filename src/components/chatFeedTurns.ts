@@ -168,7 +168,7 @@ export function tailTimestamp(item?: FeedItem): number | undefined {
     const c = item.changes[item.changes.length - 1];
     return c.event.endTs ?? c.event.ts;
   }
-  if (item.type === 'child_sessions' || item.type === 'browser') {
+  if (item.type === 'child_sessions' || item.type === 'screen') {
     const e = item.events.at(-1);
     return e?.endTs ?? e?.ts;
   }
@@ -194,7 +194,7 @@ function spanOf(items: FeedItem[]): { start: number; end: number } {
       it.changes.forEach((c) => {
         consider(c.event.ts, c.event.endTs);
       });
-    else if (it.type === 'child_sessions' || it.type === 'browser')
+    else if (it.type === 'child_sessions' || it.type === 'screen')
       it.events.forEach((e) => {
         consider(e.ts, e.endTs);
       });
@@ -489,13 +489,13 @@ function collapseRun(
   // One fold per turn: every foldable item joins the same Worked group even
   // when work continues past the last assistant text, so a turn never shatters
   // into several folds. The group renders before the turn's top-level
-  // survivors (below the latest steer while the turn runs), with browser
-  // references following the final answer.
+  // survivors (below the latest steer while the turn runs), with screen
+  // cards following the final answer.
   // Foldables carry their run index so compaction markers land at their
   // transcript position inside the fold.
   const foldables: { index: number; item: FeedItem }[] = [];
   const survivors: FeedItem[] = [];
-  const browserCards: FeedItem[] = [];
+  const screenCards: FeedItem[] = [];
   const markers: { index: number; item: FeedItem }[] = [];
   for (let i = 0; i < run.length; i++) {
     const it = run[i];
@@ -511,9 +511,9 @@ function collapseRun(
       continue;
     } else if (!project && isReportNote(it)) {
       survivors.push({ ...it, clamped: true });
-    } else if (it.type === 'browser') {
-      // The page the turn worked on stays in reach; its steps fold as usual.
-      if (final) browserCards.push(it);
+    } else if (it.type === 'screen') {
+      // The page or app the turn worked in stays in reach; its steps fold as usual.
+      if (final) screenCards.push(it);
       else survivors.push(it);
     } else if (isCompactionMarker(it)) {
       // Provisional: the marker moves into the fold when the run has real work.
@@ -523,7 +523,7 @@ function collapseRun(
       foldables.push({ index: i, item: it });
     }
   }
-  if (final) survivors.splice(survivors.indexOf(final) + 1, 0, ...browserCards);
+  if (final) survivors.splice(survivors.indexOf(final) + 1, 0, ...screenCards);
   // No work to fold: survivors already hold any markers in transcript order.
   if (foldables.length === 0) return survivors;
   // A harness notice with no model work around it, such as Droid's MCP status

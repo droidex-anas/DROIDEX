@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
+import { agentName } from '@droidex/protocol';
+import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
+import { useStoreSelector } from '../../hooks/useStore';
 import { onNativeBrowserAgentPoint } from '../../lib/nativeBrowser';
 import { AgentCursor } from '../AgentCursor';
 import design from './browserAgentCursorDesign.json';
@@ -14,9 +17,9 @@ interface Cursor {
 }
 
 /**
- * The agent's cursor over a page, in the pane or picture in picture. It glides to where the agent
- * points and, while the agent works, rests there rocking about its tip. The
- * app draws it above the page, so it is never part of the page or of the
+ * The agent's cursor over a page, in the pane or in the chat, with the agent's
+ * name. It glides to where the agent points and, while the agent works, rests
+ * there rocking about its tip. The app draws it above the page, so it is never part of the page or of the
  * agent's screenshots, and input never waits for it. It follows the page's
  * points whether the pane shows the page or not, and draws only when it does.
  */
@@ -36,6 +39,15 @@ export function BrowserAgentCursor({
   size?: number;
 }) {
   const [cursor, setCursor] = useState<Cursor | null>(null);
+  const name = useStoreSelector(({ browsers, sessions }) => {
+    const chat = Object.values(sessions).find(
+      ({ appSessionId: id }) =>
+        id in browsers && browsers[id].browserSessionId === browserSessionId,
+    );
+    return chat
+      ? agentName(chat, Object.values(sessions), PROVIDER_LABELS[chat.provider])
+      : 'Agent';
+  });
 
   useEffect(
     () =>
@@ -72,7 +84,7 @@ export function BrowserAgentCursor({
         } as CSSProperties
       }
     >
-      <AgentCursor size={size} working={working} />
+      <AgentCursor size={size} working={working} agent={{ name }} />
     </div>
   );
 }

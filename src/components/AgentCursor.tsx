@@ -9,8 +9,8 @@ const TIP = {
 
 /**
  * An agent's pointer, its tip on the origin of whatever places it. While the
- * agent works it rocks about its tip. An agent with a name of its own is drawn
- * in its colour with the name beside it; otherwise it is DROIDEX's own glyph.
+ * agent works it rocks about its tip. Its name is beside it, in the colour the
+ * agent was given or else DROIDEX's own.
  */
 export function AgentCursor({
   size,
@@ -19,7 +19,7 @@ export function AgentCursor({
 }: {
   size: number;
   working: boolean;
-  agent?: { name: string; color: string };
+  agent: { name: string; color?: string };
 }) {
   return (
     <>
@@ -31,13 +31,13 @@ export function AgentCursor({
         style={{
           left: -TIP.x * size,
           top: -TIP.y * size,
-          filter: agent ? undefined : ARTWORK.overlayFilter,
+          filter: agent.color ? undefined : ARTWORK.overlayFilter,
           transformOrigin: `${String(TIP.x * 100)}% ${String(TIP.y * 100)}%`,
         }}
       >
         <path
           d={design.path}
-          style={{ fill: agent?.color ?? ARTWORK.fill }}
+          style={{ fill: agent.color ?? ARTWORK.fill }}
           fillOpacity={ARTWORK.fillOpacity}
           stroke={ARTWORK.stroke}
           strokeWidth={design.strokeWidth}
@@ -45,14 +45,12 @@ export function AgentCursor({
           strokeLinejoin="round"
         />
       </svg>
-      {agent && (
-        <span
-          className="absolute left-3 top-3.5 whitespace-nowrap rounded-xs px-1.5 py-px text-label text-on-presence"
-          style={{ background: agent.color }}
-        >
-          {agent.name}
-        </span>
-      )}
+      <span
+        className="absolute left-3 top-3.5 max-w-48 truncate rounded-xs px-1.5 py-px text-label text-on-presence"
+        style={{ background: agent.color ?? ARTWORK.fill }}
+      >
+        {agent.name}
+      </span>
     </>
   );
 }

@@ -42,7 +42,8 @@ import { LazyBoundary } from './ui/LazyBoundary';
 import { ChildSessionLine } from './transcript/ChildSessionLine';
 import { SpawnCard } from './transcript/SpawnCard';
 import { ReportClamp } from './transcript/ReportClamp';
-import { BrowserCard } from './browser/BrowserCard';
+import { BrowserCard } from './agent-screen/BrowserCard';
+import { ComputerCard } from './agent-screen/ComputerCard';
 
 const GeneratedImageCard = lazy(async () => {
   const module = await import('./media/GeneratedImageCard');
@@ -555,8 +556,16 @@ export const FeedItemView = memo(function FeedItemView({
           )}
         </Suspense>
       );
-    case 'browser':
-      return <BrowserCard events={item.events} working={!item.ended && (sessionLive ?? live)} />;
+    case 'screen': {
+      const ScreenKind = item.screen === 'browser' ? BrowserCard : ComputerCard;
+      return (
+        <ScreenKind
+          events={item.events}
+          working={!item.ended && (sessionLive ?? live)}
+          ended={item.ended}
+        />
+      );
+    }
     case 'tools':
       return (
         <ToolGroupWithCards
