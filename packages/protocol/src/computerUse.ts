@@ -11,13 +11,22 @@ export interface ComputerUseApp {
   level: ComputerUseLevel;
 }
 
+/** A level an agent asked for, waiting for the user in Settings. */
+export interface ComputerUseProposal extends ComputerUseApp {
+  /** Who asked, as its cursor is named. */
+  agent: string;
+  reason: string;
+}
+
 export type ComputerUseCommand =
   | { type: 'computerUse.list' }
+  | { type: 'computerUse.dismiss'; bundleId: string }
   | { type: 'computerUse.setLevel'; app: ComputerUseApp };
 
 /** `running` are open apps with no level of their own yet. */
 export interface ComputerUseAppsEvent {
   type: 'computerUse.apps';
   apps: ComputerUseApp[];
+  proposed: ComputerUseProposal[];
   running: { bundleId: string; name: string }[];
 }

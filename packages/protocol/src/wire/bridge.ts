@@ -31,6 +31,12 @@ import {
   usageWindowSchema,
 } from './providers.js';
 
+const computerUseAppSchema = z.object({
+  bundleId: z.string(),
+  name: z.string(),
+  level: z.enum(COMPUTER_USE_LEVELS),
+});
+
 const processSchema = z.object({
   pid: posInt,
   managedId: nonEmptyStr.optional(),
@@ -816,10 +822,9 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     imported: z.boolean(),
   }),
   'computerUse.apps': z.object({
-    apps: z.array(
-      z.object({ bundleId: z.string(), name: z.string(), level: z.enum(COMPUTER_USE_LEVELS) }),
-    ),
-    running: z.array(z.object({ bundleId: z.string(), name: z.string() })),
+    apps: z.array(computerUseAppSchema),
+    proposed: z.array(computerUseAppSchema.extend({ agent: z.string(), reason: z.string() })),
+    running: z.array(computerUseAppSchema.omit({ level: true })),
   }),
   'needsYou.items': z.object({ items: z.array(needsYouItemSchema) }),
   'mcp.authRequested': z.object({ requestId: z.string() }),

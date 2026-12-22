@@ -236,11 +236,14 @@ focused window stay the user's. Electron passes the program's path as
 - DROIDEX's own windows, macOS's password and permission prompts, Keychain Access
   and Passwords are refused with no card. Only the user can answer the card: not
   a Project lead, and not an Auto-fix turn at high autonomy.
+- An agent can `propose` a level for an app. It waits in Settings > Computer use,
+  and only the user's Allow there changes anything.
 - The levels bound this tool, not a shell. A command an agent may run has the
   macOS permissions DROIDEX has.
 
 A chat's first call starts its `agent-desktop` session, which holds its snapshots
-and draws the agent's cursor. It ends after five idle minutes or with the chat.
+and draws the agent's cursor. The cursor carries the harness's name, or the chat's
+title while two chats of one harness are at work. It ends after five idle minutes or with the chat.
 
 ### Renderer computer-use preview
 

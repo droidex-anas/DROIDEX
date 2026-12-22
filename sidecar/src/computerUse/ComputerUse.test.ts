@@ -49,7 +49,11 @@ console.log(JSON.stringify({ ok: true, data: answers[args[0]] ?? {} }));
   };
   const computerUse = new ComputerUse(
     binary,
-    () => interactions as ProviderInteractions,
+    {
+      interactionsFor: () => interactions as ProviderInteractions,
+      agentOf: (chat) => ({ harness: 'Claude Code', title: `Title of ${chat}` }),
+      changed: () => undefined,
+    },
     new AppLevels(join(folder, 'levels.json')),
     join(folder, 'state'),
   );
@@ -61,7 +65,7 @@ console.log(JSON.stringify({ ok: true, data: answers[args[0]] ?? {} }));
     existsSync(log)
       ? readFileSync(log, 'utf8')
           .split('\n')
-          .filter((line) => line && !/^(list-apps|session)/.test(line))
+          .filter((line) => line && !/^(list-apps|session|cursor-overlay)/.test(line))
       : [];
   return { computerUse, cards, acted };
 }
@@ -94,8 +98,10 @@ test('DROIDEX itself is refused without a card, by name or bundle ID', async (t)
   const { computerUse, cards, acted } = setup(t, 'proceed_always');
   for (const app of ['DROIDEX', 'app.droidex', 'APP.DROIDEX', 'Electron'])
     await assert.rejects(computerUse.run(CHAT, { action: 'read', app }), /never use/);
-  assert.throws(
-    () => computerUse.setLevel({ bundleId: 'app.droidex', name: 'DROIDEX', level: 'full' }),
+  const droidex = { bundleId: 'app.droidex', name: 'DROIDEX', level: 'full' } as const;
+  await assert.rejects(computerUse.setLevel(droidex), /never use/);
+  await assert.rejects(
+    computerUse.propose(CHAT, { app: 'DROIDEX', level: 'full', reason: '' }),
     /never use/,
   );
   assert.deepEqual([cards, acted()], [[], []]);
@@ -111,4 +117,17 @@ test('a ref only reaches the app the call names', async (t) => {
   await computerUse.run(CHAT, { action: 'read', app: 'Notes' });
   await computerUse.run(CHAT, { action: 'click', app: 'Notes', ref: 'e1' });
   assert.equal(acted().at(-1), 'click @com.apple.Notes:e1');
+});
+
+test('a proposal waits in Settings and changes nothing until the user accepts it', async (t) => {
+  const { computerUse, cards } = setup(t);
+  await computerUse.propose(CHAT, { app: 'Notes', level: 'click', reason: 'Tidy the notes' });
+  const [proposal] = (await computerUse.apps()).proposed;
+  assert.deepEqual([proposal.name, proposal.agent], ['Notes', 'Claude Code']);
+  await computerUse.run(CHAT, { action: 'read', app: 'Notes' });
+  assert.equal(cards.length, 1);
+  await computerUse.setLevel({ bundleId: 'com.apple.Notes', name: 'Notes', level: 'click' });
+  await computerUse.run(CHAT, { action: 'read', app: 'Notes' });
+  assert.equal(cards.length, 1);
+  assert.deepEqual((await computerUse.apps()).proposed, []);
 });

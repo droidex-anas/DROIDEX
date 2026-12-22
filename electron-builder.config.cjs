@@ -111,7 +111,15 @@ module.exports = {
     enableEmbeddedAsarIntegrityValidation: true,
     onlyLoadAppFromAsar: true,
   },
-  files: ['package.json', 'LICENSE', 'NOTICE', 'dist/**', 'electron/**', '!**/*.test.*', '!**/*.map'],
+  files: [
+    'package.json',
+    'LICENSE',
+    'NOTICE',
+    'dist/**',
+    'electron/**',
+    '!**/*.test.*',
+    '!**/*.map',
+  ],
   asarUnpack: [
     'node_modules/node-pty/**',
     'node_modules/@droidex/sparkle-updater/**',

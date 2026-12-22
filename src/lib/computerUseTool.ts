@@ -10,6 +10,7 @@ type Verbs = [done: string, live: string, base: string];
 
 const STEPS: Record<string, Verbs> = {
   apps: ['Listed open apps', 'Listing open apps', 'list open apps'],
+  propose: ['Suggested a level for', 'Suggesting a level for', 'suggest a level for'],
   read: ['Read', 'Reading', 'read'],
   screenshot: ['Took a screenshot of', 'Taking a screenshot of', 'take a screenshot of'],
   launch: ['Opened', 'Opening', 'open'],

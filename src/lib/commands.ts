@@ -570,6 +570,9 @@ export const listComputerUseApps = () => bridge.send({ type: 'computerUse.list' 
 export const setComputerUseLevel = (app: ComputerUseApp) =>
   bridge.send({ type: 'computerUse.setLevel', app });
 
+export const dismissComputerUseProposal = (bundleId: string) =>
+  bridge.send({ type: 'computerUse.dismiss', bundleId });
+
 /**
  * Settles one Needs You item with the user's answer. Resolves once the list
  * the sidecar sends no longer holds it. Rejects with the sidecar's refusal of

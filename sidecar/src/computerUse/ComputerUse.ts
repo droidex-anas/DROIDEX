@@ -3,7 +3,13 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
-import type { ComputerUseAppsEvent, ComputerUseLevel, PermissionOutcome } from '@droidex/protocol';
+import type {
+  ComputerUseApp,
+  ComputerUseAppsEvent,
+  ComputerUseLevel,
+  ComputerUseProposal,
+  PermissionOutcome,
+} from '@droidex/protocol';
 import { droidexUserDataDir } from '../droidexPaths.js';
 import type { ToolHandlerResult } from '../mcpToolUtils.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../providers/interactions.js';
@@ -66,6 +72,14 @@ interface Target {
   bundleId: string;
 }
 
+/** What computer use needs from the chats it works for. */
+export interface ComputerUseHost {
+  interactionsFor: (chat: string) => ProviderInteractions;
+  agentOf: (chat: string) => { harness: string; title: string };
+  /** A level or a proposal changed, so Settings is out of date. */
+  changed: () => void;
+}
+
 /**
  * What every harness's computer_use tool runs through: it names the app a call
  * is for, holds it to the level the user gave that app, and asks the user for
@@ -76,14 +90,18 @@ export class ComputerUse {
   /** The latest snapshot of each app a chat has read, by chat and bundle ID. */
   private readonly snapshots = new Map<string, Map<string, Snapshot>>();
   private readonly approvals = new Map<string, Promise<PermissionOutcome>>();
+  /** The latest level asked for in each app, by bundle ID, until the user answers. */
+  private readonly proposals = new Map<string, ComputerUseProposal>();
 
   constructor(
     binary: string,
-    private readonly interactionsFor: (chat: string) => ProviderInteractions,
+    private readonly host: ComputerUseHost,
     private readonly levels = new AppLevels(),
     stateFolder = join(droidexUserDataDir(), 'computer-use'),
   ) {
-    this.desktop = new AgentDesktop(binary, stateFolder);
+    this.desktop = new AgentDesktop(binary, stateFolder, (chat, chats) =>
+      this.agentName(chat, chats),
+    );
   }
 
   async apps(): Promise<ComputerUseAppsEvent> {
@@ -92,12 +110,31 @@ export class ComputerUse {
     const running = (await this.openApps()).filter(
       ({ bundleId }) => !known.has(bundleId.toLowerCase()),
     );
-    return { type: 'computerUse.apps', apps, running };
+    return { type: 'computerUse.apps', apps, proposed: [...this.proposals.values()], running };
   }
 
-  setLevel(app: Target & { level: ComputerUseLevel }): Promise<void> {
+  async setLevel(app: ComputerUseApp): Promise<void> {
     if (isUserOnlyApp(app.bundleId)) throw new Error(`Agents can never use ${app.name}.`);
-    return this.levels.set(app);
+    this.proposals.delete(app.bundleId);
+    await this.levels.set(app);
+    this.host.changed();
+  }
+
+  dismiss(bundleId: string): void {
+    this.proposals.delete(bundleId);
+    this.host.changed();
+  }
+
+  /** Puts a level the agent would like in Settings, where only the user can give it. */
+  async propose(
+    chat: string,
+    { app: asked, level, reason }: { app: string; level: ComputerUseLevel; reason: string },
+  ): Promise<string> {
+    const app = await this.resolve(asked, { installed: true });
+    if (levelAllows(this.levels.of(app.bundleId), level)) return `${app.name} already allows this.`;
+    this.proposals.set(app.bundleId, { ...app, level, reason, agent: this.agentName(chat) });
+    this.host.changed();
+    return `Suggested in DROIDEX Settings > Computer use. Until the user accepts, they are asked in the chat for each step ${app.name} does not allow yet.`;
   }
 
   async listForAgent(): Promise<string> {
@@ -108,7 +145,7 @@ export class ComputerUse {
   }
 
   async run(chat: string, request: AppRequest): Promise<ToolHandlerResult> {
-    const app = await this.resolve(request);
+    const app = await this.resolve(request.app, { installed: request.action === 'launch' });
     const refusal = await this.refusal(chat, app, request);
     if (refusal) return refusal;
     try {
@@ -132,6 +169,13 @@ export class ComputerUse {
     return this.desktop.close();
   }
 
+  // Its harness, or its chat's title once two chats of one harness are at work.
+  private agentName(chat: string, chats: string[] = []): string {
+    const { harness, title } = this.host.agentOf(chat);
+    const shared = chats.some((id) => id !== chat && this.host.agentOf(id).harness === harness);
+    return (shared && title) || harness;
+  }
+
   private async openApps(): Promise<Target[]> {
     const running = await this.desktop.listApps();
     return running
@@ -140,13 +184,13 @@ export class ComputerUse {
   }
 
   /** The one app a call may touch. Everything after this uses its bundle ID. */
-  private async resolve({ action, app: asked }: AppRequest): Promise<Target> {
+  private async resolve(asked: string, { installed }: { installed: boolean }): Promise<Target> {
     const running = await this.desktop.listApps();
     const wanted = asked.toLowerCase();
     let app: Target | undefined = running.find(
       ({ name, bundleId }) => bundleId.toLowerCase() === wanted || name.toLowerCase() === wanted,
     );
-    if (!app && action === 'launch') app = await installedApp(asked);
+    if (!app && installed) app = await installedApp(asked);
     if (!app)
       throw new Error(
         `${asked} is not open. Use launch with its name to open it, or apps to list open apps.`,
@@ -167,7 +211,7 @@ export class ComputerUse {
     const outcome = await this.ask(chat, app, request);
     if (outcome === undefined)
       return 'Still waiting for the user to allow this. Call again with the same arguments to keep waiting.';
-    if (outcome === 'proceed_always') await this.levels.set({ ...app, level: needed });
+    if (outcome === 'proceed_always') await this.setLevel({ ...app, level: needed });
     if (outcome.startsWith('proceed')) return undefined;
     return `The user did not allow this in ${app.name}. Go on without it.`;
   }
@@ -204,7 +248,7 @@ export class ComputerUse {
 
   private openCard(chat: string, app: Target, request: AppRequest): Promise<PermissionOutcome> {
     const requestId = nextInteractionRequestId();
-    return this.interactionsFor(chat).requestApproval({
+    return this.host.interactionsFor(chat).requestApproval({
       request: {
         appSessionId: chat,
         requestId,

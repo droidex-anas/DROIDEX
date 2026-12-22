@@ -1,12 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import {
-  COMPUTER_USE_LEVELS,
-  type ComputerUseApp,
-  type ComputerUseLevel,
-  type ClientCommand,
-} from '@droidex/protocol';
+import { COMPUTER_USE_LEVELS, type ComputerUseApp, type ComputerUseLevel } from '@droidex/protocol';
 import { droidexUserDataDir } from '../droidexPaths.js';
 import { writeFileAtomically } from '../projects/atomicWrite.js';
 
@@ -19,13 +14,13 @@ const appSchema = z
   .strict();
 const fileSchema = z.array(appSchema);
 
-export function assertComputerUseCommand(
-  command: object,
-): asserts command is Extract<ClientCommand, { type: 'computerUse.setLevel' }> {
-  z.object({ type: z.literal('computerUse.setLevel'), app: appSchema })
-    .strict()
-    .parse(command);
-}
+export const computerUseCommandSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('computerUse.list') }).strict(),
+  z.object({ type: z.literal('computerUse.setLevel'), app: appSchema }).strict(),
+  z
+    .object({ type: z.literal('computerUse.dismiss'), bundleId: z.string().min(1).max(255) })
+    .strict(),
+]);
 
 // Agents may look at a browser, but its pages hold the user's signed-in accounts.
 const BROWSERS: ComputerUseApp[] = [

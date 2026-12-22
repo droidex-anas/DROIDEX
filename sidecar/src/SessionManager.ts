@@ -171,7 +171,11 @@ import { droidCatalogItems, droidCommandItems } from './providers/catalog.js';
 import { DroidProvider } from './providers/droid/DroidProvider.js';
 import { runPrimaryTurn, type PrimaryTurnRequest } from './providers/primaryTurn.js';
 import { agentWakePrompt, AGENT_WAKE_NOTICE } from './childWaveWake.js';
-import { assertProviderUnchanged, DEFAULT_PROVIDER } from './providers/providerKind.js';
+import {
+  assertProviderUnchanged,
+  DEFAULT_PROVIDER,
+  harnessNames,
+} from './providers/providerKind.js';
 import { HarnessCliInstaller } from './providers/harnessCli.js';
 import { DroidProxyController } from './droidproxy/droidProxyController.js';
 import { LazyProvider } from './providers/lazyProvider.js';
@@ -1318,9 +1322,17 @@ export class SessionManager {
     };
     const agentDesktop = process.env.DROIDEX_AGENT_DESKTOP;
     if (agentDesktop)
-      this.computerUse = new ComputerUse(agentDesktop, (id) =>
-        this.interactions.interactionsFor({ id }),
-      );
+      this.computerUse = new ComputerUse(agentDesktop, {
+        interactionsFor: (id) => this.interactions.interactionsFor({ id }),
+        agentOf: (id) => {
+          const summary = this.sessionSummary(id);
+          return {
+            harness: harnessNames[summary?.provider ?? DEFAULT_PROVIDER],
+            title: summary?.title ?? '',
+          };
+        },
+        changed: () => void this.emitComputerUseApps(),
+      });
     this.commandHandlers = this.buildCommandHandlers();
   }
 
@@ -1801,10 +1813,8 @@ export class SessionManager {
         this.chatOrganization.handle(cmd);
       },
       'computerUse.list': () => this.emitComputerUseApps(),
-      'computerUse.setLevel': async (cmd) => {
-        await this.computerUse?.setLevel(cmd.app);
-        await this.emitComputerUseApps();
-      },
+      'computerUse.setLevel': (cmd) => this.computerUse?.setLevel(cmd.app),
+      'computerUse.dismiss': (cmd) => this.computerUse?.dismiss(cmd.bundleId),
       'needsYou.settle': (cmd) => this.sidebarSessions.needsYou.settle(cmd.itemId, cmd),
     };
   }
