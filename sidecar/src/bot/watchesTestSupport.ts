@@ -329,7 +329,7 @@ export async function setupWatchHarness(t: TestContext, branch = 'bot/ship') {
   const { stdout: headSha } = await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: repo });
   const reserveChild = async (
     chat: string,
-    kind: 'implement' | 'investigate',
+    kind: 'implement' | 'investigate' | 'review',
     childBranch: string,
     commitmentId = 'c_1',
   ) => {

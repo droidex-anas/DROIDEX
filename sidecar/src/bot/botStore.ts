@@ -19,6 +19,11 @@ import {
 } from '@droidex/protocol/wire';
 import { z } from 'zod/v3';
 import { writeFileAtomically } from '../projects/atomicWrite.js';
+import {
+  artifactOriginSchema,
+  evidenceTargetSchema,
+  finishReceiptSchema,
+} from './evidenceSchema.js';
 
 const VERSION = 1;
 const counter = z.number().int().nonnegative().safe();
@@ -78,6 +83,12 @@ const commitmentSchema = botActivityRowSchema
     scope: z.string(),
     createdAt: counter,
     criteriaFrozenAt: counter.optional(),
+    criteria: z.array(
+      botActivityRowSchema.shape.criteria.element.extend({
+        target: evidenceTargetSchema.optional(),
+      }),
+    ),
+    finish: finishReceiptSchema.optional(),
   })
   .strict();
 
@@ -115,7 +126,7 @@ export function activityRow(commitment: BotCommitment): BotActivityRow {
     title,
     sourceMessageId,
     preview,
-    criteria,
+    criteria: botActivityRowSchema.shape.criteria.parse(criteria),
     blocker,
     changedAt,
     outputs,
@@ -165,6 +176,7 @@ const intentSchema = z
     destination: json.optional(),
     result: json.optional(),
     child: childLaunchSchema.optional(),
+    artifactOrigin: artifactOriginSchema.optional(),
   })
   .strict();
 

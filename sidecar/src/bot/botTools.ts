@@ -1,18 +1,22 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { BotEvidenceKind } from '@droidex/protocol';
+import { canonicalPrRepo } from '../pullRequests/prSnapshot.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotService } from './BotService.js';
 import type { BotCommitment } from './botStore.js';
 import type { BotChildLauncher, ChildStartInput } from './childLaunch.js';
 import { messageChild, type ChildMessageContext, type ChildMessageInput } from './childMessages.js';
 import type { BotDecisions } from './decisions.js';
+import { finishItem, type EvidenceSources, type FinishInput } from './evidence.js';
+import type { EvidenceTarget } from './evidenceSchema.js';
 import type { BotWatches, PrStatusInput, WatchCancelInput, WatchSetInput } from './watches.js';
 
 // Home's tool handlers. Inputs arrive already checked against the declarations
 // in botMcpServer.ts; a handler checks authority and state, then acts through
 // BotService. A refusal is one sentence that names the fix.
 
-export interface HomeToolContext {
+export interface HomeToolContext extends EvidenceSources {
   service: BotService;
   children?: BotChildLauncher;
   /** Where chat_message delivers, and the decisions an answer must never settle. */
@@ -31,6 +35,7 @@ export interface HomeToolContext {
 interface CriterionInput {
   text: string;
   evidence: BotEvidenceKind;
+  target?: EvidenceTarget;
 }
 
 interface ItemSaveInput {
@@ -57,8 +62,19 @@ const CLOSED = new Set<BotCommitment['status']>(['verified', 'failed', 'cancelle
 
 export function homeToolHandlers(context: HomeToolContext): Record<string, BotToolHandler> {
   return {
-    item_save: (input) => saveItem(context, input as unknown as ItemSaveInput),
-    item_list: (input) => Promise.resolve(listItems(context, input as ItemListInput)),
+    item_save: (input, requireRuntime) =>
+      saveItem(context, input as unknown as ItemSaveInput, requireRuntime),
+    item_list: (input) => {
+      context.requireCurrent();
+      return Promise.resolve(listItems(context, input as ItemListInput));
+    },
+    item_finish: (input, requireRuntime) =>
+      finishItem(
+        context.service,
+        context,
+        input as unknown as FinishInput,
+        itemTurn(context, requireRuntime),
+      ),
     chat_start: (input) => startChild(context, input as unknown as ChildStartInput),
     chat_list: (input) => Promise.resolve(listChildren(context, input.commitmentId)),
     chat_read: (input) => Promise.resolve(readChild(context, input.chat)),
@@ -68,6 +84,16 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
     watch_set: (input) => setWatchTool(context, input as unknown as WatchSetInput),
     watch_cancel: (input) => cancelWatchTool(context, input as unknown as WatchCancelInput),
     ask_user: (input) => askUser(context, input as unknown as AskUserInput),
+  };
+}
+
+function itemTurn(context: HomeToolContext, requireRuntime?: () => void) {
+  const deliveryId = context.turn()?.deliveryId;
+  return () => {
+    requireRuntime?.();
+    context.requireCurrent();
+    if (!deliveryId || context.turn()?.deliveryId !== deliveryId)
+      throw new Error('Use this tool from the active Home turn.');
   };
 }
 
@@ -209,40 +235,57 @@ function readChild({ service, requireCurrent }: HomeToolContext, chat: unknown) 
   };
 }
 
-function newCriterion({ text, evidence }: CriterionInput, afterDispatch: boolean): Criterion {
+function newCriterion(
+  { text, evidence, target }: CriterionInput,
+  afterDispatch: boolean,
+): Criterion {
   return {
     id: `k_${randomUUID().slice(0, 8)}`,
     text,
     evidence,
+    ...(target && { target }),
     state: 'missing',
     ...(afterDispatch && { addedAfterDispatch: true as const }),
   };
 }
 
-/** Keeps each unchanged criterion with its evidence. Once work started, criteria are only added to. */
-function reviseCriteria(current: BotCommitment, inputs: readonly CriterionInput[]): Criterion[] {
+function reviseCriteria(current: BotCommitment, inputs: readonly CriterionInput[]) {
   const frozen = current.criteriaFrozenAt !== undefined;
   const unused = [...current.criteria];
   const criteria = inputs.map((input) => {
     const index = unused.findIndex(
-      ({ text, evidence }) => text === input.text && evidence === input.evidence,
+      ({ text, evidence, target }) =>
+        text === input.text &&
+        evidence === input.evidence &&
+        isDeepStrictEqual(target, input.target),
     );
     if (index === -1) return newCriterion(input, frozen);
     return unused.splice(index, 1)[0];
   });
-  if (frozen && unused.length > 0) {
-    throw new Error(
-      'Criteria are fixed once work starts: add criteria, or ask the user with ask_user before dropping or changing one.',
-    );
-  }
-  return criteria;
+  return { criteria, removed: unused };
 }
 
-async function saveItem(context: HomeToolContext, input: ItemSaveInput) {
-  const { service, requireCurrent } = context;
+async function saveItem(
+  context: HomeToolContext,
+  input: ItemSaveInput,
+  requireRuntime?: () => void,
+) {
+  const { service } = context;
+  const requireCurrent = itemTurn(context, requireRuntime);
+  context.requireCurrent();
+  if (input.id === undefined && !context.turn()?.sourceMessageId)
+    throw new Error('A commitment answers something the user asked; save one after they ask.');
   requireCurrent();
   const now = Date.now();
   const { title, goal, scope } = input;
+  for (const { evidence, target } of input.criteria) {
+    if (target?.pr && (!canonicalPrRepo(target.pr) || !['ci', 'pr', 'review'].includes(evidence)))
+      throw new Error('Use a full GitHub pull request URL only with a CI, PR or review criterion.');
+    if (target?.prState && evidence !== 'pr')
+      throw new Error('Only a PR criterion has a required PR state.');
+    if (target?.localCheck && (evidence !== 'ci' || target.pr))
+      throw new Error('Only a CI criterion without a PR can be marked local-only.');
+  }
   if (input.id === undefined) {
     const turn = context.turn();
     const sourceMessageId = turn?.sourceMessageId;
@@ -267,6 +310,7 @@ async function saveItem(context: HomeToolContext, input: ItemSaveInput) {
         changedAt: now,
         createdAt: now,
       },
+      requireCurrent,
     );
     return savedResult(service, commitmentId);
   }
@@ -280,16 +324,64 @@ async function saveItem(context: HomeToolContext, input: ItemSaveInput) {
   if (CLOSED.has(current.status)) {
     throw new Error(`${id} is ${current.status}; save a new commitment for new work.`);
   }
-  const criteria = reviseCriteria(current, input.criteria);
-  requireCurrent();
-  await service.saveCommitment(input.expectedRevision, {
-    ...current,
-    title,
-    goal,
-    scope,
-    criteria,
-    changedAt: now,
-  });
+  if (current.revision !== input.expectedRevision)
+    throw new Error('The commitment changed; read item_list before revising it.');
+  const { criteria, removed } = reviseCriteria(current, input.criteria);
+  if (
+    current.criteriaFrozenAt !== undefined &&
+    (removed.length || goal !== current.goal || scope !== current.scope)
+  ) {
+    const question = [
+      'Work already started. Should Bot keep the original commitment or should you give it a replacement outcome?',
+      ...removed.map((criterion) => `Original criterion: ${criterion.text}`),
+      `Proposed outcome: ${goal}`,
+      `Proposed scope: ${scope}`,
+      ...input.criteria.map((criterion) => `Proposed criterion: ${criterion.text}`),
+    ]
+      .join('\n')
+      .slice(0, 4_000);
+    const key = createHash('sha256')
+      .update(JSON.stringify([id, input.goal, input.scope, input.criteria]))
+      .digest('hex');
+    const decision = await service.openDecision(
+      {
+        id: `d_${key.slice(0, 32)}`,
+        commitmentId: id,
+        subject: {
+          kind: 'user-choice',
+          question,
+          options: ['Keep original commitment', 'Provide replacement outcome'],
+          recommendation: 'Keep original commitment',
+        },
+      },
+      () => {
+        requireCurrent();
+        if (
+          service.peek(
+            (bot) => bot.commitments.find((item) => item.commitmentId === id)?.revision,
+          ) !== input.expectedRevision
+        )
+          throw new Error('The commitment changed; read item_list before revising it.');
+      },
+    );
+    return {
+      ...savedResult(service, id),
+      decisionId: decision.id,
+      next: 'The original criteria remain in force.',
+    };
+  }
+  await service.saveCommitment(
+    input.expectedRevision,
+    {
+      ...current,
+      title,
+      goal,
+      scope,
+      criteria,
+      changedAt: now,
+    },
+    requireCurrent,
+  );
   return savedResult(service, id);
 }
 
@@ -319,12 +411,7 @@ function listItems({ service }: HomeToolContext, input: ItemListInput) {
         status: item.status,
         revision: item.revision,
         preview: item.preview,
-        criteria: item.criteria.map(({ id, text, evidence, state }) => ({
-          id,
-          text,
-          evidence,
-          state,
-        })),
+        criteria: item.criteria,
         ...(item.blocker && { blocker: item.blocker.text }),
         changedAt: item.changedAt,
       })),

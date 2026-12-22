@@ -7,10 +7,12 @@ import type { BotToolHandler } from './botMcpServer.js';
 import type { BotService } from './BotService.js';
 import type { BotChildLaunch, BotInboxItem, BotIntent, BotRecord } from './botStore.js';
 import { askQuestionId, lastDelivery } from './childMessages.js';
+import { captureArtifactOrigin, type EvidenceSources } from './evidence.js';
 
 interface ChildToolContext {
   service: BotService;
   library?: Pick<LibraryService, 'saveArtifact' | 'readArtifact' | 'reconcileBotWrite'>;
+  watches?: EvidenceSources['watches'];
   child: BotChildLaunch;
   requireCurrent: () => void;
   checkWorkspace: () => Promise<void>;
@@ -37,6 +39,7 @@ interface SaveInput {
   path?: string;
   artifactId?: string;
   expectedVersion?: number;
+  review?: { pr: string; head: string };
 }
 
 interface ReadInput {
@@ -219,7 +222,7 @@ async function saveArtifact(
 ) {
   const { child, service } = context;
   const library = libraryFor(context);
-  const { title, kind, content, path, artifactId, expectedVersion } = input;
+  const { title, kind, content, path, artifactId, expectedVersion, review } = input;
   if ((content === undefined) === (path === undefined) || (path !== undefined && !isAbsolute(path)))
     throw new Error(
       'Provide either inline content or an absolute file path inside the child worktree.',
@@ -233,7 +236,14 @@ async function saveArtifact(
     path,
     artifactId,
     expectedVersion,
+    ...(review ? [review] : []),
   ]);
+  const existing = service.peek(({ intents }) =>
+    intents.find(({ actionId }) => actionId === key.actionId),
+  );
+  const observed = existing
+    ? existing.artifactOrigin
+    : await captureArtifactOrigin(context, child, review, requireCurrent);
   const { intent } = await service.reserveEffect(
     key,
     { artifactId: artifactId ?? randomUUID() },
@@ -248,6 +258,7 @@ async function saveArtifact(
           'Only this commitment’s recorded Library outputs can receive a new version.',
         );
     },
+    observed,
   );
   const target = objectValue(intent.destination);
   if (typeof target?.artifactId !== 'string')
@@ -267,11 +278,18 @@ async function saveArtifact(
   // Library commits the bytes and write key together. A missing Bot receipt
   // can therefore be repaired even if the source file subsequently changed.
   const recorded = library.reconcileBotWrite(destination);
+  if (!recorded) {
+    const origin = intent.artifactOrigin;
+    const current = await captureArtifactOrigin(context, child, review, requireCurrent);
+    if (current.worktree !== origin?.worktree || current.reviewedHead !== origin.reviewedHead)
+      throw new Error('The worktree or reviewed head changed before the artifact was saved.');
+    requireCurrent();
+  }
   const version =
     recorded?.version ??
     library.saveArtifact({
       title,
-      kind,
+      kind: kind ?? (review ? 'doc' : undefined),
       content,
       sourcePath: path,
       botDestination: destination,
@@ -284,6 +302,6 @@ async function saveArtifact(
   if (!readVersion(library, fixed.artifactId, version).objectPath)
     throw new Error('Library could not verify the saved output.');
   const ref = { kind: 'library' as const, artifactId: fixed.artifactId, version };
-  await service.recordChildArtifact(key, child.commitmentId, ref);
+  await service.recordChildArtifact(key, child.commitmentId, ref, requireCurrent);
   return ref;
 }
