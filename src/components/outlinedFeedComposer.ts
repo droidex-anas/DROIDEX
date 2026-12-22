@@ -300,7 +300,7 @@ function sliceOptionsKey(options: GroupedFeedOptions): string {
     Boolean(options.childSessionCards),
   )}\u0000${String(Boolean(options.groupChildSessions))}\u0000${String(
     Boolean(options.foldLiveTurn),
-  )}\u0000${options.pullRequestTurn?.turnId ?? ''}\u0000${options.pullRequestTurn?.action ?? ''}`;
+  )}\u0000${JSON.stringify(options.pullRequestTurns ?? [])}`;
 }
 
 // Compose the full-session virtualized feed from:

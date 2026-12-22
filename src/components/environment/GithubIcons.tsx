@@ -50,7 +50,7 @@ export function PrStateIcon({
   // the dot.
   const live = kind === 'open' || kind === 'draft';
   const dot = live && checks ? CHECK_DOTS[checks] : null;
-  const detail = live && watching ? ' · Auto-fix PR is watching CI & comments' : '';
+  const detail = live && watching ? ' · Auto-fix is on' : '';
   const name = (dot ? `${label}, ${dot.label}` : label) + detail;
   return (
     <span

@@ -26,7 +26,7 @@ import type { ProjectWorker } from './types.js';
 
 /** Fixed to this launch, even if a later assignment reuses the session. */
 export interface WorkerToolPort {
-  prAutoFix?: PrWatchPort;
+  prWatch?: PrWatchPort;
   hasActiveAutoFix?(): boolean;
   library?: Pick<LibraryService, 'saveArtifact'>;
   currentAttempt():
@@ -161,7 +161,7 @@ export function workerTools(
     ...prWatchTools(
       () => current('watch').attempt.appSessionId,
       undefined,
-      port.prAutoFix,
+      port.prWatch,
       () => {
         current('watch');
       },

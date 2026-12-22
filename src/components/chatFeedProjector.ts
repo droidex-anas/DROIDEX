@@ -42,7 +42,7 @@ interface NormalizedOptions {
   changes: boolean;
   foldLiveTurn: boolean;
   foldTurns: boolean;
-  pullRequestTurn?: PullRequestTurn;
+  pullRequestTurns?: readonly PullRequestTurn[];
 }
 
 interface ProjectionCache extends ChatFeedProjection {
@@ -504,7 +504,9 @@ function normalizeOptions(options: GroupedFeedOptions): NormalizedOptions {
     changes: options.changes ?? false,
     foldLiveTurn: options.foldLiveTurn ?? false,
     foldTurns: options.foldTurns ?? true,
-    ...(options.pullRequestTurn !== undefined ? { pullRequestTurn: options.pullRequestTurn } : {}),
+    ...(options.pullRequestTurns !== undefined
+      ? { pullRequestTurns: options.pullRequestTurns }
+      : {}),
   };
 }
 
@@ -516,7 +518,6 @@ function sameOptions(left: NormalizedOptions, right: NormalizedOptions): boolean
     left.changes === right.changes &&
     left.foldLiveTurn === right.foldLiveTurn &&
     left.foldTurns === right.foldTurns &&
-    left.pullRequestTurn?.turnId === right.pullRequestTurn?.turnId &&
-    left.pullRequestTurn?.action === right.pullRequestTurn?.action
+    left.pullRequestTurns === right.pullRequestTurns
   );
 }

@@ -55,7 +55,7 @@ export const REVIEWER_STATE_LABEL: Record<ReviewerState, string> = {
 export function mergeStateBadge(pr: PullRequest | null): PrBadge | null {
   if (!pr) return null;
   const state = (pr.state || '').toLowerCase();
-  if (state === 'merged') return { label: 'Merged', tone: 'accent' };
+  if (state === 'merged') return { label: 'Merged', tone: 'violet' };
   if (state === 'closed') return { label: 'Closed', tone: 'danger' };
   if (pr.isDraft) return { label: 'Draft', tone: 'neutral' };
   switch (pr.mergeable) {
