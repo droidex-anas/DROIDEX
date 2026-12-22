@@ -62,6 +62,7 @@ import {
   removeStagedLibraryArtifact,
   useStagedLibraryArtifacts,
 } from '../features/library/stagedLibraryArtifacts';
+import { openArtifact } from '../features/library/openedArtifact';
 import { draftEffortFor, resolveReasoningEffortDisplay } from '../lib/reasoningEffort';
 import { displayedModelSettings } from '../lib/pendingModelSettings';
 import { FAST_MODE_HINT, offersFastMode } from '../lib/fastMode';
@@ -146,7 +147,12 @@ import {
   shortModelName,
 } from './ModelIcon';
 import { StartInBar } from './environment/StartInBar';
-import type { Autonomy, SkillInfo, ProviderMention } from '@droidex/protocol';
+import {
+  catalogModel,
+  type Autonomy,
+  type SkillInfo,
+  type ProviderMention,
+} from '@droidex/protocol';
 import { useSessionWorkingDirectory } from '../hooks/useSessionWorkingDirectory';
 import type { ChildSessionInfo } from '../hooks/storeChildSession';
 import { useRuntimeHealth } from '../hooks/useRuntimeHealth';
@@ -1086,9 +1092,7 @@ export default function PromptInput({
         composerModels,
         state.providerStatuses,
       );
-  const selectedModel = primaryModelId
-    ? composerModels.find((m) => m.id === primaryModelId)
-    : undefined;
+  const selectedModel = catalogModel(composerModels, primaryModelId);
   // With no model of its own a chat runs on its harness's configured default, so
   // the chip stands for that model rather than for the idea of one: it takes
   // both its name and its vendor mark from the same entry.
@@ -1114,9 +1118,12 @@ export default function PromptInput({
     : draftReasoning;
   // The one model selection a new chat is created with. Built from the
   // validated id so no path can send a model the chat's provider never
-  // published.
+  // published. Where a chat picks its window the id goes as it was saved, since
+  // an old `[1m]` suffix is that pick and only the sidecar turns it into one.
   const draftModelSettings = {
-    ...(primaryModelId ? { modelId: primaryModelId } : {}),
+    ...(primaryModelId
+      ? { modelId: offersContextWindow(composerProvider) ? harnessModel.modelId : primaryModelId }
+      : {}),
     ...(draftReasoning ? { reasoningEffort: draftReasoning } : {}),
     // A preference chosen on another harness stays behind when the draft
     // moves: the harness it is created on may not offer it.
@@ -2211,12 +2218,8 @@ export default function PromptInput({
             (hasAttachmentChips || designMarks.length > 0 || libraryArtifacts.length > 0) && (
               <ComposerAttachments
                 libraryArtifacts={libraryArtifacts}
-                onOpenLibraryArtifact={(item) => {
-                  dispatch({
-                    type: 'OPEN_LIBRARY',
-                    tab: 'artifacts',
-                    artifactId: item.artifact.id,
-                  });
+                onOpenLibraryArtifact={({ artifact }) => {
+                  openArtifact({ artifact, draftKey });
                 }}
                 onRemoveLibraryArtifact={(artifactId) => {
                   removeStagedLibraryArtifact(draftKey, artifactId);

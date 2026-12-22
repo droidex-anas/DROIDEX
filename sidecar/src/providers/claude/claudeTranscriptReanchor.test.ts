@@ -12,7 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sessionSummary } from '../../testing/sessionSummaryFixture.js';
-import { relocateClaudeTranscripts } from './claudeTranscriptReanchor.js';
+import { hasClaudeTranscript, relocateClaudeTranscripts } from './claudeTranscriptReanchor.js';
 
 const checkout = '/repo/.worktrees/task-x/repo';
 
@@ -109,6 +109,17 @@ test('long checkout paths use the truncated, hashed key Claude Code derives', ()
     f.write(`${prefix}-sqcbmz`, 's1', 'long\n');
     relocateClaudeTranscripts([chat('s1', anchor)], longCheckout, anchor);
     assert.equal(f.read(`${prefix}-bdxovz`, 's1'), 'long\n');
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('a saved chat is found by its file, whatever is in it and wherever it ran', () => {
+  const f = fixture();
+  try {
+    f.write('-elsewhere', 'saved', '{"type":"queue-operation"}\n');
+    assert.equal(hasClaudeTranscript('saved'), true);
+    assert.equal(hasClaudeTranscript('never-saved'), false);
   } finally {
     f.cleanup();
   }

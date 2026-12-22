@@ -13,7 +13,7 @@ folder, and one folder beside it, `projects/<id>/`. The sidecar's
 startup so pending wakes can resume.
 
 The record holds what DROIDEX tracks at run time: the name, the goal in the
-user's words, the working folder, the lead's harness and model, each task's
+user's words, the working folder and its integration branch, the lead's harness and model, each task's
 state and title from `PLAN.md`, its workers with their display titles and chats,
 timed and pull-request wakes, and what waits on the user. The folder holds what
 the agents read and write:
@@ -102,7 +102,7 @@ done, blocked, needs input or stopped) and `updated`; a handoff that needs input
 has a `question`. It may also carry `check`, `summary`, `changed`, `decisions`,
 `tried and dropped`, `left` and `gotchas`.
 
-`LEAD.md` opens with `# LEAD: <name>` and shows the status, the goal, each
+`LEAD.md` opens with `# LEAD: <name>` and shows the status, the goal, the integration branch when there is one, each
 planned task with its harness, state and handoff path, what waits on the user
 and the next wake. A question the lead asked shows its `waiting_id`. It reminds
 the lead to use titles when writing for the user.
@@ -110,11 +110,14 @@ the lead to use titles when writing for the user.
 ## Running and resolving tasks
 
 The lead uses `start_agent` to give each new worker its own ID, Git worktree
-and branch. Pass `title` to give the worker a display name of two to
-four words on one line, up to 80 characters. With no title, a new worker takes
+and branch. Pass `title` to give the worker a display name on one line of up to
+80 characters; two to four words read best. With no title, a new worker takes
 its task's `PLAN.md` title and a restarted worker keeps its current title on restart.
 Use plain words that make sense on a button for both plan and worker titles.
 For example, use “Add auth tests” in place of “T2 tests” or “tester”.
+Pass `effort` to set the reasoning level; without it a worker runs at high.
+`start_agent` refuses a level the model does not list, and `check_limits` with a
+harness lists each model's levels.
 For a review, pass `review_of` with the builder's worker ID on the same task,
 such as `W1`, and choose a different harness. The reviewer gets a fresh worktree
 and branch at the builder's branch head. Builders commit their changes before
@@ -142,14 +145,20 @@ settle: scope, taste, or cost beyond the plan.
 Workers run at medium autonomy, except on Claude Code: its medium is auto mode,
 whose model checker refuses every shell command while it is rate-limited, so a
 Claude Code worker runs at full access. Actions that need review still become
-Project gates. When a worker's harness asks permission for a step no gate holds,
-DROIDEX allows it once and wakes no one; the gate check is the review. Sandbox
-access and a Codex writable root outlast the step, so they wait for the user,
-and a step asked for after Stop is cancelled. The lead answers worker
-questions, never permissions. A worker's composer shows its autonomy
-read-only, its plan card offers no autonomy choice, and the sidecar refuses to
-change it: at full access Codex and Droid stop asking, so gated steps would no
-longer reach the user.
+Project gates. Droid at medium, and Devin in its smart mode, run the commands
+their own model calls safe, so a Droid or Devin worker's session is set to ask
+first. When a worker's
+harness asks permission for a step no gate holds, DROIDEX allows it once and
+wakes no one; the gate check is the review. Sandbox access and a Codex writable
+root outlast the step, so they wait for the user, and a step asked for after
+Stop is cancelled. A worker's `gh pr merge <number>`, alone or followed after
+`&&` or `;` by steps no gate holds, runs once without the user when `gh pr view`
+shows the pull request's base is not `main`, `master` or the repository's
+default branch, such as the Project's integration branch; a merge into one of
+those, or one whose base cannot be read, stays a gate. The lead answers worker
+questions, never permissions. A worker's composer shows its autonomy read-only,
+its plan card offers no autonomy choice, and the sidecar refuses to change it:
+at full access Codex stops asking, so gated steps would no longer reach the user.
 
 At most three workers run at once across the Project. Further workers queue
 in the order requested. Task order applies until a worker has started the task. Use
@@ -208,6 +217,44 @@ what `ProjectService` has saved, so a restart picks up where it stopped.
 A wake is delivered at least once. If DROIDEX stops after the lead took a wake
 and before that was recorded, the wake is delivered again.
 
+Quitting DROIDEX, updating it or a crash cuts running turns off. At the next
+launch the lead and each worker that were mid-turn carry on by themselves. The
+lead is woken for a worker that is still on its task and did not: one whose
+chat could not reopen, or whose turn had ended without a report. A worker that
+waits on the user or on its limit reset is left to that. The Tasks panel says
+"Working" only while a worker's turn runs, and "Idle" otherwise.
+
+## In the Tasks panel
+
+The panel opens with the goal and the integration branch, then lists the tasks
+under Needs you, In progress, Up next and Done. A task that is under way shows
+its workers and what they do now; its pull request, or else its count of
+changed files, ends the row. Done shows the five tasks that finished last until
+you ask for all of them. Hover a task for what finishes it and how it was
+verified.
+
+Outputs lists the four latest things the Project saved to the Library, and Show
+all opens the rest on a page of the panel, under the task each came from. Pull
+requests stay on their tasks, and the team's own files (handoffs, evidence,
+files collected from a worker's checkout) are left out. Hover an output for a
+look at it. Opening one shows it in the panel; Open full size shows it over the
+Project, where it can be edited, and closing it leads back to the panel.
+
+## In the sidebar
+
+The sidebar lists every Project under a Projects heading that folds like the
+other sidebar sections; the fold survives a restart. New project sits beside the
+heading, outside the fold. Archived Projects fold away under Archived, closed by
+default. A Project's worker chats stay in its Tasks panel.
+
+Each Project row has the same menu as the open Project's "…" button: a "…"
+button on hover or keyboard focus, or a right-click on the row. It opens the
+settings (the name), the project folder, Archive (Unarchive on an archived row)
+and Delete. Archive, Unarchive and Delete ask first. Archiving or deleting a
+Project stops its lead and workers. Archiving also drops the wakes and messages
+the lead has not read yet; the plan, notes and chats stay. Once a Project leaves
+its row, focus moves to the next row, else the previous one, else New project.
+
 ## Bridge commands
 
 `projects.list` answers with a `projects.snapshot`. `project.create`,
@@ -237,11 +284,30 @@ first reply rather than running twice, and a reused id with other arguments is
 refused. Each change to a record publishes a new `projects.snapshot`.
 
 Creating a Project needs a name, a goal and an absolute path to a folder that
-exists. Another model on the lead's harness carries on in the lead's chat.
+exists. When that folder is in a Git repository, DROIDEX creates the branch
+`integration/<project-name>` (numbered `-2`, `-3`... past a name already taken)
+from the folder's current commit, and a worktree for it at
+`<repo>/.worktrees/integration-<project-name>/<repo>`, the place worker
+worktrees go. The chosen folder inside that worktree becomes the Project's
+working folder, so the lead runs there and workers branch from it. A folder the
+commit does not hold (ignored or never committed) is used as it is. Creates run
+one at a time, so two never pick the same branch. `LEAD.md` names the branch:
+the lead pushes it to origin before the first pull request, workers open their
+pull requests against it (their brief names it) and merge them there, and only
+its final merge into main involves the user.
+Before a new builder's worktree is cut, DROIDEX fetches the branch from origin
+and fast-forwards the Project's worktree to it, skipping quietly when offline or
+before the first push. A checkout Git cannot fast-forward, such as one with
+local commits, refuses the worker with Git's reason, for the lead to settle. If the branch or worktree cannot be made, creating the
+Project fails and what that attempt made is removed. A folder outside Git is
+used as it is, and Projects made before this keep their folder.
+
+Another model on the lead's harness carries on in the lead's chat.
 Another harness takes over at once in a new chat, woken from LEAD.md, TEAM.md
 and PLAN.md. The conversation shows the earlier chat above a divider that names
 the new lead, and words typed while that chat opens move into its composer.
-Deleting one removes its record and folder; chats are never deleted.
+Deleting one removes its record and folder. Its branches, worktrees and pull
+requests stay; its chats stay in the history but are listed nowhere.
 
 ## The Projects beta
 

@@ -67,9 +67,8 @@ Project chats and those the user archived or deleted; a Droid CLI session it
 only found on disk is not one of them. How the user organizes them, a title of
 their own, a pin, archived or deleted, is the sidecar's too, kept in
 `chat-organization.json` beside the history index with the folders open in the
-sidebar; a window shows it and sends the user's changes. Hiding a chat stops its
-Auto-fix PR watch. The first time a window connects
-after an upgrade, it hands over the organization older builds kept in the
+sidebar; a window shows it and sends the user's changes. Hiding a chat stops
+its PR watches. The first time a window connects after an upgrade, it hands over the organization older builds kept in the
 window, once.
 
 Each chat's status comes from the sidecar's own record: the approval, question

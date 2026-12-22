@@ -22,7 +22,7 @@ import type {
 const DEFAULT_TIMEOUT_MS = 12_000;
 const MOUNTED_CHANGE_COALESCE_MS = 180;
 
-export interface BridgeHttpInfo {
+interface BridgeHttpInfo {
   port: number;
   token: string;
 }

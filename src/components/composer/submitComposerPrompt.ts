@@ -352,7 +352,7 @@ export async function submitComposerPrompt({
   // closed. It waits for a running turn like a queued prompt, whichever way
   // it was sent.
   if (marks.length > 0) {
-    const design = { browserKey: appSessionId, references: marks };
+    const design = { references: marks };
     // Only the marks this prompt carries go; one picked while it settles stays.
     const sent = new Set(marks.map((mark) => mark.id));
     const clearDesign = () => {

@@ -196,7 +196,7 @@ panel edge
 | Icons | `icon-sm` 14 in 12–13px text, `icon-md` 16 in controls, `icon-lg` 20 in empty states |
 | Menus | 200–320 wide, items 30 tall |
 | Tooltips | up to 240 wide |
-| Dialogs | 440 (confirm), 560 (form), 720 (content), 768 wide × 82vh tall (expanded), `radius-2xl` |
+| Dialogs | 440 (confirm), 560 (form), 720 (content), 768 wide × 82vh tall (expanded), 1152 wide × the window's height (full, a document over the view it opened from), `radius-2xl` |
 | Command palette | 576 (`max-w-palette`), `radius-2xl` |
 | Sidebar | 288 by default, resizable to 480; the Settings nav matches it ([Frame](#frame)) |
 | Page column | 672 reading (`max-w-page-reading`), 960 wide (`max-w-page-wide`) |

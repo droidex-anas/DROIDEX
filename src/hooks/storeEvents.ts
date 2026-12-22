@@ -13,7 +13,7 @@ export function toastMessageForEvent(ev: ServerEvent): string | undefined {
     ev.type === 'error' &&
     (ev.code === 'bridge.unsupported_command' ||
       ev.code === 'bridge.resync_required' ||
-      ev.code === 'pr_autofix.set_failed' ||
+      ev.code === 'pr_watch.set_failed' ||
       ev.code === 'history.unflushed_work' ||
       ev.code === 'session.interrupted' ||
       ev.code === 'session.autonomy_update_failed' ||
@@ -28,8 +28,8 @@ export function toastMessageForEvent(ev: ServerEvent): string | undefined {
 
 export function adaptEvent(ev: ServerEvent): Action | null {
   switch (ev.type) {
-    case 'pr_autofix.snapshot':
-    case 'pr_autofix.updated':
+    case 'pr_watch.snapshot':
+    case 'pr_watch.updated':
     case 'chats.organization':
     case 'needsYou.items':
       return ev;

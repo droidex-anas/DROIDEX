@@ -175,10 +175,12 @@ export function sessionIsUnread(
   session: Pick<SessionSummary, 'appSessionId' | 'updatedAt' | 'phase' | 'streaming'>,
   activeAppSessionId: string | null,
   lastSeenAt: number | undefined,
+  /** When a pull request the chat follows last had news, for lists that show that as unread too. */
+  prNewsAt = 0,
 ): boolean {
   if (session.appSessionId === activeAppSessionId) return false;
   if (sessionIsLive(session)) return false;
-  return session.updatedAt > (lastSeenAt ?? session.updatedAt);
+  return Math.max(session.updatedAt, prNewsAt) > (lastSeenAt ?? session.updatedAt);
 }
 
 // The cwds of sessions that genuinely occupy a directory right now: the open

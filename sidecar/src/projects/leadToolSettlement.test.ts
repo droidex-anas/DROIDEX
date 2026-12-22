@@ -15,7 +15,7 @@ test('archive during a start prevents binding and deletion invalidates the exist
   await call('update_plan', plan);
   port.harness = async () => {
     await service.archive(id, true);
-    return { available: true, models: ['test'], defaultModel: 'test', overLimit: false };
+    return { available: true, models: [], defaultModel: 'test', overLimit: false };
   };
   await call('start_agent', start, /^This Project was archived. Nothing was changed.$/);
   assert.equal(service.read(id).tasks[0].state, 'planned');

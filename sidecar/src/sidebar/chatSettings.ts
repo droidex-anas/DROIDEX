@@ -1,11 +1,12 @@
 import { stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
-import type {
-  Autonomy,
-  ModelInfo,
-  ProviderKind,
-  ProviderStatus,
-  SessionSummary,
+import {
+  catalogModel,
+  type Autonomy,
+  type ModelInfo,
+  type ProviderKind,
+  type ProviderStatus,
+  type SessionSummary,
 } from '@droidex/protocol';
 import { droidHome, enabledDroidProfiles } from '../droidProfiles.js';
 import { readFactoryDefaults } from '../history.js';
@@ -94,7 +95,7 @@ function resolveModelId(
   const named = models.filter((model) => modelAnswersTo(model, wanted));
   const match =
     named.find((model) => model.id === inherited) ??
-    models.find((model) => model.id === wanted) ??
+    catalogModel(models, wanted) ??
     (named.length === 1 ? named[0] : undefined);
   if (match) return match.id;
   if (named.length)

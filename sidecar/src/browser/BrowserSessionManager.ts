@@ -357,7 +357,7 @@ export class BrowserSessionManager {
     return this.requireSession(appSessionId).runtime.console();
   }
 
-  /** Runs script in the page, on a site the user allowed for developer tools. */
+  /** Runs script in the current web page. */
   async evaluate(appSessionId: string, script: string): Promise<BrowserOutcome> {
     const session = this.requireSession(appSessionId);
     return this.applied(session, await session.runtime.evaluate(script));

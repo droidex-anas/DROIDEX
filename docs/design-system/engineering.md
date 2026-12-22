@@ -66,7 +66,7 @@ Change a value in both places at once. `src/main.tsx` wraps the app in `<MotionC
 | Icons | 16px in controls, 14px inside 12–13px text |
 | Menus | 200–320px wide, items 30px tall |
 | Tooltips | max 240px wide, `label` text |
-| Dialogs | 440px (confirm), 560px (form), 720px (content), 768px wide × 82vh tall (expanded) |
+| Dialogs | 440px (confirm), 560px (form), 720px (content), 768px wide × 82vh tall (expanded), 1152px wide × the window's height (full) |
 | Command palette | 576px |
 | Reading column | `max-w-transcript` (736px) transcript rows; replies fill the row. The composer uses `max-w-composer`: the same column plus its 44px of text insets |
 | Chat card | `max-w-chat-card` (560px) for the usage meters card; full width in a narrower panel |

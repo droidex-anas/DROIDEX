@@ -31,6 +31,7 @@ import type {
   SteerOutcome,
 } from '../session.js';
 import { UsageLimitError } from '../usageLimit.js';
+import type { ProjectRole } from '../../projects/projectMcpPolicy.js';
 import { droidErrorDetails, droidSessionNotice } from './droidErrors.js';
 import {
   DroidBackgroundProcesses,
@@ -85,7 +86,10 @@ export class DroidProviderSession implements ProviderSession {
 
   private get targetAutonomy() {
     const level = this.permissions.latestAutonomy;
-    return mapAutonomy(this.autoFix && level === 'high' ? 'off' : level);
+    // A step Droid runs without asking never reaches DROIDEX's own review. At
+    // medium that is any command the model itself rates as medium risk.
+    const asksFirst = this.projectRole === 'worker' || (this.autoFix && level === 'high');
+    return mapAutonomy(asksFirst ? 'off' : level);
   }
 
   constructor(
@@ -96,6 +100,7 @@ export class DroidProviderSession implements ProviderSession {
     private readonly runtime: DroidProcessRuntime,
     autonomy: Autonomy = 'off',
     private readonly droidProfile?: DroidProfile,
+    private readonly projectRole?: ProjectRole['role'],
   ) {
     this.nativeAutonomy = droid.initResult.settings.autonomyLevel;
     this.permissions = new SessionAutonomy(autonomy, {
@@ -125,7 +130,7 @@ export class DroidProviderSession implements ProviderSession {
         if (this.retired) throw new Error('This Droid session is closed.');
       },
     });
-    if (this.nativeAutonomy !== mapAutonomy(autonomy))
+    if (this.nativeAutonomy !== this.targetAutonomy)
       this.permissions.confirm(normalizeAutonomy(this.nativeAutonomy) ?? 'off');
     this.modelId = droid.initResult.settings.modelId;
     this.backgroundProcesses = new DroidBackgroundProcesses(

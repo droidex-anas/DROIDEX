@@ -2,11 +2,12 @@ import { isCommandStillRunning } from '../../components/transcript/liveProcesses
 import { correlateResults } from '../../components/transcript/rows';
 import type { AppState } from '../../hooks/useStore';
 import { prEnded, pullRequestNews } from '../../lib/pullRequestNews';
+import { autoFixedPrs } from '../../lib/prWatches';
 import { isNormalChat } from '../../lib/sessions';
 import { shellCommandOf, toolMeta } from '../../lib/tools';
 import {
   type AgentProcess,
-  type PrAutoFixWatch,
+  type PrWatch,
   type PullRequestUpdate,
   type TranscriptEvent,
 } from '@droidex/protocol';
@@ -23,18 +24,15 @@ export interface FinishedCommand {
   durationMs: number;
 }
 
-/** The chat's Auto-fix watch while it is on: the chat's pull request card then
-    sits in the Background tab. A Project's sessions keep their card where it is. */
-export function backgroundWatch(state: AppState, appSessionId: string): PrAutoFixWatch | undefined {
-  const watch = state.prAutoFixWatches[appSessionId];
-  return watch?.enabled && watch.prUrl && isNormalChat(state.sessions, appSessionId)
-    ? watch
-    : undefined;
+/** The pull requests Auto-fix is on for in the chat. A Project shows its sessions' own. */
+export function backgroundWatches(state: AppState, appSessionId: string): PrWatch[] {
+  return isNormalChat(state.sessions, appSessionId)
+    ? autoFixedPrs(state.prWatches, appSessionId)
+    : [];
 }
 
-/** The pull requests Factory Droid's own auto-fix watches, newest news last,
-    whose cards then sit in the Background tab too. DROIDEX cannot read Droid's
-    switch, only the news it leaves in the chat: Droid watches a PR until its
+/** The pull requests Factory Droid's own auto-fix watches, newest news last.
+    DROIDEX cannot read Droid's switch, only the news it leaves in the chat: Droid watches a PR until its
     latest news is that it merged or closed. */
 export function droidWatches(state: AppState, appSessionId: string): PullRequestUpdate[] {
   const news = pullRequestNews(state, appSessionId);

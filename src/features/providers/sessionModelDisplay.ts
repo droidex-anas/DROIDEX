@@ -1,4 +1,10 @@
-import type { ModelInfo, ProviderStatus, ReasoningEffort, SessionSummary } from '@droidex/protocol';
+import {
+  catalogModel,
+  type ModelInfo,
+  type ProviderStatus,
+  type ReasoningEffort,
+  type SessionSummary,
+} from '@droidex/protocol';
 import { providerDefaultModel, providerModelCatalog } from './providerIdentity';
 import { resolveReasoningEffortDisplay } from '../../lib/reasoningEffort';
 
@@ -14,9 +20,7 @@ export function sessionModelDisplay(
 ): { modelInfo?: ModelInfo; modelLabel: string; reasoningEffort?: ReasoningEffort } {
   if (!session) return { modelLabel: 'default' };
   const catalog = providerModelCatalog(session.provider, state.models, state.providerStatuses);
-  const pinned = session.modelId
-    ? catalog.find((model) => model.id === session.modelId)
-    : undefined;
+  const pinned = catalogModel(catalog, session.modelId);
   // A chat with no model of its own runs on its harness's configured default, so
   // the row names that model instead of the word "default".
   const shown =

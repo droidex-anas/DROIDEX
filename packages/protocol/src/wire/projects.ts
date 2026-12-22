@@ -1,6 +1,6 @@
 import { z } from 'zod/v3';
 import { PROJECT_TASK_STATES, PROJECT_WAITING_KINDS, PROJECT_WORKER_STATES } from '../projects.js';
-import { finiteNum, nonEmptyStr, nonNegInt } from './primitives.js';
+import { computerAccessSchema, finiteNum, nonEmptyStr, nonNegInt } from './primitives.js';
 import { providerKindSchema } from './providers.js';
 
 const workerId = z.string().regex(/^W[1-9]\d*$/);
@@ -25,6 +25,7 @@ export const projectTaskViewSchema = z.object({
   title: nonEmptyStr,
   workers: z.array(projectWorkerViewSchema),
   resolvedSummary: nonEmptyStr.optional(),
+  resolvedAt: finiteNum.optional(),
   state: z.enum(PROJECT_TASK_STATES),
 });
 
@@ -36,7 +37,15 @@ export const projectWaitingSchema = z
     workerId: workerId.optional(),
     text: z.string(),
     options: z.array(z.string()),
-    requestId: nonEmptyStr.optional(),
+    /** The worker's own request a gate holds, so whoever sees the gate can read it. */
+    request: z
+      .object({
+        requestId: nonEmptyStr,
+        detail: z.string(),
+        diff: z.string().optional(),
+        access: computerAccessSchema.optional(),
+      })
+      .optional(),
     command: nonEmptyStr.optional(),
     createdAt: finiteNum,
   })
@@ -73,6 +82,7 @@ export const projectViewSchema = z
     goal: z.string(),
     cwd: nonEmptyStr,
     folder: nonEmptyStr,
+    integrationBranch: nonEmptyStr.optional(),
     lead: projectLeadSchema,
     earlierLeads: z.array(startedLeadSchema).optional(),
     tasks: z.array(projectTaskViewSchema),

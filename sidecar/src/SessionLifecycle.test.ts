@@ -2302,6 +2302,71 @@ test('a cold Claude or OpenCode resume seeds historical billing usage once', asy
   }
 });
 
+test('a Claude chat saved before exact versions keeps the version and window it opens on', async (context) => {
+  const h = createHarness(
+    [
+      summary('family', 'family', { provider: 'claude', modelId: 'opus' }),
+      summary('default', 'default', { provider: 'claude', modelId: undefined }),
+      summary('extended', 'extended', { provider: 'claude', modelId: 'claude-opus-4-6[1m]' }),
+      summary('narrow', 'narrow', { provider: 'claude', modelId: 'claude-sonnet-4-6[1m]' }),
+      // What a fallback from a 1M model leaves behind.
+      summary('fallback', 'fallback', {
+        provider: 'claude',
+        modelId: 'claude-sonnet-4-6',
+        contextWindowTokens: 1_000_000,
+      }),
+    ],
+    undefined,
+    {
+      providerStatus: () => ({
+        provider: 'claude',
+        readiness: 'ready',
+        defaultModelId: 'claude-sonnet-5-6',
+        defaultContextWindowTokens: 1_000_000,
+        models: [
+          { id: 'claude-opus-5-6', displayName: 'Opus 5.6', alias: 'opus', isCustom: false },
+          {
+            id: 'claude-opus-4-6',
+            displayName: 'Opus 4.6',
+            maxContextTokens: 1_000_000,
+            isCustom: false,
+          },
+          {
+            id: 'claude-sonnet-4-6',
+            displayName: 'Sonnet 4.6',
+            maxContextTokens: 200_000,
+            isCustom: false,
+          },
+        ],
+      }),
+    },
+  );
+  context.after(() => h.lifecycle.closeAll());
+  const launched: unknown[] = [];
+  const ids = ['family', 'default', 'extended', 'narrow', 'fallback'];
+  for (const id of ids) {
+    const session = new FakeFactorySession(id, {}, h.calls);
+    h.setProvider(
+      harnessResumeProvider(h, session, 'claude', (_id, input) => {
+        launched.push([input.modelId, input.contextWindowTokens]);
+      }),
+    );
+    await h.lifecycle.resume(id);
+  }
+  assert.deepEqual(launched, [
+    ['claude-opus-5-6', undefined],
+    ['claude-sonnet-5-6', 1_000_000],
+    ['claude-opus-4-6', 1_000_000],
+    ['claude-sonnet-4-6', undefined],
+    ['claude-sonnet-4-6', undefined],
+  ]);
+  const saved = ids.map((id) => h.registry.getLive(id)?.summary);
+  assert.deepEqual(
+    saved.map((chat) => [chat?.modelId, chat?.contextWindowTokens]),
+    launched,
+  );
+});
+
 test('Devin resume preserves saved spend through context-only and inference updates without reseeding live runtimes', async (t) => {
   const cwd = await mkdtemp(join(tmpdir(), 'devin-resume-usage-'));
   const executable = join(cwd, 'devin.cjs');

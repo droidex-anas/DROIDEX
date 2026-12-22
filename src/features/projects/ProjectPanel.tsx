@@ -1,14 +1,18 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
-import { ArrowLeft, ExternalLink, PanelRight } from '@droidex/icons';
+import { ArrowLeft, Maximize, PanelRight } from '@droidex/icons';
 import type { ArtifactRecord, ProjectPlan, ProjectView } from '@droidex/protocol';
-import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
+import { useStoreSelector } from '../../hooks/useStore';
 import { Button } from '../../components/ui/Button';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { PaneResizeHandle } from '../../components/utility/PaneResizeHandle';
+import { composerDraftKey } from '../composer-drafts/composerDrafts';
+import { openArtifact } from '../library/openedArtifact';
+import { OutputsPage } from './OutputsShelf';
 import { ArtifactView, HandoffView } from './PanelPreviews';
 import { ProjectAgentAvatar } from './ProjectAgentAvatar';
 import { handoffPath } from './handoffFile';
 import { findWorker, taskName, workerAgent } from './projectNames';
+import { outputSource } from './projectOutputs';
 import { TasksHome } from './TasksHome';
 import type { ProjectRead } from './useProjectRead';
 import { ownCheckout } from './useWorkerCheckout';
@@ -20,7 +24,8 @@ export type PanelView =
   | { kind: 'worker'; workerId: string }
   | { kind: 'handoff'; taskId: string; path: string }
   | { kind: 'diff'; workerId: string; path: string }
-  | { kind: 'artifact'; artifact: ArtifactRecord };
+  | { kind: 'outputs' }
+  | { kind: 'artifact'; artifactId: string };
 
 export const PANEL_WIDTH = { initial: 480, min: 280, max: 560 };
 
@@ -62,13 +67,17 @@ export function ProjectPanel({
   onResize: (width: number) => void;
   onResizeEnd: (width: number) => void;
 }) {
-  const dispatch = useStoreDispatch();
   const backRef = useRef<HTMLButtonElement>(null);
   const view = views.at(-1);
   const openWorker = (workerId: string) => {
     onOpen({ kind: 'worker', workerId });
   };
+  const previewArtifact = ({ id }: ArtifactRecord) => {
+    onOpen({ kind: 'artifact', artifactId: id });
+  };
   const depth = views.length;
+  // Pull requests are on their tasks.
+  const outputs = artifacts.filter(({ kind }) => kind !== 'change');
   const shown = shownWorker(project, view);
   // Its chat as it runs now: the harness the worker view's header names, and its checkout.
   const shownSession = useStoreSelector((state) => {
@@ -99,13 +108,14 @@ export function ProjectPanel({
         <TasksHome
           project={project}
           plan={plan}
-          artifacts={artifacts}
+          artifacts={outputs}
           doneOpen={doneOpen}
           needsYouRef={needsYouRef}
           onDoneOpen={onDoneOpen}
           onOpenWorker={openWorker}
-          onOpenArtifact={(artifact) => {
-            onOpen({ kind: 'artifact', artifact });
+          onOpenArtifact={previewArtifact}
+          onShowOutputs={() => {
+            onOpen({ kind: 'outputs' });
           }}
         />
       </div>
@@ -136,7 +146,7 @@ export function ProjectPanel({
         onOpenFile={openFile}
       />
     ) : (
-      <Gone />
+      <Gone>This worker is no longer in the plan.</Gone>
     );
   } else if (view.kind === 'handoff') {
     title = `Handoff for ${taskName(project, view.taskId)}`;
@@ -155,21 +165,35 @@ export function ProjectPanel({
     body = checkout ? (
       <WorkerFileDiff key={view.path} checkout={checkout} path={view.path} />
     ) : (
-      <Gone />
+      <Gone>This worker is no longer in the plan.</Gone>
     );
+  } else if (view.kind === 'outputs') {
+    title = 'Outputs';
+    body = <OutputsPage project={project} artifacts={outputs} onOpenArtifact={previewArtifact} />;
   } else {
-    const { artifact } = view;
-    title = artifact.title;
-    body = <ArtifactView key={artifact.id} artifact={artifact} />;
-    action = (
-      <Tooltip label="Open in Library">
+    const artifact = artifacts.find(({ id }) => id === view.artifactId);
+    title = artifact?.title ?? 'Output';
+    body = artifact ? (
+      <ArtifactView
+        key={artifact.id}
+        artifact={artifact}
+        source={outputSource(project, artifact)}
+      />
+    ) : (
+      <Gone>This output was archived or deleted.</Gone>
+    );
+    action = artifact && (
+      <Tooltip label="Open full size">
         <Button
           variant="ghost"
           size="sm"
-          icon={ExternalLink}
-          aria-label="Open in Library"
+          icon={Maximize}
+          aria-label="Open full size"
           onClick={() => {
-            dispatch({ type: 'OPEN_LIBRARY', tab: 'artifacts', artifactId: artifact.id });
+            openArtifact({
+              artifact,
+              draftKey: composerDraftKey(project.lead.appSessionId ?? null, null),
+            });
           }}
         />
       </Tooltip>
@@ -194,7 +218,7 @@ export function ProjectPanel({
       />
       <header
         data-electron-drag-region
-        className={`flex h-9 shrink-0 items-center gap-1 pr-1.5 ${view ? 'pl-2' : 'pl-4'}`}
+        className={`flex h-9 shrink-0 items-center gap-1 pr-2 ${view ? 'pl-2' : 'pl-5'}`}
       >
         {view && (
           <Button
@@ -238,6 +262,6 @@ function shownWorker(project: ProjectView, view: PanelView | undefined) {
   return workerId ? findWorker(project, workerId) : undefined;
 }
 
-function Gone() {
-  return <p className="px-4 pt-3 text-body text-muted">This worker is no longer in the plan.</p>;
+function Gone({ children }: { children: string }) {
+  return <p className="px-5 pt-1 text-body text-muted">{children}</p>;
 }

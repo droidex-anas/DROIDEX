@@ -22,3 +22,10 @@ export function wakePrompt(wakes: readonly LeadWake[]): string {
     ...wakes.map((wake) => `${HEADING[wake.kind]} (wake ${wake.id}):\n${wake.text}\n`),
   ].join('\n');
 }
+
+/** The wake of a lead that takes over, without the Project's files ProjectRuntime.wakeLead sends ahead of it. */
+export function wakeWithoutHandover(prompt: string): string | undefined {
+  if (!prompt.startsWith('LEAD.md\n')) return undefined;
+  const start = prompt.indexOf(`\n\n${WAKE_PREFIX}`);
+  return start < 0 ? undefined : prompt.slice(start + 2);
+}

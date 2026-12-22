@@ -3,11 +3,18 @@
 // title + live markdown canvas matched to DROIDEX prose typography, and
 // floating bottom formatting & font dock.
 
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useDeferredValue,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from 'react';
 import {
   Archive,
   ArchiveRestore,
-  ArrowLeft,
   Bold,
   ChatPlus,
   Check,
@@ -50,15 +57,18 @@ import { Button } from '../../components/ui/Button';
 import { Menu } from '../../components/ui/Menu';
 import { Popover } from '../../components/ui/Popover';
 import { Tooltip } from '../../components/ui/Tooltip';
+import { useEscapeLayer } from '../../components/ui/useEscapeLayer';
 import { cn } from '../../components/ui/cn';
 import { useStoreSelector } from '../../hooks/useStore';
 import { toast } from '../../lib/toast';
 import { WINDOW_CONTROLS_LEAD_PX } from '../../lib/windowChrome';
+import { ArtifactWayOut } from './ArtifactWayOut';
 import { formatRelativeTime, triggerDownload } from './libraryFormat';
 
 interface DocStudioViewProps {
   artifact: ArtifactRecord;
   detail: ArtifactContentResponse;
+  closeRef?: Ref<() => void>;
   onBack: () => void;
   onSave: (patch: {
     id: string;
@@ -81,6 +91,7 @@ function countWords(text: string): number {
 export function DocStudioView({
   artifact,
   detail,
+  closeRef,
   onBack,
   onSave,
   onDelete,
@@ -110,6 +121,9 @@ export function DocStudioView({
   const [infoOpen, setInfoOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  useEscapeLayer(confirmDelete, () => {
+    setConfirmDelete(false);
+  });
   const [confirmLeave, setConfirmLeave] = useState(false);
 
   const mountedRef = useRef(true);
@@ -299,24 +313,18 @@ export function DocStudioView({
     }
     onBack();
   };
+  useImperativeHandle(closeRef, () => handleBack);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg">
       {/* Aligned top bar matching every Artifact Studio */}
       <header
         data-electron-drag-region
-        style={sidebarCollapsed ? { paddingLeft: WINDOW_CONTROLS_LEAD_PX } : undefined}
+        style={sidebarCollapsed && !closeRef ? { paddingLeft: WINDOW_CONTROLS_LEAD_PX } : undefined}
         className="flex h-12 shrink-0 select-none items-center justify-between gap-4 bg-bg px-4"
       >
         <div className="flex min-w-0 items-center gap-2">
-          <Tooltip label="Back to Library" placement="bottom">
-            <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={handleBack}>
-              Library
-            </Button>
-          </Tooltip>
-          <span className="text-caption text-muted/60" aria-hidden="true">
-            /
-          </span>
+          <ArtifactWayOut overView={closeRef !== undefined} onBack={handleBack} />
           <span className="max-w-60 truncate text-body-strong text-primary">
             {title.trim() || 'Untitled'}
           </span>

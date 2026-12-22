@@ -109,7 +109,7 @@ test('the Project server exposes and auto-approves only the tools of its role', 
     assert.ok(!shouldAutoApproveProjectTool(rescue.name, name, 'rescue'));
     const reply = await rescueClient.callTool({
       name,
-      arguments: name === 'pr_watch_set' ? { enabled: true } : {},
+      arguments: name === 'pr_watch_set' ? { mode: 'fix' } : {},
     });
     assert.equal(reply.isError, true);
     assert.match(JSON.stringify(reply.content), /this session is the rescue/);
@@ -126,30 +126,28 @@ test('Project PR watches target only the active lead or worker session', async (
   assert.ok(appSessionId && assignmentId);
   const writes: string[] = [];
   const reads: string[] = [];
-  const prAutoFix: PrWatchPort = {
+  const prWatch: PrWatchPort = {
     async set(input) {
       writes.push(input.appSessionId);
-      return null;
+      return [];
     },
     status(id) {
       reads.push(id);
-      return null;
+      return [];
     },
-    async check(id) {
-      reads.push(id);
-      return null;
-    },
+    check: () => Promise.resolve(),
+    autoFixes: () => false,
   };
   const leadServer = createProjectMcpServer(
     { projectId: id, role: 'lead' },
     service,
-    { ...port, prAutoFix },
+    { ...port, prWatch },
     pullRequests,
   );
   const workerServer = createProjectMcpServer(
     { projectId: id, role: 'worker', taskId: 'T1', workerId: worker.id },
     service,
-    { prAutoFix, currentAttempt: () => ({ appSessionId, assignmentId, harness }) },
+    { prWatch, currentAttempt: () => ({ appSessionId, assignmentId, harness }) },
   );
   for (const [server, own, other] of [
     [leadServer, 'lead', appSessionId],
@@ -157,12 +155,12 @@ test('Project PR watches target only the active lead or worker session', async (
   ] as const) {
     const invoke = toolCaller(server);
     for (const pr of ['not a PR', 0, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
-      await invoke('pr_watch_set', { enabled: true, pr }, /pr:/);
+      await invoke('pr_watch_set', { mode: 'fix', pr }, /pr:/);
     }
-    await invoke('pr_watch_set', { enabled: true, pr: 42 });
+    await invoke('pr_watch_set', { mode: 'fix', pr: 42 });
     await invoke('pr_watch_status', { sessionId: own });
-    await invoke('pr_watch_set', { enabled: false, sessionId: other }, /own watch/);
-    await invoke('pr_watch_status', { sessionId: other, check_now: true }, /own watch/);
+    await invoke('pr_watch_set', { mode: 'off', sessionId: other }, /own PRs/);
+    await invoke('pr_watch_status', { sessionId: other, check_now: true }, /own PRs/);
   }
   assert.deepEqual(writes, ['lead', appSessionId]);
   assert.deepEqual(reads, ['lead', appSessionId]);

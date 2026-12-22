@@ -37,6 +37,7 @@ export const catalogIconSchema = z.union([
 export const modelInfoSchema = z.object({
   id: nonEmptyStr,
   displayName: nonEmptyStr,
+  alias: nonEmptyStr.optional(),
   isCustom: z.boolean(),
   supportedReasoningEfforts: z.array(z.string()).optional(),
   supportsFastMode: z.boolean().optional(),
