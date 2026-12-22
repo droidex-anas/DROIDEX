@@ -36,6 +36,10 @@ test('a Bot tool refuses extra fields, and one without a handler yet refuses wit
   assert.equal(await call('reader', 'chat_stop', { chat: 'child-1' }), undefined);
 });
 
+test('Home does not advertise child settings updates before it can apply them', () => {
+  assert.ok(!createBotMcpServer('home').tools.some(({ name }) => name === 'chat_update_settings'));
+});
+
 test('a Bot chat on Droid opens with the live Bot serving its role, never on an unproven harness', async () => {
   const listened: SdkMcpServer[] = [];
   const listen = (servers: SdkMcpServer[]) => {

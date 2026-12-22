@@ -24,6 +24,7 @@ import {
   admissionSampleFromLimitRow,
   checkAdmission,
   loginKey,
+  type BotAdmissionOutcome,
   type BotAdmissionSample,
   type BotDroidPool,
   type BotService,
@@ -1501,9 +1502,10 @@ function checkCandidatePolicy(
 async function readLimitRow(
   service: Pick<BotService, 'readQuota'>,
   login: BotLogin,
+  pool: BotDroidPool,
 ): Promise<HarnessLimitRow | undefined> {
   try {
-    return await service.readQuota(login);
+    return await service.readQuota(login, pool);
   } catch {
     return undefined;
   }
@@ -1525,7 +1527,7 @@ async function recoveryResetFromLimits(params: {
   readonly quotaShare: number;
   readonly now: number;
 }): Promise<number | undefined> {
-  const row = await readLimitRow(params.service, params.login);
+  const row = await readLimitRow(params.service, params.login, params.pool);
   const sample = admissionSampleFromLimitRow(row, params.pool);
   if (sample.kind !== 'metered') return undefined;
   return blockedWindowStats(
@@ -1545,7 +1547,7 @@ async function classifyStaleOrConsumedRefusal(params: {
   readonly now: number;
 }): Promise<Extract<BotAdmitCandidateResult, { admitted: false }>> {
   const { service, login, pool, observedAt, delegation, lastAdmittedAt, now } = params;
-  const row = await readLimitRow(service, login);
+  const row = await readLimitRow(service, login, pool);
   const sample = admissionSampleFromLimitRow(row, pool);
   const consumed =
     lastAdmittedAt !== undefined &&
@@ -1589,6 +1591,14 @@ export async function admitRouteCandidate(
   if (outcome === 'admitted') {
     return checkCandidatePolicy(kind, candidate, service.readRecord()) ?? { admitted: true };
   }
+  return explainAdmissionRefusal(service, candidate, outcome);
+}
+
+export async function explainAdmissionRefusal(
+  service: Pick<BotService, 'readQuota' | 'readRecord'>,
+  candidate: BotAdmitCandidateInput['candidate'],
+  outcome: Exclude<BotAdmissionOutcome, 'admitted'>,
+): Promise<Extract<BotAdmitCandidateResult, { admitted: false }>> {
   if (outcome === 'paused' || outcome === 'unmetered') {
     return { admitted: false, ...ADMIT_REFUSALS[outcome] };
   }

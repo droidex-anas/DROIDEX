@@ -13,6 +13,7 @@ import { botToolSet, createBotMcpServer } from './botMcpServer.js';
 import { homeToolHandlers } from './botTools.js';
 import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
 import { BotService, DROID_CORE_POOL } from './BotService.js';
+import { BotStore } from './botStore.js';
 import { BotChildLauncher, requireChildScope, type ChildStartInput } from './childLaunch.js';
 
 async function fixture(t: TestContext) {
@@ -46,12 +47,17 @@ async function fixture(t: TestContext) {
     note: null,
   };
   const rows = [quota];
-  let readQuota: (provider?: HarnessLimitRow['harness']) => HarnessLimitRow[] = () => rows;
+  let readQuota: (
+    provider?: HarnessLimitRow['harness'],
+    immediate?: boolean,
+  ) => HarnessLimitRow[] = () => rows;
   const open = (publish: Parameters<typeof BotService.open>[1] = () => undefined) =>
     BotService.open(join(dir, 'history'), publish, {
-      read: (provider) =>
+      read: (provider, options) =>
         Promise.resolve({
-          harnesses: readQuota(provider).filter((row) => row.harness === provider),
+          harnesses: readQuota(provider, options?.immediate).filter(
+            (row) => row.harness === provider,
+          ),
         }),
     });
   const service = await open();
@@ -314,7 +320,7 @@ test('chat_start honours user pins and explains quota refusal instead of changin
   assert.equal(launched.effort, 'low');
 });
 
-test('a queued Droid Core launch recovers on Core without rerouting or charging Standard', async (t) => {
+async function droidRoutingFixture(t: TestContext) {
   const f = await routingFixture(t);
   t.mock.timers.enable({ apis: ['Date'] });
   t.mock.timers.setTime(Date.now());
@@ -350,6 +356,27 @@ test('a queued Droid Core launch recovers on Core without rerouting or charging 
     ],
   };
   f.rows.push(quota);
+  return { ...f, droid, droidQuota: quota };
+}
+
+test('chat_start refreshes an expired Core window even with fresh Standard quota', async (t) => {
+  const f = await droidRoutingFixture(t);
+  const expiredCore = {
+    ...f.droidQuota,
+    windows: f.droidQuota.windows.map((window) =>
+      window.pool === DROID_CORE_POOL
+        ? { ...window, resets_at: new Date(Date.now() - 1).toISOString() }
+        : window,
+    ),
+  };
+  f.setQuotaReader((_provider, immediate) => [immediate ? f.droidQuota : expiredCore]);
+  const launched = await f.launcher().start(f.input, () => undefined);
+  assert.equal(launched.model, 'core');
+  assert.equal(launched.delivery, 'delivered');
+});
+
+test('a queued Droid Core launch recovers on its saved pool when catalog metadata changes', async (t) => {
+  const f = await droidRoutingFixture(t);
   const resume = f.holdBeforeWorktree();
   await assert.rejects(
     f.launcher().start(f.input, () => undefined),
@@ -358,9 +385,19 @@ test('a queued Droid Core launch recovers on Core without rerouting or charging 
   resume();
   const reserved = f.reserved();
   assert.equal(reserved.settings.modelId, 'core');
-  assert.deepEqual(reserved.settings.login, droid);
+  assert.deepEqual(reserved.settings.login, f.droid);
   t.mock.timers.tick(1_000);
-  quota.observedAt = Date.now();
+  f.droidQuota.observedAt = Date.now();
+  const catalog = await f.host.catalog();
+  f.host.catalog = () =>
+    Promise.resolve(
+      catalog.map((entry) => ({
+        ...entry,
+        models: entry.models.map((model) =>
+          model.id === 'core' ? { ...model, provider: undefined } : model,
+        ),
+      })),
+    );
   const create = f.host.create;
   f.host.create = (command, ...rest) => {
     assert.equal(command.modelId, 'core');
@@ -369,6 +406,70 @@ test('a queued Droid Core launch recovers on Core without rerouting or charging 
   const recovered = await f.recover();
   assert.deepEqual([...f.accepted.keys()], [reserved.appSessionId]);
   assert.equal(recovered.readRecord().admission.lastAdmittedAt.droid, Date.now());
+});
+
+test('a failed child reservation write leaves its metered quota sample available after restart', async (t) => {
+  const f = await routingFixture(t);
+  const input = { ...f.input, route: { login: f.claude, modelId: 'opus' } };
+  const save = BotStore.prototype.save;
+  const failed = t.mock.method(
+    BotStore.prototype,
+    'save',
+    function (this: BotStore, record: Parameters<typeof save>[0]) {
+      return record.intents.some(({ child }) => child)
+        ? Promise.reject(new Error('interrupted writing child reservation'))
+        : save.call(this, record);
+    },
+  );
+  await assert.rejects(
+    f.launcher().start(input, () => undefined),
+    /interrupted writing child reservation/,
+  );
+  failed.mock.restore();
+  const restored = await f.open();
+  assert.equal(restored.readRecord().intents.length, 0);
+  assert.deepEqual(restored.readRecord().admission.lastAdmittedAt, {});
+  assert.equal((await f.launcher(restored).start(input, () => undefined)).delivery, 'delivered');
+});
+
+test('parallel child launches on one login cannot both reserve against the same metered sample', async (t) => {
+  const f = await routingFixture(t);
+  const input = { ...f.input, route: { login: f.claude, modelId: 'opus' } };
+  const launcher = f.launcher();
+  const outcomes = await Promise.allSettled([
+    launcher.start(input, () => undefined),
+    launcher.start({ ...input, kind: 'review' }, () => undefined),
+  ]);
+  assert.equal(outcomes.filter(({ status }) => status === 'fulfilled').length, 1);
+  assert.equal((await f.open()).readRecord().intents.length, 1);
+  assert.equal(f.accepted.size, 1);
+});
+
+test('a reserved child still accepts its first turn after Home ends and unrelated policy changes', async (t) => {
+  const f = await routingFixture(t);
+  const creating = deferred();
+  const accept = deferred();
+  const create = f.host.create;
+  f.host.create = async (command, id, launch) => {
+    creating.resolve();
+    await accept.promise;
+    assert.ok(launch.firstTurn);
+    if (!launch.firstTurn.isCurrent()) {
+      launch.firstTurn.dispatched(Promise.resolve({ status: 'cancelled' }));
+      return true;
+    }
+    return create(command, id, launch);
+  };
+  let homeCurrent = true;
+  const started = f.launcher().start(f.input, () => {
+    assert.ok(homeCurrent, 'Home turn ended');
+  });
+  await creating.promise;
+  await f.delegation({ quotaShare: 85 });
+  homeCurrent = false;
+  accept.resolve();
+  assert.equal((await started).delivery, 'delivered');
+  assert.equal(f.accepted.size, 1);
 });
 
 test('a Droid login keeps a reader child in scope but never a writer', async (t) => {

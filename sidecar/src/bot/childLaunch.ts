@@ -21,7 +21,7 @@ import { botToolSet } from './botMcpServer.js';
 import {
   admitRouteCandidate,
   botRoleForChildKind as childRole,
-  droidModelPool,
+  explainAdmissionRefusal,
   labelForLogin,
   routeWork,
   type BotRouteInput,
@@ -194,7 +194,9 @@ export class BotChildLauncher {
         const signedIn = !ready || (await this.host.canRunHome(provider));
         availability[provider] = signedIn ? status : { ...status, readiness: 'unauthenticated' };
         requireCurrent();
-        return ready && signedIn ? await this.service.readQuota(login) : undefined;
+        return ready && signedIn
+          ? await this.service.readQuota(login, provider === 'droid' ? 'both' : undefined)
+          : undefined;
       }),
     );
     this.requireRunning();
@@ -268,7 +270,7 @@ export class BotChildLauncher {
             `Child ${existing.child.appSessionId} (${existing.state}) is already active for this commitment, workspace and role with a different brief, stopping condition, depth or route. Inspect it with chat_read to retry with its exact inputs, or cancel it with chat_stop before starting a replacement.`,
           );
         }
-        return this.launch(existing);
+        return this.launch(existing, requireHome);
       }
 
       const item = bot.commitments.find(({ commitmentId }) => commitmentId === input.commitmentId);
@@ -317,21 +319,17 @@ export class BotChildLauncher {
       const base = await resolveCommit(root);
       requireAssignment();
       if (!base) throw new Error('The granted checkout has no commit to start from.');
-      const settings = await this.chooseSettings({ ...input, route }, requireAssignment);
-      requireAssignment();
       const appSessionId = randomUUID();
       const workspace = threadWorkspaceTarget(root, appSessionId, base);
-      const title = item.title;
-      const child: BotChildLaunch = {
+      const child: Omit<BotChildLaunch, 'settings' | 'pool'> = {
         appSessionId,
         commitmentId: item.commitmentId,
-        title,
+        title: item.title,
         kind: input.kind,
         depth: input.depth,
         route,
         brief: input.brief,
         doneWhen: input.doneWhen,
-        settings,
         workspace,
         manifest: botToolSet(childRole(input.kind)),
         policyRevision: bot.delegation.revision,
@@ -339,19 +337,21 @@ export class BotChildLauncher {
         epoch: 0,
         prompt: childBrief(item, input, workspace),
       };
-      const reserved = await this.service.reserveChild(
+      const reserved = await this.reserveRoute(
         { actionId: `chat_start:${appSessionId}`, fingerprint },
         child,
         requireAssignment,
       );
-      return this.launch(reserved, appSessionId);
+      return this.launch(reserved, requireHome, appSessionId);
     });
   }
 
-  private async chooseSettings(
-    { commitmentId, kind, depth, route }: ChildStartInput,
+  private async reserveRoute(
+    key: LaunchKey,
+    child: Omit<BotChildLaunch, 'settings' | 'pool'>,
     requireCurrent: () => void,
-  ): Promise<BotHomeSettings> {
+  ): Promise<BotIntent> {
+    const { commitmentId, kind, depth, route } = child;
     const pin = this.service.peek(({ delegation }) =>
       delegation.pins.find((pin) => pin.kind === kind),
     );
@@ -364,17 +364,17 @@ export class BotChildLauncher {
     const ranked = await this.route({ commitmentId, kind, depth, requested }, requireCurrent);
     const refused: string[] = [];
     for (const candidate of ranked.candidates) {
-      const admission = await admitRouteCandidate({
-        service: this.service,
-        kind,
-        candidate,
-        requireCurrent,
-      });
+      const { login, modelId, reasoningEffort, pool } = candidate;
       requireCurrent();
-      if (admission.admitted) {
-        const { login, modelId, reasoningEffort } = candidate;
-        return { login, modelId, reasoningEffort };
-      }
+      const reservation = await this.service.reserveChild(
+        key,
+        { ...child, settings: { login, modelId, reasoningEffort }, pool },
+        requireCurrent,
+        'admit',
+      );
+      if (typeof reservation !== 'string') return reservation;
+      requireCurrent();
+      const admission = await explainAdmissionRefusal(this.service, candidate, reservation);
       refused.push(`${candidate.label}: ${admission.reason}`);
     }
     const skipped = ranked.skipped
@@ -455,7 +455,11 @@ export class BotChildLauncher {
     return outcome;
   }
 
-  private async launch(key: LaunchKey, admittedChat?: string): Promise<ReturnType<typeof result>> {
+  private async launch(
+    key: LaunchKey,
+    requireHome: () => void = () => undefined,
+    admittedChat?: string,
+  ): Promise<ReturnType<typeof result>> {
     this.requireRunning();
     const intent = this.service.peek(({ intents }) =>
       intents.find(({ actionId }) => actionId === key.actionId),
@@ -499,8 +503,14 @@ export class BotChildLauncher {
       if (receipt !== 'not-delivered') return settle(receipt);
     }
     requireCurrent();
-    if (id !== admittedChat) await this.admitReserved(child, requireCurrent);
+    if (id !== admittedChat) {
+      await this.admitReserved(child, () => {
+        requireCurrent();
+        requireHome();
+      });
+    }
     requireCurrent();
+    requireHome();
     const receipt = await this.dispatch(child, exists, requireCurrent, isCurrent);
     if (receipt?.status === 'accepted') return settle('delivered');
     if (receipt?.status === 'cancelled') return settle('cancelled');
@@ -512,21 +522,10 @@ export class BotChildLauncher {
   }
 
   private async admitReserved(child: BotChildLaunch, requireCurrent: () => void) {
-    const { login, modelId } = child.settings;
-    let pool;
-    if (login.provider === 'droid') {
-      const catalog = await this.host.catalog();
-      requireCurrent();
-      const model = catalog
-        .find(({ provider }) => provider === 'droid')
-        ?.models.find(({ id }) => id === modelId);
-      if (!model) throw new Error(`The reserved Droid model ${modelId} is no longer available.`);
-      pool = droidModelPool(model);
-    }
     const admission = await admitRouteCandidate({
       service: this.service,
       kind: child.kind,
-      candidate: { ...child.settings, pool },
+      candidate: { ...child.settings, pool: child.pool },
       requireCurrent,
     });
     requireCurrent();

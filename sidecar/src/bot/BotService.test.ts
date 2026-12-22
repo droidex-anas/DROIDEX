@@ -119,7 +119,7 @@ test('reopening ignores interrupted temp writes and preserves unsupported or mal
   assert.deepEqual(restored.snapshot(), original.snapshot());
 
   for (const [content, diagnostic] of [
-    ['{"version":2,"bot":{}}', /Unsupported Bot store version 2/],
+    ['{"version":3,"bot":{}}', /Unsupported Bot store version 3/],
     ['{"version":1,"bot":{}}', /restore a valid copy/],
     ['{"version":1,"bot":', /restore a valid copy/],
   ] as const) {
