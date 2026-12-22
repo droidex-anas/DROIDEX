@@ -2,19 +2,16 @@ import type { BotRecord } from './botStore.js';
 
 /**
  * When Bot can next deliver without an event to wake it. Queued user messages
- * wait only for `retryAt`; background items wait for it and for `inboxAt`.
- * A deadline with nothing behind it is no reason to wake.
+ * wait only for `retryAt`; background items wait for it and for `inboxAt`,
+ * and for the end of a pause. A deadline with nothing behind it is no reason
+ * to wake, and one that cannot be met would hide the next.
  */
-export function nextBotDeadline(
-  bot: Pick<BotRecord, 'retryAt' | 'inboxAt' | 'inbox' | 'home'> & {
-    watches?: BotRecord['watches'];
-  },
-): number | undefined {
+export function nextBotDeadline(bot: Readonly<BotRecord>): number | undefined {
   const deadlines: number[] = [];
   const retryAt = bot.retryAt ?? 0;
   if (bot.home.queued.length > 0) deadlines.push(retryAt);
-  else if (bot.inbox.length > 0) deadlines.push(Math.max(retryAt, bot.inboxAt ?? 0));
-  for (const watch of bot.watches ?? []) {
+  else if (bot.inbox.length > 0 && !bot.paused) deadlines.push(Math.max(retryAt, bot.inboxAt ?? 0));
+  for (const watch of bot.watches) {
     if (watch.state !== 'active') continue;
     deadlines.push(watch.kind === 'time' ? watch.at : watch.until);
   }
@@ -46,7 +43,8 @@ export class BotTimer {
     this.handle = setTimeout(
       () => {
         this.handle = undefined;
-        if (wait > MAX_WAIT_MS) this.schedule(deadline);
+        // The wait was cut to what a timer holds, or the clock was set back meanwhile.
+        if (this.now() < deadline) this.schedule(deadline);
         else this.fire();
       },
       Math.min(wait, MAX_WAIT_MS),

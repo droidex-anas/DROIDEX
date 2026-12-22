@@ -56,7 +56,7 @@ async function setup(t: TestContext) {
       watches: watches(service),
       library,
       requireCurrent: guard,
-      turn: () => ({ deliveryId: 'home-turn', sourceMessageId: 'm1' }),
+      turn: () => ({ deliveryId: 'home-turn', sourceMessageId: 'm1', memoryRevision: 0 }),
     });
   const finish = (service = h.service, guard = requireCurrent) => {
     const handler = tools(service, guard).item_finish;

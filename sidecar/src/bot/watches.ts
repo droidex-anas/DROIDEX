@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { canonicalPrUrl, type BotReminderRepeat } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
 import { isAnswered, prNews } from '../pullRequests/prNews.js';
@@ -18,7 +18,7 @@ import type { BotService } from './BotService.js';
 import { activeChild, type BotPrWatch } from './botStore.js';
 import { readControlledWorktreeRepo } from './childAllowList.js';
 import { prKey, requireWriter } from './prWatchRecord.js';
-import { localTime } from './reminders.js';
+import { localTime, routine } from './reminders.js';
 import { WatchedPrs, type ReadWorktreeRepo } from './watchedPrs.js';
 
 /** How long a PR is followed when nobody says. */
@@ -197,20 +197,22 @@ export class BotWatches {
   }
 
   /** Home tool: `watch_set`. */
-  async setWatch(input: WatchSetInput, requireCurrent: () => void) {
+  async setWatch(input: WatchSetInput, turnId: string, requireCurrent: () => void) {
     requireCurrent();
     const { commitmentId, reason, repeat } = input;
     if (input.kind === 'time') {
       if (!input.at) throw new Error('Pass the ISO 8601 time to wake at in at.');
       const at = futureTime(input.at, 'at');
-      const watchId = newWatchId();
+      // The same call repeated in one turn names the same reminder.
+      const call = JSON.stringify([turnId, commitmentId, at, repeat, reason]);
+      const watchId = `w_${createHash('sha256').update(call).digest('hex').slice(0, 12)}`;
       await this.service.addTimeWatch(
         {
           watchId,
           kind: 'time',
           ...(commitmentId && { commitmentId }),
           at,
-          ...(repeat && { repeat }),
+          ...(repeat && { repeat: routine(at, repeat) }),
           reason,
           state: 'active',
           createdAt: Date.now(),
@@ -274,7 +276,7 @@ export class BotWatches {
     const now = Date.now();
     return this.service.addPrWatch(
       {
-        watchId: newWatchId(),
+        watchId: `w_${randomUUID().slice(0, 12)}`,
         kind: 'pr',
         commitmentId,
         pr: canonicalPrUrl(found.url),
@@ -301,10 +303,6 @@ export class BotWatches {
       isOpening,
     );
   }
-}
-
-function newWatchId(): string {
-  return `w_${randomUUID().slice(0, 12)}`;
 }
 
 function futureTime(value: string, field: string): number {

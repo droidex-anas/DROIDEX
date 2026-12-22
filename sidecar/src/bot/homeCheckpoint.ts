@@ -143,7 +143,7 @@ function watchEntries(bot: BotRecord, withheld: ReadonlySet<string>): string[] {
     const subject =
       watch.kind === 'pr'
         ? `${watch.pr} at head ${watch.lastHead ?? 'not read yet'}, checks ${watch.lastCheckStatus ?? 'not read yet'}`
-        : `due ${localTime(watch.at)}${watch.repeat ? `, ${watch.repeat}` : ''}`;
+        : `due ${localTime(watch.at)}${watch.repeat ? `, ${watch.repeat.every}` : ''}`;
     const { commitmentId } = watch;
     const reason = commitmentId && withheld.has(commitmentId) ? 'Reason left out.' : watch.reason;
     const owner = commitmentId ? ` for ${commitmentId}` : '';

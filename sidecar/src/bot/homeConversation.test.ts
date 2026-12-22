@@ -162,11 +162,18 @@ test('what Bot remembers leads every later Home, and the user has the last word 
   assert.equal(h.delivered[1].prompt, 'Hi');
   h.endTurn();
 
-  const { memory } = h.service.snapshot();
-  await h.service.updateMemory(memory.revision, [{ id, text: 'Likes long answers.' }]);
   await h.runtime.send('Hi again');
   await h.waitFor(() => h.delivered.length === 3);
-  assert.match(h.delivered[2].prompt, /Likes long answers/);
+  const { memory } = h.service.snapshot();
+  await h.service.updateMemory(memory.revision, [{ id, text: 'Likes long answers.' }]);
+  await assert.rejects(
+    Promise.resolve(handlers.memory_save?.({ id, text: 'Likes no answers.' })),
+    /user edited your memory/,
+  );
+  h.endTurn();
+  await h.runtime.send('And again');
+  await h.waitFor(() => h.delivered.length === 4);
+  assert.match(h.delivered[3].prompt, /Likes long answers/);
   await assert.rejects(h.service.updateMemory(memory.revision, []), { code: 'stale' });
 
   const full = Array.from({ length: 24 }, (_, index) => ({

@@ -290,10 +290,14 @@ const timeWatchSchema = z
     /** Absent for a reminder to the user, which serves no commitment. */
     commitmentId: z.string().regex(BOT_COMMITMENT_ID).optional(),
     at: counter,
-    /** It comes back at the same local time, until it is cancelled. */
-    repeat: z.enum(BOT_REMINDER_REPEATS).optional(),
+    /** It comes back at this minute of the local day, until it is cancelled. */
+    repeat: z
+      .object({ every: z.enum(BOT_REMINDER_REPEATS), minute: counter })
+      .strict()
+      .optional(),
     reason: z.string().min(1),
-    state: z.enum(['active', 'fired', 'cancelled', 'ended']),
+    /** One that fired, was cancelled or lost its commitment leaves the record. */
+    state: z.literal('active'),
     createdAt: counter,
   })
   .strict();

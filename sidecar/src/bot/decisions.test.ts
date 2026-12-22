@@ -565,7 +565,7 @@ test("ask_user's answer reaches Home as an update and releases the commitment", 
   const tools = homeToolHandlers({
     service,
     requireCurrent: () => undefined,
-    turn: () => ({ deliveryId: 'turn-1' }),
+    turn: () => ({ deliveryId: 'turn-1', memoryRevision: 0 }),
   });
   const ask = {
     items: [

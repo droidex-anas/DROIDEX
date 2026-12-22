@@ -178,7 +178,7 @@ test('only the user’s own answer lets another child take the role of one they 
     service,
     children: new BotChildLauncher(service, host.host, () => undefined),
     requireCurrent: () => undefined,
-    turn: () => ({ deliveryId: 'turn', sourceMessageId }),
+    turn: () => ({ deliveryId: 'turn', sourceMessageId, memoryRevision: 0 }),
   });
   assert.ok(chatStart);
   const start = async () => {

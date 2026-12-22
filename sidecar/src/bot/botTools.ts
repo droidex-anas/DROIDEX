@@ -29,11 +29,16 @@ export interface HomeToolContext extends EvidenceSources {
   requireCurrent: () => void;
   /**
    * The Home turn calling: its delivery, so a call the model repeats in that
-   * turn is one effect, the user's messages it answers, if any, and the one a
-   * new commitment comes from.
+   * turn is one effect, the user's messages it answers, if any, the one a new
+   * commitment comes from, and the user's last edit of its memory that it knows.
    */
   turn: () =>
-    | { deliveryId: string; messageIds?: readonly string[]; sourceMessageId?: string }
+    | {
+        deliveryId: string;
+        messageIds?: readonly string[];
+        sourceMessageId?: string;
+        memoryRevision: number;
+      }
     | undefined;
 }
 
@@ -103,14 +108,28 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
     },
     memory_save: async (input) => {
       const { text, id } = input as { text: string; id?: string };
-      return { id: await context.service.remember(text, id, context.requireCurrent) };
+      // A new note overwrites nothing the user wrote.
+      const requireCurrent = id === undefined ? context.requireCurrent : memoryAsRead(context);
+      return { id: await context.service.remember(text, id, requireCurrent) };
     },
     memory_forget: async (input) => {
       const { id } = input as { id: string };
-      await context.service.forget(id, context.requireCurrent);
+      await context.service.forget(id, memoryAsRead(context));
       return { id, forgotten: true };
     },
     ask_user: (input) => askUser(context, input as unknown as AskUserInput),
+  };
+}
+
+/** Refuses a change to what Home remembers once the user edited it during this turn. */
+function memoryAsRead({ requireCurrent, turn }: HomeToolContext) {
+  const calling = turn();
+  return ({ userRevision }: { userRevision: number }) => {
+    requireCurrent();
+    if (calling && calling.memoryRevision !== userRevision)
+      throw new Error(
+        'The user edited your memory during this turn, so nothing was changed. You get their version with your next turn.',
+      );
   };
 }
 
@@ -142,7 +161,7 @@ async function setWatchTool(context: HomeToolContext, input: WatchSetInput) {
   context.requireCurrent();
   const turn = context.turn();
   if (!context.watches || !turn) throw new Error('Set a watch from an active Home turn.');
-  return context.watches.setWatch(input, () => {
+  return context.watches.setWatch(input, turn.deliveryId, () => {
     context.requireCurrent();
     if (context.turn()?.deliveryId !== turn.deliveryId) {
       throw new Error('The Home turn ended before the watch was saved.');

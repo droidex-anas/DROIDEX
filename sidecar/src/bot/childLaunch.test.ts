@@ -84,7 +84,7 @@ test('route previews the same configured model and deep effort sent by automatic
       service: f.service,
       children: f.launcher(),
       requireCurrent: () => undefined,
-      turn: () => ({ deliveryId: 'turn' }),
+      turn: () => ({ deliveryId: 'turn', memoryRevision: 0 }),
     }),
   );
   const { commitmentId, kind, depth } = f.input;
@@ -342,7 +342,7 @@ test('a reserved launch survives restart before creating a checkout', async (t) 
 
 test('retrying chat_start after a quota refusal in a new Home turn reuses the reserved child', async (t) => {
   const f = await fixture(t);
-  let turn = { deliveryId: 'delivery-1', sourceMessageId: 'user-1' };
+  let turn = { deliveryId: 'delivery-1', sourceMessageId: 'user-1', memoryRevision: 0 };
   const { chat_start } = homeToolHandlers({
     service: f.service,
     children: f.launcher(),
@@ -356,7 +356,7 @@ test('retrying chat_start after a quota refusal in a new Home turn reuses the re
   await assert.rejects(chat_start({ ...f.input }), /awaits quota admission/);
   const child = f.reserved();
 
-  turn = { deliveryId: 'delivery-2', sourceMessageId: 'user-2' };
+  turn = { deliveryId: 'delivery-2', sourceMessageId: 'user-2', memoryRevision: 0 };
   f.quota.signed_in = true;
   const retried = await chat_start({ ...f.input });
   const replayed = await f.start(await f.recover());
@@ -536,7 +536,7 @@ test('owned child tools deduplicate progress and scope exact Library versions to
 
 test('chat_read exposes reserved launch inputs, reworded retries do not duplicate, and chat_stop enables replacement', async (t) => {
   const f = await fixture(t);
-  let turn = { deliveryId: 'delivery-1', sourceMessageId: 'user-1' };
+  let turn = { deliveryId: 'delivery-1', sourceMessageId: 'user-1', memoryRevision: 0 };
   const handlers = homeToolHandlers({
     service: f.service,
     children: f.launcher(),
@@ -566,7 +566,7 @@ test('chat_read exposes reserved launch inputs, reworded retries do not duplicat
   assert.equal(readQueued.workspace, f.input.workspace);
   assert.equal(readQueued.delivery, 'queued');
 
-  turn = { deliveryId: 'delivery-2', sourceMessageId: 'user-2' };
+  turn = { deliveryId: 'delivery-2', sourceMessageId: 'user-2', memoryRevision: 0 };
   f.quota.signed_in = true;
   // Rewording doneWhen or brief must not create a second child for the same assignment.
   await assert.rejects(

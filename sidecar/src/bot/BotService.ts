@@ -50,7 +50,13 @@ import {
   reactToUser,
 } from './homeConversation.js';
 import { activePrWatch, addPrWatch, closePrWatch, tellPrOpened } from './prWatchRecord.js';
-import { localTime, nextOccurrence, reminderRows } from './reminders.js';
+import {
+  localTime,
+  nextOccurrence,
+  reminderKey,
+  reminderRows,
+  removeReminders,
+} from './reminders.js';
 import { addEvent, recordStatusChanges, showEvent } from './timeline.js';
 import { activityDetail, activityRow, activityRows } from './views.js';
 import type { ArtifactOrigin } from './evidenceSchema.js';
@@ -721,22 +727,22 @@ export class BotService {
     return seq;
   }
 
-  /** Home's own note. Returns its id. */
+  /** Home's own note. Returns its id. `requireCurrent` sees the memory it would change. */
   async remember(
     text: string,
     id: string | undefined,
-    requireCurrent: () => void,
+    requireCurrent: (memory: BotRecord['memory']) => void,
   ): Promise<string> {
     const { value } = await this.mutate(({ memory }) => {
-      requireCurrent();
+      requireCurrent(memory);
       return remember(memory, text, id, Date.now());
     });
     return value;
   }
 
-  async forget(id: string, requireCurrent: () => void): Promise<void> {
+  async forget(id: string, requireCurrent: (memory: BotRecord['memory']) => void): Promise<void> {
     await this.mutate(({ memory }) => {
-      requireCurrent();
+      requireCurrent(memory);
       forget(memory, id);
     });
   }
@@ -1707,7 +1713,9 @@ export class BotService {
       const { commitmentId } = watch;
       if (commitmentId && !isOpenCommitment(findCommitment(draft, commitmentId)))
         throw new BotMutationError('refused', `${commitmentId} is no longer open.`);
-      draft.watches.push(structuredClone(watch));
+      // The model repeating its call in the same turn sets one watch.
+      if (!draft.watches.some(({ watchId }) => watchId === watch.watchId))
+        draft.watches.push(structuredClone(watch));
     });
   }
 
@@ -1726,16 +1734,20 @@ export class BotService {
     return value;
   }
 
-  async cancelWatch(watchId: string, requireCurrent?: () => void): Promise<BotWatch> {
+  async cancelWatch(watchId: string, requireCurrent?: () => void) {
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
       const watch = draft.watches.find((item) => item.watchId === watchId);
       if (!watch) throw new BotMutationError('not-found', `There is no watch ${watchId}.`);
+      if (watch.kind === 'time') {
+        removeReminders(draft, (item) => item === watch);
+        return { kind: watch.kind, state: 'cancelled' as const };
+      }
       if (watch.state === 'active') {
         watch.state = 'cancelled';
-        if (watch.kind === 'pr') delete watch.fix;
+        delete watch.fix;
       }
-      return watch;
+      return { kind: watch.kind, state: watch.state };
     });
     return value;
   }
@@ -1744,9 +1756,9 @@ export class BotService {
   async cancelReminder(watchId: string): Promise<number> {
     const { seq } = await this.mutate((draft) => {
       const watch = draft.watches.find((item) => item.watchId === watchId);
-      if (watch?.kind !== 'time' || watch.state !== 'active')
+      if (watch?.kind !== 'time')
         throw new BotMutationError('not-found', 'That reminder is no longer set.');
-      watch.state = 'cancelled';
+      removeReminders(draft, (item) => item === watch);
       const { commitmentId, reason } = watch;
       const text = `The user removed your reminder "${reason}". Set it again only if they ask.`;
       tellHome(draft, watchId, text, Date.now(), commitmentId);
@@ -1784,14 +1796,14 @@ export class BotService {
         if (watch.at > now) continue;
         const { watchId, commitmentId, reason, at, repeat } = watch;
         if (repeat) watch.at = nextOccurrence(at, repeat, now);
-        else watch.state = 'fired';
+        else draft.watches = draft.watches.filter((item) => item !== watch);
         queueForHome(
           draft,
           {
             id: randomUUID(),
             source: 'timer',
             ...(commitmentId && { commitmentId }),
-            key: `watch:${watchId}`,
+            key: reminderKey(watchId),
             text: `Your reminder ${watchId} was due ${localTime(at)}: ${reason}`,
             at: now,
           },

@@ -221,6 +221,7 @@ test('watch_set binds only the PR of its own writer, which nothing else fixes', 
   const set = (more: object = {}) =>
     watches.setWatch(
       { commitmentId: 'c_1', kind: 'pr', pr: h.prUrl, chat: WRITER_CHAT, reason: 'CI', ...more },
+      'turn',
       now,
     );
   await assert.rejects(set({ chat: READER_CHAT }), /read-only child/);
