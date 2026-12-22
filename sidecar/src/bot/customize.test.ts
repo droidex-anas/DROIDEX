@@ -20,6 +20,66 @@ test('the snapshot shows what each harness can run for Bot and where its quota s
   );
 });
 
+test('a snapshot shows quota under the policy it returns, even one saved while usage was read', async (t) => {
+  const { runtime, service, setOnLimitsRead } = await setupWatchHarness(t);
+  const { revision, ...delegation } = service.snapshot().delegation;
+  let saved: Promise<number> | undefined;
+  setOnLimitsRead(async () => {
+    saved ??= service.updateDelegation(revision, { ...delegation, quotaShare: 4 });
+    await saved;
+  });
+  const snapshot = await runtime.snapshot();
+  assert.equal(snapshot.delegation.quotaShare, 4);
+  assert.equal(snapshot.seq, await saved);
+  assert.deepEqual(
+    snapshot.quota.map(({ state, usedPercent }) => ({ state, usedPercent })),
+    [{ state: 'at-line', usedPercent: 5 }],
+  );
+});
+
+test('taking a grant away waits on no harness or usage read', async (t) => {
+  const { runtime, service, host, setOnLimitsRead } = await setupWatchHarness(t);
+  const pin = { kind: 'review', modelId: 'gpt-5' } as const;
+  const { revision, ...delegation } = service.snapshot().delegation;
+  await runtime.updateDelegation(revision, { ...delegation, pins: [pin] });
+  host.host.catalog = () => Promise.reject(new Error('The catalog is unavailable.'));
+  setOnLimitsRead(() => new Promise(() => undefined));
+  await runtime.updateDelegation(revision + 1, { ...delegation, logins: [], workspaces: [] });
+  const saved = service.snapshot().delegation;
+  assert.deepEqual([saved.logins, saved.pins, saved.workspaces], [[], [], []]);
+});
+
+test('a pin is refused when no account that offers its model could launch that child', async (t) => {
+  const { runtime, host, service } = await setupWatchHarness(t);
+  const model = (id: string) => ({ id, displayName: id, isCustom: false });
+  host.host.catalog = () =>
+    Promise.resolve([
+      { provider: 'codex', readiness: 'ready', models: [model('gpt-5')] },
+      { provider: 'claude', readiness: 'ready', models: [model('opus')] },
+      { provider: 'droid', readiness: 'ready', models: [model('glm-5')] },
+    ]);
+  host.host.loginStatus = () => Promise.resolve({ readiness: 'ready', models: [model('glm-5')] });
+  const { revision, ...delegation } = service.snapshot().delegation;
+  const alt = { provider: 'droid', droidProfile: 'alt' } as const;
+  const refused: Partial<BotDelegationUpdate>[] = [
+    { pins: [{ kind: 'implement', modelId: 'opus' }] },
+    { pins: [{ kind: 'review', login: alt, modelId: 'glm-5' }] },
+    { depthModels: [{ login: alt, depth: 'deep', modelId: 'glm-5' }] },
+  ];
+  for (const change of refused) {
+    await assert.rejects(runtime.updateDelegation(revision, { ...delegation, ...change }), {
+      code: 'invalid',
+    });
+  }
+  await runtime.updateDelegation(revision, {
+    ...delegation,
+    pins: [
+      { kind: 'review', modelId: 'opus' },
+      { kind: 'implement', modelId: 'gpt-5' },
+    ],
+  });
+});
+
 test('a Claude Code writer is never offered while the launcher cannot run one', async (t) => {
   const { runtime, host, service } = await setupWatchHarness(t);
   host.host.catalog = () =>

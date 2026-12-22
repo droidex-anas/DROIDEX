@@ -53,7 +53,13 @@ import {
 } from './childLaunch.js';
 import { awaitedDelivery, recoverChildMessages } from './childMessages.js';
 import { childToolHandlers } from './childTools.js';
-import { checkDelegation, readCustomize, readHarnesses } from './customize.js';
+import { isControlNotice } from './commitments.js';
+import {
+  checkDelegation,
+  harnessView,
+  readHarnessState,
+  type HarnessReading,
+} from './customize.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
 import { homeCheckpoint } from './homeCheckpoint.js';
 import {
@@ -231,15 +237,18 @@ async function defaultHomeSettings(host: BotHomeHost): Promise<BotHomeSettings |
 }
 
 /**
- * The user's queued messages go first, together, past any background hold;
- * background items wait for a turn of their own, after their window.
+ * The user's queued messages go first, together, past any background hold, and
+ * with them whatever the user did with a control, so Home never answers
+ * without knowing it. Other items wait for a turn of their own, after their window.
  */
 function nextHomeInput(bot: BotRecord, now: number) {
   if (bot.home.queued.length > 0) {
+    const controls = bot.inbox.filter(isControlNotice);
+    const words = userTurn(bot.home.queued);
     return {
       messageIds: bot.home.queued.map(({ messageId }) => messageId),
-      itemIds: [],
-      text: userTurn(bot.home.queued),
+      itemIds: controls.map(({ id }) => id),
+      text: controls.length > 0 ? `${inboxDigest(controls, bot.commitments)}\n\n${words}` : words,
     };
   }
   if (bot.inbox.length === 0 || (bot.inboxAt ?? 0) > now) return undefined;
@@ -280,6 +289,7 @@ export class BotRuntime {
   private readonly decisions?: BotDecisions;
   private readonly watches: BotWatches;
   private readonly homeSwitch: BotHomeSwitch;
+  private harnesses?: HarnessReading;
   /** This sidecar run, which holds the native callbacks of the decisions it opens. */
   private readonly runId = Date.now();
 
@@ -294,7 +304,9 @@ export class BotRuntime {
     this.children = new BotChildLauncher(service, host, () => {
       if (this.stopped) throw new Error('Bot is shutting down.');
     });
-    service.projectFiles = (bot) => fileRows(bot, library);
+    service.projections.projectFiles = (bot) => fileRows(bot, library);
+    service.projections.projectHarnesses = (delegation) =>
+      this.harnesses && harnessView(this.harnesses, delegation);
     if (interactions) this.decisions = new BotDecisions(service, interactions, this.runId);
     this.homeSwitch = new BotHomeSwitch(service, host, {
       handedOver: async () => {
@@ -373,9 +385,8 @@ export class BotRuntime {
 
   /** `bot.snapshot`: the record, with the harnesses and quota as their owners report them now. */
   async snapshot(): Promise<BotSnapshot> {
-    const harnesses = await readHarnesses(this.host);
-    const delegation = this.service.peek((bot) => bot.delegation);
-    return this.service.snapshot(await readCustomize(this.service, harnesses, delegation));
+    this.harnesses = await readHarnessState(this.host, this.service);
+    return this.service.snapshot();
   }
 
   /** `bot.activity.list`: every row, at one `seq`. */
@@ -406,11 +417,9 @@ export class BotRuntime {
 
   /** `bot.delegation.update`: the next launch, route and admission read it, and children it no longer covers stop working. */
   async updateDelegation(expectedRevision: number, input: BotDelegationUpdate): Promise<number> {
-    const harnesses = await readHarnesses(this.host);
     const current = this.service.peek((bot) => bot.delegation);
-    const delegation = await checkDelegation(input, current, harnesses);
-    const view = await readCustomize(this.service, harnesses, delegation);
-    const seq = await this.service.updateDelegation(expectedRevision, delegation, view);
+    const delegation = await checkDelegation(input, current, this.host);
+    const seq = await this.service.updateDelegation(expectedRevision, delegation);
     await this.interruptRevoked();
     this.wake();
     return seq;
@@ -594,6 +603,15 @@ export class BotRuntime {
     };
   }
 
+  /** An older output's title and time as Library keeps them; undefined when it no longer does. */
+  private describeOutput(ref: BotFileRef) {
+    if (ref.kind !== 'library' || !this.library?.hasExactVersion(ref.artifactId, ref.version))
+      return undefined;
+    const { artifact, versions } = this.library.readArtifact(ref.artifactId, ref.version);
+    const saved = versions.find(({ version }) => version === ref.version);
+    return { title: artifact.title, createdAt: saved?.createdAt ?? artifact.createdAt };
+  }
+
   private activeSegment(): string | undefined {
     return this.service.peek((bot) => bot.home.activeAppSessionId);
   }
@@ -649,6 +667,12 @@ export class BotRuntime {
    */
   private async recover(): Promise<void> {
     await this.host.whenSessionsKnown();
+    await this.service
+      .indexOutputs((ref) => this.describeOutput(ref))
+      .catch((error: unknown) => {
+        // An unreadable Library must not keep Bot from starting. The next boot tries again.
+        console.error('Bot could not list its older outputs in Files', error);
+      });
     const { delivery } = this.service.readRecord();
     if (delivery) {
       const found = await this.host.reconcile(delivery.segment, delivery.deliveryId);
@@ -765,9 +789,8 @@ export class BotRuntime {
     const input = nextHomeInput(bot, now);
     if (!input) return;
     // Background wakes pass admission; the user's own messages always go.
-    if (input.messageIds.length === 0 && !(await this.admitBackground(bot, segment, settings))) {
-      return;
-    }
+    const background = input.messageIds.length === 0;
+    if (background && !(await this.admitBackground(bot, segment, settings))) return;
     const key = settingsKey(bot);
     const deliveryId = randomUUID();
     const claimed = await this.service.claimHomeDelivery({
@@ -785,6 +808,7 @@ export class BotRuntime {
       !this.stopped &&
       this.service.peek(
         (current) =>
+          !(background && current.paused) &&
           current.delivery?.deliveryId === deliveryId &&
           current.home.activeAppSessionId === segment,
       );

@@ -18,7 +18,13 @@ import {
 } from '../pullRequests/prSnapshot.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
-import { activeChild, type BotChildLaunch, type BotPrWatch, type BotRecord } from './botStore.js';
+import {
+  activeChild,
+  isPaused,
+  type BotChildLaunch,
+  type BotPrWatch,
+  type BotRecord,
+} from './botStore.js';
 import { readControlledWorktreeRepo } from './childAllowList.js';
 import { checkChildWorkspace, requireChildDispatch } from './childLaunch.js';
 
@@ -86,6 +92,22 @@ function parseTimestamp(value: string, field: string): number {
     throw new Error(`Pass a valid ISO-8601 timestamp for ${field}.`);
   }
   return parsed;
+}
+
+/**
+ * What one poll shows of a PR's checks. A failed or pending check shows at
+ * once. All passing is green only at a head whose required checks were already
+ * confirmed: one of them may not have reported yet, and its signal says so.
+ */
+function observedChecks(
+  { pollerState, lastHead, lastCheckStatus }: BotPrWatch,
+  { headRefOid, checks }: PrSnapshot,
+): NonNullable<BotPrWatch['lastCheckStatus']> {
+  if (checks !== 'passed') return checks;
+  const confirmed =
+    pollerState?.lastGreenHead === headRefOid ||
+    (lastHead === headRefOid && lastCheckStatus === 'passed');
+  return confirmed ? 'passed' : 'unknown';
 }
 
 function registrationOf(watch: BotPrWatch, cwd: string): BotPrWatchRegistration {
@@ -626,12 +648,6 @@ export class BotWatches {
     return child;
   }
 
-  private isPaused(bot: BotRecord, commitmentId: string): boolean {
-    if (bot.paused) return true;
-    const commitment = bot.commitments.find((item) => item.commitmentId === commitmentId);
-    return commitment?.status === 'paused';
-  }
-
   private async verifyBinding(
     reg: BotPrWatchRegistration,
     snapshot?: PrSnapshot,
@@ -644,8 +660,10 @@ export class BotWatches {
     if (!worktreeRepo || worktreeRepo !== watch.repo) return false;
     if (!snapshot) return true;
     if (!this.snapshotMatches(reg, snapshot)) return false;
-    if (watch.lastHead !== snapshot.headRefOid)
-      await this.service.recordWatchHead(watch.watchId, snapshot.headRefOid);
+    const head = snapshot.headRefOid;
+    const checks = observedChecks(watch, snapshot);
+    if (watch.lastHead !== head || watch.lastCheckStatus !== checks)
+      await this.service.recordWatchReading(watch.watchId, head, checks);
     return true;
   }
 
@@ -768,7 +786,7 @@ export class BotWatches {
     const deliveryId = this.stableDeliveryId(bot, reg.watchId, feedback);
 
     // Hold PR fix deliveries while Bot or the commitment is paused; re-poll on resume.
-    if (this.isPaused(bot, reg.commitmentId)) {
+    if (isPaused(bot, reg.commitmentId)) {
       await this.persistDeliveryIntent(reg.watchId, deliveryId, 'paused', feedback);
       return { status: 'busy', retryOn: 'target' };
     }
@@ -789,7 +807,7 @@ export class BotWatches {
     if (!current() || !(await this.verifyBinding(reg))) return { status: 'cancelled' };
 
     const latestBeforeSend = this.service.readRecord();
-    if (admission === 'paused' || this.isPaused(latestBeforeSend, reg.commitmentId)) {
+    if (admission === 'paused' || isPaused(latestBeforeSend, reg.commitmentId)) {
       await this.persistDeliveryIntent(reg.watchId, deliveryId, 'paused', feedback);
       return { status: 'busy', retryOn: 'target' };
     }
@@ -823,7 +841,7 @@ export class BotWatches {
       return receipt;
     }
     try {
-      if (this.isPaused(this.service.readRecord(), reg.commitmentId)) {
+      if (isPaused(this.service.readRecord(), reg.commitmentId)) {
         await this.persistDeliveryIntent(reg.watchId, deliveryId, 'paused', feedback);
       } else {
         await this.service.saveWatchPendingDelivery(reg.watchId, undefined);

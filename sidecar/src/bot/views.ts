@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import type {
@@ -27,6 +26,7 @@ import {
 import { childRole } from './childLaunch.js';
 import { awaitedDelivery, awaitsAnswer } from './childMessages.js';
 import { asked, awaitsUser } from './decisions.js';
+import { readWorkspaceFile, reservedWorktree } from './workspaceFiles.js';
 
 // Activity and Files (docs/internal/bot-architecture.md 5.5), read from one
 // committed record. Every row is returned with that record's `seq`, so there is
@@ -37,11 +37,6 @@ type ChildState = BotActivityDetail['children'][number]['state'];
 type TimelineEntry = BotActivityDetail['timeline'][number];
 type PullRequest = BotActivityDetail['pullRequests'][number];
 type FileLibrary = Pick<LibraryService, 'hasExactVersion'>;
-
-interface WorkspaceFile {
-  path: string;
-  cwd: string;
-}
 
 type OpenedFile =
   | { ref: BotFileRef; availability: 'available'; path?: string; changedSince?: true }
@@ -233,7 +228,7 @@ export function fileRows(bot: Bot, library: FileLibrary | undefined): BotFileRow
       ref: output.ref,
       title: output.title,
       commitmentId: output.commitmentId,
-      chat: output.chat,
+      ...(output.chat && { chat: output.chat }),
       createdAt: output.createdAt,
       availability: locate(bot, output, library).availability,
     }))
@@ -250,23 +245,15 @@ export function openFile(
   if (!output) return undefined;
   const { availability, file } = locate(bot, output, library);
   if (availability !== 'available' || !file) return { ref, availability };
-  const changed = hasChanged(file, output);
-  return { ref, availability, path: file.path, ...(changed && { changedSince: true }) };
-}
-
-/** Reads a file inside `cwd`, refusing any path or link that leads out of it. */
-export function readWorkspaceFile(path: string, cwd: string): { path: string; sha256: string } {
-  const { sourcePath, bytes } = resolveAndReadAllowedArtifactPath(path, [cwd], true);
-  if (!bytes) throw new Error('The workspace file could not be read.');
-  return { path: sourcePath, sha256: createHash('sha256').update(bytes).digest('hex') };
-}
-
-function hasChanged({ path, cwd }: WorkspaceFile, { sha256 }: BotOutput): boolean {
+  const { path, cwd } = file;
   try {
-    return readWorkspaceFile(path, cwd).sha256 !== sha256;
-  } catch {
-    // It was readable when recorded, and is not now: it outgrew the read limit or was replaced.
-    return true;
+    const changed = readWorkspaceFile(path, cwd).sha256 !== output.sha256;
+    return { ref, availability, path, ...(changed && { changedSince: true }) };
+  } catch (error) {
+    // It was swapped for something outside the worktree since it was located.
+    if (error instanceof LibraryAuthorizationError) return { ref, availability: 'revoked' };
+    // It was readable when recorded, and has since outgrown the read limit.
+    return { ref, availability, path, changedSince: true };
   }
 }
 
@@ -274,13 +261,15 @@ function locate(
   bot: Bot,
   { ref, chat }: BotOutput,
   library: FileLibrary | undefined,
-): { availability: BotFileRow['availability']; file?: WorkspaceFile } {
+): { availability: BotFileRow['availability']; file?: { path: string; cwd: string } } {
   if (ref.kind === 'library') {
     return { availability: inLibrary(library, ref) ? 'available' : 'missing' };
   }
   const child = bot.intents.find((intent) => intent.child?.appSessionId === chat)?.child;
   if (!child || !bot.delegation.workspaces.includes(child.workspaceGrant))
     return { availability: 'revoked' };
+  const worktree = reservedWorktree(child);
+  if (worktree !== 'available') return { availability: worktree };
   try {
     const { cwd } = child.workspace;
     const { sourcePath: path } = resolveAndReadAllowedArtifactPath(ref.path, [cwd], false);

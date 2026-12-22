@@ -49,12 +49,20 @@ export function runsChildRole(provider: ProviderKind, role: Exclude<BotToolRole,
   return provider === 'codex' || (role === 'reader' && ['claude', 'droid'].includes(provider));
 }
 
+/** Whether the launcher can start this role on this account. It opens each harness's default account only. */
+export function launchesChild(
+  { provider, droidProfile }: BotHomeSettings['login'],
+  role: Exclude<BotToolRole, 'home'>,
+): boolean {
+  return droidProfile === undefined && runsChildRole(provider, role);
+}
+
 function loginEnabled(
   bot: Readonly<BotRecord>,
   kind: BotChildKind,
   login: BotHomeSettings['login'],
 ) {
-  if (!runsChildRole(login.provider, childRole(kind))) return false;
+  if (!launchesChild(login, childRole(kind))) return false;
   return bot.delegation.logins.some(
     (grant) => grant.enabled && isDeepStrictEqual(grant.login, login),
   );

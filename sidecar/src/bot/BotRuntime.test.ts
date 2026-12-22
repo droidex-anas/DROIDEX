@@ -446,6 +446,37 @@ test('a user message sent while a background wake waits on quota goes first, and
   }
 });
 
+test('a pause after a background wake was admitted starts no turn, and the user still reaches Home', async (t) => {
+  for (const pausedAt of ['claim', 'hand-over'] as const) {
+    const { service } = await openService(t);
+    const segment = await withSegment(service);
+    await service.queueInboxItem({ source: 'child', text: 'The child finished.' }, 0);
+    const { host, turns } = fakeHost(new Set([segment]));
+    const accept = host.deliver;
+    let refused = false;
+    t.mock.method(host, 'deliver', async (...args: Parameters<BotHomeHost['deliver']>) => {
+      if (pausedAt === 'hand-over') await service.setPaused(true);
+      if (args[2]()) return accept(...args);
+      refused = true;
+      return { status: 'cancelled' };
+    });
+    t.mock.method(service, 'admit', async () => {
+      if (pausedAt === 'claim') await service.setPaused(true);
+      return 'admitted';
+    });
+    const runtime = new BotRuntime(service, host);
+    await runtime.start();
+    await until(() => service.readRecord().paused && !service.readRecord().delivery);
+    await runtime.send('Status?');
+    await until(() => turns.length === 1);
+    assert.equal(turns[0]?.prompt, 'Status?');
+    assert.equal(refused, pausedAt === 'hand-over');
+    await until(() => service.readRecord().home.queued.length === 0);
+    assert.equal(service.readRecord().inbox.length, 1);
+    runtime.stop();
+  }
+});
+
 test('a Home launch that fails before its first turn leaves Home free, and the next message opens it', async (t) => {
   const { service } = await openService(t);
   const { host, turns, created } = fakeHost();

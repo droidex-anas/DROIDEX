@@ -9,7 +9,7 @@ import {
   type BotOutput,
   type BotRecord,
 } from './botStore.js';
-import { expireGrants, refreshBlockers } from './decisions.js';
+import { expireGrants, refreshBlockers, voidApprovals } from './decisions.js';
 import { addEvent } from './timeline.js';
 
 // The user's controls over a commitment, and what ends with it
@@ -28,6 +28,29 @@ export function recordOutput(draft: BotRecord, output: BotOutput): void {
   draft.outputs.push(output);
 }
 
+/**
+ * Lists in Files each output a commitment links but the record does not index:
+ * a record saved before `outputs` existed. Remove once no such store is left.
+ */
+export function indexOutputs(
+  draft: BotRecord,
+  describe: (ref: BotOutput['ref']) => Pick<BotOutput, 'title' | 'createdAt'> | undefined,
+): void {
+  for (const { commitmentId, title, changedAt, outputs } of draft.commitments) {
+    for (const ref of outputs) {
+      if (draft.outputs.some((output) => isDeepStrictEqual(output.ref, ref))) continue;
+      const saved = draft.intents.find(({ result }) => isDeepStrictEqual(result, ref));
+      const chat = /^child:([^:]+):/.exec(saved?.actionId ?? '')?.[1];
+      draft.outputs.push({
+        ref,
+        commitmentId,
+        ...(chat && { chat }),
+        ...(describe(ref) ?? { title, createdAt: changedAt }),
+      });
+    }
+  }
+}
+
 /** Queues a background item for Home, replacing an unclaimed one with the same key. */
 export function queueForHome(draft: BotRecord, item: BotInboxItem, coalesceUntil: number): void {
   const claimed = new Set(draft.delivery?.itemIds);
@@ -36,6 +59,15 @@ export function queueForHome(draft: BotRecord, item: BotInboxItem, coalesceUntil
   );
   draft.inbox.push(item);
   draft.inboxAt = Math.max(draft.inboxAt ?? 0, coalesceUntil);
+}
+
+function controlKey(subject: string): string {
+  return `control:${subject}`;
+}
+
+/** Whether this item tells Home about a control the user used. It goes with their next message. */
+export function isControlNotice({ key }: Pick<BotInboxItem, 'key'>): boolean {
+  return key?.startsWith(controlKey('')) ?? false;
 }
 
 /** Tells Home what the user did with a control, the latest one per subject. */
@@ -50,11 +82,20 @@ export function tellHome(
     id: randomUUID(),
     at: now,
     source: 'home',
-    key: `control:${subject}`,
+    key: controlKey(subject),
     text,
     ...(commitmentId && { commitmentId }),
   };
   queueForHome(draft, item, now + NOTICE_WINDOW_MS);
+}
+
+/** Home heard a new message from the user, and with it of every stop before it: those roles may be filled again. */
+export function releaseUserStops(draft: BotRecord): void {
+  for (const { child } of draft.intents) {
+    if (!child?.stoppedByUser) continue;
+    const unheard = draft.inbox.some(({ key }) => key === controlKey(child.appSessionId));
+    if (!unheard) delete child.stoppedByUser;
+  }
 }
 
 export function endCommitmentWatches(draft: BotRecord, commitmentId: string): void {
@@ -109,15 +150,16 @@ export function pauseCommitment(draft: BotRecord, item: BotCommitment, now: numb
   item.preview = 'Paused by you.';
   item.revision += 1;
   item.changedAt = now;
-  for (const { child } of childrenOf(draft, item.commitmentId))
-    expireGrants(draft, now, child?.appSessionId);
+  voidApprovals(draft, now, item.commitmentId);
   const text =
     'The user paused this commitment. Start and send nothing for it until they resume it.';
   tellHome(draft, item.commitmentId, text, now, item.commitmentId);
 }
 
 export function resumeCommitment(draft: BotRecord, item: BotCommitment, now: number): void {
-  item.status = item.criteriaFrozenAt === undefined ? 'ready' : 'running';
+  // refreshBlockers restores a wait on a decision; any other blocker still needs the user.
+  if (item.blocker && item.blocker.kind !== 'decision') item.status = 'needs-user';
+  else item.status = item.criteriaFrozenAt === undefined ? 'ready' : 'running';
   item.preview = 'Resumed by you.';
   item.revision += 1;
   item.changedAt = now;

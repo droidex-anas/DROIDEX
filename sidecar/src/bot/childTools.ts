@@ -10,7 +10,7 @@ import { askQuestionId, lastDelivery } from './childMessages.js';
 import { recordOutput } from './commitments.js';
 import { captureArtifactOrigin, type EvidenceSources } from './evidence.js';
 import { showEvent } from './timeline.js';
-import { readWorkspaceFile } from './views.js';
+import { readWorkspaceFile, reservedWorktree, type WorkspaceFile } from './workspaceFiles.js';
 
 interface ChildToolContext {
   service: BotService;
@@ -142,7 +142,19 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
       };
       // A policy edit withdraws an open gate, so asking again under the new policy is a new gate.
       const policyRevision = service.peek((bot) => bot.policyRevision);
-      const key = scopeEffect(child, 'gate', [action, command, reason, policyRevision]);
+      // An approval that ended unspent, as a pause ends it, is asked for again as a new gate too.
+      const ended = service.peek(
+        ({ decisions }) =>
+          decisions.filter(
+            ({ subject, result }) =>
+              subject.kind === 'gate-request' &&
+              subject.chat === chat &&
+              subject.action === action &&
+              subject.command === command &&
+              (result === 'refused' || result === 'grant-expired'),
+          ).length,
+      );
+      const key = scopeEffect(child, 'gate', [action, command, reason, policyRevision, ended]);
       const decisionId = `d_${hash(key.actionId).slice(0, 32)}`;
       const decision = await service.openDecision(
         {
@@ -219,10 +231,10 @@ async function queue(
   return id;
 }
 
-type WorkspaceFile = ReturnType<typeof readWorkspaceFile>;
-
 /** A reported artifact that is a file in the child's worktree. Anything else stays a claim in the report. */
-function worktreeFile({ workspace: { cwd } }: BotChildLaunch, artifact: string): WorkspaceFile[] {
+function worktreeFile(child: BotChildLaunch, artifact: string): WorkspaceFile[] {
+  const { cwd } = child.workspace;
+  if (reservedWorktree(child) !== 'available') return [];
   try {
     return [readWorkspaceFile(resolve(cwd, artifact), cwd)];
   } catch {

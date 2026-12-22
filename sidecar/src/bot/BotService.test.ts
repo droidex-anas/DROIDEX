@@ -661,7 +661,11 @@ test('a delegation commit carries the Customize view it leaves, in its own batch
   const bot = await BotService.open(await history(t), (batch) => batches.push(batch));
   const { revision, ...delegation } = bot.snapshot().delegation;
   const quota = [{ login: { provider: 'codex' as const }, state: 'at-line' as const }];
-  await bot.updateDelegation(revision, { ...delegation, quotaShare: 10 }, { customize: [], quota });
+  bot.projections.projectHarnesses = ({ quotaShare }) => ({
+    customize: [],
+    quota: quotaShare === 10 ? quota : [],
+  });
+  await bot.updateDelegation(revision, { ...delegation, quotaShare: 10 });
   const last = batches.at(-1);
   assert.ok(last?.type === 'bot.batch');
   assert.deepEqual(last.events, [

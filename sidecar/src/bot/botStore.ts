@@ -36,6 +36,8 @@ const decisionSchema = botDecisionViewSchema
     bindingEpoch: counter.optional(),
     // Recovery uses the grant path when the native callback is gone, even after deferral.
     callbackGone: z.literal(true).optional(),
+    /** The user paused the work while this approval was still being applied, so it allows nothing. */
+    voided: z.literal(true).optional(),
     /** The exact shell command a native request asked to run, which an approval of it may grant once. */
     command: z.string().min(1).optional(),
     settlement: botDecisionViewSchema.shape.settlement
@@ -103,6 +105,17 @@ export function isOpenCommitment({ status }: Pick<BotCommitment, 'status'>): boo
   return status !== 'verified' && status !== 'failed' && status !== 'cancelled';
 }
 
+/** Whether the user has paused Bot or this commitment. */
+export function isPaused(
+  bot: Pick<BotRecord, 'paused' | 'commitments'>,
+  commitmentId: string,
+): boolean {
+  return (
+    bot.paused ||
+    bot.commitments.some((item) => item.commitmentId === commitmentId && item.status === 'paused')
+  );
+}
+
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 const json: z.ZodType<Json> = z.lazy(() =>
   z.union([z.null(), z.boolean(), z.number().finite(), z.string(), z.array(json), z.record(json)]),
@@ -132,6 +145,8 @@ const childLaunchSchema = z
       .strict(),
     title: z.string(),
     prompt: z.string(),
+    /** The user stopped this child, so no other takes its role until they next write to Home. */
+    stoppedByUser: z.literal(true).optional(),
   })
   .strict();
 
@@ -318,7 +333,7 @@ const outputSchema = z
   .object({
     ref: botFileRefSchema,
     commitmentId: z.string().regex(BOT_COMMITMENT_ID),
-    chat: z.string().min(1),
+    chat: z.string().min(1).optional(),
     title: z.string(),
     createdAt: counter,
     sha256: z.string().optional(),

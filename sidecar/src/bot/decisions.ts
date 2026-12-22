@@ -190,6 +190,16 @@ export function finishSettlement(
     );
     return;
   }
+  if (decision.voided) {
+    decision.result = 'refused';
+    notifyHome(
+      draft,
+      decision,
+      `The user paused the work while their approval of ${decision.id} (${asked(decision)}) was being applied, so it allows nothing. If the work still needs it once they resume, have the child ask again.`,
+      now,
+    );
+    return;
+  }
   const grant = issueGrant(draft, decision, now);
   if (grant) {
     decision.result = 'grant-issued';
@@ -265,6 +275,18 @@ export function expireGrants(draft: BotRecord, now: number, chat?: string): void
     if (grant.state !== 'issued') continue;
     if (chat === undefined ? grant.expiresAt <= now : grant.chat === chat)
       settleGrant(draft, grant, 'expired');
+  }
+}
+
+/** A pause ends each approval that has not run yet: its unspent grant, or the one still being applied. */
+export function voidApprovals(draft: BotRecord, now: number, commitmentId?: string): void {
+  for (const decision of draft.decisions) {
+    if (commitmentId !== undefined && decision.commitmentId !== commitmentId) continue;
+    if (decision.state === 'settling') decision.voided = true;
+    const grant = draft.grants.find(
+      ({ decisionId, state }) => decisionId === decision.id && state === 'issued',
+    );
+    if (grant) settleGrant(draft, grant, 'expired');
   }
 }
 
@@ -546,7 +568,9 @@ export class BotDecisions {
       return 'gone';
     const approve = decision.settlement?.choice.kind === 'approve';
     const bound = this.service.peek(
-      (bot) => authorizedChild(bot, subject.chat)?.epoch === decision.bindingEpoch,
+      (bot) =>
+        authorizedChild(bot, subject.chat)?.epoch === decision.bindingEpoch &&
+        bot.decisions.find(({ id }) => id === decision.id)?.voided !== true,
     );
     try {
       if (approve && !bound) {

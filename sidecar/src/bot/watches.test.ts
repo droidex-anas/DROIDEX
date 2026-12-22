@@ -341,6 +341,64 @@ test('PR signals reach Home inbox and deduplicate across sidecar restart by (pr,
   restartedRuntime.stop();
 });
 
+test('a rerun on the same head shows as pending, then green again, without waking Home', async (t) => {
+  const { service, runtime, reserveChild, prAutoFix, prUrl, view, setChecks } =
+    await setupWatchHarness(t);
+  await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  const ci = () => runtime.commitment('c_1').detail.pullRequests[0]?.ci;
+  const report = (status: string, conclusion: string | null) => {
+    view.statusCheckRollup = [{ name: 'ci', status, conclusion }];
+    setChecks(
+      ['ci'],
+      [{ __typename: 'CheckRun', name: 'ci', status, conclusion, isRequired: true }],
+    );
+  };
+  await service.createWatch({
+    watchId: 'w_1',
+    kind: 'pr',
+    commitmentId: 'c_1',
+    pr: prUrl,
+    prNumber: 42,
+    repo: 'github.com/o/r',
+    chat: WRITER_CHAT,
+    bindingEpoch: 1,
+    branch: 'bot/ship',
+    until: Date.now() + 3_600_000,
+    reason: 'Land it',
+    state: 'active',
+    createdAt: Date.now(),
+    emittedSignals: [],
+  });
+  const child = service.readRecord().intents.find((intent) => intent.child)?.child;
+  assert.ok(child);
+  prAutoFix.registerBotWatch({
+    watchId: 'w_1',
+    commitmentId: 'c_1',
+    chat: WRITER_CHAT,
+    bindingEpoch: 1,
+    prUrl,
+    prNumber: 42,
+    repoCwd: child.workspace.cwd,
+    branch: 'bot/ship',
+    until: Date.now() + 3_600_000,
+  });
+  await prAutoFix.checkBotWatch(WRITER_CHAT);
+  assert.equal(ci(), 'passed');
+  const signals = () => {
+    const [watch] = service.readRecord().watches;
+    return watch?.kind === 'pr' ? watch.emittedSignals.length : undefined;
+  };
+  const woken = signals();
+
+  report('IN_PROGRESS', null);
+  await prAutoFix.checkBotWatch(WRITER_CHAT);
+  assert.equal(ci(), 'pending');
+  report('COMPLETED', 'SUCCESS');
+  await prAutoFix.checkBotWatch(WRITER_CHAT);
+  assert.equal(ci(), 'passed');
+  assert.equal(signals(), woken);
+});
+
 test('pr_status rejects when repository grant is revoked mid-request, and green signal atomically commits lastGreenHead with Home wake', async (t) => {
   const h = await setupWatchHarness(t);
   await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');

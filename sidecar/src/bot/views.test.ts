@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { BotEvent, BotFileRef, BotServerEvent } from '@droidex/protocol';
@@ -7,13 +7,14 @@ import { botActivityDetailSchema, botFileRowSchema } from '@droidex/protocol/wir
 import { LibraryService } from '../library/LibraryService.js';
 import { BotRuntime } from './BotRuntime.js';
 import { BotService } from './BotService.js';
+import { BotStore } from './botStore.js';
 import { setupWatchHarness, WRITER_CHAT } from './watchesTestSupport.js';
 
 type Batch = Extract<BotServerEvent, { type: 'bot.batch' }>;
 
 /** A running writer on commitment c_1, with every batch its commits publish. */
 async function writing(t: TestContext) {
-  const h = await setupWatchHarness(t);
+  const h = await setupWatchHarness(t, undefined, true);
   await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
   h.runtime.stop();
   const batches: Batch[] = [];
@@ -33,7 +34,8 @@ async function writing(t: TestContext) {
     call('report', { status: 'done', summary: 'Shipped it.', next: 'Review.', ...input });
   const detail = () => runtime.commitment('c_1').detail;
   const events = () => batches.flatMap((batch): BotEvent[] => batch.events);
-  return { ...h, service, runtime, library, batches, events, call, report, detail };
+  const otherWorktree = h.readerWorktree;
+  return { ...h, otherWorktree, service, runtime, library, batches, events, call, report, detail };
 }
 
 function workspaceRef(refs: readonly BotFileRef[]) {
@@ -112,7 +114,7 @@ test('each commit is one batch at the next seq, and a change no commitment holds
     { url: h.prUrl, head: 'aaaa1111', state: 'open', ci: 'passed', owner: WRITER_CHAT },
   ]);
 
-  await h.service.recordWatchHead(watch.watchId, 'bbbb2222');
+  await h.service.recordWatchReading(watch.watchId, 'bbbb2222', 'unknown');
   assert.deepEqual(h.detail().pullRequests[0]?.head, 'bbbb2222');
   assert.equal(h.detail().pullRequests[0]?.ci, 'unknown');
   assert.deepEqual(
@@ -169,6 +171,57 @@ test('Files opens only recorded outputs, inside the worktree, while their worksp
   assert.deepEqual(h.runtime.openFile(ref), { ref, availability: 'revoked' });
   const changed = h.events().findLast((event) => event.kind === 'filesChanged');
   assert.equal(changed?.rows[0]?.availability, 'revoked');
+});
+
+test('Files follows the reserved worktree, never whatever else stands at its path', async (t) => {
+  const h = await writing(t);
+  await writeFile(join(h.worktree, 'notes.md'), 'draft');
+  await h.report({ artifacts: ['notes.md'] });
+  const ref = workspaceRef(h.runtime.files().rows.map((row) => row.ref));
+  const revoked = () => {
+    assert.deepEqual(h.runtime.openFile(ref), { ref, availability: 'revoked' });
+    assert.equal(h.runtime.files().rows[0]?.availability, 'revoked');
+  };
+
+  const moved = join(h.repo, 'moved');
+  await rename(h.worktree, moved);
+  assert.deepEqual(h.runtime.openFile(ref), { ref, availability: 'missing' });
+  await symlink(moved, h.worktree);
+  revoked();
+
+  await rm(h.worktree);
+  await mkdir(h.worktree);
+  await writeFile(join(h.worktree, 'notes.md'), 'draft');
+  revoked();
+
+  // Another worktree of the same repository is still not the reserved one.
+  await rename(h.worktree, join(h.repo, 'plain'));
+  await rename(h.otherWorktree, h.worktree);
+  await writeFile(join(h.worktree, 'notes.md'), 'draft');
+  revoked();
+
+  await rename(h.worktree, h.otherWorktree);
+  await rename(moved, h.worktree);
+  assert.equal(h.runtime.openFile(ref).availability, 'available');
+});
+
+test('an output saved before Files kept its own list is listed after a restart, with its Library title', async (t) => {
+  const h = await writing(t);
+  await h.call('artifact_save', { title: 'Release notes', kind: 'doc', content: '# One' });
+  const [saved] = h.runtime.files().rows;
+  assert.ok(saved);
+  h.runtime.stop();
+  await new BotStore(h.dir).save({ ...h.service.readRecord(), outputs: [] });
+
+  const service = await BotService.open(h.dir, () => undefined);
+  const runtime = new BotRuntime(service, h.host.host, h.library);
+  t.after(() => {
+    runtime.stop();
+  });
+  await runtime.start();
+  const [row] = runtime.files().rows;
+  assert.deepEqual({ ...row, createdAt: 0 }, { ...saved, createdAt: 0 });
+  assert.equal(runtime.openFile(saved.ref).availability, 'available');
 });
 
 test('a Library output opens at its exact version until the user deletes it', async (t) => {

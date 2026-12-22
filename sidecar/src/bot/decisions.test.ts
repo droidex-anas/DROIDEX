@@ -361,6 +361,26 @@ test("a policy edit withdraws a child's live request and cancels it, so the chil
   assert.deepEqual(live.responses, ['r1:cancel']);
 });
 
+test('a pause that lands before an approval is handed over withdraws the live request instead', async (t) => {
+  const { service } = await seeded(t);
+  const live = interactions();
+  live.approvals.set('r1', shell('r1', merge));
+  const decisions = new BotDecisions(service, live.port, 1);
+  await decisions.approvalRequested(chat, 'r1');
+  const [open] = service.snapshot().decisions;
+  const begin = service.beginDecisionSettlement.bind(service);
+  t.mock.method(service, 'beginDecisionSettlement', async (...args: Parameters<typeof begin>) => {
+    const started = await begin(...args);
+    await service.setPaused(true);
+    await service.setPaused(false);
+    return started;
+  });
+  const settled = await decisions.settle(open.id, open.revision, { kind: 'approve' }, 'e1');
+  assert.deepEqual(live.responses, ['r1:cancel']);
+  assert.equal(settled.result, 'refused');
+  assert.equal(await service.spendGrant(chat, merge), false);
+});
+
 function childTools(service: BotService) {
   const handlers = childToolHandlers({
     service,

@@ -29,7 +29,7 @@ import {
   type BotHarnessView,
   type BotService,
 } from './BotService.js';
-import { childRole, runsChildRole } from './childLaunch.js';
+import { childRole, launchesChild, runsChildRole } from './childLaunch.js';
 
 // Customize (docs/internal/bot-architecture.md 5.5): what each harness offers
 // Bot, read from its owners each time, and the check a delegation passes before
@@ -45,13 +45,13 @@ interface Account {
 }
 
 /** One harness and the accounts DROIDEX knows on it. */
-export interface Harness {
+interface Harness {
   provider: ProviderKind;
   models: readonly ModelInfo[];
   accounts: Account[];
 }
 
-export async function readHarnesses(
+async function readHarnesses(
   host: Pick<BotHomeHost, 'catalog' | 'loginStatus' | 'canRunHome'>,
 ): Promise<Harness[]> {
   const catalog = await host.catalog();
@@ -82,23 +82,39 @@ export async function readHarnesses(
   );
 }
 
-/** Customize's harness options and quota lines, as `delegation` leaves them. */
-export async function readCustomize(
+/** What the harnesses last reported. It holds no policy, so any delegation can be shown against it. */
+export interface HarnessReading {
+  harnesses: readonly Harness[];
+  usage: readonly { login: BotLogin; row: HarnessLimitRow | undefined }[];
+  readAt: number;
+}
+
+export async function readHarnessState(
+  host: Parameters<typeof readHarnesses>[0],
   service: Pick<BotService, 'readQuota'>,
-  harnesses: readonly Harness[],
-  delegation: BotDelegationUpdate,
-): Promise<BotHarnessView> {
+): Promise<HarnessReading> {
+  const harnesses = await readHarnesses(host);
   const connected = harnesses.flatMap(({ accounts }) => accounts.filter((item) => item.connected));
-  const quota = await Promise.all(
-    connected.map(async ({ login }) => {
-      const row = await within(service.readQuota(login), QUOTA_READ_MS);
-      const pools = login.provider === 'droid' ? (['standard', 'core'] as const) : [undefined];
-      return pools.map((pool) => quotaLine(login, pool, row, delegation));
-    }),
+  const usage = await Promise.all(
+    connected.map(async ({ login }) => ({
+      login,
+      row: await within(service.readQuota(login), QUOTA_READ_MS),
+    })),
   );
+  return { harnesses, usage, readAt: Date.now() };
+}
+
+/** Customize's harness options and quota lines, as `delegation` leaves them. */
+export function harnessView(
+  { harnesses, usage, readAt }: HarnessReading,
+  delegation: BotDelegationUpdate,
+): BotHarnessView {
   return {
     customize: harnesses.map((harness) => harnessOption(harness, delegation)),
-    quota: quota.flat(),
+    quota: usage.flatMap(({ login, row }) => {
+      const pools = login.provider === 'droid' ? (['standard', 'core'] as const) : [undefined];
+      return pools.map((pool) => quotaLine(login, pool, row, delegation, readAt));
+    }),
   };
 }
 
@@ -116,7 +132,7 @@ function harnessOption(
     roles: botHarnessRoles(provider, delegation).map((option) =>
       option.role === 'home' || !option.proven || runsChildRole(provider, option.role)
         ? option
-        : { ...option, proven: false, reason: cannotRun(provider, option.role) },
+        : { ...option, proven: false, reason: cannotRun(harnessNames[provider], option.role) },
     ),
     models: models.map((model) => ({
       id: model.id,
@@ -132,13 +148,14 @@ function quotaLine(
   pool: BotDroidPool | undefined,
   row: HarnessLimitRow | undefined,
   delegation: BotDelegationUpdate,
+  readAt: number,
 ): BotQuotaLine {
   const reading = evaluateLoginQuota({
     row,
     pool: pool ?? 'standard',
     delegation,
     lastAdmittedAt: undefined,
-    now: Date.now(),
+    now: readAt,
   });
   const line = { login, ...(pool && { pool }), state: quotaState(reading) };
   if (reading.eligible && reading.usage === 'unmetered') return line;
@@ -182,8 +199,8 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
   }
 }
 
-function cannotRun(provider: ProviderKind, role: string): string {
-  return `${harnessNames[provider]} cannot run a Bot ${role} yet.`;
+function cannotRun(name: string, role: string): string {
+  return `${name} cannot run a Bot ${role} yet.`;
 }
 
 function invalid(message: string): BotMutationError {
@@ -192,13 +209,14 @@ function invalid(message: string): BotMutationError {
 
 /**
  * The delegation as it may be saved, or the reason it may not. Only what the
- * user changed is checked against the harnesses and the disk: an older choice
- * whose harness signed out must not block an unrelated edit.
+ * user added is checked against the harnesses and the disk: an older choice
+ * whose harness signed out must not block an unrelated edit, and taking a
+ * grant away must not wait for a harness to answer.
  */
 export async function checkDelegation(
   input: BotDelegationUpdate,
   current: Readonly<BotDelegation>,
-  harnesses: readonly Harness[],
+  host: Parameters<typeof readHarnesses>[0],
 ): Promise<BotDelegationUpdate> {
   const { logins, pins, depthModels } = input;
   requireDistinct(
@@ -213,17 +231,18 @@ export async function checkDelegation(
     depthModels.map(({ login, depth }) => `${loginKey(login)}:${depth}`),
     'Choose one model per account and depth.',
   );
-  const accounts = harnesses.flatMap((harness) => harness.accounts);
-  for (const pin of pins) {
-    if (current.pins.some((item) => isDeepStrictEqual(item, pin))) continue;
-    const { kind, login, modelId, reasoningEffort } = pin;
-    if (login && !runsChildRole(login.provider, childRole(kind)))
-      throw invalid(cannotRun(login.provider, childRole(kind)));
-    if (modelId) requireOffered(accounts, login, modelId, reasoningEffort);
+  const choices = [
+    ...added(pins, current.pins).map(({ kind, ...pin }) => ({ ...pin, role: childRole(kind) })),
+    // Any child of that depth may use the model, so its account must run at least readers.
+    ...added(depthModels, current.depthModels).map((row) => ({ ...row, role: 'reader' as const })),
+  ];
+  for (const { login, role } of choices) {
+    if (login && !launchesChild(login, role))
+      throw invalid(cannotRun(labelForLogin(login, false), role));
   }
-  for (const row of depthModels) {
-    if (current.depthModels.some((item) => isDeepStrictEqual(item, row))) continue;
-    requireOffered(accounts, row.login, row.modelId);
+  if (choices.some(({ modelId }) => modelId !== undefined)) {
+    const accounts = (await readHarnesses(host)).flatMap((harness) => harness.accounts);
+    for (const choice of choices) requireOffered(accounts, choice);
   }
   const workspaces = await Promise.all(
     input.workspaces.map(async (path) =>
@@ -233,23 +252,34 @@ export async function checkDelegation(
   return { ...input, workspaces: [...new Set(workspaces)] };
 }
 
+function added<T>(next: readonly T[], current: readonly T[]): T[] {
+  return next.filter((item) => !current.some((saved) => isDeepStrictEqual(saved, item)));
+}
+
 function requireDistinct(keys: readonly string[], message: string): void {
   if (new Set(keys).size !== keys.length) throw invalid(message);
 }
 
-/** Refuses a model no matching account offers. An account that lists none yet proves nothing. */
+interface ModelChoice {
+  login?: BotLogin;
+  modelId?: string;
+  reasoningEffort?: ReasoningEffort;
+  role: ReturnType<typeof childRole>;
+}
+
+/** Refuses a model no account that could launch the child offers. An account that lists none yet proves nothing. */
 function requireOffered(
   accounts: readonly Account[],
-  login: BotLogin | undefined,
-  modelId: string,
-  effort?: ReasoningEffort,
+  { login, modelId, reasoningEffort: effort, role }: ModelChoice,
 ): void {
+  if (!modelId) return;
   const matching = accounts.filter((item) =>
-    login ? sameLogin(item.login, login) : item.connected,
+    login ? sameLogin(item.login, login) : item.connected && launchesChild(item.login, role),
   );
-  if (matching.length === 0 || matching.some(({ models }) => models.length === 0)) return;
+  if (matching.some(({ models }) => models.length === 0)) return;
   const offered = matching.flatMap(({ models }) => models).filter(({ id }) => id === modelId);
-  if (offered.length === 0) throw invalid(`${modelId} is not offered by that account.`);
+  if (offered.length === 0)
+    throw invalid(`${modelId} is not offered by an account that can run a Bot ${role}.`);
   if (effort && !offered.some((model) => supportsEffort(model, effort)))
     throw invalid(`${modelId} does not offer ${effort} reasoning.`);
 }

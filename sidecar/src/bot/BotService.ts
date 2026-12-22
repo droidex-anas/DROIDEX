@@ -18,9 +18,11 @@ import { objectValue } from '../values.js';
 import {
   cancelCommitment,
   endCommitmentWatches,
+  indexOutputs,
   pauseCommitment,
   queueForHome,
   recordOutput,
+  releaseUserStops,
   resumeCommitment,
   stopChild,
   tellHome,
@@ -28,15 +30,16 @@ import {
 import {
   answerReachesHome,
   awaitsUser,
-  expireGrants,
   finishSettlement,
   markCallbackGone,
   recoverDecisions,
   refreshBlockers,
   spendGrant,
   stalePolicyDecisions,
+  voidApprovals,
   type CallbackOutcome,
 } from './decisions.js';
+import { childRole } from './childLaunch.js';
 import { recentMessages } from './homeCheckpoint.js';
 import { addEvent, recordStatusChanges, showEvent } from './timeline.js';
 import { activityDetail, activityRow, activityRows } from './views.js';
@@ -49,6 +52,7 @@ import {
   homeChanging,
   isActiveChildIntent,
   isOpenCommitment,
+  isPaused,
   newBotRecord,
   type BotCommitment,
   type BotChildLaunch,
@@ -59,6 +63,7 @@ import {
   type BotIntent,
   type BotOutput,
   type BotPendingPrDelivery,
+  type BotPrWatch,
   type BotPrWatchPollerStateRecord,
   type BotRecord,
   type BotTimelineEvent,
@@ -338,8 +343,7 @@ function snapshotFields(bot: BotRecord) {
 function commitEvents(
   before: BotRecord | undefined,
   after: BotRecord,
-  projectFiles: (bot: BotRecord) => BotFileRow[],
-  harnesses: BotHarnessView | undefined,
+  { projectFiles, projectHarnesses }: BotProjections,
 ): BotEvent[] {
   const previous = new Map(before && Object.entries(snapshotFields(before)));
   const changes = {
@@ -348,7 +352,9 @@ function commitEvents(
         ([key, value]) => !isDeepStrictEqual(previous.get(key), value),
       ),
     ),
-    ...harnesses,
+    ...(before &&
+      !isDeepStrictEqual(before.delegation, after.delegation) &&
+      projectHarnesses(after.delegation)),
   };
   const events: BotEvent[] = [];
   if (Object.keys(changes).length > 0) events.push({ kind: 'changed', changes });
@@ -407,8 +413,8 @@ function findIntent(bot: BotRecord, key: EffectKey): BotIntent | undefined {
 }
 
 function settlementState(
+  draft: BotRecord,
   decision: BotDecision,
-  policyRevision: number,
   by: DecisionSettlement['by'],
   choice: BotDecisionChoice,
 ): 'deferred' | 'approved' | 'settling' {
@@ -429,8 +435,11 @@ function settlementState(
   if (by === 'rule' && choice.kind !== 'approve') {
     throw new BotMutationError('invalid', 'Standing rules can only authorize approvals.');
   }
-  if (choice.kind === 'approve' && decision.policyRevision !== policyRevision) {
-    throw new BotMutationError('stale', 'Bot policy changed. Request the permission again.');
+  if (choice.kind === 'approve') {
+    if (decision.policyRevision !== draft.policyRevision)
+      throw new BotMutationError('stale', 'Bot policy changed. Request the permission again.');
+    if (isPaused(draft, decision.commitmentId))
+      throw new BotMutationError('refused', 'This work is paused. Resume it, then approve.');
   }
   return choice.kind === 'later' ? 'deferred' : 'settling';
 }
@@ -462,16 +471,20 @@ function renewActiveSegment(draft: BotRecord, segment: BotHomeSegment): void {
   activateHomeSegment(draft, segment);
 }
 
-interface CommitOptions {
-  requireSaved?: () => void;
-  harnesses?: BotHarnessView;
+/** What a client is shown of a record that depends on state the record does not hold. BotRuntime provides it. */
+interface BotProjections {
+  projectFiles: (bot: Readonly<BotRecord>) => BotFileRow[];
+  /** Customize as this delegation leaves it; undefined until the harnesses were read once. */
+  projectHarnesses: (delegation: BotRecord['delegation']) => BotHarnessView | undefined;
 }
 
 /** Owns the committed record. Mutation callbacks run synchronously on an isolated draft. */
 export class BotService {
   private tail = Promise.resolve();
-  /** The Files rows of a record. BotRuntime, which holds the Library, provides them. */
-  projectFiles: (bot: Readonly<BotRecord>) => BotFileRow[] = () => [];
+  readonly projections: BotProjections = {
+    projectFiles: () => [],
+    projectHarnesses: () => undefined,
+  };
   private readonly pendingQuotaReads = new Map<string, Promise<HarnessLimitRow | undefined>>();
 
   private constructor(
@@ -493,11 +506,11 @@ export class BotService {
     return service;
   }
 
-  snapshot(options: BotHarnessView = { customize: [], quota: [] }): BotSnapshot {
+  snapshot(): BotSnapshot {
     const bot = this.bot;
     return structuredClone({
       ...snapshotFields(bot),
-      ...options,
+      ...(this.projections.projectHarnesses(bot.delegation) ?? { customize: [], quota: [] }),
       botId: bot.botId,
       seq: bot.seq,
       decisions: bot.decisions
@@ -517,21 +530,17 @@ export class BotService {
     return read(this.bot);
   }
 
-  /**
-   * `requireSaved` rechecks, once the draft is on disk, what may have changed
-   * while it was written. `harnesses` goes out with the commit it belongs to.
-   */
+  /** `requireSaved` rechecks, once the draft is on disk, what may have changed while it was written. */
   private mutate<T>(
     apply: (draft: BotRecord) => T,
-    { requireSaved, harnesses }: CommitOptions = {},
+    requireSaved?: () => void,
   ): Promise<{ value: T; seq: number }> {
     const operation = this.tail.then(async () => {
       const before = this.bot;
       const draft = structuredClone(before);
       const value = apply(draft);
       recordStatusChanges(before, draft, Date.now());
-      if (!isDeepStrictEqual(before, draft))
-        await this.commit(before, draft, { requireSaved, harnesses });
+      if (!isDeepStrictEqual(before, draft)) await this.commit(before, draft, requireSaved);
       return { value: structuredClone(value), seq: this.bot.seq };
     });
     this.tail = operation.then(
@@ -544,14 +553,14 @@ export class BotService {
   private async commit(
     before: BotRecord | undefined,
     draft: BotRecord,
-    { requireSaved, harnesses }: CommitOptions = {},
+    requireSaved?: () => void,
   ): Promise<void> {
     draft.seq += 1;
     const batch = botServerEventTable['bot.batch'].parse({
       type: 'bot.batch',
       botId: draft.botId,
       seq: draft.seq,
-      events: commitEvents(before, draft, this.projectFiles, harnesses),
+      events: commitEvents(before, draft, this.projections),
     });
     const saved = await this.store.save(draft);
     try {
@@ -600,23 +609,18 @@ export class BotService {
     return seq;
   }
 
-  /** `harnesses` is Customize as this delegation leaves it. */
   async updateDelegation(
     expectedRevision: number,
     delegation: BotDelegationUpdate,
-    harnesses?: BotHarnessView,
   ): Promise<number> {
     const input = structuredClone(delegation);
-    const { seq } = await this.mutate(
-      (draft) => {
-        checkRevision(expectedRevision, { revision: draft.delegation.revision });
-        draft.delegation = { ...input, revision: expectedRevision + 1 };
-        // A quota hold was about the old line and grants.
-        delete draft.inboxAt;
-        advancePolicyRevision(draft);
-      },
-      { harnesses },
-    );
+    const { seq } = await this.mutate((draft) => {
+      checkRevision(expectedRevision, { revision: draft.delegation.revision });
+      draft.delegation = { ...input, revision: expectedRevision + 1 };
+      // A quota hold was about the old line and grants.
+      delete draft.inboxAt;
+      advancePolicyRevision(draft);
+    });
     return seq;
   }
 
@@ -742,6 +746,19 @@ export class BotService {
           );
         }
       }
+      const userStopped = draft.intents.find(
+        ({ child: stopped }) =>
+          stopped?.stoppedByUser &&
+          stopped.commitmentId === child.commitmentId &&
+          stopped.workspaceGrant === child.workspaceGrant &&
+          childRole(stopped.kind) === childRole(child.kind),
+      );
+      if (userStopped?.child) {
+        throw new BotMutationError(
+          'refused',
+          `The user stopped child ${userStopped.child.appSessionId} in this role. Start no replacement before they next write to you.`,
+        );
+      }
       const commitment = draft.commitments.find((item) => item.commitmentId === child.commitmentId);
       if (
         !commitment ||
@@ -803,6 +820,7 @@ export class BotService {
       const now = Date.now();
       const { commitmentId, title } = intent.child;
       stopChild(draft, intent, now);
+      intent.child.stoppedByUser = true;
       const text = `The user stopped child ${chat} (${title}). Do not start a replacement unless they ask for one.`;
       tellHome(draft, chat, text, now, commitmentId);
     });
@@ -858,11 +876,8 @@ export class BotService {
       if (draft.paused === paused) return;
       const now = Date.now();
       draft.paused = paused;
-      if (paused) {
-        for (const { child } of draft.intents) {
-          if (child) expireGrants(draft, now, child.appSessionId);
-        }
-      } else if (draft.commitments.some(isOpenCommitment)) {
+      if (paused) voidApprovals(draft, now);
+      else if (draft.commitments.some(isOpenCommitment)) {
         tellHome(draft, 'bot', 'The user resumed you. Carry on with your open commitments.', now);
       }
     });
@@ -1105,7 +1120,7 @@ export class BotService {
       ) {
         throw new BotMutationError('refused', 'That Bot decision can no longer be answered.');
       }
-      const state = settlementState(decision, draft.policyRevision, by, selected);
+      const state = settlementState(draft, decision, by, selected);
       decision.settlement = { by, eventId, choice: selected, at: Date.now() };
       decision.revision += 1;
       if (decision.state === 'stale') {
@@ -1263,32 +1278,29 @@ export class BotService {
     requireCurrent: () => void,
   ): Promise<void> {
     const { requestId, replaces, segment, settings, interrupted } = structuredClone(change);
-    await this.mutate(
-      (draft) => {
-        requireCurrent();
-        const { home } = draft;
-        if (home.activeAppSessionId !== replaces || home.busy || draft.delivery) {
-          throw new BotMutationError('stale', 'Home changed while the new one was opening.');
-        }
-        settleHomeFields(home, requestId, { state: 'applied' });
-        home.settings = settings;
-        home.settingsRevision += 1;
-        activateHomeSegment(draft, segment);
-        // The old Home's holds were about its own runtime and quota.
-        delete draft.retryAt;
-        delete draft.inboxAt;
-        const open = draft.commitments.some(isOpenCommitment);
-        if (replaces !== undefined && (interrupted || open)) {
-          draft.inbox.push({
-            id: randomUUID(),
-            source: 'home',
-            text: 'The user moved you to another harness or account. Carry on from the checkpoint.',
-            at: Date.now(),
-          });
-        }
-      },
-      { requireSaved: requireCurrent },
-    );
+    await this.mutate((draft) => {
+      requireCurrent();
+      const { home } = draft;
+      if (home.activeAppSessionId !== replaces || home.busy || draft.delivery) {
+        throw new BotMutationError('stale', 'Home changed while the new one was opening.');
+      }
+      settleHomeFields(home, requestId, { state: 'applied' });
+      home.settings = settings;
+      home.settingsRevision += 1;
+      activateHomeSegment(draft, segment);
+      // The old Home's holds were about its own runtime and quota.
+      delete draft.retryAt;
+      delete draft.inboxAt;
+      const open = draft.commitments.some(isOpenCommitment);
+      if (replaces !== undefined && (interrupted || open)) {
+        draft.inbox.push({
+          id: randomUUID(),
+          source: 'home',
+          text: 'The user moved you to another harness or account. Carry on from the checkpoint.',
+          at: Date.now(),
+        });
+      }
+    }, requireCurrent);
   }
 
   /** Replaces a closed segment that can never open again, unless Home has moved on or is taking a turn. */
@@ -1341,8 +1353,8 @@ export class BotService {
   /**
    * Records the Home turn about to be handed over, one at a time. False when
    * the selection went stale while it was chosen: a background turn yields to
-   * any queued user message, every claimed item must still be queued, and
-   * no turn starts while a settings change is being applied.
+   * any queued user message and to a pause, every claimed message and item must
+   * still be queued, and no turn starts while a settings change is being applied.
    */
   async claimHomeDelivery(delivery: BotHomeDelivery): Promise<boolean> {
     const claim = structuredClone(delivery);
@@ -1354,15 +1366,17 @@ export class BotService {
       if (homeChanging(draft.home)) return false;
       const queued = new Set(draft.home.queued.map(({ messageId }) => messageId));
       const items = new Set(draft.inbox.map(({ id }) => id));
-      const current =
-        claim.messageIds.length > 0
-          ? claim.messageIds.every((id) => queued.has(id))
-          : queued.size === 0 && claim.itemIds.every((id) => items.has(id));
-      if (!current) return false;
+      const background = claim.messageIds.length === 0;
+      if (background && (draft.paused || queued.size > 0)) return false;
+      if (
+        !claim.messageIds.every((id) => queued.has(id)) ||
+        !claim.itemIds.every((id) => items.has(id))
+      )
+        return false;
       draft.delivery = claim;
       draft.home.busy = true;
       delete draft.retryAt;
-      if (claim.itemIds.length > 0) delete draft.inboxAt;
+      if (background) delete draft.inboxAt;
       return true;
     });
     return value;
@@ -1408,7 +1422,10 @@ export class BotService {
         ...sent.map((message) => ({ ...message, at: heardAt })),
       ]);
       const lastMessage = delivery.messageIds.at(-1);
-      if (lastMessage !== undefined) draft.lastUserMessageId = lastMessage;
+      if (lastMessage !== undefined) {
+        draft.lastUserMessageId = lastMessage;
+        releaseUserStops(draft);
+      }
     });
   }
 
@@ -1568,13 +1585,24 @@ export class BotService {
     });
   }
 
-  /** A push moved the PR: its checks say nothing about the new head until they are read again. */
-  async recordWatchHead(watchId: string, head: string): Promise<void> {
+  /** The PR as a poll just read it, shown without waking Home. */
+  async recordWatchReading(
+    watchId: string,
+    head: string,
+    checks: BotPrWatch['lastCheckStatus'],
+  ): Promise<void> {
     await this.mutate((draft) => {
       const watch = draft.watches.find((item) => item.watchId === watchId);
-      if (watch?.kind !== 'pr' || watch.state !== 'active' || watch.lastHead === head) return;
+      if (watch?.kind !== 'pr' || watch.state !== 'active') return;
       watch.lastHead = head;
-      watch.lastCheckStatus = 'unknown';
+      watch.lastCheckStatus = checks;
+    });
+  }
+
+  /** At boot: lists in Files the outputs an older record only links from its commitments. */
+  async indexOutputs(describe: Parameters<typeof indexOutputs>[1]): Promise<void> {
+    await this.mutate((draft) => {
+      indexOutputs(draft, describe);
     });
   }
 
