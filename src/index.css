@@ -618,7 +618,7 @@
     top: var(--below);
     translate: clamp(-100% - 2 * var(--right), 999 * (100cqw - var(--x) - var(--right) - 100%), 0px)
       clamp(-100% - 2 * var(--below), 999 * (100cqh - var(--y) - var(--below) - 100%), 0px);
-    max-width: 360px;
+    max-width: min(360px, 50cqw - var(--right));
     padding: 4px 10px;
     border-radius: 12px;
     background: var(--agent-cursor-name);

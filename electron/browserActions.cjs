@@ -105,10 +105,7 @@ function createBrowserActions({
   }
 
   async function pointer(contents, entry, request, step) {
-    let target = await targetOf(contents, entry, request, step);
-    // The page can move the target while the agent's cursor travels to it.
-    if (await onPoint(entry, request.cursor, target))
-      target = await targetOf(contents, entry, request, step);
+    const target = await pointAt(entry, request, () => targetOf(contents, entry, request, step));
     const { x, y, box } = target;
     const modifiers = modifiersOf(request.modifiers);
     await dispatchMouse(contents, step, target, [{ type: 'mouseMoved', x, y, modifiers }]);
@@ -143,6 +140,16 @@ function createBrowserActions({
     }
   }
 
+  // Takes the agent's cursor to what an action is about to touch, and says
+  // where that is once the cursor is there: the page can move it meanwhile.
+  async function pointAt(entry, request, find) {
+    const target = await find();
+    if (!(await onPoint(entry, request.cursor, target))) return target;
+    const now = await find();
+    if (now.x !== target.x || now.y !== target.y) void onPoint(entry, request.cursor, now);
+    return now;
+  }
+
   // Takes the agent's cursor to a field and outlines it. This is only for
   // whoever watches: a field with no place on the page is filled all the same.
   async function showField(contents, entry, request, step) {
@@ -162,10 +169,11 @@ function createBrowserActions({
       return;
     }
     // No cover check: the wheel scrolls whatever is under the point.
-    const target = request.ref
-      ? await reading.pointForRef(contents, entry, request.ref, () => notLate(step))
-      : await targetOf(contents, entry, request, step);
-    await onPoint(entry, request.cursor, target);
+    const target = await pointAt(entry, request, () =>
+      request.ref
+        ? reading.pointForRef(contents, entry, request.ref, () => notLate(step))
+        : targetOf(contents, entry, request, step),
+    );
     const pixels = Math.max(1, Math.round(Number(request.pixels) || 500));
     const sign = request.direction === 'up' || request.direction === 'left' ? -1 : 1;
     const horizontal = request.direction === 'left' || request.direction === 'right';

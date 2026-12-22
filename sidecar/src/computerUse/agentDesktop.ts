@@ -93,8 +93,6 @@ interface Screenshot {
 
 interface Session {
   id: Promise<string>;
-  /** Its place among the chats at work, which picks its cursor's look. */
-  place: number;
   /** How its cursor was last set up, unset while it is off the screen. */
   cursor?: string | undefined;
   idle?: NodeJS.Timeout;
@@ -108,6 +106,8 @@ interface Session {
  */
 export class AgentDesktop {
   private readonly sessions = new Map<string, Session>();
+  /** Each chat at work, in apps or the browser, and its place among them. */
+  private readonly places = new Map<string, { place: number; idle: NodeJS.Timeout }>();
   private ready?: Promise<void>;
 
   constructor(
@@ -118,9 +118,21 @@ export class AgentDesktop {
 
   /** The first chat at work has the look the user chose, the ones beside it the next. */
   cursorLook(chat: string): AgentCursorLook {
-    const turn =
-      AGENT_CURSORS.indexOf(this.cursor(chat).look) + (this.sessions.get(chat)?.place ?? 0);
+    const turn = AGENT_CURSORS.indexOf(this.cursor(chat).look) + this.placeOf(chat);
     return AGENT_CURSORS[turn % AGENT_CURSORS.length];
+  }
+
+  // The lowest free place, given up once the chat has done nothing for a while.
+  private placeOf(chat: string): number {
+    const current = this.places.get(chat);
+    clearTimeout(current?.idle);
+    const taken = [...this.places.values()].map(({ place }) => place);
+    let place = 0;
+    while (taken.includes(place)) place += 1;
+    place = current?.place ?? place;
+    const idle = setTimeout(() => this.places.delete(chat), IDLE_MS).unref();
+    this.places.set(chat, { place, idle });
+    return place;
   }
 
   /** Runs one command for a chat. */
@@ -229,10 +241,7 @@ export class AgentDesktop {
   private session(chat: string): Session {
     const current = this.sessions.get(chat);
     if (current) return current;
-    const places = [...this.sessions.values()].map(({ place }) => place);
-    let place = 0;
-    while (places.includes(place)) place += 1;
-    const session: Session = { id: this.startSession(), place };
+    const session: Session = { id: this.startSession() };
     this.sessions.set(chat, session);
     // A start that failed is tried again by the next call.
     session.id.catch(() => {
