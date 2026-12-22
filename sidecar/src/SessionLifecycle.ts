@@ -717,6 +717,7 @@ export class SessionLifecycle {
     launch?: AutomaticSessionLaunch,
   ): Promise<void> {
     const { firstTurn, startedBy, checkStarter, botTools } = launch ?? {};
+    const opensIdle = launch !== undefined && !firstTurn && !startedBy;
     if (command.canvas) command = { ...command, sessionPurpose: 'design' };
     const d = this.dependencies;
     d.ensureConnected();
@@ -799,6 +800,8 @@ export class SessionLifecycle {
         botTools: mcp.botTools,
         branch,
       });
+      // No first prompt is on its way, so `intake` would hold every delivery back for good.
+      if (opensIdle) summary.phase = 'paused';
       ref.id = appSessionId;
       const liveSession = createLiveSession(summary, providerSession, droid, mcp, workerPorts);
       pendingLiveSession = liveSession;
@@ -843,7 +846,10 @@ export class SessionLifecycle {
                   ...(deliveryId && { deliveryId }),
                 },
                 delivery,
-              ),
+              ).finally(() => {
+                // Its sender keeps a tracked prompt that did not run, and delivers it again.
+                if (deliveryId) this.endIntake(liveSession);
+              }),
             firstTurn.isCurrent,
             () =>
               firstTurn.isCurrent() &&
@@ -3031,6 +3037,17 @@ export class SessionLifecycle {
     return this.drive(appSessionId, input, delivery).catch((error: unknown) => {
       this.reportTurnError(appSessionId, error);
     });
+  }
+
+  /** Once no first prompt is on its way, the chat takes deliveries as any idle one does. */
+  private endIntake(liveSession: LiveSession): void {
+    const { appSessionId, phase } = liveSession.summary;
+    if (phase === 'intake' && this.dependencies.registry.getLive(appSessionId) === liveSession)
+      this.dependencies.registry.updateSummary(
+        appSessionId,
+        { phase: 'paused' },
+        { touchActivity: false },
+      );
   }
 
   private reportTurnError(appSessionId: string, error: unknown): void {

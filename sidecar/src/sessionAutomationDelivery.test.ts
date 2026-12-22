@@ -572,7 +572,7 @@ test('a Stop that finishes during prompt persistence cancels a deliveryId turn i
       refresh: () => Promise.resolve(),
     },
     timeline: {
-      hasTranscript: () => true,
+      canRecordDelivery: () => true,
       recordPrompt: () => new Promise<void>((resolve) => (finishWrite = resolve)),
       announcePrompt: () => new Promise<void>((resolve) => (finishWrite = resolve)),
       settleStreaming: () => Promise.resolve(),
@@ -665,7 +665,7 @@ test('a Stop that wins while prompt append is pending and rejects returns cancel
       refresh: () => Promise.resolve(),
     },
     timeline: {
-      hasTranscript: () => true,
+      canRecordDelivery: () => true,
       recordPrompt: () => new Promise<void>((_resolve, reject) => (rejectWrite = reject)),
       announcePrompt: () => new Promise<void>((_resolve, reject) => (rejectWrite = reject)),
       settleStreaming: () => Promise.resolve(),

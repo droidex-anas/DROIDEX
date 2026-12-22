@@ -109,7 +109,8 @@ async function fixture(t: TestContext) {
         },
       ]),
     whenSessionsKnown: () => Promise.resolve(),
-    loginStatus: () => Promise.resolve(undefined),
+    loginStatus: async ({ provider }) =>
+      (await host.catalog()).find((status) => status.provider === provider),
     updateSettings: () => Promise.resolve(true),
     homeFolder: () => Promise.resolve(dir),
     canRunHome: () => Promise.resolve(true),

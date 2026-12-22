@@ -62,7 +62,7 @@ import {
   type FactorySession,
   type SessionInitResult,
 } from './DroidRuntime.js';
-import { detectEnvironment, hasCliLogin } from './Environment.js';
+import { detectEnvironment } from './Environment.js';
 import { droidHome } from './droidProfiles.js';
 import { hasDroidLogin } from './providers/droid/droidLogin.js';
 import { buildInstallCommand, buildUpdateCommand, runStreaming } from './CliInstaller.js';
@@ -2172,6 +2172,11 @@ export class SessionManager {
     );
   }
 
+  /** Resolves once this harness's sign-in was checked, without waiting for startup discovery. */
+  whenHarnessChecked(provider: ProviderKind): Promise<void> {
+    return this.providerProbes.whenChecked(provider);
+  }
+
   async chatProviderCatalog(): Promise<ProviderStatus[]> {
     const catalog = await this.providerCatalog(
       modelDefaultForMode('auto', await this.getFactoryDefaults()),
@@ -2181,7 +2186,7 @@ export class SessionManager {
       item.provider === 'droid' &&
       item.readiness === 'ready' &&
       !status.apiKeyConfigured &&
-      !hasCliLogin()
+      !hasDroidLogin(droidHome())
         ? { ...item, readiness: 'unauthenticated' }
         : item,
     );

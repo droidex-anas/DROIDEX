@@ -32,6 +32,40 @@ test('a provider that answers is announced while its sibling is still probing', 
   assert.deepEqual(announced, ['claude', 'codex']);
 });
 
+test('a check asks at once, waits only for its own provider, and one that failed is asked again', async () => {
+  const asked: ProviderKind[] = [];
+  const probes = new ProviderProbes(
+    new Map<ProviderKind, ProviderProbe>([
+      [
+        'claude',
+        () => {
+          asked.push('claude');
+          return asked.length === 1
+            ? Promise.reject(new Error('spawn failed'))
+            : Promise.resolve({ provider: 'claude', readiness: 'ready', models: [] });
+        },
+      ],
+      ['codex', () => Promise.resolve({ provider: 'codex', readiness: 'ready', models: [] })],
+    ]),
+  );
+  await probes.whenChecked('claude');
+  assert.equal(probes.status('claude'), undefined);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  await probes.whenChecked('claude');
+  assert.equal(probes.status('claude')?.readiness, 'ready');
+  assert.deepEqual(asked, ['claude', 'claude']);
+
+  // OpenCode never answers, and holds nobody else up.
+  const slow = new ProviderProbes(
+    new Map<ProviderKind, ProviderProbe>([
+      ['opencode', () => new Promise(() => undefined)],
+      ['codex', () => Promise.resolve({ provider: 'codex', readiness: 'ready', models: [] })],
+    ]),
+  );
+  await slow.whenChecked('codex');
+  assert.equal(slow.status('codex')?.readiness, 'ready');
+});
+
 test('a refresh during a round is answered by one fresh round after it', async () => {
   const answers: ((status: ProviderStatus) => void)[] = [];
   const probes = new ProviderProbes(
