@@ -225,6 +225,18 @@ debugging port. The page tree, secret masking, saved sign-ins, address checks,
 developer tools consent and the agent's cursor all live on that path, so a
 driver attached to the page from outside would skip them.
 
+### Loading the agent tools on demand
+
+A chat carries no definitions for the browser or computer use until the agent
+wants them. Claude Code, Droid, Codex and Devin each look tools up themselves.
+OpenCode cannot, unless it is given its script tool, whose approvals do not say
+which tool a script calls. So there each server lists one small `load_tools`
+(`sidecar/src/onDemandMcpServer.ts`); calling it swaps in the real tools, under
+their own names, for the next step.
+
+Nothing runs before its first use. A computer use call is one short process,
+its session ends after five idle minutes, and an unused page is unloaded.
+
 ### Computer use
 
 Every harness gets the same tool, `computer_use` in the `droidex-computer`
