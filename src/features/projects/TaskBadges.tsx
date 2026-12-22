@@ -66,7 +66,7 @@ export function PullRequestChip({
         onClick={() => {
           void openExternal(url);
         }}
-        className="shrink-0"
+        className="shrink-0 tabular-nums"
       >
         {kind && kind !== 'open' ? `${shown} · ${prKindLabel(kind)}` : shown}
       </Chip>
@@ -86,7 +86,7 @@ export function useWorkerPullRequest(worker: ProjectWorkerView | undefined) {
   return worker ? shownPullRequest(worker.pullRequestUrl, metadata, watch)?.pr : undefined;
 }
 
-/** The pull request a task's row shows: the latest still open, else the latest of any. */
+/** A task's pull requests, and the one its row shows while it is under way: the latest still open, else the latest of any. */
 export function useTaskPullRequest(reporters: readonly ProjectWorkerView[]) {
   const metadata: Partial<ChatMetadataMap> = useStoreSelector((state) => state.chatMetadata);
   const watches = useStoreSelector((state) => state.prAutoFixWatches);
@@ -96,14 +96,23 @@ export function useTaskPullRequest(reporters: readonly ProjectWorkerView[]) {
   );
   // One whose state has not been read yet counts as open.
   const open = pullRequests.findLast(({ state = 'OPEN' }) => state.toUpperCase() === 'OPEN');
-  return { pullRequest: open ?? pullRequests.at(-1), pullRequestOpen: open !== undefined };
+  return {
+    pullRequests: [...new Map(pullRequests.map((read) => [read.url, read])).values()],
+    pullRequest: open ?? pullRequests.at(-1),
+    pullRequestOpen: open !== undefined,
+  };
 }
 
 /** How many files a worker's checkout changed, when it last reported; opens the worker. */
 export function FilesChip({ count, onOpen }: { count: number; onOpen: () => void }) {
   const files = `${String(count)} ${count === 1 ? 'file' : 'files'}`;
   return (
-    <Chip icon={FileDiff} aria-label={`${files} changed`} onClick={onOpen} className="shrink-0">
+    <Chip
+      icon={FileDiff}
+      aria-label={`${files} changed`}
+      onClick={onOpen}
+      className="shrink-0 tabular-nums"
+    >
       {files}
     </Chip>
   );

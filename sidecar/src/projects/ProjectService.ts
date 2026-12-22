@@ -2414,48 +2414,52 @@ function view(record: ProjectRecord, folder: string): ProjectView {
     goal: record.goal,
     cwd: record.cwd,
     folder,
+    ...(record.integrationBranch && { integrationBranch: record.integrationBranch }),
     lead: record.lead,
     ...(record.earlierLeads && { earlierLeads: record.earlierLeads }),
-    tasks: record.tasks.map(({ id, title: planTitle, state, workers, resolvedSummary }) => {
-      // Only a record older than titles whose PLAN.md is gone has none.
-      const title = planTitle ?? id;
-      return {
-        id,
-        title,
-        state,
-        ...(resolvedSummary && { resolvedSummary }),
-        workers: workers.map(
-          ({
-            id,
-            title: workerTitle,
-            label,
-            harness,
-            state,
-            modelId,
-            appSessionId,
-            pullRequestUrl,
-            lastReport,
-            reportedAt,
-            changedFiles,
-            worktree,
-            baseCommit,
-          }) => ({
-            id,
-            title: workerTitle ?? title,
-            label,
-            harness,
-            state,
-            ...(modelId && { modelId }),
-            ...(appSessionId && { appSessionId }),
-            ...(pullRequestUrl && { pullRequestUrl }),
-            ...(lastReport && { lastReport }),
-            ...(reportedAt !== undefined && { reportedAt }),
-            ...(changedFiles !== undefined && { changedFiles }),
-            ...(worktree && baseCommit && { baseCommit }),
-          }),
-        ),
-      };
-    }),
+    tasks: record.tasks.map(
+      ({ id, title: planTitle, state, workers, resolvedSummary, resolvedAt }) => {
+        // Only a record older than titles whose PLAN.md is gone has none.
+        const title = planTitle ?? id;
+        return {
+          id,
+          title,
+          state,
+          ...(resolvedSummary && { resolvedSummary }),
+          ...(resolvedAt && { resolvedAt }),
+          workers: workers.map(
+            ({
+              id,
+              title: workerTitle,
+              label,
+              harness,
+              state,
+              modelId,
+              appSessionId,
+              pullRequestUrl,
+              lastReport,
+              reportedAt,
+              changedFiles,
+              worktree,
+              baseCommit,
+            }) => ({
+              id,
+              title: workerTitle ?? title,
+              label,
+              harness,
+              state,
+              ...(modelId && { modelId }),
+              ...(appSessionId && { appSessionId }),
+              ...(pullRequestUrl && { pullRequestUrl }),
+              ...(lastReport && { lastReport }),
+              ...(reportedAt !== undefined && { reportedAt }),
+              ...(changedFiles !== undefined && { changedFiles }),
+              ...(worktree && baseCommit && { baseCommit }),
+            }),
+          ),
+        };
+      },
+    ),
     // A gate exposes the worker's request it holds, or only the command from its step.
     waiting: record.waiting.map((item) => ({
       id: item.id,

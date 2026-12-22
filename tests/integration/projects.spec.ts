@@ -20,7 +20,6 @@ test('words typed while a message is on its way to the lead stay in the composer
 test("a finished worker's handoff opens in the panel, and Back leads home", async ({ page }) => {
   await openProject(page);
   const panel = page.getByTestId('project-panel');
-  await panel.getByRole('button', { name: /^Done 1/ }).click();
   await panel.getByRole('button', { name: /^Open Parser step 1, / }).click();
   await expect(panel.getByRole('heading', { name: 'Parser step 1' })).toBeVisible();
   const detail = panel.getByTestId('project-worker-detail');
@@ -35,10 +34,33 @@ test("a finished worker's handoff opens in the panel, and Back leads home", asyn
   await expect(detail).toBeVisible();
   await panel.getByRole('button', { name: 'Back' }).click();
   await expect(panel.getByRole('heading', { name: 'Tasks' })).toBeFocused();
-  await expect(panel.getByRole('button', { name: /^Done 1/ })).toHaveAttribute(
-    'aria-expanded',
-    'true',
-  );
+});
+
+test('Done shows its five latest tasks until all are asked for, also after opening one', async ({
+  page,
+}) => {
+  const [finished] = PROJECT.tasks;
+  const tasks = Array.from({ length: 7 }, (_, index) => ({
+    ...finished,
+    id: `T${String(index + 1)}`,
+    title: `Step ${String(index + 1)}`,
+    resolvedAt: index + 1,
+    workers: finished.workers.map((worker) => ({
+      ...worker,
+      id: `W${String(index + 1)}`,
+      appSessionId: `done-${String(index + 1)}`,
+    })),
+  }));
+  await openProject(page, { project: { ...PROJECT, tasks } });
+  const panel = page.getByTestId('project-panel');
+  const rows = panel.getByRole('region', { name: 'Done' }).getByTestId('project-task');
+  await expect(rows).toHaveText(['Step 7', 'Step 6', 'Step 5', 'Step 4', 'Step 3']);
+  await panel.getByRole('button', { name: 'Show all 7' }).click();
+  await rows.last().getByRole('button').click();
+  await panel.getByRole('button', { name: 'Back' }).click();
+  await expect(rows).toHaveCount(7);
+  await panel.getByRole('button', { name: 'Show fewer' }).click();
+  await expect(rows).toHaveCount(5);
 });
 
 test('a task with several workers lists each under it and opens the one picked', async ({
@@ -49,15 +71,10 @@ test('a task with several workers lists each under it and opens the one picked',
   await expect(page.getByTestId('sidebar-project-waiting')).toHaveCount(0);
   const panel = page.getByTestId('project-panel');
   await expect(panel.getByRole('tab')).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: /^Done 1/ })).toBeVisible();
   const task = panel.getByTestId('project-task').filter({ hasText: 'Parser step 2' });
-  // The pull request shows on its task's row and once more on the outputs shelf.
+  // The pull request shows once, on its task's row.
+  await expect(panel.getByRole('button', { name: 'Open pull request #7' })).toHaveCount(1);
   await expect(task.getByRole('button', { name: 'Open pull request #7' })).toHaveCount(1);
-  await expect(
-    panel
-      .getByRole('region', { name: 'Outputs' })
-      .getByRole('button', { name: 'Open pull request #7' }),
-  ).toHaveCount(1);
 
   await expect(task.getByTestId('project-worker')).toHaveCount(2);
   await expect(

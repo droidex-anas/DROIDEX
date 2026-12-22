@@ -25,6 +25,7 @@ export const projectTaskViewSchema = z.object({
   title: nonEmptyStr,
   workers: z.array(projectWorkerViewSchema),
   resolvedSummary: nonEmptyStr.optional(),
+  resolvedAt: finiteNum.optional(),
   state: z.enum(PROJECT_TASK_STATES),
 });
 
@@ -76,6 +77,7 @@ export const projectViewSchema = z
     goal: z.string(),
     cwd: nonEmptyStr,
     folder: nonEmptyStr,
+    integrationBranch: nonEmptyStr.optional(),
     lead: projectLeadSchema,
     earlierLeads: z.array(startedLeadSchema).optional(),
     tasks: z.array(projectTaskViewSchema),

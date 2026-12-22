@@ -224,6 +224,16 @@ chat could not reopen, or whose turn had ended without a report. A worker that
 waits on the user or on its limit reset is left to that. The Tasks panel says
 "Working" only while a worker's turn runs, and "Idle" otherwise.
 
+## In the Tasks panel
+
+The panel opens with the goal and the integration branch, then lists the tasks
+under Needs you, In progress, Up next and Done. A task that is under way shows
+its workers and what they do now; its pull request, or else its count of
+changed files, ends the row. Done shows the five tasks that finished last until
+you ask for all of them. Outputs lists what the Project saved to the Library;
+pull requests stay on their tasks. Hover a task for what finishes it and how it
+was verified.
+
 ## In the sidebar
 
 The sidebar lists every Project under a Projects heading that folds like the

@@ -138,7 +138,7 @@ test('a Project in a Git repository runs on its own integration branch; another 
     [first, 'integration/release-2.4'],
     [second, 'integration/release-2.4-2'],
   ] as const) {
-    assert.equal(service.find(project.id)?.integrationBranch, branch);
+    assert.equal(project.integrationBranch, branch);
     assert.notEqual(project.cwd, repo);
     assert.equal(await git(project.cwd, ['branch', '--show-current']), branch);
     assert.equal(
@@ -152,7 +152,7 @@ test('a Project in a Git repository runs on its own integration branch; another 
 
   const outside = await create(plain);
   assert.equal(outside.cwd, plain);
-  assert.equal(service.find(outside.id)?.integrationBranch, undefined);
+  assert.equal(outside.integrationBranch, undefined);
 });
 
 test('the window reads the plan, messages the lead and answers what waits on the user', async (t) => {
