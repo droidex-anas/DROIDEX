@@ -21,7 +21,6 @@ import { createWaiter, fakeHost } from './watchesTestSupport.js';
 /** Bot on a host whose Home turns run until the test ends them. */
 async function talking(t: TestContext) {
   const directory = await mkdtemp(join(tmpdir(), 'droidex-bot-talk-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
   const { progressed, waitFor } = createWaiter();
   const events: BotEvent[] = [];
   const open = () =>
@@ -35,8 +34,12 @@ async function talking(t: TestContext) {
     deliverSettle: () => new Promise<void>((end) => ends.push(end)),
   });
   const runtime = new BotRuntime(service, host);
-  t.after(() => {
+  t.after(async () => {
     runtime.stop();
+    for (const end of ends.splice(0)) end();
+    await runtime.settled();
+    await service.idle();
+    await rm(directory, { recursive: true, force: true });
   });
   const { home } = await runtime.open();
   const segment = home.activeAppSessionId;
