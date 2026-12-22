@@ -279,9 +279,9 @@ export async function submitComposerPrompt({
     !isHarnessCommandPrompt(promptText, harnessCommands)
       ? parseSlashSkillInvocation(promptText, invocableSkills)
       : undefined;
-  const displayText = formatLibraryArtifactsForPrompt(
-    stagedArtifacts,
-    promptTextWithTools(slashSkill?.prompt ?? promptText, activeSkills),
+  const displayText = promptTextWithTools(
+    formatLibraryArtifactsForPrompt(stagedArtifacts, slashSkill?.prompt ?? promptText),
+    activeSkills,
   );
   const responseFormat = responseFormatForPrompt(displayText, hasAppContext, harnessCommands);
   const skillNames = slashSkill ? [slashSkill.skillName] : harnessRows.map((skill) => skill.name);

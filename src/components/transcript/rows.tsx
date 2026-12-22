@@ -666,6 +666,7 @@ export function renderToolEvents(
               <CommandCard
                 command={command}
                 output={result?.text ?? e.text}
+                images={rowImages}
                 error={isError}
                 interrupted={interrupted}
                 running={running}
@@ -676,6 +677,7 @@ export function renderToolEvents(
               key={e.id}
               command={command}
               output={result?.text ?? e.text}
+              images={rowImages}
               error={isError}
               interrupted={interrupted}
               running={running}
