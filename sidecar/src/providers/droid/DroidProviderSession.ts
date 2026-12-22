@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   factoryReasoningEffort,
   mapAutonomy,
@@ -210,9 +212,11 @@ export class DroidProviderSession implements ProviderSession {
       // any, has been read. The chat follows the switch from there, or as the
       // turn ends however it ends.
       this.limitDetail = undefined;
+      const turnId = randomUUID();
       try {
         for await (const event of this.runtime.streamTurn(this.droid, prompt, {
           includePartialMessages: true,
+          turnId,
         })) {
           if (this.pendingSwitch && event.type !== 'settings_updated')
             yield this.reportSwitch(this.pendingSwitch);
@@ -220,6 +224,8 @@ export class DroidProviderSession implements ProviderSession {
           // with a result.
           if (event.type === 'error' && droidErrorDetails(event.message).errorKind)
             this.limitDetail ??= event.message;
+          // Droid adds the prompt to its conversation, under the turn's id, only once it takes it up.
+          if (event.type === 'user' && event.message.id === turnId) yield { promptTaken: true };
           const normalizeStartedAt = performance.now();
           const normalized = normalizeStreamEvent(
             this.appSessionId,
