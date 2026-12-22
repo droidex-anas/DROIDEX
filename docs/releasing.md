@@ -178,8 +178,9 @@ Every command must pass. The preflight verifies both repository identities and
 visibility, app versions, architecture-specific Sparkle feeds, EdDSA signatures,
 checksums, packaged native modules, and SQLite runtime.
 
-If GitHub has no Mac free, the packaging job ends as cancelled after about 15
-minutes. Use **Re-run failed jobs**: finished checks and packages are kept.
+A failed CI check blocks publishing. If GitHub has no Mac free, the packaging job
+ends as cancelled after about 15 minutes. Use **Re-run failed jobs** to recover:
+finished checks and packages are kept.
 
 It uploads these seven files to `droidex-anas/droidex-releases`, plus one
 Sparkle delta per architecture for each of the last three releases:
