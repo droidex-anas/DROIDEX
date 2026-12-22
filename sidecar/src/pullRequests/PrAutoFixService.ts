@@ -9,9 +9,10 @@ import type { SessionCaller } from '../sidebar/sessionCaller.js';
 import type { PrAutoFixStore, StoredWatch } from './prAutoFixStore.js';
 import {
   attachFailureLogs,
+  enrichPr,
   ghRunner,
   pollError,
-  readPrSnapshot,
+  viewPr,
   type GhRunner,
   type PrSnapshot,
 } from './prSnapshot.js';
@@ -378,12 +379,9 @@ export class PrAutoFixService {
         });
         return;
       }
-      const pr = await readPrSnapshot(
-        this.run,
-        w.repoCwd,
-        w.prUrl ?? w.prNumber?.toString(),
-        signal,
-      );
+      const target = w.prUrl ?? w.prNumber?.toString();
+      const json = await viewPr(this.run, target, w.repoCwd, signal);
+      const pr = await enrichPr(this.run, w.repoCwd, json, signal);
       if (!this.current(record, signal)) return;
       // An unqualified re-enable follows the current branch, which may now have a different PR.
       if (record.previousPrUrl && record.previousPrUrl !== pr.url) {
