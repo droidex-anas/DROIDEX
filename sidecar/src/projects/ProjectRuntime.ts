@@ -295,10 +295,15 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     if (this.projects.find(projectId)?.lead.appSessionId !== chat)
       throw new Error("This Project's lead changed meanwhile. Pick the model again.");
     const reasoningEffort = switchedEffort(model, session.reasoningEffort);
-    const settings = { modelId, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) };
+    // The exact version, so a later release never moves the lead.
+    const exactId = model?.id ?? modelId;
+    const settings = {
+      modelId: exactId,
+      ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+    };
     if (!(await this.manager.setChatModel(chat, settings)))
       throw new Error("The lead's chat restarted or closed before its model changed. Try again.");
-    const view = await this.projects.setLeadModel(projectId, chat, modelId);
+    const view = await this.projects.setLeadModel(projectId, chat, exactId);
     // A wake refused while the model changed waits for this.
     this.queue.kick(projectId);
     return view;
