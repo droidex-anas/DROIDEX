@@ -304,7 +304,7 @@ export class ComputerUse {
     } catch (error) {
       if (isRefusal(error))
         throw new Error(
-          `macOS refused: ${error.message}. Ask the user to allow it in DROIDEX Settings > Computer use.`,
+          `macOS refused: ${error.message}. Ask the user to allow it in DROIDEX Settings > Computer use. Screen Recording also needs DROIDEX restarted.`,
           { cause: error },
         );
       throw error;
@@ -358,7 +358,9 @@ export class ComputerUse {
       : running.find((target) => isNamed(target, asked)));
     if (!app)
       throw new Error(
-        `${asked} is not open. Use launch with its name to open it, or apps to list open apps.`,
+        installed
+          ? `No app named ${asked} is on this Mac. Use its name in Applications, or apps to list open apps, whose names can differ from their bundle IDs.`
+          : `${asked} is not open. Use launch with its name to open it, or apps to list open apps.`,
       );
     if (isOffLimits(app.bundleId, running))
       throw new Error(`Agents can never use ${app.name}. Ask the user to do this step.`);
@@ -449,8 +451,11 @@ export class ComputerUse {
     const isSameApp = last?.app.bundleId === app.bundleId;
     const lastRef = isSameApp && !request.window ? last.ref : undefined;
     this.lastSteps.set(chat, { app, ref: step.ref ?? lastRef });
-    const act = async (args: string[], input?: string) =>
-      acted(await this.desktop.run(chat, args, input));
+    const act = async (args: string[], input?: string) => {
+      const windowId = this.snapshots.get(chat)?.get(app.bundleId)?.windowId;
+      const target = step.ref && windowId ? { ref: step.ref, windowId } : undefined;
+      return acted(await this.desktop.run(chat, args, { input, target }));
+    };
     switch (action) {
       case 'read': {
         const read = async (part: string[]) => {

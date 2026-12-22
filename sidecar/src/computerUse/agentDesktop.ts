@@ -1,11 +1,12 @@
 import { execFile, type ExecFileException } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFile, rm } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { AGENT_CURSORS, type AgentCursorLook } from '@droidex/protocol';
 import { z } from 'zod';
 import { childEnv } from '../childEnv.js';
+import { showsAppOf, type ScreenPoint } from './windowsOnScreen.js';
 
 const execFileAsync = promisify(execFile);
 const IDLE_MS = 5 * 60_000;
@@ -22,10 +23,7 @@ const responseSchema = z.union([
     error: z.object({ code: z.string(), message: z.string() }),
   }),
 ]);
-const screenshotSchema = z.object({
-  width: z.number().positive(),
-  height: z.number().positive(),
-});
+const permissionsSchema = z.object({ screen_recording: z.object({ state: z.string() }) });
 const sessionSchema = z.object({ session_id: z.string() });
 const rectSchema = z.object({
   x: z.number(),
@@ -74,6 +72,19 @@ export interface RunningApp {
 
 export type AppWindow = z.infer<typeof windowsSchema>[number];
 
+/** An element an action is for, and the window it was read in. */
+interface ElementInWindow {
+  ref: string;
+  windowId: string;
+}
+
+interface Call {
+  /** Text goes in here, never as an argument other programs can list. */
+  input?: string | undefined;
+  /** What the chat's cursor moves to. */
+  target?: ElementInWindow | undefined;
+}
+
 interface Screenshot {
   data: string;
   width: number;
@@ -84,8 +95,8 @@ interface Session {
   id: Promise<string>;
   /** Its place among the chats at work, which picks its cursor's look. */
   place: number;
-  /** How its cursor was last set up. */
-  cursor?: string;
+  /** How its cursor was last set up, unset while it is off the screen. */
+  cursor?: string | undefined;
   idle?: NodeJS.Timeout;
 }
 
@@ -105,13 +116,13 @@ export class AgentDesktop {
     private readonly cursor: (chat: string) => { name: string; look: AgentCursorLook },
   ) {}
 
-  /** Runs one command for a chat. Text goes in through `input`, never as an argument other programs can list. */
-  async run(chat: string, args: string[], input?: string): Promise<unknown> {
+  /** Runs one command for a chat. */
+  async run(chat: string, args: string[], { input, target }: Call = {}): Promise<unknown> {
     const session = this.session(chat);
     clearTimeout(session.idle);
     try {
       const id = await session.id;
-      await this.setUpCursor(chat, session);
+      if (target) await this.setUpCursor(chat, session, target);
       return await this.exec(args, { session: id, input });
     } finally {
       // Calls can overlap: only the last one to finish starts the wait.
@@ -134,12 +145,17 @@ export class AgentDesktop {
     return windowsSchema.parse(await this.exec(['list-windows', '--app', bundleId]));
   }
 
-  /** A JPEG of a window, in base64. Needs no session, so it shows no cursor. */
+  /**
+   * A JPEG of a window, in base64. macOS takes it, since the program's own
+   * pictures carry the window's shadow, which leaves a frame around it.
+   */
   async screenshot(windowId: string): Promise<Screenshot> {
     const file = join(this.home, `${randomUUID()}.png`);
     try {
-      const shot = await this.exec(['screenshot', '--window-id', windowId, file]);
-      const { width, height } = screenshotSchema.parse(shot);
+      await mkdir(this.home, { recursive: true });
+      await this.capture(windowId, file);
+      const png = await readFile(file);
+      const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
       await execFileAsync('/usr/bin/sips', [
         ...['-s', 'format', 'jpeg', '-s', 'formatOptions', '80'],
         ...['-Z', String(Math.min(SCREENSHOT_EDGE_PX, Math.max(width, height)))],
@@ -151,6 +167,18 @@ export class AgentDesktop {
     }
   }
 
+  private async capture(windowId: string, file: string): Promise<void> {
+    try {
+      const number = windowId.replace('w-', '');
+      await execFileAsync('/usr/sbin/screencapture', ['-x', '-o', '-l', number, file]);
+    } catch (error) {
+      // It fails the same way for a closed window and without the permission.
+      const allowed = permissionsSchema.parse(await this.exec(['permissions']));
+      if (allowed.screen_recording.state === 'granted') throw error;
+      throw new AgentDesktopError('PERM_DENIED', 'Screen Recording permission not granted');
+    }
+  }
+
   /** The middle of an element now, as a share of its window's width and height. */
   async pointInWindow(
     chat: string,
@@ -159,12 +187,17 @@ export class AgentDesktop {
   ): Promise<{ x: number; y: number } | null> {
     const session = await this.sessions.get(chat)?.id;
     if (!session || !frame) return null;
+    const middle = await this.middleOf(ref, session);
+    const x = (middle.x - frame.x) / frame.width;
+    const y = (middle.y - frame.y) / frame.height;
+    return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
+  }
+
+  private async middleOf(ref: string, session: string): Promise<ScreenPoint> {
     const { value } = boundsSchema.parse(
       await this.exec(['get', ref, '--property', 'bounds'], { session }),
     );
-    const x = (value.x + value.width / 2 - frame.x) / frame.width;
-    const y = (value.y + value.height / 2 - frame.y) / frame.height;
-    return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
+    return { x: value.x + value.width / 2, y: value.y + value.height / 2 };
   }
 
   /** Ends a chat's session, which removes its snapshots and its cursor. */
@@ -200,12 +233,20 @@ export class AgentDesktop {
     return session;
   }
 
-  private async setUpCursor(chat: string, session: Session): Promise<void> {
+  // The cursor floats above every window, so over a covered app it would point
+  // at whatever covers it. The chat's card shows it there instead.
+  private async setUpCursor(
+    chat: string,
+    session: Session,
+    { ref, windowId }: ElementInWindow,
+  ): Promise<void> {
+    const id = await session.id;
+    const isInView = await showsAppOf(windowId, this.middleOf(ref, id)).catch(() => false);
     const { name, look: first } = this.cursor(chat);
     // The first chat has the look the user chose, the ones beside it the next.
     const turn = AGENT_CURSORS.indexOf(first) + session.place;
     const look = AGENT_CURSORS[turn % AGENT_CURSORS.length];
-    const cursor = `${look} ${name}`;
+    const cursor = isInView ? `${look} ${name}` : undefined;
     if (session.cursor === cursor) return;
     // As a picture, a cursor appears without the program's own greeting.
     const style = [
@@ -214,9 +255,8 @@ export class AgentDesktop {
     ];
     const label = [`--label=${name.slice(0, CURSOR_NAME_CHARS)}`, '--max-words', '12'];
     try {
-      await this.exec(['cursor-overlay', 'enable', ...label, ...style], {
-        session: await session.id,
-      });
+      const change = cursor ? ['enable', ...label, ...style] : ['disable'];
+      await this.exec(['cursor-overlay', ...change], { session: id });
       session.cursor = cursor;
     } catch (error) {
       console.error('Could not set up an agent cursor:', error);
