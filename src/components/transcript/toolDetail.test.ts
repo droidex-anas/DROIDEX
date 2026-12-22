@@ -212,17 +212,6 @@ test('tool prose never loads remote images or renders app and svg fences', () =>
   assert.match(html, /&lt;svg/);
 });
 
-test('a running Auto-fix PR change shows what it asked for, not "off"', () => {
-  const html = render(
-    call('mcp__droidex-sessions__pr_watch_set', {
-      enabled: true,
-      pr: 'https://github.com/o/r/pull/9',
-    }),
-  );
-  assert.match(html, /Turning on/);
-  assert.doesNotMatch(html, /is off/);
-});
-
 test('a long list keeps its other items one click away', () => {
   const chats = Array.from({ length: 30 }, (_, index) => ({
     id: `s${String(index)}`,
@@ -251,18 +240,19 @@ test('a message to a worker says whether it arrived now or waits for its next tu
   assert.doesNotMatch(unknown, /Delivered now/);
 });
 
-test('an interrupted or unrecognised Auto-fix PR answer never claims the watch is off', () => {
-  const event = call('mcp__droidex-sessions__pr_watch_set', { enabled: true, pr: 9 });
-  const interrupted = renderToStaticMarkup(
-    createElement(ToolDetail, { event, output: '', error: false, interrupted: true }),
-  );
-  assert.match(interrupted, /Interrupted while turning on/);
-  assert.doesNotMatch(interrupted, /is off/);
-  const text = render(event, 'Request was cancelled');
-  assert.match(text, /Request was cancelled/);
-  assert.doesNotMatch(text, /is off/);
-  // The tool's own answer with no watch is the one way to say it is off.
-  assert.match(render(event, '{"watch":null,"wakesRemaining":0}'), /is off/);
+test('a PR watch says what it does, and only its own answer can say nothing is watched', () => {
+  const event = call('mcp__droidex-sessions__pr_watch_set', { mode: 'fix', pr: 9 });
+  const nothing = /watches no pull requests/;
+  assert.match(render(event), /Checking[^]*Auto-fix is on[^]*PR #9/);
+  assert.doesNotMatch(render(event, 'Request was cancelled'), nothing);
+  assert.match(render(event, 'Request was cancelled'), /Request was cancelled/);
+  assert.match(render(event, '{"watches":[]}'), nothing);
+  const watches = [
+    { prUrl: 'https://github.com/o/r/pull/9', prNumber: 9, mode: 'fix', status: 'settling' },
+    { prUrl: 'https://github.com/o/r/pull/8', prNumber: 8, mode: 'notify' },
+  ];
+  const html = render(event, JSON.stringify({ watches }));
+  assert.match(html, /Waiting for checks and reviewers to finish[^]*PR #9[^]*Watching[^]*PR #8/);
 });
 
 test('a result with no call shows every field, empty ones as None, a batch at a time', () => {

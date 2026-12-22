@@ -604,21 +604,25 @@ export function pullNumber(value: unknown): string | undefined {
   return typeof value === 'string' ? /\/pull\/(\d+)/.exec(value)?.[1] : undefined;
 }
 
+const PR_WATCH_VERBS = new Map<unknown, Verbs>([
+  ['fix', ['Turned on Auto-fix for', 'Turning on Auto-fix for', 'turn on Auto-fix for']],
+  ['once', ['Awaiting checks on', 'Awaiting checks on', 'await checks on']],
+  ['notify', ['Watching', 'Watching', 'watch']],
+  ['off', ['Stopped watching', 'Stopping its watch on', 'stop watching']],
+]);
+
 export function prWatchLabel(
   tool: string,
   args: Record<string, unknown>,
   result: Record<string, unknown>,
   failed: boolean | undefined,
 ): ToolCallLabel {
-  const watch = recordOf(result.watch);
-  const pr = pullNumber(watch.prNumber) ?? pullNumber(watch.prUrl) ?? pullNumber(args.pr);
-  if (tool === 'pr_watch_status')
-    return phrase(failed, CHECKED, 'Auto-fix', pr ? `on PR #${pr}` : '');
-  const verbs: Verbs =
-    args.enabled === false
-      ? ['Turned off', 'Turning off', 'turn off']
-      : ['Turned on', 'Turning on', 'turn on'];
-  return phrase(failed, verbs, 'Auto-fix', pr ? `for PR #${pr}` : '');
+  const watches = Array.isArray(result.watches) ? result.watches.map(recordOf) : [];
+  const pr =
+    pullNumber(args.pr) ?? (watches.length === 1 ? pullNumber(watches[0].prNumber) : undefined);
+  const object = pr ? `PR #${pr}` : 'its pull requests';
+  if (tool === 'pr_watch_status') return phrase(failed, CHECKED, '', object);
+  return phrase(failed, PR_WATCH_VERBS.get(args.mode) ?? CHECKED, '', object);
 }
 
 export function cutTitle(value: unknown): string {
@@ -841,7 +845,7 @@ const ROUTINE_PHRASES: Record<string, (count: number) => string> = {
   check_limits: (n) => `Checked usage limits${times(n)}`,
   route: (n) => `Ranked harnesses for ${counted(n, 'task', 'tasks')}`,
   pr_status: (n) => `Checked ${counted(n, 'pull request', 'pull requests')}`,
-  pr_watch_status: (n) => `Checked Auto-fix PR${times(n)}`,
+  pr_watch_status: (n) => `Checked its pull requests${times(n)}`,
   library_search: (n) => `Searched the Library${times(n)}`,
   artifact_read: (n) => `Read ${counted(n, 'Library entry', 'Library entries')}`,
   session_list: (n) => `Listed chats${times(n)}`,
@@ -1137,7 +1141,7 @@ export function isWebFetchTool(name?: string): boolean {
   return hasVerb && hasUrl;
 }
 
-function toolArgRecord(args: unknown): Record<string, unknown> {
+export function toolArgRecord(args: unknown): Record<string, unknown> {
   return isRecord(args) ? args : {};
 }
 
