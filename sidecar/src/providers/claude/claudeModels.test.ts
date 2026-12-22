@@ -4,7 +4,12 @@ import test from 'node:test';
 import type { ModelInfo } from '@anthropic-ai/claude-agent-sdk';
 
 import { claudeContextModel } from './claudeContextWindow.js';
-import { claudeDefaultModel, claudeLaunchModel, claudeModelRows } from './claudeModels.js';
+import {
+  anthropicModels,
+  claudeDefaultModel,
+  claudeLaunchModel,
+  claudeModelRows,
+} from './claudeModels.js';
 
 // Shaped like the rows the installed CLI publishes: no row carries the `[1m]`
 // suffix in its `value`, and the recommendation names an extended variant.
@@ -118,4 +123,26 @@ test('a chat on the default model that pins no window launches what the CLI defa
   );
   assert.equal(claudeLaunchModel('claude-opus-5', 200000, catalog, defaultModel), 'claude-opus-5');
   assert.equal(claudeLaunchModel('haiku', undefined, catalog, defaultModel), 'haiku');
+});
+
+test('the Claude picker drops the models a gateway adds under claude- ids', () => {
+  const fromGateway = (value: string, displayName: string): ModelInfo => ({
+    value,
+    resolvedModel: value,
+    displayName,
+    description: 'From gateway',
+  });
+  const mythos: ModelInfo = {
+    value: 'claude-mythos-5-2[1m]',
+    resolvedModel: 'claude-mythos-5-2',
+    displayName: 'Mythos 5.2',
+    description: '',
+  };
+  const kept = anthropicModels([
+    ...catalog,
+    mythos,
+    fromGateway('claude-gpt-6-astra[1m]', 'GPT-6-astra (Codex)'),
+    fromGateway('claude-grok-4.5[1m]', 'Grok 4.5'),
+  ]);
+  assert.deepEqual(kept, [...catalog, mythos]);
 });

@@ -20,6 +20,18 @@ const RECOMMENDED = 'default';
 // the picker would otherwise have no row for.
 const FAMILY_ALIASES = ['opus', 'sonnet', 'haiku'];
 
+// A gateway the CLI is pointed at can add its own models (GPT, Grok) to the
+// catalog under `claude-` ids. The Claude harness lists Anthropic's models only.
+// Alias rows (`opus`) and cloud ids (`us.anthropic.…`) carry no `claude-` prefix.
+const ANTHROPIC_MODEL = /^claude-(?:\d+-)*(opus|sonnet|haiku|fable|mythos)\b/;
+
+export function anthropicModels(catalog: ClaudeModelInfo[]): ClaudeModelInfo[] {
+  return catalog.filter((model) => {
+    const id = withoutExtendedContext(model.resolvedModel ?? model.value);
+    return !id.startsWith('claude-') || ANTHROPIC_MODEL.test(id);
+  });
+}
+
 // The rows a picker can show: the recommendation is resolved into a model of
 // its own by claudeDefaultModel, so it is never listed as one.
 export function claudeModelRows(

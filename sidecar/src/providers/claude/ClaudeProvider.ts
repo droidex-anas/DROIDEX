@@ -36,6 +36,7 @@ import { claudeCatalogItems } from './claudeCatalog.js';
 import { childEnv } from '../../childEnv.js';
 import { claudeContextEnv } from './claudeContextWindow.js';
 import {
+  anthropicModels,
   claudeDefaultModel,
   claudeLaunchModel,
   claudeModelRows,
@@ -149,10 +150,11 @@ export class ClaudeProvider implements Provider {
     try {
       const init = await probe.initializationResult();
       const account = accountLabel(init.account);
-      const [catalog, commands] = await Promise.all([
+      const [models, commands] = await Promise.all([
         probe.supportedModels(),
         probe.supportedCommands(),
       ]);
+      const catalog = anthropicModels(models);
       const settings = claudeSettings();
       const defaultModel = claudeDefaultModel(catalog, settings.model);
       this.models = catalog;
