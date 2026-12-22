@@ -13,6 +13,7 @@ import {
   type ProviderKind,
 } from '@droidex/protocol';
 import {
+  autonomySchema,
   botActivityRowSchema,
   botDecisionViewSchema,
   botFileRefSchema,
@@ -100,6 +101,15 @@ const commitmentSchema = botActivityRowSchema
     finish: finishReceiptSchema.optional(),
     /** The user message `sourceMessageId` names, kept because Home's own queue moves on. */
     source: z.object({ text: z.string(), at: counter }).strict().optional(),
+    /** Since when it waits, on a child's delivery or on Home alone, and whether Home was told. */
+    standstill: z
+      .object({
+        since: counter,
+        delivery: z.string().optional(),
+        told: z.literal(true).optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -135,7 +145,17 @@ const childLaunchSchema = z
     route: z.union([z.literal('auto'), botHomeSettingsSchema]),
     brief: z.string(),
     doneWhen: z.string(),
+    /** What the chat last reported it runs on. */
     settings: botHomeSettingsSchema,
+    autonomy: autonomySchema,
+    /** Moves when Bot asks for a change and when the chat's settings change without it. */
+    settingsRevision: counter,
+    /** What Bot asked for and the chat does not run on yet. */
+    pending: z
+      .object({ settings: botHomeSettingsSchema, autonomy: autonomySchema })
+      .strict()
+      .optional(),
+    /** The pool its launch was admitted on. */
     pool: z.enum(['standard', 'core']).optional(),
     manifest: z.string(),
     workspaceGrant: z.string(),
@@ -149,6 +169,9 @@ const childLaunchSchema = z
         baseCommit: z.string(),
       })
       .strict(),
+    /** The branch or pull request Home named, and what the worktree started from. */
+    from: z.string().optional(),
+    base: z.object({ name: z.string(), since: z.string().optional() }).strict(),
     title: z.string(),
     prompt: z.string(),
     /** The user stopped this child, so no other takes its role until they allow a replacement. */
@@ -231,8 +254,6 @@ const prFixSchema = z
     summary: z.string(),
     /** The failing checks in it. */
     checks: z.array(z.string()),
-    /** The writer has it, so it is never sent again. */
-    taken: z.literal(true).optional(),
   })
   .strict();
 

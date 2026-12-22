@@ -540,6 +540,7 @@ test('chat_read exposes reserved launch inputs, reworded retries do not duplicat
   const handlers = homeToolHandlers({
     service: f.service,
     children: f.launcher(),
+    host: f.host,
     requireCurrent: () => undefined,
     turn: () => turn,
   });
@@ -559,10 +560,8 @@ test('chat_read exposes reserved launch inputs, reworded retries do not duplicat
     unknown
   >;
   assert.equal(readQueued.chat, child.appSessionId);
-  assert.equal(readQueued.brief, f.input.brief);
-  assert.equal(readQueued.doneWhen, f.input.doneWhen);
-  assert.equal(readQueued.depth, f.input.depth);
-  assert.deepEqual(readQueued.route, f.input.route);
+  const { brief, depth, doneWhen, route } = f.input;
+  assert.deepEqual(readQueued.start, { brief, depth, doneWhen, route });
   assert.equal(readQueued.workspace, f.input.workspace);
   assert.equal(readQueued.delivery, 'queued');
 
@@ -584,10 +583,7 @@ test('chat_read exposes reserved launch inputs, reworded retries do not duplicat
     commitmentId: readQueued.commitmentId,
     workspace: readQueued.workspace,
     kind: readQueued.kind,
-    depth: readQueued.depth,
-    brief: readQueued.brief,
-    doneWhen: readQueued.doneWhen,
-    route: readQueued.route,
+    ...(readQueued.start as object),
   });
   assert.equal((launched as { chat: string }).chat, child.appSessionId);
   assert.equal(f.accepted.size, 1);

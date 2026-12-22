@@ -527,7 +527,7 @@ test('finish prefers a renewed PR watch and ignores unrelated poll bookkeeping',
       told: [],
     });
   const old = await addWatch('w_old', now + 1000);
-  await h.service.fireDueWatches(old.until);
+  await h.service.fireDue(old.until);
   const renewed = await addWatch('w_renewed', now + 60_000);
   const { evidence } = await h.finish()();
   assert.equal(evidence.length, 1);

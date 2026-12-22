@@ -51,7 +51,7 @@ import type { LiveOperationTarget, SessionContext } from './SessionContext.js';
 import type { ChildSessions } from './ChildSessions.js';
 import type { AgentProcessMonitor } from './processes/AgentProcessMonitor.js';
 import { OwnedProcessesFoundError } from './processes/processTermination.js';
-import { commandLineContains } from '@droidex/protocol';
+import { commandLineContains, type DroidProfile } from '@droidex/protocol';
 import { errMsg } from './errors.js';
 import {
   buildCreatedSessionSummary,
@@ -76,6 +76,7 @@ import {
 import { droidSessionOf } from './providers/droid/DroidProviderSession.js';
 import {
   PrimaryTurnState,
+  reportsTurns,
   type DelegatedTurn,
   type SessionCloseMode,
   type TypedTurn,
@@ -184,6 +185,8 @@ export interface ScheduledTurnOptions {
   wakingProjectLead?: boolean;
   autoFix?: boolean;
   deliveryId?: string;
+  /** Runs once the chat is open and idle, before the prompt. Resolves to why nothing may be sent. */
+  prepare?: () => Promise<string | undefined>;
 }
 
 export interface SessionPrompt {
@@ -622,22 +625,26 @@ export class SessionLifecycle {
     };
   }
 
+  private async savedDefaults(
+    droidProfile: DroidProfile | undefined,
+  ): Promise<FactoryDefaultSettings> {
+    if (droidProfile) return readFactoryDefaults(droidHome(droidProfile));
+    return this.dependencies.getFactoryDefaults();
+  }
+
   private async prepareCreateLaunch(command: SessionCreateCommand, botTools?: BotToolSet) {
     const d = this.dependencies;
     const { autonomy, kind } = validateCreateCommand(command);
     const provider = d.provider(kind);
-    const defaults = command.droidProfile
-      ? readFactoryDefaults(droidHome(command.droidProfile))
-      : await d.getFactoryDefaults();
+    // A Bot chat runs what Bot chose. The login's saved choices are for the user's own chats.
+    const defaults = botTools ? {} : await this.savedDefaults(command.droidProfile);
     const interactionMode = createInteractionModeForCommand(command, defaults);
     const defaultsMode = createDefaultsModeForCommand(command, interactionMode);
     const primary = createModelDefaultsForProvider(kind, defaultsMode, command, defaults);
     // A Claude chat keeps the exact version it starts on, so a release never moves it.
     if (kind === 'claude') Object.assign(primary, modelToRun(d.providerStatus?.(kind), primary));
     const agents = createMissionAgentDefaultsForMode(defaultsMode, command, defaults);
-    // A Bot daemon loads none of the login's custom models, so its saved choice may be missing there.
-    const savedCompactionModel = botTools ? undefined : defaults.compactionModel;
-    const compactionModel = command.compactionModel ?? savedCompactionModel ?? 'current-model';
+    const compactionModel = command.compactionModel ?? defaults.compactionModel ?? 'current-model';
     const compactionTokenLimit = await d.compaction.resolveLimit({
       modelId: primary.modelId,
       uiOverride: {
@@ -1380,9 +1387,7 @@ export class SessionLifecycle {
   ): Promise<SessionSummary> {
     if (!session) return buildResumedProviderSummary(input.historical, input.appSessionId);
     const d = this.dependencies;
-    const defaults = input.historical?.droidProfile
-      ? readFactoryDefaults(droidHome(input.historical.droidProfile))
-      : await d.getFactoryDefaults();
+    const defaults = await this.savedDefaults(input.historical?.droidProfile);
     const resumed = buildResumedSession({
       init: session.initResult,
       historical: input.historical,
@@ -1439,7 +1444,7 @@ export class SessionLifecycle {
     appSessionId: string,
     prompt: string,
     isCurrent: () => boolean,
-    { wakingProjectLead, autoFix, deliveryId }: ScheduledTurnOptions = {},
+    { wakingProjectLead, autoFix, deliveryId, prepare }: ScheduledTurnOptions = {},
   ): Promise<AutomationDeliveryReceipt> {
     // Lead wakes bypass the soft cap so workers waiting on the lead cannot deadlock.
     const automatic = !wakingProjectLead;
@@ -1449,6 +1454,7 @@ export class SessionLifecycle {
         canResume: () => !automatic || this.canStartAutomaticRuntime(),
         makeRoom: (id) => this.dependencies.releaseRuntimeForCapacity(id),
         resume: (id) => this.resume(id, automatic),
+        prepare,
         stopCount: (id) => this.stopCount(id),
         start: (id, text, delivery, idForDelivery) =>
           this.driveInBackground(
@@ -2380,8 +2386,7 @@ export class SessionLifecycle {
       this.dependencies.registry.getLive(appSessionId) === liveSession;
     const events = session.onBackgroundEvent?.((normalized) => {
       if (!isCurrent()) return;
-      const starter = liveSession.summary.startedBy;
-      if (liveSession.turn.delegatedTurnOpen && starter?.by === 'chat' && starter.reportBack)
+      if (liveSession.turn.delegatedTurnOpen && reportsTurns(liveSession.summary))
         liveSession.turn.recordReportEvent(delegatedTurn, normalized);
       this.dependencies.eventFlow.apply(appSessionId, appSessionId, 'primary', normalized);
     });

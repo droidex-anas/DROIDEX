@@ -110,6 +110,20 @@ export async function runControlledGit(
   }
 }
 
+/**
+ * Reads the checkout at `cwd` alone, so one that is gone never answers for the
+ * folder around it, and without the locks or watcher the user's own Git uses.
+ */
+export function readCheckoutGit(
+  cwd: string,
+  args: string[],
+  maxBuffer?: number,
+): Promise<string | undefined> {
+  const pinned = ['--git-dir=.git', '--work-tree=.'];
+  const quiet = ['--no-optional-locks', '-c', 'core.fsmonitor=false'];
+  return runControlledGit(cwd, [...pinned, ...quiet, ...args], maxBuffer);
+}
+
 function canonicalSingleRepo(output: string | undefined): string | undefined {
   if (!output) return undefined;
   const urls = output

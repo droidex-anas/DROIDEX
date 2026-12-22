@@ -959,7 +959,7 @@ function resolveLoginModel(
         login,
         label,
         'effort-unsupported',
-        `Model ${model.id} does not support pinned reasoning effort "${pin.reasoningEffort}".`,
+        `Model ${model.id} does not support reasoning effort "${pin.reasoningEffort}".`,
       ),
     };
   }
@@ -1482,7 +1482,7 @@ const ADMIT_REFUSALS: Readonly<
   },
 };
 
-function checkCandidatePolicy(
+export function checkCandidatePolicy(
   kind: BotChildKind,
   candidate: Pick<BotRouteCandidate, 'login' | 'modelId' | 'reasoningEffort'>,
   record: Pick<BotRecord, 'paused' | 'delegation'>,

@@ -9,6 +9,7 @@ import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import { initWorktreeRepo } from '../testing/projectRuntimeFixture.js';
 import { BotService, DROID_CORE_POOL, loginKey } from './BotService.js';
 import { BotChildLauncher, type ChildStartInput } from './childLaunch.js';
+import { noPr } from './childLaunchTestSupport.js';
 import { fakeHost } from './watchesTestSupport.js';
 
 async function fixture(t: TestContext) {
@@ -124,7 +125,7 @@ async function fixture(t: TestContext) {
     disableClaude: () => {
       host.canRunHome = (provider) => Promise.resolve(provider !== 'claude');
     },
-    launcher: (bot = service) => new BotChildLauncher(bot, host, () => undefined),
+    launcher: (bot = service) => new BotChildLauncher(bot, host, () => undefined, noPr),
   };
 }
 

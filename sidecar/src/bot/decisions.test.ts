@@ -26,13 +26,24 @@ const child: BotChildLaunch = {
   brief: 'Merge the release PR once it is green.',
   doneWhen: 'PR 7 is merged.',
   settings: { login: { provider: 'codex' }, modelId: 'gpt-x' },
+  autonomy: 'medium',
+  settingsRevision: 0,
   manifest: botToolSet('writer'),
   workspaceGrant: '/repo',
   policyRevision: 0,
   epoch: 0,
   workspace: { root: '/repo', cwd: '/repo/.bot/ship', branch: 'bot/ship', baseCommit: 'abc123' },
+  base: { name: 'main', since: 'abc123' },
   title: 'Ship',
   prompt: 'Ship it',
+};
+
+/** The settings side of a host whose child keeps the ones it started on. */
+const unchanged = {
+  isLive: () => true,
+  summary: () => undefined,
+  updateSettings: () => Promise.resolve(true),
+  setAutonomy: () => Promise.resolve(true),
 };
 
 /** A Bot with one commitment and one running writer child, as a launch leaves it. */
@@ -254,6 +265,7 @@ test("Bot answers its child's question once, never a permission, and its answer 
 
   const delivered: { prompt: string; deliveryId: string }[] = [];
   const host = {
+    ...unchanged,
     deliver: (_id: string, prompt: string, _current: () => boolean, deliveryId: string) => {
       delivered.push({ prompt, deliveryId });
       return Promise.resolve<AutomationDeliveryReceipt>({
@@ -319,6 +331,7 @@ test('a message to a child is refused once the user revokes its workspace or pau
   const { service } = await seeded(t);
   const delivered: string[] = [];
   const host = {
+    ...unchanged,
     deliver: (_id: string, prompt: string) => {
       delivered.push(prompt);
       return Promise.resolve<AutomationDeliveryReceipt>({
@@ -464,6 +477,7 @@ test('a report sent while its message is still being handed over answers that me
 
   let during: Record<string, string> | undefined;
   const host = {
+    ...unchanged,
     // The child's turn starts, and reports, before the receipt is saved.
     deliver: async () => {
       during = await call('report', report);
@@ -490,6 +504,7 @@ test('a report the interrupted turn sends on its way out does not answer the mes
   let old: Record<string, string> | undefined;
   let fresh: Record<string, string> | undefined;
   const host = {
+    ...unchanged,
     deliver: async () => {
       if (running) return { status: 'busy' as const, retryOn: 'target' as const };
       fresh = await call('report', report);
@@ -514,6 +529,7 @@ test('a report the interrupted turn sends does not stand in for its replacement 
   const call = childTools(service);
   let running = true;
   const host = {
+    ...unchanged,
     deliver: () =>
       Promise.resolve(
         running
@@ -547,6 +563,7 @@ test('a report sent while a refused message is settled answers the earlier brief
     return recordEffect(...args);
   };
   const host = {
+    ...unchanged,
     deliver: () => Promise.resolve({ status: 'busy' as const, retryOn: 'target' as const }),
     reconcile: () => Promise.resolve('unknown' as const),
     interrupt: () => Promise.resolve(),
@@ -655,6 +672,8 @@ test('boot recovery settles messages and children from the store, and Home hears
     whenSessionsKnown: () => Promise.resolve(),
     loginStatus: () => Promise.resolve(undefined),
     updateSettings: () => Promise.resolve(true),
+    setAutonomy: () => Promise.resolve(true),
+    summary: () => undefined,
     catalog: () => Promise.resolve([]),
     canRunHome: () => Promise.resolve(false),
     homeFolder: () => Promise.resolve(directory),
@@ -663,6 +682,8 @@ test('boot recovery settles messages and children from the store, and Home hears
     exists: () => true,
     isResumable: () => true,
     isLive: (id) => id === stopped && !closed.includes(id),
+    isWorking: () => false,
+    readLatest: () => Promise.resolve({}),
     create: () => assert.fail('Recovery never creates a chat'),
     resume: () => Promise.resolve(),
     stop: (id) => {
@@ -691,7 +712,7 @@ test('boot recovery settles messages and children from the store, and Home hears
   assert.deepEqual(closed, [stopped]);
   assert.deepEqual(
     first.inbox.map(({ key }) => key),
-    ['message:m1', 'message:m2', `restart:${chat}`, `restart:${asker}`],
+    ['message:m1', 'message:m2', `stopped:${chat}`, `stopped:${asker}`],
   );
   assert.match(first.inbox[1].text, /may not have arrived/);
   const second = await boot();

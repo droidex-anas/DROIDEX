@@ -185,7 +185,7 @@ const server = startBridgeServer({
     server.broadcast({ type: 'pr_watch.snapshot', prWatches: prWatch.snapshot() });
   },
   workingSessionCount: () => manager.workingSessionCount(),
-  reportWakesDue: () => manager.reportWakesDue(),
+  reportWakesDue: () => manager.reportWakesDue() + (openBot?.runtime.wakesDue() ?? 0),
   getProfileUsage: async () => {
     await usageSessions.queue([], true);
     return await usage.snapshot();
@@ -693,6 +693,9 @@ async function createBot(): Promise<OpenBot> {
     prWatch,
   );
   manager.serveBot = (appSessionId, role) => runtime.serve(appSessionId, role);
+  manager.botTurnEnded = (appSessionId, reply, error) => {
+    runtime.childTurnEnded(appSessionId, reply, error);
+  };
   manager.projectInteractions.allowBotStep = (chat, approval) => runtime.allowStep(chat, approval);
   manager.projectInteractions.consumeBotGrant = (chat, approval) =>
     runtime.consumeGrant(chat, approval);
@@ -741,6 +744,7 @@ async function shutdown(): Promise<void> {
       shutdownSessions: async () => {
         await Promise.all([manager.shutdown(), savedWatches, settleBotCommands()]);
         // Closing Home's session ends its turn in the store.
+        await Promise.race([openBot?.runtime.settled(), delay(2_000)]);
         await openBot?.service.idle();
       },
       shutdownAutomations: async () => {

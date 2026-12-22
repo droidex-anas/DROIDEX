@@ -16,7 +16,7 @@ import {
   type PermissionKind,
   type ProviderKind,
 } from '@droidex/protocol';
-import { botLoginSchema, reasoningEffortSchema } from '@droidex/protocol/wire';
+import { autonomySchema, botLoginSchema, reasoningEffortSchema } from '@droidex/protocol/wire';
 
 import { normalizeMcpServerName, splitNamespacedTool } from '../automations/permissionPolicy.js';
 import { RawArgsMcpServer, toolInputFailure } from '../mcpToolUtils.js';
@@ -100,6 +100,11 @@ const HOME_TOOLS = [
     brief: text(BOT_MESSAGE_LIMIT),
     doneWhen: text(2_000),
     workspace: text(4_096).describe('The repository folder the child works in.'),
+    from: text(500)
+      .optional()
+      .describe(
+        'A branch or the full URL of a pull request to start from. Without it, the newest commit of the branch the folder is on.',
+      ),
     kind: z.enum(BOT_CHILD_KINDS),
     depth: z.enum(BOT_DEPTHS),
     route: z.union([
@@ -118,7 +123,7 @@ const HOME_TOOLS = [
   }),
   declare(
     'chat_read',
-    "Read a child chat's status, open question, the tail of its last reply, branch, head, settings and PR.",
+    "Read a child chat's status, open question, last report and reply, settings, PR, and what its checkout holds now.",
     { chat },
   ),
   declare(
@@ -129,6 +134,17 @@ const HOME_TOOLS = [
       text: text(BOT_MESSAGE_LIMIT),
       questionId: text(128).optional(),
       now: z.boolean().optional().describe('Interrupt the running turn instead of queueing.'),
+    },
+  ),
+  declare(
+    'chat_update_settings',
+    "Change a running child's model, reasoning effort or autonomy on its own harness and login. Autonomy only lowers.",
+    {
+      chat,
+      expectedRevision: revision.describe('The settingsRevision from chat_read or chat_list.'),
+      model: text(200).optional().describe('A model ID its login offers.'),
+      effort: reasoningEffortSchema.optional(),
+      autonomy: autonomySchema.optional(),
     },
   ),
   declare('chat_stop', 'Stop a child chat. Its pending approvals expire.', { chat }),
@@ -192,6 +208,11 @@ const HOME_TOOLS = [
       .min(1)
       .max(8),
   }),
+  declare(
+    'close_question',
+    'Take back a question you put with ask_user, once the user answered it in the chat or it no longer matters. It is no evidence.',
+    { decisionId: text(128) },
+  ),
 ];
 
 const REPORT = declare(
@@ -245,10 +266,17 @@ const CHILD_ARTIFACT_READ = declare(
   },
 );
 
-// A reader runs read-only, so a gate it asked for could never run.
+const CHANGES_READ = declare(
+  'changes_read',
+  'Read what the work you were given changed: the files, or the patch of one.',
+  { path: text(4_096).optional() },
+);
+
+// A reader runs read-only, so a gate it asked for could never run, and not every
+// harness gives it Git, so it reads changes here.
 const MANIFESTS: Record<BotToolRole, readonly BotToolDeclaration[]> = {
   home: HOME_TOOLS,
-  reader: [REPORT, ASK, CHILD_ARTIFACT_SAVE, CHILD_ARTIFACT_READ],
+  reader: [REPORT, ASK, CHANGES_READ, CHILD_ARTIFACT_SAVE, CHILD_ARTIFACT_READ],
   writer: [REPORT, ASK, REQUEST_GATE, CHILD_ARTIFACT_SAVE, CHILD_ARTIFACT_READ],
 };
 

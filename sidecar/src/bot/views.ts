@@ -25,7 +25,7 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { childRole } from './childScope.js';
-import { awaitedDelivery, awaitsAnswer } from './childMessages.js';
+import { isWaiting } from './childSupervision.js';
 import { asked, awaitsUser } from './decisions.js';
 import { readWorkspaceFile, reservedWorktree } from './workspaceFiles.js';
 
@@ -99,11 +99,11 @@ export function activityRows(
     .sort((left, right) => right.changedAt - left.changedAt);
 }
 
-/** `isLive` says whether a chat has a runtime now; without it a child counts as live. */
+/** `isWorking` says whether a chat runs a turn now; without it a child counts as working. */
 export function activityDetail(
   bot: Bot,
   item: BotCommitment,
-  isLive: (chat: string) => boolean = () => true,
+  isWorking: (chat: string) => boolean = () => true,
 ): BotActivityDetail {
   const { commitmentId } = item;
   return {
@@ -124,7 +124,7 @@ export function activityDetail(
           login,
           modelId,
           ...(reasoningEffort && { reasoningEffort }),
-          state: childState(bot, intent, child.appSessionId, isLive),
+          state: childState(bot, intent, child.appSessionId, isWorking),
           title: child.title,
           branch: child.workspace.branch,
         },
@@ -142,23 +142,17 @@ function openDecisions(bot: Bot, commitmentId: string) {
   );
 }
 
-function childState(
+export function childState(
   bot: Bot,
   intent: BotIntent,
   chat: string,
-  isLive: (chat: string) => boolean,
+  isWorking: (chat: string) => boolean,
 ): ChildState {
   if (intent.state === 'queued') return 'starting';
   if (intent.state === 'cancelled') return 'stopped';
   if (!isActiveChildIntent(intent)) return 'failed';
-  const asksUser = bot.decisions.some(
-    (decision) =>
-      decision.subject.kind !== 'user-choice' &&
-      decision.subject.chat === chat &&
-      awaitsUser(decision, bot.policyRevision),
-  );
-  if (asksUser || awaitsAnswer(bot.intents, chat)) return 'waiting';
-  return awaitedDelivery(bot.intents, chat) && isLive(chat) ? 'running' : 'idle';
+  if (isWaiting(bot, chat)) return 'waiting';
+  return isWorking(chat) ? 'running' : 'idle';
 }
 
 /** The stored events, with what the decisions and criteria themselves already record. */

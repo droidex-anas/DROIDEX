@@ -31,6 +31,7 @@ import {
 import {
   answerReachesHome,
   awaitsUser,
+  closeQuestion,
   finishSettlement,
   markCallbackGone,
   recoverDecisions,
@@ -57,11 +58,18 @@ import {
   reminderRows,
   removeReminders,
 } from './reminders.js';
+import {
+  childStopped,
+  noteStandstills,
+  tellStandstills,
+  type ChildEnding,
+} from './childSupervision.js';
 import { addEvent, recordStatusChanges, showEvent } from './timeline.js';
 import { activityDetail, activityRow, activityRows } from './views.js';
 import type { ArtifactOrigin } from './evidenceSchema.js';
 import {
   BotStore,
+  activeChild,
   decisionView,
   homeChanging,
   isActiveChildIntent,
@@ -466,6 +474,16 @@ function findDecision(bot: BotRecord, id: string): BotDecision {
   return decision;
 }
 
+/** A model a child has not taken yet was checked against the old rules, so Bot has to ask again. */
+function withdrawPendingModels(bot: BotRecord): void {
+  for (const { child } of bot.intents) {
+    if (!child?.pending) continue;
+    child.settingsRevision += 1;
+    if (child.pending.autonomy === child.autonomy) delete child.pending;
+    else child.pending.settings = child.settings;
+  }
+}
+
 function advancePolicyRevision(bot: BotRecord): void {
   bot.policyRevision += 1;
   stalePolicyDecisions(bot, Date.now());
@@ -634,6 +652,7 @@ export class BotService {
       const draft = structuredClone(before);
       const value = apply(draft);
       recordStatusChanges(before, draft, Date.now());
+      noteStandstills(draft, Date.now());
       if (!isDeepStrictEqual(before, draft)) await this.commit(before, draft, requireSaved);
       return { value: structuredClone(value), seq: this.bot.seq };
     });
@@ -757,6 +776,7 @@ export class BotService {
       draft.delegation = { ...input, revision: expectedRevision + 1 };
       // A quota hold was about the old line and grants.
       delete draft.inboxAt;
+      withdrawPendingModels(draft);
       advancePolicyRevision(draft);
     });
     return seq;
@@ -839,8 +859,10 @@ export class BotService {
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
       const existing = findIntent(draft, intent);
-      if (existing) return { intent: existing, created: false };
-      draft.intents.push(intent);
+      if (existing && existing.state !== 'not-delivered')
+        return { intent: existing, created: false };
+      // One that surely did not arrive may be tried again, as the latest there is.
+      draft.intents = [...draft.intents.filter((item) => item !== existing), intent];
       return { intent, created: true };
     });
     return value;
@@ -930,6 +952,18 @@ export class BotService {
       return intent;
     }, requireCurrent);
     return value;
+  }
+
+  /** Changes what Bot keeps of a child's settings. A stopped child keeps what it had. */
+  async updateChildSettings(
+    chat: string,
+    change: (child: BotChildLaunch) => void,
+    requireSaved?: () => void,
+  ): Promise<void> {
+    await this.mutate((draft) => {
+      const child = activeChild(draft, chat);
+      if (child) change(child);
+    }, requireSaved);
   }
 
   async cancelChild(
@@ -1649,6 +1683,21 @@ export class BotService {
     });
   }
 
+  /** Lets what waits for Home go now. */
+  async endHomeHold(): Promise<void> {
+    await this.mutate((draft) => {
+      delete draft.retryAt;
+    });
+  }
+
+  /** Withdraws a question Home asked, as when the user answered it in the chat. It proves nothing. */
+  async closeQuestion(decisionId: string, requireCurrent: () => void): Promise<void> {
+    await this.mutate((draft) => {
+      requireCurrent();
+      closeQuestion(draft, decisionId, Date.now());
+    });
+  }
+
   /** Holds background items until `until`, as when a background wake was not admitted. */
   async holdInbox(until: number): Promise<void> {
     await this.mutate((draft) => {
@@ -1778,9 +1827,20 @@ export class BotService {
     return value;
   }
 
-  /** Tells Home of each time watch that is due, once, and of each PR watch that ran out. */
-  async fireDueWatches(now: number): Promise<void> {
+  /** A child stopped before it answered this delivery, which Home hears once. */
+  async childStopped(chat: string, deliveryActionId: string, ending: ChildEnding): Promise<void> {
     await this.mutate((draft) => {
+      childStopped(draft, chat, deliveryActionId, ending, Date.now());
+    });
+  }
+
+  /**
+   * Tells Home of each time watch that is due, once, of each PR watch that ran
+   * out, and of each commitment that nothing has moved for a while.
+   */
+  async fireDue(now: number): Promise<void> {
+    await this.mutate((draft) => {
+      tellStandstills(draft, now);
       for (const watch of draft.watches) {
         if (watch.state !== 'active') continue;
         if (watch.kind === 'pr') {

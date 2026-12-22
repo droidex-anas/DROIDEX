@@ -72,10 +72,6 @@ export class BotWatches {
     this.prs?.stop();
   }
 
-  async fireDue(): Promise<void> {
-    await this.service.fireDueWatches(Date.now());
-  }
-
   /** A child's turn ended: it may have pushed, and it can take a fix it was too busy for. */
   childIdle(chat: string): void {
     this.prs?.available(chat);
@@ -165,7 +161,8 @@ export class BotWatches {
     return status;
   }
 
-  private async readPr(
+  /** A pull request of a repository the user granted, as GitHub has it now. */
+  async readPr(
     input: string,
     requireCurrent: () => void,
   ): Promise<{ snapshot: PrSnapshot; requiredChecks: RequiredChecksEvaluation }> {

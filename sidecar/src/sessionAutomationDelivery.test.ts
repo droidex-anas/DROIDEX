@@ -42,13 +42,18 @@ test('deliveryId is persisted on the user transcript row before runtime dispatch
     await rm(dir, { recursive: true, force: true });
   });
 
-  const summary = sessionSummary({ appSessionId: 'bot-home-1', provider: 'codex' });
+  const summary = sessionSummary({
+    appSessionId: 'bot-home-1',
+    provider: 'codex',
+    botTools: 'reader-1',
+  });
   const emitted: ServerEvent[] = [];
   const timeline = createTimeline(summary, emitted);
   const transcript = new ProviderTranscriptFile(summary.appSessionId, () => summary);
   timeline.useTranscript(summary.appSessionId, transcript);
 
   let persistedBeforeDispatch: TranscriptEvent[] = [];
+  let lastWords: string | undefined;
   const liveSession = {
     summary,
     turn: new PrimaryTurnState(),
@@ -132,6 +137,7 @@ test('deliveryId is persisted on the user transcript row before runtime dispatch
             refuseTurn: () => false,
           });
         } finally {
+          lastWords = ownership?.reportReply;
           liveSession.turn.endTypedTurn(ownership);
           liveSession.turn.settle();
         }
@@ -146,6 +152,8 @@ test('deliveryId is persisted on the user transcript row before runtime dispatch
   assert.equal(receipt.status, 'accepted');
   if (receipt.status === 'accepted') await receipt.settled;
   await timeline.releaseTranscript(summary.appSessionId);
+  // Bot hears what its child said last.
+  assert.equal(lastWords, 'Checked.');
 
   // The user row with deliveryId was already persisted on disk before the runtime yielded anything.
   assert.equal(persistedBeforeDispatch.length, 1);

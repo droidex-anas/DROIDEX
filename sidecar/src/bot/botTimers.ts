@@ -1,19 +1,20 @@
 import type { BotRecord } from './botStore.js';
+import { standstillDeadlines } from './childSupervision.js';
 
 /**
  * When Bot can next deliver without an event to wake it. Queued user messages
- * wait only for `retryAt`; background items wait for it and for `inboxAt`,
- * and for the end of a pause. A deadline with nothing behind it is no reason
- * to wake, and one that cannot be met would hide the next.
+ * wait only for `retryAt`; background items wait for it and for `inboxAt`.
+ * A paused Bot hears only the user, and the rest once they resume it. A
+ * deadline with nothing behind it is no reason to wake.
  */
 export function nextBotDeadline(bot: Readonly<BotRecord>): number | undefined {
-  const deadlines: number[] = [];
-  const retryAt = bot.retryAt ?? 0;
-  if (bot.home.queued.length > 0) deadlines.push(retryAt);
-  else if (bot.inbox.length > 0 && !bot.paused) deadlines.push(Math.max(retryAt, bot.inboxAt ?? 0));
-  for (const watch of bot.watches) {
-    if (watch.state !== 'active') continue;
-    deadlines.push(watch.kind === 'time' ? watch.at : watch.until);
+  const { home, inbox, inboxAt = 0, paused, retryAt = 0, watches } = bot;
+  if (paused) return home.queued.length > 0 ? retryAt : undefined;
+  const deadlines = standstillDeadlines(bot);
+  if (home.queued.length > 0) deadlines.push(retryAt);
+  else if (inbox.length > 0) deadlines.push(Math.max(retryAt, inboxAt));
+  for (const watch of watches) {
+    if (watch.state === 'active') deadlines.push(watch.kind === 'time' ? watch.at : watch.until);
   }
   return deadlines.length > 0 ? Math.min(...deadlines) : undefined;
 }

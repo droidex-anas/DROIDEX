@@ -151,6 +151,8 @@ async function home(
     exists: (id) => sessions.has(id),
     isResumable: (id) => sessions.has(id),
     isLive: (id) => live.has(id),
+    isWorking: () => false,
+    readLatest: () => Promise.resolve({}),
     create: (_command, id, launch) => {
       runtime.serve(id, 'home');
       sessions.add(id);
@@ -170,6 +172,8 @@ async function home(
       settings.push(change);
       return Promise.resolve(true);
     },
+    setAutonomy: () => Promise.resolve(true),
+    summary: () => undefined,
     stop: (id) => {
       calls.stopped.push(id);
       live.delete(id);

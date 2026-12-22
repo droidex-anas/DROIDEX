@@ -27,13 +27,16 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { checkChildWorkspace } from './childLaunch.js';
-import { deliver, receiptState, requireBinding } from './childMessages.js';
+import { deliver, handoversOf, receiptState, requireBinding } from './childMessages.js';
+import type { ChildSettingsHost } from './childSettings.js';
 import {
   activePrWatch,
   closePrWatch,
+  fixActionId,
   noticePr,
   recordPrReading,
-  takePrFix,
+  reservePrFix,
+  settlePrFix,
   type PrNotice,
 } from './prWatchRecord.js';
 
@@ -67,7 +70,7 @@ export class WatchedPrs {
 
   constructor(
     private readonly service: BotService,
-    private readonly host: Pick<BotHomeHost, 'deliver' | 'reconcile'>,
+    private readonly host: ChildSettingsHost & Pick<BotHomeHost, 'deliver' | 'reconcile'>,
     private readonly polls: Pick<PrWatchService, 'observe' | 'check'>,
     private readonly run: GhRunner,
     private readonly readRepo: ReadWorktreeRepo,
@@ -201,11 +204,12 @@ export class WatchedPrs {
   private async fix(
     id: string,
     live: Live,
-    { watch, child }: Bound,
+    bound: Bound,
     pr: PrSnapshot,
     due: PrNews[],
     isCurrent: () => boolean,
   ): Promise<void> {
+    const { watch, child } = bound;
     const { chat } = watch;
     const mayGo = () => {
       try {
@@ -249,12 +253,30 @@ export class WatchedPrs {
         workflowName ? `${workflowName} / ${name}` : name,
       ),
     };
-    await this.update(id, (_draft, saved) => {
-      saved.fix = fix;
+    await this.update(id, (draft, saved) => {
+      reservePrFix(draft, saved, fix);
       return false;
     });
-    const prompt = newsPrompt(pr, due, PR_FIX_TASK);
-    const receipt = await deliver(this.host, chat, prompt, mayGo, fix.deliveryId);
+    // Its turn may report, or fail, before the receipt is saved.
+    const started = handoversOf(this.service);
+    started.add(fixActionId(fix));
+    try {
+      await this.handOver(id, live, bound, fix, newsPrompt(pr, due, PR_FIX_TASK), mayGo);
+    } finally {
+      started.delete(fixActionId(fix));
+    }
+  }
+
+  private async handOver(
+    id: string,
+    live: Live,
+    { watch, child }: Bound,
+    fix: BotPrFix,
+    prompt: string,
+    mayGo: () => boolean,
+  ): Promise<void> {
+    const { chat } = watch;
+    const receipt = await deliver(this.service, this.host, chat, prompt, mayGo, fix.deliveryId);
     const state = await receiptState(this.host, child, fix.deliveryId, receipt);
     if (receipt.status === 'accepted') {
       live.isFixing = true;
@@ -269,7 +291,7 @@ export class WatchedPrs {
     else if (receipt.status === 'unavailable')
       notice = {
         kind: 'fix-failed',
-        text: `${chat} could not take a fix for ${subject}: ${receipt.error}`,
+        text: `${chat} could not take a fix for PR #${String(watch.prNumber)}: ${receipt.error}`,
       };
     await this.settle(id, fix, state === 'cancelled' ? 'not-delivered' : state, false, notice);
   }
@@ -284,7 +306,7 @@ export class WatchedPrs {
   ): Promise<void> {
     return this.update(id, (draft, watch) => {
       if (watch.fix?.deliveryId !== fix.deliveryId) return false;
-      const isPlateau = state !== 'not-delivered' && takePrFix(draft, watch, watch.fix);
+      const isPlateau = settlePrFix(draft, watch, watch.fix, state);
       if (!isRunning) delete watch.fix;
       return (notice !== undefined && noticePr(draft, watch, notice)) || isPlateau;
     });
@@ -292,21 +314,16 @@ export class WatchedPrs {
 
   /** Follows the fix turn to its end, which may have pushed or left the PR as it was. */
   private untilSettled(id: string, live: Live, settled: Promise<void>): void {
-    const ended = settled.then(
-      () => undefined,
-      (error: unknown): PrNotice => ({
-        kind: 'fix-failed',
-        text: `The fix turn failed, so what it was for may still be open: ${errMsg(error)}`,
-      }),
-    );
-    ended
-      .then(async (failed) => {
+    // Home hears of a turn that failed as it does of any the writer runs.
+    settled
+      .catch(() => undefined)
+      .then(async () => {
         // The receipt goes first, however soon the turn ends.
         await live.work;
         live.isFixing = false;
         if (this.live.get(id) !== live) return;
         const fix = this.watch(id)?.fix;
-        if (fix) await this.settle(id, fix, 'delivered', false, failed);
+        if (fix) await this.settle(id, fix, 'delivered', false);
         this.sync();
         await this.polls.check();
       })
@@ -318,19 +335,22 @@ export class WatchedPrs {
     const watch = this.watch(id);
     if (!watch?.fix) return;
     const { chat, fix } = watch;
-    const provider = this.service.peek((bot) => chatProvider(bot, chat));
-    const state = fix.taken
-      ? 'delivered'
-      : await this.host.reconcile(chat, fix.deliveryId, provider);
-    const notices = {
-      delivered: {
-        kind: 'fix-failed',
-        text: `DROIDEX stopped while ${chat} worked on ${fixSubject(watch, fix)}, so its turn may have ended early. Read it with chat_read, and continue it with chat_message if it did not finish.`,
-      },
-      unknown: unconfirmed(watch, fix),
-      'not-delivered': undefined,
-    } as const;
-    await this.settle(id, fix, state, false, notices[state]);
+    const { provider, isTaken } = this.service.peek((bot) => ({
+      provider: chatProvider(bot, chat),
+      isTaken: bot.intents.some(
+        ({ actionId, state }) => actionId === fixActionId(fix) && state === 'delivered',
+      ),
+    }));
+    const state = isTaken ? 'delivered' : await this.host.reconcile(chat, fix.deliveryId, provider);
+    await this.settle(
+      id,
+      fix,
+      state,
+      false,
+      state === 'unknown' ? unconfirmed(watch, fix) : undefined,
+    );
+    // Its turn went with the run that started it. A repeat of this is not told again.
+    if (state === 'delivered') await this.service.childStopped(chat, fixActionId(fix), 'restart');
   }
 
   private watch(id: string): BotPrWatch | undefined {
