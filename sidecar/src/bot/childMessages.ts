@@ -18,6 +18,9 @@ import type { BotDecisions } from './decisions.js';
 const ACTION = 'chat_message';
 const COALESCE_MS = 500;
 
+/** Names a fix for the chat's own pull request, which DROIDEX hands over by itself. */
+export const FIX_ACTION = 'pr_fix';
+
 /** Messages whose hand-over has started and whose receipt is not saved yet, by actionId. */
 const handingOver = new WeakMap<BotService, Set<string>>();
 
@@ -323,7 +326,8 @@ export function lastDelivery(service: BotService, chat: string): BotIntent | und
 }
 
 function isMessageTo({ actionId, destination }: BotIntent, chat: string): boolean {
-  return actionId.startsWith(`${ACTION}:`) && objectValue(destination)?.chat === chat;
+  const isMessage = actionId.startsWith(`${ACTION}:`) || actionId.startsWith(`${FIX_ACTION}:`);
+  return isMessage && objectValue(destination)?.chat === chat;
 }
 
 function isDeliveryTo(intent: BotIntent, chat: string): boolean {
@@ -344,20 +348,32 @@ export function awaitedDelivery(
   chat: string,
 ): BotIntent | undefined {
   const last = intents.findLast((intent) => isDeliveryTo(intent, chat));
-  const answered = intents.some(
+  return last && !isAnswered(intents, chat, last.actionId) ? last : undefined;
+}
+
+/** Whether a report of `chat` answers this delivery. */
+export function isAnswered(
+  intents: readonly BotIntent[],
+  chat: string,
+  deliveryActionId: string,
+): boolean {
+  return intents.some(
     ({ actionId, destination }) =>
       actionId.startsWith(`child:${chat}:`) &&
       actionId.includes(':report:') &&
-      objectValue(destination)?.answers === last?.actionId,
+      objectValue(destination)?.answers === deliveryActionId,
   );
-  return answered ? undefined : last;
 }
 
-/** Whether the last thing between Bot and `chat` is a question from it, which Bot has not answered. */
-export function awaitsAnswer(intents: readonly BotIntent[], chat: string): boolean {
-  const isQuestion = ({ actionId }: BotIntent) =>
-    actionId.startsWith(`question:${chat}:`) ||
-    (actionId.startsWith(`child:${chat}:`) && actionId.includes(':ask:'));
-  const last = intents.findLast((intent) => isDeliveryTo(intent, chat) || isQuestion(intent));
-  return last !== undefined && isQuestion(last);
+/** The id of the question from `chat` that Bot has not answered: the last thing between them. */
+export function openQuestion(intents: readonly BotIntent[], chat: string): string | undefined {
+  const native = `question:${chat}:`;
+  const isAsk = (actionId: string) =>
+    actionId.startsWith(`child:${chat}:`) && actionId.includes(':ask:');
+  const last = intents.findLast(
+    (intent) =>
+      isDeliveryTo(intent, chat) || intent.actionId.startsWith(native) || isAsk(intent.actionId),
+  )?.actionId;
+  if (last?.startsWith(native)) return last.slice(native.length);
+  return last !== undefined && isAsk(last) ? askQuestionId(last) : undefined;
 }

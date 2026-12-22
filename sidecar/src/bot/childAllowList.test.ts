@@ -302,6 +302,7 @@ async function seededBot(
         branch,
         baseCommit: workspace.baseCommit,
       },
+      base: { name: 'main', since: workspace.baseCommit },
       epoch: 1,
       prompt: 'Implement',
     },

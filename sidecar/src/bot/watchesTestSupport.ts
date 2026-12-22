@@ -119,6 +119,8 @@ export function fakeHost(
     exists: (id) => exists.has(id),
     isResumable: (id) => exists.has(id),
     isLive: (id) => live.has(id),
+    isWorking: (id) => live.has(id),
+    readLatest: () => Promise.resolve({}),
     create: (_cmd, id, launch) => {
       exists.add(id);
       live.add(id);
@@ -401,6 +403,7 @@ export async function setupWatchHarness(
           branch: childBranch,
           baseCommit: headSha.trim(),
         },
+        base: { name: 'main', since: headSha.trim() },
         epoch: 1,
         prompt: 'Work',
       },

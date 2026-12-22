@@ -405,13 +405,13 @@ unadmitted starts, waits and deliveries for their scope.
 | `chat_start`, `chat_list`, `chat_read`, `chat_message`, `chat_update_settings`, `chat_stop` | `chat_send_now` is `chat_message { now: true }`; `chat_resume` is `chat_message`; withdraw, fork, compact, rename are user controls; archive is dropped |
 | `route` (includes limits) | `check_limits` |
 | `pr_status`, `watch_set`, `watch_cancel` | |
-| `ask_user` (typed human choices) | |
+| `ask_user` (typed human choices), `close_question` | |
 | `react`, `memory_list`, `memory_save`, `memory_forget` (4.13) | |
 | Library `artifact_read`, scoped `artifact_save` | Bot copies; `source_list`, `source_read` (Home reads natively) |
 | | `verify_run` dropped; see 4.8 |
 
-Eighteen Bot verbs plus two Library verbs. Children get `report`, `ask` and
-`request_gate`, plus the scoped Library server. Fast mode, context window and
+Nineteen Bot verbs plus two Library verbs. Children get `report`, `ask` and
+`request_gate`, readers `changes_read`, plus the scoped Library server. Fast mode, context window and
 interaction mode are read-only in the beta. Source watches, quiet hours and
 watch expiry are deferred; the only watch kinds are `pr` and `time`.
 
@@ -626,6 +626,9 @@ sidecar/src/bot/BotRuntime.ts           session observation, delivery, child bin
 sidecar/src/bot/botInbox.ts             durable inbox, claim, deliver, reconcile by deliveryId, digest
 sidecar/src/bot/botTimers.ts            one timer, recomputed from the store after each commit and at boot
 sidecar/src/bot/childLaunch.ts          launch intent, exact worktree, create, adopt on restart
+sidecar/src/bot/childBase.ts            what a child starts from, and what the work it was given changed
+sidecar/src/bot/childStatus.ts          what Home reads of its children
+sidecar/src/bot/childSupervision.ts     a child that stopped without a word, a commitment that stands still
 sidecar/src/bot/decisions.ts            typed decisions, settlement, grants, question routing
 sidecar/src/bot/homeSwitch.ts           in-place settings and cross-harness replacement
 sidecar/src/bot/botTools.ts             Home tool handlers
@@ -711,9 +714,9 @@ flowchart LR
 | Home or child created or resumed | `startLocalMcpServers` and the provider options by `botTools`; `SessionLifecycle` resume asks Bot | Role scope and manifest, guide, current profile revision; only the active Home and running children resume; a Codex hash mismatch goes to 4.12. |
 | User message to Home | bridge `bot.home.send` | Stored, then delivered before background items, even over the quota line. |
 | Child report, ask, gate | child tools; `SessionInteractions` | Inbox item; escalations allow-listed, gated or "cannot be checked" per 4.3. |
-| Child turn ends | session observer, `transcriptEnding` | With a report: settled by the report. Without one: one inbox item "ended without a report". Never treated as done. |
+| Child turn ends | `SessionManager.botTurnEnded` | With a report or an open question: that is the word on it. Without one, or with an error: one inbox item, with its last words or the error. Never treated as done. |
 | PR change | `PrWatchService.observe` | Record the reading; send the writer what needs a fix; wake Home only for the kinds in 5.7. |
-| Timer due | `botTimers` | Stalls, resets, `time` watches; the next deadline is recomputed from the store after every commit. |
+| Timer due | `botTimers` | Standstills, resets, `time` watches; the next deadline is recomputed from the store after every commit. While there is one, a sidecar without windows keeps running. |
 | Home turn ends | observer | Deliver the next batch if any. |
 | Before a tool effect | `botTools` handler | Caller is the active segment at the current generation; binding owned at its epoch; revisions checked; checked again before the effect. |
 | Stop, revoke, user pause | `BotService`, `decisions` | Bump the binding epoch first (grants expire), then await cleanup. |
@@ -801,9 +804,9 @@ content hash differs from the one recorded.
 | `item_save` | `{ id?, title, goal, scope, criteria: [{ text, evidence: 'ci' or 'pr' or 'review' or 'artifact' or 'answer' }], expectedRevision? }` | `{ id, revision, status }`; removing a frozen criterion opens a decision |
 | `item_list` | `{ status?, since? }` | rows and `cursor` |
 | `item_finish` | `{ id, revision, claims: [{ criterionId, evidenceId }], summary }` | `{ status: 'verified' }` or `{ status: 'unverified', missing, stale, notVerifiable }` |
-| `chat_start` | `{ commitmentId, brief, doneWhen, workspace, kind, depth, route: candidate or 'auto' }` | `{ chat, harness, login, model, effort, role, branch?, delivery }` or a refusal with the fresh ranking |
+| `chat_start` | `{ commitmentId, brief, doneWhen, workspace, from?, kind, depth, route: candidate or 'auto' }` | `{ chat, harness, login, model, effort, role, branch?, startsAt, delivery }` or a refusal with the fresh ranking |
 | `chat_list` | `{ commitmentId? }` | owned chats with status |
-| `chat_read` | `{ chat }` | status, open question, reply tail, branch, head, settings, PR |
+| `chat_read` | `{ chat }` | state, open question, decisions that wait for the user, last report, reply tail, settings, PR, and what Git says of its checkout now: head, commits, uncommitted files |
 | `chat_message` | `{ chat, text, questionId?, now? }` | `{ deliveryId, state }`; with `questionId`, `answered` or `stale` |
 | `chat_update_settings` | `{ chat, expectedRevision, model?, effort?, autonomy? }` | per field `applied`, `pending` or `rejected`; autonomy only lowers |
 | `chat_stop` | `{ chat }` | `{ stopped: true, epoch }` |
@@ -812,6 +815,7 @@ content hash differs from the one recorded.
 | `watch_set` | `{ commitmentId?, kind: 'pr' or 'time', pr?, chat?, at?, repeat?: 'daily' or 'weekdays' or 'weekly', until?, reason }`; a PR needs its commitment | `{ watchId, at?, repeat? }` or a binding refusal (4.11) |
 | `watch_cancel` | `{ watchId }` | `{ cancelled: true }` |
 | `ask_user` | `{ items: [{ commitmentId, question, options, recommendation }] }` | `{ decisionIds }`; answers arrive as typed inbox items |
+| `close_question` | `{ decisionId }` of an open `ask_user` question | `{ state: 'closed' }`; it proves no criterion, and whether a child the user stopped may be replaced stays theirs to say |
 | `react` | `{ emoji }`, on the newest message the turn answers | `{ reacted }`; refused in a turn that answers no message |
 | `memory_save`, `memory_forget`, `memory_list` | `{ text, id? }`, `{ id }`, nothing | `{ id }`; refused when the memory is full |
 
@@ -819,7 +823,15 @@ Child tools: `report { status: 'working' or 'done' or 'blocked' or
 'needs-input', summary, head?, artifacts?, next }` (claims, shown in the
 timeline), `ask { question, options? }` (answered by Bot) and
 `request_gate { action, command?, reason }` (a `gate-request` decision for
-the user).
+the user). A reader also has `changes_read { path? }`: the files changed by the
+work it was given, or the patch of one, since not every harness gives it Git.
+
+**What a child starts from.** Its worktree starts at the newest commit of the
+branch the granted folder is on: origin's copy when that only adds to the local
+one, else the local one. `from` names another branch or a pull request instead, so
+a reviewer sees the work it reviews. DROIDEX fetches first, never moves the user's
+checkout, and says in the brief and the result what the child started from. The
+user's uncommitted edits are never in it.
 
 ### 5.7 Polling and signal
 
@@ -837,10 +849,16 @@ after a fix the writer took. CI failures, review comments and conflicts go to
 the owning child, each once by its own key, which a rerun changes and an edited
 comment does not.
 
-**Stalls.** A child is classified when its deadline passes: failed or ended
-without a report (one item), intentionally waiting (none), running a long
-command with recent output (none), silent (one assessment item). A further
-item needs new evidence or a recovery deadline Bot set.
+**Nothing stops unheard.** A child owes a word for each brief, message and fix it
+was handed. One that ends its turn without it, with none of its own agents still at
+work, gives Home one item, and so does one that DROIDEX quit under. `working` is
+progress, not the word it owes. An open commitment that no watch will wake Home for,
+and that waits on neither an item nor the user, gets one item after 15 minutes with
+no child at work, and after an hour with one that said nothing. The next comes only
+after some news of it.
+
+**No child waits for CI.** DROIDEX watches a writer's pull request and wakes the
+writer, so a command that watches checks is refused without asking the user.
 
 **One digest per wake.** Items coalesce while Home is busy or within half a
 second, grouped by commitment:

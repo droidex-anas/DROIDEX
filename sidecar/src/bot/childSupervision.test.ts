@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { READER_CHAT, setupWatchHarness, WRITER_CHAT } from './watchesTestSupport.js';
+
+test('Home hears once of a child that stopped without a report, and reads what it left', async (t) => {
+  const h = await setupWatchHarness(t);
+  await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  await h.reserveChild(READER_CHAT, 'review', h.readerBranch);
+  const heard = (text: RegExp) => h.host.delivered.filter(({ prompt }) => text.test(prompt));
+  const read = (chat: string) =>
+    h.served.handlers.chat_read?.({ chat }) as Promise<Record<string, unknown>>;
+
+  // Its own agents still work, so its turn is not the end.
+  h.runtime.childTurnEnded(WRITER_CHAT, 'Waiting for my agents.');
+  h.host.host.isWorking = () => false;
+  h.host.host.readLatest = () => Promise.resolve({ lastReply: 'I think it works.' });
+  // Progress is no answer to what Bot asked for.
+  await h.runtime
+    .serve(WRITER_CHAT, 'writer')
+    .handlers.report?.({ status: 'working', summary: 'Half done.', next: 'Tests.' });
+  h.runtime.childTurnEnded(WRITER_CHAT, 'I think it works.');
+  h.runtime.childTurnEnded(WRITER_CHAT, 'I think it works.');
+  await h.waitFor(() => heard(/without a report/).length > 0);
+  assert.match(heard(/without a report/)[0].prompt, /I think it works\./);
+
+  // One that asked is waiting for Home, which already has the question.
+  await h.runtime
+    .serve(READER_CHAT, 'reader')
+    .handlers.ask?.({ question: 'Which head should I review?' });
+  h.runtime.childTurnEnded(READER_CHAT, 'I asked.');
+  await h.waitFor(() => heard(/Which head/).length > 0);
+  await h.service.idle();
+  assert.equal(heard(/without a report/).length, 1);
+
+  const writer = await read(WRITER_CHAT);
+  assert.equal(writer.state, 'idle');
+  assert.equal(writer.lastReply, 'I think it works.');
+  assert.match(JSON.stringify(writer.lastReport), /Half done/);
+  assert.match(JSON.stringify(writer.checkout), /"commits":\d/);
+  const reader = await read(READER_CHAT);
+  assert.equal(reader.state, 'waiting');
+  assert.match(JSON.stringify(reader.openQuestion), /Which head/);
+});
+
+test('a commitment that nothing moves comes back to Home once per standstill', async (t) => {
+  const h = await setupWatchHarness(t);
+  const standstill = () => h.service.readRecord().commitments[0]?.standstill;
+  const told = () =>
+    h.service.readRecord().inbox.filter(({ text }) => text.startsWith('Nothing is under way'));
+  const later = () => h.service.fireDue(Date.now() + 60 * 60_000);
+
+  await h.service.fireDue(Date.now());
+  assert.deepEqual(told(), []);
+  await later();
+  const [notice] = told();
+  assert.equal(notice.commitmentId, 'c_1');
+  await later();
+  assert.deepEqual(told(), [notice]);
+
+  // A child at work gets an hour. Any word of it starts the next one.
+  await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  const { since = 0, delivery } = standstill() ?? {};
+  assert.ok(delivery);
+  await h.service.fireDue(since + 59 * 60_000);
+  assert.equal(standstill()?.told, undefined);
+  await h.service.fireDue(since + 61 * 60_000);
+  assert.match(h.service.readRecord().inbox.at(-1)?.text ?? '', /without a word/);
+  assert.ok(standstill()?.told);
+});

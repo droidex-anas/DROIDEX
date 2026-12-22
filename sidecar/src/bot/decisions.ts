@@ -4,6 +4,7 @@ import type { BotDecisionChoice, SessionQuestion } from '@droidex/protocol';
 import {
   classifyApproval,
   singleShellCommand,
+  watchesCi,
   worktreeGateContext,
 } from '../projects/gateApproval.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
@@ -29,6 +30,16 @@ export function awaitsUser(decision: BotDecision, policyRevision: number): boole
     decision.state === 'stale' &&
     decision.subject.kind === 'native-permission' &&
     decision.policyRevision === policyRevision
+  );
+}
+
+/** The user's open decisions on what `chat` asked to do. */
+export function decisionsOf(bot: Readonly<BotRecord>, chat: string): BotDecision[] {
+  return bot.decisions.filter(
+    (decision) =>
+      decision.subject.kind !== 'user-choice' &&
+      decision.subject.chat === chat &&
+      awaitsUser(decision, bot.policyRevision),
   );
 }
 
@@ -84,6 +95,18 @@ export function refreshBlockers(draft: BotRecord, now: number): void {
       commitment.changedAt = now;
     }
   }
+}
+
+/** Takes back a question of Home's own. Whether a stopped child may be replaced stays the user's to say. */
+export function closeQuestion(draft: BotRecord, decisionId: string, now: number): void {
+  const decision = draft.decisions.find(({ id }) => id === decisionId);
+  if (decision?.subject.kind !== 'user-choice' || decision.replaces !== undefined)
+    throw new Error('Only a question you asked with ask_user can be closed.');
+  if (!awaitsUser(decision, draft.policyRevision))
+    throw new Error(`That question is already ${decision.state}.`);
+  decision.state = 'expired';
+  decision.revision += 1;
+  refreshBlockers(draft, now);
 }
 
 /** Queues a decision's outcome for Home, which hears it in its next digest. */
@@ -393,6 +416,11 @@ export class BotDecisions {
     const child = this.service.peek((bot) => authorizedChild(bot, chat));
     if (!child) {
       await this.interactions.respondToApproval(chat, requestId, 'cancel');
+      return;
+    }
+    // Its guide says that DROIDEX watches the PR, so the user is not asked.
+    if (watchesCi(approval)) {
+      await this.interactions.respondToApproval(chat, requestId, 'refuse');
       return;
     }
     const command = singleShellCommand(approval, {

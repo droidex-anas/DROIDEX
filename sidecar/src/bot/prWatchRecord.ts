@@ -9,6 +9,7 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { endPrWatch, queueForHome } from './commitments.js';
+import { FIX_ACTION } from './childMessages.js';
 import { showEvent } from './timeline.js';
 
 // What a pull request watch records, as changes to a store draft. BotService
@@ -154,9 +155,23 @@ function withdrawStatus(draft: BotRecord, { pr }: BotPrWatch, text: string | und
  * The writer has the fix. A check it was already asked to fix at an earlier
  * head is a plateau, which Home hears.
  */
-export function takePrFix(draft: BotRecord, watch: BotPrWatch, fix: BotPrFix): boolean {
+export function takePrFix(
+  draft: BotRecord,
+  watch: BotPrWatch,
+  fix: BotPrFix,
+  state: 'delivered' | 'unknown',
+): boolean {
   if (fix.taken) return false;
   fix.taken = true;
+  const { chat, commitmentId } = watch;
+  const { deliveryId } = fix;
+  // Like a message from Bot, it is owed a report.
+  draft.intents.push({
+    actionId: `${FIX_ACTION}:${deliveryId}`,
+    fingerprint: deliveryId,
+    state,
+    destination: { chat, commitmentId, deliveryId },
+  });
   const again = fix.checks.filter((check) => (watch.attempted[check] ?? fix.head) !== fix.head);
   for (const check of fix.checks) watch.attempted[check] = fix.head;
   watch.handled = [...new Set([...watch.handled, ...fix.keys])];

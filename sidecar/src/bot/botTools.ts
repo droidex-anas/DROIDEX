@@ -8,6 +8,7 @@ import { UserStopError, type BotService } from './BotService.js';
 import type { BotChildLaunch, BotCommitment } from './botStore.js';
 import type { BotChildLauncher, ChildStartInput } from './childLaunch.js';
 import { messageChild, type ChildMessageContext, type ChildMessageInput } from './childMessages.js';
+import { listChildren, readChild, type ChildStatusHost } from './childStatus.js';
 import { ALLOW_REPLACEMENT } from './commitments.js';
 import type { BotDecisions } from './decisions.js';
 import { finishItem, type EvidenceSources, type FinishInput } from './evidence.js';
@@ -21,8 +22,8 @@ import type { BotWatches, WatchSetInput } from './watches.js';
 export interface HomeToolContext extends EvidenceSources {
   service: BotService;
   children?: BotChildLauncher;
-  /** Where chat_message delivers, and the decisions an answer must never settle. */
-  host?: ChildMessageContext['host'];
+  /** Where chat_message delivers and chat_read looks, and the decisions an answer must never settle. */
+  host?: ChildMessageContext['host'] & ChildStatusHost;
   decisions?: BotDecisions;
   watches?: BotWatches;
   /** Throws when the calling segment is no longer Home's active one. */
@@ -88,8 +89,14 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
       ),
     chat_start: (input, requireRuntime) =>
       startChild(context, input as unknown as ChildStartInput, requireRuntime),
-    chat_list: (input) => Promise.resolve(listChildren(context, input.commitmentId)),
-    chat_read: (input) => Promise.resolve(readChild(context, input.chat)),
+    chat_list: (input) => {
+      const { service, host } = childReads(context);
+      return Promise.resolve(listChildren(service, host, input.commitmentId));
+    },
+    chat_read: (input) => {
+      const { service, host } = childReads(context);
+      return readChild(service, host, input.chat);
+    },
     chat_message: (input) => sendToChild(context, input as unknown as ChildMessageInput),
     chat_stop: (input) => stopChild(context, input.chat),
     route: (input, requireRuntime) =>
@@ -118,6 +125,11 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
       return { id, forgotten: true };
     },
     ask_user: (input) => askUser(context, input as unknown as AskUserInput),
+    close_question: async (input) => {
+      const { decisionId } = input as { decisionId: string };
+      await context.service.closeQuestion(decisionId, context.requireCurrent);
+      return { decisionId, state: 'closed' };
+    },
   };
 }
 
@@ -173,6 +185,12 @@ async function cancelWatchTool(context: HomeToolContext, input: { watchId: strin
   context.requireCurrent();
   if (!context.watches) throw new Error('Watch controls are unavailable.');
   return context.watches.cancelWatch(input, context.requireCurrent);
+}
+
+function childReads({ service, host, requireCurrent }: HomeToolContext) {
+  requireCurrent();
+  if (!host) throw new Error('Children cannot be read here.');
+  return { service, host };
 }
 
 async function sendToChild(context: HomeToolContext, input: ChildMessageInput) {
@@ -301,51 +319,6 @@ async function stopChild(context: HomeToolContext, chat: unknown) {
   if (!children) throw new Error('Child controls are unavailable.');
   if (typeof chat !== 'string') throw new Error('Choose an owned child from chat_list.');
   return children.stop(chat, requireCurrent);
-}
-
-function listChildren({ service, requireCurrent }: HomeToolContext, commitmentId: unknown) {
-  requireCurrent();
-  return service.peek(({ intents }) =>
-    intents.flatMap(({ child, state }) =>
-      child && (commitmentId === undefined || child.commitmentId === commitmentId)
-        ? [
-            {
-              chat: child.appSessionId,
-              title: child.title,
-              commitmentId: child.commitmentId,
-              kind: child.kind,
-              workspace: child.workspaceGrant,
-              settings: child.settings,
-              branch: child.workspace.branch,
-              delivery: state,
-            },
-          ]
-        : [],
-    ),
-  );
-}
-
-function readChild({ service, requireCurrent }: HomeToolContext, chat: unknown) {
-  requireCurrent();
-  const intent = service.peek(({ intents }) =>
-    intents.find(({ child }) => child?.appSessionId === chat),
-  );
-  const child = intent?.child;
-  if (!child) throw new Error('Choose an owned child from chat_list.');
-  return {
-    chat: child.appSessionId,
-    title: child.title,
-    commitmentId: child.commitmentId,
-    kind: child.kind,
-    workspace: child.workspaceGrant,
-    depth: child.depth,
-    brief: child.brief,
-    doneWhen: child.doneWhen,
-    route: child.route,
-    settings: child.settings,
-    branch: child.workspace.branch,
-    delivery: intent.state,
-  };
 }
 
 function newCriterion(

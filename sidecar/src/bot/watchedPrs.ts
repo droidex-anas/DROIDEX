@@ -27,7 +27,7 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { checkChildWorkspace } from './childLaunch.js';
-import { deliver, receiptState, requireBinding } from './childMessages.js';
+import { deliver, FIX_ACTION, receiptState, requireBinding } from './childMessages.js';
 import {
   activePrWatch,
   closePrWatch,
@@ -284,7 +284,7 @@ export class WatchedPrs {
   ): Promise<void> {
     return this.update(id, (draft, watch) => {
       if (watch.fix?.deliveryId !== fix.deliveryId) return false;
-      const isPlateau = state !== 'not-delivered' && takePrFix(draft, watch, watch.fix);
+      const isPlateau = state !== 'not-delivered' && takePrFix(draft, watch, watch.fix, state);
       if (!isRunning) delete watch.fix;
       return (notice !== undefined && noticePr(draft, watch, notice)) || isPlateau;
     });
@@ -292,21 +292,16 @@ export class WatchedPrs {
 
   /** Follows the fix turn to its end, which may have pushed or left the PR as it was. */
   private untilSettled(id: string, live: Live, settled: Promise<void>): void {
-    const ended = settled.then(
-      () => undefined,
-      (error: unknown): PrNotice => ({
-        kind: 'fix-failed',
-        text: `The fix turn failed, so what it was for may still be open: ${errMsg(error)}`,
-      }),
-    );
-    ended
-      .then(async (failed) => {
+    // Home hears of a turn that failed as it does of any the writer runs.
+    settled
+      .catch(() => undefined)
+      .then(async () => {
         // The receipt goes first, however soon the turn ends.
         await live.work;
         live.isFixing = false;
         if (this.live.get(id) !== live) return;
         const fix = this.watch(id)?.fix;
-        if (fix) await this.settle(id, fix, 'delivered', false, failed);
+        if (fix) await this.settle(id, fix, 'delivered', false);
         this.sync();
         await this.polls.check();
       })
@@ -322,15 +317,16 @@ export class WatchedPrs {
     const state = fix.taken
       ? 'delivered'
       : await this.host.reconcile(chat, fix.deliveryId, provider);
-    const notices = {
-      delivered: {
-        kind: 'fix-failed',
-        text: `DROIDEX stopped while ${chat} worked on ${fixSubject(watch, fix)}, so its turn may have ended early. Read it with chat_read, and continue it with chat_message if it did not finish.`,
-      },
-      unknown: unconfirmed(watch, fix),
-      'not-delivered': undefined,
-    } as const;
-    await this.settle(id, fix, state, false, notices[state]);
+    await this.settle(
+      id,
+      fix,
+      state,
+      false,
+      state === 'unknown' ? unconfirmed(watch, fix) : undefined,
+    );
+    // Its turn went with the run that started it. A repeat of this is not told again.
+    if (state === 'delivered')
+      await this.service.childStopped(chat, `${FIX_ACTION}:${fix.deliveryId}`, 'restart');
   }
 
   private watch(id: string): BotPrWatch | undefined {

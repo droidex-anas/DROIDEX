@@ -31,6 +31,7 @@ const child: BotChildLaunch = {
   policyRevision: 0,
   epoch: 0,
   workspace: { root: '/repo', cwd: '/repo/.bot/ship', branch: 'bot/ship', baseCommit: 'abc123' },
+  base: { name: 'main', since: 'abc123' },
   title: 'Ship',
   prompt: 'Ship it',
 };
@@ -663,6 +664,8 @@ test('boot recovery settles messages and children from the store, and Home hears
     exists: () => true,
     isResumable: () => true,
     isLive: (id) => id === stopped && !closed.includes(id),
+    isWorking: () => false,
+    readLatest: () => Promise.resolve({}),
     create: () => assert.fail('Recovery never creates a chat'),
     resume: () => Promise.resolve(),
     stop: (id) => {
@@ -691,7 +694,7 @@ test('boot recovery settles messages and children from the store, and Home hears
   assert.deepEqual(closed, [stopped]);
   assert.deepEqual(
     first.inbox.map(({ key }) => key),
-    ['message:m1', 'message:m2', `restart:${chat}`, `restart:${asker}`],
+    ['message:m1', 'message:m2', `stopped:${chat}`, `stopped:${asker}`],
   );
   assert.match(first.inbox[1].text, /may not have arrived/);
   const second = await boot();

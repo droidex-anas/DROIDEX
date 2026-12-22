@@ -151,6 +151,8 @@ async function home(
     exists: (id) => sessions.has(id),
     isResumable: (id) => sessions.has(id),
     isLive: (id) => live.has(id),
+    isWorking: () => false,
+    readLatest: () => Promise.resolve({}),
     create: (_command, id, launch) => {
       runtime.serve(id, 'home');
       sessions.add(id);

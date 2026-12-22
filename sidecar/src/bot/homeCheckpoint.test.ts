@@ -48,6 +48,7 @@ const child = (
     policyRevision: 0,
     epoch: 0,
     workspace: { root: workspaceGrant, cwd: workspaceGrant, branch: 'b', baseCommit: 'c' },
+    base: { name: '', since: 'c' },
     title: '',
     prompt: '',
   },

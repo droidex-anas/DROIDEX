@@ -29,6 +29,7 @@ import { isSignedIn } from '../providers/providerProbes.js';
 import { reconcileDelivery, type DeliveryReconciliation } from '../sessionAutomationDelivery.js';
 import type { AutomaticSessionLaunch, SessionCreateCommand } from '../SessionLifecycle.js';
 import type { SessionManager } from '../SessionManager.js';
+import { transcriptEnding } from '../sidebar/transcriptEnding.js';
 import { botToolSet, type BotSessionServe } from './botMcpServer.js';
 import {
   childGuidance,
@@ -56,7 +57,7 @@ import { BotTimer, nextBotDeadline } from './botTimers.js';
 import { homeToolHandlers } from './botTools.js';
 import { BotChildLauncher, checkChildWorkspace } from './childLaunch.js';
 import { childInScope, childRole, requireChildDispatch, requireChildScope } from './childScope.js';
-import { awaitedDelivery, recoverChildMessages } from './childMessages.js';
+import { awaitedDelivery, lastDelivery, recoverChildMessages } from './childMessages.js';
 import { childToolHandlers } from './childTools.js';
 import { isControlNotice } from './commitments.js';
 import {
@@ -82,8 +83,13 @@ import { BotWatches, type BotPrWatchService, type BotWatchOptions } from './watc
 /** Home runs on the first of these that is signed in, in this order. */
 const HOME_HARNESSES = ['codex', 'claude', 'droid'] as const;
 const COALESCE_MS = 500;
+/** How far back a chat's last reply is looked for, and how much of its end Home reads. */
+const READ_EVENTS = 200;
+const LAST_REPLY_CHARS = 4_000;
 const BUSY_RETRY_MS = 5_000;
+/** Doubled each time in a row that Home cannot open, up to the longest wait. */
 const UNAVAILABLE_RETRY_MS = 30_000;
+const LONGEST_RETRY_MS = 15 * 60_000;
 const QUOTA_RETRY_MS = 60_000;
 
 /** The sessions Home runs on, as SessionManager provides them. */
@@ -98,6 +104,10 @@ export interface BotHomeHost {
   /** Whether it has a conversation to go on with. One cut short while it opened exists without one. */
   isResumable: (appSessionId: string) => boolean;
   isLive: (appSessionId: string) => boolean;
+  /** Whether it runs a turn, or agents of its own that wake it when they finish. */
+  isWorking: (appSessionId: string) => boolean;
+  /** When it last did something, and the end of its last reply, as far as they can be read. */
+  readLatest: (appSessionId: string) => Promise<{ lastActive?: string; lastReply?: string }>;
   create: (
     command: SessionCreateCommand,
     appSessionId: string,
@@ -131,6 +141,11 @@ export interface BotHomeHost {
 }
 
 export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
+  /** Its open session, unless it is closing. */
+  const openSession = (id: string) => {
+    const live = manager.registry.getLive(id);
+    return live && !live.session.isClosed && !live.turn.closeMode ? live : undefined;
+  };
   return {
     whenSessionsKnown: () => manager.whenSessionsKnown(),
     catalog: () => botCatalog(manager),
@@ -150,9 +165,19 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
       manager.sessionSummary(id) !== undefined || manager.registry.hasPersistedSession(id),
     isResumable: (id) => manager.sessionSummary(id) !== undefined,
     // A runtime that exited or is closing can stay registered until its cleanup ends.
-    isLive: (id) => {
-      const live = manager.registry.getLive(id);
-      return live !== undefined && !live.session.isClosed && !live.turn.closeMode;
+    isLive: (id) => openSession(id) !== undefined,
+    isWorking: (id) => {
+      const live = openSession(id);
+      return !!live && (live.turn.streaming || manager.childSessions.hasUnsettledChildren(id));
+    },
+    readLatest: async (id) => {
+      const events = await manager.timeline.tail(id, READ_EVENTS, true).catch(() => []);
+      const latest = events.at(-1);
+      const lastReply = transcriptEnding(events).reply.slice(-LAST_REPLY_CHARS);
+      return {
+        ...(latest && { lastActive: new Date(latest.ts).toISOString() }),
+        ...(lastReply && { lastReply }),
+      };
     },
     create: (command, id, launch) =>
       launch.startedBy?.by === 'bot'
@@ -358,6 +383,8 @@ export class BotRuntime {
   private draining?: Promise<void>;
   private pending = false;
   private turn?: HomeTurn;
+  /** Times in a row that Home could not open. */
+  private refusals = 0;
   /** Resolves once the last accepted Home turn has ended in the store. */
   private turnEnded = Promise.resolve();
   private stopped = false;
@@ -378,9 +405,14 @@ export class BotRuntime {
     prWatch?: BotPrWatchService,
     watchOptions?: BotWatchOptions,
   ) {
-    this.children = new BotChildLauncher(service, host, () => {
-      if (this.stopped) throw new Error('Bot is shutting down.');
-    });
+    this.children = new BotChildLauncher(
+      service,
+      host,
+      () => {
+        if (this.stopped) throw new Error('Bot is shutting down.');
+      },
+      async (url, requireCurrent) => (await this.watches.readPr(url, requireCurrent)).snapshot,
+    );
     service.projections.projectFiles = (bot) => fileRows(bot, library);
     service.projections.projectHarnesses = (delegation) =>
       this.harnesses && harnessView(this.harnesses, delegation);
@@ -510,7 +542,7 @@ export class BotRuntime {
     return this.service.peek((bot) => {
       const item = bot.commitments.find((entry) => entry.commitmentId === commitmentId);
       if (!item) throw new BotMutationError('not-found', 'That Bot commitment does not exist.');
-      return { seq: bot.seq, detail: activityDetail(bot, item, (chat) => this.host.isLive(chat)) };
+      return { seq: bot.seq, detail: activityDetail(bot, item, this.host.isWorking) };
     });
   }
 
@@ -625,6 +657,17 @@ export class BotRuntime {
     }
   }
 
+  /** A Bot chat's turn ended by itself, so a child that still owes a report has stopped without one. */
+  childTurnEnded(chat: string, reply: string, error?: string): void {
+    const delivery = lastDelivery(this.service, chat);
+    if (this.stopped || !delivery || this.host.isWorking(chat)) return;
+    this.service
+      .childStopped(chat, delivery.actionId, { reply, ...(error && { error }) })
+      .catch((failure: unknown) => {
+        console.error(`Bot could not record that child ${chat} stopped`, failure);
+      });
+  }
+
   /** A Bot chat opened a pull request, so nobody has to ask for it to be watched. */
   pullRequestOpened(chat: string, url: string): void {
     if (this.stopped) return;
@@ -669,6 +712,17 @@ export class BotRuntime {
     this.stopped = true;
     this.timer.stop();
     this.watches.stop();
+  }
+
+  /** At shutdown, once Home's session closed: its last delivery has its receipt in the store. */
+  async settled(): Promise<void> {
+    await this.draining;
+    await this.turnEnded;
+  }
+
+  /** Whether Bot still has something to do by itself, which a sidecar without windows stays for. */
+  wakesDue(): number {
+    return this.service.peek(nextBotDeadline) === undefined ? 0 : 1;
   }
 
   /** What a Bot session opens with. Only Home's active segment or its candidate replacement opens. */
@@ -782,6 +836,10 @@ export class BotRuntime {
     if (ready && active && this.host.exists(active) && !this.host.isLive(active)) {
       await this.host.resume(active);
     }
+    if (!ready) return;
+    // The user is here and Home can open, so nothing waits out an earlier failure.
+    this.refusals = 0;
+    await this.service.endHomeHold();
   }
 
   /** A harness can open without an account, so Home's sign-in is checked before its runtime starts. */
@@ -869,17 +927,11 @@ export class BotRuntime {
 
   /**
    * A stopped child that is still open is closed. A running child that had not
-   * reported since its last brief or message may have had its turn cut short;
-   * Home hears it once per such delivery, and decides whether to message it
-   * or stop it.
+   * reported since its last brief, message or fix may have had its turn cut
+   * short, which Home hears once per such delivery.
    */
   private async recoverChildren(): Promise<void> {
-    const { intents, commitments } = this.service.readRecord();
-    const open = new Set(
-      commitments
-        .filter(({ status }) => !['verified', 'failed', 'cancelled'].includes(status))
-        .map(({ commitmentId }) => commitmentId),
-    );
+    const { intents } = this.service.readRecord();
     for (const intent of intents) {
       const child = intent.child;
       if (!child || this.stopped) continue;
@@ -889,21 +941,10 @@ export class BotRuntime {
           if (this.host.isLive(chat)) await this.host.stop(chat);
           continue;
         }
-        if (intent.state !== 'delivered' || !open.has(child.commitmentId)) continue;
+        // One whose brief may not have arrived has its own notice.
+        if (intent.state !== 'delivered' || !this.host.exists(chat)) continue;
         const awaited = awaitedDelivery(intents, chat);
-        if (!awaited || !this.host.exists(chat)) continue;
-        // Keyed by the delivery, so a later boot does not repeat a notice Home already heard.
-        const notice = `restart:${awaited.actionId}`;
-        await this.service.queueInboxItem(
-          {
-            source: 'child',
-            commitmentId: child.commitmentId,
-            key: `restart:${chat}`,
-            text: `Child ${chat} had not reported since its last brief or message when DROIDEX stopped, so its turn may have ended early. Read it with chat_read, then continue it with chat_message or stop it with chat_stop.`,
-          },
-          Date.now() + COALESCE_MS,
-          { key: { actionId: notice, fingerprint: notice } },
-        );
+        if (awaited) await this.service.childStopped(chat, awaited.actionId, 'restart');
       } catch (error) {
         console.error(`Bot could not recover child ${chat}`, error);
       }
@@ -941,7 +982,7 @@ export class BotRuntime {
 
   private async deliverNext(): Promise<void> {
     if (!this.recovered) return;
-    await this.watches.fireDue();
+    await this.service.fireDue(Date.now());
     if (this.turn) return;
     if (!(await this.homeSwitch.prepareSegment())) return;
     const bot = this.service.readRecord();
@@ -1108,6 +1149,7 @@ export class BotRuntime {
       this.service.settleHomeDelivery(deliveryId, 'held', Date.now() + ms);
     switch (receipt.status) {
       case 'accepted':
+        this.refusals = 0;
         this.launchedWith.set(segment, key);
         // Hooked first, so the turn's end frees Home even if the receipt write fails.
         this.turnEnded = receipt.settled
@@ -1136,7 +1178,8 @@ export class BotRuntime {
         return hold(BUSY_RETRY_MS);
       case 'unavailable':
         console.error('Bot Home could not take a delivery:', receipt.error);
-        return hold(UNAVAILABLE_RETRY_MS);
+        this.refusals += 1;
+        return hold(Math.min(UNAVAILABLE_RETRY_MS * 2 ** (this.refusals - 1), LONGEST_RETRY_MS));
     }
   }
 }

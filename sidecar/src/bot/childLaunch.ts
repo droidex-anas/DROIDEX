@@ -13,12 +13,13 @@ import {
   type ProviderReadiness,
 } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
-import { repositoryRoot, resolveCommit } from '../gitWorktrees.js';
+import { repositoryRoot } from '../gitWorktrees.js';
 import {
   hasThreadWorkspace,
   openThreadWorkspace,
   threadWorkspaceTarget,
 } from '../projects/threadWorkspace.js';
+import type { PrSnapshot } from '../pullRequests/prSnapshot.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import { botToolSet } from './botMcpServer.js';
 import {
@@ -32,6 +33,7 @@ import {
 import { loginKey, UserStopError, type BotService } from './BotService.js';
 import { isActiveChildIntent, type BotChildLaunch, type BotIntent } from './botStore.js';
 import { childBrief } from './botGuidance.js';
+import { branchBase, namesPr, prBase } from './childBase.js';
 import {
   childRole,
   mayLaunch,
@@ -46,6 +48,8 @@ export interface ChildStartInput {
   brief: string;
   doneWhen: string;
   workspace: string;
+  /** A branch or pull request to start from, instead of what the checkout is on. */
+  from?: string;
   kind: BotChildKind;
   depth: BotDepth;
   route: 'auto' | BotHomeSettings;
@@ -82,6 +86,7 @@ function result(child: BotChildLaunch, delivery: BotIntent['state']) {
     effort: reasoningEffort,
     role: childRole(kind),
     branch: workspace.branch,
+    startsAt: child.base.name,
     delivery,
   };
 }
@@ -134,6 +139,7 @@ export class BotChildLauncher {
     private readonly service: BotService,
     private readonly host: BotHomeHost,
     private readonly requireRunning: () => void,
+    private readonly readPr: (url: string, requireCurrent: () => void) => Promise<PrSnapshot>,
   ) {}
 
   async route(
@@ -247,6 +253,7 @@ export class BotChildLauncher {
     const fingerprint = digest([
       input.commitmentId,
       input.workspace,
+      input.from,
       input.kind,
       input.depth,
       input.doneWhen,
@@ -267,7 +274,7 @@ export class BotChildLauncher {
       if (existing?.child) {
         if (existing.fingerprint !== fingerprint) {
           throw new Error(
-            `Child ${existing.child.appSessionId} (${existing.state}) is already active for this commitment, workspace and role with a different brief, stopping condition, depth or route. Inspect it with chat_read to retry with its exact inputs, or cancel it with chat_stop before starting a replacement.`,
+            `Child ${existing.child.appSessionId} (${existing.state}) is already active for this commitment, workspace and role with a different brief, stopping condition, base, depth or route. Inspect it with chat_read to retry with its exact inputs, or cancel it with chat_stop before starting a replacement.`,
           );
         }
         return this.launch(existing, requireHome);
@@ -316,11 +323,18 @@ export class BotChildLauncher {
       if ((await repositoryRoot(root)) !== root)
         throw new Error('Choose a granted Git checkout root.');
       requireAssignment();
-      const base = await resolveCommit(root);
+      const { from } = input;
+      const { commit, ...base } =
+        from !== undefined && namesPr(from)
+          ? await prBase(root, () => this.readPr(from, requireAssignment))
+          : await branchBase(
+              root,
+              from,
+              bot.intents.flatMap(({ child }) => child ?? []),
+            );
       requireAssignment();
-      if (!base) throw new Error('The granted checkout has no commit to start from.');
       const appSessionId = randomUUID();
-      const workspace = threadWorkspaceTarget(root, appSessionId, base);
+      const workspace = threadWorkspaceTarget(root, appSessionId, commit);
       const child: Omit<BotChildLaunch, 'settings' | 'pool'> = {
         appSessionId,
         commitmentId: item.commitmentId,
@@ -330,12 +344,14 @@ export class BotChildLauncher {
         route,
         brief: input.brief,
         doneWhen: input.doneWhen,
+        ...(from !== undefined && { from }),
+        base,
         workspace,
         manifest: botToolSet(childRole(input.kind)),
         policyRevision: bot.delegation.revision,
         workspaceGrant: input.workspace,
         epoch: 0,
-        prompt: childBrief(item, input, workspace),
+        prompt: childBrief(item, { ...input, base, workspace }),
       };
       const reserved = await this.reserveRoute(
         { actionId: `chat_start:${appSessionId}`, fingerprint },
@@ -440,7 +456,7 @@ export class BotChildLauncher {
     if (active) {
       if (active.fingerprint !== fingerprint)
         throw new Error(
-          'A child launch for this commitment, workspace and role is already in flight with a different brief, stopping condition, depth or route.',
+          'A child launch for this commitment, workspace and role is already in flight with a different brief, stopping condition, base, depth or route.',
         );
       return active.outcome;
     }

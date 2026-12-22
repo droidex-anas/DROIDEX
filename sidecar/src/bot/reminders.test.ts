@@ -37,7 +37,7 @@ test('a reminder comes back until the user removes it, and serves no commitment'
 
   // One that came due while Bot is paused goes with the routine.
   await h.runtime.setPaused(true, 'pause');
-  await h.service.fireDueWatches(next.at);
+  await h.service.fireDue(next.at);
   assert.equal(h.service.readRecord().inbox.length, 1);
   await h.service.cancelReminder(next.id);
   assert.deepEqual(h.service.snapshot().reminders, []);

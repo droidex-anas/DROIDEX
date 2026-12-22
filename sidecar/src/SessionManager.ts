@@ -391,7 +391,7 @@ export class SessionManager {
   private readonly eventFlow: SessionEventFlow;
   private readonly context: SessionContext;
   private readonly compaction: SessionCompaction;
-  private readonly childSessions: ChildSessions;
+  readonly childSessions: ChildSessions;
   readonly childHistoryWatch: ChildHistoryWatch;
   private readonly missionControlPolicy: MissionControlPolicy;
   readonly lifecycle: SessionLifecycle;
@@ -430,6 +430,7 @@ export class SessionManager {
   }
 
   serveBot?: ServeBotSession; // Set once Bot runs; without it no Bot chat opens.
+  botTurnEnded?: (appSessionId: string, reply: string, error?: string) => void;
 
   isBotSession(id: string): boolean {
     return this.botChats.has(id);
@@ -1138,11 +1139,10 @@ export class SessionManager {
           : undefined;
       },
       onTurnEnded: ({ summary }, turn, error) => {
-        this.sidebarSessions.reports.turnEnded(
-          summary,
-          turn?.reportReply ?? '',
-          error ?? (summary.phase === 'failed' ? turn?.reportError : undefined),
-        );
+        const reply = turn?.reportReply ?? '';
+        const failure = error ?? (summary.phase === 'failed' ? turn?.reportError : undefined);
+        this.sidebarSessions.reports.turnEnded(summary, reply, failure);
+        if (summary.botTools) this.botTurnEnded?.(summary.appSessionId, reply, failure);
       },
       beforeFirstTurn: options.beforeFirstTurn,
       provider: (kind) => this.providers[kind],

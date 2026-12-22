@@ -136,6 +136,8 @@ function fakeHost(
     exists: (id) => sessions.has(id),
     isResumable: (id) => sessions.has(id),
     isLive: (id) => sessions.has(id),
+    isWorking: () => false,
+    readLatest: () => Promise.resolve({}),
     create: (command, id, launch) => {
       created.push({ command, id, launch });
       sessions.add(id);

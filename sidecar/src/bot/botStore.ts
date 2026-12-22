@@ -100,6 +100,15 @@ const commitmentSchema = botActivityRowSchema
     finish: finishReceiptSchema.optional(),
     /** The user message `sourceMessageId` names, kept because Home's own queue moves on. */
     source: z.object({ text: z.string(), at: counter }).strict().optional(),
+    /** Since when it waits, on a child's delivery or on Home alone, and whether Home was told. */
+    standstill: z
+      .object({
+        since: counter,
+        delivery: z.string().optional(),
+        told: z.literal(true).optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -149,6 +158,9 @@ const childLaunchSchema = z
         baseCommit: z.string(),
       })
       .strict(),
+    /** The branch or pull request Home named, and what the worktree started from. */
+    from: z.string().optional(),
+    base: z.object({ name: z.string(), since: z.string() }).strict(),
     title: z.string(),
     prompt: z.string(),
     /** The user stopped this child, so no other takes its role until they allow a replacement. */

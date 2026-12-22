@@ -2,10 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { ArtifactKind } from '@droidex/protocol';
 import type { BotArtifactDestination, LibraryService } from '../library/LibraryService.js';
+import { withoutOwnFolder } from '../projects/gateApproval.js';
 import { objectValue } from '../values.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotService } from './BotService.js';
 import type { BotChildLaunch, BotInboxItem, BotIntent, BotRecord } from './botStore.js';
+import { readChanges } from './childBase.js';
 import { askQuestionId, lastDelivery } from './childMessages.js';
 import { recordOutput } from './commitments.js';
 import { captureArtifactOrigin, type EvidenceSources } from './evidence.js';
@@ -104,6 +106,10 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
     };
 
   return {
+    changes_read: checked(async (input) => {
+      await context.checkWorkspace();
+      return readChanges(child, input.path as string | undefined);
+    }),
     report: checked(async (input, requireCurrent) => {
       const { status, summary, next, head, artifacts } = input as unknown as ReportInput;
       const text = [
@@ -134,8 +140,10 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
           showEvent(draft, event, `A child reported ${REPORT_PREVIEW[status]}.`);
           for (const file of files) recordWorkspaceOutput(draft, child, file, at);
         },
-        ...(status === 'working' && { key: `progress:${child.appSessionId}` }),
-        ...(answering && { destination: { answers: answering.actionId } }),
+        // Progress leaves the answer owed, so a child that stops after it is still missed.
+        ...(status === 'working'
+          ? { key: `progress:${child.appSessionId}` }
+          : answering && { destination: { answers: answering.actionId } }),
       });
       return { reportId };
     }),
@@ -155,11 +163,13 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
     request_gate: checked(async (input, requireCurrent) => {
       if (child.kind !== 'implement')
         throw new Error('This assignment cannot request a write gate.');
-      const { action, command, reason } = input as {
+      const { action, reason, ...request } = input as {
         action: string;
         command?: string;
         reason: string;
       };
+      // As the step itself will read, so the grant matches it.
+      const command = request.command && withoutOwnFolder(request.command, child.workspace.cwd);
       // A policy edit withdraws an open gate, so asking again under the new policy is a new gate.
       const policyRevision = service.peek((bot) => bot.policyRevision);
       const { key, decisionId } = service.peek((bot) =>
