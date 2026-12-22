@@ -66,6 +66,8 @@ function digestTranscript(events: readonly TranscriptEvent[]): ActivityDigest | 
 
 function describeTool(ev: TranscriptEvent): string {
   const { cat, detail } = toolMeta(ev.toolName, ev.toolArgs);
+  // An unknown tool's argument is often a selector or raw input, not words to read.
+  if (cat === 'other') return VERB.other;
   // A file by its name; a command as it is, past the `cd` it opens with.
   const shown = cat === 'exec' ? detail.replace(/^cd \S+ && /, '') : detail.split('/').pop();
   return `${VERB[cat]} ${shown ?? ''}`.trim();
