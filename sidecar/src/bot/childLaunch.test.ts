@@ -101,11 +101,11 @@ test('route previews the same configured model and deep effort sent by automatic
   assert.deepEqual(candidates[0].login, f.claude);
   assert.equal(candidates[0].modelId, 'opus');
   assert.equal(candidates[0].reasoningEffort, 'high');
-  assert.deepEqual(f.service.readRecord().admission.lastAdmittedAt, {});
+  assert.deepEqual(f.service.readRecord().admission.admittedAt, {});
   const launched = await start.handler({ ...f.input });
   assert.ok(typeof launched === 'object');
   assert.equal(launched.isError, undefined, JSON.stringify(launched.content));
-  assert.ok(f.service.readRecord().admission.lastAdmittedAt.claude);
+  assert.ok(f.service.readRecord().admission.admittedAt.claude);
 });
 
 test('chat_start tries the next route when the leading login loses quota at admission', async (t) => {
@@ -239,7 +239,7 @@ test('a queued Droid Core launch recovers on its saved pool when catalog metadat
   };
   const recovered = await f.recover();
   assert.deepEqual([...f.accepted.keys()], [reserved.appSessionId]);
-  assert.equal(recovered.readRecord().admission.lastAdmittedAt.droid, Date.now());
+  assert.equal(recovered.readRecord().admission.admittedAt.droid?.at(-1), Date.now());
 });
 
 test('a failed child reservation write leaves its metered quota sample available after restart', async (t) => {
@@ -262,12 +262,13 @@ test('a failed child reservation write leaves its metered quota sample available
   failed.mock.restore();
   const restored = await f.open();
   assert.equal(restored.readRecord().intents.length, 0);
-  assert.deepEqual(restored.readRecord().admission.lastAdmittedAt, {});
+  assert.deepEqual(restored.readRecord().admission.admittedAt, {});
   assert.equal((await f.launcher(restored).start(input, () => undefined)).delivery, 'delivered');
 });
 
-test('parallel child launches on one login cannot both reserve against the same metered sample', async (t) => {
+test('parallel child launches on one login share a reading only while it has room for both', async (t) => {
   const f = await routingFixture(t);
+  f.claudeQuota.windows[0].used_pct = 88;
   const input = { ...f.input, route: { login: f.claude, modelId: 'opus' } };
   const launcher = f.launcher();
   const outcomes = await Promise.allSettled([
@@ -505,7 +506,7 @@ test('owned child tools deduplicate progress and scope exact Library versions to
   });
   await assert.rejects(
     handlers.artifact_read({ artifactId: foreign.id, version: 1 }),
-    /this commitment/,
+    /saved no version 1/,
   );
   await assert.rejects(
     handlers.artifact_save({
@@ -540,8 +541,17 @@ test('owned child tools deduplicate progress and scope exact Library versions to
     expectedVersion: 1,
   });
   assert.deepEqual(f.service.readRecord().commitments[0]?.outputs, [ref, { ...ref, version: 2 }]);
-  assert.equal(library.readArtifact(ref.artifactId, 1).content, 'Initial notes.');
-  assert.equal(library.readArtifact(ref.artifactId, 2).content, 'Revised notes.');
+  const home = homeToolHandlers({
+    service: f.service,
+    library,
+    requireCurrent: () => undefined,
+    turn: () => undefined,
+  });
+  const read = async (artifactId: string, version: number) =>
+    ((await home.artifact_read?.({ artifactId, version })) as { content: string }).content;
+  assert.equal(await read(ref.artifactId, 1), 'Initial notes.');
+  assert.equal(await read(ref.artifactId, 2), 'Revised notes.');
+  await assert.rejects(read(foreign.id, 1), /saved no version 1/);
 
   const { delegation } = f.service.readRecord();
   const { revision, ...policy } = delegation;

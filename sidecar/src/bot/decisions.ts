@@ -97,14 +97,13 @@ export function refreshBlockers(draft: BotRecord, now: number): void {
     if (waiting) {
       const { subject } = waiting;
       commitment.blocker = {
-        kind: 'decision',
         text: asked(waiting),
         decisionId: waiting.id,
         ...(subject.kind !== 'user-choice' && { chat: subject.chat }),
       };
       if (commitment.status === 'ready' || commitment.status === 'running')
         commitment.status = 'needs-user';
-    } else if (commitment.blocker?.kind === 'decision') {
+    } else if (commitment.blocker) {
       delete commitment.blocker;
       if (commitment.status === 'needs-user')
         commitment.status = commitment.criteriaFrozenAt === undefined ? 'ready' : 'running';

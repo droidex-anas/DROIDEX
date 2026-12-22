@@ -505,7 +505,7 @@ test('Droid Core detection uses catalog metadata (never regex) and Standard-to-C
       model: DROID_NEON,
       explicitModel: false,
       delegation: delegation(),
-      lastAdmittedAt: undefined,
+      admittedAt: undefined,
       now: NOW,
       ...overrides,
     });
@@ -613,13 +613,35 @@ test('Droid Core detection uses catalog metadata (never regex) and Standard-to-C
   }
 });
 
-test('refuses stale quota samples, consumed admissions, pause, and unmetered without grant, returning earliest resetsAt', () => {
-  const evalCodex = (row: HarnessLimitRow, lastAdmittedAt?: number) =>
+test('a paid balance takes one turn per reading, since it shows no percentage to fill', () => {
+  const evalPaid = (admittedAt: number[]) =>
+    evaluateLoginQuota({
+      row: limitRow({
+        harness: 'droid',
+        observedAt: FRESH_AT,
+        afterStandard: 'extra_usage',
+        extra: { kind: 'extra_balance', cents: 500 },
+        windows: [
+          win(100, RESET_2H, 'five_hour', STANDARD_POOL),
+          win(40, RESET_2H, 'weekly', STANDARD_POOL),
+        ],
+      }),
+      pool: 'standard',
+      delegation: delegation({ extraUsage: true }),
+      admittedAt,
+      now: NOW,
+    });
+  assert.equal(evalPaid([FRESH_AT - 1]).eligible, true);
+  assert.equal(evalPaid([FRESH_AT]).eligible, false);
+});
+
+test('refuses stale quota samples, readings their turns have filled, pause, and unmetered without grant, returning earliest resetsAt', () => {
+  const evalCodex = (row: HarnessLimitRow, admittedAt?: number[]) =>
     evaluateLoginQuota({
       row,
       pool: 'standard',
       delegation: delegation(),
-      lastAdmittedAt,
+      admittedAt,
       now: NOW,
     });
 
@@ -640,12 +662,15 @@ test('refuses stale quota samples, consumed admissions, pause, and unmetered wit
   assert.equal(pastReset.blockReason, 'stale-quota');
   assert.equal(pastReset.resetsAt, undefined);
 
-  const consumed = evalCodex(
-    limitRow({ harness: 'codex', observedAt: FRESH_AT, windows: [win(10, RESET_1H)] }),
-    FRESH_AT,
-  );
-  assert.equal(consumed.eligible, false);
-  assert.equal(consumed.blockReason, 'admission-consumed');
+  const nearLine = limitRow({
+    harness: 'codex',
+    observedAt: FRESH_AT,
+    windows: [win(delegation().quotaShare - 2, RESET_1H)],
+  });
+  assert.equal(evalCodex(nearLine, [FRESH_AT - 1]).eligible, true);
+  const filled = evalCodex(nearLine, [FRESH_AT]);
+  assert.equal(filled.eligible, false);
+  assert.equal(filled.blockReason, 'stale-quota');
 
   // Single login waits for later blocking window; across blocked logins, earliest recovery wins.
   const allBlocked = route({
@@ -754,7 +779,7 @@ test('admitRouteCandidate integrates with BotService admission, rechecks policy,
       kind,
       depth: 'standard',
       delegation: service.readRecord().delegation,
-      lastAdmittedAt: service.readRecord().admission.lastAdmittedAt,
+      admittedAt: service.readRecord().admission.admittedAt,
       limits: rows,
       availability: avail,
       now: Date.now(),
@@ -784,7 +809,7 @@ test('admitRouteCandidate integrates with BotService admission, rechecks policy,
   assert.equal(revokedShell.admitted, false);
   assert.equal(revokedShell.blockReason, 'claude-shell-disabled');
   // Refusal happened before quota admission, so Claude's sample was NOT consumed.
-  assert.equal(service.readRecord().admission.lastAdmittedAt['claude'], undefined);
+  assert.equal(service.readRecord().admission.admittedAt['claude'], undefined);
 
   // Disabling a login or changing pins between route and admission refuses without consuming the sample.
   const codexCandidate = routeFromService(firstRead.harnesses, 'review').candidates.find(
@@ -796,7 +821,7 @@ test('admitRouteCandidate integrates with BotService admission, rechecks policy,
   const disabledResult = await admit('review', codexCandidate);
   assert.equal(disabledResult.admitted, false);
   assert.equal(disabledResult.blockReason, 'login-disabled');
-  assert.equal(service.readRecord().admission.lastAdmittedAt['codex'], undefined);
+  assert.equal(service.readRecord().admission.admittedAt['codex'], undefined);
 
   for (const pins of [
     [{ kind: 'review' as const, login: { provider: 'claude' as const } }],
@@ -814,7 +839,7 @@ test('admitRouteCandidate integrates with BotService admission, rechecks policy,
     assert.equal(pinRefused.admitted, false);
     assert.equal(pinRefused.blockReason, 'not-pinned');
   }
-  assert.equal(service.readRecord().admission.lastAdmittedAt['codex'], undefined);
+  assert.equal(service.readRecord().admission.admittedAt['codex'], undefined);
 
   // Unproven adapter is refused at admission before touching quota.
   await updateDelegation({ pins: [] });
@@ -837,7 +862,7 @@ test('admitRouteCandidate integrates with BotService admission, rechecks policy,
   assert.equal(midFlightRevoked.admitted, false);
   assert.equal(midFlightRevoked.blockReason, 'claude-shell-disabled');
 
-  // Fresh sample admits Codex once, then refuses immediate reuse as admission-consumed.
+  // One reading admits several turns while there is room under the line.
   t.mock.timers.tick(5_000);
   const freshRead = await limits.read(undefined, { immediate: true });
   const initial = routeFromService(freshRead.harnesses, 'review');
@@ -845,12 +870,10 @@ test('admitRouteCandidate integrates with BotService admission, rechecks policy,
   assert.equal(initial.candidates[0]?.resetsAt, reset5h);
 
   assert.deepEqual(await admit('review', initial.candidates[0]!), { admitted: true });
-  const second = await admit('review', initial.candidates[0]!);
-  assert.equal(second.admitted, false);
-  assert.equal(second.blockReason, 'admission-consumed');
+  assert.deepEqual(await admit('review', initial.candidates[0]!), { admitted: true });
 
   // Weekly crosses the stop line while 5h stays under: at-line refusal returns weekly recovery reset, NOT candidate's 5h reset.
-  t.mock.timers.tick(5_000);
+  t.mock.timers.tick(SAMPLE_MAX_AGE_MS + 5_000);
   codexWeeklyPct = 95;
   const atLine = await admit('review', initial.candidates[0]!);
   assert.equal(atLine.admitted, false);

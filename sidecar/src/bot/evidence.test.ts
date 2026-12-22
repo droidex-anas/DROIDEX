@@ -26,7 +26,6 @@ type Result = {
   blockers: object[];
   missing: { criterionId: string; reason: string }[];
   stale: { criterionId: string; reason: string }[];
-  notVerifiable: { criterionId: string; reason: string }[];
 };
 
 function criterion(
@@ -621,10 +620,10 @@ test('a worktree with 12,000 tracked files yields a current fingerprint', async 
   assert.equal(local?.clean, true);
 });
 
-test('an open human decision, unknown local results and fabricated evidence cannot finish an item', async (t) => {
+test('an open human decision, a missing output and fabricated evidence cannot finish an item', async (t) => {
   const h = await setup(t);
   const finish = h.finish();
-  await h.setCriteria(criterion('choice', 'answer'), criterion('test', 'ci', { localCheck: true }));
+  await h.setCriteria(criterion('choice', 'answer'), criterion('test', 'artifact'));
   const ask = h.tools().ask_user;
   assert.ok(ask);
   await ask({
@@ -642,7 +641,7 @@ test('an open human decision, unknown local results and fabricated evidence cann
   const open = await finish();
   assert.deepEqual(open.blockers, [{ kind: 'decision', decisionId: decision.id }]);
   assert.equal(open.evidence.length, 0);
-  assert.equal(open.notVerifiable[0]?.criterionId, 'test');
+  assert.ok(open.missing.some(({ criterionId }) => criterionId === 'test'));
   await h.service.beginDecisionSettlement(
     decision.id,
     decision.revision,
@@ -654,7 +653,6 @@ test('an open human decision, unknown local results and fabricated evidence cann
   assert.deepEqual(answered.blockers, []);
   const incomplete = await finish(answered.evidence);
   assert.equal(incomplete.status, 'unverified');
-  assert.equal(item(h.service).status, 'needs-user');
   const [answer] = answered.evidence;
   assert.ok(answer);
   assert.equal(

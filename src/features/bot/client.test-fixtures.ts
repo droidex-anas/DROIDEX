@@ -56,7 +56,7 @@ export const makeActivityRow = (patch: Partial<BotActivityRow> = {}): BotActivit
       fact: { evidenceId: 'e1', boundTo: '4f2c1e0', summary: '6/6 green', readAt: 5 },
     },
   ],
-  blocker: { kind: 'decision', text: 'Merge needs you.', decisionId: 'd_1' },
+  blocker: { text: 'Merge needs you.', decisionId: 'd_1' },
   changedAt: 6,
   actions: [
     { command: 'bot.commitment.cancel', commitmentId: 'c_1', revision: 4 },

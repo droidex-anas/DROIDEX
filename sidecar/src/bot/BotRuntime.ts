@@ -59,12 +59,19 @@ import {
   type BotInboxItem,
   type BotRecord,
 } from './botStore.js';
-import type { BotLoginAvailability } from './botRouter.js';
+import { explainAdmissionRefusal, type BotLoginAvailability } from './botRouter.js';
 import { BotTimer, nextBotDeadline } from './botTimers.js';
 import { homeToolHandlers } from './botTools.js';
 import { BotChildLauncher, checkChildWorkspace } from './childLaunch.js';
-import { childInScope, childRole, requireChildDispatch, requireChildScope } from './childScope.js';
-import { awaitedDelivery, lastDelivery, recoverChildMessages } from './childMessages.js';
+import {
+  childInScope,
+  childRole,
+  mayWork,
+  requireChildDispatch,
+  requireChildScope,
+} from './childScope.js';
+import { awaitedDelivery, lastDelivery } from './childDeliveries.js';
+import { recoverChildMessages } from './childMessages.js';
 import { followChildSettings } from './childSettings.js';
 import { childToolHandlers } from './childTools.js';
 import { isControlNotice } from './commitments.js';
@@ -97,7 +104,8 @@ const BUSY_RETRY_MS = 5_000;
 /** Doubled each time in a row that Home cannot open, up to the longest wait. */
 const UNAVAILABLE_RETRY_MS = 30_000;
 const LONGEST_RETRY_MS = 15 * 60_000;
-const QUOTA_RETRY_MS = 60_000;
+/** How soon usage without a fresh reading is read again. */
+const READING_RETRY_MS = 60_000;
 
 /** The sessions Home runs on, as SessionManager provides them. */
 export interface BotHomeHost {
@@ -579,7 +587,7 @@ export class BotRuntime {
     const current = this.service.peek((bot) => bot.delegation);
     const delegation = await checkDelegation(input, current, this.host);
     const seq = await this.service.updateDelegation(expectedRevision, delegation);
-    await this.interruptRevoked();
+    await this.interruptHeld();
     this.wake();
     return seq;
   }
@@ -587,13 +595,17 @@ export class BotRuntime {
   /** `bot.pause` and `bot.resume` */
   async setPaused(paused: boolean, requestId?: string): Promise<number> {
     const seq = await this.service.setPaused(paused, requestId);
+    await this.interruptHeld();
     this.wake();
     return seq;
   }
 
   /** `bot.commitment.pause` */
-  pauseCommitment(commitmentId: string, revision: number): Promise<number> {
-    return this.service.pauseCommitment(commitmentId, revision);
+  async pauseCommitment(commitmentId: string, revision: number): Promise<number> {
+    const seq = await this.service.pauseCommitment(commitmentId, revision);
+    await this.interruptHeld();
+    this.wake();
+    return seq;
   }
 
   /** `bot.commitment.resume` */
@@ -820,15 +832,6 @@ export class BotRuntime {
     };
   }
 
-  /** An older output's title and time as Library keeps them; undefined when it no longer does. */
-  private describeOutput(ref: BotFileRef) {
-    if (ref.kind !== 'library' || !this.library?.hasExactVersion(ref.artifactId, ref.version))
-      return undefined;
-    const { artifact, versions } = this.library.readArtifact(ref.artifactId, ref.version);
-    const saved = versions.find(({ version }) => version === ref.version);
-    return { title: artifact.title, createdAt: saved?.createdAt ?? artifact.createdAt };
-  }
-
   private activeSegment(): string | undefined {
     return this.service.peek((bot) => bot.home.activeAppSessionId);
   }
@@ -872,23 +875,30 @@ export class BotRuntime {
     );
   }
 
-  /** Ends the turn of each child the new delegation no longer covers. Its binding stays, so a restored grant can use it. */
-  private async interruptRevoked(): Promise<void> {
-    const revoked = this.service.peek((bot) =>
-      bot.intents.flatMap((intent) =>
-        intent.child && isActiveChildIntent(intent) && !childInScope(bot, intent.child)
-          ? [intent.child.appSessionId]
-          : [],
-      ),
+  /**
+   * Ends the turn of each child that a pause or the new delegation holds. Its
+   * binding stays, so it can go on once it may, and Home hears what was cut short.
+   */
+  private async interruptHeld(): Promise<void> {
+    const held = this.service.peek((bot) =>
+      bot.intents.flatMap((intent) => {
+        const { child } = intent;
+        if (!child || !isActiveChildIntent(intent)) return [];
+        return childInScope(bot, child) && mayWork(bot, child) ? [] : [child.appSessionId];
+      }),
     );
     await Promise.all(
-      revoked
+      held
         .filter((chat) => this.host.isLive(chat))
-        .map((chat) =>
-          this.host.interrupt(chat).catch((error: unknown) => {
+        .map(async (chat) => {
+          const cutShort = this.host.isWorking(chat) ? lastDelivery(this.service, chat) : undefined;
+          try {
+            await this.host.interrupt(chat);
+            if (cutShort) await this.service.childStopped(chat, cutShort.actionId, 'held');
+          } catch (error) {
             console.error(`Bot could not interrupt child ${chat}`, error);
-          }),
-        ),
+          }
+        }),
     );
   }
 
@@ -901,12 +911,6 @@ export class BotRuntime {
    */
   private async recover(): Promise<void> {
     await this.host.whenSessionsKnown();
-    await this.service
-      .indexOutputs((ref) => this.describeOutput(ref))
-      .catch((error: unknown) => {
-        // An unreadable Library must not keep Bot from starting. The next boot tries again.
-        console.error('Bot could not list its older outputs in Files', error);
-      });
     const { delivery } = this.service.readRecord();
     if (delivery) {
       const found = await this.reconcileHome(delivery.segment, delivery.deliveryId);
@@ -1089,8 +1093,15 @@ export class BotRuntime {
       pool = await homeModelPool(this.host, settings);
     }
     // A model whose pool is unknown is held, never charged to another pool's line.
-    if (pool && (await this.service.admit(settings.login, { pool })) === 'admitted') return true;
-    await this.service.holdInbox(Date.now() + QUOTA_RETRY_MS);
+    const outcome = pool ? await this.service.admit(settings.login, { pool }) : 'stale';
+    if (outcome === 'admitted') return true;
+    const { resetsAt = Infinity } = await explainAdmissionRefusal(
+      this.service,
+      { ...settings, pool },
+      outcome,
+    );
+    const wait = outcome === 'stale' ? READING_RETRY_MS : LONGEST_RETRY_MS;
+    await this.service.holdInbox(Math.min(resetsAt, Date.now() + wait));
     return false;
   }
 

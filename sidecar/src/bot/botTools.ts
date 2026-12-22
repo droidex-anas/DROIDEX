@@ -14,6 +14,7 @@ import { ALLOW_REPLACEMENT } from './commitments.js';
 import type { BotDecisions } from './decisions.js';
 import { finishItem, type EvidenceSources, type FinishInput } from './evidence.js';
 import type { EvidenceTarget } from './evidenceSchema.js';
+import { readOutput, type OutputInput } from './outputs.js';
 import type { BotWatches, WatchSetInput } from './watches.js';
 
 // Home's tool handlers. Inputs arrive already checked against the declarations
@@ -88,6 +89,12 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
         input as unknown as FinishInput,
         itemTurn(context, requireRuntime),
       ),
+    artifact_read: (input) => {
+      context.requireCurrent();
+      return Promise.resolve(
+        readOutput(context.service, context.library, input as unknown as OutputInput),
+      );
+    },
     chat_start: (input, requireRuntime) =>
       startChild(context, input as unknown as ChildStartInput, requireRuntime),
     chat_list: (input) => {
@@ -385,8 +392,6 @@ async function saveItem(
       throw new Error('Only a PR criterion has a required PR state.');
     if (evidence === 'pr' && !target?.prState)
       throw new Error('Set the required PR state on every PR criterion.');
-    if (target?.localCheck && (evidence !== 'ci' || target.pr))
-      throw new Error('Only a CI criterion without a PR can be marked local-only.');
   }
   if (input.id === undefined) {
     const turn = context.turn();
@@ -434,9 +439,7 @@ async function saveItem(
     (removed.length || goal !== current.goal || scope !== current.scope)
   ) {
     const describeCriterion = ({ text, evidence, target }: CriterionInput) =>
-      [text, evidence, target?.pr, target?.prState, target?.localCheck && 'local only']
-        .filter(Boolean)
-        .join(' | ');
+      [text, evidence, target?.pr, target?.prState].filter(Boolean).join(' | ');
     const question = [
       'Work already started. Should Bot keep the original commitment or apply this proposed change?',
       ...removed.map((criterion) => `Original criterion: ${describeCriterion(criterion)}`),
@@ -538,6 +541,11 @@ function listItems({ service }: HomeToolContext, input: ItemListInput) {
         preview: item.preview,
         criteria: item.criteria,
         ...(item.blocker && { blocker: item.blocker.text }),
+        outputs: bot.outputs.flatMap(({ ref, commitmentId, title }) =>
+          commitmentId === item.commitmentId && ref.kind === 'library'
+            ? [{ title, artifactId: ref.artifactId, version: ref.version }]
+            : [],
+        ),
         changedAt: item.changedAt,
       })),
   );

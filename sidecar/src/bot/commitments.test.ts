@@ -27,8 +27,9 @@ const deploy = {
 };
 
 test('pausing a commitment spends its approvals and holds its work until the user resumes it', async (t) => {
-  const { service, runtime, reserveChild } = await setupWatchHarness(t);
+  const { service, runtime, reserveChild, host } = await setupWatchHarness(t);
   await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  const interrupt = t.mock.method(host.host, 'interrupt');
   await service.openDecision(deploy);
   const settled = await service.beginDecisionSettlement(
     deploy.id,
@@ -41,6 +42,10 @@ test('pausing a commitment spends its approvals and holds its work until the use
   const { revision } = commitment(service);
   await runtime.pauseCommitment('c_1', revision);
   assert.equal(commitment(service).status, 'paused');
+  assert.deepEqual(
+    interrupt.mock.calls.map(({ arguments: [chat] }) => chat),
+    [WRITER_CHAT],
+  );
   await assert.rejects(runtime.pauseCommitment('c_1', revision), {
     code: 'stale',
     current: { revision: commitment(service).revision },
@@ -54,8 +59,8 @@ test('pausing a commitment spends its approvals and holds its work until the use
       .commitment('c_1')
       .detail.timeline.filter(({ kind }) => kind === 'status')
       .map(({ text }) => text)
-      .slice(-2),
-    ['Paused.', 'Work is under way.'],
+      .slice(-3),
+    ['Paused.', 'Its turn was cut short.', 'Work is under way.'],
   );
 });
 
@@ -110,19 +115,6 @@ test('a pause voids an approval still being applied, and none is taken until the
     await service.finishDecisionSettlement(again.id, retried.decision.revision, again.id, 'gone');
     assert.equal(await service.spendGrant(WRITER_CHAT, command), true);
   }
-});
-
-test('resuming keeps a commitment waiting on the user when its blocker is not a decision', async (t) => {
-  const { service, runtime } = await setupWatchHarness(t);
-  const { revision } = commitment(service);
-  const blocker = { kind: 'not-verifiable', text: 'A local check has no result.' } as const;
-  await service.applyFinish('c_1', revision, (_draft, item) => {
-    Object.assign(item, { status: 'needs-user', blocker, revision: revision + 1 });
-  });
-  await runtime.pauseCommitment('c_1', commitment(service).revision);
-  await runtime.resumeCommitment('c_1', commitment(service).revision);
-  assert.equal(commitment(service).status, 'needs-user');
-  assert.deepEqual(commitment(service).blocker, blocker);
 });
 
 test('cancelling a commitment ends its children and decisions in one commit, then closes the chats', async (t) => {

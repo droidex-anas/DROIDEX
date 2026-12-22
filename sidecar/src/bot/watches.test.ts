@@ -5,6 +5,7 @@ import { BotRuntime } from './BotRuntime.js';
 import { BotService } from './BotService.js';
 import { activeChild, type BotPrWatch } from './botStore.js';
 import { nextBotDeadline } from './botTimers.js';
+import { noteStandstills, tellStandstills } from './childSupervision.js';
 import { BotWatches } from './watches.js';
 import {
   createWaiter,
@@ -128,6 +129,34 @@ test('Home hears once that a PR is ready, and that it merged, never while a requ
     'PR #42 was merged.',
   ]);
   assert.equal(h.watch()?.endedReason, 'merged');
+});
+
+test('Home looks at a pull request that has not moved for hours, once per state of it', async (t) => {
+  const h = await setup(t);
+  h.github.checks();
+  await h.opened();
+  // The writer is done, and Home is idle and has heard of the pull request.
+  const bot = { ...h.service.readRecord(), inbox: [], intents: [] };
+  bot.home.busy = false;
+  const [pr] = bot.watches;
+  assert.ok(pr?.kind === 'pr');
+  const HOUR = 60 * 60_000;
+  let now = 1;
+  const toldAfter = (hours: number) => {
+    const before = bot.inbox.length;
+    now += hours * HOUR;
+    tellStandstills(bot, now);
+    noteStandstills(bot, now);
+    return bot.inbox.length - before;
+  };
+  noteStandstills(bot, now);
+  assert.equal(toldAfter(2), 0);
+  assert.equal(toldAfter(2), 1);
+  bot.inbox = [];
+  assert.equal(toldAfter(9), 0);
+  pr.lastHead = 'bbbb2222';
+  assert.equal(toldAfter(0), 0);
+  assert.equal(toldAfter(4), 1);
 });
 
 test('a busy Home never hears that a PR is ready once that is no longer so', async (t) => {

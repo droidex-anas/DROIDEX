@@ -182,7 +182,7 @@ test('chat_start refuses an explicit model that conflicts with Customize for tha
     /sonnet.*Customize.*deep.*opus/,
   );
   assert.equal(f.service.readRecord().intents.length, 0);
-  assert.deepEqual(f.service.readRecord().admission.lastAdmittedAt, {});
+  assert.deepEqual(f.service.readRecord().admission.admittedAt, {});
   assert.equal(f.delivered.length, 0);
   const launch = await launcher.start(
     { ...f.input, route: { login: f.claude, modelId: 'opus' } },
@@ -233,7 +233,7 @@ test('a Droid Alt login runs read-only children on its own models and quota, and
     ]),
     [['droid', 'alt', 'core', 'off']],
   );
-  assert.deepEqual(Object.keys(f.service.readRecord().admission.lastAdmittedAt), [loginKey(login)]);
+  assert.deepEqual(Object.keys(f.service.readRecord().admission.admittedAt), [loginKey(login)]);
 });
 
 test('an Alt login Droid cannot open is skipped with its reason and leaves the others routable', async (t) => {

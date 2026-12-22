@@ -3,7 +3,7 @@ import type { BotHomeHost } from './BotRuntime.js';
 import type { BotChildLaunch, BotIntent, BotRecord } from './botStore.js';
 import { readCheckoutGit } from './childAllowList.js';
 import { pushBranch } from './childBase.js';
-import { openQuestion } from './childMessages.js';
+import { openQuestion } from './childDeliveries.js';
 import { childSettingsView } from './childSettings.js';
 import { asked, decisionsOf } from './decisions.js';
 import { childState } from './views.js';

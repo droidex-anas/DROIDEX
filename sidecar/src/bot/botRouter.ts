@@ -20,7 +20,6 @@ import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import { harnessNames } from '../providers/providerKind.js';
 import {
   DROID_CORE_POOL,
-  SAMPLE_MAX_AGE_MS,
   admissionSampleFromLimitRow,
   checkAdmission,
   loginKey,
@@ -28,9 +27,11 @@ import {
   type BotAdmissionSample,
   type BotDroidPool,
   type BotService,
+  unreadUsage,
 } from './BotService.js';
 import type { BotRecord } from './botStore.js';
 import { childRole } from './childScope.js';
+import { localTime } from './reminders.js';
 
 const MAX_CANDIDATES = 5;
 
@@ -152,7 +153,6 @@ export type BotRouteBlockReason =
   | 'effort-unsupported'
   | 'quota-unavailable'
   | 'stale-quota'
-  | 'admission-consumed'
   | 'at-line'
   | 'unmetered'
   | 'extra-usage-disabled';
@@ -160,7 +160,6 @@ export type BotRouteBlockReason =
 const BLOCK_PRIORITY: readonly BotRouteBlockReason[] = [
   'paused',
   'at-line',
-  'admission-consumed',
   'stale-quota',
   'extra-usage-disabled',
   'unmetered',
@@ -213,7 +212,7 @@ export interface BotRouteInput {
   readonly activeCounts?: ReadonlyMap<string, number> | Readonly<Record<string, number>>;
   readonly paused?: boolean;
   readonly delegation: BotDelegationPolicy;
-  readonly lastAdmittedAt?: Readonly<Record<string, number>>;
+  readonly admittedAt?: Readonly<Record<string, readonly number[]>>;
   readonly limits: readonly HarnessLimitRow[];
   readonly availability: Readonly<
     Partial<Record<ProviderKind, BotProviderAvailability | undefined>>
@@ -234,7 +233,6 @@ interface BotRouteCandidate {
   readonly usedPercent?: number;
   readonly headroomPercent?: number;
   readonly resetsAt?: number;
-  readonly observedAt?: number;
   readonly usesExtraUsage?: boolean;
   readonly reason: string;
 }
@@ -247,7 +245,6 @@ interface BotRouteSkipped {
   readonly reason: string;
   readonly usedPercent?: number;
   readonly resetsAt?: number;
-  readonly observedAt?: number;
 }
 
 export interface BotRouteResult {
@@ -264,7 +261,6 @@ export interface BotRouteResult {
 type QuotaBlockedReason =
   | 'quota-unavailable'
   | 'stale-quota'
-  | 'admission-consumed'
   | 'at-line'
   | 'unmetered'
   | 'extra-usage-disabled';
@@ -304,10 +300,7 @@ export interface BotAdmitCandidateInput {
   readonly service: Pick<BotService, 'admit' | 'readRecord' | 'readQuota'>;
   readonly kind: BotChildKind;
   readonly requireCurrent?: () => void;
-  readonly candidate: Pick<
-    BotRouteCandidate,
-    'login' | 'modelId' | 'reasoningEffort' | 'pool' | 'observedAt'
-  >;
+  readonly candidate: Pick<BotRouteCandidate, 'login' | 'modelId' | 'reasoningEffort' | 'pool'>;
 }
 
 export type BotAdmitCandidateResult =
@@ -321,7 +314,6 @@ export type BotAdmitCandidateResult =
         | 'login-disabled'
         | 'not-pinned'
         | 'stale-quota'
-        | 'admission-consumed'
         | 'at-line'
         | 'unmetered'
         | 'extra-usage-disabled';
@@ -489,14 +481,14 @@ function blockedWindowStats(
   };
 }
 
+const NO_FRESH_READING = 'Its usage has no fresh reading yet; try again in a minute.';
+
 function classifyMeteredFailure(
   outcome: 'stale' | 'at-line' | 'extra-usage',
   sample: MeteredSample,
-  delegation: Pick<BotDelegation, 'quotaShare' | 'unmetered' | 'extraUsage'>,
-  lastAdmittedAt: number | undefined,
+  { quotaShare }: Pick<BotDelegation, 'quotaShare'>,
   now: number,
 ): QuotaBlocked {
-  const { quotaShare } = delegation;
   const bounding = sample.requiresExtraUsage ? (sample.extraUsageWindows ?? []) : sample.windows;
   if (outcome === 'extra-usage') {
     return {
@@ -519,31 +511,22 @@ function classifyMeteredFailure(
       observedAt: sample.observedAt,
     };
   }
-  const consumed =
-    lastAdmittedAt !== undefined &&
-    sample.observedAt <= lastAdmittedAt &&
-    checkAdmission(delegation, sample, undefined, now) !== 'stale';
-  if (consumed) {
-    const binding = bindingWindowOf(bounding);
-    return {
-      eligible: false,
-      blockReason: 'admission-consumed',
-      reason: 'Quota sample was already consumed by a prior admission; refresh limits first.',
-      ...(binding ? { usedPercent: binding.usedPercent } : {}),
-      observedAt: sample.observedAt,
-    };
-  }
   return {
     eligible: false,
     blockReason: 'stale-quota',
-    reason: 'Quota sample is stale or incomplete; refresh limits before dispatching.',
+    reason: NO_FRESH_READING,
     observedAt: sample.observedAt,
   };
 }
 
-function buildAdmittedMetered(sample: MeteredSample, now: number): QuotaAdmitted {
+function buildAdmittedMetered(
+  sample: MeteredSample,
+  admittedAt: readonly number[] | undefined,
+  now: number,
+): QuotaAdmitted {
   const bounding = sample.requiresExtraUsage ? (sample.extraUsageWindows ?? []) : sample.windows;
-  const usedPercent = bindingWindowOf(bounding)?.usedPercent ?? 0;
+  const usedPercent =
+    (bindingWindowOf(bounding)?.usedPercent ?? 0) + unreadUsage(sample, admittedAt);
   const resetsAt = earliestFutureReset(bounding, now);
   return {
     eligible: true,
@@ -560,10 +543,10 @@ export function evaluateLoginQuota(input: {
   readonly row: HarnessLimitRow | undefined;
   readonly pool: BotDroidPool;
   readonly delegation: Pick<BotDelegation, 'quotaShare' | 'unmetered' | 'extraUsage'>;
-  readonly lastAdmittedAt: number | undefined;
+  readonly admittedAt: readonly number[] | undefined;
   readonly now: number;
 }): BotQuotaEvaluation {
-  const { row, pool, delegation, lastAdmittedAt, now } = input;
+  const { row, pool, delegation, admittedAt, now } = input;
   if (!row?.signed_in) {
     return {
       eligible: false,
@@ -581,7 +564,7 @@ export function evaluateLoginQuota(input: {
 
   const sample = admissionSampleFromLimitRow(row, pool);
   if (sample.kind === 'unmetered') {
-    return checkAdmission(delegation, sample, lastAdmittedAt, now) === 'admitted'
+    return checkAdmission(delegation, sample, admittedAt, now) === 'admitted'
       ? { eligible: true, usage: 'unmetered' }
       : {
           eligible: false,
@@ -608,13 +591,12 @@ export function evaluateLoginQuota(input: {
         };
   }
 
-  const outcome = checkAdmission(delegation, sample, lastAdmittedAt, now);
-  if (outcome === 'admitted') return buildAdmittedMetered(sample, now);
+  const outcome = checkAdmission(delegation, sample, admittedAt, now);
+  if (outcome === 'admitted') return buildAdmittedMetered(sample, admittedAt, now);
   return classifyMeteredFailure(
     outcome === 'unmetered' ? 'stale' : outcome,
     sample,
     delegation,
-    lastAdmittedAt,
     now,
   );
 }
@@ -839,7 +821,7 @@ function skipEntry(
   label: string,
   blockReason: BotRouteBlockReason,
   reason: string,
-  extra?: Pick<BotRouteSkipped, 'pool' | 'usedPercent' | 'resetsAt' | 'observedAt'>,
+  extra?: Pick<BotRouteSkipped, 'pool' | 'usedPercent' | 'resetsAt'>,
 ): BotRouteSkipped {
   return { login, label, blockReason, reason, ...extra };
 }
@@ -967,14 +949,13 @@ function resolveLoginModel(
 }
 
 function quotaSkipMeta(
-  quota: Pick<QuotaBlocked, 'usedPercent' | 'resetsAt' | 'observedAt'>,
+  quota: Pick<QuotaBlocked, 'usedPercent' | 'resetsAt'>,
   pool?: BotDroidPool,
-): Pick<BotRouteSkipped, 'pool' | 'usedPercent' | 'resetsAt' | 'observedAt'> {
+): Pick<BotRouteSkipped, 'pool' | 'usedPercent' | 'resetsAt'> {
   return {
     ...(pool !== undefined ? { pool } : {}),
     ...(quota.usedPercent !== undefined ? { usedPercent: quota.usedPercent } : {}),
     ...(quota.resetsAt !== undefined ? { resetsAt: quota.resetsAt } : {}),
-    ...(quota.observedAt !== undefined ? { observedAt: quota.observedAt } : {}),
   };
 }
 
@@ -986,22 +967,13 @@ function tryDroidCoreFallback(params: {
   readonly standardQuota: QuotaBlocked;
   readonly pinnedEffort: ReasoningEffort | undefined;
   readonly delegation: Pick<BotDelegation, 'quotaShare' | 'unmetered' | 'extraUsage'>;
-  readonly lastAdmittedAt: number | undefined;
+  readonly admittedAt: readonly number[] | undefined;
   readonly now: number;
 }):
   | { readonly ok: true; readonly model: ModelInfo; readonly quota: QuotaAdmitted }
   | { readonly ok: false; readonly skipped: BotRouteSkipped } {
-  const {
-    login,
-    label,
-    row,
-    catalog,
-    standardQuota,
-    pinnedEffort,
-    delegation,
-    lastAdmittedAt,
-    now,
-  } = params;
+  const { login, label, row, catalog, standardQuota, pinnedEffort, delegation, admittedAt, now } =
+    params;
   const coreModel = coreFallbackModelOf(catalog);
   if (!coreModel) {
     return {
@@ -1026,9 +998,6 @@ function tryDroidCoreFallback(params: {
         quotaSkipMeta(
           {
             ...(standardQuota.resetsAt !== undefined ? { resetsAt: standardQuota.resetsAt } : {}),
-            ...(standardQuota.observedAt !== undefined
-              ? { observedAt: standardQuota.observedAt }
-              : {}),
           },
           'core',
         ),
@@ -1039,7 +1008,7 @@ function tryDroidCoreFallback(params: {
     row,
     pool: 'core',
     delegation,
-    lastAdmittedAt,
+    admittedAt,
     now,
   });
   if (!coreQuota.eligible) {
@@ -1102,7 +1071,7 @@ export function resolveLoginQuota(params: {
   readonly explicitModel: boolean;
   readonly pinnedEffort?: ReasoningEffort;
   readonly delegation: Pick<BotDelegation, 'quotaShare' | 'unmetered' | 'extraUsage'>;
-  readonly lastAdmittedAt: number | undefined;
+  readonly admittedAt: readonly number[] | undefined;
   readonly now: number;
 }):
   | {
@@ -1122,7 +1091,7 @@ export function resolveLoginQuota(params: {
     explicitModel,
     pinnedEffort,
     delegation,
-    lastAdmittedAt,
+    admittedAt,
     now,
   } = params;
   const initialPool: BotDroidPool =
@@ -1131,7 +1100,7 @@ export function resolveLoginQuota(params: {
     row,
     pool: initialPool,
     delegation,
-    lastAdmittedAt,
+    admittedAt,
     now,
   });
   if (quota.eligible) {
@@ -1151,7 +1120,7 @@ export function resolveLoginQuota(params: {
       standardQuota: quota,
       pinnedEffort,
       delegation,
-      lastAdmittedAt,
+      admittedAt,
       now,
     });
     return fallback.ok
@@ -1178,16 +1147,12 @@ export function resolveLoginQuota(params: {
 
 function meteredCandidateFields(
   quota: QuotaAdmitted,
-): Pick<
-  BotRouteCandidate,
-  'usedPercent' | 'headroomPercent' | 'resetsAt' | 'observedAt' | 'usesExtraUsage'
-> {
+): Pick<BotRouteCandidate, 'usedPercent' | 'headroomPercent' | 'resetsAt' | 'usesExtraUsage'> {
   if (quota.usage !== 'metered') return {};
   return {
     usedPercent: quota.usedPercent,
     headroomPercent: quota.headroomPercent,
     ...(quota.resetsAt !== undefined ? { resetsAt: quota.resetsAt } : {}),
-    observedAt: quota.observedAt,
     ...(quota.usesExtraUsage ? { usesExtraUsage: true } : {}),
   };
 }
@@ -1327,7 +1292,7 @@ function evaluateLoginForRoute(
     explicitModel: selected.explicit,
     ...(ctx.pin?.reasoningEffort !== undefined ? { pinnedEffort: ctx.pin.reasoningEffort } : {}),
     delegation: ctx.input.delegation,
-    lastAdmittedAt: ctx.input.lastAdmittedAt?.[key],
+    admittedAt: ctx.input.admittedAt?.[key],
     now: ctx.now,
   });
   if (!resolved.ok) return resolved;
@@ -1567,39 +1532,6 @@ async function recoveryResetFromLimits(params: {
   ).resetsAt;
 }
 
-async function classifyStaleOrConsumedRefusal(params: {
-  readonly service: Pick<BotService, 'readQuota'>;
-  readonly login: BotLogin;
-  readonly pool: BotDroidPool;
-  readonly observedAt: number | undefined;
-  readonly delegation: BotRecord['delegation'];
-  readonly lastAdmittedAt: number | undefined;
-  readonly now: number;
-}): Promise<Extract<BotAdmitCandidateResult, { admitted: false }>> {
-  const { service, login, pool, observedAt, delegation, lastAdmittedAt, now } = params;
-  const row = await readLimitRow(service, login, pool);
-  const sample = admissionSampleFromLimitRow(row, pool);
-  const consumed =
-    lastAdmittedAt !== undefined &&
-    (sample.kind === 'metered'
-      ? sample.observedAt <= lastAdmittedAt &&
-        checkAdmission(delegation, sample, undefined, now) !== 'stale'
-      : observedAt !== undefined &&
-        observedAt <= lastAdmittedAt &&
-        now < observedAt + SAMPLE_MAX_AGE_MS);
-  return consumed
-    ? {
-        admitted: false,
-        blockReason: 'admission-consumed',
-        reason: 'Quota sample was already consumed by an earlier admission; refresh limits first.',
-      }
-    : {
-        admitted: false,
-        blockReason: 'stale-quota',
-        reason: 'Quota sample is stale or unavailable; refresh limits before dispatching.',
-      };
-}
-
 /**
  * Recheck a routed candidate against current Delegation policy and BotService's
  * serialized admission gate immediately before launching a child turn.
@@ -1622,6 +1554,11 @@ export async function admitRouteCandidate(
     return checkCandidatePolicy(kind, candidate, service.readRecord()) ?? { admitted: true };
   }
   return explainAdmissionRefusal(service, candidate, outcome);
+}
+
+/** A refused account as Home reads it, with when it has room again. */
+export function refusalText({ reason, resetsAt }: { reason: string; resetsAt?: number }): string {
+  return resetsAt === undefined ? reason : `${reason} It has room again ${localTime(resetsAt)}.`;
 }
 
 export async function explainAdmissionRefusal(
@@ -1652,13 +1589,5 @@ export async function explainAdmissionRefusal(
     };
   }
 
-  return classifyStaleOrConsumedRefusal({
-    service,
-    login: candidate.login,
-    pool,
-    observedAt: candidate.observedAt,
-    delegation: latest.delegation,
-    lastAdmittedAt: latest.admission.lastAdmittedAt[loginKey(candidate.login)],
-    now,
-  });
+  return { admitted: false, blockReason: 'stale-quota', reason: NO_FRESH_READING };
 }

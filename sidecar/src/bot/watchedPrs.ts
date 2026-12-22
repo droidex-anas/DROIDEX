@@ -28,7 +28,8 @@ import {
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
 import { checkChildWorkspace } from './childLaunch.js';
-import { deliver, handoversOf, receiptState, requireBinding } from './childMessages.js';
+import { handoversOf } from './childDeliveries.js';
+import { deliver, receiptState, refuseTurn, requireBinding } from './childMessages.js';
 import type { ChildSettingsHost } from './childSettings.js';
 import {
   activePrWatch,
@@ -71,7 +72,8 @@ export class WatchedPrs {
 
   constructor(
     private readonly service: BotService,
-    private readonly host: ChildSettingsHost & Pick<BotHomeHost, 'deliver' | 'reconcile'>,
+    private readonly host: ChildSettingsHost &
+      Pick<BotHomeHost, 'deliver' | 'reconcile' | 'loginStatus'>,
     private readonly polls: Pick<PrWatchService, 'observe' | 'check'>,
     private readonly run: GhRunner,
     private readonly readRepo: ReadWorktreeRepo,
@@ -184,6 +186,7 @@ export class WatchedPrs {
       recordPrReading(draft, watch, {
         head: pr.headRefOid,
         checks: checks.status,
+        checksDone: checks.passed + checks.failed,
         news: news.map(({ key }) => key),
         notice,
       }),
@@ -197,9 +200,10 @@ export class WatchedPrs {
     const watch = this.watch(id);
     const child = watch && this.service.peek((bot) => writerOf(bot, watch));
     if (!child) return undefined;
+    const policy = this.policy();
     const repo = await this.readRepo(child.workspace.cwd, child.workspace.root);
     const isOwn = repo === watch.repo && pr.headRepo === repo && !pr.isCrossRepository;
-    return isOwn && pr.headRefName === watch.branch ? { watch, child } : undefined;
+    return isOwn && pr.headRefName === watch.branch ? { watch, child, policy } : undefined;
   }
 
   private async fix(
@@ -215,7 +219,8 @@ export class WatchedPrs {
     const mayGo = () => {
       try {
         requireBinding(this.service, chat, child.epoch);
-        return isCurrent() && Date.now() < watch.until;
+        // Under a new policy the next look at the PR asks for room again.
+        return isCurrent() && Date.now() < watch.until && this.policy() === bound.policy;
       } catch {
         return false;
       }
@@ -230,10 +235,10 @@ export class WatchedPrs {
       return;
     }
     if (!mayGo()) return;
-    const admission = await this.service.admit(child.settings.login);
+    const refusal = await refuseTurn(this.service, this.host, chat);
     if (!mayGo()) return;
-    if (admission !== 'admitted') {
-      const text = `${subject} needs a fix (${newsLine(due)}), but the login of ${chat} has no room for it now. It goes to ${chat} once there is. To go on sooner, stop ${chat} and start the work on another login.`;
+    if (refusal !== undefined) {
+      const text = `${subject} needs a fix (${newsLine(due)}), but the account of ${chat} has no room for it now: ${refusal} It goes to ${chat} once there is. To go on sooner, stop ${chat} and start the work on another account.`;
       await this.notice(id, { kind: 'held', text });
       return;
     }
@@ -258,13 +263,10 @@ export class WatchedPrs {
       reservePrFix(draft, saved, fix);
       return false;
     });
-    // Its turn may report, or fail, before the receipt is saved.
-    const started = handoversOf(this.service);
-    started.add(fixActionId(fix));
     try {
       await this.handOver(id, live, bound, fix, newsPrompt(pr, due, PR_FIX_TASK), mayGo);
     } finally {
-      started.delete(fixActionId(fix));
+      handoversOf(this.service).delete(fixActionId(fix));
     }
   }
 
@@ -277,7 +279,13 @@ export class WatchedPrs {
     mayGo: () => boolean,
   ): Promise<void> {
     const { chat } = watch;
-    const receipt = await deliver(this.service, this.host, chat, prompt, mayGo, fix.deliveryId);
+    const receipt = await deliver(this.service, this.host, {
+      chat,
+      prompt,
+      actionId: fixActionId(fix),
+      deliveryId: fix.deliveryId,
+      isCurrent: mayGo,
+    });
     const state = await receiptState(this.host, child, fix.deliveryId, receipt);
     if (receipt.status === 'accepted') {
       live.isFixing = true;
@@ -354,6 +362,10 @@ export class WatchedPrs {
     if (state === 'delivered') await this.service.childStopped(chat, fixActionId(fix), 'restart');
   }
 
+  private policy(): number {
+    return this.service.peek(({ delegation }) => delegation.revision);
+  }
+
   private watch(id: string): BotPrWatch | undefined {
     return this.service.peek((bot) => {
       const watch = activePrWatch(bot, id);
@@ -388,6 +400,8 @@ function unconfirmed(watch: BotPrWatch, fix: BotPrFix): PrNotice {
 interface Bound {
   watch: BotPrWatch;
   child: BotChildLaunch;
+  /** The Delegation revision this look at the PR began under. */
+  policy: number;
 }
 
 function writerOf(bot: Readonly<BotRecord>, watch: BotPrWatch): BotChildLaunch | undefined {

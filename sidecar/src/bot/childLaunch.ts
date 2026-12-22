@@ -26,6 +26,7 @@ import {
   admitRouteCandidate,
   checkCandidatePolicy,
   explainAdmissionRefusal,
+  refusalText,
   labelForLogin,
   routeWork,
   sameLogin,
@@ -238,7 +239,7 @@ export class BotChildLauncher {
       limits: limits.flat().filter((row) => row !== undefined),
       delegation,
       paused: current.paused,
-      lastAdmittedAt: current.admission.lastAdmittedAt,
+      admittedAt: current.admission.admittedAt,
       activeCounts,
       continuityLogins,
       authorHarness:
@@ -461,11 +462,11 @@ export class BotChildLauncher {
       if (typeof reservation !== 'string') return reservation;
       requireCurrent();
       const admission = await explainAdmissionRefusal(this.service, candidate, reservation);
-      refused.push(`${candidate.label}: ${admission.reason}`);
+      refused.push(`${candidate.label}: ${refusalText(admission)}`);
     }
     const skipped = ranked.skipped
       .filter(({ blockReason }) => blockReason !== 'not-pinned')
-      .map(({ label, reason }) => `${label}: ${reason}`);
+      .map((login) => `${login.label}: ${refusalText(login)}`);
     const reasons = [...refused, ...skipped].join(' ');
     throw new Error(`No child route is available. ${reasons || 'No eligible harness is ready.'}`);
   }
@@ -628,7 +629,7 @@ export class BotChildLauncher {
     requireCurrent();
     if (!admission.admitted)
       throw new Error(
-        `Child launch ${child.appSessionId} awaits quota admission: ${admission.reason} Retry with the exact inputs from chat_read after capacity returns, or cancel it with chat_stop.`,
+        `Child launch ${child.appSessionId} awaits quota admission: ${refusalText(admission)} Retry with the exact inputs from chat_read after capacity returns, or cancel it with chat_stop.`,
       );
   }
 

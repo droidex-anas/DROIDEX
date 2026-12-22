@@ -6,7 +6,6 @@ export const evidenceTargetSchema = z
   .object({
     pr: z.string().min(1).optional(),
     prState: z.enum(prStates).optional(),
-    localCheck: z.literal(true).optional(),
   })
   .strict();
 

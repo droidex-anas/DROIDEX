@@ -159,7 +159,7 @@ function quotaLine(
     row,
     pool: pool ?? 'standard',
     delegation,
-    lastAdmittedAt: undefined,
+    admittedAt: undefined,
     now: readAt,
   });
   const line = { login, ...(pool && { pool }), state: quotaState(reading) };

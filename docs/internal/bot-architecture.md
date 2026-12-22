@@ -58,6 +58,7 @@ confirms them with the user before the release slice.
 | Home and children at maximum autonomy | Home and review/write children run read-only; only `implement` children write, and on Codex only by default (4.3) | DROIDEX has no OS sandbox for Claude Code, and a command classifier is not a boundary. Claude Code implement children need the user's explicit "classifier-gated shell" grant. |
 | Budget | A quota stop line (4.10); daily spend caps and reservations deferred | A reading is an aggregate per account; no harness reports per-turn cost in advance. |
 | Rename from Home or Customize | Customize only; in Home, Bot points to Customize | Settings change only through authenticated bridge commands (4.4). |
+| Taking over a chat the user started | Deferred; a child starts from its branch or pull request with `from` | A chat's owner decides who may message, stop and answer for it, and that must never change under the user. |
 | `verify_run` and local check evidence | Sidecar-read facts only: CI at head, PR state, artifact version, user answer (4.8) | No contained runner; a child's reported exit code is a claim. |
 
 ## 2. Git state
@@ -455,9 +456,9 @@ evidence.
 | `answer` | The user's settled decision | decision id |
 
 `item_finish` rereads each bound fact; a head that moved makes `ci`, `pr` and
-`review` evidence stale. Local checks are not verifiable in the beta; a
-criterion that only a local check could prove is reported as "not verified"
-and the commitment ends `needs-user`, not `verified`.
+`review` evidence stale. A check that only runs on this computer has no owner
+to read it from. A child saves its output, which is `artifact` evidence of what
+the child reported and is shown as that.
 
 ### 4.9 Routing: capability, then fit, then quota; the user's pins first
 
@@ -505,22 +506,27 @@ The beta promises a stop line, not a budget:
   line with `afterStandard: droid_core` leaves Core models admissible on the
   Core window. `extra_usage` needs the user's spend grant; `refused` skips
   the login until its reset. Main, Alt and Alt 2 are separate accounts.
-- **Fresh sample per admission.** `HarnessLimits` rows carry `observedAt`
-  (the meters' `updatedAt`, or the login read time). Bot stores per login the
-  time of its last admission. An admission needs a sample observed after
-  that time with every applicable window below the user's share (default
-  90%); otherwise Bot requests `refresh` with `immediate` and waits. A
-  reread of a cached value or a restart therefore never replenishes
-  admission. Overshoot is bounded by turns already running when the line is
-  crossed.
+- **Several turns share a reading while it has room.** `HarnessLimits` rows
+  carry `observedAt` (the meters' `updatedAt`, or the login read time), and an
+  account can be read only so often. Bot stores per login when it admitted a
+  turn. Each one the reading is too old to show counts as 2% of every window on
+  top of it, and the sum must stay below the user's share (default 90%);
+  otherwise Bot asks for a new reading. A paid balance shows no percentage, so it
+  takes one turn per reading. A reread of a cached value or a restart
+  therefore never replenishes admission. Overshoot is bounded by the turns
+  already running when the line is crossed.
 - **Recovery.** A dispatch that comes back `not-delivered` or `busy` frees
-  nothing and needs a new sample to retry. A stale or missing reading counts
-  as at the line. Harnesses with no meters get unattended work only with the
-  user's unmetered grant.
-- **At the line.** Pause new dispatch, notify once per window, keep
-  recording reports and results, recheck at the reported reset. A user's own
-  Home message is delivered even over the line: the user is present and has
-  seen the notice. Stop and Customize always work.
+  nothing. A stale or missing reading counts as at the line. Harnesses with no
+  meters get unattended work only with the user's unmetered grant.
+- **At the line.** Nothing new starts: a child start, a message or a PR fix is
+  refused before it touches a running turn, with the reset time, so Home can use
+  another account or come back then. Reports and results are still recorded.
+  Home's own background turn waits for the reset, and looks again every 15
+  minutes at most. A user's own Home message is delivered even over the line:
+  the user is present and has seen the notice. Stop and Customize always work.
+- **A pause.** Pausing Bot or a commitment, or withdrawing a workspace, cuts
+  short the turn of each child it holds and tells Home. The child stays, and
+  goes on with the next message after a resume.
 
 ### 4.11 PR work: one writer, bound watches
 
@@ -656,6 +662,9 @@ sidecar/src/bot/botInbox.ts             durable inbox, claim, deliver, reconcile
 sidecar/src/bot/botTimers.ts            one timer, recomputed from the store after each commit and at boot
 sidecar/src/bot/childLaunch.ts          launch intent, exact worktree, create, adopt on restart
 sidecar/src/bot/childBase.ts            what a child starts from, and what the work it was given changed
+sidecar/src/bot/childMessages.ts        messages to a child, their quota check and receipts
+sidecar/src/bot/childDeliveries.ts      what a child was handed, and whether it answered
+sidecar/src/bot/childGit.ts             a writer's commit, merge, push and pull request
 sidecar/src/bot/childStatus.ts          what Home reads of its children
 sidecar/src/bot/childSupervision.ts     a child that stopped without a word, a commitment that stands still
 sidecar/src/bot/childSettings.ts        a child's model, effort and autonomy after launch
@@ -667,6 +676,7 @@ sidecar/src/bot/botMcpServer.ts         role manifests (full declarations), hash
 sidecar/src/bot/botGuidance.ts          Home and child guides, user layer, checkpoint text
 sidecar/src/bot/botRouter.ts            route (4.9) and the per-role harness matrix (4.3)
 sidecar/src/bot/evidence.ts             evidence reads and item_finish checks
+sidecar/src/bot/outputs.ts              reading an output that Bot's work saved
 sidecar/src/bot/views.ts                Activity and Files projections
 sidecar/src/bot/bridge.ts               bot.* command handlers and replies
 src/features/bot/client.ts              renderer client and store for the contracts (no UI)
@@ -704,7 +714,7 @@ interface BotRecord {
   decisions: Decision[];
   grants: Grant[];                      // exact, one-shot, expiring, bound to binding epoch and policy revision
   watches: Watch[];
-  admission: { lastAdmittedAt: Record<string, number>; inFlight: Record<string, number>; lineCrossed?: Record<string, number> };
+  admission: { admittedAt: Record<string, number[]> };  // per login, as long as a reading may miss them
 }
 
 interface Commitment {
@@ -713,7 +723,7 @@ interface Commitment {
   criteriaFrozenAt?: number;            // revision when the first child started
   status: 'waiting' | 'ready' | 'running' | 'needs-user' | 'paused' | 'verified' | 'failed' | 'cancelled';
   preview: string;                      // written by the sidecar from events, never by the model
-  blocker?: { kind: BlockerKind; text: string; decisionId?: string; chat?: string };
+  blocker?: { text: string; decisionId: string; chat?: string };
   sourceMessageId: string;
   evidence: Evidence[]; timeline: TimelineEntry[]; outputs: OutputRef[];
   revision: number; changedAt: number; createdAt: number;
@@ -832,8 +842,9 @@ content hash differs from the one recorded.
 | Tool | Input | Result |
 | --- | --- | --- |
 | `item_save` | `{ id?, title, goal, scope, criteria: [{ text, evidence: 'ci' or 'pr' or 'review' or 'artifact' or 'answer' }], expectedRevision? }` | `{ id, revision, status }`; removing a frozen criterion opens a decision |
-| `item_list` | `{ status?, since? }` | rows and `cursor` |
-| `item_finish` | `{ id, revision, claims: [{ criterionId, evidenceId }], summary }` | `{ status: 'verified' }` or `{ status: 'unverified', missing, stale, notVerifiable }` |
+| `item_list` | `{ status?, since? }` | rows, each with its Library outputs, and `cursor` |
+| `artifact_read` | `{ artifactId, version }` of an output Bot's work saved | title, kind and content; children have it too |
+| `item_finish` | `{ id, revision, claims: [{ criterionId, evidenceId }], summary }` | `{ status: 'verified' }` or `{ status: 'unverified', missing, stale }` |
 | `chat_start` | `{ commitmentId, brief, doneWhen, workspace, from?, continue?, kind, depth, route: candidate or 'auto' }` | `{ chat, harness, login, model, effort, role, branch?, startsAt, delivery }` or a refusal with the fresh ranking |
 | `chat_list` | `{ commitmentId? }` | owned chats with status |
 | `chat_read` | `{ chat }` | state, open question, decisions that wait for the user, last report, reply tail, settings with `settingsRevision`, PR, and what Git says of its checkout now: head, commits, uncommitted files |
@@ -894,8 +905,9 @@ was handed. One that ends its turn without it, with none of its own agents still
 work, gives Home one item, and so does one that DROIDEX quit under. `working` is
 progress, not the word it owes. An open commitment that no watch will wake Home for,
 and that waits on neither an item nor the user, gets one item after 15 minutes with
-no child at work, and after an hour with one that said nothing. The next comes only
-after some news of it.
+no child at work, after an hour with one that said nothing, and after three hours
+with a pull request on which nothing changed. The next comes only after some news of
+it.
 
 **No child waits for CI.** DROIDEX watches a writer's pull request and wakes the
 writer, so a command that watches checks is refused without asking the user.
@@ -924,7 +936,7 @@ without a turn.
 | Duplicate child, delivery or artifact after a crash | Intent before effect; delivery and artifact ids reconciled by id, never by text (4.6). |
 | Bot writes over a user's Library artifact | Destination checked in `saveArtifact` after resolution (4.6). |
 | Home replacement loses state | Nothing cancelled before commit; failed candidate closed, old Home untouched (4.12). |
-| Quota overrun | One admission per fresh sample per login; restart does not replenish (4.10). |
+| Quota overrun | Turns a reading cannot show yet count against it, per login; restart does not replenish (4.10). |
 | False green | Required checks at head; empty rollup and failed read are not green (4.8). |
 | Codex frozen tools | Full declarations before any start; hash on the summary (4.12). |
 | Bot threads reached by ordinary paths | One `isOwnedSession` predicate at every entry point in 4.2, including the renderer list. |
@@ -1073,8 +1085,8 @@ is unsupported.
 | P1 Destructive pre-commit fence | Yes: Revision 2 cancelled requests before prepare | Nothing cancelled before commit; Home has no native effect requests by scope; questions go stale at commit (4.12) |
 | P1 Codex manifest changes | Yes: declarations only on `thread/start` (`codexSession.ts` 302 to 312) | Full declarations for every role in S4 before any start; hash on the summary (4.12) |
 | P1 Text-only receipt recovery | Yes | Reconcile by `deliveryId`, never text (4.6) |
-| P1 PR and completion proof | Yes: `viewPr` reads the rollup only (158) | Required checks from `gh pr checks --required`; watch binding; frozen criteria; child claims are not evidence; local checks not verifiable (4.8, 4.11) |
-| P1 Quota samples and pools | Yes: `HarnessLimits` rows drop observation time; meters carry `updatedAt` | Pool-applicable windows; one admission per fresh sample, persisted; user Home message exception; admission before unattended turns (4.10, S5) |
+| P1 PR and completion proof | Yes: `viewPr` reads the rollup only (158) | Required checks from `gh pr checks --required`; watch binding; frozen criteria; child claims are not evidence; a local check is only its saved output (4.8, 4.11) |
+| P1 Quota samples and pools | Yes: `HarnessLimits` rows drop observation time; meters carry `updatedAt` | Pool-applicable windows; turns a reading cannot show count against it, persisted; user Home message exception; admission before unattended turns (4.10, S5) |
 | P1 Same-seq reconnect gaps and moving pages | Yes | One batch per commit with consecutive `seq`; snapshot buffering; no pagination for Activity and Files in the beta; exact action targets; Files open checks (5.5) |
 | P2 Tool semantics | Agreed | Typed `user-choice`, `questionId` targeting, one receipt vocabulary |
 | P2 Wakes | Agreed | `botTimers` recomputed from the store; dedupe by source revision and epoch (5.7) |

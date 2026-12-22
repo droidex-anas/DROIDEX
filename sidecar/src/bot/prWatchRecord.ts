@@ -11,7 +11,7 @@ import {
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
 import { endPrWatch, queueForHome } from './commitments.js';
-import { FIX_ACTION } from './childMessages.js';
+import { FIX_ACTION } from './childDeliveries.js';
 import { showEvent } from './timeline.js';
 
 // What a pull request watch records, as changes to a store draft. BotService
@@ -29,6 +29,8 @@ export interface PrNotice {
 export interface PrReading {
   head: string;
   checks: NonNullable<BotPrWatch['lastCheckStatus']>;
+  /** How many of them finished, which moves while the status stays pending. */
+  checksDone: number;
   /** Everything there is to tell about the PR now, by key. */
   news: readonly string[];
   notice?: PrNotice;
@@ -125,24 +127,30 @@ function tell(draft: BotRecord, watch: BotPrWatch, subject: string, text: string
 export function recordPrReading(
   draft: BotRecord,
   watch: BotPrWatch,
-  { head, checks, news, notice }: PrReading,
+  { head, checks, checksDone, news, notice }: PrReading,
 ): boolean {
   watch.told = watch.lastHead === head ? watch.told.filter((kind) => kind !== 'unreadable') : [];
   watch.lastHead = head;
   watch.lastCheckStatus = checks;
+  watch.lastChecksDone = checksDone;
   watch.handled = watch.handled.filter((key) => news.includes(key));
+  // Nothing is left for the writer, so nothing waits for its account to have room.
+  if (news.every((key) => watch.handled.includes(key))) {
+    watch.told = watch.told.filter((kind) => kind !== 'held');
+    withdraw(draft, watch, 'held');
+  }
   if (checks === 'passed') watch.attempted = {};
   // What Home has not heard yet goes when it is no longer so.
-  if (withdrawStatus(draft, watch, notice?.text))
+  if (withdraw(draft, watch, STATUS, notice?.text))
     watch.told = watch.told.filter((kind) => kind !== 'green' && kind !== 'ready');
   // Ready says that checks passed too, so Home hears one of them.
   const isTold = notice?.kind === 'green' && watch.told.includes('ready');
   return notice !== undefined && !isTold && noticePr(draft, watch, notice);
 }
 
-/** Takes back a status Home has not heard, unless it still says `text`. */
-function withdrawStatus(draft: BotRecord, { pr }: BotPrWatch, text: string | undefined): boolean {
-  const key = prKey(pr, STATUS);
+/** Takes back what Home has not heard on `subject`, unless it still says `text`. */
+function withdraw(draft: BotRecord, { pr }: BotPrWatch, subject: string, text?: string): boolean {
+  const key = prKey(pr, subject);
   const claimed = new Set(draft.delivery?.itemIds);
   const kept = draft.inbox.filter(
     (item) => item.key !== key || item.text === text || claimed.has(item.id),

@@ -19,7 +19,6 @@ import { objectValue } from '../values.js';
 import {
   cancelCommitment,
   endCommitmentWatches,
-  indexOutputs,
   pauseCommitment,
   queueForHome,
   recordOutput,
@@ -94,6 +93,8 @@ import { hasCurrentTools } from './childScope.js';
 
 export const DROID_CORE_POOL = 'Droid Core';
 export const SAMPLE_MAX_AGE_MS = 60_000;
+/** What an admitted turn is taken to cost until a reading shows it. */
+const UNREAD_TURN_PERCENT = 2;
 
 export type BotDroidPool = 'standard' | 'core';
 export type BotQuotaReader = Pick<HarnessLimits, 'read'>;
@@ -200,6 +201,8 @@ export type BotAdmissionSample =
       requiresExtraUsage?: boolean;
       // Windows that still bound admission when paid extra usage covers an exhausted plan pool.
       extraUsageWindows?: readonly { usedPercent: number; resetsAt?: number }[];
+      /** The extra usage is a sum of money rather than a share of a limit. */
+      isPaidBalance?: true;
     };
 
 function currentWindow(window: { usedPercent: number; resetsAt?: number }, now: number): boolean {
@@ -229,13 +232,8 @@ interface ParsedLimitWindow {
   observedAt: number;
 }
 
-function isFreshMeteredSample(
-  sample: MeteredSample,
-  lastAdmittedAt: number | undefined,
-  now: number,
-): boolean {
+function isFreshMeteredSample(sample: MeteredSample, now: number): boolean {
   if (!currentSampleTime(sample.observedAt, sample.expiresAt, now)) return false;
-  if (lastAdmittedAt !== undefined && sample.observedAt <= lastAdmittedAt) return false;
   if (sample.windows.length === 0) return false;
   if (!sample.windows.every((window) => currentWindow(window, now))) return false;
   return sample.extraUsageWindows?.every((window) => currentWindow(window, now)) ?? true;
@@ -244,21 +242,34 @@ function isFreshMeteredSample(
 export function checkAdmission(
   policy: Pick<BotRecord['delegation'], 'quotaShare' | 'unmetered' | 'extraUsage'>,
   sample: BotAdmissionSample,
-  lastAdmittedAt: number | undefined,
+  admittedAt: readonly number[] | undefined,
   now: number,
 ): 'admitted' | 'stale' | 'at-line' | 'unmetered' | 'extra-usage' {
   if (sample.kind === 'unmetered') return policy.unmetered ? 'admitted' : 'unmetered';
-  if (sample.kind === 'unavailable' || !isFreshMeteredSample(sample, lastAdmittedAt, now)) {
-    return 'stale';
-  }
+  if (sample.kind === 'unavailable' || !isFreshMeteredSample(sample, now)) return 'stale';
   if (sample.requiresExtraUsage) {
     if (!policy.extraUsage) return 'extra-usage';
     if (!sample.extraUsageWindows) return 'stale';
   }
   const bounding = sample.requiresExtraUsage ? (sample.extraUsageWindows ?? []) : sample.windows;
-  return bounding.some(({ usedPercent }) => usedPercent >= policy.quotaShare)
-    ? 'at-line'
-    : 'admitted';
+  const unread = unreadUsage(sample, admittedAt);
+  // No reading says what share of a balance a turn uses, so each one waits for a reading of its own.
+  if (sample.isPaidBalance && unread > 0) return 'stale';
+  const used = Math.max(...bounding.map(({ usedPercent }) => usedPercent));
+  if (used >= policy.quotaShare) return 'at-line';
+  return used + unread >= policy.quotaShare ? 'stale' : 'admitted';
+}
+
+/** What the turns admitted since this reading are taken to have used. */
+export function unreadUsage(
+  { observedAt }: Pick<MeteredSample, 'observedAt'>,
+  admittedAt: readonly number[] | undefined,
+): number {
+  return turnsSince(observedAt, admittedAt).length * UNREAD_TURN_PERCENT;
+}
+
+function turnsSince(time: number, admittedAt: readonly number[] = []): number[] {
+  return admittedAt.filter((at) => at >= time);
 }
 
 function consumeAdmission(
@@ -268,15 +279,10 @@ function consumeAdmission(
 ): BotAdmissionOutcome {
   if (draft.paused) return 'paused';
   const now = Date.now();
-  const outcome = checkAdmission(
-    draft.delegation,
-    reading,
-    draft.admission.lastAdmittedAt[login],
-    now,
-  );
-  if (outcome === 'admitted' && reading.kind === 'metered') {
-    draft.admission.lastAdmittedAt[login] = now;
-  }
+  const { admittedAt } = draft.admission;
+  const recent = turnsSince(now - SAMPLE_MAX_AGE_MS, admittedAt[login]);
+  const outcome = checkAdmission(draft.delegation, reading, recent, now);
+  if (outcome === 'admitted' && reading.kind === 'metered') admittedAt[login] = [...recent, now];
   return outcome;
 }
 
@@ -320,7 +326,7 @@ function extraUsageForRow(
   poolWindows: readonly ParsedLimitWindow[],
   allWindows: readonly ParsedLimitWindow[],
   sharedWindows: readonly ParsedLimitWindow[],
-): Pick<MeteredSample, 'requiresExtraUsage' | 'extraUsageWindows'> {
+): Pick<MeteredSample, 'requiresExtraUsage' | 'extraUsageWindows' | 'isPaidBalance'> {
   if (
     row.harness === 'droid' &&
     pool !== 'core' &&
@@ -334,6 +340,7 @@ function extraUsageForRow(
     return {
       requiresExtraUsage: true,
       extraUsageWindows: toSampleWindows([...remaining, ...sharedWindows]),
+      isPaidBalance: true,
     };
   }
   if (
@@ -1101,6 +1108,14 @@ export class BotService {
     return seq;
   }
 
+  /** Puts a message or fix last as its turn starts, since one recorded earlier can reach the child later. */
+  async startHandover(actionId: string): Promise<void> {
+    await this.mutate((draft) => {
+      const intent = draft.intents.find((item) => item.actionId === actionId);
+      if (intent) draft.intents = [...draft.intents.filter((item) => item !== intent), intent];
+    });
+  }
+
   /** `event` joins the timeline once the effect is delivered. */
   async recordEffect(
     key: EffectKey,
@@ -1206,7 +1221,7 @@ export class BotService {
   ): Promise<HarnessLimitRow | undefined> {
     if (!this.limits) return undefined;
     const cached = await this.readQuotaRow(login, false);
-    const lastAdmittedAt = this.bot.admission.lastAdmittedAt[loginKey(login)];
+    const admittedAt = this.bot.admission.admittedAt[loginKey(login)];
     const now = Date.now();
     const pools: BotDroidPool[] = pool === 'both' ? ['standard', 'core'] : [pool];
     const needsRefresh = pools.some(
@@ -1214,7 +1229,7 @@ export class BotService {
         checkAdmission(
           this.bot.delegation,
           admissionSampleFromLimitRow(cached, pool),
-          lastAdmittedAt,
+          admittedAt,
           now,
         ) === 'stale',
     );
@@ -1767,13 +1782,6 @@ export class BotService {
       return { commitmentId: saved.commitmentId, created: true };
     });
     return value;
-  }
-
-  /** At boot: lists in Files the outputs an older record only links from its commitments. */
-  async indexOutputs(describe: Parameters<typeof indexOutputs>[1]): Promise<void> {
-    await this.mutate((draft) => {
-      indexOutputs(draft, describe);
-    });
   }
 
   async addTimeWatch(
