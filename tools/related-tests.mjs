@@ -1,6 +1,6 @@
 // Finds the test files a change can affect by walking import paths backwards
-// from the changed files. Any quoted relative path counts as an import, so a
-// worker URL, a spawned script or a stylesheet read from disk is followed too.
+// from the changed files. Any quoted path to a file of the repository counts as an
+// import, so a worker URL, a spawned script or a file read from disk is followed too.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path/posix';
@@ -8,12 +8,14 @@ import { dirname, join } from 'node:path/posix';
 const TEST_FILE = /\.test\.(ts|cjs)$/;
 const SOURCE_FILE = /\.(ts|tsx|js|mjs|cjs)$/;
 // Erased before the code runs, so a type change cannot fail a test at runtime.
-const TYPE_IMPORT = /\b(?:import|export)\s+type\s[^'"]*?from\s*['"][^'"]+['"]/g;
+const TYPE_IMPORT = /\b(?:import|export)\s+type\s[^'";]*?from\s*['"][^'"]+['"]/g;
 const QUOTED = /(['"`])([^'"`\s]+)\1/g;
 const ALIASES = {
   '@droidex/protocol': 'packages/protocol/src/index.ts',
   '@droidex/protocol/wire': 'packages/protocol/src/wire.ts',
   '@droidex/icons': 'packages/icons/src/index.ts',
+  // ESLint finds its configuration by itself.
+  eslint: 'eslint.config.js',
 };
 
 function git(root, ...args) {
@@ -35,7 +37,7 @@ function importedFile(files, from, path) {
   if (ALIASES[path]) return ALIASES[path];
   const target = join(dirname(from), path);
   const stem = target.replace(/\.js$/, '');
-  return [target, `${stem}.ts`, `${stem}.tsx`, `${stem}.cjs`, `${stem}/index.ts`].find((file) =>
+  return [target, `${stem}.ts`, `${stem}.tsx`, `${stem}.cjs`, `${stem}/index.ts`, path].find((file) =>
     files.has(file),
   );
 }

@@ -19,7 +19,7 @@ env:
 # Branch protection requires jobs by name, and it accepts a skipped job. So a job
 # that a pull request cannot affect is skipped, a job skipped for any other
 # reason must not be, and a split suite reports through one job that keeps the
-# required name.
+# required name and passes only if its parts did or the change cannot affect them.
 jobs:
   changes:
     name: Changed files
@@ -47,11 +47,11 @@ jobs:
             fi
           }
           code=$(touches . ':!*.md')
-          # Sidecar tests read one renderer feature, and the browser tests one sidecar folder.
+          # Sidecar tests read one renderer feature, and the interface bundles three sidecar files.
           sidecar=$(touches . ':!*.md' ':!src' ':!relay' ':!remote-web')
           [ "$sidecar" = true ] || sidecar=$(touches src/features/canvas)
           interface=$(touches . ':!*.md' ':!sidecar' ':!electron' ':!relay')
-          [ "$interface" = true ] || interface=$(touches sidecar/src/automations)
+          [ "$interface" = true ] || interface=$(touches sidecar/src/automations sidecar/src/clipText.ts)
           printf '%s\n' "code=$code" "sidecar=$sidecar" "interface=$interface" | tee -a "$GITHUB_OUTPUT"
       - name: Report existing test edits
         if: github.event_name == 'pull_request'
@@ -89,13 +89,13 @@ jobs:
   # Runs whatever changed, because the held-out suite belongs to every change.
   sidecar-tests:
     name: Sidecar tests
-    needs: sidecar-shards
+    needs: [changes, sidecar-shards]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
       - name: Check the shards
-        run: '[[ "${{ needs.sidecar-shards.result }}" =~ ^(success|skipped)$ ]]'
+        run: ${{ needs.sidecar-shards.result == 'success' || needs.changes.outputs.sidecar == 'false' }}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: ./.github/actions/setup
         with:
@@ -126,13 +126,13 @@ jobs:
 
   integration-tests:
     name: Integration tests
-    needs: integration-shards
+    needs: [changes, integration-shards]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Check the shards
-        run: '[[ "${{ needs.integration-shards.result }}" =~ ^(success|skipped)$ ]]'
+        run: ${{ needs.integration-shards.result == 'success' || needs.changes.outputs.interface == 'false' }}
 
   lint:
     name: Lint (${{ matrix.part }})
@@ -179,15 +179,13 @@ jobs:
 
   quality-analysis:
     name: Quality analysis
-    needs: [lint, quality-checks]
+    needs: [changes, lint, quality-checks]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Check lint and the quality checks
-        run: |
-          [[ "${{ needs.lint.result }}" =~ ^(success|skipped)$ ]]
-          [[ "${{ needs.quality-checks.result }}" =~ ^(success|skipped)$ ]]
+        run: ${{ (needs.lint.result == 'success' && needs.quality-checks.result == 'success') || needs.changes.outputs.code == 'false' }}
 
   frontend-typecheck:
     name: Frontend typecheck

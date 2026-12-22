@@ -1,5 +1,5 @@
 name: Set up Node
-description: Installs Node and the locked dependencies, reusing the last install of the same lockfiles.
+description: Installs Node and the locked dependencies, reusing the last install of the same manifests.
 
 inputs:
   root:
@@ -21,13 +21,13 @@ runs:
       if: inputs.root == 'true'
       with:
         path: node_modules
-        key: root-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('package-lock.json') }}
+        key: root-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('package.json', 'package-lock.json') }}
     - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
       id: sidecar
       if: inputs.sidecar == 'true'
       with:
         path: sidecar/node_modules
-        key: sidecar-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('sidecar/package-lock.json') }}
+        key: sidecar-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('sidecar/package.json', 'sidecar/package-lock.json') }}
     - if: inputs.root == 'true' && steps.root.outputs.cache-hit != 'true'
       shell: bash
       run: npm ci

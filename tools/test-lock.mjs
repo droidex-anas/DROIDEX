@@ -1,14 +1,29 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { setTimeout as sleep } from 'node:timers/promises';
 
-// One fixed place per machine. TMPDIR is not it: sandboxed agents each get
-// their own, and every worktree and agent has to meet at the same lock.
-const lockPath = join(process.platform === 'win32' ? tmpdir() : '/tmp', 'droidex-tests.lock');
+// One fixed place per machine and user. TMPDIR is not it: sandboxed agents each
+// get their own, and every worktree and agent has to meet at the same lock.
+const lockPath = join(
+  process.platform === 'win32' ? tmpdir() : '/tmp',
+  `droidex-tests-${userInfo().uid}.lock`,
+);
 const holderPath = `${lockPath}.holder`;
-const WAIT_MS = 2 ** 31 - 1;
+const RETRY_MS = 500;
+const SQLITE_BUSY = 5;
 let lock;
+
+function tryLock() {
+  try {
+    lock.exec('BEGIN EXCLUSIVE');
+    return true;
+  } catch (error) {
+    if (error.errcode === SQLITE_BUSY) return false;
+    throw error;
+  }
+}
 
 /**
  * Waits until no other DROIDEX test run is active on this machine, then holds
@@ -16,16 +31,15 @@ let lock;
  * operating-system file lock, so a crashed or killed run releases it and no
  * stale lock file ever needs cleaning up.
  */
-export default function takeTestLock() {
+export default async function takeTestLock() {
   if (lock) return;
   lock = new DatabaseSync(lockPath);
-  try {
-    lock.exec('BEGIN EXCLUSIVE');
-  } catch (error) {
-    if (error.errcode !== 5) throw error; // 5 is SQLITE_BUSY: another run holds it.
+  if (!tryLock()) {
     const holder = existsSync(holderPath) ? readFileSync(holderPath, 'utf8') : 'just started';
     console.error(`Waiting for another test run to finish: ${holder}`);
-    lock.exec(`PRAGMA busy_timeout = ${WAIT_MS}; BEGIN EXCLUSIVE`);
+    // SQLite's own wait would block the event loop, and with it Ctrl-C.
+    do await sleep(RETRY_MS);
+    while (!tryLock());
   }
   writeFileSync(holderPath, `pid ${process.pid} in ${process.cwd()}`);
 }

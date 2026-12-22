@@ -13,7 +13,7 @@ import { spawn } from 'node:child_process';
 import { globSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { constants, setPriority } from 'node:os';
+import { constants, getPriority, setPriority } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { changedFiles, relatedTests } from './related-tests.mjs';
@@ -129,6 +129,9 @@ async function bundle(cwd, files) {
   return files.map((file) => join(outdir, file.replace(/\.ts$/, '.mjs')));
 }
 
+let child;
+let stopped = false;
+
 async function run({ suite, files }, nodeFlags) {
   let tests = files;
   const flags = ['--test', '--enable-source-maps', `--test-timeout=${FILE_TIMEOUT_MS}`];
@@ -142,21 +145,17 @@ async function run({ suite, files }, nodeFlags) {
     if (suite.preload) flags.push('--import', `./${compiled.shift()}`);
     tests = compiled;
   }
-  const child = spawn(process.execPath, [...flags, ...tests], { cwd: suite.cwd, stdio: 'inherit' });
-  const forward = (signal) => child.kill(signal);
-  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
-  for (const signal of signals) process.on(signal, forward);
-  const passed = await new Promise((done, fail) => {
+  if (stopped) return false;
+  child = spawn(process.execPath, [...flags, ...tests], { cwd: suite.cwd, stdio: 'inherit' });
+  return new Promise((done, fail) => {
     child.on('error', fail);
     child.on('exit', (code) => done(code === 0));
   });
-  for (const signal of signals) process.off(signal, forward);
-  return passed;
 }
 
 const args = process.argv.slice(2);
 const nodeFlags = args.filter((arg) => arg.startsWith('--test-'));
-const changed = args.find((arg) => arg === '--changed' || arg.startsWith('--changed='));
+const changed = args.findLast((arg) => arg === '--changed' || arg.startsWith('--changed='));
 const names = args.filter((arg) => !arg.startsWith('--'));
 
 const groups = names
@@ -177,14 +176,30 @@ if (changed) {
   nodeFlags.unshift('--test-concurrency=2', '--test-reporter=dot');
 }
 
+const unknown = names.filter(
+  (name) => !SUITES[name] && groupBySuite([name]).length === 0,
+);
+if (unknown.length > 0) {
+  console.error(`Not a suite or a test file: ${unknown.join(', ')}`);
+  process.exit(1);
+}
 if (groups.length === 0 && !changed) {
   console.error('Name a suite (frontend, sidecar, electron), test files, or --changed.');
   process.exit(1);
 }
 
 if (groups.length > 0) {
-  takeTestLock();
+  await takeTestLock();
   // Stay out of the way of the editor, the app and other agents.
-  setPriority(constants.priority.PRIORITY_BELOW_NORMAL);
+  const { PRIORITY_BELOW_NORMAL } = constants.priority;
+  if (getPriority() < PRIORITY_BELOW_NORMAL) setPriority(PRIORITY_BELOW_NORMAL);
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
+    process.on(signal, () => {
+      stopped = true;
+      child?.kill(signal);
+    });
 }
-for (const group of groups) if (!(await run(group, nodeFlags))) process.exitCode = 1;
+for (const group of groups) {
+  if (stopped) break;
+  if (!(await run(group, nodeFlags))) process.exitCode = 1;
+}
