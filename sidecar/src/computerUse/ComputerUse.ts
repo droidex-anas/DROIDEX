@@ -375,7 +375,9 @@ export class ComputerUse {
       : (find(this.snapshots.get(chat)?.get(app.bundleId)?.windowId) ?? windows.at(0));
     if (!window)
       throw new Error(
-        asked ? `${app.name} has no window ${asked}.` : `${app.name} has no open window.`,
+        windows.length
+          ? `${app.name} has no window ${String(asked)}. It has ${windows.map(windowLabel).join(', ')}.`
+          : `${app.name} has no open window.`,
       );
     return { window, others: windows.filter((other) => other !== window) };
   }

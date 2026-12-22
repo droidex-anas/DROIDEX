@@ -55,6 +55,8 @@ export function readSnapshot(data: unknown, surface?: string): Snapshot {
     const name = node.name ?? node.description;
     const value = node.value === name ? undefined : node.value;
     const said = Boolean(ref ?? name ?? value);
+    // macOS calls nearly everything collapsed, so only the opposite says something.
+    const states = node.states?.filter((state) => state !== 'collapsed');
     if (ref) labels.set(ref, name ? JSON.stringify(name) : node.role);
     if (said) {
       const isCut = node.subtree_truncated ?? node.children_count !== undefined;
@@ -64,7 +66,7 @@ export function readSnapshot(data: unknown, surface?: string): Snapshot {
           name && JSON.stringify(name),
           value && `= ${JSON.stringify(value)}`,
           ref && `[${ref}]`,
-          node.states?.length && `(${node.states.join(', ')})`,
+          states?.length && `(${states.join(', ')})`,
           isCut && '… more inside',
         ]
           .filter(Boolean)
