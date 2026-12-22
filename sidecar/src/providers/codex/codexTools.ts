@@ -11,6 +11,7 @@ import { nextInteractionRequestId, type ProviderInteractions } from '../interact
 import { SESSIONS_MCP_SERVER_NAME, sessionsToolDisplay } from '../../sessionsMcpPolicy.js';
 import { objectValue } from '../../values.js';
 import { canvasToolFailure } from '../../canvas/canvasMcpValidation.js';
+import { BROWSER_MCP_SERVER_NAME } from '../../browser/browserMcpName.js';
 import { CANVAS_MCP_SERVER_NAME } from '../../canvas/canvasMcpNames.js';
 import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 import { COMPUTER_USE_MCP_SERVER_NAME } from '../../computerUse/computerUsePolicy.js';
@@ -65,6 +66,10 @@ const NAMESPACE_DESCRIPTIONS = new Map([
   [
     PROJECT_MCP_SERVER_NAME,
     'DROIDEX Project: plan the goal, start and steer workers, check pull requests, set wakes, and ask or tell the user.',
+  ],
+  [
+    BROWSER_MCP_SERVER_NAME,
+    'DROIDEX browser: open, read, click, fill in and check web pages in the browser the user sees, and read what they picked in Design Mode.',
   ],
   [
     COMPUTER_USE_MCP_SERVER_NAME,

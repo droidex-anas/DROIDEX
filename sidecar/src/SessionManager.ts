@@ -2315,17 +2315,12 @@ export class SessionManager {
     }
     // In-app MCP server modules pull in the provider SDKs and the canvas kit
     // chain; they load with the first session that needs them, not at boot.
-    const [
-      { createAutomationMcpServer },
-      { createSessionsMcpServer },
-      { createBrowserMcpServer },
-      { createLibraryMcpServer },
-    ] = await Promise.all([
-      import('./automations/automationMcpServer.js'),
-      import('./sessionsMcpServer.js'),
-      import('./browser/browserMcpServer.js'),
-      import('./library/libraryMcpServer.js'),
-    ]);
+    const [{ createAutomationMcpServer }, { createSessionsMcpServer }, { createLibraryMcpServer }] =
+      await Promise.all([
+        import('./automations/automationMcpServer.js'),
+        import('./sessionsMcpServer.js'),
+        import('./library/libraryMcpServer.js'),
+      ]);
     const appSessionId = () => ref.id;
     const libraryServer = this.library
       ? createLibraryMcpServer(
@@ -2356,7 +2351,6 @@ export class SessionManager {
     const managesChats =
       ordinary && (await this.projectsKnown()) && !this.projects?.hasSession(ref.id);
     const canvas = await this.canvasMcpServer(kind, ref);
-    const computer = await this.computerUseMcpServers(appSessionId);
     const makeSessionsServer = () =>
       createSessionsMcpServer(
         appSessionId,
@@ -2372,16 +2366,14 @@ export class SessionManager {
         ...(attended ? [createAutomationMcpServer(appSessionId)] : []),
         ...(libraryServer ? [libraryServer] : []),
         canvas,
-        ...computer,
+        ...(await this.agentToolServers(appSessionId)),
       ];
       requireUniqueMcpNames(inAppServers.map((server) => server.name));
       return { servers: [], configs: [], inAppServers };
     }
-    const browserServer = this.browserMcpServer(createBrowserMcpServer, appSessionId);
     const servers: StartableLocalMcpResource[] = [
-      browserServer,
       canvas,
-      ...computer,
+      ...(await this.localAgentToolServers(appSessionId)),
       ...(libraryServer ? [libraryServer] : []),
     ];
     if (attended) {
@@ -2416,40 +2408,40 @@ export class SessionManager {
     }
     const appSessionId = () => ref.id;
     const canvas = await this.canvasMcpServer(kind, ref);
-    const computer = await this.computerUseMcpServers(appSessionId);
     if (kind === 'codex')
       return {
         servers: [],
         configs: [],
-        inAppServers: [project, canvas, ...computer],
+        inAppServers: [project, canvas, ...(await this.agentToolServers(appSessionId))],
         projectRole: role,
       };
-    const { createBrowserMcpServer } = await import('./browser/browserMcpServer.js');
-    const browser = this.browserMcpServer(createBrowserMcpServer, appSessionId);
-    const servers = [project, browser, canvas, ...computer];
+    const servers = [project, canvas, ...(await this.localAgentToolServers(appSessionId))];
     return {
       ...(await this.startListeners(servers, this.configuredMcpServers(cwd))),
       projectRole: role,
     };
   }
 
-  private async computerUseMcpServers(appSessionId: () => string) {
-    if (!this.computerUse) return [];
-    const { createComputerUseMcpServer } = await import('./computerUse/computerUseMcpServer.js');
-    return [createComputerUseMcpServer(this.computerUse, appSessionId)];
+  /** The browser and computer use: the same tools, whatever harness the chat runs on. */
+  private async agentToolServers(appSessionId: () => string) {
+    const [{ createBrowserMcpServer }, { createComputerUseMcpServer }] = await Promise.all([
+      import('./browser/browserMcpServer.js'),
+      import('./computerUse/computerUseMcpServer.js'),
+    ]);
+    return [
+      ...(this.browserSessionManager
+        ? [createBrowserMcpServer(this.browserSessionManager, appSessionId)]
+        : []),
+      ...(this.computerUse ? [createComputerUseMcpServer(this.computerUse, appSessionId)] : []),
+    ];
   }
 
-  private browserMcpServer(
-    createServer: (
-      manager: BrowserSessionManager,
-      appSessionId: () => string,
-    ) => StartableLocalMcpResource,
+  private async localAgentToolServers(
     appSessionId: () => string,
-  ): StartableLocalMcpResource {
-    if (this.createLocalMcpResource) return this.createLocalMcpResource(appSessionId);
-    if (!this.browserSessionManager)
-      throw new Error('Browser MCP tools need the desktop browser manager.');
-    return createServer(this.browserSessionManager, appSessionId);
+  ): Promise<StartableLocalMcpResource[]> {
+    return this.createLocalMcpResource
+      ? [this.createLocalMcpResource(appSessionId)]
+      : this.agentToolServers(appSessionId);
   }
 
   private async canvasMcpServer(kind: ProviderKind, ref: { id: string; purpose?: SessionPurpose }) {
