@@ -88,6 +88,7 @@ const {
   appRoot,
   sidecarEntry,
   canvasRuntimeDir,
+  agentDesktop,
   sidecarCwd,
   readBuildMetadata,
 } = require('./appPaths.cjs');
@@ -182,6 +183,7 @@ const sidecarSupervisor = createSidecarSupervisor({
   initialEnvReady: loadLoginPath(),
   entryPath: sidecarEntry,
   canvasRuntimeDir,
+  agentDesktop,
   cwd: sidecarCwd,
   userData: () => app.getPath('userData'),
   historyDir: () => (userDataOverride ? path.join(userDataOverride, 'history') : undefined),

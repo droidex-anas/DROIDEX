@@ -10,6 +10,10 @@ import {
 import type { PrimaryTurnState } from './PrimaryTurnState.js';
 import { shouldAutoApproveAutomationTool } from './automations/permissionPolicy.js';
 import { shouldAutoApproveCanvasTool } from './canvas/canvasMcpNames.js';
+import {
+  COMPUTER_USE_CONFIRMATION,
+  shouldAutoApproveComputerUse,
+} from './computerUse/computerUsePolicy.js';
 import { shouldAutoApproveLibraryTool } from './library/libraryMcpPolicy.js';
 import { shouldAutoApproveSessionsTool } from './sessionsMcpPolicy.js';
 import { shouldAutoApproveProjectTool } from './projects/projectMcpPolicy.js';
@@ -333,7 +337,8 @@ export class SessionInteractions {
     if (
       liveSession.turn?.typedTurn?.autoFix &&
       providerSession.autonomy === 'high' &&
-      projectToolRole(liveSession.summary) !== 'worker'
+      projectToolRole(liveSession.summary) !== 'worker' &&
+      approval.confirmationType !== COMPUTER_USE_CONFIRMATION
     )
       return liveSession.closePromise || approval.signal?.aborted ? 'cancel' : 'proceed_once';
     const tools = approval.mcpTools ?? [];
@@ -359,6 +364,7 @@ export class SessionInteractions {
               sessionId,
             ) ||
             shouldAutoApproveCanvasTool(tool.serverName, tool.toolName) ||
+            shouldAutoApproveComputerUse(tool.serverName, tool.toolName) ||
             (projectRole
               ? shouldAutoApproveProjectTool(tool.serverName, tool.toolName, projectRole)
               : shouldAutoApproveLibraryTool(tool.serverName, tool.toolName)),

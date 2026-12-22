@@ -1,6 +1,7 @@
 import { isRecord, type TranscriptEvent } from '@droidex/protocol';
 import { browserToolOf, describeBrowserCall } from './browserTools';
 import { isChildSessionTool } from './childSessionEvents';
+import { describeComputerUse, isComputerUseTool } from './computerUseTool';
 import { pathFileName } from './pathDisplay';
 export { childSessionInfo, isChildSessionTool } from './childSessionEvents';
 
@@ -355,6 +356,8 @@ function labelToolCall(
     return { verb: label, liveVerb: label, object, objectKind: object ? 'text' : 'none' };
   }
   if (droidex?.family === 'library') return libraryToolLabel(droidex.tool, a, outcome);
+  const computerStep = isComputerUseTool(name) ? describeComputerUse(a) : null;
+  if (computerStep) return phrase(outcome.failed, computerStep.verbs, computerStep.app);
   const { server, tool } = splitToolName(name ?? '');
   if (DROIDEX_MCP_SERVER.test(server ?? '')) return droidexMcpLabel(tool, a, outcome);
   const loaded = loadedTools(name, a);

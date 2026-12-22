@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import type { PermissionOutcome } from '@droidex/protocol';
+import type { ProviderInteractions } from '../providers/interactions.js';
+import { AppLevels } from './appLevels.js';
+import { ComputerUse } from './ComputerUse.js';
+
+const CHAT = 'chat-1';
+const APPS = [
+  { name: 'Notes', pid: 11, bundle_id: 'com.apple.Notes', presentation: 'foreground' },
+  { name: 'Safari', pid: 12, bundle_id: 'com.apple.Safari', presentation: 'foreground' },
+  { name: 'DROIDEX', pid: 13, bundle_id: 'app.droidex', presentation: 'foreground' },
+  // The window of a development run, whose main process started this one.
+  { name: 'Electron', pid: process.ppid, bundle_id: 'com.github.Electron', presentation: null },
+];
+
+// Stands in for agent-desktop: it logs its arguments and answers as it would.
+function setup(t: TestContext, answer: PermissionOutcome = 'refuse') {
+  const folder = mkdtempSync(join(tmpdir(), 'droidex-computer-use-'));
+  const log = join(folder, 'calls');
+  const binary = join(folder, 'agent-desktop');
+  writeFileSync(
+    binary,
+    `#!${process.execPath}
+const args = process.argv.slice(2);
+require('node:fs').appendFileSync(${JSON.stringify(log)}, args.join(' ') + '\\n');
+const app = args[args.indexOf('--app') + 1];
+const answers = {
+  'list-apps': { apps: ${JSON.stringify(APPS)} },
+  session: { session_id: 'run-1' },
+  snapshot: {
+    snapshot_id: app,
+    tree: { role: 'window', children: [{ role: 'button', name: 'Send', ref_id: '@' + app + ':e1' }] },
+  },
+};
+console.log(JSON.stringify({ ok: true, data: answers[args[0]] ?? {} }));
+`,
+  );
+  chmodSync(binary, 0o755);
+  const cards: string[] = [];
+  const interactions: Pick<ProviderInteractions, 'requestApproval'> = {
+    requestApproval: ({ request }) => {
+      cards.push(request.detail);
+      return Promise.resolve(answer);
+    },
+  };
+  const computerUse = new ComputerUse(
+    binary,
+    () => interactions as ProviderInteractions,
+    new AppLevels(join(folder, 'levels.json')),
+    join(folder, 'state'),
+  );
+  t.after(async () => {
+    await computerUse.close();
+    rmSync(folder, { recursive: true, force: true });
+  });
+  const acted = () =>
+    existsSync(log)
+      ? readFileSync(log, 'utf8')
+          .split('\n')
+          .filter((line) => line && !/^(list-apps|session)/.test(line))
+      : [];
+  return { computerUse, cards, acted };
+}
+
+test('a browser can be read without asking, and clicking in it needs the user', async (t) => {
+  const { computerUse, cards, acted } = setup(t);
+  await computerUse.run(CHAT, { action: 'read', app: 'Safari' });
+  assert.deepEqual(cards, []);
+  const refused = await computerUse.run(CHAT, { action: 'click', app: 'Safari', ref: 'e1' });
+  assert.match(String(refused), /did not allow/);
+  assert.deepEqual(cards, ['Click “Send” in Safari']);
+  assert.equal(acted().length, 1);
+});
+
+test('Allow once covers one call; Always allow is kept up to that level', async (t) => {
+  const once = setup(t, 'proceed_once');
+  await once.computerUse.run(CHAT, { action: 'read', app: 'Notes' });
+  await once.computerUse.run(CHAT, { action: 'read', app: 'Notes' });
+  assert.equal(once.cards.length, 2);
+
+  const always = setup(t, 'proceed_always');
+  await always.computerUse.run(CHAT, { action: 'read', app: 'Notes' });
+  await always.computerUse.run('chat-2', { action: 'read', app: 'Notes' });
+  assert.equal(always.cards.length, 1);
+  await always.computerUse.run(CHAT, { action: 'click', app: 'Notes', ref: 'e1' });
+  assert.equal(always.cards.length, 2);
+});
+
+test('DROIDEX itself is refused without a card, by name or bundle ID', async (t) => {
+  const { computerUse, cards, acted } = setup(t, 'proceed_always');
+  for (const app of ['DROIDEX', 'app.droidex', 'APP.DROIDEX', 'Electron'])
+    await assert.rejects(computerUse.run(CHAT, { action: 'read', app }), /never use/);
+  assert.throws(
+    () => computerUse.setLevel({ bundleId: 'app.droidex', name: 'DROIDEX', level: 'full' }),
+    /never use/,
+  );
+  assert.deepEqual([cards, acted()], [[], []]);
+});
+
+test('a ref only reaches the app the call names', async (t) => {
+  const { computerUse, acted } = setup(t, 'proceed_once');
+  await computerUse.run(CHAT, { action: 'read', app: 'Safari' });
+  await assert.rejects(
+    computerUse.run(CHAT, { action: 'click', app: 'Notes', ref: 'e1' }),
+    /Read Notes first/,
+  );
+  await computerUse.run(CHAT, { action: 'read', app: 'Notes' });
+  await computerUse.run(CHAT, { action: 'click', app: 'Notes', ref: 'e1' });
+  assert.equal(acted().at(-1), 'click @com.apple.Notes:e1');
+});
