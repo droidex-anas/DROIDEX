@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Browser } from '@droidex/icons';
+import type { BrowserState } from '@droidex/protocol';
 import { useDocumentVisible } from '../../hooks/useDocumentVisible';
-import { useBrowserHost } from '../../lib/browserHost';
-import { watchNativeBrowser, type NativeBrowserFrame } from '../../lib/nativeBrowser';
+import { useBrowserHost, watchBrowserPage } from '../../lib/browserHost';
+import type { NativeBrowserFrame } from '../../lib/nativeBrowser';
 import { BrowserAgentCursor } from '../browser/BrowserAgentCursor';
 import design from '../browser/browserAgentCursorDesign.json';
 import { ScreenNotice } from './ScreenCard';
@@ -13,7 +14,11 @@ interface PageSize {
 }
 
 /** A read-only live picture; the native page keeps its viewport and ownership. */
-export function BrowserScreen({ browserSessionId }: { browserSessionId: string }) {
+export function BrowserScreen({ browser }: { browser: BrowserState }) {
+  const { browserSessionId } = browser;
+  // What the page takes up again if it was unloaded.
+  const saved = useRef(browser);
+  saved.current = browser;
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [frame, setFrame] = useState<PageSize | null>(null);
@@ -61,9 +66,11 @@ export function BrowserScreen({ browserSessionId }: { browserSessionId: string }
           : { width: next.width, height: next.height },
       );
     };
-    const stop = watchNativeBrowser(browserSessionId, (next) => {
+    const { url, viewportMode } = saved.current;
+    const onFrame = (next: NativeBrowserFrame) => {
       draw(next).catch(() => undefined);
-    });
+    };
+    const stop = watchBrowserPage(browserSessionId, onFrame, url, viewportMode);
     return () => {
       stopped = true;
       stop();

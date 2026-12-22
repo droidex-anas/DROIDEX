@@ -41,12 +41,10 @@ export function BrowserCard({
     const key = active in state.sessions ? state.sessions[active].appSessionId : active;
     return key === appSessionId;
   });
-  const browserSessionId = useStoreSelector((state) =>
-    appSessionId && appSessionId in state.browsers
-      ? state.browsers[appSessionId].browserSessionId
-      : undefined,
+  const browser = useStoreSelector((state) =>
+    appSessionId && appSessionId in state.browsers ? state.browsers[appSessionId] : undefined,
   );
-  const inPane = useBrowserHost().slot?.browserSessionId === browserSessionId;
+  const inPane = useBrowserHost().slot?.browserSessionId === browser?.browserSessionId;
   const { page, link, title, site, doing } = cardText(events, working);
 
   return (
@@ -77,8 +75,8 @@ export function BrowserCard({
         </>
       }
       screen={
-        browserSessionId && !ended && !inPane ? (
-          <BrowserScreen key={browserSessionId} browserSessionId={browserSessionId} />
+        browser && !ended && !inPane ? (
+          <BrowserScreen key={browser.browserSessionId} browser={browser} />
         ) : undefined
       }
     />
