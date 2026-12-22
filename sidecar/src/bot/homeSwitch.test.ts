@@ -346,6 +346,27 @@ test('a stale, repeated or overlapping request changes nothing', async (t) => {
   assert.equal(service.readRecord().home.settingsRevision, 1);
 });
 
+test('a rejected request sent again after a later one does not run a second time', async (t) => {
+  const { service, runtime, host, update, settled } = await home(t);
+  const change = t.mock.method(host, 'updateSettings', () => Promise.resolve(true));
+  change.mock.mockImplementationOnce(() => Promise.resolve(false));
+  const command = {
+    requestId: 'first',
+    expectedGeneration: 0,
+    expectedRevision: 0,
+    changes: { modelId: 'haiku' },
+  };
+  await runtime.updateHomeSettings(command);
+  await settled();
+  await update({ modelId: 'unlisted' });
+  // Neither request changed Home, so the first one's revision is still the current one.
+  await assert.rejects(runtime.updateHomeSettings(command), {
+    code: 'stale',
+    current: { revision: 0, generation: 0 },
+  });
+  assert.deepEqual(service.readRecord().home.settings, start);
+});
+
 test('another harness replaces Home after its turn ends, in one write, and hears a checkpoint from the store', async (t) => {
   const { service, runtime, commits, turns, created, calls, live, update, settled } = await home(t);
   await service.saveCommitment(undefined, {

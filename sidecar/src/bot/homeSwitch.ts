@@ -204,7 +204,7 @@ export class BotHomeSwitch {
    */
   async update(command: BotHomeSettingsCommand): Promise<HomeSettingsResult> {
     const bot = this.service.readRecord();
-    if (admitHomeRequest(bot.home, command)) {
+    if (admitHomeRequest(bot, command)) {
       const { target, fields } = await this.plan(bot, command.changes);
       const moves = target && !this.staysOn(bot, target.login);
       const started = await this.service.startHomeRequest(

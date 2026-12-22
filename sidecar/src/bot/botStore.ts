@@ -14,6 +14,7 @@ import {
   botActivityRowSchema,
   botDecisionViewSchema,
   botFileRefSchema,
+  botHomeMessageSchema,
   botHomeSettingsSchema,
   botLoginSchema,
   botSnapshotSchema,
@@ -370,6 +371,8 @@ const recordSchema = botSnapshotSchema
     handoffTo: z.string().min(1).optional(),
     /** The user's latest messages Home heard, stamped when it heard them, for the next checkpoint. */
     heard: z.array(queuedMessageSchema).default([]),
+    /** The Home conversation as the user reads it. homeConversation.ts keeps it. */
+    conversation: z.array(botHomeMessageSchema).default([]),
     inbox: z.array(inboxItemSchema),
     delivery: homeDeliverySchema.optional(),
     /** User messages whose delivery could not be confirmed. They are never sent again; the user checks them. */
@@ -426,6 +429,7 @@ export function newBotRecord(): BotRecord {
     admission: { lastAdmittedAt: {} },
     segments: [],
     heard: [],
+    conversation: [],
     inbox: [],
     unconfirmed: [],
     unconfirmedItems: [],

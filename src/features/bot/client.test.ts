@@ -6,12 +6,14 @@ import { BotClient, BotClientError, type BotClientErrorCode } from './client';
 import {
   FakeBotTransport,
   FakeSocket,
+  flush,
   makeActivityDetail,
   makeActivityRow,
   makeDecision,
   makeFileRow,
   makeSnapshot,
   openClient,
+  sentCount,
 } from './client.test-fixtures';
 
 function expectClientError(promise: Promise<unknown>, code: BotClientErrorCode): Promise<void> {
@@ -19,14 +21,6 @@ function expectClientError(promise: Promise<unknown>, code: BotClientErrorCode):
     promise,
     (err: unknown) => err instanceof BotClientError && err.code === code,
   );
-}
-
-function flush(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve));
-}
-
-function sentCount(transport: FakeBotTransport, type: string): number {
-  return transport.sent.filter((command) => command.type === type).length;
 }
 
 test('applies batches buffered during snapshot load in one commit and drops stale ones', async () => {

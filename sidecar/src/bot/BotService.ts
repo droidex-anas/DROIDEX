@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   BOT_HOME_SETTING_FIELDS,
@@ -40,6 +40,7 @@ import {
   type CallbackOutcome,
 } from './decisions.js';
 import { recentMessages } from './homeCheckpoint.js';
+import { addDivider, addHomeMessage, markDelivery } from './homeConversation.js';
 import { addEvent, recordStatusChanges, showEvent } from './timeline.js';
 import { activityDetail, activityRow, activityRows } from './views.js';
 import type { BotPrSignal } from '../pullRequests/PrAutoFixService.js';
@@ -119,17 +120,25 @@ function checkRevision(expected: number, current: { revision: number; text?: str
   }
 }
 
-/** Whether this settings request may start. False when it is the one already recorded. */
+/**
+ * The receipt key of a settings request that may start. Nothing when it is the
+ * last one recorded. An earlier one is stale even at the same revision, as when
+ * every change since was rejected.
+ */
 export function admitHomeRequest(
-  home: BotRecord['home'],
+  bot: BotRecord,
   command: BotHomeSettingsCommand,
-): boolean {
-  if (home.request?.requestId === command.requestId) {
-    if (isDeepStrictEqual(home.request.changes, command.changes)) return false;
-    throw new BotMutationError('refused', 'That request already changed other Home settings.');
-  }
+): EffectKey | undefined {
+  const { home } = bot;
+  const key = requestKey(command.requestId, 'settings', command.changes);
+  const recorded = findIntent(bot, key) !== undefined;
+  if (recorded && home.request?.requestId === command.requestId) return undefined;
   const { generation, settingsRevision: revision } = home;
-  if (command.expectedGeneration !== generation || command.expectedRevision !== revision) {
+  if (
+    recorded ||
+    command.expectedGeneration !== generation ||
+    command.expectedRevision !== revision
+  ) {
     throw new BotMutationError('stale', 'Home has changed. Read it and retry.', {
       revision,
       generation,
@@ -138,7 +147,7 @@ export function admitHomeRequest(
   if (homeChanging(home)) {
     throw new BotMutationError('refused', 'Home is still applying the last settings change.');
   }
-  return true;
+  return key;
 }
 
 function settleHomeFields(
@@ -379,6 +388,12 @@ function commitEvents(
       events.push({ kind: 'activityChanged', row: activityRow(after, item) });
     }
   }
+  const previousMessages = new Map(before?.conversation.map((message) => [message.id, message]));
+  for (const message of after.conversation) {
+    if (!isDeepStrictEqual(previousMessages.get(message.id), message)) {
+      events.push({ kind: 'homeMessage', message });
+    }
+  }
   const previousDecisions = new Map(before?.decisions.map((decision) => [decision.id, decision]));
   for (const decision of after.decisions) {
     if (!isDeepStrictEqual(previousDecisions.get(decision.id), decision)) {
@@ -399,6 +414,15 @@ function commitEvents(
 function findCommitment(bot: BotRecord, id: string): BotCommitment {
   const item = bot.commitments.find(({ commitmentId }) => commitmentId === id);
   if (!item) throw new BotMutationError('not-found', 'That Bot commitment does not exist.');
+  return item;
+}
+
+/** The commitment a user's control acts on, still open and as they last saw it. */
+function findControllable(bot: BotRecord, id: string, revision: number): BotCommitment {
+  const item = findCommitment(bot, id);
+  checkRevision(revision, { revision: item.revision });
+  if (!isOpenCommitment(item))
+    throw new BotMutationError('refused', `That commitment is already ${item.status}.`);
   return item;
 }
 
@@ -453,10 +477,27 @@ function settlementState(
   return choice.kind === 'later' ? 'deferred' : 'settling';
 }
 
+/** Names what one request does, so the ledger keeps a repeat from doing it again or to something else. */
+function requestKey(
+  requestId: string,
+  ...input:
+    | ['send', string]
+    | ['steer', string, string]
+    | ['settings', BotHomeSettingsCommand['changes']]
+    | ['stop' | 'pause' | 'resume']
+): EffectKey {
+  return {
+    actionId: `home_request:${requestId}`,
+    fingerprint: createHash('sha256').update(JSON.stringify(input)).digest('hex'),
+  };
+}
+
 /** Stores the user's message for Home. The user is present, so nothing held waits for it. */
-function queueUserMessage(draft: BotRecord, text: string, at: number): string {
+function queueUserMessage(draft: BotRecord, key: EffectKey, text: string, at: number): string {
   const messageId = randomUUID();
+  draft.intents.push({ ...key, state: 'delivered', result: messageId });
   draft.home.queued.push({ messageId, text, at });
+  addHomeMessage(draft, { kind: 'user', id: messageId, at, text, delivery: 'queued' });
   delete draft.retryAt;
   return messageId;
 }
@@ -468,6 +509,7 @@ function activateHomeSegment(draft: BotRecord, segment: BotHomeSegment): void {
   draft.handoffTo = segment.appSessionId;
   home.activeAppSessionId = segment.appSessionId;
   home.generation += 1;
+  addDivider(draft, segment.appSessionId);
 }
 
 /** Puts a fresh segment in place of one that can never take another turn. */
@@ -537,6 +579,15 @@ export class BotService {
   /** Reads the committed record without copying it, for checks that run often. */
   peek<T>(read: (bot: Readonly<BotRecord>) => T): T {
     return read(this.bot);
+  }
+
+  /** Resolves once every accepted mutation is on disk, so a shutdown cuts none short. */
+  async idle(): Promise<void> {
+    let tail: Promise<void>;
+    do {
+      tail = this.tail;
+      await tail;
+    } while (tail !== this.tail);
   }
 
   /** `requireSaved` rechecks, once the draft is on disk, what may have changed while it was written. */
@@ -848,12 +899,25 @@ export class BotService {
     return this.controlCommitment(id, revision, cancelCommitment);
   }
 
-  /** The user's words about one commitment, which reach Home as a message of theirs. */
-  steerCommitment(id: string, revision: number, text: string): Promise<number> {
-    return this.controlCommitment(id, revision, (draft, item, at) => {
-      queueUserMessage(draft, `About "${item.title}" (${id}): ${text}`, at);
+  /**
+   * The user's words about one commitment, which reach Home as a message of
+   * theirs. A repeat succeeds however the commitment has changed since.
+   */
+  async steerCommitment(
+    id: string,
+    revision: number,
+    text: string,
+    requestId: string = randomUUID(),
+  ): Promise<number> {
+    const key = requestKey(requestId, 'steer', id, text);
+    const { seq } = await this.mutate((draft) => {
+      if (findIntent(draft, key)) return;
+      const { title } = findControllable(draft, id, revision);
+      const at = Date.now();
+      queueUserMessage(draft, key, `About "${title}" (${id}): ${text}`, at);
       showEvent(draft, { commitmentId: id, at, kind: 'message', text }, 'You sent a message.');
-    }).then(({ seq }) => seq);
+    });
+    return seq;
   }
 
   private controlCommitment<T>(
@@ -861,18 +925,18 @@ export class BotService {
     revision: number,
     apply: (draft: BotRecord, item: BotCommitment, now: number) => T,
   ): Promise<{ value: T; seq: number }> {
-    return this.mutate((draft) => {
-      const item = findCommitment(draft, id);
-      checkRevision(revision, { revision: item.revision });
-      if (!isOpenCommitment(item))
-        throw new BotMutationError('refused', `That commitment is already ${item.status}.`);
-      return apply(draft, item, Date.now());
-    });
+    return this.mutate((draft) => apply(draft, findControllable(draft, id, revision), Date.now()));
   }
 
-  /** Pauses or resumes all of Bot's own work. The user's messages still reach Home. */
-  async setPaused(paused: boolean): Promise<number> {
+  /**
+   * Pauses or resumes all of Bot's own work. The user's messages still reach
+   * Home. A repeat never undoes what the user chose since.
+   */
+  async setPaused(paused: boolean, requestId: string = randomUUID()): Promise<number> {
+    const key = requestKey(requestId, paused ? 'pause' : 'resume');
     const { seq } = await this.mutate((draft) => {
+      if (findIntent(draft, key)) return;
+      draft.intents.push({ ...key, state: 'delivered' });
       if (draft.paused === paused) return;
       const now = Date.now();
       draft.paused = paused;
@@ -1227,6 +1291,7 @@ export class BotService {
       draft.segments.push(input.segment);
       draft.home.activeAppSessionId = input.segment.appSessionId;
       draft.home.settings = input.settings;
+      addDivider(draft, input.segment.appSessionId);
     });
   }
 
@@ -1241,8 +1306,11 @@ export class BotService {
   ): Promise<boolean> {
     const { requestId, changes, interrupt = false } = command;
     const input = structuredClone({ requestId, changes, fields });
-    const { value } = await this.mutate(({ home }) => {
-      if (!admitHomeRequest(home, command)) return false;
+    const { value } = await this.mutate((draft) => {
+      const key = admitHomeRequest(draft, command);
+      if (!key) return false;
+      const { home } = draft;
+      draft.intents.push({ ...key, state: 'delivered' });
       home.request = input;
       if (switchTo) home.switching = { target: structuredClone(switchTo), interrupt };
       return true;
@@ -1328,9 +1396,21 @@ export class BotService {
     });
   }
 
-  async queueHomeMessage(text: string): Promise<string> {
-    const { value } = await this.mutate((draft) => queueUserMessage(draft, text, Date.now()));
+  /** Returns the message's id, the first one when `requestId` already sent it. */
+  async queueHomeMessage(text: string, requestId: string = randomUUID()): Promise<string> {
+    const key = requestKey(requestId, 'send', text);
+    const { value } = await this.mutate((draft) => {
+      const sent = findIntent(draft, key)?.result;
+      return typeof sent === 'string' ? sent : queueUserMessage(draft, key, text, Date.now());
+    });
     return value;
+  }
+
+  /** One finished message Home wrote to the user. */
+  async recordHomeReply(segment: string, text: string): Promise<void> {
+    await this.mutate((draft) => {
+      addHomeMessage(draft, { kind: 'bot', id: randomUUID(), at: Date.now(), text, segment });
+    });
   }
 
   /** Stores a background update, replacing an unclaimed one with the same key, and opens a short coalescing window. */
@@ -1398,6 +1478,18 @@ export class BotService {
     return value;
   }
 
+  /** Binds a Stop to the turn it ends, if any. A repeat gets the first one's turn back. */
+  async recordHomeStop(requestId: string, turn?: string): Promise<string | undefined> {
+    const key = requestKey(requestId, 'stop');
+    const { value } = await this.mutate((draft) => {
+      const stopped = findIntent(draft, key);
+      if (stopped) return stopped.result;
+      draft.intents.push({ ...key, state: 'delivered', ...(turn && { result: turn }) });
+      return turn;
+    });
+    return typeof value === 'string' ? value : undefined;
+  }
+
   /**
    * Settles the in-flight Home delivery. Delivered input leaves the queues and
    * Home stays busy until its turn ends; held input stays queued for
@@ -1425,6 +1517,7 @@ export class BotService {
       const sentItems = draft.inbox.filter(({ id }) => items.has(id));
       draft.home.queued = draft.home.queued.filter(({ messageId }) => !messages.has(messageId));
       draft.inbox = draft.inbox.filter(({ id }) => !items.has(id));
+      markDelivery(draft, messages, outcome);
       if (outcome === 'unknown') {
         draft.unconfirmed.push(...sent);
         draft.unconfirmedItems.push(...sentItems);

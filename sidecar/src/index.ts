@@ -3,6 +3,7 @@ import { PrAutoFixService } from './pullRequests/PrAutoFixService.js';
 import { PrAutoFixStore } from './pullRequests/prAutoFixStore.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { CanvasStorageLoader, type CanvasStorage } from './canvas/canvasStorage.js';
 import type { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import type { createCanvasCommandHandler } from './canvas/canvasBridge.js';
@@ -23,10 +24,10 @@ import { startOutsideEndpoint } from './secrets/outsideEndpoint.js';
 import { createSecretsChannel } from './secrets/secretsChannel.js';
 import { createDesktopImageChannel } from './canvas/desktopImageChannel.js';
 import { canvasDir, droidexHistoryDir, droidexUserDataDir } from './droidexPaths.js';
-import type { BotRuntime } from './bot/BotRuntime.js';
+import type { BotCommandHandler, OpenBot } from './bot/bridge.js';
 import { readRemovalIntents } from './worktreeRemovalIntents.js';
 import { canvasShutdownReply, shutdownCanvas, shutdownSidecar } from './shutdown.js';
-import type { ClientCommand } from '@droidex/protocol';
+import type { BotCommand, BotReply, ClientCommand } from '@droidex/protocol';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 import { UsageWorkerClient } from './usage/UsageWorkerClient.js';
 import { UsageSessionQueue } from './usage/usageSessionQueue.js';
@@ -55,7 +56,7 @@ const library = new LibraryService(droidexUserDataDir());
 // eslint-disable-next-line prefer-const -- assigned once after the canvas boot closure exists.
 let manager: SessionManager;
 let automationManager: AutomationManager | null = null;
-let botRuntime: BotRuntime | undefined;
+let openBot: OpenBot | undefined;
 const usage = new UsageWorkerClient({
   workerUrl: new URL(
     import.meta.url.endsWith('.ts') ? './usage/usageWorkerLoader.mjs' : './usageWorker.mjs',
@@ -156,6 +157,10 @@ const server = startBridgeServer({
   library,
   admitProjectExport: (appSessionId) => manager.admitProjectExport(appSessionId),
   onCommand: async (command, pageId, reply) => {
+    if (reply && isBotCommand(command)) {
+      reply(await handleBotCommand(command));
+      return;
+    }
     if (await handleLibraryCommand(command, reply)) return;
     if (await handleProjectCommand(command)) return;
     await manager.refuseBotTarget(command);
@@ -268,7 +273,7 @@ manager = new SessionManager(
   (event) => {
     if (event.type === 'session.created') void usageSessions.queue([event.session.appSessionId]);
     manager.chatLaunches.observe(event);
-    botRuntime?.observe(event);
+    openBot?.runtime.observe(event);
     whenProjectsOpen((runtime) => {
       runtime.observe(event);
     });
@@ -645,25 +650,40 @@ const outsideSecrets = startOutsideEndpoint(
 
 // Bot runs only behind its flag until its release slice. At boot it settles
 // what the last run left in flight and keeps queued work moving with Home
-// closed; the bridge's bot.* commands reach `botRuntime` once they are wired.
+// closed; a failed start is tried again on the next `bot.*` command.
+let botReady: Promise<OpenBot> | undefined;
+function loadBot(): Promise<OpenBot> {
+  botReady ??= startBot().catch((error: unknown) => {
+    botReady = undefined;
+    throw error;
+  });
+  return botReady;
+}
 if (process.env.DROIDEX_BOT === '1') {
-  void startBot().catch((error: unknown) => {
+  void loadBot().catch((error: unknown) => {
     console.error('Bot did not start:', error);
   });
 }
 
-async function startBot(): Promise<void> {
+async function startBot(): Promise<OpenBot> {
+  if (process.env.DROIDEX_BOT !== '1') throw new Error('Bot is not turned on in this version.');
+  openBot ??= await createBot();
+  if (shuttingDown) throw new Error('DROIDEX is shutting down.');
+  await openBot.runtime.start();
+  return openBot;
+}
+
+async function createBot(): Promise<OpenBot> {
   const [{ BotService }, { BotRuntime, sessionManagerHomeHost, sessionManagerInteractions }] =
     await Promise.all([import('./bot/BotService.js'), import('./bot/BotRuntime.js')]);
   const service = await BotService.open(
     droidexHistoryDir(),
     (batch) => {
       server.broadcast(batch);
-      botRuntime?.committed();
+      openBot?.runtime.committed();
     },
     manager.harnessLimits,
   );
-  if (shuttingDown) return;
   const runtime = new BotRuntime(
     service,
     sessionManagerHomeHost(manager),
@@ -671,18 +691,34 @@ async function startBot(): Promise<void> {
     sessionManagerInteractions(manager),
     prAutoFix,
   );
-  botRuntime = runtime;
   manager.serveBot = (appSessionId, role) => runtime.serve(appSessionId, role);
   manager.projectInteractions.allowBotStep = (chat, approval) => runtime.allowStep(chat, approval);
   manager.projectInteractions.consumeBotGrant = (chat, approval) =>
     runtime.consumeGrant(chat, approval);
-  await runtime.start();
+  return { runtime, service };
+}
+
+function isBotCommand(command: ClientCommand): command is BotCommand {
+  return command.type.startsWith('bot.');
+}
+
+let botCommands: Promise<BotCommandHandler> | undefined;
+async function handleBotCommand(command: BotCommand): Promise<BotReply> {
+  botCommands ??= import('./bot/bridge.js').then((bridge) =>
+    bridge.createBotCommandHandler(loadBot, () => shuttingDown),
+  );
+  return (await botCommands).handle(command);
+}
+
+/** Lets admitted Bot commands finish, but one waiting on a slow harness cannot hold the quit. */
+async function settleBotCommands(): Promise<void> {
+  await Promise.race([botCommands?.then((commands) => commands.settled()), delay(2_000)]);
 }
 
 async function shutdown(): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
-  botRuntime?.stop();
+  openBot?.runtime.stop();
   const savedWatches = prAutoFix.close();
   stopReconciliationTimer();
   void outsideSecrets.close();
@@ -702,7 +738,9 @@ async function shutdown(): Promise<void> {
         canvasAdmission.abort();
       },
       shutdownSessions: async () => {
-        await Promise.all([manager.shutdown(), savedWatches]);
+        await Promise.all([manager.shutdown(), savedWatches, settleBotCommands()]);
+        // Closing Home's session ends its turn in the store.
+        await openBot?.service.idle();
       },
       shutdownAutomations: async () => {
         const running = automationReady;

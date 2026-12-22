@@ -239,49 +239,50 @@ function applyOpenDecision(
   return decisions.filter((entry) => entry.id !== decision.id);
 }
 
-function upsertHomeMessage(
+/**
+ * Updates a loaded message in place or adds a new one at the end. One that
+ * belongs to an older page is left for that page's read, which places it.
+ */
+function applyHomeMessage(
   messages: readonly BotHomeMessage[],
+  nextCursor: string | undefined,
   message: BotHomeMessage,
-): BotHomeMessage[] {
+): readonly BotHomeMessage[] {
   const index = messages.findIndex((entry) => entry.id === message.id);
-  if (index === -1) return [...messages, message];
+  if (index === -1) {
+    const oldest = messages.at(0);
+    const isOnOlderPage = nextCursor !== undefined && oldest && message.at <= oldest.at;
+    return isOnOlderPage ? messages : [...messages, message];
+  }
   return [...messages.slice(0, index), message, ...messages.slice(index + 1)];
 }
 
-interface LiveHomeMessage {
-  message: BotHomeMessage;
-  existed: boolean;
-}
-
-interface LiveHomeDuringRead {
-  messages: BotHomeMessage[];
-  addedIds: Set<string>;
-}
-
-const EMPTY_LIVE_HOME: LiveHomeDuringRead = {
-  messages: [],
-  addedIds: new Set(),
-};
-
+/**
+ * Joins the newest page onto the cached conversation, which is known to have
+ * no gap up to the message `joinEdge`. When that part does not hold the page's
+ * oldest message, unread ones may lie between them, so the cache is dropped
+ * and paging goes on from the page's own cursor.
+ */
 function mergeLatestHomePage(
   state: BotClientState,
+  joinEdge: string | null | undefined,
   replyMessages: readonly BotHomeMessage[],
   replyNextCursor: string | undefined,
-  liveDuring: LiveHomeDuringRead,
-): { homeMessages: BotHomeMessage[]; homeNextCursor: string | undefined } {
-  let merged: BotHomeMessage[];
+  liveDuring: readonly BotHomeMessage[],
+): { homeMessages: readonly BotHomeMessage[]; homeNextCursor: string | undefined } {
+  let merged = replyMessages;
   let homeNextCursor = replyNextCursor;
-  if (state.homeLoaded) {
+  const edgeIndex = state.homeMessages.findIndex((msg) => msg.id === joinEdge);
+  const cached = state.homeMessages.slice(0, edgeIndex + 1);
+  const oldestId = replyMessages.at(0)?.id;
+  const joins = replyNextCursor === undefined || cached.some((msg) => msg.id === oldestId);
+  if (state.homeLoaded && joins) {
     const replyIds = new Set(replyMessages.map((msg) => msg.id));
-    const preservedOlder = state.homeMessages.filter(
-      (msg) => !replyIds.has(msg.id) && !liveDuring.addedIds.has(msg.id),
-    );
+    const preservedOlder = cached.filter((msg) => !replyIds.has(msg.id));
     merged = [...preservedOlder, ...replyMessages];
     if (preservedOlder.length > 0) homeNextCursor = state.homeNextCursor;
-  } else {
-    merged = [...replyMessages];
   }
-  for (const msg of liveDuring.messages) merged = upsertHomeMessage(merged, msg);
+  for (const msg of liveDuring) merged = applyHomeMessage(merged, homeNextCursor, msg);
   return { homeMessages: merged, homeNextCursor };
 }
 
@@ -363,17 +364,23 @@ interface BatchApplyResult {
   filesUpdated: boolean;
   activityChangedIds: string[];
   activityRemovedIds: string[];
-  homeMessagesReceived: LiveHomeMessage[];
 }
 
-function applyBatch(state: BotClientState, base: BotSnapshot, batch: BotBatch): BatchApplyResult {
+function applyBatch(
+  state: BotClientState,
+  base: BotSnapshot,
+  batch: BotBatch,
+  detailReadSeq: ReadonlyMap<string, number>,
+): BatchApplyResult {
   let snapshot: BotSnapshot = { ...base, seq: batch.seq };
   let { homeMessages, files, filesLoaded } = state;
   let filesUpdated = false;
   const details = new Map(Object.entries(state.activityDetails));
+  // A direct reply can overtake batches, so a detail may already be past this one.
+  const olderDetail = (commitmentId: string) =>
+    (detailReadSeq.get(commitmentId) ?? -1) < batch.seq ? details.get(commitmentId) : undefined;
   const activityChangedIds: string[] = [];
   const activityRemovedIds: string[] = [];
-  const homeMessagesReceived: LiveHomeMessage[] = [];
 
   for (const event of batch.events) {
     switch (event.kind) {
@@ -383,7 +390,7 @@ function applyBatch(state: BotClientState, base: BotSnapshot, batch: BotBatch): 
       case 'activityChanged': {
         snapshot.activity = upsertActivityRow(snapshot.activity, event.row);
         activityChangedIds.push(event.row.commitmentId);
-        const detail = details.get(event.row.commitmentId);
+        const detail = olderDetail(event.row.commitmentId);
         if (detail) details.set(event.row.commitmentId, mergeRowOntoDetail(detail, event.row));
         break;
       }
@@ -394,15 +401,12 @@ function applyBatch(state: BotClientState, base: BotSnapshot, batch: BotBatch): 
         activityRemovedIds.push(event.commitmentId);
         details.delete(event.commitmentId);
         break;
-      case 'homeMessage': {
-        const existed = homeMessages.some((entry) => entry.id === event.message.id);
-        homeMessages = upsertHomeMessage(homeMessages, event.message);
-        homeMessagesReceived.push({ message: event.message, existed });
+      case 'homeMessage':
+        homeMessages = applyHomeMessage(homeMessages, state.homeNextCursor, event.message);
         break;
-      }
       case 'decisionChanged': {
         snapshot.decisions = applyOpenDecision(snapshot.decisions, event.decision);
-        const detail = details.get(event.decision.commitmentId);
+        const detail = olderDetail(event.decision.commitmentId);
         if (detail) {
           details.set(event.decision.commitmentId, {
             ...detail,
@@ -432,7 +436,6 @@ function applyBatch(state: BotClientState, base: BotSnapshot, batch: BotBatch): 
     filesUpdated,
     activityChangedIds,
     activityRemovedIds,
-    homeMessagesReceived,
   };
 }
 
@@ -455,6 +458,8 @@ export class BotClient {
   private readonly detailFetchOrder = new Map<string, number>();
   private readonly detailInFlight = new Map<string, number>();
   private readonly detailResyncPending = new Set<string>();
+  /** Details a batch changed since their last read began. */
+  private readonly detailChanged = new Set<string>();
   private readonly unsubscribers: (() => void)[] = [];
 
   private state: BotClientState = INITIAL_STATE;
@@ -472,7 +477,13 @@ export class BotClient {
   private filesResyncPending = false;
   private latestHomeReadOrder = 0;
   private homeResyncPending = false;
-  private readonly liveHomeDuringRead = new Map<number, LiveHomeDuringRead>();
+  private readonly liveHomeDuringRead = new Map<number, BotHomeMessage[]>();
+  /**
+   * The newest cached message when events may first have been missed or a
+   * newest-page read began, null for an empty cache. Later ones may follow a
+   * gap. Unset once a newest page has joined.
+   */
+  private homeJoinEdge: string | null | undefined;
   private olderHomeReadOrder = 0;
   private readonly olderHomeLatestOrder = new Map<string, number>();
   private readonly olderHomeInFlight = new Map<number, string>();
@@ -516,8 +527,9 @@ export class BotClient {
   }
 
   /**
-   * Marks an Activity detail as open so it is automatically refreshed on seq
-   * gap recovery and sidecar reconnect. Returns a release function.
+   * Marks an Activity detail as open, so it is read again when its commitment
+   * changes, on seq gap recovery and on sidecar reconnect. Returns a release
+   * function.
    */
   trackActivityDetail(commitmentId: string): () => void {
     const count = this.trackedDetails.get(commitmentId) ?? 0;
@@ -551,6 +563,7 @@ export class BotClient {
     this.activityRowSeq.clear();
     this.detailInFlight.clear();
     this.detailResyncPending.clear();
+    this.detailChanged.clear();
     this.trackedDetails.clear();
     this.listeners.clear();
   }
@@ -578,7 +591,8 @@ export class BotClient {
   private async readLatestHome(): Promise<BotCommandOutcome<BotHomePage>> {
     const generation = this.syncGeneration;
     const readOrder = ++this.latestHomeReadOrder;
-    this.liveHomeDuringRead.set(readOrder, { messages: [], addedIds: new Set() });
+    this.liveHomeDuringRead.set(readOrder, []);
+    this.markHomeJoinEdge();
     try {
       const reply = await this.sendCommand('bot.home.read', {}, 'bot.home.page');
       if (reply.type === 'bot.result') return toFailureOutcome(reply);
@@ -588,13 +602,14 @@ export class BotClient {
       if (this.snapshotInFlight?.resync) {
         this.homeResyncPending = true;
       } else if (generation === this.syncGeneration && readOrder === this.latestHomeReadOrder) {
-        const liveDuring = this.liveHomeDuringRead.get(readOrder) ?? EMPTY_LIVE_HOME;
         const { homeMessages, homeNextCursor } = mergeLatestHomePage(
           this.state,
+          this.homeJoinEdge,
           reply.messages,
           reply.nextCursor,
-          liveDuring,
+          this.liveHomeDuringRead.get(readOrder) ?? [],
         );
+        this.homeJoinEdge = undefined;
         this.homeResyncPending = false;
         if (this.olderHomeResyncPending !== homeNextCursor) this.olderHomeResyncPending = null;
         this.publish({
@@ -688,6 +703,7 @@ export class BotClient {
     const generation = this.syncGeneration;
     const fetchOrder = (this.detailFetchOrder.get(commitmentId) ?? 0) + 1;
     this.detailFetchOrder.set(commitmentId, fetchOrder);
+    this.detailChanged.delete(commitmentId);
     this.detailInFlight.set(commitmentId, (this.detailInFlight.get(commitmentId) ?? 0) + 1);
     try {
       const reply = await this.sendCommand(
@@ -720,6 +736,7 @@ export class BotClient {
       const count = this.detailInFlight.get(commitmentId) ?? 0;
       if (count <= 1) this.detailInFlight.delete(commitmentId);
       else this.detailInFlight.set(commitmentId, count - 1);
+      this.rereadChangedDetails();
     }
   }
 
@@ -1017,6 +1034,7 @@ export class BotClient {
     this.publish({ ...applied.state, error });
     this.settleSnapshotWaiters({ ok: true, snapshot: applied.snapshot });
     if (resync) this.refreshLoadedViews();
+    else this.rereadChangedDetails();
   }
 
   private isCurrentDetailRead(
@@ -1095,9 +1113,15 @@ export class BotClient {
     if (this.olderHomeResyncPending === cursor) this.olderHomeResyncPending = null;
   }
 
+  private markHomeJoinEdge(): void {
+    if (this.homeJoinEdge !== undefined) return;
+    this.homeJoinEdge = this.state.homeMessages.at(-1)?.id ?? null;
+  }
+
   /** Invalidates in-flight view reads so pre-resync replies cannot populate the cache. */
   private beginResync(): void {
     this.syncGeneration += 1;
+    this.markHomeJoinEdge();
     if (this.liveHomeDuringRead.size > 0) this.homeResyncPending = true;
     const currentHomeCursor = this.state.homeNextCursor;
     const retryOlderHome =
@@ -1129,19 +1153,41 @@ export class BotClient {
       if (batch.botId !== current.botId || batch.seq !== current.seq + 1) {
         return { state: next, snapshot: current, remaining: batches.slice(index) };
       }
-      const applied = applyBatch(next, current, batch);
+      const applied = applyBatch(next, current, batch, this.detailReadSeq);
       next = applied.state;
       current = applied.snapshot;
       if (applied.filesUpdated) this.filesSeq = Math.max(this.filesSeq, batch.seq);
       for (const commitmentId of applied.activityChangedIds) {
         this.activityRowSeq.set(commitmentId, batch.seq);
+        this.detailChanged.add(commitmentId);
       }
       for (const commitmentId of applied.activityRemovedIds) {
         this.activityRowSeq.delete(commitmentId);
+        this.detailChanged.delete(commitmentId);
       }
-      this.recordLiveHomeMessages(applied.homeMessagesReceived);
+      for (const event of batch.events) {
+        if (event.kind !== 'homeMessage') continue;
+        for (const liveDuring of this.liveHomeDuringRead.values()) liveDuring.push(event.message);
+      }
     }
     return { state: next, snapshot: current, remaining: [] };
+  }
+
+  /**
+   * Reads each open detail a batch changed, since the batch carries only its
+   * row. A read already in flight is left to finish and followed by one more
+   * if it missed the change, so frequent batches never keep superseding reads.
+   */
+  private rereadChangedDetails(): void {
+    if (this.snapshotInFlight?.resync) return;
+    for (const commitmentId of [...this.detailChanged]) {
+      if (this.detailInFlight.has(commitmentId)) continue;
+      this.detailChanged.delete(commitmentId);
+      const changedAt = this.activityRowSeq.get(commitmentId) ?? -1;
+      const readAt = this.detailReadSeq.get(commitmentId) ?? -1;
+      if (!this.trackedDetails.has(commitmentId) || changedAt <= readAt) continue;
+      void this.readActivity(commitmentId).catch(() => undefined);
+    }
   }
 
   /** Refetches every loaded or invalidated in-flight view whose events may have been missed. */
@@ -1172,16 +1218,6 @@ export class BotClient {
     for (const commitmentId of detailIds) {
       if (!activeIds.has(commitmentId)) continue;
       void this.readActivity(commitmentId).catch(() => undefined);
-    }
-  }
-
-  private recordLiveHomeMessages(messages: readonly LiveHomeMessage[]): void {
-    if (messages.length === 0 || this.liveHomeDuringRead.size === 0) return;
-    for (const bucket of this.liveHomeDuringRead.values()) {
-      for (const entry of messages) {
-        bucket.messages.push(entry.message);
-        if (!entry.existed) bucket.addedIds.add(entry.message.id);
-      }
     }
   }
 
@@ -1262,6 +1298,7 @@ export class BotClient {
     const applied = this.applyBatches(this.state, current, [batch]);
     if (applied.state !== this.state) this.publish(applied.state);
     if (applied.remaining.length > 0) this.triggerResync(applied.remaining);
+    else this.rereadChangedDetails();
   }
 
   private handleBotReply(reply: BotReply): void {
