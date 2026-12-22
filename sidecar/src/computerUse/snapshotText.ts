@@ -29,12 +29,14 @@ const nodeSchema: z.ZodType<Node> = z.lazy(() =>
 );
 const snapshotSchema = z.object({
   snapshot_id: z.string(),
-  window: z.object({ title: z.string().nullish() }).nullish(),
+  window: z.object({ id: z.string(), title: z.string().nullish() }).nullish(),
   tree: nodeSchema,
 });
 
 export interface Snapshot {
   id: string;
+  /** The window it shows; absent for a menu or another surface of its own. */
+  windowId?: string | undefined;
   /** One line per element, indented: `button "Save" [e5] (disabled)`. */
   text: string;
   /** What each ref names, for the approval card. */
@@ -76,6 +78,7 @@ export function readSnapshot(data: unknown, surface?: string): Snapshot {
   const text = lines.join('\n');
   return {
     id,
+    windowId: window?.id,
     labels,
     text:
       text.length > MAX_TEXT_CHARS

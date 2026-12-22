@@ -88,7 +88,7 @@ export interface NativeBrowserAgentPress {
   done: boolean;
 }
 
-/** One frame of a page's live picture-in-picture preview. */
+/** One frame of a page's live picture. */
 export interface NativeBrowserFrame {
   browserSessionId: string;
   /** JPEG bytes. */

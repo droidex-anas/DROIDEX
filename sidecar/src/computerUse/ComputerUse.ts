@@ -3,10 +3,12 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
+import { z } from 'zod';
 import type {
   ComputerUseApp,
   ComputerUseAppsEvent,
   ComputerUseLevel,
+  ComputerUsePictureEvent,
   ComputerUseProposal,
   PermissionOutcome,
 } from '@droidex/protocol';
@@ -23,6 +25,11 @@ const execFileAsync = promisify(execFile);
 const APPROVAL_WAIT_MS = 45_000;
 /** How long an answer that came between two calls waits for the second one. */
 const ANSWER_KEPT_MS = 60_000;
+const actedSchema = z.object({
+  post_state: z.unknown(),
+  surfaces: z.unknown(),
+  effect: z.unknown(),
+});
 const APP_FOLDERS = [
   '/Applications',
   '/System/Applications',
@@ -100,6 +107,8 @@ export class ComputerUse {
   private readonly desktop: AgentDesktop;
   /** The latest snapshot of each app a chat has read, by chat and bundle ID. */
   private readonly snapshots = new Map<string, Map<string, Snapshot>>();
+  /** The app each chat's agent last worked in, and the element it last used there. */
+  private readonly lastSteps = new Map<string, Pick<Step, 'app' | 'ref'>>();
   /** The user's answers to steps above an app's level, asked for and not used yet. */
   private readonly cards = new Map<string, Promise<PermissionOutcome>>();
   /** The latest level asked for in each app, by bundle ID, until the user answers. */
@@ -175,8 +184,26 @@ export class ComputerUse {
     }
   }
 
+  /** The app a chat's agent is in, as it looks now, for the user to watch. */
+  async picture(chat: string, asked: string): Promise<ComputerUsePictureEvent['picture']> {
+    const step = this.lastSteps.get(chat);
+    if (!step || !isNamed(step.app, asked)) return null;
+    const { ref } = step;
+    const { bundleId } = step.app;
+    const window = { bundleId, windowId: this.snapshots.get(chat)?.get(bundleId)?.windowId };
+    // A window that has closed, or a missing macOS permission, leaves no picture.
+    const [shot, cursor] = await Promise.all([
+      this.desktop.screenshot(window).catch(() => null),
+      ref ? this.desktop.pointInWindow(chat, ref, window).catch(() => null) : null,
+    ]);
+    if (!shot) return null;
+    const { data, width, height } = shot;
+    return { image: `data:image/jpeg;base64,${data}`, width, height, cursor };
+  }
+
   async closeChat(chat: string): Promise<void> {
     this.snapshots.delete(chat);
+    this.lastSteps.delete(chat);
     await this.desktop.end(chat);
   }
 
@@ -194,10 +221,7 @@ export class ComputerUse {
   /** The one app a call may touch. Everything after this uses its bundle ID. */
   private async resolve(asked: string, { installed }: { installed: boolean }): Promise<Target> {
     const running = await this.desktop.listApps();
-    const wanted = asked.toLowerCase();
-    let app: Target | undefined = running.find(
-      ({ name, bundleId }) => bundleId.toLowerCase() === wanted || name.toLowerCase() === wanted,
-    );
+    let app: Target | undefined = running.find((target) => isNamed(target, asked));
     if (!app && installed) app = await installedApp(asked);
     if (!app)
       throw new Error(
@@ -278,6 +302,9 @@ export class ComputerUse {
     const { action, text, surface } = request;
     const target = ['--app', app.bundleId];
     const ref = () => required(step.ref, 'ref');
+    const last = this.lastSteps.get(chat);
+    const isSameApp = last?.app.bundleId === app.bundleId;
+    this.lastSteps.set(chat, { app, ref: step.ref ?? (isSameApp ? last.ref : undefined) });
     const act = async (args: string[], input?: string) =>
       acted(await this.desktop.run(chat, args, input));
     switch (action) {
@@ -292,7 +319,7 @@ export class ComputerUse {
         return snapshot.text;
       }
       case 'screenshot': {
-        const data = await this.desktop.screenshot(chat, app.bundleId);
+        const { data } = await this.desktop.screenshot(app);
         return { content: [{ type: 'image', data, mimeType: 'image/jpeg' }] };
       }
       case 'launch':
@@ -355,6 +382,10 @@ function required(value: string | undefined, field: string): string {
   return value;
 }
 
+function isNamed({ name, bundleId }: Target, asked: string): boolean {
+  return [name, bundleId].some((known) => known.toLowerCase() === asked.toLowerCase());
+}
+
 /** Apps only the user may use, DROIDEX's own window in a development run included. */
 function isOffLimits(bundleId: string, running: RunningApp[]): boolean {
   return (
@@ -379,7 +410,8 @@ async function installedApp(name: string): Promise<Target | undefined> {
 }
 
 /** The parts of a result that tell the agent what its action changed. */
-function acted({ post_state: state, surfaces: opened, effect }: Record<string, unknown>): string {
+function acted(result: unknown): string {
+  const { post_state: state, surfaces: opened, effect } = actedSchema.parse(result);
   const changed = JSON.stringify({ state, opened, effect });
   return changed === '{}' ? 'Done.' : `Done. ${changed}`;
 }

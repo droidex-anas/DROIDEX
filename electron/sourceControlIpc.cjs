@@ -50,7 +50,7 @@ function registerSourceControlIpc({ desktopIpc }) {
     return editorApps.editorIcon(editor);
   });
   desktopIpc.handle('mac-app-icon', ({ bundleId, name }) => {
-    return macAppIcon({ bundleId: String(bundleId), name: String(name) });
+    return macAppIcon({ bundleId: String(bundleId ?? ''), name: String(name) });
   });
   desktopIpc.handle('open-project', ({ dir, editor, target }) => {
     return openProject(dir, editor, target);

@@ -17,8 +17,9 @@ const { promisify } = require('node:util');
 
 const execFileAsync = promisify(execFile);
 
-// Spotlight leaves macOS's own apps out, so those are found by name.
-const SYSTEM_FOLDERS = [
+// For an app known only by its name, and for macOS's own, which Spotlight leaves out.
+const APP_FOLDERS = [
+  '/Applications',
   '/System/Applications',
   '/System/Applications/Utilities',
   '/System/Library/CoreServices',
@@ -48,19 +49,21 @@ function bundleIcon(bundle) {
 }
 
 async function findBundle({ bundleId, name }) {
-  const { stdout } = await execFileAsync('/usr/bin/mdfind', [
-    `kMDItemCFBundleIdentifier == "${bundleId}"`,
-  ]);
-  const [installed] = stdout.split('\n');
-  if (installed) return installed;
-  return SYSTEM_FOLDERS.map((folder) => path.join(folder, `${name}.app`)).find((bundle) =>
+  if (bundleId) {
+    const { stdout } = await execFileAsync('/usr/bin/mdfind', [
+      `kMDItemCFBundleIdentifier == "${bundleId}"`,
+    ]);
+    const [installed] = stdout.split('\n');
+    if (installed) return installed;
+  }
+  return APP_FOLDERS.map((folder) => path.join(folder, `${name}.app`)).find((bundle) =>
     fs.existsSync(bundle),
   );
 }
 
 async function macAppIcon({ bundleId, name }) {
   if (process.platform !== 'darwin') return null;
-  if (!/^[\w.-]+$/.test(bundleId) || name !== path.basename(name)) return null;
+  if (!/^[\w.-]*$/.test(bundleId) || name !== path.basename(name)) return null;
   const bundle = await findBundle({ bundleId, name });
   return bundle ? bundleIcon(bundle) : null;
 }

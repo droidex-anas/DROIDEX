@@ -23,6 +23,7 @@ export interface ComputerUseProposal extends ComputerUseApp {
 export type ComputerUseCommand =
   | { type: 'computerUse.list' }
   | { type: 'computerUse.dismiss'; bundleId: string }
+  | { type: 'computerUse.picture'; appSessionId: string; app: string }
   | { type: 'computerUse.setLevel'; app: ComputerUseApp };
 
 /** `running` are open apps with no level of their own yet. */
@@ -31,6 +32,25 @@ export interface ComputerUseAppsEvent {
   apps: ComputerUseApp[];
   proposed: ComputerUseProposal[];
   running: { bundleId: string; name: string }[];
+}
+
+/** An app a chat's agent works in, as its window looks now. Only the window that asked gets it. */
+export interface ComputerUsePictureEvent {
+  type: 'computerUse.picture';
+  appSessionId: string;
+  /** The app as it was asked for. */
+  app: string;
+  /** Who works there, as its cursor is named. */
+  agent: string;
+  /** Null when macOS gave none, or the agent has moved on to another app. */
+  picture: {
+    /** A data URL. */
+    image: string;
+    width: number;
+    height: number;
+    /** Where the agent last acted, as a share of the window's width and height. */
+    cursor: { x: number; y: number } | null;
+  } | null;
 }
 
 /**

@@ -23,6 +23,12 @@ const STEPS: Record<string, Verbs> = {
   press: ['Pressed a key in', 'Pressing a key in', 'press a key in'],
 };
 
+/** Whether a call only listed apps or suggested a level, and so worked in none. */
+export function isInNoApp(args: unknown): boolean {
+  if (!args || typeof args !== 'object' || !('action' in args)) return false;
+  return args.action === 'apps' || args.action === 'propose';
+}
+
 // Names the app and the kind of step only: typed text may be something the
 // user would not want repeated.
 export function describeComputerUse(

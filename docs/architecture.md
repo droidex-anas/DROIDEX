@@ -244,18 +244,25 @@ focused window stay the user's. Electron passes the program's path as
 
 A chat's first call starts its `agent-desktop` session, which holds its snapshots
 and draws the agent's cursor. The cursor carries the harness's name, or the chat's
-title while two chats of one harness are at work. It ends after five idle minutes or with the chat.
+title while another chat of that harness is working. The session ends after five
+idle minutes or with the chat.
 
-### Renderer computer-use preview
+### Agent screens in the chat
 
-`ComputerUsePictureInPicture` follows the focused conversation's current turn,
-including the child being read in the Agents pane. DROIDEX browser work uses
-the existing bounded preview stream and agent cursor without moving the native
-page or changing its viewport. Codex computer-use tools supply saved screenshots
-through transcript image results; those update the preview when returned.
-The preview stays present between tool calls, hides when the native browser pane
-already shows its page, and releases its stream when hidden or settled.
-Inspected screenshots stay open until the user closes them.
+A turn that works in the browser or in a Mac app gets one card for each
+(`src/components/agent-screen/`). The card names the page or app, says what the
+agent is doing there, and holds a small live screen, open while the agent works
+and folded after. A folded screen streams and asks for nothing.
+
+- The browser's screen is a bounded stream of the page (`electron/browserPreview.cjs`)
+  that leaves the native page and its viewport alone. It is not shown while the
+  Browser pane has the page, or once a later turn has begun.
+- An app's screen asks the sidecar for a picture after each result
+  (`computerUse.picture`). The answer says where the agent last acted, read from
+  the element's place at that moment.
+- Codex's own computer use sends pictures in the transcript, which its card shows.
+- `agentName` in the protocol names every agent cursor, in the pane, on a screen
+  and on the desktop.
 
 ### Renderer child navigation
 

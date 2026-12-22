@@ -41,7 +41,7 @@ export function copyTextForFeedItem(item: FeedItem): string {
       // The file path, or the reason there is none; the prompt is already in the
       // chat as the user's own message.
       return generatedImagePaths(item.result).at(0) ?? item.result?.text ?? '';
-    case 'browser':
+    case 'screen':
       return browserPageOf(item.events)?.url ?? '';
     case 'turnChanges':
       return item.files.map((file) => file.path).join('\n');

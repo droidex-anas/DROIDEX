@@ -414,7 +414,7 @@ export interface DroidexApi {
   listEditors: () => Promise<EditorId[]>;
   editorIcon: (editor: EditorId) => Promise<string | null>;
   /** An installed Mac app's own icon as a data URL. */
-  macAppIcon: (app: { bundleId: string; name: string }) => Promise<string | null>;
+  macAppIcon: (app: { bundleId?: string; name: string }) => Promise<string | null>;
   openProject: (dir: string, editor: EditorId, target: EditorTarget) => Promise<void>;
   gitEnvironment: (dir: string) => Promise<GitEnvironment>;
   gitBranches: (dir: string) => Promise<GitBranchList>;

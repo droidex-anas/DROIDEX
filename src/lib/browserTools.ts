@@ -1,4 +1,5 @@
 import type { TranscriptEvent } from '@droidex/protocol';
+import { callInFlight } from './callInFlight';
 import { describeLink } from './linkPresentation';
 
 // How DROIDEX's own browser tools read in the transcript: what the agent did on
@@ -125,17 +126,9 @@ export function browserPageOf(events: TranscriptEvent[]): BrowserPage | null {
  * answer yet, or null when none is in flight.
  */
 export function browserStepInFlight(events: TranscriptEvent[]): BrowserStep | null {
-  const answered = new Set<string | undefined>();
-  for (let i = events.length - 1; i >= 0; i--) {
-    const event = events[i];
-    if (event.kind === 'tool_result') answered.add(event.toolUseId);
-    else {
-      const tool = browserToolOf(event.toolName);
-      if (tool && !event.interrupted && !answered.has(event.toolUseId))
-        return describeBrowserCall(tool, event.toolArgs);
-    }
-  }
-  return null;
+  const call = callInFlight(events);
+  const tool = browserToolOf(call?.toolName);
+  return tool ? describeBrowserCall(tool, call?.toolArgs) : null;
 }
 
 // The step in flight in words, as the Browser card and the full-screen line

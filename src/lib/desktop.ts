@@ -460,7 +460,7 @@ export async function editorIcon(editor: EditorId): Promise<string | null> {
   }
 }
 
-export async function macAppIcon(app: { bundleId: string; name: string }): Promise<string | null> {
+export async function macAppIcon(app: { bundleId?: string; name: string }): Promise<string | null> {
   const api = desktopApi();
   if (!api) return null;
   try {
