@@ -131,6 +131,7 @@ function fakeHost(
     homeFolder: () => Promise.resolve('/bot-home'),
     reserve: () => () => undefined,
     exists: (id) => sessions.has(id),
+    isResumable: (id) => sessions.has(id),
     isLive: (id) => sessions.has(id),
     create: (command, id, launch) => {
       created.push({ command, id, launch });
@@ -578,6 +579,7 @@ test('a Home transcript kept without its display summary still decides whether a
 
   const host = sessionManagerHomeHost(h.manager);
   assert.equal(host.exists('home'), true);
+  assert.equal(host.isResumable('home'), false);
   // An unreadable Droid record says nothing about a chat on another harness.
   mkdirSync(droidexUserDataDir(), { recursive: true });
   writeFileSync(join(droidexUserDataDir(), 'droid-deliveries'), 'not a folder');

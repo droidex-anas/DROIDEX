@@ -97,6 +97,8 @@ export interface BotHomeHost {
   homeFolder: () => Promise<string>;
   reserve: (appSessionId: string) => () => void;
   exists: (appSessionId: string) => boolean;
+  /** Whether it has a conversation to go on with. One cut short while it opened exists without one. */
+  isResumable: (appSessionId: string) => boolean;
   isLive: (appSessionId: string) => boolean;
   create: (
     command: SessionCreateCommand,
@@ -146,6 +148,7 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
     // Its persisted row counts too, but not a launch's reservation, which is still creating it.
     exists: (id) =>
       manager.sessionSummary(id) !== undefined || manager.registry.hasPersistedSession(id),
+    isResumable: (id) => manager.sessionSummary(id) !== undefined,
     // A runtime that exited or is closing can stay registered until its cleanup ends.
     isLive: (id) => {
       const live = manager.registry.getLive(id);

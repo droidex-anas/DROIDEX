@@ -423,8 +423,7 @@ export class BotChildLauncher {
     };
 
     const { provider } = child.settings.login;
-    const exists = this.host.exists(id);
-    if (exists) {
+    if (this.host.exists(id)) {
       const receipt = await this.host.reconcile(id, deliveryId, provider);
       if (receipt !== 'not-delivered') return settle(receipt);
     }
@@ -435,7 +434,7 @@ export class BotChildLauncher {
       throw new Error(
         `Child launch ${id} awaits quota admission (${admission}); retry with the exact inputs from chat_read after capacity returns, or cancel it with chat_stop.`,
       );
-    const receipt = await this.dispatch(child, exists, requireCurrent, isCurrent);
+    const receipt = await this.dispatch(child, requireCurrent, isCurrent);
     if (receipt?.status === 'accepted') return settle('delivered');
     if (receipt?.status === 'cancelled') return settle('cancelled');
     if (receipt?.status === 'unknown') {
@@ -447,20 +446,21 @@ export class BotChildLauncher {
 
   private async dispatch(
     child: BotChildLaunch,
-    exists: boolean,
     requireCurrent: () => void,
     isCurrent: () => boolean,
   ): Promise<AutomationDeliveryReceipt | undefined> {
     const id = child.appSessionId;
+    // One cut short before its brief was sent can have a row and nothing to resume, so it is opened again.
+    const resumable = this.host.isResumable(id);
     const release = this.host.reserve(id);
     try {
-      if (!exists) {
+      if (!resumable) {
         await checkWorkspaceGrant(child);
         await openThreadWorkspace(child.workspace, requireCurrent);
       }
       await checkChildWorkspace(child);
       requireCurrent();
-      return exists
+      return resumable
         ? await this.host.deliver(id, child.prompt, isCurrent, id)
         : await this.create(child, id, isCurrent);
     } finally {

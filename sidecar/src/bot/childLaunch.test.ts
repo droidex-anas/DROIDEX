@@ -103,6 +103,7 @@ async function fixture(t: TestContext) {
     canRunHome: () => Promise.resolve(true),
     reserve: () => () => undefined,
     exists: (id) => accepted.has(id),
+    isResumable: (id) => accepted.has(id),
     isLive: (id) => accepted.has(id),
     resume: () => Promise.resolve(),
     stop: (id) => {
@@ -278,6 +279,18 @@ test('recovers the exact worktree and then adopts an accepted child after a lost
   assert.equal(result.chat, child.appSessionId);
   assert.equal(f.accepted.size, 1);
   assert.equal(await git(f.dir, ['worktree', 'list', '--porcelain']), worktrees);
+});
+
+test('a child cut short before its brief was sent is opened again under its id', async (t) => {
+  const f = await fixture(t);
+  f.quota.signed_in = false;
+  await assert.rejects(f.start(), /awaits quota admission/);
+  f.quota.signed_in = true;
+  // Its row was saved, but the harness never had a prompt, so there is no conversation to resume.
+  f.host.exists = () => true;
+  f.host.reconcile = () => Promise.resolve('not-delivered');
+  await f.recover();
+  assert.deepEqual([...f.accepted.keys()], [f.reserved().appSessionId]);
 });
 
 test('recovery refuses a worktree on a different branch', async (t) => {

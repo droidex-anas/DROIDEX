@@ -147,6 +147,7 @@ async function home(
     homeFolder: () => Promise.resolve('/bot-home'),
     reserve: () => () => undefined,
     exists: (id) => sessions.has(id),
+    isResumable: (id) => sessions.has(id),
     isLive: (id) => live.has(id),
     create: (_command, id, launch) => {
       runtime.serve(id, 'home');
