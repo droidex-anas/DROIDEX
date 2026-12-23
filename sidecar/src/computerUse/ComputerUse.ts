@@ -178,9 +178,13 @@ export class ComputerUse {
 
   /** The apps on this Mac, and any open ones that are kept somewhere else. */
   async installed(): Promise<ComputerUseInstalledEvent> {
-    const [open, installed] = await Promise.all([this.openApps(), installedApps()]);
-    const allowed = installed.filter(({ bundleId }) => !isUserOnlyApp(bundleId));
-    const apps = new Map([...open, ...allowed].map((app) => [app.bundleId.toLowerCase(), app]));
+    const [running, installed] = await Promise.all([this.desktop.listApps(), installedApps()]);
+    const open = running.filter((app) => app.isForeground);
+    const apps = new Map(
+      [...open, ...installed]
+        .filter(({ bundleId }) => !isOffLimits(bundleId, running))
+        .map(({ name, bundleId }) => [bundleId.toLowerCase(), { name, bundleId }]),
+    );
     return {
       type: 'computerUse.installed',
       apps: [...apps.values()].sort((a, b) => a.name.localeCompare(b.name)),
