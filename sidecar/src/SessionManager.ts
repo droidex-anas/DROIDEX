@@ -1356,11 +1356,7 @@ export class SessionManager {
         interactionsFor: (id) => this.interactions.interactionsFor({ id }),
         agentName: (id) => this.cursorName(id),
         changed: () => {
-          try {
-            this.emitComputerUseApps();
-          } catch (error) {
-            console.error('Could not list the apps for computer use:', error);
-          }
+          this.emitComputerUseApps();
         },
       });
     this.commandHandlers = this.buildCommandHandlers();
