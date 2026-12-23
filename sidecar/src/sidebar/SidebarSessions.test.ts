@@ -271,20 +271,50 @@ test('Bot manages the user’s chats whatever their autonomy, and the agents it 
       summary('bot', { sessionPurpose: 'bot', autonomy: 'low' }),
       summary('child', { sessionPurpose: 'chat' }),
       summary('chat', { sessionPurpose: 'chat', autonomy: 'high' }),
+      summary('design', { sessionPurpose: 'design' }),
     ],
     projects: ['bot', 'child'],
   });
-  assert.deepEqual(
-    (await sidebar.list('bot')).sessions.map(({ sessionId }) => sessionId),
-    ['chat'],
-  );
+  assert.deepEqual((await sidebar.list('bot')).sessions.map(({ sessionId }) => sessionId).sort(), [
+    'chat',
+    'design',
+  ]);
   await sidebar.send('bot', 'chat', 'hi');
   await sidebar.mark('bot', 'chat', 'renamed', 'New title');
   await sidebar.mark('bot', 'chat', 'archived');
-  assert.deepEqual(calls, ['deliver chat', 'organize chat: rename', 'organize chat: archive']);
+  await sidebar.send('bot', 'design', 'hi');
+  assert.deepEqual(calls, [
+    'deliver chat',
+    'organize chat: rename',
+    'organize chat: archive',
+    'deliver design',
+  ]);
+  await assert.rejects(sidebar.send('chat', 'design', 'hi'), /not a chat/);
   await assert.rejects(sidebar.mark('bot', 'child', 'archived'), /No sidebar chat has that id/);
   await assert.rejects(sidebar.mark('child', 'chat', 'archived'), /Only chats can manage/);
   await assert.rejects(sidebar.send('child', 'chat', 'hi'), /Only chats can manage/);
+});
+
+test('Bot reads and restores what the user archived, and other chats do not see it', async () => {
+  const { sidebar, calls } = harness({
+    sessions: [
+      summary('bot', { sessionPurpose: 'bot' }),
+      summary('chat', { sessionPurpose: 'chat' }),
+      summary('old', { sessionPurpose: 'chat' }),
+      summary('deleted', { sessionPurpose: 'chat' }),
+    ],
+    organization: { old: { archivedAt: 1 }, deleted: { archivedAt: 1, deletedAt: 2 } },
+  });
+  const ids = ({ sessions }: { sessions: { sessionId: string }[] }) =>
+    sessions.map(({ sessionId }) => sessionId);
+  assert.deepEqual(ids(await sidebar.list('bot')), ['chat']);
+  assert.deepEqual(ids(await sidebar.archived('bot')), ['old']);
+  assert.equal((await sidebar.read('bot', 'old')).title, 'Chat old');
+  await assert.rejects(sidebar.read('chat', 'old'), /No sidebar chat has that id/);
+  await assert.rejects(sidebar.send('bot', 'old', 'hi'), /No sidebar chat has that id/);
+  await assert.rejects(sidebar.restore('bot', 'chat'), /not archived/);
+  await sidebar.restore('bot', 'old');
+  assert.deepEqual(calls, ['organize old: restore']);
 });
 
 test('a message steers a running turn without waiting for it, and starts an idle chat', async () => {

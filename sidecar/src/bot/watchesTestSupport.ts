@@ -10,9 +10,10 @@ import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { droidexUserDataDir } from '../droidexPaths.js';
 import { PrWatchService } from '../pullRequests/PrWatchService.js';
 import { PrWatchStore } from '../pullRequests/prWatchStore.js';
+import type { SessionManager } from '../SessionManager.js';
 import { FIRST_MEETING } from './botGuidance.js';
 import { botToolSet } from './botMcpServer.js';
-import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
+import { BotRuntime, sessionManagerHomeHost, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
 import { readControlledWorktreeRepo } from './checkoutGit.js';
 
@@ -98,6 +99,31 @@ export function startAutomations(t: TestContext): void {
   t.after(() => automations.shutdown());
 }
 
+/** A DROIDEX in which the user has no chat or Project of their own. */
+export const noChatsOrProjects: Pick<
+  BotHomeHost,
+  'news' | 'projects' | 'leadSaid' | 'startDesign'
+> = {
+  news: {
+    newsId: () => undefined,
+    find: () => undefined,
+    lastAsked: () => undefined,
+    isSeen: () => false,
+    read: () => Promise.resolve(undefined),
+  },
+  projects: () => undefined,
+  leadSaid: () => Promise.resolve(''),
+  startDesign: () => Promise.reject(new Error('No canvases here.')),
+};
+
+/** Bot's host on a manager, with no Projects open. */
+export const homeHostOf = (manager: SessionManager) =>
+  sessionManagerHomeHost(
+    manager,
+    () => undefined,
+    () => Promise.reject(new Error('No canvases here.')),
+  );
+
 export function fakeHost(
   progressed: () => void,
   options: {
@@ -112,6 +138,7 @@ export function fakeHost(
   const exists = new Set<string>();
   const live = new Set<string>();
   const host: BotHomeHost = {
+    ...noChatsOrProjects,
     whenSessionsKnown: () => Promise.resolve(),
     loginStatus: async ({ provider, droidProfile }) =>
       droidProfile

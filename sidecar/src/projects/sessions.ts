@@ -36,6 +36,8 @@ export interface ChatLaunch {
   contextWindowTokens?: ContextWindowTokens;
   autonomy: Autonomy;
   cwd?: string;
+  /** Opens it as a Design session on this canvas. */
+  canvas?: SessionCreateCommand['canvas'];
 }
 
 /**

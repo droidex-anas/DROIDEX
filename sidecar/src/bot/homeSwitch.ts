@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import {
-  BOT_DEFAULT_NAME,
   type BotHomeSettings,
   type BotHomeSettingsRequest,
   type BotLogin,
@@ -26,6 +25,7 @@ import {
   type BotService,
 } from './BotService.js';
 import {
+  botName,
   homeChanging,
   isActiveChildIntent,
   isOpenCommitment,
@@ -80,7 +80,7 @@ export function homeCommand(
   return {
     type: 'session.create',
     clientRef: 'bot-home',
-    title: profile.name ?? BOT_DEFAULT_NAME,
+    title: botName({ profile }),
     goal: '',
     cwd: homeFolder,
     sessionPurpose: 'bot',
@@ -312,7 +312,7 @@ export class BotHomeSwitch {
     if (current !== undefined && hasWorkIn(bot, current)) return;
     const isOpened = active !== undefined && this.host.exists(active.appSessionId);
     try {
-      const folder = await this.host.homeFolder(bot.profile.name ?? BOT_DEFAULT_NAME, current);
+      const folder = await this.host.homeFolder(botName(bot), current);
       if (folder === current) return;
       await this.service.placeHome(folder, isOpened ? newHomeSegment(active.login) : undefined);
       if (isOpened) this.close(active.appSessionId);

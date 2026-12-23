@@ -415,6 +415,23 @@ export class SessionManager {
     return this.sidebarSessions.folders();
   }
 
+  sidebarRow(id: string) {
+    return this.sidebarSessions.row(id);
+  }
+
+  /** Whether the user has the chat before them, in a window that is not hidden. */
+  isSeen(id: string): boolean {
+    return this.seenChats().includes(id);
+  }
+
+  private seenChats(): string[] {
+    const isShown = this.windowOpen?.() ?? true;
+    return isShown && this.context.backgroundTier() === 'interactive'
+      ? [...(this.context.onScreenSessions() ?? [])]
+      : [];
+  }
+
+  chatsSeen?: (appSessionIds: readonly string[]) => void;
   serveBot?: ServeBotSession; // Set once Bot runs; without it no Bot chat opens.
   botTurnEnded?: (appSessionId: string, reply: string, error?: string) => void;
 
@@ -1183,6 +1200,7 @@ export class SessionManager {
       },
       cancelSecrets: (appSessionId) => {
         this.interactions.cancelSecrets(appSessionId);
+        this.toolServers.cancelBotSecrets(appSessionId);
       },
       cancelPending: this.interactions.cancelPending.bind(this.interactions),
       forgetEventFlow: (appSessionId) => {
@@ -1386,7 +1404,6 @@ export class SessionManager {
       create: resolved.createMcpResource,
       loadConfiguredMcpServers: (cwd) => this.loadConfiguredMcpServers(cwd),
       projectsKnown: () => this.projectsKnown(),
-      projects: () => this.projects,
       worktrees: {
         managedFolders: () => {
           const owned = this.registry
@@ -2023,7 +2040,9 @@ export class SessionManager {
     const previouslyFocused = this.context.focusedSession();
     const previouslyOnScreen = this.context.onScreenSessions();
     const previouslyInteractive = this.context.backgroundTier() === 'interactive';
+    const seenUntilNow = this.seenChats();
     this.context.setBackgroundWork(cmd.tier, cmd.focusedAppSessionId, cmd.visibleAppSessionIds);
+    this.chatsSeen?.([...seenUntilNow, ...this.seenChats()]);
     this.runtimeRetirement.noteOnScreen(previouslyOnScreen);
     if (cmd.tier === 'interactive' && !previouslyInteractive) this.prWatch?.resume();
     if (cmd.tier !== 'interactive') {

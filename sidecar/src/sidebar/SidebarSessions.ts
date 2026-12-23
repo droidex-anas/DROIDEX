@@ -102,7 +102,7 @@ interface SidebarChat {
 const LIST_LIMIT = 30;
 const TAIL_EVENTS = 200;
 const REPLY_CHARS = 4_000;
-const PAGE_CHARS = 40_000;
+const PAGE_CHARS = 20_000;
 /* Chats that message each other can keep one busy forever. This many messages
    in this long reads as that loop rather than work, whoever sent them. */
 const MESSAGES_PER_WINDOW = 10;
@@ -223,12 +223,13 @@ export class SidebarSessions {
       if (typeof caller !== 'string' && !caller.cap()) throw new Error(noChatAccess(caller));
       if (!current()) throw new Error(NOT_IN_SIDEBAR);
     };
-    let { chat } = await this.target(caller, target);
-    requireChat(chat);
+    const withArchived = this.isBot(caller);
+    let { chat } = await this.target(caller, target, withArchived);
+    this.requireChat(caller, chat);
     while (this.working(chat.row) && Date.now() < deadline) {
       requireCurrent();
       await this.wait(target, deadline - Date.now());
-      ({ chat } = await this.target(caller, target));
+      ({ chat } = await this.target(caller, target, withArchived));
     }
     const reply = await this.lastReply(target);
     requireCurrent();
@@ -248,7 +249,7 @@ export class SidebarSessions {
   /** What was said in a chat, oldest first: its newest messages, or those before `before`. */
   async history(caller: string, target: string, before?: string) {
     const current = this.capture(caller, target);
-    const { chat } = await this.target(caller, target);
+    const { chat } = await this.target(caller, target, true);
     let limit = TAIL_EVENTS;
     const read = () => this.host.transcriptPage(target, { cursor: before, limit });
     let page = await read();
@@ -267,16 +268,17 @@ export class SidebarSessions {
     };
   }
 
-  /** The sidebar's chats whose messages hold these words, with the lines that do. */
+  /** The chats whose messages hold these words, archived ones too, with the lines that do. */
   async search(caller: string, query: string) {
     await this.host.whenChatsKnown();
     const { results, indexingIncomplete } = await this.host.searchChats(
       query,
-      new Set(this.rows().map(({ appSessionId }) => appSessionId)),
+      new Set(this.rows(undefined, true).map(({ appSessionId }) => appSessionId)),
     );
     const { chats } = await this.sidebar(
       caller,
       results.map(({ appSessionId }) => appSessionId),
+      true,
     );
     const matches = new Map(results.map((result) => [result.appSessionId, result.matches]));
     return {
@@ -290,6 +292,26 @@ export class SidebarSessions {
       })),
       ...(indexingIncomplete ? { note: 'Older chats are still being indexed.' } : {}),
     };
+  }
+
+  /** The chats the user archived, most recently active first. */
+  async archived(caller: string, limit = LIST_LIMIT) {
+    const { chats } = await this.sidebar(caller, undefined, true);
+    const archived = chats.filter(({ row }) => row.archived);
+    const more = archived.length - limit;
+    return {
+      sessions: archived.slice(0, limit).map((chat) => this.entry(chat)),
+      ...(more > 0 ? { more } : {}),
+    };
+  }
+
+  /** Puts an archived chat back in the sidebar. */
+  async restore(caller: string, target: string) {
+    const { chat } = await this.target(caller, target, true);
+    const { title, archived } = chat.row;
+    if (!archived) throw new Error(`${title} is not archived.`);
+    this.host.organize(target, { kind: 'restore' });
+    return { sessionId: target, title };
   }
 
   private working(row: SidebarRow): boolean {
@@ -316,7 +338,7 @@ export class SidebarSessions {
     if (!text.trim() && !answers.length) throw new Error('Send text, answers or both.');
     const current = this.capture(caller, target);
     const { chat, callerTitle } = await this.target(caller, target);
-    await this.requireManageable(chat);
+    await this.requireManageable(caller, chat);
     if (!current()) throw new Error(NOT_IN_SIDEBAR);
     const { title } = chat.row;
     const question = this.checkSendable(chat, answers, questionId);
@@ -358,7 +380,7 @@ export class SidebarSessions {
   async stop(caller: SessionCaller, target: string): Promise<{ sessionId: string; title: string }> {
     const current = this.capture(caller, target);
     const { chat } = await this.target(caller, target);
-    await this.requireManageable(chat);
+    await this.requireManageable(caller, chat);
     if (!current()) throw new Error(NOT_IN_SIDEBAR);
     const { title, status } = chat.row;
     // An interrupt cancels whatever the turn waits on, which would throw away
@@ -379,7 +401,7 @@ export class SidebarSessions {
     newTitle = '',
   ): Promise<{ sessionId: string; title: string; mark: SidebarMark }> {
     const { chat } = await this.target(caller, target);
-    requireChat(chat);
+    this.requireChat(caller, chat);
     // Read again: the lookup can wait, and the chat may have started a turn or changed hands since.
     const row = sidebarRows(this.host, [target]).rows.at(0);
     const mayCall = typeof caller !== 'string' || this.mayCall(caller);
@@ -421,7 +443,7 @@ export class SidebarSessions {
   async watchTarget(caller: OutsideCaller, target: string) {
     const current = this.capture(caller, target);
     const { chat } = await this.target(caller, target);
-    await this.requireManageable(chat);
+    await this.requireManageable(caller, chat);
     if (!current()) throw new Error(NOT_IN_SIDEBAR);
     const starter = chat.summary.startedBy;
     if (starter?.by !== 'outside' || starter.clientId !== caller.clientId)
@@ -447,6 +469,10 @@ export class SidebarSessions {
     return purpose === 'bot' || (purpose === 'chat' && !this.host.isOwnedSession(id));
   }
 
+  private isBot(caller: SessionCaller): boolean {
+    return typeof caller === 'string' && this.host.summary(caller)?.sessionPurpose === 'bot';
+  }
+
   private admit(caller: string): SessionSummary {
     const summary = this.host.summary(caller);
     if (!summary) throw new Error('Session is no longer available.');
@@ -455,10 +481,16 @@ export class SidebarSessions {
   }
 
   /** Folders come from these rows too, so a Bot or Project checkout never shows. */
-  private rows(ids?: string[]) {
-    return sidebarRows(this.host, ids).rows.filter(
+  private rows(ids?: string[], withArchived = false) {
+    return sidebarRows(this.host, ids, withArchived).rows.filter(
       (row) => !this.host.isOwnedSession(row.appSessionId),
     );
+  }
+
+  /** A chat as the sidebar shows it now, or nothing once it does not. */
+  async row(id: string): Promise<SidebarRow | undefined> {
+    await this.host.whenChatsKnown();
+    return this.rows([id]).at(0);
   }
 
   /** The sidebar's folders and those its chats work in. */
@@ -471,10 +503,10 @@ export class SidebarSessions {
    * The chats the sidebar shows, less the caller. An agent outside DROIDEX
    * does not see automation runs either: their automation manages them.
    */
-  private async sidebar(caller: SessionCaller, ids?: string[]) {
+  private async sidebar(caller: SessionCaller, ids?: string[], withArchived = false) {
     await this.host.whenChatsKnown();
     const self = typeof caller === 'string' ? this.admit(caller) : undefined;
-    const rows = this.rows(ids);
+    const rows = this.rows(ids, withArchived);
     const chats: SidebarChat[] = [];
     let callerTitle = self ? self.title || 'another chat' : '';
     for (const row of rows) {
@@ -504,16 +536,23 @@ export class SidebarSessions {
     };
   }
 
-  private async target(caller: SessionCaller, target: string) {
+  private async target(caller: SessionCaller, target: string, withArchived = false) {
     const ids = typeof caller === 'string' ? [target, caller] : [target];
-    const { chats, callerTitle } = await this.sidebar(caller, ids);
+    const { chats, callerTitle } = await this.sidebar(caller, ids, withArchived);
     const chat = chats.find((candidate) => candidate.row.appSessionId === target);
     if (!chat) throw new Error(NOT_IN_SIDEBAR);
     return { chat, callerTitle };
   }
 
-  private async requireManageable(chat: SidebarChat): Promise<void> {
-    requireChat(chat);
+  /** Bot also works with the user's Design sessions, as it starts them. */
+  private requireChat(caller: SessionCaller, { row, summary }: SidebarChat): void {
+    const { sessionPurpose } = summary;
+    if (sessionPurpose !== 'chat' && !(sessionPurpose === 'design' && this.isBot(caller)))
+      throw new Error(`${row.title} is not a chat, so only the user works with it.`);
+  }
+
+  private async requireManageable(caller: SessionCaller, chat: SidebarChat): Promise<void> {
+    this.requireChat(caller, chat);
     if (await this.host.isAutomationRun(chat.row.appSessionId))
       throw new Error('Automation runs are managed by their automation.');
     if (
@@ -568,7 +607,7 @@ export class SidebarSessions {
     const from = this.host.summary(caller);
     if (from?.appSessionId !== caller) return 'Session is no longer available.';
     // Bot acts for the user on all their chats, whatever its own shell may do.
-    if (from.sessionPurpose === 'bot') return undefined;
+    if (this.isBot(caller)) return undefined;
     if (AUTONOMY_ORDER.indexOf(to.autonomy) <= AUTONOMY_ORDER.indexOf(from.autonomy))
       return undefined;
     return `${title} runs at ${to.autonomy} autonomy, above this chat's ${from.autonomy}; the user has to message it.`;
@@ -641,6 +680,7 @@ export class SidebarSessions {
       ...(summary.queuedSends ? { queued: summary.queuedSends } : {}),
       ...(row.onScreen ? { onScreen: true } : {}),
       ...(row.pinned ? { pinned: true } : {}),
+      ...(row.archived ? { archived: true } : {}),
     };
   }
 
@@ -714,11 +754,6 @@ function checkAnswers(
     throw new Error(
       `${title} asked ${String(question.questions.length)} questions; answer them all, in order.`,
     );
-}
-
-function requireChat({ row, summary }: SidebarChat): void {
-  if (summary.sessionPurpose !== 'chat')
-    throw new Error(`${row.title} is not a chat, so only the user works with it.`);
 }
 
 // 0 needs the user, 1 is working, 2 is idle, 3 is settled.

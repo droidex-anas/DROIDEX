@@ -4,10 +4,13 @@ import { isBotReaction, type BotEvidenceKind, type BotLogin } from '@droidex/pro
 import { canonicalPrRepo } from '../pullRequests/prRepo.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotRouteInput } from './botRouter.js';
+import type { BotHomeHost } from './BotRuntime.js';
 import { UserStopError, type BotService } from './BotService.js';
 import type { BotChildLaunch, BotCommitment } from './botStore.js';
+import type { ChatNews } from './chatNews.js';
 import { FolderGrantError } from './childFolder.js';
 import type { BotChildLauncher, ChildStartInput } from './childLaunch.js';
+import { startDesign, type DesignInput } from './designTool.js';
 import { messageChild, type ChildMessageContext, type ChildMessageInput } from './childMessages.js';
 import { updateChildSettings, type ChildSettingsInput } from './childSettings.js';
 import { listChildren, readChild, type ChildStatusHost } from './childStatus.js';
@@ -16,6 +19,7 @@ import { decisionIdFor, type BotDecisions } from './decisions.js';
 import { finishItem, type EvidenceSources, type FinishInput } from './evidence.js';
 import type { EvidenceTarget } from './evidenceSchema.js';
 import { askToMerge, type MergeInput } from './prMerge.js';
+import { projectToolHandlers } from './projectTools.js';
 import type { BotWatches, WatchSetInput } from './watches.js';
 
 // Home's tool handlers. Inputs arrive already checked against the declarations
@@ -26,9 +30,12 @@ export interface HomeToolContext extends EvidenceSources {
   service: BotService;
   children?: BotChildLauncher;
   /** Where chat_message delivers and chat_read looks, and the decisions an answer must never settle. */
-  host?: ChildMessageContext['host'] & ChildStatusHost;
+  host?: ChildMessageContext['host'] &
+    ChildStatusHost &
+    Pick<BotHomeHost, 'projects' | 'leadSaid' | 'startDesign'>;
   decisions?: BotDecisions;
   watches?: BotWatches;
+  news?: ChatNews;
   cancelItem?: (id: string, revision: number, requireHome: () => void) => Promise<unknown>;
   /** Throws when the calling segment is no longer Home's active one. */
   requireCurrent: () => void;
@@ -45,6 +52,12 @@ export interface HomeToolContext extends EvidenceSources {
         memoryRevision: number;
       }
     | undefined;
+}
+
+interface ChatWatchInput {
+  kind: 'chat';
+  chat?: string;
+  reason: string;
 }
 
 interface CriterionInput {
@@ -121,8 +134,16 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
     pr_status: (input) => readPrStatusTool(context, input as unknown as { pr: string }),
     pr_merge: (input, requireRuntime) =>
       mergeTool(context, input as unknown as MergeInput, itemTurn(context, requireRuntime)),
-    watch_set: (input) => setWatchTool(context, input as unknown as WatchSetInput),
+    watch_set: (input) => setWatchTool(context, input as unknown as WatchSetInput | ChatWatchInput),
     watch_cancel: (input) => cancelWatchTool(context, input as unknown as { watchId: string }),
+    watch_chats: async (input) => {
+      const { follow } = input as { follow: 'all' | 'watched' };
+      await context.service.followChats(follow, context.requireCurrent);
+      return { follow };
+    },
+    ...projectToolHandlers(context, (requireRuntime) => itemTurn(context, requireRuntime)),
+    design_start: (input, requireRuntime) =>
+      startDesign(context, input as unknown as DesignInput, itemTurn(context, requireRuntime)),
     react: (input) => react(context, input as { emoji: string }),
     memory_list: () => {
       context.requireCurrent();
@@ -213,16 +234,15 @@ async function mergeTool(
   };
 }
 
-async function setWatchTool(context: HomeToolContext, input: WatchSetInput) {
+async function setWatchTool(context: HomeToolContext, input: WatchSetInput | ChatWatchInput) {
   context.requireCurrent();
   const turn = context.turn();
   if (!context.watches || !turn) throw new Error('Set a watch from an active Home turn.');
-  return context.watches.setWatch(input, turn.deliveryId, () => {
-    context.requireCurrent();
-    if (context.turn()?.deliveryId !== turn.deliveryId) {
-      throw new Error('The Home turn ended before the watch was saved.');
-    }
-  });
+  const requireTurn = itemTurn(context);
+  if (input.kind !== 'chat') return context.watches.setWatch(input, turn.deliveryId, requireTurn);
+  const { kind, chat, reason } = input;
+  if (!context.news || !chat) throw new Error('Pass chat, the id of the chat or Project.');
+  return { watchId: await context.news.watch(chat, reason, requireTurn), kind, chat };
 }
 
 async function cancelWatchTool(context: HomeToolContext, input: { watchId: string }) {

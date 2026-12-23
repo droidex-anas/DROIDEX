@@ -317,10 +317,12 @@ function shellCommands(source: string): ShellCommand[] {
       } else if (c === end && !quote) {
         break;
       } else if (substitution) {
-        // Preserve the argument slot without evaluating the substitution.
-        append('$()');
         if (c === '$') i++;
-        nested.push(sequence(c === '$' ? ')' : '`'));
+        const inner = sequence(c === '$' ? ')' : '`');
+        nested.push(inner);
+        const [listed = '$()', ...others] = listedPaths(inner);
+        append(listed);
+        if (!quote) words.push(...others);
       } else if (c === '(') {
         nested.push(sequence(')'));
       } else if (c === '"' || c === "'") {
@@ -429,6 +431,14 @@ function commandRunBy(tool: string, args: string[], piped: string[]): string[] |
 /** The command with its paths, also where a script of its own names them. */
 function onPaths(run: string[], paths: string[]): string[] {
   return [...run.map((word) => word.replaceAll('{}', paths.join(' '))), ...paths];
+}
+
+/** Where a substitution that lists files looks for them, which stands for those it prints. */
+function listedPaths(commands: ShellCommand[]): string[] {
+  return commands.flatMap(({ words: [word = '', ...args] }) => {
+    const tool = basename(word);
+    return ['find', 'ls'].includes(tool) ? pathsNamedBy(tool, args) : [];
+  });
 }
 
 /** The paths a command that lists files looks through. */

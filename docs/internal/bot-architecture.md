@@ -104,7 +104,7 @@ owner for that job.
 | `SessionManager.whenSessionsKnown` | `sidecar/src/SessionManager.ts` | **Reuse** as the boot gate before reconciling Bot state. |
 | `isProjectSession` | `sidecar/src/SessionManager.ts` | **Extend** into `isOwnedSession` (Project, Bot, or an id Bot has reserved in a launch intent). |
 | generic commands `approval.respond`, `question.respond`, `session.send`, `session.updateSettings`, `chats.organize` | `sidecar/src/SessionManager.ts` (command table, lines 1601 to 1795) | **Extend.** They target any `appSessionId`; for a Bot-owned session they are refused and the reply names the `bot.*` command to use (4.2). |
-| `SessionToolServers.start` | `sidecar/src/SessionToolServers.ts` | **Extend.** A session with `botTools` gets the Bot server for its role, the browser and computer use. Home also gets the user's chats, Projects, Library and automations (4.7). |
+| `SessionToolServers.start` | `sidecar/src/SessionToolServers.ts` | **Extend.** A session with `botTools` gets the Bot server for its role, the browser and computer use. Home also gets the user's chats, secrets, Library and automations (4.7). |
 | `SessionLifecycle` create, resume, send, steer, withdraw, interrupt, close | `sidecar/src/SessionLifecycle.ts` | **Extend.** Resume consults Bot the way it consults Projects (`mayContinue`, `SessionManager.ts` line 1239): a non-active Home segment or a stopped child does not resume. |
 | `deliverScheduledMessage`, `dispatchTurn` | `sidecar/src/sessionAutomationDelivery.ts` | **Extend** with a delivery id written on the delivered user row (4.6). Today it takes prompt text only (line 22). |
 | transcript user row `steerId` | `packages/protocol/src/transcript.ts`, `sidecar/src/SessionTimeline.ts` | **Pattern.** A row already links to its pending steer by id; a Bot delivery links the same way with `deliveryId`, and a bot answer carries typed `answeredBy`. |
@@ -136,7 +136,7 @@ owner for that job.
 | `NeedsYou` | `sidecar/src/sidebar/needsYou.ts` | **Not used for Bot.** Parent-keyed, one live request per source, callbacks in memory. Bot keeps typed decisions (4.4) and settles live requests through `SessionInteractions`. |
 | `SidebarSessions.read` | `sidecar/src/sidebar/SidebarSessions.ts` | **Reuse** its status and tail folding for `chat_read`. Its filters change to `isOwnedSession`. |
 | `ChatOrganizationStore` | `sidecar/src/sidebar/chatOrganization.ts` | **Guarded.** Archive, delete and organize refuse a Bot-owned id. |
-| `session_*` tools | `sidecar/src/sidebar/sidebarMcpTools.ts`, `sidecar/src/sessionsMcpServer.ts` | **Reuse for Home**, without `session_start` and the secret tools (4.7). Not given to children. |
+| `session_*` tools | `sidecar/src/sidebar/sidebarMcpTools.ts`, `sidecar/src/sessionsMcpServer.ts` | **Reuse for Home**, without `session_start` (4.7). Not given to children. |
 
 ### Library
 
@@ -513,7 +513,9 @@ unadmitted starts, waits and deliveries for their scope.
 | `item_save`, `item_list`, `item_finish`, `item_cancel` | |
 | `chat_start`, `chat_list`, `chat_read`, `chat_message`, `chat_update_settings`, `chat_stop` | `chat_send_now` is `chat_message { now: true }`; `chat_resume` is `chat_message`; withdraw, fork, compact, rename are user controls; archive is dropped |
 | `route` (includes limits), `models` | `check_limits` |
-| `pr_status`, `pr_merge`, `watch_set`, `watch_cancel` | |
+| `pr_status`, `pr_merge`, `watch_set`, `watch_cancel`, `watch_chats` | |
+| `project_read`, `project_start`, `project_send`, `project_update` (4.14) | A Project's tasks and workers, which its lead runs |
+| `design_start` (4.14) | The canvas tools, which the session's own agent has |
 | `ask_user` (typed human choices), `close_question` | |
 | `react`, `memory_list`, `memory_save`, `memory_forget` (4.13) | |
 | Library `artifact_read`, and scoped `artifact_save` for children | Bot copies; `source_list`, `source_read` (Home reads natively) |
@@ -522,11 +524,12 @@ unadmitted starts, waits and deliveries for their scope.
 Home also has servers the user's own chats have, for the user's side of DROIDEX
 (`botServers`, `SessionToolServers.homeAppServers`):
 
-- `droidex-sessions`: the sidebar and its chats, search and full history, Projects to read,
-  and Git worktrees to clean up (docs/session-tools.md). Bot reaches every sidebar chat,
-  whatever that chat's autonomy, and its guide has it message or stop one only when the
+- `droidex-sessions`: the sidebar and its chats, archived ones too, search and full history,
+  secrets, and Git worktrees to clean up (docs/session-tools.md). Bot reaches every sidebar
+  chat, whatever that chat's autonomy, and its guide has it message or stop one only when the
   user asks. It has no `session_start`, since `chat_start` keeps to the accounts the user
-  gave Bot, and no secret tools, whose card has no place in Bot's conversation.
+  gave Bot. A secret's card opens in the app's own secret sheet, since Bot's chat is in no
+  window, and Bot never gets the value.
 - `droidex-library`: the whole Library, with the memories the user's chats share in every
   folder and Project. Bot's own memory stays in 4.13.
 - `droidex-automations`: automations up to `medium` that open new chats. One that runs at
@@ -535,11 +538,11 @@ Home also has servers the user's own chats have, for the user's side of DROIDEX
   user's own, in their list and on their default account, so the accounts and folders of 4.3 do
   not hold it.
 
-Twenty-two Bot verbs. Children get `report`, `ask` and
+Twenty-eight Bot verbs. Children get `report`, `ask` and
 `request_gate`, readers `changes_read`, writers `pr_reply`, plus the scoped
 Library server. Fast mode, context window and
 interaction mode are read-only in the beta. Source watches, quiet hours and
-watch expiry are deferred; the only watch kinds are `pr` and `time`.
+watch expiry are deferred; the only watch kinds are `pr`, `time` and `chat`.
 
 ### 4.8 Completion is bound to the user's outcome and to facts the sidecar reads
 
@@ -768,6 +771,34 @@ user" settings block on the next delivered turn when the revision changed.
   beside the harness logins, and their tools in Home's manifest under the same
   rules: reading runs on its own, and anything that sends, books or buys is a
   gate. None is built, so the snapshot names none.
+
+### 4.14 The user's own chats, Projects and Design sessions
+
+- **Home hears of them as the app's notifications would tell the user** (`B/chatNews.ts`):
+  one line when a chat or a Project's lead stops, fails, asks or waits for an approval, with
+  both ends of what it last said, though never the command an approval is for, which may hold a
+  secret. Home decides whether the user needs to hear it, and opens a
+  chat only when the line is not enough or the user asks. So one busy day costs Home lines,
+  not transcripts.
+- **Ordinary news waits 5 to 10 minutes and comes together**, one Home turn for all of it. By
+  then most of it is settled: what the user has seen, answered or set going again is left
+  out, and so is a chat whose own agents still work or that reports to another chat.
+- **What Bot started, messaged or watches it hears at once.** A `chat` watch ends with the
+  next word of the chat; one on a Project stays until Bot cancels it. `watch_chats` keeps
+  Home to those alone when the user wants less. Paused, Home hears of these only when it
+  resumes, and ordinary news that falls due meanwhile is dropped.
+- **Nothing here is durable but the watches.** After a restart a watched chat is looked at
+  again; other news from before it is old.
+- **A Project is run through its lead** (`B/projectTools.ts`). Bot starts one where it may
+  start a child, on a harness the user lets it use, and its goal wakes the lead as Bot's
+  words, not the user's. The lead follows them, but they approve nothing: a step that waits
+  for the user's approval stays theirs, and Bot may answer the lead's questions.
+- **A Design session is started for the user, not kept as a child** (`B/designTool.ts`). It is
+  a session like one they open: in their sidebar, with its canvas beside it, on a new canvas
+  or one of theirs that Bot names. Its agent draws, not Bot, which has no canvas tools. Bot
+  steers it with `session_send` and hears when it stops or asks. Harness and folder follow
+  the rules for a Project, and the folder has to be open in the sidebar, which would not show
+  the session otherwise. It runs at `low`: reading and drawing never ask, commands do.
 
 ## 5. Architecture
 
@@ -999,8 +1030,14 @@ content hash differs from the one recorded.
 | `models` | `{ login, search? }` | `{ models, more? }`, each model with its efforts and which is the default |
 | `pr_status` | `{ pr }` | head, required checks at that head, review decision, unresolved threads, mergeable, owner chat |
 | `pr_merge` | `{ commitmentId, pr }` | `{ decisionId }` of the user's card (4.4); refused until the pull request is ready |
-| `watch_set` | `{ watchId?, commitmentId?, kind: 'pr' or 'time', pr?, chat?, at?, repeat?: 'daily' or 'weekdays' or 'weekly' or minutes, until?, reason }`; a PR needs its commitment, and `watchId` changes a `time` watch in place | `{ watchId, at?, repeat?, until? }` or a binding refusal (4.11) |
+| `watch_set` | `{ watchId?, commitmentId?, kind: 'pr' or 'time' or 'chat', pr?, chat?, at?, repeat?: 'daily' or 'weekdays' or 'weekly' or minutes, until?, reason }`; a PR needs its commitment, and `watchId` changes a `time` watch in place | `{ watchId, at?, repeat?, until? }` or a binding refusal (4.11) |
 | `watch_cancel` | `{ watchId }` | `{ cancelled: true }` |
+| `watch_chats` | `{ follow: 'all' or 'watched' }` | the same; whether Home hears of every chat of the user's (4.14) |
+| `project_read` | `{ projectId? }` | every Project in short, or one with its tasks, workers, plan, what waits for the user and the lead's last words |
+| `project_start` | `{ name, goal, folder, lead: { harness, model? } }` | `{ projectId }`; the folder follows the rule for a child's (4.3), the harness what the user lets Bot use |
+| `project_send` | `{ projectId, text, waitingId? }` | `sent` to the lead, or `answered` when it settles a question or a failure; an approval is refused |
+| `project_update` | `{ projectId, name?, lead?, archived? }` | the Project in short |
+| `design_start` | `{ title, brief, harness, model?, effort?, canvas?, folder? }` | `{ sessionId }` of a Design session in the user's sidebar, on a new canvas or the one named |
 | `ask_user` | `{ items: [{ commitmentId, question, options, recommendation }] }` | `{ decisionIds }`; answers arrive as typed inbox items |
 | `close_question` | `{ decisionId }` of an open `ask_user` question or `pr_merge` card | `{ state: 'closed' }`; it proves no criterion, and whether a child the user stopped may be replaced stays theirs to say |
 | `react` | `{ emoji }`, on the newest message the turn answers | `{ reacted }`; refused in a turn that answers no message |

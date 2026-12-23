@@ -10,7 +10,7 @@ import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import type { SessionManager } from '../SessionManager.js';
 import { botToolSet } from './botMcpServer.js';
-import { BotRuntime, sessionManagerHomeHost, type BotHomeHost } from './BotRuntime.js';
+import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
 import {
   BotService,
   DROID_CORE_POOL,
@@ -19,7 +19,7 @@ import {
 } from './BotService.js';
 import { BotStore, type BotRecord } from './botStore.js';
 import { heldUntil } from './homeHolds.js';
-import { withoutContext } from './watchesTestSupport.js';
+import { noChatsOrProjects, withoutContext, homeHostOf } from './watchesTestSupport.js';
 
 const model = (id: string, efforts: ModelInfo['supportedReasoningEfforts']): ModelInfo => ({
   id,
@@ -138,6 +138,7 @@ async function home(
     return Promise.resolve<AutomationDeliveryReceipt>({ status: 'accepted', settled });
   };
   const host: BotHomeHost = {
+    ...noChatsOrProjects,
     whenSessionsKnown: () => Promise.resolve(),
     catalog: () => Promise.resolve([]),
     canRunHome: () => Promise.resolve(true),
@@ -647,7 +648,7 @@ test("background work on a Droid Core model keeps to the user's line for the Cor
       defaultReasoningEffort: 'medium',
     },
   ]);
-  const { loginStatus } = sessionManagerHomeHost({
+  const { loginStatus } = homeHostOf({
     whenHarnessChecked: () => Promise.resolve(),
     chatProviderCatalog: () => Promise.resolve([{ provider: 'droid', readiness: 'ready', models }]),
   } as unknown as SessionManager);
@@ -690,7 +691,7 @@ test("an Alt account's model is checked against its own list, which opens with t
 
 test('a session whose runtime exited or is closing does not count as live', () => {
   const liveness = (session: object, turn: object) =>
-    sessionManagerHomeHost({
+    homeHostOf({
       registry: { getLive: () => ({ session, turn }) },
     } as unknown as SessionManager).isLive('home');
   assert.equal(liveness({ isClosed: false }, {}), true);
