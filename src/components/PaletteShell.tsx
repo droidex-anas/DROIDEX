@@ -2,14 +2,15 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { Search, X } from '@droidex/icons';
+import { PaletteFrame } from './PaletteFrame';
 import { Input } from './ui/Field';
 import { Kbd } from './ui/Kbd';
 import { pushEscapeLayer } from './ui/escapeStack';
 import { wrapTabFocus } from '../lib/focusTrap';
 import { TRANSITION } from '../lib/motion';
 
-// Shared chrome for the command-palette overlays (⌘K command palette,
-// sidebar session search): backdrop, animated dialog, search input row, and
+// Shared chrome for the palettes (search and commands, the session importer):
+// backdrop, animated dialog, search input row, and
 // the keyboard-hint footer. Consumers own their state, filtering, and result
 // rows (rendered as children) via usePaletteNavigation. The body portal keeps
 // transformed or clipped ancestors from containing the viewport overlay.
@@ -82,56 +83,56 @@ export default function PaletteShell({
         transition={TRANSITION.open}
         // Capped at the room the backdrop's padding leaves, so the dialog
         // scrolls inside instead of running off the window.
-        className="flex max-h-full w-full max-w-palette flex-col overflow-hidden rounded-lg bg-raised shadow-lg"
+        className="flex max-h-full w-full max-w-palette"
         onClick={(e) => {
           e.stopPropagation();
         }}
       >
-        <div className="flex items-center gap-3 px-4 pt-3.5 pb-2.5">
-          <Search className="size-icon-md shrink-0 text-muted" />
-          <Input
-            ref={inputRef}
-            variant="embedded"
-            value={query}
-            onChange={(e) => {
-              onQueryChange(e.target.value);
-            }}
-            onKeyDown={onKeyDown}
-            placeholder={placeholder}
-            aria-label={inputAriaLabel}
-            className="flex-1"
-          />
-          <button
-            onClick={onClose}
-            title="Close"
-            aria-label="Close"
-            className="flex size-control-sm shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-active hover:text-primary"
-          >
-            <X className="size-icon-md" />
-          </button>
-        </div>
-
-        {toolbar && <div className="px-4 pb-2">{toolbar}</div>}
-
-        {/* A fixed result height keeps the centred dialog, and so the search
-            field, from moving as filtering changes the number of results. */}
-        <div className="h-80 min-h-0 overflow-y-auto px-1.5" onWheel={onResultsWheel}>
+        <PaletteFrame
+          field={
+            <>
+              <Search className="size-icon-md shrink-0 text-muted" />
+              <Input
+                ref={inputRef}
+                variant="embedded"
+                value={query}
+                onChange={(e) => {
+                  onQueryChange(e.target.value);
+                }}
+                onKeyDown={onKeyDown}
+                placeholder={placeholder}
+                aria-label={inputAriaLabel}
+                className="flex-1"
+              />
+              <button
+                onClick={onClose}
+                aria-label="Close"
+                className="flex size-control-sm shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-active hover:text-primary"
+              >
+                <X className="size-icon-md" />
+              </button>
+            </>
+          }
+          toolbar={toolbar}
+          footer={
+            <>
+              <div className="flex items-center gap-3 text-caption text-muted">
+                <span className="flex items-center gap-2">
+                  <Kbd>↑↓</Kbd>
+                  Navigate
+                </span>
+                <span className="flex items-center gap-2">
+                  <Kbd>↵</Kbd>
+                  {enterHint}
+                </span>
+              </div>
+              {footerRight && <div className="truncate text-caption text-muted">{footerRight}</div>}
+            </>
+          }
+          onWheel={onResultsWheel}
+        >
           {children}
-        </div>
-
-        <div className="flex items-center justify-between gap-3 px-4 pt-2.5 pb-3">
-          <div className="flex items-center gap-3 text-caption text-muted">
-            <span className="flex items-center gap-2">
-              <Kbd>↑↓</Kbd>
-              Navigate
-            </span>
-            <span className="flex items-center gap-2">
-              <Kbd>↵</Kbd>
-              {enterHint}
-            </span>
-          </div>
-          {footerRight && <div className="truncate text-caption text-muted">{footerRight}</div>}
-        </div>
+        </PaletteFrame>
       </motion.div>
     </motion.div>,
     document.body,

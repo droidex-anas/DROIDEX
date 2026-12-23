@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { ArrowRight, Check, Folder, Spinner } from '@droidex/icons';
+import { Check, Folder, Spinner } from '@droidex/icons';
 import type { NativeImportProvider, NativeSessionCandidate } from '@droidex/protocol';
 import {
   DROID_PROFILE_LOGINS,
@@ -12,6 +12,7 @@ import { formatRelativeTime } from '../lib/time';
 import { toast } from '../lib/toast';
 import { workspaceName } from '../lib/workspaces';
 import { ModelIcon } from './ModelIcon';
+import PaletteRow, { PaletteRowDetail } from './PaletteRow';
 import PaletteShell from './PaletteShell';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
@@ -70,31 +71,14 @@ function ImportSessionRow({
     ...(folderLabel ? [folderLabel] : []),
   ];
 
-  let trailingIcon = null;
-  if (isImporting) {
-    trailingIcon = <Spinner className="size-icon-sm animate-spin text-accent" />;
-  } else if (isSelected) {
-    trailingIcon = <ArrowRight className="size-icon-sm text-accent" />;
-  }
-
   return (
-    <button
-      type="button"
-      ref={rowRef}
-      disabled={isDisabled}
-      data-testid="import-session-row"
-      onMouseMove={onHover}
-      onClick={onSelect}
-      className={`w-full flex items-start gap-2.5 rounded-md px-3 py-2 text-left transition-colors ${
-        isSelected ? 'bg-elevated dark:bg-active' : ''
-      } ${isDisabled ? 'opacity-50' : ''}`}
-    >
-      <span className="mt-0.5 flex size-icon-md shrink-0 items-center justify-center">
-        <ModelIcon provider={PROVIDER_MARKS[candidate.provider]} size={15} />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-prose text-primary">{candidate.title}</span>
+    <PaletteRow
+      rowRef={rowRef}
+      testId="import-session-row"
+      icon={<ModelIcon provider={PROVIDER_MARKS[candidate.provider]} size={14} />}
+      label={candidate.title}
+      trailing={
+        <>
           {candidate.existingAppSessionId && (
             <Badge tone="neutral" icon={Check}>
               In DROIDEX
@@ -103,19 +87,19 @@ function ImportSessionRow({
           <span className="shrink-0 text-caption tabular-nums text-muted">
             {formatRelativeTime(candidate.updatedAt, now)}
           </span>
-        </span>
-        <span
-          className="mt-0.5 block truncate text-caption text-muted"
-          title={candidate.cwd || undefined}
-        >
-          {metaParts.join(' · ')}
-          {candidate.preview ? ` — ${candidate.preview}` : ''}
-        </span>
-      </span>
-      <span className="mt-0.5 flex size-icon-sm shrink-0 items-center justify-center">
-        {trailingIcon}
-      </span>
-    </button>
+        </>
+      }
+      selected={isSelected}
+      busy={isImporting}
+      disabled={isDisabled}
+      onHover={onHover}
+      onSelect={onSelect}
+    >
+      <PaletteRowDetail title={candidate.cwd || undefined}>
+        {metaParts.join(' · ')}
+        {candidate.preview ? ` — ${candidate.preview}` : ''}
+      </PaletteRowDetail>
+    </PaletteRow>
   );
 }
 
@@ -237,7 +221,13 @@ export default function ImportSessionPalette() {
   const navKey = `${providerFilter}:${scopedCwd ?? ''}:${query}`;
   const selectableSessions = loading || error !== null ? [] : sessions;
   const { selected, selectedRowRef, setSelected, handleKeyDown, handleWheel } =
-    usePaletteNavigation(navKey, selectableSessions, handleSelect, close);
+    usePaletteNavigation({
+      query: navKey,
+      entries: selectableSessions,
+      keyOf: candidateKey,
+      onEnter: handleSelect,
+      onClose: close,
+    });
 
   const selectedCandidate = selectableSessions.at(selected);
   const enterHint = selectedCandidate?.existingAppSessionId ? 'Open session' : 'Import session';

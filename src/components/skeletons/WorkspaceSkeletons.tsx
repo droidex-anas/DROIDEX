@@ -1,4 +1,6 @@
+import { PaletteFrame } from '../PaletteFrame';
 import { Card } from '../ui/Card';
+import { Kbd } from '../ui/Kbd';
 import { PanelHeader } from '../ui/PanelHeader';
 function SkeletonLine({ width, height = 'h-3' }: { width: string; height?: string }) {
   return <div className={`skeleton-block ${height}`} style={{ width }} aria-hidden="true" />;
@@ -163,9 +165,11 @@ export function SettingsPanelSkeleton({ navWidth }: { navWidth: number }) {
 
 export function CommandPaletteSkeleton({
   label = 'Loading command palette',
+  hasToolbar = false,
   onBackdropClick,
 }: {
   label?: string;
+  hasToolbar?: boolean;
   onBackdropClick?: () => void;
 } = {}) {
   return (
@@ -177,11 +181,16 @@ export function CommandPaletteSkeleton({
         if (event.target === event.currentTarget) onBackdropClick?.();
       }}
     >
-      <div className="w-full max-w-palette rounded-lg bg-raised p-4 shadow-lg">
-        <SkeletonLine width="100%" height="h-10" />
-        <div className="mt-3 space-y-2">
-          <SkeletonLines widths={['88%', '76%', '82%']} height="h-8" />
-        </div>
+      <div className="flex max-h-full w-full max-w-palette">
+        <PaletteFrame
+          field={<SkeletonLine width="40%" height="h-4" />}
+          toolbar={hasToolbar && <SkeletonLine width="60%" height="h-4" />}
+          footer={<Kbd className="invisible">↵</Kbd>}
+        >
+          <div className="space-y-4 px-2.5 pt-2">
+            <SkeletonLines widths={['88%', '76%', '82%', '64%', '72%']} height="h-4" />
+          </div>
+        </PaletteFrame>
       </div>
     </div>
   );
