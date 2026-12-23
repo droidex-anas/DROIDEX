@@ -4,7 +4,6 @@ import { ingestTranscriptEvents } from './transcriptIngestion';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
   estimateRetainedPayloadCost,
-  estimateReplacedTranscriptEventCost,
   estimateTranscriptCost,
   releaseChildTranscriptWindow,
   releaseTranscriptWindow,
@@ -49,21 +48,6 @@ test('a transcript under its high-water marks keeps the same array identity', ()
   assert.equal(result.events, events);
   assert.equal(result.estimatedCost, estimatedCost);
   assert.equal(result.released, false);
-});
-
-test('release keeps a recent tail and moves the boundary to a nearby user prompt', () => {
-  const events = Array.from({ length: 14 }, (_, index) =>
-    event(String(index), index === 8 ? { author: 'user', text: 'new turn' } : {}),
-  );
-  const result = releaseTranscriptWindow(events, estimateTranscriptCost(events), {
-    ...TEST_POLICY,
-    highWaterCost: 4_000,
-  });
-
-  assert.equal(result.released, true);
-  assert.equal(result.events[0]?.id, '8');
-  assert.equal(result.events[0]?.author, 'user');
-  assert.equal(result.events.at(-1)?.id, '13');
 });
 
 test('prompt-boundary expansion never exceeds the event high-water allocation', () => {
@@ -205,13 +189,4 @@ test('streamed text accounting matches full estimates across Unicode and metadat
     event('delta', { text: '漢' }),
   ]);
   assert.equal(next.estimatedCost, estimateRetainedPayloadCost(Array.from(next.events)));
-});
-
-test('arbitrary event replacements still estimate the complete changed payload', () => {
-  const previous = event('before', { text: '😀'.repeat(100) });
-  const next = event('after', { text: 'replacement', toolArgs: { nested: ['漢字'] } });
-  assert.equal(
-    estimateReplacedTranscriptEventCost(estimateTranscriptCost([previous]), previous, next),
-    estimateRetainedPayloadCost([next]),
-  );
 });

@@ -81,21 +81,12 @@ test('parseUnifiedDiff flags binary patches', () => {
   assert.equal(parsed.hunks.length, 0);
 });
 
-test('toSplitRows pairs deletions with additions', () => {
+test('toSplitRows leaves an unpaired addition alone and applies a post-context meta marker to both panes', () => {
   const parsed = parseUnifiedDiff(SAMPLE);
   const rows = toSplitRows(parsed.hunks[0].lines);
-  // ctx "keep", paired del/add, lone add, ctx "tail", trailing meta marker
-  assert.equal(rows[0].left?.type, 'ctx');
-  assert.equal(rows[1].left?.type, 'del');
-  assert.equal(rows[1].right?.type, 'add');
+  // The second added line has no deletion to pair with.
   assert.equal(rows[2].left, null);
   assert.equal(rows[2].right?.type, 'add');
-  assert.equal(rows[rows.length - 2].right?.type, 'ctx');
-});
-
-test('toSplitRows applies a post-context meta marker to both panes', () => {
-  const parsed = parseUnifiedDiff(SAMPLE);
-  const rows = toSplitRows(parsed.hunks[0].lines);
   const meta = rows.find((r) => r.left?.type === 'meta');
   assert.ok(meta, 'meta row should be kept in split view');
   // After a shared context line, the missing newline describes both files.

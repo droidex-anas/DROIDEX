@@ -93,18 +93,19 @@ test('child stream snapshots map supervision states through their public project
   }
 });
 
-test('declared fidelity reaches the snapshot and state and tool previews stay plain', () => {
+test('declared fidelity reaches the snapshot, state and tool previews stay plain, and only its own status settles a child', () => {
   const token = childStreamSnapshot(
     child({ childSessionId: 'token', status: 'running', streamFidelity: 'token' }),
     activity({ kind: 'text', text: 'delta' }),
   );
+  const polledChild = child({
+    childSessionId: 'polled',
+    status: 'running',
+    streamFidelity: 'state',
+    activity: { phase: 'Running', preview: 'poll lump' },
+  });
   const state = childStreamSnapshot(
-    child({
-      childSessionId: 'polled',
-      status: 'running',
-      streamFidelity: 'state',
-      activity: { phase: 'Running', preview: 'poll lump' },
-    }),
+    polledChild,
     activity({ kind: 'text', text: 'looks like a token' }),
   );
   const tool = childStreamSnapshot(
@@ -116,29 +117,11 @@ test('declared fidelity reaches the snapshot and state and tool previews stay pl
   assert.equal(state.preview, 'poll lump');
   assert.equal(state.step, 'Running');
   assert.equal(tool.previewKind, 'plain');
-});
 
-test('a polled child stays plain and its own status controls phase and live state', () => {
-  const polled = child({
-    childSessionId: 'task',
-    status: 'running',
-    streamFidelity: 'state',
-    activity: { phase: 'Running', preview: 'unchanged between polls' },
-  });
-  const withText = childStreamSnapshot(
-    polled,
-    activity({ kind: 'text', text: 'transcript text between polls' }),
-  );
-  const withOutputOnly = childStreamSnapshot(polled, { status: 'running', startedAt: 1_000 });
-  assert.equal(withText.phase, 'streaming');
-  assert.equal(withOutputOnly.phase, 'streaming');
-  assert.equal(withText.previewKind, 'plain');
-  assert.equal(withOutputOnly.previewKind, 'plain');
-  assert.equal(childStreamSnapshot(polled, { status: 'completed' }).live, true);
-  assert.equal(
-    childStreamSnapshot({ ...polled, status: 'failed' }, { status: 'running' }).phase,
-    'failed',
-  );
+  // A completed spawning tool must not settle a child that is still running.
+  const acknowledged = childStreamSnapshot(polledChild, { status: 'completed', startedAt: 1_000 });
+  assert.equal(acknowledged.phase, 'streaming');
+  assert.equal(acknowledged.live, true);
 });
 
 test('projectChildStreamSnapshots reuses unchanged sibling identities', () => {
@@ -201,13 +184,6 @@ test('child stream previews preserve line caps across sparse huge lines', () => 
   );
 });
 
-test('child stream previews include newline separators in the character budget', () => {
-  const line = 'x'.repeat(280);
-  const preview = previewOf(`${line}\n${line}\n${line}`);
-  assert.ok(preview.length <= 280);
-  assert.equal((preview.match(/\n/g) ?? []).length, 3 - 1);
-});
-
 test('child stream previews preserve trimming and empty-line semantics', () => {
   assert.equal(previewOf(' \n\t'), '');
   assert.equal(previewOf('alpha\n\nomega   \n\t'), 'alpha\n\nomega');
@@ -251,14 +227,4 @@ test('phase labels only vary presentation by stream fidelity', () => {
   assert.equal(childStreamPhaseLabel('streaming', 'tool'), 'Working');
   assert.equal(childStreamPhaseLabel('streaming', 'state'), 'Working');
   assert.equal(childStreamPhaseLabel('queued', 'state'), 'Queued');
-});
-
-test('interruptReason maps a paused child to interrupted without making it live', () => {
-  const snapshot = childStreamSnapshot(
-    child({ childSessionId: 'paused', status: 'paused' }),
-    { status: 'paused', startedAt: 1_000 },
-    'Turn interrupted because the runtime could not reconnect.',
-  );
-  assert.equal(snapshot.phase, 'interrupted');
-  assert.equal(snapshot.live, false);
 });

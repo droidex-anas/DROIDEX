@@ -197,36 +197,26 @@ test('invoke methods send closed payloads and return the main-process result unc
   }
 });
 
-test('a pasted SVG is sent as markup and answers the owned asset or the curated error', async () => {
+test('a pasted SVG and a Figma link are sent as given and answer the import or the curated error', async () => {
   const asset = { assetId: 'a'.repeat(64), mediaType: 'image/svg+xml', width: 24, height: 24 };
-  const imported = loadApi({ ok: true, asset });
-  assert.equal(await imported.api.canvasPasteSvg('canvas_1', '<svg/>'), asset);
-  assert.deepEqual(structuredClone(imported.calls), [
-    { channel: 'canvas-paste-svg', payload: { canvasId: 'canvas_1', svg: '<svg/>' } },
-  ]);
-
-  const error = { code: 'invalid_input', message: 'Choose a valid SVG file.' };
-  const refused = loadApi({ ok: false, error });
-  await assert.rejects(refused.api.canvasPasteSvg('canvas_1', '<p/>'), (thrown) => {
-    assert.deepEqual(structuredClone(thrown), error);
-    return true;
-  });
-});
-
-test('a Figma import answers the reduced frame or the curated error', async () => {
   const figma = { link: 'https://www.figma.com/design/AbC/S?node-id=1-2', root: { kind: 'box' } };
-  const imported = loadApi({ ok: true, figma });
-  assert.deepEqual(await imported.api.canvasImportFigma('canvas_1', figma.link), figma);
-  assert.deepEqual(structuredClone(imported.calls), [
-    { channel: 'canvas-import-figma', payload: { canvasId: 'canvas_1', link: figma.link } },
-  ]);
+  const error = { code: 'invalid_input', message: 'Choose a valid SVG file.' };
+  for (const [method, channel, inputField, input, replyField, value] of [
+    ['canvasPasteSvg', 'canvas-paste-svg', 'svg', '<svg/>', 'asset', asset],
+    ['canvasImportFigma', 'canvas-import-figma', 'link', figma.link, 'figma', figma],
+  ]) {
+    const imported = loadApi({ ok: true, [replyField]: value });
+    assert.equal(await imported.api[method]('canvas_1', input), value);
+    assert.deepEqual(structuredClone(imported.calls), [
+      { channel, payload: { canvasId: 'canvas_1', [inputField]: input } },
+    ]);
 
-  const error = { code: 'missing_token', message: 'Add your Figma token in Settings first.' };
-  const refused = loadApi({ ok: false, error });
-  await assert.rejects(refused.api.canvasImportFigma('canvas_1', figma.link), (thrown) => {
-    assert.deepEqual(structuredClone(thrown), error);
-    return true;
-  });
+    const refused = loadApi({ ok: false, error });
+    await assert.rejects(refused.api[method]('canvas_1', input), (thrown) => {
+      assert.deepEqual(structuredClone(thrown), error);
+      return true;
+    });
+  }
 });
 
 test('GitHub device codes use a removable trusted event subscription', () => {

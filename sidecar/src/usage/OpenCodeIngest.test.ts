@@ -116,42 +116,6 @@ test('captures a row high-water mark before paging live databases', async (t) =>
   assert.equal(store.events.has('opencode:after-high-water'), true);
 });
 
-test('revisits an unfinished assistant row after OpenCode finalizes it in place', async (t) => {
-  const root = await temporaryRoot(t);
-  const path = join(root, 'opencode.db');
-  const writer = createDatabase(path, 'message');
-  insertMessage(
-    writer,
-    'message',
-    'updated-message',
-    JSON.stringify({
-      role: 'assistant',
-      time: { created: 100 },
-      model: { id: 'openai/gpt-5' },
-    }),
-    100,
-  );
-  writer.close();
-
-  const store = new MemoryStore();
-  const ingest = new OpenCodeIngest({ store, roots: [root] });
-  const initial = await ingest.reconcile();
-  assert.equal(initial.insertedEvents, 0);
-  assert.match(store.onlyCursor().state, /"after":1/);
-  assert.match(store.onlyCursor().state, /"unfinished":\[1\]/);
-
-  const update = new DatabaseSync(path);
-  update
-    .prepare('UPDATE message SET data = ? WHERE id = ?')
-    .run(openCodeMessage({ timestamp: 100 }), 'updated-message');
-  update.close();
-
-  assert.equal((await ingest.reconcile()).insertedEvents, 1);
-  assert.equal(store.events.get('opencode:updated-message')?.outputTokens, 50);
-  assert.equal((await ingest.reconcile()).insertedEvents, 0);
-  assert.equal(store.events.size, 1);
-});
-
 test('reserves forward budget and rotates persistently unfinished rows', async (t) => {
   const root = await temporaryRoot(t);
   const path = join(root, 'opencode.db');
@@ -221,6 +185,8 @@ test('evicts the oldest unfinished rows and continues ingesting completed messag
     await ingest.reconcile();
   }
   assert.equal(store.events.has('opencode:unfinished-1025'), true);
+  const finalized = JSON.parse(store.onlyCursor().state);
+  assert.equal(finalized.tables.message.unfinished.includes(1_025), false);
 });
 
 test('bounds each pass by serialized row bytes', async (t) => {

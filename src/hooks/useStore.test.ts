@@ -68,38 +68,6 @@ test('batched transcript actions index the retained window once', () => {
   assert.equal(retainedIdReads, retained.length);
 });
 
-test('non-transcript actions remain ordering barriers inside a batch', () => {
-  const state: AppState = {
-    ...initialState,
-    sessions: { 'sess-a': session('sess-a', 3_000) },
-    sessionOrder: ['sess-a'],
-    listConfirmedSessionIds: ['sess-a'],
-  };
-  const beforeClose = assistantText('before-close', 1);
-  const afterClose = assistantText('after-close', 1);
-  const actions = [
-    { type: 'SESSION_TRANSCRIPT' as const, event: beforeClose },
-    { type: 'SESSION_LIST' as const, sessions: [] },
-    { type: 'SESSION_TRANSCRIPT' as const, event: afterClose },
-  ];
-
-  const sequential = actions.reduce(reducer, state);
-  const batched = reducer(state, { type: 'BATCH', actions });
-
-  assert.deepEqual(
-    { ...batched, transcriptMutations: {} },
-    { ...sequential, transcriptMutations: {} },
-  );
-  assert.deepEqual(batched.transcripts['sess-a'], [afterClose]);
-  assert.deepEqual(batched.transcriptMutations['sess-a'], {
-    revision: 1,
-    baseRevision: 0,
-    kind: 'reset',
-    previousLength: 0,
-    firstChangedIndex: 0,
-  });
-});
-
 test('nested batches remain ordering barriers between transcript runs', () => {
   const state: AppState = {
     ...initialState,

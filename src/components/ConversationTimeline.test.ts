@@ -124,34 +124,6 @@ test('Escape resets card hover truth so the next preview can close after both su
   assert.equal(preview.previewTarget, null);
 });
 
-test('incremental assistant output reuses long timeline anchors until a prompt changes', () => {
-  const firstPrompt = message('prompt-1', 'First question', 'user');
-  const initial = projectTimelineAnchors(undefined, {
-    conversationKey: 'app-1:primary',
-    feedItems: [firstPrompt, message('answer-1', 'Initial answer')],
-    projectionMode: 'full',
-  });
-  const streamed = projectTimelineAnchors(initial, {
-    conversationKey: 'app-1:primary',
-    feedItems: [firstPrompt, message('answer-1', 'Initial answer plus more')],
-    projectionMode: 'incremental',
-  });
-
-  assert.strictEqual(streamed.anchors, initial.anchors);
-
-  const secondPrompt = message('prompt-2', 'Second question', 'user');
-  const nextTurn = projectTimelineAnchors(streamed, {
-    conversationKey: 'app-1:primary',
-    feedItems: [firstPrompt, message('answer-1', 'Done'), secondPrompt],
-    projectionMode: 'incremental',
-  });
-  assert.notStrictEqual(nextTurn.anchors, streamed.anchors);
-  assert.deepEqual(
-    nextTurn.anchors.map((anchor) => anchor.id),
-    ['prompt-1', 'prompt-2'],
-  );
-});
-
 test('timeline anchors preview the first reply under each prompt', () => {
   const projection = projectTimelineAnchors(undefined, {
     conversationKey: 'app-1:primary',
@@ -274,7 +246,7 @@ test('the active timeline anchor is the earliest prompt in the top reading band'
   );
 });
 
-test('incremental timeline reuse inspects only the current turn in a long chat', () => {
+test('incremental timeline reuse inspects only the current turn in a long chat, until a new prompt', () => {
   const feedItems: FeedItem[] = [];
   for (let index = 0; index < 5_000; index += 1) {
     feedItems.push(message(`prompt-${index}`, `Question ${index}`, 'user'));
@@ -303,6 +275,14 @@ test('incremental timeline reuse inspects only the current turn in a long chat',
 
   assert.strictEqual(streamed.anchors, initial.anchors);
   assert.ok(itemReads <= 2, `expected a tail-only scan, observed ${itemReads} item reads`);
+
+  const nextTurn = projectTimelineAnchors(streamed, {
+    conversationKey: 'app-1:primary',
+    feedItems: [...streamedItems, message('prompt-5000', 'Next question', 'user')],
+    projectionMode: 'incremental',
+  });
+  assert.equal(nextTurn.anchors.length, 5_001);
+  assert.equal(nextTurn.anchors.at(-1)?.id, 'prompt-5000');
 });
 
 test('long timelines partition every prompt across bounded slots and scrub cleanly from start to end', () => {

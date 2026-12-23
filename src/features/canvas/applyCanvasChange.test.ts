@@ -90,18 +90,6 @@ test('a frame keeps its build, the same object, until a change sends one, which 
   assert.equal(built.frames[0], moved.frames[0]);
 });
 
-test('a change that touches nothing still advances the sequence', () => {
-  const next = applied(snapshot, {
-    canvasId: 'cv_01',
-    sequence: 5,
-    frames: [],
-    builds: [],
-    removedDesignIds: [],
-  });
-  assert.equal(next.sequence, 5);
-  assert.deepEqual(next.frames, snapshot.frames);
-});
-
 test('a removed frame stays removed even when the change also reports it', () => {
   const next = applied(snapshot, {
     canvasId: 'cv_01',

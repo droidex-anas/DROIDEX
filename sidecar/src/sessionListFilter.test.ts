@@ -34,16 +34,6 @@ test('a workspace open lists only the newest pre-existing sessions and reports t
   assert.deepEqual(page.earlierSessionsByCwd, { '/repo/app': 2 });
 });
 
-test("a Project's chats are listed though its folder is not open", () => {
-  const worker = { ...summary('worker', '/repo/other', 5), projectTools: 'worker-5' as const };
-  const page = filterSessionListSummaries(
-    [worker, summary('other-workspace', '/repo/other', 200)],
-    { workspaceCwds: ['/repo/app'], includePlainChats: true },
-    nothingIsAppOwned,
-  );
-  assert.deepEqual(page.sessions, [worker]);
-});
-
 test('sessions DROIDEX ran are listed regardless of age, outside the pre-existing budget', () => {
   const ancient = [
     summary('ours-ancient', '/repo/app', 1),
@@ -125,11 +115,12 @@ test('revealing a workspace lists all its sessions and clears its count, leaving
   assert.deepEqual(page.earlierSessionsByCwd, { '/repo/app': 3 });
 });
 
-test('folder-less chats are never withheld, and an unscoped list is not bounded', () => {
+test('folder-less and Project chats are never withheld, and an unscoped list is not bounded', () => {
   const summaries = [
     ...Array.from({ length: 7 }, (_, i) => summary(`plain-${String(i)}`, '', i + 1)),
     ...Array.from({ length: 7 }, (_, i) => summary(`app-${String(i)}`, '/repo/app', i + 20)),
     summary('other-workspace', '/repo/other', 100),
+    { ...summary('worker', '/repo/other', 8), projectTools: 'worker-5' as const },
   ];
 
   const page = filterSessionListSummaries(
@@ -146,6 +137,7 @@ test('folder-less chats are never withheld, and an unscoped list is not bounded'
       'app-4',
       'app-3',
       'app-2',
+      'worker',
       'plain-6',
       'plain-5',
       'plain-4',

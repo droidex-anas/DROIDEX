@@ -168,6 +168,11 @@ test('primary refresh normalizes breakdown and persists estimated context', asyn
   );
   // The provider-observed window is reported for compaction tuning.
   assert.deepEqual(h.contextWindowNotes.at(-1), ['model-default', 1_000]);
+
+  // Usage without context tokens leaves the estimate alone.
+  h.context.recordUsage('app-1', 'app-1', { tokensIn: 900, tokensOut: 40 });
+  assert.equal(live.summary.contextTokens, 240);
+  assert.equal(live.summary.contextAccuracy, 'estimated');
 });
 
 test('plausible exact primary usage wins and child usage leaves totals unchanged', async () => {
@@ -202,20 +207,6 @@ test('plausible exact primary usage wins and child usage leaves totals unchanged
   assert.equal(event?.stats.used, 800);
   assert.equal(event?.stats.remaining, 200);
   assert.equal(event?.stats.accuracy, 'exact');
-});
-
-test('usage without current-context telemetry updates totals only', async () => {
-  const h = createHarness();
-  const { live } = await registerLive(h, 'app-1');
-  live.summary.contextTokens = 320;
-  live.summary.contextAccuracy = 'estimated';
-
-  h.context.recordUsage('app-1', 'app-1', { tokensIn: 900, tokensOut: 40 });
-
-  assert.equal(live.summary.tokensIn, 900);
-  assert.equal(live.summary.tokensOut, 40);
-  assert.equal(live.summary.contextTokens, 320);
-  assert.equal(live.summary.contextAccuracy, 'estimated');
 });
 
 test('identical usage readings publish once, unless their write failed', async () => {

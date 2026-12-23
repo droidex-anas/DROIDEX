@@ -63,13 +63,15 @@ test('a split with a missing target leaves the grid alone on every edge', () => 
   }
 });
 
-test('moving a tile between two single-tile columns keeps the column split', () => {
-  const value = grid(['a'], ['b']);
+test("moving a lone tile to the other side keeps the column split and the untouched column's row split", () => {
+  const value = grid(['a'], ['b', 'c']);
   value.columnSplit = 0.3;
+  value.columns[1].rowSplit = 0.7;
 
   const moved = moveTile(value, 'a', 'b', 'right');
-  assert.deepEqual(layout(moved), [['b'], ['a']]);
+  assert.deepEqual(layout(moved), [['b', 'c'], ['a']]);
   assert.equal(moved.columnSplit, 0.3);
+  assert.equal(moved.columns[0].rowSplit, 0.7);
   assert.equal(moved.focusedTileId, 'a');
 });
 
@@ -89,17 +91,6 @@ test('reordering rows keeps both the moved and untouched columns resized', () =>
     moved.columns.map((column) => column.rowSplit),
     [0.4, 0.7],
   );
-});
-
-test('an untouched column keeps its row split when it moves to the other side', () => {
-  const value = grid(['a'], ['b', 'c']);
-  value.columnSplit = 0.3;
-  value.columns[1].rowSplit = 0.7;
-
-  const moved = moveTile(value, 'a', 'c', 'right');
-  assert.deepEqual(layout(moved), [['b', 'c'], ['a']]);
-  assert.equal(moved.columns[0].rowSplit, 0.7);
-  assert.equal(moved.columnSplit, 0.3);
 });
 
 test('moving between columns rebalances their rows while keeping the column split', () => {

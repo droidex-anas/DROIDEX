@@ -72,6 +72,8 @@ test('the summary line rolls up live counts next to the avatar stack', () => {
   // The working readout shimmers instead of spinning or pulsing.
   const html = renderSection([child('running')]);
   assert.match(html, /shimmer-text[^"]*">1 working/);
+  // Rows live in the popover, so the panel's height never depends on the agent count.
+  assert.doesNotMatch(html, /data-testid="subagent-row"/);
 
   // With nothing working or done, the rollup falls back to a plain agent count.
   const idle = textOf(renderSection([child('pending'), child('paused')]));
@@ -87,21 +89,16 @@ test('the avatar stack caps at four and counts the overflow', () => {
   assert.ok(seven.includes('+3'));
 });
 
-test('rows stay out of the panel markup — the list lives in the popover', () => {
-  // The popover is portaled and only positions client-side, so a static
-  // render shows only the stable summary line no matter how many agents run.
-  const html = renderSection([child('running'), child('running'), child('running')]);
-  assert.match(html, /data-testid="subagents-summary"/);
-  assert.doesNotMatch(html, /data-testid="subagent-row"/);
-  assert.match(html, /aria-haspopup="dialog"/);
-});
-
-test('rows render the label and a quiet status readout', () => {
+test('rows render the label and a quiet status readout, and an unregistered spawn cannot be opened', () => {
   assert.ok(textOf(renderRow(child('running', { label: 'explorer' }))).includes('explorer'));
   assert.match(renderRow(child('running')), /shimmer-text[^"]*">Working/);
   assert.ok(textOf(renderRow(child('pending'))).includes('Starting'));
   assert.ok(textOf(renderRow(child('paused'))).includes('Idle'));
   assert.ok(textOf(renderRow(child('completed'))).includes('Done'));
+  assert.match(
+    renderRow(child('running', { childSessionId: 'pending-tool-a' })),
+    /<button[^>]* disabled=""/,
+  );
 });
 
 test('rows show the exact launch model and effort', () => {
@@ -117,10 +114,4 @@ test('rows show the exact launch model and effort', () => {
   );
   assert.ok(textOf(html).includes('GLM 5.2 (custom:glm-5.2) · max'));
   assert.ok(html.includes('Child ID: child-stable-id'));
-});
-
-test('a spawn the store has not registered yet renders but cannot be opened', () => {
-  const html = renderRow(child('running', { childSessionId: 'pending-tool-a', label: 'explorer' }));
-  assert.ok(textOf(html).includes('explorer'));
-  assert.match(html, /<button[^>]*disabled/);
 });

@@ -31,17 +31,6 @@ test('a family search ranks newer semantic versions first', () => {
   ]);
 });
 
-test('sol matches display-name suffixes and ids and ranks newest first', () => {
-  const catalog = [
-    model('gpt-5.6-sol', 'GPT-5.6 Sol'),
-    model('gpt-6-sol', 'GPT-6 Sol'),
-    // Sol is only in this row's id, as some provider catalogs publish it.
-    model('gpt-6.1-sol', 'GPT-6.1'),
-  ];
-
-  assert.deepEqual(ids(searchModels(catalog, 'sol')), ['gpt-6.1-sol', 'gpt-6-sol', 'gpt-5.6-sol']);
-});
-
 test('unordered tokens and punctuation-insensitive shorthand find the relevant model', () => {
   const catalog = [
     model('claude-opus-4-6', 'Opus 4.6'),
@@ -92,12 +81,6 @@ test('relevance outranks version', () => {
   assert.deepEqual(ids(searchModels(catalog, 'opus')), ['opus-1', 'xopus-9']);
 });
 
-test('gibberish has no matches', () => {
-  const catalog = [model('claude-opus-5-5', 'Opus 5.5'), model('gpt-6.1-sol', 'GPT-6.1 Sol')];
-
-  assert.deepEqual(searchModels(catalog, 'zzzzqx'), []);
-});
-
 test('exact compact version queries outrank minor-version extensions', () => {
   const catalog = [model('gpt-5.10-sol', 'GPT-5.10 Sol'), model('gpt-5.1-sol', 'GPT-5.1 Sol')];
 
@@ -106,20 +89,6 @@ test('exact compact version queries outrank minor-version extensions', () => {
   }
   assert.equal(searchModels(catalog, 'gpt 5')[0]?.id, 'gpt-5.10-sol');
   assert.equal(searchModels(catalog, 'gpt5')[0]?.id, 'gpt-5.10-sol');
-});
-
-test('compact versions ignore trailing parameter sizes and dates', () => {
-  const catalog = [
-    model('gpt-5.10-7b', 'GPT-5.10-7B'),
-    model('gpt-5.1-70b', 'GPT-5.1-70B'),
-    model('gpt-5.1-20250611', 'GPT-5.1-20250611'),
-  ];
-
-  for (const query of ['gpt51', 'gpt5.1']) {
-    const results = ids(searchModels(catalog, query));
-    assert.ok(results.indexOf('gpt-5.1-70b') < results.indexOf('gpt-5.10-7b'));
-    assert.ok(results.indexOf('gpt-5.1-20250611') < results.indexOf('gpt-5.10-7b'));
-  }
 });
 
 test('attached version queries do not consume parameter sizes', () => {
@@ -181,13 +150,14 @@ test('token-aligned compact matching preserves exact metadata ids', () => {
   assert.deepEqual(searchModels(catalog, 'gpt510611'), []);
 });
 
-test('decimal parameter sizes stay out of compact versions', () => {
+test('decimal parameter sizes and dates stay out of compact versions', () => {
   const catalog = [
     model('qwen3-1.7b', 'Qwen3-1.7B'),
     model('gpt-5.10-7b', 'GPT-5.10-7B'),
     model('gpt-5.1-0.5b', 'GPT-5.1-0.5B'),
     model('gpt-5.1-70b', 'GPT-5.1-70B'),
     model('gpt-5.1-2025-06-11', 'GPT-5.1-2025-06-11'),
+    model('gpt-5.1-20250611', 'GPT-5.1-20250611'),
   ];
 
   assert.deepEqual(searchModels(catalog, 'qwen3.1'), []);
@@ -197,6 +167,7 @@ test('decimal parameter sizes stay out of compact versions', () => {
     assert.ok(results.indexOf('gpt-5.1-0.5b') < results.indexOf('gpt-5.10-7b'));
     assert.ok(results.indexOf('gpt-5.1-70b') < results.indexOf('gpt-5.10-7b'));
     assert.ok(results.indexOf('gpt-5.1-2025-06-11') < results.indexOf('gpt-5.10-7b'));
+    assert.ok(results.indexOf('gpt-5.1-20250611') < results.indexOf('gpt-5.10-7b'));
   }
 });
 

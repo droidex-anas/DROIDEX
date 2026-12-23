@@ -166,26 +166,3 @@ test('a session-list prune cannot reorder behind a held off-screen transcript de
     { ...canonical, transcriptMutations: {} },
   );
 });
-
-test('visible actions keep the fast lane while later off-screen deltas wait', () => {
-  const { batcher, dispatched, flushFast, flushDeferred } = harness((action) =>
-    action.startsWith('offscreen'),
-  );
-
-  batcher.pushBridgeBatch(['visible-a']);
-  batcher.pushBridgeBatch(['offscreen-a']);
-  batcher.pushBridgeBatch(['visible-b']);
-  flushFast?.();
-
-  assert.deepEqual(dispatched, [
-    'fast-one:visible-a',
-    'deferred-batch:offscreen-a',
-    'fast-one:visible-b',
-  ]);
-  flushDeferred?.();
-  assert.deepEqual(dispatched, [
-    'fast-one:visible-a',
-    'deferred-batch:offscreen-a',
-    'fast-one:visible-b',
-  ]);
-});

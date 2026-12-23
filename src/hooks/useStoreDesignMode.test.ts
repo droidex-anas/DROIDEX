@@ -177,6 +177,7 @@ test('a design send stays a design while it is created, and its chat opens as on
   const sent = send(home, 'ref-design');
   // The pane request belongs to this create; the draft still shows Design.
   assert.deepEqual(sent.canvasChatRequests, { 'ref-design': { appSessionId: null } });
+  assert.equal(sent.draftChat, home.draftChat);
   assert.equal(activeProduct(sent), 'design');
 
   const chatExists = created(sent, 'ref-design', 'session-design');
@@ -208,32 +209,6 @@ test('an unrelated create cannot take a design draft its prompt never started', 
   assert.equal(isDesignChat(landed.chatMetadata['session-ordinary']), false);
 });
 
-test('a send preparing in the background leaves the next draft alone', () => {
-  const first = reducer(initialState, {
-    type: 'START_CHAT',
-    cwd: '',
-    executionMode: 'local',
-    canvas: { canvasId: 'canvas-a' },
-  });
-  const next = reducer(first, {
-    type: 'START_CHAT',
-    cwd: '',
-    executionMode: 'local',
-    canvas: { canvasId: 'canvas-b' },
-  });
-  const submitted = reducer(next, {
-    type: 'SET_PENDING_COMPOSE',
-    clientRef: 'ref-a',
-    text: 'First design',
-    skills: [],
-    files: [],
-    originHoldId: null,
-    canvas: first.draftChat?.canvas,
-  });
-  assert.deepEqual(submitted.canvasChatRequests, { 'ref-a': { appSessionId: null } });
-  assert.equal(submitted.draftChat, next.draftChat);
-});
-
 test('overlapping Design sends open panes for their own chats, whichever reply lands first', () => {
   const draftOn = (state: AppState, canvasId: string) =>
     reducer(state, { type: 'START_CHAT', cwd: '', executionMode: 'local', canvas: { canvasId } });
@@ -251,10 +226,14 @@ test('overlapping Design sends open panes for their own chats, whichever reply l
   assert.deepEqual(settledA.canvasChatRequests, { 'ref-b': { appSessionId: 'chat-b' } });
 });
 
-test('a submitted canvas request survives navigation and the next draft', () => {
+test('a submitted canvas request outlives its draft, navigation and the next draft', () => {
   const sent = send(designHome(initialState), 'ref-design');
   const elsewhere = reducer(sent, { type: 'SET_ACTIVE_SESSION', id: 'session-other' });
   assert.deepEqual(elsewhere.canvasChatRequests, sent.canvasChatRequests);
+  assert.equal(elsewhere.draftChat, null);
+
+  const backInChat = reducer(sent, { type: 'SET_PRODUCT_MODE', mode: 'chat' });
+  assert.deepEqual(backInChat.canvasChatRequests, sent.canvasChatRequests);
 
   const nextDraft = designHome(elsewhere);
   assert.deepEqual(nextDraft.canvasChatRequests, sent.canvasChatRequests);
@@ -262,16 +241,6 @@ test('a submitted canvas request survives navigation and the next draft', () => 
   // And it still learns its chat once that create replies.
   const landed = created(nextDraft, 'ref-design', 'session-design');
   assert.deepEqual(landed.canvasChatRequests['ref-design'], { appSessionId: 'session-design' });
-});
-
-test('returning to Chat abandons only the unsent canvas intent', () => {
-  const sent = send(
-    reducer(initialState, { type: 'SET_PRODUCT_MODE', mode: 'design' }),
-    'ref-design',
-  );
-  const back = reducer(sent, { type: 'SET_PRODUCT_MODE', mode: 'chat' });
-  assert.equal(back.draftChat?.canvas, undefined);
-  assert.deepEqual(back.canvasChatRequests, sent.canvasChatRequests);
 });
 
 test('a create that never produced a chat takes its canvas request with it', () => {
@@ -301,18 +270,6 @@ test('new chat with this canvas requests its pane; an ordinary new chat requests
     'session-plain',
   );
   assert.equal(ordinary.canvasChatRequests['ref-plain'], undefined);
-});
-
-test('leaving an unsent design draft drops its canvas intent', () => {
-  const draft = reducer(initialState, {
-    type: 'START_CHAT',
-    cwd: '',
-    executionMode: 'local',
-    canvas: { canvasId: 'canvas-a' },
-  });
-  assert.deepEqual(draft.draftChat?.canvas, { canvasId: 'canvas-a' });
-  const left = reducer(draft, { type: 'SET_ACTIVE_SESSION', id: 'session-other' });
-  assert.equal(left.draftChat, null);
 });
 
 test('a deleted chat cannot leave a pane request waiting for it', () => {

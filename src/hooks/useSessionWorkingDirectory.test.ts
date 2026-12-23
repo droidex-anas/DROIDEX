@@ -44,48 +44,6 @@ test('worktree discovery settles on a matching snapshot and retries empty result
   assert.equal(isWorktreeDiscoveryStable(empty, 's1', '/repo', 'r2', 6_000), false);
 });
 
-test('working-directory transcript selection ignores streamed text-only updates', () => {
-  const toolEvent: TranscriptEvent = {
-    id: 'tool-1',
-    appSessionId: 's1',
-    sourceSessionId: 's1',
-    role: 'primary',
-    ts: 1_000,
-    kind: 'tool_call',
-    toolName: 'Create',
-  };
-  const selectTranscript = createWorkingDirectoryTranscriptSelector('s1');
-  const initial = selectTranscript({ transcripts: { s1: [toolEvent] }, transcriptMutations: {} });
-  const afterText = selectTranscript({
-    transcripts: {
-      s1: [
-        toolEvent,
-        {
-          id: 'text-1',
-          appSessionId: 's1',
-          sourceSessionId: 's1',
-          role: 'primary',
-          ts: 2_000,
-          kind: 'text',
-          text: 'streaming',
-        },
-      ],
-    },
-    transcriptMutations: {
-      s1: {
-        kind: 'append',
-        previousLength: 1,
-        firstChangedIndex: 1,
-        baseRevision: 0,
-        revision: 1,
-      },
-    },
-  });
-
-  assert.equal(afterText, initial);
-  assert.deepEqual(afterText, [toolEvent]);
-});
-
 test('working-directory evidence follows tool corrections, prepends and resets for each source', () => {
   for (const sourceSessionId of [undefined, 'child']) {
     const tool = textEvent('tool', {

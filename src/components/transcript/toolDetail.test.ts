@@ -122,16 +122,6 @@ test('a list of records reads as one line each, with ids and exact values in the
   assert.match(html, /<button type="button" aria-expanded="false"[^>]*>.*Fix the login page/);
 });
 
-test('a refusal shows its words, not the error object', () => {
-  const html = render(
-    call('droidex-project___start_agent', { task: 'T1' }),
-    '{"ok":false,"error":"T1 is already running"}',
-    true,
-  );
-  assert.match(html, /T1 is already running/);
-  assert.doesNotMatch(html, RAW_JSON);
-});
-
 test('a failure whose details came as JSON inside a string shows them as fields', () => {
   const html = render(
     call('mcp__linear__get_issue', { id: 'ENG-1' }),
@@ -165,14 +155,24 @@ test('a structured failure previews its fields and offers the rest on demand', (
   assert.match(coded, />403</);
   assert.match(coded, /<dt[^>]*>(<[^>]+>)*[Cc]ode</);
 
-  const plain = render(event, JSON.stringify({ ok: false, error: 'Permission denied' }), true);
+  const plain = render(
+    call('droidex-project___start_agent', { task: 'T1' }),
+    JSON.stringify({ ok: false, error: 'Permission denied' }),
+    true,
+  );
   assert.match(plain, />Permission denied</);
   assert.doesNotMatch(plain, /<dt/);
+  assert.doesNotMatch(plain, RAW_JSON);
 
   // Fields holding only blanks say nothing, so the words still read alone.
   const hollow = render(
     event,
-    JSON.stringify({ error: 'Permission denied', detail: { note: ' ' }, items: [null, ' '] }),
+    JSON.stringify({
+      ok: false,
+      error: 'Permission denied',
+      detail: { note: ' ' },
+      items: [null, ' '],
+    }),
     true,
   );
   assert.match(hollow, />Permission denied</);

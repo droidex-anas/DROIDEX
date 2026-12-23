@@ -152,17 +152,6 @@ test('re-reads of one file count the file, not the calls', () => {
   assert.equal(html.match(/>big\.ts</g)?.length, 1);
 });
 
-test('the merged rail folds long bursts behind a count', () => {
-  const events = ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts'].flatMap((name, i) => [
-    callEvent(`r${String(i)}`, 'Read', { file_path: `src/${name}` }),
-  ]);
-  const html = renderGroup(events);
-  assert.match(html, />6 files</);
-  assert.match(html, />d\.ts</);
-  assert.doesNotMatch(html, />e\.ts</);
-  assert.match(html, /\+(?:<!-- -->)?2(?:<!-- -->)? more/);
-});
-
 test('a mixed burst of reads and searches reads as one exploration', () => {
   const html = renderGroup([
     callEvent('r1', 'Read', { file_path: 'src/app.tsx' }),

@@ -489,23 +489,14 @@ function withCapturedWatcher(consumeLiveSessionFile: (id: string) => string | un
   });
 }
 
-test('a live first turn stays visible before the provider writes its response', async () => {
-  const h = createSessionManagerTestContext();
-  try {
-    await h.create(chatCommand('live-first-turn', { cwd: '/tmp/live-first-turn' }));
-    await h.handle({ type: 'sessions.list', workspaceCwds: ['/tmp/live-first-turn'] });
-    assert.equal(listed(h, 'provider-1'), true);
-  } finally {
-    await h.dispose();
-  }
-});
-
-test('closing a live session reconciles its final file before republishing', async () => {
+test('a live session is listed before its file exists, and closing it reconciles that file before republishing', async () => {
   const workspace = path.join(realpathSync(tmpdir()), 'finalized-workspace');
   let finalizedSessionFile: string | undefined;
   const h = withCapturedWatcher(() => finalizedSessionFile);
   try {
     await h.create(chatCommand('finalized-session', { cwd: workspace, goal: 'finish' }));
+    await h.handle({ type: 'sessions.list', workspaceCwds: [workspace] });
+    assert.equal(listed(h, 'provider-1'), true);
     finalizedSessionFile = writeExternalSession(h.home, 'provider-1', workspace).path;
     await h.handle({ type: 'sessions.list', workspaceCwds: [workspace] });
     const reconcilesBeforeClose = h.history.fullReconcileCalls;

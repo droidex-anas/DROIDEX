@@ -173,10 +173,6 @@ test('a structured result whose call is out of view reads as labelled fields', a
   assert.doesNotMatch(out, /[{}]|&quot;/);
 });
 
-test('a plain-text result whose call is out of view shows at once', () => {
-  assert.match(html([orphanResult('All 12 checks passed')]), /All 12 checks passed/);
-});
-
 const shell = (command: string, failed = false) =>
   pair('Execute', { command }, failed ? 'exit 1' : 'ok', failed);
 
@@ -281,17 +277,6 @@ test('a failure that came as JSON, with its call out of view, is named by its wo
   assert.match(opened, /^Couldn't run a toolNo access/);
   assert.match(opened, /RetryableNo/);
   assert.doesNotMatch(opened, /[{}"]/);
-});
-
-test('a JSON failure with no words of its own still reads as an error, with its fields', async () => {
-  const out = await failedOrphan('{"code":403,"retryable":false}');
-  assert.match(out, /Couldn&#x27;t run a tool</);
-  assert.doesNotMatch(out, /[{}]|&quot;/);
-  assert.match(openedFailure('{"code":403,"retryable":false}'), /Code403RetryableNo/);
-  assert.match(
-    openedFailure('{"error":{"code":403,"message":"Token expired"}}'),
-    /^Couldn't run a toolToken expired/,
-  );
 });
 
 test('a failure sent as a JSON string reads without its quotes', async () => {

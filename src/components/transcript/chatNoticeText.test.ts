@@ -88,22 +88,6 @@ test('a message from another chat renders as a notice naming that chat, not a us
   ]);
 });
 
-test("a Project wake renders one notice per wake, the user's words as theirs, without the lead-only guidance", () => {
-  const wake = [
-    'From DROIDEX, not the user: your Project woke you.',
-    'LEAD.md shows the state of the Project. Act on what changed.',
-    '',
-    'A worker reported (wake 3f2a9c4e-1b7d-4e55-9a60-0c8d7e6f5a41):\nT1 done: the draft is in tasks/T1.\nWhy the timer fired (wake source):\nit was set at noon.',
-    '',
-    'The user sent a message (wake 7b1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f):\nShip it on Friday.',
-    '',
-  ].join('\n');
-  assert.deepEqual(chatNotices(wake), [
-    { lead: 'A worker reported', body: '' },
-    { lead: '', body: 'Ship it on Friday.', from: 'user' },
-  ]);
-});
-
 test('a wake an OpenCode or Devin lead saved with the lead guide ahead of it still reads as a notice', () => {
   const guide = [
     'You lead a DROIDEX Project. You were given its goal and you answer for the result.',
@@ -132,6 +116,7 @@ test("a worker's report or request shows in the lead's chat as one line naming t
     [
       'T1 is asking a question (req-1): Which entries should I keep?',
       'Message from Release notes (chat abc):',
+      'Why the timer fired (wake source):',
       'Check list_agents and reply with answer_agent.',
     ].join('\n'),
   );

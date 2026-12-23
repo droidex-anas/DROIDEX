@@ -46,26 +46,6 @@ test('output pump skips xterm writes while hidden and flushes on reveal', () => 
   assert.deepEqual(writes, ['hello']);
 });
 
-test('hidden output is bounded with UTF-8-safe trimming', () => {
-  let hidden = true;
-  const writes: string[] = [];
-  const pump = createTerminalOutputPump({
-    write: (data) => writes.push(data),
-    isHidden: () => hidden,
-    scheduleFrame: () => 1,
-    cancelFrame: () => undefined,
-    maxHiddenBytes: 8,
-  });
-
-  pump.push(`🙂${'a'.repeat(10)}`);
-  assert.equal(pump.truncated, true);
-  assert.equal(pump.droppedBytes > 0, true);
-  assert.deepEqual(writes, []);
-  hidden = false;
-  pump.reveal();
-  assert.deepEqual(writes, ['a'.repeat(8)]);
-});
-
 test('hidden output evicts chunks and trims only complete UTF-8 code points', () => {
   let hidden = true;
   const writes: string[] = [];

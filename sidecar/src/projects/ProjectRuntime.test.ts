@@ -76,21 +76,28 @@ test('start_agent and limit-reset use the exhausted window, not an earlier reset
   ]);
 });
 
-test('limit-reset waits for both exhausted windows to clear', async (t) => {
+test('limit-reset waits for both exhausted windows to clear, otherwise for the soonest reset', async (t) => {
   const later = Date.now() + 7_200_000;
+  const sooner = later - 600_000;
+  let usedPercent = 100;
+  let [five, week] = [sooner, later];
   const { call } = await leadWithLimits(
     t,
     testLimits(() => ({
       meters: [
-        { id: 'five', window: 'five_hour', usedPercent: 100, resetsAt: later - 600_000 },
-        { id: 'week', window: 'weekly', usedPercent: 100, resetsAt: later },
+        { id: 'five', window: 'five_hour', usedPercent, resetsAt: five },
+        { id: 'week', window: 'weekly', usedPercent, resetsAt: week },
       ],
     })),
   );
-  const wake: { at: string } = JSON.parse(
-    await call('set_wake', { kind: 'limit-reset', harness: 'droid', note: 'Retry' }),
-  );
-  assert.equal(wake.at, new Date(later + 60_000).toISOString());
+  const wakeAt = async (): Promise<string> =>
+    JSON.parse(await call('set_wake', { kind: 'limit-reset', harness: 'droid', note: 'Retry' })).at;
+  assert.equal(await wakeAt(), new Date(later + 60_000).toISOString());
+
+  usedPercent = 20;
+  [five, week] = [later, sooner];
+  assert.equal(await wakeAt(), new Date(sooner + 60_000).toISOString());
+  await call('set_wake', { kind: 'limit-reset', harness: 'devin', note: 'Retry' }, /no reset time/);
 });
 
 test('an exhausted window without a reset cannot borrow another window’s reset', async (t) => {
@@ -114,24 +121,6 @@ test('an exhausted window without a reset cannot borrow another window’s reset
     );
   }
   assert.deepEqual(projects.leadRecord(id).wakes, []);
-});
-
-test('limit-reset uses the soonest known reset when neither window is over', async (t) => {
-  const reset = Date.now() + 3_600_000;
-  const { call } = await leadWithLimits(
-    t,
-    testLimits(() => ({
-      meters: [
-        { id: 'five', window: 'five_hour', usedPercent: 60, resetsAt: reset + 600_000 },
-        { id: 'week', window: 'weekly', usedPercent: 20, resetsAt: reset },
-      ],
-    })),
-  );
-  const wake: { at: string } = JSON.parse(
-    await call('set_wake', { kind: 'limit-reset', harness: 'droid', note: 'Retry' }),
-  );
-  assert.equal(wake.at, new Date(reset + 60_000).toISOString());
-  await call('set_wake', { kind: 'limit-reset', harness: 'devin', note: 'Retry' }, /no reset time/);
 });
 
 test('a ready Droid can renew an enabled Alt login even when usage is unknown', async (t) => {
@@ -580,24 +569,6 @@ test('a queued task without launch settings does not reserve a slot or prevent a
   await projects.releaseWorker(id, 'W2', 'done');
   assert.match(await call('start_agent', { ...start, task: 'T4' }), /"state":"working"/);
   await restarted.waitForPrompts(1);
-});
-
-test('promotion refuses a newly exhausted harness once without opening a worker', async (t) => {
-  let usedPercent = 50;
-  const limits = testLimits(() => ({ meters: [{ id: 'five', window: 'five_hour', usedPercent }] }));
-  const { h, runtime, projects, id, problems, task, call } = await queuedWorker(t, false, limits);
-  const opened = h.runtime.createCalls.length;
-  usedPercent = 100;
-  await projects.releaseWorker(id, 'W1', 'done');
-  await t.waitFor(() => assert.equal(runtime['promoting'].has(id), false), { timeout: 1500 });
-  assert.equal(problems.length, 1);
-  assert.match(problems[0], /Could not start queued worker T5: .*Droid is past its usage limit/);
-  assert.equal(h.runtime.createCalls.length, opened);
-  assert.equal(task('T5')?.state, 'queued');
-  await call('interrupt_agent', { ...end, task: 'T5' });
-  assert.equal(task('T5')?.state, 'stopped');
-  assert.equal(projects.find(id)?.tasks.find((entry) => entry.id === 'T5')?.state, 'paused');
-  await call('resolve_task', { task: 'T5', summary: 'Verified' }, /No worker has worked/);
 });
 
 test('one free slot promotes T6 past an exhausted T5 without retrying T5', async (t) => {

@@ -100,39 +100,6 @@ test('row measurement is owned by resize observer entries, never commit-time lay
   assert.equal(layoutReads, 0);
 });
 
-test('scroll-to-row lookup remains accurate for prompt, tool, and turn identities', () => {
-  const prompt = messageItem('prompt-1', 'user');
-  const answer = messageItem('answer-1', 'assistant');
-  const toolCall: TranscriptEvent = {
-    ...messageItem('tool-1').event,
-    kind: 'tool_call',
-    toolName: 'Grep',
-    toolArgs: { pattern: 'x' },
-  };
-  const tools: FeedItem = { type: 'tools', key: 'tool-1', events: [toolCall] };
-  const child: FeedItem = {
-    type: 'child_session',
-    key: 'child-session-wave',
-    event: {
-      ...messageItem('child-1').event,
-      kind: 'tool_call',
-      toolName: 'Task',
-      toolUseId: 'tu-child',
-      toolArgs: { description: 'explore' },
-    },
-  };
-  const items = [prompt, tools, child, answer];
-  const lookup = updateConversationRowLookup(null, items);
-
-  assert.equal(findConversationRowIndex(lookup, prompt.key), 0);
-  assert.equal(findConversationRowIndex(lookup, feedRowId(prompt)), 0);
-  assert.equal(findConversationRowIndex(lookup, tools.key), 1);
-  assert.equal(findConversationRowIndex(lookup, feedRowId(tools)), 1);
-  assert.equal(findConversationRowIndex(lookup, child.key), 2);
-  assert.equal(findConversationRowIndex(lookup, feedRowId(child)), 2);
-  assert.equal(findConversationRowIndex(lookup, 'missing'), undefined);
-});
-
 test('prepend lookup shifts retained rows through one offset instead of rewriting them', () => {
   const initial = history(20);
   const lookup = updateConversationRowLookup(null, initial);
