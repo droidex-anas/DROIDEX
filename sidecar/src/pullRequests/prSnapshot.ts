@@ -464,6 +464,15 @@ export async function attachFailureLogs(
     }
   }
 }
+const MAX_ERROR_CHARS = 2_000;
+
+/** What the program printed as it failed, which says more than its command line. */
+export function whatItSaid(error: unknown): string {
+  const { stderr, stdout, message } = error as { stderr?: string; stdout?: string } & Error;
+  const said = [stderr, stdout, message].map((text) => text?.trim()).find(Boolean) ?? 'It failed.';
+  return said.slice(0, MAX_ERROR_CHARS);
+}
+
 export function pollError(error: unknown): string {
   switch (ghFailure(error)) {
     case 'no-gh':

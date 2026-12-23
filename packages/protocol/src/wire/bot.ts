@@ -144,7 +144,10 @@ export const botReminderSchema = z.object({
   id: wireId,
   /** In the past for one that came due and Bot has not taken up yet. */
   at,
-  repeat: z.enum(BOT_REMINDER_REPEATS).optional(),
+  /** A number is the minutes between two times. */
+  repeat: z.union([z.enum(BOT_REMINDER_REPEATS), z.number().int().positive()]).optional(),
+  /** When a repeating one stops by itself. */
+  until: at.optional(),
   text: z.string(),
   commitmentId: commitmentIdSchema.optional(),
 });

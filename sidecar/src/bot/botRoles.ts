@@ -19,29 +19,30 @@ const GATED_WRITER = 'Its own worktree, every step decided by DROIDEX before it 
 /**
  * What a role can do on each harness (docs/internal/bot-architecture.md 4.3).
  * Every harness runs every kind of child. Codex keeps a writer in a sandbox; the
- * others ask DROIDEX before each step (childAllowList.ts). Bot itself runs only
+ * others ask DROIDEX before each step (childSteps.ts). Bot itself runs only
  * where its scope is named.
  */
 const SCOPES: Readonly<
   Record<ProviderKind, Readonly<Record<ChildRole, string> & { home?: string }>>
 > = {
   claude: {
-    home: 'Read/Glob/Grep, strict MCP (droidex-bot home)',
-    reader: 'Read/Glob/Grep, strict MCP (droidex-bot reader)',
+    home: 'Read/Glob/Grep and web, strict MCP (droidex-bot home)',
+    reader: 'Read/Glob/Grep and web, strict MCP (droidex-bot reader)',
     writer: GATED_WRITER,
   },
   codex: {
-    home: 'Read-only sandbox, approvals never, outside MCP servers off (droidex-bot home)',
-    reader: 'Read-only sandbox, approvals never, outside MCP servers off (droidex-bot reader)',
-    writer: 'Workspace-write sandbox in worktree, no network, on-request approvals',
+    home: 'Read-only sandbox and web search, approvals never, outside MCP servers off (droidex-bot home)',
+    reader:
+      'Read-only sandbox and web search, approvals never, outside MCP servers off (droidex-bot reader)',
+    writer: 'Workspace-write sandbox in worktree, every step out of it decided by DROIDEX',
   },
   droid: {
-    home: 'Read/Grep/Glob/LS, autonomy off, Bot-only Factory home (droidex-bot home)',
-    reader: 'Read/Grep/Glob/LS, autonomy off, Bot-only Factory home (droidex-bot reader)',
+    home: 'Read/Grep/Glob/LS and web, autonomy off, Bot-only Factory home (droidex-bot home)',
+    reader: 'Read/Grep/Glob/LS and web, autonomy off, Bot-only Factory home (droidex-bot reader)',
     writer: GATED_WRITER,
   },
   opencode: {
-    reader: 'Read/glob/grep/list, all else denied (droidex-bot reader)',
+    reader: 'Read/glob/grep/list and web, all else denied (droidex-bot reader)',
     writer: GATED_WRITER,
   },
   devin: {
@@ -57,7 +58,7 @@ export function runsHome(provider: ProviderKind): boolean {
   return SCOPES[provider].home !== undefined;
 }
 
-/** Whether the harness itself keeps a writer inside its worktree and off the network. */
+/** Whether the harness starts a writer's commands in a sandbox, and asks before one leaves it. */
 export function hasSandbox(provider: ProviderKind): boolean {
   return provider === 'codex';
 }

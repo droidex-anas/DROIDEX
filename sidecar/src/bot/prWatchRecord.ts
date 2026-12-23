@@ -49,6 +49,20 @@ export function activePrWatch(
   return watch?.kind === 'pr' && watch.state === 'active' ? watch : undefined;
 }
 
+/** The watch that finding a child's PR again leaves alone: it runs, or Home or its time ended it. */
+export function standingPrWatch(
+  { watches }: Readonly<Pick<BotRecord, 'watches'>>,
+  { chat, pr }: Pick<BotPrWatch, 'chat' | 'pr'>,
+): BotPrWatch | undefined {
+  return watches.find(
+    (item): item is BotPrWatch =>
+      item.kind === 'pr' &&
+      item.chat === chat &&
+      item.pr === pr &&
+      (item.state !== 'ended' || item.endedReason === 'expired'),
+  );
+}
+
 /** The writer whose pull requests this commitment may have watched. */
 export function requireWriter(
   bot: Readonly<BotRecord>,

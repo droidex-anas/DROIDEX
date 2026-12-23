@@ -9,6 +9,7 @@ import { botActivityDetailSchema, botFileRowSchema } from '@droidex/protocol/wir
 import { LibraryService } from '../library/LibraryService.js';
 import { BotRuntime } from './BotRuntime.js';
 import { BotService } from './BotService.js';
+import { BotDecisions, type BotInteractionPort } from './decisions.js';
 import { recordPrReading } from './prWatchRecord.js';
 import { setupWatchHarness, WRITER_CHAT } from './watchesTestSupport.js';
 
@@ -274,4 +275,23 @@ test('a commitment keeps the whole message it answers, after Home has moved on t
   );
   await say('y'.repeat(8_000));
   assert.equal(runtime.commitment('c_2').detail.source.text, text);
+});
+
+test('a step a child went on without waits on the user until its work is done', async (t) => {
+  const { report, service } = await writing(t);
+  const request = {
+    ...{ appSessionId: WRITER_CHAT, requestId: 'r1', kind: 'exec', canAlwaysAllow: false },
+    ...{ title: 'Merge', detail: '', raw: { command: 'gh pr merge 42' } },
+  };
+  const port: Pick<BotInteractionPort, 'pendingApprovals'> = {
+    pendingApprovals: () => [{ request, confirmationType: 'exec' }] as never,
+  };
+  const noMerge = () => Promise.reject(new Error('Nothing here merges.'));
+  const decisions = new BotDecisions(service, port as BotInteractionPort, 1, noMerge);
+  await decisions.approvalRequested(WRITER_CHAT, 'r1');
+  await decisions.requestClosed(WRITER_CHAT, 'r1');
+  await report({ status: 'blocked' });
+  assert.equal(service.snapshot().decisions.length, 1);
+  await report();
+  assert.deepEqual(service.snapshot().decisions, []);
 });

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { git } from '../gitWorktrees.js';
 import type { BotChildLaunch } from './botStore.js';
-import { branchBase, prBase, readChanges } from './childBase.js';
+import { branchBase, continuedBranch, prBase, readChanges } from './childBase.js';
 
 /** The user's checkout, and a colleague's that shares its origin. */
 async function repositories(t: TestContext) {
@@ -77,6 +77,17 @@ test('a reviewer starts from the pull request and reads only what it changed', a
   const author = { workspace: { ...workspace, branch: 'thread/bot-1', baseCommit: first } };
   const written = await branchBase(user, 'thread/bot-1', [author as BotChildLaunch]);
   assert.deepEqual([written.commit, written.since], [head, first]);
+
+  // A writer may add to it while it is open, on a branch of this repository that takes commits.
+  const continued = async (more: object, kind: 'implement' | 'review' = 'implement') => {
+    const found = await prBase(user, async () => ({ ...(await pr(head)()), ...more }));
+    return continuedBranch(user, { kind, from: 'https://github.com/o/r/pull/7' }, found.branch);
+  };
+  assert.equal(await continued({}), 'feature');
+  await assert.rejects(continued({ isCrossRepository: true }), /fork/);
+  await assert.rejects(continued({ state: 'MERGED' }), /closed/);
+  await assert.rejects(continued({ headRefName: 'main' }), /takes no commits/);
+  await assert.rejects(continued({}, 'review'), /Only an implement child/);
 
   // A repository that was not cloned has no record of origin's default branch.
   await git(user, ['remote', 'set-head', 'origin', '--delete']);

@@ -12,7 +12,7 @@ import { FIRST_MEETING } from './botGuidance.js';
 import { botToolSet } from './botMcpServer.js';
 import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
-import { readControlledWorktreeRepo } from './childAllowList.js';
+import { readControlledWorktreeRepo } from './checkoutGit.js';
 
 const execFileAsync = promisify(execFile);
 

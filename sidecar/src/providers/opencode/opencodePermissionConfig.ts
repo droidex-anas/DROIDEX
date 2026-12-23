@@ -34,7 +34,13 @@ const policies = {
   session,
   projectLead: [rule('*', 'deny'), projectTools],
   projectRescue: [rule('*', 'deny'), ...readOnly, projectTools],
-  botReader: [rule('*', 'deny'), ...readOnly, rule(`${BOT_MCP_SERVER_NAME}-*`, 'allow')],
+  botReader: [
+    rule('*', 'deny'),
+    ...readOnly,
+    rule('webfetch', 'allow'),
+    rule('websearch', 'allow'),
+    rule(`${BOT_MCP_SERVER_NAME}-*`, 'allow'),
+  ],
 };
 
 function effect(value: unknown): value is Effect {

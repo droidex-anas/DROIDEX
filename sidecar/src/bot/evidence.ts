@@ -6,7 +6,7 @@ import { isMergeable } from '../pullRequests/prSnapshot.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { BotChildLaunch, BotCommitment, BotRecord } from './botStore.js';
 import { BotMutationError, type BotService } from './BotService.js';
-import { readControlledWorktreeRepo } from './childAllowList.js';
+import { readControlledWorktreeRepo } from './checkoutGit.js';
 import { pushBranch } from './childBase.js';
 import { checkChildWorkspace } from './childLaunch.js';
 import { awaitsUser } from './decisions.js';

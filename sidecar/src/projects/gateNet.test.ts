@@ -58,6 +58,11 @@ test('each command in a chain can stop an otherwise allowed prompt', () => {
     'echo "$(printf "%s" "$(npx vercel)")"',
     'echo `docker push image`',
     '(git status; (firebase deploy))',
+    '> build.log npm publish',
+    "bash <<'EOF'\nnpm publish\nEOF",
+    "cat <<'EOF' | sh\nnpm publish\nEOF",
+    "cat > notes.md <<'EOF' && npm test\nDon't publish yet.\nEOF\nnpm publish",
+    'npm test > build.log 2>&1 && npm publish &> publish.log',
   ]);
   commands('none', [
     `printf '%s' '$(vercel) && gh pr merge; git push origin main'`,

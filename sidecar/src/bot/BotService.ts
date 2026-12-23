@@ -52,13 +52,20 @@ import {
   reactToBot,
   reactToUser,
 } from './homeConversation.js';
-import { activePrWatch, addPrWatch, closePrWatch, tellPrOpened } from './prWatchRecord.js';
+import {
+  activePrWatch,
+  addPrWatch,
+  closePrWatch,
+  standingPrWatch,
+  tellPrOpened,
+} from './prWatchRecord.js';
 import {
   localTime,
-  nextOccurrence,
+  nextTime,
   reminderKey,
   reminderRows,
   removeReminders,
+  rhythmNote,
 } from './reminders.js';
 import {
   childStopped,
@@ -1864,7 +1871,8 @@ export class BotService {
     return value;
   }
 
-  async addTimeWatch(
+  /** Sets a reminder, or gives the one with its id another time, rhythm or reason. */
+  async setTimeWatch(
     watch: Extract<BotWatch, { kind: 'time' }>,
     requireCurrent?: () => void,
   ): Promise<void> {
@@ -1873,9 +1881,8 @@ export class BotService {
       const { commitmentId } = watch;
       if (commitmentId && !isOpenCommitment(findCommitment(draft, commitmentId)))
         throw new BotMutationError('refused', `${commitmentId} is no longer open.`);
-      // The model repeating its call in the same turn sets one watch.
-      if (!draft.watches.some(({ watchId }) => watchId === watch.watchId))
-        draft.watches.push(structuredClone(watch));
+      removeReminders(draft, ({ watchId }) => watchId === watch.watchId);
+      draft.watches.push(structuredClone(watch));
     });
   }
 
@@ -1887,6 +1894,8 @@ export class BotService {
   ): Promise<BotPrWatch> {
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
+      const known = isOpening && standingPrWatch(draft, watch);
+      if (known) return known;
       const saved = addPrWatch(draft, structuredClone(watch));
       if (isOpening) tellPrOpened(draft, saved);
       return saved;
@@ -1964,8 +1973,11 @@ export class BotService {
         }
         if (watch.at > now) continue;
         const { watchId, commitmentId, reason, at, repeat } = watch;
-        if (repeat) watch.at = nextOccurrence(at, repeat, now);
-        else watch.state = 'due';
+        const next = nextTime(watch, now);
+        if (next === undefined) watch.state = 'due';
+        else watch.at = next;
+        const last = repeat ? ' That was its last time.' : '';
+        const after = next === undefined ? last : ` Next ${localTime(next)}.`;
         queueForHome(
           draft,
           {
@@ -1973,7 +1985,7 @@ export class BotService {
             source: 'timer',
             ...(commitmentId && { commitmentId }),
             key: reminderKey(watchId),
-            text: `Your reminder ${watchId} was due ${localTime(at)}: ${reason}`,
+            text: `Your reminder ${watchId} was due ${localTime(at)}${rhythmNote(watch)}: ${reason}${after}`,
             at: now,
           },
           now,

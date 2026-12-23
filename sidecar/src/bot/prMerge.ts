@@ -1,9 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { canonicalPrRepo } from '../pullRequests/prRepo.js';
-import { isMergeable, type GhRunner } from '../pullRequests/prSnapshot.js';
+import { isMergeable, whatItSaid, type GhRunner } from '../pullRequests/prSnapshot.js';
 import type { BotService } from './BotService.js';
 import type { BotDecision } from './botStore.js';
-import { whatItSaid } from './childGit.js';
 import { awaitsUser, decisionIdFor } from './decisions.js';
 import type { BotWatches } from './watches.js';
 

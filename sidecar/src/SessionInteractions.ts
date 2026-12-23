@@ -124,11 +124,8 @@ export class SessionInteractions {
     appSessionId: string,
     approval: ProviderApprovalRequest,
   ) => Promise<boolean> | undefined;
-  /** Section 4.3 writer child allow-list: safe single commands allowed once with no wake. */
-  allowBotStep?: (
-    appSessionId: string,
-    approval: ProviderApprovalRequest,
-  ) => Promise<boolean> | boolean;
+  /** Whether a Bot writer child's step runs without the user, by its autonomy. */
+  allowBotStep?: (appSessionId: string, approval: ProviderApprovalRequest) => boolean;
   /** A Bot child's one-shot grant for this exact step, which the user approved. */
   consumeBotGrant?: (
     appSessionId: string,
@@ -396,8 +393,13 @@ export class SessionInteractions {
       return 'proceed_once';
     }
     if (!isCurrent()) return 'cancel';
-    // Bot Home and its readers have nothing to ask for; only a writer's step can become a decision.
-    if (botRole && botRole !== 'writer') return 'refuse';
+    if (botRole) {
+      if (liveSession.closePromise) return 'cancel';
+      if (botStepRunsUnreviewed(approval.request.kind, approval.request.raw)) return 'proceed_once';
+      // Bot Home and its readers have nothing else to ask for; only a writer's step can become a decision.
+      if (botRole !== 'writer') return 'refuse';
+      if (this.allowBotStep?.(appSessionId, approval)) return 'proceed_once';
+    }
     const scope = this.scope(appSessionId);
     const generation = scope.generation;
     const scopeCurrent = () =>
@@ -405,16 +407,6 @@ export class SessionInteractions {
       !liveSession.closePromise &&
       scope.generation === generation &&
       this.scopes.get(appSessionId) === scope;
-    if (botRole === 'writer' && scopeCurrent() && this.allowBotStep) {
-      let allowed = false;
-      try {
-        allowed = await this.allowBotStep(appSessionId, approval);
-      } catch {
-        allowed = false;
-      }
-      if (!scopeCurrent()) return 'cancel';
-      if (allowed) return 'proceed_once';
-    }
     const grantCurrent = () => scopeCurrent() && isGatedAgent(liveSession.summary);
     if (grantCurrent()) {
       const consume = botRole ? this.consumeBotGrant : this.consumeProjectGrant;

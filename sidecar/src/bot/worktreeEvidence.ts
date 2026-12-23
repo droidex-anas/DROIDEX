@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, open, readdir, readlink, realpath } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
-import { runControlledGit } from './childAllowList.js';
+import { runControlledGit } from './checkoutGit.js';
 
 const GIT_LIST_BUFFER = 32 * 1024 * 1024;
 

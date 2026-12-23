@@ -1,16 +1,43 @@
 import type { BotReminder, BotReminderRepeat } from '@droidex/protocol';
 import type { BotRecord, BotWatch } from './botStore.js';
 
-type Routine = NonNullable<Extract<BotWatch, { kind: 'time' }>['repeat']>;
+type TimeWatch = Extract<BotWatch, { kind: 'time' }>;
+type Routine = NonNullable<TimeWatch['repeat']>;
 
-/** What comes back at the local time of day that `at` has. */
-export function routine(at: number, every: BotReminderRepeat): Routine {
+const MINUTE_MS = 60_000;
+
+/** What comes back every so many minutes, or at the local time of day that `at` has. */
+export function routine(at: number, repeat: BotReminderRepeat): Routine {
+  if (typeof repeat === 'number') return { everyMinutes: repeat };
   const first = new Date(at);
-  return { every, minute: first.getHours() * 60 + first.getMinutes() };
+  return { every: repeat, minute: first.getHours() * 60 + first.getMinutes() };
 }
 
-/** The routine's next time after `now`. */
-export function nextOccurrence(at: number, { every, minute }: Routine, now: number): number {
+function repeatOf(repeat: Routine): BotReminderRepeat {
+  return 'everyMinutes' in repeat ? repeat.everyMinutes : repeat.every;
+}
+
+/** When a reminder is due after `now`, unless this was its last time. */
+export function nextTime({ at, repeat, until }: TimeWatch, now: number): number | undefined {
+  const next = repeat && nextOccurrence(at, repeat, now);
+  return next === undefined || (until !== undefined && next > until) ? undefined : next;
+}
+
+/** How often a reminder comes back and when it stops, in words. */
+export function rhythmNote({ repeat, until }: TimeWatch): string {
+  if (!repeat) return '';
+  const rhythm =
+    'everyMinutes' in repeat ? `every ${String(repeat.everyMinutes)} minutes` : repeat.every;
+  return ` (${rhythm}${until === undefined ? '' : ` until ${localTime(until)}`})`;
+}
+
+/** The routine's next time after `now`. A computer that was off or asleep gets one, not each it missed. */
+export function nextOccurrence(at: number, repeat: Routine, now: number): number {
+  if ('everyMinutes' in repeat) {
+    const step = repeat.everyMinutes * MINUTE_MS;
+    return at + step * (Math.floor((now - at) / step) + 1);
+  }
+  const { every, minute } = repeat;
   const next = new Date(at);
   const step = every === 'weekly' ? 7 : 1;
   const isWeekend = () => next.getDay() === 0 || next.getDay() === 6;
@@ -45,13 +72,14 @@ export function reminderRows({ watches }: Pick<BotRecord, 'watches'>): BotRemind
   return watches
     .flatMap((watch) => {
       if (watch.kind !== 'time') return [];
-      const { watchId: id, at, repeat, reason: text, commitmentId } = watch;
+      const { watchId: id, at, repeat, until, reason: text, commitmentId } = watch;
       return [
         {
           id,
           at,
           text,
-          ...(repeat && { repeat: repeat.every }),
+          ...(repeat && { repeat: repeatOf(repeat) }),
+          ...(until !== undefined && { until }),
           ...(commitmentId && { commitmentId }),
         },
       ];
