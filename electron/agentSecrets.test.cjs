@@ -12,8 +12,6 @@ const CANARY = 'canary-7f3a9c1e-never-leaves-main';
 // run. Everything the renderer receives and every sidecar message is recorded.
 function setup(t, { backend = 'keychain' } = {}) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'droidex-secrets-test-'));
-  // The vault may still be writing. A synchronous removal would block the event
-  // loop that write needs to finish, so every retry would fail the same way.
   t.after(() => fs.promises.rm(userData, { recursive: true, force: true, maxRetries: 5 }));
   const safeStorage = {
     isEncryptionAvailable: () => true,
