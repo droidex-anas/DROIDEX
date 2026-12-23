@@ -641,6 +641,7 @@ export class SessionManager {
     this.accountUsage,
     (provider) => this.providerProbes.status(provider)?.readiness === 'ready',
     () => !!this.runtime.factoryApiKey(),
+    (profile) => this.runtime.readLogin(profile),
   );
   private readonly providerProbes: ProviderProbes;
   private readonly harnessClis = new HarnessCliInstaller(

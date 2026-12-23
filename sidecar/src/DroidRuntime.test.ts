@@ -211,6 +211,10 @@ test('isolates concurrent Alt launches and resumes without charging the Main API
     `#!${process.execPath}\n
 const fs = require('node:fs');
 if (process.argv.includes('--version')) { console.log('1.39.0'); process.exit(0); }
+fs.appendFileSync(process.env.HOME + '/starts', '.');
+// Droid renews its login before it says it is ready.
+const renewal = process.env.HOME + '/renewal';
+if (fs.existsSync(renewal)) fs.cpSync(renewal, process.env.HOME, { recursive: true });
 process.send({ type: 'factory.daemon.ready' });
 process.on('message', (raw) => {
   if (typeof raw !== 'string') return;
@@ -285,8 +289,18 @@ process.on('message', (raw) => {
     sessions.push(await runtime.loadSession(alt.sessionId, { cwd: dir, droidProfile: 'alt' }));
     await assert.rejects(
       runtime.createSession({ cwd: dir, interactionMode: 'auto', droidProfile: 'alt2' }),
-      /login token has expired/,
+      /login has expired/,
     );
+    // Every reader shares one try at a login Droid cannot renew, and none repeats it.
+    const starts = () => readFileSync(join(dir, 'alt2', 'starts'), 'utf8').length;
+    const chatStarts = starts();
+    for (let round = 0; round < 2; round += 1)
+      for (const read of await Promise.allSettled([
+        runtime.readLogin('alt2'),
+        runtime.readLogin('alt2'),
+      ]))
+        assert.equal(read.status, 'rejected');
+    assert.equal(starts() - chatStarts, 1);
     const launches = readFileSync(logPath, 'utf8')
       .trim()
       .split('\n')
@@ -346,11 +360,14 @@ process.on('message', (raw) => {
     writeTestDroidLogin(altHome, 'alt-cli-token', 'another-org');
     const second = await listedBy();
     assert.notEqual(second, first);
+    // A token that ran out is renewed, not refused.
     writeTestDroidLogin(altHome, expiredToken, 'another-org');
-    await assert.rejects(listedBy(), /login token has expired/);
+    writeTestDroidLogin(join(altHome, 'renewal'), 'renewed-token', 'another-org');
+    const third = await listedBy();
+    assert.equal((await runtime.readLogin('alt')).accessToken, 'renewed-token');
     await t.waitFor(
       () => {
-        for (const pid of [first, second]) assert.throws(() => process.kill(pid, 0));
+        for (const pid of [first, second, third]) assert.throws(() => process.kill(pid, 0));
       },
       { timeout: 10_000 },
     );
