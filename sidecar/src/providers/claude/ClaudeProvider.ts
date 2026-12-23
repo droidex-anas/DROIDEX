@@ -114,7 +114,7 @@ export class ClaudeProvider implements Provider {
   readAgentTranscript(
     source: ProviderAgentTranscriptSource,
   ): Promise<TranscriptEvent[] | undefined> {
-    return readClaudeAgentTranscript({ ...source, cwd: sessionCwd(source.cwd) });
+    return readClaudeAgentTranscript(source);
   }
 
   private async open(

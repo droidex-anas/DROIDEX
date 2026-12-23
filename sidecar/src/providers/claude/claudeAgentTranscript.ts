@@ -22,9 +22,12 @@ export async function readClaudeAgentTranscript({
   group,
 }: ProviderAgentTranscriptSource): Promise<TranscriptEvent[] | undefined> {
   if (!group) return undefined;
-  const messages = await getSubagentMessages(parentProviderSessionId, providerSessionId, {
-    dir: cwd,
-  });
+  // Without a folder the SDK finds the conversation by its id, a little slower.
+  const messages = await getSubagentMessages(
+    parentProviderSessionId,
+    providerSessionId,
+    cwd ? { dir: cwd } : {},
+  );
   // The CLI clears old records, and one that is gone has nothing to say.
   if (messages.length === 0) return undefined;
   const mapper = new ClaudeEventMapper(appSessionId);

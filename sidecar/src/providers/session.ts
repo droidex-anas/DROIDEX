@@ -200,7 +200,7 @@ export interface ProviderChildSession {
 /** An agent whose transcript the app asks its harness for. */
 export interface ProviderAgentTranscriptSource {
   appSessionId: string;
-  /** The conversation that started the agent, and the folder it ran in. */
+  /** The conversation that started the agent, and its folder: empty for a chat without one. */
   parentProviderSessionId: string;
   cwd: string;
   /** The agent's own id, as its signals named it, and the workflow it belongs to. */
