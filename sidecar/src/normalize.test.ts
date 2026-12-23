@@ -109,6 +109,7 @@ test('a started Task subagent is announced with its session before it finishes',
       {
         childSession: {
           providerSessionId: 'child-provider-1',
+          status: 'running',
           toolUseId: 'task-call-1',
           label: 'Write a story',
         },
@@ -263,12 +264,18 @@ test('Task progress forwards the subagent id, linking it only from a spawn', () 
   const spawn = stream({
     type: 'tool_progress',
     toolUseId: 'tool-1',
-    update: { subagentSessionId: 'worker-1', parameters: { subagent_type: 'code-reviewer' } },
+    update: {
+      subagentSessionId: 'worker-1',
+      parameters: { subagent_type: 'code-reviewer', description: 'Review the diff' },
+    },
   });
   assert.equal(spawn?.childSession?.providerSessionId, 'worker-1');
   // Its type names every agent of the kind, never this one.
   assert.equal(spawn?.childSession?.label, undefined);
+  // The Task call gave the whole brief, which its short description must not replace.
+  assert.equal(spawn?.childSession?.prompt, undefined);
   assert.equal(spawn?.childSession?.toolUseId, 'tool-1');
+  assert.equal(spawn?.childSession?.status, 'running');
 
   // A TaskOutput poll's progress lacks spawn params: its call id must not
   // become the child's spawn link.
@@ -279,6 +286,7 @@ test('Task progress forwards the subagent id, linking it only from a spawn', () 
   });
   assert.equal(poll?.childSession?.providerSessionId, 'worker-1');
   assert.equal(poll?.childSession?.toolUseId, undefined);
+  assert.equal(poll?.childSession?.status, undefined);
 });
 
 test('registers a background subagent at launch instead of completion', () => {
@@ -304,7 +312,7 @@ test('a TaskOutput poll completes a child only on a terminal status, without ste
   );
   assert.equal(completed?.childSession?.providerSessionId, '7d32cc8f-77d5');
   assert.equal(completed?.childSession?.status, 'completed');
-  assert.equal(running?.childSession?.status, undefined);
+  assert.equal(running?.childSession?.status, 'running');
   const failedPoll = poll(
     'Task ID: 7d32cc8f-77d5\nSubagent Type: Worker\nStatus: error\nDuration: 4.0s',
   );
@@ -320,7 +328,7 @@ test('a TaskOutput poll completes a child only on a terminal status, without ste
   const long = poll(
     `Task ID: 7d32cc8f-77d5\nSubagent Type: Worker\nDescription: ${'survey the sidecar '.repeat(40)}\nStatus: running\nDuration: 12.0s\n\nstill reading`,
   );
-  assert.equal(long?.childSession?.status, undefined);
+  assert.equal(long?.childSession?.status, 'running');
   // Without a status the poll says nothing about completion, so the child keeps
   // running instead of having its clock stopped on a guess.
   assert.equal(

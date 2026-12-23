@@ -1050,16 +1050,19 @@ export class ChildSessions {
     this.noteWaveSettlement(child, previousStatus, activity);
   }
 
-  // Repeated terminal observations must not create another completion wave.
+  // Repeated terminal observations must not create another completion wave. A
+  // stopped agent has no result to add, but it may be the last one that the
+  // others' results were waiting for.
   private noteWaveSettlement(
     child: ChildSessionState,
     previousStatus: ChildStatus,
     activity: ChildActivity | undefined = child.activity,
   ): void {
-    if (previousStatus === child.status || !isSettledChildStatus(child.status)) return;
+    if (previousStatus === child.status || isActiveStatus(child.status)) return;
     const parent = this.parents.get(child.identity.parentAppSessionId);
     if (!parent || !this.isCurrentParent(parent)) return;
-    parent.settledSinceWake.set(child.identity.childSessionId, activity);
+    if (isSettledChildStatus(child.status))
+      parent.settledSinceWake.set(child.identity.childSessionId, activity);
     this.retryAgentWave(parent.parentAppSessionId);
   }
 

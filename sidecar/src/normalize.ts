@@ -194,20 +194,20 @@ function normalizeTokenUsage(raw: Record<string, unknown>): NormalizedEvent | nu
 }
 
 function normalizeToolProgress(metadata: StreamEventMetadata): NormalizedEvent | null {
-  // The session id arrives here; the Task tool_call already named the agent.
+  // The session id arrives here; the Task tool_call already gave the agent its
+  // name and brief.
   const params = streamObject(metadata.update?.parameters) ?? {};
   const agentType = str(params.subagent_type) ?? str(params.subagentType);
-  const prompt = taskPrompt(params);
-  if (!metadata.subagentSessionId && !agentType && !prompt) return null;
   // Poll-style progress (e.g. TaskOutput's "Reading task output") carries the
   // polling call's tool_use id, not the spawn's. Only spawn-style progress
-  // (identified by subagent params) may key the child by that id.
-  const isSpawnProgress = Boolean(agentType ?? prompt);
+  // (identified by subagent params) may key the child by that id, or says that
+  // the agent runs: a stopped one can still be polled.
+  const isSpawnProgress = Boolean(agentType ?? taskPrompt(params));
+  if (!metadata.subagentSessionId && !isSpawnProgress) return null;
   return {
     childSession: {
       providerSessionId: metadata.subagentSessionId,
-      ...(isSpawnProgress && metadata.eventToolUseId ? { toolUseId: metadata.eventToolUseId } : {}),
-      prompt,
+      ...(isSpawnProgress ? { status: 'running', toolUseId: metadata.eventToolUseId } : {}),
     },
   };
 }

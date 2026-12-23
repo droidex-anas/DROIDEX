@@ -262,15 +262,18 @@ function applyObservedStatus(
   observed: ChildSpawnObservation,
   now: number,
 ): void {
-  // An ending settles through complete(), after the metadata is applied. The
-  // child reads as running until then, unless it had already settled: a feed
-  // that repeats an ending must not walk it back and restart its clock.
+  // An ending settles through complete(), after the metadata is applied. Only an
+  // agent that never started passes through running on the way: walking back one
+  // that had stopped would restart its clock.
   if (isObservedSettled(observed)) {
-    if (!isSettledChildStatus(child.status)) setChildStatus(child, 'running', now);
+    if (child.status === 'pending') setChildStatus(child, 'running', now);
     return;
   }
   if (observed.status) setChildStatus(child, observed.status, now);
-  else if (observed.transcriptAvailable !== false) setChildStatus(child, 'running', now);
+  // Hearing of an agent for the first time means it runs. Later on, a report that
+  // names no status says nothing about one that has stopped.
+  else if (child.status === 'pending' && observed.transcriptAvailable !== false)
+    setChildStatus(child, 'running', now);
 }
 
 function applyObservedMetadata(

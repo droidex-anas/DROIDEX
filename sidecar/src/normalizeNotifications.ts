@@ -97,7 +97,7 @@ function childSessionAvailableFrom(raw: unknown): ChildSessionSignal | undefined
   if (!providerSessionId) return undefined;
   const toolUseId = str(notification.toolUseId);
   const label = str(notification.description);
-  const signal: ChildSessionSignal = { providerSessionId };
+  const signal: ChildSessionSignal = { providerSessionId, status: 'running' };
   if (toolUseId) signal.toolUseId = toolUseId;
   if (label) signal.label = label;
   return signal;

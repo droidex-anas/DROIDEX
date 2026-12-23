@@ -109,10 +109,11 @@ function pollActivity(content: string): ChildActivity | undefined {
   return undefined;
 }
 
-// Droid's words for a task that is over, in a poll's Status line and in the
-// first line of its background notice. Stopping is something that was asked for,
+// Droid's words for how a task stands, in a poll's Status line and in the first
+// line of its background notice. Stopping is something that was asked for,
 // so only a real failure reads as one.
-const TASK_ENDING: Readonly<Record<string, ChildStatus>> = {
+const TASK_STATUS: Readonly<Record<string, ChildStatus>> = {
+  running: 'running',
   completed: 'completed',
   error: 'failed',
   failed: 'failed',
@@ -168,10 +169,9 @@ export function taskResultChildUpdate(
   const poll = POLL_ID_RE.exec(firstLine);
   if (!poll) return undefined;
   const reported = POLL_STATUS_RE.exec(header)?.[1]?.toLowerCase();
-  // Only a reported ending settles the child: a poll that names none says
-  // nothing about completion, and assuming it finished would stop the clock on
-  // an agent that is still working.
-  const status = reported === undefined ? undefined : TASK_ENDING[reported];
+  // A poll that names no status says nothing about completion, and assuming the
+  // agent finished would stop the clock on one that is still working.
+  const status = reported === undefined ? undefined : TASK_STATUS[reported];
   const activity = pollActivity(text);
   return {
     providerSessionId: poll[1],
@@ -190,7 +190,7 @@ export function backgroundTaskCompletion(
 ): { providerSessionId: string; status: ChildStatus; activity?: ChildActivity } | undefined {
   const text = content.replace(/\r\n/g, '\n').trimStart();
   const ending = BACKGROUND_TASK_ENDING_RE.exec(text.split('\n', 1)[0].trim())?.[1];
-  const status = ending === undefined ? undefined : TASK_ENDING[ending.toLowerCase()];
+  const status = ending === undefined ? undefined : TASK_STATUS[ending.toLowerCase()];
   const providerSessionId = BACKGROUND_TASK_ID_RE.exec(text)?.[1];
   if (!status || !providerSessionId) return undefined;
   const failure =

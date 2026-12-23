@@ -176,6 +176,11 @@ export class MissionControlPolicy {
       correlation.completed ||= byProvider.completed;
       correlation.failed ??= byProvider.failed;
     }
+    // The progress log repeats every earlier start, and only a new one says that
+    // the worker runs.
+    const hasStarted =
+      correlation.childSessionId !== undefined &&
+      correlation.providerSessionId === providerSessionId;
     correlation.providerSessionId = providerSessionId;
     correlation.spawnId = spawnId;
     parent.byProvider.set(providerSessionId, correlation);
@@ -186,6 +191,7 @@ export class MissionControlPolicy {
       providerSessionId,
       role: 'worker',
       spawnLink: { kind: 'spawn', id: spawnId },
+      ...(hasStarted ? {} : { status: 'running' }),
     });
     if (!identity) return correlation;
     correlation.childSessionId = identity.childSessionId;

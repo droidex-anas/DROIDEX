@@ -868,6 +868,7 @@ test('opening a child the harness is still driving keeps it running', async () =
     role: 'worker',
     spawnLink: record.spawnLink,
     label: 'worker',
+    status: 'running',
   });
   assert.equal(h.owner.list(h.parentId)[0]?.status, 'running');
 
@@ -915,6 +916,7 @@ test('a child restored as running reports idle until work is observed again', as
     providerSessionId: attached.providerSessionId,
     role: 'worker',
     spawnLink: attached.spawnLink,
+    status: 'running',
   });
 
   assert.equal(h.owner.list(h.parentId)[0]?.status, 'running');
@@ -2240,6 +2242,41 @@ test('a pending sibling blocks a completion wave until it settles', () => {
     h.calls.filter((call) => call.method === 'agents.waveSettled').map((call) => call.args),
     [['parent', 'Worker 1:completed,Worker 2:completed']],
   );
+});
+
+test('stopping the last agent delivers the results the others finished with', () => {
+  const h = createHarness([childRecord('child-a', 'agent-a'), childRecord('child-b', 'agent-b')]);
+  const observeAgent = (
+    providerSessionId: string,
+    status: 'running' | 'paused' | 'completed' | undefined,
+  ) => observe(h, { providerSessionId, role: 'worker', status });
+  observeAgent('agent-a', 'running');
+  observeAgent('agent-b', 'running');
+  observeAgent('agent-a', 'completed');
+  observeAgent('agent-b', 'paused');
+  assert.deepEqual(
+    h.calls.filter((call) => call.method === 'agents.waveSettled').map((call) => call.args),
+    [['parent', 'Worker 1:completed']],
+  );
+
+  // A poll of the stopped agent names it without saying how it stands.
+  observeAgent('agent-b', undefined);
+  assert.equal(h.owner.list(h.parentId)[1]?.status, 'paused');
+});
+
+test('an agent that ends after it was stopped keeps the time it worked', () => {
+  const h = createHarness([], { parentProvider: 'claude' });
+  const agent = { providerSessionId: 'agent', role: 'worker' as const, modelId: 'model' };
+  observe(h, { ...agent, status: 'running' });
+  h.advanceClock(5_000);
+  observe(h, { ...agent, status: 'paused' });
+  const stopped = h.owner.list(h.parentId)[0];
+  h.advanceClock(60_000);
+  observe(h, { ...agent, status: 'completed' });
+
+  const ended = h.owner.list(h.parentId)[0];
+  assert.equal(ended?.status, 'completed');
+  assert.deepEqual([ended.startedAt, ended.settledAt], [stopped?.startedAt, stopped?.settledAt]);
 });
 
 test('a terminal observation preserves its result preview across deferred delivery', () => {
