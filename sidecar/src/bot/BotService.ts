@@ -30,6 +30,7 @@ import {
 } from './commitments.js';
 import {
   answerReachesHome,
+  asksKey,
   awaitsUser,
   closeQuestion,
   decisionView,
@@ -43,6 +44,7 @@ import {
   voidApprovals,
   type CallbackOutcome,
 } from './decisions.js';
+import type { AppAnswer } from './appUse.js';
 import { editedMemory, forget, remember } from './botMemory.js';
 import {
   addDivider,
@@ -97,6 +99,7 @@ import {
   type BotRecord,
   type BotTimelineEvent,
   type BotWatch,
+  COALESCE_MS,
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
 import { isLoginEnabled } from './botRoles.js';
@@ -1322,6 +1325,8 @@ export class BotService {
       | 'replaces'
     > & { policyRevision?: number },
     requireCurrent?: () => void,
+    /** What Home hears of it. It goes with the decision, should that end before Home has read this. */
+    notice?: (decision: BotDecision) => string,
   ): Promise<BotDecision> {
     const {
       id,
@@ -1377,6 +1382,17 @@ export class BotService {
         policyRevision: draft.policyRevision,
       };
       draft.decisions.push(decision);
+      if (notice) {
+        const item: BotInboxItem = {
+          id: randomUUID(),
+          at: decision.createdAt,
+          source: 'decision',
+          ...(commitmentId !== undefined && { commitmentId }),
+          key: asksKey(id),
+          text: notice(decision),
+        };
+        queueForHome(draft, item, decision.createdAt + COALESCE_MS);
+      }
       refreshBlockers(draft, decision.createdAt);
       return decision;
     });
@@ -1478,7 +1494,7 @@ export class BotService {
   }
 
   /** A request that ended before the user answered it here, or that they answered in Settings (decisions.ts endRequest). */
-  async requestGone(decisionId: string, inSettings?: boolean): Promise<void> {
+  async requestGone(decisionId: string, inSettings?: AppAnswer): Promise<void> {
     await this.mutate((draft) => {
       const decision = draft.decisions.find(({ id }) => id === decisionId);
       if (!decision) return;

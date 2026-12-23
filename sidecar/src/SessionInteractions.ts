@@ -757,31 +757,20 @@ export class SessionInteractions {
     return { approvals, questions };
   }
 
+  /**
+   * Whether the chat waits on the user. A Bot chat goes on under a question
+   * about an app: they can take hours, and its turn does not wait.
+   */
   hasPending(appSessionId: string): boolean {
     const scope = this.scopes.get(appSessionId);
-    return Boolean(
-      scope &&
-      (scope.pendingPermissions.size > 0 ||
-        scope.pendingQuestions.size > 0 ||
-        scope.pendingSecrets.size > 0),
-    );
-  }
-
-  /**
-   * Whether a request keeps a delivery out of the chat. A Bot chat goes on under
-   * a question about an app: the user can take hours, and its turn does not wait.
-   */
-  holdsUp(appSessionId: string): boolean {
-    const summary = this.dependencies.getLiveSession(appSessionId)?.summary;
-    if (summary?.botTools === undefined) return this.hasPending(appSessionId);
-    const scope = this.scopes.get(appSessionId);
-    return Boolean(
-      scope &&
-      (scope.pendingQuestions.size > 0 ||
-        scope.pendingSecrets.size > 0 ||
-        [...scope.pendingPermissions.values()].some(
-          ({ approval }) => approval.confirmationType !== COMPUTER_USE_CONFIRMATION,
-        )),
+    if (!scope) return false;
+    const isBots = this.dependencies.getLiveSession(appSessionId)?.summary.botTools !== undefined;
+    return (
+      scope.pendingQuestions.size > 0 ||
+      scope.pendingSecrets.size > 0 ||
+      [...scope.pendingPermissions.values()].some(
+        ({ approval }) => !isBots || approval.confirmationType !== COMPUTER_USE_CONFIRMATION,
+      )
     );
   }
 

@@ -19,15 +19,16 @@ const NOTES = { name: 'Notes', bundleId: 'com.apple.Notes' };
 
 // Stands in for agent-desktop. Every read is a new snapshot, whose refs are its own.
 const AGENT_DESKTOP = `#!${process.execPath}
-const [command] = process.argv.slice(2);
+const [command, ...args] = process.argv.slice(2);
 const id = 's' + process.pid;
+const window = args[args.indexOf('--window-id') + 1];
 const answers = {
   'list-apps': { apps: [{ name: 'Notes', pid: 11, bundle_id: 'com.apple.Notes' }] },
   session: { session_id: 'run-1' },
-  'list-windows': [{ id: 'w1' }],
+  'list-windows': [{ id: 'w1' }, { id: 'w2' }],
   snapshot: {
     snapshot_id: id,
-    window: { id: 'w1' },
+    window: { id: window },
     tree: { role: 'window', children: [{ role: 'button', name: 'Save', ref_id: '@' + id + ':e1' }] },
   },
 };
@@ -72,6 +73,7 @@ async function setup(t: TestContext) {
       agentName: () => 'Bot',
       isBotChat: () => true,
       changed: () => undefined,
+      released: () => undefined,
     },
     new AppLevels(join(folder, 'levels.json')),
     join(folder, 'state'),
@@ -127,11 +129,11 @@ test("a child's app card is the user's decision alone, and Always allow sets the
   const { subject } = decision;
   assert.ok(subject.kind === 'app-use');
   assert.deepEqual(
-    [decision.commitmentId, subject.app, subject.level, subject.does, subject.lasting],
-    ['c_ship', NOTES, 'read', 'Read Notes', false],
+    [decision.commitmentId, subject.app, subject.does, subject.access],
+    ['c_ship', { ...NOTES, level: 'read' }, 'Read Notes', undefined],
   );
   const [row] = service.snapshot().activity;
-  assert.equal(row.blocker?.text, 'The agent on Ship the release wants to read Notes');
+  assert.equal(row.blocker?.text, 'A child wants to read Notes');
   assert.match(heardByHome()[0], /Only the user can allow that/);
 
   // Bot can neither answer it nor take it off the user's list, and no rule can approve it.
@@ -167,8 +169,8 @@ test("Home's own app cards are for no commitment, and each answer reaches its wa
   const { subject, commitmentId } = access.decision;
   assert.ok(subject.kind === 'app-use');
   assert.deepEqual(
-    [commitmentId, subject.does, subject.reason, subject.lasting],
-    [undefined, 'Let agents read Notes in every chat', 'To file the list', true],
+    [commitmentId, subject.does, subject.access],
+    [undefined, 'Let agents read Notes in every chat', { reason: 'To file the list' }],
   );
   await access.answer('approve');
   assert.equal(await access.call, 'Notes now allows this, in every chat.');
@@ -194,7 +196,7 @@ test('an answer nobody waits for reaches Home, and the same step then runs once 
   t.mock.timers.tick(45_000);
   assert.match(String(await call), /has not answered yet/);
   // The chat is told other things meanwhile.
-  assert.equal(interactions.holdsUp(chat), false);
+  assert.equal(interactions.hasPending(chat), false);
 
   t.mock.timers.tick(5 * 60 * 60_000);
   assert.equal((await answer('approve')).result, 'callback-settled');
@@ -203,7 +205,12 @@ test('an answer nobody waits for reaches Home, and the same step then runs once 
   assert.deepEqual(more, []);
 
   t.mock.timers.tick(20 * 60_000);
-  await apps.run(chat, { action: 'read', app: 'Notes' });
+  // The yes was for this window's button, not for its namesake in another one.
+  await apps.run(chat, { action: 'read', window: 'w2', app: 'Notes' });
+  const elsewhere = await ask(chat, click);
+  await elsewhere.answer('deny');
+  assert.match(String(await elsewhere.call), /did not allow this/);
+  await apps.run(chat, { action: 'read', window: 'w1', app: 'Notes' });
   assert.match(String(await apps.run(chat, { ...click, app: 'Notes' })), /^Done: Click "Save"/);
   const again = await ask(chat, click);
   assert.notEqual(again.decision.id, decision.id);

@@ -55,7 +55,7 @@ confirms them with the user before the release slice.
 
 | Specification | Beta | Why |
 | --- | --- | --- |
-| Home and children at maximum autonomy | Home and review, investigate and write children change no files and run no commands that do. All of them can use the browser, and apps the user allows. An `implement` child writes code on any harness, at the autonomy Bot picks for it, `medium` when it names none (4.3) | The user sees what a child may do and can hold it lower. Merges, deploys and other gated steps wait for the user at every level. |
+| Home and children at maximum autonomy | Home and review, investigate and write children change no files and run no commands that do. All but Devin's readers can use the browser, and apps the user allows (4.3). An `implement` child writes code on any harness, at the autonomy Bot picks for it, `medium` when it names none (4.3) | The user sees what a child may do and can hold it lower. Merges, deploys and other gated steps wait for the user at every level. |
 | Budget | A quota stop line (4.10); daily spend caps and reservations deferred | A reading is an aggregate per account; no harness reports per-turn cost in advance. |
 | Rename from Home or Customize | Customize only; in Home, Bot points to Customize | Settings change only through authenticated bridge commands (4.4). |
 | Taking over a chat the user started | Deferred; a child starts from its branch or pull request with `from` | A chat's owner decides who may message, stop and answer for it, and that must never change under the user. |
@@ -364,8 +364,8 @@ type DecisionSubject =
   | { kind: 'gate-request'; chat: string; toolCallId: string; action: string; command?: string }
   | { kind: 'merge'; pr: string; number: number; title: string; base: string; head: string }
   | { kind: 'user-choice'; commitmentId: string; question: string; options: string[]; recommendation?: string }
-  | { kind: 'app-use'; chat: string; requestId: string; runtime: number; app: { name: string; bundleId: string };
-      level: ComputerUseLevel; does: string; reason?: string; lasting: boolean };
+  | { kind: 'app-use'; chat: string; requestId: string; runtime: number; app: { name: string; bundleId: string; level: ComputerUseLevel };
+      does: string; access?: { reason: string } };
 
 interface Decision {
   id: string;                 // d_…
@@ -403,7 +403,7 @@ interface Decision {
 - **Using an app** (`app-use`, `appUse.ts`). `ComputerUse` owns what is allowed in
   each app and raises the card (`docs/architecture.md`, Computer use). For a Bot chat
   that card becomes the user's decision: a child's for its commitment, Home's own for
-  none. `approve` allows the step once, or a `lasting` request for good; `always`
+  none. `approve` allows the step once, or a request with `access` for good; `always`
   saves the level for every chat. It is answered in place or not at all, so it never
   becomes a grant. Once nothing can answer it (a pause, a changed delegation, a Stop,
   a closed chat, a restart) it is `expired`, its work goes on, and the agent hears
@@ -759,6 +759,7 @@ sidecar/src/bot/childStatus.ts          what Home reads of its children
 sidecar/src/bot/childSupervision.ts     a child that stopped without a word, a commitment that stands still
 sidecar/src/bot/childSettings.ts        a child's model, effort and autonomy after launch
 sidecar/src/bot/decisions.ts            typed decisions, settlement, grants, question routing
+sidecar/src/bot/appUse.ts               questions about using an app: their words, who asks, late answers
 sidecar/src/bot/homeSwitch.ts           in-place settings and cross-harness replacement
 sidecar/src/bot/botTools.ts             Home tool handlers
 sidecar/src/bot/childTools.ts           child tool handlers

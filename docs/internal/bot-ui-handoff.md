@@ -2,7 +2,7 @@
 
 What a frontend needs to build Bot's screens. The backend is done; no screen, route or hook exists yet. Where this file and the code differ, the code wins. The visual design comes from the owner.
 
-Read first: `packages/protocol/src/bot.ts` and `packages/protocol/src/wire/bot.ts` (the contract), `src/features/bot/client.ts` and `chats.ts` (the only client you use), `docs/design-system/rules.md`, `docs/design-system/engineering.md`.
+Read first: `packages/protocol/src/bot.ts` and `packages/protocol/src/wire/bot.ts` (the contract), `src/features/bot/client.ts` and `chats.ts` (the only client you use, except for its browser page), `docs/design-system/rules.md`, `docs/design-system/engineering.md`.
 
 ## 1. What Bot is
 
@@ -169,6 +169,7 @@ On mount: `refresh()`. Harness sign-in and usage are read with a snapshot; signi
 | Empty, errors | `src/components/ui/EmptyState.tsx`, `toast` in `src/lib/toast.ts` |
 | Messages | `src/components/Markdown.tsx`, `src/components/transcript/UserBubble.tsx`, `TimeDivider.tsx`, `JumpToLatest.tsx`, `src/hooks/useFollowLatest.ts` |
 | Harness names and marks | `logins[].label`, `src/components/ModelIcon.tsx` with `PROVIDER_MARKS[provider]` (`src/features/providers/providerIdentity.ts`) |
+| Bot's browser page | The app's own browser: `state.browsers[chat]` in the store with `src/components/browser/NativeBrowserSurface.tsx`, as `BrowserWorkspace.tsx` does for the open chat. `chat` is `home.activeAppSessionId`, or a child's. `openBrowser`, `reloadBrowser` and `resizeBrowserViewport` in `src/lib/commands.ts` work on it, and the agent's cursor is drawn there already |
 | Long lists | `useVirtualizer`, as in `src/features/library/ArtifactsSection.tsx` |
 
 Virtualize Home (up to 1,000 messages), child transcripts, Activity and Files.
@@ -218,7 +219,7 @@ It answers `stale` with `current { revision, generation }` when Home changed fir
 | `gate-request` | `action`, `command?`, `reason`, the child | `approve`, `deny`, `later` |
 | `merge` | `title`, `#number`, `base`, `head` (short), a link to `pr` | `approve`, `deny`, `later` |
 | `user-choice` | `question`, `options[]`, `recommendation?` | `{ kind: 'option', option }`, `{ kind: 'answer', text }`, `later` |
-| `app-use` | `app.name`, `does`, `reason?`, who asks (the child from `chat`, or Bot itself) | `approve`, `always`, `deny`, `later` |
+| `app-use` | `app.name`, `does`, `access.reason`, who asks (the child from `chat`, or Bot itself) | `approve`, `always`, `deny`, `later` |
 
 `gate` is `merge-to-main`, `deploy`, `delete`, `spend`, `send-outside` or `change-goal`. A `native-permission` without a gate is a command DROIDEX could not sort, so show it in full.
 
@@ -230,9 +231,9 @@ It answers `stale` with `current { revision, generation }` when Home changed fir
 
 **The app card** (`app-use`). A child, or Bot itself, wants to do something in an app on this Mac that the user does not allow there yet. Only the user can answer it. Bot never can, so offer nothing like "let Bot decide".
 
-- Show who asks, the app and the step. `does` is the step in plain words (`Click "Save" in TextEdit`). When the step types something, the text follows on the lines below it: show all of it, since that is what the user allows. `reason` is the agent's own word, so mark it as such.
-- Its three answers are **Allow once** (`approve`), **Always allow** (`always`) and **Don't allow** (`deny`). Always allow gives the app `level` (`read`, `click` or `full`) from now on, for every chat and not only Bot's, so say what that covers. It shows in Settings > Computer use, where the user can take it back.
-- With `lasting: true` the agent asks for the level itself, not for one step (`Let agents read Notes in every chat`). `approve` is then that lasting yes, so show only Allow and Don't allow.
+- Show who asks, the app and the step. `does` is the step in plain words (`Click "Save" in TextEdit`). When the step types something, the text follows on the lines below it: show all of it, since that is what the user allows. `access.reason`, when it is not empty, is the agent's own word, so mark it as such.
+- Its three answers are **Allow once** (`approve`), **Always allow** (`always`) and **Don't allow** (`deny`). Always allow gives the app `app.level` (`read`, `click` or `full`) from now on, for every chat and not only Bot's, so say what that covers. It shows in Settings > Computer use, where the user can take it back.
+- With `access` the agent asks for the level itself, not for one step (`Let agents read Notes in every chat`). `approve` is then that lasting yes, so show only Allow and Don't allow.
 - Bot's own has no `commitmentId`, so it is in `snapshot.decisions` alone and in no commitment's detail. Its `chat` is `home.activeAppSessionId`.
 - The user can take hours. The agent goes on meanwhile, and hears the answer when it comes. A yes for one step holds for 30 minutes.
 - It leaves the list as `expired` once nothing can answer it: Bot or the work was paused, the chat was stopped or closed, DROIDEX restarted, or the user answered in Settings. An answer that comes just too late is `refused`: nothing was allowed, and the agent asks again if it still needs to.

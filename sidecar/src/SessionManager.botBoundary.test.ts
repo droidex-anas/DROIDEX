@@ -239,6 +239,22 @@ test('a window sees a Bot chat only through the events of Bot, and lists without
   const ordinary: ServerEvent = { type: 'session.updated', session: summary('chat') };
   assert.equal(shown(ordinary), ordinary);
 
+  // The app's one browser shows a Bot chat's page, marked as no list names its chat.
+  const page = (appSessionId: string) => ({
+    ...{ browserSessionId: 'browser-1', appSessionId, url: 'https://example.test/' },
+    ...{
+      viewport: { width: 800, height: 600, deviceScaleFactor: 1 },
+      viewportMode: 'fit' as const,
+    },
+    scroll: { x: 0, y: 0 },
+  });
+  assert.deepEqual(shown({ type: 'browser.updated', state: page('bot') }), {
+    type: 'browser.updated',
+    state: { ...page('bot'), bot: true },
+  });
+  const closed: ServerEvent = { type: 'browser.closed', appSessionId: 'bot' };
+  assert.equal(shown(closed), closed);
+
   const processes = shown({ type: 'sessions.processes', processes: { bot: [], chat: [] } });
   assert.deepEqual(processes, { type: 'sessions.processes', processes: { chat: [] } });
   const organization = shown({

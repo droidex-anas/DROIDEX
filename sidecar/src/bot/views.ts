@@ -180,7 +180,7 @@ function timeline(bot: Bot, { commitmentId, criteria }: BotCommitment): Timeline
     if (decision.commitmentId !== commitmentId) return [];
     const { subject, settlement } = decision;
     const chat = 'chat' in subject ? { chat: subject.chat } : {};
-    const question = asked(bot, decision);
+    const question = asked(decision);
     return [
       { at: decision.createdAt, kind: 'decision', text: question, ...chat },
       ...(settlement

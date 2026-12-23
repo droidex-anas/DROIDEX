@@ -60,6 +60,7 @@ console.log(JSON.stringify({ ok: true, data: answers[args[0]] ?? {} }));
       interactionsFor: () => interactions as ProviderInteractions,
       agentName: () => 'Claude Code',
       isBotChat: () => false,
+      released: () => undefined,
       changed: () => undefined,
     },
     new AppLevels(join(folder, 'levels.json')),

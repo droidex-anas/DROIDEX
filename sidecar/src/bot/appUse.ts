@@ -12,24 +12,20 @@ function stepOf({ does }: AppUse): string {
 }
 
 /** Who wants what, for the user and for Home. */
-export function appUseAsked(
-  { commitments }: Pick<BotRecord, 'commitments'>,
-  { commitmentId }: BotDecision,
-  subject: AppUse,
-): string {
-  const item = commitments.find((commitment) => commitment.commitmentId === commitmentId);
-  const who = item ? `The agent on ${item.title}` : 'Bot';
+export function appUseAsked(commitmentId: string | undefined, subject: AppUse): string {
+  const who = commitmentId === undefined ? 'Bot' : 'A child';
   const step = stepOf(subject);
-  return `${who} ${subject.lasting ? 'asks to' : 'wants to'} ${step.charAt(0).toLowerCase()}${step.slice(1)}`;
+  return `${who} ${subject.access ? 'asks to' : 'wants to'} ${step.charAt(0).toLowerCase()}${step.slice(1)}`;
 }
 
-type Outcome = 'proceed_once' | 'proceed_always' | 'refuse';
+export type AppAnswer = 'proceed_once' | 'proceed_always' | 'refuse';
 
 /** The user's choice, as the chat that asked takes it. */
-export function outcomeOf({ subject, settlement }: BotDecision): Outcome {
+export function outcomeOf({ subject, settlement }: BotDecision): AppAnswer {
   const choice = settlement?.choice.kind;
   if (choice === 'deny') return 'refuse';
-  const isLasting = choice === 'always' || (subject.kind === 'app-use' && subject.lasting);
+  const isLasting =
+    choice === 'always' || (subject.kind === 'app-use' && subject.access !== undefined);
   return isLasting ? 'proceed_always' : 'proceed_once';
 }
 
@@ -37,7 +33,7 @@ export function outcomeOf({ subject, settlement }: BotDecision): Outcome {
 export function lateAnswer(
   { commitmentId }: BotDecision,
   subject: AppUse,
-  outcome: Outcome,
+  outcome: AppAnswer,
 ): string {
   const isOwn = commitmentId === undefined;
   const asker = isOwn ? 'you' : `chat ${subject.chat}`;

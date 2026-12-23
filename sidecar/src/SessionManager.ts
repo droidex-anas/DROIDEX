@@ -1,5 +1,5 @@
 import { BotChats } from './BotChats.js';
-import { botRefusal, commandTarget, MANAGED_BY_BOT } from './ownedSession.js';
+import { botRefusal, commandTarget, isPageControl, MANAGED_BY_BOT } from './ownedSession.js';
 import type { ServeBotSession } from './bot/botMcpServer.js';
 import type { PrWatchService } from './pullRequests/PrWatchService.js';
 import { TemporaryWorktreeCleanup } from './TemporaryWorktreeCleanup.js';
@@ -1156,7 +1156,7 @@ export class SessionManager {
         this.timeline.settleStreaming(appSessionId, sourceSessionId),
       releaseRuntimeForCapacity: (excludedAppSessionId) =>
         this.runtimeRetirement.releaseOldestForCapacity(excludedAppSessionId),
-      hasPendingInteractions: (appSessionId) => this.interactions.holdsUp(appSessionId),
+      hasPendingInteractions: (appSessionId) => this.interactions.hasPending(appSessionId),
       hasActiveSettingsChanges: (appSessionId) =>
         this.modelSettings.hasActiveMutations(appSessionId) ||
         this.autonomyMutationTails.has(appSessionId),
@@ -1228,7 +1228,9 @@ export class SessionManager {
       onScreenAppSessionIds: () => this.context.onScreenSessions(),
       isWindowHidden: () => this.context.backgroundTier() !== 'interactive',
       hasUnsettledChildren: (id) => this.childSessions.hasUnsettledChildren(id),
-      hasOpenBrowser: (id) => this.browsers.hasSession(id),
+      // Nobody closes the page of an agent Bot started, so it goes with an idle one.
+      hasOpenBrowser: (id) =>
+        this.browsers.hasSession(id) && this.sessionSummary(id)?.startedBy?.by !== 'bot',
       hasPendingSettings: (id) =>
         this.modelSettings.hasPending(id) || this.autonomyMutationTails.has(id),
       hasAgentProcesses: (id) => this.agentProcesses.hasProcesses(id),
@@ -1353,6 +1355,9 @@ export class SessionManager {
       interactionsFor: (id) => this.interactions.interactionsFor({ id }),
       summary: (id) => this.sessionSummary(id),
       liveSummaries: () => this.registry.liveSessionsSnapshot().map(({ summary }) => summary),
+      released: () => {
+        this.runtimeRetirement.arm();
+      },
       showSetting: (id, text) => this.appendStoredStatus(id, text, { newSetting: true }),
     });
     this.toolServers = new SessionToolServers({
@@ -1641,12 +1646,12 @@ export class SessionManager {
 
   /**
    * Throws when a command from a window or ordinary tool names a Bot chat: the
-   * Bot reaches its chats itself. Synchronous for a known chat, so the
-   * command's own effect starts in the same tick.
+   * Bot reaches its chats itself, and the user only their pages. Synchronous
+   * for a known chat, so the command's own effect starts in the same tick.
    */
   refuseBotTarget(cmd: ClientCommand): Promise<void> | undefined {
     const target = commandTarget(cmd);
-    if (target === undefined) return;
+    if (target === undefined || isPageControl(cmd)) return;
     const refuse = () => {
       if (this.isBotSession(target)) throw new Error(botRefusal(cmd));
     };

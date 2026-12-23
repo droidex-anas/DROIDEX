@@ -13,7 +13,7 @@ import {
   type BotPrWatch,
   type BotRecord,
 } from './botStore.js';
-import { expireGrants, refreshBlockers, voidApprovals } from './decisions.js';
+import { expireDecision, expireGrants, refreshBlockers, voidApprovals } from './decisions.js';
 import { holdHome } from './homeHolds.js';
 import { removeReminders } from './reminders.js';
 import { showEvent } from './timeline.js';
@@ -122,9 +122,8 @@ export function endCommitmentWatches(draft: BotRecord, commitmentId: string): vo
 /** Withdraws what still waits on the user, once nothing can act on the answer. */
 function expireDecisions(draft: BotRecord, matches: (decision: BotDecision) => boolean): void {
   for (const decision of draft.decisions) {
-    if (!['open', 'deferred', 'stale'].includes(decision.state) || !matches(decision)) continue;
-    decision.state = 'expired';
-    decision.revision += 1;
+    if (['open', 'deferred', 'stale'].includes(decision.state) && matches(decision))
+      expireDecision(draft, decision);
   }
 }
 

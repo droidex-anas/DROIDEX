@@ -379,6 +379,10 @@ export function pruneRemovedSessionState(
   const inactiveTranscriptOrder = state.inactiveTranscriptOrder.filter((appSessionId) =>
     retainedSessionIds.has(appSessionId),
   );
+  // No list names a chat of Bot, so its page goes only when the sidecar closes it.
+  const withBotPages = new Set(retainedSessionIds);
+  for (const [appSessionId, { bot }] of Object.entries(state.browsers))
+    if (bot) withBotPages.add(appSessionId);
   return {
     ...state,
     sessionLastSeen: pruneSessionRecord(state.sessionLastSeen, retainedSessionIds),
@@ -420,8 +424,8 @@ export function pruneRemovedSessionState(
     reviewOpenAppSessionId,
     pendingAutonomy: pruneSessionRecord(state.pendingAutonomy, retainedSessionIds),
     pendingModelUpdates: pruneSessionRecord(state.pendingModelUpdates, retainedSessionIds),
-    browsers: pruneSessionRecord(state.browsers, retainedSessionIds),
-    browserErrors: pruneSessionRecord(state.browserErrors, retainedSessionIds),
+    browsers: pruneSessionRecord(state.browsers, withBotPages),
+    browserErrors: pruneSessionRecord(state.browserErrors, withBotPages),
     designModes: pruneSessionRecord(state.designModes, retainedSessionIds),
     pendingPermissions: pruneSessionRecord(state.pendingPermissions, retainedSessionIds),
     pendingQuestions: pruneSessionRecord(state.pendingQuestions, retainedSessionIds),

@@ -142,6 +142,8 @@ export interface ComputerUseHost {
   isBotChat: (chat: string) => boolean;
   /** A level or a proposal changed, so Settings is out of date. */
   changed: () => void;
+  /** A question, or the answer kept for it, no longer holds its chat's runtime. */
+  released: () => void;
 }
 
 /**
@@ -222,6 +224,7 @@ export class ComputerUse {
       this.cards.delete(key);
     }
     this.host.changed();
+    this.host.released();
   }
 
   /** Takes a question out of Settings, and closes its card in the chat. */
@@ -356,13 +359,15 @@ export class ComputerUse {
   }
 
   /** How a question stands: whether a call waits for its answer now, and whether Settings has allowed or refused it. */
-  question(requestId: string): { isAwaited: boolean; inSettings?: boolean } | undefined {
+  question(
+    requestId: string,
+  ): { isAwaited: boolean; inSettings?: 'proceed_always' | 'refuse' } | undefined {
     const card = [...this.cards.values()].find((it) => it.requestId === requestId);
     if (!card) return undefined;
     const isAwaited = card.waiting > 0;
-    return card.closed.signal.aborted
-      ? { isAwaited, inSettings: this.allows(card.bundleId, card.level) }
-      : { isAwaited };
+    if (!card.closed.signal.aborted) return { isAwaited };
+    const isAllowed = this.allows(card.bundleId, card.level);
+    return { isAwaited, inSettings: isAllowed ? 'proceed_always' : 'refuse' };
   }
 
   /** Whether a Bot chat has an open question or an answer still to use, which would end with its runtime. */
@@ -445,15 +450,20 @@ export class ComputerUse {
 
   /**
    * What makes a later call the same question. A Bot chat can come back to one
-   * after a new read, which gives every element another ref, so an element with
-   * a name goes by that there, as on the card.
+   * after a new read, which gives every element another ref, so an element goes
+   * by its name there, as on the card, where its window has only one of that name.
    */
   private questionKey(chat: string, step: Step): string {
-    const goesByName = step.label?.startsWith('"') === true && this.host.isBotChat(chat);
     const { ref, request, ...rest } = step;
+    const read = this.snapshots.get(chat)?.get(step.app.bundleId);
+    const namesakes = [...(read?.labels.values() ?? [])].filter((label) => label === step.label);
+    const goesByName =
+      this.host.isBotChat(chat) && step.label?.startsWith('"') === true && namesakes.length === 1;
     return JSON.stringify([
       chat,
-      goesByName ? { ...rest, request: { ...request, ref: undefined } } : { ref, request, ...rest },
+      goesByName
+        ? { ...rest, request: { ...request, ref: undefined }, window: read?.windowId }
+        : { ref, request, ...rest },
     ]);
   }
 
@@ -500,6 +510,7 @@ export class ComputerUse {
     this.cards.set(key, card);
     const forget = () => {
       if (this.cards.get(key) === card) this.cards.delete(key);
+      this.host.released();
     };
     card.answer.then((outcome) => {
       // A stopped turn cancels its card, which says nothing about the next turn.

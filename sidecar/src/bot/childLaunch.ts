@@ -351,7 +351,7 @@ export class BotChildLauncher {
         throw new Error('Start a child from a ready or running commitment.');
       if (!isAbsolute(input.workspace) || !bot.delegation.workspaces.includes(input.workspace))
         throw new Error(
-          'Grant this repository in Bot delegation settings before starting a child.',
+          'The user has not let you work in this folder. Only they can, in Customize under Delegation, so ask them to add it there.',
         );
 
       const requireAssignment = () => {

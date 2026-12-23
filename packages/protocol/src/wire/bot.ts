@@ -27,13 +27,14 @@ import {
   BOT_TOOL_ROLES,
   isBotReaction,
 } from '../bot.js';
-import { COMPUTER_USE_LEVELS } from '../computerUse.js';
 import { GATE_KINDS } from '../projects.js';
 import { githubPrUrl } from '../pullRequests.js';
 import {
   appSessionIdSchema,
   autonomySchema,
   boundedInt,
+  computerAccessSchema,
+  computerUseAppSchema,
   finiteNum,
   nonEmptyStr,
   nonNegInt,
@@ -279,15 +280,12 @@ const decisionSubjectSchema = z.discriminatedUnion('kind', [
     chat,
     requestId: wireId,
     runtime: nonNegInt,
-    app: z.object({ name: z.string(), bundleId: z.string() }),
-    /** What the app would have to allow for this. */
-    level: z.enum(COMPUTER_USE_LEVELS),
-    /** The step, and below it in full whatever it types. For a lasting one, what agents could do from now on. */
+    /** The app, and the level it would have to allow for this. */
+    app: computerUseAppSchema,
+    /** The step, and below it in full whatever it types. With `access`, what agents could do from now on. */
     does: z.string(),
-    /** Why, in the agent's words. */
-    reason: z.string().optional(),
-    /** It asks for the level itself, which a yes gives in every chat, not for one step. */
-    lasting: z.boolean(),
+    /** Set when it asks for the level itself, which a yes gives in every chat, and not for one step. */
+    access: computerAccessSchema.optional(),
   }),
 ]);
 

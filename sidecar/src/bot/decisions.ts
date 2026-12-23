@@ -10,10 +10,18 @@ import type { ComputerUse } from '../computerUse/ComputerUse.js';
 import { singleShellCommand, watchesCi } from '../projects/gateApproval.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { errMsg } from '../errors.js';
-import { appUseAsked, askerIn, lateAnswer, outcomeOf, type AppUse } from './appUse.js';
+import {
+  appUseAsked,
+  askerIn,
+  lateAnswer,
+  outcomeOf,
+  type AppAnswer,
+  type AppUse,
+} from './appUse.js';
 import type { BotService } from './BotService.js';
 import {
   activeChild,
+  chatProvider,
   COALESCE_MS,
   isOpenCommitment,
   watchedPr,
@@ -88,16 +96,8 @@ function isBotChild(bot: Readonly<BotRecord>, chat: string): boolean {
   return bot.intents.some(({ child }) => child?.appSessionId === chat);
 }
 
-/** Whether `chat` is or was Bot's, a child or Home itself. */
-function isBotChat(bot: Readonly<BotRecord>, chat: string): boolean {
-  return isBotChild(bot, chat) || bot.segments.some(({ appSessionId }) => appSessionId === chat);
-}
-
-type AskedIn = Pick<BotRecord, 'commitments'>;
-
 /** What waits for the user, in words they can read. */
-export function asked(bot: AskedIn, decision: BotDecision): string {
-  const { subject } = decision;
+export function asked({ subject, commitmentId }: BotDecision): string {
   switch (subject.kind) {
     case 'native-permission':
       return `A child asks to run ${subject.target}`;
@@ -108,15 +108,15 @@ export function asked(bot: AskedIn, decision: BotDecision): string {
     case 'user-choice':
       return subject.question;
     case 'app-use':
-      return appUseAsked(bot, decision, subject);
+      return appUseAsked(commitmentId, subject);
   }
 }
 
 /** The same for Home, which has to know whose request it is. */
-export function askedBy(bot: AskedIn, decision: BotDecision): string {
+export function askedBy(decision: BotDecision): string {
   const { subject, bindingEpoch } = decision;
   const isChilds = 'chat' in subject && bindingEpoch !== undefined;
-  return isChilds ? `${asked(bot, decision)}, chat ${subject.chat}` : asked(bot, decision);
+  return isChilds ? `${asked(decision)}, chat ${subject.chat}` : asked(decision);
 }
 
 /** Points each open commitment at the first decision it waits on, or releases it once none is left. */
@@ -132,7 +132,7 @@ export function refreshBlockers(draft: BotRecord, now: number): void {
     if (waiting) {
       const { subject } = waiting;
       commitment.blocker = {
-        text: asked(draft, waiting),
+        text: asked(waiting),
         decisionId: waiting.id,
         ...('chat' in subject && { chat: subject.chat }),
       };
@@ -286,7 +286,6 @@ function finishAppUse(
   decision.result = 'callback-settled';
   decision.state = outcome === 'refuse' ? 'denied' : 'approved';
   decision.revision += 1;
-  dropAsksNotice(draft, decision);
   if (callback === 'unheard')
     notifyHome(draft, decision, lateAnswer(decision, subject, outcome), now);
 }
@@ -309,7 +308,7 @@ function finishMerge(
   const { commitmentId } = decision;
   decision.result = outcome.result;
   if (commitmentId) showEvent(draft, { commitmentId, at, kind: 'pr', text }, shown);
-  const question = asked(draft, decision);
+  const question = asked(decision);
   notifyHome(draft, decision, `The user approved ${decision.id}: ${question}. ${text}`, at);
 }
 
@@ -327,6 +326,7 @@ export function finishSettlement(
   callback: CallbackOutcome | MergeOutcome,
   now: number,
 ): void {
+  dropAsksNotice(draft, decision);
   if (decision.subject.kind === 'app-use' && typeof callback === 'string') {
     finishAppUse(draft, decision, decision.subject, callback, now);
     return;
@@ -346,12 +346,7 @@ export function finishSettlement(
   }
   if (!approved) {
     decision.result = native ? 'callback-gone' : 'callback-settled';
-    notifyHome(
-      draft,
-      decision,
-      `The user denied ${decision.id}: ${askedBy(draft, decision)}.`,
-      now,
-    );
+    notifyHome(draft, decision, `The user denied ${decision.id}: ${askedBy(decision)}.`, now);
     return;
   }
   if (callback === 'uncertain') {
@@ -359,7 +354,7 @@ export function finishSettlement(
     notifyHome(
       draft,
       decision,
-      `The user approved ${decision.id}: ${askedBy(draft, decision)}, but handing the approval over was interrupted, so it may or may not have run. Check with chat_read; if it did not run and the work still needs it, have the child ask again.`,
+      `The user approved ${decision.id}: ${askedBy(decision)}, but handing the approval over was interrupted, so it may or may not have run. Check with chat_read; if it did not run and the work still needs it, have the child ask again.`,
       now,
     );
     return;
@@ -369,7 +364,7 @@ export function finishSettlement(
     notifyHome(
       draft,
       decision,
-      `The user paused the work while their approval of ${decision.id} (${askedBy(draft, decision)}) was being applied, so it allows nothing. If the work still needs it once they resume, it has to be asked again.`,
+      `The user paused the work while their approval of ${decision.id} (${askedBy(decision)}) was being applied, so it allows nothing. If the work still needs it once they resume, it has to be asked again.`,
       now,
     );
     return;
@@ -380,7 +375,7 @@ export function finishSettlement(
     notifyHome(
       draft,
       decision,
-      `The user approved ${decision.id}: ${askedBy(draft, decision)}. ${grant.chat} may run \`${grant.command}\` once in its worktree until ${new Date(grant.expiresAt).toISOString()}. Tell it to run it now with chat_message.`,
+      `The user approved ${decision.id}: ${askedBy(decision)}. ${grant.chat} may run \`${grant.command}\` once in its worktree until ${new Date(grant.expiresAt).toISOString()}. Tell it to run it now with chat_message.`,
       now,
     );
     return;
@@ -390,7 +385,7 @@ export function finishSettlement(
     notifyHome(
       draft,
       decision,
-      `The user approved ${decision.id}: ${askedBy(draft, decision)}. Tell the child to go ahead with chat_message; each step that leaves its worktree still asks.`,
+      `The user approved ${decision.id}: ${askedBy(decision)}. Tell the child to go ahead with chat_message; each step that leaves its worktree still asks.`,
       now,
     );
     return;
@@ -482,7 +477,7 @@ export function stalePolicyDecisions(draft: BotRecord, now: number): void {
     notifyHome(
       draft,
       decision,
-      `Bot's policy changed, so ${decision.id} (${askedBy(draft, decision)}) was withdrawn from the user. If the work still needs it, it has to be asked again.`,
+      `Bot's policy changed, so ${decision.id} (${askedBy(decision)}) was withdrawn from the user. If the work still needs it, it has to be asked again.`,
       now,
     );
   }
@@ -498,19 +493,13 @@ export function endRequest(
   draft: BotRecord,
   decision: BotDecision,
   now: number,
-  inSettings?: boolean,
+  inSettings?: AppAnswer,
 ): void {
   const { subject } = decision;
   if (!['open', 'deferred', 'stale'].includes(decision.state)) return;
   if (subject.kind === 'app-use') {
     expireDecision(draft, decision);
-    if (inSettings !== undefined)
-      notifyHome(
-        draft,
-        decision,
-        lateAnswer(decision, subject, inSettings ? 'proceed_always' : 'refuse'),
-        now,
-      );
+    if (inSettings) notifyHome(draft, decision, lateAnswer(decision, subject, inSettings), now);
     return;
   }
   if (subject.kind !== 'native-permission' || decision.callbackGone) return;
@@ -575,7 +564,7 @@ function nativeQuestionKey(chat: string, requestId: string) {
 }
 
 /** Home's notice that a child waits on the user for this decision. */
-function asksKey(decisionId: string): string {
+export function asksKey(decisionId: string): string {
   return `asks:${decisionId}`;
 }
 
@@ -601,6 +590,11 @@ export class BotDecisions {
     private readonly runId: number,
     private readonly mergePr: BotWatches['mergePr'],
   ) {}
+
+  /** Whether `chat` is or was Bot's, a child or Home itself. */
+  private isBots(chat: string): boolean {
+    return this.service.peek((bot) => chatProvider(bot, chat) !== undefined);
+  }
 
   /** A child's native permission request that no rule or grant let through. */
   async approvalRequested(chat: string, requestId: string): Promise<void> {
@@ -630,7 +624,7 @@ export class BotDecisions {
     const { title, detail } = approval.request;
     const target = command ?? (detail.trim() || title);
     const reason = title.trim() && title !== target ? title.trim() : undefined;
-    const { id } = await this.service.openDecision(
+    await this.service.openDecision(
       {
         id: decisionIdFor(chat, this.runId, requestId),
         commitmentId: child.commitmentId,
@@ -652,15 +646,8 @@ export class BotDecisions {
             'This Bot child was stopped or lost its delegation before its request was recorded.',
           );
       },
-    );
-    await this.service.queueInboxItem(
-      {
-        source: 'decision',
-        commitmentId: child.commitmentId,
-        key: asksKey(id),
-        text: `Child ${chat} waits for the user to decide (${id}) whether it may run ${target}${reason ? `, because: ${reason}` : ''}. They see the request. Say what it does and what you would do, or have the child take another way.`,
-      },
-      Date.now() + COALESCE_MS,
+      ({ id }) =>
+        `Child ${chat} waits for the user to decide (${id}) whether it may run ${target}${reason ? `, because: ${reason}` : ''}. They see the request. Say what it does and what you would do, or have the child take another way.`,
     );
   }
 
@@ -668,50 +655,42 @@ export class BotDecisions {
   private async appUseRequested(
     chat: string,
     { requestId, detail, access }: PermissionRequest,
-    { name, bundleId, level }: NonNullable<PermissionRequest['app']>,
+    app: NonNullable<PermissionRequest['app']>,
   ): Promise<void> {
-    if (!this.service.peek((bot) => isBotChat(bot, chat))) return;
+    if (!this.isBots(chat)) return;
     const asker = this.service.peek((bot) => askerIn(bot, chat));
     if (!asker) {
       await this.interactions.respondToApproval(chat, requestId, 'cancel');
       return;
     }
-    const id = decisionIdFor(chat, this.runId, requestId);
     const subject = {
       kind: 'app-use' as const,
       chat,
       requestId,
       runtime: this.runId,
-      app: { name, bundleId },
-      level,
+      app,
       // The reason has a field of its own.
       does: access ? detail.split('\n')[0] : detail,
-      ...(access?.reason && { reason: access.reason }),
-      lasting: access !== undefined,
+      ...(access && { access }),
     };
-    let decision: BotDecision;
+    const why = access?.reason ? `, because: ${access.reason}` : '';
+    const notice = (decision: BotDecision) =>
+      `${askedBy(decision)} (${decision.id})${why}. Only the user can allow that, and they see the request. Wait for their answer, or have the child take another way.`;
     try {
-      decision = await this.service.openDecision({ id, ...asker, subject }, () => {
-        if (!this.service.peek((bot) => isDeepStrictEqual(askerIn(bot, chat), asker)))
-          throw new Error('This Bot chat was stopped or held before its question was recorded.');
-      });
+      await this.service.openDecision(
+        { id: decisionIdFor(chat, this.runId, requestId), ...asker, subject },
+        () => {
+          if (!this.service.peek((bot) => isDeepStrictEqual(askerIn(bot, chat), asker)))
+            throw new Error('This Bot chat was stopped or held before its question was recorded.');
+        },
+        // Home knows what it asked for itself.
+        asker.commitmentId === undefined ? undefined : notice,
+      );
     } catch (error) {
       // The user would never see it, and the agent would wait for them.
       await this.interactions.respondToApproval(chat, requestId, 'cancel');
       throw error;
     }
-    if (decision.commitmentId === undefined) return;
-    const question = this.service.peek((bot) => askedBy(bot, decision));
-    const why = access?.reason ? `, because: ${access.reason}` : '';
-    await this.service.queueInboxItem(
-      {
-        source: 'decision',
-        commitmentId: decision.commitmentId,
-        key: asksKey(id),
-        text: `${question} (${id})${why}. Only the user can allow that, and they see the request. Wait for their answer, or have the child take another way.`,
-      },
-      Date.now() + COALESCE_MS,
-    );
   }
 
   /**
@@ -719,7 +698,7 @@ export class BotDecisions {
    * closed. It queues behind the commit that may still be opening its decision.
    */
   async requestClosed(chat: string, requestId: string): Promise<void> {
-    if (!this.service.peek((bot) => isBotChat(bot, chat))) return;
+    if (!this.isBots(chat)) return;
     // Read now: the agent's call and its question go on without this.
     const question = this.interactions.appQuestion(requestId);
     await this.service.requestGone(

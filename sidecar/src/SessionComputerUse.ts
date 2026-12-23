@@ -18,6 +18,8 @@ export interface SessionComputerUseDependencies {
   interactionsFor: (appSessionId: string) => ProviderInteractions;
   summary: (appSessionId: string) => SessionSummary | undefined;
   liveSummaries: () => SessionSummary[];
+  /** A question about an app no longer holds its chat's runtime. */
+  released: () => void;
   /** Shows a changed setting in the chat it was changed from. */
   showSetting: (appSessionId: string, text: string) => Promise<void>;
 }
@@ -26,6 +28,8 @@ export interface SessionComputerUseDependencies {
 export class SessionComputerUse {
   /** Absent where DROIDEX ships no agent-desktop, such as a sidecar with no app around it. */
   readonly tool?: ComputerUse;
+  /** What the user said last, once followed: a later message always wins over an earlier one. */
+  private followed = Promise.resolve();
 
   constructor(
     files: AgentDesktopFiles | undefined,
@@ -40,6 +44,9 @@ export class SessionComputerUse {
         this.emitApps().catch((error: unknown) => {
           console.error('Could not list the apps for computer use:', error);
         });
+      },
+      released: () => {
+        d.released();
       },
     });
   }
@@ -83,7 +90,7 @@ export class SessionComputerUse {
       });
       for (const change of changes ?? []) await show(change);
     };
-    follow().catch((error: unknown) => {
+    this.followed = this.followed.then(follow).catch((error: unknown) => {
       console.error('Could not show what changed about using an app:', error);
     });
   }
