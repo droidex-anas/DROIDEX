@@ -4,6 +4,7 @@ import { oweCreatedCanvasSeed } from '../../features/canvas/librarySeed';
 import type {
   CanvasTurnContext,
   Autonomy,
+  LibraryAttachmentRef,
   ProviderKind,
   ProviderMention,
   ResponseFormat,
@@ -11,6 +12,7 @@ import type {
 import type { Action, AppState, CanvasDraft } from '../../hooks/useStore';
 import { missionStartAllowed } from '../../lib/autonomy';
 import { draftChatTitle } from '../../lib/chatMetadata';
+import { promptWords } from '../../lib/promptContents';
 import type { ChatWorkingDirectoryResult } from '../../lib/chatWorkspace';
 import { createSession, newClientRef } from '../../lib/commands';
 import { compactionSettingsSnapshot } from '../../lib/compactionSettings';
@@ -58,6 +60,7 @@ interface DraftPrompt {
   allFiles: string[];
   composed: string;
   mentions: ProviderMention[];
+  libraryAttachments?: LibraryAttachmentRef[];
   responseFormat: ResponseFormat | undefined;
   canvasContext: CanvasTurnContext | undefined;
   canvasKey: string | null;
@@ -82,6 +85,7 @@ export async function submitDraftPrompt({
     allFiles,
     composed,
     mentions,
+    libraryAttachments,
     responseFormat,
     canvasContext,
     canvasKey,
@@ -136,6 +140,7 @@ export async function submitDraftPrompt({
     title,
     goal: composed,
     ...(mentions.length > 0 ? { mentions } : {}),
+    ...(libraryAttachments && libraryAttachments.length > 0 ? { libraryAttachments } : {}),
     provider: draftProvider,
     autonomy,
     ...draftModelSettings,
@@ -165,7 +170,7 @@ export async function submitDraftPrompt({
     if (!selectedDir || updateInterruptedSubmit()) return;
     const { worker, validator } = agents;
     const clientRef = newClientRef();
-    const title = draftChatTitle(displayText) || skillNames[0] || 'Mission';
+    const title = draftChatTitle(promptWords(displayText)) || skillNames[0] || 'Mission';
     turnStarting.start(clientRef);
     const preparation = await prepareDraftCwd(selectedDir, clientRef, title);
     if (!preparation.ok) {
@@ -191,7 +196,7 @@ export async function submitDraftPrompt({
   const selectedDir = cwd ?? '';
   const clientRef = newClientRef();
   const draftAtSubmit = getDraftState().draftChat;
-  const title = draftChatTitle(displayText) || skillNames[0] || 'Chat';
+  const title = draftChatTitle(promptWords(displayText)) || skillNames[0] || 'Chat';
   turnStarting.start(clientRef);
   const preparation = await prepareDraftCwd(selectedDir, clientRef, title);
   if (!preparation.ok) {

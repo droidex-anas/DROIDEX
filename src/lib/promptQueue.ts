@@ -5,6 +5,7 @@ import type {
   CanvasTurnContext,
   BrowserTranscriptReference,
   DesignReference,
+  LibraryAttachmentRef,
   ProviderMention,
   TranscriptEvent,
 } from '@droidex/protocol';
@@ -25,6 +26,8 @@ export interface QueuedPrompt {
   elementPins?: readonly ElementPin[];
   /** The kit components it tags, as they were when it was queued. */
   componentPins?: readonly ComponentPin[];
+  /** Exact Library artifact versions pinned when this prompt was queued. */
+  libraryAttachments?: LibraryAttachmentRef[];
   /** What it runs under, fixed when it was queued: a later kit choice reaches only later prompts. */
   canvasContext?: CanvasTurnContext;
   design?: { references: DesignReference[] };

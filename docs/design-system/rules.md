@@ -213,6 +213,8 @@ On any one screen:
 
 If a screen has more than three colours besides the neutrals, something is decorative and should go.
 
+The Library's project folders are the exception. A folder's colour says which project it is, so each keeps its own `presence` colour and prints its cover in shades of it. The colour stays inside the folder: its name, its rows and its page are neutral.
+
 ## Copy
 
 - **Sentence case.** "Start a new session", not "Start New Session".

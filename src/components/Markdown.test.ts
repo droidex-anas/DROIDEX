@@ -96,6 +96,25 @@ test('a linked image renders one image control without a wrapping anchor', () =>
   }
 });
 
+test('pictures one after another share a row, and ones written among words stay small', () => {
+  const picture = (name: string) => `![${name}](https://x.test/${name}.png)`;
+  const row = renderToStaticMarkup(
+    createElement(Markdown, null, `${picture('dawn')}\n\n${picture('dusk')}\n\nTwo views.`),
+  );
+  assert.match(row, /role="group" aria-label="2 images"/);
+
+  const among = renderToStaticMarkup(
+    createElement(Markdown, null, `Compare ${picture('dawn')} with ${picture('dusk')} today.`),
+  );
+  assert.doesNotMatch(among, /role="group"/);
+  assert.equal(among.match(/max-h-16/g)?.length, 2);
+
+  const captioned = renderToStaticMarkup(
+    createElement(Markdown, null, `The dashboard:\n${picture('dawn')}`),
+  );
+  assert.doesNotMatch(captioned, /max-h-16|role="group"/);
+});
+
 test('each live App fence owns its own completion state', () => {
   const cases: { name: string; source: string; starting: number; building: number }[] = [
     {

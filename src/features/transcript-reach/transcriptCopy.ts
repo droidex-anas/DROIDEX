@@ -37,10 +37,12 @@ export function copyTextForFeedItem(item: FeedItem): string {
       return joinCopyParts(item.events.map(copyTextForChildSession));
     case 'worked':
       return joinCopyParts(item.items.map(copyTextForFeedItem));
-    case 'generated_image':
+    case 'generated_images':
       // The file path, or the reason there is none; the prompt is already in the
       // chat as the user's own message.
-      return generatedImagePaths(item.result).at(0) ?? item.result?.text ?? '';
+      return joinCopyParts(
+        item.images.map(({ result }) => generatedImagePaths(result).at(0) ?? result?.text ?? ''),
+      );
     case 'browser':
       return browserPageOf(item.events)?.url ?? '';
     case 'turnChanges':

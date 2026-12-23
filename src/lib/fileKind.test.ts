@@ -16,6 +16,12 @@ test('fileKindInfo classifies by extension before MIME, and attachment names dro
     'report.pdf',
   );
   assert.equal(
+    attachmentDisplayName(
+      '/data/automation-attachments/565322f9-2200-4ae9-8593-c90872b9050f--Q4-plan.pdf',
+    ),
+    'Q4-plan.pdf',
+  );
+  assert.equal(
     attachmentDisplayName('file-1756800000000-deadbeef-'),
     'file-1756800000000-deadbeef-',
   );

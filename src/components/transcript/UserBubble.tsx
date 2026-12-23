@@ -2,9 +2,11 @@ import { lazy, type ComponentType, type ReactNode } from 'react';
 import { Component, SideChat, Frame, MousePointer, PenLine } from '@droidex/icons';
 import type { BrowserTranscriptReference, TranscriptEvent } from '@droidex/protocol';
 import { FileCard } from '../composer/FileCard';
-import { extractLibraryArtifactTags } from '../../features/library/libraryArtifactTags';
-import { isImagePath } from '../../lib/localImage';
+import { PastedTextChip } from '../composer/PastedTextChip';
+import { ImageStrip } from '../media/ImageStrip';
+import { partitionImagePaths } from '../../lib/localImage';
 import { promptDisplayParts } from '../../lib/composePrompt';
+import { promptContents } from '../../lib/promptContents';
 import { userMessageAttachments } from '../../lib/promptMentions';
 import { SkillIcon } from '../icons/SkillIcon';
 import { LazyBoundary } from '../ui/LazyBoundary';
@@ -118,8 +120,13 @@ export function UserBubble({
   // A replayed message has no files metadata, only the composed text it was sent
   // as, so attachments are recovered from its trailing @mention block.
   const message = userMessageAttachments(event.text, event.files);
-  const parsedArtifacts = extractLibraryArtifactTags(message.text);
-  const display = promptDisplayParts(parsedArtifacts.cleanText, event.skills);
+  const contents = promptContents(message.text);
+  const display = promptDisplayParts(contents.text, event.skills);
+  const copyText = [contents.text, ...contents.pastedTexts].filter(Boolean).join('\n\n');
+  const { images, files } = partitionImagePaths(message.files);
+  const tiledImages = images.length === 1 ? images : [];
+  const hasTiles =
+    browserRefs.length + contents.artifacts.length + tiledImages.length + files.length > 0;
 
   const replyCount = event.sideChatReplies?.length ?? 0;
   const frames = event.canvasFrames ?? [];
@@ -164,47 +171,52 @@ export function UserBubble({
   return (
     <div className="group/msg flex flex-col items-end gap-1.5">
       {event.spoken && <SpokenMark />}
-      {parsedArtifacts.artifacts.length > 0 && (
-        <div className="flex max-w-bubble flex-wrap justify-end gap-2">
-          {parsedArtifacts.artifacts.map((artifact) => (
-            <LazyBoundary
-              key={artifact.id}
-              loading={<span className="h-36 w-52 shrink-0 rounded-xl bg-bg/60" />}
-            >
-              <ChatArtifactCard item={artifact} />
-            </LazyBoundary>
-          ))}
-        </div>
-      )}
-      {(message.files.length > 0 || browserRefs.length > 0) && (
+      {images.length > 1 && <ImageStrip images={images} className="max-w-bubble" />}
+      {hasTiles && (
         <div className="flex max-w-bubble flex-wrap items-center justify-end gap-2">
           {browserRefs.map((reference) => (
             <BrowserReferenceChip key={`${reference.kind}:${reference.id}`} reference={reference} />
           ))}
-          {message.files.map((f) =>
-            isImagePath(f) ? (
-              <LazyBoundary
-                key={f}
-                loading={<span className="h-28 w-36 shrink-0 rounded-xl bg-text/5" />}
-              >
-                <ImageAttachmentChip path={f} />
-              </LazyBoundary>
-            ) : (
-              <FileCard key={f} path={f} workspaceRoot={workspaceRoot} />
-            ),
-          )}
+          {contents.artifacts.map((artifact) => (
+            <LazyBoundary
+              key={artifact.id}
+              loading={<span className="h-28 w-32 shrink-0 rounded-xl bg-text/5" />}
+            >
+              <ChatArtifactCard item={artifact} />
+            </LazyBoundary>
+          ))}
+          {tiledImages.map((path) => (
+            <LazyBoundary
+              key={path}
+              loading={<span className="h-28 w-32 shrink-0 rounded-xl bg-text/5" />}
+            >
+              <ImageAttachmentChip path={path} />
+            </LazyBoundary>
+          ))}
+          {files.map((path) => (
+            <FileCard key={path} path={path} workspaceRoot={workspaceRoot} />
+          ))}
         </div>
       )}
-      {hasPrompt && (
-        <div className="relative min-w-0 max-w-bubble">
-          <div className="min-w-0 rounded-xl bg-prompt-bubble px-4 py-2.5 text-prose text-primary">
-            {display.text ? <ClampedPrompt source={display.text} chips={chips} /> : chips}
-          </div>
+      {(hasPrompt || contents.pastedTexts.length > 0) && (
+        <div className="relative flex min-w-0 max-w-bubble flex-col items-end gap-1.5">
+          {contents.pastedTexts.length > 0 && (
+            <div className="flex max-w-full flex-wrap justify-end gap-2">
+              {contents.pastedTexts.map((text, index) => (
+                <PastedTextChip key={index} text={text} />
+              ))}
+            </div>
+          )}
+          {hasPrompt && (
+            <div className="min-w-0 max-w-full rounded-xl bg-prompt-bubble px-4 py-2.5 text-prose text-primary">
+              {display.text ? <ClampedPrompt source={display.text} chips={chips} /> : chips}
+            </div>
+          )}
           {/* The pending preview of a first message has no ts, and no actions yet;
               a pending steer has actions but no time. */}
-          {message.text && (event.ts !== undefined || onSendNow) ? (
+          {copyText && (event.ts !== undefined || onSendNow) ? (
             <PromptActions
-              text={message.text}
+              text={copyText}
               ts={event.ts}
               onSendNow={onSendNow}
               onWithdraw={onWithdraw}

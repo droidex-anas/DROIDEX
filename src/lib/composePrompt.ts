@@ -1,5 +1,6 @@
 import type { SkillInfo, TranscriptEvent } from '@droidex/protocol';
 import { hasCompleteAppBlock } from './appBlocks';
+import { promptWords } from './promptContents';
 
 export const VISUALIZE_COMMAND = {
   cmd: '/visualize',
@@ -200,7 +201,7 @@ export function promptDisplayParts(
 }
 
 export function promptDisplayText(text: string, skills?: readonly string[]): string {
-  const display = promptDisplayParts(text, skills);
+  const display = promptDisplayParts(promptWords(text), skills);
   return (
     display.text.replace(/\s+/g, ' ').trim() ||
     [display.visualize ? 'Visualize' : '', ...display.skills].filter(Boolean).join(', ')

@@ -56,6 +56,25 @@ export const LayoutTemplate = createIcon(
   </>,
 );
 
+export const LayoutGrid = createIcon(
+  'layout-grid',
+  <>
+    <rect x="3.5" y="3.5" width="7" height="7" rx="2.25" />
+    <rect x="13.5" y="3.5" width="7" height="7" rx="2.25" />
+    <rect x="3.5" y="13.5" width="7" height="7" rx="2.25" />
+    <rect x="13.5" y="13.5" width="7" height="7" rx="2.25" />
+  </>,
+);
+
+export const LayoutList = createIcon(
+  'layout-list',
+  <>
+    <rect x="3.5" y="4" width="6" height="6" rx="2" />
+    <rect x="3.5" y="14" width="6" height="6" rx="2" />
+    <path d="M13.5 7h7M13.5 17h7" />
+  </>,
+);
+
 export const Monitor = createIcon(
   'monitor',
   <>

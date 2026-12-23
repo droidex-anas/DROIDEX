@@ -1,9 +1,29 @@
 import { useSyncExternalStore } from 'react';
-import type { ArtifactRecord } from '@droidex/protocol';
+import type { ArtifactRecord, LibraryAttachmentRef } from '@droidex/protocol';
 
 export interface StagedLibraryArtifact {
   artifact: ArtifactRecord;
+  /** Exact version pinned when the user attached this artifact to the draft. */
+  version?: number;
   content?: string;
+  /** Non-empty when verification found the artifact or its backing file missing. */
+  missingReason?: string;
+}
+
+export function pinnedArtifactVersion(item: StagedLibraryArtifact): number {
+  return item.version ?? item.artifact.currentVersion;
+}
+
+export function toLibraryAttachmentRefs(
+  items: readonly StagedLibraryArtifact[],
+): LibraryAttachmentRef[] {
+  return items.map((item) => ({
+    artifactId: item.artifact.id,
+    version: pinnedArtifactVersion(item),
+    title: item.artifact.title,
+    kind: item.artifact.kind,
+    mimeType: item.artifact.mimeType,
+  }));
 }
 
 const NONE: readonly StagedLibraryArtifact[] = [];
@@ -52,10 +72,41 @@ export function useStagedLibraryArtifacts(
   );
 }
 
+function withPinnedVersion(item: StagedLibraryArtifact): StagedLibraryArtifact {
+  return item.version !== undefined ? item : { ...item, version: item.artifact.currentVersion };
+}
+
 /** Stages an artifact directly onto an active composer target (e.g. `chat:<appSessionId>`). */
 export function stageLibraryArtifact(targetKey: string, item: StagedLibraryArtifact): void {
-  const existing = byTarget[targetKey] ?? NONE;
-  byTarget = { ...byTarget, [targetKey]: mergeUnique(existing, [item]) };
+  stageLibraryArtifacts(targetKey, [item]);
+}
+
+/** Stages multiple artifacts onto a composer target in one update while preserving existing items. */
+export function stageLibraryArtifacts(
+  targetKey: string,
+  items: readonly StagedLibraryArtifact[],
+): void {
+  if (items.length === 0) return;
+  byTarget = {
+    ...byTarget,
+    [targetKey]: mergeUnique(byTarget[targetKey] ?? NONE, items.map(withPinnedVersion)),
+  };
+  notify();
+}
+
+/** Marks staged artifacts with missing-file reasons so the user can see and remove broken chips. */
+export function setStagedLibraryArtifactErrors(
+  targetKey: string,
+  errorsByArtifactId: ReadonlyMap<string, string>,
+): void {
+  const existing = byTarget[targetKey];
+  if (!existing?.length) return;
+  const next = existing.map((item) => {
+    const missingReason = errorsByArtifactId.get(item.artifact.id);
+    return item.missingReason === missingReason ? item : { ...item, missingReason };
+  });
+  if (next.every((item, i) => item === existing[i])) return;
+  byTarget = { ...byTarget, [targetKey]: next };
   notify();
 }
 
@@ -67,7 +118,7 @@ export function updateStagedLibraryArtifact(targetKey: string, item: StagedLibra
 
 /** Queues an artifact for the next draft composer that activates (e.g. after START_CHAT). */
 export function stageLibraryArtifactForNextDraft(item: StagedLibraryArtifact): void {
-  pendingForNextDraft = [...mergeUnique(pendingForNextDraft, [item])];
+  pendingForNextDraft = [...mergeUnique(pendingForNextDraft, [withPinnedVersion(item)])];
   notify();
 }
 
@@ -99,17 +150,24 @@ export function clearStagedLibraryArtifacts(targetKey: string): void {
   notify();
 }
 
+/** What a prompt that is only Library files says to the agent; the user never typed it. */
+export function libraryOnlyPrompt(count: number): string {
+  return `Please review and work with the attached Library artifact${count === 1 ? '' : 's'}.`;
+}
+
 /**
  * Formats attached Library artifacts cleanly for the outgoing prompt only
- * (never dumped into the visible composer draft box).
+ * (never dumped into the visible composer draft box). They follow the user's
+ * words, so /visualize and a harness's own commands still open the prompt.
  */
 export function formatLibraryArtifactsForPrompt(
   items: readonly StagedLibraryArtifact[],
   userText: string,
 ): string {
   if (items.length === 0) return userText;
-  const blocks = items.map(({ artifact, content }) => {
-    const versionTag = `v${String(artifact.currentVersion)}`;
+  const blocks = items.map((item) => {
+    const { artifact, content } = item;
+    const versionTag = `v${String(pinnedArtifactVersion(item))}`;
     const attrs = [
       `id="${artifact.id}"`,
       `kind="${artifact.kind}"`,
@@ -125,10 +183,5 @@ export function formatLibraryArtifactsForPrompt(
       ? `<library-artifact ${attrs}>\n${capped}\n</library-artifact>`
       : `<library-artifact ${attrs} />`;
   });
-  const prefix = blocks.join('\n\n');
-  const trimmed = userText.trim();
-  if (!trimmed) {
-    return `${prefix}\n\nPlease review and work with the attached Library artifact${items.length === 1 ? '' : 's'}.`;
-  }
-  return `${prefix}\n\n${trimmed}`;
+  return [userText.trim() || libraryOnlyPrompt(items.length), ...blocks].join('\n\n');
 }

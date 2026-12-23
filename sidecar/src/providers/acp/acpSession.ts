@@ -27,6 +27,7 @@ import { AcpEvents, type AcpEventsConfig } from './acpEvents.js';
 import { consumeAcpForkSeed, readAcpForkSeed, type AcpProviderKind } from './acpForkSeed.js';
 import { startAcpMcp, type StartedAcpMcp } from './acpMcp.js';
 import { selectValues } from './acpModels.js';
+import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
 import { acpPromptContent, type AcpPromptContext } from './acpPrompt.js';
 
 export type AcpSessionInput = ProviderOpenInput | ProviderResumeInput;
@@ -212,6 +213,7 @@ export abstract class AcpSession implements ProviderSession {
     mentions?: ProviderMention[],
     autoFix = false,
     canSend?: CanSend,
+    attachments?: readonly ResolvedTurnAttachment[],
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     if (this.isClosed) {
       if (canSend && !canSend()) return;
@@ -224,7 +226,15 @@ export abstract class AcpSession implements ProviderSession {
     this.permissionAbort = new AbortController();
     const signal = this.permissionAbort.signal;
     const turn = { settled: false };
-    const running = this.runTurn(prompt, mentions, queue, signal, autoFix, canSend).finally(() => {
+    const running = this.runTurn(
+      prompt,
+      mentions,
+      queue,
+      signal,
+      autoFix,
+      canSend,
+      attachments,
+    ).finally(() => {
       turn.settled = true;
     });
     let completed = false;
@@ -435,6 +445,7 @@ export abstract class AcpSession implements ProviderSession {
     signal: AbortSignal,
     autoFix: boolean,
     canSend?: CanSend,
+    attachments?: readonly ResolvedTurnAttachment[],
   ): Promise<void> {
     try {
       await this.changes;
@@ -452,7 +463,7 @@ export abstract class AcpSession implements ProviderSession {
       }
       this.hooks?.onTurnStart?.();
       this.queue = queue;
-      const response = await this.dispatchPrompt(prompt, mentions);
+      const response = await this.dispatchPrompt(prompt, mentions, attachments, queue);
       if (!this.config.eventsConfig.cumulativeUsageMeta) {
         for (const event of this.mapper?.usage(response.usage) ?? []) queue.push(event);
       }
@@ -468,7 +479,12 @@ export abstract class AcpSession implements ProviderSession {
     }
   }
 
-  private async dispatchPrompt(prompt: string, mentions: ProviderMention[] | undefined) {
+  private async dispatchPrompt(
+    prompt: string,
+    mentions: ProviderMention[] | undefined,
+    attachments?: readonly ResolvedTurnAttachment[],
+    queue?: MessageQueue<NormalizedEvent>,
+  ) {
     const defer = Boolean(this.config.deferSeedUntilAck);
     const slashCommand = defer && prompt.trimStart().startsWith('/');
     const seed = slashCommand ? undefined : this.pendingSeed;
@@ -479,12 +495,19 @@ export abstract class AcpSession implements ProviderSession {
     const context: AcpPromptContext = {};
     if (seed !== undefined) context.fork = { sessionId: this.providerSessionId, seed };
     if (!this.config.prependGuidance) context.guidance = projectGuidance ?? guidance;
+    const attachmentNotices: string[] = [];
     const content = acpPromptContent(
       effectivePrompt,
       mentions,
       context,
       this.capabilities?.promptCapabilities,
+      attachments,
+      attachmentNotices,
+      this.config.label,
     );
+    if (queue && this.mapper) {
+      for (const notice of attachmentNotices) queue.push(this.mapper.status(notice));
+    }
     if (projectGuidance && this.config.prependGuidance)
       content.unshift({
         type: 'text',

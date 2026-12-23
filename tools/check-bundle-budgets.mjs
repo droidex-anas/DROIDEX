@@ -288,8 +288,23 @@ import { join } from 'node:path';
 // the entry is ~1.4KB: the store's needsYou slice, the sidebar row's count
 // badge and the settleNeedsYou command. The merged build measures 1_556_446,
 // leaving ~3.5KB of headroom.
+//
+// Raised from 1_560_000 to 1_564_000 on 2026-12-22 for Attach from Library.
+// Main (#934, aeb081a6e) measures 1_558_490. The picker, the attached files'
+// cards and the Library page all load lazily. What stays on the entry is ~2KB:
+// carrying pinned versions through sending, queueing and new chats, checking
+// the files before a send, and the grid and list icons, which share a module
+// with the panel icons. The build measures 1_560_539, leaving ~3.5KB of headroom.
+//
+// Raised from 1_564_000 to 1_575_000 on 2026-12-23 for the composer's cards and
+// image rows. Every viewer, the pasted-text dialog and the crop tool load on
+// first open. What stays on the entry is what the composer and the transcript
+// draw at first frame: the image row (~2KB), the pasted-text card and its
+// parsing (~2KB), the shared cards, their file icons and the row chips, and the
+// steps that send, queue and give back each part of a prompt. Merged onto main
+// (a9e65aedc, 1_557_504) the build measures 1_570_823, leaving ~4.2KB of headroom.
 const BUDGETS = {
-  initialRendererJsBytes: 1_560_000,
+  initialRendererJsBytes: 1_575_000,
   initialCssBytes: 122_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,

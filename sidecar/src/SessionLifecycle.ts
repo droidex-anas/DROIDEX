@@ -63,6 +63,7 @@ import {
 import type { ProviderInteractions } from './providers/interactions.js';
 import { requireProviderKind } from './providers/providerKind.js';
 import { modelToRun } from './providers/providerStatus.js';
+import type { ResolvedTurnAttachment } from './library/LibraryService.js';
 import { failedTurnSummary, type PrimaryTurnRequest } from './providers/primaryTurn.js';
 import { UsageLimitError, usageLimitDetails } from './providers/usageLimit.js';
 import {
@@ -181,6 +182,7 @@ export interface SessionPrompt {
   // with the prompt wherever it waits, so a later selection change cannot
   // retarget it, and the turn that runs it mints its lease from this.
   canvasContext?: CanvasTurnContext;
+  attachments?: readonly ResolvedTurnAttachment[];
   delivery?: SteeredReportDelivery;
 }
 
@@ -450,6 +452,7 @@ export class SessionLifecycle {
     requestedAppSessionId?: string,
     releaseCreateReservation?: () => void,
     launch?: AutomaticSessionLaunch,
+    attachments?: readonly ResolvedTurnAttachment[],
   ): Promise<void> {
     if (!this.admitWorktreeOpen(command.cwd)) {
       this.dependencies.emitError({
@@ -465,6 +468,7 @@ export class SessionLifecycle {
       requestedAppSessionId,
       releaseCreateReservation,
       launch,
+      attachments,
     );
     this.pendingOpenOperations.set(operation, { cwd: command.cwd });
     try {
@@ -683,6 +687,7 @@ export class SessionLifecycle {
     requestedAppSessionId?: string,
     releaseCreateReservation?: () => void,
     launch?: AutomaticSessionLaunch,
+    attachments?: readonly ResolvedTurnAttachment[],
   ): Promise<void> {
     const { firstTurn, startedBy, checkStarter } = launch ?? {};
     if (command.canvas) command = { ...command, sessionPurpose: 'design' };
@@ -813,7 +818,13 @@ export class SessionLifecycle {
       // arrives spoken. Driving an empty prompt would run a turn about nothing.
       const prompt = branch
         ? sessionPrompt(branch.prompt)
-        : sessionPrompt(command.goal, command.mentions, undefined, command.canvasContext);
+        : sessionPrompt(
+            command.goal,
+            command.mentions,
+            undefined,
+            command.canvasContext,
+            attachments,
+          );
       if (startedBy) {
         // The starter's access is read again when the provider takes the prompt.
         const guarded = checkStarter
@@ -839,7 +850,7 @@ export class SessionLifecycle {
         });
       } else {
         publish();
-        if (prompt.text.trim() || prompt.mentions?.length)
+        if (prompt.text.trim() || prompt.mentions?.length || prompt.attachments?.length)
           void this.driveInBackground(appSessionId, prompt);
       }
     } catch (error) {
@@ -1448,9 +1459,10 @@ export class SessionLifecycle {
     steerId?: string,
     canvasContext?: CanvasTurnContext,
     onUserDelivery?: SessionPrompt['onUserDelivery'],
+    attachments?: readonly ResolvedTurnAttachment[],
   ): Promise<void> {
     await this.sendPrompt(requestedAppSessionId, {
-      ...sessionPrompt(text, mentions, steerId, canvasContext),
+      ...sessionPrompt(text, mentions, steerId, canvasContext, attachments),
       onUserAdmission: this.dependencies.onUserPrompt,
       onUserDelivery,
     });
@@ -1502,6 +1514,9 @@ export class SessionLifecycle {
     prompt: SessionPrompt,
     isCurrent: () => boolean,
   ): boolean {
+    // Prompts carrying structured Library attachments run as the next full turn so
+    // native image/file delivery is preserved rather than downgraded to text-only steer.
+    if (prompt.attachments?.length) return false;
     if (!prompt.steerId || !isCurrent() || !liveSession.turn.streaming) return false;
     if (
       liveSession.compacting ||
@@ -2783,6 +2798,7 @@ export class SessionLifecycle {
       onTurnStart: prompt.onUserDelivery,
       autoFix: prompt.autoFix,
       ...(prompt.mentions ? { mentions: prompt.mentions } : {}),
+      ...(prompt.attachments?.length ? { attachments: prompt.attachments } : {}),
       ...(delivery ? { delivery } : {}),
       ...(prompt.appStarted ? { appStarted: prompt.appStarted } : {}),
       ...(prompt.steerId || prompt.announce ? { announce: true as const } : {}),
@@ -3115,12 +3131,14 @@ function sessionPrompt(
   mentions?: ProviderMention[],
   steerId?: string,
   canvasContext?: CanvasTurnContext,
+  attachments?: readonly ResolvedTurnAttachment[],
 ): SessionPrompt {
   return {
     text,
     ...(mentions?.length ? { mentions } : {}),
     ...(steerId ? { steerId } : {}),
     ...(canvasContext ? { canvasContext } : {}),
+    ...(attachments?.length ? { attachments } : {}),
     order: ++promptOrder,
   };
 }

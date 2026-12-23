@@ -30,6 +30,7 @@ import {
 import type {
   AutomationBridgeCommand,
   CanvasCommand,
+  LibraryAttachmentRef,
   LibraryCommand,
   ProjectCommand,
   Autonomy,
@@ -100,7 +101,7 @@ import {
   type ProjectSessionTools,
 } from './projects/projectSessionTools.js';
 import type { ProjectService } from './projects/ProjectService.js';
-import type { LibraryService } from './library/LibraryService.js';
+import type { LibraryService, ResolvedTurnAttachment } from './library/LibraryService.js';
 import {
   captureFile,
   profileFiles,
@@ -1303,8 +1304,19 @@ export class SessionManager {
       emit,
       framePrompt: (appSessionId, text, responseFormat) =>
         this.sessionPrompt(appSessionId, text, responseFormat),
-      sendPrompt: (appSessionId, prompt, mentions, canvasContext) =>
-        this.lifecycle.send(appSessionId, prompt, mentions, undefined, canvasContext),
+      sendPrompt: (appSessionId, prompt, mentions, canvasContext, libraryAttachments) => {
+        const resolved = this.resolveTurnLibraryAttachments(libraryAttachments);
+        if (!resolved.ok) throw new Error(resolved.message);
+        return this.lifecycle.send(
+          appSessionId,
+          prompt,
+          mentions,
+          undefined,
+          canvasContext,
+          undefined,
+          resolved.attachments,
+        );
+      },
       waitForPendingClose: (appSessionId) => this.lifecycle.waitForPendingClose(appSessionId),
       requestBrowser:
         options.requestBrowser ??
@@ -1637,20 +1649,49 @@ export class SessionManager {
         // Closing the last resource a session was holding can make it retirable.
         this.runtimeRetirement.arm();
       },
-      'session.create': (cmd) =>
-        this.lifecycle.create({
-          ...cmd,
-          goal: this.sessionPrompt('', cmd.goal, cmd.responseFormat),
-        }),
-      'session.send': (cmd) =>
-        this.lifecycle.send(
+      'session.create': (cmd) => {
+        const resolved = this.resolveTurnLibraryAttachments(cmd.libraryAttachments);
+        if (!resolved.ok) {
+          this.emitError({
+            code: 'session.create_failed',
+            clientRef: cmd.clientRef,
+            message: resolved.message,
+          });
+          return;
+        }
+        return this.lifecycle.create(
+          {
+            ...cmd,
+            goal: this.sessionPrompt('', cmd.goal, cmd.responseFormat),
+          },
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          resolved.attachments,
+        );
+      },
+      'session.send': (cmd) => {
+        const resolved = this.resolveTurnLibraryAttachments(cmd.libraryAttachments);
+        if (!resolved.ok) {
+          this.emitError({
+            code: 'library.attachment_missing',
+            appSessionId: cmd.appSessionId,
+            message: resolved.message,
+          });
+          this.timeline.appendError(cmd.appSessionId, resolved.message);
+          return;
+        }
+        return this.lifecycle.send(
           cmd.appSessionId,
           this.sessionPrompt(cmd.appSessionId, cmd.text, cmd.responseFormat),
           cmd.mentions,
           cmd.steerId,
           cmd.canvasContext,
           (appSessionId) => this.projectTools?.heardUser(appSessionId, cmd.text),
-        ),
+          resolved.attachments,
+        );
+      },
       'session.repairApp': (cmd) =>
         this.lifecycle.send(cmd.appSessionId, formatAppRepairPrompt(cmd.error, cmd.source)),
       'session.sendNow': (cmd) => this.lifecycle.sendNow(cmd.appSessionId, cmd.steerId),
@@ -2544,6 +2585,27 @@ export class SessionManager {
     );
   }
 
+  private resolveTurnLibraryAttachments(
+    refs: readonly LibraryAttachmentRef[] | undefined,
+  ): { ok: true; attachments?: ResolvedTurnAttachment[] } | { ok: false; message: string } {
+    if (!refs || refs.length === 0) return { ok: true };
+    if (!this.library || this.library.closed) {
+      return {
+        ok: false,
+        message: 'Library storage is unavailable; could not attach selected Library files.',
+      };
+    }
+    const { resolved, missing } = this.library.resolveAttachmentsForTurn(refs);
+    if (missing.length > 0) {
+      const detail =
+        missing.length === 1
+          ? missing[0].message
+          : `${String(missing.length)} attached Library files could not be found: ${missing.map((m) => m.message).join(' ')}`;
+      return { ok: false, message: detail };
+    }
+    return { ok: true, attachments: resolved };
+  }
+
   private async runPrimaryTurn(
     liveSession: LiveSession,
     request: PrimaryTurnRequest,
@@ -2581,17 +2643,21 @@ export class SessionManager {
         const { summary } = liveSession;
         const project = this.projectForSession?.(summary.appSessionId);
         const files = this.turnFiles.get(liveSession);
-        files?.capture(this.library, summary, project);
-        this.library.captureOutputsDir(sessionOrigin(summary, project), files);
         const projects = new Map<string, string>();
         if (project) projects.set(project.id, project.title);
-        for (const [file, origin] of profileFiles(
-          this.library,
-          turnStarted - 60_000,
-          projects,
-          summary,
-        ))
-          captureFile(this.library, file, origin);
+        const realRoots = new Map<string, string>();
+        const library = this.library;
+        library.inBatch(() => {
+          files?.capture(library, summary, project);
+          library.captureOutputsDir(sessionOrigin(summary, project), files);
+          for (const [file, origin] of profileFiles(
+            library,
+            turnStarted - 60_000,
+            projects,
+            summary,
+          ))
+            captureFile(library, file, origin, realRoots);
+        });
       } catch (error) {
         console.warn('Library could not capture all turn files:', errMsg(error));
       } finally {

@@ -452,6 +452,21 @@ history" when older pages remain on disk, and find offers to load them instead
 of reporting a silent miss. Find does not raise overscan or remount the
 transcript.
 
+### What a prompt carries
+
+A draft holds its words, attached files, long pasted texts and Library files apart, and
+sending joins them. Files travel as `@path` mentions. A paste of 100 lines or 10,000
+characters is kept beside the draft (`pastedTexts` in the draft store) and sent whole
+after the words as a `<pasted-content>` block (`src/lib/pastedText.ts`), numbered when the
+text itself holds the closing tag. Library files travel as `<library-artifact>` tags in the
+visible prompt plus `libraryAttachments`, the exact versions, on the command.
+
+The sidecar resolves those versions and appends their paths for the harness in an
+`<attached-library-files>` block (`turnAttachments.ts`). A stored prompt is replayed
+without that block. The renderer reads the other blocks back in one place,
+`src/lib/promptContents.ts`, so sent, queued and scheduled prompts show the same cards and
+"Edit in composer" returns each part to where it came from.
+
 ### Inline visualizations
 
 `/visualize` generates complete `app` fences. Completed fences render

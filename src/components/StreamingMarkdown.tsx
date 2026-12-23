@@ -14,6 +14,7 @@ import { CodeCard } from './MarkdownCode';
 import {
   mayHaveMarkdownReferenceDefinitions,
   ingestStreamingMarkdown,
+  joinPictureRuns,
   pendingFenceBody,
   type StreamingBlock,
   type StreamingDocument,
@@ -32,7 +33,7 @@ function useStreamingDocument(source: string): StreamingDocument {
   const previousRef = useRef<{ source: string; document: StreamingDocument } | null>(null);
   const result = ingestStreamingMarkdown(previousRef.current, source);
   previousRef.current = { source, document: result.document };
-  return result.document;
+  return useMemo(() => joinPictureRuns(result.document), [result.document]);
 }
 
 const FrozenMarkdownBlock = memo(function FrozenMarkdownBlock({

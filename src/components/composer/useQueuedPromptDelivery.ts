@@ -205,6 +205,7 @@ export function queuedSend(
       responseFormat: responseFormatForPrompt(head.text, hasAppContext, harnessCommands),
       mentions: head.mentions,
       canvasContext: head.canvasContext,
+      libraryAttachments: head.libraryAttachments,
     },
   };
 }

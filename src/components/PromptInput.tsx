@@ -42,8 +42,8 @@ import { useVoiceControls } from '../features/voice/VoiceProvider';
 import { canUseVoice } from '../features/voice/voiceAvailability';
 import { useComposerFileDrop } from '../hooks/useComposerFileDrop';
 import { ComposerAttachments } from './composer/ComposerAttachments';
-import { ImageLightbox } from './media/ImageLightbox';
-import { imageSrc, partitionImagePaths } from '../lib/localImage';
+import { ComposerImageViewer } from './composer/ComposerImageViewer';
+import { partitionImagePaths } from '../lib/localImage';
 import { isDurableAttachmentPath } from '../lib/fileKind';
 import { QueuedPrompts } from './composer/QueuedPrompts';
 import { useAppUpdate } from '../lib/appUpdate';
@@ -54,15 +54,17 @@ import {
   prepareChatWorkingDirectory,
   type ChatWorkingDirectoryResult,
 } from '../lib/chatWorkspace';
+import { promptContents } from '../lib/promptContents';
 import type { QueuedPrompt } from '../lib/promptQueue';
 import { removeDesignMark, setDesignMarks, useDesignMarks } from './browser/designMarks';
 import {
   claimPendingLibraryArtifacts,
   clearStagedLibraryArtifacts,
   removeStagedLibraryArtifact,
+  setStagedLibraryArtifactErrors,
   useStagedLibraryArtifacts,
 } from '../features/library/stagedLibraryArtifacts';
-import { openArtifact } from '../features/library/openedArtifact';
+import type { ParsedLibraryArtifactRef } from '../features/library/libraryArtifactTags';
 import { draftEffortFor, resolveReasoningEffortDisplay } from '../lib/reasoningEffort';
 import { displayedModelSettings } from '../lib/pendingModelSettings';
 import { FAST_MODE_HINT, offersFastMode } from '../lib/fastMode';
@@ -110,6 +112,7 @@ import AddMenu from './composer/AddMenu';
 import { submitComposerPrompt, type SubmitMode } from './composer/submitComposerPrompt';
 import type { DraftMode } from './composer/submitDraftPrompt';
 import { useDraftEditing } from './composer/useDraftEditing';
+import { useFocusAfterChipRemoved } from './composer/useFocusAfterChipRemoved';
 import type { ComposerHandle } from './composer/ComposerEditor';
 import { DraftSelections, type DraftSelection } from './composer/DraftSelections';
 import ComposerMenu from './ComposerMenu';
@@ -174,9 +177,6 @@ const UsageTabs = lazy(() =>
   import('./composer/UsageTabs').then((m) => ({ default: m.UsageTabs })),
 );
 // The attachment viewer and its crop tool open only from a chip click.
-const ImageViewerModal = lazy(() =>
-  import('./composer/ImageViewerModal').then((m) => ({ default: m.ImageViewerModal })),
-);
 // The model pickers open on demand; hovering the chip starts the download so
 // the first open does not wait on it.
 const loadChatModelPopover = () => import('./ChatModelPopover');
@@ -513,6 +513,8 @@ export default function PromptInput({
   const {
     input,
     setInput,
+    pastedTexts,
+    replacePastedTexts,
     attachedFiles,
     attachedFileItems,
     attachPath,
@@ -530,7 +532,10 @@ export default function PromptInput({
   // Shell-style prompt history: null while composing, otherwise an index into
   // promptHistory. The draft is stashed so ArrowDown past the newest restores it.
   const [historyIndex, setHistoryIndex] = useState<number | null>(null);
-  const draftBeforeHistory = useRef('');
+  const draftBeforeHistory = useRef<{ text: string; pastedTexts: string[] }>({
+    text: '',
+    pastedTexts: [],
+  });
   const [modelsOpen, setModelsOpen] = useState(false);
   // The picker is code-split, so it opens in a transition: React finishes its
   // first render before the layer shows, rather than painting an empty layer
@@ -583,10 +588,7 @@ export default function PromptInput({
   // No discard: the file was written for an already-composed prompt,
   // and the attachments store sweeps it.
   const fileDrop = useComposerFileDrop(addComposerFiles);
-  const [viewerImageId, setViewerImageId] = useState<string | null>(null);
-  // A path-only attachment has no staged copy to crop, so it opens the
-  // read-only lightbox instead of the composer's image viewer.
-  const [viewerPath, setViewerPath] = useState<string | null>(null);
+  const [viewedImage, setViewedImage] = useState<string | null>(null);
   const [feedbackReport, setFeedbackReport] = useState<FeedbackReportRequest | null>(null);
   const {
     items: draftSelections,
@@ -598,13 +600,6 @@ export default function PromptInput({
     visualizeSelected,
     setVisualizeSelected,
   });
-  // Skills and plugins live on the draft's first line; attachments keep their own
-  // row above it. Backspace at the start of the draft takes the first line's
-  // selections off, and on an empty draft goes on up through the attachments.
-  const hasAttachmentChips =
-    attachedFiles.length > 0 ||
-    imageAttachments.images.length > 0 ||
-    fileAttachments.files.length > 0;
   // Marks picked in this chat's browser, which go out with the next prompt.
   // Their chips lead the row, so Backspace takes them last.
   const designMarks = useDesignMarks(state.activeSession?.appSessionId);
@@ -615,9 +610,20 @@ export default function PromptInput({
     }
   }, [appSessionId, draftKey]);
 
+  // Skills and plugins live on the draft's first line; attachments keep their own
+  // rows above it. Backspace at the start of the draft takes the first line's
+  // selections off, and on an empty draft goes on up through the attachments.
+  const chipCount =
+    pastedTexts.length +
+    attachedFiles.length +
+    imageAttachments.images.length +
+    fileAttachments.files.length +
+    designMarks.length +
+    libraryArtifacts.length;
   const removeLastAttachment = () => {
     const { images, files: documents } = partitionImagePaths(attachedFiles);
     const removal = chipRemovedByBackspace({
+      pastedTextIds: pastedTexts.map((pasted) => pasted.id),
       pastedImageIds: imageAttachments.images.map((image) => image.id),
       pastedFileIds: fileAttachments.files.map((file) => file.id),
       imagePaths: images,
@@ -636,6 +642,9 @@ export default function PromptInput({
       return;
     }
     switch (removal.chip) {
+      case 'pastedText':
+        composerDraft.removePastedText(removal.id);
+        return;
       case 'attachment':
         removeAttachedPath(removal.path);
         return;
@@ -813,7 +822,17 @@ export default function PromptInput({
     setInput(text);
     setHistoryIndex(null);
   };
-  const draftEditing = useDraftEditing({ input, editDraft, editorRef });
+  const addPastedText = (text: string) => {
+    composerDraft.addPastedTexts([text.replace(/\r\n?/g, '\n')]);
+    setHistoryIndex(null);
+  };
+  const draftEditing = useDraftEditing({
+    input,
+    editDraft,
+    onPasteLongText: addPastedText,
+    editorRef,
+  });
+  useFocusAfterChipRemoved(editorRef, draftKey, chipCount);
 
   // Writes @N at the caret, so the prompt can say which mark it means.
   const insertMarkReference = (number: number | undefined) => {
@@ -984,8 +1003,7 @@ export default function PromptInput({
   // History recall, canvas imports, and viewers are transient to the conversation shown.
   useLayoutEffect(() => {
     setHistoryIndex(null);
-    setViewerImageId(null);
-    setViewerPath(null);
+    setViewedImage(null);
     clearCanvasImages();
   }, [draftKey, clearCanvasImages]);
 
@@ -1253,6 +1271,8 @@ export default function PromptInput({
         harnessCommands,
         draft: {
           input,
+          pastedTexts,
+          clearPastedTexts: composerDraft.clearSentPastedTexts,
           visualizeSelected,
           activeSkills: invokedSkills,
           invocableSkills,
@@ -1277,10 +1297,12 @@ export default function PromptInput({
             clear: () => {
               clearStagedLibraryArtifacts(draftKey);
             },
+            markMissing: (errors: ReadonlyMap<string, string>) => {
+              setStagedLibraryArtifactErrors(draftKey, errors);
+            },
           },
           closeViewers: () => {
-            setViewerImageId(null);
-            setViewerPath(null);
+            setViewedImage(null);
           },
         },
         references,
@@ -1372,6 +1394,8 @@ export default function PromptInput({
       return {
         draft: {
           input,
+          pastedTexts: pastedTexts.map((pasted) => pasted.text),
+          libraryFileCount: libraryArtifacts.length,
           visualizeSelected,
           activeSkills: invokedSkills,
           provider: composerProvider,
@@ -1386,13 +1410,13 @@ export default function PromptInput({
           return [pathsInSequence([...attachedPaths, ...ownedItems]), pathsInSequence(ownedItems)];
         },
         resetIfUntouched: () => {
+          composerDraft.clearSentPastedTexts(pastedTexts);
           resetComposerAfterSubmit({
             draftUntouched: composerDraft.revision() === revision,
             clearImages: () => {
               imageAttachments.clearReady(intakeCutoff);
               fileAttachments.clearReady(intakeCutoff);
-              setViewerImageId(null);
-              setViewerPath(null);
+              setViewedImage(null);
             },
             resetDraft: () => {
               composerDraft.resetSubmittedDraft();
@@ -1429,13 +1453,29 @@ export default function PromptInput({
     return rows.filter((row) => !inline.includes(row));
   };
 
+  const addToDraft = (text: string) => {
+    if (text) setInput((current) => (current.trim() ? `${current}\n\n${text}` : text));
+  };
+  // A returned prompt names its Library files in its text; each comes back as
+  // the chip it was, at the version it was attached at.
+  const restageLibraryArtifacts = (artifacts: readonly ParsedLibraryArtifactRef[]) => {
+    if (artifacts.length === 0) return;
+    void import('../features/library/restageLibraryArtifacts')
+      .then((module) => module.restageLibraryArtifacts(draftKey, artifacts))
+      .catch(() => toast.error('The Library files on that prompt could not be attached again.'));
+  };
+
   const restorePromptToComposer = (p: QueuedPrompt) => {
     if (!activeSession) return;
     // The queued prompt carries its own files; drop anything pasted after it
     // was queued so it doesn't ride along on the edited prompt, and delete
     // those temp files — no prompt ever referenced them.
     composerDraft.clearAndDiscardAttachments();
-    setInput(p.text);
+    const contents = promptContents(p.text);
+    setInput(contents.text);
+    replacePastedTexts(contents.pastedTexts);
+    clearStagedLibraryArtifacts(draftKey);
+    restageLibraryArtifacts(contents.artifacts);
     // Its own attachments come back as chips: images among them render as
     // thumbnails again, so the restored draft looks like the one that was queued.
     replaceAttachedPaths(p.files);
@@ -1445,7 +1485,7 @@ export default function PromptInput({
     const rowKeys = new Set(p.rowKeys);
     setActiveSkills(
       chipsBeside(
-        p.text,
+        contents.text,
         rowKeys.size > 0
           ? catalog.filter((row) => rowKeys.has(catalogRowKey(row)))
           : invocableSkills.filter((skill) => p.skills.includes(skill.name)),
@@ -1464,7 +1504,10 @@ export default function PromptInput({
   // instead of replacing it, so two take-backs in a row both come back.
   const appendPromptToComposer = (p: QueuedPrompt) => {
     if (!activeSession) return;
-    setInput((current) => (current.trim() ? `${current}\n\n${p.text}` : p.text));
+    const contents = promptContents(p.text);
+    addToDraft(contents.text);
+    composerDraft.addPastedTexts(contents.pastedTexts);
+    restageLibraryArtifacts(contents.artifacts);
     appendAttachedPaths(p.files);
     // Without saved rows, a returned prompt's skills and catalog mentions still
     // bring their chips back, a mention by its full identity.
@@ -1473,7 +1516,7 @@ export default function PromptInput({
       `${mention.kind}:${mention.name}:${mention.path ?? ''}`;
     const mentioned = new Set(p.mentions?.map(mentionKey));
     const added = chipsBeside(
-      p.text,
+      contents.text,
       rowKeys.size > 0
         ? catalog.filter((row) => rowKeys.has(catalogRowKey(row)))
         : [
@@ -1600,25 +1643,33 @@ export default function PromptInput({
   // history, arrows step through past prompts and ArrowDown exits at the draft.
   const handleHistoryKeyDown = (e: KeyboardEvent): boolean => {
     if (e.shiftKey || e.metaKey || e.altKey || e.ctrlKey) return false;
+    const recall = (prompt: { text: string; pastedTexts: readonly string[] }) => {
+      setInput(prompt.text);
+      replacePastedTexts(prompt.pastedTexts);
+      pendingCaret.current = prompt.text.length;
+    };
     if (e.key === 'ArrowUp' && promptHistory.length > 0) {
       if (historyIndex === null && !caretAtStart()) return false;
       consumeKeyEvent(e);
-      if (historyIndex === null) draftBeforeHistory.current = input;
+      if (historyIndex === null) {
+        draftBeforeHistory.current = {
+          text: input,
+          pastedTexts: pastedTexts.map((pasted) => pasted.text),
+        };
+      }
       const nextIndex =
         historyIndex === null ? promptHistory.length - 1 : Math.max(0, historyIndex - 1);
       setHistoryIndex(nextIndex);
-      const text = promptHistory[nextIndex];
-      setInput(text);
-      pendingCaret.current = text.length;
+      recall(promptContents(promptHistory[nextIndex]));
       return true;
     }
     if (e.key === 'ArrowDown' && historyIndex !== null) {
       consumeKeyEvent(e);
       const exiting = historyIndex >= promptHistory.length - 1;
-      const text = exiting ? draftBeforeHistory.current : promptHistory[historyIndex + 1];
       setHistoryIndex(exiting ? null : historyIndex + 1);
-      setInput(text);
-      pendingCaret.current = text.length;
+      recall(
+        exiting ? draftBeforeHistory.current : promptContents(promptHistory[historyIndex + 1]),
+      );
       return true;
     }
     return false;
@@ -1640,10 +1691,7 @@ export default function PromptInput({
     if (menuOpen && handleMenuKeyDown(e)) return;
     if (e.key === 'Backspace' && caretAtStart()) {
       const lastSelection = composerSelections.at(-1);
-      const attachments =
-        input === '' &&
-        (hasAttachmentChips || designMarks.length > 0 || libraryArtifacts.length > 0);
-      if (lastSelection || attachments) {
+      if (lastSelection || (input === '' && chipCount > 0)) {
         consumeKeyEvent(e);
         if (lastSelection) lastSelection.onRemove();
         else removeLastAttachment();
@@ -1671,13 +1719,11 @@ export default function PromptInput({
     }
   };
 
-  const viewerImage = imageAttachments.images.find((i) => i.id === viewerImageId) ?? null;
   // Files attached as paths (the @ menu, the picker, or a queued prompt brought
   // back for editing) show as thumbnails when they are displayable images, so a
   // pasted image looks the same before queueing and after reopening it.
   const { images: attachedImagePaths, files: attachedDocumentPaths } =
     partitionImagePaths(attachedFiles);
-  const viewerSrc = viewerPath === null ? null : imageSrc(viewerPath, cwd);
   // The "Start in" repo/worktree/branch row only applies while drafting a brand
   // new chat; it renders as the top section of the composer card.
   const showStartIn = !activeSession && !missionPreview && (!!cwd || designComposer);
@@ -1692,6 +1738,7 @@ export default function PromptInput({
   });
   const hasContent =
     input.trim().length > 0 ||
+    pastedTexts.length > 0 ||
     visualizeSelected ||
     activeSkills.length > 0 ||
     attachedFiles.length > 0 ||
@@ -2198,38 +2245,43 @@ export default function PromptInput({
             questions={!voiceCoversComposer}
             questionSurface="composer"
           />
-          {!questionCoversField &&
-            (hasAttachmentChips || designMarks.length > 0 || libraryArtifacts.length > 0) && (
-              <ComposerAttachments
-                libraryArtifacts={libraryArtifacts}
-                onOpenLibraryArtifact={({ artifact }) => {
-                  openArtifact({ artifact, draftKey });
-                }}
-                onRemoveLibraryArtifact={(artifactId) => {
-                  removeStagedLibraryArtifact(draftKey, artifactId);
-                }}
-                designMarks={designMarks}
-                images={imageAttachments.images}
-                files={fileAttachments.files}
-                attachedImagePaths={attachedImagePaths}
-                attachedDocumentPaths={attachedDocumentPaths}
-                workspaceRoot={cwd}
-                canvasReferenceOf={canvasImages.referenceOf}
-                onInsertMark={(mark) => {
-                  insertMarkReference(mark.anchor.mark);
-                }}
-                onRemoveMark={(mark) => {
-                  if (activeSession) removeDesignMark(activeSession.appSessionId, mark.anchor.id);
-                }}
-                onOpenImage={(image) => {
-                  setViewerImageId(image.id);
-                }}
-                onRemoveImage={removeImage}
-                onRemoveFile={fileAttachments.remove}
-                onOpenPath={setViewerPath}
-                onRemovePath={removeAttachedPath}
-              />
-            )}
+          {!questionCoversField && chipCount > 0 && (
+            <ComposerAttachments
+              draftKey={draftKey}
+              pastedTexts={pastedTexts}
+              onChangePastedText={(id, text) => {
+                composerDraft.updatePastedText(id, text);
+                setHistoryIndex(null);
+              }}
+              onRemovePastedText={composerDraft.removePastedText}
+              onMovePastedText={(pasted) => {
+                addToDraft(pasted.text);
+                composerDraft.removePastedText(pasted.id);
+                setHistoryIndex(null);
+              }}
+              libraryArtifacts={libraryArtifacts}
+              designMarks={designMarks}
+              images={imageAttachments.images}
+              files={fileAttachments.files}
+              attachedImagePaths={attachedImagePaths}
+              attachedDocumentPaths={attachedDocumentPaths}
+              workspaceRoot={cwd}
+              canvasReferenceOf={canvasImages.referenceOf}
+              onInsertMark={(mark) => {
+                insertMarkReference(mark.anchor.mark);
+              }}
+              onRemoveMark={(mark) => {
+                if (activeSession) removeDesignMark(activeSession.appSessionId, mark.anchor.id);
+              }}
+              onOpenImage={(image) => {
+                setViewedImage(image.id);
+              }}
+              onRemoveImage={removeImage}
+              onRemoveFile={fileAttachments.remove}
+              onOpenPath={setViewedImage}
+              onRemovePath={removeAttachedPath}
+            />
+          )}
 
           {!questionCoversField && missionAutonomyGateOpen && missionPreview && !activeSession && (
             <div className="mx-3 mt-3 flex items-center gap-3 rounded-lg bg-bg/60 px-3 py-2.5">
@@ -2295,6 +2347,7 @@ export default function PromptInput({
                   draftEditing.openMenu(event);
                 }}
                 onPasteFiles={addComposerFiles}
+                onPasteLongText={addPastedText}
                 onReady={() => {
                   setEditorReady(true);
                 }}
@@ -2304,6 +2357,9 @@ export default function PromptInput({
               <AddMenu
                 open={addMenuOpen}
                 onOpenChange={setAddMenuOpen}
+                draftKey={draftKey}
+                appSessionId={appSessionId}
+                workspaceCwd={cwd}
                 visualizeSelected={visualizeSelected}
                 specMode={isSpecMode}
                 onAttachFiles={() => {
@@ -2359,26 +2415,14 @@ export default function PromptInput({
         </div>
       </div>
 
-      {viewerImage && (
-        <Suspense fallback={null}>
-          <ImageViewerModal
-            image={viewerImage}
-            onClose={() => {
-              setViewerImageId(null);
-            }}
-            onCrop={imageAttachments.applyCrop}
-          />
-        </Suspense>
-      )}
-      {viewerPath !== null && viewerSrc !== null && (
-        <ImageLightbox
-          src={viewerSrc}
-          label={viewerPath}
-          onClose={() => {
-            setViewerPath(null);
-          }}
-        />
-      )}
+      <ComposerImageViewer
+        images={imageAttachments.images}
+        attachedPaths={attachedImagePaths}
+        workspaceRoot={cwd}
+        openKey={viewedImage}
+        onOpen={setViewedImage}
+        onCrop={imageAttachments.applyCrop}
+      />
       {feedbackReport && (
         <Suspense fallback={null}>
           <LazyFeedbackModal

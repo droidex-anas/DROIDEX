@@ -1,0 +1,102 @@
+import { useEffect, useRef } from 'react';
+import { artifactFilename } from '../../features/library/artifactFilename';
+import { LibraryCardPreview } from '../../features/library/LibraryCardPreview';
+import { readLibraryArtifact } from '../../features/library/libraryClient';
+import { openArtifact } from '../../features/library/openedArtifact';
+import {
+  pinnedArtifactVersion,
+  removeStagedLibraryArtifact,
+  setStagedLibraryArtifactErrors,
+  type StagedLibraryArtifact,
+} from '../../features/library/stagedLibraryArtifacts';
+import { useLibraryObjectUrl } from '../../features/library/useLibrary';
+import { toast } from '../../lib/toast';
+import { AttachmentCard } from './AttachmentCard';
+import { ImageChip } from './ImageChip';
+
+export default function StagedLibraryChips({
+  draftKey,
+  items,
+}: {
+  draftKey: string;
+  items: readonly StagedLibraryArtifact[];
+}) {
+  const objectUrl = useLibraryObjectUrl();
+  // The draft on screen, so a file read for one the user has left never opens over another.
+  const shownDraft = useRef<string>(null);
+  useEffect(() => {
+    shownDraft.current = draftKey;
+    return () => {
+      shownDraft.current = null;
+    };
+  }, [draftKey]);
+
+  const openItem = async (item: StagedLibraryArtifact) => {
+    try {
+      const { artifact } = await readLibraryArtifact(item.artifact.id, pinnedArtifactVersion(item));
+      if (shownDraft.current === draftKey) openArtifact({ artifact, draftKey });
+    } catch (cause) {
+      const message =
+        cause instanceof Error
+          ? cause.message
+          : `"${item.artifact.title}" is no longer available in Library.`;
+      setStagedLibraryArtifactErrors(draftKey, new Map([[item.artifact.id, message]]));
+      toast.error(message);
+    }
+  };
+
+  return (
+    <>
+      {items.map((item) => {
+        const { artifact, missingReason } = item;
+        const remove = () => {
+          removeStagedLibraryArtifact(draftKey, artifact.id);
+        };
+        const open = () => {
+          void openItem(item);
+        };
+        if (artifact.kind === 'image') {
+          const src = objectUrl(artifact.id, { version: pinnedArtifactVersion(item) });
+          return (
+            <ImageChip
+              key={artifact.id}
+              src={src}
+              name={artifact.title}
+              error={missingReason}
+              removeTitle={`Remove ${artifact.title}`}
+              onOpen={open}
+              onRemove={remove}
+            />
+          );
+        }
+        const fileName = artifactFilename(artifact);
+        return (
+          <AttachmentCard
+            key={artifact.id}
+            name={artifact.title}
+            iconName={fileName}
+            title={missingReason ?? `View ${artifact.title}`}
+            removeTitle={`Remove ${artifact.title}`}
+            preview={
+              <LibraryCardPreview
+                kind={artifact.kind}
+                fileName={fileName}
+                excerpt={artifact.previewText}
+                canvasId={artifact.designLink?.canvasId}
+              />
+            }
+            status={
+              missingReason ? (
+                <span className="block truncate text-caption text-danger">
+                  Missing from Library
+                </span>
+              ) : undefined
+            }
+            onOpen={open}
+            onRemove={remove}
+          />
+        );
+      })}
+    </>
+  );
+}

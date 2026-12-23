@@ -109,6 +109,14 @@ export function captureFile(
     stat = lstatSync(path);
     if (!stat.isFile() || !stat.size || stat.size > MAX_ARTIFACT_FILE_BYTES) return;
     if ((file.at ?? stat.mtimeMs) < (file.since ?? 0)) return;
+  } catch {
+    // Files referenced in a transcript may no longer exist.
+    return;
+  }
+  const signature = `${String(stat.mtimeMs)}:${String(stat.ctimeMs)}:${String(stat.size)}`;
+  const cached = library.getVerifiedCapture(path, signature, stat.ino, origin);
+  if (cached) return cached;
+  try {
     let realRoot = realRoots?.get(root);
     if (realRoot === undefined) {
       realRoot = realpathSync(root);
@@ -123,9 +131,8 @@ export function captureFile(
   // A project file dates from its last write, so an older run never becomes current.
   const written = from === 'project' ? stat.mtimeMs : (file.at ?? stat.mtimeMs);
   const at = Math.min(Date.now(), Math.trunc(written));
-  const signature = `${String(stat.mtimeMs)}:${String(stat.ctimeMs)}:${String(stat.size)}`;
   try {
-    return library.captureSource(path, signature, {
+    const result = library.captureSource(path, signature, {
       ...origin,
       title: file.title ?? basename(path),
       authorKind: from === 'attachment' ? 'user' : 'agent',
@@ -133,6 +140,8 @@ export function captureFile(
       capturedAt: at,
       note: `Captured from ${from}`,
     });
+    if (result) library.recordVerifiedCapture(path, signature, stat.ino, origin, result.artifact);
+    return result;
   } catch (error) {
     if (
       error instanceof Error &&
@@ -157,13 +166,33 @@ const sentAttachment = z.object({
 // JSON escapes a Windows separator, so one may read as two backslashes.
 const ATTACHMENT_OBJECT = /chat-attachments[\\/]+objects[\\/]+([a-f0-9]{64}\.[a-z0-9]{1,16})\b/g;
 
+const sentAttachmentsCache = new Map<
+  string,
+  { mtimeMs: number; size: number; sent: Map<string, z.infer<typeof sentAttachment>> }
+>();
+
 // The object directory also holds drafts. Only Electron's committed manifest
 // establishes that the user actually sent an attachment.
 function sentAttachments(profile: string): Map<string, z.infer<typeof sentAttachment>> {
+  const manifestPath = join(profile, 'chat-attachments', 'attachments.json');
+  let stat;
+  try {
+    stat = lstatSync(manifestPath);
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      sentAttachmentsCache.delete(manifestPath);
+      return new Map();
+    }
+    throw error;
+  }
+  const cached = sentAttachmentsCache.get(manifestPath);
+  if (cached?.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+    return cached.sent;
+  }
   const sent = new Map<string, z.infer<typeof sentAttachment>>();
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(join(profile, 'chat-attachments', 'attachments.json'), 'utf8'));
+    raw = JSON.parse(readFileSync(manifestPath, 'utf8'));
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return sent;
     throw error;
@@ -173,6 +202,7 @@ function sentAttachments(profile: string): Map<string, z.infer<typeof sentAttach
     const entry = sentAttachment.safeParse(value);
     if (entry.success) sent.set(name, entry.data);
   }
+  sentAttachmentsCache.set(manifestPath, { mtimeMs: stat.mtimeMs, size: stat.size, sent });
   return sent;
 }
 
@@ -336,72 +366,85 @@ export class SessionFiles {
     project?: { id: string; title: string },
     since = 0,
   ): number {
-    const origin = sessionOrigin(summary, project);
-    const realRoots = new Map<string, string>();
-    let count = 0;
-    if (summary.cwd && isAbsolute(summary.cwd)) {
-      for (const [path, at] of this.written) {
-        if (at < since) continue;
-        if (
-          captureFile(
-            library,
-            {
-              root: summary.cwd,
-              path,
-              at,
-              title: this.titleFor(path, summary.cwd),
-              from: 'workspace',
-            },
-            origin,
-            realRoots,
-          )?.changed
-        )
-          count++;
-      }
+    if (this.written.size === 0 && this.attachments.size === 0 && this.generatedImages.size === 0) {
+      return 0;
     }
-    // An upload names the chat it was sent in, so it can be found and named by it.
-    if (this.attachments.size) {
-      const sent = sentAttachments(library.userDataDir);
-      for (const name of this.attachments) {
-        const entry = sent.get(name);
-        if (!entry || entry.lastReferencedAt < since) continue;
-        if (
-          captureFile(library, attachmentFile(library.userDataDir, name, entry), origin, realRoots)
-            ?.changed
-        )
-          count++;
-      }
-    }
-    const imageRoots = [
-      join(library.userDataDir, 'provider-sessions', 'images'),
-      factoryGeneratedImagesDir(),
-      ...altSessionRoots().map((entry) => join(dirname(entry.root), 'generated-images')),
-      ...(summary.cwd && isAbsolute(summary.cwd) ? [summary.cwd] : []),
-    ];
-    for (const { candidates, at } of this.generatedImages.values()) {
-      if (at < since) continue;
-      const resolvedCandidates = candidates.flatMap((candidate) => {
-        const root = imageRoots.find((dir) => isPathInside(dir, resolve(dir, candidate)));
-        return root ? [{ root, path: resolve(root, candidate) }] : [];
-      });
-      if (resolvedCandidates.some(({ path }) => library.isCaptureDeleted(path, origin.projectId)))
-        continue;
-      for (const { root, path } of resolvedCandidates) {
-        const result = captureFile(
-          library,
-          { root, path, at, title: this.titleFor(path, root), from: 'image' },
-          origin,
-          realRoots,
-        );
-        if (result) {
-          if (result.changed) count++;
-          break;
+    return library.inBatch(() => {
+      const origin = sessionOrigin(summary, project);
+      const realRoots = new Map<string, string>();
+      let count = 0;
+      if (summary.cwd && isAbsolute(summary.cwd)) {
+        for (const [path, at] of this.written) {
+          if (at < since) continue;
+          if (
+            captureFile(
+              library,
+              {
+                root: summary.cwd,
+                path,
+                at,
+                title: this.titleFor(path, summary.cwd),
+                from: 'workspace',
+              },
+              origin,
+              realRoots,
+            )?.changed
+          )
+            count++;
         }
-        // Only fall back to the inline preview when the saved original is gone.
-        if (existsSync(path)) break;
       }
-    }
-    return count;
+      // An upload names the chat it was sent in, so it can be found and named by it.
+      if (this.attachments.size) {
+        const sent = sentAttachments(library.userDataDir);
+        for (const name of this.attachments) {
+          const entry = sent.get(name);
+          if (!entry || entry.lastReferencedAt < since) continue;
+          if (
+            captureFile(
+              library,
+              attachmentFile(library.userDataDir, name, entry),
+              origin,
+              realRoots,
+            )?.changed
+          )
+            count++;
+        }
+      }
+      if (this.generatedImages.size) {
+        const imageRoots = [
+          join(library.userDataDir, 'provider-sessions', 'images'),
+          factoryGeneratedImagesDir(),
+          ...altSessionRoots().map((entry) => join(dirname(entry.root), 'generated-images')),
+          ...(summary.cwd && isAbsolute(summary.cwd) ? [summary.cwd] : []),
+        ];
+        for (const { candidates, at } of this.generatedImages.values()) {
+          if (at < since) continue;
+          const resolvedCandidates = candidates.flatMap((candidate) => {
+            const root = imageRoots.find((dir) => isPathInside(dir, resolve(dir, candidate)));
+            return root ? [{ root, path: resolve(root, candidate) }] : [];
+          });
+          if (
+            resolvedCandidates.some(({ path }) => library.isCaptureDeleted(path, origin.projectId))
+          )
+            continue;
+          for (const { root, path } of resolvedCandidates) {
+            const result = captureFile(
+              library,
+              { root, path, at, title: this.titleFor(path, root), from: 'image' },
+              origin,
+              realRoots,
+            );
+            if (result) {
+              if (result.changed) count++;
+              break;
+            }
+            // Only fall back to the inline preview when the saved original is gone.
+            if (existsSync(path)) break;
+          }
+        }
+      }
+      return count;
+    });
   }
 }
 

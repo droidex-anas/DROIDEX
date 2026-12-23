@@ -29,6 +29,9 @@ const LISTING_CAP_DEFAULT = 1000;
 const LISTING_CAP_MAX = 5000;
 const TEXT_PREVIEW_CAP_BYTES = 5 * 1024 * 1024; // 5 MiB
 const BINARY_PREVIEW_CAP_BYTES = 25 * 1024 * 1024; // 25 MiB
+// The player decodes a recording as it plays, so it can be larger than a file
+// the renderer has to parse whole.
+const MEDIA_PREVIEW_CAP_BYTES = 100 * 1024 * 1024; // 100 MiB
 // Number of leading bytes inspected to detect misclassified binary content
 // masquerading as text (e.g. NUL bytes from a `.json` that is actually a
 // packed binary). Reading the whole file first would defeat the size cap.
@@ -145,6 +148,9 @@ const IMAGE_EXTENSIONS = new Set([
 ]);
 const PDF_EXTENSIONS = new Set(['pdf']);
 const DOCX_EXTENSIONS = new Set(['docx']);
+// The types Chromium plays; any other opens outside the app.
+const VIDEO_EXTENSIONS = new Set(['mp4', 'm4v', 'mov', 'webm', 'ogv']);
+const AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'opus', 'flac']);
 const XLSX_EXTENSIONS = new Set(['xlsx']);
 
 function extensionOf(name) {
@@ -167,11 +173,15 @@ function classifyByName(name) {
   if (PDF_EXTENSIONS.has(ext)) return 'pdf';
   if (DOCX_EXTENSIONS.has(ext)) return 'docx';
   if (XLSX_EXTENSIONS.has(ext)) return 'xlsx';
+  if (VIDEO_EXTENSIONS.has(ext)) return 'video';
+  if (AUDIO_EXTENSIONS.has(ext)) return 'audio';
   return 'external';
 }
 
 function previewSizeCap(category) {
-  return category === 'text' ? TEXT_PREVIEW_CAP_BYTES : BINARY_PREVIEW_CAP_BYTES;
+  if (category === 'text') return TEXT_PREVIEW_CAP_BYTES;
+  if (category === 'video' || category === 'audio') return MEDIA_PREVIEW_CAP_BYTES;
+  return BINARY_PREVIEW_CAP_BYTES;
 }
 
 function compareEntries(a, b) {
@@ -290,6 +300,7 @@ async function openRegularFile(target, changedMessage) {
  * Behaviour by category:
  *   - text:  returns `{ text }` decoded as UTF-8, capped at TEXT_PREVIEW_CAP_BYTES.
  *   - image/pdf/docx/xlsx: returns `{ data: Buffer }` capped at BINARY_PREVIEW_CAP_BYTES.
+ *   - video/audio: returns `{ data: Buffer }` capped at MEDIA_PREVIEW_CAP_BYTES.
  *   - external: no payload is read; the UI should fall back to opening the file
  *     in its OS default application. Returning early avoids hauling large
  *     macro-enabled or legacy payloads through IPC.

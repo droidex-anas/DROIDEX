@@ -17,7 +17,7 @@ import { DiffCard } from './DiffView';
 import { buildFeed, sameFeedEvents, type FeedItem } from './chatFeed';
 import { liveStep } from './chatFeedLiveStep';
 import { groupTurns } from './chatFeedTurns';
-import { GeneratedImageCard } from './media/GeneratedImageCard';
+import { GeneratedImages } from './media/GeneratedImages';
 import { EarlierHistoryControl } from './ChatView';
 import {
   createDiffDisclosure,
@@ -620,16 +620,12 @@ test('Droid GenerateImage stays top-level outside Worked and renders its generat
     buildFeed([userMsg('generate HI'), load, loadResult, genCall]),
     true,
   );
-  const liveImage = liveGrouped.find((item) => item.type === 'generated_image');
-  assert.ok(liveImage && liveImage.type === 'generated_image');
-  assert.equal(liveImage.result, undefined);
+  const liveImage = liveGrouped.find((item) => item.type === 'generated_images');
+  assert.ok(liveImage && liveImage.type === 'generated_images');
+  assert.equal(liveImage.images[0]?.result, undefined);
   assert.equal(liveStep(liveImage), 'Making an image');
   const generatingHtml = renderToStaticMarkup(
-    createElement(GeneratedImageCard, {
-      event: liveImage.event,
-      result: liveImage.result,
-      running: true,
-    }),
+    createElement(GeneratedImages, { images: liveImage.images, live: true }),
   );
   assert.match(generatingHtml, /image-grid-dots/);
   assert.match(generatingHtml, /role="status"/);
@@ -640,19 +636,50 @@ test('Droid GenerateImage stays top-level outside Worked and renders its generat
   );
   assert.deepEqual(
     settled.map((item) => item.type),
-    ['message', 'worked', 'generated_image', 'message'],
+    ['message', 'worked', 'generated_images', 'message'],
   );
   const settledImage = settled[2];
-  assert.ok(settledImage && settledImage.type === 'generated_image');
+  assert.ok(settledImage && settledImage.type === 'generated_images');
   const renderedHtml = renderToStaticMarkup(
-    createElement(GeneratedImageCard, {
-      event: settledImage.event,
-      result: settledImage.result,
-      running: false,
-    }),
+    createElement(GeneratedImages, { images: settledImage.images, live: false }),
   );
   assert.match(renderedHtml, /<img /);
   assert.ok(renderedHtml.includes(encodeURIComponent(saved)));
+});
+
+test('images generated one after another share one row, with one still being made in its place', () => {
+  const call = (id: string, prompt: string) =>
+    ev({ kind: 'tool_call', toolName: 'GenerateImage', toolUseId: id, toolArgs: { prompt } });
+  const result = (id: string) =>
+    ev({ kind: 'tool_result', toolUseId: id, text: `Saved to: /tmp/${id}.png` });
+  const settled = groupTurns(
+    buildFeed([
+      userMsg('three logos'),
+      call('a', 'a fox'),
+      result('a'),
+      ev({ kind: 'thinking', text: 'Next, the owl.' }),
+      call('b', 'an owl'),
+      result('b'),
+      asst('Two logos.'),
+    ]),
+    false,
+  );
+  assert.deepEqual(
+    settled.map((item) => item.type),
+    ['message', 'worked', 'generated_images', 'message'],
+  );
+
+  const live = groupTurns(
+    buildFeed([userMsg('two logos'), call('a', 'a fox'), result('a'), call('b', 'an owl')]),
+    true,
+  ).at(-1);
+  assert.ok(live?.type === 'generated_images');
+  assert.equal(liveStep(live), 'Making an image');
+  const html = renderToStaticMarkup(
+    createElement(GeneratedImages, { images: live.images, live: true }),
+  );
+  assert.match(html, /aria-label="View a fox"/);
+  assert.match(html, /aria-label="Generating an owl"/);
 });
 
 test("a Project lead's prose reply shows the Library outputs it announces", () => {
