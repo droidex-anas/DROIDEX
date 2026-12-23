@@ -427,7 +427,7 @@ unadmitted starts, waits and deliveries for their scope.
 
 | Kept | Folded, deferred or dropped |
 | --- | --- |
-| `item_save`, `item_list`, `item_finish` | |
+| `item_save`, `item_list`, `item_finish`, `item_cancel` | |
 | `chat_start`, `chat_list`, `chat_read`, `chat_message`, `chat_update_settings`, `chat_stop` | `chat_send_now` is `chat_message { now: true }`; `chat_resume` is `chat_message`; withdraw, fork, compact, rename are user controls; archive is dropped |
 | `route` (includes limits) | `check_limits` |
 | `pr_status`, `pr_merge`, `watch_set`, `watch_cancel` | |
@@ -436,7 +436,7 @@ unadmitted starts, waits and deliveries for their scope.
 | Library `artifact_read`, scoped `artifact_save` | Bot copies; `source_list`, `source_read` (Home reads natively) |
 | | `verify_run` dropped; see 4.8 |
 
-Twenty Bot verbs plus two Library verbs. Children get `report`, `ask` and
+Twenty-one Bot verbs plus two Library verbs. Children get `report`, `ask` and
 `request_gate`, readers `changes_read`, writers the Git and pull request tools of
 4.3, plus the scoped Library server. Fast mode, context window and
 interaction mode are read-only in the beta. Source watches, quiet hours and
@@ -876,6 +876,7 @@ content hash differs from the one recorded.
 | `item_list` | `{ status?, since? }` | rows, each with its Library outputs, and `cursor` |
 | `artifact_read` | `{ artifactId, version }` of an output Bot's work saved | title, kind and content; children have it too |
 | `item_finish` | `{ id, revision, claims: [{ criterionId, evidenceId }], summary }` | `{ status: 'verified' }` or `{ status: 'unverified', missing, stale }` |
+| `item_cancel` | `{ id, revision }`, in a turn that answers the user | `{ status: 'cancelled' }`; its children stop and its questions close |
 | `chat_start` | `{ commitmentId, brief, doneWhen, workspace, from?, continue?, kind, depth, route: candidate or 'auto' }` | `{ chat, harness, login, model, effort, role, branch?, startsAt, delivery }` or a refusal with the fresh ranking |
 | `chat_list` | `{ commitmentId? }` | owned chats with status |
 | `chat_read` | `{ chat }` | state, open question, decisions that wait for the user, last report, reply tail, settings with `settingsRevision`, PR, and what Git says of its checkout now: head, commits, uncommitted files |

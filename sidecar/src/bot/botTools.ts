@@ -29,6 +29,7 @@ export interface HomeToolContext extends EvidenceSources {
   host?: ChildMessageContext['host'] & ChildStatusHost;
   decisions?: BotDecisions;
   watches?: BotWatches;
+  cancelItem?: (id: string, revision: number, requireHome: () => void) => Promise<unknown>;
   /** Throws when the calling segment is no longer Home's active one. */
   requireCurrent: () => void;
   /**
@@ -88,6 +89,12 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
         context.service,
         context,
         input as unknown as FinishInput,
+        itemTurn(context, requireRuntime),
+      ),
+    item_cancel: (input, requireRuntime) =>
+      cancelItem(
+        context,
+        input as unknown as { id: string; revision: number },
         itemTurn(context, requireRuntime),
       ),
     artifact_read: (input) => {
@@ -174,6 +181,20 @@ function itemTurn(context: HomeToolContext, requireRuntime?: () => void) {
     if (!deliveryId || context.turn()?.deliveryId !== deliveryId)
       throw new Error('Use this tool from the active Home turn.');
   };
+}
+
+/** Only what the user says drops an outcome, never an update or a child's report. */
+async function cancelItem(
+  { cancelItem: cancel, turn }: HomeToolContext,
+  { id, revision }: { id: string; revision: number },
+  requireTurn: () => void,
+) {
+  requireTurn();
+  if (!cancel) throw new Error('Commitments cannot be cancelled here.');
+  if (!turn()?.messageIds?.length)
+    throw new Error('Only the user drops an outcome, and this turn answers no message of theirs.');
+  await cancel(id, revision, requireTurn);
+  return { id, status: 'cancelled' };
 }
 
 async function readPrStatusTool(context: HomeToolContext, input: { pr: string }) {

@@ -1061,9 +1061,16 @@ export class BotService {
     }).then(({ seq }) => seq);
   }
 
-  /** Returns the chats whose bindings ended, for the caller to close. */
-  cancelCommitment(id: string, revision: number): Promise<{ value: string[]; seq: number }> {
-    return this.controlCommitment(id, revision, cancelCommitment);
+  /** Returns the chats whose bindings ended, for the caller to close. Home passes `requireHome`. */
+  cancelCommitment(
+    id: string,
+    revision: number,
+    requireHome?: () => void,
+  ): Promise<{ value: string[]; seq: number }> {
+    return this.controlCommitment(id, revision, (draft, item, now) => {
+      requireHome?.();
+      return cancelCommitment(draft, item, now, requireHome !== undefined);
+    });
   }
 
   /**

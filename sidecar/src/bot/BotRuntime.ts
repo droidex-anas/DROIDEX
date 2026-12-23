@@ -641,9 +641,17 @@ export class BotRuntime {
     return seq;
   }
 
-  /** `bot.commitment.cancel`: its children lose their bindings in the same commit, then close. */
-  async cancelCommitment(commitmentId: string, revision: number): Promise<number> {
-    const { value: chats, seq } = await this.service.cancelCommitment(commitmentId, revision);
+  /** `bot.commitment.cancel` and Home's `item_cancel`: its children lose their bindings in the same commit, then close. */
+  async cancelCommitment(
+    commitmentId: string,
+    revision: number,
+    requireHome?: () => void,
+  ): Promise<number> {
+    const { value: chats, seq } = await this.service.cancelCommitment(
+      commitmentId,
+      revision,
+      requireHome,
+    );
     await this.closeStopped(chats);
     return seq;
   }
@@ -859,6 +867,7 @@ export class BotRuntime {
         decisions: this.decisions,
         watches: this.watches,
         library: this.library,
+        cancelItem: (...item) => this.cancelCommitment(...item),
         requireCurrent: () => {
           if (this.stopped || this.activeSegment() !== appSessionId) {
             throw new Error('This Home segment is no longer active; nothing was changed.');

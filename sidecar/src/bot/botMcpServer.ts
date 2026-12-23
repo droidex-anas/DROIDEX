@@ -107,6 +107,11 @@ const HOME_TOOLS = [
       summary: text(4_000),
     },
   ),
+  declare(
+    'item_cancel',
+    'Drop a commitment because the user no longer wants it. Its children stop and its questions close.',
+    { id: commitmentId, revision },
+  ),
   ARTIFACT_READ,
   declare('chat_start', 'Start a child chat that works on one commitment.', {
     commitmentId,

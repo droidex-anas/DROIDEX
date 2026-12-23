@@ -175,8 +175,13 @@ export function resumeCommitment(draft: BotRecord, item: BotCommitment, now: num
   tellHome(draft, item.commitmentId, text, now, item.commitmentId);
 }
 
-/** Closes the commitment and everything under it. Returns the chats still to be closed. */
-export function cancelCommitment(draft: BotRecord, item: BotCommitment, now: number): string[] {
+/** Closes the commitment and everything under it. Returns the chats still to be closed. `byHome` needs no telling. */
+export function cancelCommitment(
+  draft: BotRecord,
+  item: BotCommitment,
+  now: number,
+  byHome: boolean,
+): string[] {
   const { commitmentId } = item;
   item.status = 'cancelled';
   item.preview = 'Cancelled by you.';
@@ -189,6 +194,6 @@ export function cancelCommitment(draft: BotRecord, item: BotCommitment, now: num
   endCommitmentWatches(draft, commitmentId);
   const text =
     'The user cancelled this commitment and its children were stopped. Do not restart it.';
-  tellHome(draft, commitmentId, text, now, commitmentId);
+  if (!byHome) tellHome(draft, commitmentId, text, now, commitmentId);
   return children.flatMap(({ child }) => (child ? [child.appSessionId] : []));
 }
