@@ -50,14 +50,13 @@ export function SidebarSectionHeading({
           />
           {folded && unread && <span className="sr-only">, unread</span>}
           {folded && count !== undefined && (
-            <CountBadge size="sm" className="ml-auto shrink-0">
+            <CountBadge size="sm" className="shrink-0">
               {count}
             </CountBadge>
           )}
         </button>
       </h3>
-      {/* A section with no action keeps the slot, so every count sits in one column. */}
-      {action ?? <span aria-hidden="true" className="size-icon-md shrink-0" />}
+      {action}
     </div>
   );
 }

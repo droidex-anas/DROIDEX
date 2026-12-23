@@ -1,12 +1,4 @@
-import {
-  ChevronRight,
-  CircleAlert,
-  CircleCheck,
-  Plus,
-  RefreshCw,
-  Server,
-  Trash,
-} from '@droidex/icons';
+import { ChevronRight, CircleAlert, Plus, RefreshCw, Server, Trash } from '@droidex/icons';
 import { Spinner } from './ui/Spinner';
 import { AnimatePresence } from 'framer-motion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -429,9 +421,8 @@ function canAuthenticate(server: McpServerInfo): boolean {
 }
 
 function StatusIcon({ status }: { status: McpServerInfo['status'] }) {
-  if (status === 'connected') return <CircleCheck className="size-icon-md text-success" />;
   if (status === 'connecting')
-    return <Spinner className="size-icon-md motion-safe:animate-spin-slow text-accent" />;
+    return <Spinner className="size-icon-md motion-safe:animate-spin-slow text-muted" />;
   if (status === 'failed') return <CircleAlert className="size-icon-md text-warning" />;
   return <Server className="size-icon-md text-muted" />;
 }

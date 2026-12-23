@@ -48,7 +48,8 @@ export function BranchMenu({
         icon={
           current ? <GitBranch className="size-icon-md" /> : <GitCommit className="size-icon-md" />
         }
-        label={current ?? detachedSha ?? 'Detached HEAD'}
+        label={current ? 'Branch' : 'Commit'}
+        value={current ?? detachedSha ?? 'Detached HEAD'}
         title={title}
         onClick={() => {
           if (open) close();

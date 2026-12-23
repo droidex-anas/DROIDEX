@@ -7,6 +7,7 @@ import type { SessionSummary } from '@droidex/protocol';
 import type { GitWorktree, PullRequest } from '../types/vcs';
 import { PrStateIcon } from './environment/GithubIcons';
 import { Badge } from './ui/Badge';
+import { StatusText } from './ui/StatusText';
 
 function ChatStatus({
   session,
@@ -35,7 +36,7 @@ function WorktreeAction({
   onRequestRemoval: () => void;
 }) {
   if (isInUse) {
-    return <Badge title="An open or working chat is using this worktree">in use</Badge>;
+    return <StatusText title="An open or working chat is using this worktree">In use</StatusText>;
   }
   return (
     <button

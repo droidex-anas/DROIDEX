@@ -1,5 +1,5 @@
 import { useSidebarPagination } from '../hooks/useSidebarPagination';
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import {
   AnimatePresence,
   motion,
@@ -86,6 +86,8 @@ interface Props {
   renderRow: (session: SessionSummary) => ReactNode;
   isWorking: (session: SessionSummary) => boolean;
   isUnread: (session: SessionSummary) => boolean;
+  /** Holds the view options beside the heading, while it is on screen. */
+  optionsSlot?: Ref<HTMLSpanElement>;
   onAddWorkspace: () => Promise<void>;
   onNewChat: (cwd: string) => void;
   onRemoveWorkspace: (cwd: string) => void;
@@ -105,6 +107,7 @@ export function SidebarWorkspaceList({
   renderRow,
   isWorking,
   isUnread,
+  optionsSlot,
   onAddWorkspace,
   onNewChat,
   onRemoveWorkspace,
@@ -255,18 +258,21 @@ export function SidebarWorkspaceList({
                 toggleCollapse('__workspaces__');
               }}
               action={
-                <Tooltip label="Add workspace">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void onAddWorkspace();
-                    }}
-                    aria-label="Add workspace"
-                    className="-m-1.5 flex size-control-sm shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:text-primary"
-                  >
-                    <FolderPlus className="size-icon-md" />
-                  </button>
-                </Tooltip>
+                <span className="-m-1.5 flex shrink-0 items-center gap-1">
+                  <span ref={optionsSlot} className="contents" />
+                  <Tooltip label="Add workspace">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void onAddWorkspace();
+                      }}
+                      aria-label="Add workspace"
+                      className="flex size-control-sm shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:text-primary"
+                    >
+                      <FolderPlus className="size-icon-md" />
+                    </button>
+                  </Tooltip>
+                </span>
               }
             />
 

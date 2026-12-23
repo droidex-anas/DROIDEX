@@ -211,7 +211,11 @@ export function baseDescriptor(
 }
 
 export function worktreeName(worktree: Pick<GitWorktree, 'path' | 'branch'>): string {
-  if (worktree.branch) return worktree.branch;
+  return worktree.branch ?? worktreeFolder(worktree);
+}
+
+// The folder a worktree lives in, for a place that names its branch elsewhere.
+export function worktreeFolder(worktree: Pick<GitWorktree, 'path'>): string {
   const segments = (worktree.path ?? '').split(/[\\/]/).filter(Boolean);
   const marker = segments.lastIndexOf('.worktrees');
   if (marker >= 0 && segments.length === marker + 3) return segments[marker + 1];
