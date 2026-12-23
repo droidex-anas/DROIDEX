@@ -8,21 +8,27 @@ import { Popover } from './ui/Popover';
 
 /* ── settings row: label + description on the left, control on the right ── */
 export function SettingRow({
+  icon,
   label,
   description,
   children,
 }: {
+  /** What the row is about, such as an app's own icon. */
+  icon?: React.ReactNode;
   label: React.ReactNode;
   description?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <div className="flex items-center justify-between gap-4 px-4 py-3.5">
-      <div className="min-w-0">
-        <div className="text-body text-primary">{label}</div>
-        {description && (
-          <div className="mt-0.5 text-caption text-pretty text-muted">{description}</div>
-        )}
+      <div className="flex min-w-0 items-center gap-3">
+        {icon}
+        <div className="min-w-0">
+          <div className="text-body text-primary">{label}</div>
+          {description && (
+            <div className="mt-0.5 text-caption text-pretty text-muted">{description}</div>
+          )}
+        </div>
       </div>
       {children}
     </div>

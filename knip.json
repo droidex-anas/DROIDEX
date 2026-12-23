@@ -21,6 +21,7 @@
   "ignoreDependencies": [
     "@types/react",
     "@types/react-dom",
+    "agent-desktop",
     "autoprefixer",
     "postcss",
     "tailwindcss"

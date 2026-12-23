@@ -105,16 +105,24 @@ interface Asked {
 // A request that does not say what it would do cannot be agreed to.
 const UNREADABLE = "The worker didn't say what this would do, so it can't be approved here.";
 
+// A Project's answers cover one request, and this one asks for every chat.
+const LASTING = 'Allow this in Settings > Computer use.';
+
+function noteFor(request: Pick<PermissionRequest, 'access' | 'detail' | 'diff'>) {
+  if (request.access) return LASTING;
+  return unreadable(request) ? UNREADABLE : undefined;
+}
+
 function asked(entry: WaitingEntry): Asked {
   if (entry.kind === 'permission') {
     const { request } = entry;
-    const blind = unreadable(request);
+    const note = noteFor(request);
     return {
       text: request.title || 'A worker asks for permission',
       approval: true,
       request,
       choices: [ALLOW, 'Deny'],
-      ...(blind && { note: UNREADABLE }),
+      ...(note && { note }),
     };
   }
   const { item } = entry;
@@ -135,12 +143,13 @@ function asked(entry: WaitingEntry): Asked {
       };
     case 'gate': {
       const { request } = item;
+      const note = request && noteFor(request);
       return {
         text: item.text,
         approval: true,
         ...(request && { request }),
         choices: ['Approve', 'Deny'],
-        ...(request && unreadable(request) && { note: UNREADABLE }),
+        ...(note && { note }),
       };
     }
   }

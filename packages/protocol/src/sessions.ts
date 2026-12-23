@@ -135,7 +135,7 @@ export interface ChildSessionSummary {
 
 // What an agent is called wherever it is named: the name its harness gave it,
 // else the first line of its brief.
-export function agentName(
+export function childSessionName(
   agent: Pick<ChildSessionSummary, 'label' | 'prompt'>,
 ): string | undefined {
   return [agent.label, agent.prompt?.trim().split('\n', 1)[0]].find((name) => Boolean(name));

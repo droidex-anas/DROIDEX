@@ -2,11 +2,14 @@ import { createIcon } from './Icon.js';
 
 export const ComputerUse = createIcon(
   'computer-use',
-  <path
-    d="M5.9 4.4q-2.4-.9-1.5 1.5l4.9 13q.9 2.4 1.9 0l1.75-4.55q.35-1 1.4-1.4l4.55-1.75q2.4-1 .05-1.9Z"
-    fill="currentColor"
-    fillOpacity=".2"
-  />,
+  <>
+    <path d="M20.75 9V7.5a3.25 3.25 0 0 0-3.25-3.25h-11A3.25 3.25 0 0 0 3.25 7.5v5.75A3.25 3.25 0 0 0 6.5 16.5h3M6.75 20h4" />
+    <path
+      d="M13.6 10.6q-2-.75-1.25 1.25l2.85 7.5q.75 1.9 1.5 0l1-2.6q.3-.7 1-.95l2.6-1q1.9-.75 0-1.5Z"
+      fill="currentColor"
+      fillOpacity=".2"
+    />
+  </>,
 );
 
 export const ComputerHistory = createIcon(

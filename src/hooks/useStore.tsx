@@ -730,7 +730,8 @@ const restoresNewChat =
 export type SettingsRequest =
   | { tab: 'Remote'; step: 'claim-username' }
   | { tab: 'Worktrees' }
-  | { tab: 'MCP servers' };
+  | { tab: 'MCP servers' }
+  | { tab: 'Computer use' };
 
 export interface AutomationEditorRequest {
   automationId: string;

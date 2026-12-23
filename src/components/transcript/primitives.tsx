@@ -368,14 +368,16 @@ export function TranscriptNotice({ event }: { event: TranscriptEvent }) {
       : undefined,
   );
   const name = (id: string) => catalogModel(models ?? [], id)?.displayName ?? id;
-  let text: string;
+  let text: string | undefined;
   if (event.modelSwitch) {
     const { from, to, cause } = event.modelSwitch;
     const by = harness ? ` by ${harness}` : '';
     const why = cause === 'usage_limit' ? ' · usage limit reached' : '';
     text = `Model switched${by}: ${name(from)} → ${name(to)}${why}`;
   } else {
-    text = `Usage limit reached · ${resetLabel(event.resetsAt, Date.now())}`;
+    text = event.newSetting
+      ? event.text
+      : `Usage limit reached · ${resetLabel(event.resetsAt, Date.now())}`;
   }
   return (
     <div

@@ -18,7 +18,7 @@ import { displayLogin } from '../lib/prIdentity';
 import { prAbsoluteTime, prRelativeTime } from '../lib/prTime';
 import { commentActionLabel, inlineLocation, reviewBadge } from '../lib/prTimeline';
 import { PrBody } from './PrBody';
-import { FoldChevron, PrCollapse } from './PrCollapse';
+import { FoldChevron, Collapse } from '../../../components/ui/Collapse';
 import { HunkPreview, ReactionChips } from './PrCommentContent';
 import { Card } from '../../../components/ui/Card';
 
@@ -142,7 +142,7 @@ export function PrCommentCard({ comment }: { comment: PrComment }) {
         )}
         <CommentMeta comment={comment} />
       </header>
-      <PrCollapse open={open}>
+      <Collapse open={open}>
         <div className="px-4 pt-1 pb-4">
           {location ? (
             <p
@@ -159,7 +159,7 @@ export function PrCommentCard({ comment }: { comment: PrComment }) {
           <PrBody blocks={blocks} />
           <ReactionChips reactions={comment.reactions} />
         </div>
-      </PrCollapse>
+      </Collapse>
     </Card>
   );
 }

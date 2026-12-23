@@ -694,7 +694,7 @@ test('the browser stays bound to the stable session across a provider swap', asy
         (event) =>
           event.type === 'browser.error' &&
           event.appSessionId === 'missing' &&
-          event.message === 'Browser session is not open yet.',
+          event.message === 'No page is open in this chat yet; open one with browser_open.',
       ),
       true,
     );
@@ -776,7 +776,7 @@ test('desktop browser answers settle only the request they answer, and late answ
     assert.ok(timedOutRequest);
     timeouts.fireCurrent();
     await reload;
-    assert.equal(browserError(/DROIDEX browser did not respond to reload within \d+ms\./), true);
+    assert.equal(browserError(/The browser gave no answer to reload/), true);
 
     // A late answer is dropped; nothing is replayed.
     const eventCountBeforeLateResult = h.events.length;

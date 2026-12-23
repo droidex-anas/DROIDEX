@@ -113,6 +113,14 @@ class FakeRuntime implements BrowserRuntime {
     return { text: '- button "Save" [ref=e1]', matches: 1 };
   }
 
+  async drag() {
+    return this.result();
+  }
+
+  async changes() {
+    return '';
+  }
+
   async click(target: BrowserTarget) {
     this.clicks.push(target);
     return this.result();

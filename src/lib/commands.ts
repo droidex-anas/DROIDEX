@@ -16,6 +16,9 @@ import type {
   ProviderMention,
   ResponseFormat,
   ChatOrganizationChange,
+  ComputerUseApp,
+  ComputerUseLevel,
+  AgentCursorLook,
   ChatOrganizationMap,
   TranscriptTurnRange,
 } from '@droidex/protocol';
@@ -562,6 +565,26 @@ export const sendDesignPrompt = (
 export const organizeChat = (appSessionId: string, change: ChatOrganizationChange) => {
   bridge.send({ type: 'chats.organize', appSessionId, change });
 };
+
+/** Asks for the apps agents may use; the answer comes as `computerUse.apps`. */
+export const listComputerUseApps = () => bridge.send({ type: 'computerUse.list' });
+
+export const setComputerUseLevel = (app: ComputerUseApp) =>
+  bridge.send({ type: 'computerUse.setLevel', app });
+
+/** Sets the level of every app without one of its own. */
+export const setOtherAppsLevel = (level: ComputerUseLevel) =>
+  bridge.send({ type: 'computerUse.setOthers', level });
+
+export const setAgentCursor = (cursor: AgentCursorLook) =>
+  bridge.send({ type: 'computerUse.setCursor', cursor });
+
+/** Asks for an app a chat's agent is in, as it looks now; the answer comes as `computerUse.picture`. */
+export const requestComputerUsePicture = (appSessionId: string, app: string) =>
+  bridge.send({ type: 'computerUse.picture', appSessionId, app });
+
+export const dismissComputerUseProposal = (bundleId: string) =>
+  bridge.send({ type: 'computerUse.dismiss', bundleId });
 
 /**
  * Settles one Needs You item with the user's answer. Resolves once the list

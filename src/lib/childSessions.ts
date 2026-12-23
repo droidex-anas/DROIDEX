@@ -1,5 +1,5 @@
 import {
-  agentName,
+  childSessionName,
   type ChildStatus,
   type ProgressEntry,
   type TranscriptEvent,
@@ -246,7 +246,7 @@ export function agentStatus(child: ChildSessionInfo, turnLive: boolean): AgentSt
 
 export function childSessionLabel(childSession: ChildSessionInfo, index: number): string {
   const role = childSession.role === 'validator' ? 'Validator' : 'Worker';
-  return agentName(childSession) ?? `${role} ${String(index + 1)}`;
+  return childSessionName(childSession) ?? `${role} ${String(index + 1)}`;
 }
 
 export function childSessionMeta(

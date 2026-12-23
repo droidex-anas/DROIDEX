@@ -1,6 +1,6 @@
 import type { PersistedChildSession, PersistedChildSpawnLink } from './history.js';
 import {
-  agentName,
+  childSessionName,
   type ChildActivity,
   type ChildRole,
   type ChildSessionSummary,
@@ -1075,7 +1075,7 @@ export class ChildSessions {
         const preview = parent.settledSinceWake.get(candidate.identity.childSessionId)?.preview;
         agents.push({
           name:
-            agentName(candidate) ??
+            childSessionName(candidate) ??
             `${candidate.role === 'validator' ? 'Validator' : 'Worker'} ${String(index + 1)}`,
           status: candidate.status === 'failed' ? 'failed' : 'completed',
           ...(preview ? { step: preview } : {}),

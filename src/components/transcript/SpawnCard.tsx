@@ -10,7 +10,8 @@ import {
   sessionActivityStatus,
   type ActivityStatus,
 } from '../../lib/sidebarActivity';
-import { spawnedChat, splitToolName, toolArgString, type SpawnedChat } from '../../lib/tools';
+import { splitToolName } from '../../lib/toolNames';
+import { spawnedChat, toolArgString, type SpawnedChat } from '../../lib/tools';
 import { ActivityStatusGlyph, type GlyphStatus } from '../ActivityStatusGlyph';
 
 /* The chats a chat started, shown where it started them: one card that names
