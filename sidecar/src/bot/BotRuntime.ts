@@ -1293,6 +1293,11 @@ export class BotRuntime {
     const outcome = pool ? await this.service.admit(settings.login, { pool }) : 'stale';
     if (outcome === 'admitted') return true;
     const refusal = await explainAdmissionRefusal(this.service, { ...settings, pool }, outcome);
+    // The user may have moved their usage line meanwhile, so this refusal no longer counts.
+    if (this.service.peek(({ policyRevision }) => policyRevision) !== bot.policyRevision) {
+      this.pending = true;
+      return false;
+    }
     const wait = outcome === 'stale' ? READING_RETRY_MS : LONGEST_RETRY_MS;
     const until = Math.min(refusal.resetsAt ?? Infinity, Date.now() + wait);
     await this.service.holdInbox(until, refusalText(refusal));

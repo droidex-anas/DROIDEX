@@ -784,6 +784,7 @@ test('admitRouteCandidate integrates with BotService admission, rechecks policy,
   const atLine = await admit('review', initial.candidates[0]!);
   assert.equal(atLine.admitted, false);
   assert.equal(atLine.blockReason, 'at-line');
+  assert.match(atLine.reason, /^Codex has reached your \d+% usage line\.$/);
   assert.equal(atLine.resetsAt, resetWeekly);
 
   // If the blocking weekly window has no reset timestamp, at-line refusal omits resetsAt instead of returning the 5h reset.

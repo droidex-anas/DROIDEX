@@ -13,7 +13,7 @@ import {
   type ProviderReadiness,
   type ReasoningEffort,
 } from '@droidex/protocol';
-import { droidProfileLabel } from '../droidProfiles.js';
+import { droidProfileLabel, enabledDroidProfiles } from '../droidProfiles.js';
 import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import { harnessNames } from '../providers/providerKind.js';
@@ -1232,18 +1232,14 @@ export function routeWork(input: BotRouteInput): BotRouteResult {
 
 const ADMIT_REFUSALS: Readonly<
   Record<
-    'paused' | 'at-line' | 'unmetered' | 'extra-usage',
+    'paused' | 'unmetered' | 'extra-usage',
     {
-      readonly blockReason: 'paused' | 'at-line' | 'unmetered' | 'extra-usage-disabled';
+      readonly blockReason: 'paused' | 'unmetered' | 'extra-usage-disabled';
       readonly reason: string;
     }
   >
 > = {
   paused: { blockReason: 'paused', reason: 'Bot is paused.' },
-  'at-line': {
-    blockReason: 'at-line',
-    reason: 'Quota share reached for this login.',
-  },
   unmetered: {
     blockReason: 'unmetered',
     reason: 'Unmetered harnesses require the unmetered grant in Delegation.',
@@ -1372,21 +1368,26 @@ export async function explainAdmissionRefusal(
     return { admitted: false, ...ADMIT_REFUSALS[outcome] };
   }
 
-  const now = Date.now();
-  const latest = service.readRecord();
-  const pool: BotDroidPool = candidate.pool ?? 'standard';
   if (outcome === 'at-line' || outcome === 'extra-usage') {
+    const { login, pool = 'standard' } = candidate;
+    const { quotaShare } = service.readRecord().delegation;
     const resetsAt = await recoveryResetFromLimits({
       service,
-      login: candidate.login,
+      login,
       pool,
       outcome,
-      quotaShare: latest.delegation.quotaShare,
-      now,
+      quotaShare,
+      now: Date.now(),
     });
+    const label = labelForLogin(login, enabledDroidProfiles().length > 0);
     return {
       admitted: false,
-      ...ADMIT_REFUSALS[outcome],
+      ...(outcome === 'at-line'
+        ? {
+            blockReason: outcome,
+            reason: `${label} has reached your ${String(quotaShare)}% usage line.`,
+          }
+        : ADMIT_REFUSALS[outcome]),
       ...(resetsAt !== undefined ? { resetsAt } : {}),
     };
   }
