@@ -16,22 +16,16 @@ const noInteractions: BotInteractionPort = {
 async function setup(t: TestContext) {
   const h = await setupWatchHarness(t);
   const merges: string[][] = [];
-  const github = {
-    merge: () => Promise.resolve(''),
-    state: () => Promise.resolve(h.view.state),
-    method: () => Promise.resolve('SQUASH\n'),
-  };
+  const github = { merge: () => Promise.resolve(''), method: () => Promise.resolve('SQUASH\n') };
   const run = (args: string[]) => {
     if (args[0] === 'repo') return github.method();
-    if (args.includes('headRefOid,baseRefName,title')) {
-      const { headRefOid, baseRefName, title } = h.view;
-      return Promise.resolve(JSON.stringify([headRefOid, baseRefName, title]));
-    }
     if (args[1] === 'merge') {
       merges.push(args);
       return github.merge();
     }
-    return args.includes('.state') ? github.state() : h.ghRun(args);
+    if (!args.includes('headRefOid,baseRefName,title,state')) return h.ghRun(args);
+    const { headRefOid, baseRefName, title, state } = h.view;
+    return Promise.resolve(JSON.stringify([headRefOid, baseRefName, title, state]));
   };
   const watches = new BotWatches(h.service, h.host.host, h.prWatch, () => undefined, { run });
   let turn = 0;
@@ -97,6 +91,14 @@ test('a merge the user denies never runs, and one that GitHub refuses or keeps w
   const outcomes = [
     [() => Promise.reject(new Error('Head branch was modified.')), 'not-merged', /was modified/],
     [() => Promise.resolve(''), 'merge-unconfirmed', /has not merged it yet/],
+    [
+      () => {
+        Object.assign(h.view, { headRefOid: 'cccc3333', state: 'MERGED' });
+        return Promise.reject(new Error('Head branch was modified.'));
+      },
+      'merge-unconfirmed',
+      /not as the card showed it/,
+    ],
   ] as const;
   for (const [merge, result, said] of outcomes) {
     h.nextTurn();

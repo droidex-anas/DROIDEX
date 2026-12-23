@@ -1039,8 +1039,9 @@ export class BotService {
       intent.child.stoppedByUser = true;
       const text = `The user stopped child ${chat} (${title}). Do not start a replacement unless they ask for one; chat_start then has them allow it.`;
       tellHome(draft, chat, text, now, commitmentId);
-      const event = { commitmentId, at: now, chat, kind: 'message' as const };
-      showEvent(draft, { ...event, text: `You stopped ${title}.` }, 'You stopped a child.');
+      const item = findCommitment(draft, commitmentId);
+      item.preview = 'You stopped a child.';
+      item.changedAt = now;
     });
     return seq;
   }
@@ -1067,10 +1068,11 @@ export class BotService {
     revision: number,
     requireHome?: () => void,
   ): Promise<{ value: string[]; seq: number }> {
-    return this.controlCommitment(id, revision, (draft, item, now) => {
+    const cancel = (draft: BotRecord, item: BotCommitment, now: number) => {
       requireHome?.();
       return cancelCommitment(draft, item, now, requireHome !== undefined);
-    });
+    };
+    return this.controlCommitment(id, revision, cancel, requireHome);
   }
 
   /**
@@ -1098,8 +1100,12 @@ export class BotService {
     id: string,
     revision: number,
     apply: (draft: BotRecord, item: BotCommitment, now: number) => T,
+    requireSaved?: () => void,
   ): Promise<{ value: T; seq: number }> {
-    return this.mutate((draft) => apply(draft, findControllable(draft, id, revision), Date.now()));
+    return this.mutate(
+      (draft) => apply(draft, findControllable(draft, id, revision), Date.now()),
+      requireSaved,
+    );
   }
 
   /**

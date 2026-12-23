@@ -40,7 +40,7 @@ export async function askToMerge(
     );
     return { open: cards.find((card) => awaitsUser(card, policyRevision)), before: cards.length };
   });
-  const isSame = isDeepStrictEqual(open?.subject, subject);
+  const isSame = open?.commitmentId === commitmentId && isDeepStrictEqual(open.subject, subject);
   // Its head, title or base moved since, and the user should approve what is there now.
   if (open && !isSame) await service.closeQuestion(open.id, requireCurrent);
   if (!isMergeable(snapshot) || !['passed', 'empty'].includes(requiredChecks.status))
@@ -51,8 +51,14 @@ export async function askToMerge(
   return (await service.openDecision({ id, commitmentId, subject }, requireCurrent)).id;
 }
 
-/** What the card showed of the pull request, as `gh` prints it. */
-const SHOWN = '[.headRefOid, .baseRefName, .title]';
+/** What the card showed of the pull request, and its state, as GitHub has them now. */
+async function readShown(gh: GhRunner, pr: string) {
+  const fields = 'headRefOid,baseRefName,title,state';
+  const list = '[.headRefOid, .baseRefName, .title, .state]';
+  const read = await gh(['pr', 'view', pr, '--json', fields, '--jq', list]);
+  const [head, base, title, state] = JSON.parse(read) as unknown[];
+  return { head, base, title, state };
+}
 
 /** Merges the way the repository does by default. GitHub's own state afterwards decides what happened. */
 export async function mergePullRequest(
@@ -66,16 +72,8 @@ export async function mergePullRequest(
   let usual: string;
   try {
     usual = await gh(['repo', 'view', repo, '--json', method, '--jq', `.${method}`]);
-    const present = await gh([
-      'pr',
-      'view',
-      pr,
-      '--json',
-      'headRefOid,baseRefName,title',
-      '--jq',
-      SHOWN,
-    ]);
-    if (!isDeepStrictEqual(JSON.parse(present), [head, base, title]))
+    const now = await readShown(gh, pr);
+    if (now.head !== head || now.base !== base || now.title !== title)
       throw new Error('Its head, base or title changed after the user saw the card. Ask again.');
     requireCurrent();
   } catch (error) {
@@ -87,15 +85,12 @@ export async function mergePullRequest(
   } catch (error) {
     refusal = whatItSaid(error);
   }
-  const state = await gh(['pr', 'view', pr, '--json', 'state', '--jq', '.state']).then(
-    (said) => said.trim(),
-    () => undefined,
-  );
-  if (state === 'MERGED') return { result: 'merged' };
-  if (state !== undefined && refusal !== undefined) return { result: 'not-merged', said: refusal };
-  const said =
-    state === undefined
-      ? 'GitHub did not answer afterwards.'
-      : 'GitHub took it and has not merged it yet.';
-  return { result: 'merge-unconfirmed', said };
+  const after = await readShown(gh, pr).catch(() => undefined);
+  if (!after) return { result: 'merge-unconfirmed', said: 'GitHub did not answer afterwards.' };
+  const isAsShown = after.head === head && after.base === base;
+  if (after.state === 'MERGED' && isAsShown) return { result: 'merged' };
+  if (after.state === 'MERGED')
+    return { result: 'merge-unconfirmed', said: 'It was merged, but not as the card showed it.' };
+  if (refusal !== undefined) return { result: 'not-merged', said: refusal };
+  return { result: 'merge-unconfirmed', said: 'GitHub took it and has not merged it yet.' };
 }
