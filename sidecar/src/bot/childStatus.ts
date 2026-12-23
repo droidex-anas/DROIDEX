@@ -2,7 +2,7 @@ import type { TranscriptEvent } from '@droidex/protocol';
 import type { BotService } from './BotService.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import type { BotChildLaunch, BotIntent, BotRecord } from './botStore.js';
-import { readCheckoutGit } from './childAllowList.js';
+import { readCheckoutGit } from './checkoutGit.js';
 import { pushBranch } from './childBase.js';
 import { openQuestion } from './childDeliveries.js';
 import { childSettingsView } from './childSettings.js';

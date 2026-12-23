@@ -296,6 +296,31 @@ test('watch_set binds only the PR of its own writer, which nothing else fixes', 
   await h.prWatch.set({ appSessionId: 'chat', mode: 'fix', prUrl: h.prUrl });
 });
 
+test('a pull request the writer opened in its shell is found, unless its watch was taken away', async (t) => {
+  const h = await setup(t);
+  const OTHER = 'https://github.com/o/r/pull/9';
+  const run = (args: string[]) => {
+    if (args[1] === 'list') {
+      const fork = { url: OTHER, isCrossRepository: true };
+      return Promise.resolve(JSON.stringify([fork, { url: h.prUrl, isCrossRepository: false }]));
+    }
+    return args.includes('--jq') ? Promise.resolve(`${OTHER}\n`) : h.ghRun(args);
+  };
+  const watches = new BotWatches(h.service, h.host.host, h.prWatch, now, { run });
+  const child = activeChild(h.service.readRecord(), WRITER_CHAT);
+  assert.ok(child);
+  await watches.findPr(child);
+  assert.equal(h.watch()?.pr, h.prUrl);
+  await assert.rejects(
+    watches.replyOnPr(child, { threadId: 'T_9', body: 'Done' }, now),
+    /not a review thread of your pull request/,
+  );
+
+  await watches.cancelWatch({ watchId: h.watch()?.watchId ?? '' }, now);
+  await watches.findPr(child);
+  assert.equal(h.watch()?.state, 'cancelled');
+});
+
 test('a watch ends when its PR no longer belongs to the writer, and Home hears why', async (t) => {
   const h = await setup(t);
   await h.opened();
@@ -331,7 +356,7 @@ test('a time watch wakes Home once, and one past the longest timer waits', async
   const base = Date.now();
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: base });
   const set = (watchId: string, at: number) =>
-    h.service.addTimeWatch({
+    h.service.setTimeWatch({
       watchId,
       kind: 'time',
       commitmentId: 'c_1',

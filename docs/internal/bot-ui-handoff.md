@@ -237,7 +237,7 @@ For a permission, `result` does not prove the action ran. Refusals carry display
 
 **Memory** is Bot's own notes. It writes them itself, so conflicts are real. Send the whole list: kept items with `id`, new ones without.
 
-**Reminders and routines.** `{ id, at, repeat?, text, commitmentId? }`, next first; `repeat` is `daily`, `weekdays` or `weekly`. Bot creates them when asked; here the user can only remove one. A time in the past means it came due and Bot has not taken it up yet: show it as due.
+**Reminders and routines.** `{ id, at, repeat?, until?, text, commitmentId? }`, next first; `repeat` is `daily`, `weekdays`, `weekly` or a number of minutes, and `until` is when a repeating one stops by itself. Bot changes the rhythm in place, so a row keeps its `id`. Bot creates them when asked; here the user can only remove one. A time in the past means it came due and Bot has not taken it up yet: show it as due.
 
 **Delegation.** Send the whole object without `revision`.
 

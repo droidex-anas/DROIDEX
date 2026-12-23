@@ -92,7 +92,9 @@ test('a Bot reader on Droid Alt opens fenced and contained on create and on resu
     FACTORY_SESSIONS_HOME: loginHome,
     FACTORY_REQUIRE_FOLDER_TRUST: '1',
   };
-  const contained = { restrictToolIds: ['Read', 'Grep', 'Glob', 'LS', 'mcp:droidex-bot'] };
+  const contained = {
+    restrictToolIds: ['Read', 'Grep', 'Glob', 'LS', 'FetchUrl', 'WebSearch', 'mcp:droidex-bot'],
+  };
 
   // Asked for High, the session reports the Off it runs with.
   assert.equal((await open('reader')).autonomy, 'off');

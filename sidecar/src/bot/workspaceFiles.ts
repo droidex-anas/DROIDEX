@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import type { BotFileRow } from '@droidex/protocol';
 import { resolveAndReadAllowedArtifactPath } from '../library/librarySourcePath.js';
 import type { BotChildLaunch } from './botStore.js';
-import { controlledGitEnv } from './childAllowList.js';
+import { controlledGitEnv } from './checkoutGit.js';
 
 // The files a child leaves in its worktree. They are listed inside a store
 // commit, so everything here is synchronous, and only a reftable repository

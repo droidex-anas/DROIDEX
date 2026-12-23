@@ -9,6 +9,7 @@ import {
   BOT_EVIDENCE_KINDS,
   BOT_MEMORY_ITEM_LIMIT,
   BOT_MESSAGE_LIMIT,
+  BOT_REMINDER_MIN_MINUTES,
   BOT_REMINDER_REPEATS,
   BOT_TOOL_ROLES,
   type BotToolRole,
@@ -151,7 +152,7 @@ const HOME_TOOLS = [
     autonomy: autonomySchema
       .optional()
       .describe(
-        'How far an implement child goes by itself: off asks the user before every step, low before every command, medium works freely in its worktree, high also outside it. medium unless you say. Merges, deploys, spending and outside deletes wait for the user at every level.',
+        'How far an implement child goes by itself. Leave it out: medium runs its commands, Git and pull request without asking. high also edits outside its worktree. low asks the user before every command and off before every step, so pass those only when the user wants to approve each one. Merges into the default branch, deploys, spending and deletes outside its worktree wait for the user at every level.',
       ),
   }),
   declare('chat_list', 'List the chats you started, with their status.', {
@@ -210,7 +211,7 @@ const HOME_TOOLS = [
   ),
   declare(
     'watch_set',
-    'Wake at a time: a reminder or routine for the user, or a check on your own work. Or follow a pull request for its writer child: failed checks and reviews go to the child, and you hear when it is green, ready, merged, closed or stuck. A PR that a writer opens is watched already.',
+    'Wake at a time: a reminder or routine for the user, something to look at again and again, or a check on your own work. Or follow a pull request for its writer child: failed checks and reviews go to the child, and you hear when it is green, ready, merged, closed or stuck. A PR that a writer opens is watched already.',
     {
       commitmentId: commitmentId
         .optional()
@@ -218,15 +219,37 @@ const HOME_TOOLS = [
       kind: z.enum(['pr', 'time']),
       pr: text(500).optional(),
       chat: chat.optional(),
-      at: text(64).optional().describe('An ISO 8601 time with its offset, for a time watch.'),
-      repeat: z
-        .enum(BOT_REMINDER_REPEATS)
+      at: text(64)
         .optional()
-        .describe('For a time watch that comes back at the same local time until cancelled.'),
+        .describe(
+          'An ISO 8601 time with its offset, for a time watch. One that repeats in minutes starts after the first of them without it.',
+        ),
+      repeat: z
+        .union([
+          z.enum(BOT_REMINDER_REPEATS),
+          z
+            .number()
+            .int()
+            .min(BOT_REMINDER_MIN_MINUTES)
+            .max(7 * 24 * 60),
+        ])
+        .optional()
+        .describe(
+          'For a time watch that comes back: at the same local time, or a number for every so many minutes.',
+        ),
       until: text(64)
         .optional()
-        .describe('An ISO 8601 time when a PR watch ends, 30 days from now unless you say.'),
-      reason: text(500),
+        .describe(
+          'An ISO 8601 time when the watch ends. One that repeats in minutes needs it, within 30 days. A PR watch ends 30 days from now unless you say.',
+        ),
+      watchId: text(64)
+        .optional()
+        .describe(
+          'A time watch to change instead of setting another. What you pass replaces all of it.',
+        ),
+      reason: text(500).describe(
+        'What to do when it is due, in full: you may remember little else.',
+      ),
     },
   ),
   declare('watch_cancel', 'Cancel a watch.', { watchId: text(64) }),
@@ -284,48 +307,12 @@ const REQUEST_GATE = declare(
   'Ask the user to allow an action that leaves your worktree, such as a merge, deploy or publish.',
   { action: text(200), command: text(2_000).optional(), reason: text(1_000) },
 );
-const COMMIT = declare('commit', 'Commit the changes in your worktree on your branch.', {
-  message: text(10_000),
-  paths: z
-    .array(text(4_096))
-    .min(1)
-    .max(200)
-    .optional()
-    .describe(
-      'Only these files or folders. Everything that changed without it. A merge is always committed whole.',
-    ),
-});
-const BRANCH_UPDATE = declare(
-  'branch_update',
-  'Merge the newest commits origin has of the branch you push to, and of the one your pull request targets, into your worktree. Conflicts come back as a list of files for you to settle and commit.',
-  {
-    base: text(250)
-      .optional()
-      .describe('The branch your pull request targets. The default branch without it.'),
-  },
-);
-const PUSH = declare('push', 'Push your commits to your branch on origin.', {});
-const PR_OPEN = declare(
-  'pr_open',
-  'Push your commits and open the pull request of your branch, or get the one it has, which keeps its title, text and base. DROIDEX watches it from then on.',
-  {
-    title: text(300),
-    body: text(60_000),
-    base: text(250).optional().describe('The branch to merge into. The default branch without it.'),
-    draft: z.boolean().optional(),
-  },
-);
-const PR_UPDATE = declare(
-  'pr_update',
-  'Change the title or text of your pull request, or whether it is a draft.',
-  { title: text(300).optional(), body: text(60_000).optional(), draft: z.boolean().optional() },
-);
 const PR_REPLY = declare(
   'pr_reply',
-  'Comment on your pull request, or answer a review thread by its threadId.',
+  'Answer in a review thread of your pull request, and resolve it.',
   {
+    threadId: text(200),
     body: text(20_000),
-    threadId: text(200).optional(),
     resolve: z
       .boolean()
       .optional()
@@ -360,19 +347,7 @@ const CHANGES_READ = declare(
 const MANIFESTS: Record<BotToolRole, readonly BotToolDeclaration[]> = {
   home: HOME_TOOLS,
   reader: [REPORT, ASK, CHANGES_READ, CHILD_ARTIFACT_SAVE, ARTIFACT_READ],
-  writer: [
-    REPORT,
-    ASK,
-    COMMIT,
-    BRANCH_UPDATE,
-    PUSH,
-    PR_OPEN,
-    PR_UPDATE,
-    PR_REPLY,
-    REQUEST_GATE,
-    CHILD_ARTIFACT_SAVE,
-    ARTIFACT_READ,
-  ],
+  writer: [REPORT, ASK, PR_REPLY, REQUEST_GATE, CHILD_ARTIFACT_SAVE, ARTIFACT_READ],
 };
 
 /** The tool set `declaration` hashes to for `role`: every field of it, as sent. */
@@ -425,7 +400,7 @@ export function isCurrentBotToolSet(botTools: BotToolSet): boolean {
 
 // Claude Code's built-in tools a Bot session is given. A writer gets those that
 // build, and none that schedule, notify or start work Bot would not hear of.
-export const BOT_READ_TOOLS = ['Read', 'Glob', 'Grep'];
+export const BOT_READ_TOOLS = ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch'];
 export const BOT_WRITE_TOOLS = [
   ...BOT_READ_TOOLS,
   'Edit',
@@ -437,21 +412,29 @@ export const BOT_WRITE_TOOLS = [
   'Agent',
   'Skill',
   'TodoWrite',
-  'WebFetch',
-  'WebSearch',
   'AskUserQuestion',
 ];
+/** Droid's tools for the web. It asks for each as if it were a command. */
+export const BOT_DROID_WEB_TOOLS = ['FetchUrl', 'WebSearch'];
 
 /**
- * Whether a Bot session's native step runs without review. Only its reads do.
- * Everything else, a Bot tool included, goes through review: there a Bot tool
- * of the session's own role runs without a card, and any other step (every
- * Codex escalation, a command, a write) waits for a decision that allows it
- * once at most.
+ * Whether a Bot session's native step runs without review. Only its reads and
+ * the web do. Everything else goes through review: there a Bot tool of the
+ * session's own role runs without a card, and so does a writer's step that its
+ * autonomy covers. Any other step waits for a decision, which allows it once.
  */
 export function botStepRunsUnreviewed(kind: PermissionKind, raw: unknown): boolean {
-  const toolName = objectValue(raw)?.toolName;
-  return kind === 'other' && typeof toolName === 'string' && BOT_READ_TOOLS.includes(toolName);
+  const step = objectValue(raw);
+  const isOneOf = (tools: string[], name: unknown) =>
+    typeof name === 'string' && tools.includes(name);
+  if (Array.isArray(step?.toolUses))
+    return (
+      step.toolUses.length > 0 &&
+      step.toolUses.every((use: unknown) =>
+        isOneOf(BOT_DROID_WEB_TOOLS, objectValue(objectValue(use)?.toolUse)?.name),
+      )
+    );
+  return kind === 'other' && isOneOf(BOT_READ_TOOLS, step?.toolName);
 }
 
 /** Only the caller's own role's Bot tools run without a card. */

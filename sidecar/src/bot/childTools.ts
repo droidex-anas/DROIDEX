@@ -15,17 +15,12 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { readChanges } from './childBase.js';
-import {
-  commitWork,
-  pushWork,
-  updateBranch,
-  type PrOpenInput,
-  type PrReplyInput,
-} from './childGit.js';
 import { askQuestionId, lastDelivery } from './childDeliveries.js';
 import { recordOutput } from './commitments.js';
+import { dropGoneRequests } from './decisions.js';
 import { captureArtifactOrigin } from './evidence.js';
 import { readOutput, readVersion, type OutputInput } from './outputs.js';
+import type { PrReplyInput } from './prReply.js';
 import { showEvent } from './timeline.js';
 import type { BotWatches } from './watches.js';
 import { readWorkspaceFile, reservedWorktree, type WorkspaceFile } from './workspaceFiles.js';
@@ -118,24 +113,6 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
       return await handler(input, requireCurrent);
     };
 
-  /** A step on the child's branch or pull request, for a child that may work on now. */
-  const works = (
-    step: (input: Record<string, unknown>, requireCurrent: () => void) => Promise<object>,
-  ) =>
-    checked(async (input, requireCurrent) => {
-      const requireWork = () => {
-        requireCurrent();
-        context.requireDispatch();
-      };
-      requireWork();
-      await context.checkWorkspace();
-      return step(input, requireWork);
-    });
-  const pullRequests = () => {
-    if (!context.watches) throw new Error('Pull requests are unavailable here.');
-    return context.watches;
-  };
-
   return {
     changes_read: checked(async (input) => {
       await context.checkWorkspace();
@@ -143,6 +120,8 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
     }),
     report: checked(async (input, requireCurrent) => {
       const { status, summary, next, head, artifacts } = input as unknown as ReportInput;
+      // Bot then hears of the pull request along with the work.
+      if (status !== 'working') await context.watches?.findPr(child);
       const text = [
         `Child ${child.appSessionId} reported ${status}: ${summary}`,
         head && `Reported head: ${head}.`,
@@ -170,6 +149,7 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
           const event = { commitmentId, at, chat, kind: 'report' as const, text: summary };
           showEvent(draft, event, `A child reported ${REPORT_PREVIEW[status]}.`);
           for (const file of files) recordWorkspaceOutput(draft, child, file, at);
+          if (status === 'done') dropGoneRequests(draft, chat, at);
         },
         // Progress leaves the answer owed, so a child that stops after it is still missed.
         ...(status === 'working'
@@ -191,20 +171,13 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
       });
       return { questionId, state: 'queued' };
     }),
-    commit: works((input, requireWork) =>
-      commitWork(child, input as { message: string; paths?: string[] }, requireWork),
-    ),
-    branch_update: works((input, requireWork) =>
-      updateBranch(child, input.base as string | undefined, requireWork),
-    ),
-    push: works((_input, requireWork) => pushWork(child, requireWork)),
-    pr_open: works((input, requireWork) =>
-      pullRequests().openPr(child, input as unknown as PrOpenInput, requireWork),
-    ),
-    pr_update: works((input, requireWork) => pullRequests().updatePr(child, input, requireWork)),
-    pr_reply: works((input, requireWork) =>
-      pullRequests().replyOnPr(child, input as unknown as PrReplyInput, requireWork),
-    ),
+    pr_reply: checked((input, requireCurrent) => {
+      if (!context.watches) throw new Error('Pull requests are unavailable here.');
+      return context.watches.replyOnPr(child, input as unknown as PrReplyInput, () => {
+        requireCurrent();
+        context.requireDispatch();
+      });
+    }),
     request_gate: checked(async (input, requireCurrent) => {
       if (child.kind !== 'implement')
         throw new Error('This assignment cannot request a write gate.');

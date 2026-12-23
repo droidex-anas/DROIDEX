@@ -529,6 +529,25 @@ test('Bot Home runs only its own role tools at every autonomy and refuses any ot
       ]),
       ['refuse', 'refuse', 'refuse'],
     );
+    // Droid asks for a web page as if it were a command, in the same words a command could have.
+    const askDroid = (name: string) =>
+      interactions.requestApproval({
+        request: {
+          ...{ appSessionId: 'home', requestId: name, title: '', detail: '' },
+          ...{ kind: 'exec', canAlwaysAllow: true },
+          raw: {
+            toolUses: [
+              {
+                toolUse: { name },
+                details: { type: 'exec', fullCommand: 'Fetch URL: https://x.y' },
+              },
+            ],
+          },
+        },
+        confirmationType: 'exec',
+      });
+    assert.equal(await askDroid('FetchUrl'), 'proceed_once');
+    assert.equal(await askDroid('Execute'), 'refuse');
     assert.equal(approvalRequests(harness.emitted).length, 0);
   }
 });

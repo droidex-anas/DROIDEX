@@ -217,15 +217,15 @@ and running commands, and DROIDEX decides each step before it runs.
 
 | Role | Claude Code | Codex | Effects it can cause |
 | --- | --- | --- | --- |
-| Home | `tools: ['Read', 'Glob', 'Grep']`, `strictMcpConfig`, servers: droidex-bot (Home) and scoped Library | `rescue` scope: `read-only`, `never`; `outsideServersOff(config, true)`; Home declarations | Only Bot tools, each checked by the sidecar before its effect |
+| Home | `tools: ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch']`, `strictMcpConfig`, servers: droidex-bot (Home) and scoped Library | `rescue` scope: `read-only`, `never`, live web search; `outsideServersOff(config, true)`; Home declarations | Only Bot tools, each checked by the sidecar before its effect |
 | Read-only child (`review`, `investigate`, `write`) | as Home, with the child manifest | as Home, with the child manifest | Child tools and scoped Library save |
 | Writer child (`implement`) | Read, edit, shell and web tools, `strictMcpConfig`, no settings files; every step asks DROIDEX | `workspace-write` in its own worktree, no network, `on-request`; `outsideServersOff(config, true)` | By its autonomy, below |
 
-Droid is described below. OpenCode denies a reader everything but reading and the
+Droid is described below. OpenCode denies a reader everything but reading, the web and the
 Bot tools, and Devin runs one in its ask mode, whose commands DROIDEX refuses. That
 mode calls only MCP tools marked read-only, so a reader's Bot tools say that they
-are. A writer on Droid, OpenCode and Devin asks DROIDEX before each step, whatever
-autonomy the chat shows.
+are; it has no web. A writer on Droid, OpenCode and Devin asks DROIDEX before each step,
+whatever autonomy the chat shows.
 
 **Nothing in the checkout runs before DROIDEX sees a step.** A child can start from
 anyone's pull request, so what a repository sets up for an agent (hooks, plugins,
@@ -236,9 +236,10 @@ hooks, MCP servers or Devin permission rules, or a skill that approves its own s
 (`providers/devin/devinBotContainment.ts`).
 Every child's guide tells it to read `AGENTS.md` or `CLAUDE.md` itself.
 
-**Only Codex confines a writer.** On the other harnesses DROIDEX reads each command
-and never contains it. That keeps an honest agent on its task and holds the steps
-it can recognise. It does not stop a program the child runs from writing elsewhere.
+**A command is read, not contained.** Codex starts a writer's commands in a sandbox, and
+one that DROIDEX lets out of it runs like any other. On the other harnesses there is no
+sandbox. Reading keeps an honest agent on its task and holds the steps DROIDEX can
+recognise. It does not stop a program the child runs from writing elsewhere.
 
 **Autonomy** decides which ungated steps a writer takes by itself. Bot sets it in
 `chat_start`, moves it either way with `chat_update_settings`, and never raises it
@@ -246,48 +247,39 @@ past what the user set on that child:
 
 | Level | Without asking |
 | --- | --- |
-| `off` | Nothing that writes or runs, except the allow-list below. Not on Devin, which edits without asking |
-| `low` | Edits in its worktree and the temporary folders |
-| `medium` | Also commands. On Codex they run in the sandbox, and leaving it asks |
-| `high` | Every step that is not gated. On Codex these leave the sandbox |
+| `off` | Nothing that writes or runs. Not on Devin, which edits without asking |
+| `low` | Edits in its worktree, the folder made for it and the temporary folders |
+| `medium` | Also every command, Git and pull requests included, and what leaves Codex's sandbox. The default |
+| `high` | Also edits elsewhere |
 
-DROIDEX's own Git and pull request tools, below, work at every level: they reach only
-the child's branch. DROIDEX judges a child's steps by a new level at once, also while
-its harness has yet to take it, and a raised one lets through what already waits on the
-user. A Codex child raised to `medium` in the middle of a turn still asks until the next.
+DROIDEX judges a child's steps by a new level at once, also while its harness has yet
+to take it, and a raised one lets through what already waits on the user. A Codex child
+raised to `medium` in the middle of a turn still asks until the next.
+
+**Git is the writer's own.** It commits, rebases, pushes and opens its pull request in its
+shell with `git` and `gh`, like any session of its harness. The branch was made for it
+alone, so it may also force-push that branch, reset its worktree and answer on its own pull
+request, which a Project worker may not (`ownBranch` and `ownPr` in `gateNet.ts`). A comment
+or review on any other pull request speaks for the user, so it waits. `chat_start` with
+`continue` has a writer add to the branch or pull request in `from`: it still works in its
+own worktree on its own branch, and its guide says which branch to push to. A fork's
+branch, a closed pull request, the default branch and one GitHub protects are refused.
+`pr_reply` answers a review thread of its pull request and can resolve it.
 
 How a writer's steps are decided, in `SessionInteractions` for `isGatedAgent`
-sessions (`childAllowList.ts`):
+sessions (`childSteps.ts`):
 
-- **Allowed once at every level, no wake:** a parsed command with no shell operators that is
-  `gh pr view|checks|diff` on its own repository, or a package install from
-  the lockfile. An install runs programs the checkout names, even without its
-  scripts, so it is allowed only while the worktree still is the commit the
-  child started from, with no ignored files either. The sandbox reapplies on
-  the next command.
-- **Refused, nobody asked:** an ungated Git or pull request step the child has
-  a tool for, and a wait for CI. In the Codex sandbox that is nearly all of Git.
-  Elsewhere it is only `git push` and changing a pull request.
-- **Gated** (classifier says merge, deploy, publish, outside repository, or a
-  change to branches, stashes and worktrees every checkout shares): a decision for
-  the user at every level (4.4).
-- **Anything else** its autonomy does not cover: a decision for the user, without
-  a `gate` because nothing sorted it, and with the child's own reason. Home
-  hears of every one, so it can explain it or send the child another way.
-
-A writer works with Git and GitHub through its tools (`childGit.ts`):
-`commit`, `branch_update`, `push`, `pr_open`, `pr_update` and `pr_reply`. The
-Codex sandbox keeps the repository's Git folder and the network from its shell, and
-a shell command allowed to leave it would also run hooks the child can edit. So on
-every harness the sidecar runs these steps with hooks off, only on the child's own branch,
-never forced, and only while the child may be given work, which it checks again
-before each write. It refuses to add or merge files in a repository whose own
-Git config names a filter or merge driver, Git LFS aside. `chat_start` with
-`continue` has a writer add to the branch or pull request in `from`: it still
-works in its own worktree on its own branch, and its pushes go to that one. A
-fork's branch, a closed pull request, the default branch and one GitHub protects
-are refused.
-`pr_open` returns the open pull request when the branch has one, and watches it.
+- **Gated** (classifier says merge, push to the default branch, a rewrite of a branch that
+  is not its own, deploy, publish, spend, send outside, or a loss of files that are not its
+  own or of branches, stashes and worktrees every checkout shares): a decision for the
+  user at every level (4.4). Its own files are those in its worktree, in the folder made for
+  that worktree and in the temporary folders.
+- **Refused, nobody asked:** a wait for CI, since DROIDEX watches the pull request and
+  writes to the child.
+- **Within its autonomy:** allowed once, no wake.
+- **Anything else:** a decision for the user, without a `gate` because nothing sorted it,
+  and with the child's own reason. Home hears of every one, so it can explain it or send
+  the child another way.
 
 `isGatedAgent(summary)` (worker, Bot Home or Bot child) replaces the four
 `projectToolRole(...) === 'worker'` checks in `SessionInteractions`, so gate
@@ -317,9 +309,9 @@ Droid runs Home and children on Main and the Alt logins, contained by
   selected login. It may not hold `settings.local.json` or `mcp.json`.
   Transcripts stay in the login's home (`FACTORY_SESSIONS_HOME`), where history
   reads them.
-- **Tools.** `restrictToolIds` names Read, Grep, Glob, LS and `mcp:droidex-bot`
-  on create and on every load, and for a writer also Droid's edit, shell, web and
-  question tools. Droid still includes its built-in `ToolSearch`
+- **Tools.** `restrictToolIds` names Read, Grep, Glob, LS, FetchUrl, WebSearch and
+  `mcp:droidex-bot` on create and on every load, and for a writer also Droid's edit,
+  shell and question tools. Droid still includes its built-in `ToolSearch`
   to discover deferred tools from that list. The daemon keeps the list with the
   session and reports it back after a load. The list is by name because Droid's
   `read` category also holds connector tools that write.
@@ -379,6 +371,7 @@ interface Decision {
 - **Partial settle and deferral.** A bundle's items settle one by one;
   `choice: 'later'` moves an item to `deferred` and out of the bundle notice.
 - **Stale and grants.** A native request whose callback died turns `stale`.
+  It still waits on the user, until its child reports its work done.
   Approving it issues a one-shot grant for that exact command, worktree,
   binding and epoch, with an expiry. A grant is eligible only while the
   binding epoch, the commitment state (not stopped, cancelled or paused by
@@ -469,8 +462,8 @@ unadmitted starts, waits and deliveries for their scope.
 | | `verify_run` dropped; see 4.8 |
 
 Twenty-two Bot verbs plus two Library verbs. Children get `report`, `ask` and
-`request_gate`, readers `changes_read`, writers the Git and pull request tools of
-4.3, plus the scoped Library server. Fast mode, context window and
+`request_gate`, readers `changes_read`, writers `pr_reply`, plus the scoped
+Library server. Fast mode, context window and
 interaction mode are read-only in the beta. Source watches, quiet hours and
 watch expiry are deferred; the only watch kinds are `pr` and `time`.
 
@@ -576,8 +569,9 @@ The beta promises a stop line, not a budget:
 
 - **One fix owner per PR.** Bot does not watch a PR another chat has Auto-fix
   on for, and Auto-fix refuses a PR Bot watches. One watch slot per chat.
-- **Watched without asking.** The PR a writer opens is watched from then on, for
-  30 days, and Home hears so. `watch_set` is for a PR that is not watched yet.
+- **Watched without asking.** When a writer reports or ends its turn, DROIDEX looks for the
+  open PR of its branch and watches it from then on, for 30 days, and Home hears so. One
+  whose watch was cancelled stays unwatched. `watch_set` is for a PR that is not watched yet.
 - **Binding checked at set, dispatch and stop:** canonical repository (from
   the child's worktree remote), PR number, head branch equal to the binding's
   branch, owner chat equal to the binding, and the repository inside the
@@ -679,8 +673,10 @@ user" settings block on the next delivered turn when the revision changed.
   after a moment. It settles no decision and is no consent. One taken back before
   Home heard it is never heard.
 - **Reminders and routines** are `time` watches. One may serve no commitment, and
-  one may repeat at the same local time. A Mac that was off gets one wake, not one
-  for each it missed. One that came due stays listed until Home has it.
+  one may repeat, at the same local time or every so many minutes (5 at the least, and
+  then only with an end within 30 days). Home sets the rhythm by how urgent the user said it is, changes it
+  in place with `watchId`, and cancels it once it is served. A Mac that was off gets one
+  wake, not one for each it missed. One that came due stays listed until Home has it.
 - **A Home turn that fails** leaves a `notice` in the conversation, with the reset
   time when a usage limit ended it. Its input is never sent again. Home is told
   the turn failed and goes on by itself, after the reset or a wait that doubles
@@ -715,7 +711,9 @@ sidecar/src/bot/childLaunch.ts          launch intent, exact worktree, create, a
 sidecar/src/bot/childBase.ts            what a child starts from, and what the work it was given changed
 sidecar/src/bot/childMessages.ts        messages to a child, their quota check and receipts
 sidecar/src/bot/childDeliveries.ts      what a child was handed, and whether it answered
-sidecar/src/bot/childGit.ts             a writer's commit, merge, push and pull request
+sidecar/src/bot/childSteps.ts           which of a writer's steps run without the user
+sidecar/src/bot/checkoutGit.ts          Git with a checkout's own hooks and programs off
+sidecar/src/bot/prReply.ts              a writer's answer in a review thread
 sidecar/src/bot/prMerge.ts              merging a pull request the user approved
 sidecar/src/bot/childStatus.ts          what Home reads of its children
 sidecar/src/bot/childSupervision.ts     a child that stopped without a word, a commitment that stands still
@@ -792,7 +790,7 @@ flowchart LR
   Home -- droidex-bot tools --> BotService
   BotService -->|admit, intent| Launch[childLaunch] --> Children[Bot children]
   Children -- report / ask / request_gate --> BotService
-  Children -- native asks --> SI[SessionInteractions] -->|allow-listed| Allow[allow once]
+  Children -- native asks --> SI[SessionInteractions] -->|within its autonomy| Allow[allow once]
   SI -->|gated or unreadable| Decisions --> User
   PrWatchService -- PR as read --> WatchedPrs[watchedPrs] --> BotService
   BotService -- fix prompt, admitted --> Children
@@ -806,7 +804,7 @@ flowchart LR
 | Boot | `whenSessionsKnown`, then `BotService.open` | Reconcile intents (deliveries by id, launches, Library saves), claimed inbox items, `settling` decisions, open native decisions to `stale`, in-flight counts, then `botTimers`. Nothing dispatches until this ends. |
 | Home or child created or resumed | `startLocalMcpServers` and the provider options by `botTools`; `SessionLifecycle` resume asks Bot | Role scope and manifest, guide, current profile revision; only the active Home and running children resume; a Codex hash mismatch goes to 4.12. |
 | User message to Home | bridge `bot.home.send` | Stored, then delivered before background items, even over the quota line. |
-| Child report, ask, gate | child tools; `SessionInteractions` | Inbox item; escalations allow-listed, gated or "cannot be checked" per 4.3. |
+| Child report, ask, gate | child tools; `SessionInteractions` | Inbox item; escalations allowed, gated or "cannot be checked" per 4.3. |
 | Child turn ends | `SessionManager.botTurnEnded` | With a report or an open question: that is the word on it. Without one, or with an error: one inbox item, with its last words or the error. Never treated as done. |
 | PR change | `PrWatchService.observe` | Record the reading; send the writer what needs a fix; wake Home only for the kinds in 5.7. |
 | Timer due | `botTimers` | Standstills, resets, `time` watches; the next deadline is recomputed from the store after every commit. While there is one, a sidecar without windows keeps running. |
@@ -922,7 +920,7 @@ content hash differs from the one recorded.
 | `models` | `{ login, search? }` | `{ models, more? }`, each model with its efforts and which is the default |
 | `pr_status` | `{ pr }` | head, required checks at that head, review decision, unresolved threads, mergeable, owner chat |
 | `pr_merge` | `{ commitmentId, pr }` | `{ decisionId }` of the user's card (4.4); refused until the pull request is ready |
-| `watch_set` | `{ commitmentId?, kind: 'pr' or 'time', pr?, chat?, at?, repeat?: 'daily' or 'weekdays' or 'weekly', until?, reason }`; a PR needs its commitment | `{ watchId, at?, repeat? }` or a binding refusal (4.11) |
+| `watch_set` | `{ watchId?, commitmentId?, kind: 'pr' or 'time', pr?, chat?, at?, repeat?: 'daily' or 'weekdays' or 'weekly' or minutes, until?, reason }`; a PR needs its commitment, and `watchId` changes a `time` watch in place | `{ watchId, at?, repeat?, until? }` or a binding refusal (4.11) |
 | `watch_cancel` | `{ watchId }` | `{ cancelled: true }` |
 | `ask_user` | `{ items: [{ commitmentId, question, options, recommendation }] }` | `{ decisionIds }`; answers arrive as typed inbox items |
 | `close_question` | `{ decisionId }` of an open `ask_user` question or `pr_merge` card | `{ state: 'closed' }`; it proves no criterion, and whether a child the user stopped may be replaced stays theirs to say |
@@ -939,12 +937,7 @@ writer also has (4.3):
 
 | Tool | Input | Result |
 | --- | --- | --- |
-| `commit` | `{ message, paths? }` | `{ branch, head }`; refused while a file holds conflict markers |
-| `branch_update` | `{ base? }` | `{ merged: true, head }`, or `{ merged: false, conflicts }` for it to settle and commit |
-| `push` | none | `{ branch, head }`; refused, never forced, when origin has commits it lacks |
-| `pr_open` | `{ title, body, base?, draft? }` | `{ pr, branch }`; pushes first, and starts the watch |
-| `pr_update` | `{ title?, body?, draft? }` | `{ pr }`; its watched pull request only |
-| `pr_reply` | `{ body, threadId?, resolve? }` | `{ pr }`; its watched pull request only |
+| `pr_reply` | `{ threadId, body, resolve? }` | `{ pr }`; a review thread of its own pull request only |
 
 **What a child starts from.** Its worktree starts at the newest commit of the
 branch the granted folder is on: origin's copy when that only adds to the local
@@ -1010,7 +1003,7 @@ without a turn.
 
 | Risk | Mitigation |
 | --- | --- |
-| A Bot role causes an effect it should not | Per-role scope the launch seam enforces (4.3). A writer's every step is decided by DROIDEX, and what it cannot sort goes to the user. Outside Codex a command is read, not confined. |
+| A Bot role causes an effect it should not | Per-role scope the launch seam enforces (4.3). A writer's every step is decided by DROIDEX, and what it cannot sort goes to the user. A command is read, not confined, once it leaves Codex's sandbox and on every other harness. |
 | Approval acted on after Stop or revoke | Epoch bump expires grants; grants rechecked at consumption (4.4). |
 | Duplicate child, delivery or artifact after a crash | Intent before effect; delivery and artifact ids reconciled by id, never by text (4.6). |
 | Bot writes over a user's Library artifact | Destination checked in `saveArtifact` after resolution (4.6). |

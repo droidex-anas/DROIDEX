@@ -61,6 +61,7 @@ import {
 import { childRole, isLoginEnabled } from './botRoles.js';
 import {
   COALESCE_MS,
+  activeChild,
   chatProvider,
   isActiveChildIntent,
   type BotInboxItem,
@@ -732,9 +733,9 @@ export class BotRuntime {
     return seq;
   }
 
-  /** Section 4.3 writer child allow-list: safe single commands allowed once with no wake or decision. */
-  allowStep(chat: string, approval: ProviderApprovalRequest): Promise<boolean> {
-    return this.decisions ? this.decisions.allowStep(chat, approval) : Promise.resolve(false);
+  /** Whether a writer child's step runs without the user, by its autonomy (Section 4.3). */
+  allowStep(chat: string, approval: ProviderApprovalRequest): boolean {
+    return this.decisions?.allowStep(chat, approval) ?? false;
   }
 
   /** Before a writer child's step waits on the user, a grant the user issued may let it run once. */
@@ -783,8 +784,11 @@ export class BotRuntime {
       this.homeTurnEnded(chat, error);
       return;
     }
+    if (this.stopped) return;
+    const child = this.service.peek((bot) => activeChild(bot, chat));
+    if (child) void this.watches.findPr(child);
     const delivery = lastDelivery(this.service, chat);
-    if (this.stopped || !delivery || this.host.isWorking(chat)) return;
+    if (!delivery || this.host.isWorking(chat)) return;
     this.service
       .childStopped(chat, delivery.actionId, { reply, ...(error && { error }) })
       .catch((failure: unknown) => {

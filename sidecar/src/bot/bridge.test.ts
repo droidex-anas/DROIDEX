@@ -205,7 +205,7 @@ test('every bot.* command is answered over the bridge, and the commits behind th
   await commit({ type: 'bot.profile.update', expectedRevision: 0, changes: { name: 'Scout' } });
   await commit({ type: 'bot.instructions.update', expectedRevision: 0, text: 'Small PRs.' });
   await commit({ type: 'bot.memory.update', expectedRevision: 0, items: [{ text: 'Night owl.' }] });
-  await h.service.addTimeWatch({ ...REMINDER, at: Date.now() + 60_000 });
+  await h.service.setTimeWatch({ ...REMINDER, at: Date.now() + 60_000 });
   await commit({ type: 'bot.reminder.cancel', reminderId: REMINDER.watchId });
   const { revision: expectedRevision, ...delegation } = snapshot.delegation;
   await commit({
@@ -384,7 +384,7 @@ test('no command sent again after a restart changes what Bot saved', async (t) =
     subject: { kind: 'user-choice', question: 'Which base?', options: ['main', 'next'] },
   });
   await h.service.recordHomeReply(h.homeId, 'All quiet.');
-  await h.service.addTimeWatch({ ...REMINDER, at: Date.now() + 60_000 });
+  await h.service.setTimeWatch({ ...REMINDER, at: Date.now() + 60_000 });
   const { home, delegation, profile, instructions, memory, rules, conversation } =
     h.service.readRecord();
   const messageId = conversation.at(-1)?.id ?? '';

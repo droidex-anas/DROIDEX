@@ -46,7 +46,7 @@ test('Bot Home and readers run read-only with their Bot server alone and no sett
     for (const resumeId of [undefined, 'provider-1'])
       for (const autonomy of ['off', 'low', 'medium', 'high'] as const) {
         const scoped = options({ botTools: botToolSet(role), resumeId, autonomy });
-        assert.deepEqual(scoped.tools, ['Read', 'Glob', 'Grep']);
+        assert.deepEqual(scoped.tools, ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch']);
         assert.deepEqual(scoped.mcpServers, { 'droidex-bot': BOT_SERVER });
         assert.equal(scoped.strictMcpConfig, true);
         // The user's hooks and plugins come from settings files, not MCP config.

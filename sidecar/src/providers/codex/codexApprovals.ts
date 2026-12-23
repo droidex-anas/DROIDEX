@@ -50,7 +50,7 @@ export function codexAutonomy(
   sandbox: SandboxMode;
 } {
   if (role === 'rescue' || role === 'home' || role === 'reader') return READ_ONLY;
-  // A Bot writer never loses its sandbox. At high DROIDEX lets it out for any step it does not gate.
+  // A Bot writer never loses its sandbox. From medium DROIDEX lets it out for any step it does not gate.
   if (role === 'writer' && autonomy === 'high') return AUTONOMY.medium;
   return AUTONOMY[autonomy];
 }
@@ -95,6 +95,8 @@ export const BOT_THREAD_CONFIG = {
   'features.in_app_browser': false,
   'features.computer_use': false,
   'features.request_permissions_tool': false,
+  // Pages as they are now, not Codex's saved copies of them.
+  web_search: 'live',
   'sandbox_workspace_write.writable_roots': [],
   'sandbox_workspace_write.network_access': false,
   'sandbox_workspace_write.exclude_tmpdir_env_var': true,

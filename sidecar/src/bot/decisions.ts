@@ -1,12 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { BotDecisionChoice, BotDecisionView, SessionQuestion } from '@droidex/protocol';
-import {
-  classifyApproval,
-  singleShellCommand,
-  watchesCi,
-  worktreeGateContext,
-} from '../projects/gateApproval.js';
+import { singleShellCommand, watchesCi } from '../projects/gateApproval.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { errMsg } from '../errors.js';
 import type { BotService } from './BotService.js';
@@ -14,17 +9,14 @@ import {
   activeChild,
   COALESCE_MS,
   isOpenCommitment,
+  watchedPr,
+  type BotChildLaunch,
   type BotDecision,
   type BotGrant,
   type BotRecord,
 } from './botStore.js';
-import {
-  allowBotChildStep,
-  hasOwnTool,
-  isUntouched,
-  readControlledWorktreeRepo,
-} from './childAllowList.js';
 import { childInScope } from './childScope.js';
+import { allowBotChildStep, childGate } from './childSteps.js';
 import { holdHome } from './homeHolds.js';
 import type { MergeOutcome, MergeSubject } from './prMerge.js';
 import { showEvent } from './timeline.js';
@@ -154,6 +146,19 @@ export function closeQuestion(draft: BotRecord, decisionId: string, now: number)
     throw new Error(`That question is already ${decision.state}.`);
   decision.state = 'expired';
   decision.revision += 1;
+  refreshBlockers(draft, now);
+}
+
+/** A child whose work is done went on without the steps it had asked for, so nobody needs to answer those. */
+export function dropGoneRequests(draft: BotRecord, chat: string, now: number): void {
+  for (const decision of draft.decisions) {
+    const { state, subject } = decision;
+    if (state !== 'stale' || subject.kind !== 'native-permission' || subject.chat !== chat)
+      continue;
+    decision.state = 'expired';
+    decision.revision += 1;
+    draft.inbox = draft.inbox.filter(({ key }) => key !== asksKey(decision.id));
+  }
   refreshBlockers(draft, now);
 }
 
@@ -507,11 +512,11 @@ export class BotDecisions {
       await this.interactions.respondToApproval(chat, requestId, 'cancel');
       return;
     }
-    const classified = classifyApproval(approval, worktreeGateContext(child.workspace.cwd));
+    const classified = childGate(approval, this.ownOf(child));
     const gate = typeof classified === 'object' ? classified.kind : undefined;
     const { provider } = child.settings.login;
-    // Its guide says that DROIDEX watches the PR and gives it tools for Git, so the user is not asked.
-    if (watchesCi(approval) || (!gate && hasOwnTool(approval, provider))) {
+    // Its guide says that DROIDEX watches the PR, so the user is not asked.
+    if (watchesCi(approval)) {
       await this.interactions.respondToApproval(chat, requestId, 'refuse');
       return;
     }
@@ -760,27 +765,22 @@ export class BotDecisions {
   }
 
   /** Section 4.3: the steps a writer child takes by itself, each allowed once with no wake or decision. */
-  async allowStep(chat: string, approval: ProviderApprovalRequest): Promise<boolean> {
+  allowStep(chat: string, approval: ProviderApprovalRequest): boolean {
     const child = this.activeWriterChild(chat);
     if (!child) return false;
-    const { cwd: worktree, root, baseCommit } = child.workspace;
     // A new level holds from the next step, before the chat itself has taken it.
-    const { autonomy } = child.pending ?? child;
-    const allowed = await allowBotChildStep(approval, {
-      worktree,
-      provider: child.settings.login.provider,
-      autonomy,
-      readRepo: () => readControlledWorktreeRepo(worktree, root),
-      isUntouched: () => isUntouched(worktree, baseCommit),
-    });
-    return allowed && this.activeWriterChild(chat)?.epoch === child.epoch;
+    return allowBotChildStep(approval, this.ownOf(child), (child.pending ?? child).autonomy);
+  }
+
+  private ownOf({ appSessionId, workspace }: BotChildLaunch) {
+    return { ...workspace, pr: this.service.peek((bot) => watchedPr(bot, appSessionId)) };
   }
 
   /** Runs the steps that wait on the user and that the child's new level allows. */
   async allowWaiting(chat: string): Promise<void> {
     for (const approval of this.interactions.pendingApprovals(chat)) {
       const { requestId } = approval.request;
-      if (!(await this.allowStep(chat, approval))) continue;
+      if (!this.allowStep(chat, approval)) continue;
       // The user may have answered it meanwhile, and then their answer stands.
       if (await this.service.withdrawDecision(decisionIdFor(chat, this.runId, requestId)))
         await this.interactions.respondToApproval(chat, requestId, 'proceed_once');

@@ -16,25 +16,17 @@ import { readPrStatus, type RequiredChecksEvaluation } from '../pullRequests/req
 import { objectValue } from '../values.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
-import type { BotChildLaunch, BotPrWatch } from './botStore.js';
-import { readControlledWorktreeRepo } from './childAllowList.js';
+import { watchedPr, type BotChildLaunch, type BotPrWatch } from './botStore.js';
+import { readControlledWorktreeRepo } from './checkoutGit.js';
 import { pushBranch } from './childBase.js';
-import {
-  openPullRequest,
-  pushWork,
-  replyOnPullRequest,
-  updatePullRequest,
-  type PrOpenInput,
-  type PrReplyInput,
-  type PrUpdateInput,
-} from './childGit.js';
 import { mergePullRequest, type MergeOutcome, type MergeSubject } from './prMerge.js';
-import { prKey, requireWriter } from './prWatchRecord.js';
-import { localTime, routine } from './reminders.js';
+import { replyInThread, type PrReplyInput } from './prReply.js';
+import { prKey, requireWriter, standingPrWatch } from './prWatchRecord.js';
+import { localTime, nextOccurrence, routine } from './reminders.js';
 import { WatchedPrs, type ReadWorktreeRepo } from './watchedPrs.js';
 
-/** How long a PR is followed when nobody says. */
-const PR_WATCH_MS = 30 * 24 * 60 * 60 * 1000;
+/** How long a PR is followed when nobody says, and the longest something is looked at every few minutes. */
+const MONTH_MS = 30 * 24 * 60 * 60 * 1000;
 const NOT_GRANTED = 'The user has not granted this repository in Bot delegation settings.';
 const OTHER_REPO = 'That pull request is not in the repository of the checkout named in workspace.';
 
@@ -49,6 +41,7 @@ export interface WatchSetInput {
   at?: string;
   repeat?: BotReminderRepeat;
   until?: string;
+  watchId?: string;
   reason: string;
 }
 
@@ -85,7 +78,7 @@ export class BotWatches {
     this.prs?.stop();
   }
 
-  /** A child's turn ended: it may have pushed, and it can take a fix it was too busy for. */
+  /** A child is free, so it can take a fix it was too busy for. */
   childIdle(chat: string): void {
     this.prs?.available(chat);
   }
@@ -105,36 +98,40 @@ export class BotWatches {
     }
   }
 
-  /** Writer tool `pr_open`: pushes, then opens the pull request and watches it. */
-  async openPr(child: BotChildLaunch, input: PrOpenInput, requireCurrent: () => void) {
+  /**
+   * Follows the pull request a writer opened in its own shell, which only GitHub
+   * knows of. What it could not read now is read when the writer next stops.
+   */
+  async findPr(child: BotChildLaunch): Promise<void> {
+    if (!this.polls || child.kind !== 'implement' || this.watchedPr(child)) return;
     const { cwd, root } = child.workspace;
-    const repo = await this.readRepo(cwd, root);
-    if (!repo) throw new Error('origin is not one GitHub repository, so no pull request can open.');
-    const { branch } = await pushWork(child, requireCurrent);
-    requireCurrent();
-    const own = this.watchedPr(child);
-    const pr = await openPullRequest(this.run, repo, branch, input, own, requireCurrent);
-    await this.followPr(child, pr);
-    return { pr, branch };
-  }
-
-  /** Writer tool `pr_update`. */
-  async updatePr(child: BotChildLaunch, input: PrUpdateInput, requireCurrent: () => void) {
-    const pr = this.watchedPrOf(child);
-    await updatePullRequest(this.run, pr, input, () => {
-      requireCurrent();
-      this.watchedPrOf(child, pr);
-    });
-    return { pr };
+    try {
+      const repo = await this.readRepo(cwd, root);
+      if (!repo) return;
+      const listed = await this.run([
+        ...['pr', 'list', '-R', repo, `--head=${pushBranch(child)}`, '--state', 'open'],
+        ...['--json', 'url,isCrossRepository'],
+      ]);
+      const open = JSON.parse(listed) as { url: string; isCrossRepository: boolean }[];
+      const own = open.filter(({ isCrossRepository }) => !isCrossRepository);
+      // Of several, only Home can say which one is meant.
+      if (own.length === 1) await this.followPr(child, own[0].url);
+    } catch (error) {
+      console.error(`Bot could not look for the pull request of ${child.appSessionId}`, error);
+    }
   }
 
   /** Writer tool `pr_reply`. */
   async replyOnPr(child: BotChildLaunch, input: PrReplyInput, requireCurrent: () => void) {
-    const pr = this.watchedPrOf(child);
-    await replyOnPullRequest(this.run, pr, input, () => {
+    await this.findPr(child);
+    const pr = this.watchedPr(child);
+    const requireOwn = () => {
       requireCurrent();
-      this.watchedPrOf(child, pr);
-    });
+      if (pr === undefined || this.watchedPr(child) !== pr)
+        throw new Error('DROIDEX watches no pull request of yours.');
+      return pr;
+    };
+    await replyInThread(this.run, requireOwn(), input, requireOwn);
     return { pr };
   }
 
@@ -145,37 +142,26 @@ export class BotWatches {
     return mergePullRequest(this.run, subject, requireCurrent);
   }
 
-  /** The pull request the child works on, which is still `expected` when that is named. */
-  private watchedPrOf(child: BotChildLaunch, expected?: string): string {
-    const pr = this.watchedPr(child);
-    if (pr === undefined || (expected !== undefined && pr !== expected))
-      throw new Error('DROIDEX watches no pull request of yours.');
-    return pr;
-  }
-
   private watchedPr({ appSessionId }: BotChildLaunch): string | undefined {
-    return this.service.peek(
-      ({ watches }) =>
-        watches.find(
-          (item): item is BotPrWatch =>
-            item.kind === 'pr' && item.state === 'active' && item.chat === appSessionId,
-        )?.pr,
-    );
+    return this.service.peek((bot) => watchedPr(bot, appSessionId));
   }
 
   /** Watches the PR a writer opened or continues. Home hears which one, or why it is not watched. */
   async followPr(child: BotChildLaunch, url: string): Promise<void> {
     const pr = canonicalPrUrl(url);
-    if (!this.polls || this.watchedPr(child) === pr) return;
     const { appSessionId: chat, commitmentId } = child;
-    const until = Date.now() + PR_WATCH_MS;
+    if (!this.polls || this.service.peek((bot) => standingPrWatch(bot, { chat, pr }))) return;
+    const until = Date.now() + MONTH_MS;
     const reason = 'The pull request of this child';
     try {
       await this.watchPr({ commitmentId, chat, pr, until, reason }, undefined, true);
     } catch (error) {
       const text = `${chat} works on ${pr}, but it is not watched: ${errMsg(error)}`;
-      const key = prKey(pr, 'opened');
-      await this.service.queueInboxItem({ source: 'pr', commitmentId, key, text }, Date.now());
+      const key = prKey(pr, `unwatched:${chat}`);
+      // Each time the child stops this is tried again, and Home needs to hear of it once.
+      await this.service.queueInboxItem({ source: 'pr', commitmentId, key, text }, Date.now(), {
+        key: { actionId: `pr-unwatched:${chat}:${pr}`, fingerprint: pr },
+      });
     }
     this.wake();
   }
@@ -281,23 +267,33 @@ export class BotWatches {
     requireCurrent();
     const { commitmentId, reason, repeat } = input;
     if (input.kind === 'time') {
-      if (!input.at) throw new Error('Pass the ISO 8601 time to wake at in at.');
-      const at = futureTime(input.at, 'at');
+      const at = firstTime(input.at, repeat);
+      const until = input.until ? futureTime(input.until, 'until') : undefined;
+      if (until !== undefined && !repeat) throw new Error('until ends one that repeats.');
+      if (until !== undefined && until < at) throw new Error('until is before its first time.');
+      // Each time costs a turn, so one that comes back this often may not outlive its use.
+      if (typeof repeat === 'number' && !(until && until <= Date.now() + MONTH_MS))
+        throw new Error('Say in until when it stops, within 30 days.');
       // The same call repeated in one turn names the same reminder.
-      const call = JSON.stringify([turnId, commitmentId, at, repeat, reason]);
-      const watchId = `w_${createHash('sha256').update(call).digest('hex').slice(0, 12)}`;
-      await this.service.addTimeWatch(
+      const call = JSON.stringify([turnId, commitmentId, input.at, repeat, input.until, reason]);
+      const watchId =
+        input.watchId ?? `w_${createHash('sha256').update(call).digest('hex').slice(0, 12)}`;
+      await this.service.setTimeWatch(
         {
           watchId,
           kind: 'time',
           ...(commitmentId && { commitmentId }),
           at,
           ...(repeat && { repeat: routine(at, repeat) }),
+          ...(until !== undefined && { until }),
           reason,
           state: 'active',
           createdAt: Date.now(),
         },
-        requireCurrent,
+        () => {
+          requireCurrent();
+          if (input.watchId) this.requireTimeWatch(input.watchId);
+        },
       );
       return { watchId, at: localTime(at), ...(repeat && { repeat }) };
     }
@@ -308,13 +304,21 @@ export class BotWatches {
         commitmentId,
         chat: input.chat,
         pr: canonicalPrUrl(input.pr),
-        until: input.until ? futureTime(input.until, 'until') : Date.now() + PR_WATCH_MS,
+        until: input.until ? futureTime(input.until, 'until') : Date.now() + MONTH_MS,
         reason,
       },
       requireCurrent,
     );
     const { watchId, kind, pr, chat, branch, until } = watch;
     return { watchId, kind, commitmentId, pr, chat, branch, until: new Date(until).toISOString() };
+  }
+
+  /** One the user removed meanwhile stays removed. */
+  private requireTimeWatch(id: string): void {
+    const isSet = this.service.peek(({ watches }) =>
+      watches.some(({ kind, watchId }) => kind === 'time' && watchId === id),
+    );
+    if (!isSet) throw new Error(`There is no time watch ${id}. Leave watchId out to set one.`);
   }
 
   /** Home tool: `watch_cancel`. */
@@ -384,6 +388,13 @@ export class BotWatches {
       isOpening,
     );
   }
+}
+
+function firstTime(at: string | undefined, repeat: BotReminderRepeat | undefined): number {
+  if (at) return futureTime(at, 'at');
+  const now = Date.now();
+  if (typeof repeat === 'number') return nextOccurrence(now, routine(now, repeat), now);
+  throw new Error('Pass the ISO 8601 time to wake at in at.');
 }
 
 function futureTime(value: string, field: string): number {

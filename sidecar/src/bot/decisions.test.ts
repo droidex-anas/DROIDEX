@@ -234,7 +234,7 @@ test('a choice that may have reached its callback is never granted again; one th
   assert.equal(again.readRecord().seq, after.seq);
 });
 
-test('a child is sent to its own Git tools, and Home hears why it asks for anything else', async (t) => {
+test('a child that waits for CI is refused, and Home hears why it asks for anything else', async (t) => {
   const { service } = await seeded(t);
   const live = interactions();
   const decisions = new BotDecisions(service, live.port, 1, noMerge);
@@ -243,11 +243,11 @@ test('a child is sent to its own Git tools, and Home hears why it asks for anyth
     live.approvals.set(requestId, { ...approval, request: { ...approval.request, title } });
     await decisions.approvalRequested(chat, requestId);
   };
-  await ask('r1', 'git push origin HEAD', 'Push the fix');
+  await ask('r1', 'gh pr checks 42 --watch', 'Wait for CI');
   assert.deepEqual(live.responses, ['r1:refuse']);
   assert.deepEqual(service.snapshot().decisions, []);
 
-  await ask('r2', 'git push --force origin HEAD', 'Rewrite the branch');
+  await ask('r2', 'git push --force origin HEAD:feature', 'Rewrite the branch');
   await ask('r3', 'curl https://example.com', 'Read the API docs');
   const [force, unsorted] = service.snapshot().decisions;
   assert.equal(force.gate, 'merge-to-main');
@@ -577,9 +577,9 @@ test('a new level holds from the next step of a child at work, and lets through 
     service.updateChildSettings(chat, (saved) => {
       saved.pending = { settings: saved.settings, autonomy };
     });
-  assert.equal(await decisions.allowStep(chat, step), true);
+  assert.equal(decisions.allowStep(chat, step), true);
   await ask('off');
-  assert.equal(await decisions.allowStep(chat, step), false);
+  assert.equal(decisions.allowStep(chat, step), false);
 
   live.approvals.set('r1', step);
   await decisions.approvalRequested(chat, 'r1');

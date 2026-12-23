@@ -193,6 +193,17 @@ export function isActiveChildIntent(intent: BotIntent): boolean {
   );
 }
 
+/** The PR DROIDEX watches for a chat. */
+export function watchedPr(
+  { watches }: Readonly<Pick<BotRecord, 'watches'>>,
+  chat: string,
+): string | undefined {
+  return watches.find(
+    (item): item is BotPrWatch =>
+      item.kind === 'pr' && item.state === 'active' && item.chat === chat,
+  )?.pr;
+}
+
 /** The binding a Bot child acts under while it may still act. */
 export function activeChild(
   bot: Pick<BotRecord, 'intents'>,
@@ -299,11 +310,15 @@ const timeWatchSchema = z
     /** Absent for a reminder to the user, which serves no commitment. */
     commitmentId: z.string().regex(BOT_COMMITMENT_ID).optional(),
     at: counter,
-    /** It comes back at this minute of the local day, until it is cancelled. */
+    /** It comes back at this minute of the local day, or so many minutes after it was last due. */
     repeat: z
-      .object({ every: z.enum(BOT_REMINDER_REPEATS), minute: counter })
-      .strict()
+      .union([
+        z.object({ every: z.enum(BOT_REMINDER_REPEATS), minute: counter }).strict(),
+        z.object({ everyMinutes: counter.positive() }).strict(),
+      ])
       .optional(),
+    /** It does not come back after this. */
+    until: counter.optional(),
     reason: z.string().min(1),
     /** `due` until Home has it. One that was heard or cancelled, or lost its commitment, leaves the record. */
     state: z.enum(['active', 'due']),

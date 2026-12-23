@@ -3,7 +3,7 @@ import type { BotChildKind } from '@droidex/protocol';
 import { defaultBranches } from '../projects/gateNet.js';
 import type { PrSnapshot } from '../pullRequests/prSnapshot.js';
 import type { BotChildLaunch } from './botStore.js';
-import { readCheckoutGit } from './childAllowList.js';
+import { readCheckoutGit } from './checkoutGit.js';
 
 // What a child starts from. A reviewer needs the work it reviews and a writer
 // the newest base, and the user's own checkout may hold neither.
@@ -200,9 +200,9 @@ export async function readChanges(child: BotChildLaunch, path?: string): Promise
 }
 
 /** What keeps Git from running the repository's own hooks. */
-export const HOOKS_OFF = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];
+const HOOKS_OFF = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false'];
 
-export function fetchRefs(root: string, refspecs: string[]): Promise<string> {
+function fetchRefs(root: string, refspecs: string[]): Promise<string> {
   return git(
     root,
     [
@@ -222,15 +222,15 @@ export function fetchRefs(root: string, refspecs: string[]): Promise<string> {
 }
 
 /** Whether `branch` is one branch's literal name, not a pattern or a way to look one up. */
-export async function isBranchName(root: string, branch: string): Promise<boolean> {
+async function isBranchName(root: string, branch: string): Promise<boolean> {
   return (await git(root, ['check-ref-format', '--branch', branch]).catch(() => '')) === branch;
 }
 
-export function remoteRef(branch: string): string {
+function remoteRef(branch: string): string {
   return `refs/remotes/origin/${branch}`;
 }
 
-export function remoteRefspec(branch: string): string {
+function remoteRefspec(branch: string): string {
   return `+refs/heads/${branch}:${remoteRef(branch)}`;
 }
 
@@ -240,7 +240,7 @@ function forkPoint(root: string, commit: string, other: string): Promise<string 
 }
 
 /** Origin's default branch. A repository that was not cloned knows it only by asking. */
-export async function defaultBranch(root: string): Promise<string | undefined> {
+async function defaultBranch(root: string): Promise<string | undefined> {
   const known = await git(root, ['symbolic-ref', '--short', ORIGIN_HEAD]).catch(() => '');
   return known ? known.slice('origin/'.length) : await askDefault(root);
 }
@@ -262,7 +262,7 @@ async function leftDefault(root: string, commit: string): Promise<string | undef
   return forkPoint(root, commit, remoteRef(branch));
 }
 
-export function isAncestor(root: string, older: string, newer: string): Promise<boolean> {
+function isAncestor(root: string, older: string, newer: string): Promise<boolean> {
   return git(root, ['merge-base', '--is-ancestor', older, newer]).then(
     () => true,
     () => false,
