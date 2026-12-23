@@ -10,6 +10,7 @@ import {
 } from './lib/rendererPerf';
 import { applyTheme } from './lib/theme';
 import { VoiceProvider } from './features/voice/VoiceProvider';
+import { HoverTips } from './components/ui/HoverTips';
 import App from './App';
 import '@fontsource/jetbrains-mono/latin-400.css';
 import '@fontsource/jetbrains-mono/latin-500.css';
@@ -44,6 +45,7 @@ createRoot(root).render(
         <VoiceProvider>
           <App />
         </VoiceProvider>
+        <HoverTips />
       </StoreProvider>
     </MotionConfig>
   </StrictMode>,
