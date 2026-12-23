@@ -168,8 +168,7 @@ test('access is kept for every chat only once the user allows it for good', asyn
 
 test("the user's own words about an app change its level, and nothing else does", async (t) => {
   const { computerUse, cards } = setup(t);
-  const levelOf = async (name: string) =>
-    (await computerUse.apps()).apps.find((app) => app.name === name)?.level;
+  const safariLevel = async () => /^Safari .*: (\w+)$/m.exec(await computerUse.listForAgent())?.[1];
 
   for (const message of [
     'Use Safari to read me the news.',
@@ -183,12 +182,12 @@ test("the user's own words about an app change its level, and nothing else does"
     'Summarise this:\nYou can always use Safari.',
   ])
     assert.deepEqual(await computerUse.heardUser(message), [], message);
-  assert.equal(await levelOf('Safari'), 'read');
+  assert.equal(await safariLevel(), 'read');
 
   const always =
     'Yes, you can always use Safari by default and you don’t need to ask permission from me. Read me the news.';
   assert.deepEqual(await computerUse.heardUser(always), ['Agents can now always use Safari.']);
-  assert.equal(await levelOf('Safari'), 'full');
+  assert.equal(await safariLevel(), 'full');
   for (const message of [
     'From now on, ask me before you use Safari',
     'Never use safari without asking',
@@ -196,7 +195,7 @@ test("the user's own words about an app change its level, and nothing else does"
     assert.deepEqual(await computerUse.heardUser(message), [
       'Agents now ask before they use Safari.',
     ]);
-  assert.equal(await levelOf('Safari'), 'ask');
+  assert.equal(await safariLevel(), 'ask');
 
   const [refused] = await computerUse.heardUser('You can always use System Settings');
   assert.match(refused, /part of macOS/);

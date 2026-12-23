@@ -144,6 +144,7 @@ export function createRemoteDesktopApi(
     onNativeBrowserLoadFailed: noSubscription,
     onNativeBrowserWorking: noSubscription,
     onNativeBrowserAgentPoint: noSubscription,
+    onNativeBrowserAgentTouch: noSubscription,
     onNativeBrowserAgentPress: noSubscription,
     onNativeBrowserFrame: noSubscription,
     onNativeBrowserClosed: noSubscription,
