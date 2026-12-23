@@ -19,7 +19,7 @@ import {
 } from './BotService.js';
 import { BotStore, type BotRecord } from './botStore.js';
 import { heldUntil } from './homeHolds.js';
-import { withoutClock } from './watchesTestSupport.js';
+import { withoutContext } from './watchesTestSupport.js';
 
 const model = (id: string, efforts: ModelInfo['supportedReasoningEfforts']): ModelInfo => ({
   id,
@@ -136,7 +136,7 @@ async function home(
   const settings: unknown[] = [];
   const accept = (segment: string, prompt: string) => {
     const settled = new Promise<void>((resolve) => {
-      turns.push({ segment, prompt: withoutClock(prompt), end: resolve });
+      turns.push({ segment, prompt: withoutContext(prompt), end: resolve });
     });
     progressed();
     return Promise.resolve<AutomationDeliveryReceipt>({ status: 'accepted', settled });
@@ -738,12 +738,12 @@ test('an account Home cannot run on is refused before anything opens', async (t)
   const { service, host, created, update } = await home(t, { usedPercent: 100 });
   const exhausted = await update(toCodex);
   assert.match(JSON.stringify(exhausted.fields.login), /no quota left/);
-  // Signed in, but its adapter is not proven to contain Home.
+  // Signed in, but only Bot's children run there.
   t.mock.method(host, 'loginStatus', () =>
     Promise.resolve({ readiness: 'ready', models: models.codex }),
   );
   const unproven = await update({ login: { provider: 'devin' } });
-  assert.match(JSON.stringify(unproven.fields.login), /not proven/);
+  assert.match(JSON.stringify(unproven.fields.login), /cannot run on this agent/);
   assert.deepEqual(created, []);
   assert.deepEqual(service.readRecord().home.settings, start);
 });

@@ -192,7 +192,7 @@ test('chat_start refuses an explicit model that conflicts with Customize for tha
   assert.equal(launch.delivery, 'delivered');
 });
 
-test('a Droid Alt login runs read-only children on its own models and quota, and never a writer', async (t) => {
+test('a Droid Alt login runs every kind of child on its own models and quota', async (t) => {
   const f = await fixture(t);
   const login = { provider: 'droid', droidProfile: 'alt' } as const;
   await f.allowOnly(login);
@@ -203,7 +203,7 @@ test('a Droid Alt login runs read-only children on its own models and quota, and
       defaultCoreModelId: 'core',
       models: ['core-other', 'core', 'standard'].map((id) => ({
         id,
-        displayName: id,
+        displayName: `Model ${id}`,
         isCustom: false,
         provider: id === 'standard' ? 'anthropic' : 'factory',
       })),
@@ -216,14 +216,18 @@ test('a Droid Alt login runs read-only children on its own models and quota, and
   };
   const requireCurrent = () => undefined;
   const launcher = f.launcher();
-  await assert.rejects(
-    launcher.start(
-      { ...f.input, kind: 'implement', route: { login, modelId: 'core' } },
-      requireCurrent,
-    ),
-    /Droid has no sandbox that keeps a writer inside its worktree/,
-  );
   await launcher.start(f.input, requireCurrent);
+  await assert.rejects(
+    launcher.start({ ...f.input, kind: 'write', autonomy: 'high' }, requireCurrent),
+    /only reads/,
+  );
+  assert.deepEqual(
+    (await launcher.models(login, 'other')).models.map(({ id }) => id),
+    ['core-other'],
+  );
+  // The user names a model as the app shows it, and Bot passes that on.
+  const route = { login, modelId: 'model CORE' };
+  await launcher.start({ ...f.input, kind: 'implement', autonomy: 'high', route }, requireCurrent);
   assert.deepEqual(
     commands.map(({ provider, droidProfile, modelId, autonomy }) => [
       provider,
@@ -231,7 +235,10 @@ test('a Droid Alt login runs read-only children on its own models and quota, and
       modelId,
       autonomy,
     ]),
-    [['droid', 'alt', 'core', 'off']],
+    [
+      ['droid', 'alt', 'core', 'off'],
+      ['droid', 'alt', 'core', 'high'],
+    ],
   );
   assert.deepEqual(Object.keys(f.service.readRecord().admission.admittedAt), [loginKey(login)]);
 });

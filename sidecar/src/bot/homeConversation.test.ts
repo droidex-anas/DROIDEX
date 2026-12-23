@@ -94,6 +94,9 @@ test('Home streams become whole messages in the conversation, which survives a r
   h.say({ kind: 'tool_call', toolName: 'item_save' });
   h.say(update('m2', 'Do'));
   h.say(update('m2', 'Done.', 'snapshot'));
+  h.say({ kind: 'tool_call', toolName: 'item_list' });
+  h.say(update('m3', 'NO_'));
+  h.say(update('m3', 'MESSAGE'));
   h.say({ text: 'A child talking.' }, 'some-child');
   h.endTurn();
   await h.waitFor(() => !h.service.snapshot().home.busy);

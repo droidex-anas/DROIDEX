@@ -5,10 +5,11 @@ import type {
   RequestPermissionResponse,
 } from '@agentclientprotocol/sdk/unstable';
 import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
+import { isReadOnlyBot } from '../../bot/botMcpServer.js';
 import { errMsg } from '../../errors.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
 import { childEnv } from '../../childEnv.js';
-import type { ProviderChildSession, ProviderProcess } from '../session.js';
+import { asksFirst, type ProviderChildSession, type ProviderProcess } from '../session.js';
 import { isAutonomyHigher, SessionAutonomy } from '../sessionAutonomy.js';
 import { AcpClient } from '../acp/acpClient.js';
 import { DEVIN_EVENTS_CONFIG } from '../acp/acpEvents.js';
@@ -223,10 +224,9 @@ export class DevinSession extends AcpSession {
     autonomy: Autonomy,
     autoFix = this.autoFix,
   ): Promise<void> {
-    // Smart mode runs what Devin's own model judges safe without asking, so a
-    // Project worker's steps would never reach the Project's gates.
-    const asksFirst = this.input.projectRole === 'worker' || (autoFix && autonomy === 'high');
-    const level = asksFirst ? 'low' : autonomy;
+    // Devin's own read-only mode. Its commands still ask, and DROIDEX refuses them.
+    if (isReadOnlyBot(this.input.botTools)) return this.configure('mode', 'ask');
+    const level = asksFirst(this.input) || (autoFix && autonomy === 'high') ? 'low' : autonomy;
     return this.configure('mode', mode === 'spec' ? 'plan' : MODES[level]);
   }
 

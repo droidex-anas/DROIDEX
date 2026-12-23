@@ -1,17 +1,20 @@
 import type { Autonomy, BotHomeSettings, ReasoningEffort } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
 import { isAutonomyHigher } from '../providers/sessionAutonomy.js';
+import { autonomyRefusal } from './botRoles.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
 import { isActiveChildIntent, type BotChildLaunch, type BotRecord } from './botStore.js';
 import type { BotChildLauncher } from './childLaunch.js';
 import { requireChildDispatch, requireChildScope } from './childScope.js';
+import type { BotDecisions } from './decisions.js';
 
 // chat_update_settings. The chat itself says what it runs on; Bot keeps a copy
 // of that and, until the chat has taken a change, what it asked for. A child
 // that is open and idle takes a change at once. No harness moves a running
 // turn, and a closed Droid chat takes a change only by opening outside its Bot
-// folder, so any other child takes it before its next message.
+// folder, so any other child takes it before its next message. DROIDEX judges a
+// step that asks by the new level at once.
 
 export type ChildSettingsHost = Pick<
   BotHomeHost,
@@ -30,7 +33,10 @@ interface ChildSettingsContext {
   service: BotService;
   host: ChildSettingsHost;
   children: BotChildLauncher;
+  decisions?: Pick<BotDecisions, 'allowWaiting'>;
   requireCurrent: () => void;
+  /** Whether the user asks, in the app, rather than Bot. */
+  byUser?: boolean;
 }
 
 type Target = Pick<BotChildLaunch, 'settings' | 'autonomy'>;
@@ -101,8 +107,8 @@ function reported(
 /**
  * Brings Bot's copy in line with the chat: after a change, after a restart, and
  * when its harness chose another model, which then stands over what Bot asked
- * for. Autonomy only lowers, so a chat that a crash brought back higher is
- * asked to lower again before its next message.
+ * for. Only Bot's own commands move a child's autonomy, so a chat that a crash
+ * brought back higher is asked to lower again before its next message.
  */
 export async function followChildSettings(
   service: BotService,
@@ -198,7 +204,7 @@ export function updateChildSettings(context: ChildSettingsContext, input: ChildS
 }
 
 async function change(
-  { service, host, children, requireCurrent }: ChildSettingsContext,
+  { service, host, children, decisions, requireCurrent, byUser = false }: ChildSettingsContext,
   { chat, expectedRevision, model, effort, autonomy }: ChildSettingsInput,
 ) {
   const current = () => {
@@ -255,17 +261,22 @@ async function change(
     else target.settings = choice;
   }
   if (autonomy !== undefined) {
-    if (isAutonomyHigher(autonomy, from.autonomy))
-      refusals.autonomy = `Autonomy only lowers, and this child is at ${from.autonomy}.`;
+    const { kind, autonomyLimit } = child;
+    const refusal = autonomyRefusal(kind, child.settings.login.provider, autonomy);
+    if (refusal) refusals.autonomy = refusal;
+    else if (!byUser && autonomyLimit && isAutonomyHigher(autonomy, autonomyLimit))
+      refusals.autonomy = `The user set this child to ${autonomyLimit}, so only they raise it, in its settings.`;
     else target.autonomy = autonomy;
   }
-  if (!sameTarget(target, from)) {
+  const setsLimit = byUser && autonomy !== undefined && !refusals.autonomy;
+  if (setsLimit || !sameTarget(target, from)) {
     await service.updateChildSettings(
       chat,
       (saved) => {
         if (current().settingsRevision !== expectedRevision || policy() !== checked)
           throw new Error('The chat or Delegation changed meanwhile. Check them and ask again.');
         saved.settingsRevision += 1;
+        if (setsLimit) saved.autonomyLimit = autonomy;
         if (sameTarget(target, saved)) delete saved.pending;
         else saved.pending = target;
       },
@@ -280,5 +291,6 @@ async function change(
         if (READ[field](target) !== READ[field](taken)) refusals[field] ??= refusal;
     }
   }
+  if (autonomy !== undefined) await decisions?.allowWaiting(chat);
   return report();
 }

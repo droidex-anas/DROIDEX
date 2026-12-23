@@ -25,7 +25,7 @@ import { botToolSet, startBotSessionMcp } from './botMcpServer.js';
 import { BotRuntime, sessionManagerHomeHost, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
 import { heldUntil } from './homeHolds.js';
-import { fakeHost as quietHost, withoutClock } from './watchesTestSupport.js';
+import { fakeHost as quietHost, withoutContext } from './watchesTestSupport.js';
 
 const catalog: ProviderStatus[] = [
   {
@@ -120,7 +120,7 @@ function fakeHost(
   const accept = (appSessionId: string, prompt: string, deliveryId: string) => {
     const settled = new Promise<void>((resolve) => {
       assert.match(prompt, /^<droidex>\nIt is \w+, \d+ \w+ \d{4} at \d\d:\d\d \(/);
-      turns.push({ appSessionId, prompt: withoutClock(prompt), deliveryId, end: resolve });
+      turns.push({ appSessionId, prompt: withoutContext(prompt), deliveryId, end: resolve });
     });
     progressed();
     return Promise.resolve<AutomationDeliveryReceipt>({ status: 'accepted', settled });

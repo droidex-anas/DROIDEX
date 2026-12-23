@@ -97,9 +97,9 @@ async function runningChild(t: TestContext, start: Partial<ChildStartInput>) {
     session,
     sent,
     child,
-    change: (fields: Change, expectedRevision = child().settingsRevision) =>
+    change: (fields: Change, expectedRevision = child().settingsRevision, byUser = false) =>
       updateChildSettings(
-        { service, host, children: f.launcher(), requireCurrent },
+        { service, host, children: f.launcher(), requireCurrent, byUser },
         { chat, expectedRevision, ...fields },
       ),
     message: (bot: BotService = service, now = false) =>
@@ -116,13 +116,12 @@ const writer = {
   route: { login: { provider: 'codex' }, modelId: 'sol' },
 } as const;
 
-test('an idle child changes at once, a busy one before its next message, and its autonomy never rises', async (t) => {
+test('an idle child changes at once and a busy one before its next message', async (t) => {
   const f = await runningChild(t, writer);
   const idle = await f.change({ model: 'luna', effort: 'high', autonomy: 'high' });
-  assert.deepEqual(idle.fields.model, { state: 'applied' });
-  assert.deepEqual(idle.fields.effort, { state: 'applied' });
-  assert.equal(idle.fields.autonomy?.state, 'rejected');
-  assert.deepEqual(f.session, { modelId: 'luna', reasoningEffort: 'high', autonomy: 'medium' });
+  const applied = { state: 'applied' };
+  assert.deepEqual(idle.fields, { model: applied, effort: applied, autonomy: applied });
+  assert.deepEqual(f.session, { modelId: 'luna', reasoningEffort: 'high', autonomy: 'high' });
 
   f.session.streaming = true;
   const busy = await f.change({ model: 'sol', autonomy: 'low' }, idle.settingsRevision);
@@ -130,14 +129,26 @@ test('an idle child changes at once, a busy one before its next message, and its
   assert.equal(busy.fields.autonomy?.state, 'pending');
   assert.equal(busy.settings.modelId, 'luna');
   assert.equal(f.session.modelId, 'luna');
-  assert.equal((await f.change({ autonomy: 'medium' })).fields.autonomy?.state, 'rejected');
 
   f.session.streaming = false;
   await f.message();
   assert.deepEqual(f.sent, ['sol medium low']);
   assert.equal(f.child().settings.modelId, 'sol');
   assert.equal(f.child().pending, undefined);
-  assert.equal((await f.change({ autonomy: 'medium' })).fields.autonomy?.state, 'rejected');
+});
+
+test('Bot raises a child no higher than the user set it, and never one that only reads', async (t) => {
+  const f = await runningChild(t, writer);
+  const byUser = (fields: Change) => f.change(fields, undefined, true);
+  await byUser({ autonomy: 'low' });
+  assert.match((await f.change({ autonomy: 'medium' })).fields.autonomy?.reason ?? '', /user set/);
+  assert.equal((await f.change({ autonomy: 'off' })).fields.autonomy?.state, 'applied');
+  assert.equal((await f.change({ autonomy: 'low' })).fields.autonomy?.state, 'applied');
+  await byUser({ autonomy: 'high' });
+  assert.equal(f.session.autonomy, 'high');
+
+  const reader = await runningChild(t, { route: writer.route });
+  assert.match((await reader.change({ autonomy: 'low' })).fields.autonomy?.reason ?? '', /reads/);
 });
 
 test("the user's pins and their own change in the chat stand over what Bot asks for", async (t) => {
@@ -200,7 +211,7 @@ test('a model its login does not offer, a pool over the quota line, or one the h
   const f = await runningChild(t, {
     route: { login: { provider: 'droid' }, modelId: 'glm' },
   });
-  assert.match((await f.change({ model: 'sol' })).fields.model?.reason ?? '', /not available/);
+  assert.match((await f.change({ model: 'sol' })).fields.model?.reason ?? '', /does not offer/);
   assert.match((await f.change({ model: 'opus' })).fields.model?.reason ?? '', /Quota at 98%/);
   f.setQuotaReader(() => [{ ...droidQuota(f.quota, 100), afterStandard: 'extra_usage' }]);
   assert.match((await f.change({ model: 'opus' })).fields.model?.reason ?? '', /extra usage/);

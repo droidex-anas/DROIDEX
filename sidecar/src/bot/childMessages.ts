@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { BotReceiptState } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { objectValue } from '../values.js';
@@ -161,7 +162,7 @@ export async function messageChild(
     chat,
     deliveryId,
     state,
-    ...(question && { question }),
+    ...(question && state === 'delivered' && { question }),
     ...(next && { next }),
   });
   // Another call is handing it over, or recovery will settle it.
@@ -224,6 +225,13 @@ export async function messageChild(
         admit,
       });
     let receipt = await send();
+    // A child that has just asked is still ending its turn, so its answer waits for that.
+    const answerBy = Date.now() + ANSWER_WAIT_MS;
+    const isEnding = () => receipt.status === 'busy' && receipt.retryOn === 'target';
+    while (isEnding() && kind === 'ask' && !input.now && Date.now() < answerBy) {
+      await delay(250);
+      receipt = await send();
+    }
     if (receipt.status === 'busy' && input.now === true && isCurrent()) {
       const running = lastDelivery(service, chat)?.actionId;
       const refusal = await admit();
@@ -261,6 +269,9 @@ async function answeredInPlace(
     (await decisions?.answerQuestion(chat, questionId, text, deliveryId, isCurrent)) === true
   );
 }
+
+/** How long Bot's own turn can wait on a child to end its. */
+const ANSWER_WAIT_MS = 30_000;
 
 const NO_ROOM =
   'Nothing was sent. Come back to it with watch_set, or stop this child and start the work on another account.';

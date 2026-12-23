@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
-import { basename, isAbsolute, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import type { GateKind } from '@droidex/protocol';
+import { canonicalPath, pathWithin } from '../filesystemPaths.js';
 
 export type { GateKind };
 type PromptGate = Exclude<GateKind, 'change-goal'> | 'git-risk';
@@ -149,8 +150,10 @@ function outside(
   context: GateContext,
   cwd = context.cwd ?? context.worktree,
 ): boolean {
-  const fromRoot = relative(context.worktree, resolvePath(path, context, cwd));
-  return fromRoot === '..' || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot);
+  const target = resolvePath(path, context, cwd);
+  // A link is deleted itself, and what lies behind one is where the link leads.
+  const real = join(canonicalPath(dirname(target)), basename(target));
+  return target !== context.worktree && !pathWithin(canonicalPath(context.worktree), real);
 }
 
 interface ShellCommand {
@@ -321,6 +324,7 @@ function git(args: string[], context: GateContext, cwd: string): PromptGate | un
   const action = args[i++];
   const flags = args.slice(i);
   if (action === 'reset' && flags.includes('--hard')) return 'delete';
+  if (action && losesShared(action, flags)) return 'delete';
   if (action === 'merge' && !flags.includes('--abort')) {
     const branch = branchAt(context, cwd);
     if (branch && defaultBranches(context).includes(branch)) return 'merge-to-main';
@@ -330,6 +334,23 @@ function git(args: string[], context: GateContext, cwd: string): PromptGate | un
     if ((paths.length ? paths : ['.']).some((path) => outside(path, context, cwd))) return 'delete';
   }
   if (action === 'push') return pushGate(flags, context, cwd);
+}
+
+/** Whether it drops work every checkout of the repository shares, not just the worktree's own. */
+function losesShared(action: string, flags: string[]): boolean {
+  switch (action) {
+    case 'branch':
+      // `-d` keeps a branch that holds unmerged work.
+      return flags.some((flag) => /^-[a-zA-Z]*[DMCf]/.test(flag) || flag === '--force');
+    case 'stash':
+      return flags[0] === 'drop' || flags[0] === 'clear';
+    case 'worktree':
+      return flags[0] === 'remove';
+    case 'update-ref':
+      return flags.includes('-d');
+    default:
+      return false;
+  }
 }
 
 export function defaultBranches({ defaultBranch }: Pick<GateContext, 'defaultBranch'>) {

@@ -33,7 +33,6 @@ import type {
   SteerOutcome,
 } from '../session.js';
 import { UsageLimitError } from '../usageLimit.js';
-import type { ProjectRole } from '../../projects/projectMcpPolicy.js';
 import { droidErrorDetails, droidSessionNotice } from './droidErrors.js';
 import {
   DroidBackgroundProcesses,
@@ -90,8 +89,7 @@ export class DroidProviderSession implements ProviderSession {
     const level = this.permissions.latestAutonomy;
     // A step Droid runs without asking never reaches DROIDEX's own review. At
     // medium that is any command the model itself rates as medium risk.
-    const asksFirst = this.projectRole === 'worker' || (this.autoFix && level === 'high');
-    return mapAutonomy(asksFirst ? 'off' : level);
+    return mapAutonomy(this.gated || (this.autoFix && level === 'high') ? 'off' : level);
   }
 
   constructor(
@@ -102,7 +100,8 @@ export class DroidProviderSession implements ProviderSession {
     private readonly runtime: DroidProcessRuntime,
     autonomy: Autonomy = 'off',
     private readonly droidProfile?: DroidProfile,
-    private readonly projectRole?: ProjectRole['role'],
+    /** Whether DROIDEX decides this session's steps, whatever autonomy it shows. */
+    private readonly gated = false,
   ) {
     this.nativeAutonomy = droid.initResult.settings.autonomyLevel;
     this.permissions = new SessionAutonomy(autonomy, {

@@ -50,7 +50,7 @@ export function codexAutonomy(
   sandbox: SandboxMode;
 } {
   if (role === 'rescue' || role === 'home' || role === 'reader') return READ_ONLY;
-  // A Bot writer stays in its worktree and asks to leave it; a lower user cap still applies.
+  // A Bot writer never loses its sandbox. At high DROIDEX lets it out for any step it does not gate.
   if (role === 'writer' && autonomy === 'high') return AUTONOMY.medium;
   return AUTONOMY[autonomy];
 }

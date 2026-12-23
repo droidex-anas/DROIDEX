@@ -16,7 +16,7 @@ import {
 import { expireGrants, refreshBlockers, voidApprovals } from './decisions.js';
 import { holdHome } from './homeHolds.js';
 import { removeReminders } from './reminders.js';
-import { addEvent } from './timeline.js';
+import { showEvent } from './timeline.js';
 
 // The user's controls over a commitment, and what ends with it
 // (docs/internal/bot-architecture.md 4.4 and 5.5). These are the store's rules,
@@ -142,7 +142,8 @@ export function stopChild(draft: BotRecord, intent: BotIntent, now: number): voi
     if (watch.kind === 'pr' && watch.chat === chat && watch.state === 'active')
       endPrWatch(watch, 'child-stopped');
   }
-  addEvent(draft, { commitmentId, at: now, kind: 'status', chat, text: `Stopped ${title}.` });
+  const event = { commitmentId, at: now, kind: 'status', chat, text: `Stopped ${title}.` } as const;
+  showEvent(draft, event, 'A child was stopped.');
   refreshBlockers(draft, now);
 }
 
@@ -183,13 +184,14 @@ export function cancelCommitment(
   byHome: boolean,
 ): string[] {
   const { commitmentId } = item;
+  // The children first, since each stop writes the row's preview too.
+  const children = childrenOf(draft, commitmentId);
+  for (const intent of children) stopChild(draft, intent, now);
   item.status = 'cancelled';
   item.preview = 'Cancelled by you.';
   item.revision += 1;
   item.changedAt = now;
   delete item.blocker;
-  const children = childrenOf(draft, commitmentId);
-  for (const intent of children) stopChild(draft, intent, now);
   expireDecisions(draft, (decision) => decision.commitmentId === commitmentId);
   endCommitmentWatches(draft, commitmentId);
   const text =

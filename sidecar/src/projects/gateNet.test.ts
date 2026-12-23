@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { homedir } from 'node:os';
+import { mkdtemp, rm, symlink } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
@@ -84,7 +85,23 @@ test('pushes use destination refs, including multiple refs, not the source or a 
     'gh api repos/o/r/merges -f head=topic',
     'gh api --method PUT /repos/o/r/pulls/123/merge',
   ]);
-  commands('delete', ['git reset --hard', 'git -C . reset --hard HEAD']);
+  commands('delete', [
+    'git reset --hard',
+    'git -C . reset --hard HEAD',
+    'git branch -D other',
+    'git branch --delete --force other',
+    'git branch -f topic HEAD',
+    'git stash drop',
+    'git worktree remove ../other',
+    'git update-ref -d refs/heads/other',
+  ]);
+  commands('none', [
+    'git branch --show-current',
+    'git branch -d merged',
+    'git branch topic',
+    'git stash pop',
+    'git worktree list',
+  ]);
   for (const branch of ['main', 'master', 'trunk']) {
     for (const command of [
       'git push',
@@ -193,6 +210,16 @@ test('only deletions with a target beyond the worktree boundary need a gate', ()
     classifyGatePrompt({ command: 'rm ~/wt/file' }, { worktree: '/tmp/wt', homeDir: '/tmp' }).kind,
     'none',
   );
+});
+
+test('a deletion through a link counts where the link leads', async (t) => {
+  const worktree = await mkdtemp(join(tmpdir(), 'droidex-gate-link-'));
+  t.after(() => rm(worktree, { recursive: true, force: true }));
+  await symlink('/usr/local', join(worktree, 'out'));
+  const kindOf = (command: string) =>
+    classifyGatePrompt({ command }, { ...context, worktree }).kind;
+  assert.equal(kindOf('rm out/notes.txt'), 'delete');
+  assert.equal(kindOf('rm out'), 'none');
 });
 
 test('remote ref, release, repository and SQL deletions are independent of local paths', () => {

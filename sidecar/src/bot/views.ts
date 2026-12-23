@@ -151,7 +151,7 @@ function childSettings({ settings, autonomy }: Pick<BotChildLaunch, 'settings' |
   return { modelId, ...(reasoningEffort && { reasoningEffort }), autonomy };
 }
 
-function openDecisions(bot: Bot, commitmentId: string) {
+export function openDecisions(bot: Bot, commitmentId: string) {
   return bot.decisions.filter(
     (decision) =>
       decision.commitmentId === commitmentId && awaitsUser(decision, bot.policyRevision),

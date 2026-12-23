@@ -566,6 +566,54 @@ test('a report the interrupted turn sends on its way out does not answer the mes
   assert.equal(awaitedDelivery(service.readRecord().intents, chat), undefined);
 });
 
+test('a new level holds from the next step of a child at work, and lets through what waits', async (t) => {
+  const { service } = await seeded(t);
+  const live = interactions();
+  const decisions = new BotDecisions(service, live.port, 1, noMerge);
+  const { request } = shell('r1', '');
+  const raw = { toolName: 'Edit', input: { file_path: `${child.workspace.cwd}/a.ts` } };
+  const step = { confirmationType: 'edit', request: { ...request, kind: 'edit' as const, raw } };
+  const ask = (autonomy: 'off' | 'low') =>
+    service.updateChildSettings(chat, (saved) => {
+      saved.pending = { settings: saved.settings, autonomy };
+    });
+  assert.equal(await decisions.allowStep(chat, step), true);
+  await ask('off');
+  assert.equal(await decisions.allowStep(chat, step), false);
+
+  live.approvals.set('r1', step);
+  await decisions.approvalRequested(chat, 'r1');
+  await decisions.allowWaiting(chat);
+  assert.deepEqual(live.responses, []);
+  await ask('low');
+  await decisions.allowWaiting(chat);
+  assert.deepEqual(live.responses, ['r1:proceed_once']);
+  const record = service.readRecord();
+  assert.equal(record.decisions[0]?.state, 'expired');
+  assert.deepEqual(record.inbox, []);
+});
+
+test('an answer waits for the turn the child asked in to end', async (t) => {
+  const { service } = await seeded(t);
+  const { questionId } = await childTools(service)('ask', { question: 'Squash or merge?' });
+  const prompts: string[] = [];
+  const arrive = takes(() => Promise.resolve());
+  const host = {
+    ...unchanged,
+    deliver: (...delivery: Parameters<BotHomeHost['deliver']>) => {
+      prompts.push(delivery[1]);
+      return prompts.length === 1
+        ? Promise.resolve({ status: 'busy' as const, retryOn: 'target' as const })
+        : arrive(...delivery);
+    },
+    reconcile: () => Promise.resolve('unknown' as const),
+    interrupt: () => Promise.reject(new Error('Its turn is not cut short.')),
+  };
+  const context = { service, host, requireCurrent: () => undefined };
+  const sent = await messageChild(context, 'turn-2', { chat, text: 'Squash.', questionId });
+  assert.deepEqual([sent.state, sent.question], ['delivered', 'answered']);
+});
+
 test('a message sent now leaves a fix alone that began while its account was checked', async (t) => {
   const { service } = await seeded(t);
   service.admit = async () => {

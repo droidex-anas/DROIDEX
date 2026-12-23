@@ -177,7 +177,7 @@ Virtualize Home (up to 1,000 messages), child transcripts, Activity and Files.
 
 **Delivery** (`user.delivery`): `queued` is saved and not yet given to Bot; it goes by itself and can still be withdrawn. `delivered` means Bot has it. `unknown` means it may or may not have arrived: it is never sent again, so the user checks and sends it anew. A withdrawn one is `cancelled`. Show `not-delivered`, `refused` and `failed` as not delivered.
 
-**The turn under way.** `homeLive` holds rows of the running turn: text as it streams, thinking, and tool calls with their results. When Home finishes a message, that message enters `homeMessages` and its rows leave `homeLive`, so render `homeLive` below the messages and nothing shows twice. One turn can say several things. Bot also takes turns on its own (a child's report, pull request news, a reminder), and those stream the same way. If `busy` is true and `homeLive` is empty, show that Bot is working.
+**The turn under way.** `homeLive` holds rows of the running turn: text as it streams, thinking, and tool calls with their results. When Home finishes a message, that message enters `homeMessages` and its rows leave `homeLive`, so render `homeLive` below the messages and nothing shows twice. One turn can say several things. Bot also takes turns on its own (a child's report, pull request news, a reminder), and those stream the same way. If `busy` is true and `homeLive` is empty, show that Bot is working. When an update needs no word to the user, Bot streams `BOT_QUIET_REPLY` (`NO_MESSAGE`) and no message follows, so hide a live text row for as long as it could still become that.
 
 **Why nothing happens.** `home.waiting.reason` is display text and `until` is when Bot tries again; once that time has passed, show it as about to continue. `what: 'all'` means the user's messages wait too, for example while its harness is signed out. `what: 'updates'` means only Bot's own turns wait; a message from the user still goes at once.
 
@@ -204,7 +204,7 @@ updateHomeSettings({
 
 It answers `stale` with `current { revision, generation }` when Home changed first, and `refused` while the last change is still being applied. Otherwise each changed field is `pending`, `applied` or `rejected` with a display `reason`. Later outcomes arrive in `snapshot.home.request.fields`; match `request.requestId` to your receipt, and show a rejection once. While pending, `home.settings` is still what runs. A change on the same account applies between turns. A change of account opens a new chat behind the scenes and carries everything over; `home.switching.target` says where it is going. If it fails, Home stays where it was.
 
-**A child's settings** change with `updateChatSettings`: `fields` and the new `settingsRevision` come back at once, and `pending` on the child is what it takes with its next message. An old `settingsRevision` comes back as `ok` with every field `rejected`, not as `stale`; `stale` means an old `epoch`. `reasoningEffort` cannot be `null` here. Autonomy can only be lowered. A child cannot change account; Bot starts another one for that.
+**A child's settings** change with `updateChatSettings`: `fields` and the new `settingsRevision` come back at once, and `pending` on the child is what it takes with its next message. An old `settingsRevision` comes back as `ok` with every field `rejected`, not as `stale`; `stale` means an old `epoch`. `reasoningEffort` cannot be `null` here. Autonomy moves either way, and what the user picks here is the most Bot can give that child afterwards. A child that only reads stays at `off`, and a Devin child that writes starts at `low`. A child cannot change account; Bot starts another one for that.
 
 ## 4. Decisions and questions
 
@@ -223,7 +223,7 @@ It answers `stale` with `current { revision, generation }` when Home changed fir
 
 - `open`: waiting. `deferred`: the user chose later; still listed and still answerable.
 - `stale`: the live request is gone (a restart, a closed child). Approving it lets the child run that exact command once within 30 minutes.
-- `settling`, `approved`, `denied`, `expired`: it has left both lists. `expired` means the work was stopped. While your own `settleDecision` runs, keep the card and disable its buttons from that promise.
+- `settling`, `approved`, `denied`, `expired`: it has left both lists. `expired` means the work was stopped, or a higher autonomy let the step run by itself. While your own `settleDecision` runs, keep the card and disable its buttons from that promise.
 
 **The merge card.** Approving it is what merges the pull request, with the user's own GitHub login, so name `base` plainly and make it a deliberate press. `settleDecision` answers once GitHub did, which takes some seconds; if it times out, read the outcome in the commitment's `timeline` (`kind: 'pr'`), not in `pullRequests`, which is what the watch last read. `decision.result` in the reply says what came of it: `merged`, `not-merged` (GitHub refused, or the pull request changed since the card), or `merge-unconfirmed` (GitHub gave no answer, has not merged it yet, or merged something other than the card showed). Point the user to the pull request then. Home says why in its next message. After a new push, Bot puts up a new card once the pull request is ready again; approving the old one merges nothing.
 
@@ -244,7 +244,7 @@ For a permission, `result` does not prove the action ran. Refusals carry display
 | Part | Rules |
 |---|---|
 | Accounts | `customize[]` lists each harness with its `logins`, `roles` and `models`. The switch is `delegation.logins[] { login, enabled }`; no entry means on, for Home and children alike. The account Home runs on cannot be turned off: `refused`, with the reason. For Droid, `models` is the main account's list. An Alt account's own list is checked on save, which can take 10 s and be refused. |
-| Roles | `home`, `reader`, `writer`. `scope` is a technical note, not display text. When `proven` is false, show `reason`. Only Codex runs writers today, so without a Codex account Bot can research and review but not change code. |
+| Roles | `home`, `reader`, `writer`. `scope` is a technical note, not display text. When `available` is false, show `reason`. Every harness runs readers and writers. Bot itself runs on Codex, Claude Code and Droid. |
 | Pins | One per kind of work (`implement`, `review`, `investigate`, `write`): `{ kind, login?, modelId?, reasoningEffort? }`. Without one, Bot chooses. |
 | Depth models | `{ login, depth: 'deep' or 'standard' or 'light', modelId }` |
 | Folders | `workspaces`: absolute paths, each the root of a Git checkout. Pick with `pickDirectory()` (`src/lib/desktop.ts`). With none, Bot can talk and answer but start no child. |

@@ -1,3 +1,4 @@
+import type { TranscriptEvent } from '@droidex/protocol';
 import type { BotService } from './BotService.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import type { BotChildLaunch, BotIntent, BotRecord } from './botStore.js';
@@ -15,6 +16,8 @@ import { reservedWorktree } from './workspaceFiles.js';
 export type ChildStatusHost = Pick<BotHomeHost, 'isWorking' | 'readLatest'>;
 
 const LISTED_FILES = 40;
+const LATEST_STEPS = 6;
+const STEP_CHARS = 300;
 const UNREADABLE = 'It could not be read. The worktree may be gone.';
 
 export function listChildren(service: BotService, host: ChildStatusHost, commitmentId: unknown) {
@@ -41,7 +44,7 @@ export async function readChild(service: BotService, host: ChildStatusHost, chat
   // The record is read last, since the child worked on while its files were read.
   return service.peek((bot) => {
     const { intent } = find(bot);
-    const { brief, continues, depth, doneWhen, from, route } = child;
+    const { autonomy, brief, continues, depth, doneWhen, from, route } = child;
     return {
       ...summary(bot, intent, child, host),
       ...waitsFor(bot, child.appSessionId),
@@ -50,10 +53,32 @@ export async function readChild(service: BotService, host: ChildStatusHost, chat
       pullRequest: pullRequest(bot, child.appSessionId),
       checkout,
       start: {
-        ...{ brief, depth, doneWhen, route },
+        ...{ autonomy, brief, depth, doneWhen, route },
         ...(from !== undefined && { from }),
         ...(continues !== undefined && { continue: true }),
       },
+    };
+  });
+}
+
+/** Its newest steps, oldest first, each with how it went. */
+export function latestSteps(events: readonly TranscriptEvent[]) {
+  // A step can be written more than once as it fills in, and its last row holds the most.
+  const steps = new Map(
+    events
+      .filter(({ kind, role }) => kind === 'tool_call' && role === 'primary')
+      .map((event) => [event.toolUseId ?? event.id, event]),
+  );
+  const results = new Map(
+    events.filter(({ kind }) => kind === 'tool_result').map((event) => [event.toolUseId, event]),
+  );
+  return [...steps.values()].slice(-LATEST_STEPS).map(({ ts, toolName, toolArgs, toolUseId }) => {
+    const result = toolUseId === undefined ? undefined : results.get(toolUseId);
+    return {
+      at: new Date(ts).toISOString(),
+      tool: toolName,
+      ...(toolArgs !== undefined && { input: JSON.stringify(toolArgs).slice(0, STEP_CHARS) }),
+      state: result ? (result.isError ? 'failed' : 'done') : 'no result yet',
     };
   });
 }

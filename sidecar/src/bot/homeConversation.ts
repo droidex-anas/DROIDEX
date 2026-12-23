@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  BotHomeMessage,
-  BotReceiptState,
-  TranscriptEvent,
-  UsageLimit,
+import {
+  BOT_QUIET_REPLY,
+  type BotHomeMessage,
+  type BotReceiptState,
+  type TranscriptEvent,
+  type UsageLimit,
 } from '@droidex/protocol';
 import type { BotRecord } from './botStore.js';
 import { tellHome, withdrawNotice } from './commitments.js';
@@ -121,7 +122,10 @@ export class HomeReply {
   }
 
   finish(): string | undefined {
-    const text = this.text.trim();
+    const said = this.text.trim();
+    const text = said.endsWith(BOT_QUIET_REPLY)
+      ? said.slice(0, -BOT_QUIET_REPLY.length).trim()
+      : said;
     this.text = '';
     this.messageId = undefined;
     return text || undefined;

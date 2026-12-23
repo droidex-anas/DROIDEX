@@ -96,9 +96,10 @@ export function rawArgsServer(
 ): McpServer {
   const server = new McpServer(info, { capabilities: { tools: {} } });
   server.server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: tools.map(({ name, description, inputSchema }) => ({
+    tools: tools.map(({ name, description, inputSchema, annotations }) => ({
       name,
       description,
+      ...(annotations && { annotations }),
       inputSchema: zodToJsonSchema(z.object(inputSchema ?? {}).strict(), {
         $refStrategy: 'none',
       }),

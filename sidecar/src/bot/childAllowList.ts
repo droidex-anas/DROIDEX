@@ -1,19 +1,23 @@
 import { execFile } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
-import type { ProviderKind } from '@droidex/protocol';
+import type { Autonomy, ProviderKind } from '@droidex/protocol';
 import {
   classifyApproval,
   gatePrompts,
   requestsSandboxAccess,
   singleShellCommand,
+  watchesCi,
   worktreeGateContext,
 } from '../projects/gateApproval.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
+import { canonicalPath } from '../filesystemPaths.js';
 import { git } from '../gitWorktrees.js';
 import { canonicalPrRepo, canonicalRemoteRepo } from '../pullRequests/prRepo.js';
+import { isPathInside } from '../usage/isPathInside.js';
 import { objectValue } from '../values.js';
+import { hasSandbox } from './botRoles.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -99,14 +103,6 @@ function canonicalSingleRepo(output: string | undefined): string | undefined {
   return repos.size === 1 ? [...repos][0] : undefined;
 }
 
-function normalizeRealpath(dir: string): string {
-  try {
-    return realpathSync(dir);
-  } catch {
-    return resolve(dir);
-  }
-}
-
 /**
  * Canonical `host/owner/repo` of a worktree's origin, or undefined when its fetch
  * and push URLs (pushurl and insteadOf rewrites included) do not name one
@@ -117,7 +113,7 @@ export async function readControlledWorktreeRepo(
   expectedRoot?: string,
 ): Promise<string | undefined> {
   const topLevel = (await runControlledGit(cwd, ['rev-parse', '--show-toplevel']))?.trim();
-  if (!topLevel || normalizeRealpath(topLevel) !== normalizeRealpath(cwd)) return undefined;
+  if (!topLevel || canonicalPath(topLevel) !== canonicalPath(cwd)) return undefined;
   const repos = await Promise.all(
     [cwd, ...(expectedRoot === undefined ? [] : [expectedRoot])].flatMap((dir) =>
       [[], ['--push']].map(async (side) =>
@@ -462,39 +458,66 @@ function setsEnv(raw: unknown): boolean {
   );
 }
 
-const OWN_TOOL_STEP =
-  /(?:^|[;&|(\n]\s*)git\s+(?!lfs|submodule|clone)|\bgh\s+pr\s+(?:create|comment|edit|ready)\b/;
+const PR_STEP = String.raw`\bgh\s+pr\s+(?:create|comment|edit|ready)\b`;
+const SANDBOXED_OWN_STEP = new RegExp(
+  String.raw`(?:^|[;&|(\n]\s*)git\s+(?!lfs|submodule|clone)|${PR_STEP}`,
+);
+const OWN_STEP = new RegExp(String.raw`\bgit\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*?push\b|${PR_STEP}`);
 
 /**
  * Whether a step is the Git or pull request work childGit does, so nobody is
- * asked to let it leave the sandbox. It brings in no LFS files, submodules or
- * other repositories, so those the user can still allow.
+ * asked to allow it. A sandbox keeps all of Git out except what brings in LFS
+ * files, submodules or other repositories, which the user can still allow.
+ * Without one, only what leaves the computer is childGit's.
  */
-export function hasOwnTool(approval: ProviderApprovalRequest): boolean {
-  return gatePrompts(approval).some(({ command }) => !!command && OWN_TOOL_STEP.test(command));
+export function hasOwnTool(approval: ProviderApprovalRequest, provider: ProviderKind): boolean {
+  const own = hasSandbox(provider) ? SANDBOXED_OWN_STEP : OWN_STEP;
+  return gatePrompts(approval).some(({ command }) => !!command && own.test(command));
 }
 
 /**
- * Evaluates a writer child's native approval request against Section 4.3.
- * Allowed steps run once with no wake and no user decision; sandbox
- * expansions, gated actions, and anything unreadable escalate.
+ * Whether a writer takes an ungated step by itself: edits in its worktree from
+ * `low`, commands at `medium`, where a sandboxed one asks only to get out. A
+ * command is read, never confined, so without a sandbox this keeps an honest
+ * agent on its task and is no boundary.
+ */
+function staysInWorktree(
+  approval: ProviderApprovalRequest,
+  { worktree, provider, autonomy }: ChildStepBinding,
+): boolean {
+  if (autonomy === 'off') return false;
+  // Its worktree, and the temporary folders its tools use.
+  const folders = [worktree, tmpdir(), '/tmp'].map(canonicalPath);
+  return gatePrompts(approval).every(({ toolKind, filePaths = [], cwd }) => {
+    if (toolKind !== 'edit' && toolKind !== 'delete')
+      return autonomy === 'medium' && !hasSandbox(provider);
+    const isOwn = (path: string) => {
+      // A link in the worktree can lead out of it.
+      const file = canonicalPath(resolve(cwd ?? worktree, path));
+      return folders.some((folder) => isPathInside(folder, file));
+    };
+    return filePaths.length > 0 && filePaths.every(isOwn);
+  });
+}
+
+type ChildStepBinding = BotChildAllowBinding & { provider: ProviderKind; autonomy: Autonomy };
+
+/**
+ * Whether a writer child's native step runs without waiting, by the autonomy
+ * Bot gave it (Section 4.3). A gated or unreadable step, one childGit does, and
+ * one that asks for lasting access never do.
  */
 export async function allowBotChildStep(
   approval: ProviderApprovalRequest,
-  binding: BotChildAllowBinding & { provider: ProviderKind },
+  binding: ChildStepBinding,
 ): Promise<boolean> {
-  if (
-    requestsSandboxAccess(approval.request.kind, approval.request.raw) ||
-    requestsCommandSandboxExpansion(approval.request.raw) ||
-    setsEnv(approval.request.raw)
-  ) {
-    return false;
-  }
-  const command = singleShellCommand(approval, {
-    worktree: binding.worktree,
-    provider: binding.provider,
-  });
-  if (!command) return false;
-  if (classifyApproval(approval, worktreeGateContext(binding.worktree)) !== 'none') return false;
-  return isAllowListedBotCommand(command, binding);
+  const { worktree, provider, autonomy } = binding;
+  const { kind, raw } = approval.request;
+  if (requestsSandboxAccess(kind, raw) || requestsCommandSandboxExpansion(raw)) return false;
+  if (classifyApproval(approval, worktreeGateContext(worktree)) !== 'none') return false;
+  if (watchesCi(approval) || hasOwnTool(approval, provider)) return false;
+  if (autonomy === 'high' || staysInWorktree(approval, binding)) return true;
+  if (setsEnv(raw)) return false;
+  const command = singleShellCommand(approval, { worktree, provider });
+  return command !== undefined && isAllowListedBotCommand(command, binding);
 }

@@ -9,11 +9,14 @@ import {
 import { pushBranch } from './childBase.js';
 import { askedBy, awaitsUser } from './decisions.js';
 import { localTime } from './reminders.js';
+import { childState, openDecisions } from './views.js';
 
 const CHECKPOINT_MESSAGE_CHARS = 8_000;
 /** What the recorded state may take beside the conversation, and any one entry of it. */
 const CHECKPOINT_STATE_CHARS = 16_000;
 const CHECKPOINT_ENTRY_CHARS = 4_000;
+/** How many commitments Home is reminded of on its turns. */
+const LISTED_WORK = 12;
 
 /**
  * The end of the conversation, oldest first, as far as it fits: what the user
@@ -87,6 +90,53 @@ export function homeCheckpoint(bot: BotRecord): string | undefined {
       ...state,
     ].join('\n\n'),
   );
+}
+
+/**
+ * What is open and what moves it, in a line each. Home's
+ * conversation spans days and its harness compacts it, so it is told again
+ * whenever this changed. Undefined when nothing is open.
+ */
+export function openWork(bot: BotRecord, isWorking: (chat: string) => boolean): string | undefined {
+  const open = bot.commitments
+    .filter(isOpenCommitment)
+    .sort((left, right) => right.changedAt - left.changedAt);
+  if (open.length === 0) return undefined;
+  // In a fixed order, so that only news of them makes the text differ.
+  const listed = open
+    .slice(0, LISTED_WORK)
+    .sort((left, right) => left.commitmentId.localeCompare(right.commitmentId));
+  const rows = listed.map((item) => {
+    const movers = moversOf(bot, item.commitmentId, isWorking);
+    return `- ${item.commitmentId} "${item.title}" (${item.status}): ${movers.join('; ') || 'nothing is moving it'}`;
+  });
+  const left = open.length - rows.length;
+  if (left > 0) rows.push(`- ${String(left)} more. Read them with item_list.`);
+  return fromDroidex(['Your open work now:', ...rows].join('\n'));
+}
+
+/** The children, watches and questions that will wake Home for a commitment. */
+function moversOf(
+  bot: BotRecord,
+  commitmentId: string,
+  isWorking: (chat: string) => boolean,
+): string[] {
+  const isOwn = (other: { commitmentId?: string }) => other.commitmentId === commitmentId;
+  return [
+    ...bot.intents.flatMap((intent) => {
+      const { child } = intent;
+      if (!child || !isOwn(child) || !isActiveChildIntent(intent)) return [];
+      const { appSessionId: chat, kind, settings } = child;
+      const state = childState(bot, intent, chat, isWorking);
+      return [`${kind} child ${chat} on ${settings.login.provider} is ${state}`];
+    }),
+    ...bot.watches.flatMap((watch) => {
+      if (watch.state !== 'active' || !isOwn(watch)) return [];
+      if (watch.kind === 'time') return [`a reminder is due ${localTime(watch.at)}`];
+      return [`${watch.pr} has checks ${watch.lastCheckStatus ?? 'not read yet'}`];
+    }),
+    ...openDecisions(bot, commitmentId).map(({ id }) => `${id} waits for the user`),
+  ];
 }
 
 function commitmentEntry(item: BotCommitment, withheld: boolean): string {

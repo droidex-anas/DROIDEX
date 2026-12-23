@@ -263,6 +263,32 @@ test('voiding one gate leaves another request for the same command as it was', a
   assert.notEqual(await ask('Staging is green.'), staging);
 });
 
+test('Home is told its open work and what moves it, and again only once that changed', async (t) => {
+  const { runtime, reserveChild, host, waitFor, service } = await setupWatchHarness(t);
+  const prompts: string[] = [];
+  const { create, deliver } = host.host;
+  host.host.create = (command, id, launch) => {
+    prompts.push(launch.firstTurn?.prompt() ?? '');
+    return create(command, id, launch);
+  };
+  host.host.deliver = (id, prompt, ...rest) => {
+    prompts.push(prompt);
+    return deliver(id, prompt, ...rest);
+  };
+  const next = async (text: string) => {
+    const turn = prompts.length;
+    await runtime.send(text);
+    await waitFor(() => prompts.length > turn && !service.readRecord().home.busy);
+    return prompts[turn];
+  };
+  assert.match(await next('Hello'), /c_1 "Ship PR" \(running\): nothing is moving it/);
+  assert.doesNotMatch(await next('How is it going?'), /open work/);
+  await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  assert.match(await next('And now?'), new RegExp(`implement child ${WRITER_CHAT} on codex is`));
+  await runtime.cancelCommitment('c_1', commitment(service).revision);
+  assert.match(await next('Never mind it.'), /You have no open work now/);
+});
+
 test('steering reaches Home as the user’s own message, even while Bot is paused', async (t) => {
   const { service, runtime, host, waitFor } = await setupWatchHarness(t);
   await runtime.setPaused(true);

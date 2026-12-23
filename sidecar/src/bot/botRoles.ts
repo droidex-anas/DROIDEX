@@ -1,5 +1,6 @@
 import {
   BOT_TOOL_ROLES,
+  type Autonomy,
   type BotChildKind,
   type BotDelegation,
   type BotHarnessOption,
@@ -8,95 +9,83 @@ import {
   type ProviderKind,
 } from '@droidex/protocol';
 
-// Which role may run on which harness account: what the harness contains, and
-// what the user turned off in Delegation.
-
 type ChildRole = Exclude<BotToolRole, 'home'>;
 
-type RoleCapability =
-  | { readonly proven: true; readonly scope: string }
-  | { readonly proven: false; readonly scope: string; readonly reason: string };
+// What each harness gives each role, and which accounts the user turned off in
+// Delegation.
 
-function unprovenAdapter(name: string): Readonly<Record<BotToolRole, RoleCapability>> {
-  return {
-    home: {
-      proven: false,
-      scope: 'Unavailable',
-      reason: `${name} Home containment is not proven yet.`,
-    },
-    reader: {
-      proven: false,
-      scope: 'Unavailable',
-      reason: `${name} reader containment is not proven yet.`,
-    },
-    writer: {
-      proven: false,
-      scope: 'Unavailable',
-      reason: `${name} writer containment is not proven yet.`,
-    },
-  };
-}
+const GATED_WRITER = 'Its own worktree, every step decided by DROIDEX before it runs, no sandbox';
 
 /**
- * Per-harness, per-role containment matrix (docs/internal/bot-architecture.md 4.3).
- * Codex contains every role. Claude Code and Droid contain Home and readers but
- * have no sandbox for a writer (providers/droid/droidBotContainment.ts).
- * OpenCode and Devin stay gated until their adapter containment checks pass.
+ * What a role can do on each harness (docs/internal/bot-architecture.md 4.3).
+ * Every harness runs every kind of child. Codex keeps a writer in a sandbox; the
+ * others ask DROIDEX before each step (childAllowList.ts). Bot itself runs only
+ * where its scope is named.
  */
-const CAPABILITIES: Readonly<Record<ProviderKind, Readonly<Record<BotToolRole, RoleCapability>>>> =
-  {
-    claude: {
-      home: { proven: true, scope: 'Read/Glob/Grep, strict MCP (droidex-bot home)' },
-      reader: { proven: true, scope: 'Read/Glob/Grep, strict MCP (droidex-bot reader)' },
-      writer: {
-        proven: false,
-        scope: 'Unavailable',
-        reason: 'Claude Code has no sandbox that keeps a writer inside its worktree.',
-      },
-    },
-    codex: {
-      home: {
-        proven: true,
-        scope: 'Read-only sandbox, approvals never, outside MCP servers off (droidex-bot home)',
-      },
-      reader: {
-        proven: true,
-        scope: 'Read-only sandbox, approvals never, outside MCP servers off (droidex-bot reader)',
-      },
-      writer: {
-        proven: true,
-        scope: 'Workspace-write sandbox in worktree, no network, on-request approvals',
-      },
-    },
-    droid: {
-      home: {
-        proven: true,
-        scope: 'Read/Grep/Glob/LS, autonomy off, Bot-only Factory home (droidex-bot home)',
-      },
-      reader: {
-        proven: true,
-        scope: 'Read/Grep/Glob/LS, autonomy off, Bot-only Factory home (droidex-bot reader)',
-      },
-      writer: {
-        proven: false,
-        scope: 'Unavailable',
-        reason: 'Droid has no sandbox that keeps a writer inside its worktree.',
-      },
-    },
-    opencode: unprovenAdapter('OpenCode'),
-    devin: unprovenAdapter('Devin'),
-  };
+const SCOPES: Readonly<
+  Record<ProviderKind, Readonly<Record<ChildRole, string> & { home?: string }>>
+> = {
+  claude: {
+    home: 'Read/Glob/Grep, strict MCP (droidex-bot home)',
+    reader: 'Read/Glob/Grep, strict MCP (droidex-bot reader)',
+    writer: GATED_WRITER,
+  },
+  codex: {
+    home: 'Read-only sandbox, approvals never, outside MCP servers off (droidex-bot home)',
+    reader: 'Read-only sandbox, approvals never, outside MCP servers off (droidex-bot reader)',
+    writer: 'Workspace-write sandbox in worktree, no network, on-request approvals',
+  },
+  droid: {
+    home: 'Read/Grep/Glob/LS, autonomy off, Bot-only Factory home (droidex-bot home)',
+    reader: 'Read/Grep/Glob/LS, autonomy off, Bot-only Factory home (droidex-bot reader)',
+    writer: GATED_WRITER,
+  },
+  opencode: {
+    reader: 'Read/glob/grep/list, all else denied (droidex-bot reader)',
+    writer: GATED_WRITER,
+  },
+  devin: {
+    reader: 'Ask mode, every command refused (droidex-bot reader)',
+    writer: GATED_WRITER,
+  },
+};
+
+export const NO_HOME_HERE = 'Bot itself cannot run on this agent yet. Its children can.';
+
+/** Whether Bot itself, not only its children, may run on the harness. */
+export function runsHome(provider: ProviderKind): boolean {
+  return SCOPES[provider].home !== undefined;
+}
+
+/** Whether the harness itself keeps a writer inside its worktree and off the network. */
+export function hasSandbox(provider: ProviderKind): boolean {
+  return provider === 'codex';
+}
 
 export function childRole(kind: BotChildKind): ChildRole {
   return kind === 'implement' ? 'writer' : 'reader';
 }
 
-export function roleCapability(provider: ProviderKind, role: BotToolRole): RoleCapability {
-  return CAPABILITIES[provider][role];
+/** Why a child of this kind cannot run at `autonomy` on the harness, or undefined. */
+export function autonomyRefusal(
+  kind: BotChildKind,
+  provider: ProviderKind,
+  autonomy: Autonomy,
+): string | undefined {
+  if (kind !== 'implement')
+    return autonomy === 'off' ? undefined : 'This child only reads, so leave its autonomy out.';
+  // None of Devin's modes that can edit asks before an edit.
+  if (provider === 'devin' && autonomy === 'off')
+    return 'Devin edits files without asking first, so low is the least it can run at.';
 }
 
 export function harnessRoles(provider: ProviderKind): BotHarnessOption['roles'] {
-  return BOT_TOOL_ROLES.map((role) => ({ role, ...CAPABILITIES[provider][role] }));
+  return BOT_TOOL_ROLES.map((role) => {
+    const scope = SCOPES[provider][role];
+    return scope === undefined
+      ? { role, available: false, scope: 'Unavailable', reason: NO_HOME_HERE }
+      : { role, available: true, scope };
+  });
 }
 
 export function sameLogin(left: BotLogin, right: BotLogin): boolean {
@@ -109,12 +98,4 @@ export function isLoginEnabled(
   { logins }: Pick<BotDelegation, 'logins'>,
 ): boolean {
   return logins.find((item) => sameLogin(item.login, login))?.enabled ?? true;
-}
-
-export function mayLaunch(
-  delegation: Pick<BotDelegation, 'logins'>,
-  role: ChildRole,
-  login: BotLogin,
-): boolean {
-  return roleCapability(login.provider, role).proven && isLoginEnabled(login, delegation);
 }

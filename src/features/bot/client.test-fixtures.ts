@@ -158,7 +158,7 @@ export const makeSnapshot = (patch: Partial<BotSnapshot> = {}): BotSnapshot => (
     {
       provider: 'codex',
       logins: [{ login: CODEX_LOGIN, label: 'Codex', connected: true }],
-      roles: [{ role: 'writer', proven: true, scope: 'Workspace write, no network' }],
+      roles: [{ role: 'writer', available: true, scope: 'Workspace write, no network' }],
       models: [{ id: 'gpt-6.2-sol', displayName: 'GPT-6.2 Sol', efforts: ['high', 'xhigh'] }],
     },
   ],

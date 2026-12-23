@@ -1,4 +1,5 @@
 import { OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
+import { BOT_MCP_SERVER_NAME } from '../../bot/botMcpServer.js';
 import { childEnv } from '../../childEnv.js';
 import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 
@@ -33,6 +34,7 @@ const policies = {
   session,
   projectLead: [rule('*', 'deny'), projectTools],
   projectRescue: [rule('*', 'deny'), ...readOnly, projectTools],
+  botReader: [rule('*', 'deny'), ...readOnly, rule(`${BOT_MCP_SERVER_NAME}-*`, 'allow')],
 };
 
 function effect(value: unknown): value is Effect {

@@ -1281,6 +1281,7 @@ export class LibraryService {
       normalizedSourcePath ?? (input.ext !== undefined ? `file${input.ext}` : input.title),
       input.mimeType,
       kind,
+      bytes,
     );
     const mimeType = inferred.mimeType;
     const ext = input.ext ?? inferred.ext;

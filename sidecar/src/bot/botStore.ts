@@ -131,6 +131,8 @@ const childLaunchSchema = z
     /** What the chat last reported it runs on. */
     settings: botHomeSettingsSchema,
     autonomy: autonomySchema,
+    /** The level the user set on this child themselves, which Bot never raises. */
+    autonomyLimit: autonomySchema.optional(),
     /** Moves when Bot asks for a change and when the chat's settings change without it. */
     settingsRevision: counter,
     /** What Bot asked for and the chat does not run on yet. */

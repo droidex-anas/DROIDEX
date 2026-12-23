@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { isBotReaction, type BotEvidenceKind } from '@droidex/protocol';
+import { isBotReaction, type BotEvidenceKind, type BotLogin } from '@droidex/protocol';
 import { canonicalPrRepo } from '../pullRequests/prRepo.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotRouteInput } from './botRouter.js';
@@ -123,6 +123,7 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
         input as unknown as Pick<BotRouteInput, 'commitmentId' | 'kind' | 'depth' | 'prefer'>,
         requireRuntime,
       ),
+    models: (input) => listModels(context, input as unknown as ModelsInput),
     pr_status: (input) => readPrStatusTool(context, input as unknown as { pr: string }),
     pr_merge: (input, requireRuntime) =>
       mergeTool(context, input as unknown as MergeInput, itemTurn(context, requireRuntime)),
@@ -304,6 +305,17 @@ async function routeChildWork(
   });
 }
 
+interface ModelsInput {
+  login: BotLogin;
+  search?: string;
+}
+
+function listModels({ children, requireCurrent }: HomeToolContext, input: ModelsInput) {
+  requireCurrent();
+  if (!children) throw new Error('Child routing is unavailable.');
+  return children.models(input.login, input.search);
+}
+
 async function startChild(
   context: HomeToolContext,
   input: ChildStartInput,
@@ -368,10 +380,10 @@ async function changeChildSettings(
   input: ChildSettingsInput,
   requireRuntime?: () => void,
 ) {
-  const { service, children, host } = context;
+  const { service, children, host, decisions } = context;
   if (!children || !host) throw new Error('Child controls are unavailable.');
   const requireCurrent = itemTurn(context, requireRuntime);
-  return updateChildSettings({ service, children, host, requireCurrent }, input);
+  return updateChildSettings({ service, children, host, decisions, requireCurrent }, input);
 }
 
 async function stopChild(context: HomeToolContext, chat: unknown) {

@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { PrWatchService } from '../pullRequests/PrWatchService.js';
 import { PrWatchStore } from '../pullRequests/prWatchStore.js';
+import { FIRST_MEETING } from './botGuidance.js';
 import { botToolSet } from './botMcpServer.js';
 import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
@@ -78,9 +79,11 @@ export function createWaiter() {
   return { progressed, waitFor };
 }
 
-/** The time leads every turn Home gets; the rest of the prompt is what a test is about. */
-export function withoutClock(prompt: string): string {
-  return prompt.replace(/^<droidex>\nIt is [^<]+\n<\/droidex>\n\n/, '');
+/** The time and what Bot knows of its work lead a turn; the rest is what a test is about. */
+export function withoutContext(prompt: string): string {
+  return prompt
+    .replace(`${FIRST_MEETING}\n\n`, '')
+    .replaceAll(/<droidex>\n(?:It is|Your open work now:)[^<]+\n<\/droidex>\n\n/g, '');
 }
 
 export function fakeHost(
@@ -128,7 +131,7 @@ export function fakeHost(
       exists.add(id);
       live.add(id);
       if (launch.firstTurn) {
-        const prompt = withoutClock(launch.firstTurn.prompt() ?? '');
+        const prompt = withoutContext(launch.firstTurn.prompt() ?? '');
         delivered.push({ id, prompt, deliveryId: launch.firstTurn.deliveryId ?? '' });
         progressed();
         launch.firstTurn.dispatched(
@@ -153,7 +156,7 @@ export function fakeHost(
       if (!isCurrent()) return { status: 'cancelled' };
       const error = await prepare?.();
       if (error) return { status: 'unavailable', error };
-      delivered.push({ id, prompt: withoutClock(prompt), deliveryId });
+      delivered.push({ id, prompt: withoutContext(prompt), deliveryId });
       progressed();
       return { status: 'accepted', settled: options.deliverSettle?.() ?? Promise.resolve() };
     },
