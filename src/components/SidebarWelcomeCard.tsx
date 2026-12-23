@@ -44,7 +44,7 @@ export function SidebarWelcomeCard({
           <span className="block text-body-strong text-balance text-primary">
             Welcome to DROIDEX
           </span>
-          <p className="mt-1 text-body text-muted short:mt-0.5">
+          <p className="mt-1 text-body text-muted short:hidden">
             Chats, workspaces and missions live here. Start a chat and put Droid to work.
           </p>
           <Button
