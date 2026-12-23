@@ -212,7 +212,7 @@ const recordSchema = z
       z
         .object({
           id: text,
-          kind: z.enum(['message', 'report', 'time', 'pull-request']),
+          kind: z.enum(['message', 'bot', 'report', 'time', 'pull-request']),
           text,
           at: time,
           nativeRequest: z.object({ appSessionId: text, requestId: text }).strict().optional(),

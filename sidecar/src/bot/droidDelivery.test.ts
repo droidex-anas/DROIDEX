@@ -11,7 +11,7 @@ import type { SessionManager } from '../SessionManager.js';
 import { enableAlt } from '../testing/leadToolFixture.js';
 import { createSessionManagerTestContext } from '../testing/sessionManagerTestContext.js';
 import { botToolSet } from './botMcpServer.js';
-import { sessionManagerHomeHost } from './BotRuntime.js';
+import { homeHostOf } from './watchesTestSupport.js';
 
 /** Opens a Bot chat on Droid through the real session manager, with its first prompt tracked. */
 async function openDroidBotChat(
@@ -23,7 +23,7 @@ async function openDroidBotChat(
   t.after(() => h.dispose());
   beforeOpen();
   h.manager.serveBot = () => ({ guidance: 'Bot.', handlers: {} });
-  const host = sessionManagerHomeHost(h.manager);
+  const host = homeHostOf(h.manager);
   const release = host.reserve(chat);
   const first: { receipt?: Promise<AutomationDeliveryReceipt> } = {};
   await host.create(
@@ -120,7 +120,7 @@ test('an Alt login is ready on the models Droid lists for it, or says why it can
         defaultCoreModelId: 'glm',
       }),
   };
-  const { readAltLogin } = sessionManagerHomeHost(manager as unknown as SessionManager);
+  const { readAltLogin } = homeHostOf(manager as unknown as SessionManager);
   assert.equal((await readAltLogin('alt')).readiness, 'unauthenticated');
 
   await enableAlt(t, folder);

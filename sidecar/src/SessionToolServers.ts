@@ -1,6 +1,7 @@
 import type { McpServerConfig } from '@factory/droid-sdk';
 import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import {
+  BOT_AGENT_ID,
   OUTSIDE_CHATS_SERVER,
   OUTSIDE_SECRETS_SERVER,
   type BotToolRole,
@@ -13,7 +14,7 @@ import {
   normalizeMcpServerName,
   shouldAttachAutomationMcp,
 } from './automations/permissionPolicy.js';
-import type { ServeBotSession } from './bot/botMcpServer.js';
+import type { BotSessionServe, ServeBotSession } from './bot/botMcpServer.js';
 import { usesAgentTools } from './bot/botRoles.js';
 import type { BrowserSessionManager } from './browser/BrowserSessionManager.js';
 import type { CanvasCapture } from './canvas/canvasCaptures.js';
@@ -24,7 +25,6 @@ import type { KitPreviews } from './canvas/kitPreviews.js';
 import type { ComputerUse } from './computerUse/ComputerUse.js';
 import type { LibraryService } from './library/LibraryService.js';
 import type { ProjectRole } from './projects/projectMcpPolicy.js';
-import type { ProjectService } from './projects/ProjectService.js';
 import type {
   ProjectMcpServerResource,
   ProjectSessionRef,
@@ -32,6 +32,7 @@ import type {
 } from './projects/projectSessionTools.js';
 import type { HarnessLimits } from './providers/harnessLimits.js';
 import type { PrWatchService } from './pullRequests/PrWatchService.js';
+import { OutsideCards } from './secrets/outsideCards.js';
 import type { SecretToolsHost } from './secrets/secretTools.js';
 import type { StartedLocalMcpResources } from './SessionLifecycle.js';
 import type { SidebarSessions } from './sidebar/SidebarSessions.js';
@@ -70,8 +71,6 @@ export interface SessionToolServersDependencies {
   >;
   loadConfiguredMcpServers: (cwd: string | undefined) => McpServerConfig[];
   projectsKnown: () => Promise<boolean>;
-  /** Set once `projectsKnown` answered true. */
-  projects: () => ProjectService | undefined;
   worktrees: WorktreeHost;
   isOwnedSession: (id: string) => boolean;
   isBotSession: (id: string) => boolean;
@@ -87,7 +86,16 @@ const ignoreError = (): undefined => undefined;
 
 /** Which of DROIDEX's own tools, and of the user's, each session is started with. */
 export class SessionToolServers {
+  private readonly botCards = new OutsideCards((event) => {
+    this.d.secretTools.emit(event);
+  });
+
   constructor(private readonly d: SessionToolServersDependencies) {}
+
+  /** Ends what Bot asks of the user's secrets, as a Stop does in any other chat. */
+  cancelBotSecrets(appSessionId: string): void {
+    this.botCards.revoke(appSessionId, 'The turn was stopped before this finished.');
+  }
 
   /** Starts the servers a session opens with, by what it is: the Bot's, a Project's or an ordinary chat. */
   async start(
@@ -100,7 +108,7 @@ export class SessionToolServers {
       return startBotSessionMcp(
         ref,
         kind,
-        (botServer, role) => this.startBotMcpServers(botServer, role, kind, ref),
+        (botServer, role, home) => this.startBotMcpServers(botServer, role, kind, ref, home),
         this.d.serveBot(),
       );
     }
@@ -212,9 +220,10 @@ export class SessionToolServers {
     role: BotToolRole,
     kind: ProviderKind,
     ref: { id: string },
+    home: BotSessionServe['home'],
   ): Promise<StartedLocalMcpResources> {
     const appSessionId = () => ref.id;
-    const servers = [botServer, ...(role === 'home' ? await this.homeAppServers(ref) : [])];
+    const servers = [botServer, ...(home ? await this.homeAppServers(ref, home) : [])];
     if (kind === 'codex')
       return {
         servers: [],
@@ -227,8 +236,8 @@ export class SessionToolServers {
     return this.startListeners([...servers, ...agentTools], []);
   }
 
-  /** The user's chats, Projects, Library and automations, for Bot to see and manage. */
-  private async homeAppServers(ref: { id: string }) {
+  /** The user's chats, secrets, Library and automations, for Bot to see and manage. */
+  private async homeAppServers(ref: { id: string }, home: NonNullable<BotSessionServe['home']>) {
     const [{ createAutomationMcpServer }, { createBotSessionsMcpServer }, library, projectsKnown] =
       await Promise.all([
         import('./automations/automationMcpServer.js'),
@@ -242,10 +251,20 @@ export class SessionToolServers {
         ? [
             createBotSessionsMcpServer(
               appSessionId,
-              this.d.sidebarSessions,
-              this.d.harnessLimits,
-              this.d.projects,
-              this.d.worktrees,
+              {
+                sidebar: this.d.sidebarSessions,
+                limits: this.d.harnessLimits,
+                worktrees: this.d.worktrees,
+                secrets: {
+                  channel: this.d.secretTools.channel,
+                  scope: () =>
+                    this.botCards.scopeFor(
+                      { id: BOT_AGENT_ID, name: home.name() },
+                      { appSessionId: ref.id },
+                    ),
+                },
+              },
+              home.sent,
             ),
           ]
         : []),

@@ -24,10 +24,12 @@ import {
 } from '@droidex/protocol';
 import { getAutomationManager } from '../automations/AutomationManager.js';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import type { CanvasWorkspace } from '../canvas/CanvasWorkspace.js';
 import { enabledDroidProfiles } from '../droidProfiles.js';
 import { errMsg } from '../errors.js';
 import { sanitizeSegment } from '../gitWorktrees.js';
 import type { LibraryService } from '../library/LibraryService.js';
+import { leadWords } from '../projects/leadWords.js';
 import { storedProviderSessionIds, sessionFilePath } from '../history.js';
 import { codexBotSignedIn } from '../providers/codex/CodexProvider.js';
 import { reconcileDroidDelivery } from '../providers/droid/droidDeliveries.js';
@@ -63,6 +65,7 @@ import { childRole, isLoginEnabled } from './botRoles.js';
 import {
   COALESCE_MS,
   activeChild,
+  botName,
   chatProvider,
   isActiveChildIntent,
   type BotInboxItem,
@@ -71,6 +74,7 @@ import {
 import { explainAdmissionRefusal, refusalText, type BotLoginAvailability } from './botRouter.js';
 import { BotTimer, nextBotDeadline } from './botTimers.js';
 import { homeToolHandlers } from './botTools.js';
+import { ChatNews, chatNewsHost, type ChatNewsHost } from './chatNews.js';
 import { botFolder } from './childFolder.js';
 import { BotChildLauncher, checkChildWorkspace } from './childLaunch.js';
 import { childInScope, mayWork, requireChildDispatch, requireChildScope } from './childScope.js';
@@ -97,6 +101,8 @@ import {
   newHomeSegment,
   type HomeLoginStatus,
 } from './homeSwitch.js';
+import { designStarter, type StartDesign } from './designTool.js';
+import type { OpenProjects } from './projectTools.js';
 import { localTime } from './reminders.js';
 import { activityDetail, activityRows, fileRows, openFile } from './views.js';
 import { BotWatches, type BotPrWatchService, type BotWatchOptions } from './watches.js';
@@ -129,6 +135,12 @@ interface HomeKnows {
 
 /** The sessions Home runs on, as SessionManager provides them. */
 export interface BotHomeHost {
+  news: ChatNewsHost;
+  projects: () => OpenProjects | undefined;
+  /** What a Project's lead last told the user, as far as it can be read. */
+  leadSaid: (appSessionId: string) => Promise<string>;
+  /** Opens a Design session of the user's own. */
+  startDesign: StartDesign;
   whenSessionsKnown: () => Promise<void>;
   catalog: () => Promise<readonly ProviderStatus[]>;
   /** Whether Bot chats can sign in to this ready harness, which may differ from the user's own chats. */
@@ -196,13 +208,28 @@ export interface BotHomeHost {
   ) => Promise<DeliveryReconciliation>;
 }
 
-export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
+export function sessionManagerHomeHost(
+  manager: SessionManager,
+  projects: () => OpenProjects | undefined,
+  canvases: () => Promise<CanvasWorkspace>,
+): BotHomeHost {
   /** Its open session, unless it is closing. */
   const openSession = (id: string) => {
     const live = manager.registry.getLive(id);
     return live && !live.session.isClosed && !live.turn.closeMode ? live : undefined;
   };
+  const isWorking = (id: string) => {
+    const live = openSession(id);
+    return !!live && (live.turn.streaming || manager.childSessions.hasUnsettledChildren(id));
+  };
+  const latest = (id: string) => manager.timeline.tail(id, READ_EVENTS, true).catch(() => []);
+  const leadSaid = async (id: string) => leadWords(await latest(id));
+  const chatSaid = async (id: string) => transcriptEnding(await latest(id)).reply;
   return {
+    news: chatNewsHost(manager, () => projects()?.projects, { isWorking, chatSaid, leadSaid }),
+    projects,
+    leadSaid: async (id) => (await leadSaid(id)).slice(-LAST_REPLY_CHARS),
+    startDesign: designStarter(manager, canvases),
     whenSessionsKnown: () => manager.whenSessionsKnown(),
     catalog: () => botCatalog(manager),
     canRunHome: (provider) => {
@@ -234,17 +261,14 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
     isResumable: (id) => manager.sessionSummary(id) !== undefined,
     // A runtime that exited or is closing can stay registered until its cleanup ends.
     isLive: (id) => openSession(id) !== undefined,
-    isWorking: (id) => {
-      const live = openSession(id);
-      return !!live && (live.turn.streaming || manager.childSessions.hasUnsettledChildren(id));
-    },
+    isWorking,
     readLatest: async (id) => {
-      const events = await manager.timeline.tail(id, READ_EVENTS, true).catch(() => []);
-      const latest = events.at(-1);
+      const events = await latest(id);
+      const last = events.at(-1);
       const lastReply = transcriptEnding(events).reply.slice(-LAST_REPLY_CHARS);
       const steps = latestSteps(events);
       return {
-        ...(latest && { lastActive: new Date(latest.ts).toISOString() }),
+        ...(last && { lastActive: new Date(last.ts).toISOString() }),
         ...(steps.length > 0 && { steps }),
         ...(lastReply && { lastReply }),
       };
@@ -476,6 +500,8 @@ export class BotRuntime {
   private readonly decisions?: BotDecisions;
   private readonly watches: BotWatches;
   private readonly homeSwitch: BotHomeSwitch;
+  /** The user's own chats and Projects, as far as Bot hears of them. */
+  readonly news: ChatNews;
   private harnesses?: HarnessReading;
   private readonly reply = new HomeReply();
   /** This sidecar run, which holds the native callbacks of the decisions it opens. */
@@ -498,6 +524,7 @@ export class BotRuntime {
       },
       watchOptions,
     );
+    this.news = new ChatNews(service, host.news);
     this.children = new BotChildLauncher(
       service,
       host,
@@ -777,11 +804,13 @@ export class BotRuntime {
     return this.decisions?.consumeGrant(chat, approval);
   }
 
-  /** Session events: Home's words join the conversation, a native request of Home or a child becomes a decision and a child's question reaches Home. */
+  /** Session events: Home's words join the conversation, a native request of Home or a child becomes a decision, a child's question reaches Home, and so does what the user's own chats come to. */
   observe(event: ServerEvent): void {
     this.observeHome(event);
     const decisions = this.decisions;
-    if (!decisions || this.stopped) return;
+    if (this.stopped) return;
+    this.news.observe(event);
+    if (!decisions) return;
     const failed = (error: unknown) => {
       console.error('Bot could not route a child request', error);
     };
@@ -887,6 +916,7 @@ export class BotRuntime {
     this.stopped = true;
     this.timer.stop();
     this.watches.stop();
+    this.news.stop();
   }
 
   /** At shutdown, once Home's session closed: its last delivery has its receipt in the store. */
@@ -912,6 +942,10 @@ export class BotRuntime {
     }
     this.told.set(appSessionId, { settings: settingsKey(bot) });
     return {
+      home: {
+        name: () => this.service.peek(botName),
+        sent: (chat) => this.news.follow(chat, 'You messaged it.'),
+      },
       guidance: homeGuidance(bot),
       handlers: homeToolHandlers({
         service: this.service,
@@ -919,6 +953,7 @@ export class BotRuntime {
         host: this.host,
         decisions: this.decisions,
         watches: this.watches,
+        news: this.news,
         library: this.library,
         cancelItem: (...item) => this.cancelCommitment(...item),
         requireCurrent: () => {
@@ -1083,6 +1118,7 @@ export class BotRuntime {
     this.recovered = true;
     this.committed();
     if (this.stopped) return;
+    await this.news.resume();
     void this.children
       .recover(async (child, error) => {
         if (this.stopped) return;

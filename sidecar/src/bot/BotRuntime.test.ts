@@ -22,10 +22,15 @@ import {
   historicalSummary,
 } from '../testing/sessionManagerTestContext.js';
 import { botToolSet, startBotSessionMcp } from './botMcpServer.js';
-import { BotRuntime, sessionManagerHomeHost, type BotHomeHost } from './BotRuntime.js';
+import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
 import { heldUntil } from './homeHolds.js';
-import { fakeHost as quietHost, startAutomations, withoutContext } from './watchesTestSupport.js';
+import {
+  fakeHost as quietHost,
+  startAutomations,
+  withoutContext,
+  homeHostOf,
+} from './watchesTestSupport.js';
 
 const catalog: ProviderStatus[] = [
   {
@@ -131,13 +136,10 @@ function fakeHost(
       Promise.resolve(providers.find((status) => status.provider === provider)),
     catalog: () => Promise.resolve(providers),
     homeFolder: () => Promise.resolve('/bot-home'),
-    knownFolders: () => Promise.resolve([]),
     exists: (id) => sessions.has(id),
     isResumable: (id) => sessions.has(id),
     isLive: (id) => sessions.has(id),
     isWorking: () => false,
-    readLatest: () => Promise.resolve({}),
-    readPage: () => Promise.resolve({ rows: [] }),
     create: (command, id, launch) => {
       created.push({ command, id, launch });
       sessions.add(id);
@@ -258,7 +260,7 @@ test('Home passes over a Droid older than 1.38.0, which cannot hold a Bot chat t
     else process.env.DROID_PATH = previous;
     await rm(folder, { recursive: true, force: true });
   });
-  const { canRunHome } = sessionManagerHomeHost({} as SessionManager);
+  const { canRunHome } = homeHostOf({} as SessionManager);
 
   for (const [versionScript, opensHome] of [
     ['echo 1.37.9', false],
@@ -493,7 +495,7 @@ test('a Home launch that fails before its first turn leaves Home free, and the n
 test("a new name moves Home's files to a folder of that name once its turn ends, and the next message opens a fresh Home there", async (t) => {
   const { service } = await openService(t);
   const { host, turns, created } = fakeHost();
-  const { homeFolder } = sessionManagerHomeHost({} as SessionManager);
+  const { homeFolder } = homeHostOf({} as SessionManager);
   startAutomations(t);
   const runtime = botRuntime(t, service, { ...host, homeFolder });
   await runtime.open();
@@ -588,7 +590,7 @@ test('a Home transcript kept without its display summary still decides whether a
   await h.whenSessionHistoryReady();
   assert.equal(h.manager.sessionSummary('home'), undefined);
 
-  const host = sessionManagerHomeHost(h.manager);
+  const host = homeHostOf(h.manager);
   assert.equal(host.exists('home'), true);
   assert.equal(host.isResumable('home'), false);
   // An unreadable Droid record says nothing about a chat on another harness.
@@ -664,7 +666,7 @@ test('a Home moved to another harness opens idle and takes the next message as i
         (id, role) => runtime.serve(id, role),
       ),
   });
-  const real = sessionManagerHomeHost({
+  const real = homeHostOf({
     whenSessionsKnown: () => Promise.resolve(),
     whenHarnessChecked: () => Promise.resolve(),
     chatProviderCatalog: () =>
@@ -756,7 +758,7 @@ for (const claude of ['ready', 'unauthenticated'] as const) {
     await h.handle({ type: 'connect' });
 
     const { service } = await openService(t);
-    const host = { ...sessionManagerHomeHost(h.manager), canRunHome: () => Promise.resolve(true) };
+    const host = { ...homeHostOf(h.manager), canRunHome: () => Promise.resolve(true) };
     const runtime = botRuntime(t, service, host);
     const opened = runtime.open();
     setImmediate(answered.resolve);
@@ -819,7 +821,7 @@ test('with nothing signed in, bot.open keeps no login and shows none connected, 
   });
   t.after(() => h.dispose());
   const { service } = await openService(t);
-  const host = { ...sessionManagerHomeHost(h.manager), canRunHome: () => Promise.resolve(true) };
+  const host = { ...homeHostOf(h.manager), canRunHome: () => Promise.resolve(true) };
   const runtime = botRuntime(t, service, host);
 
   const connected = ({ customize }: BotSnapshot) =>

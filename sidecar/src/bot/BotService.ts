@@ -47,6 +47,7 @@ import {
   type CallbackOutcome,
 } from './decisions.js';
 import type { AppAnswer } from './appUse.js';
+import type { ChatNewsLine } from './chatNews.js';
 import { editedMemory, forget, remember } from './botMemory.js';
 import {
   addDivider,
@@ -2019,6 +2020,48 @@ export class BotService {
     });
   }
 
+  /** Bot is to hear at once of a chat or Project, for the latest reason it gave. */
+  async watchChat(chat: string, reason: string, requireCurrent?: () => void): Promise<string> {
+    const { value } = await this.mutate((draft) => {
+      requireCurrent?.();
+      const since = Date.now();
+      const known = draft.chatWatches.find((watch) => watch.chat === chat);
+      if (known) {
+        Object.assign(known, { reason, since });
+        return known.watchId;
+      }
+      const watchId = `w_${randomUUID().slice(0, 12)}`;
+      draft.chatWatches.push({ watchId, chat, reason, since });
+      return watchId;
+    });
+    return value;
+  }
+
+  /** Whether Home hears of every chat of the user's, or only of those Bot watches. */
+  async followChats(follow: 'all' | 'watched', requireCurrent: () => void): Promise<void> {
+    await this.mutate((draft) => {
+      requireCurrent();
+      if (follow === 'all') delete draft.watchedChatsOnly;
+      else draft.watchedChatsOnly = true;
+    });
+  }
+
+  /** How chats and Projects of the user's stood at `readAt`. A watch on a chat ends with it. */
+  async tellChatNews(news: readonly ChatNewsLine[], readAt: number): Promise<void> {
+    await this.mutate((draft) => {
+      const at = Date.now();
+      for (const { chat, line, isProject } of news) {
+        const watch = draft.chatWatches.find((item) => item.chat === chat);
+        // One set since then waits for what comes next.
+        if (watch && !isProject && watch.since <= readAt)
+          draft.chatWatches = draft.chatWatches.filter((item) => item !== watch);
+        const text = watch ? `${line} You watch it: ${watch.reason}` : line;
+        const item = { id: randomUUID(), source: 'chat', key: `chat:${chat}`, text, at } as const;
+        queueForHome(draft, item, at);
+      }
+    });
+  }
+
   /** Home hears of a PR that its child opened, with the watch on it. */
   async addPrWatch(
     watch: BotPrWatch,
@@ -2039,6 +2082,11 @@ export class BotService {
   async cancelWatch(watchId: string, requireCurrent?: () => void) {
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
+      const chatWatch = draft.chatWatches.find((item) => item.watchId === watchId);
+      if (chatWatch) {
+        draft.chatWatches = draft.chatWatches.filter((item) => item !== chatWatch);
+        return { kind: 'chat' as const, state: 'cancelled' as const };
+      }
       const watch = draft.watches.find((item) => item.watchId === watchId);
       if (!watch) throw new BotMutationError('not-found', `There is no watch ${watchId}.`);
       if (watch.kind === 'time') {

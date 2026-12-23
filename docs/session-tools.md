@@ -64,15 +64,21 @@ session is refused, and so is an agent Bot started.
 
 Bot gets the same server with other tools (`createBotSessionsMcpServer`). It has
 `session_list`, `session_read`, `session_send`, `session_stop`, `session_mark`
-and `check_limits`, for every sidebar chat whatever that chat's autonomy. It
-starts agents with its own `chat_start`, so `session_start` and the secret tools
-are left out, and no call asks. These are Bot's alone:
+and `check_limits`, for every sidebar chat whatever that chat's autonomy, and the
+secret tools. It starts agents with its own `chat_start`, so `session_start` is
+left out, and no call asks. Its secret cards show where those of agents outside
+DROIDEX do, under Bot's name, since no window lists Bot's own chat, and end
+with its turn when the user stops it; each `secret_run` names its folder. Bot
+can read, message, stop and mark the user's Design sessions too, which other
+chats cannot. A chat Bot messages tells Bot when it next stops.
+These are Bot's alone:
 
 | Tool | What it does |
 | --- | --- |
 | `session_history` | Reads what the user and the agent said in one chat, a page at a time from the newest |
-| `session_search` | Finds up to 25 chats by the words in their messages, with the lines that match |
-| `project_read` | Lists the user's Projects, or reads one with its workers, their reports and its plan |
+| `session_search` | Finds up to 25 chats by the words in their messages, archived ones too, with the lines that match |
+| `session_archived` | Lists the chats the user archived. `session_read` and `session_history` read them |
+| `session_restore` | Puts an archived chat back in the sidebar |
 | `worktree_list` | Lists a repository's Git worktrees, whether each one's commits are in the main branch, and why one cannot be removed |
 | `worktree_remove` | Removes one that loses nothing. Its branch stays and its chats move to the main checkout |
 
