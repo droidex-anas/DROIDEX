@@ -1,7 +1,8 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CircleAlertFilled, CircleCheckFilled, X } from '@droidex/icons';
+import { AlertTriangle, CircleAlertFilled, CircleCheckFilled, X } from '@droidex/icons';
 import {
+  closeToast,
   dismissToast,
   pauseToast,
   resumeToast,
@@ -10,6 +11,7 @@ import {
   type ToastVariant,
 } from '../../lib/toast';
 import { cn } from './cn';
+import { Spinner } from './Spinner';
 import { pushEscapeLayer } from './escapeStack';
 import { SPRING } from '../../lib/motion';
 
@@ -19,8 +21,16 @@ export const TOAST_WIDTH_PX = 356;
 const GLYPH: Record<ToastVariant, ReactNode> = {
   success: <CircleCheckFilled className="size-icon-md text-success" aria-hidden="true" />,
   error: <CircleAlertFilled className="size-icon-md text-danger" />,
+  warning: <AlertTriangle className="size-icon-md text-warning" aria-hidden="true" />,
+  loading: <Spinner className="size-icon-md animate-spin text-muted" aria-hidden />,
   info: null,
 };
+
+// Over a design board, the board places the stack. Elsewhere it rests just above
+// the docked composer (PromptInput), so a notice that stays never covers the
+// send button. A pending Remote approval lifts it either way.
+const BOTTOM =
+  'max(var(--board-toasts-bottom, max(2.75rem, calc(anchor(--docked-composer top, 0px) + 0.5rem))), calc(var(--approval-panel-offset, 0px) + 1rem))';
 
 function pauseAll(toasts: ToastItem[]) {
   for (const t of toasts) pauseToast(t.id);
@@ -30,7 +40,7 @@ function resumeAll(toasts: ToastItem[]) {
   for (const t of toasts) resumeToast(t.id);
 }
 
-// Bottom-right, above the status bar or a pending Remote approval, or in a
+// Bottom-right, above the composer or a pending Remote approval, or in a
 // design board's own corner while one is on screen (.toast-stack), newest
 // closest to the corner. Hovering or focusing the stack, or leaving the
 // window, pauses every countdown. Each toast is its own live region:
@@ -49,7 +59,7 @@ const Toaster = memo(function Toaster() {
   useEffect(() => {
     if (escapeTargetId === null) return;
     return pushEscapeLayer(() => {
-      dismissToast(escapeTargetId);
+      closeToast(escapeTargetId);
     });
   }, [escapeTargetId]);
 
@@ -93,6 +103,7 @@ const Toaster = memo(function Toaster() {
     <section
       ref={regionRef}
       aria-label="Notifications"
+      style={{ bottom: BOTTOM }}
       className="toast-stack pointer-events-none fixed z-toast flex flex-col items-end gap-2"
       onMouseEnter={() => {
         pauseAll(toasts);
@@ -149,7 +160,7 @@ const Toaster = memo(function Toaster() {
               type="button"
               aria-label="Dismiss"
               onClick={() => {
-                dismissToast(t.id);
+                closeToast(t.id);
               }}
               className={cn(
                 '-my-1 grid size-control-sm shrink-0 place-items-center rounded-md text-muted transition duration-150 ease-out hover:bg-text/5 hover:text-primary focus-visible:opacity-100',
