@@ -54,7 +54,7 @@ function Stat({
       animate={{ opacity: 1, y: 0 }}
       transition={{ ...TRANSITION.move, delay: 0.1 + index * 0.05 }}
     >
-      <div className="flex items-center gap-1.5 text-heading tabular-nums text-primary">
+      <div className="flex items-center gap-2 text-heading tabular-nums text-primary">
         {prefix && <span className="font-normal text-muted">{prefix}</span>}
         {raw === null ? 'Unknown' : format(value)}
         {icon}

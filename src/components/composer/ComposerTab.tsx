@@ -11,7 +11,7 @@ export function ComposerTab({ children }: { children: ReactNode }) {
     <motion.div
       {...inlineCardMotion(reduceMotion)}
       // The composer's own corner, carried onto the tab above it.
-      className="relative z-0 mx-10 -mb-3 min-w-0 rounded-t-xl bg-surface px-4 pb-4 pt-1.5 shadow-sm"
+      className="relative z-0 mx-10 -mb-3 min-w-0 rounded-t-lg bg-surface px-4 pb-4 pt-1.5 shadow-sm"
     >
       {children}
     </motion.div>

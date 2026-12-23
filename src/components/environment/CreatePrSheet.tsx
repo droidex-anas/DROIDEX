@@ -134,7 +134,7 @@ export function CreatePrSheet({
             setBaseMinWidth(baseRef.current?.offsetWidth);
             setPickingBase((v) => !v);
           }}
-          className="flex w-full items-center gap-1.5 rounded-md bg-field px-2.5 py-1.5 text-label text-secondary hover:bg-active"
+          className="flex h-control-md w-full items-center gap-2 rounded-md bg-field px-2.5 text-label text-secondary hover:bg-active"
         >
           <span className="text-muted">Base</span>
           <span className="flex-1 truncate text-left text-primary">
@@ -169,7 +169,7 @@ export function CreatePrSheet({
         </Menu>
       </div>
       <div className="flex items-center justify-between">
-        <label className="flex cursor-pointer items-center gap-1.5 text-label text-secondary">
+        <label className="flex cursor-pointer items-center gap-2 text-label text-secondary">
           <input
             type="checkbox"
             checked={draft}

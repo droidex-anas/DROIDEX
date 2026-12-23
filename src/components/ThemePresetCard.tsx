@@ -378,7 +378,7 @@ export function ThemePresetCard({ resolvedScheme }: { resolvedScheme: 'light' | 
             <div className="text-body text-primary">Quick accents</div>
             <div className="text-caption text-muted">One-tap accent colors</div>
           </div>
-          <div className="flex flex-wrap justify-end gap-1.5">
+          <div className="flex flex-wrap justify-end gap-2">
             {QUICK_ACCENTS.map((c) => {
               const selected = theme.accent.toLowerCase() === c.toLowerCase();
               // The check sits on the swatch itself (a white check vanishes on
@@ -394,7 +394,7 @@ export function ThemePresetCard({ resolvedScheme }: { resolvedScheme: 'light' | 
                   onClick={() => {
                     updateColors({ accent: c });
                   }}
-                  className="flex size-6 items-center justify-center rounded-full transition-transform hover:scale-110"
+                  className="flex size-control-sm items-center justify-center rounded-full transition-transform hover:scale-110"
                   // A hairline keeps a swatch the colour of the panel (white on
                   // a light theme) from reading as an empty slot.
                   style={{ backgroundColor: c, boxShadow: 'inset 0 0 0 1px var(--divider)' }}

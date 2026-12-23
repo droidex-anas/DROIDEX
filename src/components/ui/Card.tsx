@@ -32,7 +32,7 @@ export function Card({
     <Element
       {...rest}
       className={cn(
-        'overflow-hidden rounded-xl bg-surface',
+        'overflow-hidden rounded-lg bg-surface',
         padded && 'p-4',
         ELEVATION[elevation],
         className,

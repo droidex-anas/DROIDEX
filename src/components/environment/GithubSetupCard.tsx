@@ -110,7 +110,7 @@ export function GithubAuthPromptContent({
         Paste this code into GitHub’s device activation page. The browser is already open.
       </p>
       <div className="mt-3 flex items-center gap-2 rounded-md bg-elevated p-2">
-        <code className="min-w-0 flex-1 select-all text-center font-mono text-subheading tracking-wider text-primary">
+        <code className="min-w-0 flex-1 select-all text-center font-mono text-prose font-semibold tracking-wider text-primary">
           {code}
         </code>
         <Button

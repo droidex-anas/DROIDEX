@@ -101,7 +101,7 @@ function AnnotateButton({
         event.stopPropagation();
         onAnnotate(target);
       }}
-      className="review-diff-annotate absolute top-1/2 z-10 flex size-5 cursor-pointer items-center justify-center rounded-sm border-0 bg-text p-0 text-bg opacity-0 shadow-sm pointer-events-none"
+      className="review-diff-annotate absolute top-1/2 z-10 flex size-5 cursor-pointer items-center justify-center rounded-md border-0 bg-text p-0 text-bg opacity-0 shadow-sm pointer-events-none"
     >
       <Plus className="size-icon-sm" aria-hidden="true" />
     </button>

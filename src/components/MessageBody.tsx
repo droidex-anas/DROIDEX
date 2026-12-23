@@ -34,7 +34,7 @@ function JsonRenderLoading() {
       aria-label="Loading rendered content"
       className="my-2.5 w-full max-w-full rounded-lg bg-surface px-3 py-3"
     >
-      <div className="space-y-2.5" aria-hidden="true">
+      <div className="space-y-2" aria-hidden="true">
         <div className="skeleton-block h-3" style={{ width: '42%' }} />
         <div className="skeleton-block h-3" style={{ width: '86%' }} />
         <div className="skeleton-block h-3" style={{ width: '64%' }} />

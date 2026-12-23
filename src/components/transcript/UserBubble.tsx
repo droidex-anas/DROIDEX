@@ -37,7 +37,7 @@ function BrowserReferenceChip({ reference }: { reference: BrowserTranscriptRefer
           ? `${reference.selector}\n${reference.url ?? ''}`
           : (reference.url ?? `Design reference: ${reference.label}`)
       }
-      className="flex min-w-0 items-center gap-1.5 rounded-md bg-accent/15 px-2 py-1 text-label text-primary"
+      className="flex min-w-0 items-center gap-2 rounded-md bg-accent/15 px-2 py-1 text-label text-primary"
     >
       {reference.imageDataUrl ? (
         <img
@@ -46,7 +46,7 @@ function BrowserReferenceChip({ reference }: { reference: BrowserTranscriptRefer
           className="h-5 max-w-12 rounded-xs object-cover"
         />
       ) : (
-        <Icon className="h-3 w-3 shrink-0 text-accent" />
+        <Icon className="size-icon-sm shrink-0 text-accent" />
       )}
       <span className="max-w-40 truncate">@{reference.label}</span>
     </span>
@@ -67,7 +67,7 @@ function PromptChip({
   return (
     <span
       title={title ?? label}
-      className={`inline-flex items-center gap-1.5 font-medium text-skill ${className}`}
+      className={`inline-flex items-center gap-2 font-medium text-skill ${className}`}
     >
       <Icon className="size-icon-md shrink-0" />
       {label}
@@ -178,7 +178,7 @@ export function UserBubble({
     </span>
   ) : null;
   return (
-    <div className="group/msg flex flex-col items-end gap-1.5">
+    <div className="group/msg flex flex-col items-end gap-2">
       {event.spoken && <SpokenMark />}
       {images.length > 1 && <ImageStrip images={images} className="max-w-bubble" />}
       {hasTiles && (
@@ -189,7 +189,7 @@ export function UserBubble({
           {contents.artifacts.map((artifact) => (
             <LazyBoundary
               key={artifact.id}
-              loading={<span className="h-28 w-32 shrink-0 rounded-xl bg-text/5" />}
+              loading={<span className="h-28 w-32 shrink-0 rounded-lg bg-text/5" />}
             >
               <ChatArtifactCard item={artifact} />
             </LazyBoundary>
@@ -197,7 +197,7 @@ export function UserBubble({
           {tiledImages.map((path) => (
             <LazyBoundary
               key={path}
-              loading={<span className="h-28 w-32 shrink-0 rounded-xl bg-text/5" />}
+              loading={<span className="h-28 w-32 shrink-0 rounded-lg bg-text/5" />}
             >
               <ImageAttachmentChip path={path} />
             </LazyBoundary>
@@ -208,7 +208,7 @@ export function UserBubble({
         </div>
       )}
       {(hasPrompt || contents.pastedTexts.length > 0 || hasActions) && (
-        <div className="relative flex min-w-0 max-w-bubble flex-col items-end gap-1.5">
+        <div className="relative flex min-w-0 max-w-bubble flex-col items-end gap-2">
           {contents.pastedTexts.length > 0 && (
             <div className="flex max-w-full flex-wrap justify-end gap-2">
               {contents.pastedTexts.map((text, index) => (
@@ -217,7 +217,7 @@ export function UserBubble({
             </div>
           )}
           {hasPrompt && (
-            <div className="min-w-0 max-w-full rounded-xl bg-prompt-bubble px-4 py-2.5 text-prose text-primary">
+            <div className="min-w-0 max-w-full rounded-lg bg-prompt-bubble px-4 py-2.5 text-prose text-primary">
               {display.text ? <ClampedPrompt source={display.text} chips={chips} /> : chips}
             </div>
           )}

@@ -132,8 +132,8 @@ export function PrSummary({
         onDraftChange={onDraftChange}
         onSubmit={onSubmit}
       >
-        <PrHeader pr={pr} number={number} compact />
-        <div className="mt-6 flex flex-col gap-7">
+        <PrHeader pr={pr} number={number} />
+        <div className="mt-6 flex flex-col gap-6">
           <PrRailChecks checks={checks} loading={pending} error={checksError} />
           {mainSections}
           {pr ? (
@@ -147,7 +147,7 @@ export function PrSummary({
   return (
     <PrConversation
       rail={
-        <div className="flex flex-col gap-7">
+        <div className="flex flex-col gap-6">
           <PrRailChecks checks={checks} loading={pending} error={checksError} />
           {pr ? (
             <PrRailFacts pr={pr} commentCount={comments.length} commitCount={commits.length} />

@@ -114,7 +114,7 @@ export function AutomationModelPicker({
           open ? 'bg-elevated' : 'hover:bg-elevated/70'
         }`}
       >
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center">
+        <span className="flex size-icon-md shrink-0 items-center justify-center">
           <ModelIcon provider={providerOf(selectedModel)} size={17} />
         </span>
         <span className="min-w-0 flex-1">
@@ -188,7 +188,7 @@ export function AutomationModelPicker({
             </div>
 
             <div className="px-4 pb-3 pt-2">
-              <div className="flex h-control-lg items-center gap-2 rounded-md bg-field px-3 text-muted">
+              <div className="flex h-control-md items-center gap-2 rounded-md bg-field px-3 text-muted">
                 <Search className="size-icon-sm shrink-0" />
                 <Input
                   variant="embedded"

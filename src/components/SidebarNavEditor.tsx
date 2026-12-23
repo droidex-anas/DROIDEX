@@ -154,7 +154,7 @@ function EditorRow({
                 'border border-muted',
           )}
         >
-          {shown && <Check className="size-3" aria-hidden="true" />}
+          {shown && <Check className="size-icon-sm" aria-hidden="true" />}
         </span>
         {icon}
         <span className="min-w-0 flex-1 truncate text-body text-primary">{label}</span>
@@ -172,7 +172,7 @@ function EditorRow({
           event.preventDefault();
           onMove(event.key === 'ArrowUp' ? -1 : 1);
         }}
-        className="flex size-control-sm shrink-0 cursor-grab touch-none items-center justify-center rounded-sm text-muted transition-colors hover:text-primary focus-visible:text-primary active:cursor-grabbing"
+        className="flex size-control-sm shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted transition-colors hover:text-primary focus-visible:text-primary active:cursor-grabbing"
       >
         <GripVertical className="size-icon-md" />
       </button>

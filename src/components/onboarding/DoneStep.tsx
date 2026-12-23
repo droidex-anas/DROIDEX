@@ -84,7 +84,6 @@ export function DoneStep({
       <div className="droid-rise mt-8 flex items-center gap-2" style={{ animationDelay: '180ms' }}>
         <Button
           variant="primary"
-          size="lg"
           data-primary
           loading={finishing}
           disabled={finishing}
@@ -95,7 +94,7 @@ export function DoneStep({
             <ArrowRight className="size-icon-md" aria-hidden="true" />
           </span>
         </Button>
-        <Button variant="ghost" size="lg" data-back disabled={finishing} onClick={onBack}>
+        <Button variant="ghost" data-back disabled={finishing} onClick={onBack}>
           Back
         </Button>
       </div>

@@ -67,7 +67,7 @@ export function AutomationRow({
   const statusContent = (
     <span
       aria-live="polite"
-      className={`inline-flex items-center gap-1.5 tabular-nums ${statusClass(run, needsSetup)}`}
+      className={`inline-flex items-center gap-2 tabular-nums ${statusClass(run, needsSetup)}`}
     >
       <RunStatusIcon run={run} needsSetup={needsSetup} />
       <span>{status}</span>
@@ -77,7 +77,7 @@ export function AutomationRow({
   return (
     <div className="group flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3.5 transition-colors hover:bg-elevated/30 [@container(min-width:540px)]:flex-nowrap">
       <span
-        className={`flex size-control-lg shrink-0 items-center justify-center rounded-lg ${statusTileClass(
+        className={`flex size-control-md shrink-0 items-center justify-center rounded-lg ${statusTileClass(
           run,
           needsSetup,
           automation.enabled,
@@ -127,7 +127,7 @@ export function AutomationRow({
         </div>
       </button>
 
-      <div className="flex w-full shrink-0 items-center gap-0.5 pl-12 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:[@container(min-width:540px)]:opacity-0 [@container(min-width:540px)]:w-auto [@container(min-width:540px)]:pl-0">
+      <div className="flex w-full shrink-0 items-center gap-1 pl-12 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:[@container(min-width:540px)]:opacity-0 [@container(min-width:540px)]:w-auto [@container(min-width:540px)]:pl-0">
         {sessionId && (
           <RowAction
             icon={Chat}

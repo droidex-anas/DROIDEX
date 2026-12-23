@@ -159,7 +159,7 @@ export default function PermissionInline({ appSessionId }: { appSessionId: strin
       <motion.div
         key={req.requestId}
         {...inlineCardMotion(reduceMotion)}
-        className="mb-2.5 overflow-hidden rounded-xl bg-raised shadow-lg"
+        className="mb-2.5 overflow-hidden rounded-lg bg-raised shadow-lg"
       >
         {req.app ? (
           <AppRequest request={req} app={req.app} step={detail} provider={provider} />

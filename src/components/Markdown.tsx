@@ -355,11 +355,11 @@ function createMarkdownComponents(specMode: boolean): Components {
     h1: ({ children }) => {
       const id = slugify(reactText(children));
       return specMode ? (
-        <h1 id={id} className="text-display text-primary mt-10 first:mt-0 mb-4 scroll-mt-8">
+        <h1 id={id} className="text-heading text-primary mt-10 first:mt-0 mb-4 scroll-mt-8">
           {children}
         </h1>
       ) : (
-        <h1 id={id} className="text-display text-primary mt-6 first:mt-0 mb-2 scroll-mt-8">
+        <h1 id={id} className="text-heading text-primary mt-6 first:mt-0 mb-2 scroll-mt-8">
           {children}
         </h1>
       );
@@ -367,11 +367,17 @@ function createMarkdownComponents(specMode: boolean): Components {
     h2: ({ children }) => {
       const id = slugify(reactText(children));
       return specMode ? (
-        <h2 id={id} className="text-heading text-primary mt-7 first:mt-0 mb-2.5 scroll-mt-8">
+        <h2
+          id={id}
+          className="text-prose font-semibold text-primary mt-7 first:mt-0 mb-2.5 scroll-mt-8"
+        >
           {children}
         </h2>
       ) : (
-        <h2 id={id} className="text-heading text-primary mt-5 first:mt-0 mb-1.5 scroll-mt-8">
+        <h2
+          id={id}
+          className="text-prose font-semibold text-primary mt-5 first:mt-0 mb-1.5 scroll-mt-8"
+        >
           {children}
         </h2>
       );
@@ -379,26 +385,32 @@ function createMarkdownComponents(specMode: boolean): Components {
     h3: ({ children }) => {
       const id = slugify(reactText(children));
       return specMode ? (
-        <h3 id={id} className="text-heading text-secondary mt-5 first:mt-0 mb-2 scroll-mt-8">
+        <h3
+          id={id}
+          className="text-prose font-semibold text-secondary mt-5 first:mt-0 mb-2 scroll-mt-8"
+        >
           {children}
         </h3>
       ) : (
-        <h3 id={id} className="text-heading text-primary mt-4 first:mt-0 mb-1 scroll-mt-8">
+        <h3
+          id={id}
+          className="text-prose font-semibold text-secondary mt-4 first:mt-0 mb-1 scroll-mt-8"
+        >
           {children}
         </h3>
       );
     },
     h4: ({ children }) =>
       specMode ? (
-        <h4 className="text-subheading text-secondary mt-4 first:mt-0 mb-1.5">{children}</h4>
+        <h4 className="text-prose font-medium text-secondary mt-4 first:mt-0 mb-1.5">{children}</h4>
       ) : (
-        <h4 className="text-subheading text-primary mt-3.5 first:mt-0 mb-1">{children}</h4>
+        <h4 className="text-prose font-medium text-secondary mt-3.5 first:mt-0 mb-1">{children}</h4>
       ),
     h5: ({ children }) => (
-      <h5 className="text-subheading text-secondary mt-3 first:mt-0 mb-1">{children}</h5>
+      <h5 className="text-prose font-medium text-secondary mt-3 first:mt-0 mb-1">{children}</h5>
     ),
     h6: ({ children }) => (
-      <h6 className="text-label text-muted mt-3 first:mt-0 mb-1">{children}</h6>
+      <h6 className="text-prose font-medium text-secondary mt-3 first:mt-0 mb-1">{children}</h6>
     ),
     p: ({ children, node }) => {
       const images = paragraphImages(node);

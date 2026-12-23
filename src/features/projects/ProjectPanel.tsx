@@ -126,8 +126,8 @@ export function ProjectPanel({
     if (found)
       face = (
         <ProjectAgentAvatar
-          agent={workerAgent(found.worker, shownSession?.provider ?? found.worker.harness)}
           size="lg"
+          agent={workerAgent(found.worker, shownSession?.provider ?? found.worker.harness)}
         />
       );
     body = found ? (

@@ -63,7 +63,7 @@ function CommentByline({ comment }: { comment: PrComment }) {
 function CommentMeta({ comment }: { comment: PrComment }) {
   const badge = reviewBadge(comment);
   return (
-    <span className="flex shrink-0 items-center gap-1.5">
+    <span className="flex shrink-0 items-center gap-2">
       {threadStatuses(comment).map((status) => (
         <Badge key={status.label} title={status.title} icon={THREAD_STATUS_ICON[status.icon]}>
           {status.label}
@@ -127,7 +127,7 @@ export function PrCommentCard({ comment }: { comment: PrComment }) {
             }}
             className="group flex min-w-0 flex-1 flex-col justify-center rounded-md px-2.5 py-1 text-left transition-colors duration-quick hover:bg-elevated"
           >
-            <span className="flex min-w-0 items-center gap-1.5">
+            <span className="flex min-w-0 items-center gap-2">
               <CommentByline comment={comment} />
               <FoldChevron open={open} />
             </span>
@@ -147,7 +147,7 @@ export function PrCommentCard({ comment }: { comment: PrComment }) {
           {location ? (
             <p
               title={location.title}
-              className="mb-2.5 flex h-6 w-fit max-w-full items-center gap-1.5 rounded-sm bg-elevated px-2 text-label text-secondary"
+              className="mb-2.5 flex h-control-sm w-fit max-w-full items-center gap-2 rounded-md bg-elevated px-2 text-label text-secondary"
             >
               <FileDiff className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />
               {/* Open cards have room for the full path: two files with the

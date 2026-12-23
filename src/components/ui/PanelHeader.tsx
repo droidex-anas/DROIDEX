@@ -17,7 +17,7 @@ export function PanelHeader({ title, leading, className, children, ...rest }: Pa
   return (
     <header
       {...rest}
-      className={cn('flex h-9 shrink-0 select-none items-center gap-1.5 pl-3 pr-1.5', className)}
+      className={cn('flex h-9 shrink-0 select-none items-center gap-2 pl-3 pr-1.5', className)}
     >
       {leading}
       {title == null ? (

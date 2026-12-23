@@ -108,7 +108,7 @@ function RepairButton({
   const isBlocked = live || !runtime.canRunAgents || update.downloading;
   if (status === 'sent') {
     return (
-      <p role="status" className="mt-3 flex items-start gap-1.5 text-body text-secondary">
+      <p role="status" className="mt-3 flex items-start gap-2 text-body text-secondary">
         <Check aria-hidden="true" className="mt-0.5 size-icon-sm shrink-0 text-success" />
         Fix requested. A revised visualization will appear in the reply.
       </p>

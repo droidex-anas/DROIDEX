@@ -90,12 +90,12 @@ export function DraftSelections({
     <div
       ref={rowRef}
       // Sharing the line means floating over it: the field's lead, top-4, and
-      // text-body-lg's line box match the draft's first line. Too wide for that, and the
+      // text-prose's line box match the draft's first line. Too wide for that, and the
       // selections become an ordinary row above the draft.
       className={
         sharesFirstLine
-          ? 'pointer-events-none absolute top-4 z-10 flex items-center gap-2 text-body-lg font-medium'
-          : 'flex flex-wrap items-center gap-2 pt-4 text-body-lg font-medium'
+          ? 'pointer-events-none absolute top-4 z-10 flex items-center gap-2 text-prose font-medium'
+          : 'flex flex-wrap items-center gap-2 pt-4 text-prose font-medium'
       }
       style={sharesFirstLine ? FLOATING_STYLE : ROW_STYLE}
     >
@@ -109,7 +109,7 @@ export function DraftSelections({
           <button
             key={item.key}
             onClick={item.onRemove}
-            className="group pointer-events-auto flex min-w-0 items-center gap-1.5 rounded-xs"
+            className="group pointer-events-auto flex min-w-0 items-center gap-2 rounded-md"
             aria-label={item.removeLabel}
           >
             <span className="relative flex shrink-0 items-center justify-center">

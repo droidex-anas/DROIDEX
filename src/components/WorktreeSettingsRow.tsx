@@ -17,7 +17,7 @@ function ChatStatus({
 }) {
   const label = worktreeChatStatus(session, activeAppSessionId);
   return (
-    <span className="rounded-xs bg-elevated px-1.5 py-0.5 text-caption text-muted">{label}</span>
+    <span className="rounded-md bg-elevated px-1.5 py-0.5 text-caption text-muted">{label}</span>
   );
 }
 
@@ -42,10 +42,10 @@ function WorktreeAction({
       onClick={onRequestRemoval}
       disabled={removing !== null || checking !== null}
       title="Remove worktree"
-      className="shrink-0 rounded-sm px-2 py-1 text-label text-muted transition duration-150 hover:bg-danger-soft hover:text-danger enabled:active:scale-97 disabled:opacity-40"
+      className="h-control-sm shrink-0 rounded-md px-2 text-label text-muted transition duration-150 hover:bg-danger-soft hover:text-danger enabled:active:scale-97 disabled:opacity-40"
     >
       {checking === worktree.path || removing === worktree.path ? (
-        <Spinner className="size-3 motion-safe:animate-spin-slow" />
+        <Spinner className="size-icon-sm motion-safe:animate-spin-slow" />
       ) : (
         'Delete'
       )}
@@ -81,7 +81,7 @@ function WorktreeSummary({
         } ${linkedSessionCount === 0 ? 'invisible' : ''}`}
       />
       <span className="min-w-0 flex-1">
-        <span className="flex flex-wrap items-center gap-1.5">
+        <span className="flex flex-wrap items-center gap-2">
           <span className="truncate text-body-strong text-primary">{worktreeName(worktree)}</span>
           {isMerged && <PrStateIcon kind="merged" size={14} />}
           {pullRequest && (
@@ -122,7 +122,7 @@ function ConversationList({
           onClick={() => {
             onOpenChat(session.appSessionId);
           }}
-          className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left transition-colors duration-150 hover:bg-elevated active:bg-active"
+          className="flex min-h-control-md w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-colors duration-150 hover:bg-elevated active:bg-active"
         >
           <span className="min-w-0 flex-1 truncate text-label text-secondary">{session.title}</span>
           <ChatStatus session={session} activeAppSessionId={activeAppSessionId} />

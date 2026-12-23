@@ -3,9 +3,9 @@ import { AppBlockRepair } from './AppBlockRepair';
 
 export function AppBlockErrorFallback({ message, source }: { message: string; source: string }) {
   return (
-    <div role="alert" className="my-3 rounded-xl bg-surface p-4 shadow-sm">
+    <div role="alert" className="my-3 rounded-lg bg-surface p-4 shadow-sm">
       <div className="flex items-start gap-3">
-        <span className="mt-px flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-warning-soft text-warning">
+        <span className="mt-px flex size-control-sm shrink-0 items-center justify-center rounded-full bg-warning-soft text-warning">
           <CircleAlert aria-hidden="true" className="size-icon-md" />
         </span>
         <div className="min-w-0 flex-1">

@@ -66,21 +66,21 @@ export function SecretRunCard({
         )}
       </div>
 
-      <ul className="mt-3 flex flex-col gap-1.5 text-caption text-muted">
+      <ul className="mt-3 flex flex-col gap-2 text-caption text-muted">
         {run.stdin && (
-          <li className="flex items-start gap-1.5">
-            <Lock className="mt-0.5 size-3 shrink-0" aria-hidden />
+          <li className="flex items-start gap-2">
+            <Lock className="mt-0.5 size-icon-sm shrink-0" aria-hidden />
             {run.stdin} is piped into the command, not added to its environment.
           </li>
         )}
         {run.warnings.map((warning) => (
-          <li key={warning} className="flex items-start gap-1.5 text-warning">
-            <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden />
+          <li key={warning} className="flex items-start gap-2 text-warning">
+            <AlertTriangle className="mt-0.5 size-icon-sm shrink-0" aria-hidden />
             {warning}
           </li>
         ))}
-        <li className="flex items-start gap-1.5">
-          <Lock className="mt-0.5 size-3 shrink-0" aria-hidden />
+        <li className="flex items-start gap-2">
+          <Lock className="mt-0.5 size-icon-sm shrink-0" aria-hidden />
           The agent gets the output with each secret blanked out, as written or in common encodings.
           A program that disguises a secret some other way can still show it.
         </li>

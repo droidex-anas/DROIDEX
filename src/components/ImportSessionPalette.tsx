@@ -94,9 +94,7 @@ function ImportSessionRow({
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-body-lg text-primary">
-            {candidate.title}
-          </span>
+          <span className="min-w-0 flex-1 truncate text-prose text-primary">{candidate.title}</span>
           {candidate.existingAppSessionId && (
             <Badge tone="neutral" icon={Check}>
               In DROIDEX

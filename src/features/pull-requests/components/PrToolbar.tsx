@@ -296,7 +296,7 @@ export function PrToolbar({
         </Tooltip>
       ) : null}
       {queueNav && queueNav.total > 1 && !compact ? (
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-1">
           <Tooltip label="Previous pull request ([)" placement="bottom">
             <Button
               variant="ghost"

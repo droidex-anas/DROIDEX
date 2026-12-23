@@ -2,7 +2,7 @@
 // liveMarkdownDecorations. markdownStyles is the shared half — the composer's
 // field and a note's in-place editor both use it; composerField is the
 // composer's own geometry. Headings step down one rung from the transcript
-// scale (`heading`/`subheading`/`body-lg`) to fit compact draft boxes cleanly.
+// scale (`heading`/`prose`) to fit compact draft boxes cleanly.
 
 import { EditorView } from '@codemirror/view';
 
@@ -54,14 +54,14 @@ export const markdownStyles = EditorView.theme({
     lineHeight: 'var(--line-height-heading)',
   },
   '.cm-md-h2': {
-    fontSize: 'var(--font-size-subheading)',
+    fontSize: 'var(--font-size-prose)',
     fontWeight: '600',
-    lineHeight: 'var(--line-height-subheading)',
+    lineHeight: 'var(--line-height-prose)',
   },
   '.cm-md-h3': {
-    fontSize: 'var(--font-size-body-lg)',
+    fontSize: 'var(--font-size-prose)',
     fontWeight: '600',
-    lineHeight: 'var(--line-height-body-lg)',
+    lineHeight: 'var(--line-height-prose)',
   },
   '.cm-md-h4, .cm-md-h5, .cm-md-h6': { fontWeight: '600' },
   '.cm-md-quote': {
@@ -173,13 +173,13 @@ const composerField = EditorView.theme({
   // scroller so a long draft never runs under them; every part eases, so the
   // first send closes the field up.
   '&': {
-    fontSize: 'var(--font-size-body-lg)',
+    fontSize: 'var(--font-size-prose)',
     minHeight: 'var(--composer-min-height)',
     maxHeight: '200px',
     paddingBottom: 'var(--composer-foot)',
     transition: `min-height ${FIELD_EASE}, padding ${FIELD_EASE}`,
   },
-  '.cm-scroller': { lineHeight: 'var(--line-height-body-lg)', overflow: 'auto' },
+  '.cm-scroller': { lineHeight: 'var(--line-height-prose)', overflow: 'auto' },
   '.cm-content': {
     padding:
       '16px var(--composer-trail) 16px calc(var(--composer-lead) + var(--composer-indent, 0px))',

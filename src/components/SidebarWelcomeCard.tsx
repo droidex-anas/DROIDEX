@@ -32,7 +32,7 @@ export function SidebarWelcomeCard({
       transition={TRANSITION.move}
       className="mb-2 overflow-hidden short:mb-1.5"
     >
-      <div className="relative overflow-hidden rounded-xl bg-raised shadow-lg">
+      <div className="relative overflow-hidden rounded-lg bg-raised shadow-lg">
         {/* Visual: nebula artwork melting into the card body, a multi-stop
             blend instead of a hard edge. */}
         <div className="relative h-28 overflow-hidden short:hidden">
@@ -62,7 +62,7 @@ export function SidebarWelcomeCard({
           type="button"
           aria-label="Dismiss"
           onClick={onDismiss}
-          className="absolute right-2 top-2 rounded-sm bg-raised/85 p-1 text-secondary transition-colors hover:bg-raised hover:text-primary"
+          className="absolute right-2 top-2 rounded-md bg-raised/85 p-1 text-secondary transition-colors hover:bg-raised hover:text-primary"
         >
           <X className="size-icon-sm" />
         </button>

@@ -80,7 +80,7 @@ function ModelRow({
         onSelect();
       }}
       title={model.displayName}
-      className={`relative flex h-10 cursor-pointer items-center gap-2.5 rounded-md px-2 select-none ${
+      className={`relative flex h-control-md cursor-pointer items-center gap-2.5 rounded-md px-2 select-none ${
         selected ? 'cursor-default' : 'hover:bg-raised-hover'
       }`}
     >

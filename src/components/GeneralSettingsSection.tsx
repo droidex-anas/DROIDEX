@@ -515,7 +515,7 @@ export function GeneralSettingsSection() {
           </div>
         )}
 
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           {overrideEntries.map(([id, limit]) => (
             <div key={id} className="flex items-center gap-2.5 rounded-md bg-elevated px-2.5 py-2">
               <ModelIcon

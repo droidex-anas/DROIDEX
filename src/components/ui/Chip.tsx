@@ -32,7 +32,7 @@ export function Chip({
       type={type}
       {...rest}
       className={cn(
-        'flex h-control-sm min-w-0 select-none items-center gap-1.5 rounded-md text-label transition-colors',
+        'flex h-control-sm min-w-0 select-none items-center gap-2 rounded-md text-label transition-colors',
         // With nothing beside its icon, it is square, like an icon button.
         children ? 'px-2.5' : 'w-control-sm justify-center',
         tone,

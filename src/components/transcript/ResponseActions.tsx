@@ -127,7 +127,7 @@ export function ResponseActions({
 }) {
   return (
     // Pulled left so the first icon lines up with the response text.
-    <div className="-ml-1.5 mt-1.5 flex h-control-sm items-center gap-0.5">
+    <div className="-ml-1.5 mt-1.5 flex h-control-sm items-center gap-1">
       <CopyButton text={text} label="Copy response" />
       {onFork ? (
         <Tooltip label={forking ? 'Forking…' : 'Fork into a new chat'}>

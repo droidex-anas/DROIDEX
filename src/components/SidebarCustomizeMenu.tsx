@@ -366,7 +366,7 @@ export default function SidebarCustomizeMenu({
             <span className="flex-1">Filters</span>
             {customized && (
               <button
-                className="rounded-xs transition-colors hover:text-primary"
+                className="rounded-md transition-colors hover:text-primary"
                 onMouseEnter={closeSubmenu}
                 onClick={() => {
                   closeSubmenu();

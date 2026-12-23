@@ -51,7 +51,7 @@ export function ProcessCard({
         {process.command}
       </p>
       {process.ports.length > 0 && (
-        <div className="mt-2.5 flex flex-wrap gap-1.5 pl-6">
+        <div className="mt-2.5 flex flex-wrap gap-2 pl-6">
           {process.ports.map((port) => (
             <button
               key={port}
@@ -60,7 +60,7 @@ export function ProcessCard({
               onClick={() => {
                 onOpenPort(port);
               }}
-              className="group/port flex h-6 items-center gap-1.5 rounded-md bg-elevated pl-1.5 pr-1 text-caption tabular-nums text-secondary transition-colors hover:bg-active hover:text-primary"
+              className="group/port flex h-control-sm items-center gap-2 rounded-md bg-elevated pl-1.5 pr-1 text-caption tabular-nums text-secondary transition-colors hover:bg-active hover:text-primary"
             >
               <Globe className="size-icon-sm shrink-0" aria-hidden="true" />
               <span>localhost:{port}</span>

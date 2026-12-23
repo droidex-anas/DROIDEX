@@ -52,7 +52,7 @@ export function PreviewCard({
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`select-none rounded-xl p-2 text-left transition-colors duration-150 ease-out ${
+      className={`select-none rounded-lg p-2 text-left transition-colors duration-150 ease-out ${
         active ? 'bg-active' : 'bg-surface hover:bg-elevated'
       }`}
     >

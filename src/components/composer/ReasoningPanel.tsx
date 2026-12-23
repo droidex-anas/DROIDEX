@@ -43,7 +43,7 @@ export default function ReasoningPanel({ appSessionId }: { appSessionId: string 
   return (
     <div ref={panelRef} style={{ width: WIDTH_PX }} className="max-w-full px-2.5 pt-1 pb-3">
       {(showsFastMode || showsContextWindow) && (
-        <div className="flex h-8 items-center gap-1.5">
+        <div className="flex h-control-md items-center gap-2">
           {showsFastMode && (
             <FastModeToggle
               on={fastMode}

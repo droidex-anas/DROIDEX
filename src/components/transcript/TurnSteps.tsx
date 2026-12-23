@@ -106,7 +106,7 @@ export default memo(function TurnSteps({
   return (
     <section
       data-testid="turn-steps"
-      className="cue-enter mx-auto min-w-0 max-w-transcript rounded-xl bg-surface px-1.5 py-3"
+      className="cue-enter mx-auto min-w-0 max-w-transcript rounded-lg bg-surface px-1.5 py-3"
     >
       {stale && (
         <p className="px-4 pb-1.5 text-label text-muted">Plan from before your last message</p>

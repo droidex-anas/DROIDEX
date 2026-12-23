@@ -28,13 +28,13 @@ export function SidebarSectionHeading({
 }) {
   const folded = !open;
   return (
-    <div className="flex items-center gap-1.5 pb-1 pl-3 pr-2.5 pt-1">
+    <div className="flex items-center gap-2 px-3 py-2">
       <h3 className="min-w-0 flex-1">
         <button
           type="button"
           onClick={onToggle}
           aria-expanded={open}
-          className={`group/heading flex w-full cursor-pointer items-center gap-1 rounded-sm text-left text-label transition-colors ${
+          className={`group/heading flex w-full cursor-pointer items-center gap-1 rounded-md text-left text-body transition-colors ${
             folded && unread ? 'font-semibold text-primary' : 'text-muted hover:text-secondary'
           }`}
         >
@@ -57,7 +57,7 @@ export function SidebarSectionHeading({
         </button>
       </h3>
       {/* A section with no action keeps the slot, so every count sits in one column. */}
-      {action ?? <span aria-hidden="true" className="box-content size-icon-sm shrink-0 p-0.5" />}
+      {action ?? <span aria-hidden="true" className="size-icon-md shrink-0" />}
     </div>
   );
 }

@@ -44,7 +44,7 @@ export function DesignModePill({
             </span>
             <Button variant="primary" size="sm" shape="round" onClick={onDone}>
               Done{' '}
-              <kbd aria-hidden className="rounded-xs bg-bg/15 px-1 font-sans text-caption">
+              <kbd aria-hidden className="rounded-md bg-bg/15 px-1 font-sans text-caption">
                 Esc
               </kbd>
             </Button>

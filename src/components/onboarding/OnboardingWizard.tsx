@@ -353,7 +353,6 @@ export default function OnboardingWizard({
           <div className="flex shrink-0 items-center gap-2 pb-12 pt-4">
             <Button
               variant={continueIsPrimary ? 'primary' : 'secondary'}
-              size="lg"
               data-primary={continueIsPrimary || undefined}
               disabled={!canContinue}
               onClick={() => {
@@ -367,7 +366,6 @@ export default function OnboardingWizard({
             </Button>
             <Button
               variant="ghost"
-              size="lg"
               data-back
               onClick={() => {
                 go(BACK[step]);

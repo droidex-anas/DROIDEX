@@ -36,11 +36,11 @@ export function EmptyState({
       className={cn('flex flex-col items-center py-10 text-center', className)}
     >
       {Icon ? (
-        <Icon aria-hidden="true" className="size-icon-lg text-muted" />
+        <Icon aria-hidden="true" className="size-icon-md text-muted" />
       ) : (
         <div className="mb-5">{illustration}</div>
       )}
-      <h2 className="mt-3 text-balance text-subheading text-primary">{title}</h2>
+      <h2 className="mt-3 text-balance text-prose font-semibold text-primary">{title}</h2>
       <p className="mt-1 text-balance text-body text-muted">{description}</p>
       {children ? <div className="mt-4 flex flex-col items-center">{children}</div> : null}
     </div>

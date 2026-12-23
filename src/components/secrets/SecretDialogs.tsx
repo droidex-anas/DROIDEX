@@ -57,7 +57,7 @@ export function ReplaceSecretDialog({
     <Dialog onClose={onClose} dismissible={!busy} initialFocusRef={inputRef}>
       <DialogTitle>Replace {secret.label}</DialogTitle>
       <DialogBody>
-        <p className="mb-4 text-body-lg text-secondary">
+        <p className="mb-4 text-body text-secondary">
           Every agent that uses {secret.name} gets the new value from its next run.
         </p>
         <Field
@@ -187,7 +187,7 @@ export function DeleteSecretDialog({
     <Dialog role="alertdialog" onClose={onClose} dismissible={!busy}>
       <DialogTitle>Delete {secret.label}?</DialogTitle>
       <DialogBody>
-        <p className="text-body-lg text-secondary">
+        <p className="text-body text-secondary">
           It is removed from your Keychain. Agents that use {secret.name} will have to ask you for
           it again. This can’t be undone.
         </p>

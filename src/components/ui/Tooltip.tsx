@@ -33,7 +33,7 @@ function isWarm(): boolean {
 // height, so it flips to the side with room instead of shrinking to fit below.
 const PANEL_CLASS = {
   label:
-    'max-w-60 whitespace-pre-line break-words rounded-sm bg-raised px-2 py-1 text-center text-label text-primary shadow-sm',
+    'max-w-60 whitespace-pre-line break-words rounded-md bg-raised px-2 py-1 text-center text-label text-primary shadow-sm',
   card: 'max-h-none max-w-80 overflow-hidden rounded-lg bg-raised shadow-lg',
 };
 

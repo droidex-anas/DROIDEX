@@ -173,7 +173,7 @@ export function VoiceMiniBar({ voice, appSessionId }: { voice: Voice; appSession
                   <span
                     className={
                       line.role === 'user'
-                        ? 'max-w-60 rounded-lg rounded-br-xs bg-elevated px-2.5 py-1.5 text-body text-primary'
+                        ? 'max-w-60 rounded-lg  bg-elevated px-2.5 py-1.5 text-body text-primary'
                         : 'block text-body text-secondary'
                     }
                   >
@@ -189,7 +189,7 @@ export function VoiceMiniBar({ voice, appSessionId }: { voice: Voice; appSession
       <div
         role="group"
         aria-label="Voice conversation"
-        className="flex items-center gap-0.5 rounded-full bg-raised p-1.5 shadow-lg"
+        className="flex items-center gap-1 rounded-full bg-raised p-1.5 shadow-lg"
       >
         <Button
           variant="ghost"

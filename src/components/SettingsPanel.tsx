@@ -327,7 +327,7 @@ export default function SettingsPanel() {
         <div data-electron-drag-region className="h-9 shrink-0" />
         <button
           onClick={close}
-          className="flex h-10 shrink-0 select-none items-center gap-1.5 px-4 text-label text-secondary transition-colors hover:text-primary"
+          className="flex h-control-md shrink-0 select-none items-center gap-2 px-4 text-label text-secondary transition-colors hover:text-primary"
         >
           <ChevronLeft aria-hidden="true" className="size-icon-md" /> Back to app
         </button>

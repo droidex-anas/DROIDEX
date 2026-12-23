@@ -53,9 +53,9 @@ export function QueuedPrompts({
   };
 
   return (
-    <div className="mb-2 flex flex-col gap-1.5">
-      <div className="flex items-center gap-1.5 px-1 text-label tabular-nums text-muted">
-        <ListPlus className="size-3" />
+    <div className="mb-2 flex flex-col gap-2">
+      <div className="flex items-center gap-2 px-1 text-label tabular-nums text-muted">
+        <ListPlus className="size-icon-sm" />
         Queued · {deliveryHint(usageLimit)}
       </div>
       {queue.map((p, i) => {

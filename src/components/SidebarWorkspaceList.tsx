@@ -262,7 +262,7 @@ export function SidebarWorkspaceList({
                       void onAddWorkspace();
                     }}
                     aria-label="Add workspace"
-                    className="shrink-0 cursor-pointer rounded-sm p-0.5 text-muted transition-colors hover:text-primary"
+                    className="-m-1.5 flex size-control-sm shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:text-primary"
                   >
                     <FolderPlus className="size-icon-md" />
                   </button>
@@ -292,7 +292,7 @@ export function SidebarWorkspaceList({
                     layoutScroll
                     values={orderedWorkspaces.map((workspace) => workspace.cwd)}
                     onReorder={previewReorder}
-                    className="flex flex-col gap-4"
+                    className="flex flex-col gap-2"
                   >
                     {orderedWorkspaces.map((ws) => {
                       const wsOpen = !collapsed.has(ws.cwd);
@@ -366,7 +366,7 @@ export function SidebarWorkspaceList({
             />
             <Expand open={open}>
               {chatSessions.length === 0 ? (
-                <div className="mt-0.5 px-3 py-2 text-caption text-muted">No chats yet.</div>
+                <div className="px-3 py-2 text-body text-muted">No chats yet.</div>
               ) : (
                 renderSessionList('__chats__', chatSessions)
               )}

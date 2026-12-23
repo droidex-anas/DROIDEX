@@ -20,7 +20,7 @@ export function ChipRemoveButton({ title, onRemove }: { title: string; onRemove:
         className="relative flex size-5 items-center justify-center rounded-full bg-text text-bg shadow-sm after:absolute after:-inset-1"
         aria-label={title}
       >
-        <X className="size-3" strokeWidth={2.5} />
+        <X className="size-icon-sm" strokeWidth={2.5} />
       </button>
     </Tooltip>
   );

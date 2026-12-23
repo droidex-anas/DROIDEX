@@ -12,7 +12,7 @@ import { Tooltip } from '../ui/Tooltip';
 // StartInBar's pill. Each action adds its color: the one that can unblock the
 // chat reads brightest.
 export const ACTION_CLASS =
-  'group flex items-center gap-1.5 rounded-sm px-1.5 py-1 text-caption transition-colors hover:bg-elevated hover:text-primary';
+  'group flex items-center gap-2 rounded-md px-1.5 py-1 text-caption transition-colors hover:bg-elevated hover:text-primary';
 
 // The tab above the composer while the chat is held on a usage limit, in
 // StartInBar's slot and shape. It never blocks the composer: a message sent now
@@ -37,7 +37,7 @@ export function UsageLimitTab({
           <div
             role="status"
             aria-live="polite"
-            className="flex min-w-0 flex-auto items-center gap-1.5 px-1.5 py-1 text-caption"
+            className="flex min-w-0 flex-auto items-center gap-2 px-1.5 py-1 text-caption"
           >
             <span className="shrink-0 text-warning">
               <Gauge className="size-icon-sm" />
@@ -87,7 +87,7 @@ export function UsageWarningTab({
   return (
     <ComposerTab>
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 overflow-hidden">
-        <div className="flex min-w-0 flex-auto items-center gap-1.5 px-1.5 py-1 text-caption">
+        <div className="flex min-w-0 flex-auto items-center gap-2 px-1.5 py-1 text-caption">
           <span className="shrink-0 text-muted">
             <Gauge className="size-icon-sm" />
           </span>
@@ -130,7 +130,7 @@ export function ManageUsageButton({
     >
       Manage usage
       <ExternalLink
-        className="h-3 w-3 shrink-0 text-muted transition-colors group-hover:text-secondary"
+        className="size-icon-sm shrink-0 text-muted transition-colors group-hover:text-secondary"
         strokeWidth={2}
       />
     </button>

@@ -106,7 +106,7 @@ export function ComposerSendButton({
                 className="flex items-center justify-between gap-3 rounded-md px-2 py-1.5 text-body text-primary"
               >
                 <span>{row.label}</span>
-                <span className="flex items-center gap-0.5 rounded-sm bg-bg/70 px-1.5 text-caption text-secondary">
+                <span className="flex items-center gap-1 rounded-md bg-bg/70 px-1.5 text-caption text-secondary">
                   {row.keys.map((key) => (
                     <kbd key={key} className="font-sans leading-none">
                       {key}

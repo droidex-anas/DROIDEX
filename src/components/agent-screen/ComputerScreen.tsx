@@ -65,7 +65,7 @@ export function ComputerScreen({
   if (answer?.isRefused)
     return (
       <ScreenNotice
-        icon={<ComputerUse className="size-icon-lg" aria-hidden="true" />}
+        icon={<ComputerUse className="size-icon-md" aria-hidden="true" />}
         action={
           <Button
             size="sm"
@@ -82,7 +82,7 @@ export function ComputerScreen({
     );
   if (!src)
     return (
-      <ScreenNotice icon={<ComputerUse className="size-icon-lg" aria-hidden="true" />}>
+      <ScreenNotice icon={<ComputerUse className="size-icon-md" aria-hidden="true" />}>
         {isDue ? 'Waiting for the app…' : 'No picture of this app right now.'}
       </ScreenNotice>
     );

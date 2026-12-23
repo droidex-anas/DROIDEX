@@ -65,7 +65,7 @@ export function WorkspaceShellSkeleton() {
         </div>
         <div className="flex min-h-0 flex-1 flex-col justify-center px-6 py-3">
           <div className="mx-auto w-full min-w-0 max-w-composer">
-            <div className="rounded-xl bg-elevated p-3 shadow-sm">
+            <div className="rounded-lg bg-elevated p-3 shadow-sm">
               <SkeletonLine width="46%" height="h-4" />
               <div className="mt-4 flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -73,7 +73,7 @@ export function WorkspaceShellSkeleton() {
                   <div className="skeleton-block size-6" aria-hidden="true" />
                   <SkeletonLine width="5rem" />
                 </div>
-                <div className="skeleton-block size-7 rounded-lg" aria-hidden="true" />
+                <div className="skeleton-block size-control-sm rounded-lg" aria-hidden="true" />
               </div>
             </div>
           </div>
@@ -177,7 +177,7 @@ export function CommandPaletteSkeleton({
         if (event.target === event.currentTarget) onBackdropClick?.();
       }}
     >
-      <div className="w-full max-w-palette rounded-2xl bg-raised p-4 shadow-lg">
+      <div className="w-full max-w-palette rounded-lg bg-raised p-4 shadow-lg">
         <SkeletonLine width="100%" height="h-10" />
         <div className="mt-3 space-y-2">
           <SkeletonLines widths={['88%', '76%', '82%']} height="h-8" />
@@ -236,7 +236,7 @@ export function PullRequestsSkeleton() {
       <div className="flex h-12 shrink-0 items-center gap-3 px-4">
         <SkeletonLine width="20%" height="h-4" />
       </div>
-      <div className="flex-1 space-y-1.5 px-3 pt-2">
+      <div className="flex-1 space-y-2 px-3 pt-2">
         {(['52%', '44%', '60%', '38%'] as const).map((width, index) => (
           <div key={index} className="flex h-11 items-center gap-3 px-3">
             <div className="skeleton-block size-4 shrink-0 rounded-full" aria-hidden="true" />

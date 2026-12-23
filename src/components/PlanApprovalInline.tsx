@@ -99,7 +99,7 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
       <motion.div
         key={req.requestId}
         {...inlineCardMotion(reduceMotion)}
-        className="mb-2.5 overflow-hidden rounded-xl bg-raised shadow-lg"
+        className="mb-2.5 overflow-hidden rounded-lg bg-raised shadow-lg"
       >
         <div className="flex items-center gap-2 px-4 pt-3.5 pb-3">
           {isSpec ? (
@@ -136,7 +136,7 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
                 ? 'Add a comment to guide implementation (optional)…'
                 : 'Add a comment (optional)…'
             }
-            className="w-full resize-none rounded-lg bg-bg/50 px-3.5 py-2.5 text-body-lg text-primary placeholder:text-muted outline-none transition-colors focus:bg-bg/80"
+            className="w-full resize-none rounded-lg bg-bg/50 px-3.5 py-2.5 text-body text-primary placeholder:text-muted outline-none transition-colors focus:bg-bg/80"
           />
         </div>
 

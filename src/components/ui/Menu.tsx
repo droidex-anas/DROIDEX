@@ -136,7 +136,7 @@ function enabledItems(list: HTMLElement | null): HTMLElement[] {
 // The row every item shares, in a menu, a picker or a row of actions beside
 // them: one height, padding, radius, type and icon column.
 export const ITEM_ROW =
-  'flex w-full select-none items-center gap-2 rounded-md px-2 py-1.5 text-left text-body outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-40';
+  'flex min-h-control-md w-full select-none items-center gap-2 rounded-md px-2 py-1.5 text-left text-body outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-40';
 
 // The item highlight, by what moves it: keyboard focus in a menu, the active
 // option of a picker, or the pointer and keyboard focus on an action row.

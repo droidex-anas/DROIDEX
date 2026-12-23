@@ -89,7 +89,7 @@ export function UtilityPane({
                 return (
                   <div
                     key={tab.id}
-                    className={`group flex h-control-sm max-w-44 shrink-0 select-none items-center gap-1.5 rounded-md px-2 text-label transition-colors ${
+                    className={`group flex h-control-sm max-w-44 shrink-0 select-none items-center gap-2 rounded-md px-2 text-label transition-colors ${
                       active
                         ? 'bg-active text-primary'
                         : 'text-muted hover:bg-elevated hover:text-primary'
@@ -102,7 +102,7 @@ export function UtilityPane({
                       onClick={() => {
                         onActivateTab(tab.id);
                       }}
-                      className="flex min-w-0 flex-1 items-center gap-1.5 rounded-sm"
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-md"
                     >
                       {Icon && <Icon className="size-icon-sm shrink-0" />}
                       <span className="truncate">{tab.label}</span>
@@ -111,13 +111,13 @@ export function UtilityPane({
                       <button
                         type="button"
                         aria-label={`Close ${tab.label}`}
-                        className="ml-0.5 rounded-sm p-1 text-muted opacity-50 transition hover:bg-active hover:text-primary focus-visible:opacity-100 group-hover:opacity-100"
+                        className="-mr-2 flex size-control-sm shrink-0 items-center justify-center rounded-md text-muted opacity-50 transition hover:bg-active hover:text-primary focus-visible:opacity-100 group-hover:opacity-100"
                         onClick={(event) => {
                           event.stopPropagation();
                           onCloseTab(tab);
                         }}
                       >
-                        <X className="h-3 w-3" />
+                        <X className="size-icon-sm" />
                       </button>
                     </Tooltip>
                   </div>

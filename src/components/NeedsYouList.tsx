@@ -167,7 +167,7 @@ function EntryHeading({ item, now }: { item: NeedsYouItem; now: number }) {
   const name = title ?? 'A chat you started';
   const ago = formatRelativeTime(item.createdAt, now);
   return (
-    <div className="flex h-6 min-w-0 items-center gap-2 px-1 text-body">
+    <div className="flex h-control-sm min-w-0 items-center gap-2 px-1 text-body">
       <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
       {title === undefined ? (
         <span className="min-w-0 truncate text-body-strong text-primary">{name}</span>
@@ -179,7 +179,7 @@ function EntryHeading({ item, now }: { item: NeedsYouItem; now: number }) {
             dispatch({ type: 'SET_ACTIVE_SESSION', id: source });
             dispatch({ type: 'SELECT_CHILD', selection: null });
           }}
-          className="inline-link -my-0.5 flex h-control-sm min-w-control-sm items-center rounded-sm text-body-strong text-primary"
+          className="inline-link -my-0.5 flex h-control-sm min-w-control-sm items-center rounded-md text-body-strong text-primary"
         >
           <span className="truncate">{name}</span>
         </button>

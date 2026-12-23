@@ -128,7 +128,7 @@ export function AutomationEditor({
               update('title', event.target.value);
             }}
             placeholder="Automation title"
-            className="mb-4 w-full bg-transparent text-title text-primary outline-none placeholder:text-muted"
+            className="mb-4 w-full bg-transparent text-heading text-primary outline-none placeholder:text-muted"
             autoFocus
           />
           <MarkdownEditor

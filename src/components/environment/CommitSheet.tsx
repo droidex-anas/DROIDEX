@@ -50,7 +50,7 @@ export function CommitSheet({ cwd, onDone }: { cwd: string; onDone: () => void }
         className="w-full resize-none rounded-md bg-field px-2.5 py-2 text-body text-primary placeholder:text-muted"
       />
       <div className="flex items-center justify-between">
-        <label className="flex cursor-pointer items-center gap-1.5 text-label text-secondary">
+        <label className="flex cursor-pointer items-center gap-2 text-label text-secondary">
           <input
             type="checkbox"
             checked={stageAll}

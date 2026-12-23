@@ -49,7 +49,7 @@ export function AutomationList({
       role="list"
       aria-label="Automations"
       tabIndex={0}
-      className="mt-4 max-h-96 overflow-y-auto rounded-xl bg-surface/20 outline-none [container-type:inline-size]"
+      className="mt-4 max-h-96 overflow-y-auto rounded-lg bg-surface/20 outline-none [container-type:inline-size]"
     >
       <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
         {virtualizer.getVirtualItems().map((item) => {

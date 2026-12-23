@@ -72,7 +72,7 @@ export function RemoteBrowserSettings() {
   return (
     <div className="space-y-3">
       <Card as="section" padded>
-        <h2 className="text-subheading text-primary">Remote</h2>
+        <h2 className="text-prose font-semibold text-primary">Remote</h2>
         <p className="mt-0.5 text-body text-muted">
           This browser runs DROIDEX from your laptop (@{controls.handle}).
         </p>

@@ -176,7 +176,7 @@ function Track<T extends string | number>({
       ref={trackRef}
       className={cn(
         fill ? 'flex' : 'inline-flex',
-        'items-stretch gap-0.5 rounded-md bg-elevated p-0.5',
+        'items-stretch gap-1 rounded-md bg-elevated p-0.5',
         TRACK_HEIGHT[size],
         className,
       )}
@@ -186,7 +186,7 @@ function Track<T extends string | number>({
         role={role === 'radio' ? 'radiogroup' : 'tablist'}
         aria-label={label}
         onKeyDown={onKeyDown}
-        className="flex min-w-0 flex-1 items-stretch gap-0.5"
+        className="flex min-w-0 flex-1 items-stretch gap-1"
       >
         {options.map((option, index) => {
           const chosen = index === current;
@@ -322,7 +322,7 @@ function Thumb() {
     <span
       data-thumb
       aria-hidden
-      className="absolute inset-0 -z-10 origin-left rounded-sm bg-raised shadow-sm dark:bg-active"
+      className="absolute inset-0 -z-10 origin-left rounded-md bg-raised shadow-sm dark:bg-active"
     />
   );
 }
@@ -361,7 +361,7 @@ function padding(fill: boolean, icon: boolean): string {
 
 function segmentClass(chosen: boolean, disabled: boolean, inset: string): string {
   return cn(
-    'relative isolate flex h-full w-full min-w-0 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-sm text-label transition-colors duration-quick ease-smooth-out',
+    'relative isolate flex h-full w-full min-w-0 select-none items-center justify-center gap-2 whitespace-nowrap rounded-md text-label transition-colors duration-quick ease-smooth-out',
     // The hit area takes the track's padding and gaps, so a 28px track is 28px to click.
     'after:absolute after:-inset-x-px after:-inset-y-0.5',
     inset,

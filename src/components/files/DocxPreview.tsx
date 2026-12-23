@@ -91,7 +91,7 @@ export function DocxPreview({ bytes }: { bytes: Uint8Array }) {
       <div
         hidden={!!error}
         ref={containerRef}
-        className="[&>.docx-preview-wrapper>section]:!mb-4 [&>.docx-preview-wrapper>section]:!max-w-full [&>.docx-preview-wrapper>section]:rounded-sm [&>.docx-preview-wrapper>section]:p-12 [&>.docx-preview-wrapper>section]:!shadow-lg [&>.docx-preview-wrapper]:!bg-transparent [&>.docx-preview-wrapper]:!p-0"
+        className="[&>.docx-preview-wrapper>section]:!mb-4 [&>.docx-preview-wrapper>section]:!max-w-full [&>.docx-preview-wrapper>section]:rounded-md [&>.docx-preview-wrapper>section]:p-12 [&>.docx-preview-wrapper>section]:!shadow-lg [&>.docx-preview-wrapper]:!bg-transparent [&>.docx-preview-wrapper]:!p-0"
       />
     </div>
   );

@@ -131,7 +131,7 @@ export default function CommandPalette({ onOpenTool }: CommandPaletteProps) {
       enterHint="Select"
     >
       {filtered.length === 0 && (
-        <div className="px-4 py-8 text-center text-body-lg text-muted">No commands found</div>
+        <div className="px-4 py-8 text-center text-prose text-muted">No commands found</div>
       )}
       {filtered.map((cmd, i) => {
         const Icon = cmd.icon;

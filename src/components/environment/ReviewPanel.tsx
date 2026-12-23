@@ -58,7 +58,7 @@ function ScopeSelector() {
         }}
         aria-haspopup="menu"
         aria-expanded={open}
-        className={`flex h-control-md select-none items-center gap-1.5 rounded-md px-2.5 text-label text-primary transition-colors duration-150 ease-out ${
+        className={`flex h-control-md select-none items-center gap-2 rounded-md px-2.5 text-label text-primary transition-colors duration-150 ease-out ${
           open ? 'bg-active' : 'bg-elevated hover:bg-active'
         }`}
       >
@@ -573,7 +573,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
             }}
             title="Close review"
             aria-label="Close review"
-            className="rounded-sm p-1.5 text-muted transition-colors hover:bg-elevated hover:text-primary"
+            className="flex size-control-sm items-center justify-center rounded-md text-muted transition-colors hover:bg-elevated hover:text-primary"
           >
             <X className="size-icon-md" />
           </button>
@@ -710,7 +710,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
                       className="skeleton-delayed space-y-1 py-1"
                     >
                       {(['70%', '54%', '82%', '62%', '48%'] as const).map((width, index) => (
-                        <div key={index} className="flex h-8 items-center gap-2 px-2.5">
+                        <div key={index} className="flex h-control-md items-center gap-2 px-2.5">
                           <div className="skeleton-block size-4 shrink-0" aria-hidden="true" />
                           <div className="min-w-0 flex-1">
                             <div
@@ -775,7 +775,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
                   <div className="skeleton-block size-4 shrink-0" aria-hidden="true" />
                   <div className="skeleton-block h-3 w-40" aria-hidden="true" />
                 </div>
-                <div className="space-y-2.5 p-4">
+                <div className="space-y-2 p-4">
                   {(['62%', '84%', '74%', '46%', '78%', '58%'] as const).map((width, index) => (
                     <div key={index} className="flex items-center gap-3">
                       <div className="skeleton-block h-3 w-8 shrink-0" aria-hidden="true" />

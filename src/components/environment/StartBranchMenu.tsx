@@ -287,7 +287,7 @@ export function StartBranchMenu({
           {executionMode === 'local' && (
             <Picker.Footer>
               {creatingNew ? (
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <Input
                     variant="compact"
                     autoFocus
@@ -307,7 +307,7 @@ export function StartBranchMenu({
                   <div className="px-0.5 text-caption text-muted">
                     Branches off <span className="text-secondary">{base}</span>
                   </div>
-                  <div className="flex items-center justify-end gap-1.5">
+                  <div className="flex items-center justify-end gap-2">
                     <Button
                       variant="ghost"
                       size="sm"

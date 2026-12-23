@@ -14,7 +14,7 @@ A quiet, raised card for results, errors and updates. Colour lives only in its 1
   
   Info toasts have no icon.
 - Title in `body-strong`. Optional description in 12/16 `text-secondary`, one line saying what happened or what to do next.
-- One text action at most (Undo, Retry, Restart, View): a 24px chip in `text` at 6%. The close button is a 24px ghost X.
+- One text action at most (Undo, Retry, Restart, View): a `control-sm` (28px) chip with `radius-md` in `text` at 6%. The close button is a `control-sm` ghost X.
 
 **Behaviour** (target specification; `src/components/ui/Toaster.tsx` currently ships a subset of this behaviour)
 - **How long each stays:**

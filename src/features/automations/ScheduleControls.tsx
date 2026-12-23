@@ -199,7 +199,7 @@ export function ScheduleControls({
                 onChange({ kind: 'cron', expression: event.target.value });
               }}
               placeholder="0 9 * * 1-5"
-              className="w-full rounded-md bg-field px-2.5 py-1.5 text-right text-label tabular-nums text-primary outline-none transition-colors placeholder:text-muted"
+              className="h-control-md w-full rounded-md bg-field px-2.5 text-right text-label tabular-nums text-primary outline-none transition-colors placeholder:text-muted"
             />
             <div className="mt-1 text-right text-caption text-muted">
               minute · hour · day · month · weekday

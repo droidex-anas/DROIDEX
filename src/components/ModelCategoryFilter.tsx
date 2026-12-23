@@ -37,7 +37,7 @@ export default function ModelCategoryFilter({
         title="Filter models by category"
         aria-haspopup="menu"
         aria-expanded={open}
-        className={`relative flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors ${
+        className={`relative flex size-control-md shrink-0 items-center justify-center rounded-md transition-colors ${
           open ? 'bg-raised-pressed text-primary' : 'hover:bg-raised-hover hover:text-primary'
         } ${filtered ? 'text-primary' : 'text-muted'}`}
       >

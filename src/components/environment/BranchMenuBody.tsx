@@ -138,7 +138,7 @@ export default function BranchMenuBody({
               void doCheckout(dirtyRef, true);
             }}
             disabled={busy}
-            className="rounded-sm bg-warning/25 px-2 py-0.5 text-caption font-medium text-warning transition-colors hover:bg-warning/40 disabled:opacity-40"
+            className="h-control-sm rounded-md bg-warning/25 px-2 text-label font-medium text-warning transition-colors hover:bg-warning/40 disabled:opacity-40"
           >
             Switch anyway
           </button>
@@ -194,7 +194,7 @@ export default function BranchMenuBody({
 
       <Picker.Footer>
         {creating ? (
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <Input
               variant="compact"
               autoFocus

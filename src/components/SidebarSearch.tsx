@@ -119,7 +119,7 @@ export default function SidebarSearch() {
         >
           <span className="min-w-0 flex-1">
             <span className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 truncate text-body-lg text-primary">
+              <span className="min-w-0 flex-1 truncate text-prose text-primary">
                 {entry.session.title}
               </span>
               <span className="shrink-0 text-caption tabular-nums text-muted">

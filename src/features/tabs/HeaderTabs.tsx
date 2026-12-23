@@ -345,8 +345,8 @@ const TabList = memo(function TabList() {
                   }}
                   // A background tab's label takes the close button's room
                   // until the button shows.
-                  className={`flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md pl-2.5 text-left ${
-                    active ? 'pr-7' : 'pr-2.5 group-focus-within:pr-7 group-hover:pr-7'
+                  className={`flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pl-2.5 text-left ${
+                    active ? 'pr-9' : 'pr-2.5 group-focus-within:pr-9 group-hover:pr-9'
                   }`}
                 >
                   <span className="flex size-icon-sm shrink-0 items-center justify-center">
@@ -364,8 +364,8 @@ const TabList = memo(function TabList() {
                     )}
                   </span>
                   {item.tileCount > 1 && (
-                    <span className="ml-auto flex shrink-0 items-center gap-0.5 text-caption tabular-nums text-muted">
-                      <Columns className="size-3" />
+                    <span className="ml-auto flex shrink-0 items-center gap-1 text-caption tabular-nums text-muted">
+                      <Columns className="size-icon-sm" />
                       <span aria-hidden="true">{item.tileCount}</span>
                       <span className="sr-only">, {item.tileCount} panes side by side</span>
                     </span>
@@ -390,11 +390,11 @@ const TabList = memo(function TabList() {
                       stripRef.current?.contains(document.activeElement) ?? false;
                     close(item.id);
                   }}
-                  className={`flex size-5 items-center justify-center rounded-sm text-muted transition hover:bg-active hover:text-primary focus-visible:opacity-100 ${
+                  className={`flex size-control-sm items-center justify-center rounded-md text-muted transition hover:bg-active hover:text-primary focus-visible:opacity-100 ${
                     active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
                   }`}
                 >
-                  <X className="size-3" />
+                  <X className="size-icon-sm" />
                 </button>
               </Tooltip>
             </Reorder.Item>

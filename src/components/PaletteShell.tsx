@@ -82,7 +82,7 @@ export default function PaletteShell({
         transition={TRANSITION.open}
         // Capped at the room the backdrop's padding leaves, so the dialog
         // scrolls inside instead of running off the window.
-        className="flex max-h-full w-full max-w-palette flex-col overflow-hidden rounded-2xl bg-raised shadow-lg"
+        className="flex max-h-full w-full max-w-palette flex-col overflow-hidden rounded-lg bg-raised shadow-lg"
         onClick={(e) => {
           e.stopPropagation();
         }}
@@ -105,7 +105,7 @@ export default function PaletteShell({
             onClick={onClose}
             title="Close"
             aria-label="Close"
-            className="flex size-control-sm shrink-0 items-center justify-center rounded-sm text-muted transition-colors hover:bg-active hover:text-primary"
+            className="flex size-control-sm shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-active hover:text-primary"
           >
             <X className="size-icon-md" />
           </button>
@@ -121,11 +121,11 @@ export default function PaletteShell({
 
         <div className="flex items-center justify-between gap-3 px-4 pt-2.5 pb-3">
           <div className="flex items-center gap-3 text-caption text-muted">
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-2">
               <Kbd>↑↓</Kbd>
               Navigate
             </span>
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-2">
               <Kbd>↵</Kbd>
               {enterHint}
             </span>
