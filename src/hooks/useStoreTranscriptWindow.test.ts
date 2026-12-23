@@ -357,12 +357,28 @@ test('viewport release preserves a scrolled-up or live transcript exactly', () =
   assert.equal(releaseViewport(live).transcripts.active, transcript);
 });
 
+test('switching keeps a settled pinned outgoing session warm in the inactive cache', () => {
+  const outgoing = events('outgoing', 1_400);
+  const state = {
+    ...stateWithTranscript('outgoing', outgoing),
+    sessions: {
+      outgoing: session('outgoing'),
+      incoming: session('incoming'),
+    },
+    sessionOrder: ['incoming', 'outgoing'],
+  };
+
+  const next = reducer(state, { type: 'SET_ACTIVE_SESSION', id: 'incoming' });
+
+  assert.equal(next.activeAppSessionId, 'incoming');
+  assert.equal(next.transcripts.outgoing, outgoing);
+  assert.equal(next.historyLoaded.outgoing, true);
+  assert.deepEqual(next.inactiveTranscriptOrder, ['outgoing']);
+});
+
 test('the inactive cache evicts the least recently visited session over its count budget', () => {
   const ids = Array.from({ length: 10 }, (_, index) => `session-${index}`);
-  // The long chat still fits the event budget, so it stays whole.
-  const transcripts = Object.fromEntries(
-    ids.map((id) => [id, events(id, id === 'session-8' ? 1_400 : 10)]),
-  );
+  const transcripts = Object.fromEntries(ids.map((id) => [id, events(id, 10)]));
   let state: AppState = {
     ...initialState,
     sessions: Object.fromEntries(ids.map((id) => [id, session(id)])),
@@ -386,8 +402,6 @@ test('the inactive cache evicts the least recently visited session over its coun
   assert.equal(transcriptRehydrationLimit(state.sessionRestore['session-0']), 120);
   assert.equal(state.transcripts['session-1'], transcripts['session-1']);
   assert.equal(state.transcripts['session-8'], transcripts['session-8']);
-  assert.equal(state.historyLoaded['session-8'], true);
-  assert.equal(state.inactiveTranscriptOrder[0], 'session-8');
 });
 
 test('an inactive history response joins the cache within its count budget', () => {
