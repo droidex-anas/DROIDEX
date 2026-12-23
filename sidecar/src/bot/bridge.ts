@@ -113,7 +113,7 @@ async function run({ runtime, service }: OpenBot, command: BotCommand): Promise<
     case 'bot.files.open':
       return { type: 'bot.files.opened', requestId, ...runtime.openFile(command.ref) };
     case 'bot.profile.update':
-      return committed(service.updateProfile(command.expectedRevision, command.changes));
+      return committed(runtime.updateProfile(command.expectedRevision, command.changes));
     case 'bot.instructions.update':
       return committed(service.updateInstructions(command.expectedRevision, command.text));
     case 'bot.memory.update':

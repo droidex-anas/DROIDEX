@@ -11,9 +11,9 @@ import { join } from 'node:path';
 import type { Autonomy, BotToolSet, DroidProfile } from '@droidex/protocol';
 
 import {
-  BOT_AGENT_SERVERS,
   BOT_DROID_WEB_TOOLS,
   BOT_MCP_SERVER_NAME,
+  botServers,
   botToolRole,
   isReadOnlyBot,
 } from '../../bot/botMcpServer.js';
@@ -32,27 +32,21 @@ import type { UpdateSessionSettingsParams } from '../../DroidRuntimeSession.js';
 // - Its user config is a Bot-only Factory home, reset on every open, so the
 //   user's hooks, plugins and MCP servers never load. Transcripts stay in the
 //   login's home, where DROIDEX history reads them.
-// - The model is offered the droidex-bot server, the browser and computer use,
-//   and its role's own tools: a writer those that build, the others only the
-//   read and web tools. Droid's own "read" category also holds connector tools
-//   that write, so the list is by name.
+// - The model is offered the droidex-bot server, its role's other servers, and
+//   Droid's own tools for its role: Home and a writer those that build, a reader only
+//   the read and web tools. Droid's own "read" category also holds connector
+//   tools that write, so the list is by name.
 // - Droid itself runs at autonomy off, so every other step asks, and
 //   SessionInteractions decides.
 
-const READ_TOOL_IDS = [
-  ...['Read', 'Grep', 'Glob', 'LS'],
-  ...BOT_DROID_WEB_TOOLS,
-  ...[BOT_MCP_SERVER_NAME, ...BOT_AGENT_SERVERS].map((name) => `mcp:${name}`),
-];
-const WRITE_TOOL_IDS = [
-  ...READ_TOOL_IDS,
-  'Create',
-  'Edit',
-  'ApplyPatch',
-  'Execute',
-  'TodoWrite',
-  'AskUser',
-];
+const READ_TOOLS = ['Read', 'Grep', 'Glob', 'LS', ...BOT_DROID_WEB_TOOLS];
+const BUILD_TOOLS = [...READ_TOOLS, 'Create', 'Edit', 'ApplyPatch', 'Execute'];
+const OWN_TOOLS = {
+  // Home asks the user with its own ask_user.
+  home: BUILD_TOOLS,
+  reader: READ_TOOLS,
+  writer: [...BUILD_TOOLS, 'TodoWrite', 'AskUser'],
+};
 
 const AUTH_FILES = ['auth.v2.file', 'auth.v2.key', 'auth.v2.loginkeychain'];
 // No trusted folders, no hooks or plugins, and no syncing the account's own.
@@ -85,7 +79,7 @@ export function droidBotEnvironment(
   };
 }
 
-/** Home and a reader only read, so they run at off whatever they were asked to run at. */
+/** A reader only reads, so it runs at off whatever it was asked to run at. */
 export function droidBotAutonomy<Level extends Autonomy | undefined>(
   botTools: BotToolSet | undefined,
   autonomy: Level,
@@ -98,10 +92,14 @@ export async function containDroidBotSession(
   session: Pick<FactorySession, 'updateSettings'>,
   botTools: BotToolSet | undefined,
 ): Promise<void> {
+  const role = botToolRole(botTools) ?? 'reader';
   // The daemon's update request takes `restrictToolIds`; the SDK's typed subset
   // does not list it yet.
   await session.updateSettings({
-    restrictToolIds: botToolRole(botTools) === 'writer' ? WRITE_TOOL_IDS : READ_TOOL_IDS,
+    restrictToolIds: [
+      ...OWN_TOOLS[role],
+      ...[BOT_MCP_SERVER_NAME, ...botServers(role)].map((name) => `mcp:${name}`),
+    ],
   } as UpdateSessionSettingsParams);
 }
 

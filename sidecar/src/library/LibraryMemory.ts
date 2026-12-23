@@ -103,6 +103,8 @@ interface SearchMemoriesInput {
   personal?: boolean;
   reason?: string;
   limit?: number;
+  /** Those of every workspace and Project, not only the ones named here. */
+  everywhere?: boolean;
   projectId?: string;
   workspaceKey?: string;
   appSessionId?: string;
@@ -587,15 +589,15 @@ export class LibraryMemory {
       MAX_MEMORY_SEARCH_RESULTS,
     );
     // An entry with no workspace or project recorded applies everywhere.
-    const clauses = [
-      "m.status = 'active'",
-      "(m.scope != 'workspace' OR m.workspace_key IS NULL OR m.workspace_key = ?)",
-      "(m.scope != 'team' OR m.project_id IS NULL OR m.project_id = ?)",
-    ];
-    const params: (string | number)[] = [
-      workspaceKeyOf(input.workspaceKey) ?? '',
-      input.projectId?.trim() ?? '',
-    ];
+    const clauses = ["m.status = 'active'"];
+    const params: (string | number)[] = [];
+    if (!input.everywhere) {
+      clauses.push(
+        "(m.scope != 'workspace' OR m.workspace_key IS NULL OR m.workspace_key = ?)",
+        "(m.scope != 'team' OR m.project_id IS NULL OR m.project_id = ?)",
+      );
+      params.push(workspaceKeyOf(input.workspaceKey) ?? '', input.projectId?.trim() ?? '');
+    }
     if (!input.personal) clauses.push('m.personal = 0');
     if (input.scope) {
       clauses.push('m.scope = ?');

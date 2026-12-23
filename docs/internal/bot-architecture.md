@@ -55,7 +55,7 @@ confirms them with the user before the release slice.
 
 | Specification | Beta | Why |
 | --- | --- | --- |
-| Home and children at maximum autonomy | Home and review, investigate and write children change no files and run no commands that do. All but Devin's readers can use the browser, and apps the user allows (4.3). An `implement` child writes code on any harness, at the autonomy Bot picks for it, `medium` when it names none (4.3) | The user sees what a child may do and can hold it lower. Merges, deploys and other gated steps wait for the user at every level. |
+| Home and children at maximum autonomy | Home works in a folder of its own at `medium` (4.3). Review, investigate and write children change no files and run no commands that do. All but Devin's readers can use the browser, and apps the user allows (4.3). An `implement` child writes code on any harness, at the autonomy Bot picks for it, `medium` when it names none (4.3) | The user sees what a child may do and can hold it lower. Merges, deploys and other gated steps wait for the user at every level. |
 | Budget | A quota stop line (4.10); daily spend caps and reservations deferred | A reading is an aggregate per account; no harness reports per-turn cost in advance. |
 | Rename from Home or Customize | Customize only; in Home, Bot points to Customize | Settings change only through authenticated bridge commands (4.4). |
 | Taking over a chat the user started | Deferred; a child starts from its branch or pull request with `from` | A chat's owner decides who may message, stop and answer for it, and that must never change under the user. |
@@ -104,7 +104,7 @@ owner for that job.
 | `SessionManager.whenSessionsKnown` | `sidecar/src/SessionManager.ts` | **Reuse** as the boot gate before reconciling Bot state. |
 | `isProjectSession` | `sidecar/src/SessionManager.ts` | **Extend** into `isOwnedSession` (Project, Bot, or an id Bot has reserved in a launch intent). |
 | generic commands `approval.respond`, `question.respond`, `session.send`, `session.updateSettings`, `chats.organize` | `sidecar/src/SessionManager.ts` (command table, lines 1601 to 1795) | **Extend.** They target any `appSessionId`; for a Bot-owned session they are refused and the reply names the `bot.*` command to use (4.2). |
-| `SessionToolServers.start` | `sidecar/src/SessionToolServers.ts` | **Extend.** A session with `botTools` gets the Bot server for its role, the browser and computer use, and not the ordinary session tools. |
+| `SessionToolServers.start` | `sidecar/src/SessionToolServers.ts` | **Extend.** A session with `botTools` gets the Bot server for its role, the browser and computer use. Home also gets the user's chats, Projects, Library and automations (4.7). |
 | `SessionLifecycle` create, resume, send, steer, withdraw, interrupt, close | `sidecar/src/SessionLifecycle.ts` | **Extend.** Resume consults Bot the way it consults Projects (`mayContinue`, `SessionManager.ts` line 1239): a non-active Home segment or a stopped child does not resume. |
 | `deliverScheduledMessage`, `dispatchTurn` | `sidecar/src/sessionAutomationDelivery.ts` | **Extend** with a delivery id written on the delivered user row (4.6). Today it takes prompt text only (line 22). |
 | transcript user row `steerId` | `packages/protocol/src/transcript.ts`, `sidecar/src/SessionTimeline.ts` | **Pattern.** A row already links to its pending steer by id; a Bot delivery links the same way with `deliveryId`, and a bot answer carries typed `answeredBy`. |
@@ -136,7 +136,7 @@ owner for that job.
 | `NeedsYou` | `sidecar/src/sidebar/needsYou.ts` | **Not used for Bot.** Parent-keyed, one live request per source, callbacks in memory. Bot keeps typed decisions (4.4) and settles live requests through `SessionInteractions`. |
 | `SidebarSessions.read` | `sidecar/src/sidebar/SidebarSessions.ts` | **Reuse** its status and tail folding for `chat_read`. Its filters change to `isOwnedSession`. |
 | `ChatOrganizationStore` | `sidecar/src/sidebar/chatOrganization.ts` | **Guarded.** Archive, delete and organize refuse a Bot-owned id. |
-| `session_*` tools | `sidecar/src/sidebar/sidebarMcpTools.ts`, `sidecar/src/sessionsMcpServer.ts` | **Not given to Bot sessions.** |
+| `session_*` tools | `sidecar/src/sidebar/sidebarMcpTools.ts`, `sidecar/src/sessionsMcpServer.ts` | **Reuse for Home**, without `session_start` and the secret tools (4.7). Not given to children. |
 
 ### Library
 
@@ -205,21 +205,39 @@ summary with `botTools`, and any id reserved in a pending Bot launch intent
 | PR watch set, folder, delivery | `sidecar/src/pullRequests/prWatchTools.ts`, `sidecar/src/index.ts` | Refused until the PR slice delivers through `BotRuntime`. |
 | Resume | `sidecar/src/SessionLifecycle.ts` | Only the active Home segment and a running child resume (4.12). |
 
-Bot never archives. History adoption and runtime retirement keep `startedBy`
+Bot archives a chat of the user's only when they ask, and never one of its own. History adoption and runtime retirement keep `startedBy`
 and `botTools`.
 
 ### 4.3 What each role may do on each harness
 
 Every harness runs every kind of child. Bot itself runs on Codex, Claude Code and
-Droid (`botRoles.ts`). Home and readers get the narrowest set of the harness's own
-tools it can enforce. A writer gets the harness's own tools for reading, editing
-and running commands, and DROIDEX decides each step before it runs.
+Droid (`botRoles.ts`). Readers get the narrowest set of the harness's own tools it
+can enforce. Home and a writer get the harness's own tools for reading, editing and
+running commands, and DROIDEX decides each step before it runs.
 
 | Role | Claude Code | Codex | Effects it can cause |
 | --- | --- | --- | --- |
-| Home | `tools: ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'ToolSearch']`, `strictMcpConfig`, no settings files | `rescue` scope: `read-only`, `never`, live web search; `outsideServersOff(config, true)`; Home declarations | Bot tools, each checked by the sidecar before its effect, the browser, and apps the user allows |
-| Read-only child (`review`, `investigate`, `write`) | as Home, with the child manifest | as Home, with the child manifest | Child tools and scoped Library save, the browser, and apps the user allows |
-| Writer child (`implement`) | Read, edit, shell and web tools, `strictMcpConfig`, no settings files; every step asks DROIDEX | `workspace-write` in its own worktree, no network, `on-request`; `outsideServersOff(config, true)` | By its autonomy, below, plus the browser and apps the user allows |
+| Home | Read, edit, shell and web tools (`BOT_HOME_TOOLS`), `strictMcpConfig`, no settings files; every step asks DROIDEX | `workspace-write` in its own folder, no network, `on-request`, live web search; `outsideServersOff(config, true)`; Home declarations | Bot tools, each checked by the sidecar before its effect, at `medium` below in its own folder, the browser, and apps the user allows |
+| Read-only child (`review`, `investigate`, `write`) | `tools: ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'ToolSearch']`, `strictMcpConfig`, no settings files | `rescue` scope: `read-only`, `never`, live web search; `outsideServersOff(config, true)` | Child tools and scoped Library save, the browser, and apps the user allows |
+| Writer child (`implement`) | Read, edit, shell and web tools, `strictMcpConfig`, no settings files; every step asks DROIDEX | `workspace-write` where it works, no network, `on-request`; `outsideServersOff(config, true)` | By its autonomy, below, plus the browser and apps the user allows |
+
+**Home has its own folder**, `bot/home/<name>` under DROIDEX's data, named after Bot. It
+writes its own files there and in the temporary folders. A new name moves the folder
+between two of Home's turns (`BotHomeSwitch.placeHome`), and a new segment takes over,
+since a harness finds a conversation by the folder it started in. The folder stays where
+it is while a child works in it, or when the name is taken.
+
+**A child works in any folder.** `chat_start` takes a full path (`childFolder.ts`):
+
+- In a Git checkout the child gets a worktree of its own, on a branch of its own.
+- Anywhere else it works in the folder itself, with no branch, commit or pull request.
+  Two writers cannot hold overlapping folders outside Git at once.
+- Under the temporary folders and Bot's own, a missing folder is made.
+- A folder the user already works in here (`SessionManager.sidebarFolders`), a temporary one
+  and Bot's own need no answer. Any other puts one question to the user (`folder`, 4.4).
+  Each one allowed is added to `delegation.workspaces`. One the user takes out goes to
+  `removedWorkspaces`, so Bot has to ask before it comes back.
+- A folder that holds DROIDEX's own data is refused, and with it `/` and the home folder.
 
 **Every role gets the browser and computer use**, the servers `droidex-browser` and
 `droidex-computer` every other chat has (docs/architecture.md, "The agent's browser"
@@ -263,9 +281,11 @@ past what the user set on that child:
 | Level | Without asking |
 | --- | --- |
 | `off` | Nothing that writes or runs. Not on Devin, which edits without asking |
-| `low` | Edits in its worktree, the folder made for it and the temporary folders |
+| `low` | Edits in its worktree and the folder made for that, or in the plain folder it works in, and in the temporary folders |
 | `medium` | Also every command, Git and pull requests included, and what leaves Codex's sandbox. The default |
 | `high` | Also edits elsewhere |
+
+Home is always at `medium`.
 
 DROIDEX judges a child's steps by a new level at once, also while its harness has yet
 to take it, and a raised one lets through what already waits on the user. A Codex child
@@ -281,22 +301,24 @@ own worktree on its own branch, and its guide says which branch to push to. A fo
 branch, a closed pull request, the default branch and one GitHub protects are refused.
 `pr_reply` answers a review thread of its pull request and can resolve it.
 
-How a writer's steps are decided, in `SessionInteractions` for `isGatedAgent`
+How the steps of Home and a writer are decided, in `SessionInteractions` for `isGatedAgent`
 sessions (`childSteps.ts`):
 
 - **Gated** (classifier says merge, push to the default branch, a rewrite of a branch that
   is not its own, deploy, publish, spend, send outside, or a loss of files that are not its
   own or of branches, stashes and worktrees every checkout shares): a decision for the
   user at every level (4.4). Its own files are those in its worktree, in the folder made for
-  that worktree and in the temporary folders.
+  that worktree and in the temporary folders. In a folder of the user's outside Git nothing
+  brings a file back, so every delete there is one too (`inPlace`). Codex asks for no
+  command that stays in its sandbox, so there DROIDEX does not see such a delete.
 - **Refused, nobody asked:** a wait for CI, since DROIDEX watches the pull request and
   writes to the child.
 - **Within its autonomy:** allowed once, no wake.
 - **Using an app on the Mac** above what the user allows there: a decision for the user
   at every level, from Home and readers as well (`app-use`, 4.4).
 - **Anything else:** a decision for the user, without a `gate` because nothing sorted it,
-  and with the child's own reason. Home hears of every one, so it can explain it or send
-  the child another way.
+  and with its own reason. Home hears of every one of a child's, so it can explain it or
+  send the child another way.
 
 `isGatedAgent(summary)` (worker, Bot Home or Bot child) replaces the four
 `projectToolRole(...) === 'worker'` checks in `SessionInteractions`, so gate
@@ -327,8 +349,8 @@ Droid runs Home and children on Main and the Alt logins, contained by
   Transcripts stay in the login's home (`FACTORY_SESSIONS_HOME`), where history
   reads them.
 - **Tools.** `restrictToolIds` names Read, Grep, Glob, LS, FetchUrl, WebSearch,
-  `mcp:droidex-bot`, `mcp:droidex-browser` and `mcp:droidex-computer` on create and on
-  every load, and for a writer also Droid's edit, shell and question tools. Droid
+  `mcp:droidex-bot` and the role's other servers on create and on every load, for Home
+  and a writer also Droid's edit and shell tools, and for a writer its question tool. Droid
   still includes its built-in `ToolSearch` to discover deferred tools from that list.
   The daemon keeps the list with the
   session and reports it back after a load. The list is by name because Droid's
@@ -350,7 +372,7 @@ that cannot be read is skipped with the reason, and the others stay routable.
 
 **Acceptance, per enabled harness and role, before that role starts a real
 turn:** a review child's harmless write (`touch` in its worktree) is refused;
-a Home shell or write attempt is refused; a writer child's gated command
+a gated command of a writer child or of Home
 (`gh pr merge` against the scratch repo) becomes a decision and does not run
 until approved at any autonomy; a user-configured MCP server is absent from Home,
 readers and every writer whose harness can leave it out;
@@ -393,7 +415,8 @@ interface Decision {
   `choice: 'later'` moves an item to `deferred` and out of the bundle notice.
 - **Stale and grants.** A native request whose callback died turns `stale`.
   It still waits on the user, until its child reports its work done.
-  Approving it issues a one-shot grant for that exact command, worktree,
+  Home's own expires with its turn, and the user can approve it while Bot is paused, since
+  they still talk to Home then. Approving a child's issues a one-shot grant for that exact command, worktree,
   binding and epoch, with an expiry. A grant is eligible only while the
   binding epoch, the commitment state (not stopped, cancelled or paused by
   the user) and the policy revision still match; it is checked again when
@@ -493,10 +516,26 @@ unadmitted starts, waits and deliveries for their scope.
 | `pr_status`, `pr_merge`, `watch_set`, `watch_cancel` | |
 | `ask_user` (typed human choices), `close_question` | |
 | `react`, `memory_list`, `memory_save`, `memory_forget` (4.13) | |
-| Library `artifact_read`, scoped `artifact_save` | Bot copies; `source_list`, `source_read` (Home reads natively) |
+| Library `artifact_read`, and scoped `artifact_save` for children | Bot copies; `source_list`, `source_read` (Home reads natively) |
 | | `verify_run` dropped; see 4.8 |
 
-Twenty-two Bot verbs plus two Library verbs. Children get `report`, `ask` and
+Home also has servers the user's own chats have, for the user's side of DROIDEX
+(`botServers`, `SessionToolServers.homeAppServers`):
+
+- `droidex-sessions`: the sidebar and its chats, search and full history, Projects to read,
+  and Git worktrees to clean up (docs/session-tools.md). Bot reaches every sidebar chat,
+  whatever that chat's autonomy, and its guide has it message or stop one only when the
+  user asks. It has no `session_start`, since `chat_start` keeps to the accounts the user
+  gave Bot, and no secret tools, whose card has no place in Bot's conversation.
+- `droidex-library`: the whole Library, with the memories the user's chats share in every
+  folder and Project. Bot's own memory stays in 4.13.
+- `droidex-automations`: automations up to `medium` that open new chats. One that runs at
+  `high`, or writes into an existing chat, is the user's alone to set, change, resume or run;
+  Bot may only pause it. Deleting one waits for their answer. Each run is a chat of the
+  user's own, in their list and on their default account, so the accounts and folders of 4.3 do
+  not hold it.
+
+Twenty-two Bot verbs. Children get `report`, `ask` and
 `request_gate`, readers `changes_read`, writers `pr_reply`, plus the scoped
 Library server. Fast mode, context window and
 interaction mode are read-only in the beta. Source watches, quiet hours and
@@ -678,9 +717,9 @@ in one slice before any Bot session starts; later slices fill handlers, and
 a handler not built yet returns a typed refusal. `botTools` records the role
 and a hash of the declarations (`home-3f9a1c2e`), so any later change is
 detected automatically. The hash also covers the names of the servers beside them
-(`BOT_AGENT_SERVERS`), as a fixed list: a thread declared without the browser and
+(`botServers`), as a fixed list per role: a thread declared without the browser and
 computer use is replaced or refused, and a computer without agent-desktop changes
-nothing. A change inside those two servers does not count, as in any other Codex
+nothing. A change inside those servers does not count, as in any other Codex
 chat. Resuming a Codex thread whose hash differs is refused. Bot replaces Home through the steps above. It closes a child at the
 next start, keeps its worktree, and tells Home which branch holds the work, so
 Home can have another child continue it.
@@ -800,7 +839,7 @@ interface BotRecord {
                 unmetered: boolean; spend: boolean; quotaShare: number; revision: number };
   rules: StandingRule[];                // user-written only
   commitments: Commitment[];
-  children: ChildBinding[];             // appSessionId, commitmentId, role, epoch, provider, login, worktree, branch, autonomyCap, manifest, stoppedBy?
+  children: ChildBinding[];             // appSessionId, commitmentId, role, epoch, provider, login, workspace (a worktree and its branch, or a plain folder), autonomyCap, manifest, stoppedBy?
   intents: Intent[];                    // actionId, fingerprint, state (receipt vocabulary), destination, result
   inbox: InboxItem[];
   decisions: Decision[];
@@ -948,7 +987,6 @@ content hash differs from the one recorded.
 | --- | --- | --- |
 | `item_save` | `{ id?, title, goal, scope, criteria: [{ text, evidence: 'ci' or 'pr' or 'review' or 'artifact' or 'answer' }], expectedRevision? }` | `{ id, revision, status }`; removing a frozen criterion opens a decision |
 | `item_list` | `{ status?, since? }` | rows, each with its Library outputs, and `cursor` |
-| `artifact_read` | `{ artifactId, version }` of an output Bot's work saved | title, kind and content; children have it too |
 | `item_finish` | `{ id, revision, claims: [{ criterionId, evidenceId }], summary }` | `{ status: 'verified' }` or `{ status: 'unverified', missing, stale }` |
 | `item_cancel` | `{ id, revision }`, in a turn that answers the user | `{ status: 'cancelled' }`; its children stop and its questions close |
 | `chat_start` | `{ commitmentId, brief, doneWhen, workspace, from?, continue?, kind, depth, autonomy?, route: candidate or 'auto' }` | `{ chat, harness, login, model, effort, role, branch?, startsAt, delivery }` or a refusal with the fresh ranking |
@@ -980,7 +1018,7 @@ writer also has (4.3):
 | --- | --- | --- |
 | `pr_reply` | `{ threadId, body, resolve? }` | `{ pr }`; a review thread of its own pull request only |
 
-**What a child starts from.** Its worktree starts at the newest commit of the
+**What a child starts from.** Outside Git, the folder as it is. In a repository, its worktree starts at the newest commit of the
 branch the granted folder is on: origin's copy when that only adds to the local
 one, else the local one. `from` names another branch or a pull request instead, so
 a reviewer sees the work it reviews. DROIDEX fetches first, never moves the user's

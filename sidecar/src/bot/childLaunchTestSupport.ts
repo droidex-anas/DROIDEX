@@ -172,8 +172,8 @@ export async function fixture(t: TestContext) {
   };
   const reserved = () => {
     const child = service.readRecord().intents[0]?.child;
-    assert.ok(child);
-    return child;
+    assert.ok(child && 'branch' in child.workspace);
+    return { ...child, workspace: child.workspace };
   };
   return {
     host,

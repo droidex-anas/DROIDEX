@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { promisify } from 'node:util';
+import { configureAutomationManager } from '../automations/AutomationManager.js';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { droidexUserDataDir } from '../droidexPaths.js';
 import { PrWatchService } from '../pullRequests/PrWatchService.js';
 import { PrWatchStore } from '../pullRequests/prWatchStore.js';
 import { FIRST_MEETING } from './botGuidance.js';
@@ -86,6 +88,16 @@ export function withoutContext(prompt: string): string {
     .replaceAll(/<droidex>\n(?:It is|Your open work now:)[^<]+\n<\/droidex>\n\n/g, '');
 }
 
+/** The app's automations, which follow Bot's folder when it moves. */
+export function startAutomations(t: TestContext): void {
+  const automations = configureAutomationManager({
+    dataDir: droidexUserDataDir(),
+    emit: () => undefined,
+    launchSession: () => Promise.resolve(),
+  });
+  t.after(() => automations.shutdown());
+}
+
 export function fakeHost(
   progressed: () => void,
   options: {
@@ -119,6 +131,7 @@ export function fakeHost(
       ]),
     canRunHome: () => Promise.resolve(true),
     homeFolder: () => Promise.resolve(tmpdir()),
+    knownFolders: () => Promise.resolve([]),
     readAltLogin: () => Promise.resolve({ readiness: 'unauthenticated', models: [] }),
     reserve: () => () => undefined,
     exists: (id) => exists.has(id),
@@ -396,7 +409,7 @@ export async function setupWatchHarness(
         kind,
         title: chat,
         workspaceGrant: repo,
-        policyRevision: service.readRecord().delegation.revision,
+        policyRevision: service.readRecord().policyRevision,
         depth: 'standard',
         brief: 'Work',
         doneWhen: 'Done',

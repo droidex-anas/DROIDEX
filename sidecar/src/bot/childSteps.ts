@@ -11,46 +11,52 @@ import {
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { canonicalPath } from '../filesystemPaths.js';
 import { isPathInside } from '../usage/isPathInside.js';
-import type { BotChildLaunch } from './botStore.js';
+import { isScratchFolder } from './childFolder.js';
 
-/** What is a writer child's own: its worktree, its branch, and its pull request once DROIDEX watches it. */
-interface Own extends Pick<BotChildLaunch['workspace'], 'cwd' | 'branch'> {
+/**
+ * What is a Bot chat's own: the folder it works in and, for a writer in a
+ * worktree, its branch and the pull request DROIDEX watches.
+ */
+interface Own {
+  cwd: string;
+  branch?: string;
   pr?: string;
 }
 
-/** Its worktree is in a folder made for it alone, and its tools use the temporary ones. */
-const ownFolders = ({ cwd }: Own) => [dirname(cwd), tmpdir(), '/tmp'];
+/** A worktree is in a folder made for it alone, any other folder has neighbours, and the tools use the temporary ones. */
+const ownFolders = ({ cwd, branch }: Own) => [branch ? dirname(cwd) : cwd, tmpdir(), '/tmp'];
 
-/** The gate a writer child's step meets. What is its own, it may rewrite and answer on. */
-export function childGate(approval: ProviderApprovalRequest, own: Own): ApprovalGate {
+/** The gate a Bot chat's step meets. What is its own, it may rewrite and answer on. */
+export function botGate(approval: ProviderApprovalRequest, own: Own): ApprovalGate {
   return classifyApproval(approval, {
     ...worktreeGateContext(own.cwd),
     ownBranch: own.branch,
     ownPr: own.pr,
     ownFolders: ownFolders(own),
+    inPlace: !own.branch && !isScratchFolder(own.cwd),
   });
 }
 
 /**
- * Whether a writer child's native step runs without waiting, by the autonomy
- * Bot gave it (Section 4.3): edits in its worktree from `low`, any command at
+ * Whether a writer's or Home's native step runs without waiting, by its
+ * autonomy (Section 4.3): edits in its own folder from `low`, any command at
  * `medium`, Git and what leaves a sandbox included, and all of it at `high`. A
  * gated or unreadable step never does. A command is read, never confined, so
  * this keeps an honest agent on its task and is no boundary.
  */
-export function allowBotChildStep(
+export function allowBotStep(
   approval: ProviderApprovalRequest,
   own: Own,
   autonomy: Autonomy,
 ): boolean {
   if (autonomy === 'off' || watchesCi(approval)) return false;
-  if (childGate(approval, own) !== 'none') return false;
+  if (botGate(approval, own) !== 'none') return false;
   if (autonomy === 'high') return true;
   const folders = ownFolders(own).map(canonicalPath);
   return gatePrompts(approval).every(({ toolKind, filePaths = [], cwd }) => {
     if (toolKind !== 'edit' && toolKind !== 'delete') return autonomy === 'medium';
     const isOwn = (path: string) => {
-      // A link in the worktree can lead out of it.
+      // A link in its folder can lead out of it.
       const file = canonicalPath(resolve(cwd ?? own.cwd, path));
       return folders.some((folder) => isPathInside(folder, file));
     };

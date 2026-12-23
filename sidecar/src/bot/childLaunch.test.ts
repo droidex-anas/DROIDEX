@@ -522,14 +522,8 @@ test('owned child tools deduplicate progress and scope exact Library versions to
     expectedVersion: 1,
   });
   assert.deepEqual(f.service.readRecord().commitments[0]?.outputs, [ref, { ...ref, version: 2 }]);
-  const home = homeToolHandlers({
-    service: f.service,
-    library,
-    requireCurrent: () => undefined,
-    turn: () => undefined,
-  });
   const read = async (artifactId: string, version: number) =>
-    ((await home.artifact_read?.({ artifactId, version })) as { content: string }).content;
+    ((await handlers.artifact_read?.({ artifactId, version })) as { content: string }).content;
   assert.equal(await read(ref.artifactId, 1), 'Initial notes.');
   assert.equal(await read(ref.artifactId, 2), 'Revised notes.');
   await assert.rejects(read(foreign.id, 1), /saved no version 1/);

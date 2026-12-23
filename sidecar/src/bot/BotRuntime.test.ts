@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { BotSnapshot, ProviderKind, ProviderStatus } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
@@ -25,7 +25,7 @@ import { botToolSet, startBotSessionMcp } from './botMcpServer.js';
 import { BotRuntime, sessionManagerHomeHost, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
 import { heldUntil } from './homeHolds.js';
-import { fakeHost as quietHost, withoutContext } from './watchesTestSupport.js';
+import { fakeHost as quietHost, startAutomations, withoutContext } from './watchesTestSupport.js';
 
 const catalog: ProviderStatus[] = [
   {
@@ -131,6 +131,7 @@ function fakeHost(
       Promise.resolve(providers.find((status) => status.provider === provider)),
     catalog: () => Promise.resolve(providers),
     homeFolder: () => Promise.resolve('/bot-home'),
+    knownFolders: () => Promise.resolve([]),
     exists: (id) => sessions.has(id),
     isResumable: (id) => sessions.has(id),
     isLive: (id) => sessions.has(id),
@@ -207,14 +208,14 @@ test('bot.open gives Home a segment on the first signed-in harness without a mod
   assert.equal(reopened.home.activeAppSessionId, home.activeAppSessionId);
   assert.equal(created.length, 1);
 
-  // A rename reaches the live runtime once, ahead of the next message.
-  await service.updateProfile(0, { name: 'Scout' });
+  // A new personality reaches the live runtime once, ahead of the next message.
+  await service.updateProfile(0, { personality: 'Direct' });
   await runtime.send('Status?');
   await until(() => turns.length === 2);
   // The notice is DROIDEX's, in its own block; the user's words after it stay theirs.
   assert.match(
     turns[1]?.prompt ?? '',
-    /^<droidex>\nThe user changed your settings.*Your name is Scout\.\n<\/droidex>\n\nStatus\?$/s,
+    /^<droidex>\nThe user changed your settings.*Your personality.*\nDirect\n<\/droidex>\n\nStatus\?$/s,
   );
   turns[1]?.end();
   await until(() => !service.snapshot().home.busy);
@@ -312,16 +313,7 @@ test("the user's messages go before background updates, each in a turn of its ow
 test('a held Home turn is retried at its own deadline, even when a background deadline comes first', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const { service, wired } = await openService(t);
-  const segment = 'home-1';
-  await service.startHomeSegment(
-    {
-      appSessionId: segment,
-      login: { provider: 'claude' },
-      botTools: botToolSet('home'),
-      startedAt: 1,
-    },
-    { login: { provider: 'claude' }, modelId: 'opus' },
-  );
+  const segment = await withSegment(service);
   const { messageId } = await service.queueHomeMessage('Ship it');
   await service.claimHomeDelivery({
     deliveryId: 'held',
@@ -358,16 +350,7 @@ test('a delivery a crash left in flight is sent again only when its transcript p
     ['delivered', false],
   ] as const) {
     const { path, service } = await openService(t);
-    const segment = 'home-1';
-    await service.startHomeSegment(
-      {
-        appSessionId: segment,
-        login: { provider: 'claude' },
-        botTools: botToolSet('home'),
-        startedAt: 1,
-      },
-      { login: { provider: 'claude' }, modelId: 'opus' },
-    );
+    const segment = await withSegment(service);
     const { messageId } = await service.queueHomeMessage('Ship it');
     await service.claimHomeDelivery({
       deliveryId: 'lost',
@@ -401,6 +384,7 @@ test('a delivery a crash left in flight is sent again only when its transcript p
   }
 });
 
+/** Home as an earlier run opened it, in its folder. */
 async function withSegment(service: BotService, segment = 'home-1'): Promise<string> {
   await service.startHomeSegment(
     {
@@ -411,6 +395,7 @@ async function withSegment(service: BotService, segment = 'home-1'): Promise<str
     },
     { login: { provider: 'claude' }, modelId: 'opus' },
   );
+  await service.placeHome('/bot-home');
   return segment;
 }
 
@@ -486,9 +471,7 @@ test('a Home launch that fails before its first turn leaves Home free, and the n
   const { service } = await openService(t);
   const { host, turns, created } = fakeHost();
   const homeFolder = t.mock.method(host, 'homeFolder', () =>
-    homeFolder.mock.callCount() === 0
-      ? Promise.reject(new Error('disk full'))
-      : Promise.resolve('/bot-home'),
+    Promise.reject(new Error('disk full')),
   );
   t.mock.method(console, 'error', () => undefined);
   const runtime = botRuntime(t, service, host);
@@ -500,9 +483,39 @@ test('a Home launch that fails before its first turn leaves Home free, and the n
   assert.equal(held.home.busy, false);
   assert.equal(created.length, 0);
 
+  homeFolder.mock.restore();
   await runtime.send('And the lint error');
   await until(() => turns.length === 1);
   assert.equal(turns[0]?.prompt, 'Fix the auth test\n\nAnd the lint error');
+  await until(() => service.readRecord().home.queued.length === 0);
+});
+
+test("a new name moves Home's files to a folder of that name once its turn ends, and the next message opens a fresh Home there", async (t) => {
+  const { service } = await openService(t);
+  const { host, turns, created } = fakeHost();
+  const { homeFolder } = sessionManagerHomeHost({} as SessionManager);
+  startAutomations(t);
+  const runtime = botRuntime(t, service, { ...host, homeFolder });
+  await runtime.open();
+  await runtime.send('Draft the notes');
+  await until(() => turns.length === 1);
+  const old = created[0]?.command.cwd ?? '';
+  assert.equal(basename(old), 'bot');
+  writeFileSync(join(old, 'notes.md'), 'A draft');
+
+  await runtime.updateProfile(0, { name: 'My Scout' });
+  assert.equal(service.readRecord().homeFolder, old);
+  turns[0]?.end();
+  const folder = join(dirname(old), 'my-scout');
+  await until(() => service.readRecord().homeFolder === folder);
+  assert.equal(readFileSync(join(folder, 'notes.md'), 'utf8'), 'A draft');
+  assert.equal(existsSync(old), false);
+
+  await runtime.send('Go on');
+  await until(() => turns.length === 2);
+  assert.equal(created[1]?.command.cwd, folder);
+  assert.notEqual(created[1].id, created[0]?.id);
+  assert.match(turns[1]?.prompt ?? '', /Draft the notes[\s\S]*Go on$/);
   await until(() => service.readRecord().home.queued.length === 0);
 });
 
@@ -667,12 +680,14 @@ test('a Home moved to another harness opens idle and takes the next message as i
     setChatModel: () => Promise.resolve(true),
     registry: h.registry,
     lifecycle: h.lifecycle,
+    childSessions: { hasUnsettledChildren: () => false },
   } as unknown as SessionManager);
   const receipts: AutomationDeliveryReceipt[] = [];
   const runtime = new BotRuntime(service, {
     ...real,
     canRunHome: () => Promise.resolve(true),
     homeFolder: () => Promise.resolve('/tmp'),
+    knownFolders: () => Promise.resolve([]),
     deliver: async (...delivery) => {
       const receipt = await real.deliver(...delivery);
       receipts.push(receipt);

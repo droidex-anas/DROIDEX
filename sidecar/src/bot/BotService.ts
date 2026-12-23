@@ -14,10 +14,12 @@ import {
   type UsageLimit,
 } from '@droidex/protocol';
 import { botServerEventTable } from '@droidex/protocol/wire';
+import { movedPath, pathWithin } from '../filesystemPaths.js';
 import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import type { HarnessLimitRow, HarnessLimits } from '../providers/harnessLimits.js';
 import { objectValue } from '../values.js';
 import {
+  ALLOW_FOLDER,
   cancelCommitment,
   endCommitmentWatches,
   pauseCommitment,
@@ -527,12 +529,59 @@ function advancePolicyRevision(bot: BotRecord): void {
   stalePolicyDecisions(bot, Date.now());
 }
 
+/** Lets Bot work in a folder. That adds to the delegation, so nothing decided under it goes stale. */
+function allowFolder(draft: BotRecord, folder: string): void {
+  if (!draft.delegation.workspaces.includes(folder)) {
+    draft.delegation.workspaces.push(folder);
+    draft.delegation.revision += 1;
+  }
+  draft.removedWorkspaces = draft.removedWorkspaces.filter((path) => path !== folder);
+  closeFolderCards(draft);
+}
+
+/** Takes back the question about each folder Bot may work in by now. */
+function closeFolderCards(draft: BotRecord): void {
+  for (const decision of draft.decisions)
+    if (
+      decision.folder !== undefined &&
+      draft.delegation.workspaces.includes(decision.folder) &&
+      awaitsUser(decision, draft.policyRevision)
+    )
+      expireDecision(draft, decision);
+}
+
 function findIntent(bot: BotRecord, key: EffectKey): BotIntent | undefined {
   const intent = bot.intents.find((item) => item.actionId === key.actionId);
   if (intent && intent.fingerprint !== key.fingerprint) {
     throw new BotMutationError('refused', 'That Bot action already has a different input.');
   }
   return intent;
+}
+
+/** Refuses a writer whose files another one still changes: on its branch, or outside Git in its folder. */
+function requireOwnFiles(draft: BotRecord, child: BotChildLaunch): void {
+  const branch = pushBranch(child);
+  const { root } = child.workspace;
+  const writers = draft.intents.flatMap((intent) =>
+    intent.child?.kind === 'implement' && isActiveChildIntent(intent) ? [intent.child] : [],
+  );
+  const other = writers.find((writer) => {
+    const theirs = writer.workspace.root;
+    if (pushBranch(writer) !== branch) return false;
+    if (branch !== undefined) return theirs === root;
+    // A folder has no branch to leave behind, so it is free again once its writer's commitment ends.
+    return (
+      (pathWithin(root, theirs) || pathWithin(theirs, root)) &&
+      isOpenCommitment(findCommitment(draft, writer.commitmentId))
+    );
+  });
+  if (!other) return;
+  throw new BotMutationError(
+    'refused',
+    branch === undefined
+      ? `Writer child ${other.appSessionId} already works in ${other.workspace.root}, and two would overwrite each other's files. Wait until its commitment is finished, or stop it with chat_stop first.`
+      : `Writer child ${other.appSessionId} already owns branch ${branch}. Stop it with chat_stop before starting another writer on that branch.`,
+  );
 }
 
 function settlementState(
@@ -566,7 +615,10 @@ function settlementState(
   if (choice.kind === 'approve' || choice.kind === 'always') {
     if (decision.policyRevision !== draft.policyRevision)
       throw new BotMutationError('stale', 'Bot policy changed. Request the permission again.');
-    if (isPaused(draft, decision.commitmentId))
+    // The user still talks to Home while Bot is paused, and a step of Home's own belongs to that.
+    const isHomeStep =
+      decision.subject.kind === 'native-permission' && decision.commitmentId === undefined;
+    if (!isHomeStep && isPaused(draft, decision.commitmentId))
       throw new BotMutationError('refused', 'This work is paused. Resume it, then approve.');
   }
   return choice.kind === 'later' ? 'deferred' : 'settling';
@@ -605,6 +657,26 @@ function activateHomeSegment(draft: BotRecord, segment: BotHomeSegment): void {
   home.activeAppSessionId = segment.appSessionId;
   home.generation += 1;
   addDivider(draft, segment.appSessionId);
+}
+
+/** Follows the files that moved from `old` to `folder`: grants, the user's refusals, children and what they made. */
+function movePaths(draft: BotRecord, old: string, folder: string): void {
+  const moved = (path: string) => movedPath(path, old, folder);
+  const { delegation } = draft;
+  if (delegation.workspaces.some((path) => pathWithin(old, path))) delegation.revision += 1;
+  delegation.workspaces = delegation.workspaces.map(moved);
+  draft.removedWorkspaces = draft.removedWorkspaces.map(moved);
+  for (const { child } of draft.intents)
+    if (child) {
+      child.workspaceGrant = moved(child.workspaceGrant);
+      child.workspace.root = moved(child.workspace.root);
+      child.workspace.cwd = moved(child.workspace.cwd);
+    }
+  const refs = [
+    ...draft.outputs.map(({ ref }) => ref),
+    ...draft.commitments.flatMap(({ outputs }) => outputs),
+  ];
+  for (const ref of refs) if (ref.kind === 'workspace') ref.path = moved(ref.path);
 }
 
 /** Puts a fresh segment in place of one that can never take another turn. */
@@ -817,13 +889,25 @@ export class BotService {
     const { seq } = await this.mutate((draft) => {
       checkRevision(expectedRevision, { revision: draft.delegation.revision });
       requireHomeAccount(draft.home.settings, input);
+      draft.removedWorkspaces = [
+        ...new Set([...draft.removedWorkspaces, ...draft.delegation.workspaces]),
+      ].filter((folder) => !input.workspaces.includes(folder));
       draft.delegation = { ...input, revision: expectedRevision + 1 };
+      closeFolderCards(draft);
       // A quota hold was about the old line and grants.
       releaseHome(draft, 'updates');
       withdrawPendingModels(draft);
       advancePolicyRevision(draft);
     });
     return seq;
+  }
+
+  /** Adds a folder Bot may work in without asking, where the user sees it. */
+  async allowFolder(folder: string, requireCurrent: () => void): Promise<void> {
+    await this.mutate((draft) => {
+      requireCurrent();
+      allowFolder(draft, folder);
+    });
   }
 
   async updateRules(expectedRevision: number, rules: RulesUpdate): Promise<number> {
@@ -951,21 +1035,7 @@ export class BotService {
       }
       const byAction = findIntent(draft, key);
       if (byAction) return byAction;
-      if (child.kind === 'implement') {
-        const sameBranch = draft.intents.find(
-          (intent) =>
-            isActiveChildIntent(intent) &&
-            intent.child?.kind === 'implement' &&
-            intent.child.workspace.root === child.workspace.root &&
-            pushBranch(intent.child) === pushBranch(child),
-        );
-        if (sameBranch?.child) {
-          throw new BotMutationError(
-            'refused',
-            `Writer child ${sameBranch.child.appSessionId} already owns branch ${pushBranch(child)}. Stop it with chat_stop before starting another writer on that branch.`,
-          );
-        }
-      }
+      if (child.kind === 'implement') requireOwnFiles(draft, child);
       const userStopped = unreleasedUserStop(draft, child);
       if (userStopped) throw new UserStopError(userStopped);
       const commitment = draft.commitments.find((item) => item.commitmentId === child.commitmentId);
@@ -973,7 +1043,7 @@ export class BotService {
         !commitment ||
         draft.paused ||
         !['ready', 'running', 'needs-user'].includes(commitment.status) ||
-        child.policyRevision !== draft.delegation.revision
+        child.policyRevision !== draft.policyRevision
       ) {
         throw new BotMutationError(
           'stale',
@@ -1039,12 +1109,20 @@ export class BotService {
       const now = Date.now();
       for (const intent of draft.intents.filter(isOutdated)) {
         if (!intent.child) continue;
-        const { appSessionId: chat, commitmentId, kind, title, workspace } = intent.child;
+        const {
+          appSessionId: chat,
+          commitmentId,
+          continues,
+          kind,
+          title,
+          workspace,
+        } = intent.child;
         stopChild(draft, intent, now);
-        const left =
-          kind === 'implement'
-            ? ` What it pushed is on ${pushBranch(intent.child)}, which another child can continue. What it did not push is on ${workspace.branch} in ${workspace.cwd}.`
-            : '';
+        const changed =
+          'branch' in workspace
+            ? `What it pushed is on ${continues ?? workspace.branch}, which another child can continue. What it did not push is on ${workspace.branch} in ${workspace.cwd}.`
+            : `What it changed is in ${workspace.cwd}.`;
+        const left = kind === 'implement' ? ` ${changed}` : '';
         const text = `DROIDEX was updated, so child ${chat} (${title}) was closed before it finished.${left}`;
         tellHome(draft, chat, text, now, commitmentId);
       }
@@ -1323,6 +1401,7 @@ export class BotService {
       | 'command'
       | 'criteriaChange'
       | 'replaces'
+      | 'folder'
     > & { policyRevision?: number },
     requireCurrent?: () => void,
     /** What Home hears of it. It goes with the decision, should that end before Home has read this. */
@@ -1338,6 +1417,7 @@ export class BotService {
       policyRevision,
       criteriaChange,
       replaces,
+      folder,
     } = structuredClone(input);
     const { value } = await this.mutate((draft) => {
       requireCurrent?.();
@@ -1348,10 +1428,12 @@ export class BotService {
       const existing = draft.decisions.find(
         (item) =>
           item.id === id ||
-          // One unanswered question about a stopped child is enough, whichever message led to it.
-          (replaces !== undefined &&
-            item.replaces === replaces &&
-            awaitsUser(item, draft.policyRevision)),
+          // One unanswered question about a stopped child or a folder is enough, whichever message led to it.
+          (awaitsUser(item, draft.policyRevision) &&
+            ((replaces !== undefined && item.replaces === replaces) ||
+              (folder !== undefined &&
+                item.folder === folder &&
+                item.commitmentId === commitmentId))),
       );
       if (existing) {
         if (
@@ -1376,6 +1458,7 @@ export class BotService {
         ...(command !== undefined && { command }),
         ...(criteriaChange && { criteriaChange }),
         ...(replaces !== undefined && { replaces }),
+        ...(folder !== undefined && { folder }),
         revision: 0,
         state: 'open',
         createdAt: Date.now(),
@@ -1445,6 +1528,9 @@ export class BotService {
         }
       }
       decision.state = state;
+      const allows = { kind: 'option', option: ALLOW_FOLDER };
+      if (decision.folder && isDeepStrictEqual(selected, allows))
+        allowFolder(draft, decision.folder);
       answerReachesHome(draft, decision, decision.settlement.at);
       refreshBlockers(draft, decision.settlement.at);
       return { decision, started: true };
@@ -1635,6 +1721,21 @@ export class BotService {
     await this.mutate((draft) => {
       if (draft.home.activeAppSessionId !== replaces || draft.home.busy || draft.delivery) return;
       renewActiveSegment(draft, input);
+    });
+  }
+
+  /**
+   * Home works in `folder` from now on, where the files of its old one were
+   * moved, and every path Bot keeps inside that one follows. `replacement` takes
+   * the place of a segment opened in the old one.
+   */
+  async placeHome(folder: string, replacement?: BotHomeSegment): Promise<void> {
+    const input = structuredClone(replacement);
+    await this.mutate((draft) => {
+      const { homeFolder: old } = draft;
+      draft.homeFolder = folder;
+      if (old !== undefined) movePaths(draft, old, folder);
+      if (input) renewActiveSegment(draft, input);
     });
   }
 

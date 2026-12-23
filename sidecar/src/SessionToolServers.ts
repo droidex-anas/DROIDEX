@@ -24,6 +24,7 @@ import type { KitPreviews } from './canvas/kitPreviews.js';
 import type { ComputerUse } from './computerUse/ComputerUse.js';
 import type { LibraryService } from './library/LibraryService.js';
 import type { ProjectRole } from './projects/projectMcpPolicy.js';
+import type { ProjectService } from './projects/ProjectService.js';
 import type {
   ProjectMcpServerResource,
   ProjectSessionRef,
@@ -35,6 +36,7 @@ import type { SecretToolsHost } from './secrets/secretTools.js';
 import type { StartedLocalMcpResources } from './SessionLifecycle.js';
 import type { SidebarSessions } from './sidebar/SidebarSessions.js';
 import type { SpawnedChats } from './sidebar/spawnedChats.js';
+import type { WorktreeHost } from './sidebar/worktreeTools.js';
 
 export interface StartableLocalMcpResource {
   start(): Promise<McpServerConfig>;
@@ -68,6 +70,9 @@ export interface SessionToolServersDependencies {
   >;
   loadConfiguredMcpServers: (cwd: string | undefined) => McpServerConfig[];
   projectsKnown: () => Promise<boolean>;
+  /** Set once `projectsKnown` answered true. */
+  projects: () => ProjectService | undefined;
+  worktrees: WorktreeHost;
   isOwnedSession: (id: string) => boolean;
   isBotSession: (id: string) => boolean;
   serveBot: () => ServeBotSession | undefined;
@@ -112,31 +117,12 @@ export class SessionToolServers {
     }
     // In-app MCP server modules pull in the provider SDKs and the canvas kit
     // chain; they load with the first session that needs them, not at boot.
-    const [{ createAutomationMcpServer }, { createSessionsMcpServer }, { createLibraryMcpServer }] =
-      await Promise.all([
-        import('./automations/automationMcpServer.js'),
-        import('./sessionsMcpServer.js'),
-        import('./library/libraryMcpServer.js'),
-      ]);
+    const [{ createAutomationMcpServer }, { createSessionsMcpServer }] = await Promise.all([
+      import('./automations/automationMcpServer.js'),
+      import('./sessionsMcpServer.js'),
+    ]);
     const appSessionId = () => ref.id;
-    const libraryServer = this.d.library
-      ? createLibraryMcpServer(
-          this.d.library,
-          appSessionId,
-          (sessionId) => {
-            const summary = this.d.summary(sessionId);
-            return summary
-              ? {
-                  cwd: this.d.projectFolder(sessionId) ?? undefined,
-                  title: summary.title,
-                  provider: summary.provider,
-                  modelId: summary.modelId,
-                }
-              : undefined;
-          },
-          ref.clientRef,
-        )
-      : undefined;
+    const libraryServer = await this.libraryMcpServer(ref);
     const attended = shouldAttachAutomationMcp(
       ref.clientRef,
       await isUnattendedAutomationSession(ref.id),
@@ -217,7 +203,10 @@ export class SessionToolServers {
     };
   }
 
-  /** A Bot chat's own server first, then the browser and computer use, and none the user configured. */
+  /**
+   * A Bot chat's own server first, then for Bot itself the rest of DROIDEX,
+   * then the browser and computer use, and none the user configured.
+   */
   private async startBotMcpServers(
     botServer: SdkMcpServer,
     role: BotToolRole,
@@ -225,16 +214,66 @@ export class SessionToolServers {
     ref: { id: string },
   ): Promise<StartedLocalMcpResources> {
     const appSessionId = () => ref.id;
+    const servers = [botServer, ...(role === 'home' ? await this.homeAppServers(ref) : [])];
     if (kind === 'codex')
       return {
         servers: [],
         configs: [],
-        inAppServers: [botServer, ...(await this.agentToolServers(appSessionId))],
+        inAppServers: [...servers, ...(await this.agentToolServers(appSessionId))],
       };
     const agentTools = usesAgentTools(kind, role)
       ? await this.localAgentToolServers(kind, appSessionId)
       : [];
-    return this.startListeners([botServer, ...agentTools], []);
+    return this.startListeners([...servers, ...agentTools], []);
+  }
+
+  /** The user's chats, Projects, Library and automations, for Bot to see and manage. */
+  private async homeAppServers(ref: { id: string }) {
+    const [{ createAutomationMcpServer }, { createBotSessionsMcpServer }, library, projectsKnown] =
+      await Promise.all([
+        import('./automations/automationMcpServer.js'),
+        import('./sessionsMcpServer.js'),
+        this.libraryMcpServer(ref),
+        this.d.projectsKnown(),
+      ]);
+    const appSessionId = () => ref.id;
+    return [
+      ...(projectsKnown
+        ? [
+            createBotSessionsMcpServer(
+              appSessionId,
+              this.d.sidebarSessions,
+              this.d.harnessLimits,
+              this.d.projects,
+              this.d.worktrees,
+            ),
+          ]
+        : []),
+      ...(library ? [library] : []),
+      createAutomationMcpServer(appSessionId, { forBot: true }),
+    ];
+  }
+
+  private async libraryMcpServer(ref: Pick<ProjectSessionRef, 'id' | 'clientRef'>) {
+    if (!this.d.library) return undefined;
+    const { createLibraryMcpServer } = await import('./library/libraryMcpServer.js');
+    return createLibraryMcpServer(
+      this.d.library,
+      () => ref.id,
+      (sessionId) => {
+        const summary = this.d.summary(sessionId);
+        return summary
+          ? {
+              cwd: this.d.projectFolder(sessionId) ?? undefined,
+              title: summary.title,
+              provider: summary.provider,
+              modelId: summary.modelId,
+              everywhere: this.d.isBotSession(sessionId),
+            }
+          : undefined;
+      },
+      ref.clientRef,
+    );
   }
 
   /** The browser and computer use: the same tools, whatever harness the chat runs on. */

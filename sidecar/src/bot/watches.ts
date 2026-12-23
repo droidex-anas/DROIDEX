@@ -105,11 +105,13 @@ export class BotWatches {
   async findPr(child: BotChildLaunch): Promise<void> {
     if (!this.polls || child.kind !== 'implement' || this.watchedPr(child)) return;
     const { cwd, root } = child.workspace;
+    const branch = pushBranch(child);
+    if (branch === undefined) return;
     try {
       const repo = await this.readRepo(cwd, root);
       if (!repo) return;
       const listed = await this.run([
-        ...['pr', 'list', '-R', repo, `--head=${pushBranch(child)}`, '--state', 'open'],
+        ...['pr', 'list', '-R', repo, `--head=${branch}`, '--state', 'open'],
         ...['--json', 'url,isCrossRepository'],
       ]);
       const open = JSON.parse(listed) as { url: string; isCrossRepository: boolean }[];
@@ -344,7 +346,7 @@ export class BotWatches {
     const child = this.service.peek((bot) => requireWriter(bot, commitmentId, chat));
     const { cwd, root } = child.workspace;
     const branch = pushBranch(child);
-    if ((await this.readRepo(cwd, root)) !== repo)
+    if (branch === undefined || (await this.readRepo(cwd, root)) !== repo)
       throw new Error('That pull request is in another repository than the writer child.');
     const found = await readPrSnapshot(this.run, pr).catch((error: unknown) => {
       throw new Error(pollError(error));

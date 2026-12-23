@@ -18,7 +18,8 @@ export type ChildStatusHost = Pick<BotHomeHost, 'isWorking' | 'readLatest'>;
 const LISTED_FILES = 40;
 const LATEST_STEPS = 6;
 const STEP_CHARS = 300;
-const UNREADABLE = 'It could not be read. The worktree may be gone.';
+const UNREADABLE = 'It could not be read. Its folder may be gone.';
+const NOT_IN_GIT = 'The folder is not in Git, so only the child can say what it changed there.';
 
 export function listChildren(service: BotService, host: ChildStatusHost, commitmentId: unknown) {
   return service.peek((bot) =>
@@ -126,8 +127,10 @@ function pullRequest(bot: BotRecord, chat: string) {
 
 /** What Git says of the child's checkout now, whatever the child claims. */
 async function readCheckout(child: BotChildLaunch) {
-  const { cwd, baseCommit: base } = child.workspace;
+  const { workspace } = child;
   if (reservedWorktree(child) !== 'available') return UNREADABLE;
+  if (!('branch' in workspace)) return NOT_IN_GIT;
+  const { cwd, baseCommit: base } = workspace;
   const run = (args: string[]) => readCheckoutGit(cwd, args);
   const [head, commits, status] = await Promise.all([
     run(['rev-parse', 'HEAD']),

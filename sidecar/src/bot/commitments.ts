@@ -78,6 +78,9 @@ export function tellHome(
 /** The answer that lets another child take the place of one the user stopped. Nothing else does. */
 export const ALLOW_REPLACEMENT = 'Allow a replacement';
 
+/** The answer that lets Bot work in the `folder` a question is about. Nothing else does. */
+export const ALLOW_FOLDER = 'Let Bot work there';
+
 /** The child the user stopped in the role `next` would fill, until they allow a replacement for it. */
 export function unreleasedUserStop(
   bot: Readonly<BotRecord>,

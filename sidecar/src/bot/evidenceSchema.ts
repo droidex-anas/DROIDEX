@@ -14,8 +14,9 @@ export type EvidenceTarget = z.infer<typeof evidenceTargetSchema>;
 export const artifactOriginSchema = z
   .object({
     chat: z.string().uuid(),
-    worktree: z.string().min(1),
-    head: z.string().min(1),
+    /** What its worktree held then. Absent outside Git. */
+    worktree: z.string().min(1).optional(),
+    head: z.string().min(1).optional(),
     /** The pull request it reviews, whose head was `head` when it was saved. */
     reviewPr: z.string().min(1).optional(),
   })

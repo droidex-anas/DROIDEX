@@ -6,15 +6,15 @@ import type { BotToolHandler } from './botMcpServer.js';
 import type { BotRouteInput } from './botRouter.js';
 import { UserStopError, type BotService } from './BotService.js';
 import type { BotChildLaunch, BotCommitment } from './botStore.js';
+import { FolderGrantError } from './childFolder.js';
 import type { BotChildLauncher, ChildStartInput } from './childLaunch.js';
 import { messageChild, type ChildMessageContext, type ChildMessageInput } from './childMessages.js';
 import { updateChildSettings, type ChildSettingsInput } from './childSettings.js';
 import { listChildren, readChild, type ChildStatusHost } from './childStatus.js';
-import { ALLOW_REPLACEMENT } from './commitments.js';
+import { ALLOW_FOLDER, ALLOW_REPLACEMENT } from './commitments.js';
 import { decisionIdFor, type BotDecisions } from './decisions.js';
 import { finishItem, type EvidenceSources, type FinishInput } from './evidence.js';
 import type { EvidenceTarget } from './evidenceSchema.js';
-import { readOutput, type OutputInput } from './outputs.js';
 import { askToMerge, type MergeInput } from './prMerge.js';
 import type { BotWatches, WatchSetInput } from './watches.js';
 
@@ -97,12 +97,6 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
         input as unknown as { id: string; revision: number },
         itemTurn(context, requireRuntime),
       ),
-    artifact_read: (input) => {
-      context.requireCurrent();
-      return Promise.resolve(
-        readOutput(context.service, context.library, input as unknown as OutputInput),
-      );
-    },
     chat_start: (input, requireRuntime) =>
       startChild(context, input as unknown as ChildStartInput, requireRuntime),
     chat_list: (input) => {
@@ -334,8 +328,17 @@ async function startChild(
   try {
     return await children.start(input, requireTurn);
   } catch (error) {
-    if (!(error instanceof UserStopError)) throw error;
-    return askToReplace(context, error.stopped, turn.sourceMessageId, requireTurn);
+    if (error instanceof UserStopError)
+      return askToReplace(context, error.stopped, turn.sourceMessageId, requireTurn);
+    if (error instanceof FolderGrantError)
+      return askForFolder(
+        context,
+        input.commitmentId,
+        error.folder,
+        turn.sourceMessageId,
+        requireTurn,
+      );
+    throw error;
   }
 }
 
@@ -372,6 +375,36 @@ async function askToReplace(
       state === 'approved'
         ? 'The user stopped this child and did not allow a replacement. Start none.'
         : 'The user stopped this child, so no replacement started. Call chat_start again once they allow it.',
+  };
+}
+
+/** Asks the user whether Bot may work in a folder. One question stands for it as `askToReplace` says. */
+async function askForFolder(
+  { service }: HomeToolContext,
+  commitmentId: string,
+  folder: string,
+  sourceMessageId: string | undefined,
+  requireCurrent: () => void,
+) {
+  const { id, state } = await service.openDecision(
+    {
+      id: decisionIdFor('folder', folder, commitmentId, sourceMessageId ?? ''),
+      commitmentId,
+      folder,
+      subject: {
+        kind: 'user-choice',
+        question: `May Bot work in ${folder}?`,
+        options: ['Keep Bot out', ALLOW_FOLDER],
+      },
+    },
+    requireCurrent,
+  );
+  return {
+    decisionId: id,
+    next:
+      state === 'approved'
+        ? 'The user did not let you work in this folder. Start nothing there.'
+        : 'Nothing started yet. The user has a card that asks them whether you may work in this folder, so do not ask it yourself. Call chat_start again once they allow it.',
   };
 }
 

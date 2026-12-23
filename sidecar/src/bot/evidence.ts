@@ -19,7 +19,8 @@ type Criterion = BotCommitment['criteria'][number];
 type Fact = NonNullable<Criterion['fact']>;
 type LibraryRef = Extract<BotFileRef, { kind: 'library' }>;
 type PrRead = Awaited<ReturnType<BotWatches['readEvidencePr']>>;
-type Worktree = NonNullable<Awaited<ReturnType<typeof readWorktreeEvidence>>>;
+/** What a child's worktree holds. Outside Git nothing records that, so it is empty. */
+type Worktree = Partial<NonNullable<Awaited<ReturnType<typeof readWorktreeEvidence>>>>;
 
 export interface EvidenceSources {
   library?: Pick<LibraryService, 'readArtifact'>;
@@ -74,12 +75,13 @@ export async function captureArtifactOrigin(
     if (child.kind !== 'review') throw new Error('Only a review child can review a pull request.');
     const repo = await readControlledWorktreeRepo(child.workspace.cwd, child.workspace.root);
     requireCurrent();
-    if (!repo || repo !== canonicalPrRepo(reviewOf))
+    if (!repo || !('branch' in child.workspace) || repo !== canonicalPrRepo(reviewOf))
       throw new Error('Save a review only for a pull request in your assigned repository.');
   }
   const pr = reviewOf && (await sources.watches?.readEvidencePr(reviewOf, requireCurrent));
   requireCurrent();
   if (reviewOf && !pr) throw new Error(UNREAD_PR);
+  if (!('branch' in child.workspace)) return { chat: child.appSessionId };
   const worktree = await readWorktreeEvidence(child.workspace.cwd, child.workspace.branch);
   requireCurrent();
   if (!worktree) throw new Error('Could not bind the Library output to the child worktree.');
@@ -163,11 +165,13 @@ function collector(
   const tree = (child: BotChildLaunch) => {
     if (!bot.delegation.workspaces.includes(child.workspaceGrant))
       return Promise.resolve(undefined);
-    const cwd = child.workspace.cwd;
+    const { workspace } = child;
     let read = trees.get(child);
     if (!read) {
       read = checkChildWorkspace(child)
-        .then(() => readWorktreeEvidence(cwd, child.workspace.branch))
+        .then(() =>
+          'branch' in workspace ? readWorktreeEvidence(workspace.cwd, workspace.branch) : {},
+        )
         .catch(() => undefined);
       trees.set(child, read);
     }
@@ -343,7 +347,7 @@ function collector(
         writerTree = writer?.worktree;
       }
       const current = await tree(child);
-      if (current?.worktree !== origin.worktree || current.head !== origin.head) {
+      if (!current || current.worktree !== origin.worktree || current.head !== origin.head) {
         stale = true;
         continue;
       }
@@ -355,7 +359,7 @@ function collector(
       const boundTo = `${ref.artifactId}@${String(ref.version)}`;
       const candidate = fact(
         [item.commitmentId, criterion.id, ref, origin, writerTree, read.versionId, read.content],
-        isReview ? `${origin.head}:${boundTo}` : boundTo,
+        isReview && origin.head ? `${origin.head}:${boundTo}` : boundTo,
         `${read.title} (v${String(ref.version)})${read.content ? `: ${read.content.slice(0, 400)}` : ''}`,
       );
       if (!facts.some(({ evidenceId }) => evidenceId === candidate.evidenceId))
@@ -384,6 +388,7 @@ function collector(
             if (
               decision.commitmentId !== item.commitmentId ||
               decision.criteriaChange ||
+              decision.folder !== undefined ||
               decision.subject.kind !== 'user-choice' ||
               decision.state !== 'approved' ||
               settlement?.by !== 'user'

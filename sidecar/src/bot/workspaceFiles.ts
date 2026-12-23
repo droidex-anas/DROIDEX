@@ -7,7 +7,7 @@ import { resolveAndReadAllowedArtifactPath } from '../library/librarySourcePath.
 import type { BotChildLaunch } from './botStore.js';
 import { controlledGitEnv } from './checkoutGit.js';
 
-// The files a child leaves in its worktree. They are listed inside a store
+// The files a child leaves where it works. They are listed inside a store
 // commit, so everything here is synchronous, and only a reftable repository
 // needs a Git process.
 
@@ -18,17 +18,21 @@ const REFTABLE_HEAD = 'ref: refs/heads/.invalid';
  * Whether the child's worktree is still the one reserved for it: the granted
  * checkout has not moved, and the reserved path is the worktree Git registered
  * there on the reserved branch, which is how threadWorkspace.ts knows it too.
- * Whatever else now stands at that path was never granted.
+ * Whatever else now stands at that path was never granted. Outside Git the
+ * granted folder is all there is to find.
  */
 export function reservedWorktree({
   workspaceGrant,
-  workspace: { root, cwd, branch },
+  workspace,
 }: Pick<BotChildLaunch, 'workspaceGrant' | 'workspace'>): BotFileRow['availability'] {
+  const { root, cwd } = workspace;
   if (!existsSync(cwd)) return 'missing';
   try {
     const inPlace =
       realpathSync.native(workspaceGrant) === root && realpathSync.native(cwd) === cwd;
-    return inPlace && isRegisteredWorktree(root, cwd, branch) ? 'available' : 'revoked';
+    const isReserved =
+      !('branch' in workspace) || isRegisteredWorktree(root, cwd, workspace.branch);
+    return inPlace && isReserved ? 'available' : 'revoked';
   } catch {
     return 'revoked';
   }

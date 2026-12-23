@@ -102,7 +102,7 @@ function botSession(
 }
 
 function expectedOpen(role: BotToolRole, autonomy: Autonomy) {
-  if (role !== 'writer') return { sandbox: 'read-only', approvalPolicy: 'never' };
+  if (role === 'reader') return { sandbox: 'read-only', approvalPolicy: 'never' };
   if (autonomy === 'off') return { sandbox: 'read-only', approvalPolicy: 'untrusted' };
   if (autonomy === 'low') return { sandbox: 'workspace-write', approvalPolicy: 'untrusted' };
   return { sandbox: 'workspace-write', approvalPolicy: 'on-request' };

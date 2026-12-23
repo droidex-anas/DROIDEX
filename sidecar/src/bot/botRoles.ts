@@ -14,30 +14,35 @@ type ChildRole = Exclude<BotToolRole, 'home'>;
 // What each harness gives each role, and which accounts the user turned off in
 // Delegation.
 
-const GATED_WRITER = 'Its own worktree, every step decided by DROIDEX before it runs, no sandbox';
+const GATED_WRITER =
+  'Its own worktree, or the folder itself outside Git, every step decided by DROIDEX before it runs, no sandbox';
+const GATED_HOME = 'Its own folder, every step decided by DROIDEX before it runs, no sandbox';
+
+/** How far Bot itself goes without the user, as far as a writer does unless told otherwise. */
+export const HOME_AUTONOMY: Autonomy = 'medium';
 
 /**
  * What a role can do on each harness (docs/internal/bot-architecture.md 4.3).
- * Every harness runs every kind of child. Codex keeps a writer in a sandbox; the
- * others ask DROIDEX before each step (childSteps.ts). Bot itself runs only
- * where its scope is named.
+ * Every harness runs every kind of child. Codex keeps Bot itself and a writer in
+ * a sandbox; the others ask DROIDEX before each step (childSteps.ts). Bot itself
+ * runs only where its scope is named.
  */
 const SCOPES: Readonly<
   Record<ProviderKind, Readonly<Record<ChildRole, string> & { home?: string }>>
 > = {
   claude: {
-    home: 'Read/Glob/Grep and web, strict MCP (droidex-bot home)',
+    home: GATED_HOME,
     reader: 'Read/Glob/Grep and web, strict MCP (droidex-bot reader)',
     writer: GATED_WRITER,
   },
   codex: {
-    home: 'Read-only sandbox and web search, approvals never, outside MCP servers off (droidex-bot home)',
+    home: 'Workspace-write sandbox in its own folder, every step out of it decided by DROIDEX',
     reader:
       'Read-only sandbox and web search, approvals never, outside MCP servers off (droidex-bot reader)',
-    writer: 'Workspace-write sandbox in worktree, every step out of it decided by DROIDEX',
+    writer: 'Workspace-write sandbox in its own folder, every step out of it decided by DROIDEX',
   },
   droid: {
-    home: 'Read/Grep/Glob/LS and web, autonomy off, Bot-only Factory home (droidex-bot home)',
+    home: GATED_HOME,
     reader: 'Read/Grep/Glob/LS and web, autonomy off, Bot-only Factory home (droidex-bot reader)',
     writer: GATED_WRITER,
   },

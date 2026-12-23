@@ -72,11 +72,12 @@ test('a Bot chat on Droid opens with the live Bot serving its role, never on a h
   );
 });
 
-test('a Bot chat is served its own tools, then the browser and computer use wherever its harness can call them', async () => {
+test('a Bot chat is served its own tools, then the browser and computer use, and Bot itself the user’s chats and automations', async () => {
   const servers = new SessionToolServers({
     browsers: {},
     computerUse: {},
     create: {},
+    projectsKnown: () => Promise.resolve(true),
     serveBot: () => () => ({ guidance: '', handlers: {} }),
   } as unknown as SessionToolServersDependencies);
   const served = async (kind: ProviderKind, role: BotToolRole) => {
@@ -86,8 +87,16 @@ test('a Bot chat is served its own tools, then the browser and computer use wher
     return started.ownedMcpServerNames ?? started.inAppServers?.map(({ name }) => name);
   };
   const all = ['droidex-bot', 'droidex-browser', 'droidex-computer'];
+  const home = [
+    'droidex-bot',
+    'droidex-sessions',
+    'droidex-automations',
+    'droidex-browser',
+    'droidex-computer',
+  ];
   for (const kind of ['claude', 'codex', 'droid'] as const)
-    for (const role of BOT_TOOL_ROLES) assert.deepEqual(await served(kind, role), all);
+    for (const role of BOT_TOOL_ROLES)
+      assert.deepEqual(await served(kind, role), role === 'home' ? home : all);
   assert.deepEqual(await served('opencode', 'reader'), all);
   assert.deepEqual(await served('devin', 'writer'), all);
   // Devin's read-only mode refuses a tool that acts.

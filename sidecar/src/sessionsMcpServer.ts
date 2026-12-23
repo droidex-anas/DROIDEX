@@ -4,12 +4,14 @@ import type { DroidTool } from '@factory/droid-sdk/node';
 import { PROVIDER_KINDS } from '@droidex/protocol';
 import { z } from 'zod';
 import { RawArgsMcpServer, sessionTool } from './mcpToolUtils.js';
+import { projectReadTool } from './projects/projectReadTool.js';
 import type { HarnessLimits } from './providers/harnessLimits.js';
 import { secretTools, type SecretToolsHost } from './secrets/secretTools.js';
 import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
 import type { OutsideCaller } from './sidebar/sessionCaller.js';
 import { outsideSessionStartTool, sessionStartTool } from './sidebar/sessionStartTool.js';
-import { sidebarTools } from './sidebar/sidebarMcpTools.js';
+import { sidebarHistoryTools, sidebarTools } from './sidebar/sidebarMcpTools.js';
+import { worktreeTools, type WorktreeHost } from './sidebar/worktreeTools.js';
 import type { SidebarSessions } from './sidebar/SidebarSessions.js';
 import type { SpawnedChats } from './sidebar/spawnedChats.js';
 
@@ -55,18 +57,39 @@ export function createSessionsMcpServer(
     return id;
   };
 
+  return sessionsServer([
+    sessionStartTool(appSessionId, chats),
+    checkLimitsTool(limits),
+    ...sidebarTools(appSessionId, sidebar),
+    ...(watches ? prWatchTools(appSessionId, sidebar, watches) : []),
+    ...secretTools(appSessionId, secrets),
+  ]);
+}
+
+/**
+ * What Bot itself gets of the user's chats and Projects: all of what they say,
+ * with the sidebar and the Git worktrees to manage. It starts agents with its own chat_start, which
+ * keeps to the accounts the user gave it, and no card of a secret would show.
+ */
+export function createBotSessionsMcpServer(
+  appSessionId: () => string,
+  sidebar: SidebarSessions,
+  limits: HarnessLimits,
+  projects: Parameters<typeof projectReadTool>[0],
+  worktrees: WorktreeHost,
+) {
+  return sessionsServer([
+    checkLimitsTool(limits),
+    ...sidebarTools(appSessionId, sidebar),
+    ...sidebarHistoryTools(appSessionId, sidebar),
+    projectReadTool(projects),
+    ...worktreeTools(worktrees),
+  ]);
+}
+
+function sessionsServer(tools: DroidTool[]) {
   return new RawArgsMcpServer(
-    {
-      name: SESSIONS_MCP_SERVER_NAME,
-      version: '1.0.0',
-      tools: [
-        sessionStartTool(appSessionId, chats),
-        checkLimitsTool(limits),
-        ...sidebarTools(appSessionId, sidebar),
-        ...(watches ? prWatchTools(appSessionId, sidebar, watches) : []),
-        ...secretTools(appSessionId, secrets),
-      ],
-    },
+    { name: SESSIONS_MCP_SERVER_NAME, version: '1.0.0', tools },
     (toolName) => `No DROIDEX session tool is named ${toolName}.`,
   );
 }

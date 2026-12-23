@@ -46,7 +46,7 @@ import {
   type SandboxPolicy,
 } from './codexApprovals.js';
 import { normalizeMcpServerName } from '../../automations/permissionPolicy.js';
-import { BOT_AGENT_SERVERS, botToolRole, botToolSetOf } from '../../bot/botMcpServer.js';
+import { botServers, botToolRole, botToolSetOf } from '../../bot/botMcpServer.js';
 import { CodexCatalog } from './codexCatalog.js';
 import { isCodexHarnessProcess } from './codexHarnessProcesses.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
@@ -330,14 +330,14 @@ export class CodexSession implements ProviderSession {
   }
 
   // Codex keeps the tools a thread declared at start. A Bot thread declares its
-  // role's tools, then at most the browser and computer use, and is opened only
+  // role's tools, then at most the servers beside them, and is opened only
   // while its role's are exactly the set it launched with: a thread that froze
   // other tools would call ones DROIDEX no longer serves.
   private requireBotTools(role: BotToolRole): void {
     const [own, ...others] = this.tools.declarations;
     if (
       botToolSetOf(role, own) !== this.botTools ||
-      others.some(({ name }) => !BOT_AGENT_SERVERS.includes(normalizeMcpServerName(name)))
+      others.some(({ name }) => !botServers(role).includes(normalizeMcpServerName(name)))
     )
       throw new Error(
         `This Bot ${role} chat would declare tools other than the ones it launched with, so it was not opened.`,

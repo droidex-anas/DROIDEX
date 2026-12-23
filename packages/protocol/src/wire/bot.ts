@@ -308,7 +308,7 @@ export const botDecisionViewSchema = z
   .object({
     id: decisionIdSchema,
     revision,
-    /** What it is for. None on Home's own `app-use`. */
+    /** What it is for. None on Home's own `app-use` and `native-permission`. */
     commitmentId: commitmentIdSchema.optional(),
     subject: decisionSubjectSchema,
     gate: gateKindSchema.optional(),

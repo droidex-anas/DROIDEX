@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {
   createWorktree,
+  removeFinishedWorktree,
   removeTemporaryWorktree,
   temporaryWorktreeAdmissionBlocked,
 } = require('./gitWorktrees.cjs');
@@ -197,4 +198,59 @@ test('a temporary worktree never nests inside a persistent worktree of the same 
   });
   assert.equal(refused.reason, 'unsafe');
   assert.equal(fs.statSync(nested.path).isDirectory(), true);
+});
+
+test('a finished worktree goes and its branch stays, while one with work Git does not keep is left alone', async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'git-worktrees-finished-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { stdio: 'pipe' });
+  git(root, 'init', '-b', 'main');
+  git(root, 'config', 'user.name', 'DROIDEX Test');
+  git(root, 'config', 'user.email', 'test@droidex.local');
+  fs.writeFileSync(path.join(root, '.gitignore'), '.env\nnode_modules/\n');
+  git(root, 'add', '.');
+  git(root, 'commit', '-m', 'init');
+  const worktree = (name, ...branch) => {
+    const target = path.join(root, '.worktrees', name);
+    git(root, 'worktree', 'add', ...branch, target);
+    return target;
+  };
+  const commit = (target) => {
+    fs.writeFileSync(path.join(target, 'work.txt'), 'work');
+    git(target, 'add', '.');
+    git(target, 'commit', '-m', 'work');
+  };
+  const done = worktree('done', '-b', 'done');
+  commit(done);
+  fs.mkdirSync(path.join(done, 'node_modules'));
+  fs.writeFileSync(path.join(done, 'node_modules', 'package.js'), '');
+  const dirty = worktree('dirty', '-b', 'dirty');
+  fs.writeFileSync(path.join(dirty, 'draft.txt'), 'draft');
+  const secret = worktree('secret', '-b', 'secret');
+  fs.writeFileSync(path.join(secret, '.env'), 'KEY=1');
+  const loose = worktree('loose', '--detach');
+  commit(loose);
+
+  const noProcesses = () => Promise.resolve(true);
+  for (const kept of [root, dirty, secret, loose]) {
+    const refused = await removeFinishedWorktree(
+      root,
+      kept,
+      () => {
+        assert.fail('nothing may commit to a removal that would lose work');
+      },
+      noProcesses,
+    );
+    assert.equal(refused.ok, false);
+    assert.equal(fs.existsSync(kept), true);
+  }
+  const locksIt = () => {
+    git(root, 'worktree', 'lock', done);
+    return Promise.resolve(true);
+  };
+  assert.equal((await removeFinishedWorktree(root, done, undefined, locksIt)).ok, false);
+  git(root, 'worktree', 'unlock', done);
+  assert.equal((await removeFinishedWorktree(root, done, undefined, noProcesses)).ok, true);
+  assert.equal(fs.existsSync(done), false);
+  git(root, 'rev-parse', '--verify', 'done');
 });

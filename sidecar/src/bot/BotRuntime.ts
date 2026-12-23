@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  BOT_DEFAULT_NAME,
   PROVIDER_KINDS,
   type Autonomy,
   type BotCommand,
@@ -22,10 +22,11 @@ import {
   type SessionSummary,
   type TranscriptEvent,
 } from '@droidex/protocol';
+import { getAutomationManager } from '../automations/AutomationManager.js';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { enabledDroidProfiles } from '../droidProfiles.js';
-import { droidexUserDataDir } from '../droidexPaths.js';
 import { errMsg } from '../errors.js';
+import { sanitizeSegment } from '../gitWorktrees.js';
 import type { LibraryService } from '../library/LibraryService.js';
 import { storedProviderSessionIds, sessionFilePath } from '../history.js';
 import { codexBotSignedIn } from '../providers/codex/CodexProvider.js';
@@ -70,6 +71,7 @@ import {
 import { explainAdmissionRefusal, refusalText, type BotLoginAvailability } from './botRouter.js';
 import { BotTimer, nextBotDeadline } from './botTimers.js';
 import { homeToolHandlers } from './botTools.js';
+import { botFolder } from './childFolder.js';
 import { BotChildLauncher, checkChildWorkspace } from './childLaunch.js';
 import { childInScope, mayWork, requireChildDispatch, requireChildScope } from './childScope.js';
 import { awaitedDelivery, lastDelivery } from './childDeliveries.js';
@@ -131,7 +133,10 @@ export interface BotHomeHost {
   catalog: () => Promise<readonly ProviderStatus[]>;
   /** Whether Bot chats can sign in to this ready harness, which may differ from the user's own chats. */
   canRunHome: (provider: BotHomeSettings['login']['provider']) => Promise<boolean>;
-  homeFolder: () => Promise<string>;
+  /** Home's folder under Bot's name, made if missing, with what `current` holds moved into it. */
+  homeFolder: (name: string, current: string | undefined) => Promise<string>;
+  /** The folders the user works in here already, which Bot may work in without asking. */
+  knownFolders: () => Promise<string[]>;
   reserve: (appSessionId: string) => () => void;
   exists: (appSessionId: string) => boolean;
   /** Whether it has a conversation to go on with. One cut short while it opened exists without one. */
@@ -205,11 +210,23 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
       if (provider === 'droid') return droidRunsBot();
       return Promise.resolve(true);
     },
-    homeFolder: async () => {
-      const folder = join(droidexUserDataDir(), 'bot', 'home');
+    homeFolder: async (name, current) => {
+      const folder = join(botFolder(), sanitizeSegment(name) || 'bot');
+      // Fails on a folder that already holds files, so none are ever replaced.
+      if (current !== undefined && current !== folder && existsSync(current)) {
+        const automations = getAutomationManager();
+        await rename(current, folder);
+        try {
+          await automations.moveFolder(current, folder);
+        } catch (error) {
+          await rename(folder, current);
+          throw error;
+        }
+      }
       await mkdir(folder, { recursive: true });
       return folder;
     },
+    knownFolders: () => manager.sidebarFolders(),
     reserve: (id) => manager.botChats.reserve(id),
     // Its persisted row counts too, but not a launch's reservation, which is still creating it.
     exists: (id) =>
@@ -634,6 +651,13 @@ export class BotRuntime {
     return opened;
   }
 
+  /** `bot.profile.update`: a new name also moves Home's folder, once Home is between turns. */
+  async updateProfile(...update: Parameters<BotService['updateProfile']>): Promise<number> {
+    const seq = await this.service.updateProfile(...update);
+    this.wake();
+    return seq;
+  }
+
   /** `bot.delegation.update`: the next launch, route and admission read it, and children it no longer covers stop working. */
   async updateDelegation(expectedRevision: number, input: BotDelegationUpdate): Promise<number> {
     const current = this.service.peek((bot) => bot.delegation);
@@ -743,7 +767,7 @@ export class BotRuntime {
     return seq;
   }
 
-  /** Whether a writer child's step runs without the user, by its autonomy (Section 4.3). */
+  /** Whether a step of Home or a writer child runs without the user, by its autonomy (Section 4.3). */
   allowStep(chat: string, approval: ProviderApprovalRequest): boolean {
     return this.decisions?.allowStep(chat, approval) ?? false;
   }
@@ -753,7 +777,7 @@ export class BotRuntime {
     return this.decisions?.consumeGrant(chat, approval);
   }
 
-  /** Session events: Home's words join the conversation, a child's native request becomes a decision and its question reaches Home. */
+  /** Session events: Home's words join the conversation, a native request of Home or a child becomes a decision and a child's question reaches Home. */
   observe(event: ServerEvent): void {
     this.observeHome(event);
     const decisions = this.decisions;
@@ -941,10 +965,10 @@ export class BotRuntime {
       });
     };
     return {
-      guidance: childGuidance(role, child.settings.login.provider),
+      guidance: childGuidance(role, child),
       validateWorkspace: async (cwd) => {
         if (cwd !== child.workspace.cwd)
-          throw new Error('This Bot child can open only in its reserved worktree.');
+          throw new Error('This Bot child can open only in the folder reserved for it.');
         await checkWorkspace();
         requireDispatch();
       },
@@ -1137,6 +1161,7 @@ export class BotRuntime {
     await this.service.fireDue(Date.now());
     if (this.turn) return;
     if (!(await this.homeSwitch.prepareSegment())) return;
+    await this.homeSwitch.placeHome();
     const bot = this.service.readRecord();
     const { activeAppSessionId: segment, settings } = bot.home;
     if (!segment || !settings || bot.delivery) return;
@@ -1281,12 +1306,7 @@ export class BotRuntime {
     const first: { receipt?: Promise<AutomationDeliveryReceipt> } = {};
     const release = this.host.reserve(segment);
     try {
-      const command = homeCommand(
-        settings,
-        await this.host.homeFolder(),
-        bot.profile.name ?? BOT_DEFAULT_NAME,
-      );
-      const started = await this.host.create(command, segment, {
+      const started = await this.host.create(homeCommand(settings, bot), segment, {
         botTools: botToolSet('home'),
         firstTurn: {
           prompt: () => prompt,

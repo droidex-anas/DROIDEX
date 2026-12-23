@@ -103,35 +103,37 @@ type ConversationalAutomationInput = Omit<AutomationInput, 'title'> & {
   title?: string | undefined;
 };
 
-export function createAutomationMcpTools(options: { appSessionId: () => string }) {
+export function createAutomationMcpTools(options: { appSessionId: () => string; forBot: boolean }) {
+  const propose = tool(
+    'automation_propose',
+    [
+      'Prepare one DROIDEX automation proposal and show its native review card inside this chat.',
+      'Tool path: user request → automation_propose → DROIDEX review card → user edits or confirms.',
+      'Use this once for normal conversational scheduling requests. Do not retry after an ok result.',
+      'Only prompt and schedule are essential. Omit title to let DROIDEX derive it, and omit workspace, model, reasoning, autonomy, or timezone to inherit the current chat and device settings.',
+      'The proposal is not active until the user presses Confirm automation.',
+      'Never use browser control, app control, shell cron, or launchd as a substitute.',
+      'After an ok result, briefly tell the user the card is ready and wait for their confirmation.',
+    ].join(' '),
+    sharedInput,
+    safeTool(async (input: ConversationalAutomationInput) => {
+      const proposal = await getAutomationManager().propose(
+        completeToolInput(input),
+        options.appSessionId(),
+      );
+      return jsonResult({
+        ok: true,
+        proposalId: proposal.id,
+        state: proposal.missingFields.length > 0 ? 'needs_review' : 'ready',
+        missing: proposal.missingFields,
+        nextAction: 'wait_for_user_confirmation',
+        message: 'DROIDEX displayed the automation review card. Nothing is scheduled yet.',
+      });
+    }),
+  );
   return [
-    tool(
-      'automation_propose',
-      [
-        'Prepare one DROIDEX automation proposal and show its native review card inside this chat.',
-        'Tool path: user request → automation_propose → DROIDEX review card → user edits or confirms.',
-        'Use this once for normal conversational scheduling requests. Do not retry after an ok result.',
-        'Only prompt and schedule are essential. Omit title to let DROIDEX derive it, and omit workspace, model, reasoning, autonomy, or timezone to inherit the current chat and device settings.',
-        'The proposal is not active until the user presses Confirm automation.',
-        'Never use browser control, app control, shell cron, or launchd as a substitute.',
-        'After an ok result, briefly tell the user the card is ready and wait for their confirmation.',
-      ].join(' '),
-      sharedInput,
-      safeTool(async (input: ConversationalAutomationInput) => {
-        const proposal = await getAutomationManager().propose(
-          completeToolInput(input),
-          options.appSessionId(),
-        );
-        return jsonResult({
-          ok: true,
-          proposalId: proposal.id,
-          state: proposal.missingFields.length > 0 ? 'needs_review' : 'ready',
-          missing: proposal.missingFields,
-          nextAction: 'wait_for_user_confirmation',
-          message: 'DROIDEX displayed the automation review card. Nothing is scheduled yet.',
-        });
-      }),
-    ),
+    // Bot's conversation has no place for a proposal's review card.
+    ...(options.forBot ? [] : [propose]),
     tool(
       'automation_list',
       'Read compact summaries of saved DROIDEX automations and recent run states.',
@@ -172,8 +174,14 @@ export function createAutomationMcpTools(options: { appSessionId: () => string }
       'automation_create',
       [
         'Create a DROIDEX automation immediately without a review card.',
-        'Use only when this chat is in High autonomy and the user clearly requested direct creation or already confirmed every detail.',
-        'Otherwise use automation_propose. Do not call both tools for the same request.',
+        ...(options.forBot
+          ? [
+              'Use only for what the user asked to have run on a schedule, in new chats and below High.',
+            ]
+          : [
+              'Use only when this chat is in High autonomy and the user clearly requested direct creation or already confirmed every detail.',
+              'Otherwise use automation_propose. Do not call both tools for the same request.',
+            ]),
         'Omitted title, workspace, model, reasoning, autonomy, and timezone inherit or derive from this chat.',
       ].join(' '),
       sharedInput,
@@ -181,6 +189,7 @@ export function createAutomationMcpTools(options: { appSessionId: () => string }
         const automation = await getAutomationManager().createFromSession(
           completeToolInput(input),
           options.appSessionId(),
+          options.forBot,
         );
         // A `once` time that already passed leaves no upcoming run, so the
         // result must not claim the automation is scheduled.
@@ -219,7 +228,7 @@ export function createAutomationMcpTools(options: { appSessionId: () => string }
         autonomy: z.enum(['off', 'low', 'medium', 'high']).optional(),
       },
       safeTool(async ({ id, ...patch }: { id: string } & AutomationPatch) => {
-        const automation = await getAutomationManager().update(id, patch);
+        const automation = await getAutomationManager().update(id, patch, options.forBot);
         return jsonResult({ ok: true, automationId: automation.id, title: automation.title });
       }),
     ),
@@ -228,7 +237,11 @@ export function createAutomationMcpTools(options: { appSessionId: () => string }
       'Pause or resume a DROIDEX automation.',
       { id: z.string().uuid(), enabled: z.boolean() },
       safeTool(async (input: { id: string; enabled: boolean }) => {
-        const automation = await getAutomationManager().setEnabled(input.id, input.enabled);
+        const automation = await getAutomationManager().setEnabled(
+          input.id,
+          input.enabled,
+          options.forBot,
+        );
         return jsonResult({ ok: true, automationId: automation.id, enabled: automation.enabled });
       }),
     ),
@@ -237,7 +250,7 @@ export function createAutomationMcpTools(options: { appSessionId: () => string }
       'Run an existing DROIDEX automation now. New chats wait for the automation slot; existing-session messages wait until their target is ready.',
       { id: z.string().uuid() },
       safeTool(async (input: { id: string }) => {
-        const run = await getAutomationManager().runNow(input.id);
+        const run = await getAutomationManager().runNow(input.id, options.forBot);
         return jsonResult({ ok: true, runId: run.id, status: run.status });
       }),
     ),

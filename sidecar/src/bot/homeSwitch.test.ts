@@ -119,14 +119,10 @@ async function home(
   );
   if (!options.directory && !options.unopened) {
     await service.startHomeSegment(
-      {
-        appSessionId: OLD_HOME,
-        login: initial.login,
-        botTools: botToolSet('home'),
-        startedAt: 1,
-      },
+      { appSessionId: OLD_HOME, login: initial.login, botTools: botToolSet('home'), startedAt: 1 },
       initial,
     );
+    await service.placeHome('/bot-home');
   }
   const sessions = new Set([OLD_HOME]);
   const live = new Set([OLD_HOME]);
@@ -152,6 +148,7 @@ async function home(
           : undefined,
       ),
     homeFolder: () => Promise.resolve('/bot-home'),
+    knownFolders: () => Promise.resolve([]),
     readAltLogin: () => Promise.resolve({ readiness: 'unauthenticated', models: [] }),
     reserve: () => () => undefined,
     exists: (id) => sessions.has(id),

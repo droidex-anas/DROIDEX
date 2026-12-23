@@ -5,10 +5,36 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { git } from '../gitWorktrees.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
-import { allowBotChildStep } from './childSteps.js';
+import { allowBotStep } from './childSteps.js';
 
 const levels = ['off', 'low', 'medium', 'high'] as const;
 const branch = 'thread/bot-1';
+
+/** The levels at which the step of the chat whose files are `own` runs without waiting. */
+function allowedAt(own: Parameters<typeof allowBotStep>[1], kind: 'exec' | 'edit', raw: object) {
+  const request = { appSessionId: 'chat', requestId: 'r1', title: '', detail: '' };
+  const approval: ProviderApprovalRequest = {
+    request: { ...request, kind, canAlwaysAllow: false, raw: { cwd: own.cwd, ...raw } },
+    confirmationType: kind,
+  };
+  return levels.filter((autonomy) => allowBotStep(approval, own, autonomy));
+}
+
+test("Home's folder is its own, and what lies beside it is not", (t) => {
+  // Outside the temporary folders, which are Home's to write in too.
+  process.env.DROIDEX_USER_DATA_DIR = '/Users/someone/droidex';
+  t.after(() => delete process.env.DROIDEX_USER_DATA_DIR);
+  const cwd = '/Users/someone/droidex/bot/home/scout';
+  const runs = (kind: 'exec' | 'edit', raw: object) =>
+    allowedAt({ cwd }, kind, raw).includes('medium');
+  const edits = (path: string) => runs('edit', { toolName: 'Edit', input: { file_path: path } });
+  assert.equal(edits(`${cwd}/notes.md`), true);
+  assert.equal(runs('exec', { command: 'rm -rf drafts' }), true);
+  for (const beside of ['../other', '../../codex-home']) {
+    assert.equal(edits(`${beside}/auth.json`), false, beside);
+    assert.equal(runs('exec', { command: `rm -rf ${beside}` }), false, beside);
+  }
+});
 
 test('a writer goes as far by itself as its autonomy, Git included, and never past a gate', async (t) => {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'droidex-bot-steps-')));
@@ -18,16 +44,8 @@ test('a writer goes as far by itself as its autonomy, Git included, and never pa
   await symlink('/usr/local', join(cwd, 'out'));
 
   const own = { cwd, branch, pr: 'https://github.com/o/r/pull/42' };
-  const allowedAt = (kind: 'exec' | 'edit', raw: object) => {
-    const request = { appSessionId: 'child', requestId: 'r1', title: '', detail: '' };
-    const approval: ProviderApprovalRequest = {
-      request: { ...request, kind, canAlwaysAllow: false, raw: { cwd, ...raw } },
-      confirmationType: kind,
-    };
-    return levels.filter((autonomy) => allowBotChildStep(approval, own, autonomy));
-  };
   const edit = (path: string) =>
-    allowedAt('edit', { toolName: 'Edit', input: { file_path: path } });
+    allowedAt(own, 'edit', { toolName: 'Edit', input: { file_path: path } });
   assert.deepEqual(edit(join(cwd, 'src/a.ts')), ['low', 'medium', 'high']);
   assert.deepEqual(edit('/Users/someone/notes.txt'), ['high']);
   assert.deepEqual(edit(join(cwd, 'out', 'a.ts')), ['high']);
@@ -47,7 +65,7 @@ test('a writer goes as far by itself as its autonomy, Git included, and never pa
     'gh api repos/o/r/pulls/42/comments/7/replies -f body=Fixed',
     'gh api graphql -f query="query { viewer { login } }"',
   ])
-    assert.deepEqual(allowedAt('exec', { command }), ['medium', 'high'], command);
+    assert.deepEqual(allowedAt(own, 'exec', { command }), ['medium', 'high'], command);
 
   for (const command of [
     'gh pr merge 42',
@@ -64,5 +82,23 @@ test('a writer goes as far by itself as its autonomy, Git included, and never pa
     'git -C /tmp/elsewhere reset --hard',
     'gh api graphql -f query="mutation { mergePullRequest }"',
   ])
-    assert.deepEqual(allowedAt('exec', { command }), [], command);
+    assert.deepEqual(allowedAt(own, 'exec', { command }), [], command);
+});
+
+test('outside Git a delete waits for the user, in the folder and beside it, but not in a temporary one', async () => {
+  const folder = '/Users/someone/notes';
+  const allowed = (cwd: string, command: string) => allowedAt({ cwd }, 'exec', { command });
+  for (const command of [
+    'rm old.txt',
+    `rm -rf ${folder}/drafts`,
+    'rm -rf ../photos/2020',
+    "find . -name '*.tmp' | xargs rm",
+    'rsync -a --delete ../new/ ./',
+  ])
+    assert.deepEqual(allowed(folder, command), [], command);
+  assert.deepEqual(allowed(folder, 'mv old.txt archive.txt'), ['medium', 'high']);
+  assert.deepEqual(allowed(join(await realpath(tmpdir()), 'site'), 'rm old.txt'), [
+    'medium',
+    'high',
+  ]);
 });

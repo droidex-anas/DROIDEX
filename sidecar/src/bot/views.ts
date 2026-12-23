@@ -241,7 +241,7 @@ function pullRequestState({ state, endedReason }: BotPrWatch): PullRequest['stat
 
 /** Everything Bot recorded, the newest first, and whether each can still be opened. */
 export function fileRows(bot: Bot, library: FileLibrary | undefined): BotFileRow[] {
-  // A child's outputs share its worktree, and checking that may run Git, so it is checked once.
+  // A child's outputs share its folder, and checking that may run Git, so it is checked once.
   const checked = new Map<BotChildLaunch, BotFileRow['availability']>();
   const worktreeState = (child: BotChildLaunch) => {
     const state = checked.get(child) ?? reservedWorktree(child);
@@ -304,7 +304,7 @@ function locate(
       ? { availability: 'available', file: { path, cwd } }
       : { availability: 'missing' };
   } catch (error) {
-    // A path that now leads out of the worktree is no longer inside the user's grant.
+    // A path that now leads out of the folder is no longer inside the user's grant.
     return { availability: error instanceof LibraryAuthorizationError ? 'revoked' : 'missing' };
   }
 }

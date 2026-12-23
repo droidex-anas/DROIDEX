@@ -102,7 +102,7 @@ test('each commit is one batch at the next seq, and a change no commitment holds
   const h = await writing(t);
   const start = h.service.snapshot().seq;
   const child = h.service.readRecord().intents.find((intent) => intent.child)?.child;
-  assert.ok(child);
+  assert.ok(child && 'branch' in child.workspace);
   const watch = await h.service.addPrWatch({
     watchId: 'w_1',
     kind: 'pr',

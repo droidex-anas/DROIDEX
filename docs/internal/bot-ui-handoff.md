@@ -215,7 +215,7 @@ It answers `stale` with `current { revision, generation }` when Home changed fir
 
 | `subject.kind` | Show | Choices |
 |---|---|---|
-| `native-permission` | `target`, `reason?`, `gate?`, the child from `chat` | `approve`, `deny`, `later` |
+| `native-permission` | `target`, `reason?`, `gate?`, who asks (the child from `chat`, or Bot itself) | `approve`, `deny`, `later` |
 | `gate-request` | `action`, `command?`, `reason`, the child | `approve`, `deny`, `later` |
 | `merge` | `title`, `#number`, `base`, `head` (short), a link to `pr` | `approve`, `deny`, `later` |
 | `user-choice` | `question`, `options[]`, `recommendation?` | `{ kind: 'option', option }`, `{ kind: 'answer', text }`, `later` |
@@ -229,12 +229,16 @@ It answers `stale` with `current { revision, generation }` when Home changed fir
 - `stale`: the live request is gone (a restart, a closed child). Approving it lets the child run that exact command once within 30 minutes.
 - `settling`, `approved`, `denied`, `expired`: it has left both lists. `expired` means the work was stopped, a higher autonomy let the step run by itself, or nothing is left that could take the answer to an app card. While your own `settleDecision` runs, keep the card and disable its buttons from that promise.
 
+**Bot's own step** (`native-permission` with no `commitmentId`). Bot itself wants to merge, deploy, spend, send something or delete outside its folder. Its turn waits for the answer, so the user's messages wait too: keep the card in view in the conversation. It has no 30 minutes of grace, and leaves the list as `expired` when the turn ends.
+
+**The folder question.** When a task needs a folder DROIDEX does not know, it arrives as an ordinary `user-choice`: "May Bot work in ...?", with "Keep Bot out" and "Let Bot work there". Only the second option allows it, and words of the user's own do not. The folder then shows in Delegation.
+
 **The app card** (`app-use`). A child, or Bot itself, wants to do something in an app on this Mac that the user does not allow there yet. Only the user can answer it. Bot never can, so offer nothing like "let Bot decide".
 
 - Show who asks, the app and the step. `does` is the step in plain words (`Click "Save" in TextEdit`). When the step types something, the text follows on the lines below it: show all of it, since that is what the user allows. `access.reason`, when it is not empty, is the agent's own word, so mark it as such.
 - Its three answers are **Allow once** (`approve`), **Always allow** (`always`) and **Don't allow** (`deny`). Always allow gives the app `app.level` (`read`, `click` or `full`) from now on, for every chat and not only Bot's, so say what that covers. It shows in Settings > Computer use, where the user can take it back.
 - With `access` the agent asks for the level itself, not for one step (`Let agents read Notes in every chat`). `approve` is then that lasting yes, so show only Allow and Don't allow.
-- Bot's own has no `commitmentId`, so it is in `snapshot.decisions` alone and in no commitment's detail. Its `chat` is `home.activeAppSessionId`.
+- Bot's own, like a `native-permission` of its own, has no `commitmentId`, so it is in `snapshot.decisions` alone and in no commitment's detail. Its `chat` is `home.activeAppSessionId`.
 - The user can take hours. The agent goes on meanwhile, and hears the answer when it comes. A yes for one step holds for 30 minutes.
 - It leaves the list as `expired` once nothing can answer it: Bot or the work was paused, the chat was stopped or closed, DROIDEX restarted, or the user answered in Settings. An answer that comes just too late is `refused`: nothing was allowed, and the agent asks again if it still needs to.
 
@@ -246,7 +250,7 @@ For a permission, `result` does not prove the action ran. Refusals carry display
 
 **Revisions.** Every save sends the `revision` that section had when editing began. On mismatch nothing changes and you get `stale` with `current.revision` (Instructions also return `current.text`). Keep the user's draft, show the newer value, and let them save again. Never retry silently.
 
-**Profile.** A string sets a field, `null` resets it, an absent field stays. Blank text and an empty `changes` reject `invalid-command`: send `null` for a cleared field.
+**Profile.** A string sets a field, `null` resets it, an absent field stays. Blank text and an empty `changes` reject `invalid-command`: send `null` for a cleared field. Bot's own folder is named after it, so a new name also moves that folder, between two of its turns.
 
 **Memory** is Bot's own notes. It writes them itself, so conflicts are real. Send the whole list: kept items with `id`, new ones without.
 
@@ -260,13 +264,11 @@ For a permission, `result` does not prove the action ran. Refusals carry display
 | Roles | `home`, `reader`, `writer`. `scope` is a technical note, not display text. When `available` is false, show `reason`. Every harness runs readers and writers. Bot itself runs on Codex, Claude Code and Droid. |
 | Pins | One per kind of work (`implement`, `review`, `investigate`, `write`): `{ kind, login?, modelId?, reasoningEffort? }`. Without one, Bot chooses. |
 | Depth models | `{ login, depth: 'deep' or 'standard' or 'light', modelId }` |
-| Folders | `workspaces`: absolute paths, each the root of a Git checkout. Pick with `pickDirectory()` (`src/lib/desktop.ts`). With none, Bot can talk and answer but start no child. |
+| Folders | `workspaces`: absolute paths, each the root of a Git checkout or a folder outside Git. Pick with `pickDirectory()` (`src/lib/desktop.ts`). Bot adds the folders of the sidebar, temporary ones and its own when it first works there, so the list grows by itself. Do not present it as something to set up. One the user removes comes back only when they say so. |
 | Switches | `unmetered` (harnesses without usage meters may work unattended), `extraUsage` (paid usage past the plan may be spent). Both off by default. |
 | Usage line | `quotaShare`, 1 to 100, default 90. Past it Bot holds its own work; the user's messages still go. |
 
 `snapshot.quota[]` is `{ login, pool?, state, usedPercent?, resetsAt?, observedAt? }`, with `state` `below`, `at-line`, `stale` (no current reading) or `unmetered`. Droid has two lines per account, `standard` and `core`.
-
-**Web search.** Home can search the web only on Codex today. Say so where the user picks Home's harness.
 
 **Standing rules** (`snapshot.rules`, `updateRules`) are stored, and nothing applies them yet. Build no editor for them (question 2).
 
@@ -297,7 +299,7 @@ Customize keeps a place beside the harness accounts for connectors such as mail 
 7. React to a message, then remove the reaction. See Bot's own reaction to one of yours.
 8. Change effort: pending, then applied. An effort the model does not have is rejected with its reason.
 9. Change harness: a divider appears and the history stays.
-10. Ask for work in an allowed folder: one Activity row per outcome, updating in place.
+10. Ask for work in a folder of the sidebar: one Activity row per outcome, updating in place.
 11. Open a row and a child's chat while it works: both update by themselves.
 12. Pause, resume, steer and cancel a row; stop one child; change a child's effort.
 13. Approve, deny and defer a permission; answer a question with an option and in your own words.
@@ -307,7 +309,7 @@ Customize keeps a place beside the harness accounts for connectors such as mail 
 17. Remove its folder from Delegation: revoked.
 18. Edit Instructions in two windows: the second save conflicts and keeps the draft.
 19. Edit and delete a memory; remove a reminder.
-20. Save a folder that is no Git checkout: the error names it.
+20. Save a folder outside Git: it is kept. Save one inside a repository, or the home folder: the error names it.
 21. Set the usage line below current use: the line reads as reached, and a message to Bot still goes.
 22. Restart the sidecar with the screens open: they recover without duplicates.
 23. Everything works by keyboard, in light and dark, and status is carried by words as well as color.
