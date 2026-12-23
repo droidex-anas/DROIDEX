@@ -15,7 +15,7 @@ const STATUS_TEXT: Record<BotCommitment['status'], string> = {
   cancelled: 'Cancelled.',
 };
 
-export function addEvent(draft: BotRecord, event: BotTimelineEvent): void {
+function addEvent(draft: BotRecord, event: BotTimelineEvent): void {
   draft.timeline.push({ ...event, text: event.text.slice(0, TIMELINE_TEXT_CHARS) });
   const own = draft.timeline.filter(({ commitmentId }) => commitmentId === event.commitmentId);
   const dropped = new Set(own.slice(0, -TIMELINE_EVENTS));

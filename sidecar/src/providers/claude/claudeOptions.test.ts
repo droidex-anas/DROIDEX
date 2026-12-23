@@ -58,17 +58,22 @@ test('Bot Home and readers run read-only with their Bot server alone and no sett
   assert.equal(ordinary.tools, undefined);
 });
 
-test('Claude Code refuses a Bot writer, and a Bot chat opened without its Bot server, on start and resume', () => {
-  for (const resumeId of [undefined, 'provider-1']) {
-    assert.throws(
-      () => options({ botTools: botToolSet('writer'), resumeId }),
-      /cannot run a Bot writer/,
-    );
-    assert.throws(
-      () => options({ botTools: botToolSet('home'), resumeId }, { mine: USER_SERVER }),
-      /without its Bot tools/,
-    );
-  }
+test('a Bot writer builds with its Bot server alone and no settings file', () => {
+  const writer = options({ botTools: botToolSet('writer') });
+  assert.ok(Array.isArray(writer.tools));
+  for (const tool of ['Edit', 'Write', 'Bash']) assert.ok(writer.tools.includes(tool), tool);
+  assert.deepEqual(writer.settingSources, []);
+  assert.deepEqual(writer.mcpServers, { 'droidex-bot': BOT_SERVER });
+  assert.equal(writer.strictMcpConfig, true);
+});
+
+test('Claude Code refuses a Bot chat opened without its Bot server, on start and resume', () => {
+  for (const role of ['home', 'writer'] as const)
+    for (const resumeId of [undefined, 'provider-1'])
+      assert.throws(
+        () => options({ botTools: botToolSet(role), resumeId }, { mine: USER_SERVER }),
+        /without its Bot tools/,
+      );
 });
 
 test('managed hooks and helpers, which run whatever a Bot session turns off, are found in the policy tier', async () => {

@@ -15,7 +15,6 @@ import { DROID_CORE_POOL } from './BotService.js';
 import { BotStore } from './botStore.js';
 import type { ChildStartInput } from './childLaunch.js';
 import { fixture, onlyLogins } from './childLaunchTestSupport.js';
-import { requireChildScope } from './childScope.js';
 
 async function routingFixture(t: TestContext) {
   const f = await fixture(t);
@@ -304,17 +303,6 @@ test('a reserved child still accepts its first turn after Home ends and unrelate
   assert.equal(f.accepted.size, 1);
 });
 
-test('a Droid login keeps a reader child in scope but never a writer', async (t) => {
-  const f = await fixture(t);
-  await f.start();
-  const bot = f.service.readRecord();
-  const droid = { provider: 'droid' } as const;
-  const reader = { ...f.reserved(), settings: { ...f.reserved().settings, login: droid } };
-  requireChildScope(bot, reader);
-  const writer = { ...reader, kind: 'implement' as const, manifest: botToolSet('writer') };
-  assert.throws(() => requireChildScope(bot, writer), /no longer has an active assignment/);
-});
-
 test('a reserved launch survives restart before creating a checkout', async (t) => {
   const f = await fixture(t);
   const resume = f.holdBeforeWorktree();
@@ -545,6 +533,10 @@ test('owned child tools deduplicate progress and scope exact Library versions to
   assert.equal(await read(ref.artifactId, 1), 'Initial notes.');
   assert.equal(await read(ref.artifactId, 2), 'Revised notes.');
   await assert.rejects(read(foreign.id, 1), /saved no version 1/);
+  // Its name says nothing of what it holds.
+  const proof = { title: 'push proof (HEAD vs origin)', content: 'c286db5', kind: 'file' };
+  const { artifactId, version } = (await handlers.artifact_save(proof)) as typeof ref;
+  assert.equal(await read(artifactId, version), 'c286db5');
 
   const { delegation } = f.service.readRecord();
   const { revision, ...policy } = delegation;
@@ -580,7 +572,7 @@ test('chat_read exposes reserved launch inputs, reworded retries do not duplicat
   >;
   assert.equal(readQueued.chat, child.appSessionId);
   const { brief, depth, doneWhen, route } = f.input;
-  assert.deepEqual(readQueued.start, { brief, depth, doneWhen, route });
+  assert.deepEqual(readQueued.start, { autonomy: 'off', brief, depth, doneWhen, route });
   assert.equal(readQueued.workspace, f.input.workspace);
   assert.equal(readQueued.delivery, 'queued');
 
@@ -635,6 +627,7 @@ test('chat_read exposes reserved launch inputs, reworded retries do not duplicat
   assert.deepEqual(stopped, { chat: child.appSessionId, delivery: 'cancelled', stopped: true });
   assert.deepEqual(f.stopped, [child.appSessionId]);
   assert.equal(f.service.readRecord().decisions[0]?.state, 'expired');
+  assert.equal(f.service.readRecord().commitments[0]?.preview, 'A child was stopped.');
   assert.throws(() => runtime.serve(child.appSessionId, 'reader'), /no longer active/);
 
   // After chat_stop cancels the previous child, a replacement with new inputs starts cleanly.

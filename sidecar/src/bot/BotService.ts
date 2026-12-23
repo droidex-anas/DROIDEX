@@ -30,6 +30,7 @@ import {
 } from './commitments.js';
 import {
   answerReachesHome,
+  asksKey,
   awaitsUser,
   closeQuestion,
   decisionView,
@@ -1449,6 +1450,20 @@ export class BotService {
       finishSettlement(draft, decision, callback, now);
       refreshBlockers(draft, now);
       return decision;
+    });
+    return value;
+  }
+
+  /** Takes a decision from the user that needs no answer any more. False once they have settled it. */
+  async withdrawDecision(decisionId: string): Promise<boolean> {
+    const { value } = await this.mutate((draft) => {
+      const decision = draft.decisions.find(({ id }) => id === decisionId);
+      if (decision?.state !== 'open' && decision?.state !== 'deferred') return false;
+      decision.state = 'expired';
+      decision.revision += 1;
+      draft.inbox = draft.inbox.filter(({ key }) => key !== asksKey(decisionId));
+      refreshBlockers(draft, Date.now());
+      return true;
     });
     return value;
   }

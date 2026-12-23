@@ -82,9 +82,9 @@ function describe(chat: string, ending: ChildEnding) {
     };
   const words = reply.trim().slice(-LAST_WORDS_CHARS);
   return {
-    heard: `Child ${chat} ended its turn without a report.${words && ` Its last words: "${words}"`}`,
-    shown: 'It ended its turn without a report.',
-    preview: 'A child stopped before it reported.',
+    heard: `Child ${chat} ended its turn without saying it is done, blocked or has a question.${words && ` Its last words: "${words}"`}`,
+    shown: 'It ended its turn without saying it is done.',
+    preview: 'A child stopped before it was done.',
   };
 }
 

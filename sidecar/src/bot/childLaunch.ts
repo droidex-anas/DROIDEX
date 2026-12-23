@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   canonicalPrUrl,
   DROID_PROFILES,
+  type Autonomy,
   type BotChildKind,
   type BotDepth,
   type BotHomeSettings,
@@ -14,6 +15,7 @@ import {
   type ProviderReadiness,
 } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
+import { errMsg } from '../errors.js';
 import { repositoryRoot } from '../gitWorktrees.js';
 import {
   hasThreadWorkspace,
@@ -33,7 +35,7 @@ import {
   type BotRouteInput,
 } from './botRouter.js';
 import { loginKey, UserStopError, type BotService } from './BotService.js';
-import { childRole, mayLaunch, sameLogin } from './botRoles.js';
+import { autonomyRefusal, childRole, isLoginEnabled, sameLogin } from './botRoles.js';
 import {
   isActiveChildIntent,
   type BotChildLaunch,
@@ -59,6 +61,8 @@ export interface ChildStartInput {
   kind: BotChildKind;
   depth: BotDepth;
   route: 'auto' | BotHomeSettings;
+  /** How far a writer goes by itself. A reader only reads, so it has none to choose. */
+  autonomy?: Autonomy;
 }
 
 type LaunchKey = Pick<BotIntent, 'actionId' | 'fingerprint'>;
@@ -156,6 +160,9 @@ function implementationHarness(intents: readonly BotIntent[], commitmentId: stri
   return author?.child?.settings.login.provider;
 }
 
+/** How many models Home is listed at once. OpenCode alone can offer hundreds. */
+const LISTED_MODELS = 50;
+
 export class BotChildLauncher {
   private readonly launching = new Map<
     string,
@@ -178,13 +185,12 @@ export class BotChildLauncher {
     const { delegation } = this.service.readRecord();
     const catalog = await this.host.catalog();
     requireCurrent();
-    const role = childRole(input.kind);
     const availability: Partial<Record<ProviderKind, BotRouteInput['availability'][ProviderKind]>> =
       {};
     const pinned =
       input.requested?.login ?? delegation.pins.find(({ kind }) => kind === input.kind)?.login;
     const permitted = (login: BotLogin) =>
-      (!pinned || isDeepStrictEqual(pinned, login)) && mayLaunch(delegation, role, login);
+      (!pinned || isDeepStrictEqual(pinned, login)) && isLoginEnabled(login, delegation);
     const limits = await Promise.all(
       catalog.map(async (status) => {
         const { provider } = status;
@@ -243,6 +249,27 @@ export class BotChildLauncher {
     });
   }
 
+  /** Home tool: what `login` offers a child, by the ids and efforts chat_start takes. */
+  async models(login: BotLogin, search = '') {
+    if (!isLoginEnabled(login, this.service.readRecord().delegation))
+      throw new Error('The user keeps Bot off this account.');
+    const offered = login.droidProfile
+      ? await this.host.readAltLogin(login.droidProfile)
+      : (await this.host.catalog()).find(({ provider }) => provider === login.provider);
+    if (offered?.readiness !== 'ready')
+      throw new Error(offered?.message ?? 'This account is not ready to use.');
+    const sought = search.trim().toLowerCase();
+    const found = offered.models
+      .filter(({ id, displayName }) => `${id} ${displayName}`.toLowerCase().includes(sought))
+      .map(({ id, displayName, supportedReasoningEfforts, defaultReasoningEffort, costTier }) => ({
+        ...{ id, name: displayName, efforts: supportedReasoningEfforts },
+        ...{ defaultEffort: defaultReasoningEffort, cost: costTier },
+        ...(id === offered.defaultModelId && { isDefault: true }),
+      }));
+    const more = found.length - LISTED_MODELS;
+    return { models: found.slice(0, LISTED_MODELS), ...(more > 0 && { more }) };
+  }
+
   /** The model and effort as routing would start this child on them now, or why it would not. */
   async checkSettings(
     { commitmentId, kind, depth }: BotChildLaunch,
@@ -284,6 +311,7 @@ export class BotChildLauncher {
 
   start(input: ChildStartInput, requireHome: () => void) {
     const route = normalizeRoute(input.route);
+    const { autonomy = input.kind === 'implement' ? 'medium' : 'off' } = input;
     const assignment = assignmentKey(input.commitmentId, input.workspace, input.kind);
     const fingerprint = digest([
       input.commitmentId,
@@ -295,6 +323,7 @@ export class BotChildLauncher {
       input.doneWhen,
       input.brief,
       route,
+      autonomy,
     ]);
     return this.once(assignment, fingerprint, async () => {
       this.requireRunning();
@@ -310,7 +339,7 @@ export class BotChildLauncher {
       if (existing?.child) {
         if (existing.fingerprint !== fingerprint) {
           throw new Error(
-            `Child ${existing.child.appSessionId} (${existing.state}) is already active for this commitment, workspace and role with a different brief, stopping condition, base, depth or route. Inspect it with chat_read to retry with its exact inputs, or cancel it with chat_stop before starting a replacement.`,
+            `Child ${existing.child.appSessionId} (${existing.state}) is already active for this commitment, workspace and role with a different brief, stopping condition, base, depth, route or autonomy. Inspect it with chat_read to retry with its exact inputs, or cancel it with chat_stop before starting a replacement.`,
           );
         }
         return this.launch(existing, requireHome);
@@ -392,7 +421,7 @@ export class BotChildLauncher {
         ...(from !== undefined && { from }),
         ...(continues !== undefined && { continues }),
         base,
-        autonomy: input.kind === 'implement' ? 'medium' : 'off',
+        autonomy,
         settingsRevision: 0,
         workspace,
         manifest: botToolSet(childRole(input.kind)),
@@ -427,12 +456,18 @@ export class BotChildLauncher {
       route === 'auto'
         ? undefined
         : { ...route, reasoningEffort: route.reasoningEffort ?? pin?.reasoningEffort };
-    if (requested && !matchesPin(requested, pin))
+    // The router checks the model, since it knows it by its shown name too.
+    if (requested && !matchesPin(requested, { ...pin, modelId: undefined }))
       throw new Error('This route conflicts with the user’s delegation pins.');
     const ranked = await this.route({ commitmentId, kind, depth, requested }, requireCurrent);
     const refused: string[] = [];
     for (const candidate of ranked.candidates) {
       const { login, modelId, reasoningEffort, pool } = candidate;
+      const refusal = autonomyRefusal(kind, login.provider, child.autonomy);
+      if (refusal) {
+        refused.push(`${candidate.label}: ${refusal}`);
+        continue;
+      }
       requireCurrent();
       const reservation = await this.service.reserveChild(
         key,
@@ -508,7 +543,7 @@ export class BotChildLauncher {
     if (active) {
       if (active.fingerprint !== fingerprint)
         throw new Error(
-          'A child launch for this commitment, workspace and role is already in flight with a different brief, stopping condition, base, depth or route.',
+          'A child launch for this commitment, workspace and role is already in flight with a different brief, stopping condition, base, depth, route or autonomy.',
         );
       return active.outcome;
     }
@@ -645,7 +680,12 @@ export class BotChildLauncher {
   private async create(child: BotChildLaunch, deliveryId: string, isCurrent: () => boolean) {
     const { settings, workspace, appSessionId, commitmentId } = child;
     const first: { receipt?: Promise<AutomationDeliveryReceipt> } = {};
-    await this.host.create(
+    const failed = (reason: string, cause?: unknown) =>
+      new Error(
+        `Child ${appSessionId} did not open: ${reason} It stays reserved and does no work. Retry with the exact inputs from chat_read, or give it up with chat_stop.`,
+        { cause },
+      );
+    const opening = this.host.create(
       {
         type: 'session.create',
         clientRef: `bot-child:${appSessionId}`,
@@ -674,6 +714,10 @@ export class BotChildLauncher {
         },
       },
     );
+    const opened = await opening.catch((error: unknown) => {
+      throw failed(errMsg(error), error);
+    });
+    if (!opened) throw failed('DROIDEX already runs as many chats as it takes at once.');
     return first.receipt;
   }
 }

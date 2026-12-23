@@ -22,6 +22,7 @@ import { normalizeMcpServerName, splitNamespacedTool } from '../automations/perm
 import { RawArgsMcpServer, toolInputFailure } from '../mcpToolUtils.js';
 import type { StartedLocalMcpResources } from '../SessionLifecycle.js';
 import { objectValue } from '../values.js';
+import { NO_HOME_HERE, runsHome } from './botRoles.js';
 import { prStates } from './evidenceSchema.js';
 
 // Every Bot role's full tool declarations. Codex freezes a thread's tools at
@@ -115,7 +116,9 @@ const HOME_TOOLS = [
   ARTIFACT_READ,
   declare('chat_start', 'Start a child chat that works on one commitment.', {
     commitmentId,
-    brief: text(BOT_MESSAGE_LIMIT),
+    brief: text(BOT_MESSAGE_LIMIT).describe(
+      'What to do, and what you know that helps. DROIDEX makes an implement child its worktree and branch, so name no branch to create.',
+    ),
     doneWhen: text(2_000),
     workspace: text(4_096).describe('The repository folder the child works in.'),
     from: text(500)
@@ -131,23 +134,32 @@ const HOME_TOOLS = [
       ),
     kind: z.enum(BOT_CHILD_KINDS),
     depth: z.enum(BOT_DEPTHS),
-    route: z.union([
-      z.literal('auto'),
-      z
-        .object({
-          login: botLoginSchema,
-          modelId: text(200),
-          reasoningEffort: reasoningEffortSchema.optional(),
-        })
-        .strict(),
-    ]),
+    route: z
+      .union([
+        z.literal('auto'),
+        z
+          .object({
+            login: botLoginSchema,
+            modelId: text(200),
+            reasoningEffort: reasoningEffortSchema.optional(),
+          })
+          .strict(),
+      ])
+      .describe(
+        'The agent, account, model and reasoning effort it runs on. auto takes the best that has room.',
+      ),
+    autonomy: autonomySchema
+      .optional()
+      .describe(
+        'How far an implement child goes by itself: off asks the user before every step, low before every command, medium works freely in its worktree, high also outside it. medium unless you say. Merges, deploys, spending and outside deletes wait for the user at every level.',
+      ),
   }),
   declare('chat_list', 'List the chats you started, with their status.', {
     commitmentId: commitmentId.optional(),
   }),
   declare(
     'chat_read',
-    "Read a child chat's status, open question, last report and reply, settings, PR, and what its checkout holds now.",
+    'Watch a child chat: what it is doing now, its open question, last report and reply, settings, PR, and what its checkout holds.',
     { chat },
   ),
   declare(
@@ -162,7 +174,7 @@ const HOME_TOOLS = [
   ),
   declare(
     'chat_update_settings',
-    "Change a running child's model, reasoning effort or autonomy on its own harness and login. Autonomy only lowers. A pending change applies before the next message to the child, unless its settings or Delegation change first.",
+    "Change a running child's model, reasoning effort or autonomy on its own harness and login. Autonomy goes no higher than a level the user set on it. A new autonomy holds from its next step, also mid-turn, and lets through what waits on the user if it allows that. A pending model or effort applies before the next message to the child, unless its settings or Delegation change first.",
     {
       chat,
       expectedRevision: revision.describe('The settingsRevision from chat_read or chat_list.'),
@@ -178,6 +190,14 @@ const HOME_TOOLS = [
     depth: z.enum(BOT_DEPTHS),
     prefer: text(200).optional(),
   }),
+  declare(
+    'models',
+    'List the models an account offers a child, with the reasoning efforts each takes. Read it before you name a model, and search when it says there are more.',
+    {
+      login: botLoginSchema,
+      search: text(100).optional().describe('Only models with this in their id or name.'),
+    },
+  ),
   declare(
     'pr_status',
     "Read a pull request's head, required checks at that head, review decision, threads and owner chat.",
@@ -391,14 +411,36 @@ export function botToolRole(botTools: BotToolSet | undefined): BotToolRole | und
   return BOT_TOOL_ROLES.find((role) => botTools?.startsWith(`${role}-`));
 }
 
+/** Whether it is a Bot session that only reads: Bot itself, or a child that is not a writer. */
+export function isReadOnlyBot(botTools: BotToolSet | undefined): boolean {
+  const role = botToolRole(botTools);
+  return role !== undefined && role !== 'writer';
+}
+
 /** Whether `botTools` is the set its role launches with now. */
 export function isCurrentBotToolSet(botTools: BotToolSet): boolean {
   const role = botToolRole(botTools);
   return role !== undefined && TOOL_SETS[role] === botTools;
 }
 
-// Claude Code's read tools: the only built-in tools a Bot session is given.
+// Claude Code's built-in tools a Bot session is given. A writer gets those that
+// build, and none that schedule, notify or start work Bot would not hear of.
 export const BOT_READ_TOOLS = ['Read', 'Glob', 'Grep'];
+export const BOT_WRITE_TOOLS = [
+  ...BOT_READ_TOOLS,
+  'Edit',
+  'Write',
+  'NotebookEdit',
+  'Bash',
+  'TaskOutput',
+  'TaskStop',
+  'Agent',
+  'Skill',
+  'TodoWrite',
+  'WebFetch',
+  'WebSearch',
+  'AskUserQuestion',
+];
 
 /**
  * Whether a Bot session's native step runs without review. Only its reads do.
@@ -442,6 +484,8 @@ export function createBotMcpServer(
     name,
     description,
     inputSchema: input.shape,
+    // A reader's tools only reach Bot, and Devin's read-only mode refuses any that does not say so.
+    ...(role === 'reader' && { annotations: { readOnlyHint: true } }),
     async handler(raw) {
       const parsed = input.safeParse(raw);
       if (!parsed.success) return refusal('invalid', toolInputFailure(parsed.error, raw));
@@ -477,9 +521,7 @@ export type ServeBotSession = (appSessionId: string, role: BotToolRole) => BotSe
  * else, no in-app chat, automation, Library, browser or Canvas server, and none
  * the user configured. A Bot chat that lost its role is refused rather than
  * opened with ordinary tools, and a chat Bot refuses to serve (no Bot running,
- * or a Home segment no longer active) does not open. Claude Code, Codex and
- * Droid contain a Bot role; Droid's provider refuses the roles it cannot
- * (droidBotContainment.ts).
+ * or a Home segment no longer active) does not open.
  */
 export async function startBotSessionMcp(
   ref: { id: string; botTools?: BotToolSet; isCurrent?: () => boolean },
@@ -495,8 +537,7 @@ export async function startBotSessionMcp(
     throw new Error(
       'This Bot child uses a different tool set. Open a new assignment with the current tools.',
     );
-  if (kind !== 'claude' && kind !== 'codex' && kind !== 'droid')
-    throw new Error(`A Bot chat runs on Claude Code, Codex or Droid, not ${kind}.`);
+  if (role === 'home' && !runsHome(kind)) throw new Error(NO_HOME_HERE);
   if (!serve) throw new Error('Bot is not running, so this Bot chat was not opened.');
   const { guidance, handlers, validateWorkspace } = serve(ref.id, role);
   const requireRuntime = () => {

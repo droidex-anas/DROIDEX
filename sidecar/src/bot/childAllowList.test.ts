@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import type { ProviderKind } from '@droidex/protocol';
 import { git } from '../gitWorktrees.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import {
@@ -90,7 +91,7 @@ test('an install leaves the sandbox only before the child changed what it runs',
 
 test('a step that widens the sandbox, sets its environment or runs elsewhere is not let through', async () => {
   const allow = (raw: object = {}) =>
-    allowBotChildStep(shell('npm ci', raw), { ...binding, provider: 'codex' });
+    allowBotChildStep(shell('npm ci', raw), { ...binding, provider: 'codex', autonomy: 'medium' });
   assert.equal(await allow(), true);
   assert.equal(await allow({ sandboxPermissions: 'require_escalated' }), false);
   assert.equal(await allow({ env: { PATH: '/tmp/bot-worktree/bin' } }), false);
@@ -98,13 +99,51 @@ test('a step that widens the sandbox, sets its environment or runs elsewhere is 
 });
 
 test('a Git or pull request step is one the writer has a tool for', () => {
+  const own = (command: string, provider: ProviderKind) => hasOwnTool(shell(command), provider);
   for (const command of [
-    'git commit -m x',
     'npm test && git push origin HEAD',
+    'git -C . -c core.hooksPath=x push',
     'gh pr create --fill',
     'gh pr comment 42 --body done',
   ])
-    assert.equal(hasOwnTool(shell(command)), true, command);
+    for (const provider of ['codex', 'claude'] as const)
+      assert.equal(own(command, provider), true, `${provider}: ${command}`);
+  // Only a sandbox keeps the rest of Git from it.
+  for (const command of ['git commit -m x', 'git fetch origin']) {
+    assert.equal(own(command, 'codex'), true, command);
+    assert.equal(own(command, 'claude'), false, command);
+  }
   for (const command of ['npm test', 'gh pr view 42', 'gh pr merge 42', 'git lfs pull'])
-    assert.equal(hasOwnTool(shell(command)), false, command);
+    assert.equal(own(command, 'codex'), false, command);
+});
+
+test('a writer without a sandbox goes as far by itself as its autonomy, and never past a gate', async (t) => {
+  const edit = (path: string): ProviderApprovalRequest => {
+    const { request } = shell('');
+    const raw = { toolName: 'Edit', input: { file_path: path }, cwd: worktree };
+    return { request: { ...request, kind: 'edit', raw }, confirmationType: 'edit' };
+  };
+  const levels = ['off', 'low', 'medium', 'high'] as const;
+  const allowedAt = async (step: ProviderApprovalRequest) => {
+    const answers = await Promise.all(
+      levels.map((autonomy) =>
+        allowBotChildStep(step, { ...binding, provider: 'claude', autonomy }),
+      ),
+    );
+    return levels.filter((_, index) => answers[index]);
+  };
+  assert.deepEqual(await allowedAt(edit(`${worktree}/src/a.ts`)), ['low', 'medium', 'high']);
+  assert.deepEqual(await allowedAt(edit('/Users/someone/notes.txt')), ['high']);
+  const dir = await mkdtemp(join(tmpdir(), 'droidex-bot-link-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await symlink('/usr/local', join(dir, 'out'));
+  assert.deepEqual(await allowedAt(edit(join(dir, 'out', 'a.ts'))), ['high']);
+  assert.deepEqual(await allowedAt(shell('npm test && git commit -am x')), ['medium', 'high']);
+  const never = [
+    'gh pr merge 42',
+    'npm publish',
+    'git push origin HEAD',
+    'gh pr checks 42 --watch',
+  ];
+  for (const command of never) assert.deepEqual(await allowedAt(shell(command)), [], command);
 });

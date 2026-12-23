@@ -158,7 +158,7 @@ const snapshot = {
     {
       provider: 'codex',
       logins: [{ login: codex, label: 'Codex', connected: false, reason: 'Not signed in.' }],
-      roles: [{ role: 'writer', proven: true, scope: 'Workspace write, no network' }],
+      roles: [{ role: 'writer', available: true, scope: 'Workspace write, no network' }],
       models: [{ id: 'gpt-6.2-sol', displayName: 'GPT-6.2 Sol', efforts: ['high', 'xhigh'] }],
     },
   ],

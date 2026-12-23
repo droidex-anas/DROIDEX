@@ -14,7 +14,6 @@ import {
 } from '../../testing/fakeFactoryRuntime.js';
 import type { ProviderInteractions } from '../interactions.js';
 import { DroidProvider } from './DroidProvider.js';
-import { DROID_BOT_TOOL_IDS } from './droidBotContainment.js';
 
 const interactions: ProviderInteractions = {
   requestApproval: () => Promise.resolve('cancel'),
@@ -32,9 +31,10 @@ function signedInHome(root: string, name: string): string {
 }
 
 // What Droid Alt reports for its own account: one model, the one it runs.
-function altSession(): FakeFactorySession {
+function altSession(autonomyLevel: AutonomyLevel): FakeFactorySession {
   const session = fakeFactorySessionWithAuto('provider-1', []);
   session.initResult.settings.modelId = 'auto';
+  session.initResult.settings.autonomyLevel = autonomyLevel;
   return session;
 }
 
@@ -55,8 +55,8 @@ async function setup(t: TestContext) {
   const cwd = join(root, 'repo', 'worktree');
   mkdirSync(cwd, { recursive: true });
   const runtime = new FakeFactoryRuntime([]);
-  runtime.createQueue.push(altSession());
-  runtime.loadQueue.set('provider-1', [altSession()]);
+  runtime.createQueue.push(altSession(AutonomyLevel.Off));
+  runtime.loadQueue.set('provider-1', [altSession(AutonomyLevel.High)]);
   const provider = new DroidProvider(runtime, () => undefined);
   const open = (role: 'home' | 'reader' | 'writer') =>
     provider.create({
@@ -92,7 +92,7 @@ test('a Bot reader on Droid Alt opens fenced and contained on create and on resu
     FACTORY_SESSIONS_HOME: loginHome,
     FACTORY_REQUIRE_FOLDER_TRUST: '1',
   };
-  const contained = { restrictToolIds: DROID_BOT_TOOL_IDS };
+  const contained = { restrictToolIds: ['Read', 'Grep', 'Glob', 'LS', 'mcp:droidex-bot'] };
 
   // Asked for High, the session reports the Off it runs with.
   assert.equal((await open('reader')).autonomy, 'off');
@@ -129,12 +129,19 @@ test('a Bot reader on Droid Alt opens fenced and contained on create and on resu
   ]);
 });
 
-test('Droid refuses a Bot writer and a Bot home holding its own MCP servers', async (t) => {
+test('a Bot writer on Droid is offered the tools that build, and Droid itself still asks for each step', async (t) => {
+  const { runtime, open } = await setup(t);
+  assert.equal((await open('writer')).autonomy, 'high');
+  assert.equal(runtime.createCalls[0]?.autonomyLevel, 'off');
+  const [{ restrictToolIds = [] }] = (runtime.sessions.get('provider-1')?.settings ?? [{}]) as {
+    restrictToolIds?: string[];
+  }[];
+  for (const tool of ['Edit', 'Create', 'Execute', 'mcp:droidex-bot'])
+    assert.ok(restrictToolIds.includes(tool), tool);
+});
+
+test('Droid refuses a Bot home holding its own MCP servers', async (t) => {
   const { runtime, open, resume, botFactory } = await setup(t);
-
-  await assert.rejects(open('writer'), /Bot writer cannot run on Droid/);
-  await assert.rejects(resume('writer'), /Bot writer cannot run on Droid/);
-
   await open('home');
   writeFileSync(join(botFactory, 'mcp.json'), '{}');
   await assert.rejects(open('home'), /mcp\.json can run hooks or MCP servers/);

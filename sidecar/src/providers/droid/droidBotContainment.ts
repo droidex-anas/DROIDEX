@@ -8,9 +8,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import type { BotToolSet, DroidProfile } from '@droidex/protocol';
+import type { Autonomy, BotToolSet, DroidProfile } from '@droidex/protocol';
 
-import { BOT_MCP_SERVER_NAME, botToolRole } from '../../bot/botMcpServer.js';
+import { BOT_MCP_SERVER_NAME, botToolRole, isReadOnlyBot } from '../../bot/botMcpServer.js';
 import { droidexUserDataDir } from '../../droidexPaths.js';
 import { droidHome } from '../../droidProfiles.js';
 import type { FactorySession } from '../../DroidRuntime.js';
@@ -26,13 +26,24 @@ import type { UpdateSessionSettingsParams } from '../../DroidRuntimeSession.js';
 // - Its user config is a Bot-only Factory home, reset on every open, so the
 //   user's hooks, plugins and MCP servers never load. Transcripts stay in the
 //   login's home, where DROIDEX history reads them.
-// - The model is offered only the read tools and the droidex-bot server.
-//   Droid's own "read" category also holds connector tools that write, so the
-//   list is by name.
-// - Autonomy is off, so every other step asks, and SessionInteractions decides.
-// A writer is refused: Droid has no sandbox that keeps one inside its worktree.
+// - The model is offered the droidex-bot server and its role's own tools: a
+//   writer those that build, the others only the read tools. Droid's own "read"
+//   category also holds connector tools that write, so the list is by name.
+// - Droid itself runs at autonomy off, so every other step asks, and
+//   SessionInteractions decides.
 
-export const DROID_BOT_TOOL_IDS = ['Read', 'Grep', 'Glob', 'LS', `mcp:${BOT_MCP_SERVER_NAME}`];
+const READ_TOOL_IDS = ['Read', 'Grep', 'Glob', 'LS', `mcp:${BOT_MCP_SERVER_NAME}`];
+const WRITE_TOOL_IDS = [
+  ...READ_TOOL_IDS,
+  'Create',
+  'Edit',
+  'ApplyPatch',
+  'Execute',
+  'TodoWrite',
+  'FetchUrl',
+  'WebSearch',
+  'AskUser',
+];
 
 const AUTH_FILES = ['auth.v2.file', 'auth.v2.key', 'auth.v2.loginkeychain'];
 // No trusted folders, no hooks or plugins, and no syncing the account's own.
@@ -57,8 +68,6 @@ export function droidBotEnvironment(
   const role = botToolRole(botTools);
   if (!role) throw new Error(`Unknown Bot tool set ${botTools}.`);
   if (!cwd) throw new Error('This Bot chat has no folder to check, so it was not opened on Droid.');
-  if (role === 'writer')
-    throw new Error('A Bot writer cannot run on Droid: Droid cannot keep it inside its worktree.');
   const loginHome = droidHome(profile);
   return {
     FACTORY_HOME_OVERRIDE: prepareBotHome(loginHome, profile),
@@ -67,14 +76,23 @@ export function droidBotEnvironment(
   };
 }
 
+/** Home and a reader only read, so they run at off whatever they were asked to run at. */
+export function droidBotAutonomy<Level extends Autonomy | undefined>(
+  botTools: BotToolSet | undefined,
+  autonomy: Level,
+): Level | 'off' {
+  return isReadOnlyBot(botTools) ? 'off' : autonomy;
+}
+
 /** Narrows an open Bot session to its tools. Run before its first turn, on create and on every load. */
 export async function containDroidBotSession(
   session: Pick<FactorySession, 'updateSettings'>,
+  botTools: BotToolSet | undefined,
 ): Promise<void> {
   // The daemon's update request takes `restrictToolIds`; the SDK's typed subset
   // does not list it yet.
   await session.updateSettings({
-    restrictToolIds: DROID_BOT_TOOL_IDS,
+    restrictToolIds: botToolRole(botTools) === 'writer' ? WRITE_TOOL_IDS : READ_TOOL_IDS,
   } as UpdateSessionSettingsParams);
 }
 

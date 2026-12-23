@@ -43,7 +43,7 @@ test('Home is offered exactly the tools Bot can run for it', () => {
   assert.deepEqual(offered.sort(), handled.sort());
 });
 
-test('a Bot chat on Droid opens with the live Bot serving its role, never on an unproven harness', async () => {
+test('a Bot chat on Droid opens with the live Bot serving its role, never on a harness only its children run on', async () => {
   const listened: SdkMcpServer[] = [];
   const listen = (servers: SdkMcpServer[]) => {
     listened.push(...servers);
@@ -62,6 +62,6 @@ test('a Bot chat on Droid opens with the live Bot serving its role, never on an 
   await assert.rejects(startBotSessionMcp(ref, 'droid', listen, undefined), /Bot is not running/);
   await assert.rejects(
     startBotSessionMcp(ref, 'opencode', listen, () => ({ guidance: '', handlers: {} })),
-    /runs on Claude Code, Codex or Droid, not opencode/,
+    /cannot run on this agent/,
   );
 });

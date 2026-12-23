@@ -29,6 +29,18 @@ import type { ProviderInteractions } from './interactions.js';
 
 import type { ProviderProbe } from './providerProbes.js';
 
+/**
+ * Whether the harness must ask before every step, whatever autonomy the chat
+ * shows: a step it runs by itself never reaches the gate DROIDEX holds a
+ * Project worker and a Bot child to.
+ */
+export function asksFirst({
+  projectRole,
+  botTools,
+}: Pick<ProviderOpenInput, 'projectRole' | 'botTools'>): boolean {
+  return projectRole === 'worker' || botTools !== undefined;
+}
+
 export interface ProviderOpenInput {
   droidProfile?: DroidProfile;
   // A queued thread already owns its application identity before the provider opens.

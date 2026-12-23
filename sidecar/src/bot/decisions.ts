@@ -468,6 +468,11 @@ function nativeQuestionKey(chat: string, requestId: string) {
   return { actionId, fingerprint: actionId };
 }
 
+/** Home's notice that a child waits on the user for this decision. */
+export function asksKey(decisionId: string): string {
+  return `asks:${decisionId}`;
+}
+
 /** Asking for the same thing again is the same decision. */
 export function decisionIdFor(...asked: (string | number)[]): string {
   const digest = createHash('sha256').update(JSON.stringify(asked)).digest('hex');
@@ -504,15 +509,13 @@ export class BotDecisions {
     }
     const classified = classifyApproval(approval, worktreeGateContext(child.workspace.cwd));
     const gate = typeof classified === 'object' ? classified.kind : undefined;
+    const { provider } = child.settings.login;
     // Its guide says that DROIDEX watches the PR and gives it tools for Git, so the user is not asked.
-    if (watchesCi(approval) || (!gate && hasOwnTool(approval))) {
+    if (watchesCi(approval) || (!gate && hasOwnTool(approval, provider))) {
       await this.interactions.respondToApproval(chat, requestId, 'refuse');
       return;
     }
-    const command = singleShellCommand(approval, {
-      worktree: child.workspace.cwd,
-      provider: child.settings.login.provider,
-    });
+    const command = singleShellCommand(approval, { worktree: child.workspace.cwd, provider });
     const { title, detail } = approval.request;
     const target = command ?? (detail.trim() || title);
     const reason = title.trim() && title !== target ? title.trim() : undefined;
@@ -543,7 +546,7 @@ export class BotDecisions {
       {
         source: 'decision',
         commitmentId: child.commitmentId,
-        key: `asks:${id}`,
+        key: asksKey(id),
         text: `Child ${chat} waits for the user to decide (${id}) whether it may run ${target}${reason ? `, because: ${reason}` : ''}. They see the request. Say what it does and what you would do, or have the child take another way.`,
       },
       Date.now() + COALESCE_MS,
@@ -756,18 +759,32 @@ export class BotDecisions {
     });
   }
 
-  /** Section 4.3 writer child allow-list: safe single commands allowed once with no wake or decision. */
+  /** Section 4.3: the steps a writer child takes by itself, each allowed once with no wake or decision. */
   async allowStep(chat: string, approval: ProviderApprovalRequest): Promise<boolean> {
     const child = this.activeWriterChild(chat);
     if (!child) return false;
     const { cwd: worktree, root, baseCommit } = child.workspace;
+    // A new level holds from the next step, before the chat itself has taken it.
+    const { autonomy } = child.pending ?? child;
     const allowed = await allowBotChildStep(approval, {
       worktree,
       provider: child.settings.login.provider,
+      autonomy,
       readRepo: () => readControlledWorktreeRepo(worktree, root),
       isUntouched: () => isUntouched(worktree, baseCommit),
     });
     return allowed && this.activeWriterChild(chat)?.epoch === child.epoch;
+  }
+
+  /** Runs the steps that wait on the user and that the child's new level allows. */
+  async allowWaiting(chat: string): Promise<void> {
+    for (const approval of this.interactions.pendingApprovals(chat)) {
+      const { requestId } = approval.request;
+      if (!(await this.allowStep(chat, approval))) continue;
+      // The user may have answered it meanwhile, and then their answer stands.
+      if (await this.service.withdrawDecision(decisionIdFor(chat, this.runId, requestId)))
+        await this.interactions.respondToApproval(chat, requestId, 'proceed_once');
+    }
   }
 
   /** SessionInteractions asks before a writer child's step waits on the user: a grant may let it run once. */

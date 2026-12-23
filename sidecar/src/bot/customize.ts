@@ -17,7 +17,7 @@ import { repositoryRoot } from '../gitWorktrees.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import { harnessNames } from '../providers/providerKind.js';
 import { evaluateLoginQuota, labelForLogin, supportsEffort } from './botRouter.js';
-import { childRole, harnessRoles, mayLaunch, roleCapability, sameLogin } from './botRoles.js';
+import { harnessRoles, isLoginEnabled, sameLogin } from './botRoles.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import {
   BotMutationError,
@@ -233,21 +233,10 @@ export async function checkDelegation(
     depthModels.map(({ login, depth }) => `${loginKey(login)}:${depth}`),
     'Choose one model per account and depth.',
   );
-  const newPins = added(pins, current.pins).map(({ kind, ...pin }) => ({
-    ...pin,
-    role: childRole(kind),
-  }));
-  const choices = [
-    ...newPins,
-    // Any child of that depth may use the model, so its account must run at least readers.
-    ...added(depthModels, current.depthModels).map((row) => ({ ...row, role: 'reader' as const })),
-  ];
-  for (const { login, role } of choices) {
-    const capability = login && roleCapability(login.provider, role);
-    if (capability && !capability.proven) throw invalid(capability.reason);
-  }
-  for (const { login, role } of newPins) {
-    if (login && !mayLaunch(input, role, login))
+  const newPins = added(pins, current.pins);
+  const choices: ModelChoice[] = [...newPins, ...added(depthModels, current.depthModels)];
+  for (const { login } of newPins) {
+    if (login && !isLoginEnabled(login, input))
       throw invalid(`Let Bot use ${labelForLogin(login, false)} before pinning work to it.`);
   }
   if (choices.some(({ modelId }) => modelId !== undefined)) {
@@ -275,7 +264,6 @@ interface ModelChoice {
   login?: BotLogin;
   modelId?: string;
   reasoningEffort?: ReasoningEffort;
-  role: ReturnType<typeof childRole>;
 }
 
 /**
@@ -285,13 +273,13 @@ interface ModelChoice {
  */
 async function requireOffered(
   accounts: readonly Account[],
-  { login, modelId, reasoningEffort: effort, role }: ModelChoice,
+  { login, modelId, reasoningEffort: effort }: ModelChoice,
   delegation: BotDelegationUpdate,
   host: Pick<BotHomeHost, 'readAltLogin'>,
 ): Promise<void> {
   if (!modelId) return;
   const matching = accounts.filter((item) =>
-    login ? sameLogin(item.login, login) : !item.reason && mayLaunch(delegation, role, item.login),
+    login ? sameLogin(item.login, login) : !item.reason && isLoginEnabled(item.login, delegation),
   );
   const others = matching.filter((item) => !item.login.droidProfile);
   if (others.some(({ models }) => models.length === 0)) return;
@@ -308,7 +296,7 @@ async function requireOffered(
   if (effort && offered.length > 0) throw invalid(`${modelId} does not offer ${effort} reasoning.`);
   throw invalid(
     alts.find(({ unread }) => unread)?.unread ??
-      `${modelId} is not offered by an account Bot may use for a ${role}.`,
+      `${modelId} is not offered by an account Bot may use.`,
   );
 }
 

@@ -35,6 +35,8 @@ export const BOT_NAME_LIMIT = 40;
 export const BOT_PERSONALITY_LIMIT = 2_000;
 export const BOT_INSTRUCTIONS_LIMIT = 4_000;
 export const BOT_MESSAGE_LIMIT = 20_000;
+/** All Bot says in a turn that needs no message. It is not kept, so a live row that starts it is not shown. */
+export const BOT_QUIET_REPLY = 'NO_MESSAGE';
 /** One thing Bot remembers, and everything it remembers together: all of it is in each Home prompt. */
 export const BOT_MEMORY_ITEM_LIMIT = 500;
 export const BOT_MEMORY_LIMIT = 12_000;

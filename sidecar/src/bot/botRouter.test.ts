@@ -4,11 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 
-import type { BotLogin, DroidProfile, ModelInfo, ProviderKind } from '@droidex/protocol';
+import {
+  PROVIDER_KINDS,
+  type BotLogin,
+  type DroidProfile,
+  type ModelInfo,
+  type ProviderKind,
+} from '@droidex/protocol';
 import { AccountUsage } from '../providers/accountUsage.js';
 import { STANDARD_POOL, type AfterStandard } from '../providers/droid/factoryUsage.js';
 import { HarnessLimits, type HarnessLimitRow } from '../providers/harnessLimits.js';
-import { harnessRoles, roleCapability } from './botRoles.js';
 import { BotService, SAMPLE_MAX_AGE_MS, loginKey } from './BotService.js';
 import {
   admitRouteCandidate,
@@ -20,7 +25,6 @@ import {
   type BotDelegationPolicy,
   type BotLoginCatalog,
   type BotProviderAvailability,
-  type BotRouteBlockReason,
   type BotRouteInput,
 } from './botRouter.js';
 
@@ -208,39 +212,18 @@ async function tempHistory(t: TestContext): Promise<string> {
   return directory;
 }
 
-test('only Codex may write, and an unproven adapter runs nothing', () => {
-  assert.equal(roleCapability('codex', 'writer').proven, true);
-  for (const provider of ['opencode', 'devin'] as const)
-    assert.equal(roleCapability(provider, 'reader').proven, false);
-  // Claude Code and Droid contain Home and readers, never a writer.
-  for (const provider of ['claude', 'droid'] as const) {
-    assert.deepEqual(
-      harnessRoles(provider).map((r) => [r.role, r.proven]),
-      [
-        ['home', true],
-        ['reader', true],
-        ['writer', false],
-      ],
-    );
-  }
-
-  const result = route({
-    commitmentId: 'c_1',
-    kind: 'implement',
-    delegation: delegation(),
-    limits: [
-      limitRow({ harness: 'claude', observedAt: FRESH_AT }),
-      limitRow({ harness: 'codex', observedAt: FRESH_AT }),
-      limitRow({ harness: 'droid', observedAt: FRESH_AT }),
-    ],
-  });
-  assert.deepEqual(candidateProviders(result), ['codex']);
-  const expectedSkipped: Record<string, BotRouteBlockReason> = {
-    claude: 'adapter-unproven',
-    droid: 'adapter-unproven',
-  };
-  for (const [provider, reason] of Object.entries(expectedSkipped)) {
-    assert.equal(result.skipped.find((s) => s.login.provider === provider)?.blockReason, reason);
+test('every signed-in harness may take any work, code included', () => {
+  const limits = PROVIDER_KINDS.map((harness) => limitRow({ harness, observedAt: FRESH_AT }));
+  const ready = { readiness: 'ready' as const, defaultModelId: CODEX_SOL.id, models: [CODEX_SOL] };
+  for (const kind of ['implement', 'review'] as const) {
+    const result = route({
+      commitmentId: 'c_1',
+      kind,
+      delegation: delegation({ unmetered: true }),
+      availability: availability({ opencode: ready, devin: ready }),
+      limits,
+    });
+    assert.deepEqual(candidateProviders(result).sort(), [...PROVIDER_KINDS].sort(), kind);
   }
 });
 
@@ -768,16 +751,7 @@ test('admitRouteCandidate integrates with BotService admission, rechecks policy,
   }
   assert.equal(service.readRecord().admission.admittedAt['codex'], undefined);
 
-  // Unproven adapter is refused at admission before touching quota.
   await updateDelegation({ pins: [] });
-  const unprovenResult = await admit('implement', {
-    login: { provider: 'droid' },
-    modelId: DROID_NEON.id,
-    reasoningEffort: 'high',
-    pool: 'standard',
-  });
-  assert.equal(unprovenResult.admitted, false);
-  assert.equal(unprovenResult.blockReason, 'adapter-unproven');
 
   // Turning the account off while service.admit awaits a quota refresh still refuses the launch.
   const claudeReader = routeFromService(firstRead.harnesses, 'review').candidates.find(

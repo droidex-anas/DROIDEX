@@ -20,8 +20,8 @@ test('Home hears once of a child that stopped without a report, and reads what i
     .handlers.report?.({ status: 'working', summary: 'Half done.', next: 'Tests.' });
   h.runtime.chatTurnEnded(WRITER_CHAT, 'I think it works.');
   h.runtime.chatTurnEnded(WRITER_CHAT, 'I think it works.');
-  await h.waitFor(() => heard(/without a report/).length > 0);
-  assert.match(heard(/without a report/)[0].prompt, /I think it works\./);
+  await h.waitFor(() => heard(/without saying it is done/).length > 0);
+  assert.match(heard(/without saying it is done/)[0].prompt, /I think it works\./);
 
   // One that asked is waiting for Home, which already has the question.
   await h.runtime
@@ -30,7 +30,7 @@ test('Home hears once of a child that stopped without a report, and reads what i
   h.runtime.chatTurnEnded(READER_CHAT, 'I asked.');
   await h.waitFor(() => heard(/Which head/).length > 0);
   await h.service.idle();
-  assert.equal(heard(/without a report/).length, 1);
+  assert.equal(heard(/without saying it is done/).length, 1);
 
   const writer = await read(WRITER_CHAT);
   assert.equal(writer.state, 'idle');

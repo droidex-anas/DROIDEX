@@ -1,5 +1,6 @@
 import {
   PROVIDER_KINDS,
+  catalogModel,
   type BotChildKind,
   type BotDelegation,
   type BotDepth,
@@ -27,7 +28,7 @@ import {
   type BotService,
   unreadUsage,
 } from './BotService.js';
-import { childRole, isLoginEnabled, roleCapability, sameLogin } from './botRoles.js';
+import { childRole, isLoginEnabled, sameLogin } from './botRoles.js';
 import type { BotChildLaunch, BotRecord } from './botStore.js';
 import { localTime } from './reminders.js';
 
@@ -52,9 +53,8 @@ const MAX_EFFORT_INDEX = CONCRETE_EFFORT_ORDER.indexOf('max');
 // Factory's SDK (`LLMModelTier.Overage`) and usage API label Droid Core models with these tiers.
 const DROID_CORE_COST_TIERS = new Set(['overage', 'droid_core', 'droid core']);
 
-export type BotRouteBlockReason =
+type BotRouteBlockReason =
   | 'paused'
-  | 'adapter-unproven'
   | 'login-disabled'
   | 'provider-unavailable'
   | 'not-signed-in'
@@ -79,7 +79,6 @@ const BLOCK_PRIORITY: readonly BotRouteBlockReason[] = [
   'login-disabled',
   'not-signed-in',
   'provider-unavailable',
-  'adapter-unproven',
   'not-pinned',
 ];
 
@@ -206,7 +205,6 @@ export type BotAdmitCandidateResult =
       readonly admitted: false;
       readonly blockReason:
         | 'paused'
-        | 'adapter-unproven'
         | 'login-disabled'
         | 'not-pinned'
         | 'stale-quota'
@@ -504,6 +502,17 @@ function coreFallbackModelOf(catalog: BotLoginCatalog): ModelInfo | undefined {
   );
 }
 
+/** The model Bot means: it often has only the name the user sees, not the harness's id. */
+function namedModel(models: readonly ModelInfo[], named: string): ModelInfo | undefined {
+  const name = named.trim().toLowerCase();
+  return (
+    catalogModel(models, named) ??
+    models.find(({ id, displayName }) =>
+      [id, displayName].some((own) => own.toLowerCase() === name),
+    )
+  );
+}
+
 export function supportsEffort(model: ModelInfo, effort: ReasoningEffort): boolean {
   return model.supportedReasoningEfforts !== undefined
     ? model.supportedReasoningEfforts.includes(effort)
@@ -698,7 +707,7 @@ function checkLoginEligibility(params: {
   | { readonly ok: true; readonly catalog: BotLoginCatalog }
   | { readonly ok: false; readonly skipped: BotRouteSkipped } {
   const { login, label, row, ctx } = params;
-  const { input, role, pin, multipleDroidLogins } = ctx;
+  const { input, pin, multipleDroidLogins } = ctx;
   if (input.paused)
     return { ok: false, skipped: skipEntry(login, label, 'paused', 'Bot is paused.') };
   if (pin?.login && !sameLogin(login, pin.login)) {
@@ -712,10 +721,6 @@ function checkLoginEligibility(params: {
         `${input.kind} work is pinned to ${pinnedLabel}.`,
       ),
     };
-  }
-  const capability = roleCapability(login.provider, role);
-  if (!capability.proven) {
-    return { ok: false, skipped: skipEntry(login, label, 'adapter-unproven', capability.reason) };
   }
   if (!isLoginEnabled(login, input.delegation)) {
     return {
@@ -759,7 +764,9 @@ function resolveLoginModel(
     (entry) => sameLogin(entry.login, login) && entry.depth === input.depth,
   );
   const configuredModelId = pin?.modelId ?? depthModel?.modelId;
-  const requestedModelId = input.requested?.modelId;
+  const requestedModelId =
+    input.requested &&
+    (namedModel(catalog.models, input.requested.modelId)?.id ?? input.requested.modelId);
   if (requestedModelId && configuredModelId && requestedModelId !== configuredModelId) {
     const setting = pin?.modelId ? 'the delegation pin' : `Customize for ${input.depth} work`;
     return {
@@ -778,7 +785,7 @@ function resolveLoginModel(
     : defaultModelOf(catalog);
   if (!model) {
     const reason = explicitModelId
-      ? `Model ${explicitModelId} is not available on ${label}.`
+      ? `${label} does not offer the model ${explicitModelId}.`
       : `No models are available on ${label}.`;
     return { ok: false, skipped: skipEntry(login, label, 'model-unavailable', reason) };
   }
@@ -1263,11 +1270,6 @@ export function checkCandidatePolicy(
       blockReason: 'not-pinned',
       reason: `${kind} work is pinned to ${pinnedLabel}.`,
     };
-  }
-  const role = childRole(kind);
-  const capability = roleCapability(candidate.login.provider, role);
-  if (!capability.proven) {
-    return { admitted: false, blockReason: 'adapter-unproven', reason: capability.reason };
   }
   if (!isLoginEnabled(candidate.login, record.delegation)) {
     const label = labelForLogin(candidate.login, candidate.login.droidProfile !== undefined);

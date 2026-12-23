@@ -107,7 +107,7 @@ export const botHomeSettingsRequestSchema = z
 const botHomeSchema = z.object({
   generation: nonNegInt,
   activeAppSessionId: chat.optional(),
-  /** Absent until a signed-in harness is proven for Home; `customize` says why each is not. */
+  /** Absent until a harness Bot can run on is signed in; `customize` says why each cannot. */
   settings: botHomeSettingsSchema.optional(),
   settingsRevision: revision,
   request: botHomeSettingsRequestSchema.optional(),
@@ -214,11 +214,11 @@ export const botHarnessOptionSchema = z.object({
       reason: nonEmptyStr.optional(),
     }),
   ),
-  /** Whether each role's capability boundary is proven on this harness, and why not. */
+  /** Whether each role can run on this harness, and why not. */
   roles: z.array(
     z.object({
       role: z.enum(BOT_TOOL_ROLES),
-      proven: z.boolean(),
+      available: z.boolean(),
       scope: z.string(),
       reason: z.string().optional(),
     }),

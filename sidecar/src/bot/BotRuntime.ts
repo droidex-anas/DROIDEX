@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   BOT_DEFAULT_NAME,
+  PROVIDER_KINDS,
   type Autonomy,
   type BotCommand,
   type BotCommitmentStatus,
@@ -14,6 +15,7 @@ import {
   type BotSnapshot,
   type BotToolRole,
   type DroidProfile,
+  type ModelInfo,
   type ProviderKind,
   type ProviderStatus,
   type ServerEvent,
@@ -42,6 +44,7 @@ import { transcriptEnding } from '../sidebar/transcriptEnding.js';
 import { botToolSet, type BotSessionServe } from './botMcpServer.js';
 import {
   childGuidance,
+  FIRST_MEETING,
   fromDroidex,
   homeGuidance,
   inboxDigest,
@@ -71,6 +74,7 @@ import { childInScope, mayWork, requireChildDispatch, requireChildScope } from '
 import { awaitedDelivery, lastDelivery } from './childDeliveries.js';
 import { recoverChildMessages } from './childMessages.js';
 import { followChildSettings, startedChild, updateChildSettings } from './childSettings.js';
+import { latestSteps } from './childStatus.js';
 import { childToolHandlers } from './childTools.js';
 import { isControlNotice } from './commitments.js';
 import {
@@ -80,7 +84,7 @@ import {
   type HarnessReading,
 } from './customize.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
-import { homeCheckpoint } from './homeCheckpoint.js';
+import { homeCheckpoint, openWork } from './homeCheckpoint.js';
 import { HomeReply, homePage } from './homeConversation.js';
 import { heldUntil } from './homeHolds.js';
 import {
@@ -111,6 +115,15 @@ function backoff(timesInARow: number): number {
 /** How soon usage without a fresh reading is read again. */
 const READING_RETRY_MS = 60_000;
 
+const NOTHING_OPEN = fromDroidex('You have no open work now.');
+
+/** What a live Home runtime was last given of what changes outside its conversation. */
+interface HomeKnows {
+  /** Its Customize revision, from `settingsKey`. */
+  settings: string;
+  work?: string;
+}
+
 /** The sessions Home runs on, as SessionManager provides them. */
 export interface BotHomeHost {
   whenSessionsKnown: () => Promise<void>;
@@ -125,8 +138,12 @@ export interface BotHomeHost {
   isLive: (appSessionId: string) => boolean;
   /** Whether it runs a turn, or agents of its own that wake it when they finish. */
   isWorking: (appSessionId: string) => boolean;
-  /** When it last did something, and the end of its last reply, as far as they can be read. */
-  readLatest: (appSessionId: string) => Promise<{ lastActive?: string; lastReply?: string }>;
+  /** When it last did something, its newest steps and the end of its last reply, as far as they can be read. */
+  readLatest: (appSessionId: string) => Promise<{
+    lastActive?: string;
+    steps?: ReturnType<typeof latestSteps>;
+    lastReply?: string;
+  }>;
   /** One page of its transcript, the newest or the one before a cursor. */
   readPage: (
     appSessionId: string,
@@ -147,7 +164,7 @@ export interface BotHomeHost {
     appSessionId: string,
     settings: { modelId: string; reasoningEffort: BotHomeSettings['reasoningEffort'] | null },
   ) => Promise<boolean>;
-  /** Lowers an open chat's autonomy; false when its harness did not take it. */
+  /** Changes an open chat's autonomy; false when its harness did not take it. */
   setAutonomy: (appSessionId: string, autonomy: Autonomy) => Promise<boolean>;
   /** What the chat runs on, open or closed. */
   summary: (
@@ -207,8 +224,10 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
       const events = await manager.timeline.tail(id, READ_EVENTS, true).catch(() => []);
       const latest = events.at(-1);
       const lastReply = transcriptEnding(events).reply.slice(-LAST_REPLY_CHARS);
+      const steps = latestSteps(events);
       return {
         ...(latest && { lastActive: new Date(latest.ts).toISOString() }),
+        ...(steps.length > 0 && { steps }),
         ...(lastReply && { lastReply }),
       };
     },
@@ -249,14 +268,14 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
 }
 
 /**
- * Checks every harness Bot runs on, all at once, so one the user has just
+ * Checks every harness, all at once, so one the user has just
  * signed in to counts. One that failed to answer last time is asked again
  * without waiting, so a harness that hangs does not hold up Bot on every read.
  */
 async function botCatalog(manager: SessionManager): Promise<ProviderStatus[]> {
   const known = await harnessStatuses(manager);
   await Promise.all(
-    HOME_HARNESSES.map((provider) => {
+    PROVIDER_KINDS.map((provider) => {
       const checked = manager.whenHarnessChecked(provider);
       const last = known.find((status) => status.provider === provider);
       return last?.readiness === 'error' ? Promise.resolve() : checked;
@@ -267,11 +286,16 @@ async function botCatalog(manager: SessionManager): Promise<ProviderStatus[]> {
 
 /** What Bot may start on its own: a chat can open on a harness that names no account, but Bot needs one signed in. */
 async function harnessStatuses(manager: SessionManager): Promise<ProviderStatus[]> {
-  return (await manager.chatProviderCatalog()).map((status) =>
-    status.readiness === 'ready' && !isSignedIn(status)
-      ? { ...status, readiness: 'unauthenticated' }
-      : status,
-  );
+  return (await manager.chatProviderCatalog()).map((status) => ({
+    ...status,
+    ...(status.readiness === 'ready' && !isSignedIn(status) && { readiness: 'unauthenticated' }),
+    ...(status.provider === 'droid' && { models: botDroidModels(status.models) }),
+  }));
+}
+
+/** A Bot chat opens on its own Factory home, which holds none of the login's custom models. */
+function botDroidModels(models: readonly ModelInfo[]): ModelInfo[] {
+  return models.filter(({ isCustom }) => !isCustom);
 }
 
 async function loginStatus(
@@ -300,12 +324,7 @@ async function readAltLogin(
     return { readiness: 'unauthenticated', models: [] };
   try {
     const { models, ...defaults } = await manager.readAltCatalog(droidProfile);
-    // A Bot chat opens on its own Factory home, which holds none of the login's custom models.
-    return {
-      readiness: 'ready',
-      ...defaults,
-      models: models.filter(({ isCustom }) => !isCustom),
-    };
+    return { readiness: 'ready', ...defaults, models: botDroidModels(models) };
   } catch (error) {
     return { readiness: 'error', models: [], message: errMsg(error) };
   }
@@ -417,8 +436,7 @@ export class BotRuntime {
   private readonly timer = new BotTimer(() => {
     this.wake();
   });
-  /** The Customize revision each live Home runtime was launched with. */
-  private readonly launchedWith = new Map<string, string>();
+  private readonly told = new Map<string, HomeKnows>();
   private recovery?: Promise<void>;
   private recovered = false;
   private opening?: Promise<BotSnapshot>;
@@ -483,7 +501,7 @@ export class BotRuntime {
         this.wake();
       },
       closed: (segment) => {
-        this.launchedWith.delete(segment);
+        this.told.delete(segment);
       },
     });
   }
@@ -690,9 +708,9 @@ export class BotRuntime {
         throw new BotMutationError('stale', 'That chat changed.', { epoch: child.epoch });
     };
     requireCurrent();
-    const { service, host, children } = this;
+    const { service, host, children, decisions } = this;
     const { settingsRevision, fields } = await updateChildSettings(
-      { service, host, children, requireCurrent },
+      { service, host, children, decisions, requireCurrent, byUser: true },
       { chat, expectedRevision, model, effort, autonomy },
     );
     return {
@@ -854,7 +872,7 @@ export class BotRuntime {
     ) {
       throw new Error('This Bot Home segment is no longer active, so it was not opened.');
     }
-    this.launchedWith.set(appSessionId, settingsKey(bot));
+    this.told.set(appSessionId, { settings: settingsKey(bot) });
     return {
       guidance: homeGuidance(bot),
       handlers: homeToolHandlers({
@@ -909,7 +927,7 @@ export class BotRuntime {
       });
     };
     return {
-      guidance: childGuidance(role),
+      guidance: childGuidance(role, child.settings.login.provider),
       validateWorkspace: async (cwd) => {
         if (cwd !== child.workspace.cwd)
           throw new Error('This Bot child can open only in its reserved worktree.');
@@ -1150,10 +1168,11 @@ export class BotRuntime {
       memoryRevision: claim.memory.userRevision,
       ...(sourceMessageId && { sourceMessageId }),
     };
-    const prompt = this.withContext(claim, segment, input.text);
+    const work = openWork(claim, this.host.isWorking);
+    const prompt = this.withContext(claim, segment, work, input.text);
     const receipt = await this.handOver(claim, segment, prompt, deliveryId, isCurrent);
     if (receipt.status !== 'accepted') this.turn = undefined;
-    await this.settle(segment, deliveryId, receipt, settingsKey(claim));
+    await this.settle(segment, deliveryId, receipt, { settings: settingsKey(claim), work });
   }
 
   /** A hand-over that throws may have reached the runtime, so its transcript decides. */
@@ -1207,16 +1226,29 @@ export class BotRuntime {
 
   /**
    * Leads a turn with what its runtime does not know: the time, since Home's
-   * conversation spans days, and changed settings. One that resumes is given
-   * the current settings; a live one launched on older ones is told. A segment
-   * that replaced another first hears the checkpoint.
+   * conversation spans days, changed settings, and open work that moved. One
+   * that resumes is given the current settings; a live one launched on older
+   * ones is told. A segment that replaced another first hears the checkpoint,
+   * and the first of all that it has met nobody yet.
    */
-  private withContext(bot: BotRecord, segment: string, text: string): string {
-    const launched = this.host.isLive(segment) ? this.launchedWith.get(segment) : undefined;
+  private withContext(
+    bot: BotRecord,
+    segment: string,
+    work: string | undefined,
+    text: string,
+  ): string {
+    const told = this.host.isLive(segment) ? this.told.get(segment) : undefined;
+    const isFirst =
+      bot.segments.length === 1 &&
+      bot.commitments.length === 0 &&
+      bot.memory.items.length === 0 &&
+      !this.host.exists(segment);
     return [
       fromDroidex(`It is ${localTime(Date.now())}.`),
-      launched !== undefined && launched !== settingsKey(bot) ? settingsNotice(bot) : undefined,
+      isFirst ? FIRST_MEETING : undefined,
+      told && told.settings !== settingsKey(bot) ? settingsNotice(bot) : undefined,
       bot.handoffTo === segment ? homeCheckpoint(bot) : undefined,
+      work === told?.work ? undefined : (work ?? NOTHING_OPEN),
       text,
     ]
       .filter((part) => part !== undefined)
@@ -1270,14 +1302,14 @@ export class BotRuntime {
     segment: string,
     deliveryId: string,
     receipt: AutomationDeliveryReceipt,
-    key: string,
+    told: HomeKnows,
   ): Promise<void> {
     const hold = (ms: number, reason?: string) =>
       this.service.settleHomeDelivery(deliveryId, 'held', { until: Date.now() + ms, reason });
     switch (receipt.status) {
       case 'accepted':
         this.refusals = 0;
-        this.launchedWith.set(segment, key);
+        this.told.set(segment, told);
         // Hooked first, so the turn's end frees Home even if the receipt write fails.
         this.turnEnded = receipt.settled
           .catch(() => undefined)

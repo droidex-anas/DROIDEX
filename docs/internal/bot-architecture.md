@@ -55,7 +55,7 @@ confirms them with the user before the release slice.
 
 | Specification | Beta | Why |
 | --- | --- | --- |
-| Home and children at maximum autonomy | Home and review/write children run read-only; only `implement` children write, and only on Codex (4.3) | DROIDEX has no OS sandbox for a Claude Code or Droid writer, and a command classifier is not a boundary. |
+| Home and children at maximum autonomy | Home and review, investigate and write children run read-only. An `implement` child writes code on any harness, at the autonomy Bot picks for it, `medium` when it names none (4.3) | The user sees what a child may do and can hold it lower. Merges, deploys and other gated steps wait for the user at every level. |
 | Budget | A quota stop line (4.10); daily spend caps and reservations deferred | A reading is an aggregate per account; no harness reports per-turn cost in advance. |
 | Rename from Home or Customize | Customize only; in Home, Bot points to Customize | Settings change only through authenticated bridge commands (4.4). |
 | Taking over a chat the user started | Deferred; a child starts from its branch or pull request with `from` | A chat's owner decides who may message, stop and answer for it, and that must never change under the user. |
@@ -115,7 +115,7 @@ owner for that job.
 | `codexAutonomy`, `RESCUE` | `sidecar/src/providers/codex/codexApprovals.ts` | **Extend.** `medium` is `on-request` with `workspace-write` and no network (line 29); `rescue` is `read-only` with `never` (line 35). Bot read-only roles use the rescue scope. |
 | `outsideServersOff` | `sidecar/src/providers/codex/appServer.ts` | **Reuse** with `everyServer` for every Bot role, as rescue does (`codexSession.ts` line 294). |
 | Codex `thread/start` declarations | `sidecar/src/providers/codex/codexSession.ts` | **Constraint.** Dynamic tools are sent only on `thread/start` (lines 302 to 312), so a manifest is frozen per thread (4.12). |
-| OpenCode, Devin permission modes | `sidecar/src/providers/opencode/opencodePermissionConfig.ts`, `sidecar/src/providers/devin/devinSession.ts` | **Unproven for Bot** until the adapter slice proves a role's entry paths. Droid Home and readers are contained (4.3). |
+| OpenCode, Devin permission modes | `sidecar/src/providers/opencode/opencodePermissionConfig.ts`, `sidecar/src/providers/devin/devinSession.ts` | **Extend.** They run every kind of child, and not Home (4.3). |
 | `SessionPurpose`, `SessionSummary.startedBy` | `packages/protocol/src/sessions.ts`, `packages/protocol/src/wire/bridge.ts` | **Extend** with purpose `'bot'`, starter `{ by: 'bot', botId, commitmentId }` and `botTools`. The wire schema rejects the new starter today, so both change in one commit. |
 | runtime retirement and adoption | `sidecar/src/sessionRuntimeRetirement.ts`, `sidecar/src/sessionAdoption.ts` | **Reuse.** |
 | `ChildSessions` | `sidecar/src/ChildSessions.ts` | **Not used**; see 4.2. |
@@ -208,41 +208,78 @@ summary with `botTools`, and any id reserved in a pending Bot launch intent
 Bot never archives. History adoption and runtime retirement keep `startedBy`
 and `botTools`.
 
-### 4.3 Each role has a provable capability boundary
+### 4.3 What each role may do on each harness
 
-A setting is not a gate and a classifier is not a boundary. Each Bot role
-runs with the narrowest tool surface the provider launch seam can actually
-enforce, and an operation the adapter cannot prove contained is rejected, not
-classified and hoped for.
+Every harness runs every kind of child. Bot itself runs on Codex, Claude Code and
+Droid (`botRoles.ts`). Home and readers get the narrowest tool surface the
+harness can enforce. A writer gets the harness's own tools for reading, editing
+and running commands, and DROIDEX decides each step before it runs.
 
 | Role | Claude Code | Codex | Effects it can cause |
 | --- | --- | --- | --- |
 | Home | `tools: ['Read', 'Glob', 'Grep']`, `strictMcpConfig`, servers: droidex-bot (Home) and scoped Library | `rescue` scope: `read-only`, `never`; `outsideServersOff(config, true)`; Home declarations | Only Bot tools, each checked by the sidecar before its effect |
 | Read-only child (`review`, `investigate`, `write`) | as Home, with the child manifest | as Home, with the child manifest | Child tools and scoped Library save |
-| Writer child (`implement`) | Refused: a classifier in front of its shell is not a boundary. Offered once Claude Code can run a writer in a sandbox | `medium`: `workspace-write` in its own worktree, no network, `on-request`; `outsideServersOff(config, true)` | Writes inside its worktree; anything leaving the sandbox escalates |
+| Writer child (`implement`) | Read, edit, shell and web tools, `strictMcpConfig`, no settings files; every step asks DROIDEX | `workspace-write` in its own worktree, no network, `on-request`; `outsideServersOff(config, true)` | By its autonomy, below |
 
-Codex writer escalations, handled in `SessionInteractions` for
-`isGatedAgent` sessions:
+Droid is described below. OpenCode denies a reader everything but reading and the
+Bot tools, and Devin runs one in its ask mode, whose commands DROIDEX refuses. That
+mode calls only MCP tools marked read-only, so a reader's Bot tools say that they
+are. A writer on Droid, OpenCode and Devin asks DROIDEX before each step, whatever
+autonomy the chat shows.
 
-- **Allowed once, no wake:** a parsed command with no shell operators that is
+**Nothing in the checkout runs before DROIDEX sees a step.** A child can start from
+anyone's pull request, so what a repository sets up for an agent (hooks, plugins,
+MCP servers, permission rules) is left out: Claude Code loads no settings files,
+Codex and Droid open on Bot's own homes, and OpenCode (1.2 or newer) starts without its
+project config. Devin has no switch for it, so Bot does not open Devin in a checkout with
+hooks, MCP servers or Devin permission rules, or a skill that approves its own steps
+(`providers/devin/devinBotContainment.ts`).
+Every child's guide tells it to read `AGENTS.md` or `CLAUDE.md` itself.
+
+**Only Codex confines a writer.** On the other harnesses DROIDEX reads each command
+and never contains it. That keeps an honest agent on its task and holds the steps
+it can recognise. It does not stop a program the child runs from writing elsewhere.
+
+**Autonomy** decides which ungated steps a writer takes by itself. Bot sets it in
+`chat_start`, moves it either way with `chat_update_settings`, and never raises it
+past what the user set on that child:
+
+| Level | Without asking |
+| --- | --- |
+| `off` | Nothing that writes or runs, except the allow-list below. Not on Devin, which edits without asking |
+| `low` | Edits in its worktree and the temporary folders |
+| `medium` | Also commands. On Codex they run in the sandbox, and leaving it asks |
+| `high` | Every step that is not gated. On Codex these leave the sandbox |
+
+DROIDEX's own Git and pull request tools, below, work at every level: they reach only
+the child's branch. DROIDEX judges a child's steps by a new level at once, also while
+its harness has yet to take it, and a raised one lets through what already waits on the
+user. A Codex child raised to `medium` in the middle of a turn still asks until the next.
+
+How a writer's steps are decided, in `SessionInteractions` for `isGatedAgent`
+sessions (`childAllowList.ts`):
+
+- **Allowed once at every level, no wake:** a parsed command with no shell operators that is
   `gh pr view|checks|diff` on its own repository, or a package install from
   the lockfile. An install runs programs the checkout names, even without its
   scripts, so it is allowed only while the worktree still is the commit the
   child started from, with no ignored files either. The sandbox reapplies on
   the next command.
 - **Refused, nobody asked:** an ungated Git or pull request step the child has
-  a tool for, and a wait for CI.
-- **Gated** (classifier says merge, deploy, publish, outside repository): a
-  decision for the user (4.4).
-- **Anything else** that leaves the sandbox: a decision for the user, without
+  a tool for, and a wait for CI. In the Codex sandbox that is nearly all of Git.
+  Elsewhere it is only `git push` and changing a pull request.
+- **Gated** (classifier says merge, deploy, publish, outside repository, or a
+  change to branches, stashes and worktrees every checkout shares): a decision for
+  the user at every level (4.4).
+- **Anything else** its autonomy does not cover: a decision for the user, without
   a `gate` because nothing sorted it, and with the child's own reason. Home
   hears of every one, so it can explain it or send the child another way.
 
 A writer works with Git and GitHub through its tools (`childGit.ts`):
 `commit`, `branch_update`, `push`, `pr_open`, `pr_update` and `pr_reply`. The
-sandbox keeps the repository's Git folder and the network from its shell, and a
-shell command allowed to leave it would also run hooks the child can edit. So
-the sidecar runs these steps with hooks off, only on the child's own branch,
+Codex sandbox keeps the repository's Git folder and the network from its shell, and
+a shell command allowed to leave it would also run hooks the child can edit. So on
+every harness the sidecar runs these steps with hooks off, only on the child's own branch,
 never forced, and only while the child may be given work, which it checks again
 before each write. It refuses to add or merge files in a repository whose own
 Git config names a filter or merge driver, Git LFS aside. `chat_start` with
@@ -261,10 +298,8 @@ summary selects the scope in `claudeOptions`, `codexAutonomy` and
 `codexSession`, so a resumed review child is still read-only and a user cap
 still applies.
 
-Droid runs Home and read-only children on Main and the Alt logins; a Droid
-writer is refused on every login, because Droid has no sandbox that keeps one
-inside its worktree (`providers/droid/droidBotContainment.ts`). Checked live on
-Droid 1.38.0:
+Droid runs Home and children on Main and the Alt logins, contained by
+`providers/droid/droidBotContainment.ts`. Checked live on Droid 1.38.0:
 
 - **Startup config.** The Bot daemon runs with `FACTORY_REQUIRE_FOLDER_TRUST`
   and trusts no folder, so Droid itself skips the hooks, MCP servers, skills
@@ -283,35 +318,32 @@ Droid 1.38.0:
   Transcripts stay in the login's home (`FACTORY_SESSIONS_HOME`), where history
   reads them.
 - **Tools.** `restrictToolIds` names Read, Grep, Glob, LS and `mcp:droidex-bot`
-  on create and on every load. Droid still includes its built-in `ToolSearch`
+  on create and on every load, and for a writer also Droid's edit, shell, web and
+  question tools. Droid still includes its built-in `ToolSearch`
   to discover deferred tools from that list. The daemon keeps the list with the
   session and reports it back after a load. The list is by name because Droid's
   `read` category also holds connector tools that write.
-- **Approval.** Autonomy is off, so every other step asks and
-  `SessionInteractions` decides.
+- **Approval.** Droid itself runs at autonomy off, so every other step asks and
+  `SessionInteractions` decides by the autonomy the chat shows.
 
 Checked again on Droid 1.39.0, on create and after a cold resume: a reader and
-a reviewer were offered no shell, edit or foreign MCP tool, while an
-uncontained writer at Medium wrote outside its worktree without asking.
+a reviewer were offered no shell, edit or foreign MCP tool.
 
 An Alt login routes only on its own models, default, Droid Core fallback and
 quota, never on Main's. Routing, and Customize for a newly chosen Alt model, ask
 a short-lived daemon on that login (`DroidRuntime.readLoginModels`); that opens
 no session and runs no turn. The answer is kept only while the stored login and
 its settings are unchanged. Models its organization turned off are left out, and
-so are the login's custom models, which a Bot home does not load; a Bot chat on
+so are every login's custom models, which a Bot home does not load; a Bot chat on
 Droid therefore compacts on its own model, not on the login's saved one. A login
 that cannot be read is skipped with the reason, and the others stay routable.
-
-OpenCode and Devin stay "not available to Bot" in Customize until the adapter
-slice proves each role's entry paths on the real adapter: built-in tools,
-user-configured MCP servers, and approval routes.
 
 **Acceptance, per enabled harness and role, before that role starts a real
 turn:** a review child's harmless write (`touch` in its worktree) is refused;
 a Home shell or write attempt is refused; a writer child's gated command
 (`gh pr merge` against the scratch repo) becomes a decision and does not run
-until approved; a user-configured MCP server is absent from every Bot role;
+until approved at any autonomy; a user-configured MCP server is absent from Home,
+readers and every writer whose harness can leave it out;
 the same holds after resume and after a model change.
 
 ### 4.4 Decisions have a typed, durable owner
@@ -429,14 +461,14 @@ unadmitted starts, waits and deliveries for their scope.
 | --- | --- |
 | `item_save`, `item_list`, `item_finish`, `item_cancel` | |
 | `chat_start`, `chat_list`, `chat_read`, `chat_message`, `chat_update_settings`, `chat_stop` | `chat_send_now` is `chat_message { now: true }`; `chat_resume` is `chat_message`; withdraw, fork, compact, rename are user controls; archive is dropped |
-| `route` (includes limits) | `check_limits` |
+| `route` (includes limits), `models` | `check_limits` |
 | `pr_status`, `pr_merge`, `watch_set`, `watch_cancel` | |
 | `ask_user` (typed human choices), `close_question` | |
 | `react`, `memory_list`, `memory_save`, `memory_forget` (4.13) | |
 | Library `artifact_read`, scoped `artifact_save` | Bot copies; `source_list`, `source_read` (Home reads natively) |
 | | `verify_run` dropped; see 4.8 |
 
-Twenty-one Bot verbs plus two Library verbs. Children get `report`, `ask` and
+Twenty-two Bot verbs plus two Library verbs. Children get `report`, `ask` and
 `request_gate`, readers `changes_read`, writers the Git and pull request tools of
 4.3, plus the scoped Library server. Fast mode, context window and
 interaction mode are read-only in the beta. Source watches, quiet hours and
@@ -476,7 +508,7 @@ that.
 `review`, `investigate` or `write`; `depth` is `deep`, `standard` or `light`,
 judged by the model from the task.
 
-1. **Eligible.** The role for `kind` is proven on the harness (4.3); login
+1. **Eligible.** The autonomy asked for is one the harness has (4.3); login
    not turned off in Delegation (one the user never set is on, for Home and
    children alike); quota line not crossed for the login and pool (4.10).
 2. **User pins** win: a pinned harness, login, model or effort per kind.
@@ -484,7 +516,8 @@ judged by the model from the task.
    depth maps to effort on the login's default model: `standard` uses its
    default effort, `deep` the highest advertised effort below `max`, `light`
    the lowest advertised effort. A user can set a model per depth in
-   Delegation; nothing else changes the model.
+   Delegation. Bot can name a model and effort for one child, by id or by the
+   name the user calls it, and `models` lists what an account offers.
 4. **Order.** For reviews, a harness other than the author's ranks first,
    ahead of `prefer`. Then rank by `prefer`, continuity, headroom on the
    binding window, earliest reset, and spread across logins.
@@ -497,8 +530,8 @@ running child never moves harness or login.
 `chat_update_settings` changes a child's model, effort or autonomy. Model and
 effort are one choice, checked by the same routing for the child's own login.
 A child that is open and idle takes the change at once. One that is mid-turn or
-closed keeps it, recorded, and takes it before its next message, on every
-harness: Claude Code changes a model only once the turn ends, Codex and Droid
+closed keeps it, recorded, and takes it before its next message (4.3 says how a new
+autonomy counts sooner), on every harness: Claude Code changes a model only once the turn ends, Codex and Droid
 only for the next turn, and Codex stops a running turn to lower its autonomy.
 What the chat itself reports settles a change after a restart, and a model or
 effort the user or the harness chose there replaces the one Bot asked for. A
@@ -571,7 +604,7 @@ epoch.
 
 **First open.** The first `bot.open` creates the Bot with name **Bot** and
 Home on the first harness, in the order Codex then Claude Code, that is
-signed in and proven for Home, at the login's default model and default
+signed in, at the login's default model and default
 effort.
 
 **Same harness, model or effort.** `bot.home.updateSettings` with
@@ -584,7 +617,7 @@ every field settles.
 **Other harness or account.** Serialized, one at a time. Nothing is
 cancelled before the point of no return:
 
-1. **Prepare.** Validate the target with the catalog, the proven matrix and
+1. **Prepare.** Validate the target with the catalog, the harnesses Home runs on and
    `HarnessLimits`. Never call the outgoing model. Hold background delivery;
    user messages keep queueing.
 2. **Candidate.** Open the new segment with the full Home manifest frozen
@@ -820,7 +853,7 @@ A stale `revision` or `epoch` returns `current` and changes nothing.
 memory with its revision, reminders Home has not taken up (the next one first),
 Home (generation, active segment, confirmed and pending settings, switching,
 busy, queued messages, what it waits for), Customize options per harness and role
-(proven or not and why, effective scope, models with advertised efforts and
+(whether it can take it and why not, effective scope, models with advertised efforts and
 default, logins with their connection state and why one is not connected), delegation and rules with
 revisions, quota line state per login and pool, decisions that await the user
 with ids and revisions, and all Activity rows.
@@ -879,13 +912,14 @@ content hash differs from the one recorded.
 | `artifact_read` | `{ artifactId, version }` of an output Bot's work saved | title, kind and content; children have it too |
 | `item_finish` | `{ id, revision, claims: [{ criterionId, evidenceId }], summary }` | `{ status: 'verified' }` or `{ status: 'unverified', missing, stale }` |
 | `item_cancel` | `{ id, revision }`, in a turn that answers the user | `{ status: 'cancelled' }`; its children stop and its questions close |
-| `chat_start` | `{ commitmentId, brief, doneWhen, workspace, from?, continue?, kind, depth, route: candidate or 'auto' }` | `{ chat, harness, login, model, effort, role, branch?, startsAt, delivery }` or a refusal with the fresh ranking |
+| `chat_start` | `{ commitmentId, brief, doneWhen, workspace, from?, continue?, kind, depth, autonomy?, route: candidate or 'auto' }` | `{ chat, harness, login, model, effort, role, branch?, startsAt, delivery }` or a refusal with the fresh ranking |
 | `chat_list` | `{ commitmentId? }` | owned chats with status |
-| `chat_read` | `{ chat }` | state, open question, decisions that wait for the user, last report, reply tail, settings with `settingsRevision`, PR, and what Git says of its checkout now: head, commits, uncommitted files |
+| `chat_read` | `{ chat }` | state, open question, decisions that wait for the user, last report, its newest steps and how each went, reply tail, settings with `settingsRevision`, PR, and what Git says of its checkout now: head, commits, uncommitted files |
 | `chat_message` | `{ chat, text, questionId?, now? }` | `{ deliveryId, state }`; with `questionId`, `answered` or `stale` |
-| `chat_update_settings` | `{ chat, expectedRevision, model?, effort?, autonomy? }` | the settings, the new `settingsRevision`, and per field `applied`, `pending` (before its next message) or `rejected` with a reason; autonomy only lowers |
+| `chat_update_settings` | `{ chat, expectedRevision, model?, effort?, autonomy? }` | the settings, the new `settingsRevision`, and per field `applied`, `pending` (before its next message) or `rejected` with a reason; autonomy moves either way, up to what the user set |
 | `chat_stop` | `{ chat }` | `{ stopped: true, epoch }` |
 | `route` | `{ commitmentId, kind, depth, prefer? }` | candidates and skipped logins (4.9) |
+| `models` | `{ login, search? }` | `{ models, more? }`, each model with its efforts and which is the default |
 | `pr_status` | `{ pr }` | head, required checks at that head, review decision, unresolved threads, mergeable, owner chat |
 | `pr_merge` | `{ commitmentId, pr }` | `{ decisionId }` of the user's card (4.4); refused until the pull request is ready |
 | `watch_set` | `{ commitmentId?, kind: 'pr' or 'time', pr?, chat?, at?, repeat?: 'daily' or 'weekdays' or 'weekly', until?, reason }`; a PR needs its commitment | `{ watchId, at?, repeat? }` or a binding refusal (4.11) |
@@ -947,6 +981,17 @@ it.
 **No child waits for CI.** DROIDEX watches a writer's pull request and wakes the
 writer, so a command that watches checks is refused without asking the user.
 
+**Home knows what is open.** Its conversation spans days and its harness compacts
+it. So a turn starts with its open commitments and what moves each one, whenever
+that changed since the turn before (`openWork` in `homeCheckpoint.ts`). In its first
+conversation it is also told that it has just met the user and what to find out.
+
+**An update that needs nothing is met with silence.** Home answers it with
+`NO_MESSAGE` alone (`BOT_QUIET_REPLY`), and DROIDEX saves nothing.
+
+**An answer waits for the question's turn.** A child that used `ask` is still ending
+its turn when Bot answers, so the answer waits up to 30 seconds for it.
+
 **One digest per wake.** Items coalesce while Home is busy or within half a
 second, grouped by commitment:
 
@@ -965,7 +1010,7 @@ without a turn.
 
 | Risk | Mitigation |
 | --- | --- |
-| A Bot role causes an effect it should not | Per-role scope the launch seam enforces (4.3); unprovable escalations go to the user; other harnesses refused until proven. |
+| A Bot role causes an effect it should not | Per-role scope the launch seam enforces (4.3). A writer's every step is decided by DROIDEX, and what it cannot sort goes to the user. Outside Codex a command is read, not confined. |
 | Approval acted on after Stop or revoke | Epoch bump expires grants; grants rechecked at consumption (4.4). |
 | Duplicate child, delivery or artifact after a crash | Intent before effect; delivery and artifact ids reconciled by id, never by text (4.6). |
 | Bot writes over a user's Library artifact | Destination checked in `saveArtifact` after resolution (4.6). |
@@ -1001,7 +1046,7 @@ sidecar/src/bot (new).
 | S7 | Scoped Library save | `sidecar/src/library/LibraryService.ts` (destination check after resolution), `sidecar/src/library/libraryMcpServer.ts` (Bot mode) | S4 | Authorized new save reads back at its id and version; a foreign destination chosen by id or by source path is refused; a crash after the save settles one version on restart. |
 | S8 | Child launch | B/childLaunch.ts, B/childTools.ts, `sidecar/src/projects/sessions.ts`, `sidecar/src/projects/threadWorkspace.ts` (exact branch and path), `sidecar/src/SessionManager.ts`, `sidecar/src/SessionLifecycle.ts`, B/BotRuntime.ts, B/botTools.ts (`chat_*`) | S6 | Launch intent before effects; crash at each step adopts or relaunches exactly one child; read-only and writer children start with their scopes; one writer per branch. |
 | S9 | Decisions and questions | B/decisions.ts, `sidecar/src/SessionInteractions.ts` (Bot routing, grant consumption), `sidecar/src/SessionTimeline.ts` (`answeredBy`), B/BotRuntime.ts, B/botTools.ts (`ask_user`, `questionId`) | S7, S8 | Settle is intent first; crash in `settling` recovers; stale approval issues a grant the re-ask uses once; Stop before consumption expires it; Bot's answer never settles a permission. |
-| S10 | Router | B/botRouter.ts, B/botTools.ts (`route`) | S9 | Pins, depth to effort, Droid pools, proven roles only; stale candidate refused at admission. |
+| S10 | Router | B/botRouter.ts, B/botTools.ts (`route`) | S9 | Pins, depth to effort, Droid pools; stale candidate refused at admission. |
 | S11 | Additional harness adapters | the adapter file for each of Droid, OpenCode, Devin, B/botRoles.ts (matrix rows) | S10 | Per harness and role, 4.3 acceptance on the real adapter; only then is its row enabled. |
 | S12 | PR signals and watches | `sidecar/src/pullRequests/PrWatchService.ts`, `sidecar/src/pullRequests/requiredChecks.ts`, B/watches.ts, B/watchedPrs.ts, B/prWatchRecord.ts, B/BotRuntime.ts, B/botTimers.ts, B/botTools.ts (`pr_status`, `watch_*`) | S10 | Watch binding checked at set, dispatch and stop; one slot per chat; typed signals deduped by source revision; paused delivery kept and sent on resume. |
 | S13 | Evidence and finish | B/evidence.ts, B/botTools.ts (`item_finish`) | S12 | Each kind in 4.8 read from its owner; a new head stales evidence; a never-run required check is not green; frozen criteria enforced. |
@@ -1063,9 +1108,9 @@ check, authorized model accounts, and a bridge script before any UI exists.
 Every model prompt goes to the cheapest eligible model unless the step tests
 routing.
 
-1. `bot.open` with no setup: Home is **Bot** on the default proven harness.
+1. `bot.open` with no setup: Home is **Bot** on the default harness.
 2. The three-outcome request against the scratch repo: fix the failing auth
-   test (writer child on Codex), review an open PR (read-only child on
+   test (writer child on any harness), review an open PR (read-only child on
    Claude Code, review saved to the Library), and draft release notes and
    publish them as a draft GitHub release (read-only child for the draft;
    publishing is a gate the outcome requires). Three commitments, three
@@ -1111,7 +1156,7 @@ is unsupported.
 
 | Finding | Checked in code | Change |
 | --- | --- | --- |
-| P0 Role containment; predicate missed Home | Yes: worker-only checks at `SessionInteractions.ts` 199, 318, 386, 568; Claude loads user settings and restricts only lead and rescue (`claudeOptions.ts` 62 to 72); Codex `medium` is `workspace-write` with `on-request` | Per-role scopes on the existing `rescue` seam, `strictMcpConfig` and `outsideServersOff` for every role; Claude writers refused; escalation allow-list; `isGatedAgent` covers Home; acceptance per role before start (4.3, S4) |
+| P0 Role containment; predicate missed Home | Yes: worker-only checks at `SessionInteractions.ts` 199, 318, 386, 568; Claude loads user settings and restricts only lead and rescue (`claudeOptions.ts` 62 to 72); Codex `medium` is `workspace-write` with `on-request` | Per-role scopes on the existing `rescue` seam, `strictMcpConfig` and `outsideServersOff` for every role; every writer step decided by DROIDEX; escalation allow-list; `isGatedAgent` covers Home; acceptance per role before start (4.3, S4) |
 | P0 Library destination | Yes: `saveArtifact` resolves by id, design link or source path (728 to 746) | Destination check in `LibraryService` after resolution; preallocated id; restart readback (4.6, S7) |
 | P1 Durable decisions and receipts | Yes: `respondToApproval` settles the callback only (498); `deliverScheduledMessage` takes text (22); `createThreadWorkspace` picks branch late (38 to 63) | Typed decision kinds with revision and settlement intent; grant eligibility; `actionId` apart from fingerprint; one receipt vocabulary; `deliveryId` on the row; exact worktree target (4.4, 4.6) |
 | P1 Generic paths and renderer list | Yes: `src/lib/listedChats.ts` line 7; generic commands in the `SessionManager.ts` table; PR delivery in `index.ts` 198 to 237 | Entry-point table in 4.2, all in S3 |

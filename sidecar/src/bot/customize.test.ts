@@ -52,7 +52,7 @@ test('taking a grant away waits on no harness or usage read', async (t) => {
   assert.deepEqual([saved.logins, saved.pins, saved.workspaces], [[], [], []]);
 });
 
-test('a pin is refused when no account that offers its model could launch that child', async (t) => {
+test('a pin is refused when no account Bot may use offers its model', async (t) => {
   const { runtime, host, service } = await setupWatchHarness(t);
   const model = (id: string) => ({ id, displayName: id, isCustom: false });
   host.host.catalog = () =>
@@ -66,11 +66,12 @@ test('a pin is refused when no account that offers its model could launch that c
   host.host.readAltLogin = () => Promise.resolve({ readiness: 'ready', models: [model('glm-5')] });
   const { revision, ...delegation } = service.snapshot().delegation;
   const alt = { provider: 'droid', droidProfile: 'alt' } as const;
+  const claudeOff = [{ login: { provider: 'claude' }, enabled: false } as const];
   const altOff = [...delegation.logins, { login: alt, enabled: false }];
   const refused: Partial<BotDelegationUpdate>[] = [
-    { pins: [{ kind: 'implement', modelId: 'opus' }] },
+    { logins: claudeOff, pins: [{ kind: 'implement', modelId: 'opus' }] },
     { logins: altOff, pins: [{ kind: 'review', login: alt, modelId: 'glm-5' }] },
-    { pins: [{ kind: 'implement', login: alt, modelId: 'glm-5' }] },
+    { pins: [{ kind: 'implement', login: alt, modelId: 'opus' }] },
     { depthModels: [{ login: alt, depth: 'deep', modelId: 'opus' }] },
   ];
   for (const change of refused) {
@@ -121,18 +122,6 @@ test('a new pin needs an account the user has not turned off, and a saved one ne
   assert.deepEqual(service.snapshot().delegation.logins, off);
 });
 
-test('writing work cannot be pinned to a harness that cannot contain a writer', async (t) => {
-  const { runtime, service } = await setupWatchHarness(t);
-  const { revision, ...delegation } = service.snapshot().delegation;
-  await assert.rejects(
-    runtime.updateDelegation(revision, {
-      ...delegation,
-      pins: [{ kind: 'implement', login: { provider: 'claude' } }],
-    }),
-    /Claude Code has no sandbox/,
-  );
-});
-
 test('a delegation is refused whole, and an accepted one is saved with real checkout roots', async (t) => {
   const { runtime, service, repo, dir } = await setupWatchHarness(t);
   const { revision, ...delegation } = service.snapshot().delegation;
@@ -179,16 +168,23 @@ test('revoking a workspace ends its child’s turn at once and refuses its next 
   );
 });
 
-test('a harness that failed to answer is asked again without holding up what Bot reads', async () => {
+test('what Bot may use is read without waiting for a harness that failed to answer', async () => {
   const asked: ProviderKind[] = [];
-  const statuses: ProviderStatus[] = [{ provider: 'codex', readiness: 'error', models: [] }];
+  const model = (id: string, isCustom: boolean) => ({ id, displayName: id, isCustom });
+  const droid = { provider: 'droid', readiness: 'unauthenticated' } as const;
+  const codex: ProviderStatus = { provider: 'codex', readiness: 'error', models: [] };
   const host = sessionManagerHomeHost({
     whenHarnessChecked: (provider: ProviderKind) => {
       asked.push(provider);
       return provider === 'codex' ? new Promise(() => undefined) : Promise.resolve();
     },
-    chatProviderCatalog: () => Promise.resolve(statuses),
+    chatProviderCatalog: () =>
+      Promise.resolve([
+        codex,
+        { ...droid, models: [model('glm', false), model('custom:own', true)] },
+      ]),
   } as unknown as SessionManager);
-  assert.deepEqual(await host.catalog(), statuses);
-  assert.deepEqual(asked, ['codex', 'claude', 'droid']);
+  // A Bot chat on Droid loads none of the login's custom models.
+  assert.deepEqual(await host.catalog(), [codex, { ...droid, models: [model('glm', false)] }]);
+  assert.deepEqual(asked, ['droid', 'claude', 'codex', 'devin', 'opencode']);
 });
