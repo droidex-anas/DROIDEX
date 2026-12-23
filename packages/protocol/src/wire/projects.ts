@@ -1,6 +1,6 @@
 import { z } from 'zod/v3';
 import { PROJECT_TASK_STATES, PROJECT_WAITING_KINDS, PROJECT_WORKER_STATES } from '../projects.js';
-import { finiteNum, nonEmptyStr, nonNegInt } from './primitives.js';
+import { computerAccessSchema, finiteNum, nonEmptyStr, nonNegInt } from './primitives.js';
 import { providerKindSchema } from './providers.js';
 
 const workerId = z.string().regex(/^W[1-9]\d*$/);
@@ -39,7 +39,12 @@ export const projectWaitingSchema = z
     options: z.array(z.string()),
     /** The worker's own request a gate holds, so whoever sees the gate can read it. */
     request: z
-      .object({ requestId: nonEmptyStr, detail: z.string(), diff: z.string().optional() })
+      .object({
+        requestId: nonEmptyStr,
+        detail: z.string(),
+        diff: z.string().optional(),
+        access: computerAccessSchema.optional(),
+      })
       .optional(),
     command: nonEmptyStr.optional(),
     createdAt: finiteNum,

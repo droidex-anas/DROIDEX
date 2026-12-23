@@ -14,6 +14,7 @@ import { draftChatTitle } from '../../lib/chatMetadata';
 import type { ChatWorkingDirectoryResult } from '../../lib/chatWorkspace';
 import { createSession, newClientRef } from '../../lib/commands';
 import { compactionSettingsSnapshot } from '../../lib/compactionSettings';
+import { promptTools } from '../../lib/appTools';
 import { pickDirectory } from '../../lib/desktop';
 import { markGitTurnStart } from '../../lib/git';
 import { commitOwnedAttachments } from './commitOwnedAttachments';
@@ -104,6 +105,7 @@ export async function submitDraftPrompt({
   updateInterruptedSubmit,
   clearAfterSubmit,
 }: SubmitDraftPrompt): Promise<void> {
+  const { text: words, tools } = promptTools(displayText);
   const registerFirstTurn = async (clientRef: string, canvas?: CanvasDraft): Promise<boolean> => {
     if (updateInterruptedSubmit()) {
       turnStarting.stop();
@@ -165,7 +167,7 @@ export async function submitDraftPrompt({
     if (!selectedDir || updateInterruptedSubmit()) return;
     const { worker, validator } = agents;
     const clientRef = newClientRef();
-    const title = draftChatTitle(displayText) || skillNames[0] || 'Mission';
+    const title = draftChatTitle(words) || skillNames[0] || 'Mission';
     turnStarting.start(clientRef);
     const preparation = await prepareDraftCwd(selectedDir, clientRef, title);
     if (!preparation.ok) {
@@ -191,7 +193,7 @@ export async function submitDraftPrompt({
   const selectedDir = cwd ?? '';
   const clientRef = newClientRef();
   const draftAtSubmit = getDraftState().draftChat;
-  const title = draftChatTitle(displayText) || skillNames[0] || 'Chat';
+  const title = draftChatTitle(words) || skillNames[0] || (tools.at(0)?.name ?? 'Chat');
   turnStarting.start(clientRef);
   const preparation = await prepareDraftCwd(selectedDir, clientRef, title);
   if (!preparation.ok) {

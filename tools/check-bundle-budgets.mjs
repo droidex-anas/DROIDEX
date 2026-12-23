@@ -288,8 +288,14 @@ import { join } from 'node:path';
 // the entry is ~1.4KB: the store's needsYou slice, the sidebar row's count
 // badge and the settleNeedsYou command. The merged build measures 1_556_446,
 // leaving ~3.5KB of headroom.
+//
+// Raised from 1_560_000 to 1_566_000 for tagging DROIDEX's own tools with "@":
+// the integration branch measured 1_559_950, 50 bytes under the line. The five
+// menu rows, the words a tag travels as and its chip in a sent message add
+// ~2.2KB that the composer and the transcript paint at first frame. The build
+// measures 1_562_145, leaving ~3.9KB of headroom.
 const BUDGETS = {
-  initialRendererJsBytes: 1_560_000,
+  initialRendererJsBytes: 1_566_000,
   initialCssBytes: 122_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,
