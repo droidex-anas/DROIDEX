@@ -50,7 +50,8 @@ export interface AcpSessionConfig {
   deferSeedUntilAck?: boolean;
   guidance?: string;
   projectGuidance?: string;
-  prependGuidance?: boolean;
+  /** For a harness that names a chat after how its first prompt starts. */
+  guidanceAfterPrompt?: boolean;
 }
 
 interface AcpSessionHooks {
@@ -470,27 +471,23 @@ export abstract class AcpSession implements ProviderSession {
 
   private async dispatchPrompt(prompt: string, mentions: ProviderMention[] | undefined) {
     const defer = Boolean(this.config.deferSeedUntilAck);
-    const slashCommand = defer && prompt.trimStart().startsWith('/');
+    const isCommand = prompt.trimStart().startsWith('/');
+    const slashCommand = defer && isCommand;
     const seed = slashCommand ? undefined : this.pendingSeed;
-    const guidance = slashCommand ? undefined : this.pendingGuidance;
+    const guidance = isCommand ? undefined : this.pendingGuidance;
     const projectGuidance = slashCommand ? undefined : this.config.projectGuidance;
-    const effectivePrompt =
-      guidance !== undefined && this.config.prependGuidance ? `${guidance}\n\n${prompt}` : prompt;
     const context: AcpPromptContext = {};
     if (seed !== undefined) context.fork = { sessionId: this.providerSessionId, seed };
-    if (!this.config.prependGuidance) context.guidance = projectGuidance ?? guidance;
+    const isLast = Boolean(this.config.guidanceAfterPrompt);
+    context.guidance = projectGuidance ?? (isLast ? undefined : guidance);
     const content = acpPromptContent(
-      effectivePrompt,
+      prompt,
       mentions,
       context,
       this.capabilities?.promptCapabilities,
     );
-    if (projectGuidance && this.config.prependGuidance)
-      content.unshift({
-        type: 'text',
-        text: projectGuidance,
-        annotations: { audience: ['assistant'] },
-      });
+    if (guidance !== undefined && isLast)
+      content.push({ type: 'text', text: guidance, annotations: { audience: ['assistant'] } });
     const consumeSeed = () => {
       if (this.pendingSeed === undefined) return;
       consumeAcpForkSeed(this.provider, this.providerSessionId);

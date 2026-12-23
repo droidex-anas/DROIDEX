@@ -171,10 +171,11 @@ export class AgentDesktop {
   }
 
   /**
-   * A JPEG of a window, in base64. macOS takes it, since the program's own
-   * pictures carry the window's shadow, which leaves a frame around it.
+   * A picture of a window, in base64. macOS takes it, since the program's own
+   * pictures carry the window's shadow, which leaves a frame around it. A JPEG
+   * is smaller, but shows white behind the window's round corners.
    */
-  async screenshot(windowId: string): Promise<Screenshot> {
+  async screenshot(windowId: string, format: 'jpeg' | 'png'): Promise<Screenshot> {
     const file = join(this.home, `${randomUUID()}.png`);
     try {
       await mkdir(this.home, { recursive: true });
@@ -182,7 +183,7 @@ export class AgentDesktop {
       const png = await readFile(file);
       const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
       await execFileAsync('/usr/bin/sips', [
-        ...['-s', 'format', 'jpeg', '-s', 'formatOptions', '80'],
+        ...['-s', 'format', format, '-s', 'formatOptions', '80'],
         ...['-Z', String(Math.min(SCREENSHOT_EDGE_PX, Math.max(width, height)))],
         ...[file, '--out', file],
       ]);

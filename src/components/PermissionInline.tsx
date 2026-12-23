@@ -5,6 +5,7 @@ import type { PermissionKind, PermissionOutcome, PermissionRequest } from '@droi
 import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
 import { inlineCardMotion } from './inlineCardMotion';
 import { levelLabel, MEANING } from '../lib/computerUseLevels';
+import { loadedTool } from '../lib/tools';
 import { DiffPreview } from './DiffView';
 import { MacAppIcon } from './MacAppIcon';
 import { permissionDiff } from './permissionDiff';
@@ -19,7 +20,7 @@ const KIND_PROMPT: Record<PermissionKind, string> = {
   edit: 'wants to edit a file',
   create: 'wants to create a file',
   apply_patch: 'wants to apply a code patch',
-  mcp: 'wants to use an external tool',
+  mcp: 'wants to use a tool',
   spec: 'wants to finish planning',
   mission_plan: 'proposed a mission plan',
   other: 'is requesting permission to proceed',
@@ -37,10 +38,20 @@ const GENERIC_TITLES = new Set([
 
 const FILE_KINDS = new Set<PermissionKind>(['edit', 'create', 'apply_patch']);
 
-function cleanDetail(detail: string | undefined): string {
-  const t = (detail ?? '').trim();
+// Devin repeats the title of a call that has no input.
+function cleanDetail({ detail, title }: PermissionRequest): string {
+  const t = detail.trim();
   if (!t || t === '{}' || t === '[]' || t === 'null' || t === 'undefined') return '';
-  return t;
+  return t === JSON.stringify(title) ? '' : t;
+}
+
+// Some harnesses title a request with the tool's full name, others with a
+// sentence or a path.
+function readableTitle(title: string): string {
+  if (GENERIC_TITLES.has(title)) return '';
+  if (!/^[\w-]+$/.test(title)) return title;
+  const { server, name } = loadedTool(title);
+  return server ? `${server} · ${name}` : title;
 }
 
 /** The concrete thing being asked about, headlined: a path keeps its
@@ -122,8 +133,8 @@ export default function PermissionInline({ appSessionId }: { appSessionId: strin
   // Spec/mission plans use the dedicated approval bar (<PlanApprovalInline />).
   if (!req || req.kind === 'spec' || req.kind === 'mission_plan') return null;
 
-  const detail = cleanDetail(req.detail);
-  const title = req.title && !GENERIC_TITLES.has(req.title) ? req.title : '';
+  const detail = cleanDetail(req);
+  const title = readableTitle(req.title);
   const provider = PROVIDER_LABELS[state.provider ?? 'droid'];
   const reason = `${provider} ${KIND_PROMPT[req.kind]}`;
   const explanation = title ? `${reason} · ${title}` : reason;
@@ -159,7 +170,7 @@ export default function PermissionInline({ appSessionId }: { appSessionId: strin
               <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-warning" aria-hidden />
               <div className="min-w-0 flex-1">
                 <div className="text-body-strong">
-                  {detail ? <Subject kind={req.kind} detail={detail} /> : reason}
+                  {detail ? <Subject kind={req.kind} detail={detail} /> : explanation}
                 </div>
                 {detail && (
                   <div className="mt-0.5 text-body text-pretty break-words text-muted">

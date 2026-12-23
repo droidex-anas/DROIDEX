@@ -5,7 +5,7 @@ import {
   permissionTarget,
   automationToolDisplayTitle,
 } from '../../automations/permissionPolicy.js';
-import { MCP_SERVER_DESCRIPTIONS } from '../../deferredTools.js';
+import { MCP_SERVER_DESCRIPTIONS, toolGuidance } from '../../deferredTools.js';
 import { mcpGrantSignature } from '../../mcpGrant.js';
 import { toolInputFailure } from '../../mcpToolUtils.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
@@ -51,8 +51,6 @@ export interface CodexToolSession {
 }
 
 const TOOL_NAME = /^[a-zA-Z0-9_-]+$/;
-const AUTOMATIONS_DESCRIPTION =
-  'DROIDEX automations: schedule a prompt or a recurring task, and list, change, pause, run now or remove scheduled ones.';
 
 function isChatTool(server: string, name: string) {
   return server === SESSIONS_MCP_SERVER_NAME && !name.startsWith('secret_');
@@ -101,16 +99,11 @@ export class CodexToolBridge {
         type: 'namespace',
         name: namespace,
         // The only text the model sees before it looks a deferred tool up.
-        description: MCP_SERVER_DESCRIPTIONS.get(server.name) ?? AUTOMATIONS_DESCRIPTION,
+        description: MCP_SERVER_DESCRIPTIONS.get(server.name) ?? '',
         tools,
       };
     });
-    this.instructions = this.declarations.length
-      ? [
-          "This chat runs inside DROIDEX, the user's desktop app for coding agents, and DROIDEX has given it these tools. They are available now; only their full definitions load when you look them up. Use them whenever the user asks about DROIDEX, its Library (memory & artifacts), chats, threads, projects, sidebar or automations, or wants a web page or an app on their Mac used:",
-          ...this.declarations.map(({ name, description }) => `- ${name}: ${description}`),
-        ].join('\n')
-      : undefined;
+    this.instructions = this.declarations.length ? toolGuidance(this.declarations) : undefined;
   }
 
   async call(id: JsonRpcId, params: unknown): Promise<ToolReply> {

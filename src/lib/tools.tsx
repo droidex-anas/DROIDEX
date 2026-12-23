@@ -382,7 +382,11 @@ function labelToolCall(
   // The app's own browser tools say what the agent did on the page.
   const browserTool = browserToolOf(name);
   const step = browserTool ? describeBrowserCall(browserTool, a) : null;
-  if (step) return { ...step, objectKind: step.object ? 'text' : 'none', source };
+  if (step) {
+    const { failedVerb, ...label } = step;
+    const verb = outcome.failed ? failedVerb : label.verb;
+    return { ...label, verb, objectKind: label.object ? 'text' : 'none', source };
+  }
   if (cat === 'other') {
     // No card, no borrowed verb: the tool says its own name, and one argument
     // stands in for what it was asked to do.

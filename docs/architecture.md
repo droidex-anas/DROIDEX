@@ -292,7 +292,9 @@ focused window stay the user's. Electron passes the program's path as
   user's, so it is not read, and nor is what another chat or an automation says. The parts of macOS
   still need a card or Settings.
 - The levels bound this tool, not a shell. A command an agent may run has the
-  macOS permissions DROIDEX has.
+  macOS permissions DROIDEX has. Nor do they bound a computer use tool of the
+  harness's own, such as Codex's and Devin's, which asks in its own way. DROIDEX
+  leaves those on and tells every agent to use this one unless the user names the other.
 
 A read covers one window: the one the call names, the one the chat read last, or
 the front one. It lists the app's other windows by ID.

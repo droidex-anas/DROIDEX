@@ -37,7 +37,6 @@ const ANSWER_KEPT_MS = 60_000;
 const actedSchema = z.object({
   post_state: z.unknown(),
   surfaces: z.unknown(),
-  effect: z.unknown(),
 });
 const APP_FOLDERS = [
   '/Applications',
@@ -122,6 +121,8 @@ interface Step {
   app: Target;
   request: AppRequest;
   ref?: string | undefined;
+  /** What it does, worded when the call came in: a later read can reuse the ref. */
+  says: string;
 }
 
 /** What computer use needs from the chats it works for. */
@@ -297,7 +298,8 @@ export class ComputerUse {
       request.ref && !WHOLE_APP_ACTIONS.has(request.action)
         ? this.qualifiedRef(chat, app, request.ref)
         : undefined;
-    const step = { app, request, ref };
+    const call = { app, request, ref };
+    const step = { ...call, says: this.describe(chat, call) };
     const refusal = await this.refusal(chat, step);
     if (refusal) return refusal;
     try {
@@ -328,11 +330,11 @@ export class ComputerUse {
     try {
       const { window } = await this.windowFor(chat, app);
       const [{ data, width, height }, cursor] = await Promise.all([
-        this.desktop.screenshot(window.id),
+        this.desktop.screenshot(window.id, 'png'),
         // The element may have gone with the step that used it.
         ref ? this.desktop.pointInWindow(chat, ref, window).catch(() => null) : null,
       ]);
-      return { picture: { image: `data:image/jpeg;base64,${data}`, width, height, cursor } };
+      return { picture: { image: `data:image/png;base64,${data}`, width, height, cursor } };
     } catch (error) {
       // An app whose window has closed has no picture either.
       return { picture: null, isRefused: isRefusal(error) };
@@ -390,7 +392,7 @@ export class ComputerUse {
       this.openCard(chat, key, {
         app,
         level,
-        detail: this.describe(chat, step),
+        detail: step.says,
         input: request,
       });
     const outcome = await within(APPROVAL_WAIT_MS, card.answer);
@@ -452,7 +454,7 @@ export class ComputerUse {
     return card;
   }
 
-  private describe(chat: string, { app, request, ref }: Step): string {
+  private describe(chat: string, { app, request, ref }: Omit<Step, 'says'>): string {
     const label = ref && this.snapshots.get(chat)?.get(app.bundleId)?.labels.get(ref.split(':')[1]);
     return ACTIONS[request.action].says(label ? `${label} in ${app.name}` : app.name, request);
   }
@@ -469,7 +471,8 @@ export class ComputerUse {
     const act = async (args: string[], input?: string) => {
       const windowId = this.snapshots.get(chat)?.get(app.bundleId)?.windowId;
       const target = step.ref && windowId ? { ref: step.ref, windowId } : undefined;
-      return acted(await this.desktop.run(chat, args, { input, target }));
+      const result = await this.desktop.run(chat, args, { input, target });
+      return acted(step.says, result);
     };
     switch (action) {
       case 'read': {
@@ -491,7 +494,7 @@ export class ComputerUse {
       }
       case 'screenshot': {
         const { window } = await this.windowFor(chat, app, request.window);
-        const { data } = await this.desktop.screenshot(window.id);
+        const { data } = await this.desktop.screenshot(window.id, 'jpeg');
         return { content: [{ type: 'image', data, mimeType: 'image/jpeg' }] };
       }
       case 'launch':
@@ -622,9 +625,13 @@ async function installedApp(name: string): Promise<Target | undefined> {
   return undefined;
 }
 
-/** The parts of a result that tell the agent what its action changed. */
-function acted(result: unknown): string {
-  const { post_state: state, surfaces: opened, effect } = actedSchema.parse(result);
-  const changed = JSON.stringify({ state, opened, effect });
-  return changed === '{}' ? 'Done.' : `Done. ${changed}`;
+/**
+ * What the agent did, by name, so that a wrong ref shows, and the parts of the
+ * result that tell what it changed. What it typed is left out.
+ */
+function acted(described: string, result: unknown): string {
+  const [step] = described.split('\n');
+  const { post_state: state, surfaces: opened } = actedSchema.parse(result);
+  const changed = JSON.stringify({ state, opened });
+  return changed === '{}' ? `Done: ${step}.` : `Done: ${step}. ${changed}`;
 }
