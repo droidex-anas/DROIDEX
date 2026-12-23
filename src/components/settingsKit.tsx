@@ -4,6 +4,8 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown } from '@droidex/icons';
+import { cn } from './ui/cn';
+import { Collapse, FoldChevron } from './ui/Collapse';
 import { Popover } from './ui/Popover';
 
 /* ── settings row: label + description on the left, control on the right ── */
@@ -11,16 +13,24 @@ export function SettingRow({
   icon,
   label,
   description,
+  highlighted = false,
   children,
 }: {
   /** What the row is about, such as an app's own icon. */
   icon?: React.ReactNode;
   label: React.ReactNode;
   description?: React.ReactNode;
-  children: React.ReactNode;
+  /** The settings search found this row. */
+  highlighted?: boolean;
+  children?: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+    <div
+      className={cn(
+        'flex items-center justify-between gap-4 px-4 py-3.5 transition-colors',
+        highlighted && 'bg-elevated',
+      )}
+    >
       <div className="flex min-w-0 items-center gap-3">
         {icon}
         <div className="min-w-0">
@@ -35,22 +45,59 @@ export function SettingRow({
   );
 }
 
+/* ── a settings row that unfolds the rows it stands for ── */
+export function SettingFold({
+  label,
+  summary,
+  open,
+  onToggle,
+  children,
+}: {
+  label: string;
+  /** What the folded rows hold, at the end of the line. */
+  summary?: React.ReactNode;
+  open: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="group flex w-full items-center gap-2 px-4 py-3.5 text-left transition-colors hover:bg-elevated/40 focus-visible:-outline-offset-2"
+      >
+        <span className="min-w-0 flex-1 truncate text-body text-primary">{label}</span>
+        {summary && <span className="text-caption tabular-nums text-muted">{summary}</span>}
+        <FoldChevron open={open} />
+      </button>
+      <Collapse open={open}>{children}</Collapse>
+    </>
+  );
+}
+
 /* ── preview card: a live thumbnail with its label, picked like a radio ── */
 export function PreviewCard({
   label,
   active,
+  radio = false,
   onClick,
   children,
 }: {
   label: string;
   active: boolean;
+  /** One of a `radiogroup`. */
+  radio?: boolean;
   onClick: () => void;
   children: React.ReactNode;
 }) {
   return (
     <button
       type="button"
-      aria-pressed={active}
+      role={radio ? 'radio' : undefined}
+      aria-checked={radio ? active : undefined}
+      aria-pressed={radio ? undefined : active}
       onClick={onClick}
       className={`select-none rounded-lg p-2 text-left transition-colors duration-150 ease-out ${
         active ? 'bg-active' : 'bg-surface hover:bg-elevated'

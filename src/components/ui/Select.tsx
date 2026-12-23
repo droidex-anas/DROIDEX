@@ -25,7 +25,7 @@ export function Select<T extends string>({
   placeholder = 'Select…',
   placement = 'bottom-end',
   disabled = false,
-  className,
+  className = 'w-52',
 }: {
   /** Names the field and its menu. */
   label: string;
@@ -36,7 +36,7 @@ export function Select<T extends string>({
   placement?: Placement;
   /** Shows the value but takes no click or key. */
   disabled?: boolean;
-  /** Sets the field's width, such as `w-44`. */
+  /** Sets the field's width, where a row of settings does not. */
   className?: string;
 }) {
   const [open, setOpen] = useState(false);

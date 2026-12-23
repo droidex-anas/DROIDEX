@@ -1,7 +1,6 @@
-// The theme preset card: header with the preset dropdown and Import, one row
-// per palette color (solid pill swatch + hex that opens the picker popover),
-// quick accents, and a footer with the preset actions (new, duplicate, and —
-// for custom themes — edit, export, delete). Manual color edits detach from
+// The theme card: which theme, its accent, every color behind a fold, and a
+// footer with what can be done with it (new, duplicate, import and, for custom
+// themes, edit, export, delete). Manual color edits detach from
 // the active preset into an unsaved custom look until saved as a theme.
 
 import { useEffect, useRef, useState } from 'react';
@@ -26,6 +25,7 @@ import { contrastRatio } from '../lib/themeTokens';
 import { ColorPicker, ColorPopover } from './ColorPicker';
 import { ThemeEditor, type ThemeDraft } from './ThemeEditor';
 import { ThemeSwatches } from './ThemePreview';
+import { SettingFold, SettingRow } from './settingsKit';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import { Select } from './ui/Select';
@@ -47,7 +47,7 @@ const COLOR_ROWS: { key: keyof ThemeColors; label: string; description: string }
   {
     key: 'accent',
     label: 'Accent',
-    description: 'Highlights, active states, send button & design-mode controls',
+    description: 'Highlights, active states and the send button',
   },
   { key: 'bg', label: 'App background', description: 'The main window behind everything' },
   { key: 'fg', label: 'Text color', description: 'Default color for all text' },
@@ -83,11 +83,7 @@ function ThemeColorRow({
   // (near-black or near-white) has better contrast against it.
   const ink = contrastInk(value);
   return (
-    <div className="flex items-center justify-between gap-3 py-3">
-      <div>
-        <div className="text-body text-primary">{label}</div>
-        <div className="text-caption text-pretty text-muted">{description}</div>
-      </div>
+    <SettingRow label={label} description={description}>
       <button
         ref={pillRef}
         type="button"
@@ -115,17 +111,30 @@ function ThemeColorRow({
           <ColorPicker value={value} onChange={onChange} />
         </ColorPopover>
       )}
-    </div>
+    </SettingRow>
   );
 }
 
-export function ThemePresetCard({ resolvedScheme }: { resolvedScheme: 'light' | 'dark' }) {
+export function ThemePresetCard({
+  resolvedScheme,
+  found = [],
+}: {
+  resolvedScheme: 'light' | 'dark';
+  /** Labels the settings search found. */
+  found?: readonly string[];
+}) {
   const dispatch = useStoreDispatch();
   const { theme, customThemes } = useStoreSelector(
     (state) => ({ theme: state.theme, customThemes: state.customThemes }),
     shallowEqual,
   );
   const [editor, setEditor] = useState<EditorState | null>(null);
+  // Colors edited by hand are what someone came back to change.
+  const [showsColors, setShowsColors] = useState(theme.presetId === CUSTOM_THEME_ID);
+  const colorFound = COLOR_ROWS.some((row) => found.includes(row.label));
+  useEffect(() => {
+    if (colorFound) setShowsColors(true);
+  }, [colorFound]);
   const [deleteArmed, setDeleteArmed] = useState(false);
   const [themeError, setThemeError] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -327,41 +336,59 @@ export function ThemePresetCard({ resolvedScheme }: { resolvedScheme: 'light' | 
 
   return (
     <Card className="mb-8">
-      <div className="flex items-center justify-between gap-3 px-4 py-3">
-        <div className="text-body-strong text-primary">
-          {resolvedScheme === 'dark' ? 'Dark' : 'Light'} theme
-        </div>
-        <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={Upload}
-            onClick={() => {
-              importInputRef.current?.click();
-            }}
-          >
-            Import
-          </Button>
-          <Select
-            label="Theme preset"
-            value={theme.presetId}
-            className="w-48"
-            options={themeOptions}
-            onChange={(id) => {
-              if (id === CUSTOM_THEME_ID) return;
-              const preset = findPreset(id, customThemes);
-              if (preset) selectTheme(preset);
-            }}
-          />
-        </div>
-      </div>
+      <SettingRow label={resolvedScheme === 'dark' ? 'Dark theme' : 'Light theme'}>
+        <Select
+          label="Theme preset"
+          value={theme.presetId}
+          options={themeOptions}
+          onChange={(id) => {
+            if (id === CUSTOM_THEME_ID) return;
+            const preset = findPreset(id, customThemes);
+            if (preset) selectTheme(preset);
+          }}
+        />
+      </SettingRow>
       {themeError && (
         <p role="alert" className="px-4 pb-2.5 text-body text-danger">
           {themeError}
         </p>
       )}
 
-      <div className="px-4">
+      <SettingRow label="Accent">
+        <div className="flex flex-wrap justify-end gap-2">
+          {QUICK_ACCENTS.map((c) => {
+            const selected = theme.accent.toLowerCase() === c.toLowerCase();
+            // The check sits on the swatch itself (a white check vanishes on
+            // the near-white accent).
+            const ink = contrastInk(c);
+            return (
+              <button
+                key={c}
+                type="button"
+                title={c}
+                aria-label={`Accent ${c}`}
+                aria-pressed={selected}
+                onClick={() => {
+                  updateColors({ accent: c });
+                }}
+                className="flex size-control-sm items-center justify-center rounded-full transition-transform hover:scale-110"
+                // A hairline keeps a swatch the colour of the panel (white on
+                // a light theme) from reading as an empty slot.
+                style={{ backgroundColor: c, boxShadow: 'inset 0 0 0 1px var(--divider)' }}
+              >
+                {selected && <Check className="size-icon-sm" style={{ color: ink }} />}
+              </button>
+            );
+          })}
+        </div>
+      </SettingRow>
+      <SettingFold
+        label="All colors"
+        open={showsColors}
+        onToggle={() => {
+          setShowsColors(!showsColors);
+        }}
+      >
         {COLOR_ROWS.map(({ key, label, description }) => (
           <ThemeColorRow
             key={key}
@@ -373,42 +400,10 @@ export function ThemePresetCard({ resolvedScheme }: { resolvedScheme: 'light' | 
             }}
           />
         ))}
-        <div className="flex items-center justify-between gap-3 py-3">
-          <div>
-            <div className="text-body text-primary">Quick accents</div>
-            <div className="text-caption text-muted">One-tap accent colors</div>
-          </div>
-          <div className="flex flex-wrap justify-end gap-2">
-            {QUICK_ACCENTS.map((c) => {
-              const selected = theme.accent.toLowerCase() === c.toLowerCase();
-              // The check sits on the swatch itself (a white check vanishes on
-              // the near-white accent).
-              const ink = contrastInk(c);
-              return (
-                <button
-                  key={c}
-                  type="button"
-                  title={c}
-                  aria-label={`Accent ${c}`}
-                  aria-pressed={selected}
-                  onClick={() => {
-                    updateColors({ accent: c });
-                  }}
-                  className="flex size-control-sm items-center justify-center rounded-full transition-transform hover:scale-110"
-                  // A hairline keeps a swatch the colour of the panel (white on
-                  // a light theme) from reading as an empty slot.
-                  style={{ backgroundColor: c, boxShadow: 'inset 0 0 0 1px var(--divider)' }}
-                >
-                  {selected && <Check className="size-icon-sm" style={{ color: ink }} />}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
+      </SettingFold>
 
       <div className="flex items-center justify-between gap-2 px-2 py-2">
-        <div className="flex items-center gap-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
           <Button variant="ghost" size="sm" icon={Plus} onClick={openNewTheme}>
             New theme
           </Button>
@@ -424,6 +419,16 @@ export function ThemePresetCard({ resolvedScheme }: { resolvedScheme: 'light' | 
               Duplicate
             </Button>
           )}
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={Upload}
+            onClick={() => {
+              importInputRef.current?.click();
+            }}
+          >
+            Import
+          </Button>
           {activeIsCustom && activePreset && (
             <>
               <Button
