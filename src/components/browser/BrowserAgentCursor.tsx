@@ -1,78 +1,118 @@
-import { useEffect, useState } from 'react';
-import type { CSSProperties } from 'react';
-import { onNativeBrowserAgentPoint } from '../../lib/nativeBrowser';
+import { Fragment, useEffect, useState } from 'react';
+import { agentName } from '@droidex/protocol';
+import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
+import { useStoreSelector } from '../../hooks/useStore';
+import {
+  onNativeBrowserAgentPoint,
+  onNativeBrowserAgentTouch,
+  type NativeBrowserAgentPoint,
+  type NativeBrowserAgentTouch,
+} from '../../lib/nativeBrowser';
 import { AgentCursor } from '../AgentCursor';
-import design from './browserAgentCursorDesign.json';
 
-// Where the agent last pointed, in the page's own pixels, the scale the page
-// is drawn at, and the glide that takes the cursor there.
-interface Cursor {
-  x: number;
-  y: number;
-  glideMs: number;
-  scale: number;
-}
+// As long as the cursor over the user's apps stays after its last move.
+const REST_MS = 6000;
+
+const px = (length: number) => `${String(length)}px`;
 
 /**
- * The agent's cursor over a page, in the pane or picture in picture. It glides to where the agent
- * points and, while the agent works, rests there rocking about its tip. The
- * app draws it above the page, so it is never part of the page or of the
- * agent's screenshots, and input never waits for it. It follows the page's
- * points whether the pane shows the page or not, and draws only when it does.
+ * The agent's cursor over a page, in the pane or in the chat, with the ring of
+ * its press and an outline of what it acts on. The app draws it above the page,
+ * so it is never part of the page or of the agent's screenshots. It follows the
+ * agent whether the pane shows the page or not, and draws only when it does.
  */
 export function BrowserAgentCursor({
   browserSessionId,
   scale,
   shown,
-  working,
-  size = design.size.default,
 }: {
   browserSessionId: string;
   /** How large the page is drawn. */
   scale: number;
   shown: boolean;
-  working: boolean;
-  /** The glyph's size; smaller on a small picture of the page. */
-  size?: number;
 }) {
-  const [cursor, setCursor] = useState<Cursor | null>(null);
+  const [point, setPoint] = useState<NativeBrowserAgentPoint | null>(null);
+  const [resting, setResting] = useState(false);
+  const name = useStoreSelector(({ browsers, sessions }) => {
+    const chat = Object.values(sessions).find(
+      ({ appSessionId: id }) =>
+        id in browsers && browsers[id].browserSessionId === browserSessionId,
+    );
+    return chat
+      ? agentName(chat, Object.values(sessions), PROVIDER_LABELS[chat.provider])
+      : 'Agent';
+  });
 
-  useEffect(
-    () =>
-      onNativeBrowserAgentPoint(({ browserSessionId: id, x, y }) => {
-        if (id !== browserSessionId) return;
-        // The first point is where it appears; after that, a longer way takes
-        // a little longer, from 120 to 220 ms.
-        setCursor((from) => ({
-          x,
-          y,
-          glideMs: from
-            ? Math.round(Math.min(220, 120 + (Math.hypot(x - from.x, y - from.y) * scale) / 8))
-            : 0,
-          scale,
-        }));
-      }),
-    [browserSessionId, scale],
-  );
+  useEffect(() => {
+    let rest: ReturnType<typeof setTimeout> | undefined;
+    const stop = onNativeBrowserAgentPoint((next) => {
+      if (next.browserSessionId !== browserSessionId) return;
+      setPoint(next);
+      setResting(false);
+      clearTimeout(rest);
+      rest = setTimeout(() => {
+        setResting(true);
+      }, REST_MS);
+    });
+    return () => {
+      clearTimeout(rest);
+      stop();
+    };
+  }, [browserSessionId]);
 
-  // A page drawn at a new size takes its cursor along at once: only a new
-  // point is a glide.
-  if (cursor && cursor.scale !== scale) setCursor({ ...cursor, scale, glideMs: 0 });
-
-  if (!cursor || !shown) return null;
+  if (!point || !shown) return null;
   return (
     <div
       aria-hidden
-      className="agent-cursor pointer-events-none absolute left-0 top-0"
-      style={
-        {
-          opacity: working ? 1 : 0,
-          transform: `translate(${String(cursor.x * scale)}px, ${String(cursor.y * scale)}px)`,
-          '--glide': `${String(cursor.glideMs)}ms`,
-        } as CSSProperties
-      }
+      className="agent-cursor-layer pointer-events-none absolute inset-0 overflow-hidden"
+      data-resting={resting}
     >
-      <AgentCursor size={size} working={working} />
+      <AgentTouch browserSessionId={browserSessionId} scale={scale} />
+      <AgentCursor
+        x={px(point.x * scale)}
+        y={px(point.y * scale)}
+        look={point.look ?? 'droidex'}
+        name={name}
+      />
     </div>
+  );
+}
+
+/** The ring of a press and the outline of what is pressed or filled, once each. */
+function AgentTouch({ browserSessionId, scale }: { browserSessionId: string; scale: number }) {
+  const [touch, setTouch] = useState<(NativeBrowserAgentTouch & { count: number }) | null>(null);
+
+  useEffect(
+    () =>
+      onNativeBrowserAgentTouch((next) => {
+        if (next.browserSessionId === browserSessionId)
+          setTouch((before) => ({ ...next, count: (before?.count ?? 0) + 1 }));
+      }),
+    [browserSessionId],
+  );
+
+  if (!touch) return null;
+  const { box, x, y, isPress, count } = touch;
+  return (
+    // A new key plays them again.
+    <Fragment key={count}>
+      {box && (
+        <span
+          className="agent-cursor-outline absolute"
+          style={{
+            left: px(box.x * scale),
+            top: px(box.y * scale),
+            width: px(box.width * scale),
+            height: px(box.height * scale),
+          }}
+        />
+      )}
+      {isPress && (
+        <span
+          className="agent-cursor-press absolute"
+          style={{ left: px(x * scale), top: px(y * scale) }}
+        />
+      )}
+    </Fragment>
   );
 }

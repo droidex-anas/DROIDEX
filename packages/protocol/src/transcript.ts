@@ -1,5 +1,6 @@
 import type { z } from 'zod/v3';
 import type { pullRequestUpdateSchema, timedPullRequestUpdateSchema } from './wire/pullRequests.js';
+import type { ComputerUseLevel } from './computerUse.js';
 import type { ModelSwitch, SessionRole } from './sessions.js';
 
 export interface AgentProcess {
@@ -81,6 +82,9 @@ export interface TranscriptEvent {
   // DROIDEX (Factory Droid's own PR auto-fix), shown with the PR, not in the feed.
   pullRequestUpdate?: PullRequestUpdate;
   modelSwitch?: ModelSwitch;
+  // On a 'status' row: the user's own message changed a setting, so the row
+  // stays in sight when its turn folds.
+  newSetting?: true;
   errorKind?: 'usage_limit';
   resetsAt?: number;
   // A row that only says what is happening right now: a 'status' row (booting
@@ -121,6 +125,10 @@ export interface PermissionRequest {
   title: string;
   detail: string; // Concrete command, file path, or tool input.
   canAlwaysAllow: boolean;
+  /** The Mac app it is about, and the level there that settles it for good. */
+  app?: { bundleId: string; name: string; level: ComputerUseLevel };
+  /** It asks for that level, not for one step. */
+  access?: { reason: string };
   diff?: string;
   plan?: string; // full plan/spec body (exit_spec_mode)
   options?: string[]; // custom option names offered by the tool

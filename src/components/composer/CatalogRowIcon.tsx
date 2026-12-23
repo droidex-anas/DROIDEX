@@ -1,8 +1,17 @@
 import { useState } from 'react';
-import { Terminal } from '@droidex/icons';
+import {
+  Automation,
+  Books,
+  Browser,
+  ComputerUse,
+  DesignCanvas,
+  Terminal,
+  type IconComponent,
+} from '@droidex/icons';
 import { ModelIcon } from '../ModelIcon';
 import { SkillIcon } from '../icons/SkillIcon';
 import { PROVIDER_MARKS } from '../../features/providers/providerIdentity';
+import { isAppTool } from '../../lib/appTools';
 import { faviconUrl } from '../../lib/linkPresentation';
 import type { SkillInfo } from '@droidex/protocol';
 
@@ -16,6 +25,15 @@ const canLoadIcons = typeof window !== 'undefined' && 'droidex' in window;
 const missingIcons = new Set<string>();
 
 const SLOT = 'h-4 w-4 shrink-0';
+
+/** The marks of DROIDEX's own tools, the ones they have everywhere else in the app. */
+export const APP_TOOL_ICONS: Record<string, IconComponent> = {
+  Computer: ComputerUse,
+  Browser,
+  Canvas: DesignCanvas,
+  Library: Books,
+  Automations: Automation,
+};
 
 /**
  * The mark a catalog row carries: the plugin's or app's own logo when the
@@ -61,6 +79,10 @@ export function CatalogRowIcon({
         }}
       />
     );
+  }
+  if (isAppTool(item)) {
+    const Icon = APP_TOOL_ICONS[item.name];
+    return <Icon className={className} aria-hidden />;
   }
   if (item.kind === 'command')
     return <Terminal className={`text-muted ${className}`} aria-hidden />;

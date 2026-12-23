@@ -1,6 +1,7 @@
 import { lazy, type ComponentType, type ReactNode } from 'react';
 import { Component, SideChat, Frame, MousePointer, PenLine } from '@droidex/icons';
 import type { BrowserTranscriptReference, TranscriptEvent } from '@droidex/protocol';
+import { APP_TOOL_ICONS } from '../composer/CatalogRowIcon';
 import { FileCard } from '../composer/FileCard';
 import { PastedTextChip } from '../composer/PastedTextChip';
 import { ImageStrip } from '../media/ImageStrip';
@@ -134,6 +135,7 @@ export function UserBubble({
   const hasChips =
     display.skills.length > 0 ||
     display.visualize ||
+    display.tools.length > 0 ||
     replyCount > 0 ||
     frames.length > 0 ||
     components.length > 0;
@@ -167,6 +169,9 @@ export function UserBubble({
         />
       ))}
       {display.visualize && <PromptChip icon={VisualizeIcon} label="Visualize" />}
+      {display.tools.map(({ name }) => (
+        <PromptChip key={name} icon={APP_TOOL_ICONS[name]} label={name} />
+      ))}
       {display.skills.map((skill) => (
         <PromptChip key={skill} icon={SkillIcon} label={skill} title={`Skill: ${skill}`} />
       ))}

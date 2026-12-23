@@ -1,5 +1,6 @@
 import type { AppState } from '../../hooks/useStore';
 import type { TranscriptEvent } from '@droidex/protocol';
+import { promptTools } from '../../lib/appTools';
 import { isAppContextEvent } from '../../lib/composePrompt';
 import { createIncrementalTranscriptFilter } from '../../lib/incrementalTranscriptFilter';
 import { promptContents } from '../../lib/promptContents';
@@ -12,10 +13,10 @@ interface ComposerTranscript {
   hasAppContext: boolean;
 }
 
-// A prompt that only carried Library files has nothing to recall.
+// A prompt that was only tagged tools and Library files has nothing to recall.
 function hasTypedOrPastedText(prompt: string): boolean {
   const { text, pastedTexts } = promptContents(prompt);
-  return text.trim() !== '' || pastedTexts.length > 0;
+  return promptTools(text).text.trim() !== '' || pastedTexts.length > 0;
 }
 
 // An agent's brief is a user-authored row too, but the composer recalls what
@@ -32,7 +33,7 @@ function isTypedPrompt(event: TranscriptEvent): boolean {
 function withoutRepeats(prompts: readonly TranscriptEvent[]): string[] {
   const texts: string[] = [];
   for (const prompt of prompts) {
-    const text = prompt.text ?? '';
+    const { text } = promptTools(prompt.text ?? '');
     if (texts.at(-1) !== text) texts.push(text);
   }
   return texts;

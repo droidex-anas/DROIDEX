@@ -43,7 +43,7 @@ export function copyTextForFeedItem(item: FeedItem): string {
       return joinCopyParts(
         item.images.map(({ result }) => generatedImagePaths(result).at(0) ?? result?.text ?? ''),
       );
-    case 'browser':
+    case 'screen':
       return browserPageOf(item.events)?.url ?? '';
     case 'turnChanges':
       return item.files.map((file) => file.path).join('\n');

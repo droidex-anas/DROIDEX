@@ -306,8 +306,8 @@ test('attaches multiple Library items alongside an existing draft and sends exac
   // Open + menu -> Library.
   await page.getByRole('button', { name: 'Add files or a plugin' }).click();
   const addDialog = page.getByRole('dialog', { name: 'Add to this prompt' });
-  await expect(addDialog.getByText('Library', { exact: true })).toBeVisible();
-  await addDialog.getByText('Library', { exact: true }).click();
+  await expect(addDialog.getByText('Library files', { exact: true })).toBeVisible();
+  await addDialog.getByText('Library files', { exact: true }).click();
 
   // Picker defaults to "This project", showing only project-scoped artifacts (doc + png), not external CSV.
   const picker = page.getByRole('dialog', { name: 'Attach from Library' });
@@ -381,7 +381,7 @@ test('switching chats closes an open Library picker and missing files abort send
   await page.getByRole('button', { name: 'Add files or a plugin' }).click();
   await page
     .getByRole('dialog', { name: 'Add to this prompt' })
-    .getByText('Library', { exact: true })
+    .getByText('Library files', { exact: true })
     .click();
   const picker = page.getByRole('dialog', { name: 'Attach from Library' });
   await expect(picker).toBeVisible();
@@ -396,7 +396,7 @@ test('switching chats closes an open Library picker and missing files abort send
   await page.getByRole('button', { name: 'Add files or a plugin' }).click();
   await page
     .getByRole('dialog', { name: 'Add to this prompt' })
-    .getByText('Library', { exact: true })
+    .getByText('Library files', { exact: true })
     .click();
   await expect(picker).toBeVisible();
   await picker.getByRole('option', { name: /Architecture Spec\.md/ }).click();
@@ -426,7 +426,7 @@ test('the Library picker works from the keyboard alone', async ({ page }) => {
   const search = picker.getByRole('combobox', { name: 'Search Library artifacts' });
   const openPicker = async () => {
     await page.getByRole('button', { name: 'Add files or a plugin' }).click();
-    await page.getByRole('combobox', { name: 'Search what to add' }).fill('Library');
+    await page.getByRole('combobox', { name: 'Search what to add' }).fill('Library files');
     await page.keyboard.press('Enter');
   };
   await openPicker();
@@ -500,7 +500,7 @@ test('a queued prompt names its Library files and gives them back when it is edi
   await page.getByRole('button', { name: 'Add files or a plugin' }).click();
   await page
     .getByRole('dialog', { name: 'Add to this prompt' })
-    .getByText('Library', { exact: true })
+    .getByText('Library files', { exact: true })
     .click();
   const picker = page.getByRole('dialog', { name: 'Attach from Library' });
   await picker.getByRole('option', { name: /Architecture Spec\.md/ }).click();
@@ -551,7 +551,7 @@ test('Escape while the files are being checked attaches nothing', async ({ page 
   await page.getByRole('button', { name: 'Add files or a plugin' }).click();
   await page
     .getByRole('dialog', { name: 'Add to this prompt' })
-    .getByText('Library', { exact: true })
+    .getByText('Library files', { exact: true })
     .click();
   const picker = page.getByRole('dialog', { name: 'Attach from Library' });
   const option = picker.getByRole('option', { name: /Architecture Spec\.md/ });
@@ -580,7 +580,7 @@ test('a Library file opens over the chat from the draft and from the sent messag
   await page.getByRole('button', { name: 'Add files or a plugin' }).click();
   await page
     .getByRole('dialog', { name: 'Add to this prompt' })
-    .getByText('Library', { exact: true })
+    .getByText('Library files', { exact: true })
     .click();
   const picker = page.getByRole('dialog', { name: 'Attach from Library' });
   await picker.getByRole('option', { name: /Architecture Spec\.md/ }).click();

@@ -46,7 +46,7 @@ const NAMED_KEYS = {
 // What Shift makes of each digit and symbol key on a US keyboard, in pairs.
 const SHIFTED = '1!2@3#4$5%6^7&8*9(0)-_=+[{]}\\|;:\'",<.>/?`~';
 // On macOS a Meta chord edits only when Chromium is given the command.
-const MAC_COMMANDS = { a: 'selectAll', c: 'copy', x: 'cut', v: 'paste', z: 'undo' };
+const MAC_COMMANDS = { a: 'selectAll', c: 'copy', x: 'cut', z: 'undo' };
 // Electron runs before-input-event inside sendInputEvent, so the app's
 // shortcut forwarding can tell these keys from the user's.
 const sendingAgentKeys = new WeakSet();
@@ -87,8 +87,10 @@ function keyOf(spec) {
   if (modifiers & (CONTROL | META)) text = undefined;
   // Only the exact shortcut edits: Meta and the key, or Meta+Shift+Z for redo.
   let command;
+  const lower = name.toLowerCase();
+  if (modifiers & (CONTROL | META) && lower === 'v')
+    throw new Error("The clipboard is the user's, so an agent cannot paste it; use browser_type.");
   if (process.platform === 'darwin') {
-    const lower = name.toLowerCase();
     if (modifiers === META) command = MAC_COMMANDS[lower];
     else if (modifiers === (META | SHIFT) && lower === 'z') command = 'redo';
   }
@@ -105,43 +107,35 @@ function modifiersOf(names) {
   return modifiers;
 }
 
-function createBrowserKeys({ clipboard }) {
-  // The key is released only while `held()` says the page that took the press
-  // is still there: a press that navigates leaves nothing to release.
-  async function pressOn(contents, dbg, sessionId, key, held = async () => true) {
-    if (sessionId) {
-      await pressInFrame(dbg, sessionId, key, held);
-      return;
-    }
-    // Electron's key events carry no command, so the page runs it, as the key would.
-    if (key.command === 'paste') {
-      await contents.insertText(clipboard.readText());
-      return;
-    }
-    if (key.command) {
-      await dbg.sendCommand('Runtime.evaluate', {
-        expression: `(${RUN_COMMAND})(${JSON.stringify(key.command)})`,
-        userGesture: true,
-      });
-      return;
-    }
-    const event = {
-      keyCode: key.electronKey,
-      modifiers: ELECTRON_MODIFIERS.filter(([bit]) => key.modifiers & bit).map(([, name]) => name),
-    };
-    sendAgentKey(contents, { ...event, type: 'keyDown' });
-    if (key.text) sendAgentKey(contents, { ...event, type: 'char', keyCode: key.text });
-    if (await held()) sendAgentKey(contents, { ...event, type: 'keyUp' });
+// The key is released only while `held()` says the page that took the press
+// is still there: a press that navigates leaves nothing to release.
+async function pressOn(contents, dbg, sessionId, key, held = async () => true) {
+  if (sessionId) {
+    await pressInFrame(dbg, sessionId, key, held);
+    return;
   }
-
-  // Electron's insertText reaches only the top document: with a cross-site
-  // frame focused it crashes the page.
-  async function insertTextOn(contents, dbg, sessionId, text) {
-    if (sessionId) await send(dbg, sessionId, 'Input.insertText', { text });
-    else await contents.insertText(text);
+  // Electron's key events carry no command, so the page runs it, as the key would.
+  if (key.command) {
+    await dbg.sendCommand('Runtime.evaluate', {
+      expression: `(${RUN_COMMAND})(${JSON.stringify(key.command)})`,
+      userGesture: true,
+    });
+    return;
   }
+  const event = {
+    keyCode: key.electronKey,
+    modifiers: ELECTRON_MODIFIERS.filter(([bit]) => key.modifiers & bit).map(([, name]) => name),
+  };
+  sendAgentKey(contents, { ...event, type: 'keyDown' });
+  if (key.text) sendAgentKey(contents, { ...event, type: 'char', keyCode: key.text });
+  if (await held()) sendAgentKey(contents, { ...event, type: 'keyUp' });
+}
 
-  return { pressOn, insertTextOn };
+// Electron's insertText reaches only the top document: with a cross-site
+// frame focused it crashes the page.
+async function insertTextOn(contents, dbg, sessionId, text) {
+  if (sessionId) await send(dbg, sessionId, 'Input.insertText', { text });
+  else await contents.insertText(text);
 }
 
 async function pressInFrame(dbg, sessionId, key, held) {
@@ -184,4 +178,4 @@ const RUN_COMMAND = `(command) => {
   doc.execCommand(command);
 }`;
 
-module.exports = { keyOf, modifiersOf, createBrowserKeys, isAgentKey };
+module.exports = { keyOf, modifiersOf, pressOn, insertTextOn, isAgentKey };

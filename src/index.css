@@ -173,6 +173,11 @@
     --brand-ink: #141310;
     --brand-paper: #f2efe9;
     --brand-orange: #ff4d00;
+    /* An agent's cursor lies over pages and apps, not over DROIDEX, so it looks
+       the same in every theme: the blue of its press, and its name. */
+    --agent-cursor: #508bff;
+    --agent-cursor-name: #000000;
+    --on-agent-cursor-name: #ffffff;
   }
 
   html[data-theme='dark'] {
@@ -587,39 +592,180 @@
     }
   }
 
-  /* The agent's cursor over a Browser page: it glides to where the agent
-     points (--glide is set from the distance) and, while the agent works,
-     tilts about its tip, which the element sets as its transform origin. */
-  .agent-cursor {
-    transition:
-      transform var(--glide, 0ms) cubic-bezier(0.22, 0.8, 0.2, 1),
-      opacity 200ms ease-out;
-    will-change: transform;
+  /* An agent's cursor over a web page or an app's picture (AgentCursor), with
+     the ring of a press and the outline of what it acts on. They match the
+     cursor agent-desktop draws over the user's apps, so the sizes, times and
+     curves are that program's. */
+  .agent-cursor-layer {
+    --size: calc(52px * var(--agent-cursor-scale, 1));
+    container-type: size;
   }
-
-  /* A working hand rocks about its tip and rests a moment at each end. */
-  @keyframes agent-cursor-tilt {
-    0%,
-    19% {
-      transform: rotate(-10deg);
-    }
-    50%,
-    69% {
-      transform: rotate(10deg);
-    }
-    100% {
-      transform: rotate(-10deg);
+  .agent-cursor-layer[data-resting='true'] {
+    opacity: 0;
+    transition: opacity 156ms ease-out;
+  }
+  .agent-cursor-picture {
+    left: calc(var(--size) * -0.401);
+    top: calc(var(--size) * -0.334);
+    width: var(--size);
+  }
+  /* The name is below and right of the tip, or on the other side where the
+     layer has no room for it: any lack of room is made large, then clamped. */
+  .agent-cursor-name {
+    --right: calc(var(--size) * 0.385);
+    --below: calc(var(--size) * 0.577);
+    left: var(--right);
+    top: var(--below);
+    translate: clamp(-100% - 2 * var(--right), 999 * (100cqw - var(--x) - var(--right) - 100%), 0px)
+      clamp(-100% - 2 * var(--below), 999 * (100cqh - var(--y) - var(--below) - 100%), 0px);
+    max-width: min(360px, 50cqw - var(--right));
+    padding: 4px 10px;
+    border-radius: 12px;
+    background: var(--agent-cursor-name);
+    color: var(--on-agent-cursor-name);
+    transition: translate 180ms ease-out;
+    animation: agent-cursor-name-in 180ms ease-out;
+  }
+  .agent-cursor-press::before,
+  .agent-cursor-press::after {
+    content: '';
+    position: absolute;
+    translate: -50% -50%;
+    border-radius: 50%;
+    opacity: 0;
+    animation: 300ms cubic-bezier(0, 0, 0.58, 1);
+  }
+  .agent-cursor-press::before {
+    width: calc(var(--size) * 0.73);
+    height: calc(var(--size) * 0.73);
+    background: var(--agent-cursor);
+    animation-name: agent-cursor-press-fill;
+  }
+  .agent-cursor-press::after {
+    width: calc(var(--size) * 1.92);
+    height: calc(var(--size) * 1.92);
+    border: 1px solid var(--agent-cursor);
+    animation-name: agent-cursor-press-ring;
+  }
+  .agent-cursor-outline {
+    box-sizing: content-box;
+    margin: -7.5px;
+    padding: 5px;
+    border: 2.5px solid var(--agent-cursor);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--agent-cursor) 10%, transparent);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--agent-cursor) 45%, transparent);
+    opacity: 0;
+    animation: agent-cursor-outline 900ms cubic-bezier(0.42, 0, 0.58, 1);
+  }
+  @keyframes agent-cursor-name-in {
+    from {
+      opacity: 0;
+      transform: scale(0.94);
     }
   }
-
-  .agent-cursor-tilt {
-    animation: agent-cursor-tilt 1400ms ease-in-out infinite;
+  @keyframes agent-cursor-press-fill {
+    from {
+      transform: scale(0.22);
+    }
+    18% {
+      opacity: 0.42;
+    }
+    to {
+      transform: scale(1.12);
+    }
   }
-
+  @keyframes agent-cursor-press-ring {
+    from {
+      transform: scale(0.04);
+    }
+    18% {
+      opacity: 0.9;
+    }
+  }
+  @keyframes agent-cursor-outline {
+    from {
+      transform: scale(1.08);
+    }
+    4% {
+      opacity: 1;
+    }
+    12% {
+      transform: scale(0.99);
+    }
+    22% {
+      transform: scale(1);
+    }
+    55% {
+      opacity: 1;
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
-    .agent-cursor-tilt {
+    .agent-cursor-name,
+    .agent-cursor-press::before,
+    .agent-cursor-press::after,
+    .agent-cursor-outline {
+      transition: none;
       animation: none;
     }
+  }
+
+  /* An agent's card in the transcript (ScreenCard). Its one screen grows from
+     a thumbnail over the heading's leading edge to the card's width, so the
+     live picture carries on while it moves. */
+  .screen-card {
+    --agent-cursor-scale: 0.7;
+    --screen-inset: 8px;
+    --screen-thumb: 96px;
+    --screen-thumb-height: calc(var(--screen-thumb) / 1.6);
+  }
+  .screen-card-header {
+    height: 56px;
+  }
+  .screen-card-heading {
+    padding-left: 12px;
+  }
+  .screen-card-screen {
+    width: 0;
+    margin: calc(var(--screen-inset) * -1) var(--screen-inset) var(--screen-inset);
+    opacity: 0;
+  }
+  .screen-card[data-size='small'] .screen-card-header {
+    height: calc(var(--screen-thumb-height) + var(--screen-inset) * 2);
+  }
+  .screen-card[data-size='small'] .screen-card-heading {
+    padding-left: calc(var(--screen-thumb) + var(--screen-inset) + 12px);
+  }
+  .screen-card[data-size='small'] .screen-card-screen {
+    width: var(--screen-thumb);
+    margin-top: calc((var(--screen-thumb-height) + var(--screen-inset)) * -1);
+    opacity: 1;
+  }
+  .screen-card[data-size='full'] .screen-card-screen {
+    width: calc(100% - var(--screen-inset) * 2);
+    margin-top: 0;
+    opacity: 1;
+  }
+  .screen-card-header,
+  .screen-card-heading,
+  .screen-card-screen {
+    transition-property: width, height, margin, padding, opacity, background-color;
+    transition-duration: var(--duration-fast);
+    transition-timing-function: var(--ease-smooth-out);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .screen-card-header,
+    .screen-card-heading,
+    .screen-card-screen {
+      transition: none;
+    }
+  }
+  /* A thumbnail is too small to read a name on. */
+  .screen-card[data-size='small'] {
+    --agent-cursor-scale: 0.45;
+  }
+  .screen-card[data-size='small'] .agent-cursor-name {
+    display: none;
   }
 
   /* Sidebar titles longer than the row rest truncated; on hover the title

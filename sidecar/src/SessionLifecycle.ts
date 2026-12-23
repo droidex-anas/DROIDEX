@@ -91,7 +91,12 @@ const MAX_RECENT_STEER_OUTCOMES = 64;
 // answers it must not leave the chat busy for good.
 const SEND_NOW_INTERRUPT_WAIT_MS = 5_000;
 
-export type SessionCreateCommand = Extract<ClientCommand, { type: 'session.create' }>;
+export type SessionCreateCommand = Extract<ClientCommand, { type: 'session.create' }> & {
+  /** Set when the user typed the first prompt. */
+  onUserDelivery?: SessionPrompt['onUserDelivery'];
+  /** The Library files the first prompt carries, already resolved to exact versions. */
+  attachments?: readonly ResolvedTurnAttachment[];
+};
 
 export interface SessionBranch {
   lineage: SessionLineage;
@@ -452,7 +457,6 @@ export class SessionLifecycle {
     requestedAppSessionId?: string,
     releaseCreateReservation?: () => void,
     launch?: AutomaticSessionLaunch,
-    attachments?: readonly ResolvedTurnAttachment[],
   ): Promise<void> {
     if (!this.admitWorktreeOpen(command.cwd)) {
       this.dependencies.emitError({
@@ -468,7 +472,6 @@ export class SessionLifecycle {
       requestedAppSessionId,
       releaseCreateReservation,
       launch,
-      attachments,
     );
     this.pendingOpenOperations.set(operation, { cwd: command.cwd });
     try {
@@ -687,7 +690,6 @@ export class SessionLifecycle {
     requestedAppSessionId?: string,
     releaseCreateReservation?: () => void,
     launch?: AutomaticSessionLaunch,
-    attachments?: readonly ResolvedTurnAttachment[],
   ): Promise<void> {
     const { firstTurn, startedBy, checkStarter } = launch ?? {};
     if (command.canvas) command = { ...command, sessionPurpose: 'design' };
@@ -818,13 +820,16 @@ export class SessionLifecycle {
       // arrives spoken. Driving an empty prompt would run a turn about nothing.
       const prompt = branch
         ? sessionPrompt(branch.prompt)
-        : sessionPrompt(
-            command.goal,
-            command.mentions,
-            undefined,
-            command.canvasContext,
-            attachments,
-          );
+        : {
+            ...sessionPrompt(
+              command.goal,
+              command.mentions,
+              undefined,
+              command.canvasContext,
+              command.attachments,
+            ),
+            onUserDelivery: command.onUserDelivery,
+          };
       if (startedBy) {
         // The starter's access is read again when the provider takes the prompt.
         const guarded = checkStarter

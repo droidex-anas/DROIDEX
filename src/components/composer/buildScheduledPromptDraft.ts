@@ -5,6 +5,7 @@ import {
   promptTextWithVisualize,
   runsAsCompactCommand,
 } from '../../lib/composePrompt';
+import { isAppTool, promptTextWithTools } from '../../lib/appTools';
 import { feedbackDraftFromCommand } from '../../lib/feedbackReport';
 import { withPastedTexts } from '../../lib/pastedText';
 import { sideChatPromptFromCommand } from '../../lib/sideChats';
@@ -38,9 +39,12 @@ export function buildScheduledPromptDraft({
   defaults: AutomationDraft;
 }): AutomationDraft {
   const { input, pastedTexts, visualizeSelected, activeSkills, provider, isFastCommand } = draft;
-  const text = promptTextWithVisualize(input.trim(), visualizeSelected);
+  const text = promptTextWithTools(
+    promptTextWithVisualize(input.trim(), visualizeSelected),
+    activeSkills,
+  );
   const promptText = withPastedTexts(text, pastedTexts);
-  const skills = activeSkills.map((skill) => skill.name);
+  const skills = activeSkills.filter((row) => !isAppTool(row)).map((skill) => skill.name);
   if (draft.libraryFileCount > 0) {
     throw new Error('Library files cannot be scheduled yet. Remove them, or send this prompt now.');
   }

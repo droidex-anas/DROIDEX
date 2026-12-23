@@ -52,6 +52,7 @@ export default function AddMenu({
   /** DROIDEX's own commands for this harness; `/spec` among them offers spec mode. */
   commands: ProviderAppCommands;
   catalog: SkillInfo[];
+  appTools: SkillInfo[];
   onPickRow: (row: SkillInfo) => void;
   /** Hands focus back to the draft, where the prompt continues. */
   onReturnFocus: () => void;

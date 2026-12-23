@@ -9,6 +9,7 @@ import type {
   NativeBrowserLoaded,
   NativeBrowserAgentPoint,
   NativeBrowserAgentPress,
+  NativeBrowserAgentTouch,
   NativeBrowserFrame,
   NativeBrowserWorking,
 } from './nativeBrowser';
@@ -67,6 +68,8 @@ import type {
   PullRequestViewResult,
   PushOptions,
 } from '../types/vcs';
+
+export type MacPermission = 'accessibility' | 'screenRecording' | 'fullDiskAccess';
 
 /** Errors are sentences to show the user. */
 export type SecretResult = { ok: true } | { ok: false; error: string };
@@ -411,6 +414,8 @@ export interface DroidexApi {
   repoStatus: (dir: string) => Promise<RepoStatus | null>;
   listEditors: () => Promise<EditorId[]>;
   editorIcon: (editor: EditorId) => Promise<string | null>;
+  /** An installed Mac app's own icon as a data URL. */
+  macAppIcon: (app: { bundleId?: string; name: string }) => Promise<string | null>;
   openProject: (dir: string, editor: EditorId, target: EditorTarget) => Promise<void>;
   gitEnvironment: (dir: string) => Promise<GitEnvironment>;
   gitBranches: (dir: string) => Promise<GitBranchList>;
@@ -494,6 +499,12 @@ export interface DroidexApi {
   terminalHasChildren: (id: string) => Promise<boolean>;
   terminalList: (appSessionId: string) => Promise<TerminalSessionInfo[]>;
   terminalSubscribe: (id: string) => TerminalDataChannel;
+  /** macOS permissions. Absent in a paired browser and used only on a Mac. */
+  macPermissions?: {
+    /** What macOS allows right now, whatever the switches in System Settings show. */
+    status: () => Promise<Record<MacPermission, boolean>>;
+    request: (name: MacPermission) => Promise<void>;
+  };
   /**
    * Agent secrets. Values go to main only; nothing here ever returns one.
    * Absent in a paired browser: secrets are handled only in the laptop's own window.
@@ -553,6 +564,7 @@ export interface DroidexApi {
   onNativeBrowserLoadFailed: (handler: (event: NativeBrowserLoadFailed) => void) => () => void;
   onNativeBrowserWorking: (handler: (event: NativeBrowserWorking) => void) => () => void;
   onNativeBrowserAgentPoint: (handler: (event: NativeBrowserAgentPoint) => void) => () => void;
+  onNativeBrowserAgentTouch: (handler: (event: NativeBrowserAgentTouch) => void) => () => void;
   onNativeBrowserAgentPress: (handler: (event: NativeBrowserAgentPress) => void) => () => void;
   onNativeBrowserFrame: (handler: (event: NativeBrowserFrame) => void) => () => void;
   onNativeBrowserClosed: (handler: (event: { browserSessionId: string }) => void) => () => void;

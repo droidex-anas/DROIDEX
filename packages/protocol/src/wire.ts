@@ -1,4 +1,4 @@
-export { autonomySchema, reasoningEffortSchema } from './wire/primitives.js';
+export { autonomySchema, computerAccessSchema, reasoningEffortSchema } from './wire/primitives.js';
 export * from './wire/providers.js';
 export * from './wire/automations.js';
 export * from './wire/projects.js';

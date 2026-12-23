@@ -77,6 +77,7 @@ import { ReasoningChip } from './composer/ReasoningChip';
 import { useMcpServersOffToast } from './composer/useMcpServersOffToast';
 import { composerTextAfterSeed, resetComposerAfterSubmit } from '../lib/composerReset';
 import { chipRemovedByBackspace } from '../lib/composerChips';
+import { APP_TOOLS, isAppTool, promptTools } from '../lib/appTools';
 import { inlineSkillToken, skillsNamedInline } from '../lib/composePrompt';
 import {
   chipNamedBy,
@@ -201,6 +202,7 @@ const VoiceComposerControls = lazy(() =>
   })),
 );
 
+const NO_APP_TOOLS: SkillInfo[] = [];
 // Stable identity for a closed menu, so no trigger means no new object.
 const EMPTY_COMPOSER_MENU: ComposerMenuModel = { entries: [], rows: [] };
 
@@ -682,6 +684,8 @@ export default function PromptInput({
   const [submitSettled, setSubmitSettled] = useState(0);
 
   const activeSession = state.activeSession;
+  // A Project hands its chats tools of its own.
+  const appTools = activeSession?.projectTools ? NO_APP_TOOLS : APP_TOOLS;
   const primaryIsLive = useSessionLive(appSessionId);
   const usageLimit = useActiveUsageLimit(activeSession?.usageLimit, primaryIsLive);
   useMcpServersOffToast(activeSession?.appSessionId, activeSession?.failedMcpServers);
@@ -947,12 +951,21 @@ export default function PromptInput({
         ? composerMenu(trigger, {
             commands: slashCommands,
             catalog,
+            appTools,
             files,
             frames: frameMentions.frames,
             components: componentMentions.components,
           })
         : EMPTY_COMPOSER_MENU,
-    [trigger, files, catalog, slashCommands, frameMentions.frames, componentMentions.components],
+    [
+      trigger,
+      files,
+      catalog,
+      appTools,
+      slashCommands,
+      frameMentions.frames,
+      componentMentions.components,
+    ],
   );
 
   const menuOpen = !!trigger && menu.rows.length > 0;
@@ -998,8 +1011,9 @@ export default function PromptInput({
   // previous harness's catalog means nothing to the new one, so it comes off
   // with it rather than travelling as words the harness cannot resolve.
   useEffect(() => {
-    if (activeSkills.every((row) => row.provider === composerProvider)) return;
-    setActiveSkills((prev) => prev.filter((row) => row.provider === composerProvider));
+    const stays = (row: SkillInfo) => row.provider === composerProvider || isAppTool(row);
+    if (activeSkills.every(stays)) return;
+    setActiveSkills((prev) => prev.filter(stays));
   }, [activeSkills, composerProvider, setActiveSkills]);
 
   // History recall, canvas imports, and viewers are transient to the conversation shown.
@@ -1482,7 +1496,8 @@ export default function PromptInput({
     // those temp files — no prompt ever referenced them.
     composerDraft.clearAndDiscardAttachments();
     const contents = promptContents(p.text);
-    setInput(contents.text);
+    const { text, tools } = promptTools(contents.text);
+    setInput(text);
     replacePastedTexts(contents.pastedTexts);
     clearStagedLibraryArtifacts(draftKey);
     returnLibraryArtifacts(p, contents.artifacts);
@@ -1494,12 +1509,12 @@ export default function PromptInput({
     // carried one falls back to its skill names.
     const rowKeys = new Set(p.rowKeys);
     setActiveSkills(
-      chipsBeside(
-        contents.text,
-        rowKeys.size > 0
+      chipsBeside(text, [
+        ...tools,
+        ...(rowKeys.size > 0
           ? catalog.filter((row) => rowKeys.has(catalogRowKey(row)))
-          : invocableSkills.filter((skill) => p.skills.includes(skill.name)),
-      ),
+          : invocableSkills.filter((skill) => p.skills.includes(skill.name))),
+      ]),
     );
     // A queued App request already carries /visualize in its text, so the chip
     // would add a second copy of the command.
@@ -1515,7 +1530,8 @@ export default function PromptInput({
   const appendPromptToComposer = (p: QueuedPrompt) => {
     if (!activeSession) return;
     const contents = promptContents(p.text);
-    addToDraft(contents.text);
+    const { text, tools } = promptTools(contents.text);
+    addToDraft(text);
     composerDraft.addPastedTexts(contents.pastedTexts);
     returnLibraryArtifacts(p, contents.artifacts);
     appendAttachedPaths(p.files);
@@ -1525,9 +1541,9 @@ export default function PromptInput({
     const mentionKey = (mention: ProviderMention) =>
       `${mention.kind}:${mention.name}:${mention.path ?? ''}`;
     const mentioned = new Set(p.mentions?.map(mentionKey));
-    const added = chipsBeside(
-      contents.text,
-      rowKeys.size > 0
+    const added = chipsBeside(text, [
+      ...tools,
+      ...(rowKeys.size > 0
         ? catalog.filter((row) => rowKeys.has(catalogRowKey(row)))
         : [
             ...invocableSkills.filter((skill) => p.skills.includes(skill.name)),
@@ -1535,8 +1551,8 @@ export default function PromptInput({
               const mention = mentionsForRows(composerProvider, [row]).at(0);
               return mention !== undefined && mentioned.has(mentionKey(mention));
             }),
-          ],
-    );
+          ]),
+    ]);
     setActiveSkills((current) => {
       const have = new Set(current.map(catalogRowKey));
       const next = [...current];
@@ -2380,6 +2396,7 @@ export default function PromptInput({
                 }}
                 commands={slashCommands}
                 catalog={catalog}
+                appTools={appTools}
                 // What it adds lands at the caret, as if typed there.
                 onPickRow={(row) => {
                   // A harness reads a command only at the start of the prompt.

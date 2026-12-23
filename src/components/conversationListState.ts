@@ -196,7 +196,7 @@ const FIXED_ITEM_HEIGHT: Partial<Record<FeedItem['type'], number>> = {
   error: 36,
   diff: 44,
   child_session: 44,
-  browser: 160,
+  screen: 68,
   canvas_artifact: 160,
 };
 

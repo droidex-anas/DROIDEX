@@ -7,7 +7,7 @@
 
 import { AnimatePresence, motion as animated } from 'framer-motion';
 import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
-import { AgentCursor } from '../../components/AgentCursor';
+import { CanvasAgentCursor } from './CanvasAgentCursor';
 import type { PlacedFrame } from './canvasGeometry';
 import type { CanvasMotion } from './canvasMotion';
 import {
@@ -214,11 +214,7 @@ function FramePresence({
       </div>
       <div ref={cursor} className="canvas-presence-track" style={{ transform: at(rest) }}>
         <div className="canvas-presence-cursor">
-          <AgentCursor
-            size={CURSOR_SIZE}
-            working
-            agent={{ name: agent.name, color: 'var(--worker)' }}
-          />
+          <CanvasAgentCursor size={CURSOR_SIZE} name={agent.name} />
         </div>
       </div>
     </animated.div>

@@ -448,7 +448,7 @@ export class SessionFiles {
   }
 }
 
-export function sessionOrigin(
+function sessionOrigin(
   summary: SessionSummary,
   project?: { id: string; title: string },
 ): ArtifactOrigin & { appSessionId: string } {
@@ -460,6 +460,23 @@ export function sessionOrigin(
     projectId: project?.id,
     projectTitle: project?.title,
   };
+}
+
+/** Saves what a finished turn left behind: files it wrote or received, its outputs folder and DROIDEX's own folders. */
+export function captureTurnFiles(
+  library: LibraryService,
+  summary: SessionSummary,
+  turn: { files?: SessionFiles; project?: { id: string; title: string }; since: number },
+): void {
+  const { files, project, since } = turn;
+  const projects = new Map(project ? [[project.id, project.title]] : []);
+  const realRoots = new Map<string, string>();
+  library.inBatch(() => {
+    files?.capture(library, summary, project);
+    library.captureOutputsDir(sessionOrigin(summary, project), files);
+    for (const [file, origin] of profileFiles(library, since, projects, summary))
+      captureFile(library, file, origin, realRoots);
+  });
 }
 
 export function* profileFiles(
