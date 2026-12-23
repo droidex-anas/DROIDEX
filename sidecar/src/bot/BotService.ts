@@ -65,6 +65,7 @@ import {
   tellStandstills,
   type ChildEnding,
 } from './childSupervision.js';
+import type { MergeOutcome } from './prMerge.js';
 import { recordStatusChanges, showEvent } from './timeline.js';
 import { activityDetail, activityRow, activityRows } from './views.js';
 import type { ArtifactOrigin } from './evidenceSchema.js';
@@ -1038,6 +1039,8 @@ export class BotService {
       intent.child.stoppedByUser = true;
       const text = `The user stopped child ${chat} (${title}). Do not start a replacement unless they ask for one; chat_start then has them allow it.`;
       tellHome(draft, chat, text, now, commitmentId);
+      const event = { commitmentId, at: now, chat, kind: 'message' as const };
+      showEvent(draft, { ...event, text: `You stopped ${title}.` }, 'You stopped a child.');
     });
     return seq;
   }
@@ -1402,7 +1405,7 @@ export class BotService {
     id: string,
     revision: number,
     eventId: string,
-    callback: CallbackOutcome,
+    callback: CallbackOutcome | MergeOutcome,
   ): Promise<BotDecision> {
     const { value } = await this.mutate((draft) => {
       const decision = findDecision(draft, id);

@@ -55,10 +55,7 @@ const decisionSchema = botDecisionViewSchema
       .optional(),
   })
   .refine(
-    (decision) =>
-      decision.subject.kind === 'user-choice'
-        ? decision.bindingEpoch === undefined
-        : decision.bindingEpoch !== undefined,
+    (decision) => 'chat' in decision.subject === (decision.bindingEpoch !== undefined),
     'Only child decisions bind to an epoch',
   )
   .refine(

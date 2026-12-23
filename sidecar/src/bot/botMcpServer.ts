@@ -73,7 +73,11 @@ const HOME_TOOLS = [
           z
             .object({
               text: text(1_000),
-              evidence: z.enum(BOT_EVIDENCE_KINDS),
+              evidence: z
+                .enum(BOT_EVIDENCE_KINDS)
+                .describe(
+                  'ci, pr and review are read from a pull request. For work without one use artifact, an output a child saves, also for a review.',
+                ),
               target: z
                 .object({
                   pr: text(500).optional(),
@@ -175,6 +179,11 @@ const HOME_TOOLS = [
     { pr: text(500).describe('A pull request URL.') },
   ),
   declare(
+    'pr_merge',
+    'Ask the user to merge a pull request that is ready. They approve it on a card, and DROIDEX merges it at the head it is at now. You hear what came of it.',
+    { commitmentId, pr: text(500).describe('A pull request URL.') },
+  ),
+  declare(
     'watch_set',
     'Wake at a time: a reminder or routine for the user, or a check on your own work. Or follow a pull request for its writer child: failed checks and reviews go to the child, and you hear when it is green, ready, merged, closed or stuck. A PR that a writer opens is watched already.',
     {
@@ -225,7 +234,7 @@ const HOME_TOOLS = [
   }),
   declare(
     'close_question',
-    'Take back a question you put with ask_user, once the user answered it in the chat or it no longer matters. It is no evidence.',
+    'Take back a question you put with ask_user or pr_merge, once the user answered it in the chat or it no longer matters. It is no evidence.',
     { decisionId: text(128) },
   ),
 ];

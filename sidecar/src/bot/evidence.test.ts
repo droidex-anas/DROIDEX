@@ -429,6 +429,8 @@ test('an exact approved replacement repairs a frozen PR criterion without supply
   assert.equal(item(h.service).criteria[0]?.target?.prState, 'merged');
   assert.equal(item(h.service).criteria[1]?.id, answer.text);
   h.view.state = 'MERGED';
+  // What the writer left behind says nothing about a merge that happened.
+  await writeFile(join(h.worktree, 'README.md'), 'left over after the merge\n');
   const { evidence } = await h.finish()();
   assert.equal(evidence.length, 1);
   assert.equal(evidence[0]?.criterionId, item(h.service).criteria[0]?.id);

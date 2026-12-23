@@ -176,6 +176,9 @@ export const BOT_DECISION_RESULTS = [
   'grant-used',
   'grant-expired',
   'refused',
+  'merged',
+  'not-merged',
+  'merge-unconfirmed',
 ] as const;
 
 export const BOT_CHILD_STATES = [

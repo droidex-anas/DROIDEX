@@ -472,7 +472,10 @@ export class BotRuntime {
     service.projections.projectFiles = (bot) => fileRows(bot, library);
     service.projections.projectHarnesses = (delegation) =>
       this.harnesses && harnessView(this.harnesses, delegation);
-    if (interactions) this.decisions = new BotDecisions(service, interactions, this.runId);
+    if (interactions)
+      this.decisions = new BotDecisions(service, interactions, this.runId, (subject, isCurrent) =>
+        this.watches.mergePr(subject, isCurrent),
+      );
     this.homeSwitch = new BotHomeSwitch(service, host, {
       handedOver: async () => {
         await this.draining;

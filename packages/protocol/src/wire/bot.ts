@@ -255,6 +255,15 @@ const decisionSubjectSchema = z.discriminatedUnion('kind', [
     /** Why, in the child's words. */
     reason: z.string(),
   }),
+  /** DROIDEX merges it itself once the user approves, and only while it is at `head`. */
+  z.object({
+    kind: z.literal('merge'),
+    pr: z.string().url(),
+    number: posInt,
+    title: z.string(),
+    base: z.string(),
+    head: z.string(),
+  }),
   z.object({
     kind: z.literal('user-choice'),
     question: z.string(),

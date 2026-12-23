@@ -320,6 +320,7 @@ the same holds after resume and after a model change.
 type DecisionSubject =
   | { kind: 'native-permission'; chat: string; requestId: string; runtime: number; target: string }
   | { kind: 'gate-request'; chat: string; toolCallId: string; action: string; command?: string }
+  | { kind: 'merge'; pr: string; number: number; title: string; base: string; head: string }
   | { kind: 'user-choice'; commitmentId: string; question: string; options: string[]; recommendation?: string };
 
 interface Decision {
@@ -331,7 +332,7 @@ interface Decision {
   policyRevision: number;     // delegation and rules revision at classification
   state: 'open' | 'deferred' | 'settling' | 'approved' | 'denied' | 'stale' | 'expired';
   settlement?: { by: 'user' | 'rule'; eventId: string; choice: string; at: number };
-  result?: 'callback-settled' | 'callback-gone' | 'grant-issued' | 'grant-used' | 'grant-expired' | 'refused';
+  result?: 'callback-settled' | 'callback-gone' | 'grant-issued' | 'grant-used' | 'grant-expired' | 'refused' | 'merged' | 'not-merged' | 'merge-unconfirmed';
 }
 ```
 
@@ -362,6 +363,12 @@ interface Decision {
   `answeredBy: { kind: 'bot', homeGeneration }` on the history row, shown as
   "answered by the bot". A stale question returns `stale`, and Bot's answer
   goes as a framed message.
+- **Merges.** `pr_merge` opens a `merge` decision for a pull request that is
+  ready, at its present head. Once the user approves it, the sidecar merges it
+  with their own GitHub login, the way the repository does by default, and only
+  while its head, base and title are what the card showed, its commitment is
+  open and the policy is unchanged. What GitHub says of it afterwards is the
+  result. One that a crash cut off is `merge-unconfirmed` and never tried again.
 - **User choices.** `ask_user` opens `user-choice` decisions; the user picks
   one of the listed options or writes an answer; the settled choice reaches
   Home as a typed inbox item.
@@ -423,13 +430,13 @@ unadmitted starts, waits and deliveries for their scope.
 | `item_save`, `item_list`, `item_finish` | |
 | `chat_start`, `chat_list`, `chat_read`, `chat_message`, `chat_update_settings`, `chat_stop` | `chat_send_now` is `chat_message { now: true }`; `chat_resume` is `chat_message`; withdraw, fork, compact, rename are user controls; archive is dropped |
 | `route` (includes limits) | `check_limits` |
-| `pr_status`, `watch_set`, `watch_cancel` | |
+| `pr_status`, `pr_merge`, `watch_set`, `watch_cancel` | |
 | `ask_user` (typed human choices), `close_question` | |
 | `react`, `memory_list`, `memory_save`, `memory_forget` (4.13) | |
 | Library `artifact_read`, scoped `artifact_save` | Bot copies; `source_list`, `source_read` (Home reads natively) |
 | | `verify_run` dropped; see 4.8 |
 
-Nineteen Bot verbs plus two Library verbs. Children get `report`, `ask` and
+Twenty Bot verbs plus two Library verbs. Children get `report`, `ask` and
 `request_gate`, readers `changes_read`, writers the Git and pull request tools of
 4.3, plus the scoped Library server. Fast mode, context window and
 interaction mode are read-only in the beta. Source watches, quiet hours and
@@ -456,9 +463,12 @@ evidence.
 | `answer` | The user's settled decision | decision id |
 
 `item_finish` rereads each bound fact; a head that moved makes `ci`, `pr` and
-`review` evidence stale. A check that only runs on this computer has no owner
-to read it from. A child saves its output, which is `artifact` evidence of what
-the child reported and is shown as that.
+`review` evidence stale. While the work is open the writer's worktree must also
+be clean and at that head; a pull request that is merged or closed says so on
+its own. Work without a pull request proves a review with `artifact`. A check
+that only runs on this computer has no owner to read it from. A child saves its
+output, which is `artifact` evidence of what the child reported and is shown as
+that.
 
 ### 4.9 Routing: capability, then fit, then quota; the user's pins first
 
@@ -672,6 +682,7 @@ sidecar/src/bot/childBase.ts            what a child starts from, and what the w
 sidecar/src/bot/childMessages.ts        messages to a child, their quota check and receipts
 sidecar/src/bot/childDeliveries.ts      what a child was handed, and whether it answered
 sidecar/src/bot/childGit.ts             a writer's commit, merge, push and pull request
+sidecar/src/bot/prMerge.ts              merging a pull request the user approved
 sidecar/src/bot/childStatus.ts          what Home reads of its children
 sidecar/src/bot/childSupervision.ts     a child that stopped without a word, a commitment that stands still
 sidecar/src/bot/childSettings.ts        a child's model, effort and autonomy after launch
@@ -873,10 +884,11 @@ content hash differs from the one recorded.
 | `chat_stop` | `{ chat }` | `{ stopped: true, epoch }` |
 | `route` | `{ commitmentId, kind, depth, prefer? }` | candidates and skipped logins (4.9) |
 | `pr_status` | `{ pr }` | head, required checks at that head, review decision, unresolved threads, mergeable, owner chat |
+| `pr_merge` | `{ commitmentId, pr }` | `{ decisionId }` of the user's card (4.4); refused until the pull request is ready |
 | `watch_set` | `{ commitmentId?, kind: 'pr' or 'time', pr?, chat?, at?, repeat?: 'daily' or 'weekdays' or 'weekly', until?, reason }`; a PR needs its commitment | `{ watchId, at?, repeat? }` or a binding refusal (4.11) |
 | `watch_cancel` | `{ watchId }` | `{ cancelled: true }` |
 | `ask_user` | `{ items: [{ commitmentId, question, options, recommendation }] }` | `{ decisionIds }`; answers arrive as typed inbox items |
-| `close_question` | `{ decisionId }` of an open `ask_user` question | `{ state: 'closed' }`; it proves no criterion, and whether a child the user stopped may be replaced stays theirs to say |
+| `close_question` | `{ decisionId }` of an open `ask_user` question or `pr_merge` card | `{ state: 'closed' }`; it proves no criterion, and whether a child the user stopped may be replaced stays theirs to say |
 | `react` | `{ emoji }`, on the newest message the turn answers | `{ reacted }`; refused in a turn that answers no message |
 | `memory_save`, `memory_forget`, `memory_list` | `{ text, id? }`, `{ id }`, nothing | `{ id }`; refused when the memory is full |
 

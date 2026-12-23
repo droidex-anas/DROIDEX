@@ -136,7 +136,7 @@ export function stopChild(draft: BotRecord, intent: BotIntent, now: number): voi
   intent.state = 'cancelled';
   intent.child.epoch += 1;
   delete intent.child.pending;
-  expireDecisions(draft, ({ subject }) => subject.kind !== 'user-choice' && subject.chat === chat);
+  expireDecisions(draft, ({ subject }) => 'chat' in subject && subject.chat === chat);
   expireGrants(draft, now, chat);
   for (const watch of draft.watches) {
     if (watch.kind === 'pr' && watch.chat === chat && watch.state === 'active')
