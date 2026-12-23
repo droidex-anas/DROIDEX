@@ -2,13 +2,13 @@ import { BotChats } from './BotChats.js';
 import { botRefusal, commandTarget, isPageControl, MANAGED_BY_BOT } from './ownedSession.js';
 import type { ServeBotSession } from './bot/botMcpServer.js';
 import type { PrWatchService } from './pullRequests/PrWatchService.js';
-import { TemporaryWorktreeCleanup } from './TemporaryWorktreeCleanup.js';
+import { TemporaryWorktreeCleanup, type RemovableWorktree } from './TemporaryWorktreeCleanup.js';
 import {
   clearRemovalIntent,
   clearRemovalIntentsForTarget,
   writeRemovalIntent,
 } from './worktreeRemovalIntents.js';
-import { removeTemporaryWorktree } from '../../electron/gitWorktrees.cjs';
+import { removeFinishedWorktree, removeTemporaryWorktree } from '../../electron/gitWorktrees.cjs';
 import { relocateClaudeTranscripts } from './providers/claude/claudeTranscriptReanchor.js';
 
 import { CanvasScopes } from './canvas/canvasScopes.js';
@@ -378,8 +378,8 @@ export class SessionManager {
   private readonly removalIntentsBaseDir = droidexUserDataDir();
   private readonly worktreeCleanup = new TemporaryWorktreeCleanup({
     reserve: (cwd, cancel) => this.lifecycle.reserveWorktreeRemoval(cwd, cancel),
-    remove: (root, cwd, commit, requireActive) =>
-      this.removeWorktree(root, cwd, commit, requireActive),
+    remove: (root, cwd, commit, requireActive, which) =>
+      this.removeWorktree(root, cwd, commit, requireActive, which),
   });
   readonly runtimeRetirement: SessionRuntimeRetirement;
   readonly runtimeWarmUp: SessionRuntimeWarmUp;
@@ -408,6 +408,11 @@ export class SessionManager {
     if (this.projects?.hasSession(id)) return true;
     const live = this.registry.getLive(id);
     return !!live?.createAdmission && live.summary.projectTools !== undefined;
+  }
+
+  /** The folders session_list offers, so none of a Project's or the Bot's own checkouts. */
+  sidebarFolders(): Promise<string[]> {
+    return this.sidebarSessions.folders();
   }
 
   serveBot?: ServeBotSession; // Set once Bot runs; without it no Bot chat opens.
@@ -510,7 +515,14 @@ export class SessionManager {
     },
     isAutomationRun: (appSessionId) => isUnattendedAutomationSession(appSessionId),
     isBlocked: (appSessionId) => this.interactions.hasPending(appSessionId),
-    transcriptTail: (appSessionId, limit) => this.timeline.tail(appSessionId, limit, true),
+    transcriptPage: (appSessionId, options) => this.timeline.page(appSessionId, options),
+    searchChats: (query, shown) =>
+      this.history.searchSessions(query, undefined, [
+        ...this.botChats.aliases(),
+        ...this.registry
+          .listSummaries()
+          .sessions.flatMap(({ appSessionId }) => (shown.has(appSessionId) ? [] : [appSessionId])),
+      ]),
     steerRunningTurn: (appSessionId, prompt, isCurrent) =>
       this.lifecycle.steerRunningTurn(appSessionId, prompt, isCurrent),
     deliver: (appSessionId, prompt, isCurrent) =>
@@ -654,7 +666,7 @@ export class SessionManager {
       this.lifecycle.clearOrphanedRemovalTarget(cwd);
       return true;
     }
-    await this.worktreeCleanup.remove(`interrupted-${randomUUID()}`, cwd, root, 10_000);
+    await this.worktreeCleanup.remove(`interrupted-${randomUUID()}`, cwd, root, 10_000, 'finished');
     return false;
   }
 
@@ -1374,6 +1386,19 @@ export class SessionManager {
       create: resolved.createMcpResource,
       loadConfiguredMcpServers: (cwd) => this.loadConfiguredMcpServers(cwd),
       projectsKnown: () => this.projectsKnown(),
+      projects: () => this.projects,
+      worktrees: {
+        managedFolders: () => {
+          const owned = this.registry
+            .listSummaries()
+            .sessions.filter(({ appSessionId }) => this.isOwnedSession(appSessionId));
+          // A lead and a worker have their checkout before they have a chat.
+          const folders = [...owned.map(({ cwd }) => cwd), ...(this.projects?.folders() ?? [])];
+          return [...new Set(folders.filter(Boolean))].map((folder) => canonicalPath(folder));
+        },
+        remove: (main, worktree) =>
+          this.worktreeCleanup.remove(randomUUID(), worktree, main, 10_000, 'finished'),
+      },
       isOwnedSession: (id) => this.isOwnedSession(id),
       isBotSession: (id) => this.isBotSession(id),
       serveBot: () => this.serveBot,
@@ -1576,6 +1601,7 @@ export class SessionManager {
     cwd: string,
     commit: () => void,
     requireActive: () => void,
+    which: RemovableWorktree,
   ) {
     // Historical cwds are captured before deletion, so startup cleanup must
     // not race the first session-file reconcile.
@@ -1595,7 +1621,8 @@ export class SessionManager {
         startedAt: Date.now(),
       });
     };
-    const removal = await removeTemporaryWorktree(
+    const removeCheckout = which === 'finished' ? removeFinishedWorktree : removeTemporaryWorktree;
+    const removal = await removeCheckout(
       root,
       cwd,
       () => {

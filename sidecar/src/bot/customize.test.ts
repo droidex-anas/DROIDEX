@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { symlink } from 'node:fs/promises';
+import { mkdir, realpath, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ProviderKind, ProviderStatus } from '@droidex/protocol';
@@ -122,13 +122,14 @@ test('a new pin needs an account the user has not turned off, and a saved one ne
   assert.deepEqual(service.snapshot().delegation.logins, off);
 });
 
-test('a delegation is refused whole, and an accepted one is saved with real checkout roots', async (t) => {
+test('a delegation is refused whole, and an accepted one is saved with real folders, in Git or not', async (t) => {
   const { runtime, service, repo, dir } = await setupWatchHarness(t);
   const { revision, ...delegation } = service.snapshot().delegation;
   const codex = { provider: 'codex' } as const;
   const refused: [Partial<BotDelegationUpdate>, RegExp][] = [
-    [{ workspaces: [repo, dir] }, /not the root of a Git checkout/],
-    [{ workspaces: [join(repo, 'missing')] }, /not the root of a Git checkout/],
+    [{ workspaces: [repo, '/'] }, /holds DROIDEX's own data/],
+    [{ workspaces: [repo, join(repo, 'src')] }, /inside the Git repository/],
+    [{ workspaces: [join(repo, 'missing')] }, /no folder/],
     [{ logins: [...delegation.logins, ...delegation.logins] }, /each account once/],
     [{ pins: [{ kind: 'review', modelId: 'gpt-none' }] }, /not offered/],
     [
@@ -137,6 +138,7 @@ test('a delegation is refused whole, and an accepted one is saved with real chec
     ],
     [{ depthModels: [{ login: codex, depth: 'deep', modelId: 'gpt-none' }] }, /not offered/],
   ];
+  await mkdir(join(repo, 'src'));
   const before = service.readRecord();
   for (const [change, reason] of refused) {
     await assert.rejects(runtime.updateDelegation(revision, { ...delegation, ...change }), reason);
@@ -145,8 +147,8 @@ test('a delegation is refused whole, and an accepted one is saved with real chec
 
   const link = join(dir, 'linked');
   await symlink(repo, link);
-  await runtime.updateDelegation(revision, { ...delegation, workspaces: [link, repo] });
-  assert.deepEqual(service.snapshot().delegation.workspaces, [repo]);
+  await runtime.updateDelegation(revision, { ...delegation, workspaces: [link, repo, dir] });
+  assert.deepEqual(service.snapshot().delegation.workspaces, [repo, await realpath(dir)]);
 });
 
 test('revoking a workspace ends its child’s turn at once and refuses its next step', async (t) => {

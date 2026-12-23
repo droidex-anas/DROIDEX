@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -82,6 +82,7 @@ test('pushes use destination refs, including multiple refs, not the source or a 
     'git push --force-with-lease=topic origin topic',
     'git push origin +HEAD:topic',
     'gh pr merge 12 --squash',
+    'GH=/opt/homebrew/bin/gh; $GH pr merge 12 --squash',
     'git push origin main',
     'git push -f origin HEAD:master',
     'git -C /tmp/wt push --force origin +task/T1:refs/heads/trunk',
@@ -196,9 +197,43 @@ test('only deletions with a target beyond the worktree boundary need a gate', ()
     'find -L . ../outside -name x -delete',
     'git clean -fdx -- ../sibling',
     'git -C /tmp/wt2 clean -fd',
+    'rm -rf "$HOME/Downloads/old"',
+    'D=~/Downloads/old; rm -rf "${D}"',
+    'if true; then export D=$HOME/x; fi; rm -rf $D',
+    'for f in build ~/Downloads/*.dmg; do rm "$f"; done',
+    "find ~/Downloads -name '*.dmg' -exec rm {} +",
+    "find ~/Downloads -name '*.dmg' -print0 | xargs -0 -n 1 rm",
+    'cd ~/Downloads && ls | grep dmg | xargs rm',
+    'grep -rl draft ~/notes | xargs rm',
+    `bash -c 'rm -rf "$HOME/Downloads/old"'`,
+    'rsync -a --delete ./out/ ~/Documents/site/',
+    'rsync -a --remove-source-files ~/photos/ ./photos/',
+    'src=host:/photos/; rsync -a --remove-source-files "$src" ./photos/',
+    'find ~/Downloads | while IFS= read -r f; do rm "$f"; done',
+    'time -p rm -rf ~/x',
+    'nohup timeout -k 5 60 nice -n 5 rm -rf ~/x',
+    'find ~/Downloads -name "*.dmg" | while read -r f; do rm "$f"; done',
+    "find ~/Downloads -type f -exec sh -c 'rm {}' \\;",
+    'git -C ~/repo restore .',
+    'git -C ~/repo checkout -- .',
+    'cd "$HOME/repo" && git switch --discard-changes topic',
   ]);
   commands('none', [
     'rm -rf build',
+    'T=$(mktemp -d); rm -rf "$T"',
+    'for f in *.tmp; do rm "$f"; done',
+    "find . -name '*.tmp' -exec rm {} +",
+    'git ls-files -o | xargs rm',
+    'git ls-files -o | while read -r f; do rm "$f"; done',
+    'rm -rf "$TMPDIR/scratch"',
+    `bash -c 'export HOME="$PWD/.home"; rm -f "$HOME/test.log"'`,
+    "rg -l -0 -F '/usr/include' build/ | xargs -0 rm -f",
+    'rsync -an --delete dist/ ~/preview/',
+    "find ~/notes -name '*.md' -exec grep -l tea {} +",
+    'rsync -a --delete ~/site/ ./out/',
+    'git restore .',
+    'git checkout -- src',
+    'git -C ~/repo restore --staged .',
     'rm /tmp/wt/folder/../file',
     'rm ../wt/file',
     'rm ..hidden',
@@ -225,6 +260,17 @@ test('a deletion through a link counts where the link leads', async (t) => {
     classifyGatePrompt({ command }, { ...context, worktree }).kind;
   assert.equal(kindOf('rm out/notes.txt'), 'delete');
   assert.equal(kindOf('rm out'), 'none');
+});
+
+test('a checkout by path restores files, which only the agent’s own worktree can lose freely', async (t) => {
+  const theirs = await mkdtemp(join(tmpdir(), 'droidex-gate-checkout-'));
+  t.after(() => rm(theirs, { recursive: true, force: true }));
+  await writeFile(join(theirs, 'notes.txt'), '');
+  const kindOf = (command: string, worktree = context.worktree) =>
+    classifyGatePrompt({ command }, { ...context, worktree }).kind;
+  assert.equal(kindOf(`git -C ${theirs} checkout notes.txt`), 'delete');
+  assert.equal(kindOf(`git -C ${theirs} checkout feature`), 'none');
+  assert.equal(kindOf('git checkout notes.txt', theirs), 'none');
 });
 
 test('remote ref, release, repository and SQL deletions are independent of local paths', () => {
@@ -492,6 +538,26 @@ test('destination detection ignores option values and trailing transfer flags', 
     'xh --timeout 5 POST http://localhost:3000',
     'rsync host:/tmp/ dist/ --progress',
     'scp -o ProxyCommand=host:path file local/',
+  ]);
+});
+
+test('tearing down what runs elsewhere is a delete, and options before an action do not hide it', () => {
+  commands('delete', [
+    'terraform destroy -auto-approve',
+    'kubectl -n prod delete pod web',
+    'helm uninstall app',
+    'aws s3 rm s3://bucket --recursive',
+    'aws --region eu-west-1 rds delete-db-instance --db-instance-identifier prod',
+    'gcloud sql instances delete prod',
+  ]);
+  commands('deploy', [
+    'npm --prefix app publish',
+    'npm -w pkg publish',
+    'pnpm --filter pkg publish',
+    'yarn npm publish',
+    'wrangler pages deploy dist',
+    'aws cloudformation deploy --stack-name x',
+    'gh release edit v1 --draft=false',
   ]);
 });
 

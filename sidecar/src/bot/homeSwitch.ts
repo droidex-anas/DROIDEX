@@ -7,9 +7,10 @@ import {
   type ProviderReadiness,
 } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
+import { pathWithin } from '../filesystemPaths.js';
 import type { SessionCreateCommand } from '../SessionLifecycle.js';
 import { botToolSet } from './botMcpServer.js';
-import { isLoginEnabled, NO_HOME_HERE, runsHome, sameLogin } from './botRoles.js';
+import { HOME_AUTONOMY, isLoginEnabled, NO_HOME_HERE, runsHome, sameLogin } from './botRoles.js';
 import {
   defaultModelOf,
   droidModelPool,
@@ -24,12 +25,18 @@ import {
   type BotHomeSettingsCommand,
   type BotService,
 } from './BotService.js';
-import { homeChanging, type BotHomeSegment, type BotRecord } from './botStore.js';
+import {
+  homeChanging,
+  isActiveChildIntent,
+  isOpenCommitment,
+  type BotHomeSegment,
+  type BotRecord,
+} from './botStore.js';
 
 // Home settings (docs/internal/bot-architecture.md 4.12). A model or effort
 // change is made on the active segment. Another harness or account opens a
 // candidate beside the current Home, which stays Home, untouched, until one
-// store write moves it.
+// store write moves it. A new name moves the folder Home works in.
 
 const RETRY_MS = 5_000;
 /** How long a candidate may take to finish starting before the switch gives up on it. */
@@ -66,23 +73,23 @@ interface HomeSettingsResult {
 
 export function homeCommand(
   settings: BotHomeSettings,
-  cwd: string,
-  title: string,
+  { profile, homeFolder }: Pick<BotRecord, 'profile' | 'homeFolder'>,
 ): SessionCreateCommand {
+  if (homeFolder === undefined) throw new Error('Bot could not make its own folder.');
   const { login, modelId, reasoningEffort } = settings;
   return {
     type: 'session.create',
     clientRef: 'bot-home',
-    title,
+    title: profile.name ?? BOT_DEFAULT_NAME,
     goal: '',
-    cwd,
+    cwd: homeFolder,
     sessionPurpose: 'bot',
     provider: login.provider,
     ...(login.droidProfile && { droidProfile: login.droidProfile }),
     modelId,
     ...(reasoningEffort && { reasoningEffort }),
     interactionMode: 'auto',
-    autonomy: 'medium',
+    autonomy: HOME_AUTONOMY,
   };
 }
 
@@ -180,6 +187,18 @@ function pause(ms: number): Promise<void> {
   });
 }
 
+/** Whether a child still has work to do in `folder`, which cannot move under it. */
+function hasWorkIn({ intents, commitments }: Readonly<BotRecord>, folder: string): boolean {
+  const open = commitments.filter(isOpenCommitment).map(({ commitmentId }) => commitmentId);
+  return intents.some(
+    (intent) =>
+      intent.child !== undefined &&
+      isActiveChildIntent(intent) &&
+      open.includes(intent.child.commitmentId) &&
+      pathWithin(folder, intent.child.workspace.cwd),
+  );
+}
+
 export class BotHomeSwitch {
   /** A segment opened beside Home. It serves Home's tools, which refuse to act until it is active. */
   private candidate?: string;
@@ -229,6 +248,7 @@ export class BotHomeSwitch {
    * so it is applied again.
    */
   async recover(): Promise<void> {
+    await this.placeHome();
     const bot = this.service.readRecord();
     const { request, switching } = bot.home;
     if (!request || !homeChanging(bot.home)) return;
@@ -276,6 +296,29 @@ export class BotHomeSwitch {
     if (!outdated && !(neverHeard && this.host.exists(active.appSessionId))) return;
     await this.service.renewHomeSegment(active.appSessionId, newHomeSegment(active.login));
     if (this.activeSegment() !== active.appSessionId) this.close(active.appSessionId);
+  }
+
+  /**
+   * Between Home's turns: gives Home its folder, and moves it when Bot's name
+   * changed. A harness finds a conversation by the folder it started in, so an
+   * opened segment cannot follow and a fresh one takes its place. A folder that
+   * cannot move now stays, with Home in it, and is tried again before each turn.
+   */
+  async placeHome(): Promise<void> {
+    const bot = this.service.peek((record) => record);
+    const { homeFolder: current, segments, home } = bot;
+    const active = segments.find(({ appSessionId }) => appSessionId === home.activeAppSessionId);
+    if (home.busy || bot.delivery || (active && this.host.isWorking(active.appSessionId))) return;
+    if (current !== undefined && hasWorkIn(bot, current)) return;
+    const isOpened = active !== undefined && this.host.exists(active.appSessionId);
+    try {
+      const folder = await this.host.homeFolder(bot.profile.name ?? BOT_DEFAULT_NAME, current);
+      if (folder === current) return;
+      await this.service.placeHome(folder, isOpened ? newHomeSegment(active.login) : undefined);
+      if (isOpened) this.close(active.appSessionId);
+    } catch (error) {
+      console.error('Bot could not give Home its folder', error);
+    }
   }
 
   private activeSegment(): string | undefined {
@@ -432,6 +475,8 @@ export class BotHomeSwitch {
     { requestId, changes, interrupt }: HomeRequest,
     target: BotHomeSettings,
   ): Promise<void> {
+    // The hand-over under way may still move Home's folder, and its segment with it.
+    await this.turns.handedOver();
     const previous = this.activeSegment();
     let interrupted = false;
     try {
@@ -441,7 +486,6 @@ export class BotHomeSwitch {
         if (!this.host.isLive(segment.appSessionId)) throw new Error('The new Home closed.');
         this.requireAllowed(target.login);
       };
-      await this.turns.handedOver();
       if (interrupt && previous !== undefined) {
         // Nothing is taken from the old Home for a candidate that already cannot replace it.
         requireReady();
@@ -495,8 +539,7 @@ export class BotHomeSwitch {
     this.candidate = appSessionId;
     const release = this.host.reserve(appSessionId);
     try {
-      const title = this.service.peek(({ profile }) => profile.name) ?? BOT_DEFAULT_NAME;
-      const command = homeCommand(target, await this.host.homeFolder(), title);
+      const command = this.service.peek((bot) => homeCommand(target, bot));
       if (!(await this.host.create(command, appSessionId, { botTools }))) {
         throw new Error('DROIDEX has too many chats open to start another. Close one and retry.');
       }

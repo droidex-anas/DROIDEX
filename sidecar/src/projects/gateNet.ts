@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import type { GateKind } from '@droidex/protocol';
@@ -33,7 +34,11 @@ export interface GateContext {
   ownPr?: string;
   /** Where else it keeps files of its own and may delete them, though never the whole folder. */
   ownFolders?: readonly string[];
+  /** The folder is the user's own and not in Git, so nothing brings back what is deleted there. */
+  inPlace?: boolean;
   homeDir?: string;
+  /** What the command itself set before this part of it. */
+  variables?: ReadonlyMap<string, string>;
 }
 
 const reasons = {
@@ -109,9 +114,13 @@ function shellSequenceGate(
   cwd: string,
 ): PromptGate | undefined {
   let pipedFromPrevious = false;
+  // The paths the head of a pipeline names stand for the ones it prints.
+  let piped: string[] = [];
   let sending = false;
-  for (const { words, nested, fork } of commands) {
-    const sharesCwd = !pipedFromPrevious && !fork;
+  for (const { words: written, nested, fork } of commands) {
+    const words = written.map((word) => expandVariables(word, context, cwd));
+    const isPiped = pipedFromPrevious;
+    const sharesCwd = !isPiped && !fork;
     pipedFromPrevious = fork === 'pipe';
     for (const sequence of nested) {
       const kind = shellSequenceGate(sequence, context, cwd);
@@ -119,25 +128,28 @@ function shellSequenceGate(
       else if (kind) return kind;
     }
     const command = unwrap(words, context, cwd);
+    context = withVariables(words, command, piped, context, cwd);
     if (!command) continue;
     const { tool, args, cwd: commandCwd } = command;
+    if (!isPiped) piped = pathsNamedBy(tool, args);
     if (tool === 'cd') {
       if (!sharesCwd) continue;
-      const target = operands(args).at(0);
-      cwd =
-        target === undefined
-          ? (context.homeDir ?? homedir())
-          : resolvePath(target, context, commandCwd);
+      cwd = resolvePath(operands(args).at(0) ?? '~', context, commandCwd);
       continue;
     }
     let kind: PromptGate | undefined;
     if (shells.includes(tool)) {
       const index = args.findIndex((arg) => /^-[a-z]*c[a-z]*$/i.test(arg));
       if (index < 0) continue;
-      const script = args[index + 1] === '--' ? args[index + 2] : args[index + 1];
+      // As written, since the script may set the variables it names.
+      const [next, afterNext] = written.slice(written.length - args.length + index + 1);
+      const script = next === '--' ? afterNext : next;
       if (script) kind = shellSequenceGate(shellCommands(script), context, commandCwd);
     } else {
-      kind = classifyCommand(tool, args, context, commandCwd);
+      const run = commandRunBy(tool, args, piped.length > 0 ? piped : ['.']);
+      kind =
+        (run && shellSequenceGate([{ words: run, nested: [] }], context, commandCwd)) ??
+        classifyCommand(tool, args, context, commandCwd);
       if (tool === 'git' && checksOutDefault(args, context))
         context = { ...context, branchForDir: () => 'main' };
     }
@@ -145,6 +157,48 @@ function shellSequenceGate(
     else if (kind) return kind;
   }
   if (sending) return 'send-outside';
+}
+
+/** Fills in the variables whose value is known. Any other stays as written. */
+function expandVariables(text: string, context: GateContext, cwd: string): string {
+  const known = new Map([
+    ['HOME', context.homeDir ?? homedir()],
+    ['PWD', cwd],
+    ...(context.variables ?? []),
+  ]);
+  return text.replace(
+    /\$(?:\{(\w+)\}|(\w+))/g,
+    (written, braced?: string, bare?: string) => known.get(braced ?? bare ?? '') ?? written,
+  );
+}
+
+const keywords = ['if', 'then', 'elif', 'else', 'while', 'until', 'do', '{', '!'];
+const assignment = /^([a-z_]\w*)=([\s\S]*)$/i;
+
+/** The context for what follows a command, when it sets variables or takes one item after another. */
+function withVariables(
+  words: string[],
+  command: ReturnType<typeof unwrap>,
+  piped: string[],
+  context: GateContext,
+  cwd: string,
+): GateContext {
+  // Assignments with no command after them last, as exported ones do.
+  const { tool, args } = command ?? { tool: 'export', args: words };
+  const variables = new Map(context.variables);
+  if (['export', 'local', 'readonly'].includes(tool)) {
+    for (const word of args) {
+      const [, name, value] = assignment.exec(word) ?? [];
+      if (name) variables.set(name, value);
+    }
+  } else if (tool === 'read' || (tool === 'for' && args[1] === 'in')) {
+    const items = tool === 'read' ? piped : args.slice(2);
+    // One item stands for all of them, so it is one that needs an answer, if any does.
+    const item = items.find((path) => losesFiles(path, context, cwd)) ?? items.at(0);
+    if (item === undefined) return context;
+    for (const name of tool === 'read' ? operands(args) : [args[0]]) variables.set(name, item);
+  }
+  return { ...context, variables };
 }
 
 function resolvePath(path: string, context: GateContext, cwd: string): string {
@@ -176,7 +230,7 @@ function losesFiles(
   context: GateContext,
   cwd = context.cwd ?? context.worktree,
 ): boolean {
-  if (!outside(path, context, cwd)) return false;
+  if (!outside(path, context, cwd)) return context.inPlace === true;
   const real = realPath(resolvePath(path, context, cwd));
   return !context.ownFolders?.some((folder) => {
     const [name, ...rest] = relative(canonicalPath(folder), real).split(sep);
@@ -309,33 +363,33 @@ function shellCommands(source: string): ShellCommand[] {
   return sequence();
 }
 
-const wrapperOptions = new Set([
-  '-u',
-  '--user',
-  '--unset',
-  '-g',
-  '--group',
-  '-C',
-  '--chdir',
-  '-p',
-  '--package',
-  '--from',
+/** Commands that run the one after them, with their options that take a value. */
+const wrappers = new Map([
+  ['sudo', ['-u', '--user', '-g', '--group', '-C', '-p']],
+  ['env', ['-u', '--unset']],
+  ['command', []],
+  ['time', []],
+  ['nohup', []],
+  ['exec', ['-a']],
+  ['timeout', ['-k', '-s']],
+  ['nice', ['-n']],
+  ['caffeinate', ['-t', '-w']],
 ]);
+const packageOptions = ['-p', '--package', '--from', '-C'];
 
 function unwrap(words: string[], context: GateContext, cwd: string) {
   let i = 0;
   let packageRunner = false;
   while (i < words.length) {
     const word = words[i++];
-    if (['if', 'then', 'elif', 'else', 'do', '{', '!'].includes(word)) continue;
-    if (/^[a-z_]\w*=/i.test(word)) continue;
+    if (keywords.includes(word) || assignment.test(word)) continue;
     const executable = basename(word);
     const tool: string = packageRunner ? executable.replace(/(?<=.)@[^@]+$/, '') : executable;
     const packageSubcommand =
       (tool === 'pnpm' && words[i] === 'dlx') || (tool === 'npm' && words[i] === 'exec');
     packageRunner = packageSubcommand || ['npx', 'bunx', 'uvx'].includes(tool);
     if (packageSubcommand) i++;
-    if (!packageRunner && !['sudo', 'env', 'command', 'exec'].includes(tool)) {
+    if (!packageRunner && !wrappers.has(tool)) {
       return { tool, args: words.slice(i), cwd };
     }
     while (words[i]?.startsWith('-')) {
@@ -346,11 +400,49 @@ function unwrap(words: string[], context: GateContext, cwd: string) {
         if (words[i]) cwd = resolvePath(words[i++], context, cwd);
       } else if (tool === 'env' && flag.startsWith('--chdir=')) {
         cwd = resolvePath(flag.slice('--chdir='.length), context, cwd);
-      } else if (wrapperOptions.has(flag) || (tool === 'exec' && flag === '-a')) {
+      } else if ((packageRunner ? packageOptions : wrappers.get(tool))?.includes(flag)) {
         i++;
       }
     }
+    // Its first word is how long.
+    if (tool === 'timeout') i++;
   }
+}
+
+const xargsOptions = ['-I', '-J', '-L', '-n', '-P', '-R', '-S', '-s', '-d', '-E', '-a'];
+
+/** The command `find` or `xargs` runs, on the paths it is given. */
+function commandRunBy(tool: string, args: string[], piped: string[]): string[] | undefined {
+  if (tool === 'xargs') {
+    let i = 0;
+    while (args[i]?.startsWith('-')) i += xargsOptions.includes(args[i]) ? 2 : 1;
+    return i < args.length ? onPaths(args.slice(i), piped) : undefined;
+  }
+  if (tool !== 'find') return;
+  const start = args.findIndex((arg) => /^-(?:exec|ok)(?:dir)?$/.test(arg));
+  if (start < 0) return;
+  const run = args.slice(start + 1);
+  const end = run.findIndex((arg) => arg === ';' || arg === '+');
+  return onPaths(end < 0 ? run : run.slice(0, end), findRoots(args));
+}
+
+/** The command with its paths, also where a script of its own names them. */
+function onPaths(run: string[], paths: string[]): string[] {
+  return [...run.map((word) => word.replaceAll('{}', paths.join(' '))), ...paths];
+}
+
+/** The paths a command that lists files looks through. */
+function pathsNamedBy(tool: string, args: string[]): string[] {
+  if (tool === 'find') return findRoots(args);
+  // A search names what it looks for first.
+  return operands(args).slice(['grep', 'rg'].includes(tool) ? 1 : 0);
+}
+
+function findRoots(args: string[]): string[] {
+  const from = args.filter((arg) => !['-H', '-L', '-P', '--'].includes(arg));
+  const end = from.findIndex((arg) => /^[-(!]/.test(arg));
+  const roots = end < 0 ? from : from.slice(0, end);
+  return roots.length > 0 ? roots : ['.'];
 }
 
 type CliArgument = { operand: string } | { flag: string; value?: string };
@@ -409,16 +501,37 @@ function git(args: string[], context: GateContext, cwd: string): PromptGate | un
     const branch = branchAt(context, cwd) ?? context.ownBranch;
     if (!branch || branch !== context.ownBranch || outside('.', context, cwd)) return 'delete';
   }
-  if (action && losesShared(action, flags)) return 'delete';
+  if (losesShared(action, flags)) return 'delete';
+  if (dropsEdits(action, flags, cwd) && losesFiles('.', context, cwd)) return 'delete';
   if (action === 'merge' && !flags.includes('--abort')) {
     const branch = branchAt(context, cwd);
     if (branch && defaultBranches(context).includes(branch)) return 'merge-to-main';
   }
   if (action === 'clean') {
     const paths = operands(flags, ['-e', '--exclude']);
-    if ((paths.length ? paths : ['.']).some((path) => outside(path, context, cwd))) return 'delete';
+    if ((paths.length ? paths : ['.']).some((path) => losesFiles(path, context, cwd)))
+      return 'delete';
   }
   if (action === 'push') return pushGate(flags, context, cwd);
+}
+
+/** Whether it throws away edits that no commit holds. */
+function dropsEdits(action: string, flags: string[], cwd: string): boolean {
+  const has = (...names: string[]) => flags.some((flag) => names.includes(flag));
+  switch (action) {
+    case 'restore':
+      return !has('--staged', '-S') || has('--worktree', '-W');
+    case 'checkout':
+      // A path among its operands is restored. Git refuses a name that is a branch as well.
+      return (
+        has('-f', '--force', '--') ||
+        operands(flags, startsBranch).some((name) => existsSync(resolve(cwd, name)))
+      );
+    case 'switch':
+      return has('-f', '--force', '--discard-changes');
+    default:
+      return false;
+  }
 }
 
 /** Whether it drops work every checkout of the repository shares, not just the worktree's own. */
@@ -442,6 +555,8 @@ export function defaultBranches({ defaultBranch }: Pick<GateContext, 'defaultBra
   return ['main', 'master', defaultBranch?.replace(/^refs\/heads\//, '')];
 }
 
+const startsBranch = ['-b', '-B', '-c', '-C', '--create', '--force-create', '--orphan'];
+
 // The branch is read before the command runs, so the rest of a command that
 // checks out a default branch is read as on it, even once it switches back.
 function checksOutDefault(args: string[], context: GateContext): boolean {
@@ -449,7 +564,6 @@ function checksOutDefault(args: string[], context: GateContext): boolean {
   const rest = args.slice(action + 1);
   // `--` restores files.
   if (action < 0 || rest.includes('--')) return false;
-  const startsBranch = ['-b', '-B', '-c', '-C', '--create', '--force-create', '--orphan'];
   const defaults = defaultBranches(context);
   const names: string[] = [];
   let tracks = false;
@@ -509,7 +623,7 @@ function githubGate(args: string[], context: GateContext): PromptGate | undefine
   const operation = `${action} ${sub}`;
   if (['pr comment', 'pr review'].includes(operation) && namesOwnPr(args, context)) return;
   if (operation === 'pr merge') return 'merge-to-main';
-  if (['release create', 'workflow run'].includes(operation)) return 'deploy';
+  if (['release create', 'release edit', 'workflow run'].includes(operation)) return 'deploy';
   if (['repo delete', 'release delete'].includes(operation)) return 'delete';
   if (['issue create', 'issue comment', 'pr comment', 'pr review'].includes(operation)) {
     return 'send-outside';
@@ -681,6 +795,7 @@ const deployments = new Set([
   'firebase deploy',
   'wrangler deploy',
   'wrangler publish',
+  'wrangler pages deploy',
   'railway up',
   'heroku releases:rollback',
   'heroku releases:retry',
@@ -689,10 +804,13 @@ const deployments = new Set([
   'kubectl apply',
   'kubectl create',
   'kubectl rollout',
+  'kubectl set image',
   'helm install',
   'helm upgrade',
   'terraform apply',
   'pulumi up',
+  'cdk deploy',
+  'aws cloudformation deploy',
   'serverless deploy',
   'sam deploy',
   'eas submit',
@@ -701,8 +819,19 @@ const deployments = new Set([
   'npm publish',
   'pnpm publish',
   'yarn publish',
+  'yarn npm publish',
   'cargo publish',
   'twine upload',
+]);
+const teardowns = new Set([
+  'kubectl delete',
+  'helm uninstall',
+  'helm delete',
+  'terraform destroy',
+  'pulumi destroy',
+  'cdk destroy',
+  'aws s3 rm',
+  'aws s3 rb',
 ]);
 
 const vercelSubcommands = new Set(
@@ -741,10 +870,12 @@ function classifyCommand(
     }
     return action && vercelSubcommands.has(action) ? undefined : 'deploy';
   }
-  const [action, sub] = operands(args, tool === 'kubectl' ? kubectlOptions : []);
-  const verb = `${tool} ${action}`;
-  if (deployments.has(verb) || (verb === 'kubectl set' && sub === 'image')) return 'deploy';
-  if (deletesData(tool, args, context, cwd)) return 'delete';
+  const [action, sub] = operands(args, valueOptions.get(tool));
+  const verbs = [`${tool} ${action}`, `${tool} ${action} ${sub}`];
+  if (verbs.some((verb) => deployments.has(verb))) return 'deploy';
+  if (verbs.some((verb) => teardowns.has(verb)) || deletesData(tool, args, context, cwd))
+    return 'delete';
+  if (['aws', 'gcloud', 'az'].includes(tool)) return cloudGate(tool, args);
   if (spends(tool, args)) return 'spend';
   if (sendsOutside(tool, args)) return 'send-outside';
 }
@@ -753,13 +884,21 @@ const cloudGlobalValues =
   '--region --profile --endpoint-url --output -o --query --ca-bundle --cli-connect-timeout --cli-read-timeout --project --account --configuration --billing-project --impersonate-service-account --flags-file --format --verbosity --zone --subscription'.split(
     ' ',
   );
+/** The options before a tool's action that take a value, which would read as the action. */
+const valueOptions = new Map([
+  ['kubectl', kubectlOptions],
+  ['npm', ['--prefix', '-C', '-w', '--workspace']],
+  ['pnpm', ['--dir', '-C', '-F', '--filter']],
+  ['yarn', ['--cwd']],
+  ['aws', cloudGlobalValues],
+]);
 const cloudGlobalSwitches = new Set(
   '--quiet -q --debug --verbose --no-user-output-enabled --no-cli-pager --no-cli-auto-prompt --cli-auto-prompt --no-paginate --no-sign-request --no-verify-ssl --only-show-errors'.split(
     ' ',
   ),
 );
 
-function cloudSpends(tool: string, args: string[]): boolean {
+function cloudGate(tool: string, args: string[]): PromptGate | undefined {
   let service: string | undefined;
   for (const arg of cliArguments(args, cloudGlobalValues)) {
     if (!('operand' in arg)) {
@@ -771,21 +910,18 @@ function cloudSpends(tool: string, args: string[]): boolean {
       if (tool !== 'gcloud' || !['alpha', 'beta'].includes(word)) service = word;
       continue;
     }
-    if (tool === 'aws') return word.startsWith('create-') || word === 'run-instances';
-    if (word === 'create' || (tool === 'gcloud' && word === 'deploy')) return true;
-    if (
-      /^(describe|list|show|get|update|delete|remove|add|set|start|stop|wait|ssh|scp)(-|$)/.test(
-        word,
-      )
-    ) {
-      return false;
+    if (tool === 'aws') {
+      if (word.startsWith('create-') || word === 'run-instances') return 'spend';
+      return /^(delete|terminate)-/.test(word) ? 'delete' : undefined;
     }
+    if (word === 'create' || (tool === 'gcloud' && word === 'deploy')) return 'spend';
+    if (/^delete(-|$)/.test(word)) return 'delete';
+    if (/^(describe|list|show|get|update|remove|add|set|start|stop|wait|ssh|scp)(-|$)/.test(word))
+      return;
   }
-  return false;
 }
 
 function spends(tool: string, args: string[]): boolean {
-  if (['aws', 'gcloud', 'az'].includes(tool)) return cloudSpends(tool, args);
   if (tool === 'stripe') {
     const [resource, action] = operands(args, ['--project-name', '--api-key', '--stripe-account']);
     const resources = ['charges', 'payment_intents', 'payment-intents', 'subscriptions'];
@@ -794,16 +930,21 @@ function spends(tool: string, args: string[]): boolean {
   return false;
 }
 
+/** How scp and rsync name a file on another machine. */
+const remotePath = /^(?:[^/:\s]+|\[[^\]]+\]):/;
+const scpOptions = '-c -D -F -i -J -l -o -P -S -X'.split(' ');
+const rsyncOptions =
+  '-B -e -f -M -T --rsh --exclude --exclude-from --include --include-from --filter --files-from --rsync-path --bwlimit --timeout --port --log-file --backup-dir --partial-dir --temp-dir --compare-dest --copy-dest --link-dest --out-format --usermap --groupmap --chown --password-file'.split(
+    ' ',
+  );
+
 function sendsOutside(tool: string, args: string[]): boolean {
   if (['curl', 'wget', 'http', 'xh'].includes(tool)) return sendsHttp(tool, args);
   if (tool === 'scp' || tool === 'rsync') {
-    const values =
-      tool === 'scp'
-        ? '-c -D -F -i -J -l -o -P -S -X'
-        : '-B -e -f -M -T --rsh --exclude --exclude-from --include --include-from --filter --files-from --rsync-path --bwlimit --timeout --port --log-file --backup-dir --partial-dir --out-format --usermap --groupmap --chown --password-file';
+    const values = tool === 'scp' ? scpOptions : rsyncOptions;
     // Both clients put the destination after all sources, even when options follow it.
-    const destination = operands(args, values.split(' '), true).at(-1);
-    return /^(?:[^/:\s]+|\[[^\]]+\]):/.test(destination ?? '');
+    const destination = operands(args, values, true).at(-1);
+    return remotePath.test(destination ?? '');
   }
   return tool === 'mail' || tool === 'sendmail';
 }
@@ -812,12 +953,18 @@ function deletesData(tool: string, args: string[], context: GateContext, cwd: st
   if (['rm', 'rmdir', 'unlink', 'shred', 'trash'].includes(tool)) {
     return operands(args).some((path) => losesFiles(path, context, cwd));
   }
-  if (tool === 'find' && args.includes('-delete')) {
-    for (const path of args) {
-      if (['-H', '-L', '-P', '--'].includes(path)) continue;
-      if (path.startsWith('-')) break;
-      if (losesFiles(path, context, cwd)) return true;
-    }
+  if (tool === 'find' && args.includes('-delete'))
+    return findRoots(args).some((path) => losesFiles(path, context, cwd));
+  if (tool === 'rsync') {
+    const parsed = [...cliArguments(args, rsyncOptions, true)];
+    if (parsed.some((arg) => 'flag' in arg && ['-n', '--dry-run'].includes(arg.flag))) return false;
+    const paths = parsed.flatMap((arg) => ('operand' in arg ? [arg.operand] : []));
+    const destination = paths.splice(-1);
+    const emptied = [
+      ...(args.some((arg) => arg.startsWith('--del')) ? destination : []),
+      ...(args.includes('--remove-source-files') ? paths : []),
+    ];
+    return emptied.some((path) => remotePath.test(path) || losesFiles(path, context, cwd));
   }
   if (!['psql', 'mysql', 'sqlite3'].includes(tool)) return false;
   const literals =

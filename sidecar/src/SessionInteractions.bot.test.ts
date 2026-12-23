@@ -10,17 +10,17 @@ import {
   permissionInput,
 } from './testing/sessionInteractionsSupport.js';
 
-test('Bot Home runs only its own role tools, the browser and computer use at every autonomy, and refuses any other step without a card', async () => {
+test('a Bot reader runs only its own role tools, the browser and computer use at every autonomy, and is refused any other step without a card', async () => {
   for (const autonomy of ['off', 'low', 'medium', 'high'] as const) {
     const harness = createInteractionsHarness();
-    const home = harness.addLiveSession('home');
-    home.summary.autonomy = autonomy;
-    home.summary.botTools = botToolSet('home');
-    const interactions = harness.interactions.interactionsFor({ id: 'home' });
+    const reader = harness.addLiveSession('reader');
+    reader.summary.autonomy = autonomy;
+    reader.summary.botTools = botToolSet('reader');
+    const interactions = harness.interactions.interactionsFor({ id: 'reader' });
     const ask = (serverName: string, toolName: string) =>
       interactions.requestApproval({
         request: {
-          appSessionId: 'home',
+          appSessionId: 'reader',
           requestId: toolName,
           kind: 'mcp',
           canAlwaysAllow: true,
@@ -31,14 +31,14 @@ test('Bot Home runs only its own role tools, the browser and computer use at eve
         confirmationType: 'mcp_tool',
         mcpTools: [{ serverName, toolName }],
       });
-    assert.equal(await ask('droidex-bot', 'item_save'), 'proceed_once');
+    assert.equal(await ask('droidex-bot', 'report'), 'proceed_once');
     assert.equal(await ask('droidex-browser', 'browser_click'), 'proceed_once');
     assert.equal(await ask('droidex_computer', 'computer_use'), 'proceed_once');
     assert.equal(await ask('droidex-browser', 'load_tools'), 'proceed_once');
-    // A child's tool, an ordinary chat tool and the Library are not Home's, and nobody could answer a card.
+    // Home's tool, an ordinary chat tool and the Library are not a reader's, and nobody could answer a card.
     assert.deepEqual(
       await Promise.all([
-        ask('droidex-bot', 'report'),
+        ask('droidex-bot', 'item_save'),
         ask('droidex-sessions', 'session_list'),
         ask('droidex-library', 'memory_search'),
       ]),
@@ -48,7 +48,7 @@ test('Bot Home runs only its own role tools, the browser and computer use at eve
     const askDroid = (name: string) =>
       interactions.requestApproval({
         request: {
-          ...{ appSessionId: 'home', requestId: name, title: '', detail: '' },
+          ...{ appSessionId: 'reader', requestId: name, title: '', detail: '' },
           ...{ kind: 'exec', canAlwaysAllow: true },
           raw: {
             toolUses: [

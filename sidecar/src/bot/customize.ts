@@ -1,4 +1,3 @@
-import { realpath } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import {
   DROID_PROFILES,
@@ -13,12 +12,14 @@ import {
   type ProviderStatus,
   type ReasoningEffort,
 } from '@droidex/protocol';
-import { repositoryRoot } from '../gitWorktrees.js';
+import { errMsg } from '../errors.js';
+import { canonicalPath } from '../filesystemPaths.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import { harnessNames } from '../providers/providerKind.js';
 import { evaluateLoginQuota, labelForLogin, supportsEffort } from './botRouter.js';
 import { harnessRoles, isLoginEnabled, sameLogin } from './botRoles.js';
 import type { BotHomeHost } from './BotRuntime.js';
+import { folderKind } from './childFolder.js';
 import {
   BotMutationError,
   loginKey,
@@ -246,7 +247,7 @@ export async function checkDelegation(
   }
   const workspaces = await Promise.all(
     input.workspaces.map(async (path) =>
-      current.workspaces.includes(path) ? path : await canonicalCheckout(path),
+      current.workspaces.includes(path) ? path : await workFolder(path),
     ),
   );
   return { ...input, workspaces: [...new Set(workspaces)] };
@@ -309,10 +310,11 @@ async function readAlt(host: Pick<BotHomeHost, 'readAltLogin'>, droidProfile: Dr
   return { models, unread: message && `${label} is unavailable: ${message}` };
 }
 
-/** Children start from a granted checkout by its exact path, so it is saved as Git names it. */
-async function canonicalCheckout(path: string): Promise<string> {
-  const root = await realpath(path).catch(() => undefined);
-  if (!root || (await repositoryRoot(root)) !== root)
-    throw invalid(`${path} is not the root of a Git checkout.`);
-  return root;
+/** Children start in a granted folder by its exact path, so it is saved as the disk names it. */
+async function workFolder(path: string): Promise<string> {
+  const folder = canonicalPath(path);
+  await folderKind(folder).catch((error: unknown) => {
+    throw invalid(errMsg(error));
+  });
+  return folder;
 }

@@ -174,8 +174,9 @@ function childEntries(bot: BotRecord, openIds: ReadonlySet<string>): string[] {
     const assigned = `- ${appSessionId} for ${commitmentId}: ${kind}`;
     if (!isGranted(bot, appSessionId))
       return [`${assigned}. Its workspace is no longer granted, so stop it with chat_stop.`];
+    const branch = pushBranch(child);
     return [
-      `${assigned} on ${settings.login.provider} ${settings.modelId}, branch ${pushBranch(child)}, workspace ${workspace.cwd}`,
+      `${assigned} on ${settings.login.provider} ${settings.modelId}, ${branch ? `branch ${branch}, ` : ''}workspace ${workspace.cwd}`,
     ];
   });
 }

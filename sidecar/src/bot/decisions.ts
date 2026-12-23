@@ -18,6 +18,7 @@ import {
   type AppAnswer,
   type AppUse,
 } from './appUse.js';
+import { HOME_AUTONOMY } from './botRoles.js';
 import type { BotService } from './BotService.js';
 import {
   activeChild,
@@ -31,7 +32,7 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { childInScope } from './childScope.js';
-import { allowBotChildStep, childGate } from './childSteps.js';
+import { allowBotStep, botGate } from './childSteps.js';
 import { holdHome } from './homeHolds.js';
 import type { MergeOutcome, MergeSubject } from './prMerge.js';
 import { showEvent } from './timeline.js';
@@ -39,8 +40,8 @@ import type { BotWatches } from './watches.js';
 
 // Typed decisions (docs/internal/bot-architecture.md 4.4). The functions below
 // are the store's rules, applied by BotService inside one commit; BotDecisions
-// is the live side that turns a child's native requests into decisions,
-// settles them for the user and spends their grants.
+// is the live side that turns the native requests of Home and its children into
+// decisions, settles them for the user and spends their grants.
 
 /** How long an approval of a step whose request is gone lets the child ask for it again. */
 const GRANT_TTL_MS = 30 * 60_000;
@@ -91,16 +92,11 @@ function authorizedChild(bot: Readonly<BotRecord>, chat: string) {
   return child && childInScope(bot, child) ? child : undefined;
 }
 
-/** Whether `chat` is a child Bot started, whether or not it may still act. */
-function isBotChild(bot: Readonly<BotRecord>, chat: string): boolean {
-  return bot.intents.some(({ child }) => child?.appSessionId === chat);
-}
-
 /** What waits for the user, in words they can read. */
 export function asked({ subject, commitmentId }: BotDecision): string {
   switch (subject.kind) {
     case 'native-permission':
-      return `A child asks to run ${subject.target}`;
+      return `${commitmentId === undefined ? 'Bot' : 'A child'} asks to run ${subject.target}`;
     case 'gate-request':
       return `A child asks to ${subject.action}${subject.command ? ` (${subject.command})` : ''}`;
     case 'merge':
@@ -150,13 +146,14 @@ export function refreshBlockers(draft: BotRecord, now: number): void {
   }
 }
 
-/** Takes back a question of Home's own, or its card for a merge. Replacing a stopped child and changing the goal stay the user's to say. */
+/** Takes back a question of Home's own, or its card for a merge. Replacing a stopped child, working in a new folder and changing the goal stay the user's to say. */
 export function closeQuestion(draft: BotRecord, decisionId: string, now: number): void {
   const decision = draft.decisions.find(({ id }) => id === decisionId);
   if (
     !decision ||
     'chat' in decision.subject ||
     decision.replaces !== undefined ||
+    decision.folder !== undefined ||
     decision.criteriaChange !== undefined
   )
     throw new Error('Only what you asked with ask_user or pr_merge can be closed.');
@@ -354,7 +351,7 @@ export function finishSettlement(
     notifyHome(
       draft,
       decision,
-      `The user approved ${decision.id}: ${askedBy(decision)}, but handing the approval over was interrupted, so it may or may not have run. Check with chat_read; if it did not run and the work still needs it, have the child ask again.`,
+      `The user approved ${decision.id}: ${askedBy(decision)}, but handing the approval over was interrupted, so it may or may not have run. Check whether it did, for a child with chat_read; if it did not and the work still needs it, it has to be asked again.`,
       now,
     );
     return;
@@ -375,7 +372,7 @@ export function finishSettlement(
     notifyHome(
       draft,
       decision,
-      `The user approved ${decision.id}: ${askedBy(decision)}. ${grant.chat} may run \`${grant.command}\` once in its worktree until ${new Date(grant.expiresAt).toISOString()}. Tell it to run it now with chat_message.`,
+      `The user approved ${decision.id}: ${askedBy(decision)}. ${grant.chat} may run \`${grant.command}\` once in its folder until ${new Date(grant.expiresAt).toISOString()}. Tell it to run it now with chat_message.`,
       now,
     );
     return;
@@ -385,7 +382,7 @@ export function finishSettlement(
     notifyHome(
       draft,
       decision,
-      `The user approved ${decision.id}: ${askedBy(decision)}. Tell the child to go ahead with chat_message; each step that leaves its worktree still asks.`,
+      `The user approved ${decision.id}: ${askedBy(decision)}. Tell the child to go ahead with chat_message; each step that leaves its folder still asks.`,
       now,
     );
     return;
@@ -394,7 +391,7 @@ export function finishSettlement(
   notifyHome(
     draft,
     decision,
-    `The user approved ${decision.id}, but it can no longer run: the child was stopped, Bot's policy changed, or the request was not one exact command. If the work still needs it, have the child ask again.`,
+    `The user approved ${decision.id}, but it can no longer run: the chat that asked was stopped, Bot's policy changed, or the request was not one exact command. If the work still needs it, it has to be asked again.`,
     now,
   );
 }
@@ -485,9 +482,10 @@ export function stalePolicyDecisions(draft: BotRecord, now: number): void {
 }
 
 /**
- * A request nothing waits on any more. A native one can only be approved as a
- * grant now. A question about an app has ended, and Home hears the answer the
- * user gave it in Settings (`inSettings`) when no call of the agent waited for that.
+ * A request nothing waits on any more. A child's native one can only be approved
+ * as a grant now, and Home's own has ended with the turn that asked. A question
+ * about an app has ended, and Home hears the answer the user gave it in Settings
+ * (`inSettings`) when no call of the agent waited for that.
  */
 export function endRequest(
   draft: BotRecord,
@@ -503,6 +501,10 @@ export function endRequest(
     return;
   }
   if (subject.kind !== 'native-permission' || decision.callbackGone) return;
+  if (decision.bindingEpoch === undefined) {
+    expireDecision(draft, decision);
+    return;
+  }
   if (decision.state === 'open') decision.state = 'stale';
   decision.callbackGone = true;
   decision.revision += 1;
@@ -575,8 +577,8 @@ export function decisionIdFor(...asked: (string | number)[]): string {
 }
 
 /**
- * The live side of decisions. A writer child's native request, and any Bot
- * chat's question about using an app, becomes the user's decision. The user's
+ * The live side of decisions. A native request of Home or a writer child, and any
+ * Bot chat's question about using an app, becomes the user's decision. The user's
  * settlement answers it in place, or a native one as a grant when its callback
  * is gone. Bot answers questions, never permissions.
  */
@@ -596,7 +598,7 @@ export class BotDecisions {
     return this.service.peek((bot) => chatProvider(bot, chat) !== undefined);
   }
 
-  /** A child's native permission request that no rule or grant let through. */
+  /** A native permission request of Home or a child that no rule or grant let through. */
   async approvalRequested(chat: string, requestId: string): Promise<void> {
     const approval = this.interactions
       .pendingApprovals(chat)
@@ -606,29 +608,31 @@ export class BotDecisions {
       return;
     }
     // Ordinary chats and Project workers answer their own requests.
-    if (!approval || !this.service.peek((bot) => isBotChild(bot, chat))) return;
-    const child = this.service.peek((bot) => authorizedChild(bot, chat));
-    if (!child) {
+    const provider = this.service.peek((bot) => chatProvider(bot, chat));
+    if (!approval || !provider) return;
+    const actor = this.actorIn(chat);
+    if (!actor) {
       await this.interactions.respondToApproval(chat, requestId, 'cancel');
       return;
     }
-    const classified = childGate(approval, this.ownOf(child));
+    const { own, binding } = actor;
+    const classified = botGate(approval, own);
     const gate = typeof classified === 'object' ? classified.kind : undefined;
-    const { provider } = child.settings.login;
     // Its guide says that DROIDEX watches the PR, so the user is not asked.
     if (watchesCi(approval)) {
       await this.interactions.respondToApproval(chat, requestId, 'refuse');
       return;
     }
-    const command = singleShellCommand(approval, { worktree: child.workspace.cwd, provider });
+    const command = singleShellCommand(approval, { worktree: own.cwd, provider });
     const { title, detail } = approval.request;
     const target = command ?? (detail.trim() || title);
     const reason = title.trim() && title !== target ? title.trim() : undefined;
+    const notice = ({ id }: BotDecision) =>
+      `Child ${chat} waits for the user to decide (${id}) whether it may run ${target}${reason ? `, because: ${reason}` : ''}. They see the request. Say what it does and what you would do, or have the child take another way.`;
     await this.service.openDecision(
       {
         id: decisionIdFor(chat, this.runId, requestId),
-        commitmentId: child.commitmentId,
-        bindingEpoch: child.epoch,
+        ...binding,
         ...(gate && { gate }),
         subject: {
           kind: 'native-permission',
@@ -641,13 +645,13 @@ export class BotDecisions {
         ...(command && { command }),
       },
       () => {
-        if (this.service.peek((bot) => authorizedChild(bot, chat))?.epoch !== child.epoch)
+        if (!isDeepStrictEqual(this.actorIn(chat)?.binding, binding))
           throw new Error(
-            'This Bot child was stopped or lost its delegation before its request was recorded.',
+            'This Bot chat was stopped or lost its delegation before its request was recorded.',
           );
       },
-      ({ id }) =>
-        `Child ${chat} waits for the user to decide (${id}) whether it may run ${target}${reason ? `, because: ${reason}` : ''}. They see the request. Say what it does and what you would do, or have the child take another way.`,
+      // Home knows what it asked for itself.
+      binding.commitmentId === undefined ? undefined : notice,
     );
   }
 
@@ -897,17 +901,39 @@ export class BotDecisions {
     });
   }
 
-  /** Section 4.3: the steps a writer child takes by itself, each allowed once with no wake or decision. */
+  /** Section 4.3: the steps Home or a writer child takes by itself, each allowed once with no wake or decision. */
   allowStep(chat: string, approval: ProviderApprovalRequest): boolean {
-    const child = this.activeWriterChild(chat);
     // Autonomy says nothing about the user's apps.
-    if (!child || approval.request.app) return false;
+    if (approval.request.app) return false;
+    const home = this.homeOwn(chat);
+    if (home) return allowBotStep(approval, home, HOME_AUTONOMY);
+    const child = this.activeWriterChild(chat);
+    if (!child) return false;
     // A new level holds from the next step, before the chat itself has taken it.
-    return allowBotChildStep(approval, this.ownOf(child), (child.pending ?? child).autonomy);
+    return allowBotStep(approval, this.ownOf(child), (child.pending ?? child).autonomy);
   }
 
   private ownOf({ appSessionId, workspace }: BotChildLaunch) {
     return { ...workspace, pr: this.service.peek((bot) => watchedPr(bot, appSessionId)) };
+  }
+
+  /** What is `chat`'s own while it may act, and what its request is bound to: a child's to its commitment, Home's to nothing. */
+  private actorIn(chat: string) {
+    const child = this.service.peek((bot) => authorizedChild(bot, chat));
+    const own = child ? this.ownOf(child) : this.homeOwn(chat);
+    const binding: Pick<BotDecision, 'commitmentId' | 'bindingEpoch'> = child
+      ? { commitmentId: child.commitmentId, bindingEpoch: child.epoch }
+      : {};
+    return own && { own, binding };
+  }
+
+  /** The folder Home works in, while `chat` is Home. */
+  private homeOwn(chat: string) {
+    return this.service.peek(({ home, homeFolder }) =>
+      chat === home.activeAppSessionId && homeFolder !== undefined
+        ? { cwd: homeFolder }
+        : undefined,
+    );
   }
 
   /** Runs the steps that wait on the user and that the child's new level allows. */

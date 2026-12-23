@@ -15,7 +15,7 @@ its tools, and nothing in it runs until a tool is called.
 | `session_read` | Reads one chat: its status, the approval or questions it waits on word for word with the question's id, its settings, the last 4,000 characters of its latest reply | runs | never asks |
 | `session_send` | Sends one chat a message, or `answers` to the question `questionId` names | asks | that one chat |
 | `session_stop` | Stops the turn one chat is running and drops its queued messages | asks | that one chat |
-| `session_mark` | Pins, unpins or archives one chat | asks | that one mark on that one chat |
+| `session_mark` | Pins, unpins, archives or renames one chat | asks | that one mark on that one chat |
 | `check_limits` | Checks sign-in, usage windows and reset times for one harness or all of them, including each signed-in Droid login | runs | never asks |
 
 Every tool runs without asking at High. Claude Code at High bypasses its
@@ -59,7 +59,27 @@ chat it is still starting.
 
 ## What the session tools read
 
-Only an ordinary chat can call them. A mission or a design session is refused.
+Only an ordinary chat and Bot itself can call them. A mission or a design
+session is refused, and so is an agent Bot started.
+
+Bot gets the same server with other tools (`createBotSessionsMcpServer`). It has
+`session_list`, `session_read`, `session_send`, `session_stop`, `session_mark`
+and `check_limits`, for every sidebar chat whatever that chat's autonomy. It
+starts agents with its own `chat_start`, so `session_start` and the secret tools
+are left out, and no call asks. These are Bot's alone:
+
+| Tool | What it does |
+| --- | --- |
+| `session_history` | Reads what the user and the agent said in one chat, a page at a time from the newest |
+| `session_search` | Finds up to 25 chats by the words in their messages, with the lines that match |
+| `project_read` | Lists the user's Projects, or reads one with its workers, their reports and its plan |
+| `worktree_list` | Lists a repository's Git worktrees, whether each one's commits are in the main branch, and why one cannot be removed |
+| `worktree_remove` | Removes one that loses nothing. Its branch stays and its chats move to the main checkout |
+
+`worktree_remove` checks again right before it deletes. It leaves a worktree
+alone that is locked, has uncommitted changes, commits on no branch or ignored
+files that are not build output, is in use, or belongs to a Project or to an
+agent Bot started.
 
 The sidecar answers every call from its own state, so the tools work the same
 with the window closed. Its chats are the ones DROIDEX ran, except side chats,
@@ -136,8 +156,8 @@ would throw away the user's decision, and to one with no turn running. It is not
 the user's Stop.
 
 `session_mark` archives a chat only when it is idle, not waiting on the user
-(nor holding or listing a Needs You item) and not on the user's screen; the user restores it from Settings. Pinning and
-unpinning work on any sidebar chat. Like a send, a mark is refused for a chat
+(nor holding or listing a Needs You item) and not on the user's screen; the user restores it from Settings. Pinning,
+unpinning and renaming work on any sidebar chat. Like a send, a mark is refused for a chat
 above the caller's autonomy.
 
 ## Answers, permissions and delivery

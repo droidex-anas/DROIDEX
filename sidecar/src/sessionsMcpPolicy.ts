@@ -79,7 +79,9 @@ export function sessionsToolDisplay(
     return { title: task ? `Start chat "${task}"` : title, detail };
   }
   if (name === 'session_mark') {
-    const verb = { pinned: 'Pin', unpinned: 'Unpin', archived: 'Archive' }[firstLine('mark')];
+    const verb = { pinned: 'Pin', unpinned: 'Unpin', archived: 'Archive', renamed: 'Rename' }[
+      firstLine('mark')
+    ];
     return { title: verb ? `${verb} a DROIDEX chat` : title, detail: firstLine('sessionId') };
   }
   const detail = firstLine('text') || firstLine('sessionId') || firstLine('id');

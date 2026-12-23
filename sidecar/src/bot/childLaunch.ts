@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { realpath } from 'node:fs/promises';
+import { mkdir, realpath } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -16,12 +16,13 @@ import {
 } from '@droidex/protocol';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { errMsg } from '../errors.js';
-import { repositoryRoot } from '../gitWorktrees.js';
+import { canonicalPath } from '../filesystemPaths.js';
 import {
   hasThreadWorkspace,
   openThreadWorkspace,
   threadWorkspaceTarget,
 } from '../projects/threadWorkspace.js';
+import { repositoryHome } from '../repositoryHome.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import { botToolSet } from './botMcpServer.js';
 import {
@@ -45,6 +46,7 @@ import {
 } from './botStore.js';
 import { childBrief } from './botGuidance.js';
 import { branchBase, continuedBranch, namesPr, prBase, pushBranch } from './childBase.js';
+import { folderKind, FolderGrantError, isScratchFolder } from './childFolder.js';
 import { requireChildDispatch, requireChildScope } from './childScope.js';
 import { unreleasedUserStop } from './commitments.js';
 import type { BotWatches } from './watches.js';
@@ -53,6 +55,7 @@ export interface ChildStartInput {
   commitmentId: string;
   brief: string;
   doneWhen: string;
+  /** The folder it works in, or whose repository it gets a worktree of. */
   workspace: string;
   /** A branch or pull request to start from, instead of what the checkout is on. */
   from?: string;
@@ -66,19 +69,28 @@ export interface ChildStartInput {
 }
 
 type LaunchKey = Pick<BotIntent, 'actionId' | 'fingerprint'>;
+type Workplace = Pick<BotChildLaunch, 'workspace' | 'base' | 'continues'>;
 
 export async function checkChildWorkspace(child: BotChildLaunch): Promise<void> {
   await checkWorkspaceGrant(child);
-  if (!(await hasThreadWorkspace(child.workspace))) {
+  const { workspace } = child;
+  if ('branch' in workspace && !(await hasThreadWorkspace(workspace))) {
     throw new Error(
-      `Restore the reserved worktree on ${child.workspace.branch} before opening the child.`,
+      `Restore the reserved worktree on ${workspace.branch} before opening the child.`,
     );
   }
 }
 
-async function checkWorkspaceGrant(child: BotChildLaunch): Promise<void> {
-  if ((await realpath(child.workspaceGrant)) !== child.workspace.root)
-    throw new Error('The granted checkout moved. Restore it before opening the child.');
+async function checkWorkspaceGrant({ workspaceGrant, workspace }: BotChildLaunch): Promise<void> {
+  if ((await realpath(workspaceGrant).catch(() => undefined)) !== workspace.root)
+    throw new Error(`${workspaceGrant} is not where it was. Restore it before opening the child.`);
+}
+
+/** Outside Git a child works in the folder itself, and there is nothing else to start from. */
+function workInPlace({ workspace: root, from, ...input }: ChildStartInput): Workplace {
+  if (from !== undefined || input.continue)
+    throw new Error(`${root} is not in Git, so leave out from and continue.`);
+  return { workspace: { root, cwd: root }, base: { name: 'the folder as it is' } };
 }
 
 function result(child: BotChildLaunch, delivery: BotIntent['state']) {
@@ -182,7 +194,7 @@ export class BotChildLauncher {
   ) {
     this.requireRunning();
     requireCurrent();
-    const { delegation } = this.service.readRecord();
+    const { delegation, policyRevision } = this.service.readRecord();
     const catalog = await this.host.catalog();
     requireCurrent();
     const availability: Partial<Record<ProviderKind, BotRouteInput['availability'][ProviderKind]>> =
@@ -219,7 +231,7 @@ export class BotChildLauncher {
     this.requireRunning();
     requireCurrent();
     const current = this.service.readRecord();
-    if (current.delegation.revision !== delegation.revision)
+    if (current.policyRevision !== policyRevision)
       throw new Error('Delegation changed while reading routes. Call route again.');
     const activeCounts = new Map<string, number>();
     const continuityLogins: BotHomeSettings['login'][] = [];
@@ -309,7 +321,10 @@ export class BotChildLauncher {
     return Object.fromEntries(logins);
   }
 
-  start(input: ChildStartInput, requireHome: () => void) {
+  start(request: ChildStartInput, requireHome: () => void) {
+    if (!isAbsolute(request.workspace)) throw new Error('Name the folder by its full path.');
+    // Granted, kept and compared by the one path the disk gives it.
+    const input = { ...request, workspace: canonicalPath(request.workspace) };
     const route = normalizeRoute(input.route);
     const { autonomy = input.kind === 'implement' ? 'medium' : 'off' } = input;
     const assignment = assignmentKey(input.commitmentId, input.workspace, input.kind);
@@ -349,11 +364,6 @@ export class BotChildLauncher {
       // A commitment waiting on the user's decision can still delegate its other work.
       if (!item || !['ready', 'running', 'needs-user'].includes(item.status))
         throw new Error('Start a child from a ready or running commitment.');
-      if (!isAbsolute(input.workspace) || !bot.delegation.workspaces.includes(input.workspace))
-        throw new Error(
-          'The user has not let you work in this folder. Only they can, in Customize under Delegation, so ask them to add it there.',
-        );
-
       const requireAssignment = () => {
         this.requireRunning();
         requireHome();
@@ -366,7 +376,7 @@ export class BotChildLauncher {
             current.scope !== item.scope ||
             !isDeepStrictEqual(current.criteria, item.criteria) ||
             !['ready', 'running', 'needs-user'].includes(current.status) ||
-            record.delegation.revision !== bot.delegation.revision
+            record.policyRevision !== bot.policyRevision
           )
             throw new Error(
               'The assignment or delegation changed. Re-read the commitment before starting a child.',
@@ -383,32 +393,15 @@ export class BotChildLauncher {
         });
       };
       requireAssignment();
-      const root = await realpath(input.workspace);
-      requireAssignment();
-      if ((await repositoryRoot(root)) !== root)
-        throw new Error('Choose a granted Git checkout root.');
-      requireAssignment();
-      const { from } = input;
-      const { commit, branch, ...base } =
-        from !== undefined && namesPr(from)
-          ? await prBase(
-              root,
-              async () =>
-                (await this.pullRequests.readPr(from, requireAssignment, input.workspace)).snapshot,
-            )
-          : await branchBase(
-              root,
-              from,
-              bot.intents.flatMap(({ child }) => child ?? []),
-            );
-      const continues = input.continue ? await continuedBranch(root, input, branch) : undefined;
-      if (continues !== undefined && (await this.pullRequests.isProtected(root, continues)))
-        throw new Error(
-          `${continues} is protected, so it takes changes only through a pull request. Start from it without continue.`,
-        );
+      const folder = await this.enterFolder(input.workspace, requireAssignment);
       requireAssignment();
       const appSessionId = randomUUID();
-      const workspace = threadWorkspaceTarget(root, appSessionId, commit);
+      const { workspace, base, continues } =
+        folder === 'plain'
+          ? workInPlace(input)
+          : await this.planWorktree(input, appSessionId, requireAssignment);
+      requireAssignment();
+      const { from } = input;
       const child: Omit<BotChildLaunch, 'settings' | 'pool'> = {
         appSessionId,
         commitmentId: item.commitmentId,
@@ -425,7 +418,7 @@ export class BotChildLauncher {
         settingsRevision: 0,
         workspace,
         manifest: botToolSet(childRole(input.kind)),
-        policyRevision: bot.delegation.revision,
+        policyRevision: bot.policyRevision,
         workspaceGrant: input.workspace,
         epoch: 0,
         prompt: childBrief(
@@ -441,6 +434,53 @@ export class BotChildLauncher {
       );
       return this.launch(reserved, requireHome, appSessionId);
     });
+  }
+
+  /** What the folder is, once Bot may work there. Throws when that is still the user's to say. */
+  private async enterFolder(folder: string, requireCurrent: () => void) {
+    const isScratch = isScratchFolder(folder);
+    // Home may name a new one, since none of the user's files are there.
+    if (isScratch) await mkdir(folder, { recursive: true });
+    const kind = await folderKind(folder);
+    const { delegation, removedWorkspaces } = this.service.readRecord();
+    if (delegation.workspaces.includes(folder)) return kind;
+    // A worktree is a way back into a repository the user took from Bot.
+    const isRemoved = [folder, canonicalPath(repositoryHome(folder))].some((path) =>
+      removedWorkspaces.includes(path),
+    );
+    const mayEnter =
+      !isRemoved &&
+      (isScratch ||
+        (await this.host.knownFolders()).some((path) => canonicalPath(path) === folder));
+    if (!mayEnter) throw new FolderGrantError(folder);
+    await this.service.allowFolder(folder, requireCurrent);
+    return kind;
+  }
+
+  /** The child's own worktree of the checkout, at the branch or pull request it starts from. */
+  private async planWorktree(
+    input: ChildStartInput,
+    appSessionId: string,
+    requireCurrent: () => void,
+  ): Promise<Workplace> {
+    const { workspace: root, from } = input;
+    const { commit, branch, ...base } =
+      from !== undefined && namesPr(from)
+        ? await prBase(
+            root,
+            async () => (await this.pullRequests.readPr(from, requireCurrent, root)).snapshot,
+          )
+        : await branchBase(
+            root,
+            from,
+            this.service.readRecord().intents.flatMap(({ child }) => child ?? []),
+          );
+    const continues = input.continue ? await continuedBranch(root, input, branch) : undefined;
+    if (continues !== undefined && (await this.pullRequests.isProtected(root, continues)))
+      throw new Error(
+        `${continues} is protected, so it takes changes only through a pull request. Start from it without continue.`,
+      );
+    return { workspace: threadWorkspaceTarget(root, appSessionId, commit), base, continues };
   }
 
   private async reserveRoute(
@@ -665,7 +705,7 @@ export class BotChildLauncher {
     try {
       if (!resumable) {
         await checkWorkspaceGrant(child);
-        await openThreadWorkspace(child.workspace, requireCurrent);
+        if ('branch' in child.workspace) await openThreadWorkspace(child.workspace, requireCurrent);
       }
       await checkChildWorkspace(child);
       requireCurrent();

@@ -30,10 +30,11 @@ import {
 } from '../../processes/subprocessPriority.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
 import {
-  BOT_AGENT_SERVERS,
+  BOT_HOME_TOOLS,
   BOT_MCP_SERVER_NAME,
   BOT_READ_TOOLS,
   BOT_WRITE_TOOLS,
+  botServers,
   botToolRole,
 } from '../../bot/botMcpServer.js';
 
@@ -149,6 +150,12 @@ export function sessionOptions(
   };
 }
 
+const BOT_BUILT_IN_TOOLS = {
+  home: BOT_HOME_TOOLS,
+  reader: BOT_READ_TOOLS,
+  writer: BOT_WRITE_TOOLS,
+};
+
 /** The built-in tools, MCP servers and settings files a session's role allows. */
 function roleScope(
   input: ClaudeSessionInput,
@@ -158,18 +165,18 @@ function roleScope(
   // A Bot session loads no settings file: their hooks, plugins, helpers and
   // permission rules act outside its tool scope, and a child can start from
   // anyone's pull request. strictMcpConfig drops only their MCP servers, so it
-  // has its role's Bot tools, the browser and computer use. The Bot tools are
+  // has its role's Bot tools and the servers beside them. The Bot tools are
   // always in view; the others wait for a tool search. Its guide has it read
   // CLAUDE.md.
   if (botRole) {
     if (!Object.hasOwn(mcpServers, BOT_MCP_SERVER_NAME))
       throw new Error(`This Bot ${botRole} chat was opened without its Bot tools.`);
     return {
-      tools: botRole === 'writer' ? BOT_WRITE_TOOLS : BOT_READ_TOOLS,
+      tools: BOT_BUILT_IN_TOOLS[botRole],
       mcpServers: {
         [BOT_MCP_SERVER_NAME]: { ...mcpServers[BOT_MCP_SERVER_NAME], alwaysLoad: true },
         ...Object.fromEntries(
-          Object.entries(mcpServers).filter(([name]) => BOT_AGENT_SERVERS.includes(name)),
+          Object.entries(mcpServers).filter(([name]) => botServers(botRole).includes(name)),
         ),
       },
       strictMcpConfig: true,
@@ -216,10 +223,10 @@ export function managedExecutableSettings(resolved: ResolvedSettings): string[] 
 }
 
 /**
- * Bot Home and a reader run nothing, but Claude Code still loads its managed
- * policy tier, and managed hooks and helpers run whatever the session turns
- * off. Those chats open only where that tier runs nothing. A writer runs
- * programs anyway, and that tier belongs to whoever manages the computer.
+ * A Bot reader runs nothing, but Claude Code still loads its managed policy
+ * tier, and managed hooks and helpers run whatever the session turns off. It
+ * opens only where that tier runs nothing. Home and a writer run programs
+ * anyway, and that tier belongs to whoever manages the computer.
  */
 export async function requireNoManagedExecutables(cwd: string): Promise<void> {
   const managed = managedExecutableSettings(await resolveSettings({ cwd, settingSources: [] }));

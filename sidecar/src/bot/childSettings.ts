@@ -225,7 +225,7 @@ async function change(
       return false;
     }
   };
-  const policy = () => service.peek(({ delegation }) => delegation.revision);
+  const policy = () => service.peek(({ policyRevision }) => policyRevision);
   const refusals: Partial<Record<Field, string>> = {};
 
   current();

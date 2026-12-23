@@ -50,6 +50,8 @@ interface LibrarySessionContextLookup {
   modelId?: string;
   projectId?: string;
   projectTitle?: string;
+  /** Finds the memories of every workspace and Project. */
+  everywhere?: boolean;
 }
 
 function agentLabel(sessionTitle: string | undefined): string {
@@ -207,6 +209,7 @@ export function createLibraryMcpServer(
       projectId: info?.projectId,
       projectTitle: info?.projectTitle,
       workspaceKey,
+      everywhere: info?.everywhere,
     };
   };
 
@@ -399,6 +402,7 @@ export function createLibraryMcpServer(
             personal: args.personal,
             reason: args.reason,
             limit: args.limit,
+            everywhere: info.everywhere,
             projectId: info.projectId,
             workspaceKey: info.workspaceKey,
             appSessionId: info.appSessionId,
@@ -411,6 +415,10 @@ export function createLibraryMcpServer(
               entries: entries.map((e) => ({
                 id: e.id,
                 scope: e.scope,
+                ...(info.everywhere && {
+                  workspace: e.workspaceKey ?? e.workspaceLabel,
+                  project: e.projectTitle,
+                }),
                 kind: e.kind,
                 text: e.text,
                 ...(e.whenCondition ? { when: e.whenCondition } : {}),

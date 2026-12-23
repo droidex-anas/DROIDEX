@@ -126,38 +126,41 @@ async function workBegan(
 ): Promise<string | undefined> {
   const author = children.find(
     (child) => child.workspace.root === root && pushBranch(child) === branch,
-  );
-  return author?.workspace.baseCommit ?? (await leftDefault(root, commit));
+  )?.workspace;
+  return author && 'baseCommit' in author ? author.baseCommit : leftDefault(root, commit);
 }
 
-/** The branch of origin a writer's commits go to: its own, unless it continues another. */
+/** The branch of origin a writer's commits go to: its own, unless it continues another. Outside Git there is none. */
 export function pushBranch({
   workspace,
   continues,
-}: Pick<BotChildLaunch, 'workspace' | 'continues'>): string {
-  return continues ?? workspace.branch;
+}: Pick<BotChildLaunch, 'workspace' | 'continues'>): string | undefined {
+  return continues ?? ('branch' in workspace ? workspace.branch : undefined);
 }
 
 /** Whether the child starts from work somebody did, which there is something to read of. */
 export function startsInWork({ base, workspace }: Pick<BotChildLaunch, 'base' | 'workspace'>) {
-  return base.since !== undefined && base.since !== workspace.baseCommit;
+  return (
+    base.since !== undefined && 'baseCommit' in workspace && base.since !== workspace.baseCommit
+  );
 }
 
 /** Reader tool `changes_read`: the files the work changed, or the patch of one. */
 export async function readChanges(child: BotChildLaunch, path?: string): Promise<object> {
   const {
     base: { name, since },
-    workspace: { cwd, baseCommit: head },
+    workspace,
   } = child;
+  if (since === undefined || !('baseCommit' in workspace))
+    throw new Error(
+      'Git does not know which branch this work left, so its changes cannot be listed. Read the files themselves.',
+    );
+  const { cwd, baseCommit: head } = workspace;
   const read = async (args: string[]) => {
     const text = await readCheckoutGit(cwd, args, MAX_BUFFER);
     if (text === undefined) throw new Error('That could not be read. Read the files themselves.');
     return text;
   };
-  if (since === undefined)
-    throw new Error(
-      'Git does not know which branch this work left, so its changes cannot be listed. Read the files themselves.',
-    );
   if (!startsInWork(child))
     return {
       startsAt: name,

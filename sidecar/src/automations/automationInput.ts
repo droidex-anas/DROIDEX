@@ -115,6 +115,17 @@ export function hasModelSelection(value: ModelSelection): value is {
   return Boolean(value.modelId && value.reasoningEffort);
 }
 
+/** A message into an existing chat reads as the user's own and runs at that chat's level. */
+export function assertBotMayRun({
+  autonomy,
+  target,
+}: Pick<AutomationInput, 'autonomy' | 'target'>): void {
+  if (autonomy === 'high' || target?.kind === 'existing-session')
+    throw new Error(
+      'Only the user can set, change or start an automation that runs at High or writes into an existing chat, in Automations.',
+    );
+}
+
 export function assertModelSelection(value: ModelSelection): asserts value is {
   modelId: string;
   reasoningEffort: AutomationReasoningEffort;

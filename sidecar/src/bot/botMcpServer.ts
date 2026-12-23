@@ -19,11 +19,18 @@ import {
 } from '@droidex/protocol';
 import { autonomySchema, botLoginSchema, reasoningEffortSchema } from '@droidex/protocol/wire';
 
-import { normalizeMcpServerName, splitNamespacedTool } from '../automations/permissionPolicy.js';
+import {
+  AUTOMATION_MCP_SERVER_NAME,
+  normalizeMcpServerName,
+  shouldAutoApproveAutomationTool,
+  splitNamespacedTool,
+} from '../automations/permissionPolicy.js';
 import { BROWSER_MCP_SERVER_NAME } from '../browser/browserMcpName.js';
 import { COMPUTER_USE_MCP_SERVER_NAME } from '../computerUse/computerUsePolicy.js';
+import { LIBRARY_MCP_SERVER_NAME } from '../library/libraryMcpPolicy.js';
 import { RawArgsMcpServer, toolInputFailure } from '../mcpToolUtils.js';
 import type { StartedLocalMcpResources } from '../SessionLifecycle.js';
+import { SESSIONS_MCP_SERVER_NAME } from '../sessionsMcpPolicy.js';
 import { objectValue } from '../values.js';
 import { NO_HOME_HERE, runsHome } from './botRoles.js';
 import { prStates } from './evidenceSchema.js';
@@ -40,14 +47,31 @@ export const BOT_MCP_SERVER_NAME = 'droidex-bot';
 export const BOT_MCP_DESCRIPTION =
   'DROIDEX Bot: your commitments, the child chats working on them, their pull requests and the decisions only the user can make.';
 
-/**
- * DROIDEX's own servers a Bot chat is given beside its Bot tools. The list is
- * fixed: a computer without computer use must not change a role's tool set.
- */
 export const BOT_AGENT_SERVERS = [BROWSER_MCP_SERVER_NAME, COMPUTER_USE_MCP_SERVER_NAME];
+const HOME_SERVERS = [
+  ...BOT_AGENT_SERVERS,
+  SESSIONS_MCP_SERVER_NAME,
+  LIBRARY_MCP_SERVER_NAME,
+  AUTOMATION_MCP_SERVER_NAME,
+];
+
+/**
+ * DROIDEX's own servers a Bot chat is given beside its Bot tools: the browser
+ * and computer use, and for Bot itself the user's chats, Library and
+ * automations. The lists are fixed: a computer without computer use must not
+ * change a role's tool set.
+ */
+export function botServers(role: BotToolRole): readonly string[] {
+  return role === 'home' ? HOME_SERVERS : BOT_AGENT_SERVERS;
+}
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const commitmentId = z.string().regex(BOT_COMMITMENT_ID);
+const childKind = z
+  .enum(BOT_CHILD_KINDS)
+  .describe(
+    'implement is for all work that writes a file or runs a command, in Git or not. The others only read: review checks work, investigate finds something out, and write drafts a text it saves in the Library.',
+  );
 const chat = text(128).describe('The child chat, by the appSessionId chat_start returned.');
 const revision = z.number().int().min(0);
 
@@ -123,18 +147,19 @@ const HOME_TOOLS = [
     'Drop a commitment because the user no longer wants it. Its children stop and its questions close.',
     { id: commitmentId, revision },
   ),
-  ARTIFACT_READ,
   declare('chat_start', 'Start a child chat that works on one commitment.', {
     commitmentId,
     brief: text(BOT_MESSAGE_LIMIT).describe(
-      'What to do, and what you know that helps. DROIDEX makes an implement child its worktree and branch, so name no branch to create.',
+      'What to do, and what you know that helps. In a Git repository DROIDEX makes the child its worktree and branch, so name no branch to create.',
     ),
     doneWhen: text(2_000),
-    workspace: text(4_096).describe('The repository folder the child works in.'),
+    workspace: text(4_096).describe(
+      'The full path of the folder the child works in, or of the root of the Git repository it gets a worktree of.',
+    ),
     from: text(500)
       .optional()
       .describe(
-        'A branch or the full URL of a pull request to start from. Without it, the newest commit of the branch the folder is on.',
+        'In a Git repository, a branch or the full URL of a pull request to start from. Without it, the newest commit of the branch the folder is on.',
       ),
     continue: z
       .boolean()
@@ -142,7 +167,7 @@ const HOME_TOOLS = [
       .describe(
         'True to have a writer add its commits to the branch or pull request in from, to finish or fix it. Otherwise its work is a new branch.',
       ),
-    kind: z.enum(BOT_CHILD_KINDS),
+    kind: childKind,
     depth: z.enum(BOT_DEPTHS),
     route: z
       .union([
@@ -161,7 +186,7 @@ const HOME_TOOLS = [
     autonomy: autonomySchema
       .optional()
       .describe(
-        'How far an implement child goes by itself. Leave it out: medium runs its commands, Git and pull request without asking. high also edits outside its worktree. low asks the user before every command and off before every step, so pass those only when the user wants to approve each one. Merges into the default branch, deploys, spending and deletes outside its worktree wait for the user at every level.',
+        'How far an implement child goes by itself. Leave it out: medium runs its commands, Git and pull request without asking. high also edits outside its own folder. low asks the user before every command and off before every step, so pass those only when the user wants to approve each one. Merges into the default branch, deploys, spending and deletes outside its worktree, or in a folder outside Git, wait for the user at every level.',
       ),
   }),
   declare('chat_list', 'List the chats you started, with their status.', {
@@ -196,7 +221,7 @@ const HOME_TOOLS = [
   declare('chat_stop', 'Stop a child chat. Its pending approvals expire.', { chat }),
   declare('route', 'Rank the harnesses, logins and models that can take a piece of work now.', {
     commitmentId,
-    kind: z.enum(BOT_CHILD_KINDS),
+    kind: childKind,
     depth: z.enum(BOT_DEPTHS),
     prefer: text(200).optional(),
   }),
@@ -362,7 +387,7 @@ const MANIFESTS: Record<BotToolRole, readonly BotToolDeclaration[]> = {
 /** The tool set `declaration` hashes to for `role`: every field of it, as sent, and the servers beside it. */
 export function botToolSetOf(role: BotToolRole, declaration: unknown): BotToolSet {
   const digest = createHash('sha256')
-    .update(JSON.stringify([declaration, BOT_AGENT_SERVERS]))
+    .update(JSON.stringify([declaration, botServers(role)]))
     .digest('hex');
   return `${role}-${digest.slice(0, 8)}`;
 }
@@ -397,10 +422,9 @@ export function botToolRole(botTools: BotToolSet | undefined): BotToolRole | und
   return BOT_TOOL_ROLES.find((role) => botTools?.startsWith(`${role}-`));
 }
 
-/** Whether its harness's own tools only read: Bot itself, or a child that is not a writer. */
+/** Whether its harness's own tools only read, as those of a child that is not a writer do. */
 export function isReadOnlyBot(botTools: BotToolSet | undefined): boolean {
-  const role = botToolRole(botTools);
-  return role !== undefined && role !== 'writer';
+  return botToolRole(botTools) === 'reader';
 }
 
 /** Whether `botTools` is the set its role launches with now. */
@@ -409,11 +433,13 @@ export function isCurrentBotToolSet(botTools: BotToolSet): boolean {
   return role !== undefined && TOOL_SETS[role] === botTools;
 }
 
-// Claude Code's built-in tools a Bot session is given. A writer gets those that
-// build, and none that schedule, notify or start work Bot would not hear of.
-// ToolSearch finds the browser and computer use, which stay unloaded until then.
+// Claude Code's built-in tools a Bot session is given. Home and a writer get
+// those that build, and none that schedule, notify or start work Bot would not
+// hear of. ToolSearch finds the browser and computer use, which stay unloaded
+// until then.
 export const BOT_READ_TOOLS = ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'ToolSearch'];
-export const BOT_WRITE_TOOLS = [
+/** Home delegates with chat_start, where the user can watch, and asks with ask_user. */
+export const BOT_HOME_TOOLS = [
   ...BOT_READ_TOOLS,
   'Edit',
   'Write',
@@ -421,19 +447,18 @@ export const BOT_WRITE_TOOLS = [
   'Bash',
   'TaskOutput',
   'TaskStop',
-  'Agent',
   'Skill',
-  'TodoWrite',
-  'AskUserQuestion',
 ];
+export const BOT_WRITE_TOOLS = [...BOT_HOME_TOOLS, 'Agent', 'TodoWrite', 'AskUserQuestion'];
 /** Droid's tools for the web. It asks for each as if it were a command. */
 export const BOT_DROID_WEB_TOOLS = ['FetchUrl', 'WebSearch'];
 
 /**
  * Whether a Bot session's native step runs without review. Only its reads and
  * the web do. Everything else goes through review: there a Bot tool of the
- * session's own role runs without a card, and so does a writer's step that its
- * autonomy covers. Any other step waits for a decision, which allows it once.
+ * session's own role runs without a card, and so does a writer's or Home's step
+ * that its autonomy covers. Any other step of theirs waits for a decision, which
+ * allows it once, and a reader's is refused.
  */
 export function botStepRunsUnreviewed(kind: PermissionKind, raw: unknown): boolean {
   const step = objectValue(raw);
@@ -450,8 +475,9 @@ export function botStepRunsUnreviewed(kind: PermissionKind, raw: unknown): boole
 }
 
 /**
- * The caller's own role's Bot tools run without a card, and so do the browser
- * and computer use, which asks the user itself before it uses an app.
+ * The caller's own role's Bot tools run without a card, and so do the servers
+ * beside them. Computer use asks the user itself before it uses an app, and
+ * deleting an automation waits for them.
  */
 export function shouldAutoApproveBotTool(
   serverName: string,
@@ -461,7 +487,9 @@ export function shouldAutoApproveBotTool(
   const split = splitNamespacedTool(toolName.trim(), serverName);
   const server = normalizeMcpServerName(serverName || split.serverName);
   if (split.serverName && normalizeMcpServerName(split.serverName) !== server) return false;
-  if (BOT_AGENT_SERVERS.includes(server)) return true;
+  if (server === AUTOMATION_MCP_SERVER_NAME)
+    return role === 'home' && shouldAutoApproveAutomationTool(server, split.toolName, 'high');
+  if (botServers(role).includes(server)) return true;
   return (
     server === BOT_MCP_SERVER_NAME && MANIFESTS[role].some(({ name }) => name === split.toolName)
   );
@@ -517,9 +545,8 @@ export interface BotSessionServe {
 export type ServeBotSession = (appSessionId: string, role: BotToolRole) => BotSessionServe;
 
 /**
- * Opens a Bot session's tools: `start` serves its role's Bot tools, with the
- * browser and computer use beside them. It gets no in-app chat, automation,
- * Library or Canvas server, and none the user configured. A Bot chat that lost
+ * Opens a Bot session's tools: `start` serves its role's Bot tools, with
+ * botServers beside them, and no server the user configured. A Bot chat that lost
  * its role is refused rather than opened with ordinary tools, and a chat Bot
  * refuses to serve (no Bot running, or a Home segment no longer active) does
  * not open.

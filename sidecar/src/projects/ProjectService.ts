@@ -145,6 +145,8 @@ export class ProjectService {
   private readonly deliveredAnswers = new Set<string>();
   private readonly gateStops = new WeakMap<ProjectWorker, symbol>();
   private readonly gateDeliveries = new Map<Gate, AbortController>();
+  /** The Project of every session in `records`, read once per save since a list asks for each chat. */
+  private owners?: { records: ProjectRecord[]; bySession: Map<string, ProjectRecord> };
 
   private constructor(
     private readonly store: ProjectStore,
@@ -208,6 +210,15 @@ export class ProjectService {
     return this.records.map((record) => this.view(record));
   }
 
+  /** Where the Projects not archived work: in their own checkout and their workers' worktrees. */
+  folders(): string[] {
+    return this.records.flatMap(({ archivedAt, cwd, tasks }) =>
+      archivedAt === undefined
+        ? [cwd, ...workersOf(tasks).flatMap(({ worktree }) => worktree ?? [])]
+        : [],
+    );
+  }
+
   /** The record as last saved; a change replaces it, so a held copy never changes under the reader. */
   find(projectId: string): Readonly<ProjectRecord> | undefined {
     return this.records.find((record) => record.id === projectId);
@@ -225,12 +236,9 @@ export class ProjectService {
 
   /** The Project whose lead, worker or rescue this session is; the Library files its work under it. */
   projectForSession(appSessionId: string): { id: string; title: string } | undefined {
-    const record = this.records.find(
-      (candidate) =>
-        candidate.lead.appSessionId === appSessionId ||
-        candidate.tasks.some((task) => task.rescue?.appSessionId === appSessionId) ||
-        workersOf(candidate.tasks).some((task) => task.appSessionId === appSessionId),
-    );
+    if (this.owners?.records !== this.records)
+      this.owners = { records: this.records, bySession: sessionOwners(this.records) };
+    const record = this.owners.bySession.get(appSessionId);
     return record && { id: record.id, title: record.name };
   }
 
@@ -2128,6 +2136,18 @@ const waitingOrder: Record<ProjectWaiting['kind'], number> = {
   failure: 1,
   question: 2,
 };
+
+function sessionOwners(records: readonly ProjectRecord[]): Map<string, ProjectRecord> {
+  const owners = new Map<string, ProjectRecord>();
+  for (const record of records)
+    for (const { appSessionId } of [
+      record.lead,
+      ...workersOf(record.tasks),
+      ...record.tasks.flatMap(({ rescue }) => rescue ?? []),
+    ])
+      if (appSessionId && !owners.has(appSessionId)) owners.set(appSessionId, record);
+  return owners;
+}
 
 export function workersOf(tasks: readonly ProjectTask[]) {
   return tasks.flatMap((task) => task.workers);

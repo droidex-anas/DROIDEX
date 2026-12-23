@@ -3137,17 +3137,24 @@ test('a Bot chat is recorded at the autonomy its provider holds it to, not the o
   await h.lifecycle.closeAll();
 });
 
-test('a resumed Droid Bot chat keeps its tool set, which its approvals key on, and runs at Off', async () => {
-  for (const role of ['home', 'reader'] as const) {
+test('a resumed Droid Bot chat keeps its tool set, which its approvals key on, and a reader runs at Off', async () => {
+  for (const [role, level] of [
+    ['home', 'medium'],
+    ['reader', 'off'],
+  ] as const) {
     const botTools = botToolSet(role);
     const h = createHarness([
-      summary(`bot-${role}`, `provider-${role}`, { sessionPurpose: 'bot', botTools }),
+      summary(`bot-${role}`, `provider-${role}`, {
+        sessionPurpose: 'bot',
+        botTools,
+        autonomy: 'medium',
+      }),
     ]);
     queueLoad(h, `provider-${role}`);
     assert.ok(await h.lifecycle.resume(`bot-${role}`));
     const live = requireLive(h, `bot-${role}`);
     assert.equal(botToolRole(live.summary.botTools), role);
-    assert.equal(live.summary.autonomy, 'off');
+    assert.equal(live.summary.autonomy, level);
     await h.lifecycle.closeAll();
   }
 });

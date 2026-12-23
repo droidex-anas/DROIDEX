@@ -4,7 +4,7 @@ import {
   type HistoricalSession,
   type HistoryIndex,
 } from './history.js';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { isAbsolute } from 'node:path';
 import type { BridgeFeature, DroidProfile, SessionSummary } from '@droidex/protocol';
 import type { NativeSessionLookup, NativeSessionLookupOptions } from './nativeSessionImport.js';
 import {
@@ -13,7 +13,7 @@ import {
   type SessionListPage,
 } from './sessionListFilter.js';
 import { uniqueStrings } from './values.js';
-import { canonicalPath, pathWithin } from './filesystemPaths.js';
+import { canonicalPath, movedPath, pathWithin } from './filesystemPaths.js';
 import { isBotSummary } from './ownedSession.js';
 import type { SessionFileNativeBinding } from './sessionFileCache.js';
 import type { SessionLineageStore } from './sessionLineage.js';
@@ -287,8 +287,14 @@ export class SessionRegistry<TLive extends RegisteredSession> {
   // Every chat, live or stored, whose cwd lies inside a directory.
   summariesWithin(directory: string): SessionSummary[] {
     const root = canonicalPath(directory);
+    // Thousands of chats share a few folders, so each is resolved once.
+    const canonicalCwds = new Map<string, string>();
     return [...this.mergeCanonicalSummaries().values()]
-      .filter((summary) => isAbsolute(summary.cwd) && pathWithin(root, canonicalPath(summary.cwd)))
+      .filter(
+        (summary) =>
+          isAbsolute(summary.cwd) &&
+          pathWithin(root, canonicalSessionCwd(summary, canonicalCwds).cwd),
+      )
       .map(copySummary);
   }
 
@@ -304,7 +310,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     const to = canonicalPath(toCwd);
     const paths = new Map<string, string>();
     for (const summary of this.mergeCanonicalSummaries().values()) {
-      if (isAbsolute(summary.cwd)) paths.set(summary.cwd, canonicalPath(summary.cwd));
+      canonicalSessionCwd(summary, paths);
     }
     return async (requireActive) =>
       this.serializeStoredSummaryMutation(async () => {
@@ -321,10 +327,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
           this.withPatch(
             summary,
             {
-              cwd: resolve(
-                to,
-                relative(from, paths.get(summary.cwd) ?? canonicalPath(summary.cwd)),
-              ),
+              cwd: movedPath(paths.get(summary.cwd) ?? canonicalPath(summary.cwd), from, to),
               workspaceKind: 'folder',
             },
             false,

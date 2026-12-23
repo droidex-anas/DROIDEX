@@ -256,7 +256,7 @@ async function queue(
   return id;
 }
 
-/** A reported artifact that is a file in the child's worktree. Anything else stays a claim in the report. */
+/** A reported artifact that is a file in the child's folder. Anything else stays a claim in the report. */
 function worktreeFile(child: BotChildLaunch, artifact: string): WorkspaceFile[] {
   const { cwd } = child.workspace;
   try {
@@ -315,7 +315,7 @@ async function saveArtifact(
   const { title, kind, content, path, artifactId, expectedVersion, reviewOf } = input;
   if ((content === undefined) === (path === undefined) || (path !== undefined && !isAbsolute(path)))
     throw new Error(
-      'Provide either inline content or an absolute file path inside the child worktree.',
+      'Provide either inline content or an absolute path of a file in the folder you work in.',
     );
   if ((artifactId === undefined) !== (expectedVersion === undefined))
     throw new Error('To add a version, pass both artifactId and expectedVersion.');

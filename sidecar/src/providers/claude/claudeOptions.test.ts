@@ -51,20 +51,19 @@ function options(
   );
 }
 
-test("Bot Home and readers run with read-only built-in tools, DROIDEX's servers alone and no settings file, on start and resume, at every autonomy", () => {
-  for (const role of ['home', 'reader'] as const)
-    for (const resumeId of [undefined, 'provider-1'])
-      for (const autonomy of ['off', 'low', 'medium', 'high'] as const) {
-        const scoped = options({ botTools: botToolSet(role), resumeId, autonomy });
-        assert.deepEqual(scoped.tools, [
-          ...['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch'],
-          'ToolSearch',
-        ]);
-        assert.deepEqual(scoped.mcpServers, BOT_CHAT_SERVERS);
-        assert.equal(scoped.strictMcpConfig, true);
-        // The user's hooks and plugins come from settings files, not MCP config.
-        assert.deepEqual(scoped.settingSources, []);
-      }
+test("a Bot reader runs with read-only built-in tools, DROIDEX's servers alone and no settings file, on start and resume, at every autonomy", () => {
+  for (const resumeId of [undefined, 'provider-1'])
+    for (const autonomy of ['off', 'low', 'medium', 'high'] as const) {
+      const scoped = options({ botTools: botToolSet('reader'), resumeId, autonomy });
+      assert.deepEqual(scoped.tools, [
+        ...['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch'],
+        'ToolSearch',
+      ]);
+      assert.deepEqual(scoped.mcpServers, BOT_CHAT_SERVERS);
+      assert.equal(scoped.strictMcpConfig, true);
+      // The user's hooks and plugins come from settings files, not MCP config.
+      assert.deepEqual(scoped.settingSources, []);
+    }
   const ordinary = options();
   assert.deepEqual(ordinary.settingSources, ['user', 'project', 'local']);
   assert.deepEqual(Object.values(ordinary.mcpServers ?? {}), [
@@ -74,13 +73,17 @@ test("Bot Home and readers run with read-only built-in tools, DROIDEX's servers 
   assert.equal(ordinary.tools, undefined);
 });
 
-test("a Bot writer builds with DROIDEX's servers alone and no settings file", () => {
-  const writer = options({ botTools: botToolSet('writer') });
-  assert.ok(Array.isArray(writer.tools));
-  for (const tool of ['Edit', 'Write', 'Bash']) assert.ok(writer.tools.includes(tool), tool);
-  assert.deepEqual(writer.settingSources, []);
-  assert.deepEqual(writer.mcpServers, BOT_CHAT_SERVERS);
-  assert.equal(writer.strictMcpConfig, true);
+test("Bot Home and a writer build with DROIDEX's servers alone and no settings file, and only a writer has tools whose card or work Home could not follow", () => {
+  for (const role of ['home', 'writer'] as const) {
+    const scoped = options({ botTools: botToolSet(role) });
+    assert.ok(Array.isArray(scoped.tools));
+    for (const tool of ['Edit', 'Write', 'Bash']) assert.ok(scoped.tools.includes(tool), tool);
+    for (const tool of ['Agent', 'AskUserQuestion'])
+      assert.equal(scoped.tools.includes(tool), role === 'writer', tool);
+    assert.deepEqual(scoped.settingSources, []);
+    assert.deepEqual(scoped.mcpServers, BOT_CHAT_SERVERS);
+    assert.equal(scoped.strictMcpConfig, true);
+  }
 });
 
 test('Claude Code refuses a Bot chat opened without its Bot server, on start and resume', () => {

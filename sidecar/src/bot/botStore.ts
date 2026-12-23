@@ -42,6 +42,8 @@ const decisionSchema = botDecisionViewSchema
     criteriaChange: z.literal(true).optional(),
     /** The child the user stopped, when this asks whether another may take its place. */
     replaces: z.string().min(1).optional(),
+    /** The folder this asks the user to let Bot work in. */
+    folder: z.string().min(1).optional(),
     bindingEpoch: counter.optional(),
     // Recovery uses the grant path when the native callback is gone, even after deferral.
     callbackGone: z.literal(true).optional(),
@@ -57,10 +59,10 @@ const decisionSchema = botDecisionViewSchema
   .refine(
     ({ subject, commitmentId, bindingEpoch }) =>
       // Home's own chat has no binding, and what it asks there is for no commitment.
-      subject.kind === 'app-use'
+      subject.kind === 'app-use' || subject.kind === 'native-permission'
         ? (commitmentId === undefined) === (bindingEpoch === undefined)
         : commitmentId !== undefined && 'chat' in subject === (bindingEpoch !== undefined),
-    'Only child decisions bind to an epoch, and only app use needs no commitment',
+    'Only child decisions bind to an epoch, and only what Home itself asks to do needs no commitment',
   )
   .refine(
     ({ state, settlement, result }) =>
@@ -150,15 +152,19 @@ const childLaunchSchema = z
     workspaceGrant: z.string(),
     policyRevision: counter,
     epoch: counter,
-    workspace: z
-      .object({
-        root: z.string(),
-        cwd: z.string(),
-        branch: z.string(),
-        baseCommit: z.string(),
-      })
-      .strict(),
-    /** The branch or pull request Home named, and what the worktree started from. */
+    workspace: z.union([
+      z
+        .object({
+          root: z.string(),
+          cwd: z.string(),
+          branch: z.string(),
+          baseCommit: z.string(),
+        })
+        .strict(),
+      /** Outside Git, the child works in the granted folder itself. */
+      z.object({ root: z.string(), cwd: z.string() }).strict(),
+    ]),
+    /** The branch or pull request Home named, and what the child started from. */
     from: z.string().optional(),
     base: z.object({ name: z.string(), since: z.string().optional() }).strict(),
     /** The branch of origin a writer adds to, when Home had it continue one. */
@@ -229,7 +235,7 @@ export function chatProvider(
 
 /**
  * One approved step a child may take once: this exact command, in its own
- * worktree, while its binding epoch and the policy revision still match.
+ * folder, while its binding epoch and the policy revision still match.
  * A Stop bumps the epoch and expires it with every other grant of that chat.
  */
 const grantSchema = z
@@ -427,12 +433,16 @@ const recordSchema = botSnapshotSchema
     /** `userRevision` counts the user's own edits, which a running Home has not seen. */
     memory: botSnapshotSchema.shape.memory.extend({ userRevision: counter }),
     grants: z.array(grantSchema),
+    /** Folders the user took from Bot, which it gets back only when they say so. */
+    removedWorkspaces: z.array(z.string()).default([]),
     watches: z.array(watchSchema),
     timeline: z.array(timelineEventSchema),
     outputs: z.array(outputSchema),
     /** When turns were admitted on each login, for as long as a reading may miss them. */
     admission: z.object({ admittedAt: z.record(z.array(counter)) }).strict(),
     segments: z.array(segmentSchema),
+    /** Where the active segment works, named after Bot. Absent until Bot first starts. */
+    homeFolder: z.string().min(1).optional(),
     /** A replacement segment, until its first delivered turn has given it the checkpoint. */
     handoffTo: z.string().min(1).optional(),
     /** The Home conversation as the user reads it. homeConversation.ts keeps it. */
@@ -483,6 +493,7 @@ export function newBotRecord(): BotRecord {
     decisions: [],
     intents: [],
     grants: [],
+    removedWorkspaces: [],
     watches: [],
     timeline: [],
     outputs: [],

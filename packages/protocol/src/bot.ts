@@ -57,7 +57,7 @@ export function isBotReaction(value: string): boolean {
 /**
  * A Bot session's tool role. Home talks to the user; a reader child reviews,
  * investigates or writes text without touching files; a writer child
- * implements in its own worktree.
+ * implements in its own worktree, or outside Git in the folder itself.
  */
 export const BOT_TOOL_ROLES = ['home', 'reader', 'writer'] as const;
 export type BotToolRole = (typeof BOT_TOOL_ROLES)[number];
@@ -210,7 +210,7 @@ export const BOT_HOME_SETTING_FIELDS = ['login', 'modelId', 'reasoningEffort'] a
 /** The settings of a child that settle one by one after `bot.chat.updateSettings`. */
 export const BOT_CHILD_SETTING_FIELDS = ['modelId', 'reasoningEffort', 'autonomy'] as const;
 
-/** What an output is. A file in a child's worktree is a `file`. */
+/** What an output is. A file in a child's folder is a `file`. */
 export const BOT_FILE_TYPES = [
   'doc',
   'table',

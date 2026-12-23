@@ -370,7 +370,7 @@ export class WatchedPrs {
   }
 
   private policy(): number {
-    return this.service.peek(({ delegation }) => delegation.revision);
+    return this.service.peek(({ policyRevision }) => policyRevision);
   }
 
   private watch(id: string): BotPrWatch | undefined {
@@ -411,7 +411,7 @@ function unconfirmed(watch: BotPrWatch, fix: BotPrFix): PrNotice {
 interface Bound {
   watch: BotPrWatch;
   child: BotChildLaunch;
-  /** The Delegation revision this look at the PR began under. */
+  /** The policy revision this look at the PR began under. */
   policy: number;
 }
 

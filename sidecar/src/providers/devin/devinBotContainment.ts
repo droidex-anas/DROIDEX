@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { git } from '../../gitWorktrees.js';
+import { git, repositoryRoot } from '../../gitWorktrees.js';
 import { objectValue } from '../../values.js';
 
 // Devin runs the hooks and MCP servers it finds in a checkout, other tools' ones
@@ -60,11 +60,35 @@ async function grantsItself(cwd: string, file: string): Promise<boolean> {
   return /(?:allowed-tools|permissions)["']?\s*:|\\[xuU]/.test(frontmatter);
 }
 
-/** Refuses a Bot chat on Devin in a checkout that makes Devin act by itself. */
+async function skillFiles(cwd: string): Promise<string[]> {
+  const skills = '*SKILL.md';
+  if (await repositoryRoot(cwd)) {
+    const listed = await git(cwd, ['ls-files', '-co', '--exclude-standard', '-z', skills]);
+    return listed.split('\0').filter(Boolean);
+  }
+  try {
+    const found = await git(cwd, [
+      'grep',
+      '--no-index',
+      '--exclude-standard',
+      '-lz',
+      '-e',
+      '',
+      '--',
+      skills,
+    ]);
+    return found.split('\0').filter(Boolean);
+  } catch (error) {
+    // How `git grep` says that no file matched.
+    if ((error as { code?: unknown }).code === 1) return [];
+    throw error;
+  }
+}
+
+/** Refuses a Bot chat on Devin in a folder that makes Devin act by itself. */
 export async function requireInertCheckout(cwd: string | undefined): Promise<void> {
   if (!cwd) throw new Error('This Bot chat has no folder to check, so it was not opened on Devin.');
-  const listed = await git(cwd, ['ls-files', '-co', '--exclude-standard', '-z', '*SKILL.md']);
-  const skills = listed.split('\0').filter(Boolean);
+  const skills = await skillFiles(cwd);
   const checked = await Promise.all([
     ...Object.entries(ACTS_BY_ITSELF).map(async ([file, keys]) => ({
       file,
@@ -75,6 +99,6 @@ export async function requireInertCheckout(cwd: string | undefined): Promise<voi
   const found = checked.flatMap(({ file, acts }) => (acts ? [file] : [])).slice(0, 3);
   if (found.length > 0)
     throw new Error(
-      `Devin would run what ${found.join(' and ')} in this checkout sets up before DROIDEX can check it, so Bot does not use Devin here. Give this work to another account.`,
+      `Devin would run what ${found.join(' and ')} in this folder sets up before DROIDEX can check it, so Bot does not use Devin here. Give this work to another account.`,
     );
 }

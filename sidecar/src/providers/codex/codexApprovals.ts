@@ -37,9 +37,8 @@ export function isBotRole(role: LaunchRole | undefined): role is BotToolRole {
   return role === 'home' || role === 'reader' || role === 'writer';
 }
 
-// A Project rescue, Bot Home and a Bot reader only read, whatever autonomy the
-// chat shows: they never ask to leave the read-only sandbox, so nothing can
-// approve a write.
+// A Project rescue and a Bot reader only read, whatever autonomy the chat shows:
+// they never ask to leave the read-only sandbox, so nothing can approve a write.
 const READ_ONLY = { approvalPolicy: 'never', sandbox: 'read-only' } as const;
 
 export function codexAutonomy(
@@ -49,25 +48,25 @@ export function codexAutonomy(
   approvalPolicy: AskForApproval;
   sandbox: SandboxMode;
 } {
-  if (role === 'rescue' || role === 'home' || role === 'reader') return READ_ONLY;
-  // A Bot writer never loses its sandbox. From medium DROIDEX lets it out for any step it does not gate.
-  if (role === 'writer' && autonomy === 'high') return AUTONOMY.medium;
+  if (role === 'rescue' || role === 'reader') return READ_ONLY;
+  // Home and a Bot writer never lose their sandbox. From medium DROIDEX lets them out for any step it does not gate.
+  if (isBotRole(role) && autonomy === 'high') return AUTONOMY.medium;
   return AUTONOMY[autonomy];
 }
 
 // `thread/start` takes the coarse sandbox enum; `turn/start` takes this richer
 // union for the same intent, so each call site gets the shape it accepts. A Bot
-// writer writes its worktree alone, not the temporary folders.
+// chat writes its own folder alone, not the temporary ones.
 export function codexSandboxPolicy(sandbox: SandboxMode, role?: LaunchRole): SandboxPolicy {
   if (sandbox === 'danger-full-access') return { type: 'dangerFullAccess' };
   if (sandbox === 'read-only') return { type: 'readOnly', networkAccess: false };
-  const worktreeOnly = isBotRole(role);
+  const ownFolderOnly = isBotRole(role);
   return {
     type: 'workspaceWrite',
     writableRoots: [],
     networkAccess: false,
-    excludeTmpdirEnvVar: worktreeOnly,
-    excludeSlashTmp: worktreeOnly,
+    excludeTmpdirEnvVar: ownFolderOnly,
+    excludeSlashTmp: ownFolderOnly,
   };
 }
 

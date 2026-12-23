@@ -130,7 +130,7 @@ export class SessionInteractions {
     appSessionId: string,
     approval: ProviderApprovalRequest,
   ) => Promise<boolean> | undefined;
-  /** Whether a Bot writer child's step runs without the user, by its autonomy. */
+  /** Whether a step of Bot Home or a writer child runs without the user, by its autonomy. */
   allowBotStep?: (appSessionId: string, approval: ProviderApprovalRequest) => boolean;
   /** A Bot child's one-shot grant for this exact step, which the user approved. */
   consumeBotGrant?: (
@@ -413,8 +413,8 @@ export class SessionInteractions {
     if (botRole && liveSession.closePromise) return 'cancel';
     if (botRole && !isBotAppCard) {
       if (botStepRunsUnreviewed(approval.request.kind, approval.request.raw)) return 'proceed_once';
-      // Bot Home and its readers have nothing else to ask for; only a writer's step can become a decision.
-      if (botRole !== 'writer') return 'refuse';
+      // A Bot reader has nothing else to ask for; a step of Home or a writer can become a decision.
+      if (botRole === 'reader') return 'refuse';
       if (this.allowBotStep?.(appSessionId, approval)) return 'proceed_once';
     }
     const scope = this.scope(appSessionId);

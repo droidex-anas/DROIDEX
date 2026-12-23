@@ -688,7 +688,12 @@ async function startBot(): Promise<OpenBot> {
 
 async function createBot(): Promise<OpenBot> {
   const [{ BotService }, { BotRuntime, sessionManagerHomeHost, sessionManagerInteractions }] =
-    await Promise.all([import('./bot/BotService.js'), import('./bot/BotRuntime.js')]);
+    await Promise.all([
+      import('./bot/BotService.js'),
+      import('./bot/BotRuntime.js'),
+      // Bot has tools for them. A failure is logged where they load.
+      loadAutomationManager().catch(() => undefined),
+    ]);
   const service = await BotService.open(
     droidexHistoryDir(),
     (batch) => {
