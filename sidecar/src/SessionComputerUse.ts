@@ -18,6 +18,8 @@ export interface SessionComputerUseDependencies {
   interactionsFor: (appSessionId: string) => ProviderInteractions;
   summary: (appSessionId: string) => SessionSummary | undefined;
   liveSummaries: () => SessionSummary[];
+  /** A question about an app no longer holds its chat's runtime. */
+  released: () => void;
   /** Shows a changed setting in the chat it was changed from. */
   showSetting: (appSessionId: string, text: string) => Promise<void>;
 }
@@ -26,6 +28,8 @@ export interface SessionComputerUseDependencies {
 export class SessionComputerUse {
   /** Absent where DROIDEX ships no agent-desktop, such as a sidecar with no app around it. */
   readonly tool?: ComputerUse;
+  /** What the user said last, once followed: a later message always wins over an earlier one. */
+  private followed = Promise.resolve();
 
   constructor(
     files: AgentDesktopFiles | undefined,
@@ -35,10 +39,14 @@ export class SessionComputerUse {
     this.tool = new ComputerUse(files, {
       interactionsFor: (id) => d.interactionsFor(id),
       agentName: (id) => this.agentName(id),
+      isBotChat: (id) => d.summary(id)?.botTools !== undefined,
       changed: () => {
         this.emitApps().catch((error: unknown) => {
           console.error('Could not list the apps for computer use:', error);
         });
+      },
+      released: () => {
+        d.released();
       },
     });
   }
@@ -68,16 +76,21 @@ export class SessionComputerUse {
     };
   }
 
-  /** Saves what the user's own message says about using an app from now on, and shows it in the chat. */
+  /** Follows what the user typed in a chat, and shows there what it changed. */
   followUser(appSessionId: string, message: string): void {
+    this.follow(message, (change) => this.d.showSetting(appSessionId, change));
+  }
+
+  /** Saves what the user's own message says about using an app from now on, and passes on each change to show. */
+  follow(message: string, show: (change: string) => Promise<void>): void {
     const follow = async () => {
       const changes = await this.tool?.heardUser(message).catch((error: unknown) => {
         console.error('Could not save what the user said about using an app:', error);
         return ['Could not save that. You can change it in Settings > Computer use.'];
       });
-      for (const change of changes ?? []) await this.d.showSetting(appSessionId, change);
+      for (const change of changes ?? []) await show(change);
     };
-    follow().catch((error: unknown) => {
+    this.followed = this.followed.then(follow).catch((error: unknown) => {
       console.error('Could not show what changed about using an app:', error);
     });
   }

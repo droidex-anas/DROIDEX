@@ -55,14 +55,18 @@ const decisionSchema = botDecisionViewSchema
       .optional(),
   })
   .refine(
-    (decision) => 'chat' in decision.subject === (decision.bindingEpoch !== undefined),
-    'Only child decisions bind to an epoch',
+    ({ subject, commitmentId, bindingEpoch }) =>
+      // Home's own chat has no binding, and what it asks there is for no commitment.
+      subject.kind === 'app-use'
+        ? (commitmentId === undefined) === (bindingEpoch === undefined)
+        : commitmentId !== undefined && 'chat' in subject === (bindingEpoch !== undefined),
+    'Only child decisions bind to an epoch, and only app use needs no commitment',
   )
   .refine(
     ({ state, settlement, result }) =>
       state !== 'settling' ||
       (result === undefined &&
-        (settlement?.choice.kind === 'approve' || settlement?.choice.kind === 'deny')),
+        ['approve', 'always', 'deny'].some((kind) => kind === settlement?.choice.kind)),
     'Settling requires an unresolved approval or denial',
   );
 
@@ -106,7 +110,7 @@ export function isOpenCommitment({ status }: Pick<BotCommitment, 'status'>): boo
 /** Whether the user has paused Bot or this commitment. */
 export function isPaused(
   bot: Pick<BotRecord, 'paused' | 'commitments'>,
-  commitmentId: string,
+  commitmentId: string | undefined,
 ): boolean {
   return (
     bot.paused ||

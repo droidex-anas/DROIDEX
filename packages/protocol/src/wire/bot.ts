@@ -33,6 +33,8 @@ import {
   appSessionIdSchema,
   autonomySchema,
   boundedInt,
+  computerAccessSchema,
+  computerUseAppSchema,
   finiteNum,
   nonEmptyStr,
   nonNegInt,
@@ -271,10 +273,26 @@ const decisionSubjectSchema = z.discriminatedUnion('kind', [
     options: z.array(z.string()),
     recommendation: z.string().optional(),
   }),
+  /** Using an app on the Mac, above what the user allows there. Only the user answers it, never Bot. */
+  z.object({
+    kind: z.literal('app-use'),
+    /** Home's own chat, or a child's. */
+    chat,
+    requestId: wireId,
+    runtime: nonNegInt,
+    /** The app, and the level it would have to allow for this. */
+    app: computerUseAppSchema,
+    /** The step, and below it in full whatever it types. With `access`, what agents could do from now on. */
+    does: z.string(),
+    /** Set when it asks for the level itself, which a yes gives in every chat, and not for one step. */
+    access: computerAccessSchema.optional(),
+  }),
 ]);
 
 export const botDecisionChoiceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('approve') }).strict(),
+  /** For `app-use` alone: the app allows that level from now on, in every chat. */
+  z.object({ kind: z.literal('always') }).strict(),
   z.object({ kind: z.literal('deny') }).strict(),
   z.object({ kind: z.literal('later') }).strict(),
   z.object({ kind: z.literal('option'), option: text(2_000) }).strict(),
@@ -290,7 +308,8 @@ export const botDecisionViewSchema = z
   .object({
     id: decisionIdSchema,
     revision,
-    commitmentId: commitmentIdSchema,
+    /** What it is for. None on Home's own `app-use`. */
+    commitmentId: commitmentIdSchema.optional(),
     subject: decisionSubjectSchema,
     gate: gateKindSchema.optional(),
     state: z.enum(BOT_DECISION_STATES),
@@ -436,13 +455,16 @@ export const botHomeMessageSchema = z.discriminatedUnion('kind', [
     /** The user's reaction to it. */
     reaction: reactionSchema.optional(),
   }),
-  /** Why a Home turn ended before it was done. Home goes on by itself. */
+  /** A line from DROIDEX: why a Home turn ended before it was done, after which Home goes on by itself. */
   z.object({
     kind: z.literal('notice'),
     id: wireId,
     at,
     text: nonEmptyStr,
-    segment: chat,
+    /** The Home chat that turn ran in. */
+    segment: chat.optional(),
+    /** Set when it says what the user's own message changed in Settings instead. */
+    newSetting: z.literal(true).optional(),
     /** Set when the account ran out, and when it has room again. */
     limit: usageLimitSchema.optional(),
   }),

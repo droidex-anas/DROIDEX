@@ -58,6 +58,14 @@ export function runsHome(provider: ProviderKind): boolean {
   return SCOPES[provider].home !== undefined;
 }
 
+/**
+ * Whether the role gets the browser and computer use on the harness. Devin's read-only
+ * mode calls only tools that say they are read-only, and these act.
+ */
+export function usesAgentTools(provider: ProviderKind, role: BotToolRole): boolean {
+  return provider !== 'devin' || role === 'writer';
+}
+
 /** Whether the harness starts a writer's commands in a sandbox, and asks before one leaves it. */
 export function hasSandbox(provider: ProviderKind): boolean {
   return provider === 'codex';
@@ -85,7 +93,11 @@ export function harnessRoles(provider: ProviderKind): BotHarnessOption['roles'] 
     const scope = SCOPES[provider][role];
     return scope === undefined
       ? { role, available: false, scope: 'Unavailable', reason: NO_HOME_HERE }
-      : { role, available: true, scope };
+      : {
+          role,
+          available: true,
+          scope: `${scope}, ${usesAgentTools(provider, role) ? '' : 'no '}browser and computer use`,
+        };
   });
 }
 

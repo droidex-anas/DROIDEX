@@ -373,7 +373,7 @@ export class SessionInteractions {
     const autoApproved = (unattended: boolean) => {
       if (!isCurrent() || liveSession.closePromise) return false;
       const autonomy = liveSession.session.autonomy;
-      // A Bot session runs its own role's tools without a card, nothing else.
+      // A Bot session runs its own role's tools, the browser and computer use without a card, nothing else.
       const allowed = (tool: (typeof tools)[number]) =>
         botRole
           ? shouldAutoApproveBotTool(tool.serverName, tool.toolName, botRole)
@@ -407,8 +407,11 @@ export class SessionInteractions {
       return 'proceed_once';
     }
     if (!isCurrent()) return 'cancel';
-    if (botRole) {
-      if (liveSession.closePromise) return 'cancel';
+    // Only the user lets a Bot chat use an app: no rule, level or grant of Bot's answers that card.
+    const isBotAppCard =
+      botRole !== undefined && approval.confirmationType === COMPUTER_USE_CONFIRMATION;
+    if (botRole && liveSession.closePromise) return 'cancel';
+    if (botRole && !isBotAppCard) {
       if (botStepRunsUnreviewed(approval.request.kind, approval.request.raw)) return 'proceed_once';
       // Bot Home and its readers have nothing else to ask for; only a writer's step can become a decision.
       if (botRole !== 'writer') return 'refuse';
@@ -422,7 +425,7 @@ export class SessionInteractions {
       scope.generation === generation &&
       this.scopes.get(appSessionId) === scope;
     const grantCurrent = () => scopeCurrent() && isGatedAgent(liveSession.summary);
-    if (grantCurrent()) {
+    if (!isBotAppCard && grantCurrent()) {
       const consume = botRole ? this.consumeBotGrant : this.consumeProjectGrant;
       const consuming = consume?.(appSessionId, approval);
       if (consuming) {
@@ -444,9 +447,12 @@ export class SessionInteractions {
     }
     return await new Promise<PermissionOutcome>((resolve) => {
       const { request, signature } = approval;
-      // What a gated agent still asks is decided every time.
+      // What a gated agent still asks is decided every time, apart from a level for an app,
+      // which only the user gives a Bot chat.
       const canAlwaysAllow =
-        request.canAlwaysAllow && Boolean(signature) && !isGatedAgent(liveSession.summary);
+        request.canAlwaysAllow &&
+        Boolean(signature) &&
+        (!isGatedAgent(liveSession.summary) || isBotAppCard);
       if (canAlwaysAllow && signature && scope.permissionGrants.has(signature)) {
         resolve('proceed_always');
         return;
@@ -751,13 +757,20 @@ export class SessionInteractions {
     return { approvals, questions };
   }
 
+  /**
+   * Whether the chat waits on the user. A Bot chat goes on under a question
+   * about an app: they can take hours, and its turn does not wait.
+   */
   hasPending(appSessionId: string): boolean {
     const scope = this.scopes.get(appSessionId);
-    return Boolean(
-      scope &&
-      (scope.pendingPermissions.size > 0 ||
-        scope.pendingQuestions.size > 0 ||
-        scope.pendingSecrets.size > 0),
+    if (!scope) return false;
+    const isBots = this.dependencies.getLiveSession(appSessionId)?.summary.botTools !== undefined;
+    return (
+      scope.pendingQuestions.size > 0 ||
+      scope.pendingSecrets.size > 0 ||
+      [...scope.pendingPermissions.values()].some(
+        ({ approval }) => !isBots || approval.confirmationType !== COMPUTER_USE_CONFIRMATION,
+      )
     );
   }
 

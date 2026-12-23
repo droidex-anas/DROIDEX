@@ -49,7 +49,19 @@ const BOT_REFUSALS: Partial<Record<ClientCommand['type'], string>> = {
   'session.close': `${MANAGED_BY_BOT} Stop it with bot.home.stop or bot.chat.stop.`,
 };
 
-/** Why an ordinary command is refused on a Bot chat. Every one is: the Bot reaches its chats itself. */
+/** What the user may do with the page of a Bot chat, as with any other. */
+const PAGE_CONTROLS = new Set<ClientCommand['type']>([
+  'browser.open',
+  'browser.reload',
+  'browser.resizeViewport',
+  'browser.close',
+]);
+
+export function isPageControl(command: ClientCommand): boolean {
+  return PAGE_CONTROLS.has(command.type);
+}
+
+/** Why an ordinary command is refused on a Bot chat. All but a page's controls are: the Bot reaches its chats itself. */
 export function botRefusal(command: ClientCommand): string {
   return BOT_REFUSALS[command.type] ?? MANAGED_BY_BOT;
 }
@@ -98,7 +110,7 @@ function botChatEvent(event: ServerEvent): ServerEvent | undefined {
 
 /**
  * An event as a window may see it. A Bot chat is in no ordinary list, and its
- * own events reach only the Bot's views, as `bot.*` events.
+ * own events reach only the Bot's views, as `bot.*` events, all but its browser's.
  */
 export function windowEvent(
   event: ServerEvent,
@@ -122,6 +134,13 @@ export function windowEvent(
           (item) => ordinary(item.parentAppSessionId) && ordinary(item.sourceAppSessionId),
         ),
       };
+    case 'browser.updated':
+      return namedChats(event).every(ordinary)
+        ? event
+        : { ...event, state: { ...event.state, bot: true } };
+    case 'browser.closed':
+    case 'browser.error':
+      return event;
     default:
       return namedChats(event).every(ordinary) ? event : botChatEvent(event);
   }

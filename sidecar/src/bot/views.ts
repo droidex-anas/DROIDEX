@@ -199,6 +199,8 @@ function settled({ by, choice }: NonNullable<BotRecord['decisions'][number]['set
   switch (choice.kind) {
     case 'approve':
       return `${who} approved it.`;
+    case 'always':
+      return `${who} allowed it for good.`;
     case 'deny':
       return `${who} denied it.`;
     case 'later':

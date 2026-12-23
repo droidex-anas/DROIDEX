@@ -20,6 +20,8 @@ import {
 import { autonomySchema, botLoginSchema, reasoningEffortSchema } from '@droidex/protocol/wire';
 
 import { normalizeMcpServerName, splitNamespacedTool } from '../automations/permissionPolicy.js';
+import { BROWSER_MCP_SERVER_NAME } from '../browser/browserMcpName.js';
+import { COMPUTER_USE_MCP_SERVER_NAME } from '../computerUse/computerUsePolicy.js';
 import { RawArgsMcpServer, toolInputFailure } from '../mcpToolUtils.js';
 import type { StartedLocalMcpResources } from '../SessionLifecycle.js';
 import { objectValue } from '../values.js';
@@ -29,13 +31,20 @@ import { prStates } from './evidenceSchema.js';
 // Every Bot role's full tool declarations. Codex freezes a thread's tools at
 // `thread/start`, so each role's set is declared whole before any Bot session
 // starts, and its hash travels on the summary as `botTools` (`home-3f9a1c2e`).
-// A later change to any field Codex receives changes the hash, and a
-// Codex thread declared under the old one is refused on resume.
+// A later change to any field of them Codex receives, or to the servers given
+// beside them, changes the hash, and a Codex thread declared under the old one
+// is refused on resume.
 
 export const BOT_MCP_SERVER_NAME = 'droidex-bot';
 /** Codex shows a deferred namespace by this line alone, and freezes it with the tools. */
 export const BOT_MCP_DESCRIPTION =
   'DROIDEX Bot: your commitments, the child chats working on them, their pull requests and the decisions only the user can make.';
+
+/**
+ * DROIDEX's own servers a Bot chat is given beside its Bot tools. The list is
+ * fixed: a computer without computer use must not change a role's tool set.
+ */
+export const BOT_AGENT_SERVERS = [BROWSER_MCP_SERVER_NAME, COMPUTER_USE_MCP_SERVER_NAME];
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const commitmentId = z.string().regex(BOT_COMMITMENT_ID);
@@ -350,9 +359,11 @@ const MANIFESTS: Record<BotToolRole, readonly BotToolDeclaration[]> = {
   writer: [REPORT, ASK, PR_REPLY, REQUEST_GATE, CHILD_ARTIFACT_SAVE, ARTIFACT_READ],
 };
 
-/** The tool set `declaration` hashes to for `role`: every field of it, as sent. */
+/** The tool set `declaration` hashes to for `role`: every field of it, as sent, and the servers beside it. */
 export function botToolSetOf(role: BotToolRole, declaration: unknown): BotToolSet {
-  const digest = createHash('sha256').update(JSON.stringify(declaration)).digest('hex');
+  const digest = createHash('sha256')
+    .update(JSON.stringify([declaration, BOT_AGENT_SERVERS]))
+    .digest('hex');
   return `${role}-${digest.slice(0, 8)}`;
 }
 
@@ -386,7 +397,7 @@ export function botToolRole(botTools: BotToolSet | undefined): BotToolRole | und
   return BOT_TOOL_ROLES.find((role) => botTools?.startsWith(`${role}-`));
 }
 
-/** Whether it is a Bot session that only reads: Bot itself, or a child that is not a writer. */
+/** Whether its harness's own tools only read: Bot itself, or a child that is not a writer. */
 export function isReadOnlyBot(botTools: BotToolSet | undefined): boolean {
   const role = botToolRole(botTools);
   return role !== undefined && role !== 'writer';
@@ -400,7 +411,8 @@ export function isCurrentBotToolSet(botTools: BotToolSet): boolean {
 
 // Claude Code's built-in tools a Bot session is given. A writer gets those that
 // build, and none that schedule, notify or start work Bot would not hear of.
-export const BOT_READ_TOOLS = ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch'];
+// ToolSearch finds the browser and computer use, which stay unloaded until then.
+export const BOT_READ_TOOLS = ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'ToolSearch'];
 export const BOT_WRITE_TOOLS = [
   ...BOT_READ_TOOLS,
   'Edit',
@@ -437,17 +449,22 @@ export function botStepRunsUnreviewed(kind: PermissionKind, raw: unknown): boole
   return kind === 'other' && isOneOf(BOT_READ_TOOLS, step?.toolName);
 }
 
-/** Only the caller's own role's Bot tools run without a card. */
+/**
+ * The caller's own role's Bot tools run without a card, and so do the browser
+ * and computer use, which asks the user itself before it uses an app.
+ */
 export function shouldAutoApproveBotTool(
   serverName: string,
   toolName: string,
   role: BotToolRole,
 ): boolean {
   const split = splitNamespacedTool(toolName.trim(), serverName);
-  if (normalizeMcpServerName(serverName || split.serverName) !== BOT_MCP_SERVER_NAME) return false;
-  if (split.serverName && normalizeMcpServerName(split.serverName) !== BOT_MCP_SERVER_NAME)
-    return false;
-  return MANIFESTS[role].some(({ name }) => name === split.toolName);
+  const server = normalizeMcpServerName(serverName || split.serverName);
+  if (split.serverName && normalizeMcpServerName(split.serverName) !== server) return false;
+  if (BOT_AGENT_SERVERS.includes(server)) return true;
+  return (
+    server === BOT_MCP_SERVER_NAME && MANIFESTS[role].some(({ name }) => name === split.toolName)
+  );
 }
 
 export type BotToolHandler = (
@@ -500,16 +517,17 @@ export interface BotSessionServe {
 export type ServeBotSession = (appSessionId: string, role: BotToolRole) => BotSessionServe;
 
 /**
- * Starts the one server a Bot session gets: its role's Bot tools and nothing
- * else, no in-app chat, automation, Library, browser or Canvas server, and none
- * the user configured. A Bot chat that lost its role is refused rather than
- * opened with ordinary tools, and a chat Bot refuses to serve (no Bot running,
- * or a Home segment no longer active) does not open.
+ * Opens a Bot session's tools: `start` serves its role's Bot tools, with the
+ * browser and computer use beside them. It gets no in-app chat, automation,
+ * Library or Canvas server, and none the user configured. A Bot chat that lost
+ * its role is refused rather than opened with ordinary tools, and a chat Bot
+ * refuses to serve (no Bot running, or a Home segment no longer active) does
+ * not open.
  */
 export async function startBotSessionMcp(
   ref: { id: string; botTools?: BotToolSet; isCurrent?: () => boolean },
   kind: ProviderKind,
-  startListeners: (servers: SdkMcpServer[]) => Promise<StartedLocalMcpResources>,
+  start: (botServer: SdkMcpServer, role: BotToolRole) => Promise<StartedLocalMcpResources>,
   serve: ServeBotSession | undefined,
 ): Promise<StartedLocalMcpResources> {
   const { botTools } = ref;
@@ -534,11 +552,7 @@ export async function startBotSessionMcp(
       return handler(input, requireRuntime);
     };
   }
-  const server = createBotMcpServer(role, currentHandlers);
-  const started =
-    kind === 'codex'
-      ? { servers: [], configs: [], inAppServers: [server] }
-      : await startListeners([server]);
+  const started = await start(createBotMcpServer(role, currentHandlers), role);
   return { ...started, botTools, guidance, validateWorkspace };
 }
 

@@ -1,7 +1,9 @@
 import type { McpServerConfig } from '@factory/droid-sdk';
+import type { SdkMcpServer } from '@factory/droid-sdk/node';
 import {
   OUTSIDE_CHATS_SERVER,
   OUTSIDE_SECRETS_SERVER,
+  type BotToolRole,
   type ProviderKind,
   type SessionPurpose,
   type SessionSummary,
@@ -12,6 +14,7 @@ import {
   shouldAttachAutomationMcp,
 } from './automations/permissionPolicy.js';
 import type { ServeBotSession } from './bot/botMcpServer.js';
+import { usesAgentTools } from './bot/botRoles.js';
 import type { BrowserSessionManager } from './browser/BrowserSessionManager.js';
 import type { CanvasCapture } from './canvas/canvasCaptures.js';
 import type { CanvasTurns } from './canvas/canvasTurnContext.js';
@@ -92,7 +95,7 @@ export class SessionToolServers {
       return startBotSessionMcp(
         ref,
         kind,
-        (mcp) => this.startListeners(mcp, []),
+        (botServer, role) => this.startBotMcpServers(botServer, role, kind, ref),
         this.d.serveBot(),
       );
     }
@@ -212,6 +215,26 @@ export class SessionToolServers {
       ...(await this.startListeners(servers, this.configuredMcpServers(cwd))),
       projectRole: role,
     };
+  }
+
+  /** A Bot chat's own server first, then the browser and computer use, and none the user configured. */
+  private async startBotMcpServers(
+    botServer: SdkMcpServer,
+    role: BotToolRole,
+    kind: ProviderKind,
+    ref: { id: string },
+  ): Promise<StartedLocalMcpResources> {
+    const appSessionId = () => ref.id;
+    if (kind === 'codex')
+      return {
+        servers: [],
+        configs: [],
+        inAppServers: [botServer, ...(await this.agentToolServers(appSessionId))],
+      };
+    const agentTools = usesAgentTools(kind, role)
+      ? await this.localAgentToolServers(kind, appSessionId)
+      : [];
+    return this.startListeners([botServer, ...agentTools], []);
   }
 
   /** The browser and computer use: the same tools, whatever harness the chat runs on. */

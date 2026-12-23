@@ -322,7 +322,7 @@ test('a held Home turn is retried at its own deadline, even when a background de
     },
     { login: { provider: 'claude' }, modelId: 'opus' },
   );
-  const messageId = await service.queueHomeMessage('Ship it');
+  const { messageId } = await service.queueHomeMessage('Ship it');
   await service.claimHomeDelivery({
     deliveryId: 'held',
     segment,
@@ -368,7 +368,7 @@ test('a delivery a crash left in flight is sent again only when its transcript p
       },
       { login: { provider: 'claude' }, modelId: 'opus' },
     );
-    const messageId = await service.queueHomeMessage('Ship it');
+    const { messageId } = await service.queueHomeMessage('Ship it');
     await service.claimHomeDelivery({
       deliveryId: 'lost',
       segment,

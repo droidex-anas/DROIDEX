@@ -33,6 +33,8 @@ const noNativeRequests = {
   respondToApproval: () => Promise.resolve(false),
   isQuestionPending: () => false,
   answerQuestion: () => Promise.resolve(false),
+  appQuestion: () => undefined,
+  followUser: () => undefined,
 };
 
 const REMINDER = {

@@ -10,7 +10,6 @@ import {
   COALESCE_MS,
   activeChild,
   type BotChildLaunch,
-  type BotInboxItem,
   type BotIntent,
   type BotRecord,
 } from './botStore.js';
@@ -84,16 +83,16 @@ function scopeEffect(child: BotChildLaunch, name: string, payload: readonly unkn
  * The gate this exact request opens or repeats. An approval of it that ended
  * unspent, as a pause ends it, makes the next ask a new gate; no other request counts.
  */
-function gateRequest(
+function gateDecisionId(
   { decisions }: Readonly<BotRecord>,
   child: BotChildLaunch,
   request: readonly unknown[],
-) {
+): string {
   for (let attempt = 0; ; attempt += 1) {
     const key = scopeEffect(child, 'gate', attempt === 0 ? request : [...request, attempt]);
     const decisionId = `d_${hash(key.actionId).slice(0, 32)}`;
     const result = decisions.find(({ id }) => id === decisionId)?.result;
-    if (result !== 'refused' && result !== 'grant-expired') return { key, decisionId };
+    if (result !== 'refused' && result !== 'grant-expired') return decisionId;
   }
 }
 
@@ -194,8 +193,8 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
         );
       // A policy edit withdraws an open gate, so asking again under the new policy is a new gate.
       const policyRevision = service.peek((bot) => bot.policyRevision);
-      const { key, decisionId } = service.peek((bot) =>
-        gateRequest(bot, child, [action, command, reason, policyRevision]),
+      const decisionId = service.peek((bot) =>
+        gateDecisionId(bot, child, [action, command, reason, policyRevision]),
       );
       const decision = await service.openDecision(
         {
@@ -213,13 +212,9 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
           },
         },
         requireCurrent,
+        () =>
+          `Child ${child.appSessionId} requested a user decision (${decisionId}) for "${action}": ${reason}`,
       );
-      const item: Omit<BotInboxItem, 'id' | 'at'> = {
-        source: 'decision',
-        commitmentId: child.commitmentId,
-        text: `Child ${child.appSessionId} requested a user decision (${decisionId}) for "${action}": ${reason}`,
-      };
-      await service.queueInboxItem(item, Date.now() + COALESCE_MS, { key, requireCurrent });
       context.wake();
       return { decisionId, state: decision.state };
     }),

@@ -11,6 +11,7 @@ import { botIdSchema, botReplyTable, botServerEventTable, commitmentIdSchema } f
 import { canvasEventSchema } from './canvas.js';
 import {
   computerAccessSchema,
+  computerUseAppSchema,
   finiteNum,
   nonEmptyStr,
   nonNegInt,
@@ -55,12 +56,6 @@ const computerUsePictureSchema = z.object({
       cursor: z.object({ x: z.number(), y: z.number(), look: z.enum(AGENT_CURSORS) }).nullable(),
     })
     .nullable(),
-});
-
-const computerUseAppSchema = z.object({
-  bundleId: z.string(),
-  name: z.string(),
-  level: z.enum(COMPUTER_USE_LEVELS),
 });
 
 const processSchema = z.object({
@@ -499,6 +494,7 @@ const sessionHistoryEntrySchema = z.object({
 
 const browserStateSchema = z.object({
   browserSessionId: z.string(),
+  bot: z.literal(true).optional(),
   url: z.string(),
   viewportMode: z.string(),
   viewport: plainRecord,

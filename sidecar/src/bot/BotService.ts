@@ -34,8 +34,9 @@ import {
   awaitsUser,
   closeQuestion,
   decisionView,
+  endRequest,
+  expireDecision,
   finishSettlement,
-  markCallbackGone,
   recoverDecisions,
   refreshBlockers,
   spendGrant,
@@ -43,6 +44,7 @@ import {
   voidApprovals,
   type CallbackOutcome,
 } from './decisions.js';
+import type { AppAnswer } from './appUse.js';
 import { editedMemory, forget, remember } from './botMemory.js';
 import {
   addDivider,
@@ -97,6 +99,7 @@ import {
   type BotRecord,
   type BotTimelineEvent,
   type BotWatch,
+  COALESCE_MS,
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
 import { isLoginEnabled } from './botRoles.js';
@@ -542,6 +545,7 @@ function settlementState(
     if (
       by !== 'user' ||
       choice.kind === 'approve' ||
+      choice.kind === 'always' ||
       choice.kind === 'deny' ||
       (choice.kind === 'option' && !decision.subject.options.includes(choice.option))
     ) {
@@ -552,10 +556,14 @@ function settlementState(
   if (choice.kind === 'answer' || choice.kind === 'option') {
     throw new BotMutationError('invalid', 'Permission decisions require an approval or denial.');
   }
-  if (by === 'rule' && choice.kind !== 'approve') {
-    throw new BotMutationError('invalid', 'Standing rules can only authorize approvals.');
+  const isApp = decision.subject.kind === 'app-use';
+  if (choice.kind === 'always' && !isApp) {
+    throw new BotMutationError('invalid', 'Only the use of an app can be allowed for good.');
   }
-  if (choice.kind === 'approve') {
+  if (by === 'rule' && (choice.kind !== 'approve' || isApp)) {
+    throw new BotMutationError('invalid', 'Standing rules can only approve, and never app use.');
+  }
+  if (choice.kind === 'approve' || choice.kind === 'always') {
     if (decision.policyRevision !== draft.policyRevision)
       throw new BotMutationError('stale', 'Bot policy changed. Request the permission again.');
     if (isPaused(draft, decision.commitmentId))
@@ -1317,6 +1325,8 @@ export class BotService {
       | 'replaces'
     > & { policyRevision?: number },
     requireCurrent?: () => void,
+    /** What Home hears of it. It goes with the decision, should that end before Home has read this. */
+    notice?: (decision: BotDecision) => string,
   ): Promise<BotDecision> {
     const {
       id,
@@ -1355,11 +1365,11 @@ export class BotService {
           return existing;
         throw new BotMutationError('refused', 'That Bot decision already exists.');
       }
-      if (!isOpenCommitment(findCommitment(draft, commitmentId)))
+      if (commitmentId !== undefined && !isOpenCommitment(findCommitment(draft, commitmentId)))
         throw new BotMutationError('refused', 'That Bot commitment is already closed.');
       const decision: BotDecision = {
         id,
-        commitmentId,
+        ...(commitmentId !== undefined && { commitmentId }),
         subject,
         ...(gate !== undefined && { gate }),
         ...(bindingEpoch !== undefined && { bindingEpoch }),
@@ -1372,6 +1382,17 @@ export class BotService {
         policyRevision: draft.policyRevision,
       };
       draft.decisions.push(decision);
+      if (notice) {
+        const item: BotInboxItem = {
+          id: randomUUID(),
+          at: decision.createdAt,
+          source: 'decision',
+          ...(commitmentId !== undefined && { commitmentId }),
+          key: asksKey(id),
+          text: notice(decision),
+        };
+        queueForHome(draft, item, decision.createdAt + COALESCE_MS);
+      }
       refreshBlockers(draft, decision.createdAt);
       return decision;
     });
@@ -1432,9 +1453,8 @@ export class BotService {
   }
 
   /**
-   * Records what settling did: `settled` when the native request was answered
-   * in place, `gone` when nothing waited on it, `uncertain` when the hand-over
-   * may have reached it (decisions.ts finishSettlement).
+   * Records what settling did, as answering the request in place told it
+   * (decisions.ts CallbackOutcome and finishSettlement).
    */
   async finishDecisionSettlement(
     id: string,
@@ -1466,22 +1486,21 @@ export class BotService {
     const { value } = await this.mutate((draft) => {
       const decision = draft.decisions.find(({ id }) => id === decisionId);
       if (decision?.state !== 'open' && decision?.state !== 'deferred') return false;
-      decision.state = 'expired';
-      decision.revision += 1;
-      draft.inbox = draft.inbox.filter(({ key }) => key !== asksKey(decisionId));
+      expireDecision(draft, decision);
       refreshBlockers(draft, Date.now());
       return true;
     });
     return value;
   }
 
-  /** A native request whose callback ended before the user answered it. */
-  async requestGone(decisionId: string): Promise<void> {
+  /** A request that ended before the user answered it here, or that they answered in Settings (decisions.ts endRequest). */
+  async requestGone(decisionId: string, inSettings?: AppAnswer): Promise<void> {
     await this.mutate((draft) => {
       const decision = draft.decisions.find(({ id }) => id === decisionId);
       if (!decision) return;
-      markCallbackGone(decision);
-      refreshBlockers(draft, Date.now());
+      const now = Date.now();
+      endRequest(draft, decision, now, inSettings);
+      refreshBlockers(draft, now);
     });
   }
 
@@ -1619,14 +1638,27 @@ export class BotService {
     });
   }
 
-  /** Returns the message's id, the first one when `requestId` already sent it. */
-  async queueHomeMessage(text: string, requestId: string = randomUUID()): Promise<string> {
+  /** Stores a message of the user's once per request. A repeat names the first one and is not new. */
+  async queueHomeMessage(
+    text: string,
+    requestId: string = randomUUID(),
+  ): Promise<{ messageId: string; isNew: boolean }> {
     const key = requestKey(requestId, 'send', text);
     const { value } = await this.mutate((draft) => {
       const sent = findIntent(draft, key)?.result;
-      return typeof sent === 'string' ? sent : queueUserMessage(draft, key, text, Date.now());
+      return typeof sent === 'string'
+        ? { messageId: sent, isNew: false }
+        : { messageId: queueUserMessage(draft, key, text, Date.now()), isNew: true };
     });
     return value;
+  }
+
+  /** Shows in Home's conversation what the user's own message changed in Settings. */
+  async recordNewSetting(text: string): Promise<void> {
+    await this.mutate((draft) => {
+      const at = Date.now();
+      addHomeMessage(draft, { kind: 'notice', id: randomUUID(), at, text, newSetting: true });
+    });
   }
 
   /** Takes back a message Home has not been given. A repeat changes nothing. */

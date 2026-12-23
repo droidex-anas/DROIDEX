@@ -74,6 +74,7 @@ export function homeCheckpoint(bot: BotRecord): string | undefined {
         .filter((decision) => awaitsUser(decision, bot.policyRevision))
         .map((decision) => {
           const { id, commitmentId } = decision;
+          if (commitmentId === undefined) return `- ${id}: ${askedBy(decision)}`;
           const details = withheld.has(commitmentId) ? 'details left out' : askedBy(decision);
           return `- ${id} for ${commitmentId}: ${details}`;
         }),

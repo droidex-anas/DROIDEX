@@ -23,6 +23,8 @@ export interface BrowserBox {
 export interface BrowserState {
   browserSessionId: string;
   appSessionId?: string;
+  /** The page of a chat of Bot, which no session list names. */
+  bot?: true;
   url: string;
   title?: string;
   viewport: BrowserViewport;

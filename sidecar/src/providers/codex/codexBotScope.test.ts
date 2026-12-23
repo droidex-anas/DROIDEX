@@ -12,6 +12,8 @@ import { CodexSession } from './codexSession.js';
 import { fakeClient } from './codexTestSupport.js';
 import { turnStartParams } from './codexTurn.js';
 
+const BROWSER = new SdkMcpServer({ name: 'droidex-browser', tools: [] });
+const COMPUTER = new SdkMcpServer({ name: 'droidex-computer', tools: [] });
 const AUTONOMIES: Autonomy[] = ['off', 'low', 'medium', 'high'];
 const WORKTREE_ONLY = {
   type: 'workspaceWrite',
@@ -84,7 +86,7 @@ function botSession(
     cwd: '/workspace',
     autonomy,
     botTools: options.botTools ?? botToolSet(role),
-    inAppMcpServers: options.servers ?? [createBotMcpServer(role)],
+    inAppMcpServers: options.servers ?? [createBotMcpServer(role), BROWSER, COMPUTER],
     model: {},
     interactions: {
       requestApproval: () => {
@@ -132,7 +134,7 @@ test('every Bot role opens contained on start and resume, at every autonomy', as
       const declared = sent[0]?.params.dynamicTools as { name: string }[];
       assert.deepEqual(
         declared.map(({ name }) => name),
-        ['droidex_bot'],
+        ['droidex_bot', 'droidex_browser', 'droidex_computer'],
       );
     }
 });
@@ -156,7 +158,7 @@ test('a Bot thread Codex reports opening with another reviewer, a wider sandbox 
     }
 });
 
-test('a Bot thread opens only while it declares exactly the tool set it launched with', async () => {
+test('a Bot thread opens only while it declares the tool set it launched with, and beside it at most the browser and computer use', async () => {
   const cases: { role: BotToolRole; botTools?: BotToolSet; servers?: SdkMcpServer[] }[] = [
     { role: 'home', botTools: 'home-00000000' },
     { role: 'writer', servers: [] },
@@ -172,6 +174,12 @@ test('a Bot thread opens only while it declares exactly the tool set it launched
       await assert.rejects(session.open(resumeId), /other than the ones it launched with/);
       assert.deepEqual(sent, []);
     }
+  // A computer without computer use opens the same thread.
+  const { session, sent } = botSession('home', 'medium', {
+    servers: [createBotMcpServer('home'), BROWSER],
+  });
+  await session.open('thread-1');
+  assert.equal(sent.length, 1);
 });
 
 test("a Bot tool set's hash covers every field Codex receives", async () => {

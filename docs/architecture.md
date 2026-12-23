@@ -151,7 +151,7 @@ tool contract, and [Projects](projects.md) for the Project files.
 - A top-level session's provider runtime is the same kind of operating-system process, roughly 355 MiB and 17 threads. A user working across several workspaces holds one per open session for the whole app run.
 - `sessionRuntimeRetirement` decides when a session runtime may be released and owns the single wake-up timer; the release itself is the ordinary `SessionLifecycle` close, so the session, its persisted transcript, its history, and its sidebar row survive and the next prompt reloads the provider session.
 - The retirement policy targets at most one retirable off-screen runtime: over-cap sessions are released longest-idle first, while the remaining off-screen session retains the 5-minute budget. Failed releases remain live and count toward the cap, but retries wait five minutes, so the live count can temporarily exceed one.
-- A session is released after `SESSION_RUNTIME_IDLE_RETIREMENT_MS` (5 minutes) measured from both its last reply and the moment the user last switched away from it, and only when it is fully settled: not on screen while the window is interactive, no turn streaming, no unanswered plan or approval, nothing queued, compacting, interrupting, or stopping to send now, no child agent working, no embedded browser open, no agent-owned child process running, no live voice call, and no model choice still to reach the provider. While the desktop window is hidden, minimized, or in low-power tier (`app.backgroundWork`), settled on-screen panes start a fresh 5-minute idle grace (including panes added while already hidden) and retire once that grace elapses; returning to interactive cancels pending hidden-pane retirement.
+- A session is released after `SESSION_RUNTIME_IDLE_RETIREMENT_MS` (5 minutes) measured from both its last reply and the moment the user last switched away from it, and only when it is fully settled: not on screen while the window is interactive, no turn streaming, no unanswered plan or approval, nothing queued, compacting, interrupting, or stopping to send now, no child agent working, no embedded browser open (an agent Bot started is released all the same, and its page closes), no question of a Bot chat about an app open or its answer still unused, no agent-owned child process running, no live voice call, and no model choice still to reach the provider. While the desktop window is hidden, minimized, or in low-power tier (`app.backgroundWork`), settled on-screen panes start a fresh 5-minute idle grace (including panes added while already hidden) and retire once that grace elapses; returning to interactive cancels pending hidden-pane retirement.
 - Nothing is retirable until the renderer has reported which session is on screen, and each candidate runs a fresh process-ownership check (`hasOwnedProcesses`), revalidates retirement eligibility immediately before closing, and passes `abortIfOwnedProcesses` into `SessionLifecycle.close()` so process cleanup aborts before sending any signal if the kill snapshot itself sees live owned children. If either check finds owned work, the monitor wakes to publish it and retirement retries after a short backoff while leaving the runtime open and registered.
 - Viewing a released session costs nothing: the transcript is served from persisted history in under 10 milliseconds regardless of its length. Selecting a chat while the window is interactive reloads the provider session in the background after a 1-second settle delay (`sessionRuntimeWarmUp`, about 0.7 seconds), so the runtime is usually back before the user sends. Selection warm-up pauses while the window is hidden or low-power and re-warms the focused chat when the window becomes interactive again. Both `sessionRuntimeWarmUp` and `browser.open` wait for any in-flight runtime close before resuming or opening a browser, so returning focus or opening a browser mid-retirement never drops the warm-up or closes the new browser. Neither release nor warm-up writes a transcript row.
 - A sidecar restart applies the same rules before spending anything. `SessionAdoption` resurrects the sessions recorded in `live-runtime-v2.json`, which spawns a provider process each, so it asks `sessionRuntimeRetirement` first and leaves any session already past the budget or over the idle count cap closed and reopenable rather than spawning a process for the first sweep to release. A restart takes every provider process, browser, and pending edit with it, so the journal records when each session was last active and adoption reads the exit phase and journalled child statuses alongside it. Sessions interrupted mid-turn, waiting on the user, or holding unsettled children are resurrected as before. A normal quit keeps only Project chats that were mid-turn (`persistForQuit`), so the next launch continues them; any other chat waits for its user. The journal names the sidecar that wrote it, and while that sidecar still runs another one on the same profile leaves its sessions and processes alone; the Electron main process also holds a single-instance lock per profile.
@@ -235,8 +235,8 @@ Every harness gets the same tools, the `droidex-browser` server
 (`sidecar/src/browser/`), over loopback MCP or, on Codex, as dynamic tools.
 They drive the chat's own Browser page through main's private IPC, never a
 debugging port. The page tree, secret masking, saved sign-ins, address checks,
-developer tools consent and the agent's cursor all live on that path, so a
-driver attached to the page from outside would skip them.
+the limits on `browser_evaluate` and the agent's cursor all live on that path,
+so a driver attached to the page from outside would skip them.
 
 ### Loading the agent tools on demand
 
@@ -246,7 +246,8 @@ Claude Code, Droid, Codex and Devin each look tools up themselves.
 OpenCode cannot, unless it is given its script tool, whose approvals do not say
 which tool a script calls. So there each server lists one small `load_tools`
 (`sidecar/src/onDemandMcpServer.ts`); calling it swaps in the real tools, under
-their own names, for the next step.
+their own names, for the next step. Bot's chats load them the same way. Their own
+`droidex-bot` tools are always in view on Claude Code (`alwaysLoad`).
 
 A new harness gets both sets without changes to them. Its provider supplies four things:
 
@@ -294,6 +295,10 @@ focused window stay the user's. Electron passes the program's path as
   answers on a card in the chat or in Settings > Computer use, and either one
   settles both. Only a lasting Allow changes the level, so an Allow once given
   elsewhere, such as by a Project, never does.
+- A call waits 45 seconds for the answer, and one that comes later holds for a minute
+  for the same call made again. In a Bot chat a yes holds for 30 minutes, since the
+  user may answer hours later and the agent has to be told first; there the card is
+  one of Bot's decisions (`docs/internal/bot-architecture.md` 4.4).
 - The user can also say it in the chat: "you can always use Safari" sets Full
   access, "ask me before you use Safari" takes it back, and a line in the chat says
   so. The sidecar reads the sentence itself (`appPermissions.ts`), so it works the

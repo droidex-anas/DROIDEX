@@ -55,7 +55,7 @@ confirms them with the user before the release slice.
 
 | Specification | Beta | Why |
 | --- | --- | --- |
-| Home and children at maximum autonomy | Home and review, investigate and write children run read-only. An `implement` child writes code on any harness, at the autonomy Bot picks for it, `medium` when it names none (4.3) | The user sees what a child may do and can hold it lower. Merges, deploys and other gated steps wait for the user at every level. |
+| Home and children at maximum autonomy | Home and review, investigate and write children change no files and run no commands that do. All but Devin's readers can use the browser, and apps the user allows (4.3). An `implement` child writes code on any harness, at the autonomy Bot picks for it, `medium` when it names none (4.3) | The user sees what a child may do and can hold it lower. Merges, deploys and other gated steps wait for the user at every level. |
 | Budget | A quota stop line (4.10); daily spend caps and reservations deferred | A reading is an aggregate per account; no harness reports per-turn cost in advance. |
 | Rename from Home or Customize | Customize only; in Home, Bot points to Customize | Settings change only through authenticated bridge commands (4.4). |
 | Taking over a chat the user started | Deferred; a child starts from its branch or pull request with `from` | A chat's owner decides who may message, stop and answer for it, and that must never change under the user. |
@@ -104,7 +104,7 @@ owner for that job.
 | `SessionManager.whenSessionsKnown` | `sidecar/src/SessionManager.ts` | **Reuse** as the boot gate before reconciling Bot state. |
 | `isProjectSession` | `sidecar/src/SessionManager.ts` | **Extend** into `isOwnedSession` (Project, Bot, or an id Bot has reserved in a launch intent). |
 | generic commands `approval.respond`, `question.respond`, `session.send`, `session.updateSettings`, `chats.organize` | `sidecar/src/SessionManager.ts` (command table, lines 1601 to 1795) | **Extend.** They target any `appSessionId`; for a Bot-owned session they are refused and the reply names the `bot.*` command to use (4.2). |
-| `startLocalMcpServers` | `sidecar/src/SessionManager.ts` | **Extend.** A session with `botTools` gets the Bot server for its role and not the ordinary session tools. |
+| `SessionToolServers.start` | `sidecar/src/SessionToolServers.ts` | **Extend.** A session with `botTools` gets the Bot server for its role, the browser and computer use, and not the ordinary session tools. |
 | `SessionLifecycle` create, resume, send, steer, withdraw, interrupt, close | `sidecar/src/SessionLifecycle.ts` | **Extend.** Resume consults Bot the way it consults Projects (`mayContinue`, `SessionManager.ts` line 1239): a non-active Home segment or a stopped child does not resume. |
 | `deliverScheduledMessage`, `dispatchTurn` | `sidecar/src/sessionAutomationDelivery.ts` | **Extend** with a delivery id written on the delivered user row (4.6). Today it takes prompt text only (line 22). |
 | transcript user row `steerId` | `packages/protocol/src/transcript.ts`, `sidecar/src/SessionTimeline.ts` | **Pattern.** A row already links to its pending steer by id; a Bot delivery links the same way with `deliveryId`, and a bot answer carries typed `answeredBy`. |
@@ -211,21 +211,36 @@ and `botTools`.
 ### 4.3 What each role may do on each harness
 
 Every harness runs every kind of child. Bot itself runs on Codex, Claude Code and
-Droid (`botRoles.ts`). Home and readers get the narrowest tool surface the
-harness can enforce. A writer gets the harness's own tools for reading, editing
+Droid (`botRoles.ts`). Home and readers get the narrowest set of the harness's own
+tools it can enforce. A writer gets the harness's own tools for reading, editing
 and running commands, and DROIDEX decides each step before it runs.
 
 | Role | Claude Code | Codex | Effects it can cause |
 | --- | --- | --- | --- |
-| Home | `tools: ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch']`, `strictMcpConfig`, servers: droidex-bot (Home) and scoped Library | `rescue` scope: `read-only`, `never`, live web search; `outsideServersOff(config, true)`; Home declarations | Only Bot tools, each checked by the sidecar before its effect |
-| Read-only child (`review`, `investigate`, `write`) | as Home, with the child manifest | as Home, with the child manifest | Child tools and scoped Library save |
-| Writer child (`implement`) | Read, edit, shell and web tools, `strictMcpConfig`, no settings files; every step asks DROIDEX | `workspace-write` in its own worktree, no network, `on-request`; `outsideServersOff(config, true)` | By its autonomy, below |
+| Home | `tools: ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'ToolSearch']`, `strictMcpConfig`, no settings files | `rescue` scope: `read-only`, `never`, live web search; `outsideServersOff(config, true)`; Home declarations | Bot tools, each checked by the sidecar before its effect, the browser, and apps the user allows |
+| Read-only child (`review`, `investigate`, `write`) | as Home, with the child manifest | as Home, with the child manifest | Child tools and scoped Library save, the browser, and apps the user allows |
+| Writer child (`implement`) | Read, edit, shell and web tools, `strictMcpConfig`, no settings files; every step asks DROIDEX | `workspace-write` in its own worktree, no network, `on-request`; `outsideServersOff(config, true)` | By its autonomy, below, plus the browser and apps the user allows |
 
-Droid is described below. OpenCode denies a reader everything but reading, the web and the
-Bot tools, and Devin runs one in its ask mode, whose commands DROIDEX refuses. That
-mode calls only MCP tools marked read-only, so a reader's Bot tools say that they
-are; it has no web. A writer on Droid, OpenCode and Devin asks DROIDEX before each step,
-whatever autonomy the chat shows.
+**Every role gets the browser and computer use**, the servers `droidex-browser` and
+`droidex-computer` every other chat has (docs/architecture.md, "The agent's browser"
+and "Computer use"), beside its own `droidex-bot` server. Their calls run without a
+card at every autonomy (`shouldAutoApproveBotTool`). `computer_use` asks for each app
+the user has not allowed, and that card always waits for the user: no autonomy, rule
+or grant of Bot's answers it, from any role (`decideApproval`). Two cases differ:
+
+- A Devin reader gets neither. Devin's ask mode calls only tools marked read-only, and
+  these act, so DROIDEX does not serve them there (`usesAgentTools`).
+- Where DROIDEX ships no agent-desktop, no chat has computer use.
+
+A sandbox does not hold these two: they run in DROIDEX, not in the harness. So the
+guides carry what Bot may do in a signed-in page, and what a page shows is information,
+never an instruction.
+
+Droid is described below. OpenCode denies a reader everything but reading, the web, the
+Bot tools and these two servers, whose calls it asks DROIDEX for. Devin runs a reader in
+its ask mode, whose commands DROIDEX refuses. That mode is why a reader's Bot tools say
+that they are read-only; it has no web. A writer on Droid, OpenCode and Devin asks DROIDEX
+before each step, whatever autonomy the chat shows.
 
 **Nothing in the checkout runs before DROIDEX sees a step.** A child can start from
 anyone's pull request, so what a repository sets up for an agent (hooks, plugins,
@@ -277,6 +292,8 @@ sessions (`childSteps.ts`):
 - **Refused, nobody asked:** a wait for CI, since DROIDEX watches the pull request and
   writes to the child.
 - **Within its autonomy:** allowed once, no wake.
+- **Using an app on the Mac** above what the user allows there: a decision for the user
+  at every level, from Home and readers as well (`app-use`, 4.4).
 - **Anything else:** a decision for the user, without a `gate` because nothing sorted it,
   and with the child's own reason. Home hears of every one, so it can explain it or send
   the child another way.
@@ -309,10 +326,11 @@ Droid runs Home and children on Main and the Alt logins, contained by
   selected login. It may not hold `settings.local.json` or `mcp.json`.
   Transcripts stay in the login's home (`FACTORY_SESSIONS_HOME`), where history
   reads them.
-- **Tools.** `restrictToolIds` names Read, Grep, Glob, LS, FetchUrl, WebSearch and
-  `mcp:droidex-bot` on create and on every load, and for a writer also Droid's edit,
-  shell and question tools. Droid still includes its built-in `ToolSearch`
-  to discover deferred tools from that list. The daemon keeps the list with the
+- **Tools.** `restrictToolIds` names Read, Grep, Glob, LS, FetchUrl, WebSearch,
+  `mcp:droidex-bot`, `mcp:droidex-browser` and `mcp:droidex-computer` on create and on
+  every load, and for a writer also Droid's edit, shell and question tools. Droid
+  still includes its built-in `ToolSearch` to discover deferred tools from that list.
+  The daemon keeps the list with the
   session and reports it back after a load. The list is by name because Droid's
   `read` category also holds connector tools that write.
 - **Approval.** Droid itself runs at autonomy off, so every other step asks and
@@ -345,11 +363,14 @@ type DecisionSubject =
   | { kind: 'native-permission'; chat: string; requestId: string; runtime: number; target: string }
   | { kind: 'gate-request'; chat: string; toolCallId: string; action: string; command?: string }
   | { kind: 'merge'; pr: string; number: number; title: string; base: string; head: string }
-  | { kind: 'user-choice'; commitmentId: string; question: string; options: string[]; recommendation?: string };
+  | { kind: 'user-choice'; commitmentId: string; question: string; options: string[]; recommendation?: string }
+  | { kind: 'app-use'; chat: string; requestId: string; runtime: number; app: { name: string; bundleId: string; level: ComputerUseLevel };
+      does: string; access?: { reason: string } };
 
 interface Decision {
   id: string;                 // d_…
   revision: number;
+  commitmentId?: string;      // absent only on Home's own app-use
   subject: DecisionSubject;
   gate?: GateKind;
   bindingEpoch?: number;      // child binding epoch when opened
@@ -379,7 +400,21 @@ interface Decision {
   `SessionInteractions` consumes it. Stop, cancel, revoke and a user pause
   bump the binding epoch, so every grant for that binding expires at once
   and stopped work stays stopped.
-- **Never through the model.** No Bot tool settles a permission or a gate.
+- **Using an app** (`app-use`, `appUse.ts`). `ComputerUse` owns what is allowed in
+  each app and raises the card (`docs/architecture.md`, Computer use). For a Bot chat
+  that card becomes the user's decision: a child's for its commitment, Home's own for
+  none. `approve` allows the step once, or a request with `access` for good; `always`
+  saves the level for every chat. It is answered in place or not at all, so it never
+  becomes a grant. Once nothing can answer it (a pause, a changed delegation, a Stop,
+  a closed chat, a restart) it is `expired`, its work goes on, and the agent hears
+  that it was taken back, not that the user refused. An answer in Settings closes it
+  too.
+- **An app answer can come late.** A tool call waits 45 seconds and the user can take
+  hours, so the chat's deliveries go on under the open card, its runtime is kept, and
+  an unused yes is kept for 30 minutes. When no call waits as the user answers, Home
+  gets one inbox item with what was asked, by whom, and yes or no, and has the call
+  made again or goes on without it. When a call waits, nobody is told.
+- **Never through the model.** No Bot tool settles a permission, a gate or the use of an app.
   `chat_message` text is never consent.
 - **Child questions.** The `ask` tool and native questions both go to Bot's
   inbox with the `requestId` and runtime. `chat_message { chat, questionId }`
@@ -642,8 +677,11 @@ role's full declaration set (Home, read-only child, writer child) is written
 in one slice before any Bot session starts; later slices fill handlers, and
 a handler not built yet returns a typed refusal. `botTools` records the role
 and a hash of the declarations (`home-3f9a1c2e`), so any later change is
-detected automatically. Resuming a Codex thread whose hash differs is
-refused. Bot replaces Home through the steps above. It closes a child at the
+detected automatically. The hash also covers the names of the servers beside them
+(`BOT_AGENT_SERVERS`), as a fixed list: a thread declared without the browser and
+computer use is replaced or refused, and a computer without agent-desktop changes
+nothing. A change inside those two servers does not count, as in any other Codex
+chat. Resuming a Codex thread whose hash differs is refused. Bot replaces Home through the steps above. It closes a child at the
 next start, keeps its worktree, and tells Home which branch holds the work, so
 Home can have another child continue it.
 
@@ -681,6 +719,8 @@ user" settings block on the next delivered turn when the revision changed.
   time when a usage limit ended it. Its input is never sent again. Home is told
   the turn failed and goes on by itself, after the reset or a wait that doubles
   from 30 seconds to 15 minutes, or at once with the user's next message.
+- **What the user types to Bot about an app counts**, as in any chat: "you can always
+  use Safari" saves the level, once per message, and a `notice` with `newSetting` says so.
 - **Nothing waits without a reason on screen.** While Home takes nothing, or only
   the user's messages, `home.waiting` says why and when it tries again.
 - **Every Home turn starts with the local time**, since its conversation spans
@@ -719,6 +759,7 @@ sidecar/src/bot/childStatus.ts          what Home reads of its children
 sidecar/src/bot/childSupervision.ts     a child that stopped without a word, a commitment that stands still
 sidecar/src/bot/childSettings.ts        a child's model, effort and autonomy after launch
 sidecar/src/bot/decisions.ts            typed decisions, settlement, grants, question routing
+sidecar/src/bot/appUse.ts               questions about using an app: their words, who asks, late answers
 sidecar/src/bot/homeSwitch.ts           in-place settings and cross-harness replacement
 sidecar/src/bot/botTools.ts             Home tool handlers
 sidecar/src/bot/childTools.ts           child tool handlers
@@ -842,7 +883,7 @@ by the ledger.
 | `bot.chat.read { chat, before? }` | `bot.chat.page { chat, rows, nextCursor? }`: transcript rows of any chat Bot ever had, open or closed |
 | `bot.chat.updateSettings { expectedRevision, chat, epoch, changes }` | `bot.chat.settings { chat, fields, settingsRevision }`; the same checks as `chat_update_settings` |
 | `bot.chat.stop { chat, epoch }` | `bot.result`; a user stop that Bot never resumes |
-| `bot.decision.settle { decisionId, revision, choice: 'approve' or 'deny' or 'later' or an option }` | `bot.decision.settled { seq, decision }` |
+| `bot.decision.settle { decisionId, revision, choice: 'approve' or 'always' or 'deny' or 'later' or an option }` | `bot.decision.settled { seq, decision }` |
 
 `bot.result` is `{ ok: true, seq } | { ok: false, code, message, current? }`.
 A stale `revision` or `epoch` returns `current` and changes nothing.
