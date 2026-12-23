@@ -14,6 +14,7 @@ import {
 } from './botStore.js';
 import { childRole } from './childScope.js';
 import { expireGrants, refreshBlockers, voidApprovals } from './decisions.js';
+import { holdHome } from './homeHolds.js';
 import { removeReminders } from './reminders.js';
 import { addEvent } from './timeline.js';
 
@@ -38,7 +39,7 @@ export function queueForHome(draft: BotRecord, item: BotInboxItem, coalesceUntil
     ({ id, key }) => item.key === undefined || key !== item.key || claimed.has(id),
   );
   draft.inbox.push(item);
-  draft.inboxAt = Math.max(draft.inboxAt ?? 0, coalesceUntil);
+  holdHome(draft, 'updates', { until: coalesceUntil });
 }
 
 function controlKey(subject: string): string {

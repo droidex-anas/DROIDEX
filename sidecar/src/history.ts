@@ -707,16 +707,15 @@ export function loadSessionTurnSlice(
 }
 
 /**
- * The newest events of the transcript DROIDEX is writing for a session still
- * open. The history index learns of that file only when the session closes.
+ * A page of the transcript DROIDEX is writing for a session still open. The
+ * history index learns of that file only when the session closes.
  */
-export function loadOpenTranscriptTail(
+export function loadOpenTranscriptWindow(
   appSessionId: string,
   path: string,
-  limit: number,
-  fullText = false,
-): Promise<TranscriptEvent[]> {
-  return transcriptWindow.loadOpenTail(appSessionId, path, limit, fullText);
+  opts?: TranscriptWindowOptions,
+): Promise<TranscriptWindow> {
+  return transcriptWindow.loadOpenWindow(appSessionId, path, opts);
 }
 
 export function readFactoryDefaults(home = homedir()): FactoryDefaults {

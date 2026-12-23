@@ -1140,7 +1140,10 @@ export class SessionManager {
       },
       onTurnEnded: ({ summary }, turn, error) => {
         const reply = turn?.reportReply ?? '';
-        const failure = error ?? (summary.phase === 'failed' ? turn?.reportError : undefined);
+        // A failure the chat already showed in another way leaves no text on the turn.
+        const failure =
+          error ??
+          (summary.phase === 'failed' ? (turn?.reportError ?? 'The turn failed.') : undefined);
         this.sidebarSessions.reports.turnEnded(summary, reply, failure);
         if (summary.botTools) this.botTurnEnded?.(summary.appSessionId, reply, failure);
       },

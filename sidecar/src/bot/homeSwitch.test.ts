@@ -18,6 +18,7 @@ import {
   type BotQuotaReader,
 } from './BotService.js';
 import { BotStore, type BotRecord } from './botStore.js';
+import { heldUntil } from './homeHolds.js';
 import { withoutClock } from './watchesTestSupport.js';
 
 const model = (id: string, efforts: ModelInfo['supportedReasoningEfforts']): ModelInfo => ({
@@ -46,6 +47,11 @@ function progressed(): void {
 }
 async function until(condition: () => boolean): Promise<void> {
   while (!condition()) await new Promise<void>((resume) => waiting.push(resume));
+}
+function wasHeard(service: BotService): boolean {
+  return service
+    .readRecord()
+    .conversation.some((message) => message.kind === 'user' && message.delivery === 'delivered');
 }
 
 function limits(usedPercent: number) {
@@ -153,6 +159,7 @@ async function home(
     isLive: (id) => live.has(id),
     isWorking: () => false,
     readLatest: () => Promise.resolve({}),
+    readPage: () => Promise.resolve({ rows: [] }),
     create: (_command, id, launch) => {
       runtime.serve(id, 'home');
       sessions.add(id);
@@ -308,7 +315,7 @@ test('a Home that cannot be put back on its confirmed settings is replaced by a 
   t.mock.method(console, 'error', () => undefined);
   const { service, runtime, host, turns, calls, update } = await home(t);
   await runtime.send('Remember the release date');
-  await until(() => turns.length === 1 && service.readRecord().heard.length === 1);
+  await until(() => turns.length === 1 && wasHeard(service));
   turns[0]?.end();
   await until(() => !service.readRecord().home.busy);
   // As Claude Code does when the model lands and the effort after it fails, and then nothing else does.
@@ -388,7 +395,7 @@ test('another harness replaces Home after its turn ends, in one write, and hears
     outputs: [],
   });
   await runtime.send('Fix the auth test, <b>without</b> skipping it');
-  await until(() => turns.length === 1 && service.readRecord().heard.length === 1);
+  await until(() => turns.length === 1 && wasHeard(service));
   const oldTools = runtime.serve(OLD_HOME, 'home').handlers;
 
   const item = {
@@ -450,7 +457,7 @@ test('another harness replaces Home after its turn ends, in one write, and hears
 test('a running turn is interrupted only when the user asked, and only once the candidate is open', async (t) => {
   const { service, runtime, host, turns, calls, update, settled } = await home(t);
   await runtime.send('Investigate the crash');
-  await until(() => turns.length === 1 && service.readRecord().heard.length === 1);
+  await until(() => turns.length === 1 && wasHeard(service));
   const create = host.create;
   const opened: string[][] = [];
   t.mock.method(host, 'create', (...args: Parameters<BotHomeHost['create']>) => {
@@ -513,7 +520,7 @@ test('a switch that fails leaves the old Home, its turn and queued messages as t
       const context = await home(t);
       const { service, runtime, turns, live, created, calls, update, settled } = context;
       await runtime.send('Review PR 904');
-      await until(() => turns.length === 1 && service.readRecord().heard.length === 1);
+      await until(() => turns.length === 1 && wasHeard(service));
       arrange(context);
       await update(toCodex);
       await runtime.send('And PR 905');
@@ -539,7 +546,7 @@ test('a switch that fails leaves the old Home, its turn and queued messages as t
 test('a requested interrupt spares the old Home when the candidate already cannot take over', async (t) => {
   const { service, runtime, host, turns, calls, update, settled } = await home(t);
   await runtime.send('Review PR 904');
-  await until(() => turns.length === 1 && service.readRecord().heard.length === 1);
+  await until(() => turns.length === 1 && wasHeard(service));
   const { create } = host;
   t.mock.method(host, 'create', async (...args: Parameters<BotHomeHost['create']>) => {
     const { revision, ...delegation } = service.readRecord().delegation;
@@ -558,7 +565,7 @@ test('a requested interrupt spares the old Home when the candidate already canno
 test('a candidate lost while its switch is being saved hands Home back to the old one', async (t) => {
   const { service, runtime, commits, turns, created, calls, live, update } = await home(t);
   await runtime.send('Review PR 904');
-  await until(() => turns.length === 1 && service.readRecord().heard.length === 1);
+  await until(() => turns.length === 1 && wasHeard(service));
   duringSave(t, ({ home }) => {
     if (home.activeAppSessionId === created[0]) live.delete(created[0] ?? '');
   });
@@ -609,10 +616,10 @@ test('a shutdown that closes the candidate while its switch is being saved leave
 test("a quota hold on the old account does not delay the new Home's background work", async (t) => {
   const { service, turns, created, update } = await home(t);
   await service.queueInboxItem({ source: 'child', text: 'The child reported.' }, 0);
-  await service.holdInbox(Date.now() + 60_000);
+  await service.holdInbox(Date.now() + 60_000, 'No room.');
   await update(toCodex);
   await until(() => service.readRecord().home.activeAppSessionId === created[0]);
-  assert.equal(service.readRecord().inboxAt, undefined);
+  assert.equal(service.readRecord().holds.updates, undefined);
   await until(() => turns.length === 1);
   assert.equal(turns[0]?.segment, created[0]);
 });
@@ -650,7 +657,7 @@ test("background work on a Droid Core model keeps to the user's line for the Cor
   t.mock.method(host, 'loginStatus', loginStatus);
   await service.queueInboxItem({ source: 'child', text: 'The child reported.' }, 0);
   await runtime.start();
-  await until(() => turns.length > 0 || (service.readRecord().inboxAt ?? 0) > Date.now());
+  await until(() => turns.length > 0 || heldUntil(service.readRecord(), 'updates') > Date.now());
   assert.equal(turns.length, 0);
   // The user's own message still goes.
   await runtime.send('Status?');
@@ -769,7 +776,7 @@ test("opening Bot while the user's first harness choice is applied does not put 
 test('a candidate retired during a long turn is opened again before the switch commits', async (t) => {
   const { service, runtime, turns, created, live, update, settled } = await home(t);
   await runtime.send('Long job');
-  await until(() => turns.length === 1 && service.readRecord().heard.length === 1);
+  await until(() => turns.length === 1 && wasHeard(service));
   await update(toCodex);
   await until(() => created.length === 1);
   live.delete(created[0] ?? '');
@@ -783,7 +790,7 @@ test('a restart rejects a switch it cut short and applies an in-place change aga
   for (const changes of [toCodex, { modelId: 'haiku' }]) {
     const first = await home(t);
     await first.runtime.send('Hello');
-    await until(() => first.service.readRecord().heard.length === 1);
+    await until(() => wasHeard(first.service));
     first.turns[0]?.end();
     await until(() => !first.service.readRecord().home.busy);
     // The host never answers, as when the sidecar dies mid-change.
@@ -820,7 +827,7 @@ test('a restart rejects a switch it cut short and applies an in-place change aga
 test('a new Home closed before its first turn is replaced by one that still hears the checkpoint', async (t) => {
   const { service, runtime, turns, live, created, calls, update } = await home(t);
   await runtime.send('Remember the release date');
-  await until(() => turns.length === 1 && service.readRecord().heard.length === 1);
+  await until(() => turns.length === 1 && wasHeard(service));
   turns[0]?.end();
   await until(() => !service.readRecord().home.busy);
   await update(toCodex);

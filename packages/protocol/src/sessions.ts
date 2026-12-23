@@ -2,18 +2,15 @@ import type { z } from 'zod/v3';
 import type { BotStarter, BotToolSet } from './bot.js';
 import type { ProjectToolSet } from './projects.js';
 import type { DroidProfile, ProviderKind } from './providers.js';
-import type {
-  bridgeFeatureSchema,
-  modelSwitchSchema,
-  sessionLineageSchema,
-  usageLimitSchema,
-} from './wire/bridge.js';
+import type { bridgeFeatureSchema, sessionLineageSchema } from './wire/bridge.js';
 import type {
   providerUsageSchema,
   usageExtraSchema,
+  usageLimitSchema,
   usageMeterSchema,
   usageWindowSchema,
 } from './wire/providers.js';
+import type { modelSwitchSchema } from './wire/transcript.js';
 
 export type SessionPhase =
   | 'intake'

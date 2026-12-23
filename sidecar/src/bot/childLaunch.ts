@@ -24,6 +24,7 @@ import type { BotHomeHost } from './BotRuntime.js';
 import { botToolSet } from './botMcpServer.js';
 import {
   admitRouteCandidate,
+  atWork,
   checkCandidatePolicy,
   explainAdmissionRefusal,
   refusalText,
@@ -585,7 +586,10 @@ export class BotChildLauncher {
         if (pr !== undefined) await this.pullRequests.followPr(child, pr);
         this.requireRunning();
       }
-      await this.service.recordEffect(key, 'queued', state);
+      const { commitmentId } = child;
+      const text = atWork(child);
+      const event = { commitmentId, chat: id, kind: 'status', text, preview: text } as const;
+      await this.service.recordEffect(key, 'queued', state, undefined, event);
       return result(child, state);
     };
 

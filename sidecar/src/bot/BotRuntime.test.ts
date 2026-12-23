@@ -24,6 +24,7 @@ import {
 import { botToolSet, startBotSessionMcp } from './botMcpServer.js';
 import { BotRuntime, sessionManagerHomeHost, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
+import { heldUntil } from './homeHolds.js';
 import { fakeHost as quietHost, withoutClock } from './watchesTestSupport.js';
 
 const catalog: ProviderStatus[] = [
@@ -135,6 +136,7 @@ function fakeHost(
     isLive: (id) => sessions.has(id),
     isWorking: () => false,
     readLatest: () => Promise.resolve({}),
+    readPage: () => Promise.resolve({ rows: [] }),
     create: (command, id, launch) => {
       created.push({ command, id, launch });
       sessions.add(id);
@@ -327,7 +329,7 @@ test('a held Home turn is retried at its own deadline, even when a background de
     messageIds: [messageId],
     itemIds: [],
   });
-  await service.settleHomeDelivery('held', 'held', Date.now() + 5_000);
+  await service.settleHomeDelivery('held', 'held', { until: Date.now() + 5_000 });
   await service.queueInboxItem(
     { source: 'child', text: 'A child reported done.' },
     Date.now() + 500,
@@ -393,8 +395,8 @@ test('a delivery a crash left in flight is sent again only when its transcript p
       assert.deepEqual(bot.home.queued, []);
       // A message that may not have arrived is kept for the user to check, never credited.
       assert.deepEqual(
-        bot.unconfirmed.map(({ text }) => text),
-        found === 'unknown' ? ['Ship it'] : [],
+        bot.conversation.flatMap((message) => (message.kind === 'user' ? [message.delivery] : [])),
+        [found],
       );
       assert.equal(bot.lastUserMessageId, found === 'delivered' ? messageId : undefined);
     }
@@ -441,7 +443,7 @@ test('a user message sent while a background wake waits on quota goes first, and
     await until(() => service.readRecord().home.queued.length === 0);
     if (outcome === 'at-line') {
       // The hold covers background items only.
-      assert.ok((service.readRecord().inboxAt ?? 0) > Date.now());
+      assert.ok(heldUntil(service.readRecord(), 'updates') > Date.now());
     } else {
       turns[0]?.end();
       await until(() => turns.length === 2);
@@ -498,7 +500,7 @@ test('a Home launch that fails before its first turn leaves Home free, and the n
   });
   await runtime.open();
   await runtime.send('Fix the auth test');
-  await until(() => service.readRecord().retryAt !== undefined);
+  await until(() => service.readRecord().holds.all !== undefined);
   const held = service.readRecord();
   assert.equal(held.delivery, undefined);
   assert.equal(held.home.busy, false);
@@ -531,7 +533,11 @@ test('a hand-over whose arrival cannot be confirmed is kept and never resent', a
   assert.deepEqual(service.readRecord().inbox, []);
 
   await runtime.send('Deploy the fix');
-  await until(() => service.readRecord().unconfirmed.length === 1);
+  await until(() =>
+    service
+      .readRecord()
+      .conversation.some((sent) => sent.kind === 'user' && sent.delivery === 'unknown'),
+  );
   const bot = service.readRecord();
   assert.deepEqual(bot.home.queued, []);
   assert.equal(bot.home.busy, false);
@@ -705,7 +711,13 @@ test('a Home moved to another harness opens idle and takes the next message as i
   await runtime.send('Carry on');
   await until(() => receipts.length === 1);
   assert.equal(receipts[0]?.status, 'accepted');
-  await until(() => service.readRecord().heard.length === 1 && !service.readRecord().home.busy);
+  await until(() => {
+    const { conversation, home } = service.readRecord();
+    return (
+      !home.busy &&
+      conversation.some((sent) => sent.kind === 'user' && sent.delivery === 'delivered')
+    );
+  });
   assert.equal(
     h.events.some((event) => event.type === 'error'),
     false,
@@ -851,7 +863,7 @@ test('Home stays closed while its account is signed out, and keeps the message u
   await runtime.open();
   assert.deepEqual(resumed, []);
   await runtime.send('Status?');
-  await until(() => service.readRecord().retryAt !== undefined);
+  await until(() => service.readRecord().holds.all !== undefined);
   assert.equal(turns.length, 1);
   assert.equal(service.snapshot().home.queued.length, 1);
 

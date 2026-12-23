@@ -36,6 +36,7 @@ export const makeDecision = (patch: Partial<BotDecisionView> = {}): BotDecisionV
   },
   gate: 'merge-to-main',
   state: 'open',
+  awaitsUser: [undefined, 'open', 'deferred'].includes(patch.state),
   createdAt: 3,
   ...patch,
 });
@@ -69,6 +70,8 @@ export const makeActivityRow = (patch: Partial<BotActivityRow> = {}): BotActivit
 
 export const makeActivityDetail = (patch: Partial<BotActivityDetail> = {}): BotActivityDetail => ({
   ...makeActivityRow(),
+  goal: 'The auth test passes on CI.',
+  scope: 'The auth package',
   source: { text: 'Fix the auth test', at: 1 },
   timeline: [{ at: 2, kind: 'report', text: 'Done at 4f2c1e0', chat: 'chat-1' }],
   children: [
@@ -79,6 +82,8 @@ export const makeActivityDetail = (patch: Partial<BotActivityDetail> = {}): BotA
       kind: 'implement',
       login: CODEX_LOGIN,
       modelId: 'gpt-6.2-sol',
+      autonomy: 'high',
+      settingsRevision: 0,
       state: 'idle',
       title: 'Fix the auth test',
       branch: 'bot/fix-auth-test',
@@ -99,6 +104,7 @@ export const makeActivityDetail = (patch: Partial<BotActivityDetail> = {}): BotA
 
 export const makeFileRow = (patch: Partial<BotFileRow> = {}): BotFileRow => ({
   ref: { kind: 'workspace', outputId: 'o_1', path: '/repo/NOTES.md' },
+  type: 'file',
   title: 'Release notes',
   commitmentId: 'c_1',
   createdAt: 7,

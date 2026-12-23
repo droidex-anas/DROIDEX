@@ -162,6 +162,8 @@ test('every bot.* command is answered over the bridge, and the commits behind th
   const { messageId } = await ask({ type: 'bot.home.send', text: 'Status?' }, 'bot.home.queued');
   const page = await ask({ type: 'bot.home.read' }, 'bot.home.page');
   assert.ok(page.messages.some((message) => message.kind === 'user' && message.id === messageId));
+  const unsent = await ask({ type: 'bot.home.withdraw', messageId: 'm_none' }, 'bot.result');
+  assert.equal(!unsent.ok && unsent.code, 'not-found');
   await commit({ type: 'bot.home.stop' });
   await h.service.recordHomeReply(snapshot.home.activeAppSessionId ?? '', 'All quiet.');
   const said = h.runtime.homeMessages().messages.at(-1)?.id ?? '';
@@ -185,7 +187,20 @@ test('every bot.* command is answered over the bridge, and the commits behind th
     { type: 'bot.activity.read', commitmentId: 'c_1' },
     'bot.activity.detail',
   );
-  assert.equal(detail.children[0]?.chat, WRITER_CHAT);
+  const [writer] = detail.children;
+  assert.equal(writer.chat, WRITER_CHAT);
+  await ask({ type: 'bot.chat.read', chat: writer.chat }, 'bot.chat.page');
+  const refused = await ask(
+    {
+      type: 'bot.chat.updateSettings',
+      chat: writer.chat,
+      epoch: writer.epoch,
+      expectedRevision: writer.settingsRevision,
+      changes: { modelId: 'gpt-unlisted' },
+    },
+    'bot.chat.settings',
+  );
+  assert.equal(refused.fields.modelId?.state, 'rejected');
   await ask({ type: 'bot.files.list' }, 'bot.files.rows');
   await commit({ type: 'bot.profile.update', expectedRevision: 0, changes: { name: 'Scout' } });
   await commit({ type: 'bot.instructions.update', expectedRevision: 0, text: 'Small PRs.' });

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { loadOpenTranscriptTail } from './history.js';
+import { loadOpenTranscriptWindow } from './history.js';
 import { ProviderTranscriptFile } from './providers/ProviderTranscriptFile.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 import { createSessionTimelineHarness as createHarness } from './testing/sessionTimelineHarness.js';
@@ -462,7 +462,7 @@ test('an open session reads its own transcript before the history index knows th
     summaries: [started],
     liveAppSessionIds: ['claude-live'],
     // The index learns of an open session's file only when the session closes.
-    loaders: { resolveChain: () => [], openTranscriptTail: loadOpenTranscriptTail },
+    loaders: { resolveChain: () => [], openTranscriptWindow: loadOpenTranscriptWindow },
   });
   const file = new ProviderTranscriptFile('claude-live', () => started);
   harness.timeline.useTranscript('claude-live', file);
@@ -506,7 +506,7 @@ test('an open Droid session reads the file its runtime writes before the index k
   const harness = createHarness({
     summaries: [summary('droid-live', 'droid-live')],
     liveAppSessionIds: ['droid-live'],
-    loaders: { resolveChain: () => [], openTranscriptTail: loadOpenTranscriptTail },
+    loaders: { resolveChain: () => [], openTranscriptWindow: loadOpenTranscriptWindow },
     liveSessionFile: (providerSessionId) => (providerSessionId === 'droid-live' ? file : undefined),
   });
 

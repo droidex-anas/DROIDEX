@@ -65,29 +65,33 @@ function samePr(left: string, right: string): boolean {
 export async function captureArtifactOrigin(
   sources: EvidenceSources,
   child: BotChildLaunch,
-  review: { pr: string; head: string } | undefined,
+  reviewOf: string | undefined,
   requireCurrent: () => void,
 ): Promise<ArtifactOrigin> {
   await checkChildWorkspace(child);
   requireCurrent();
-  if (review) {
+  if (reviewOf !== undefined) {
+    if (child.kind !== 'review') throw new Error('Only a review child can review a pull request.');
     const repo = await readControlledWorktreeRepo(child.workspace.cwd, child.workspace.root);
     requireCurrent();
-    if (!repo || repo !== canonicalPrRepo(review.pr))
+    if (!repo || repo !== canonicalPrRepo(reviewOf))
       throw new Error('Save a review only for a pull request in your assigned repository.');
   }
-  const pr = review && (await sources.watches?.readEvidencePr(review.pr, requireCurrent));
+  const pr = reviewOf && (await sources.watches?.readEvidencePr(reviewOf, requireCurrent));
   requireCurrent();
-  if (review && (child.kind !== 'review' || pr?.snapshot.headRefOid !== review.head))
-    throw new Error('Save a PR review from its review child at the current PR head.');
+  if (reviewOf && !pr) throw new Error(UNREAD_PR);
   const worktree = await readWorktreeEvidence(child.workspace.cwd, child.workspace.branch);
   requireCurrent();
   if (!worktree) throw new Error('Could not bind the Library output to the child worktree.');
+  if (pr && pr.snapshot.headRefOid !== worktree.head)
+    throw new Error(
+      `You read ${worktree.head}, and the pull request is at ${pr.snapshot.headRefOid} now. Save your findings without reviewOf and report that. Bot can start a review of the new head.`,
+    );
   return {
     chat: child.appSessionId,
     head: worktree.head,
     worktree: worktree.worktree,
-    ...(pr && { reviewPr: pr.snapshot.url, reviewedHead: pr.snapshot.headRefOid }),
+    ...(pr && { reviewPr: pr.snapshot.url }),
   };
 }
 
@@ -315,7 +319,6 @@ function collector(
         (child.kind !== 'review' ||
           !reviewPr ||
           !origin.reviewPr ||
-          !origin.reviewedHead ||
           !samePr(reviewPr, origin.reviewPr))
       )
         continue;
@@ -326,7 +329,7 @@ function collector(
           unread = true;
           continue;
         }
-        if (pr.snapshot.headRefOid !== origin.reviewedHead) {
+        if (pr.snapshot.headRefOid !== origin.head) {
           stale = true;
           continue;
         }
@@ -350,7 +353,7 @@ function collector(
       const boundTo = `${ref.artifactId}@${String(ref.version)}`;
       const candidate = fact(
         [item.commitmentId, criterion.id, ref, origin, writerTree, read.versionId, read.content],
-        isReview && origin.reviewedHead ? `${origin.reviewedHead}:${boundTo}` : boundTo,
+        isReview ? `${origin.head}:${boundTo}` : boundTo,
         `${read.title} (v${String(ref.version)})${read.content ? `: ${read.content.slice(0, 400)}` : ''}`,
       );
       if (!facts.some(({ evidenceId }) => evidenceId === candidate.evidenceId))
@@ -414,7 +417,7 @@ function artifactReason(isReview: boolean, isStale: boolean, isUnread: boolean):
   if (isReview)
     return isStale
       ? 'The pull request, the review or its worktree changed since the review was saved. Have the pull request reviewed again as it is now.'
-      : 'No review of this pull request is saved. Have a review child read it and save its findings with artifact_save, naming the pull request and head in review.';
+      : 'No review of this pull request is saved. Have a review child read it and save its findings with artifact_save, naming the pull request in reviewOf.';
   return isStale
     ? 'The saved output or the worktree it came from changed. Have the child save it again.'
     : 'No output is saved for this commitment. Have a child save one with artifact_save.';

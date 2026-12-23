@@ -56,6 +56,7 @@ const decision = {
   },
   gate: 'merge-to-main',
   state: 'open',
+  awaitsUser: true,
   createdAt: 3,
 } as const;
 
@@ -87,6 +88,7 @@ const row = {
 
 const fileRow = {
   ref: { kind: 'workspace', outputId: 'o_1', path: '/repo/NOTES.md' },
+  type: 'file',
   title: 'Release notes',
   commitmentId: 'c_1',
   createdAt: 7,
@@ -105,6 +107,16 @@ const delegation = {
   extraUsage: false,
   claudeShell: false,
   quotaShare: 90,
+} as const;
+
+const transcriptRow = {
+  id: 'e_1',
+  appSessionId: 'chat-1',
+  sourceSessionId: 'chat-1',
+  role: 'primary',
+  kind: 'text',
+  ts: 5,
+  text: 'Running the tests.',
 } as const;
 
 const snapshot = {
@@ -127,6 +139,7 @@ const snapshot = {
     },
     busy: true,
     queued: [{ messageId: 'm_2', text: 'Also bump the version.', at: 8 }],
+    waiting: { what: 'updates', reason: 'Codex is at 92% of its week.', until: 20 },
   },
   delegation: { ...delegation, revision: 1 },
   rules: {
@@ -145,7 +158,7 @@ const snapshot = {
   customize: [
     {
       provider: 'codex',
-      logins: [{ login: codex, label: 'Codex', connected: true }],
+      logins: [{ login: codex, label: 'Codex', connected: false, reason: 'Not signed in.' }],
       roles: [{ role: 'writer', proven: true, scope: 'Workspace write, no network' }],
       models: [{ id: 'gpt-6.2-sol', displayName: 'GPT-6.2 Sol', efforts: ['high', 'xhigh'] }],
     },
@@ -159,6 +172,7 @@ const commands: Record<BotCommand['type'], object> = {
   'bot.snapshot': {},
   'bot.home.read': { before: 'cursor-1' },
   'bot.home.send': { text: 'Fix the auth test, review PR 904, draft release notes.' },
+  'bot.home.withdraw': { messageId: 'm_2' },
   'bot.home.stop': {},
   'bot.home.react': { messageId: 'm_4', reaction: '❤️' },
   'bot.home.updateSettings': {
@@ -189,6 +203,13 @@ const commands: Record<BotCommand['type'], object> = {
   'bot.commitment.pause': { commitmentId: 'c_1', revision: 4 },
   'bot.commitment.resume': { commitmentId: 'c_1', revision: 4 },
   'bot.commitment.steer': { commitmentId: 'c_1', revision: 4, text: 'Skip the flaky test.' },
+  'bot.chat.read': { chat: 'chat-1', before: 'v2:0:12:0' },
+  'bot.chat.updateSettings': {
+    expectedRevision: 1,
+    chat: 'chat-1',
+    epoch: 1,
+    changes: { modelId: 'gpt-6-luna', autonomy: 'low' },
+  },
   'bot.chat.stop': { chat: 'chat-1', epoch: 1 },
   'bot.decision.settle': { decisionId: 'd_1', revision: 2, choice: { kind: 'approve' } },
 };
@@ -208,6 +229,14 @@ const replies: Record<BotServerEvent['type'], object> = {
       },
       { kind: 'divider', id: 'm_3', at: 2, segment: 'home-1', settings },
       { kind: 'bot', id: 'm_4', at: 3, text: 'On it.', segment: 'home-1' },
+      {
+        kind: 'notice',
+        id: 'm_6',
+        at: 4,
+        text: 'You have used your session limit.',
+        segment: 'home-1',
+        limit: { window: 'five_hour', resetsAt: 20 },
+      },
     ],
     nextCursor: 'cursor-0',
   },
@@ -223,6 +252,8 @@ const replies: Record<BotServerEvent['type'], object> = {
     seq: 9,
     detail: {
       ...row,
+      goal: 'The auth test passes on CI.',
+      scope: 'The auth package',
       source: { text: 'Fix the auth test', at: 1 },
       timeline: [{ at: 2, kind: 'report', text: 'Done at 4f2c1e0', chat: 'chat-1' }],
       children: [
@@ -233,6 +264,9 @@ const replies: Record<BotServerEvent['type'], object> = {
           kind: 'implement',
           login: codex,
           modelId: 'gpt-6.2-sol',
+          autonomy: 'medium',
+          settingsRevision: 1,
+          pending: { modelId: 'gpt-6-luna', autonomy: 'low' },
           state: 'idle',
           title: 'Fix the auth test',
           branch: 'bot/fix-auth-test',
@@ -256,7 +290,23 @@ const replies: Record<BotServerEvent['type'], object> = {
     ref: fileRow.ref,
     availability: 'available',
     path: '/repo/NOTES.md',
+    root: '/repo',
     changedSince: true,
+  },
+  'bot.chat.page': {
+    requestId: 'r1',
+    chat: 'chat-1',
+    rows: [transcriptRow],
+    nextCursor: 'v2:0:4:0',
+  },
+  'bot.chat.settings': {
+    requestId: 'r1',
+    chat: 'chat-1',
+    fields: {
+      modelId: { state: 'pending' },
+      autonomy: { state: 'rejected', reason: 'Autonomy only lowers.' },
+    },
+    settingsRevision: 2,
   },
   'bot.decision.settled': {
     requestId: 'r1',
@@ -294,6 +344,7 @@ const replies: Record<BotServerEvent['type'], object> = {
       { kind: 'filesChanged', rows: [fileRow] },
     ],
   },
+  'bot.chat.live': { chat: 'chat-1', row: transcriptRow },
 };
 
 const parseCommand = (type: string, fields: object) =>
@@ -330,7 +381,7 @@ test('Bot commands refuse titles as targets, unknown fields and empty changes', 
 
 const overTheWire = (message: object): unknown => JSON.parse(JSON.stringify(message));
 
-test('Bot replies reach the asking client directly and bot.batch only on the ordered stream', () => {
+test('Bot replies reach the asking client directly, and the rest only on the ordered stream', () => {
   assert.deepEqual(Object.keys(replies).sort(), Object.keys(botServerEventTable).sort());
   const { events } = replies['bot.batch'] as { events: { kind: string }[] };
   assert.deepEqual(
@@ -338,31 +389,31 @@ test('Bot replies reach the asking client directly and bot.batch only on the ord
     [...botEventSchema.optionsMap.keys()].sort(),
   );
   for (const [type, fields] of Object.entries(replies)) {
-    if (type === 'bot.batch') continue;
-    assert.notEqual(serverWireMessage(overTheWire({ type, ...fields })), null, type);
+    const isReply = type !== 'bot.batch' && type !== 'bot.chat.live';
+    assert.equal(serverWireMessage(overTheWire({ type, ...fields })) !== null, isReply, type);
   }
 
   const batch = { type: 'bot.batch', ...replies['bot.batch'] };
-  assert.equal(serverWireMessage(overTheWire(batch)), null);
   const envelope = overTheWire({
     type: 'events.batch',
     generation: 'g1',
     firstSeq: 4,
-    lastSeq: 5,
+    lastSeq: 6,
     events: [
       { seq: 4, event: batch },
       {
         seq: 5,
         event: { ...batch, seq: 11, events: [{ kind: 'activityRemoved', commitmentId: 'c_3' }] },
       },
+      { seq: 6, event: { type: 'bot.chat.live', ...replies['bot.chat.live'] } },
     ],
   });
   const received = serverWireMessage(envelope);
   assert.equal(received?.type, 'events.batch');
   if (received?.type !== 'events.batch') return;
   assert.deepEqual(
-    received.events.map(({ event }) => isServerEvent(event) && (event as { seq: number }).seq),
-    [10, 11],
+    received.events.map(({ event }) => isServerEvent(event) && event.type),
+    ['bot.batch', 'bot.batch', 'bot.chat.live'],
   );
 });
 

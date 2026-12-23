@@ -4,7 +4,7 @@ import { botDecisionSettledSchema } from '@droidex/protocol/wire';
 import { errMsg } from '../errors.js';
 import type { BotRuntime } from './BotRuntime.js';
 import { BotMutationError, type BotService } from './BotService.js';
-import { decisionView } from './botStore.js';
+import { decisionView } from './decisions.js';
 
 const KEPT_REQUESTS = 128;
 
@@ -92,6 +92,8 @@ async function run({ runtime, service }: OpenBot, command: BotCommand): Promise<
         requestId,
         messageId: await runtime.send(command.text, requestId),
       };
+    case 'bot.home.withdraw':
+      return committed(service.withdrawHomeMessage(command.messageId));
     case 'bot.home.stop':
       return committed(runtime.stopHome(requestId));
     case 'bot.home.react':
@@ -136,6 +138,15 @@ async function run({ runtime, service }: OpenBot, command: BotCommand): Promise<
       return committed(
         runtime.steerCommitment(command.commitmentId, command.revision, command.text, requestId),
       );
+    case 'bot.chat.read':
+      return {
+        type: 'bot.chat.page',
+        requestId,
+        chat: command.chat,
+        ...(await runtime.readChat(command.chat, command.before)),
+      };
+    case 'bot.chat.updateSettings':
+      return { type: 'bot.chat.settings', ...(await runtime.updateChatSettings(command)) };
     case 'bot.chat.stop':
       return committed(runtime.stopChat(command.chat, command.epoch));
     case 'bot.decision.settle':
@@ -149,15 +160,10 @@ async function settleDecision(
   command: Extract<BotCommand, { type: 'bot.decision.settle' }>,
 ): Promise<BotReply> {
   const { requestId, decisionId, revision, choice } = command;
-  const decision = decisionView(
-    await runtime.settleDecision(decisionId, revision, choice, requestId),
-  );
-  const settled = {
-    type: 'bot.decision.settled' as const,
-    requestId,
-    seq: service.peek(({ seq }) => seq),
-    decision,
-  };
+  const settling = await runtime.settleDecision(decisionId, revision, choice, requestId);
+  const { seq, policyRevision } = service.peek((bot) => bot);
+  const decision = decisionView(settling, policyRevision);
+  const settled = { type: 'bot.decision.settled' as const, requestId, seq, decision };
   // The choice can be recorded without settling it, as when the policy it was made under is gone.
   return botDecisionSettledSchema.safeParse(settled).success
     ? settled

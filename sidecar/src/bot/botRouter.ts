@@ -29,7 +29,7 @@ import {
   type BotService,
   unreadUsage,
 } from './BotService.js';
-import type { BotRecord } from './botStore.js';
+import type { BotChildLaunch, BotRecord } from './botStore.js';
 import { childRole } from './childScope.js';
 import { localTime } from './reminders.js';
 
@@ -481,7 +481,7 @@ function blockedWindowStats(
   };
 }
 
-const NO_FRESH_READING = 'Its usage has no fresh reading yet; try again in a minute.';
+const NO_FRESH_READING = 'Its usage has no fresh reading yet. A new one can take a minute.';
 
 function classifyMeteredFailure(
   outcome: 'stale' | 'at-line' | 'extra-usage',
@@ -615,6 +615,18 @@ export function labelForLogin(login: BotLogin, multipleDroidLogins: boolean): st
   if (login.provider !== 'droid') return harnessNames[login.provider];
   if (login.droidProfile) return `Droid ${droidProfileLabel(login.droidProfile)}`;
   return multipleDroidLogins ? 'Droid Main' : harnessNames.droid;
+}
+
+const AT_WORK: Record<BotChildKind, string> = {
+  implement: 'is making the change.',
+  review: 'is reviewing the work.',
+  investigate: 'is looking into it.',
+  write: 'is writing it up.',
+};
+
+/** What the user reads of a child from the moment it is handed work. */
+export function atWork({ kind, settings }: Pick<BotChildLaunch, 'kind' | 'settings'>): string {
+  return `${labelForLogin(settings.login, true)} ${AT_WORK[kind]}`;
 }
 
 export function isLoginEnabled(

@@ -215,7 +215,7 @@ test('Home hears of a fix whose turn fails before its receipt is saved', async (
   const { deliver } = h.host.host;
   h.host.host.deliver = (chat, ...handover) => {
     const receipt = deliver(chat, ...handover);
-    if (chat === WRITER_CHAT) h.runtime.childTurnEnded(chat, '', 'The model is overloaded.');
+    if (chat === WRITER_CHAT) h.runtime.chatTurnEnded(chat, '', 'The model is overloaded.');
     return receipt;
   };
   h.github.checks(check('ci', 'FAILURE'));

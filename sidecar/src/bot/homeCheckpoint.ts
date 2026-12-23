@@ -11,19 +11,31 @@ import { askedBy, awaitsUser } from './decisions.js';
 import { localTime } from './reminders.js';
 
 const CHECKPOINT_MESSAGE_CHARS = 8_000;
-/** What the recorded state may take beside the user's messages, and any one entry of it. */
+/** What the recorded state may take beside the conversation, and any one entry of it. */
 const CHECKPOINT_STATE_CHARS = 16_000;
 const CHECKPOINT_ENTRY_CHARS = 4_000;
-type HomeMessage = BotRecord['heard'][number];
 
-/** The newest messages that fit a checkpoint, oldest first. The newest is kept even when it alone does not fit. */
-export function recentMessages(messages: readonly HomeMessage[]): HomeMessage[] {
-  const kept: HomeMessage[] = [];
+/**
+ * The end of the conversation, oldest first, as far as it fits: what the user
+ * said in full, and what Bot said unless `omitsBot`. The newest is kept even
+ * when it alone does not fit.
+ */
+function recentWords({ conversation }: BotRecord, omitsBot: boolean): string[] {
+  const words = conversation.flatMap((message) => {
+    if (message.kind === 'bot') return omitsBot ? [] : [`You: ${message.text}`];
+    if (message.kind !== 'user') return [];
+    if (message.delivery === 'delivered') return [`User: ${message.text}`];
+    // What is still queued goes to Home as its own input.
+    return message.delivery === 'unknown'
+      ? [`User (you may never have read this): ${message.text}`]
+      : [];
+  });
+  const kept: string[] = [];
   let room = CHECKPOINT_MESSAGE_CHARS;
-  for (const message of messages.toReversed()) {
-    if (kept.length > 0 && message.text.length > room) break;
-    room -= message.text.length;
-    kept.push(message);
+  for (const said of words.reverse()) {
+    if (kept.length > 0 && said.length > room) break;
+    room -= said.length;
+    kept.push(said.slice(0, CHECKPOINT_MESSAGE_CHARS));
   }
   return kept.reverse();
 }
@@ -47,18 +59,6 @@ export function homeCheckpoint(bot: BotRecord): string | undefined {
     ),
   );
   const openIds = new Set(open.map(({ commitmentId }) => commitmentId));
-  const lastVerified = Math.max(
-    0,
-    ...bot.commitments
-      .filter(({ status }) => status === 'verified')
-      .map(({ changedAt }) => changedAt),
-  );
-  const unconfirmed = new Set(bot.unconfirmed.map(({ messageId }) => messageId));
-  const messages = recentMessages(
-    [...bot.heard, ...bot.unconfirmed]
-      .filter(({ at }) => at > lastVerified)
-      .sort((left, right) => left.at - right.at),
-  );
   const state = withinRoom([
     [
       'Open commitments, latest first:',
@@ -77,17 +77,9 @@ export function homeCheckpoint(bot: BotRecord): string | undefined {
     ],
     ['Active watches:', watchEntries(bot, withheld)],
   ]);
-  const heard = messages.map(({ messageId, text }) => {
-    const said = text.slice(0, CHECKPOINT_MESSAGE_CHARS);
-    return unconfirmed.has(messageId) ? `- (may never have been read) ${said}` : `- ${said}`;
-  });
-  if (heard.length > 0) {
-    state.push(
-      ["The user's messages since the last verified result, in their own words:", ...heard].join(
-        '\n',
-      ),
-    );
-  }
+  // Any of Bot's words may describe a workspace that is no longer granted.
+  const words = recentWords(bot, withheld.size > 0);
+  if (words.length > 0) state.push(['The end of your conversation:', ...words].join('\n\n'));
   if (state.length === 0) return undefined;
   return fromDroidex(
     [

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type { BotDecisionChoice, SessionQuestion } from '@droidex/protocol';
+import type { BotDecisionChoice, BotDecisionView, SessionQuestion } from '@droidex/protocol';
 import {
   classifyApproval,
   singleShellCommand,
@@ -23,6 +23,7 @@ import {
   readControlledWorktreeRepo,
 } from './childAllowList.js';
 import { childInScope } from './childScope.js';
+import { holdHome } from './homeHolds.js';
 import { showEvent } from './timeline.js';
 
 // Typed decisions (docs/internal/bot-architecture.md 4.4). The functions below
@@ -41,6 +42,26 @@ export function awaitsUser(decision: BotDecision, policyRevision: number): boole
     decision.subject.kind === 'native-permission' &&
     decision.policyRevision === policyRevision
   );
+}
+
+/** What the user is shown of a decision. */
+export function decisionView(decision: BotDecision, policyRevision: number): BotDecisionView {
+  const { id, revision, commitmentId, subject, gate, state, settlement, result, createdAt } =
+    decision;
+  return {
+    id,
+    revision,
+    commitmentId,
+    subject,
+    gate,
+    state,
+    awaitsUser: awaitsUser(decision, policyRevision),
+    result,
+    createdAt,
+    ...(settlement && {
+      settlement: { by: settlement.by, choice: settlement.choice, at: settlement.at },
+    }),
+  };
 }
 
 /** The user's open decisions on what `chat` asked to do. */
@@ -141,7 +162,7 @@ function notifyHome(draft: BotRecord, decision: BotDecision, text: string, now: 
     text,
     at: now,
   });
-  draft.inboxAt = Math.max(draft.inboxAt ?? 0, now + COALESCE_MS);
+  holdHome(draft, 'updates', { until: now + COALESCE_MS });
 }
 
 function choiceText(choice: BotDecisionChoice): string {

@@ -35,6 +35,9 @@ interface ChildSettingsContext {
 
 type Target = Pick<BotChildLaunch, 'settings' | 'autonomy'>;
 type Field = (typeof FIELDS)[number];
+type FieldOutcome =
+  | { state: 'applied' | 'pending'; reason?: undefined }
+  | { state: 'rejected'; reason: string };
 
 const FIELDS = ['model', 'effort', 'autonomy'] as const;
 const READ: Record<Field, (target: Target) => string | undefined> = {
@@ -42,10 +45,22 @@ const READ: Record<Field, (target: Target) => string | undefined> = {
   effort: ({ settings }) => settings.reasoningEffort,
   autonomy: ({ autonomy }) => autonomy,
 };
-const STALE =
-  'Its settings changed since that revision. Check them here and send the new revision.';
-const WAITS =
-  'It applies before the next message to this child, unless the user changes its settings or Delegation first.';
+const STALE = 'Its settings changed meanwhile. Check them and ask again.';
+
+/** The last change asked of each chat. A harness can answer late, so the next one waits for it. */
+const changes = new WeakMap<BotService, Map<string, Promise<unknown>>>();
+
+async function inTurn<T>(service: BotService, chat: string, change: () => Promise<T>): Promise<T> {
+  const chats = changes.get(service) ?? new Map<string, Promise<unknown>>();
+  changes.set(service, chats);
+  const turn = (chats.get(chat) ?? Promise.resolve()).then(change, change);
+  chats.set(chat, turn);
+  try {
+    return await turn;
+  } finally {
+    if (chats.get(chat) === turn) chats.delete(chat);
+  }
+}
 
 function sameModel(left: BotHomeSettings, right: BotHomeSettings): boolean {
   return left.modelId === right.modelId && left.reasoningEffort === right.reasoningEffort;
@@ -56,7 +71,10 @@ function sameTarget(left: Target, right: Target): boolean {
 }
 
 /** A child whose brief was handed over. Until then its launch owns the settings it opens on. */
-function startedChild(bot: Pick<BotRecord, 'intents'>, chat: string): BotChildLaunch | undefined {
+export function startedChild(
+  bot: Pick<BotRecord, 'intents'>,
+  chat: string,
+): BotChildLaunch | undefined {
   const intent = bot.intents.find(({ child }) => child?.appSessionId === chat);
   return intent && isActiveChildIntent(intent) && intent.state !== 'queued'
     ? intent.child
@@ -115,7 +133,16 @@ export async function followChildSettings(
  * Moves an open, idle child to what Bot asked for. Resolves to why the chat did
  * not take it, which an open one is then not asked again.
  */
-export async function applyPendingSettings(
+export function applyPendingSettings(
+  service: BotService,
+  host: ChildSettingsHost,
+  chat: string,
+  isCurrent: () => boolean,
+): Promise<string | undefined> {
+  return inTurn(service, chat, () => applyPending(service, host, chat, isCurrent));
+}
+
+async function applyPending(
   service: BotService,
   host: ChildSettingsHost,
   chat: string,
@@ -157,17 +184,20 @@ function outcome(
   target: Target,
   field: Field,
   refusal: string | undefined,
-): { state: 'applied' | 'pending' | 'rejected'; reason?: string } {
+): FieldOutcome {
   const wanted = READ[field](target);
   if (refusal) return { state: 'rejected', reason: refusal };
   if (READ[field](child) === wanted) return { state: 'applied' };
-  if (child.pending && READ[field](child.pending) === wanted)
-    return { state: 'pending', reason: WAITS };
+  if (child.pending && READ[field](child.pending) === wanted) return { state: 'pending' };
   return { state: 'rejected', reason: 'The settings of this chat changed meanwhile.' };
 }
 
 /** Changes a child Home owns, on the harness and login it runs on. */
-export async function updateChildSettings(
+export function updateChildSettings(context: ChildSettingsContext, input: ChildSettingsInput) {
+  return inTurn(context.service, input.chat, () => change(context, input));
+}
+
+async function change(
   { service, host, children, requireCurrent }: ChildSettingsContext,
   { chat, expectedRevision, model, effort, autonomy }: ChildSettingsInput,
 ) {
@@ -200,16 +230,11 @@ export async function updateChildSettings(
   const report = () => {
     const saved = current();
     const asked = { model, effort, autonomy };
-    return {
-      chat,
-      ...childSettingsView(saved),
-      fields: Object.fromEntries(
-        FIELDS.filter((field) => asked[field] !== undefined).map((field) => [
-          field,
-          outcome(saved, target, field, refusals[field]),
-        ]),
-      ),
-    };
+    const fields: Partial<Record<Field, FieldOutcome>> = {};
+    for (const field of FIELDS)
+      if (asked[field] !== undefined)
+        fields[field] = outcome(saved, target, field, refusals[field]);
+    return { chat, ...childSettingsView(saved), fields };
   };
   if (child.settingsRevision !== expectedRevision) {
     for (const field of FIELDS) refusals[field] = STALE;
@@ -239,9 +264,7 @@ export async function updateChildSettings(
       chat,
       (saved) => {
         if (current().settingsRevision !== expectedRevision || policy() !== checked)
-          throw new Error(
-            'The child or Delegation changed meanwhile. Read the child and ask again.',
-          );
+          throw new Error('The chat or Delegation changed meanwhile. Check them and ask again.');
         saved.settingsRevision += 1;
         if (sameTarget(target, saved)) delete saved.pending;
         else saved.pending = target;
@@ -250,7 +273,7 @@ export async function updateChildSettings(
     );
   }
   if (host.isLive(chat) && !host.summary(chat)?.streaming) {
-    const refusal = await applyPendingSettings(service, host, chat, isCurrent);
+    const refusal = await applyPending(service, host, chat, isCurrent);
     if (refusal && host.isLive(chat)) {
       const taken = current();
       for (const field of FIELDS)

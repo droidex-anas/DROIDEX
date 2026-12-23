@@ -15,8 +15,21 @@ import type {
   BotSnapshot,
   ClientCommand,
   ServerEvent,
+  TranscriptEvent,
 } from '@droidex/protocol';
 import { botCommandSchema, botReplyTable } from '@droidex/protocol/wire';
+import { withoutKey } from '../../lib/records';
+import {
+  UNREAD_CHAT,
+  appendRow,
+  applyChatPage,
+  applyChildTurn,
+  prependChatPage,
+  rowsAfter,
+  turnUnderWay,
+  type BotChat,
+  type BotChatPage,
+} from './chats';
 
 /** Opening Bot can wait for every sign-in check, and a new Alt model for Droid to start. */
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
@@ -24,6 +37,8 @@ const MAX_STALLED_GAP_REFETCHES = 2;
 
 type BotBatch = Extract<BotServerEvent, { type: 'bot.batch' }>;
 type BotResultFailureReply = Extract<BotReply, { type: 'bot.result'; ok: false }>;
+type BotChatLive = Extract<BotServerEvent, { type: 'bot.chat.live' }>;
+type BotChatSettingsReply = Extract<BotReply, { type: 'bot.chat.settings' }>;
 type BotHomeSettingsReply = Extract<BotReply, { type: 'bot.home.settings' }>;
 type BotChangedFields = Extract<BotEvent, { kind: 'changed' }>['changes'];
 type BridgeErrorEvent = Extract<ServerEvent, { type: 'error' }>;
@@ -31,10 +46,6 @@ type CommandInput<Type extends BotCommand['type']> = Omit<
   Extract<BotCommand, { type: Type }>,
   'type' | 'requestId'
 >;
-
-// Mirrors BotService.snapshot() and the Activity detail contract: both views
-// list only decisions still awaiting the user.
-const OPEN_DECISION_STATES = new Set<BotDecisionView['state']>(['open', 'deferred']);
 
 export type BotClientStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -86,11 +97,18 @@ export interface BotHomeSettingsReceipt {
   confirmed?: BotHomeSettings;
 }
 
+export interface BotChatSettingsReceipt {
+  fields: BotChatSettingsReply['fields'];
+  settingsRevision: number;
+}
+
 export type BotFileOpenResult =
   | {
       availability: 'available';
       ref: BotFileRef;
       path?: string;
+      /** The workspace folder the file is in. */
+      root?: string;
       changedSince?: true;
     }
   | {
@@ -109,6 +127,10 @@ export interface BotClientState {
   homeMessages: readonly BotHomeMessage[];
   homeLoaded: boolean;
   homeNextCursor: string | undefined;
+  /** What Home does and says in the turn under way, up to the message it is still writing. */
+  homeLive: TranscriptEvent[];
+  /** The chats that are open in a view. */
+  chats: Readonly<Record<string, BotChat>>;
   files: readonly BotFileRow[];
   filesLoaded: boolean;
   activityDetails: Readonly<Record<string, BotActivityDetail>>;
@@ -170,6 +192,8 @@ const INITIAL_STATE: BotClientState = {
   homeMessages: [],
   homeLoaded: false,
   homeNextCursor: undefined,
+  homeLive: [],
+  chats: {},
   files: [],
   filesLoaded: false,
   activityDetails: {},
@@ -230,15 +254,11 @@ function upsertDecision(
   return [...decisions.slice(0, index), decision, ...decisions.slice(index + 1)];
 }
 
-function openDecisionsOnly(decisions: readonly BotDecisionView[]): BotDecisionView[] {
-  return decisions.filter((decision) => OPEN_DECISION_STATES.has(decision.state));
-}
-
 function applyOpenDecision(
   decisions: readonly BotDecisionView[],
   decision: BotDecisionView,
 ): BotDecisionView[] {
-  if (OPEN_DECISION_STATES.has(decision.state)) return upsertDecision(decisions, decision);
+  if (decision.awaitsUser) return upsertDecision(decisions, decision);
   return decisions.filter((entry) => entry.id !== decision.id);
 }
 
@@ -307,22 +327,13 @@ function mergeRowOntoDetail(detail: BotActivityDetail, row: BotActivityRow): Bot
   return next;
 }
 
-function omitActivityDetail(
-  details: Readonly<Record<string, BotActivityDetail>>,
-  commitmentId: string,
-): Record<string, BotActivityDetail> {
-  return Object.fromEntries(Object.entries(details).filter(([id]) => id !== commitmentId));
-}
-
 function reconcileDetailWithSnapshot(
   detail: BotActivityDetail,
   snapshot: BotSnapshot | null,
   detailSeq: number,
   rowUpdatedSeq: number,
 ): BotActivityDetail | null {
-  if (!snapshot || detailSeq >= snapshot.seq) {
-    return { ...detail, decisions: openDecisionsOnly(detail.decisions) };
-  }
+  if (!snapshot || detailSeq >= snapshot.seq) return detail;
   const row = snapshot.activity.find((entry) => entry.commitmentId === detail.commitmentId);
   if (!row) return null;
   const merged =
@@ -331,7 +342,7 @@ function reconcileDetailWithSnapshot(
       : detail;
   return {
     ...merged,
-    decisions: openDecisionsOnly(snapshot.decisions).filter(
+    decisions: snapshot.decisions.filter(
       (decision) => decision.commitmentId === detail.commitmentId,
     ),
   };
@@ -343,7 +354,6 @@ function pruneActivityDetails(
   detailReadSeq: ReadonlyMap<string, number>,
 ): Record<string, BotActivityDetail> {
   const rowsById = new Map(snapshot.activity.map((row) => [row.commitmentId, row]));
-  const openDecisions = openDecisionsOnly(snapshot.decisions);
   const next: Record<string, BotActivityDetail> = {};
   for (const [commitmentId, detail] of Object.entries(details)) {
     const row = rowsById.get(commitmentId);
@@ -354,8 +364,8 @@ function pruneActivityDetails(
       ...merged,
       decisions:
         detailSeq <= snapshot.seq
-          ? openDecisions.filter((decision) => decision.commitmentId === commitmentId)
-          : openDecisionsOnly(detail.decisions),
+          ? snapshot.decisions.filter((decision) => decision.commitmentId === commitmentId)
+          : detail.decisions,
     };
   }
   return next;
@@ -376,7 +386,7 @@ function applyBatch(
   detailReadSeq: ReadonlyMap<string, number>,
 ): BatchApplyResult {
   let snapshot: BotSnapshot = { ...base, seq: batch.seq };
-  let { homeMessages, files, filesLoaded } = state;
+  let { homeMessages, homeLive, files, filesLoaded } = state;
   let filesUpdated = false;
   const details = new Map(Object.entries(state.activityDetails));
   // A direct reply can overtake batches, so a detail may already be past this one.
@@ -406,6 +416,7 @@ function applyBatch(
         break;
       case 'homeMessage':
         homeMessages = applyHomeMessage(homeMessages, state.homeNextCursor, event.message);
+        homeLive = rowsAfter(homeLive, event.message);
         break;
       case 'decisionChanged': {
         snapshot.decisions = applyOpenDecision(snapshot.decisions, event.decision);
@@ -431,6 +442,7 @@ function applyBatch(
       ...state,
       snapshot,
       homeMessages,
+      homeLive: snapshot.home.busy ? homeLive : [],
       files,
       filesLoaded,
       activityDetails: Object.fromEntries(details),
@@ -439,6 +451,23 @@ function applyBatch(
     filesUpdated,
     activityChangedIds,
     activityRemovedIds,
+  };
+}
+
+function newestRowAt({ rows }: BotChat): number {
+  return rows.at(-1)?.ts ?? 0;
+}
+
+/** Counts one more view on `key`, until the returned function is called. */
+function track(views: Map<string, number>, key: string, onLast?: () => void): () => void {
+  views.set(key, (views.get(key) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const count = views.get(key) ?? 0;
+    if (count > 1) views.set(key, count - 1);
+    else if (views.delete(key)) onLast?.();
   };
 }
 
@@ -456,6 +485,7 @@ export class BotClient {
   private readonly listeners = new Set<() => void>();
   private readonly pending = new Map<string, PendingRequest>();
   private readonly trackedDetails = new Map<string, number>();
+  private readonly trackedChats = new Map<string, number>();
   private readonly detailReadSeq = new Map<string, number>();
   private readonly activityRowSeq = new Map<string, number>();
   private readonly detailFetchOrder = new Map<string, number>();
@@ -487,6 +517,8 @@ export class BotClient {
    * gap. Unset once a newest page has joined.
    */
   private homeJoinEdge: string | null | undefined;
+  /** The same for each open chat, as the time of its newest row. */
+  private readonly chatJoinEdges = new Map<string, number>();
   private olderHomeReadOrder = 0;
   private readonly olderHomeLatestOrder = new Map<string, number>();
   private readonly olderHomeInFlight = new Map<number, string>();
@@ -535,16 +567,18 @@ export class BotClient {
    * function.
    */
   trackActivityDetail(commitmentId: string): () => void {
-    const count = this.trackedDetails.get(commitmentId) ?? 0;
-    this.trackedDetails.set(commitmentId, count + 1);
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      const current = this.trackedDetails.get(commitmentId) ?? 0;
-      if (current <= 1) this.trackedDetails.delete(commitmentId);
-      else this.trackedDetails.set(commitmentId, current - 1);
-    };
+    return track(this.trackedDetails, commitmentId);
+  }
+
+  /**
+   * Marks a chat as open, so its rows are kept, grow as it works, and are read
+   * again when some may have been missed. Returns a release function.
+   */
+  trackChat(chat: string): () => void {
+    return track(this.trackedChats, chat, () => {
+      this.chatJoinEdges.delete(chat);
+      this.publish({ ...this.state, chats: withoutKey(this.state.chats, chat) });
+    });
   }
 
   dispose(): void {
@@ -568,13 +602,15 @@ export class BotClient {
     this.detailResyncPending.clear();
     this.detailChanged.clear();
     this.trackedDetails.clear();
+    this.trackedChats.clear();
     this.listeners.clear();
   }
 
   open(): Promise<BotSnapshot> {
     this.assertNotDisposed();
     this.hasOpened = true;
-    return this.fetchSnapshot('bot.open', { force: false, resync: false });
+    // Events went by unread while no view was open.
+    return this.fetchSnapshot('bot.open', { force: false, resync: true });
   }
 
   refresh(options?: { force?: boolean }): Promise<BotSnapshot> {
@@ -620,6 +656,7 @@ export class BotClient {
           homeMessages,
           homeLoaded: true,
           homeNextCursor,
+          homeLive: homeMessages.reduce(rowsAfter, this.state.homeLive),
         });
       }
 
@@ -671,6 +708,10 @@ export class BotClient {
     const reply = await this.sendCommand('bot.home.send', { text }, 'bot.home.queued');
     if (reply.type === 'bot.result') return toFailureOutcome(reply);
     return { ok: true, messageId: reply.messageId };
+  }
+
+  withdrawHomeMessage(messageId: string): Promise<BotCommandOutcome<{ seq: number }>> {
+    return this.sendResultCommand('bot.home.withdraw', { messageId });
   }
 
   stopHome(): Promise<BotCommandOutcome<{ seq: number }>> {
@@ -728,7 +769,7 @@ export class BotClient {
         ) {
           this.publish({
             ...this.state,
-            activityDetails: omitActivityDetail(this.state.activityDetails, commitmentId),
+            activityDetails: withoutKey(this.state.activityDetails, commitmentId),
           });
         }
         return toFailureOutcome(reply);
@@ -796,6 +837,7 @@ export class BotClient {
         ref: reply.ref,
       };
       if (reply.path !== undefined) result.path = reply.path;
+      if (reply.root !== undefined) result.root = reply.root;
       if (reply.changedSince !== undefined) result.changedSince = reply.changedSince;
       return { ok: true, ...result };
     }
@@ -872,6 +914,34 @@ export class BotClient {
     return this.sendResultCommand('bot.chat.stop', input);
   }
 
+  /** Reads the newest page of a chat, or the one before a cursor. Its rows are kept while it is tracked. */
+  async readChat(
+    chat: string,
+    options?: { before?: string },
+  ): Promise<BotCommandOutcome<BotChatPage>> {
+    const before = options?.before;
+    const input = before === undefined ? { chat } : { chat, before };
+    const reply = await this.sendCommand('bot.chat.read', input, 'bot.chat.page');
+    if (reply.type === 'bot.result') return toFailureOutcome(reply);
+    const page: BotChatPage = { rows: reply.rows };
+    if (reply.nextCursor !== undefined) page.nextCursor = reply.nextCursor;
+    this.updateChat(chat, (shown) => {
+      if (before !== undefined) return prependChatPage(shown, page, before);
+      const joinEdge = this.chatJoinEdges.get(chat) ?? newestRowAt(shown);
+      this.chatJoinEdges.delete(chat);
+      return applyChatPage(shown, page, joinEdge);
+    });
+    return { ok: true, ...page };
+  }
+
+  async updateChatSettings(
+    input: CommandInput<'bot.chat.updateSettings'>,
+  ): Promise<BotCommandOutcome<BotChatSettingsReceipt>> {
+    const reply = await this.sendCommand('bot.chat.updateSettings', input, 'bot.chat.settings');
+    if (reply.type === 'bot.result') return toFailureOutcome(reply);
+    return { ok: true, fields: reply.fields, settingsRevision: reply.settingsRevision };
+  }
+
   async settleDecision(input: {
     decisionId: string;
     revision: number;
@@ -890,6 +960,12 @@ export class BotClient {
     if (this.disposed) return;
     this.state = next;
     for (const listener of this.listeners) listener();
+  }
+
+  private updateChat(chat: string, change: (shown: BotChat) => BotChat): void {
+    if (!this.trackedChats.has(chat)) return;
+    const shown = Object.hasOwn(this.state.chats, chat) ? this.state.chats[chat] : UNREAD_CHAT;
+    this.publish({ ...this.state, chats: { ...this.state.chats, [chat]: change(shown) } });
   }
 
   private syncFileAvailability(ref: BotFileRef, availability: BotFileRow['availability']): void {
@@ -1013,7 +1089,6 @@ export class BotClient {
     const snapshot: BotSnapshot = {
       ...received,
       activity: sortActivityRows(received.activity),
-      decisions: openDecisionsOnly(received.decisions),
     };
     const applied = this.applyBatches(
       {
@@ -1021,6 +1096,7 @@ export class BotClient {
         status: 'ready',
         syncing: false,
         snapshot,
+        homeLive: snapshot.home.busy ? this.state.homeLive : [],
         activityDetails: pruneActivityDetails(
           this.state.activityDetails,
           snapshot,
@@ -1137,10 +1213,17 @@ export class BotClient {
     this.homeJoinEdge = this.state.homeMessages.at(-1)?.id ?? null;
   }
 
+  private markChatJoinEdges(): void {
+    for (const [chat, shown] of Object.entries(this.state.chats)) {
+      if (!this.chatJoinEdges.has(chat)) this.chatJoinEdges.set(chat, newestRowAt(shown));
+    }
+  }
+
   /** Invalidates in-flight view reads so pre-resync replies cannot populate the cache. */
   private beginResync(): void {
     this.syncGeneration += 1;
     this.markHomeJoinEdge();
+    this.markChatJoinEdges();
     if (this.liveHomeDuringRead.size > 0) this.homeResyncPending = true;
     const currentHomeCursor = this.state.homeNextCursor;
     const retryOlderHome =
@@ -1238,6 +1321,21 @@ export class BotClient {
       if (!activeIds.has(commitmentId)) continue;
       void this.readActivity(commitmentId).catch(() => undefined);
     }
+    for (const chat of this.trackedChats.keys()) void this.readChat(chat).catch(() => undefined);
+    if (this.state.snapshot?.home.busy) void this.readHomeLive().catch(() => undefined);
+  }
+
+  /** Reads back what Home did in the turn under way while its rows went by unread. */
+  private async readHomeLive(): Promise<void> {
+    const generation = this.syncGeneration;
+    const chat = this.state.snapshot?.home.activeAppSessionId;
+    if (chat === undefined) return;
+    const reply = await this.sendCommand('bot.chat.read', { chat }, 'bot.chat.page');
+    const home = this.state.snapshot?.home;
+    if (reply.type === 'bot.result' || generation !== this.syncGeneration) return;
+    if (!home?.busy || home.activeAppSessionId !== chat) return;
+    const rows = turnUnderWay(this.state.homeLive, reply.rows);
+    this.publish({ ...this.state, homeLive: this.state.homeMessages.reduce(rowsAfter, rows) });
   }
 
   private triggerResync(seedBatches?: readonly BotBatch[]): void {
@@ -1294,7 +1392,24 @@ export class BotClient {
       this.handleBotBatch(event);
       return;
     }
+    if (event.type === 'bot.chat.live') {
+      this.handleChatLive(event);
+      return;
+    }
     if (isBotReply(event)) this.handleBotReply(event);
+  }
+
+  private handleChatLive({ chat, row, streaming }: BotChatLive): void {
+    if (row) {
+      this.updateChat(chat, (shown) => ({ ...shown, rows: appendRow(shown.rows, row) }));
+      // The conversation has the user's messages from the batch.
+      if (chat === this.state.snapshot?.home.activeAppSessionId && row.author !== 'user')
+        this.publish({ ...this.state, homeLive: appendRow(this.state.homeLive, row) });
+    }
+    if (streaming === undefined) return;
+    const activityDetails = applyChildTurn(this.state.activityDetails, chat, streaming);
+    if (activityDetails !== this.state.activityDetails)
+      this.publish({ ...this.state, activityDetails });
   }
 
   private handleBridgeError(event: BridgeErrorEvent): void {

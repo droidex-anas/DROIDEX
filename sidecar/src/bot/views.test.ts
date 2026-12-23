@@ -162,16 +162,12 @@ test('Files opens only recorded outputs, inside the worktree, while their worksp
     },
   );
   const ref = workspaceRef(rows.map((row) => row.ref));
-  assert.deepEqual(h.runtime.openFile(ref), { ref, availability: 'available', path: notes });
+  const opened = { ref, availability: 'available', path: notes, root: h.worktree };
+  assert.deepEqual(h.runtime.openFile(ref), opened);
   assert.throws(() => h.runtime.openFile({ ...ref, path: outside }), { code: 'not-found' });
 
   await writeFile(notes, 'edited');
-  assert.deepEqual(h.runtime.openFile(ref), {
-    ref,
-    availability: 'available',
-    path: notes,
-    changedSince: true,
-  });
+  assert.deepEqual(h.runtime.openFile(ref), { ...opened, changedSince: true });
 
   await rm(notes);
   assert.deepEqual(h.runtime.openFile(ref), { ref, availability: 'missing' });

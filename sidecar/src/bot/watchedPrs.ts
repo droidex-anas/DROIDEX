@@ -161,7 +161,7 @@ export class WatchedPrs {
     if (!bound) {
       const text = `The watch on ${pr.url} ended, because the PR no longer matches the branch and repository of its writer.`;
       await this.update(id, (draft, watch) => {
-        closePrWatch(draft, watch, 'binding-invalid', text);
+        closePrWatch(draft, watch, 'binding-invalid', { text });
         return true;
       });
       return;
@@ -169,7 +169,7 @@ export class WatchedPrs {
     if (pr.state !== 'OPEN') {
       const reason = pr.state === 'MERGED' ? 'merged' : 'closed';
       await this.update(id, (draft, watch) => {
-        closePrWatch(draft, watch, reason, `PR #${String(pr.number)} was ${reason}.`);
+        closePrWatch(draft, watch, reason, { text: `PR #${String(pr.number)} was ${reason}.` });
         return true;
       });
       return;
@@ -230,8 +230,10 @@ export class WatchedPrs {
     try {
       await checkChildWorkspace(child);
     } catch (error) {
-      const text = `${subject} needs a fix, but ${chat} cannot work on it: ${errMsg(error)}`;
-      if (mayGo()) await this.notice(id, { kind: 'fix-failed', text });
+      const why = errMsg(error);
+      const text = `${subject} needs a fix, but ${chat} cannot work on it: ${why}`;
+      const shown = `${subject} needs a fix, but its writer cannot work on it: ${why}`;
+      if (mayGo()) await this.notice(id, { kind: 'fix-failed', text, shown });
       return;
     }
     if (!mayGo()) return;
@@ -239,7 +241,8 @@ export class WatchedPrs {
     if (!mayGo()) return;
     if (refusal !== undefined) {
       const text = `${subject} needs a fix (${newsLine(due)}), but the account of ${chat} has no room for it now: ${refusal} It goes to ${chat} once there is. To go on sooner, stop ${chat} and start the work on another account.`;
-      await this.notice(id, { kind: 'held', text });
+      const shown = `${subject} needs a fix (${newsLine(due)}), but its writer's account has no room for it now: ${refusal}`;
+      await this.notice(id, { kind: 'held', text, shown });
       return;
     }
     const failures = due.flatMap((item) => (item.kind === 'failed' ? [item.check] : []));
@@ -301,6 +304,7 @@ export class WatchedPrs {
       notice = {
         kind: 'fix-failed',
         text: `${chat} could not take a fix for PR #${String(watch.prNumber)}: ${receipt.error}`,
+        shown: `The writer could not take a fix for PR #${String(watch.prNumber)}: ${receipt.error}`,
       };
     await this.settle(id, fix, state === 'cancelled' ? 'not-delivered' : state, false, notice);
   }
@@ -393,8 +397,12 @@ function fixSubject({ prNumber }: BotPrWatch, { summary }: BotPrFix): string {
 
 function unconfirmed(watch: BotPrWatch, fix: BotPrFix): PrNotice {
   const { chat } = watch;
-  const text = `It is not certain that ${chat} got ${fixSubject(watch, fix)}, and it is not sent again. Read ${chat} with chat_read.`;
-  return { kind: 'unconfirmed', text };
+  const subject = fixSubject(watch, fix);
+  return {
+    kind: 'unconfirmed',
+    text: `It is not certain that ${chat} got ${subject}, and it is not sent again. Read ${chat} with chat_read.`,
+    shown: `It is not certain that the writer got ${subject}, so it was not sent again.`,
+  };
 }
 
 interface Bound {

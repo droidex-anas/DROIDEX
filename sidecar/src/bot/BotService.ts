@@ -11,6 +11,7 @@ import {
   type BotLogin,
   type BotServerEvent,
   type BotSnapshot,
+  type UsageLimit,
 } from '@droidex/protocol';
 import { botServerEventTable } from '@droidex/protocol/wire';
 import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
@@ -31,6 +32,7 @@ import {
   answerReachesHome,
   awaitsUser,
   closeQuestion,
+  decisionView,
   finishSettlement,
   markCallbackGone,
   recoverDecisions,
@@ -40,10 +42,10 @@ import {
   voidApprovals,
   type CallbackOutcome,
 } from './decisions.js';
-import { recentMessages } from './homeCheckpoint.js';
 import { editedMemory, forget, remember } from './botMemory.js';
 import {
   addDivider,
+  addFailureNotice,
   addHomeMessage,
   markDelivery,
   reactToBot,
@@ -63,13 +65,12 @@ import {
   tellStandstills,
   type ChildEnding,
 } from './childSupervision.js';
-import { addEvent, recordStatusChanges, showEvent } from './timeline.js';
+import { recordStatusChanges, showEvent } from './timeline.js';
 import { activityDetail, activityRow, activityRows } from './views.js';
 import type { ArtifactOrigin } from './evidenceSchema.js';
 import {
   BotStore,
   activeChild,
-  decisionView,
   homeChanging,
   isActiveChildIntent,
   isOpenCommitment,
@@ -90,6 +91,7 @@ import {
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
 import { hasCurrentTools } from './childScope.js';
+import { holdHome, releaseHome, shownHold } from './homeHolds.js';
 
 export const DROID_CORE_POOL = 'Droid Core';
 export const SAMPLE_MAX_AGE_MS = 60_000;
@@ -402,7 +404,7 @@ function snapshotFields(bot: BotRecord) {
     profile: bot.profile,
     instructions: bot.instructions,
     memory: bot.memory,
-    home: bot.home,
+    home: { ...bot.home, waiting: shownHold(bot) },
     delegation: bot.delegation,
     rules: bot.rules,
     reminders: reminderRows(bot),
@@ -445,11 +447,13 @@ function commitEvents(
       events.push({ kind: 'homeMessage', message });
     }
   }
-  const previousDecisions = new Map(before?.decisions.map((decision) => [decision.id, decision]));
-  for (const decision of after.decisions) {
-    if (!isDeepStrictEqual(previousDecisions.get(decision.id), decision)) {
-      events.push({ kind: 'decisionChanged', decision: decisionView(decision) });
-    }
+  const previousDecisions = new Map(
+    before?.decisions.map((item) => [item.id, decisionView(item, before.policyRevision)]),
+  );
+  for (const item of after.decisions) {
+    const decision = decisionView(item, after.policyRevision);
+    if (!isDeepStrictEqual(previousDecisions.get(item.id), decision))
+      events.push({ kind: 'decisionChanged', decision });
   }
   if (
     before &&
@@ -559,7 +563,7 @@ function queueUserMessage(draft: BotRecord, key: EffectKey, text: string, at: nu
   draft.intents.push({ ...key, state: 'delivered', result: messageId });
   draft.home.queued.push({ messageId, text, at });
   addHomeMessage(draft, { kind: 'user', id: messageId, at, text, delivery: 'queued' });
-  delete draft.retryAt;
+  releaseHome(draft, 'all');
   return messageId;
 }
 
@@ -626,8 +630,8 @@ export class BotService {
       botId: bot.botId,
       seq: bot.seq,
       decisions: bot.decisions
-        .filter((decision) => awaitsUser(decision, bot.policyRevision))
-        .map(decisionView),
+        .map((decision) => decisionView(decision, bot.policyRevision))
+        .filter((decision) => decision.awaitsUser),
       activity: activityRows(bot),
     });
   }
@@ -784,7 +788,7 @@ export class BotService {
       checkRevision(expectedRevision, { revision: draft.delegation.revision });
       draft.delegation = { ...input, revision: expectedRevision + 1 };
       // A quota hold was about the old line and grants.
-      delete draft.inboxAt;
+      releaseHome(draft, 'updates');
       withdrawPendingModels(draft);
       advancePolicyRevision(draft);
     });
@@ -954,7 +958,7 @@ export class BotService {
       commitment.criteriaFrozenAt ??= commitment.revision;
       if (commitment.status === 'ready') {
         commitment.status = 'running';
-        commitment.preview = 'Child launch queued.';
+        commitment.preview = 'A child is starting.';
         commitment.changedAt = Date.now();
         commitment.revision += 1;
       }
@@ -1116,13 +1120,13 @@ export class BotService {
     });
   }
 
-  /** `event` joins the timeline once the effect is delivered. */
+  /** `event` joins the timeline once the effect is delivered, and `preview` the row. */
   async recordEffect(
     key: EffectKey,
     expectedState: 'queued' | 'unknown',
     state: Exclude<BotIntent['state'], 'queued'>,
     result?: BotIntent['result'],
-    event?: Omit<BotTimelineEvent, 'at'>,
+    event?: Omit<BotTimelineEvent, 'at'> & { preview: string },
   ): Promise<BotIntent> {
     const input = { ...key, result: structuredClone(result) };
     const { value } = await this.mutate((draft) => {
@@ -1135,7 +1139,10 @@ export class BotService {
       intent.state = state;
       if (input.result === undefined) delete intent.result;
       else intent.result = input.result;
-      if (event && state === 'delivered') addEvent(draft, { ...event, at: Date.now() });
+      if (event && state === 'delivered') {
+        const { preview, ...shown } = event;
+        showEvent(draft, { ...shown, at: Date.now() }, preview);
+      }
       if (state === 'unknown' && intent.child) {
         const { appSessionId, commitmentId } = intent.child;
         draft.inbox.push({
@@ -1489,7 +1496,7 @@ export class BotService {
       home.settings = structuredClone(settings);
       home.settingsRevision += 1;
       // A quota hold was about the old model's pool.
-      delete draft.inboxAt;
+      releaseHome(draft, 'updates');
     });
   }
 
@@ -1536,8 +1543,8 @@ export class BotService {
       home.settingsRevision += 1;
       activateHomeSegment(draft, segment);
       // The old Home's holds were about its own runtime and quota.
-      delete draft.retryAt;
-      delete draft.inboxAt;
+      releaseHome(draft, 'all');
+      releaseHome(draft, 'updates');
       const open = draft.commitments.some(isOpenCommitment);
       if (replaces !== undefined && (interrupted || open)) {
         draft.inbox.push({
@@ -1567,6 +1574,38 @@ export class BotService {
       return typeof sent === 'string' ? sent : queueUserMessage(draft, key, text, Date.now());
     });
     return value;
+  }
+
+  /** Takes back a message Home has not been given. A repeat changes nothing. */
+  async withdrawHomeMessage(messageId: string): Promise<number> {
+    const { seq } = await this.mutate((draft) => {
+      const message = draft.conversation.find(({ id }) => id === messageId);
+      if (message?.kind !== 'user')
+        throw new BotMutationError('not-found', 'That is not a message you sent Bot.');
+      if (message.delivery === 'cancelled') return;
+      if (message.delivery !== 'queued' || draft.delivery?.messageIds.includes(messageId))
+        throw new BotMutationError('refused', 'It is too late to take that message back.');
+      draft.home.queued = draft.home.queued.filter((item) => item.messageId !== messageId);
+      message.delivery = 'cancelled';
+    });
+    return seq;
+  }
+
+  /**
+   * A Home turn that failed before it was done. The user sees why, and Home
+   * goes on at `retryAt`, or with their next message.
+   */
+  async recordHomeFailure(
+    failure: { segment: string; text: string; limit?: UsageLimit },
+    retryAt: number,
+  ): Promise<void> {
+    await this.mutate((draft) => {
+      const now = Date.now();
+      addFailureNotice(draft, failure, now);
+      const text = `Your last turn failed before it ended: ${failure.text} Go on with what it had not finished. Check what it did first, and repeat nothing that was done.`;
+      tellHome(draft, 'turn', text, now);
+      holdHome(draft, 'updates', { until: retryAt, reason: failure.text });
+    });
   }
 
   /** One finished message Home wrote to the user. */
@@ -1655,8 +1694,8 @@ export class BotService {
         return false;
       draft.delivery = claim;
       draft.home.busy = true;
-      delete draft.retryAt;
-      if (background) delete draft.inboxAt;
+      releaseHome(draft, 'all');
+      if (background) releaseHome(draft, 'updates');
       return true;
     });
     return value;
@@ -1676,15 +1715,15 @@ export class BotService {
 
   /**
    * Settles the in-flight Home delivery. Delivered input leaves the queues and
-   * Home stays busy until its turn ends; held input stays queued for
-   * `retryAt`. Input that may or may not have arrived is never sent again:
-   * its user messages move to `unconfirmed` for the user to check, and its
-   * background items to `unconfirmedItems`.
+   * Home stays busy until its turn ends; held input stays queued until `retry`,
+   * and its reason is shown. Input that may or may not have arrived is never
+   * sent again: the user can check its messages, which show as unknown, and its
+   * background items move to `unconfirmedItems`.
    */
   async settleHomeDelivery(
     deliveryId: string,
     outcome: 'delivered' | 'held' | 'unknown',
-    retryAt?: number,
+    retry?: { until: number; reason?: string },
   ): Promise<void> {
     await this.mutate((draft) => {
       const delivery = draft.delivery;
@@ -1692,28 +1731,25 @@ export class BotService {
       delete draft.delivery;
       if (outcome === 'held') {
         draft.home.busy = false;
-        if (retryAt !== undefined) draft.retryAt = Math.max(draft.retryAt ?? 0, retryAt);
+        if (retry) holdHome(draft, 'all', retry);
         return;
       }
       const messages = new Set(delivery.messageIds);
       const items = new Set(delivery.itemIds);
-      const sent = draft.home.queued.filter(({ messageId }) => messages.has(messageId));
       const sentItems = draft.inbox.filter(({ id }) => items.has(id));
       draft.home.queued = draft.home.queued.filter(({ messageId }) => !messages.has(messageId));
       draft.inbox = draft.inbox.filter(({ id }) => !items.has(id));
+      const taken = new Set(sentItems.map(({ key }) => key));
+      draft.watches = draft.watches.filter(
+        ({ state, watchId }) => state !== 'due' || !taken.has(reminderKey(watchId)),
+      );
       markDelivery(draft, messages, outcome);
       if (outcome === 'unknown') {
-        draft.unconfirmed.push(...sent);
         draft.unconfirmedItems.push(...sentItems);
         draft.home.busy = false;
         return;
       }
       if (draft.handoffTo === delivery.segment) delete draft.handoffTo;
-      const heardAt = Date.now();
-      draft.heard = recentMessages([
-        ...draft.heard,
-        ...sent.map((message) => ({ ...message, at: heardAt })),
-      ]);
       const lastMessage = delivery.messageIds.at(-1);
       if (lastMessage !== undefined) {
         draft.lastUserMessageId = lastMessage;
@@ -1722,9 +1758,9 @@ export class BotService {
   }
 
   /** Lets what waits for Home go now. */
-  async endHomeHold(): Promise<void> {
+  async endHomeHold(what: 'all' | 'updates'): Promise<void> {
     await this.mutate((draft) => {
-      delete draft.retryAt;
+      releaseHome(draft, what);
     });
   }
 
@@ -1736,10 +1772,10 @@ export class BotService {
     });
   }
 
-  /** Holds background items until `until`, as when a background wake was not admitted. */
-  async holdInbox(until: number): Promise<void> {
+  /** Holds background items, as when a background wake was not admitted. */
+  async holdInbox(until: number, reason: string): Promise<void> {
     await this.mutate((draft) => {
-      draft.inboxAt = Math.max(draft.inboxAt ?? 0, until);
+      holdHome(draft, 'updates', { until, reason });
     });
   }
 
@@ -1769,10 +1805,8 @@ export class BotService {
       if (draft.commitments.some((item) => item.commitmentId === saved.commitmentId)) {
         throw new BotMutationError('refused', 'That Bot commitment already exists.');
       }
-      const source = [...draft.home.queued, ...draft.heard, ...draft.unconfirmed].find(
-        ({ messageId }) => messageId === saved.sourceMessageId,
-      );
-      if (source) saved.source = { text: source.text, at: source.at };
+      const source = draft.conversation.find(({ id }) => id === saved.sourceMessageId);
+      if (source?.kind === 'user') saved.source = { text: source.text, at: source.at };
       draft.commitments.push(saved);
       draft.intents.push({
         ...key,
@@ -1876,18 +1910,16 @@ export class BotService {
         if (watch.state !== 'active') continue;
         if (watch.kind === 'pr') {
           if (watch.until > now) continue;
-          closePrWatch(
-            draft,
-            watch,
-            'expired',
-            `The watch on PR #${String(watch.prNumber)} reached its end. Set it again with watch_set to go on.`,
-          );
+          closePrWatch(draft, watch, 'expired', {
+            text: `The watch on PR #${String(watch.prNumber)} reached its end. Set it again with watch_set to go on.`,
+            shown: `Bot stopped watching PR #${String(watch.prNumber)}.`,
+          });
           continue;
         }
         if (watch.at > now) continue;
         const { watchId, commitmentId, reason, at, repeat } = watch;
         if (repeat) watch.at = nextOccurrence(at, repeat, now);
-        else draft.watches = draft.watches.filter((item) => item !== watch);
+        else watch.state = 'due';
         queueForHome(
           draft,
           {

@@ -14,7 +14,6 @@ import {
   resolveAndReadAllowedArtifactPath,
 } from '../library/librarySourcePath.js';
 import {
-  decisionView,
   isActiveChildIntent,
   isOpenCommitment,
   type BotChildLaunch,
@@ -27,7 +26,7 @@ import {
 import { pushBranch } from './childBase.js';
 import { childRole } from './childScope.js';
 import { isWaiting } from './childSupervision.js';
-import { asked, awaitsUser } from './decisions.js';
+import { asked, awaitsUser, decisionView } from './decisions.js';
 import { readWorkspaceFile, reservedWorktree } from './workspaceFiles.js';
 
 // Activity and Files (docs/internal/bot-architecture.md 5.5), read from one
@@ -41,7 +40,13 @@ type PullRequest = BotActivityDetail['pullRequests'][number];
 type FileLibrary = Pick<LibraryService, 'hasExactVersion'>;
 
 type OpenedFile =
-  | { ref: BotFileRef; availability: 'available'; path?: string; changedSince?: true }
+  | {
+      ref: BotFileRef;
+      availability: 'available';
+      path?: string;
+      root?: string;
+      changedSince?: true;
+    }
   | { ref: BotFileRef; availability: 'missing' | 'revoked' };
 
 export function activityRow(bot: Bot, item: BotCommitment): BotActivityRow {
@@ -109,22 +114,25 @@ export function activityDetail(
   const { commitmentId } = item;
   return {
     ...activityRow(bot, item),
+    goal: item.goal,
+    scope: item.scope,
     // A commitment saved before its message was kept still has the goal, which quotes it.
     source: item.source ?? { text: item.goal, at: item.createdAt },
     timeline: timeline(bot, item),
     children: bot.intents.flatMap((intent) => {
       const { child } = intent;
       if (child?.commitmentId !== commitmentId) return [];
-      const { login, modelId, reasoningEffort } = child.settings;
+      const { pending, settingsRevision } = child;
       return [
         {
           chat: child.appSessionId,
           epoch: child.epoch,
           role: childRole(child.kind),
           kind: child.kind,
-          login,
-          modelId,
-          ...(reasoningEffort && { reasoningEffort }),
+          login: child.settings.login,
+          ...childSettings(child),
+          settingsRevision,
+          ...(pending && { pending: childSettings(pending) }),
           state: childState(bot, intent, child.appSessionId, isWorking),
           title: child.title,
           branch: pushBranch(child),
@@ -132,8 +140,15 @@ export function activityDetail(
       ];
     }),
     pullRequests: pullRequests(bot, commitmentId),
-    decisions: openDecisions(bot, commitmentId).map(decisionView),
+    decisions: openDecisions(bot, commitmentId).map((decision) =>
+      decisionView(decision, bot.policyRevision),
+    ),
   };
+}
+
+function childSettings({ settings, autonomy }: Pick<BotChildLaunch, 'settings' | 'autonomy'>) {
+  const { modelId, reasoningEffort } = settings;
+  return { modelId, ...(reasoningEffort && { reasoningEffort }), autonomy };
 }
 
 function openDecisions(bot: Bot, commitmentId: string) {
@@ -202,19 +217,24 @@ function pullRequests(bot: Bot, commitmentId: string): PullRequest[] {
     if (watch.kind === 'pr' && watch.commitmentId === commitmentId) latest.set(watch.pr, watch);
   }
   return [...latest.values()].flatMap((watch) => {
-    const { pr, lastHead, lastCheckStatus = 'unknown', endedReason, state, chat } = watch;
+    const { pr, lastHead, lastCheckStatus = 'unknown', state, chat } = watch;
     if (!lastHead) return [];
     return [
       {
         url: pr,
         head: lastHead,
-        state: endedReason === 'merged' || endedReason === 'closed' ? endedReason : 'open',
+        state: pullRequestState(watch),
         // A PR with no checks at all has proven nothing.
         ci: lastCheckStatus === 'empty' ? 'unknown' : lastCheckStatus,
         ...(state === 'active' && { owner: chat }),
       },
     ];
   });
+}
+
+function pullRequestState({ state, endedReason }: BotPrWatch): PullRequest['state'] {
+  if (endedReason === 'merged' || endedReason === 'closed') return endedReason;
+  return state === 'active' ? 'open' : 'unknown';
 }
 
 /** Everything Bot recorded, the newest first, and whether each can still be opened. */
@@ -229,6 +249,7 @@ export function fileRows(bot: Bot, library: FileLibrary | undefined): BotFileRow
   return bot.outputs
     .map((output) => ({
       ref: output.ref,
+      type: output.type,
       title: output.title,
       commitmentId: output.commitmentId,
       ...(output.chat && { chat: output.chat }),
@@ -248,15 +269,15 @@ export function openFile(
   if (!output) return undefined;
   const { availability, file } = locate(bot, output, library);
   if (availability !== 'available' || !file) return { ref, availability };
-  const { path, cwd } = file;
+  const { path, cwd: root } = file;
   try {
-    const changed = readWorkspaceFile(path, cwd).sha256 !== output.sha256;
-    return { ref, availability, path, ...(changed && { changedSince: true }) };
+    const changed = readWorkspaceFile(path, root).sha256 !== output.sha256;
+    return { ref, availability, path, root, ...(changed && { changedSince: true }) };
   } catch (error) {
     // It was swapped for something outside the worktree since it was located.
     if (error instanceof LibraryAuthorizationError) return { ref, availability: 'revoked' };
     // It was readable when recorded, and has since outgrown the read limit.
-    return { ref, availability, path, changedSince: true };
+    return { ref, availability, path, root, changedSince: true };
   }
 }
 

@@ -123,6 +123,7 @@ export function fakeHost(
     isLive: (id) => live.has(id),
     isWorking: (id) => live.has(id),
     readLatest: () => Promise.resolve({}),
+    readPage: () => Promise.resolve({ rows: [] }),
     create: (_cmd, id, launch) => {
       exists.add(id);
       live.add(id);
