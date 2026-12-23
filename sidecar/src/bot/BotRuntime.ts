@@ -6,6 +6,7 @@ import {
   type Autonomy,
   type BotCommand,
   type BotCommitmentStatus,
+  type BotDelegation,
   type BotDecisionChoice,
   type BotFileRef,
   type BotHomeSettings,
@@ -54,7 +55,7 @@ import {
   type BotHomeSettingsCommand,
   type BotService,
 } from './BotService.js';
-import { childRole } from './botRoles.js';
+import { childRole, isLoginEnabled } from './botRoles.js';
 import {
   COALESCE_MS,
   chatProvider,
@@ -356,14 +357,15 @@ async function reconcileSegment(
   return found.includes('unknown') ? 'unknown' : 'not-delivered';
 }
 
-/** Home's first settings: the first harness Bot is signed in to, on its default model and effort. */
+/** Home's first settings: the first harness Bot is signed in to and may use, on its default model and effort. */
 async function defaultHomeSettings(
   host: BotHomeHost,
   catalog: readonly ProviderStatus[],
+  delegation: Pick<BotDelegation, 'logins'>,
 ): Promise<BotHomeSettings | undefined> {
   for (const provider of HOME_HARNESSES) {
     const status = catalog.find((item) => item.provider === provider);
-    if (status?.readiness !== 'ready') continue;
+    if (status?.readiness !== 'ready' || !isLoginEnabled({ provider }, delegation)) continue;
     const model =
       status.models.find((item) => item.id === status.defaultModelId) ?? status.models.at(0);
     if (!model || !(await host.canRunHome(provider))) continue;
@@ -1070,7 +1072,8 @@ export class BotRuntime {
 
   private async startSegment(catalog: readonly ProviderStatus[]): Promise<string | undefined> {
     // With no signed-in harness Home has no segment yet; Customize says why.
-    const settings = await defaultHomeSettings(this.host, catalog);
+    const { delegation } = this.service.readRecord();
+    const settings = await defaultHomeSettings(this.host, catalog, delegation);
     if (!settings) return undefined;
     const segment = newHomeSegment(settings.login);
     await this.service.startHomeSegment(segment, settings);

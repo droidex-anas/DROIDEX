@@ -236,7 +236,7 @@ function finishMerge(
   const shown = {
     merged: `Merged ${name} into ${subject.base}.`,
     'not-merged': `${name} was not merged.`,
-    'merge-unconfirmed': `${name} may not be merged yet.`,
+    'merge-unconfirmed': `The merge of ${name} is not confirmed.`,
   }[outcome.result];
   const text = 'said' in outcome ? `${shown} ${outcome.said}` : shown;
   decision.result = outcome.result;

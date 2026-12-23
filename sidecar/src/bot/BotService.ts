@@ -91,6 +91,7 @@ import {
   type BotWatch,
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
+import { isLoginEnabled } from './botRoles.js';
 import { hasCurrentTools } from './childScope.js';
 import { holdHome, releaseHome, shownHold } from './homeHolds.js';
 
@@ -175,6 +176,18 @@ export function admitHomeRequest(
     throw new BotMutationError('refused', 'Home is still applying the last settings change.');
   }
   return key;
+}
+
+/** Home always runs on an account the user lets Bot use. */
+function requireHomeAccount(
+  settings: BotRecord['home']['settings'],
+  delegation: Pick<BotDelegationUpdate, 'logins'>,
+): void {
+  if (settings && !isLoginEnabled(settings.login, delegation))
+    throw new BotMutationError(
+      'refused',
+      'Home runs on this account. Move Home to another one before you turn it off.',
+    );
 }
 
 function settleHomeFields(
@@ -787,6 +800,7 @@ export class BotService {
     const input = structuredClone(delegation);
     const { seq } = await this.mutate((draft) => {
       checkRevision(expectedRevision, { revision: draft.delegation.revision });
+      requireHomeAccount(draft.home.settings, input);
       draft.delegation = { ...input, revision: expectedRevision + 1 };
       // A quota hold was about the old line and grants.
       releaseHome(draft, 'updates');
@@ -1474,6 +1488,7 @@ export class BotService {
       if (draft.home.activeAppSessionId !== undefined) {
         throw new BotMutationError('refused', 'Home already has an active segment.');
       }
+      requireHomeAccount(input.settings, draft.delegation);
       draft.segments.push(input.segment);
       draft.home.activeAppSessionId = input.segment.appSessionId;
       draft.home.settings = input.settings;

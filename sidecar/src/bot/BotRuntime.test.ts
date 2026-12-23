@@ -165,14 +165,20 @@ function fakeHost(
   };
 }
 
-test('bot.open gives Home a segment on the first signed-in harness without a model turn, and the first message opens it', async (t) => {
-  const { service } = await openService(t);
-  // Opening a session serves it, as SessionManager's server start does.
-  const { host, turns, created } = fakeHost(undefined, (id) => runtime.serve(id, 'home'));
+/** Bot's runtime on this host, stopped with the test. */
+function botRuntime(t: TestContext, service: BotService, host: BotHomeHost): BotRuntime {
   const runtime = new BotRuntime(service, host);
   t.after(() => {
     runtime.stop();
   });
+  return runtime;
+}
+
+test('bot.open gives Home a segment on the first signed-in harness without a model turn, and the first message opens it', async (t) => {
+  const { service } = await openService(t);
+  // Opening a session serves it, as SessionManager's server start does.
+  const { host, turns, created } = fakeHost(undefined, (id) => runtime.serve(id, 'home'));
+  const runtime = botRuntime(t, service, host);
 
   const { home } = await runtime.open();
   assert.deepEqual(home.settings, {
@@ -226,10 +232,7 @@ test('with only Droid signed in, bot.open gives Home a Droid segment and the fir
     (id) => runtime.serve(id, 'home'),
     droidOnly,
   );
-  const runtime = new BotRuntime(service, host);
-  t.after(() => {
-    runtime.stop();
-  });
+  const runtime = botRuntime(t, service, host);
 
   const { home } = await runtime.open();
   assert.deepEqual(home.settings, { login: { provider: 'droid' }, modelId: 'glm-5' });
@@ -280,11 +283,8 @@ test("the user's messages go before background updates, each in a turn of its ow
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const { service, wired } = await openService(t);
   const { host, turns } = fakeHost();
-  const runtime = new BotRuntime(service, host);
+  const runtime = botRuntime(t, service, host);
   wired.runtime = runtime;
-  t.after(() => {
-    runtime.stop();
-  });
   await runtime.open();
   await runtime.send('Review PR 904');
   await until(() => turns.length === 1);
@@ -336,11 +336,8 @@ test('a held Home turn is retried at its own deadline, even when a background de
   );
 
   const { host, turns } = fakeHost(new Set([segment]));
-  const runtime = new BotRuntime(service, host);
+  const runtime = botRuntime(t, service, host);
   wired.runtime = runtime;
-  t.after(() => {
-    runtime.stop();
-  });
   // Each wake finishes before the clock moves on, so only a timer can deliver.
   const settled = () => new Promise((resolve) => setImmediate(resolve));
   await runtime.start();
@@ -494,10 +491,7 @@ test('a Home launch that fails before its first turn leaves Home free, and the n
       : Promise.resolve('/bot-home'),
   );
   t.mock.method(console, 'error', () => undefined);
-  const runtime = new BotRuntime(service, host);
-  t.after(() => {
-    runtime.stop();
-  });
+  const runtime = botRuntime(t, service, host);
   await runtime.open();
   await runtime.send('Fix the auth test');
   await until(() => service.readRecord().holds.all !== undefined);
@@ -523,10 +517,7 @@ test('a hand-over whose arrival cannot be confirmed is kept and never resent', a
       : deliver(...args),
   );
   reconcileAs('unknown');
-  const runtime = new BotRuntime(service, host);
-  t.after(() => {
-    runtime.stop();
-  });
+  const runtime = botRuntime(t, service, host);
   await service.queueInboxItem({ source: 'child', text: 'The deploy child reported done.' }, 0);
   await runtime.start();
   await until(() => service.readRecord().unconfirmedItems.length === 1);
@@ -751,10 +742,7 @@ for (const claude of ['ready', 'unauthenticated'] as const) {
 
     const { service } = await openService(t);
     const host = { ...sessionManagerHomeHost(h.manager), canRunHome: () => Promise.resolve(true) };
-    const runtime = new BotRuntime(service, host);
-    t.after(() => {
-      runtime.stop();
-    });
+    const runtime = botRuntime(t, service, host);
     const opened = runtime.open();
     setImmediate(answered.resolve);
     const { home } = await opened;
@@ -817,10 +805,7 @@ test('with nothing signed in, bot.open keeps no login and shows none connected, 
   t.after(() => h.dispose());
   const { service } = await openService(t);
   const host = { ...sessionManagerHomeHost(h.manager), canRunHome: () => Promise.resolve(true) };
-  const runtime = new BotRuntime(service, host);
-  t.after(() => {
-    runtime.stop();
-  });
+  const runtime = botRuntime(t, service, host);
 
   const connected = ({ customize }: BotSnapshot) =>
     customize.flatMap(({ provider, logins }) =>
@@ -831,9 +816,19 @@ test('with nothing signed in, bot.open keeps no login and shows none connected, 
   assert.equal(signedOut.home.activeAppSessionId, undefined);
   assert.deepEqual(connected(signedOut), []);
 
+  // An account the user turned off is passed over, and Home's own cannot be turned off under it.
+  const turnOff = (provider: ProviderKind) => {
+    const { revision, ...rest } = service.snapshot().delegation;
+    const logins = [{ login: { provider }, enabled: false }];
+    return service.updateDelegation(revision, { ...rest, logins });
+  };
   signedIn.add('claude');
+  await turnOff('claude');
+  assert.equal((await runtime.open()).home.settings, undefined);
+  await turnOff('codex');
   const { home } = await runtime.open();
   assert.equal(home.settings?.login.provider, 'claude');
+  await assert.rejects(turnOff('claude'), /Move Home to another one/);
 
   // Home has its harness now, and one signed in to later still becomes available to Bot.
   signedIn.add('codex');
@@ -844,11 +839,8 @@ test('Home stays closed while its account is signed out, and keeps the message u
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const { service, wired } = await openService(t);
   const { host, turns, resumed } = fakeHost();
-  const runtime = new BotRuntime(service, host);
+  const runtime = botRuntime(t, service, host);
   wired.runtime = runtime;
-  t.after(() => {
-    runtime.stop();
-  });
   const { home } = await runtime.open();
   await runtime.send('Review PR 904');
   await until(() => turns.length === 1);

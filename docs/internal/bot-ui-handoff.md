@@ -10,7 +10,7 @@ Bot is one persistent agent with one conversation, called Home. It turns what th
 
 **Turn it on:** `DROIDEX_BOT=1 npm run electron`.
 
-**When it is off:** every `bot.*` command answers `unavailable`, "Bot is not turned on in this version." To find out without opening Home, call `client.refresh()` before `client.open()`: off, it rejects with `BotClientError` code `command-failed` and that sentence, and `status` becomes `error`. On, it brings the snapshot; `home.settings` stays absent until `open()` starts Home's first chat.
+**When it is off:** every `bot.*` command answers `unavailable`, "Bot is not turned on in this version." To find out without opening Home, call `client.refresh()` before `client.open()`: off, it rejects with `BotClientError` code `command-failed` and that sentence, and `status` becomes `error`. On, it brings the snapshot; `home.settings` stays absent until `open()` picks a harness for Home.
 
 **Using the client.** Create one `BotClient` in the app shell, not in a screen, and keep it for the life of the window. Notifications and unread marks need it while no Bot screen is open.
 
@@ -46,13 +46,13 @@ Success is `{ ok: true, ... }`. Never apply `seq` or reply data to your own stat
 | Showing old data | `status: 'ready'` with `error` set: the last refresh failed. |
 | Offline | The app's own connection state. Actions reject `disconnected`. |
 | Paused | `snapshot.paused`. |
-| Signed out | `snapshot.customize[].logins[].connected === false`, with `reason`. With no harness at all, `snapshot.home.settings` is absent. |
+| Signed out | `snapshot.customize[].logins[].connected === false`, with `reason`. With no harness Bot may use, `snapshot.home.settings` is absent; call `open()` again once there is one. |
 
 One section's loading or failure is the return value of the call that section made. The client stores no error per section.
 
 ## 2. The four screens
 
-Call `open()` when the first Bot screen mounts. The first call also starts Home's chat on a signed-in harness. It does not read Home messages or Files.
+Call `open()` when the first Bot screen mounts. The first call also picks Home's harness: the first signed-in one that is on in Delegation. The harness itself starts with the first message. It does not read Home messages or Files.
 
 Limits (constants in `bot.ts`): name 40, personality 2,000, instructions 4,000, message 20,000, one memory 500, all memory 12,000. `appearance` takes 200 and has no constant. Going over rejects `invalid-command`, except all memory together: that answers `{ ok: false, code: 'invalid' }`.
 
@@ -225,7 +225,7 @@ It answers `stale` with `current { revision, generation }` when Home changed fir
 - `stale`: the live request is gone (a restart, a closed child). Approving it lets the child run that exact command once within 30 minutes.
 - `settling`, `approved`, `denied`, `expired`: it has left both lists. `expired` means the work was stopped. While your own `settleDecision` runs, keep the card and disable its buttons from that promise.
 
-**The merge card.** Approving it is what merges the pull request, with the user's own GitHub login, so name `base` plainly and make it a deliberate press. `settleDecision` answers once GitHub did, which takes some seconds; if it times out, read the outcome in the commitment's `timeline` (`kind: 'pr'`) and `pullRequests`. `decision.result` in the reply says what came of it: `merged`, `not-merged` (GitHub refused, or the pull request changed since the card), or `merge-unconfirmed` (nobody could tell yet; Bot looks again). Home says why in its next message. After a new push, Bot puts up a new card once the pull request is ready again; approving the old one merges nothing.
+**The merge card.** Approving it is what merges the pull request, with the user's own GitHub login, so name `base` plainly and make it a deliberate press. `settleDecision` answers once GitHub did, which takes some seconds; if it times out, read the outcome in the commitment's `timeline` (`kind: 'pr'`), not in `pullRequests`, which is what the watch last read. `decision.result` in the reply says what came of it: `merged`, `not-merged` (GitHub refused, or the pull request changed since the card), or `merge-unconfirmed` (GitHub gave no answer, has not merged it yet, or merged something other than the card showed). Point the user to the pull request then. Home says why in its next message. After a new push, Bot puts up a new card once the pull request is ready again; approving the old one merges nothing.
 
 For a permission, `result` does not prove the action ran. Refusals carry display text, for example "This work is paused. Resume it, then approve."
 
@@ -243,7 +243,7 @@ For a permission, `result` does not prove the action ran. Refusals carry display
 
 | Part | Rules |
 |---|---|
-| Accounts | `customize[]` lists each harness with its `logins`, `roles` and `models`. The switch is `delegation.logins[] { login, enabled }`; no entry means on, for Home and children alike. For Droid, `models` is the main account's list. An Alt account's own list is checked on save, which can take 10 s and be refused. |
+| Accounts | `customize[]` lists each harness with its `logins`, `roles` and `models`. The switch is `delegation.logins[] { login, enabled }`; no entry means on, for Home and children alike. The account Home runs on cannot be turned off: `refused`, with the reason. For Droid, `models` is the main account's list. An Alt account's own list is checked on save, which can take 10 s and be refused. |
 | Roles | `home`, `reader`, `writer`. `scope` is a technical note, not display text. When `proven` is false, show `reason`. Only Codex runs writers today, so without a Codex account Bot can research and review but not change code. |
 | Pins | One per kind of work (`implement`, `review`, `investigate`, `write`): `{ kind, login?, modelId?, reasoningEffort? }`. Without one, Bot chooses. |
 | Depth models | `{ login, depth: 'deep' or 'standard' or 'light', modelId }` |

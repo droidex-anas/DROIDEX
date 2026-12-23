@@ -17,7 +17,6 @@ import {
   evaluateLoginQuota,
   resolveLoginQuota,
   routeWork,
-  selectDefaultHome,
   type BotDelegationPolicy,
   type BotLoginCatalog,
   type BotProviderAvailability,
@@ -243,42 +242,6 @@ test('only Codex may write, and an unproven adapter runs nothing', () => {
   for (const [provider, reason] of Object.entries(expectedSkipped)) {
     assert.equal(result.skipped.find((s) => s.login.provider === provider)?.blockReason, reason);
   }
-});
-
-test('selectDefaultHome picks Codex, then Claude Code, then Droid among proven signed-in harnesses', () => {
-  const avail = availability();
-  assert.deepEqual(
-    selectDefaultHome({
-      delegation: delegation(),
-      limits: [
-        limitRow({ harness: 'claude', observedAt: FRESH_AT }),
-        limitRow({ harness: 'codex', observedAt: FRESH_AT }),
-      ],
-      availability: avail,
-    }),
-    { login: { provider: 'codex' }, modelId: CODEX_SOL.id, reasoningEffort: 'medium' },
-  );
-
-  assert.deepEqual(
-    selectDefaultHome({
-      delegation: delegation(),
-      limits: [
-        limitRow({ harness: 'codex', signedIn: false }),
-        limitRow({ harness: 'claude', observedAt: FRESH_AT }),
-      ],
-      availability: avail,
-    }),
-    { login: { provider: 'claude' }, modelId: CLAUDE_OPUS.id, reasoningEffort: 'high' },
-  );
-
-  assert.deepEqual(
-    selectDefaultHome({
-      delegation: delegation(),
-      limits: [limitRow({ harness: 'droid', observedAt: FRESH_AT })],
-      availability: { droid: avail.droid },
-    }),
-    { login: { provider: 'droid' }, modelId: DROID_NEON.id, reasoningEffort: 'high' },
-  );
 });
 
 test('effortForDepth maps standard, deep (below max), and light across advertised efforts', () => {

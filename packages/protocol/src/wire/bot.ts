@@ -173,7 +173,6 @@ const botDelegationInputSchema = z
     unmetered: z.boolean(),
     /** Paid extra usage past a plan's limit may be spent. */
     extraUsage: z.boolean(),
-    /** Claude Code writers run a shell gated only by a command classifier. */
     /** New work stops once any applicable quota window passes this percentage. */
     quotaShare: boundedInt(1, 100),
   })

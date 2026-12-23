@@ -121,14 +121,16 @@ test('Home hears once that a PR is ready, and that it merged, never while a requ
   await h.prWatch.check();
   await h.waitFor(() => h.events().length === 1);
   await h.prWatch.check();
-  h.view.state = 'MERGED';
+  // Another commit went in just before the merge, and nobody read its checks.
+  Object.assign(h.view, { state: 'MERGED', headRefOid: 'bbbb2222' });
   await h.prWatch.check();
   await h.waitFor(() => h.watch()?.state === 'ended');
   assert.deepEqual(h.events(), [
     'PR #42 is ready to merge: checks passed at aaaa1111 (1/1).',
     'PR #42 was merged.',
   ]);
-  assert.equal(h.watch()?.endedReason, 'merged');
+  const { endedReason, lastHead, lastCheckStatus } = h.watch() ?? {};
+  assert.deepEqual([endedReason, lastHead, lastCheckStatus], ['merged', 'bbbb2222', undefined]);
 });
 
 test('Home looks at a pull request that has not moved for hours, once per state of it', async (t) => {

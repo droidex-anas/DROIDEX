@@ -33,13 +33,7 @@ import { localTime } from './reminders.js';
 
 const MAX_CANDIDATES = 5;
 
-const HOME_DEFAULT_PROVIDER_ORDER: readonly ProviderKind[] = [
-  'codex',
-  'claude',
-  'droid',
-  'opencode',
-  'devin',
-];
+const PROVIDER_ORDER: readonly ProviderKind[] = ['codex', 'claude', 'droid', 'opencode', 'devin'];
 
 const CONCRETE_EFFORT_ORDER: readonly ReasoningEffort[] = [
   'off',
@@ -198,14 +192,6 @@ interface QuotaBlocked {
 }
 
 export type BotQuotaEvaluation = QuotaAdmitted | QuotaBlocked;
-
-export interface BotHomeSelectionInput {
-  readonly delegation: Pick<BotDelegation, 'logins'>;
-  readonly limits: readonly HarnessLimitRow[];
-  readonly availability: Readonly<
-    Partial<Record<ProviderKind, BotProviderAvailability | undefined>>
-  >;
-}
 
 export interface BotAdmitCandidateInput {
   readonly service: Pick<BotService, 'admit' | 'readRecord' | 'readQuota'>;
@@ -595,7 +581,7 @@ function profileOrder(profile: DroidProfile | undefined): number {
 }
 
 function canonicalLoginOrder(login: BotLogin): number {
-  const providerIndex = HOME_DEFAULT_PROVIDER_ORDER.indexOf(login.provider);
+  const providerIndex = PROVIDER_ORDER.indexOf(login.provider);
   return (
     (providerIndex < 0 ? PROVIDER_KINDS.length : providerIndex) * 10 +
     profileOrder(login.droidProfile)
@@ -1235,54 +1221,6 @@ export function routeWork(input: BotRouteInput): BotRouteResult {
         }
       : {}),
   };
-}
-
-function defaultHomeForProvider(
-  provider: ProviderKind,
-  avail: BotProviderAvailability,
-  input: BotHomeSelectionInput,
-): BotHomeSettings | undefined {
-  const signedInRows = input.limits.filter((row) => row.harness === provider && row.signed_in);
-  const candidateLogins: BotLogin[] =
-    signedInRows.length > 0 ? signedInRows.map(loginFromRow) : [{ provider }];
-
-  for (const login of candidateLogins) {
-    if (!isLoginEnabled(login, input.delegation)) continue;
-    const explicitlySignedOut =
-      signedInRows.length === 0 &&
-      input.limits.some((row) => sameLogin(loginFromRow(row), login) && !row.signed_in);
-    if (explicitlySignedOut) continue;
-
-    const catalog = availabilityForLogin(login, avail);
-    const model = catalog && defaultModelOf(catalog);
-    if (!model) continue;
-    const effort =
-      model.defaultReasoningEffort && supportsEffort(model, model.defaultReasoningEffort)
-        ? model.defaultReasoningEffort
-        : undefined;
-    return {
-      login,
-      modelId: model.id,
-      ...(effort !== undefined ? { reasoningEffort: effort } : {}),
-    };
-  }
-  return undefined;
-}
-
-/**
- * First-open Home selection (docs/internal/bot-architecture.md 4.12): first
- * harness in Codex then Claude Code order that is signed in, enabled and
- * proven for Home, at its default model and default effort.
- */
-export function selectDefaultHome(input: BotHomeSelectionInput): BotHomeSettings | undefined {
-  for (const provider of HOME_DEFAULT_PROVIDER_ORDER) {
-    if (!roleCapability(provider, 'home').proven) continue;
-    const avail = input.availability[provider];
-    if (avail?.readiness !== 'ready') continue;
-    const selected = defaultHomeForProvider(provider, avail, input);
-    if (selected) return selected;
-  }
-  return undefined;
 }
 
 const ADMIT_REFUSALS: Readonly<
