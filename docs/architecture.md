@@ -40,7 +40,7 @@ flowchart LR
 
 - The renderer does not call the Droid SDK directly. It communicates through preload APIs and the sidecar bridge.
 - The Electron main process owns local process lifecycle and injects bridge configuration into the sidecar.
-- Main owns every browser page. The renderer mounts each chat's page as a `<webview>` only with a one-time token main issues, and main binds, hardens and navigates it. The sidecar's browser tools reach main directly over a private IPC channel opened when main spawns it (`sidecar/src/browser/desktopBrowserChannel.ts`, `electron/nativeBrowserRequests.cjs`): each request carries its own id and is answered on the same sidecar run, nothing is replayed after a restart, and while main works on a page it tells the renderer's Browser host to keep that page mounted and awake, pane open or not. A page is laid out at its session's viewport: Fit follows the pane, and a standard size (desktop, laptop, tablet, mobile) keeps its own CSS size in the pane, drawn scaled down with a CSS transform, so the user sees what the agent reads. Agents read pages from Chromium's accessibility tree, cross-site frames included through their own debugger sessions (`electron/browserReading.cjs`, `electron/browserFrames.cjs`), and screenshots have sensitive fields painted over in main before the image leaves (`electron/browserScreenshot.cjs`, `electron/browserMasking.cjs`). Agent actions are trusted CDP input sent from main (`electron/browserActions.cjs`, `electron/browserKeys.cjs`), keys to the frame that holds the focus. Actions that move a page on, and waits, run one at a time per page, in the order they came, while reads run alongside; `browser_wait` is checked in main as the page changes (`electron/browserWait.cjs`). The page script is called only in the preload's isolated world (`electron/browserPageScript.cjs`), never through the page's own world.
+- Main owns every browser page. The renderer mounts each chat's page as a `<webview>` only with a one-time token main issues, and main binds, hardens and navigates it. The sidecar's browser tools reach main directly over a private IPC channel opened when main spawns it (`sidecar/src/browser/desktopBrowserChannel.ts`, `electron/nativeBrowserRequests.cjs`): each request carries its own id and is answered on the same sidecar run, nothing is replayed after a restart, and while main works on a page it tells the renderer's Browser host to keep that page mounted and awake, pane open or not. A page is laid out at its session's viewport: Fit follows the pane, and a standard size (desktop, laptop, tablet, mobile) keeps its own CSS size in the pane, drawn scaled down with a CSS transform, so the user sees what the agent reads. Agents read pages from Chromium's accessibility tree, cross-site frames included through their own debugger sessions (`electron/browserReading.cjs`, `electron/browserFrames.cjs`), and screenshots have sensitive fields painted over in main before the image leaves (`electron/browserScreenshot.cjs`, `electron/browserMasking.cjs`). Agent actions are trusted CDP input sent from main (`electron/browserActions.cjs`, `electron/browserKeys.cjs`), keys to the frame that holds the focus. Actions that move a page on, and waits, run one at a time per page, in the order they came, while reads run alongside; `browser_wait` is checked in main as the page changes (`electron/browserWait.cjs`). A page's questions, file choosers, downloads and leave warnings are the agent's while its step runs and for five seconds after, unless the user clicks or types there, and the user's otherwise (`electron/browserInterruptions.cjs`, `electron/browserFiles.cjs`). After a step the agent is told which lines of the page tree are new (`electron/browserChanges.cjs`). The page script is called only in the preload's isolated world (`electron/browserPageScript.cjs`), never through the page's own world.
 - Main starts the sidecar as an Electron utility process (`electron/utilitySidecar.cjs`), and `sidecar/src/utilityParent.ts` presents that process's message port as Node's process IPC, so every private channel to main works unchanged. Packaged builds lock the runtime so no other program can run code under the app's Keychain identity, which unlocks saved secrets: Electron's RunAsNode, `NODE_OPTIONS` and inspector fuses are off, main loads only from the integrity-checked `app.asar`, every build is signed with the hardened runtime, and the installed app refuses to start with a remote-debugging switch. The sidecar and the Canvas runtime ship beside the archive under `resources/sidecar`, so the fuses do not check them. `npm run release:verify:mac` checks the fuse wire and the signature flags, and runs its runtime smokes on a copy with only RunAsNode turned back on.
 - The sidecar owns Droid SDK calls and child process environment shaping. It removes `FACTORY_API_KEY` unless a key is explicitly configured.
 - Before main first starts the sidecar it reads `PATH` from the user's login shell (`electron/loginPath.cjs`) and puts those entries first, so an app opened from the Dock finds Homebrew and user-installed tools the way Terminal does. If the shell fails or takes over five seconds, the inherited `PATH` stays.
@@ -229,16 +229,120 @@ Extra expansion is bounded by the transcript reader's 5 MB window budget;
 an oversized span reports a history error instead of cutting the reply.
 Selected native messages retain their complete text within that budget.
 
-### Renderer computer-use preview
+### The agent's browser
 
-`ComputerUsePictureInPicture` follows the focused conversation's current turn,
-including the child being read in the Agents pane. DROIDEX browser work uses
-the existing bounded preview stream and agent cursor without moving the native
-page or changing its viewport. Codex computer-use tools supply saved screenshots
-through transcript image results; those update the preview when returned.
-The preview stays present between tool calls, hides when the native browser pane
-already shows its page, and releases its stream when hidden or settled.
-Inspected screenshots stay open until the user closes them.
+Every harness gets the same tools, the `droidex-browser` server
+(`sidecar/src/browser/`), over loopback MCP or, on Codex, as dynamic tools.
+They drive the chat's own Browser page through main's private IPC, never a
+debugging port. The page tree, secret masking, saved sign-ins, address checks,
+developer tools consent and the agent's cursor all live on that path, so a
+driver attached to the page from outside would skip them.
+
+### Loading the agent tools on demand
+
+A chat carries no definitions for the browser or computer use until the agent
+wants them, only a line on what each server is for (`MCP_SERVER_DESCRIPTIONS`).
+Claude Code, Droid, Codex and Devin each look tools up themselves.
+OpenCode cannot, unless it is given its script tool, whose approvals do not say
+which tool a script calls. So there each server lists one small `load_tools`
+(`sidecar/src/onDemandMcpServer.ts`); calling it swaps in the real tools, under
+their own names, for the next step.
+
+A new harness gets both sets without changes to them. Its provider supplies four things:
+
+- Its line in `DEFERS_TOOLS` (`sidecar/src/onDemandMcpServer.ts`), which says whether
+  it looks tools up itself. Typechecking fails until the line is there.
+- The chat's `mcpServers`, passed on to its CLI. If its model is not told what a
+  server is for, `toolGuidance` gives it those lines, as for Devin.
+- `mcpTools` on each approval it raises, so DROIDEX knows which tool is asking and
+  the user is not asked twice.
+- Tool names in its events in a form `splitToolName` (`src/lib/toolNames.ts`) reads,
+  such as `mcp__server__tool`, so the chat shows the steps and the live screen.
+
+The user can also ask for a set by name, with `@` or the composer's `+`
+(`src/lib/appTools.ts`). A tag travels as one plain sentence naming the server, the
+same on every harness, and shows as a chip. A Project's chats offer no tags, since a
+Project gives them tools of its own.
+
+Nothing runs before its first use. A computer use call is one short process,
+its session ends after five idle minutes, and an unused page is unloaded.
+
+### Computer use
+
+Every harness gets the same tool, `computer_use` in the `droidex-computer`
+server (`sidecar/src/computerUse/`). It runs the pinned `agent-desktop` program,
+one short process per call and always without `--headed`, so the pointer and the
+focused window stay the user's. Electron passes the program's path as
+`DROIDEX_AGENT_DESKTOP`; without it no session gets the tool.
+
+`ComputerUse` owns every decision, so no harness or prompt can loosen it:
+
+- A call names its app. The sidecar resolves the name to a bundle ID among the
+  running apps and passes only that on. Refs are looked up in that app's own
+  snapshot before the user is asked, so one can never reach another app, or
+  another element than the card named.
+- `AppLevels` keeps what the user allows in each app without being asked: `ask`,
+  `read`, `click` or `full`. Browsers start at `read`. The apps and parts of macOS
+  that change the Mac itself, such as System Settings and Control Centre, start at
+  `ask`. Every other app follows one level the user sets, `ask` at first.
+  Anything above the level raises the ordinary approval card. Always allow saves
+  the level that call needed, for every chat.
+- DROIDEX's own windows, macOS's password and permission prompts, Keychain Access
+  and Passwords are refused with no card. Only the user can answer the card: not
+  a Project lead, and not an Auto-fix turn at high autonomy.
+- An agent can `request_access` to an app: a level kept for every chat. The user
+  answers on a card in the chat or in Settings > Computer use, and either one
+  settles both. Only a lasting Allow changes the level, so an Allow once given
+  elsewhere, such as by a Project, never does.
+- The user can also say it in the chat: "you can always use Safari" sets Full
+  access, "ask me before you use Safari" takes it back, and a line in the chat says
+  so. The sidecar reads the sentence itself (`appPermissions.ts`), so it works the
+  same on every harness and no agent can ask for it. The sentence must be nothing
+  but the permission and name an app that is on this Mac. A message with a line
+  break, a mention, quotation marks or 500 characters may hold text that is not the
+  user's, so it is not read, and nor is what another chat or an automation says. The parts of macOS
+  still need a card or Settings.
+- The levels bound this tool, not a shell. A command an agent may run has the
+  macOS permissions DROIDEX has. Nor do they bound a computer use tool of the
+  harness's own, such as Codex's and Devin's, which asks in its own way. DROIDEX
+  leaves those on and tells every agent to use this one unless the user names the other.
+
+A read covers one window: the one the call names, the one the chat read last, or
+the front one. It lists the app's other windows by ID.
+
+A chat's first call starts its `agent-desktop` session, which holds its snapshots
+and draws the agent's cursor. It is drawn on the screen only while the user can see
+what it points at: with another window over the app, the card in the chat shows it
+instead. The cursor carries the harness's name, or the chat's
+title while another chat of that harness is working. Its looks are the
+pictures in `src/components/computer-use/cursors`, which Settings shows and the
+sidecar build copies: the user picks one, `droidex` at
+first, and chats that work at the same time each take the next. The session ends
+after five idle minutes or with the chat.
+
+### Agent screens in the chat
+
+A turn that works in the browser or in a Mac app gets one card for each
+(`src/components/agent-screen/`). The card names the page or app, says what the
+agent is doing there, and holds one live screen: a thumbnail while the agent
+works, the card's width once the reader opens it, and put away when the agent is
+done. A screen that is put away streams and asks for nothing.
+
+- The browser's screen is a bounded stream of the page (`electron/browserPreview.cjs`)
+  that leaves the native page and its viewport alone. It is not shown while the
+  Browser pane has the page, or once a later turn has begun.
+- An app's screen asks the sidecar for a picture after each result
+  (`computerUse.picture`). The answer says where the agent last acted, read from
+  the element's place at that moment. The screenshots the agent itself takes of an app
+  stay in their step's row until the reader opens it.
+- Codex's own computer use sends pictures in the transcript, which its card shows.
+- `AgentCursor` draws the cursor over a page and over an app's picture, with the
+  look, name and motion it has on the desktop. The sidecar sends the look with each
+  browser request. The main process says where the cursor goes and what it presses
+  or fills, and holds the agent's input until the cursor has arrived, but only
+  while the page is in the pane or on a screen.
+- `agentName` in the protocol names every agent cursor, in the pane, on a screen
+  and on the desktop.
 
 ### Renderer child navigation
 

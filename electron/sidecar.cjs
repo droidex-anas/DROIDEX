@@ -226,6 +226,9 @@ function createSidecarSupervisor(options) {
     const canvasRuntimeDir = options.canvasRuntimeDir?.();
     if (canvasRuntimeDir) env.DROIDEX_CANVAS_RUNTIME_DIR = canvasRuntimeDir;
     else delete env.DROIDEX_CANVAS_RUNTIME_DIR;
+    const agentDesktop = options.agentDesktop?.();
+    if (agentDesktop) env.DROIDEX_AGENT_DESKTOP = agentDesktop;
+    else delete env.DROIDEX_AGENT_DESKTOP;
     // Its message port is main's private line to this run of the sidecar.
     const nextChild = spawnProcess(options.entryPath(), { cwd: options.cwd(), env });
     const run = {

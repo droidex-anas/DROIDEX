@@ -7,6 +7,9 @@
 const { framePainted } = require('./browserFrames.cjs');
 
 const MAX_EDGE = 1568;
+// The most a full page is shrunk: below this its text cannot be read, so a
+// longer page is cut instead.
+const MIN_FULL_PAGE_SCALE = 0.5;
 const JPEG_QUALITY = 80;
 const REF_PADDING = 8;
 const MASK_PADDING = 2;
@@ -81,18 +84,31 @@ function createBrowserScreenshot({ reading, nativeImage, redactUrl }) {
   // copies it, so the image matches the DOM the masks were read from (a copy
   // of the composited surface can still show the frame before a scroll).
   // Clips are in page coordinates, at CSS size; only the full page renders
-  // beyond the viewport.
+  // beyond the viewport, in parts no taller than the page is drawn, since a
+  // taller picture starts over from the top.
   async function capture(dbg, contents, view, clip, scale, options) {
     if (options.at) return captureShown(dbg, contents, view, clip);
     const origin = options.fullPage ? { x: 0, y: 0 } : { x: view.pageX, y: view.pageY };
-    const captured = dbg
-      .sendCommand('Page.captureScreenshot', {
-        format: 'png',
-        captureBeyondViewport: Boolean(options.fullPage),
-        clip: { ...clip, x: origin.x + clip.x, y: origin.y + clip.y, scale: scale / view.dpr },
-      })
-      .then(({ data }) => nativeImage.createFromBuffer(Buffer.from(data, 'base64')));
-    return { image: await inTime(contents, captured), scale };
+    const tallest = (view.height * view.dpr) / scale;
+    const parts = [];
+    for (let top = 0; top < clip.height; top += tallest) {
+      const part = {
+        x: origin.x + clip.x,
+        y: origin.y + clip.y + top,
+        width: clip.width,
+        height: Math.min(tallest, clip.height - top),
+        scale: scale / view.dpr,
+      };
+      const captured = dbg
+        .sendCommand('Page.captureScreenshot', {
+          format: 'png',
+          captureBeyondViewport: Boolean(options.fullPage),
+          clip: part,
+        })
+        .then(({ data }) => nativeImage.createFromBuffer(Buffer.from(data, 'base64')));
+      parts.push(await inTime(contents, captured));
+    }
+    return { image: parts.length > 1 ? stack(nativeImage, parts) : parts[0], scale };
   }
 
   // A design pick is copied from the frame the pane already shows: CDP's
@@ -173,7 +189,10 @@ function viewedAt(view, { url, scroll, onPickedPage }) {
 // The captured rectangle in CSS pixels: the viewport, the page, or a crop of
 // the viewport, rounded out to whole pixels.
 function clipFor(view, options, box) {
-  if (options.fullPage) return { x: 0, y: 0, width: view.contentWidth, height: view.contentHeight };
+  if (options.fullPage) {
+    const most = MAX_EDGE / MIN_FULL_PAGE_SCALE;
+    return { x: 0, y: 0, width: view.contentWidth, height: Math.min(most, view.contentHeight) };
+  }
   const wanted = box
     ? {
         x: box.x - REF_PADDING,
@@ -189,6 +208,15 @@ function clipFor(view, options, box) {
   if (right - x < 1 || bottom - y < 1)
     throw new Error('That region is outside the visible page; scroll to it or pass a ref.');
   return { x, y, width: right - x, height: bottom - y };
+}
+
+// Images of one width, one below the other.
+function stack(nativeImage, images) {
+  const sizes = images.map((image) => image.getSize());
+  return nativeImage.createFromBitmap(Buffer.concat(images.map((image) => image.toBitmap())), {
+    width: sizes[0].width,
+    height: sizes.reduce((total, { height }) => total + height, 0),
+  });
 }
 
 // Fills each mask with flat grey in the image's own pixels.
@@ -208,14 +236,17 @@ function paint(nativeImage, image, masks, clip, scale) {
   return nativeImage.createFromBitmap(pixels, { width, height });
 }
 
+function shotOf(options, clip, view) {
+  if (options.fullPage)
+    return clip.height < view.contentHeight
+      ? `the top of the page, which is ${view.contentHeight} CSS px high (scroll on for the rest)`
+      : 'the full page';
+  if (options.ref) return options.ref;
+  return options.region ? 'a region' : 'the viewport';
+}
+
 function geometry(options, clip, scale, view, width, height) {
-  const what = options.fullPage
-    ? 'the full page'
-    : options.ref
-      ? options.ref
-      : options.region
-        ? 'a region'
-        : 'the viewport';
+  const what = shotOf(options, clip, view);
   const ratio = Number(scale.toFixed(4));
   const origin = clip.x || clip.y ? `(${clip.x}, ${clip.y}) + ` : '';
   const convert =

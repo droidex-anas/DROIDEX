@@ -45,3 +45,15 @@ test("a read of the user's own attachment shows no picture", () => {
   ];
   assert.deepEqual(toolEventImages(events), []);
 });
+
+test('a picture of a Mac app waits in the row of the step that took it', () => {
+  const events = [
+    event({
+      toolUseId: 'shot',
+      toolName: 'mcp__droidex-computer__computer_use',
+      toolArgs: { action: 'screenshot', app: 'Notes' },
+    }),
+    event({ kind: 'tool_result', toolUseId: 'shot', images: ['/store/notes.jpg'] }),
+  ];
+  assert.deepEqual(toolEventImages(events), []);
+});
