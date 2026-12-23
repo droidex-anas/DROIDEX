@@ -67,3 +67,43 @@ test('a commitment that nothing moves comes back to Home once per standstill', a
   assert.match(h.service.readRecord().inbox.at(-1)?.text ?? '', /without a word/);
   assert.ok(standstill()?.told);
 });
+
+test('a browser the user gives back or closes is told to Home once, as its own or a child’s', async (t) => {
+  const h = await setupWatchHarness(t);
+  await h.reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  const { activeAppSessionId: home = '' } = h.service.snapshot().home;
+  const told = () =>
+    h.service
+      .readRecord()
+      .inbox.filter(({ key }) => key?.startsWith('browser:'))
+      .map(({ key, commitmentId }) => [key, commitmentId]);
+  const page = (appSessionId: string, userControl: boolean) => {
+    const state = {
+      browserSessionId: `b-${appSessionId}`,
+      appSessionId,
+      userControl,
+      url: 'https://example.com/',
+      viewport: { width: 900, height: 700, deviceScaleFactor: 2 },
+      viewportMode: 'fit' as const,
+      scroll: { x: 0, y: 0 },
+    };
+    h.runtime.observe({ type: 'browser.updated', state });
+  };
+
+  for (const chat of [home, WRITER_CHAT, 'a-chat-of-the-user']) {
+    page(chat, false);
+    page(chat, true);
+  }
+  await h.service.idle();
+  assert.deepEqual(told(), []);
+
+  page('a-chat-of-the-user', false);
+  page(WRITER_CHAT, false);
+  page(WRITER_CHAT, false);
+  h.runtime.observe({ type: 'browser.closed', appSessionId: home });
+  await h.waitFor(() => told().length === 2);
+  assert.deepEqual(told(), [
+    [`browser:${WRITER_CHAT}`, 'c_1'],
+    [`browser:${home}`, undefined],
+  ]);
+});

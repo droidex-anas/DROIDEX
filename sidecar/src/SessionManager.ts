@@ -1259,9 +1259,13 @@ export class SessionManager {
       onScreenAppSessionIds: () => this.context.onScreenSessions(),
       isWindowHidden: () => this.context.backgroundTier() !== 'interactive',
       hasUnsettledChildren: (id) => this.childSessions.hasUnsettledChildren(id),
-      // Nobody closes the page of an agent Bot started, so it goes with an idle one.
-      hasOpenBrowser: (id) =>
-        this.browsers.hasSession(id) && this.sessionSummary(id)?.startedBy?.by !== 'bot',
+      // Nobody closes the page of an agent Bot started, so it goes with an idle one,
+      // unless the user has it.
+      hasOpenBrowser: (id) => {
+        const page = this.browsers.state(id);
+        if (!page) return false;
+        return page.userControl === true || this.sessionSummary(id)?.startedBy?.by !== 'bot';
+      },
       hasPendingSettings: (id) =>
         this.modelSettings.hasPending(id) || this.autonomyMutationTails.has(id),
       hasAgentProcesses: (id) => this.agentProcesses.hasProcesses(id),
@@ -1789,6 +1793,11 @@ export class SessionManager {
       },
       'browser.reload': browser,
       'browser.resizeViewport': browser,
+      'browser.setUserControl': async (cmd) => {
+        await browser(cmd);
+        // A page given back may have been all that kept its chat open.
+        this.runtimeRetirement.arm();
+      },
       'browser.design.addReference': browser,
       'browser.design.removeReferences': browser,
       'browser.design.sendPrompt': browser,
@@ -2068,8 +2077,11 @@ export class SessionManager {
     });
   }
 
-  /** A new window starts from the chats' current organization and Needs You. */
+  /** A new window starts from the chats' current organization and Needs You, and Bot's pages, which no window keeps. */
   windowConnected(): void {
+    for (const state of this.browsers.states())
+      if (state.appSessionId && this.isBotSession(state.appSessionId))
+        this.emit({ type: 'browser.updated', state });
     this.emitStored(() => this.chatOrganization.event());
     this.emitStored(() => ({
       type: 'needsYou.items',

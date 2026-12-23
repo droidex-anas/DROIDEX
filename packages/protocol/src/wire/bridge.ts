@@ -495,6 +495,7 @@ const sessionHistoryEntrySchema = z.object({
 const browserStateSchema = z.object({
   browserSessionId: z.string(),
   bot: z.literal(true).optional(),
+  userControl: z.boolean().optional(),
   url: z.string(),
   viewportMode: z.string(),
   viewport: plainRecord,

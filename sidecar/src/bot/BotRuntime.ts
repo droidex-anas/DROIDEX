@@ -504,6 +504,8 @@ export class BotRuntime {
   readonly news: ChatNews;
   private harnesses?: HarnessReading;
   private readonly reply = new HomeReply();
+  /** The chats whose page the user has taken. */
+  private readonly takenPages = new Set<string>();
   /** This sidecar run, which holds the native callbacks of the decisions it opens. */
   private readonly runId = Date.now();
 
@@ -810,6 +812,7 @@ export class BotRuntime {
     const decisions = this.decisions;
     if (this.stopped) return;
     this.news.observe(event);
+    this.observePage(event);
     if (!decisions) return;
     const failed = (error: unknown) => {
       console.error('Bot could not route a child request', error);
@@ -857,6 +860,31 @@ export class BotRuntime {
       .catch((failure: unknown) => {
         console.error(`Bot could not record that child ${chat} stopped`, failure);
       });
+  }
+
+  /** Once the user gave back or closed a page they had taken, what waited for it can go on. */
+  private observePage(event: ServerEvent): void {
+    if (event.type !== 'browser.updated' && event.type !== 'browser.closed') return;
+    const { appSessionId: chat = '', userControl = false } =
+      event.type === 'browser.updated' ? event.state : { appSessionId: event.appSessionId };
+    if (userControl) this.takenPages.add(chat);
+    else if (this.takenPages.delete(chat)) this.pageReturned(chat);
+  }
+
+  private pageReturned(chat: string): void {
+    const child = this.service.peek((bot) => activeChild(bot, chat));
+    if (!child && chat !== this.activeSegment()) return;
+    const text = child
+      ? `The user no longer has the browser of child ${chat} (${child.title}). If it waited for that, message it to go on.`
+      : 'The user no longer has your browser. Go on with what waited for it. If nothing did, there is nothing to say.';
+    this.notify({
+      source: 'home',
+      key: `browser:${chat}`,
+      text,
+      ...(child && { commitmentId: child.commitmentId }),
+    }).catch((error: unknown) => {
+      console.error('Bot could not record that a browser is back', error);
+    });
   }
 
   /** A Home turn that failed took its input with it, so Home goes on from there by itself. */

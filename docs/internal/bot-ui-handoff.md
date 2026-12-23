@@ -169,7 +169,7 @@ On mount: `refresh()`. Harness sign-in and usage are read with a snapshot; signi
 | Empty, errors | `src/components/ui/EmptyState.tsx`, `toast` in `src/lib/toast.ts` |
 | Messages | `src/components/Markdown.tsx`, `src/components/transcript/UserBubble.tsx`, `TimeDivider.tsx`, `JumpToLatest.tsx`, `src/hooks/useFollowLatest.ts` |
 | Harness names and marks | `logins[].label`, `src/components/ModelIcon.tsx` with `PROVIDER_MARKS[provider]` (`src/features/providers/providerIdentity.ts`) |
-| Bot's browser page | The app's own browser: `state.browsers[chat]` in the store with `src/components/browser/NativeBrowserSurface.tsx`, as `BrowserWorkspace.tsx` does for the open chat. `chat` is `home.activeAppSessionId`, or a child's. `openBrowser`, `reloadBrowser` and `resizeBrowserViewport` in `src/lib/commands.ts` work on it, and the agent's cursor is drawn there already |
+| Bot's browser page | The app's own browser: `state.browsers[chat]` in the store with `src/components/browser/NativeBrowserSurface.tsx`, as `BrowserWorkspace.tsx` does for the open chat. `chat` is `home.activeAppSessionId`, or a child's. `openBrowser`, `reloadBrowser` and `resizeBrowserViewport` in `src/lib/commands.ts` work on it, and the agent's cursor is drawn there already. Who has the page and whether it sleeps: section 3 |
 | Long lists | `useVirtualizer`, as in `src/features/library/ArtifactsSection.tsx` |
 
 Virtualize Home (up to 1,000 messages), child transcripts, Activity and Files.
@@ -177,6 +177,17 @@ Virtualize Home (up to 1,000 messages), child transcripts, Activity and Files.
 ## 3. How Home behaves
 
 **Delivery** (`user.delivery`): `queued` is saved and not yet given to Bot; it goes by itself and can still be withdrawn. `delivered` means Bot has it. `unknown` means it may or may not have arrived: it is never sent again, so the user checks and sends it anew. A withdrawn one is `cancelled`. Show `not-delivered`, `refused` and `failed` as not delivered.
+
+**Its browser page.** The user can take the page to themselves and give it back:
+
+```ts
+bridge.send({ type: 'browser.setUserControl', appSessionId: chat, userControl: true }); // or false
+```
+
+- `state.browsers[chat].userControl` says who has it. Show Take control while it is not true and Give back control while it is, and say in the panel that Bot can neither use nor see the page meanwhile.
+- Bot stays off the page until it is given back, so the user can sign in unseen. Giving it back, or closing it, has Bot go on with what waited for it. Send `false` only on the user's own click, never when the panel closes.
+- The page takes the user's clicks and keys with or without control. Taking it only keeps Bot out.
+- The page sleeps by itself while nobody uses or shows it, and wakes when the panel shows it or Bot uses it, so there is no command to wake it. `isBrowserPageAwake(useBrowserHost(), browserSessionId)` in `src/lib/browserHost.ts` says which it is.
 
 **The turn under way.** `homeLive` holds rows of the running turn: text as it streams, thinking, and tool calls with their results. When Home finishes a message, that message enters `homeMessages` and its rows leave `homeLive`, so render `homeLive` below the messages and nothing shows twice. One turn can say several things. Bot also takes turns on its own (a child's report, pull request news, a reminder), and those stream the same way. If `busy` is true and `homeLive` is empty, show that Bot is working. When an update needs no word to the user, Bot streams `BOT_QUIET_REPLY` (`NO_MESSAGE`) and no message follows, so hide a live text row for as long as it could still become that.
 

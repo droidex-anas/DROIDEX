@@ -20,6 +20,8 @@ const { createNativeBrowserViewFactory } = require('./nativeBrowserView.cjs');
 const BROWSER_PARTITION = 'persist:droidex-browser';
 const VIEWPORT_MODES = ['fit', 'desktop', 'laptop', 'tablet', 'mobile'];
 const SLOW_LOAD_MS = 3_000;
+const LOADED_AGAIN =
+  'The page has been loaded again since you last used it, as after a long sleep: what was typed or opened on it may be gone, and old refs no longer work.';
 
 // Pages live in <webview> guests the app renderer mounts and unmounts; main
 // keeps one entry per browser session with the page's URL, history, logs and
@@ -159,8 +161,11 @@ function createNativeBrowserManager(options) {
       // A load started meanwhile is the page now; otherwise the saved one returns.
       if (entry.loadingPromise !== restored) return undefined;
       entry.loadingPromise = null;
-      if (setup.restoreUrl && liveContents(entry) === contents)
+      if (setup.restoreUrl && liveContents(entry) === contents) {
+        if (entry.seen) entry.notes.push(LOADED_AGAIN);
+        entry.seen = undefined;
         return loadNativeBrowserUrl(entry, setup.restoreUrl, { force: true });
+      }
       return undefined;
     });
     entry.loadingPromise = restored;
@@ -232,6 +237,7 @@ function createNativeBrowserManager(options) {
     if (nativeBrowsers.get(entry.browserSessionId) !== entry)
       throw new Error(`${options.appName} browser is not open.`);
     before?.();
+    entry.notes = entry.notes.filter((note) => note !== LOADED_AGAIN);
     const { error } = await loadNativeBrowserUrl(entry, url, { force: true });
     // A load that something else replaced, or that became a download, has not failed.
     if (error && !urls.isLoadAbortError(error) && !(await interruptions.becameDownload(entry)))
@@ -317,14 +323,26 @@ function createNativeBrowserManager(options) {
     return browserSessionId ? nativeBrowsers.get(browserSessionId) : undefined;
   }
 
-  function emitNativeBrowserLoaded(entry, url, { isSamePage = false } = {}) {
+  function historyOf(entry) {
     const history = liveContents(entry)?.navigationHistory;
-    const event = {
-      browserSessionId: entry.browserSessionId,
-      url,
+    return {
       canGoBack: history?.canGoBack() ?? false,
       canGoForward: history?.canGoForward() ?? false,
     };
+  }
+
+  // Where a page is, asleep or not, without waiting for it.
+  function addressOf(browserSessionId) {
+    const entry = nativeBrowsers.get(urls.normalizeNativeBrowserSessionId(browserSessionId));
+    const contents = liveContents(entry);
+    // The target may be a page it never got to; the page it shows is where it is.
+    const url = urls.restorableUrlForEntry(entry, contents?.getURL()) ?? entry?.targetUrl;
+    if (!url) return undefined;
+    return { url, title: contents?.getTitle(), ...historyOf(entry) };
+  }
+
+  function emitNativeBrowserLoaded(entry, url, { isSamePage = false } = {}) {
+    const event = { browserSessionId: entry.browserSessionId, url, ...historyOf(entry) };
     options.sendToRenderer('native-browser-loaded', event);
     for (const settle of [...(loadWaiters.get(entry.browserSessionId) ?? [])])
       settle(event, isSamePage);
@@ -426,6 +444,7 @@ function createNativeBrowserManager(options) {
     reload: reloadNativeBrowser,
     reloadFocused: reloadFocusedNativeBrowser,
     waitForPage: waitForGuest,
+    addressOf,
     nextLoad: nextNativeBrowserLoad,
     goBack: (browserSessionId, before) =>
       navigateNativeBrowserHistory(browserSessionId, 'back', before),

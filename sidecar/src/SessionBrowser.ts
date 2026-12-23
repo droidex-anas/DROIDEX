@@ -25,6 +25,9 @@ export type SessionBrowsers = Pick<
   | 'restore'
   | 'reload'
   | 'resizeViewport'
+  | 'setUserControl'
+  | 'state'
+  | 'states'
   | 'addReference'
   | 'removeReferences'
   | 'designPrompt'
@@ -88,6 +91,11 @@ export class SessionBrowser {
         return;
       case 'browser.resizeViewport':
         await this.resizeViewport(cmd);
+        return;
+      case 'browser.setUserControl':
+        await this.handleBrowser(cmd.appSessionId, () =>
+          this.d.browsers.setUserControl(cmd.appSessionId, cmd.userControl),
+        );
         return;
       case 'browser.design.addReference':
         await this.addReference(cmd);

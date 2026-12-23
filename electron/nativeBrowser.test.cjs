@@ -53,6 +53,7 @@ function createBrowser() {
       getType: () => 'webview',
       isDestroyed: () => false,
       getURL: () => guest.url,
+      getTitle: () => 'Page',
       isLoadingMainFrame: () => false,
       navigationHistory: {
         getActiveIndex: () => 0,
@@ -144,6 +145,14 @@ test('a crashed page reports the crash and blocks actions until it is reloaded',
     'reload:https://app.test/',
     'https://app.test/next',
   ]);
+});
+
+test('a page is where it stayed, not where a link would have led', async () => {
+  const { manager, mountGuest } = createBrowser();
+  const guest = mountGuest('tab');
+  await manager.open('tab', 'https://app.test/');
+  guest.emit('will-navigate', { preventDefault() {} }, 'https://app.test/next');
+  assert.equal(manager.addressOf('tab').url, 'https://app.test/');
 });
 
 test('a page action still waiting on a load does nothing once the browser closes', async () => {
