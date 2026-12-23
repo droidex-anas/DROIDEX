@@ -20,6 +20,14 @@ export const pointShape = {
   x: z.number().optional().describe('Viewport x, when there is no ref.'),
   y: z.number().optional().describe('Viewport y, when there is no ref.'),
 };
+export const confirmShape = {
+  confirm: z
+    .boolean()
+    .optional()
+    .describe(
+      'Say OK if the page asks, such as "Delete it?" or "Leave?". Otherwise it gets Cancel, and the answer says what it asked.',
+    ),
+};
 export const clickShape = {
   ...pointShape,
   button: z.enum(['left', 'right', 'middle']).optional().describe('Defaults to left.'),
@@ -28,15 +36,27 @@ export const clickShape = {
     .array(z.enum(['Alt', 'Control', 'Meta', 'Shift']))
     .optional()
     .describe('Keys held during the click.'),
+  ...confirmShape,
+};
+export const dragShape = {
+  ...pointShape,
+  toRef: z.string().optional().describe('Ref of the element to drop on, when dragging a ref.'),
+  toX: z.number().optional().describe('Viewport x to drop at, when dragging from x and y.'),
+  toY: z.number().optional().describe('Viewport y to drop at, when dragging from x and y.'),
+  ...confirmShape,
 };
 export const fillShape = {
   ref: z.string().describe('Field ref from browser_read_page.'),
-  value: z.string().describe('The value, option, true or false, or date.'),
+  value: z
+    .string()
+    .describe('The value, option, true or false, date, or file path (one a line for several).'),
+  ...confirmShape,
 };
 export const typeShape = {
   text: z.string().describe('The text to type.'),
   ref: z.string().optional().describe('Field ref to focus first.'),
   submit: z.boolean().optional().describe('Press Enter after typing.'),
+  ...confirmShape,
 };
 export const pressShape = {
   key: z
@@ -44,6 +64,7 @@ export const pressShape = {
     .min(1)
     .describe('A key name or one character, with + between keys held together.'),
   repeat: z.number().int().min(1).max(50).optional().describe('How many times to press it.'),
+  ...confirmShape,
 };
 export const scrollShape = {
   direction: scrollDirectionSchema.optional().describe('Direction to scroll.'),
@@ -65,6 +86,7 @@ export const waitShape = {
 };
 export const stepSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('click'), ...clickShape }),
+  z.object({ action: z.literal('drag'), ...dragShape }),
   z.object({ action: z.literal('hover'), ...pointShape }),
   z.object({ action: z.literal('fill'), ...fillShape }),
   z.object({ action: z.literal('type'), ...typeShape }),
@@ -83,7 +105,11 @@ interface Did {
 
 type Step = z.infer<typeof stepSchema>;
 
-export function browserActs(manager: BrowserSessionManager) {
+/** `projectFolder` is where the files an agent gives a page come from. */
+export function browserActs(
+  manager: BrowserSessionManager,
+  projectFolder: (appSessionId: string) => string | null,
+) {
   const act = {
     click: async (id: string, input: Input<typeof clickShape>): Promise<Did> => {
       const outcome = await manager.click({ appSessionId: id, ...input });
@@ -95,31 +121,42 @@ export function browserActs(manager: BrowserSessionManager) {
       const times = other && count > 1 ? ` ${String(count)} times` : '';
       return { done: `${verb} ${pointed(input)}${times}.`, outcome };
     },
+    drag: async (id: string, input: Input<typeof dragShape>): Promise<Did> => {
+      const to = { ref: input.toRef, x: input.toX, y: input.toY };
+      const outcome = await manager.drag(id, input, to, { confirm: input.confirm });
+      return { done: `Dragged ${pointed(input)} to ${pointed(to)}.`, outcome };
+    },
     hover: async (id: string, input: Input<typeof pointShape>): Promise<Did> => ({
       done: `Hovered ${pointed(input)}.`,
       outcome: await manager.hover({ appSessionId: id, ...input }),
     }),
     fill: async (id: string, input: Input<typeof fillShape>): Promise<Did> => ({
       done: `Filled ${input.ref}.`,
-      outcome: await manager.fill(id, input.ref, input.value),
+      outcome: await manager.fill(id, input.ref, input.value, {
+        folder: projectFolder(id) ?? undefined,
+        confirm: input.confirm,
+      }),
     }),
     type: async (id: string, input: Input<typeof typeShape>): Promise<Did> => {
-      const outcome = await manager.type(id, input.text, { ref: input.ref, submit: input.submit });
-      const into = input.ref ? ` into ${input.ref}` : '';
-      const enter = input.submit ? ' and pressed Enter' : '';
-      return { done: `Typed ${String(input.text.length)} characters${into}${enter}.`, outcome };
+      const { text, ref, submit, confirm } = input;
+      const outcome = await manager.type(id, text, { ref, submit, confirm });
+      const into = ref ? ` into ${ref}` : '';
+      const enter = submit ? ' and pressed Enter' : '';
+      return { done: `Typed ${String(text.length)} characters${into}${enter}.`, outcome };
     },
     press: async (id: string, input: Input<typeof pressShape>): Promise<Did> => {
-      const outcome = await manager.press(id, input.key, input.repeat);
-      const times = input.repeat && input.repeat > 1 ? ` ${String(input.repeat)} times` : '';
-      return { done: `Pressed ${input.key}${times}.`, outcome };
+      const { key, repeat, confirm } = input;
+      const outcome = await manager.press(id, key, { repeat, confirm });
+      const times = repeat && repeat > 1 ? ` ${String(repeat)} times` : '';
+      return { done: `Pressed ${key}${times}.`, outcome };
     },
     scroll: async (id: string, input: Input<typeof scrollShape>): Promise<Did> => {
       const outcome = await manager.scroll(id, input);
       const where = input.ref ? ` in ${input.ref}` : '';
-      const done = input.direction
+      if (!input.direction) return { done: `Brought ${input.ref ?? 'it'} into view.`, outcome };
+      const done = outcome.scrolled
         ? `Scrolled ${input.direction}${where}.`
-        : `Brought ${input.ref ?? 'it'} into view.`;
+        : `Nothing scrolled ${input.direction}${where}: it is at its end, or does not scroll that way.`;
       return { done, outcome };
     },
     wait: async (id: string, input: Input<typeof waitShape>): Promise<Did> => {
@@ -136,10 +173,12 @@ export function browserActs(manager: BrowserSessionManager) {
     },
   };
 
-  function runStep(id: string, step: Step): Promise<Did> {
+  function run(id: string, step: Step): Promise<Did> {
     switch (step.action) {
       case 'click':
         return act.click(id, step);
+      case 'drag':
+        return act.drag(id, step);
       case 'hover':
         return act.hover(id, step);
       case 'fill':
@@ -155,8 +194,20 @@ export function browserActs(manager: BrowserSessionManager) {
     }
   }
 
-  // Steps in order, until one fails; one line each, then the footer of the
-  // page the last one left.
+  // The answer to steps on the page: what they did, what that changed, and the
+  // footer. They happened even when the page can no longer be read.
+  async function withChanges(id: string, lines: string[], footer: string): Promise<string> {
+    const changes = await manager.changes(id).catch(() => '');
+    return [...lines, changes, footer].filter(Boolean).join('\n');
+  }
+
+  async function step(id: string, input: Step): Promise<string> {
+    const { done, outcome } = await run(id, input);
+    const { notes, footer } = partsOf(outcome);
+    return withChanges(id, [done, ...notes], footer);
+  }
+
+  // Steps in order, until one fails, with one line each.
   async function batch(id: string, steps: Step[]): Promise<string> {
     const lines: string[] = [];
     let footer = '';
@@ -166,11 +217,10 @@ export function browserActs(manager: BrowserSessionManager) {
       try {
         if (manager.state(id)?.browserSessionId !== browserSessionId)
           throw new Error('The browser was closed during the batch.');
-        const { done, outcome } = await runStep(id, step);
-        // An outcome's last line is its [Title · url] footer.
-        const notes = outcome.text.split('\n');
-        footer = notes.pop() ?? '';
-        lines.push(`${String(index + 1)}. ${[done, ...notes].join(' ')}`);
+        const { done, outcome } = await run(id, step);
+        const parts = partsOf(outcome);
+        footer = parts.footer;
+        lines.push(`${String(index + 1)}. ${[done, ...parts.notes].join(' ')}`);
       } catch (error) {
         const skipped = steps.length - index - 1;
         lines.push(`${String(index + 1)}. Failed: ${errorText(error)}`);
@@ -178,13 +228,19 @@ export function browserActs(manager: BrowserSessionManager) {
         break;
       }
     }
-    return [...lines, footer].filter(Boolean).join('\n');
+    return withChanges(id, lines, footer);
   }
 
-  return { act, batch };
+  return { step, batch };
 }
 
-// One line of what the action did, then what changed and the page footer.
+// An outcome's last line is its [Title · url] footer.
+function partsOf(outcome: BrowserOutcome): { notes: string[]; footer: string } {
+  const notes = outcome.text.split('\n');
+  return { footer: notes.pop() ?? '', notes };
+}
+
+// One line of what was done, then what came up and the page footer.
 export function said({ done, outcome }: Did): string {
   return `${done}\n${outcome.text}`;
 }

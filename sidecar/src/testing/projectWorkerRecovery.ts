@@ -5,6 +5,7 @@ import { LiveRuntimeJournal, liveRuntimeJournalPath } from '../liveRuntimeJourna
 import { portRangeEnv } from '../projects/portRanges.js';
 import { ProviderTranscriptFile } from '../providers/ProviderTranscriptFile.js';
 import { readFullTranscript } from './sessionTranscriptSupport.js';
+import { MCP_SERVER_DESCRIPTIONS, toolGuidance } from '../deferredTools.js';
 import { PROJECT_WORKER_GUIDE } from '../sessionGuidance.js';
 import { RESTART_CONTINUE_PROMPT } from '../sessionAdoption.js';
 import { createSessionManagerTestContext, historicalSummary } from './sessionManagerTestContext.js';
@@ -77,13 +78,22 @@ export function projectWorkerRecovery() {
       const forwarded = 'Forwarded from project chat (user message msg-1):\n\nKeep the examples.';
       await h.handle({ type: 'session.send', appSessionId, text: forwarded });
 
+      // Devin shows its model no server's description, so its first prompt carries them.
+      const tools = ['droidex-project', 'droidex-canvas'].map((name) => ({
+        name,
+        description: MCP_SERVER_DESCRIPTIONS.get(name) ?? '',
+      }));
+      const audience = { annotations: { audience: ['assistant'] } };
+      const described =
+        provider === 'devin' ? [{ type: 'text', text: toolGuidance(tools), ...audience }] : [];
       assert.deepEqual(
         (await requests())
           .filter(({ method }) => method === 'session/prompt')
           .map(({ params }) => params?.prompt),
-        [RESTART_CONTINUE_PROMPT, forwarded].map((text) => [
-          { type: 'text', text: PROJECT_WORKER_GUIDE, annotations: { audience: ['assistant'] } },
+        [RESTART_CONTINUE_PROMPT, forwarded].map((text, index) => [
+          { type: 'text', text: PROJECT_WORKER_GUIDE, ...audience },
           { type: 'text', text },
+          ...(index === 0 ? described : []),
         ]),
       );
       const visible = await readFullTranscript(

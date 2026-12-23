@@ -4,6 +4,7 @@ import { PrWatchService } from './pullRequests/PrWatchService.js';
 import { PrWatchStore } from './pullRequests/prWatchStore.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { CanvasStorageLoader, type CanvasStorage } from './canvas/canvasStorage.js';
 import type { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import type { createCanvasCommandHandler } from './canvas/canvasBridge.js';
@@ -164,6 +165,10 @@ const server = startBridgeServer({
       (await (await loadAutomationManager()).handleBridgeCommand(command))
     )
       return;
+    if (command.type === 'computerUse.picture') {
+      reply?.(await manager.computerUsePicture(command));
+      return;
+    }
     await manager.handle(command);
   },
   getSnapshot: async () => ({
@@ -248,6 +253,10 @@ const followOpened = openedPullRequests((appSessionId, prUrl) => {
   });
 });
 const secretsChannel = createSecretsChannel();
+const agentDesktop = process.env.DROIDEX_AGENT_DESKTOP;
+const cursors = import.meta.url.endsWith('.ts')
+  ? '../../src/components/computer-use/cursors'
+  : './cursors';
 manager = new SessionManager(
   (event) => {
     if (event.type === 'session.created') void usageSessions.queue([event.session.appSessionId]);
@@ -277,6 +286,12 @@ manager = new SessionManager(
     importProjectImage: projectImages.importImage,
     requestBrowser: createDesktopBrowserChannel(),
     secretsChannel,
+    agentDesktop: agentDesktop
+      ? {
+          program: agentDesktop,
+          cursors: fileURLToPath(new URL(cursors, import.meta.url)),
+        }
+      : undefined,
     windowOpen: () => server.windowOpen(),
     beforeFirstTurn: (session, clientRef, canvas, admission): Promise<void> =>
       prepareSessionFirstTurn(
@@ -375,7 +390,7 @@ const handleProjectCommand = createProjectCommandHandler(loadProjectRuntime, (ev
   server.broadcast(event);
 });
 async function startTidySession(prompt: string, model: TidyModel): Promise<void> {
-  await manager.handle({
+  await manager.startChat({
     type: 'session.create',
     clientRef: `${TIDY_CLIENT_REF_PREFIX}${Date.now().toString(36)}`,
     title: TIDY_SESSION_TITLE,
@@ -443,7 +458,7 @@ const handleLibraryCommand = createLibraryCommandHandler({
   startImportAgentSession: async ({ sourcePaths, provider, modelId, cwd }) => {
     const clientRef = `library-import:${Date.now().toString(36)}`;
     const prompt = buildAgentImportPrompt(sourcePaths);
-    await manager.handle({
+    await manager.startChat({
       type: 'session.create',
       clientRef,
       title: 'Import memory to Library',
@@ -554,7 +569,7 @@ function loadAutomationManager(): Promise<AutomationManager> {
           emit: (event) => {
             server.broadcast(event);
           },
-          launchSession: (command) => manager.handle(command),
+          launchSession: (command) => manager.startChat(command),
           deliverMessage: (id, prompt, isCurrent) =>
             manager.lifecycle.deliverScheduled(id, prompt, isCurrent),
           closeSession: (appSessionId) => manager.handle({ type: 'session.close', appSessionId }),

@@ -197,7 +197,7 @@ const FIXED_ITEM_HEIGHT: Partial<Record<FeedItem['type'], number>> = {
   diff: 44,
   child_session: 44,
   generated_image: 280,
-  browser: 160,
+  screen: 68,
   canvas_artifact: 160,
 };
 

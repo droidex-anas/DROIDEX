@@ -15,7 +15,7 @@ import { displayLogin } from '../lib/prIdentity';
 import { REVIEWER_STATE_LABEL, mergeStateBadge, reviewerRows } from '../lib/prMeta';
 import { prAbsoluteTime, prRelativeTime } from '../lib/prTime';
 import { GithubAvatar } from './GithubAvatar';
-import { PrCollapse } from './PrCollapse';
+import { Collapse } from '../../../components/ui/Collapse';
 import { SectionHeader } from '../../../components/ui/SectionHeader';
 
 const VISIBLE_CHECKS = 5;
@@ -128,11 +128,11 @@ function Checks({
         ))}
         {rest.length > 0 ? (
           <>
-            <PrCollapse open={showAll}>
+            <Collapse open={showAll}>
               {rest.map(({ check, key }) => (
                 <CheckRow key={key} check={check} />
               ))}
-            </PrCollapse>
+            </Collapse>
             <button
               type="button"
               aria-expanded={showAll}

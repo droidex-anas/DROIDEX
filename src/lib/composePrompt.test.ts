@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { APP_TOOLS, promptTextWithTools } from './appTools';
 import {
   composePrompt,
   isVisualizeCommand,
@@ -47,11 +48,13 @@ test('a prompt with no free text displays its Visualize and skill labels, peelin
     text: '',
     skills: ['review', 'semgrep'],
     visualize: false,
+    tools: [],
   });
   assert.deepEqual(promptDisplayParts(composed, ['review', 'semgrep']), {
     text: '',
     skills: ['review', 'semgrep'],
     visualize: false,
+    tools: [],
   });
   assert.equal(promptDisplayText(composed), 'review, semgrep');
 
@@ -66,41 +69,41 @@ test('promptDisplayParts peels Visualize and slash skills off composed text', ()
   for (const example of [
     {
       text: '/visualize a histogram',
-      want: { text: 'a histogram', skills: [], visualize: true },
+      want: { text: 'a histogram', skills: [], visualize: true, tools: [] },
     },
     {
       text: '/visualize',
-      want: { text: '', skills: [], visualize: true },
+      want: { text: '', skills: [], visualize: true, tools: [] },
     },
     {
       text: '/review PR #100',
-      want: { text: 'PR #100', skills: ['review'], visualize: false },
+      want: { text: 'PR #100', skills: ['review'], visualize: false, tools: [] },
     },
     {
       text: '/review /visualize PR #100',
       skills: ['review'],
-      want: { text: 'PR #100', skills: ['review'], visualize: true },
+      want: { text: 'PR #100', skills: ['review'], visualize: true, tools: [] },
     },
     {
       text: 'Use these skills: "review", "semgrep".\n\ninspect this',
       skills: ['review', 'semgrep'],
-      want: { text: 'inspect this', skills: ['review', 'semgrep'], visualize: false },
+      want: { text: 'inspect this', skills: ['review', 'semgrep'], visualize: false, tools: [] },
     },
     {
       text: 'Use these skills: "review", "semgrep".\n\ninspect this',
-      want: { text: 'inspect this', skills: ['review', 'semgrep'], visualize: false },
+      want: { text: 'inspect this', skills: ['review', 'semgrep'], visualize: false, tools: [] },
     },
     {
       text: '/compact the session',
-      want: { text: '/compact the session', skills: [], visualize: false },
+      want: { text: '/compact the session', skills: [], visualize: false, tools: [] },
     },
     {
       text: '/settings',
-      want: { text: '/settings', skills: [], visualize: false },
+      want: { text: '/settings', skills: [], visualize: false, tools: [] },
     },
     {
       text: 'Use these skills: documentation.',
-      want: { text: 'Use these skills: documentation.', skills: [], visualize: false },
+      want: { text: 'Use these skills: documentation.', skills: [], visualize: false, tools: [] },
     },
   ]) {
     assert.deepEqual(promptDisplayParts(example.text, example.skills), example.want);
@@ -174,5 +177,19 @@ test('a skill named mid-sentence is invoked and shown once, where it was written
     text: 'how `/frontend-design` are you?',
     skills: [],
     visualize: false,
+    tools: [],
   });
+});
+
+test('tagged DROIDEX tools travel as words after a command and come back as tags', () => {
+  const tagged = APP_TOOLS.filter((tool) => ['Computer', 'Library'].includes(tool.name));
+  const sent = promptTextWithTools('/review check the app', tagged);
+  assert.match(sent, /^\/review Use the DROIDEX Computer tools \(droidex-computer\) for this\. /);
+  assert.deepEqual(promptDisplayParts(sent), {
+    text: 'check the app',
+    skills: ['review'],
+    visualize: false,
+    tools: tagged,
+  });
+  assert.equal(promptDisplayText(promptTextWithTools('', tagged)), 'Computer, Library');
 });

@@ -126,6 +126,11 @@ openssl x509 -in /secure/path/droidex-signing/certificate.pem -outform DER |
 gh variable set DROIDEX_SIGNING_CERT_SHA256 < /secure/path/droidex-signing/certificate.sha256
 ```
 
+A local packaged build uses the same certificate when it is in your Keychain and
+trusted for code signing, and `DROIDEX_SELF_SIGNED_IDENTITY='DROIDEX Self-Signed'`
+is set. Without it a local build is ad-hoc signed: macOS forgets its permissions
+at the next build, and it never touches the entries of an installed release.
+
 Keep all credential files outside the checkout. After uploading, remove the
 base64 and plaintext password files.
 
@@ -149,9 +154,16 @@ summary records the selected signing mode and warns that ad-hoc updates may
 require macOS permissions again. Manual ad-hoc verification requires the same
 explicit environment variable. Invalid complete credentials never fall back.
 
-Users re-grant macOS permissions once after installing the first self-signed
-build. Later updates retain the certificate-based identity; replacing the
-certificate or reverting to ad-hoc signing changes it again. Self-signing does
+macOS saves the app's designated requirement with each permission a user grants
+and checks every later build against it. Releases before 1.4.0 were ad-hoc
+signed, so entries saved then match one old build only: the switch in System
+Settings stays on while the permission does nothing. On its first launch a
+self-signed build removes DROIDEX's own entries that do not work, and Settings >
+Computer use asks for them again. Later updates keep every grant. Verification
+unpacks the previous releases downloaded for the Sparkle deltas and fails if
+their designated requirement differs from the new one, or if there is none to
+compare with; replacing the certificate
+or reverting to ad-hoc signing changes it. Self-signing does
 not remove Gatekeeper's first-launch approval. Before the first signed release,
 update the public releases README to disclose `self-signed` and `not notarized`;
 the preflight checks those disclosures.
@@ -169,7 +181,8 @@ for tag in $(gh release list --repo droidex-anas/droidex-releases \
   gh release download "$tag" --repo droidex-anas/droidex-releases \
     --pattern 'droidex-*.zip' --dir "release/previous/$tag"
 done
-SPARKLE_PREVIOUS_RELEASES_DIR=release/previous npm run sparkle:appcast -- release
+export SPARKLE_PREVIOUS_RELEASES_DIR=release/previous
+npm run sparkle:appcast -- release
 npm run release:verify:mac -- release --write-checksums
 npm run release:preflight:unsigned
 ```

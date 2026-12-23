@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { keyOf, createBrowserKeys, isAgentKey } = require('./browserKeys.cjs');
+const { keyOf, pressOn, insertTextOn, isAgentKey } = require('./browserKeys.cjs');
 
 function setup() {
   const cdp = [];
@@ -12,17 +12,16 @@ function setup() {
     sendInputEvent: (event) => input.push({ ...event, agent: isAgentKey(contents) }),
     insertText: async (text) => input.push({ type: 'insertText', text }),
   };
-  const keys = createBrowserKeys({ clipboard: { readText: () => 'copied' } });
-  return { keys, dbg, contents, cdp, input };
+  return { dbg, contents, cdp, input };
 }
 
 // CDP input for the top document follows the app's keyboard focus, so it would
 // type into the user's composer instead of the page.
 test('keys and text for the top document go to the page, never through CDP', async () => {
-  const { keys, dbg, contents, cdp, input } = setup();
+  const { dbg, contents, cdp, input } = setup();
 
-  await keys.pressOn(contents, dbg, undefined, keyOf('Shift+a'));
-  await keys.insertTextOn(contents, dbg, undefined, 'hello');
+  await pressOn(contents, dbg, undefined, keyOf('Shift+a'));
+  await insertTextOn(contents, dbg, undefined, 'hello');
 
   assert.deepEqual(cdp, []);
   assert.deepEqual(input, [
@@ -35,9 +34,9 @@ test('keys and text for the top document go to the page, never through CDP', asy
 });
 
 test('a press that navigates away is not released', async () => {
-  const { keys, dbg, contents, input } = setup();
+  const { dbg, contents, input } = setup();
 
-  await keys.pressOn(contents, dbg, undefined, keyOf('Enter'), async () => false);
+  await pressOn(contents, dbg, undefined, keyOf('Enter'), async () => false);
 
   assert.deepEqual(
     input.map((event) => event.type),
@@ -46,10 +45,10 @@ test('a press that navigates away is not released', async () => {
 });
 
 test('a cross-site frame takes keys and text on its own CDP session', async () => {
-  const { keys, dbg, contents, cdp, input } = setup();
+  const { dbg, contents, cdp, input } = setup();
 
-  await keys.pressOn(contents, dbg, 'frame-1', keyOf('Tab'));
-  await keys.insertTextOn(contents, dbg, 'frame-1', 'hi');
+  await pressOn(contents, dbg, 'frame-1', keyOf('Tab'));
+  await insertTextOn(contents, dbg, 'frame-1', 'hi');
 
   assert.deepEqual(input, []);
   assert.deepEqual(
