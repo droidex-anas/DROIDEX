@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import type { Autonomy, BotToolSet, DroidProfile } from '@droidex/protocol';
 
 import {
+  BOT_AGENT_SERVERS,
   BOT_DROID_WEB_TOOLS,
   BOT_MCP_SERVER_NAME,
   botToolRole,
@@ -31,16 +32,17 @@ import type { UpdateSessionSettingsParams } from '../../DroidRuntimeSession.js';
 // - Its user config is a Bot-only Factory home, reset on every open, so the
 //   user's hooks, plugins and MCP servers never load. Transcripts stay in the
 //   login's home, where DROIDEX history reads them.
-// - The model is offered the droidex-bot server and its role's own tools: a
-//   writer those that build, the others only the read and web tools. Droid's own "read"
-//   category also holds connector tools that write, so the list is by name.
+// - The model is offered the droidex-bot server, the browser and computer use,
+//   and its role's own tools: a writer those that build, the others only the
+//   read and web tools. Droid's own "read" category also holds connector tools
+//   that write, so the list is by name.
 // - Droid itself runs at autonomy off, so every other step asks, and
 //   SessionInteractions decides.
 
 const READ_TOOL_IDS = [
   ...['Read', 'Grep', 'Glob', 'LS'],
   ...BOT_DROID_WEB_TOOLS,
-  `mcp:${BOT_MCP_SERVER_NAME}`,
+  ...[BOT_MCP_SERVER_NAME, ...BOT_AGENT_SERVERS].map((name) => `mcp:${name}`),
 ];
 const WRITE_TOOL_IDS = [
   ...READ_TOOL_IDS,

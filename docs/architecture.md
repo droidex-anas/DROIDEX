@@ -235,8 +235,8 @@ Every harness gets the same tools, the `droidex-browser` server
 (`sidecar/src/browser/`), over loopback MCP or, on Codex, as dynamic tools.
 They drive the chat's own Browser page through main's private IPC, never a
 debugging port. The page tree, secret masking, saved sign-ins, address checks,
-developer tools consent and the agent's cursor all live on that path, so a
-driver attached to the page from outside would skip them.
+the limits on `browser_evaluate` and the agent's cursor all live on that path,
+so a driver attached to the page from outside would skip them.
 
 ### Loading the agent tools on demand
 
@@ -246,7 +246,8 @@ Claude Code, Droid, Codex and Devin each look tools up themselves.
 OpenCode cannot, unless it is given its script tool, whose approvals do not say
 which tool a script calls. So there each server lists one small `load_tools`
 (`sidecar/src/onDemandMcpServer.ts`); calling it swaps in the real tools, under
-their own names, for the next step.
+their own names, for the next step. Bot's chats load them the same way. Their own
+`droidex-bot` tools are always in view on Claude Code (`alwaysLoad`).
 
 A new harness gets both sets without changes to them. Its provider supplies four things:
 

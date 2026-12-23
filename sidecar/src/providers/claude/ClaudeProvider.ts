@@ -2,7 +2,6 @@ import {
   forkSession,
   getSessionMessages,
   query,
-  type McpServerConfig as SdkMcpServerConfig,
   type Query,
   type SDKUserMessage,
   type SessionMessage,
@@ -44,7 +43,7 @@ import {
   type ClaudeDefaultModel,
 } from './claudeModels.js';
 import { readClaudeUsage } from './claudeRateLimits.js';
-import { ClaudeSession, type ClaudeSessionInput } from './claudeSession.js';
+import { ClaudeSession, type ClaudeMcpServer, type ClaudeSessionInput } from './claudeSession.js';
 import { requireNoManagedExecutables } from './claudeOptions.js';
 import { hasClaudeTranscript } from './claudeTranscriptReanchor.js';
 import { isReadOnlyBot } from '../../bot/botMcpServer.js';
@@ -299,8 +298,8 @@ function sessionCwd(cwd: string | undefined): string {
 // The servers the lifecycle started for this session, in the SDK's own shape.
 // Every Droid config form (stdio, http, sse) has an equivalent, so none is
 // dropped; the SDK keys them by name where Droid carries the name inline.
-function sdkMcpServers(configs: McpServerConfig[] | undefined): Record<string, SdkMcpServerConfig> {
-  const servers: Record<string, SdkMcpServerConfig> = {};
+function sdkMcpServers(configs: McpServerConfig[] | undefined): Record<string, ClaudeMcpServer> {
+  const servers: Record<string, ClaudeMcpServer> = {};
   for (const config of configs ?? []) {
     if (!('command' in config)) {
       servers[config.name] = {

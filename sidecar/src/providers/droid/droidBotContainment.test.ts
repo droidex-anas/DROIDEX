@@ -93,7 +93,10 @@ test('a Bot reader on Droid Alt opens fenced and contained on create and on resu
     FACTORY_REQUIRE_FOLDER_TRUST: '1',
   };
   const contained = {
-    restrictToolIds: ['Read', 'Grep', 'Glob', 'LS', 'FetchUrl', 'WebSearch', 'mcp:droidex-bot'],
+    restrictToolIds: [
+      ...['Read', 'Grep', 'Glob', 'LS', 'FetchUrl', 'WebSearch'],
+      ...['mcp:droidex-bot', 'mcp:droidex-browser', 'mcp:droidex-computer'],
+    ],
   };
 
   // Asked for High, the session reports the Off it runs with.

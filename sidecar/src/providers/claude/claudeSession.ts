@@ -52,6 +52,9 @@ import { sessionOptions, claudeEffort } from './claudeOptions.js';
 import { ClaudePermissionModes } from './claudePermissionModes.js';
 import { ClaudeUsage } from './claudeRateLimits.js';
 
+/** A server Claude Code connects to itself. DROIDEX runs none inside the SDK. */
+export type ClaudeMcpServer = Exclude<McpServerConfig, { type: 'sdk' }>;
+
 export interface ClaudeSessionInput {
   appSessionId: string;
   executable: string;
@@ -72,7 +75,7 @@ export interface ClaudeSessionInput {
   // CLI's own default would.
   defaultModel?: ClaudeDefaultModel;
   models: ModelInfo[];
-  mcpServers: Record<string, McpServerConfig>;
+  mcpServers: Record<string, ClaudeMcpServer>;
   canvasActiveScope?: () => string | undefined;
   interactions: ProviderInteractions;
   // Set when reopening a stored session instead of starting a new one.
