@@ -2523,11 +2523,8 @@ export class SessionManager {
   ): Promise<StartableLocalMcpResource[]> {
     if (this.createLocalMcpResource) return [this.createLocalMcpResource(appSessionId)];
     const servers = await this.agentToolServers(appSessionId);
-    const { OnDemandMcpServer, describedMcpServer } = await import('./onDemandMcpServer.js');
-    // Every other harness loads tool definitions only when a chat needs them.
-    return servers.map((server) =>
-      kind === 'opencode' ? new OnDemandMcpServer(server) : describedMcpServer(server),
-    );
+    const { lightMcpServer } = await import('./onDemandMcpServer.js');
+    return servers.map((server) => lightMcpServer(kind, server));
   }
 
   private async canvasMcpServer(kind: ProviderKind, ref: { id: string; purpose?: SessionPurpose }) {

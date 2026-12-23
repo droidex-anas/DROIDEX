@@ -493,10 +493,7 @@ export abstract class AcpSession implements ProviderSession {
       consumeAcpForkSeed(this.provider, this.providerSessionId);
       this.pendingSeed = undefined;
     };
-    if (!defer) {
-      if (guidance !== undefined) this.pendingGuidance = undefined;
-      if (seed !== undefined) consumeSeed();
-    }
+    if (!defer && seed !== undefined) consumeSeed();
     this.mapper?.startTurn();
     const promptResponse = this.client.connection.agent.request('session/prompt', {
       sessionId: this.providerSessionId,
@@ -507,7 +504,7 @@ export abstract class AcpSession implements ProviderSession {
     try {
       const response = await promptResponse;
       ack?.();
-      if (defer && guidance !== undefined) this.pendingGuidance = undefined;
+      if (guidance !== undefined) this.pendingGuidance = undefined;
       return response;
     } finally {
       if (this.acknowledgeSeedInFlight === ack) this.acknowledgeSeedInFlight = undefined;
