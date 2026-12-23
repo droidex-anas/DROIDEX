@@ -66,12 +66,12 @@ test('a pin is refused when no account that offers its model could launch that c
   host.host.readAltLogin = () => Promise.resolve({ readiness: 'ready', models: [model('glm-5')] });
   const { revision, ...delegation } = service.snapshot().delegation;
   const alt = { provider: 'droid', droidProfile: 'alt' } as const;
-  const logins = [...delegation.logins, { login: alt, enabled: true }];
+  const altOff = [...delegation.logins, { login: alt, enabled: false }];
   const refused: Partial<BotDelegationUpdate>[] = [
     { pins: [{ kind: 'implement', modelId: 'opus' }] },
-    { pins: [{ kind: 'review', login: alt, modelId: 'glm-5' }] },
-    { logins, pins: [{ kind: 'implement', login: alt, modelId: 'glm-5' }] },
-    { logins, depthModels: [{ login: alt, depth: 'deep', modelId: 'opus' }] },
+    { logins: altOff, pins: [{ kind: 'review', login: alt, modelId: 'glm-5' }] },
+    { pins: [{ kind: 'implement', login: alt, modelId: 'glm-5' }] },
+    { depthModels: [{ login: alt, depth: 'deep', modelId: 'opus' }] },
   ];
   for (const change of refused) {
     await assert.rejects(runtime.updateDelegation(revision, { ...delegation, ...change }), {
@@ -80,7 +80,6 @@ test('a pin is refused when no account that offers its model could launch that c
   }
   await runtime.updateDelegation(revision, {
     ...delegation,
-    logins: [...logins, { login: { provider: 'claude' }, enabled: true }],
     pins: [
       { kind: 'review', modelId: 'opus' },
       { kind: 'investigate', login: alt, modelId: 'glm-5' },
@@ -96,10 +95,10 @@ test('a pin is refused when no account that offers its model could launch that c
   const depthModels = [{ login: alt, depth: 'standard', modelId: 'glm-5' } as const];
   await assert.rejects(runtime.updateDelegation(next, { ...saved, depthModels }), /has expired/);
   await runtime.updateDelegation(next, { ...saved, quotaShare: 40 });
-  await runtime.updateDelegation(next + 1, { ...saved, logins: delegation.logins });
+  await runtime.updateDelegation(next + 1, { ...saved, logins: altOff });
 });
 
-test('a new pin needs an account the same delegation lets Bot use, and a saved one never blocks turning it off', async (t) => {
+test('a new pin needs an account the user has not turned off, and a saved one never blocks turning it off', async (t) => {
   const { runtime, host, service } = await setupWatchHarness(t);
   const model = (id: string) => ({ id, displayName: id, isCustom: false });
   host.host.catalog = () =>
@@ -109,45 +108,28 @@ test('a new pin needs an account the same delegation lets Bot use, and a saved o
     ]);
   const { revision, ...delegation } = service.snapshot().delegation;
   const login = { provider: 'claude' } as const;
-  const [codex] = delegation.logins;
-  assert.ok(codex);
-  const off = [codex, { login, enabled: false }];
-  for (const logins of [[codex], off]) {
-    for (const pin of [{ modelId: 'opus' }, { login }, { login, modelId: 'opus' }]) {
-      const pins = [{ kind: 'review' as const, ...pin }];
-      await assert.rejects(runtime.updateDelegation(revision, { ...delegation, logins, pins }), {
-        code: 'invalid',
-      });
-    }
+  const off = [...delegation.logins, { login, enabled: false }];
+  for (const pin of [{ modelId: 'opus' }, { login }, { login, modelId: 'opus' }]) {
+    const pins = [{ kind: 'review' as const, ...pin }];
+    await assert.rejects(runtime.updateDelegation(revision, { ...delegation, logins: off, pins }), {
+      code: 'invalid',
+    });
   }
   const pins = [{ kind: 'review' as const, login, modelId: 'opus' }];
-  const on = [codex, { login, enabled: true }];
-  await runtime.updateDelegation(revision, { ...delegation, logins: on, pins });
+  await runtime.updateDelegation(revision, { ...delegation, pins });
   await runtime.updateDelegation(revision + 1, { ...delegation, logins: off, pins });
   assert.deepEqual(service.snapshot().delegation.logins, off);
 });
 
-test('a Claude Code writer is never offered while the launcher cannot run one', async (t) => {
-  const { runtime, host, service } = await setupWatchHarness(t);
-  host.host.catalog = () =>
-    Promise.resolve([{ provider: 'claude', readiness: 'ready', models: [] }]);
+test('writing work cannot be pinned to a harness that cannot contain a writer', async (t) => {
+  const { runtime, service } = await setupWatchHarness(t);
   const { revision, ...delegation } = service.snapshot().delegation;
-  await runtime.updateDelegation(revision, { ...delegation, claudeShell: true });
-  const { customize } = await runtime.snapshot();
-  assert.deepEqual(
-    customize[0]?.roles.map(({ role, proven }) => [role, proven]),
-    [
-      ['home', true],
-      ['reader', true],
-      ['writer', false],
-    ],
-  );
   await assert.rejects(
-    runtime.updateDelegation(revision + 1, {
+    runtime.updateDelegation(revision, {
       ...delegation,
       pins: [{ kind: 'implement', login: { provider: 'claude' } }],
     }),
-    /Claude Code cannot run a Bot writer yet/,
+    /Claude Code has no sandbox/,
   );
 });
 

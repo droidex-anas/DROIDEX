@@ -237,7 +237,7 @@ function explained(step: Promise<string>): Promise<string> {
 }
 
 /** What the program printed as it failed, which says more than its command line. */
-function whatItSaid(error: unknown): string {
+export function whatItSaid(error: unknown): string {
   const { stderr, stdout, message } = error as { stderr?: string; stdout?: string } & Error;
   const said = [stderr, stdout, message].map((text) => text?.trim()).find(Boolean) ?? 'It failed.';
   return said.slice(0, MAX_ERROR_CHARS);

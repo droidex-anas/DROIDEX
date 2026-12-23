@@ -169,6 +169,9 @@ export class WatchedPrs {
     if (pr.state !== 'OPEN') {
       const reason = pr.state === 'MERGED' ? 'merged' : 'closed';
       await this.update(id, (draft, watch) => {
+        // Checks read at an earlier head say nothing about the one it ended at.
+        if (watch.lastHead !== pr.headRefOid) watch.lastCheckStatus = undefined;
+        watch.lastHead = pr.headRefOid;
         closePrWatch(draft, watch, reason, { text: `PR #${String(pr.number)} was ${reason}.` });
         return true;
       });

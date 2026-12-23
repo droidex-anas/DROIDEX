@@ -13,6 +13,7 @@ import {
   LibraryAuthorizationError,
   resolveAndReadAllowedArtifactPath,
 } from '../library/librarySourcePath.js';
+import { childRole } from './botRoles.js';
 import {
   isActiveChildIntent,
   isOpenCommitment,
@@ -24,7 +25,6 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
-import { childRole } from './childScope.js';
 import { isWaiting } from './childSupervision.js';
 import { asked, awaitsUser, decisionView } from './decisions.js';
 import { readWorkspaceFile, reservedWorktree } from './workspaceFiles.js';
@@ -179,7 +179,7 @@ function timeline(bot: Bot, { commitmentId, criteria }: BotCommitment): Timeline
   const decisions = bot.decisions.flatMap((decision): TimelineEntry[] => {
     if (decision.commitmentId !== commitmentId) return [];
     const { subject, settlement } = decision;
-    const chat = subject.kind === 'user-choice' ? {} : { chat: subject.chat };
+    const chat = 'chat' in subject ? { chat: subject.chat } : {};
     const question = asked(decision);
     return [
       { at: decision.createdAt, kind: 'decision', text: question, ...chat },

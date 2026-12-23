@@ -28,6 +28,7 @@ import {
   type PrReplyInput,
   type PrUpdateInput,
 } from './childGit.js';
+import { mergePullRequest, type MergeOutcome, type MergeSubject } from './prMerge.js';
 import { prKey, requireWriter } from './prWatchRecord.js';
 import { localTime, routine } from './reminders.js';
 import { WatchedPrs, type ReadWorktreeRepo } from './watchedPrs.js';
@@ -135,6 +136,13 @@ export class BotWatches {
       this.watchedPrOf(child, pr);
     });
     return { pr };
+  }
+
+  /** Merges what the user approved, while its repository is still granted and the approval holds. */
+  async mergePr(subject: MergeSubject, requireCurrent: () => void): Promise<MergeOutcome> {
+    await this.requireGrantedRepo(subject.pr);
+    requireCurrent();
+    return mergePullRequest(this.run, subject, requireCurrent);
   }
 
   /** The pull request the child works on, which is still `expected` when that is named. */

@@ -49,6 +49,8 @@ const unchanged = {
   loginStatus: () => Promise.resolve(undefined),
 };
 
+const noMerge = () => Promise.reject(new Error('Nothing here merges.'));
+
 /** Takes a prompt as an idle runtime does: prepared first, then `run` is the turn it starts. */
 function takes(run: () => Promise<void>): BotHomeHost['deliver'] {
   return async (_chat, _prompt, _isCurrent, _deliveryId, prepare) => {
@@ -135,7 +137,7 @@ test('an approval whose request died with its run lets the exact command run onc
   const { directory, service } = await seeded(t);
   const live = interactions();
   live.approvals.set('r1', shell('r1', merge));
-  await new BotDecisions(service, live.port, 1).approvalRequested(chat, 'r1');
+  await new BotDecisions(service, live.port, 1, noMerge).approvalRequested(chat, 'r1');
   const [asked] = service.snapshot().decisions;
   assert.equal(asked.subject.kind === 'native-permission' && asked.subject.target, merge);
   assert.equal(service.snapshot().activity[0].status, 'needs-user');
@@ -146,7 +148,7 @@ test('an approval whose request died with its run lets the exact command run onc
   const [stale] = restored.snapshot().decisions;
   assert.equal(stale.state, 'stale');
   const next = interactions();
-  const decisions = new BotDecisions(restored, next.port, 2);
+  const decisions = new BotDecisions(restored, next.port, 2, noMerge);
   const approved = await decisions.settle(stale.id, stale.revision, { kind: 'approve' }, 'e1');
   assert.equal(approved.result, 'grant-issued');
   assert.deepEqual(
@@ -197,7 +199,7 @@ test('a choice that may have reached its callback is never granted again; one th
     ['r3', 'docker push ship'],
   ])
     live.approvals.set(id, shell(id, command));
-  const decisions = new BotDecisions(service, live.port, 1);
+  const decisions = new BotDecisions(service, live.port, 1, noMerge);
   for (const id of ['r1', 'r2', 'r3']) await decisions.approvalRequested(chat, id);
   live.approvals.delete('r2');
   await decisions.requestClosed(chat, 'r2');
@@ -235,7 +237,7 @@ test('a choice that may have reached its callback is never granted again; one th
 test('a child is sent to its own Git tools, and Home hears why it asks for anything else', async (t) => {
   const { service } = await seeded(t);
   const live = interactions();
-  const decisions = new BotDecisions(service, live.port, 1);
+  const decisions = new BotDecisions(service, live.port, 1, noMerge);
   const ask = async (requestId: string, command: string, title: string) => {
     const approval = shell(requestId, command);
     live.approvals.set(requestId, { ...approval, request: { ...approval.request, title } });
@@ -265,7 +267,7 @@ test("Bot leaves ordinary chats' requests alone and cancels a child's once the u
     ...shell('o1', merge),
     request: { ...shell('o1', merge).request, appSessionId: ordinary },
   });
-  const decisions = new BotDecisions(service, live.port, 1);
+  const decisions = new BotDecisions(service, live.port, 1, noMerge);
   const before = service.readRecord().seq;
   await decisions.approvalRequested(ordinary, 'o1');
   await decisions.requestClosed(ordinary, 'o1');
@@ -284,7 +286,7 @@ test("Bot answers its child's question once, never a permission, and its answer 
   const { directory, service } = await seeded(t);
   const live = interactions();
   live.approvals.set('r1', shell('r1', merge));
-  const decisions = new BotDecisions(service, live.port, 1);
+  const decisions = new BotDecisions(service, live.port, 1, noMerge);
   await decisions.approvalRequested(chat, 'r1');
   const [permission] = service.snapshot().decisions;
   for (const id of ['r1', permission.id])
@@ -358,7 +360,7 @@ test("Bot answers its child's question once, never a permission, and its answer 
     {
       ...context,
       service: restored,
-      decisions: new BotDecisions(restored, interactions().port, 2),
+      decisions: new BotDecisions(restored, interactions().port, 2, noMerge),
     },
     'turn-3',
     { chat, text: 'Yes.', questionId: 'q3' },
@@ -400,7 +402,7 @@ test("a policy edit withdraws a child's live request and cancels it, so the chil
   const { service } = await seeded(t);
   const live = interactions();
   live.approvals.set('r1', shell('r1', merge));
-  const decisions = new BotDecisions(service, live.port, 1);
+  const decisions = new BotDecisions(service, live.port, 1, noMerge);
   await decisions.approvalRequested(chat, 'r1');
   await service.updateRules(0, []);
   await decisions.releaseStale();
@@ -417,7 +419,7 @@ test('a pause that lands before an approval is handed over withdraws the live re
   const { service } = await seeded(t);
   const live = interactions();
   live.approvals.set('r1', shell('r1', merge));
-  const decisions = new BotDecisions(service, live.port, 1);
+  const decisions = new BotDecisions(service, live.port, 1, noMerge);
   await decisions.approvalRequested(chat, 'r1');
   const [open] = service.snapshot().decisions;
   const begin = service.beginDecisionSettlement.bind(service);
@@ -686,7 +688,7 @@ test("ask_user's answer reaches Home as an update and releases the commitment", 
   );
   assert.equal(service.snapshot().activity[0].status, 'needs-user');
   const [open] = service.snapshot().decisions;
-  const decisions = new BotDecisions(service, interactions().port, 1);
+  const decisions = new BotDecisions(service, interactions().port, 1, noMerge);
   const answered = await decisions.settle(
     open.id,
     open.revision,

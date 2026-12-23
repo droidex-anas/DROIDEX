@@ -3,10 +3,11 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
+import type { BotLogin } from '@droidex/protocol';
 import { git } from '../gitWorktrees.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import type { BotHomeHost } from './BotRuntime.js';
-import { BotService } from './BotService.js';
+import { BotService, loginKey } from './BotService.js';
 import { BotChildLauncher, type ChildStartInput } from './childLaunch.js';
 import { fakeHost } from './watchesTestSupport.js';
 
@@ -14,7 +15,18 @@ import { fakeHost } from './watchesTestSupport.js';
 const refuse = () => Promise.reject(new Error('This test reads no pull request.'));
 export const noPrs = { readPr: refuse, followPr: refuse, isProtected: refuse };
 
-/** Bot with one granted repository, one commitment and Codex to start its children on. */
+/** Delegation accounts with every other one the fixtures use turned off. */
+export const onlyLogins = (...allowed: BotLogin[]) =>
+  [
+    { provider: 'codex' } as const,
+    { provider: 'claude' } as const,
+    { provider: 'droid' } as const,
+    { provider: 'droid', droidProfile: 'alt' } as const,
+  ].map((login) => ({
+    login,
+    enabled: allowed.some((item) => loginKey(item) === loginKey(login)),
+  }));
+
 /** Codex on an account that has no plan limits. */
 export const codexWithoutLimits: HarnessLimitRow = {
   harness: 'codex',
@@ -33,6 +45,7 @@ export const codexWithoutLimits: HarnessLimitRow = {
   note: null,
 };
 
+/** Bot with one granted repository, one commitment and Codex to start its children on. */
 export async function fixture(t: TestContext) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'droidex-bot-child-')));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -75,7 +88,6 @@ export async function fixture(t: TestContext) {
     pins: [],
     depthModels: [],
     extraUsage: false,
-    claudeShell: false,
     quotaShare: 90,
     workspaces: [dir],
     unmetered: true,

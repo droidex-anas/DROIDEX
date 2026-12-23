@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { childRole } from './botRoles.js';
 import {
   COALESCE_MS,
   isActiveChildIntent,
@@ -12,7 +13,6 @@ import {
   type BotPrWatch,
   type BotRecord,
 } from './botStore.js';
-import { childRole } from './childScope.js';
 import { expireGrants, refreshBlockers, voidApprovals } from './decisions.js';
 import { holdHome } from './homeHolds.js';
 import { removeReminders } from './reminders.js';
@@ -136,7 +136,7 @@ export function stopChild(draft: BotRecord, intent: BotIntent, now: number): voi
   intent.state = 'cancelled';
   intent.child.epoch += 1;
   delete intent.child.pending;
-  expireDecisions(draft, ({ subject }) => subject.kind !== 'user-choice' && subject.chat === chat);
+  expireDecisions(draft, ({ subject }) => 'chat' in subject && subject.chat === chat);
   expireGrants(draft, now, chat);
   for (const watch of draft.watches) {
     if (watch.kind === 'pr' && watch.chat === chat && watch.state === 'active')
@@ -175,8 +175,13 @@ export function resumeCommitment(draft: BotRecord, item: BotCommitment, now: num
   tellHome(draft, item.commitmentId, text, now, item.commitmentId);
 }
 
-/** Closes the commitment and everything under it. Returns the chats still to be closed. */
-export function cancelCommitment(draft: BotRecord, item: BotCommitment, now: number): string[] {
+/** Closes the commitment and everything under it. Returns the chats still to be closed. `byHome` needs no telling. */
+export function cancelCommitment(
+  draft: BotRecord,
+  item: BotCommitment,
+  now: number,
+  byHome: boolean,
+): string[] {
   const { commitmentId } = item;
   item.status = 'cancelled';
   item.preview = 'Cancelled by you.';
@@ -189,6 +194,6 @@ export function cancelCommitment(draft: BotRecord, item: BotCommitment, now: num
   endCommitmentWatches(draft, commitmentId);
   const text =
     'The user cancelled this commitment and its children were stopped. Do not restart it.';
-  tellHome(draft, commitmentId, text, now, commitmentId);
+  if (!byHome) tellHome(draft, commitmentId, text, now, commitmentId);
   return children.flatMap(({ child }) => (child ? [child.appSessionId] : []));
 }

@@ -137,6 +137,28 @@ test('cancelling a commitment ends its children and decisions in one commit, the
   });
 });
 
+test('Home drops a commitment only in a turn that answers the user, and is not told of it again', async (t) => {
+  const { service, runtime, reserveChild, host } = await setupWatchHarness(t);
+  await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
+  let messageIds: string[] = [];
+  const { item_cancel } = homeToolHandlers({
+    service,
+    cancelItem: (...item) => runtime.cancelCommitment(...item),
+    requireCurrent: () => undefined,
+    turn: () => ({ deliveryId: 'turn', messageIds, memoryRevision: 0 }),
+  });
+  const cancel = () => item_cancel?.({ id: 'c_1', revision: commitment(service).revision });
+  await assert.rejects(async () => cancel(), /answers no message of theirs/);
+  assert.equal(host.live.has(WRITER_CHAT), true);
+
+  messageIds = ['user-2'];
+  const { inbox } = service.readRecord();
+  await cancel();
+  assert.equal(commitment(service).status, 'cancelled');
+  assert.equal(host.live.has(WRITER_CHAT), false);
+  assert.deepEqual(service.readRecord().inbox, inbox);
+});
+
 test('a user stop needs the current epoch, ends only that child, and tells Home to leave it stopped', async (t) => {
   const { runtime, reserveChild, host, waitFor } = await setupWatchHarness(t);
   await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');

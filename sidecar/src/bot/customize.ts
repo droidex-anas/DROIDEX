@@ -16,13 +16,8 @@ import {
 import { repositoryRoot } from '../gitWorktrees.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import { harnessNames } from '../providers/providerKind.js';
-import {
-  botHarnessRoles,
-  evaluateLoginQuota,
-  labelForLogin,
-  sameLogin,
-  supportsEffort,
-} from './botRouter.js';
+import { evaluateLoginQuota, labelForLogin, supportsEffort } from './botRouter.js';
+import { childRole, harnessRoles, mayLaunch, roleCapability, sameLogin } from './botRoles.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import {
   BotMutationError,
@@ -32,7 +27,6 @@ import {
   type BotHarnessView,
   type BotService,
 } from './BotService.js';
-import { childRole, mayLaunch, runsChildRole } from './childScope.js';
 
 // Customize (docs/internal/bot-architecture.md 5.5): what each harness offers
 // Bot, read from its owners each time, and the check a delegation passes before
@@ -124,7 +118,7 @@ export function harnessView(
   delegation: BotDelegationUpdate,
 ): BotHarnessView {
   return {
-    customize: harnesses.map((harness) => harnessOption(harness, delegation)),
+    customize: harnesses.map(harnessOption),
     quota: usage.flatMap(({ login, row }) => {
       const pools = login.provider === 'droid' ? (['standard', 'core'] as const) : [undefined];
       return pools.map((pool) => quotaLine(login, pool, row, delegation, readAt));
@@ -132,10 +126,7 @@ export function harnessView(
   };
 }
 
-function harnessOption(
-  { provider, models, accounts }: Harness,
-  delegation: BotDelegationUpdate,
-): BotHarnessOption {
+function harnessOption({ provider, models, accounts }: Harness): BotHarnessOption {
   return {
     provider,
     logins: accounts.map(({ login, reason }) => ({
@@ -144,11 +135,7 @@ function harnessOption(
       connected: !reason,
       ...(reason && { reason }),
     })),
-    roles: botHarnessRoles(provider, delegation).map((option) =>
-      option.role === 'home' || !option.proven || runsChildRole(provider, option.role)
-        ? option
-        : { ...option, proven: false, reason: cannotRun(harnessNames[provider], option.role) },
-    ),
+    roles: harnessRoles(provider),
     models: models.map((model) => ({
       id: model.id,
       displayName: model.displayName,
@@ -218,10 +205,6 @@ function cannotSignIn(name: string): string {
   return `Bot cannot run on ${name} yet. Check its sign-in and version.`;
 }
 
-function cannotRun(name: string, role: string): string {
-  return `${name} cannot run a Bot ${role} yet.`;
-}
-
 function invalid(message: string): BotMutationError {
   return new BotMutationError('invalid', message);
 }
@@ -260,8 +243,8 @@ export async function checkDelegation(
     ...added(depthModels, current.depthModels).map((row) => ({ ...row, role: 'reader' as const })),
   ];
   for (const { login, role } of choices) {
-    if (login && !runsChildRole(login.provider, role))
-      throw invalid(cannotRun(labelForLogin(login, false), role));
+    const capability = login && roleCapability(login.provider, role);
+    if (capability && !capability.proven) throw invalid(capability.reason);
   }
   for (const { login, role } of newPins) {
     if (login && !mayLaunch(input, role, login))

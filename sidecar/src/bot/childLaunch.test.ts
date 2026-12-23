@@ -14,7 +14,7 @@ import { BotRuntime } from './BotRuntime.js';
 import { DROID_CORE_POOL } from './BotService.js';
 import { BotStore } from './botStore.js';
 import type { ChildStartInput } from './childLaunch.js';
-import { fixture } from './childLaunchTestSupport.js';
+import { fixture, onlyLogins } from './childLaunchTestSupport.js';
 import { requireChildScope } from './childScope.js';
 
 async function routingFixture(t: TestContext) {
@@ -47,7 +47,6 @@ async function routingFixture(t: TestContext) {
     await f.service.updateDelegation(revision, { ...current, ...patch });
   };
   await delegation({
-    logins: [...f.service.readRecord().delegation.logins, { login: claude, enabled: true }],
     depthModels: [{ login: claude, depth: 'deep', modelId: 'opus' }],
   });
   const claudeQuota: HarnessLimitRow = {
@@ -173,9 +172,7 @@ async function droidRoutingFixture(t: TestContext) {
         ],
       },
     ]);
-  await f.delegation({
-    logins: [{ login: droid, enabled: true }],
-  });
+  await f.delegation({ logins: onlyLogins(droid) });
   const reset = new Date(Date.now() + 60_000).toISOString();
   const quota: HarnessLimitRow = {
     ...f.quota,
@@ -312,14 +309,10 @@ test('a Droid login keeps a reader child in scope but never a writer', async (t)
   await f.start();
   const bot = f.service.readRecord();
   const droid = { provider: 'droid' } as const;
-  const record = {
-    ...bot,
-    delegation: { ...bot.delegation, logins: [{ login: droid, enabled: true }] },
-  };
   const reader = { ...f.reserved(), settings: { ...f.reserved().settings, login: droid } };
-  requireChildScope(record, reader);
+  requireChildScope(bot, reader);
   const writer = { ...reader, kind: 'implement' as const, manifest: botToolSet('writer') };
-  assert.throws(() => requireChildScope(record, writer), /no longer has an active assignment/);
+  assert.throws(() => requireChildScope(bot, writer), /no longer has an active assignment/);
 });
 
 test('a reserved launch survives restart before creating a checkout', async (t) => {

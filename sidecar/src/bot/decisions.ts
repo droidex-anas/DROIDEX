@@ -8,10 +8,12 @@ import {
   worktreeGateContext,
 } from '../projects/gateApproval.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
+import { errMsg } from '../errors.js';
 import type { BotService } from './BotService.js';
 import {
   activeChild,
   COALESCE_MS,
+  isOpenCommitment,
   type BotDecision,
   type BotGrant,
   type BotRecord,
@@ -24,7 +26,9 @@ import {
 } from './childAllowList.js';
 import { childInScope } from './childScope.js';
 import { holdHome } from './homeHolds.js';
+import type { MergeOutcome, MergeSubject } from './prMerge.js';
 import { showEvent } from './timeline.js';
+import type { BotWatches } from './watches.js';
 
 // Typed decisions (docs/internal/bot-architecture.md 4.4). The functions below
 // are the store's rules, applied by BotService inside one commit; BotDecisions
@@ -68,7 +72,7 @@ export function decisionView(decision: BotDecision, policyRevision: number): Bot
 export function decisionsOf(bot: Readonly<BotRecord>, chat: string): BotDecision[] {
   return bot.decisions.filter(
     (decision) =>
-      decision.subject.kind !== 'user-choice' &&
+      'chat' in decision.subject &&
       decision.subject.chat === chat &&
       awaitsUser(decision, bot.policyRevision),
   );
@@ -92,6 +96,8 @@ export function asked({ subject }: BotDecision): string {
       return `A child asks to run ${subject.target}`;
     case 'gate-request':
       return `A child asks to ${subject.action}${subject.command ? ` (${subject.command})` : ''}`;
+    case 'merge':
+      return `Merge pull request #${String(subject.number)} "${subject.title}" into ${subject.base}`;
     case 'user-choice':
       return subject.question;
   }
@@ -100,9 +106,7 @@ export function asked({ subject }: BotDecision): string {
 /** The same for Home, which has to know whose request it is. */
 export function askedBy(decision: BotDecision): string {
   const { subject } = decision;
-  return subject.kind === 'user-choice'
-    ? asked(decision)
-    : `${asked(decision)}, chat ${subject.chat}`;
+  return 'chat' in subject ? `${asked(decision)}, chat ${subject.chat}` : asked(decision);
 }
 
 /** Points each open commitment at the first decision it waits on, or releases it once none is left. */
@@ -120,7 +124,7 @@ export function refreshBlockers(draft: BotRecord, now: number): void {
       commitment.blocker = {
         text: asked(waiting),
         decisionId: waiting.id,
-        ...(subject.kind !== 'user-choice' && { chat: subject.chat }),
+        ...('chat' in subject && { chat: subject.chat }),
       };
       if (commitment.status === 'ready' || commitment.status === 'running')
         commitment.status = 'needs-user';
@@ -136,15 +140,16 @@ export function refreshBlockers(draft: BotRecord, now: number): void {
   }
 }
 
-/** Takes back a question of Home's own. Replacing a stopped child and changing the goal stay the user's to say. */
+/** Takes back a question of Home's own, or its card for a merge. Replacing a stopped child and changing the goal stay the user's to say. */
 export function closeQuestion(draft: BotRecord, decisionId: string, now: number): void {
   const decision = draft.decisions.find(({ id }) => id === decisionId);
   if (
-    decision?.subject.kind !== 'user-choice' ||
+    !decision ||
+    'chat' in decision.subject ||
     decision.replaces !== undefined ||
     decision.criteriaChange !== undefined
   )
-    throw new Error('Only a question you asked with ask_user can be closed.');
+    throw new Error('Only what you asked with ask_user or pr_merge can be closed.');
   if (!awaitsUser(decision, draft.policyRevision))
     throw new Error(`That question is already ${decision.state}.`);
   decision.state = 'expired';
@@ -191,7 +196,7 @@ function grantCommand(decision: BotDecision): string | undefined {
 function issueGrant(draft: BotRecord, decision: BotDecision, now: number): BotGrant | undefined {
   const { subject } = decision;
   const command = grantCommand(decision);
-  if (subject.kind === 'user-choice' || !command) return undefined;
+  if (!('chat' in subject) || !command) return undefined;
   const child = authorizedChild(draft, subject.chat);
   if (
     !child ||
@@ -219,6 +224,26 @@ function issueGrant(draft: BotRecord, decision: BotDecision, now: number): BotGr
  */
 export type CallbackOutcome = 'settled' | 'gone' | 'uncertain';
 
+/** Records what became of a merge the user approved, for them and for Home. */
+function finishMerge(
+  draft: BotRecord,
+  decision: BotDecision,
+  subject: MergeSubject,
+  outcome: MergeOutcome,
+  at: number,
+): void {
+  const name = `#${String(subject.number)}`;
+  const shown = {
+    merged: `Merged ${name} into ${subject.base}.`,
+    'not-merged': `${name} was not merged.`,
+    'merge-unconfirmed': `The merge of ${name} is not confirmed.`,
+  }[outcome.result];
+  const text = 'said' in outcome ? `${shown} ${outcome.said}` : shown;
+  decision.result = outcome.result;
+  showEvent(draft, { commitmentId: decision.commitmentId, at, kind: 'pr', text }, shown);
+  notifyHome(draft, decision, `The user approved ${decision.id}: ${asked(decision)}. ${text}`, at);
+}
+
 /**
  * Records what settling a permission or gate did. A native request answered in
  * place is `callback-settled`. An approval whose request is surely gone becomes
@@ -230,13 +255,18 @@ export type CallbackOutcome = 'settled' | 'gone' | 'uncertain';
 export function finishSettlement(
   draft: BotRecord,
   decision: BotDecision,
-  callback: CallbackOutcome,
+  callback: CallbackOutcome | MergeOutcome,
   now: number,
 ): void {
   const approved = decision.settlement?.choice.kind === 'approve';
   const native = decision.subject.kind === 'native-permission';
   decision.state = approved ? 'approved' : 'denied';
   decision.revision += 1;
+  if (typeof callback === 'object') {
+    if (decision.subject.kind === 'merge')
+      finishMerge(draft, decision, decision.subject, callback, now);
+    return;
+  }
   if (native && callback === 'settled') {
     decision.result = 'callback-settled';
     return;
@@ -261,7 +291,7 @@ export function finishSettlement(
     notifyHome(
       draft,
       decision,
-      `The user paused the work while their approval of ${decision.id} (${askedBy(decision)}) was being applied, so it allows nothing. If the work still needs it once they resume, have the child ask again.`,
+      `The user paused the work while their approval of ${decision.id} (${askedBy(decision)}) was being applied, so it allows nothing. If the work still needs it once they resume, it has to be asked again.`,
       now,
     );
     return;
@@ -370,7 +400,7 @@ export function stalePolicyDecisions(draft: BotRecord, now: number): void {
     notifyHome(
       draft,
       decision,
-      `Bot's policy changed, so ${decision.id} (${askedBy(decision)}) was withdrawn from the user. If the work still needs it, have the child ask again.`,
+      `Bot's policy changed, so ${decision.id} (${askedBy(decision)}) was withdrawn from the user. If the work still needs it, it has to be asked again.`,
       now,
     );
   }
@@ -384,6 +414,16 @@ export function markCallbackGone(decision: BotDecision): void {
   if (decision.state === 'open') decision.state = 'stale';
   decision.callbackGone = true;
   decision.revision += 1;
+}
+
+/** What may have come of a settlement an earlier run did not finish. */
+function interrupted({ subject, settlement, callbackGone }: BotDecision) {
+  if (subject.kind === 'merge' && settlement?.choice.kind === 'approve')
+    return {
+      result: 'merge-unconfirmed' as const,
+      said: 'DROIDEX stopped while it was being merged. Check it with pr_status.',
+    };
+  return subject.kind === 'native-permission' && !callbackGone ? 'uncertain' : 'gone';
 }
 
 /**
@@ -400,8 +440,7 @@ export function recoverDecisions(draft: BotRecord, now: number, runId: number): 
     const native = subject.kind === 'native-permission';
     if (native && subject.runtime === runId) continue;
     if (decision.state === 'settling') {
-      const callback = native && !decision.callbackGone ? 'uncertain' : 'gone';
-      finishSettlement(draft, decision, callback, now);
+      finishSettlement(draft, decision, interrupted(decision), now);
     } else markCallbackGone(decision);
   }
   expireGrants(draft, now);
@@ -429,9 +468,10 @@ function nativeQuestionKey(chat: string, requestId: string) {
   return { actionId, fingerprint: actionId };
 }
 
-function nativeDecisionId(chat: string, runId: number, requestId: string): string {
-  const digest = createHash('sha256').update(JSON.stringify([chat, runId, requestId]));
-  return `d_${digest.digest('hex').slice(0, 32)}`;
+/** Asking for the same thing again is the same decision. */
+export function decisionIdFor(...asked: (string | number)[]): string {
+  const digest = createHash('sha256').update(JSON.stringify(asked)).digest('hex');
+  return `d_${digest.slice(0, 32)}`;
 }
 
 /**
@@ -447,6 +487,7 @@ export class BotDecisions {
     private readonly interactions: BotInteractionPort,
     /** This sidecar run, which holds every native callback a decision names. */
     private readonly runId: number,
+    private readonly mergePr: BotWatches['mergePr'],
   ) {}
 
   /** A child's native permission request that no rule or grant let through. */
@@ -477,7 +518,7 @@ export class BotDecisions {
     const reason = title.trim() && title !== target ? title.trim() : undefined;
     const { id } = await this.service.openDecision(
       {
-        id: nativeDecisionId(chat, this.runId, requestId),
+        id: decisionIdFor(chat, this.runId, requestId),
         commitmentId: child.commitmentId,
         bindingEpoch: child.epoch,
         ...(gate && { gate }),
@@ -515,7 +556,7 @@ export class BotDecisions {
    */
   async requestClosed(chat: string, requestId: string): Promise<void> {
     if (!this.service.peek((bot) => isBotChild(bot, chat))) return;
-    await this.service.requestGone(nativeDecisionId(chat, this.runId, requestId));
+    await this.service.requestGone(decisionIdFor(chat, this.runId, requestId));
   }
 
   /**
@@ -634,8 +675,34 @@ export class BotDecisions {
       choice,
     );
     if (!started || decision.state !== 'settling') return decision;
-    const callback = await this.answerInPlace(decision);
-    return this.service.finishDecisionSettlement(decisionId, decision.revision, eventId, callback);
+    const { subject } = decision;
+    const outcome =
+      subject.kind === 'merge' && choice.kind === 'approve'
+        ? await this.merge(decision, subject)
+        : await this.answerInPlace(decision);
+    return this.service.finishDecisionSettlement(decisionId, decision.revision, eventId, outcome);
+  }
+
+  private async merge(
+    { id, commitmentId, policyRevision }: BotDecision,
+    subject: MergeSubject,
+  ): Promise<MergeOutcome> {
+    const requireCurrent = () => {
+      const holds = this.service.peek(
+        (bot) =>
+          policyRevision === bot.policyRevision &&
+          bot.decisions.some((item) => item.id === id && !item.voided) &&
+          bot.commitments.some(
+            (item) => item.commitmentId === commitmentId && isOpenCommitment(item),
+          ),
+      );
+      if (!holds)
+        throw new Error('The user paused or closed the work, or changed its rules, first.');
+    };
+    return this.mergePr(subject, requireCurrent).catch((error: unknown) => ({
+      result: 'not-merged',
+      said: errMsg(error),
+    }));
   }
 
   private async answerInPlace(decision: BotDecision): Promise<CallbackOutcome> {

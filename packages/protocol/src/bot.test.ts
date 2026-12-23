@@ -105,7 +105,6 @@ const delegation = {
   workspaces: ['/repo'],
   unmetered: false,
   extraUsage: false,
-  claudeShell: false,
   quotaShare: 90,
 } as const;
 

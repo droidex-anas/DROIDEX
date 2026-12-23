@@ -28,13 +28,12 @@ import {
   checkCandidatePolicy,
   explainAdmissionRefusal,
   refusalText,
-  labelForLogin,
   routeWork,
-  sameLogin,
   type BotLoginAvailability,
   type BotRouteInput,
 } from './botRouter.js';
 import { loginKey, UserStopError, type BotService } from './BotService.js';
+import { childRole, mayLaunch, sameLogin } from './botRoles.js';
 import {
   isActiveChildIntent,
   type BotChildLaunch,
@@ -44,13 +43,7 @@ import {
 } from './botStore.js';
 import { childBrief } from './botGuidance.js';
 import { branchBase, continuedBranch, namesPr, prBase, pushBranch } from './childBase.js';
-import {
-  childRole,
-  mayLaunch,
-  requireChildDispatch,
-  requireChildScope,
-  runsChildRole,
-} from './childScope.js';
+import { requireChildDispatch, requireChildScope } from './childScope.js';
 import { unreleasedUserStop } from './commitments.js';
 import type { BotWatches } from './watches.js';
 
@@ -247,19 +240,6 @@ export class BotChildLauncher {
         input.kind === 'review' && input.commitmentId !== undefined
           ? implementationHarness(current.intents, input.commitmentId)
           : undefined,
-      launchBlock: (login, role) => {
-        const label = labelForLogin(login, true);
-        if (!runsChildRole(login.provider, role))
-          return {
-            blockReason: 'adapter-unproven',
-            reason: `${label} cannot run a Bot ${role} yet.`,
-          };
-        if (!mayLaunch(delegation, role, login))
-          return {
-            blockReason: 'login-disabled',
-            reason: `${label} is not enabled in Delegation.`,
-          };
-      },
     });
   }
 

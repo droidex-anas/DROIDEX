@@ -6,6 +6,7 @@ import {
   type Autonomy,
   type BotCommand,
   type BotCommitmentStatus,
+  type BotDelegation,
   type BotDecisionChoice,
   type BotFileRef,
   type BotHomeSettings,
@@ -54,6 +55,7 @@ import {
   type BotHomeSettingsCommand,
   type BotService,
 } from './BotService.js';
+import { childRole, isLoginEnabled } from './botRoles.js';
 import {
   COALESCE_MS,
   chatProvider,
@@ -65,13 +67,7 @@ import { explainAdmissionRefusal, refusalText, type BotLoginAvailability } from 
 import { BotTimer, nextBotDeadline } from './botTimers.js';
 import { homeToolHandlers } from './botTools.js';
 import { BotChildLauncher, checkChildWorkspace } from './childLaunch.js';
-import {
-  childInScope,
-  childRole,
-  mayWork,
-  requireChildDispatch,
-  requireChildScope,
-} from './childScope.js';
+import { childInScope, mayWork, requireChildDispatch, requireChildScope } from './childScope.js';
 import { awaitedDelivery, lastDelivery } from './childDeliveries.js';
 import { recoverChildMessages } from './childMessages.js';
 import { followChildSettings, startedChild, updateChildSettings } from './childSettings.js';
@@ -361,14 +357,15 @@ async function reconcileSegment(
   return found.includes('unknown') ? 'unknown' : 'not-delivered';
 }
 
-/** Home's first settings: the first harness Bot is signed in to, on its default model and effort. */
+/** Home's first settings: the first harness Bot is signed in to and may use, on its default model and effort. */
 async function defaultHomeSettings(
   host: BotHomeHost,
   catalog: readonly ProviderStatus[],
+  delegation: Pick<BotDelegation, 'logins'>,
 ): Promise<BotHomeSettings | undefined> {
   for (const provider of HOME_HARNESSES) {
     const status = catalog.find((item) => item.provider === provider);
-    if (status?.readiness !== 'ready') continue;
+    if (status?.readiness !== 'ready' || !isLoginEnabled({ provider }, delegation)) continue;
     const model =
       status.models.find((item) => item.id === status.defaultModelId) ?? status.models.at(0);
     if (!model || !(await host.canRunHome(provider))) continue;
@@ -472,7 +469,10 @@ export class BotRuntime {
     service.projections.projectFiles = (bot) => fileRows(bot, library);
     service.projections.projectHarnesses = (delegation) =>
       this.harnesses && harnessView(this.harnesses, delegation);
-    if (interactions) this.decisions = new BotDecisions(service, interactions, this.runId);
+    if (interactions)
+      this.decisions = new BotDecisions(service, interactions, this.runId, (subject, isCurrent) =>
+        this.watches.mergePr(subject, isCurrent),
+      );
     this.homeSwitch = new BotHomeSwitch(service, host, {
       handedOver: async () => {
         await this.draining;
@@ -638,9 +638,17 @@ export class BotRuntime {
     return seq;
   }
 
-  /** `bot.commitment.cancel`: its children lose their bindings in the same commit, then close. */
-  async cancelCommitment(commitmentId: string, revision: number): Promise<number> {
-    const { value: chats, seq } = await this.service.cancelCommitment(commitmentId, revision);
+  /** `bot.commitment.cancel` and Home's `item_cancel`: its children lose their bindings in the same commit, then close. */
+  async cancelCommitment(
+    commitmentId: string,
+    revision: number,
+    requireHome?: () => void,
+  ): Promise<number> {
+    const { value: chats, seq } = await this.service.cancelCommitment(
+      commitmentId,
+      revision,
+      requireHome,
+    );
     await this.closeStopped(chats);
     return seq;
   }
@@ -856,6 +864,7 @@ export class BotRuntime {
         decisions: this.decisions,
         watches: this.watches,
         library: this.library,
+        cancelItem: (...item) => this.cancelCommitment(...item),
         requireCurrent: () => {
           if (this.stopped || this.activeSegment() !== appSessionId) {
             throw new Error('This Home segment is no longer active; nothing was changed.');
@@ -1063,7 +1072,8 @@ export class BotRuntime {
 
   private async startSegment(catalog: readonly ProviderStatus[]): Promise<string | undefined> {
     // With no signed-in harness Home has no segment yet; Customize says why.
-    const settings = await defaultHomeSettings(this.host, catalog);
+    const { delegation } = this.service.readRecord();
+    const settings = await defaultHomeSettings(this.host, catalog, delegation);
     if (!settings) return undefined;
     const segment = newHomeSegment(settings.login);
     await this.service.startHomeSegment(segment, settings);

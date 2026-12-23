@@ -173,8 +173,6 @@ const botDelegationInputSchema = z
     unmetered: z.boolean(),
     /** Paid extra usage past a plan's limit may be spent. */
     extraUsage: z.boolean(),
-    /** Claude Code writers run a shell gated only by a command classifier. */
-    claudeShell: z.boolean(),
     /** New work stops once any applicable quota window passes this percentage. */
     quotaShare: boundedInt(1, 100),
   })
@@ -254,6 +252,15 @@ const decisionSubjectSchema = z.discriminatedUnion('kind', [
     command: z.string().optional(),
     /** Why, in the child's words. */
     reason: z.string(),
+  }),
+  /** DROIDEX merges it itself once the user approves, and only while it is at `head`. */
+  z.object({
+    kind: z.literal('merge'),
+    pr: z.string().url(),
+    number: posInt,
+    title: z.string(),
+    base: z.string(),
+    head: z.string(),
   }),
   z.object({
     kind: z.literal('user-choice'),

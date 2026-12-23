@@ -55,7 +55,7 @@ confirms them with the user before the release slice.
 
 | Specification | Beta | Why |
 | --- | --- | --- |
-| Home and children at maximum autonomy | Home and review/write children run read-only; only `implement` children write, and on Codex only by default (4.3) | DROIDEX has no OS sandbox for Claude Code, and a command classifier is not a boundary. Claude Code implement children need the user's explicit "classifier-gated shell" grant. |
+| Home and children at maximum autonomy | Home and review/write children run read-only; only `implement` children write, and only on Codex (4.3) | DROIDEX has no OS sandbox for a Claude Code or Droid writer, and a command classifier is not a boundary. |
 | Budget | A quota stop line (4.10); daily spend caps and reservations deferred | A reading is an aggregate per account; no harness reports per-turn cost in advance. |
 | Rename from Home or Customize | Customize only; in Home, Bot points to Customize | Settings change only through authenticated bridge commands (4.4). |
 | Taking over a chat the user started | Deferred; a child starts from its branch or pull request with `from` | A chat's owner decides who may message, stop and answer for it, and that must never change under the user. |
@@ -219,7 +219,7 @@ classified and hoped for.
 | --- | --- | --- | --- |
 | Home | `tools: ['Read', 'Glob', 'Grep']`, `strictMcpConfig`, servers: droidex-bot (Home) and scoped Library | `rescue` scope: `read-only`, `never`; `outsideServersOff(config, true)`; Home declarations | Only Bot tools, each checked by the sidecar before its effect |
 | Read-only child (`review`, `investigate`, `write`) | as Home, with the child manifest | as Home, with the child manifest | Child tools and scoped Library save |
-| Writer child (`implement`) | Not enabled by default. Enabled only by the user's "classifier-gated shell" grant, which runs at `high` with `claudeAutoFixHook` asking on gated classifications and says so in Customize | `medium`: `workspace-write` in its own worktree, no network, `on-request`; `outsideServersOff(config, true)` | Writes inside its worktree; anything leaving the sandbox escalates |
+| Writer child (`implement`) | Refused: a classifier in front of its shell is not a boundary. Offered once Claude Code can run a writer in a sandbox | `medium`: `workspace-write` in its own worktree, no network, `on-request`; `outsideServersOff(config, true)` | Writes inside its worktree; anything leaving the sandbox escalates |
 
 Codex writer escalations, handled in `SessionInteractions` for
 `isGatedAgent` sessions:
@@ -320,6 +320,7 @@ the same holds after resume and after a model change.
 type DecisionSubject =
   | { kind: 'native-permission'; chat: string; requestId: string; runtime: number; target: string }
   | { kind: 'gate-request'; chat: string; toolCallId: string; action: string; command?: string }
+  | { kind: 'merge'; pr: string; number: number; title: string; base: string; head: string }
   | { kind: 'user-choice'; commitmentId: string; question: string; options: string[]; recommendation?: string };
 
 interface Decision {
@@ -331,7 +332,7 @@ interface Decision {
   policyRevision: number;     // delegation and rules revision at classification
   state: 'open' | 'deferred' | 'settling' | 'approved' | 'denied' | 'stale' | 'expired';
   settlement?: { by: 'user' | 'rule'; eventId: string; choice: string; at: number };
-  result?: 'callback-settled' | 'callback-gone' | 'grant-issued' | 'grant-used' | 'grant-expired' | 'refused';
+  result?: 'callback-settled' | 'callback-gone' | 'grant-issued' | 'grant-used' | 'grant-expired' | 'refused' | 'merged' | 'not-merged' | 'merge-unconfirmed';
 }
 ```
 
@@ -362,6 +363,12 @@ interface Decision {
   `answeredBy: { kind: 'bot', homeGeneration }` on the history row, shown as
   "answered by the bot". A stale question returns `stale`, and Bot's answer
   goes as a framed message.
+- **Merges.** `pr_merge` opens a `merge` decision for a pull request that is
+  ready, at its present head. Once the user approves it, the sidecar merges it
+  with their own GitHub login, the way the repository does by default, and only
+  while its head, base and title are what the card showed, its commitment is
+  open and the policy is unchanged. What GitHub says of it afterwards is the
+  result. One that a crash cut off is `merge-unconfirmed` and never tried again.
 - **User choices.** `ask_user` opens `user-choice` decisions; the user picks
   one of the listed options or writes an answer; the settled choice reaches
   Home as a typed inbox item.
@@ -420,16 +427,16 @@ unadmitted starts, waits and deliveries for their scope.
 
 | Kept | Folded, deferred or dropped |
 | --- | --- |
-| `item_save`, `item_list`, `item_finish` | |
+| `item_save`, `item_list`, `item_finish`, `item_cancel` | |
 | `chat_start`, `chat_list`, `chat_read`, `chat_message`, `chat_update_settings`, `chat_stop` | `chat_send_now` is `chat_message { now: true }`; `chat_resume` is `chat_message`; withdraw, fork, compact, rename are user controls; archive is dropped |
 | `route` (includes limits) | `check_limits` |
-| `pr_status`, `watch_set`, `watch_cancel` | |
+| `pr_status`, `pr_merge`, `watch_set`, `watch_cancel` | |
 | `ask_user` (typed human choices), `close_question` | |
 | `react`, `memory_list`, `memory_save`, `memory_forget` (4.13) | |
 | Library `artifact_read`, scoped `artifact_save` | Bot copies; `source_list`, `source_read` (Home reads natively) |
 | | `verify_run` dropped; see 4.8 |
 
-Nineteen Bot verbs plus two Library verbs. Children get `report`, `ask` and
+Twenty-one Bot verbs plus two Library verbs. Children get `report`, `ask` and
 `request_gate`, readers `changes_read`, writers the Git and pull request tools of
 4.3, plus the scoped Library server. Fast mode, context window and
 interaction mode are read-only in the beta. Source watches, quiet hours and
@@ -456,9 +463,12 @@ evidence.
 | `answer` | The user's settled decision | decision id |
 
 `item_finish` rereads each bound fact; a head that moved makes `ci`, `pr` and
-`review` evidence stale. A check that only runs on this computer has no owner
-to read it from. A child saves its output, which is `artifact` evidence of what
-the child reported and is shown as that.
+`review` evidence stale. While the work is open the writer's worktree must also
+be clean and at that head; a pull request that is merged or closed says so on
+its own. Work without a pull request proves a review with `artifact`. A check
+that only runs on this computer has no owner to read it from. A child saves its
+output, which is `artifact` evidence of what the child reported and is shown as
+that.
 
 ### 4.9 Routing: capability, then fit, then quota; the user's pins first
 
@@ -467,7 +477,8 @@ the child reported and is shown as that.
 judged by the model from the task.
 
 1. **Eligible.** The role for `kind` is proven on the harness (4.3); login
-   enabled; quota line not crossed for the login and pool (4.10).
+   not turned off in Delegation (one the user never set is on, for Home and
+   children alike); quota line not crossed for the login and pool (4.10).
 2. **User pins** win: a pinned harness, login, model or effort per kind.
 3. **Model and effort.** The catalog has no strongest or lightest flag, so
    depth maps to effort on the login's default model: `standard` uses its
@@ -672,6 +683,7 @@ sidecar/src/bot/childBase.ts            what a child starts from, and what the w
 sidecar/src/bot/childMessages.ts        messages to a child, their quota check and receipts
 sidecar/src/bot/childDeliveries.ts      what a child was handed, and whether it answered
 sidecar/src/bot/childGit.ts             a writer's commit, merge, push and pull request
+sidecar/src/bot/prMerge.ts              merging a pull request the user approved
 sidecar/src/bot/childStatus.ts          what Home reads of its children
 sidecar/src/bot/childSupervision.ts     a child that stopped without a word, a commitment that stands still
 sidecar/src/bot/childSettings.ts        a child's model, effort and autonomy after launch
@@ -681,7 +693,8 @@ sidecar/src/bot/botTools.ts             Home tool handlers
 sidecar/src/bot/childTools.ts           child tool handlers
 sidecar/src/bot/botMcpServer.ts         role manifests (full declarations), hash, droidex-bot server
 sidecar/src/bot/botGuidance.ts          Home and child guides, user layer, checkpoint text
-sidecar/src/bot/botRouter.ts            route (4.9) and the per-role harness matrix (4.3)
+sidecar/src/bot/botRouter.ts            route (4.9)
+sidecar/src/bot/botRoles.ts             the per-role harness matrix (4.3) and which accounts are on
 sidecar/src/bot/evidence.ts             evidence reads and item_finish checks
 sidecar/src/bot/outputs.ts              reading an output that Bot's work saved
 sidecar/src/bot/views.ts                Activity and Files projections
@@ -712,7 +725,7 @@ interface BotRecord {
     paused: boolean;
   };
   delegation: { harnesses: HarnessGrant[]; pins: RoutePin[]; depthModels?: DepthModels; workspaces: string[];
-                unmetered: boolean; spend: boolean; claudeShell: boolean; quotaShare: number; revision: number };
+                unmetered: boolean; spend: boolean; quotaShare: number; revision: number };
   rules: StandingRule[];                // user-written only
   commitments: Commitment[];
   children: ChildBinding[];             // appSessionId, commitmentId, role, epoch, provider, login, worktree, branch, autonomyCap, manifest, stoppedBy?
@@ -865,6 +878,7 @@ content hash differs from the one recorded.
 | `item_list` | `{ status?, since? }` | rows, each with its Library outputs, and `cursor` |
 | `artifact_read` | `{ artifactId, version }` of an output Bot's work saved | title, kind and content; children have it too |
 | `item_finish` | `{ id, revision, claims: [{ criterionId, evidenceId }], summary }` | `{ status: 'verified' }` or `{ status: 'unverified', missing, stale }` |
+| `item_cancel` | `{ id, revision }`, in a turn that answers the user | `{ status: 'cancelled' }`; its children stop and its questions close |
 | `chat_start` | `{ commitmentId, brief, doneWhen, workspace, from?, continue?, kind, depth, route: candidate or 'auto' }` | `{ chat, harness, login, model, effort, role, branch?, startsAt, delivery }` or a refusal with the fresh ranking |
 | `chat_list` | `{ commitmentId? }` | owned chats with status |
 | `chat_read` | `{ chat }` | state, open question, decisions that wait for the user, last report, reply tail, settings with `settingsRevision`, PR, and what Git says of its checkout now: head, commits, uncommitted files |
@@ -873,10 +887,11 @@ content hash differs from the one recorded.
 | `chat_stop` | `{ chat }` | `{ stopped: true, epoch }` |
 | `route` | `{ commitmentId, kind, depth, prefer? }` | candidates and skipped logins (4.9) |
 | `pr_status` | `{ pr }` | head, required checks at that head, review decision, unresolved threads, mergeable, owner chat |
+| `pr_merge` | `{ commitmentId, pr }` | `{ decisionId }` of the user's card (4.4); refused until the pull request is ready |
 | `watch_set` | `{ commitmentId?, kind: 'pr' or 'time', pr?, chat?, at?, repeat?: 'daily' or 'weekdays' or 'weekly', until?, reason }`; a PR needs its commitment | `{ watchId, at?, repeat? }` or a binding refusal (4.11) |
 | `watch_cancel` | `{ watchId }` | `{ cancelled: true }` |
 | `ask_user` | `{ items: [{ commitmentId, question, options, recommendation }] }` | `{ decisionIds }`; answers arrive as typed inbox items |
-| `close_question` | `{ decisionId }` of an open `ask_user` question | `{ state: 'closed' }`; it proves no criterion, and whether a child the user stopped may be replaced stays theirs to say |
+| `close_question` | `{ decisionId }` of an open `ask_user` question or `pr_merge` card | `{ state: 'closed' }`; it proves no criterion, and whether a child the user stopped may be replaced stays theirs to say |
 | `react` | `{ emoji }`, on the newest message the turn answers | `{ reacted }`; refused in a turn that answers no message |
 | `memory_save`, `memory_forget`, `memory_list` | `{ text, id? }`, `{ id }`, nothing | `{ id }`; refused when the memory is full |
 
@@ -951,7 +966,6 @@ without a turn.
 | Risk | Mitigation |
 | --- | --- |
 | A Bot role causes an effect it should not | Per-role scope the launch seam enforces (4.3); unprovable escalations go to the user; other harnesses refused until proven. |
-| A Claude Code writer runs an indirect gated command | Off by default; enabled only by the user's explicit grant, labelled classifier-gated. |
 | Approval acted on after Stop or revoke | Epoch bump expires grants; grants rechecked at consumption (4.4). |
 | Duplicate child, delivery or artifact after a crash | Intent before effect; delivery and artifact ids reconciled by id, never by text (4.6). |
 | Bot writes over a user's Library artifact | Destination checked in `saveArtifact` after resolution (4.6). |
@@ -988,7 +1002,7 @@ sidecar/src/bot (new).
 | S8 | Child launch | B/childLaunch.ts, B/childTools.ts, `sidecar/src/projects/sessions.ts`, `sidecar/src/projects/threadWorkspace.ts` (exact branch and path), `sidecar/src/SessionManager.ts`, `sidecar/src/SessionLifecycle.ts`, B/BotRuntime.ts, B/botTools.ts (`chat_*`) | S6 | Launch intent before effects; crash at each step adopts or relaunches exactly one child; read-only and writer children start with their scopes; one writer per branch. |
 | S9 | Decisions and questions | B/decisions.ts, `sidecar/src/SessionInteractions.ts` (Bot routing, grant consumption), `sidecar/src/SessionTimeline.ts` (`answeredBy`), B/BotRuntime.ts, B/botTools.ts (`ask_user`, `questionId`) | S7, S8 | Settle is intent first; crash in `settling` recovers; stale approval issues a grant the re-ask uses once; Stop before consumption expires it; Bot's answer never settles a permission. |
 | S10 | Router | B/botRouter.ts, B/botTools.ts (`route`) | S9 | Pins, depth to effort, Droid pools, proven roles only; stale candidate refused at admission. |
-| S11 | Additional harness adapters | the adapter file for each of Droid, OpenCode, Devin, B/botRouter.ts (matrix rows) | S10 | Per harness and role, 4.3 acceptance on the real adapter; only then is its row enabled. |
+| S11 | Additional harness adapters | the adapter file for each of Droid, OpenCode, Devin, B/botRoles.ts (matrix rows) | S10 | Per harness and role, 4.3 acceptance on the real adapter; only then is its row enabled. |
 | S12 | PR signals and watches | `sidecar/src/pullRequests/PrWatchService.ts`, `sidecar/src/pullRequests/requiredChecks.ts`, B/watches.ts, B/watchedPrs.ts, B/prWatchRecord.ts, B/BotRuntime.ts, B/botTimers.ts, B/botTools.ts (`pr_status`, `watch_*`) | S10 | Watch binding checked at set, dispatch and stop; one slot per chat; typed signals deduped by source revision; paused delivery kept and sent on resume. |
 | S13 | Evidence and finish | B/evidence.ts, B/botTools.ts (`item_finish`) | S12 | Each kind in 4.8 read from its owner; a new head stales evidence; a never-run required check is not green; frozen criteria enforced. |
 | S14 | Home settings and replacement | B/homeSwitch.ts, B/BotRuntime.ts (turn gate, segment activation), `sidecar/src/SessionModelSettings.ts` (field acks for the active segment) | S12 | Field-level settle with effort reset; failed candidate leaves old Home, its questions and queued input intact; commit rechecks revision and grant; late results refused. |
@@ -1097,7 +1111,7 @@ is unsupported.
 
 | Finding | Checked in code | Change |
 | --- | --- | --- |
-| P0 Role containment; predicate missed Home | Yes: worker-only checks at `SessionInteractions.ts` 199, 318, 386, 568; Claude loads user settings and restricts only lead and rescue (`claudeOptions.ts` 62 to 72); Codex `medium` is `workspace-write` with `on-request` | Per-role scopes on the existing `rescue` seam, `strictMcpConfig` and `outsideServersOff` for every role; Claude writers off by default; escalation allow-list; `isGatedAgent` covers Home; acceptance per role before start (4.3, S4) |
+| P0 Role containment; predicate missed Home | Yes: worker-only checks at `SessionInteractions.ts` 199, 318, 386, 568; Claude loads user settings and restricts only lead and rescue (`claudeOptions.ts` 62 to 72); Codex `medium` is `workspace-write` with `on-request` | Per-role scopes on the existing `rescue` seam, `strictMcpConfig` and `outsideServersOff` for every role; Claude writers refused; escalation allow-list; `isGatedAgent` covers Home; acceptance per role before start (4.3, S4) |
 | P0 Library destination | Yes: `saveArtifact` resolves by id, design link or source path (728 to 746) | Destination check in `LibraryService` after resolution; preallocated id; restart readback (4.6, S7) |
 | P1 Durable decisions and receipts | Yes: `respondToApproval` settles the callback only (498); `deliverScheduledMessage` takes text (22); `createThreadWorkspace` picks branch late (38 to 63) | Typed decision kinds with revision and settlement intent; grant eligibility; `actionId` apart from fingerprint; one receipt vocabulary; `deliveryId` on the row; exact worktree target (4.4, 4.6) |
 | P1 Generic paths and renderer list | Yes: `src/lib/listedChats.ts` line 7; generic commands in the `SessionManager.ts` table; PR delivery in `index.ts` 198 to 237 | Entry-point table in 4.2, all in S3 |

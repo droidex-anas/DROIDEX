@@ -9,13 +9,11 @@ import {
 import { errMsg } from '../errors.js';
 import type { SessionCreateCommand } from '../SessionLifecycle.js';
 import { botToolSet } from './botMcpServer.js';
+import { isLoginEnabled, roleCapability, sameLogin } from './botRoles.js';
 import {
   defaultModelOf,
   droidModelPool,
-  isBotRoleEnabled,
-  isLoginEnabled,
   labelForLogin,
-  sameLogin,
   supportsEffort,
   type BotLoginAvailability,
 } from './botRouter.js';
@@ -342,8 +340,8 @@ export class BotHomeSwitch {
   /** The harness is proven for Home, and the user has not turned this account off for Bot. */
   private requireAllowed(login: BotLogin): void {
     this.service.peek(({ delegation }) => {
-      const role = isBotRoleEnabled(login.provider, 'home', delegation);
-      if (!role.enabled) throw new Error(role.reason);
+      const home = roleCapability(login.provider, 'home');
+      if (!home.proven) throw new Error(home.reason);
       if (!isLoginEnabled(login, delegation)) {
         throw new Error(`${labelForLogin(login, false)} is turned off in Delegation.`);
       }

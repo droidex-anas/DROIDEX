@@ -236,8 +236,11 @@ function collector(
     const { snapshot, requiredChecks } = read;
     if (!snapshot.headRefName || !snapshot.headRefOid || !samePr(url, snapshot.url))
       return { facts: [], reason: 'GitHub did not return the requested PR, branch and head.' };
-    const writer = await readWriter(snapshot);
-    if (writers.length && !writer)
+    const wanted = criterion.target?.prState;
+    // Merged or closed is final whatever a writer's worktree holds, so only work still open needs one.
+    const isOver = criterion.evidence === 'pr' && (wanted === 'merged' || wanted === 'closed');
+    const writer = isOver ? undefined : await readWriter(snapshot);
+    if (!isOver && writers.length && !writer)
       return {
         facts: [],
         isStale: true,
@@ -251,7 +254,6 @@ function collector(
       requiredChecks.failed === 0 &&
       requiredChecks.pending === 0 &&
       requiredChecks.missing.length === 0;
-    const wanted = criterion.target?.prState;
     if (criterion.evidence === 'pr' && !wanted)
       return { facts: [], reason: 'Set the required PR state on the criterion.' };
     if (criterion.evidence === 'pr' && !prMatches(snapshot, wanted))

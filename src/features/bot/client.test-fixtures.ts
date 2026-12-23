@@ -138,7 +138,6 @@ export const makeSnapshot = (patch: Partial<BotSnapshot> = {}): BotSnapshot => (
     workspaces: ['/repo'],
     unmetered: false,
     extraUsage: false,
-    claudeShell: false,
     quotaShare: 90,
     revision: 1,
   },

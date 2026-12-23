@@ -9,7 +9,7 @@ import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import { initWorktreeRepo } from '../testing/projectRuntimeFixture.js';
 import { BotService, DROID_CORE_POOL, loginKey } from './BotService.js';
 import { BotChildLauncher, type ChildStartInput } from './childLaunch.js';
-import { noPrs } from './childLaunchTestSupport.js';
+import { noPrs, onlyLogins } from './childLaunchTestSupport.js';
 import { fakeHost } from './watchesTestSupport.js';
 
 async function fixture(t: TestContext) {
@@ -107,17 +107,17 @@ async function fixture(t: TestContext) {
       },
       { provider: 'droid', readiness: 'unauthenticated', models: [] },
     ]);
-  const enable = async (...logins: BotLogin[]) => {
+  const allowOnly = async (...logins: BotLogin[]) => {
     const { revision, ...delegation } = service.readRecord().delegation;
     await service.updateDelegation(revision, {
       ...delegation,
-      logins: logins.map((login) => ({ login, enabled: true })),
+      logins: onlyLogins(...logins),
     });
   };
   return {
     input,
     claude,
-    enable,
+    allowOnly,
     host,
     service,
     delivered,
@@ -195,7 +195,7 @@ test('chat_start refuses an explicit model that conflicts with Customize for tha
 test('a Droid Alt login runs read-only children on its own models and quota, and never a writer', async (t) => {
   const f = await fixture(t);
   const login = { provider: 'droid', droidProfile: 'alt' } as const;
-  await f.enable(login);
+  await f.allowOnly(login);
   f.host.readAltLogin = () =>
     Promise.resolve({
       readiness: 'ready',
@@ -238,7 +238,7 @@ test('a Droid Alt login runs read-only children on its own models and quota, and
 
 test('an Alt login Droid cannot open is skipped with its reason and leaves the others routable', async (t) => {
   const f = await fixture(t);
-  await f.enable(f.claude, { provider: 'droid', droidProfile: 'alt' });
+  await f.allowOnly(f.claude, { provider: 'droid', droidProfile: 'alt' });
   const message = 'Its login could not be read.';
   f.host.readAltLogin = () => Promise.resolve({ readiness: 'error', models: [], message });
   const { candidates, skipped } = await f.launcher().route(f.input, () => undefined);

@@ -11,10 +11,11 @@ import { messageChild, type ChildMessageContext, type ChildMessageInput } from '
 import { updateChildSettings, type ChildSettingsInput } from './childSettings.js';
 import { listChildren, readChild, type ChildStatusHost } from './childStatus.js';
 import { ALLOW_REPLACEMENT } from './commitments.js';
-import type { BotDecisions } from './decisions.js';
+import { decisionIdFor, type BotDecisions } from './decisions.js';
 import { finishItem, type EvidenceSources, type FinishInput } from './evidence.js';
 import type { EvidenceTarget } from './evidenceSchema.js';
 import { readOutput, type OutputInput } from './outputs.js';
+import { askToMerge, type MergeInput } from './prMerge.js';
 import type { BotWatches, WatchSetInput } from './watches.js';
 
 // Home's tool handlers. Inputs arrive already checked against the declarations
@@ -28,6 +29,7 @@ export interface HomeToolContext extends EvidenceSources {
   host?: ChildMessageContext['host'] & ChildStatusHost;
   decisions?: BotDecisions;
   watches?: BotWatches;
+  cancelItem?: (id: string, revision: number, requireHome: () => void) => Promise<unknown>;
   /** Throws when the calling segment is no longer Home's active one. */
   requireCurrent: () => void;
   /**
@@ -89,6 +91,12 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
         input as unknown as FinishInput,
         itemTurn(context, requireRuntime),
       ),
+    item_cancel: (input, requireRuntime) =>
+      cancelItem(
+        context,
+        input as unknown as { id: string; revision: number },
+        itemTurn(context, requireRuntime),
+      ),
     artifact_read: (input) => {
       context.requireCurrent();
       return Promise.resolve(
@@ -116,6 +124,8 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
         requireRuntime,
       ),
     pr_status: (input) => readPrStatusTool(context, input as unknown as { pr: string }),
+    pr_merge: (input, requireRuntime) =>
+      mergeTool(context, input as unknown as MergeInput, itemTurn(context, requireRuntime)),
     watch_set: (input) => setWatchTool(context, input as unknown as WatchSetInput),
     watch_cancel: (input) => cancelWatchTool(context, input as unknown as { watchId: string }),
     react: (input) => react(context, input as { emoji: string }),
@@ -173,10 +183,39 @@ function itemTurn(context: HomeToolContext, requireRuntime?: () => void) {
   };
 }
 
+/** Only what the user says drops an outcome, never an update or a child's report. */
+async function cancelItem(
+  { cancelItem: cancel, turn }: HomeToolContext,
+  { id, revision }: { id: string; revision: number },
+  requireTurn: () => void,
+) {
+  requireTurn();
+  if (!cancel) throw new Error('Commitments cannot be cancelled here.');
+  if (!turn()?.messageIds?.length)
+    throw new Error('Only the user drops an outcome, and this turn answers no message of theirs.');
+  await cancel(id, revision, requireTurn);
+  return { id, status: 'cancelled' };
+}
+
 async function readPrStatusTool(context: HomeToolContext, input: { pr: string }) {
   context.requireCurrent();
   if (!context.watches) throw new Error('Pull request status is unavailable.');
   return context.watches.prStatus(input, context.requireCurrent);
+}
+
+async function mergeTool(
+  { service, watches, turn: readTurn }: HomeToolContext,
+  input: MergeInput,
+  requireTurn: () => void,
+) {
+  requireTurn();
+  const turn = readTurn();
+  if (!watches || !turn) throw new Error('Ask to merge from an active Home turn.');
+  requireOpen(service, input.commitmentId);
+  return {
+    decisionId: await askToMerge(service, watches, input, turn.deliveryId, requireTurn),
+    next: 'The card is up. What came of it arrives as an update.',
+  };
 }
 
 async function setWatchTool(context: HomeToolContext, input: WatchSetInput) {
@@ -221,6 +260,14 @@ async function sendToChild(context: HomeToolContext, input: ChildMessageInput) {
 }
 
 /** Opens one decision per question; the user's answers come back to Home as inbox items. */
+function requireOpen(service: BotService, commitmentId: string): void {
+  const commitment = service.peek(({ commitments }) =>
+    commitments.find((item) => item.commitmentId === commitmentId),
+  );
+  if (!commitment || CLOSED.has(commitment.status))
+    throw new Error(`Ask about an open commitment from item_list; ${commitmentId} is not one.`);
+}
+
 async function askUser(context: HomeToolContext, input: AskUserInput) {
   const { service, requireCurrent } = context;
   requireCurrent();
@@ -228,17 +275,10 @@ async function askUser(context: HomeToolContext, input: AskUserInput) {
   if (!turn) throw new Error('Ask the user from an active Home turn.');
   const decisionIds: string[] = [];
   for (const { commitmentId, question, options, recommendation } of input.items) {
-    const commitment = service.peek(({ commitments }) =>
-      commitments.find((item) => item.commitmentId === commitmentId),
-    );
-    if (!commitment || CLOSED.has(commitment.status))
-      throw new Error(`Ask about an open commitment from item_list; ${commitmentId} is not one.`);
-    const digest = createHash('sha256')
-      .update(JSON.stringify([turn.deliveryId, commitmentId, question]))
-      .digest('hex');
+    requireOpen(service, commitmentId);
     const decision = await service.openDecision(
       {
-        id: `d_${digest.slice(0, 32)}`,
+        id: decisionIdFor(turn.deliveryId, commitmentId, question),
         commitmentId,
         subject: { kind: 'user-choice', question, options, recommendation },
       },

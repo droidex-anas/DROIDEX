@@ -65,6 +65,7 @@ import {
   tellStandstills,
   type ChildEnding,
 } from './childSupervision.js';
+import type { MergeOutcome } from './prMerge.js';
 import { recordStatusChanges, showEvent } from './timeline.js';
 import { activityDetail, activityRow, activityRows } from './views.js';
 import type { ArtifactOrigin } from './evidenceSchema.js';
@@ -90,6 +91,7 @@ import {
   type BotWatch,
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
+import { isLoginEnabled } from './botRoles.js';
 import { hasCurrentTools } from './childScope.js';
 import { holdHome, releaseHome, shownHold } from './homeHolds.js';
 
@@ -174,6 +176,18 @@ export function admitHomeRequest(
     throw new BotMutationError('refused', 'Home is still applying the last settings change.');
   }
   return key;
+}
+
+/** Home always runs on an account the user lets Bot use. */
+function requireHomeAccount(
+  settings: BotRecord['home']['settings'],
+  delegation: Pick<BotDelegationUpdate, 'logins'>,
+): void {
+  if (settings && !isLoginEnabled(settings.login, delegation))
+    throw new BotMutationError(
+      'refused',
+      'Home runs on this account. Move Home to another one before you turn it off.',
+    );
 }
 
 function settleHomeFields(
@@ -786,6 +800,7 @@ export class BotService {
     const input = structuredClone(delegation);
     const { seq } = await this.mutate((draft) => {
       checkRevision(expectedRevision, { revision: draft.delegation.revision });
+      requireHomeAccount(draft.home.settings, input);
       draft.delegation = { ...input, revision: expectedRevision + 1 };
       // A quota hold was about the old line and grants.
       releaseHome(draft, 'updates');
@@ -1038,6 +1053,9 @@ export class BotService {
       intent.child.stoppedByUser = true;
       const text = `The user stopped child ${chat} (${title}). Do not start a replacement unless they ask for one; chat_start then has them allow it.`;
       tellHome(draft, chat, text, now, commitmentId);
+      const item = findCommitment(draft, commitmentId);
+      item.preview = 'You stopped a child.';
+      item.changedAt = now;
     });
     return seq;
   }
@@ -1058,9 +1076,17 @@ export class BotService {
     }).then(({ seq }) => seq);
   }
 
-  /** Returns the chats whose bindings ended, for the caller to close. */
-  cancelCommitment(id: string, revision: number): Promise<{ value: string[]; seq: number }> {
-    return this.controlCommitment(id, revision, cancelCommitment);
+  /** Returns the chats whose bindings ended, for the caller to close. Home passes `requireHome`. */
+  cancelCommitment(
+    id: string,
+    revision: number,
+    requireHome?: () => void,
+  ): Promise<{ value: string[]; seq: number }> {
+    const cancel = (draft: BotRecord, item: BotCommitment, now: number) => {
+      requireHome?.();
+      return cancelCommitment(draft, item, now, requireHome !== undefined);
+    };
+    return this.controlCommitment(id, revision, cancel, requireHome);
   }
 
   /**
@@ -1088,8 +1114,12 @@ export class BotService {
     id: string,
     revision: number,
     apply: (draft: BotRecord, item: BotCommitment, now: number) => T,
+    requireSaved?: () => void,
   ): Promise<{ value: T; seq: number }> {
-    return this.mutate((draft) => apply(draft, findControllable(draft, id, revision), Date.now()));
+    return this.mutate(
+      (draft) => apply(draft, findControllable(draft, id, revision), Date.now()),
+      requireSaved,
+    );
   }
 
   /**
@@ -1402,7 +1432,7 @@ export class BotService {
     id: string,
     revision: number,
     eventId: string,
-    callback: CallbackOutcome,
+    callback: CallbackOutcome | MergeOutcome,
   ): Promise<BotDecision> {
     const { value } = await this.mutate((draft) => {
       const decision = findDecision(draft, id);
@@ -1458,6 +1488,7 @@ export class BotService {
       if (draft.home.activeAppSessionId !== undefined) {
         throw new BotMutationError('refused', 'Home already has an active segment.');
       }
+      requireHomeAccount(input.settings, draft.delegation);
       draft.segments.push(input.segment);
       draft.home.activeAppSessionId = input.segment.appSessionId;
       draft.home.settings = input.settings;
