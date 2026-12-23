@@ -5,6 +5,7 @@ import type {
   RequestPermissionResponse,
 } from '@agentclientprotocol/sdk/unstable';
 import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
+import { MCP_SERVER_DESCRIPTIONS, toolGuidance } from '../../deferredTools.js';
 import { errMsg } from '../../errors.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
 import { childEnv } from '../../childEnv.js';
@@ -37,7 +38,7 @@ const DEVIN_SESSION_CONFIG: AcpSessionConfig = {
   closedMessage: 'This Devin session is closed.',
   effortConfigId: 'thought_level',
   eventsConfig: DEVIN_EVENTS_CONFIG,
-  prependGuidance: true,
+  guidanceAfterPrompt: true,
   catalogOptions: {
     provider: 'devin',
     clientOwnedCommands: new Set([
@@ -93,8 +94,15 @@ export class DevinSession extends AcpSession {
 
   constructor(executable: string, input: AcpSessionInput, persistOnCreate = false) {
     const cwd = input.cwd ?? homedir();
-    const trimmedGuidance = input.systemPromptAppend?.trim();
-    const guidance = trimmedGuidance && trimmedGuidance.length > 0 ? trimmedGuidance : undefined;
+    // Devin tells its model a server's name, but not what the server is for.
+    const described = (input.ownedMcpServerNames ?? []).flatMap((name) => {
+      const description = MCP_SERVER_DESCRIPTIONS.get(name);
+      return description ? [{ name, description }] : [];
+    });
+    const guidance =
+      [input.systemPromptAppend?.trim(), described.length ? toolGuidance(described) : '']
+        .filter(Boolean)
+        .join('\n\n') || undefined;
     let terminals: DevinTerminals | undefined;
     const projectGuidance = sessionGuidance(undefined, undefined, input.projectRole);
     super({ ...DEVIN_SESSION_CONFIG, guidance, projectGuidance }, input, (handlers) => {

@@ -135,7 +135,7 @@ export interface LeadWake {
 }
 
 /** What a worker's harness asked to do, as the gate that holds it shows it. */
-export type WorkerRequest = Pick<PermissionRequest, 'requestId' | 'detail' | 'diff'>;
+export type WorkerRequest = Pick<PermissionRequest, 'requestId' | 'detail' | 'diff' | 'access'>;
 
 /** Something the Project cannot move past without the user. */
 export type ProjectWaiting = {

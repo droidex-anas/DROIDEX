@@ -1,5 +1,6 @@
 import type { AppState } from '../../hooks/useStore';
 import type { TranscriptEvent } from '@droidex/protocol';
+import { promptTools } from '../../lib/appTools';
 import { isAppContextEvent } from '../../lib/composePrompt';
 import { createIncrementalTranscriptFilter } from '../../lib/incrementalTranscriptFilter';
 
@@ -25,8 +26,9 @@ function isTypedPrompt(event: TranscriptEvent): boolean {
 function withoutRepeats(prompts: readonly TranscriptEvent[]): string[] {
   const texts: string[] = [];
   for (const prompt of prompts) {
-    const text = prompt.text ?? '';
-    if (texts.at(-1) !== text) texts.push(text);
+    // A prompt that was only tags has no words to recall.
+    const { text } = promptTools(prompt.text ?? '');
+    if (text && texts.at(-1) !== text) texts.push(text);
   }
   return texts;
 }

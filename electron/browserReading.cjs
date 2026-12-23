@@ -14,6 +14,7 @@ const {
 const { createBrowserMasking, fieldOf, foldedNames } = require('./browserMasking.cjs');
 const { markdownOf, cleanText, matcher, TEXT_ROLES } = require('./browserText.cjs');
 const { refFor, knownRef, forgetRefs } = require('./browserRefs.cjs');
+const { remember } = require('./browserChanges.cjs');
 
 const MAX_NODES = 20_000;
 const MAX_REFS = 5_000;
@@ -90,13 +91,25 @@ function createBrowserReading({ runWithWebContentsDebugger, savedSecretsFor, red
         await renderFrames(dbg, render);
       }
       await masking.maskFields(dbg, render);
+      if (!options.ref && !render.interactiveOnly) remember(entry, render.lines);
       return finish(
         render,
         render.lines.map(indent).join('\n'),
-        options.maxChars,
+        options,
         contents,
-        'read one ref, raise max_chars, or use filter "interactive"',
+        ', read one ref, or use filter "interactive"',
       );
+    });
+  }
+
+  // Every line of the page tree, for what changed since the last look.
+  async function pageLines(contents, entry) {
+    return withPage(contents, async (dbg) => {
+      const render = newRender(entry, {});
+      await renderFrames(dbg, render);
+      await masking.maskFields(dbg, render);
+      render.forget();
+      return render.lines;
     });
   }
 
@@ -110,7 +123,7 @@ function createBrowserReading({ runWithWebContentsDebugger, savedSecretsFor, red
       const skip = await masking.sensitiveNodes(dbg, tree, frame);
       const folded = foldedNames(tree.nodes);
       const text = markdownOf(tree, render, { redactUrl, maxNodes: MAX_NODES, skip, folded });
-      return finish(render, text, options.maxChars, contents, 'raise max_chars');
+      return finish(render, text, options, contents);
     });
   }
 
@@ -159,7 +172,8 @@ function createBrowserReading({ runWithWebContentsDebugger, savedSecretsFor, red
       const { quad, local, document, sessionId } = await visibleQuad(dbg, entry, ref, before);
       // The point in the ref's own frame stays unrounded, so mapped out of its
       // frame for the cover check it lands on the point that is clicked.
-      return { ...centrePixelOf(quad), local: centreOf(local), document, sessionId };
+      const point = centrePixelOf(quad);
+      return { ...point, box: boundsOf(quad), local: centreOf(local), document, sessionId };
     });
   }
 
@@ -405,21 +419,26 @@ function createBrowserReading({ runWithWebContentsDebugger, savedSecretsFor, red
     return text;
   }
 
-  function finish(render, text, maxChars = DEFAULT_MAX_CHARS, contents, hint) {
+  // The part of the text the agent asked for, whole lines at most `maxChars`
+  // long from `offset` on, with how to read the rest.
+  function finish(render, text, { maxChars, offset }, contents, hint = '') {
     render.forget();
     const limit = Math.max(500, Math.min(Number(maxChars) || DEFAULT_MAX_CHARS, 100_000));
-    let body = text;
+    const start = Math.max(0, Math.round(Number(offset) || 0));
     const notes = [];
-    if (body.length > limit) {
-      const lastLine = body.lastIndexOf('\n', limit);
-      body = body.slice(0, lastLine > 0 ? lastLine : limit);
-      notes.push(`cut at ${limit} characters; ${hint}`);
+    let end = text.length;
+    if (end - start > limit) {
+      const lastLine = text.lastIndexOf('\n', start + limit);
+      end = lastLine > start ? lastLine + 1 : start + limit;
+      notes.push(`${text.length - end} characters more; pass offset ${end} to read on${hint}`);
     }
+    let body = text.slice(start, end).trimEnd();
     if (render.exhausted) notes.push(`stopped after ${MAX_NODES} elements`);
     if (render.skipped) notes.push(SKIPPED_FRAME);
     if (render.refsCut) notes.push(`refs stop after ${MAX_REFS} elements; read one ref for more`);
     if (notes.length) body += `\n… (${notes.join('; ')})`;
-    return `${body || '(The page has no readable content.)'}\n${footer(contents)}`;
+    const none = start ? '(Nothing is left to read.)' : '(The page has no readable content.)';
+    return `${body || none}\n${footer(contents)}`;
   }
 
   function footer(contents) {
@@ -429,6 +448,7 @@ function createBrowserReading({ runWithWebContentsDebugger, savedSecretsFor, red
   return {
     withPage,
     readPage,
+    pageLines,
     readText,
     find,
     pointForRef,

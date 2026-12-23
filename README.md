@@ -52,13 +52,18 @@ wall of logs. Every file the agent changed opens in Review with the diff it
 produced, and one click takes you to the live Git changes.
 
 **Give your agent a real browser.** DROIDEX includes a built-in browser that
-agents can drive. They can open pages, click, fill forms, scroll, take
-screenshots, and read the console and network, so they can check their own
-work in a running app. A floating picture-in-picture view lets you watch the
-agent's browser or Codex computer use while you stay in the chat. Drag its
-header to move it, enlarge it to inspect, or hide it and restore it from the
-small **Show preview** pill. The preview closes when the turn finishes; the
-page chip below the agent's final response reopens the browser.
+every agent can drive. It can open pages, click, drag, fill in forms, answer what
+a page asks, take screenshots, and read the console and network, so it can check
+its own work in a running app. A card in the chat shows the live page and the
+agent's cursor; open it to watch larger, or open the page in the Browser pane.
+
+**Let agents use your Mac apps.** Every agent can also work in the apps on your
+Mac, in the background, while your pointer and your front window stay yours. You
+decide what they may do in each app: ask first, read only, click, or full access,
+in **Settings → Computer use** or by saying "you can always use Notes" in the
+chat. Agents never get to use DROIDEX itself, your passwords, or the permission
+prompts of macOS. Type `@` in the composer to ask for the browser or computer use
+by name.
 
 **Keep terminals and files next to the chat.** Terminals, a file browser, and
 previews live in the same window as the conversation that needs them.

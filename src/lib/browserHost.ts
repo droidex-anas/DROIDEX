@@ -1,13 +1,19 @@
 import { useId, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import type { BrowserViewportMode } from '@droidex/protocol';
-import { releaseNativeBrowser, reserveNativeBrowser, setNativeBrowserShown } from './nativeBrowser';
+import {
+  releaseNativeBrowser,
+  reserveNativeBrowser,
+  setNativeBrowserShown,
+  watchNativeBrowser,
+  type NativeBrowserFrame,
+} from './nativeBrowser';
 
 // Each chat's browser page is a <webview> the Browser host mounts once at the
 // app root. Moving a <webview> to another parent destroys its page, so the pane
 // never owns one: it publishes a slot and the host lays the page over it.
 //
-// A page is awake only while the pane shows it or an agent has work in flight
-// on it; an agent can work in a page while the pane is closed or showing
+// A page is awake only while the pane shows it, a screen in the chat pictures
+// it, or an agent has work in flight on it; an agent can work in a page while the pane is closed or showing
 // another chat. Otherwise the page is asleep: parked where Chromium stops its
 // frames and throttles its timers, with its state kept. A page asleep for
 // UNLOAD_AFTER_MS, or beyond MAX_LIVE_PAGES, is unloaded: its process goes and
@@ -39,11 +45,13 @@ export interface BrowserHostState {
   slot: BrowserSlot | null;
   /** Sessions main has agent work in flight on, as main last reported. */
   working: Readonly<Record<string, true>>;
+  /** Sessions a screen in the chat pictures, once for each screen. */
+  watched: readonly string[];
   /** Sessions whose page crashed and has not loaded since, even with the pane closed. */
   crashed: Readonly<Record<string, true>>;
 }
 
-let state: BrowserHostState = { pages: [], slot: null, working: {}, crashed: {} };
+let state: BrowserHostState = { pages: [], slot: null, working: {}, watched: [], crashed: {} };
 const listeners = new Set<() => void>();
 const reserving = new Map<string, Promise<void>>();
 const lastUsed = new Map<string, number>();
@@ -133,6 +141,23 @@ export function setBrowserPageWorking(
   else unloadOverCap();
 }
 
+/** Keeps a page awake and hands over its live picture until the returned function is called. */
+export function watchBrowserPage(
+  browserSessionId: string,
+  onFrame: (frame: NativeBrowserFrame) => void,
+  savedUrl?: string,
+  savedMode?: BrowserViewportMode,
+): () => void {
+  update({ watched: [...state.watched, browserSessionId] });
+  void ensureBrowserPage(browserSessionId, savedUrl, savedMode).catch(() => undefined);
+  const stop = watchNativeBrowser(browserSessionId, onFrame);
+  return () => {
+    stop();
+    update({ watched: state.watched.toSpliced(state.watched.indexOf(browserSessionId), 1) });
+    unloadOverCap();
+  };
+}
+
 export function closeBrowserPage(browserSessionId: string): void {
   reserving.delete(browserSessionId);
   lastUsed.delete(browserSessionId);
@@ -157,7 +182,11 @@ export function useBrowserPageCrashed(browserSessionId: string | undefined): boo
 }
 
 export function isBrowserPageAwake(host: BrowserHostState, browserSessionId: string): boolean {
-  return host.slot?.browserSessionId === browserSessionId || browserSessionId in host.working;
+  return (
+    host.slot?.browserSessionId === browserSessionId ||
+    browserSessionId in host.working ||
+    host.watched.includes(browserSessionId)
+  );
 }
 
 function unloadPages(browserSessionIds: Set<string>): void {

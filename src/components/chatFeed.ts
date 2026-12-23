@@ -1,5 +1,5 @@
 import { extractFileChange, type FileChange } from '../lib/diff';
-import { browserToolOf } from '../lib/browserTools';
+import { agentScreenOf, type AgentScreen } from '../lib/agentScreen';
 import { mergeChildSessionSpawn } from '../lib/childSessions';
 import { classifyEvent } from '../lib/transcript';
 import { mergeToolCall, toolCallIndexKey } from '../lib/transcriptIngestion';
@@ -36,7 +36,7 @@ export function isCompactionDivider(event: TranscriptEvent): boolean {
 }
 
 export function isSettingsStatus(event: TranscriptEvent): boolean {
-  return event.modelSwitch !== undefined;
+  return (event.modelSwitch ?? event.newSetting) !== undefined;
 }
 
 // A steer is the user's bubble inside a running turn, not the start of a new
@@ -50,12 +50,12 @@ function isNewPrompt(event: TranscriptEvent): boolean {
   return event.author === 'user' && !isSteeredPrompt(event);
 }
 
-// A prompt or a settings change opens a new turn of the chat. A switch the
-// harness made by itself can land mid-reply, so only the user's own switch
-// opens a turn, and a steer joins the turn it was sent into.
+// A prompt or the user's own model switch opens a new turn of the chat. A switch
+// the harness made by itself can land mid-reply, and a steer joins the turn it
+// was sent into.
 export function startsTurn(event: TranscriptEvent): boolean {
   if (event.author === 'user') return !isSteeredPrompt(event);
-  return isSettingsStatus(event) && event.modelSwitch?.cause === undefined;
+  return event.modelSwitch !== undefined && event.modelSwitch.cause === undefined;
 }
 
 // Whether `next` is the tool_result produced by the `call` event. Result events
@@ -116,10 +116,17 @@ export type FeedItem =
   // folded into the tool run, so the generating state is visible while it runs.
   | { type: 'generated_image'; key: string; event: TranscriptEvent; result?: TranscriptEvent }
   | { type: 'tools'; key: string; events: TranscriptEvent[] }
-  // The page a turn worked on in the browser: one card for the turn, holding
-  // its browser calls and their results. The calls stay in their tool rows.
+  // The browser page or Mac app a turn worked in: one card for each of the two,
+  // holding the turn's calls there and their results. The calls stay in their
+  // tool rows.
   // `ended` once a later turn has begun: the card's work is over then.
-  | { type: 'browser'; key: string; events: TranscriptEvent[]; ended: boolean }
+  | {
+      type: 'screen';
+      key: string;
+      screen: AgentScreen;
+      events: TranscriptEvent[];
+      ended: boolean;
+    }
   // `runningSince` is set while the fold still belongs to the running turn.
   | {
       type: 'worked';
@@ -240,16 +247,16 @@ function sameTurnChangesItem(a: TurnChangesItem, b: TurnChangesItem): boolean {
   );
 }
 
-function sameBrowserItem(
-  a: Extract<FeedItem, { type: 'browser' }>,
-  b: Extract<FeedItem, { type: 'browser' }>,
+function sameScreenItem(
+  a: Extract<FeedItem, { type: 'screen' }>,
+  b: Extract<FeedItem, { type: 'screen' }>,
 ): boolean {
-  return a.ended === b.ended && sameRefs(a.events, b.events);
+  return a.screen === b.screen && a.ended === b.ended && sameRefs(a.events, b.events);
 }
 
 type ListFeedItem = Extract<
   GroupFeedItem,
-  { type: 'tools' | 'child_sessions' | 'diffs' | 'browser' }
+  { type: 'tools' | 'child_sessions' | 'diffs' | 'screen' }
 >;
 
 function sameListFeedItem(a: ListFeedItem, b: GroupFeedItem): boolean {
@@ -259,8 +266,8 @@ function sameListFeedItem(a: ListFeedItem, b: GroupFeedItem): boolean {
       return b.type === a.type && sameRefs(a.events, b.events);
     case 'diffs':
       return b.type === 'diffs' && sameFeedChanges(a.changes, b.changes);
-    case 'browser':
-      return b.type === 'browser' && sameBrowserItem(a, b);
+    case 'screen':
+      return b.type === 'screen' && sameScreenItem(a, b);
   }
 }
 
@@ -321,8 +328,9 @@ export interface BuildFeedOptions {
   groupChildSessions?: boolean;
 }
 
-// A turn's browser calls and their results, and whether a later turn has begun.
-interface BrowserTurn {
+// A turn's calls on one screen and their results, and whether a later turn has begun.
+interface ScreenTurn {
+  screen: AgentScreen;
   events: TranscriptEvent[];
   ended: boolean;
 }
@@ -335,7 +343,7 @@ interface FeedRelations {
   // Every call's own result, failed ones too.
   answerOfCall: Map<TranscriptEvent, TranscriptEvent>;
   answeredToolUseIds: Set<string>;
-  browserTurns: Map<TranscriptEvent, BrowserTurn>;
+  screenTurns: Map<TranscriptEvent, ScreenTurn>;
   isSubagentPoll: (event: TranscriptEvent) => boolean;
   isCardResult: (event: TranscriptEvent) => boolean;
 }
@@ -397,54 +405,39 @@ function indexCallResults(
   return { callOfResult, resultOfCall, answerOfCall, answeredToolUseIds, imageResults };
 }
 
-function resolveBrowserResultTurn(
-  event: TranscriptEvent,
-  previous: TranscriptEvent | undefined,
-  browserTurn: BrowserTurn | null,
-  browserTurnOfCall: ReadonlyMap<string, BrowserTurn>,
-): BrowserTurn | undefined {
-  const key = callKey(event);
-  if (key) return browserTurnOfCall.get(key);
-  const followsBrowserCall =
-    previous?.kind === 'tool_call' && Boolean(browserToolOf(previous.toolName));
-  return followsBrowserCall ? (browserTurn ?? undefined) : undefined;
-}
-
-function recordBrowserCall(
-  event: TranscriptEvent,
-  current: BrowserTurn | null,
-  browserTurns: Map<TranscriptEvent, BrowserTurn>,
-  browserTurnOfCall: Map<string, BrowserTurn>,
-): BrowserTurn {
-  const turn = current ?? { events: [], ended: false };
-  if (turn.events.length === 0) browserTurns.set(event, turn);
-  turn.events.push(event);
-  const key = callKey(event);
-  if (key) browserTurnOfCall.set(key, turn);
-  return turn;
-}
-
-// Each turn's browser calls and their results, in transcript order, under the
-// turn's first browser call. A result carries no tool name and can land in a
+// Each turn's calls on a screen and their results, in transcript order, under
+// the turn's first call there. A result carries no tool name and can land in a
 // later turn, so it joins its call's turn by id; one with no id belongs to
 // the call right before it. A model switch ends a turn as a prompt does.
-function indexBrowserTurns(events: readonly TranscriptEvent[]): Map<TranscriptEvent, BrowserTurn> {
-  const browserTurns = new Map<TranscriptEvent, BrowserTurn>();
-  const browserTurnOfCall = new Map<string, BrowserTurn>();
-  let browserTurn: BrowserTurn | null = null;
-  let previous: TranscriptEvent | undefined;
-  for (const e of events) {
-    if (startsTurn(e)) {
-      if (browserTurn) browserTurn.ended = true;
-      browserTurn = null;
-    } else if (e.kind === 'tool_call' && browserToolOf(e.toolName)) {
-      browserTurn = recordBrowserCall(e, browserTurn, browserTurns, browserTurnOfCall);
-    } else if (e.kind === 'tool_result') {
-      resolveBrowserResultTurn(e, previous, browserTurn, browserTurnOfCall)?.events.push(e);
+function indexScreenTurns(events: readonly TranscriptEvent[]): Map<TranscriptEvent, ScreenTurn> {
+  const screenTurns = new Map<TranscriptEvent, ScreenTurn>();
+  const turnOfCall = new Map<string, ScreenTurn>();
+  const current = new Map<AgentScreen, ScreenTurn>();
+  const joinTurn = (call: TranscriptEvent, screen: AgentScreen): ScreenTurn => {
+    let turn = current.get(screen);
+    if (!turn) {
+      turn = { screen, events: [], ended: false };
+      current.set(screen, turn);
+      screenTurns.set(call, turn);
     }
-    previous = e;
+    turn.events.push(call);
+    const key = callKey(call);
+    if (key) turnOfCall.set(key, turn);
+    return turn;
+  };
+  let justCalled: ScreenTurn | undefined;
+  for (const e of events) {
+    if (e.kind === 'tool_result') {
+      const key = callKey(e);
+      (key ? turnOfCall.get(key) : justCalled)?.events.push(e);
+    } else if (startsTurn(e)) {
+      for (const turn of current.values()) turn.ended = true;
+      current.clear();
+    }
+    const screen = e.kind === 'tool_call' ? agentScreenOf(e) : null;
+    justCalled = screen ? joinTurn(e, screen) : undefined;
   }
-  return browserTurns;
+  return screenTurns;
 }
 
 function indexFeedRelations(
@@ -467,7 +460,7 @@ function indexFeedRelations(
   return {
     cardResultIds,
     ...indexCallResults(events, imageResultIds),
-    browserTurns: indexBrowserTurns(events),
+    screenTurns: indexScreenTurns(events),
     isSubagentPoll,
     isCardResult,
   };
@@ -669,8 +662,8 @@ function collectToolGroup(state: FeedBuildState, startIndex: number): number {
   reclaimSplitResults(state, group);
   state.items.push({ type: 'tools', key: group[0].id, events: dedupePlanUpdates(group) });
   for (const call of group) {
-    const turn = state.relations.browserTurns.get(call);
-    if (turn) state.items.push({ type: 'browser', key: `browser-${call.id}`, ...turn });
+    const turn = state.relations.screenTurns.get(call);
+    if (turn) state.items.push({ type: 'screen', key: `screen-${call.id}`, ...turn });
   }
   return i;
 }

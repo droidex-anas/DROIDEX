@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
+import { agentScreenOf } from '../../lib/agentScreen';
 import { isDurableAttachmentPath } from '../../lib/fileKind';
 import { fileImageReference, isImageFilePath } from '../../lib/localImage';
 import { resolveFilePath } from '../../lib/pathDisplay';
@@ -9,11 +10,19 @@ import { ImageStrip } from '../media/ImageStrip';
 import { useProseWorkspaceRoot } from './ProseFileLink';
 
 /**
+ * Whether a call's pictures wait inside its row until the reader opens it. The
+ * chat's card already shows the app an agent works in.
+ */
+export function keepsPicturesInRow(call: TranscriptEvent): boolean {
+  return agentScreenOf(call) === 'computer';
+}
+
+/**
  * The pictures a run of tool events showed the agent, each once: the copies a
  * result carried, or the image file a read opened when its result carried
  * none. Only a read of a named file that finished without error counts, so a
  * failed or pending read, or a lookup whose query merely ends in ".png", never
- * puts a file on screen.
+ * puts a file on screen. Pictures kept in their call's row are left out.
  */
 export function toolEventImages(events: readonly TranscriptEvent[]): string[] {
   // As the feed pairs them: a result answers the latest call with its id from
@@ -23,7 +32,9 @@ export function toolEventImages(events: readonly TranscriptEvent[]): string[] {
     const key = event.toolUseId && toolCallIndexKey(event.sourceSessionId, event.toolUseId);
     if (event.kind === 'tool_call' && key) latestCall.set(key, event);
     if (event.kind !== 'tool_result') return [];
-    const path = readPath(key ? latestCall.get(key) : undefined);
+    const call = key ? latestCall.get(key) : undefined;
+    if (call && keepsPicturesInRow(call)) return [];
+    const path = readPath(call);
     // A picture the user attached is already in their message; showing it
     // again under the fold reads as if the agent made it.
     if (path && isDurableAttachmentPath(path)) return [];

@@ -29,6 +29,7 @@ function observeNavigation(contents) {
     resolveStart();
     timeout = setTimeout(finish, NAVIGATION_WAIT_MS);
   };
+  // Loading also ends when the page stays, such as for a download.
   const onFinish = () => {
     if (started) finish();
   };
@@ -37,6 +38,7 @@ function observeNavigation(contents) {
   };
   contents.on('did-start-navigation', onStart);
   contents.on('did-finish-load', onFinish);
+  contents.on('did-stop-loading', onFinish);
   contents.on('did-fail-load', onFail);
   contents.on('destroyed', finish);
   return {
@@ -55,6 +57,7 @@ function observeNavigation(contents) {
       clearTimeout(timeout);
       contents.removeListener('did-start-navigation', onStart);
       contents.removeListener('did-finish-load', onFinish);
+      contents.removeListener('did-stop-loading', onFinish);
       contents.removeListener('did-fail-load', onFail);
       contents.removeListener('destroyed', finish);
     },

@@ -7,6 +7,7 @@ const gitSync = require('./gitSync.cjs');
 const githubVcs = require('./github.cjs');
 const githubPrConversation = require('./githubPrConversation.cjs');
 const editorApps = require('./editorApps.cjs');
+const { macAppIcon } = require('./macAppIcons.cjs');
 const { openProject } = require('./projectLauncher.cjs');
 function prWorkspaceRequestDir(value) {
   if (typeof value !== 'string') return null;
@@ -47,6 +48,9 @@ function registerSourceControlIpc({ desktopIpc }) {
   });
   desktopIpc.handle('editor-icon', ({ editor }) => {
     return editorApps.editorIcon(editor);
+  });
+  desktopIpc.handle('mac-app-icon', ({ bundleId, name }) => {
+    return macAppIcon({ bundleId: String(bundleId ?? ''), name: String(name) });
   });
   desktopIpc.handle('open-project', ({ dir, editor, target }) => {
     return openProject(dir, editor, target);
