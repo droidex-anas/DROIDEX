@@ -5,9 +5,9 @@ import {
   type SessionSummary,
   type ModelSwitch,
 } from '@droidex/protocol';
-import { droidHome, droidProfileLabel, enabledDroidProfiles } from '../droidProfiles.js';
+import { droidProfileLabel, enabledDroidProfiles } from '../droidProfiles.js';
 import type { AccountUsage } from './accountUsage.js';
-import { readDroidLogin } from './droid/droidLogin.js';
+import { ExpiredDroidLoginError, type DroidLogin } from './droid/droidLogin.js';
 import { readFactoryAccount, STANDARD_POOL, type AfterStandard } from './droid/factoryUsage.js';
 import { harnessNames } from './providerKind.js';
 import type { ReportedMeter, UsageReading } from './session.js';
@@ -112,6 +112,7 @@ export class HarnessLimits {
       Partial<Pick<AccountUsage, 'refresh'>>,
     private readonly ready: (provider: ProviderKind) => boolean,
     private readonly hasFactoryKey: () => boolean,
+    private readonly readLogin: (profile?: DroidProfile) => Promise<DroidLogin>,
   ) {}
 
   modelChanged(session: SessionSummary, change: ModelSwitch): void {
@@ -199,7 +200,7 @@ export class HarnessLimits {
       value: LimitReading | undefined;
       inFlight?: Promise<LimitReading | undefined>;
     } = { at, value: cached?.value };
-    const read = this.readLogin(profile).then((value) => {
+    const read = this.readLoginLimits(profile).then((value) => {
       entry.at = Date.now();
       entry.value = value;
       entry.inFlight = undefined;
@@ -210,13 +211,14 @@ export class HarnessLimits {
     return read;
   }
 
-  private async readLogin(profile: Profile): Promise<LimitReading | undefined> {
+  private async readLoginLimits(profile: Profile): Promise<LimitReading | undefined> {
     let login;
     try {
-      login = await readDroidLogin(droidHome(profile === 'main' ? undefined : profile));
-    } catch {
-      // An expired or unreadable login must not hide any other account.
-      return undefined;
+      login = await this.readLogin(profile === 'main' ? undefined : profile);
+    } catch (error) {
+      // One account's failure must not hide the others, and a login that Droid
+      // could not renew now, as when offline, is not signed out.
+      return error instanceof ExpiredDroidLoginError ? { meters: [] } : undefined;
     }
     try {
       const reading = await readFactoryAccount(login, AbortSignal.timeout(15_000));

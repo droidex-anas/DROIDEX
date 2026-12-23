@@ -56,7 +56,11 @@ import { droidHome } from './droidProfiles.js';
 import { spawnDroidDaemon, type SpawnedDroidDaemon } from './DroidTransport.js';
 import { buildDroidInvocation, resolveDroidPath } from './Environment.js';
 import { DROIDEX_SESSION_TAG, sessionFilePath, sessionOrganizationId } from './history.js';
-import { readDroidLogin } from './providers/droid/droidLogin.js';
+import {
+  ExpiredDroidLoginError,
+  readDroidLogin,
+  type DroidLogin,
+} from './providers/droid/droidLogin.js';
 import { readSessionStart } from './sessionFileHead.js';
 import { DroidTurn } from './DroidTurn.js';
 import {
@@ -118,6 +122,9 @@ export interface RuntimeStatus {
   apiKeyConfigured: boolean;
 }
 
+// How long a login that Droid could not renew is left before Droid starts for it again.
+const LOGIN_RENEWAL_RETRY_MS = 5 * 60_000;
+
 /** What a login can run, as its daemon lists it. */
 export interface LoginModels {
   models: readonly Record<string, unknown>[];
@@ -135,6 +142,7 @@ export interface FactoryRuntime {
   createSession(options: CreateRuntimeSessionOptions): Promise<FactorySession>;
   loadSession(providerSessionId: string, handlers?: RuntimeHandlers): Promise<FactorySession>;
   readContextBreakdown(session: FactorySession): Promise<unknown>;
+  readLogin(droidProfile?: DroidProfile): Promise<DroidLogin>;
   readLoginModels(droidProfile: DroidProfile): Promise<LoginModels>;
   processIdOf(session: FactorySession): number | undefined;
   isProcessAlive(session: FactorySession): boolean;
@@ -233,11 +241,6 @@ class DaemonHost {
     this.stopExitWatch = this.daemon.onExit((error) => {
       this.handleCrash(error);
     });
-  }
-
-  async sessionToken(): Promise<string> {
-    if (this.apiKey) return this.apiKey;
-    return (await readDroidLogin(this.home)).accessToken;
   }
 
   register(sessionId: string, entry: RegisteredSession): boolean {
@@ -579,6 +582,7 @@ export class DroidRuntime implements FactoryRuntime {
   private readonly retiringDaemons = new Set<Promise<DaemonHost>>();
   private readonly retiredHosts = new Set<DaemonHost>();
   private readonly closingHosts = new Set<Promise<void>>();
+  private readonly loginRenewals = new Map<string, { at: number; login: Promise<DroidLogin> }>();
   private readonly loginModels = new Map<
     DroidProfile,
     { login: string; models: Promise<LoginModels> }
@@ -734,13 +738,44 @@ export class DroidRuntime implements FactoryRuntime {
     }
   }
 
+  /** An account's login, which Droid renews first when its token ran out. */
+  async readLogin(droidProfile?: DroidProfile): Promise<DroidLogin> {
+    const home = droidHome(droidProfile);
+    try {
+      return await readDroidLogin(home);
+    } catch (error) {
+      if (!(error instanceof ExpiredDroidLoginError) || this.disposed) throw error;
+    }
+    const last = this.loginRenewals.get(home);
+    if (last && Date.now() - last.at < LOGIN_RENEWAL_RETRY_MS) return last.login;
+    const login = this.renewLogin(home, droidProfile);
+    this.loginRenewals.set(home, { at: Date.now(), login });
+    return login;
+  }
+
+  // Droid renews its login as it starts, before it says it is ready.
+  private async renewLogin(home: string, droidProfile?: DroidProfile): Promise<DroidLogin> {
+    const { execPath, execArgs } = buildDroidInvocation([]);
+    try {
+      const daemon = await spawnDroidDaemon({
+        droidExecPath: execPath,
+        droidExecExtraArgs: execArgs,
+        env: this.env(droidProfile),
+      });
+      await daemon.close();
+    } catch (error) {
+      // The stored login still says whether it ran out.
+      console.error('Droid could not start to renew a login', error);
+    }
+    return readDroidLogin(home);
+  }
+
   /**
    * What an Alt login can run. Kept while its stored login and settings stay the
-   * same, because the daemon that answers takes seconds to start. An expired
-   * login is refused.
+   * same, because the daemon that answers takes seconds to start.
    */
   async readLoginModels(droidProfile: DroidProfile): Promise<LoginModels> {
-    const login = await readLoginState(droidHome(droidProfile));
+    const login = loginState(droidHome(droidProfile), await this.readLogin(droidProfile));
     const kept = this.loginModels.get(droidProfile);
     if (kept?.login === login) return kept.models;
     // One read at a time, so none reuses a daemon that connected on the earlier login.
@@ -766,7 +801,7 @@ export class DroidRuntime implements FactoryRuntime {
     const host = await this.getDaemon(droidProfile, { FACTORY_REQUIRE_FOLDER_TRUST: '1' });
     try {
       const settings = await host.controller.getDefaultSettings();
-      if ((await readLoginState(host.home)) !== login)
+      if (loginState(host.home, await readDroidLogin(host.home)) !== login)
         throw new Error("This account's Droid login changed while its models were read. Retry.");
       return {
         models: (settings.availableModels ?? []).filter((model) => !model.disabled),
@@ -852,7 +887,7 @@ export class DroidRuntime implements FactoryRuntime {
     host.endAdmission();
 
     try {
-      const token = await host.sessionToken();
+      const token = host.apiKey ?? (await this.readLogin(options.droidProfile)).accessToken;
       if (isFirstHandle) host.sessionStateManager.markSessionLoading(sessionId, LOCAL_MACHINE_ID);
       const init = (await host.controller.initializeSession({
         ...params,
@@ -1427,8 +1462,7 @@ async function requireDroidRunsBot(): Promise<void> {
 }
 
 // What a daemon answers from: the stored login, and the settings that name its default models.
-async function readLoginState(home: string): Promise<string> {
-  const login = await readDroidLogin(home);
+function loginState(home: string, login: DroidLogin): string {
   const settings = resolve(home, '.factory', 'settings.json');
   return JSON.stringify([login, existsSync(settings) ? readFileSync(settings, 'utf8') : '']);
 }

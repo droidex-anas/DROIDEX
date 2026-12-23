@@ -42,6 +42,7 @@ import type {
   RuntimeStatus,
 } from '../DroidRuntime.js';
 import { DroidProviderSession } from '../providers/droid/DroidProviderSession.js';
+import { storedDroidLogin } from './storedDroidLogin.js';
 
 export interface RecordedCall {
   target: 'runtime' | 'provider' | 'history' | 'browser' | 'cleanup' | 'protocol';
@@ -535,6 +536,8 @@ export class FakeFactoryRuntime implements FactoryRuntime {
     if (error) return Promise.reject(error);
     return Promise.resolve(this.contextBreakdowns.get(session.sessionId));
   }
+
+  readonly readLogin = storedDroidLogin;
 
   readLoginModels(): Promise<LoginModels> {
     return Promise.resolve({ models: [] });
