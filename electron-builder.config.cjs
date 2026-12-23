@@ -31,9 +31,9 @@ const datadog = {
   distributionChannel: process.env.DROIDEX_DISTRIBUTION_CHANNEL === 'release' ? 'release' : 'local',
 };
 const hasSigningCredentials = Boolean(process.env.CSC_LINK || process.env.APPLE_SIGNING_IDENTITY);
-const selfSignedIdentity = isUnsignedReleaseBuild ? process.env.DROIDEX_SELF_SIGNED_IDENTITY : '';
+const selfSignedIdentity = isReleaseBuild ? '' : process.env.DROIDEX_SELF_SIGNED_IDENTITY;
 let identity = process.env.APPLE_SIGNING_IDENTITY || (process.env.CSC_LINK ? undefined : '-');
-if (isUnsignedReleaseBuild) identity = selfSignedIdentity || '-';
+if (isUnsignedReleaseBuild || selfSignedIdentity) identity = selfSignedIdentity || '-';
 const hasApiKeyCredentials = Boolean(
   process.env.APPLE_API_KEY &&
   path.isAbsolute(process.env.APPLE_API_KEY) &&
@@ -43,6 +43,7 @@ const hasApiKeyCredentials = Boolean(
 );
 const canNotarize = Boolean(
   !isUnsignedReleaseBuild &&
+  !selfSignedIdentity &&
   hasSigningCredentials &&
   ((process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID) ||
     hasApiKeyCredentials),
@@ -91,6 +92,9 @@ module.exports = {
     datadog,
     sparkleFeedUrl,
     updateInstallMode: isReleaseBuild ? 'automatic' : 'sparkle',
+    // Only these may remove the macOS permission entries of older releases (see
+    // electron/macPermissions.cjs).
+    isSignedRelease: (isReleaseBuild || isUnsignedReleaseBuild) && identity !== '-',
   },
   directories: {
     output: 'release',
@@ -107,7 +111,15 @@ module.exports = {
     enableEmbeddedAsarIntegrityValidation: true,
     onlyLoadAppFromAsar: true,
   },
-  files: ['package.json', 'NOTICE', 'dist/**', 'electron/**', '!**/*.test.*', '!**/*.map'],
+  files: [
+    'package.json',
+    'LICENSE',
+    'NOTICE',
+    'dist/**',
+    'electron/**',
+    '!**/*.test.*',
+    '!**/*.map',
+  ],
   asarUnpack: [
     'node_modules/node-pty/**',
     'node_modules/@droidex/sparkle-updater/**',
@@ -141,6 +153,10 @@ module.exports = {
       from: 'sidecar/canvas-runtime/${arch}/manifest.json',
       to: 'sidecar/canvas-runtime/manifest.json',
     },
+    {
+      from: 'node_modules/agent-desktop/bin/agent-desktop-darwin-${arch}',
+      to: 'agent-desktop/agent-desktop',
+    },
   ],
   npmRebuild: true,
   mac: {
@@ -172,7 +188,7 @@ module.exports = {
     // Every build runs hardened, so no other program can inject code into the
     // app or attach a debugger to it and act under its Keychain identity.
     hardenedRuntime: true,
-    timestamp: isUnsignedReleaseBuild ? 'none' : undefined,
+    timestamp: isUnsignedReleaseBuild || selfSignedIdentity ? 'none' : undefined,
     entitlements: 'assets/brand/entitlements.mac.plist',
     entitlementsInherit: 'assets/brand/entitlements.mac.plist',
     target: [{ target: 'dmg' }, { target: 'zip' }],

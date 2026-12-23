@@ -37,7 +37,26 @@ export type BrowserTarget = { ref: string } | { x: number; y: number };
 
 type BrowserModifier = 'Alt' | 'Control' | 'Meta' | 'Shift';
 
-export interface BrowserClickOptions {
+/** Whether to say OK to what the page asks, such as "Delete it?" or "Leave?". */
+export interface BrowserConfirm {
+  confirm?: boolean;
+}
+
+export interface BrowserFillOptions extends BrowserConfirm {
+  /** The chat's project folder, which a file for the page has to come from. */
+  folder?: string;
+}
+
+export interface BrowserTypeOptions extends BrowserConfirm {
+  ref?: string;
+  submit?: boolean;
+}
+
+export interface BrowserPressOptions extends BrowserConfirm {
+  repeat?: number;
+}
+
+export interface BrowserClickOptions extends BrowserConfirm {
   button?: 'left' | 'right' | 'middle';
   count?: number;
   modifiers?: BrowserModifier[];
@@ -57,12 +76,19 @@ export interface BrowserActionResult {
   snapshot: BrowserSnapshot;
   /** What changed besides the action, then the [Title · url] footer. */
   text: string;
+  /** For a scroll in a direction, whether anything moved. */
+  scrolled?: boolean | undefined;
 }
 
-export interface BrowserReadOptions {
+/** The part of a long text to read. */
+export interface BrowserTextRange {
+  maxChars?: number;
+  offset?: number;
+}
+
+export interface BrowserReadOptions extends BrowserTextRange {
   ref?: string;
   filter?: 'interactive' | 'all';
-  maxChars?: number;
 }
 
 export interface BrowserState extends BrowserSnapshot {

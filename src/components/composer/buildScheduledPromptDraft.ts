@@ -5,6 +5,7 @@ import {
   promptTextWithVisualize,
   runsAsCompactCommand,
 } from '../../lib/composePrompt';
+import { isAppTool, promptTextWithTools } from '../../lib/appTools';
 import { feedbackDraftFromCommand } from '../../lib/feedbackReport';
 import { sideChatPromptFromCommand } from '../../lib/sideChats';
 import { mentionsForRows } from './composerCatalog';
@@ -34,8 +35,11 @@ export function buildScheduledPromptDraft({
   defaults: AutomationDraft;
 }): AutomationDraft {
   const { input, visualizeSelected, activeSkills, provider, isFastCommand } = draft;
-  const text = promptTextWithVisualize(input.trim(), visualizeSelected);
-  const skills = activeSkills.map((skill) => skill.name);
+  const text = promptTextWithTools(
+    promptTextWithVisualize(input.trim(), visualizeSelected),
+    activeSkills,
+  );
+  const skills = activeSkills.filter((row) => !isAppTool(row)).map((skill) => skill.name);
   if (!text && skills.length === 0 && paths.length === 0) {
     throw new Error('Write a prompt or add an attachment first.');
   }

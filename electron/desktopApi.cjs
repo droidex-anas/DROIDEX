@@ -47,6 +47,7 @@ function createDesktopApi({ invoke, on }) {
     repoStatus: (dir) => invoke('repo-status', { dir }),
     listEditors: () => invoke('list-editors'),
     editorIcon: (editor) => invoke('editor-icon', { editor }),
+    macAppIcon: ({ bundleId, name }) => invoke('mac-app-icon', { bundleId, name }),
     openProject: (dir, editor, target) => invoke('open-project', { dir, editor, target }),
 
     gitEnvironment: (dir) => invoke('git-environment', { dir }),
@@ -152,6 +153,7 @@ function createDesktopApi({ invoke, on }) {
     onNativeBrowserLoadFailed: (handler) => on('native-browser-load-failed', handler),
     onNativeBrowserWorking: (handler) => on('native-browser-working', handler),
     onNativeBrowserAgentPoint: (handler) => on('native-browser-agent-point', handler),
+    onNativeBrowserAgentTouch: (handler) => on('native-browser-agent-touch', handler),
     onNativeBrowserAgentPress: (handler) => on('native-browser-agent-press', handler),
     onNativeBrowserFrame: (handler) => on('native-browser-frame', handler),
     onNativeBrowserClosed: (handler) => on('native-browser-closed', handler),

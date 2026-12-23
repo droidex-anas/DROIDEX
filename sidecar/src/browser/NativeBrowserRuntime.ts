@@ -14,10 +14,15 @@ import type { BrowserRuntime } from './BrowserSessionManager.js';
 import type {
   BrowserActionResult,
   BrowserClickOptions,
+  BrowserConfirm,
+  BrowserFillOptions,
+  BrowserPressOptions,
   BrowserReadOptions,
   BrowserScreenshot,
   BrowserScreenshotOptions,
   BrowserTarget,
+  BrowserTextRange,
+  BrowserTypeOptions,
   BrowserWaitCondition,
   ScrollDirection,
 } from './types.js';
@@ -37,20 +42,20 @@ export class NativeBrowserRuntime implements BrowserRuntime {
     this.viewport = options.viewport;
   }
 
-  async open(url: string): Promise<BrowserActionResult> {
-    return this.resultFrom(await this.send({ action: 'open', url }), url);
+  async open(url: string, options: BrowserConfirm = {}): Promise<BrowserActionResult> {
+    return this.resultFrom(await this.send({ action: 'open', url, ...options }), url);
   }
 
-  async reload(): Promise<BrowserActionResult> {
-    return this.act({ action: 'reload' });
+  async reload(options: BrowserConfirm = {}): Promise<BrowserActionResult> {
+    return this.act({ action: 'reload', ...options });
   }
 
-  async goBack(): Promise<BrowserActionResult> {
-    return this.act({ action: 'goBack' });
+  async goBack(options: BrowserConfirm = {}): Promise<BrowserActionResult> {
+    return this.act({ action: 'goBack', ...options });
   }
 
-  async goForward(): Promise<BrowserActionResult> {
-    return this.act({ action: 'goForward' });
+  async goForward(options: BrowserConfirm = {}): Promise<BrowserActionResult> {
+    return this.act({ action: 'goForward', ...options });
   }
 
   async setViewport(viewport: BrowserViewport, viewportMode: BrowserViewportMode): Promise<void> {
@@ -82,8 +87,8 @@ export class NativeBrowserRuntime implements BrowserRuntime {
     return this.textFrom(await this.send({ action: 'readPage', ...options }));
   }
 
-  async readText(maxChars?: number): Promise<string> {
-    return this.textFrom(await this.send({ action: 'readText', maxChars }));
+  async readText(range: BrowserTextRange = {}): Promise<string> {
+    return this.textFrom(await this.send({ action: 'readText', ...range }));
   }
 
   async find(query: string): Promise<{ text: string; matches: number }> {
@@ -94,6 +99,10 @@ export class NativeBrowserRuntime implements BrowserRuntime {
     return { text: result.text ?? '', matches: result.matches ?? 0 };
   }
 
+  async changes(): Promise<string> {
+    return this.textFrom(await this.send({ action: 'changes' }));
+  }
+
   async click(
     target: BrowserTarget,
     options: BrowserClickOptions = {},
@@ -101,23 +110,32 @@ export class NativeBrowserRuntime implements BrowserRuntime {
     return this.act({ action: 'click', ...target, ...options });
   }
 
+  async drag(
+    from: BrowserTarget,
+    to: BrowserTarget,
+    options: BrowserConfirm = {},
+  ): Promise<BrowserActionResult> {
+    return this.act({ action: 'drag', ...from, to, ...options });
+  }
+
   async hover(target: BrowserTarget): Promise<BrowserActionResult> {
     return this.act({ action: 'hover', ...target });
   }
 
-  async fill(ref: string, value: string): Promise<BrowserActionResult> {
-    return this.act({ action: 'fill', ref, value });
+  async fill(
+    ref: string,
+    value: string,
+    options: BrowserFillOptions = {},
+  ): Promise<BrowserActionResult> {
+    return this.act({ action: 'fill', ref, value, ...options });
   }
 
-  async type(
-    text: string,
-    options: { ref?: string; submit?: boolean } = {},
-  ): Promise<BrowserActionResult> {
+  async type(text: string, options: BrowserTypeOptions = {}): Promise<BrowserActionResult> {
     return this.act({ action: 'type', text, ...options });
   }
 
-  async press(key: string, repeat?: number): Promise<BrowserActionResult> {
-    return this.act({ action: 'press', key, repeat });
+  async press(key: string, options: BrowserPressOptions = {}): Promise<BrowserActionResult> {
+    return this.act({ action: 'press', key, ...options });
   }
 
   async scroll(
@@ -199,7 +217,7 @@ export class NativeBrowserRuntime implements BrowserRuntime {
   private resultFrom(result: BrowserNativeResult, fallbackUrl?: string): BrowserActionResult {
     const ok = this.requireOk(result, 'Native browser action failed.');
     const text = ok.text ?? '';
-    if (ok.snapshot) return { snapshot: ok.snapshot, text };
+    if (ok.snapshot) return { snapshot: ok.snapshot, text, scrolled: ok.scrolled };
     if (!fallbackUrl)
       throw new Error('Native browser action completed without a fresh page snapshot.');
     return {

@@ -5,6 +5,7 @@ export * from './environment.js';
 export * from './browser.js';
 export { browserTranscriptReferencesFromDesignReferences } from './browser-transcript-references.js';
 export * from './commands.js';
+export * from './computerUse.js';
 export * from './events.js';
 export * from './mcp.js';
 export * from './secrets.js';
