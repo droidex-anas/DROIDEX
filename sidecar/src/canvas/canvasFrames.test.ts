@@ -24,9 +24,8 @@ const source = {
   designSystem,
 };
 
-async function withRevision(t: TestContext): Promise<{ files: CanvasFiles; root: string }> {
-  const root = await canvasRoot(t);
-  const files = new CanvasFiles(root);
+async function withRevision(t: TestContext): Promise<CanvasFiles> {
+  const files = new CanvasFiles(await canvasRoot(t));
   await files.createRoot();
   await files.publishRevision(
     'cv_01',
@@ -39,7 +38,7 @@ async function withRevision(t: TestContext): Promise<{ files: CanvasFiles; root:
     },
     new Map([['main.tsx', 'export default () => null;\n']]),
   );
-  return { files, root };
+  return files;
 }
 
 test('an SVG seed draws the canvas asset as the frame, and a retry answers the same frame', async (t) => {
@@ -187,7 +186,7 @@ test('a Figma frame records only its link, not the layer tree its source was dra
 });
 
 test('one write renames a file by case alone', async (t) => {
-  const { files } = await withRevision(t);
+  const files = await withRevision(t);
   const write = (revisionId: string, sources: SourceFiles, deletedPaths: string[]) =>
     stageRevision(
       files,

@@ -106,7 +106,6 @@ test('root agent activity keeps parent output in its own transcript without hidi
   );
 });
 
-// Without a model the child is never admitted, and its transcript rows are dropped.
 test("a child runs on the parent model until its spawn's settings arrive and reach its own code-mode children", async (t) => {
   const { session, notifications } = await openParent();
   t.after(() => session.close());

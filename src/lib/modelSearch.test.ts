@@ -31,6 +31,17 @@ test('a family search ranks newer semantic versions first', () => {
   ]);
 });
 
+test('sol matches display-name suffixes and ids and ranks newest first', () => {
+  const catalog = [
+    model('gpt-5.6-sol', 'GPT-5.6 Sol'),
+    model('gpt-6-sol', 'GPT-6 Sol'),
+    // Sol is only in this row's id, as some provider catalogs publish it.
+    model('gpt-6.1-sol', 'GPT-6.1'),
+  ];
+
+  assert.deepEqual(ids(searchModels(catalog, 'sol')), ['gpt-6.1-sol', 'gpt-6-sol', 'gpt-5.6-sol']);
+});
+
 test('unordered tokens and punctuation-insensitive shorthand find the relevant model', () => {
   const catalog = [
     model('claude-opus-4-6', 'Opus 4.6'),

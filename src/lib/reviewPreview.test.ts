@@ -99,7 +99,16 @@ test('a missing cwd-relative file falls back to the repository root', async () =
   const roots: string[] = [];
   const results: unknown[] = [];
   // The loader passes a preview that is not text through for the renderer to present.
-  const image: FilePreviewPayload = { ...textPreview('repository file'), category: 'image' };
+  const image: FilePreviewPayload = {
+    category: 'image',
+    totalSize: 3,
+    ctimeMs: 0,
+    sizeCapBytes: 100,
+    previewable: true,
+    encoding: 'binary',
+    data: new Uint8Array([1, 2, 3]),
+    path: { root: '/repo', relative: 'assets/logo.png' },
+  };
   const request = createReviewPreviewRequest({
     authorizeRoot: async (root) => {
       roots.push(root);

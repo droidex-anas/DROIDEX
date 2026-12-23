@@ -186,6 +186,32 @@ test('an unrelated create cannot take a design draft its prompt never started', 
   assert.equal(isDesignChat(landed.chatMetadata['session-ordinary']), false);
 });
 
+test('a send preparing in the background leaves the next draft alone', () => {
+  const first = reducer(initialState, {
+    type: 'START_CHAT',
+    cwd: '',
+    executionMode: 'local',
+    canvas: { canvasId: 'canvas-a' },
+  });
+  const next = reducer(first, {
+    type: 'START_CHAT',
+    cwd: '',
+    executionMode: 'local',
+    canvas: { canvasId: 'canvas-b' },
+  });
+  const submitted = reducer(next, {
+    type: 'SET_PENDING_COMPOSE',
+    clientRef: 'ref-a',
+    text: 'First design',
+    skills: [],
+    files: [],
+    originHoldId: null,
+    canvas: first.draftChat?.canvas,
+  });
+  assert.deepEqual(submitted.canvasChatRequests, { 'ref-a': { appSessionId: null } });
+  assert.equal(submitted.draftChat, next.draftChat);
+});
+
 test('overlapping Design sends open panes for their own chats, whichever reply lands first', () => {
   const draftOn = (state: AppState, canvasId: string) =>
     reducer(state, { type: 'START_CHAT', cwd: '', executionMode: 'local', canvas: { canvasId } });
@@ -211,6 +237,7 @@ test('a design send stays a design, and its canvas request outlives its draft, n
   assert.equal(elsewhere.draftChat, null);
 
   const backInChat = reducer(sent, { type: 'SET_PRODUCT_MODE', mode: 'chat' });
+  assert.equal(backInChat.draftChat?.canvas, undefined);
   assert.deepEqual(backInChat.canvasChatRequests, sent.canvasChatRequests);
 
   const nextDraft = designHome(elsewhere);

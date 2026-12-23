@@ -563,19 +563,13 @@ test('provider replacement finalizes the retired file without treating its alias
 // Idle retirement: the manager supplies each retirement fact from live state;
 // sessionRuntimeRetirement owns the policy.
 
-const focusOn = (
-  h: SessionManagerTestContext,
-  appSessionId: string,
-  besideIt: string[] = [],
-): Promise<void> =>
+const focusElsewhere = (h: SessionManagerTestContext): Promise<void> =>
   h.handle({
     type: 'app.backgroundWork',
     tier: 'interactive',
-    focusedAppSessionId: appSessionId,
-    visibleAppSessionIds: [appSessionId, ...besideIt],
+    focusedAppSessionId: 'other',
+    visibleAppSessionIds: ['other'],
   });
-
-const focusElsewhere = (h: SessionManagerTestContext): Promise<void> => focusOn(h, 'other');
 
 async function openIdleSession(h: SessionManagerTestContext, clientRef: string): Promise<string> {
   await h.create(chatCommand(clientRef, { goal: `first turn for ${clientRef}` }));

@@ -5,7 +5,7 @@ import test from 'node:test';
 import type { PermissionRequest, ProviderStatus } from '@droidex/protocol';
 
 import type { HarnessLimits } from '../providers/harnessLimits.js';
-import { PROJECT_WORKER_GUIDE } from '../sessionGuidance.js';
+import { PROJECT_WORKER_GUIDE, WORKER_REPORT_GUIDE } from '../sessionGuidance.js';
 import { openChildForParent } from '../testing/childSettingsTestSupport.js';
 import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from '../testing/historyCharacterizationSupport.js';
@@ -317,6 +317,7 @@ test(
     assert.equal(ports, '4100-4109');
     const brief = (await projects.readFile(id, 'tasks/T1/BRIEF.md')).content;
     assert.match(brief, /^ports: 4100-4109$/m);
+    assert.ok(brief.includes(WORKER_REPORT_GUIDE));
     assert.deepEqual(h.runtime.createCalls.at(-1)?.extraEnv, env);
     assert.equal(h.runtime.createCalls.at(-1)?.systemPrompt, PROJECT_WORKER_GUIDE);
     await worker.waitForPrompts(1);
