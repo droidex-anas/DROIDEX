@@ -33,22 +33,24 @@ function catalogGroups(
   onPickRow: (row: SkillInfo) => void,
 ) {
   const offer = harnessOffer(commands, catalog);
-  const rows = (items: SkillInfo[]): AddRow[] =>
-    items.map((item) => ({
-      key: catalogRowKey(item),
-      ...catalogRowText(item),
-      // The name as the harness writes it still finds the row.
-      search: `${item.name} ${item.description}`,
-      item,
-      run: () => {
-        onPickRow(item);
-      },
-    }));
   return [
-    { label: 'Commands', rows: rows(offer.commands) },
-    { label: 'Skills', rows: rows(offer.skills) },
-    { label: 'Plugins', rows: rows(offer.plugins) },
+    { label: 'Commands', rows: catalogRows(offer.commands, onPickRow) },
+    { label: 'Skills', rows: catalogRows(offer.skills, onPickRow) },
+    { label: 'Plugins', rows: catalogRows(offer.plugins, onPickRow) },
   ];
+}
+
+function catalogRows(items: SkillInfo[], onPickRow: (row: SkillInfo) => void): AddRow[] {
+  return items.map((item) => ({
+    key: catalogRowKey(item),
+    ...catalogRowText(item),
+    // The name as the harness writes it still finds the row.
+    search: `${item.name} ${item.description}`,
+    item,
+    run: () => {
+      onPickRow(item);
+    },
+  }));
 }
 
 // The list under the search, built only while the menu is open. A search keeps
@@ -61,6 +63,7 @@ export default function AddPicker({
   onToggleVisualize,
   commands,
   catalog,
+  appTools,
   onPickRow,
   close,
 }: {
@@ -70,6 +73,7 @@ export default function AddPicker({
   onToggleVisualize: () => void;
   commands: ProviderAppCommands;
   catalog: SkillInfo[];
+  appTools: SkillInfo[];
   onPickRow: (row: SkillInfo) => void;
   close: () => void;
 }) {
@@ -94,6 +98,7 @@ export default function AddPicker({
         checked: visualizeSelected,
         run: onToggleVisualize,
       },
+      ...catalogRows(appTools, onPickRow),
       ...(spec
         ? [
             {

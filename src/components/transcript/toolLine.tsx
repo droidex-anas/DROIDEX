@@ -85,6 +85,7 @@ function ToolTarget({
 export function ToolLine({
   event,
   output,
+  images,
   error = false,
   interrupted = false,
   running = false,
@@ -98,6 +99,8 @@ export function ToolLine({
 }: {
   event: TranscriptEvent;
   output?: string;
+  /** Pictures the opened row shows, for a call that keeps them there. */
+  images?: string[];
   error?: boolean;
   interrupted?: boolean;
   running?: boolean;
@@ -179,6 +182,7 @@ export function ToolLine({
       <ToolDetail
         event={event}
         output={out}
+        images={images}
         error={error}
         interrupted={interrupted}
         onEmpty={() => {

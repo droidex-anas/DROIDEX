@@ -1,6 +1,7 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import {
+  existsSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -21,6 +22,7 @@ const releaseDirectory = resolve(process.argv[2] || 'release');
 const requireSignedArtifacts = process.argv.includes('--signed');
 const selfSignedIdentity = process.env.DROIDEX_SELF_SIGNED_IDENTITY;
 const signingCertificateSha256 = process.env.DROIDEX_SIGNING_CERT_SHA256;
+const previousReleasesDirectory = process.env.SPARKLE_PREVIOUS_RELEASES_DIR;
 const writeChecksums = process.argv.includes('--write-checksums');
 const packageJson = JSON.parse(readFileSync(resolve('package.json'), 'utf8'));
 const appName = 'DROIDEX.app';
@@ -276,7 +278,7 @@ function verifyFreeReleaseApp(appPath, label) {
       hashFile(leafPath, 'sha256', 'hex') === signingCertificateSha256,
       `${label} signing leaf does not match DROIDEX_SIGNING_CERT_SHA256; restore the pinned certificate`,
     );
-    const requirement = signature.match(/^designated => (.+)$/m)?.[1];
+    const requirement = designatedRequirement(signature);
     const requirementLeafSha1 = requirement?.match(
       /^identifier "app\.droidex" and certificate leaf = H"([0-9a-fA-F]{40})"$/,
     )?.[1];
@@ -288,6 +290,44 @@ function verifyFreeReleaseApp(appPath, label) {
   } finally {
     rmSync(certificateDirectory, { recursive: true, force: true });
   }
+}
+
+// codesign puts a # before a requirement it derived itself, as for ad-hoc builds.
+function designatedRequirement(signature) {
+  return signature.match(/^(?:# )?designated => (.+)$/m)?.[1];
+}
+
+// macOS saves an app's designated requirement with each permission the user
+// grants and checks every later build against it, so an update keeps the
+// grants only while the requirement stays the same.
+function verifyPermissionsCarryOver(appPath, architecture) {
+  const readRequirement = (path) =>
+    designatedRequirement(runWithDiagnostics('/usr/bin/codesign', ['-d', '-r-', path]));
+  const requirement = readRequirement(appPath);
+  // An ad-hoc release was allowed explicitly and can never keep them.
+  if (requirement?.startsWith('cdhash')) return;
+  assert(
+    previousReleasesDirectory,
+    'SPARKLE_PREVIOUS_RELEASES_DIR is needed to compare the signature with earlier releases',
+  );
+  let compared = 0;
+  for (const tag of readdirSync(previousReleasesDirectory)) {
+    const archive = join(previousReleasesDirectory, tag, `droidex-${architecture}.zip`);
+    if (!existsSync(archive)) continue;
+    const directory = mkdtempSync(join(tmpdir(), 'droidex-previous-'));
+    try {
+      run('/usr/bin/ditto', ['-x', '-k', archive, directory]);
+      assert(
+        readRequirement(join(directory, appName)) === requirement,
+        `updating from ${tag} (${architecture}) would lose the user's macOS permissions: the designated requirement changed`,
+      );
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+    compared += 1;
+    process.stdout.write(`${architecture}: macOS permissions carry over from ${tag}.\n`);
+  }
+  assert(compared > 0, `no earlier ${architecture} release to compare the signature with`);
 }
 
 async function verifyLockedRuntime(appPath, label) {
@@ -333,13 +373,18 @@ async function verifyDistributedApp(appPath, architecture, label) {
   else verifyFreeReleaseApp(appPath, label);
   await verifyLockedRuntime(appPath, label);
   assert(
-    run('/usr/bin/file', [executablePath]).includes(architecture.executableArch),
+    isBuiltFor(architecture.executableArch, executablePath),
     `${label} has the wrong executable architecture`,
   );
   assert(
     hashFile(asarPath, 'sha256', 'hex') === hashFile(stagedAsarPath, 'sha256', 'hex'),
     `${label} does not contain the verified staged application`,
   );
+}
+
+// Without -b, file also prints the path, and that can name an architecture itself.
+function isBuiltFor(architecture, path) {
+  return statSync(path).isFile() && run('/usr/bin/file', ['-b', path]).includes(architecture);
 }
 
 async function smokePackagedRuntime(architecture) {
@@ -545,6 +590,10 @@ for (const architecture of architectures) {
     `${name} updater cache identity is stale`,
   );
   assert(statSync(sidecarPath).isFile(), `${name} sidecar bundle is missing`);
+  assert(
+    isBuiltFor(executableArch, join(resourcesPath, 'agent-desktop', 'agent-desktop')),
+    `${name} computer use binary has the wrong architecture`,
+  );
   verifyCanvasRuntime(join(resourcesPath, 'sidecar', 'canvas-runtime'), name);
   assert(statSync(sparkleFrameworkPath).isDirectory(), `${name} Sparkle framework is missing`);
   assert(statSync(sparkleAddonPath).isFile(), `${name} Sparkle native bridge is missing`);
@@ -576,13 +625,12 @@ for (const architecture of architectures) {
     );
   }
 
-  const executableDescription = run('/usr/bin/file', [executablePath]);
   assert(
-    executableDescription.includes(executableArch),
+    isBuiltFor(executableArch, executablePath),
     `${name} app has the wrong executable architecture`,
   );
   assert(
-    run('/usr/bin/file', [sparkleAddonPath]).includes(executableArch),
+    isBuiltFor(executableArch, sparkleAddonPath),
     `${name} Sparkle bridge has the wrong architecture`,
   );
 
@@ -630,6 +678,7 @@ for (const architecture of architectures) {
   if (requireSignedArtifacts) verifyDeveloperIdApp(appPath, `${name} staged app`);
   else verifyFreeReleaseApp(appPath, `${name} staged app`);
   await verifyLockedRuntime(appPath, `${name} staged app`);
+  verifyPermissionsCarryOver(appPath, name);
 }
 
 for (const architecture of architectures) {

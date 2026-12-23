@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { SdkMcpServer, type DroidTool } from '@factory/droid-sdk/node';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -13,13 +13,18 @@ type ToolContent =
   | { type: 'text'; text: string }
   | { type: 'image'; data: string; mimeType: string };
 export type ToolHandlerResult = string | { content: ToolContent[]; isError?: boolean };
+/** Why there is no such tool, or a whole answer when asking for it is no failure. */
+type UnknownToolAnswer = string | { content: ToolContent[] };
+
+/** How long a changed tool list waits for a client that may never read it again. */
+const LIST_READ_TIMEOUT_MS = 3_000;
 
 export const reasoningSchema = reasoningEffortSchema;
 export { autonomySchema };
 
-export function safeTool<T>(
-  handler: (input: T) => Promise<ToolHandlerResult> | ToolHandlerResult,
-): (input: T) => Promise<ToolHandlerResult> {
+export function safeTool<T, R = ToolHandlerResult>(
+  handler: (input: T) => Promise<R> | R,
+): (input: T) => Promise<R | ToolHandlerResult> {
   return async (input: T) => {
     try {
       return await handler(input);
@@ -87,16 +92,21 @@ export function sessionTool<S extends z.ZodRawShape, C>(
 }
 /**
  * An MCP server for one request that lists these tools and hands each call's
- * raw arguments to its handler, which owns their validation.
+ * raw arguments to its handler, which owns their validation. A call that changes
+ * the list tells the client to read it again.
  */
 export function rawArgsServer(
   info: { name: string; version: string },
-  tools: readonly DroidTool[],
-  refuseUnknown: (toolName: string) => string,
+  listTools: () => readonly DroidTool[],
+  refuseUnknown: (toolName: string) => UnknownToolAnswer,
+  { instructions, nextAnswer }: { instructions?: string; nextAnswer?: () => Promise<unknown> } = {},
 ): McpServer {
-  const server = new McpServer(info, { capabilities: { tools: {} } });
+  const server = new McpServer(info, {
+    capabilities: { tools: { listChanged: true } },
+    instructions,
+  });
   server.server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: tools.map(({ name, description, inputSchema }) => ({
+    tools: listTools().map(({ name, description, inputSchema }) => ({
       name,
       description,
       inputSchema: zodToJsonSchema(z.object(inputSchema ?? {}).strict(), {
@@ -104,16 +114,27 @@ export function rawArgsServer(
       }),
     })),
   }));
-  server.server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-    const entry = tools.find((tool) => tool.name === params.name);
-    if (!entry)
-      return {
-        isError: true,
-        content: [{ type: 'text', text: refuseUnknown(params.name) }],
-      };
-    const result = await entry.handler(params.arguments ?? {});
-    return typeof result === 'string' ? { content: [{ type: 'text', text: result }] } : result;
-  });
+  server.server.setRequestHandler(
+    CallToolRequestSchema,
+    async ({ params }, { sendNotification }) => {
+      const tools = listTools();
+      const entry = tools.find((tool) => tool.name === params.name);
+      if (!entry) {
+        const refusal = refuseUnknown(params.name);
+        return typeof refusal === 'string'
+          ? { isError: true, content: [{ type: 'text', text: refusal }] }
+          : refusal;
+      }
+      const result = await entry.handler(params.arguments ?? {});
+      if (listTools() !== tools) {
+        // The model steps on this call's result, so the new list has to land first.
+        const listRead = nextAnswer?.();
+        await sendNotification({ method: 'notifications/tools/list_changed' });
+        await listRead;
+      }
+      return typeof result === 'string' ? { content: [{ type: 'text', text: result }] } : result;
+    },
+  );
   return server;
 }
 
@@ -127,16 +148,26 @@ export function rawArgsServer(
 export class RawArgsMcpServer extends SdkMcpServer {
   private readonly path = `/mcp/${randomBytes(16).toString('hex')}`;
   private readonly authorization = `Bearer ${randomBytes(32).toString('hex')}`;
-  private readonly refuseUnknown: (toolName: string) => string;
+  private readonly refuseUnknown: (toolName: string) => UnknownToolAnswer;
+  private readonly instructions?: string;
+  private readonly requests = new EventEmitter();
   private listener?: ReturnType<typeof createServer>;
   private endpoint: SdkMcpServer['config'] = null;
 
   constructor(
-    options: { name: string; version?: string; tools: DroidTool[] },
-    refuseUnknown: (toolName: string) => string,
+    {
+      instructions,
+      ...options
+    }: { name: string; version?: string; tools: DroidTool[]; instructions?: string },
+    refuseUnknown: (toolName: string) => UnknownToolAnswer,
   ) {
     super(options);
+    this.instructions = instructions;
     this.refuseUnknown = refuseUnknown;
+  }
+
+  protected listTools(): readonly DroidTool[] {
+    return this.tools;
   }
 
   override get config() {
@@ -191,11 +222,21 @@ export class RawArgsMcpServer extends SdkMcpServer {
       return response.writeHead(401, { 'WWW-Authenticate': 'Bearer' }).end();
     const server = rawArgsServer(
       { name: this.name, version: this.version },
-      this.tools,
+      () => this.listTools(),
       this.refuseUnknown,
+      {
+        instructions: this.instructions,
+        nextAnswer: () =>
+          once(this.requests, 'answered', {
+            signal: AbortSignal.timeout(LIST_READ_TIMEOUT_MS),
+          }).catch(() => undefined),
+      },
     );
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    response.once('close', () => void server.close());
+    response.once('close', () => {
+      this.requests.emit('answered');
+      void server.close();
+    });
     try {
       await server.connect(transport);
       await transport.handleRequest(request, response);

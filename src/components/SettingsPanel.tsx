@@ -18,6 +18,7 @@ import {
   Configuration,
   Keyboard,
   Privacy,
+  ComputerUse,
   Mcp,
   KeyRound,
   Worktree,
@@ -30,6 +31,7 @@ import { isRemoteClient } from '../lib/desktop';
 import { GeneralSettingsSection } from './GeneralSettingsSection';
 import { SetupSettingsSection } from './SetupSettingsSection';
 import { AppearanceSection } from './AppearanceSettings';
+import { ComputerUseSettings } from './computer-use/ComputerUseSettings';
 import { DiagnosticsSettings } from './DiagnosticsSettings';
 import { DroidProxySettings } from './DroidProxySettings';
 import { KeyboardShortcutsSettings } from './KeyboardShortcutsSettings';
@@ -80,6 +82,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   {
     group: 'Integrations',
     items: [
+      { label: 'Computer use', icon: ComputerUse },
       { label: 'MCP servers', icon: Mcp },
       { label: 'Secrets', icon: KeyRound },
       { label: 'DroidProxy', icon: null },
@@ -96,8 +99,9 @@ const NAV: { group: string; items: NavItem[] }[] = [
 ];
 // The public profile is published with the laptop's Remote identity, which a
 // paired browser cannot use.
-// Secrets are typed and managed only where the Keychain holding them is.
-const LAPTOP_ONLY_TABS: ReadonlySet<SettingsTab> = new Set(['Profile', 'Secrets']);
+// Secrets are typed and managed only where the Keychain holding them is, and
+// only the laptop can grant control of itself.
+const LAPTOP_ONLY_TABS: ReadonlySet<SettingsTab> = new Set(['Profile', 'Computer use', 'Secrets']);
 
 /* ── configuration content ── */
 function ConfigurationSection() {
@@ -290,6 +294,9 @@ export default function SettingsPanel() {
       break;
     case 'Privacy & diagnostics':
       content = <DiagnosticsSettings />;
+      break;
+    case 'Computer use':
+      content = <ComputerUseSettings />;
       break;
     case 'MCP servers':
       content = <McpServersSettings cwd={mcpCwd} />;

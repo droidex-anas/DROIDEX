@@ -6,7 +6,7 @@ import { displayLogin } from '../lib/prIdentity';
 import { prAbsoluteTime, prRelativeTime } from '../lib/prTime';
 import { buildPrTimeline, openedEvent, shortSha } from '../lib/prTimeline';
 import { GithubAvatar } from './GithubAvatar';
-import { FoldChevron, PrCollapse } from './PrCollapse';
+import { FoldChevron, Collapse } from '../../../components/ui/Collapse';
 import { PrCommentCard } from './PrCommentCard';
 
 function TimelineRow({ marker, children }: { marker: ReactNode; children: ReactNode }) {
@@ -99,13 +99,13 @@ function CommitsEntry({ commits }: { commits: PrCommit[] }) {
             ) : null}
           </button>
         </div>
-        <PrCollapse open={open}>
+        <Collapse open={open}>
           <div className="pt-1">
             {commits.map((commit) => (
               <CommitRow key={commit.oid} commit={commit} />
             ))}
           </div>
-        </PrCollapse>
+        </Collapse>
       </div>
     </TimelineRow>
   );

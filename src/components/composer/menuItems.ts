@@ -279,6 +279,8 @@ export interface ComposerMenuSources {
   commands: ProviderAppCommands;
   /** Catalog rows as far as they have landed; rows for other harnesses never paint. */
   catalog: SkillInfo[];
+  /** DROIDEX's own tools this chat has, whatever its harness. */
+  appTools: SkillInfo[];
   files: string[];
   /** The frames of the chat's canvas, which `@` tags in the next prompt. */
   frames: readonly CanvasFrame[];
@@ -292,13 +294,13 @@ export interface ComposerMenuSources {
  */
 export function composerMenu(
   trigger: ComposerTrigger,
-  { commands, catalog, files, frames, components }: ComposerMenuSources,
+  { commands, catalog, appTools, files, frames, components }: ComposerMenuSources,
 ): ComposerMenu {
   const { query } = trigger;
   const { provider, commands: appCommands } = commands;
   const scopedCatalog = catalog.filter((item) => item.provider === provider);
   if (trigger.kind === 'file')
-    return flatten(mentionSections(query, scopedCatalog, files, frames, components));
+    return flatten(mentionSections(query, scopedCatalog, appTools, files, frames, components));
   const named = exactlyNamed(query, appCommands, scopedCatalog);
   return flatten(slashSections(query, provider, named.commands, named.catalog));
 }
@@ -390,6 +392,7 @@ function slashSections(
 function mentionSections(
   query: string,
   catalog: SkillInfo[],
+  appTools: SkillInfo[],
   files: string[],
   frames: readonly CanvasFrame[],
   components: readonly CatalogListing[],
@@ -399,6 +402,7 @@ function mentionSections(
   return orderByRank(query, [
     ...section('Frames', [group(frameRows(query, frames), query)], query),
     ...section('Components', [group(componentRows(query, components), query)], query),
+    ...section('DROIDEX', [group(catalogRows(rankCatalog(query, appTools)), query)], query),
     ...section('Files', [group(fileRows(query, files), query)], query),
     ...section('Apps', [byKind('app')], query),
     ...section('Plugins', [byKind('plugin')], query),

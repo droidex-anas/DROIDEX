@@ -19,6 +19,7 @@ function createBrowser() {
         setDevicePermissionHandler: (handler) => (ses.device = handler),
         setPermissionCheckHandler: (handler) => (ses.check = handler),
         setPermissionRequestHandler: (handler) => (ses.request = handler),
+        on() {},
         webRequest: { onSendHeaders() {}, onCompleted() {}, onErrorOccurred() {} },
       };
       sessions.set(partition, ses);
@@ -52,6 +53,7 @@ function createBrowser() {
       getType: () => 'webview',
       isDestroyed: () => false,
       getURL: () => guest.url,
+      isLoadingMainFrame: () => false,
       navigationHistory: {
         getActiveIndex: () => 0,
         canGoBack: () => false,
@@ -110,6 +112,19 @@ test('a remounted page reopens its URL, but not one that failed until it is retr
   remount();
   await new Promise(setImmediate);
   assert.deepEqual(loads, [url, url, url]);
+});
+
+test('opening a page that does not load says so, unless something replaced the load', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { manager, mountGuest } = createBrowser();
+  const guest = mountGuest('tab');
+  const failWith = (code) => {
+    guest.loadURL = () => Promise.reject(new Error(`${code} loading 'https://down.test/'`));
+  };
+  failWith('ERR_FAILED (-2)');
+  await assert.rejects(manager.open('tab', 'https://down.test/'), /did not load: ERR_FAILED/);
+  failWith('ERR_ABORTED (-3)');
+  await manager.open('tab', 'https://down.test/');
 });
 
 test('a crashed page reports the crash and blocks actions until it is reloaded', async (t) => {
