@@ -37,7 +37,7 @@ export const MCP_SERVER_DESCRIPTIONS = new Map([
   ],
   [
     LIBRARY_MCP_SERVER_NAME,
-    'DROIDEX Library: search and read shared memory across harnesses, record verified facts, propose standing rules, and save, search, or read versioned artifacts.',
+    "DROIDEX Library: the user's memory, shared by every harness, and their saved files. Remember what they ask you to, record facts you proved, correct or retire entries that are wrong, search memory, and save, search or read versioned artifacts. Use it, not memory files of your own.",
   ],
 ]);
 

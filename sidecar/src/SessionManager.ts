@@ -2483,10 +2483,11 @@ export class SessionManager {
       requireUniqueMcpNames(inAppServers.map((server) => server.name));
       return { servers: [], configs: [], inAppServers };
     }
+    const { describedMcpServer } = await import('./onDemandMcpServer.js');
     const servers: StartableLocalMcpResource[] = [
       canvas,
       ...(await this.localAgentToolServers(kind, appSessionId)),
-      ...(libraryServer ? [libraryServer] : []),
+      ...(libraryServer ? [describedMcpServer(libraryServer)] : []),
     ];
     if (attended) {
       servers.push((this.createAutomationMcpResource ?? createAutomationMcpServer)(appSessionId));
