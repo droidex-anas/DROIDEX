@@ -20,9 +20,14 @@ import { showEvent } from './timeline.js';
 /** Green, ready and ended take each other's place, so Home hears only the last. */
 const STATUS = 'status';
 
-export interface PrNotice {
-  kind: BotPrNotice;
+/** `text` is Home's. `shown` is what the user reads instead, where Home's words would not do for them. */
+interface PrWords {
   text: string;
+  shown?: string;
+}
+
+export interface PrNotice extends PrWords {
+  kind: BotPrNotice;
 }
 
 /** One check of a watched PR. */
@@ -96,7 +101,7 @@ export function noticePr(draft: BotRecord, watch: BotPrWatch, notice: PrNotice):
   if (watch.told.includes(notice.kind)) return false;
   watch.told.push(notice.kind);
   const isStatus = notice.kind === 'green' || notice.kind === 'ready';
-  tell(draft, watch, isStatus ? STATUS : notice.kind, notice.text);
+  tell(draft, watch, isStatus ? STATUS : notice.kind, notice);
   return true;
 }
 
@@ -112,7 +117,12 @@ export function prKey(pr: string, subject: string): string {
   return `pr:${pr}:${subject}`;
 }
 
-function tell(draft: BotRecord, watch: BotPrWatch, subject: string, text: string): void {
+function tell(
+  draft: BotRecord,
+  watch: BotPrWatch,
+  subject: string,
+  { text, shown = text }: PrWords,
+): void {
   const at = Date.now();
   const { commitmentId, chat, pr } = watch;
   const key = prKey(pr, subject);
@@ -121,7 +131,7 @@ function tell(draft: BotRecord, watch: BotPrWatch, subject: string, text: string
     { id: randomUUID(), source: 'pr', commitmentId, key, text, at },
     at + COALESCE_MS,
   );
-  showEvent(draft, { commitmentId, at, chat, kind: 'pr', text }, text);
+  showEvent(draft, { commitmentId, at, chat, kind: 'pr', text: shown }, shown);
 }
 
 export function recordPrReading(
@@ -206,6 +216,7 @@ export function settlePrFix(
     noticePr(draft, watch, {
       kind: 'plateau',
       text: `PR #${String(watch.prNumber)}: ${again.join(', ')} failed again after the last fix. ${watch.chat} has the new failure. If it repeats, a stronger model or a second opinion may help.`,
+      shown: `PR #${String(watch.prNumber)}: ${again.join(', ')} failed again after the last fix.`,
     })
   );
 }
@@ -215,8 +226,8 @@ export function closePrWatch(
   draft: BotRecord,
   watch: BotPrWatch,
   reason: NonNullable<BotPrWatch['endedReason']>,
-  text: string,
+  words: PrWords,
 ): void {
   endPrWatch(watch, reason);
-  tell(draft, watch, STATUS, text);
+  tell(draft, watch, STATUS, words);
 }

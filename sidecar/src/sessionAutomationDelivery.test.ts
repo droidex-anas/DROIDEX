@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { ServerEvent, TranscriptEvent } from '@droidex/protocol';
-import { loadOpenTranscriptTail } from './history.js';
+import { loadOpenTranscriptWindow } from './history.js';
 import { PrimaryTurnState } from './PrimaryTurnState.js';
 import { runPrimaryTurn, type PrimaryTurnDependencies } from './providers/primaryTurn.js';
 import { ProviderTranscriptFile } from './providers/ProviderTranscriptFile.js';
@@ -67,11 +67,8 @@ test('deliveryId is persisted on the user transcript row before runtime dispatch
       ) {
         assert.equal(canSend?.(), true);
         // Read directly from disk at the instant the provider runtime receives the prompt.
-        persistedBeforeDispatch = await loadOpenTranscriptTail(
-          summary.appSessionId,
-          transcript.path,
-          20,
-        );
+        const { events } = await loadOpenTranscriptWindow(summary.appSessionId, transcript.path);
+        persistedBeforeDispatch = events;
         yield {
           transcript: {
             id: 'reply-1',
@@ -169,7 +166,10 @@ test('deliveryId is persisted on the user transcript row before runtime dispatch
   );
 
   // Simulate restart reading only the persisted transcript file; UI replay ignores delivery_accepted.
-  const restarted = await loadOpenTranscriptTail(summary.appSessionId, transcript.path, 20);
+  const { events: restarted } = await loadOpenTranscriptWindow(
+    summary.appSessionId,
+    transcript.path,
+  );
   assert.deepEqual(
     restarted.map((row) => [row.author ?? 'assistant', row.text]),
     [
@@ -416,6 +416,7 @@ test('deliveryId turns fail closed before dispatch when no durable transcript ex
         append: () => undefined,
         flush: () => Promise.resolve(),
         written: () => Promise.resolve(),
+        openEvents: () => [],
         read: () => Promise.resolve(''),
       });
     }
@@ -535,11 +536,15 @@ test('unrelated provider output after a persist-only delivery never turns unknow
   await transcript.flush();
 
   // Bounded tail drops del-early, but full-file reconciliation still finds it as delivered.
-  const boundedTail = await loadOpenTranscriptTail(summary.appSessionId, transcript.path, 10);
+  const read = (cursor?: string, limit = 10) =>
+    loadOpenTranscriptWindow(summary.appSessionId, transcript.path, { cursor, limit });
+  const { events: boundedTail, olderCursor } = await read();
   assert.equal(
     boundedTail.some((row) => row.deliveryId === 'del-early'),
     false,
   );
+  const older = await read(olderCursor, 100);
+  assert.equal(older.events.at(0)?.deliveryId, 'del-early');
   assert.equal(await reconcileDelivery(transcript.path, 'del-early'), 'delivered');
   // Unrelated assistant output without delivery_accepted keeps del-unacked unknown.
   assert.equal(await reconcileDelivery(transcript.path, 'del-unacked'), 'unknown');

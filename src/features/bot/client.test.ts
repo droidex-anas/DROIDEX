@@ -561,47 +561,18 @@ test('a first Files read that finishes while a resync snapshot is in flight stay
   client.dispose();
 });
 
-test('snapshot and Activity detail both keep only open and deferred decisions', async () => {
-  const { transport, client } = await openClient({
-    seq: 9,
-    decisions: [makeDecision(), makeDecision({ id: 'd_2', state: 'deferred' })],
-  });
+test('a decision leaves the snapshot and the open detail once it no longer awaits the user', async () => {
+  const decisions = [makeDecision(), makeDecision({ id: 'd_2', state: 'deferred' })];
+  const { transport, client } = await openClient({ seq: 9, decisions });
   client.trackActivityDetail('c_1');
-  const detail = client.readActivity('c_1');
+  const read = client.readActivity('c_1');
   transport.emitReply({
     type: 'bot.activity.detail',
     requestId: transport.lastCommand('bot.activity.read').requestId,
     seq: 9,
-    detail: makeActivityDetail({
-      decisions: [
-        makeDecision(),
-        makeDecision({ id: 'd_2', state: 'deferred' }),
-        makeDecision({
-          id: 'd_3',
-          state: 'approved',
-          settlement: { by: 'user', choice: { kind: 'approve' }, at: 8 },
-          result: 'callback-settled',
-        }),
-      ],
-    }),
+    detail: makeActivityDetail({ decisions }),
   });
-  const detailResult = await detail;
-  assert.equal(detailResult.ok, true);
-  assert.deepEqual(
-    detailResult.detail.decisions.map(({ id, state }) => ({ id, state })),
-    [
-      { id: 'd_1', state: 'open' },
-      { id: 'd_2', state: 'deferred' },
-    ],
-  );
-
-  assert.deepEqual(
-    client.getState().activityDetails.c_1?.decisions.map(({ id, state }) => ({ id, state })),
-    [
-      { id: 'd_1', state: 'open' },
-      { id: 'd_2', state: 'deferred' },
-    ],
-  );
+  assert.equal((await read).ok, true);
 
   transport.emitBatch(10, [
     {

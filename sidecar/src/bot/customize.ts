@@ -9,6 +9,7 @@ import {
   type DroidProfile,
   type ModelInfo,
   type ProviderKind,
+  type ProviderReadiness,
   type ProviderStatus,
   type ReasoningEffort,
 } from '@droidex/protocol';
@@ -44,7 +45,8 @@ const ALT_READ_MS = 10_000;
 
 interface Account {
   login: BotLogin;
-  connected: boolean;
+  /** Why Bot cannot run on it now. One without is connected. */
+  reason?: string;
   models: readonly ModelInfo[];
 }
 
@@ -54,6 +56,13 @@ interface Harness {
   models: readonly ModelInfo[];
   accounts: Account[];
 }
+
+const NOT_READY: Record<Exclude<ProviderReadiness, 'ready'>, string> = {
+  missing: 'Not installed.',
+  unauthenticated: 'Not signed in.',
+  unsupported: 'This version is not supported.',
+  error: 'It did not answer.',
+};
 
 async function readHarnesses(
   host: Pick<BotHomeHost, 'loginStatus' | 'canRunHome'>,
@@ -76,11 +85,11 @@ async function readHarnesses(
       const usable =
         known.some((item) => item.status.readiness === 'ready') &&
         (await host.canRunHome(provider));
-      const accounts = known.map((item) => ({
-        login: item.login,
-        connected: usable && item.status.readiness === 'ready',
-        models: item.status.models,
-      }));
+      const accounts = known.map(({ login, status: { readiness, models: offered, message } }) => {
+        const account = { login, models: offered };
+        if (readiness !== 'ready') return { ...account, reason: message ?? NOT_READY[readiness] };
+        return usable ? account : { ...account, reason: cannotSignIn(harnessNames[provider]) };
+      });
       return { provider, models, accounts };
     }),
   );
@@ -99,7 +108,7 @@ export async function readHarnessState(
   catalog: readonly ProviderStatus[],
 ): Promise<HarnessReading> {
   const harnesses = await readHarnesses(host, catalog);
-  const connected = harnesses.flatMap(({ accounts }) => accounts.filter((item) => item.connected));
+  const connected = harnesses.flatMap(({ accounts }) => accounts.filter((item) => !item.reason));
   const usage = await Promise.all(
     connected.map(async ({ login }) => ({
       login,
@@ -129,10 +138,11 @@ function harnessOption(
 ): BotHarnessOption {
   return {
     provider,
-    logins: accounts.map(({ login, connected }) => ({
+    logins: accounts.map(({ login, reason }) => ({
       login,
       label: labelForLogin(login, accounts.length > 1),
-      connected,
+      connected: !reason,
+      ...(reason && { reason }),
     })),
     roles: botHarnessRoles(provider, delegation).map((option) =>
       option.role === 'home' || !option.proven || runsChildRole(provider, option.role)
@@ -202,6 +212,10 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+function cannotSignIn(name: string): string {
+  return `Bot cannot run on ${name} yet. Check its sign-in and version.`;
 }
 
 function cannotRun(name: string, role: string): string {
@@ -294,9 +308,7 @@ async function requireOffered(
 ): Promise<void> {
   if (!modelId) return;
   const matching = accounts.filter((item) =>
-    login
-      ? sameLogin(item.login, login)
-      : item.connected && mayLaunch(delegation, role, item.login),
+    login ? sameLogin(item.login, login) : !item.reason && mayLaunch(delegation, role, item.login),
   );
   const others = matching.filter((item) => !item.login.droidProfile);
   if (others.some(({ models }) => models.length === 0)) return;

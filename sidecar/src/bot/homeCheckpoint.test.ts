@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { BotReceiptState } from '@droidex/protocol';
 import { newBotRecord, type BotRecord } from './botStore.js';
 import { homeCheckpoint } from './homeCheckpoint.js';
 
@@ -71,6 +72,32 @@ test('a checkpoint is bounded and carries evidence', () => {
   const bounded = homeCheckpoint(bot) ?? '';
   assert.ok(bounded.length < 20_000, String(bounded.length));
   assert.match(bounded, /c_39 [\s\S]*more not shown/);
+});
+
+test('a checkpoint ends with what both sides said, as far as it fits', () => {
+  const bot = newBotRecord();
+  const user = (id: string, text: string, delivery: BotReceiptState) =>
+    ({ kind: 'user', id, at: 1, text, delivery }) as const;
+  bot.conversation = [
+    user('m1', 'o'.repeat(8_000), 'delivered'),
+    user('m2', 'Ship it on Friday', 'delivered'),
+    { kind: 'bot', id: 'm3', at: 1, text: 'Friday it is.', segment: 'home-1' },
+    user('m4', 'Tag it too', 'unknown'),
+    user('m5', 'Still queued', 'queued'),
+  ];
+  const text = homeCheckpoint(bot) ?? '';
+  assert.match(
+    text,
+    /User: Ship it on Friday\n\nYou: Friday it is\.\n\nUser \(you may never have read this\): Tag it too/,
+  );
+  assert.doesNotMatch(text, /ooo|Still queued/);
+
+  // Bot's words may tell of work in a workspace the user took back.
+  bot.commitments = [commitment(9)];
+  bot.intents = [child('cut-off', '/revoked')];
+  const withheld = homeCheckpoint(bot) ?? '';
+  assert.match(withheld, /Ship it on Friday/);
+  assert.doesNotMatch(withheld, /Friday it is/);
 });
 
 test('work in a workspace no longer granted is named in a checkpoint without its details', () => {

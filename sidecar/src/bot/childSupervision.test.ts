@@ -11,15 +11,15 @@ test('Home hears once of a child that stopped without a report, and reads what i
     h.served.handlers.chat_read?.({ chat }) as Promise<Record<string, unknown>>;
 
   // Its own agents still work, so its turn is not the end.
-  h.runtime.childTurnEnded(WRITER_CHAT, 'Waiting for my agents.');
+  h.runtime.chatTurnEnded(WRITER_CHAT, 'Waiting for my agents.');
   h.host.host.isWorking = () => false;
   h.host.host.readLatest = () => Promise.resolve({ lastReply: 'I think it works.' });
   // Progress is no answer to what Bot asked for.
   await h.runtime
     .serve(WRITER_CHAT, 'writer')
     .handlers.report?.({ status: 'working', summary: 'Half done.', next: 'Tests.' });
-  h.runtime.childTurnEnded(WRITER_CHAT, 'I think it works.');
-  h.runtime.childTurnEnded(WRITER_CHAT, 'I think it works.');
+  h.runtime.chatTurnEnded(WRITER_CHAT, 'I think it works.');
+  h.runtime.chatTurnEnded(WRITER_CHAT, 'I think it works.');
   await h.waitFor(() => heard(/without a report/).length > 0);
   assert.match(heard(/without a report/)[0].prompt, /I think it works\./);
 
@@ -27,7 +27,7 @@ test('Home hears once of a child that stopped without a report, and reads what i
   await h.runtime
     .serve(READER_CHAT, 'reader')
     .handlers.ask?.({ question: 'Which head should I review?' });
-  h.runtime.childTurnEnded(READER_CHAT, 'I asked.');
+  h.runtime.chatTurnEnded(READER_CHAT, 'I asked.');
   await h.waitFor(() => heard(/Which head/).length > 0);
   await h.service.idle();
   assert.equal(heard(/without a report/).length, 1);

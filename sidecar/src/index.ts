@@ -35,7 +35,7 @@ import { UsageSessionQueue } from './usage/usageSessionQueue.js';
 import { requestFactoryApiKey } from './factoryApiKeyHandoff.js';
 import { errMsg } from './errors.js';
 import { LibraryService } from './library/LibraryService.js';
-import { ordinaryEvent } from './ownedSession.js';
+import { windowEvent } from './ownedSession.js';
 import { captureRecentHistory } from './library/libraryHistory.js';
 import { buildAgentImportPrompt, createLibraryCommandHandler } from './library/libraryBridge.js';
 import {
@@ -179,7 +179,7 @@ const server = startBridgeServer({
     ...(await manager.runtimeSnapshot()),
     prWatches: prWatch.snapshot(),
   }),
-  visibleEvent: (event) => ordinaryEvent(event, (id) => manager.isBotSession(id)),
+  visibleEvent: (event) => windowEvent(event, (id) => manager.isBotSession(id)),
   onWindowConnected: () => {
     manager.windowConnected();
     server.broadcast({ type: 'pr_watch.snapshot', prWatches: prWatch.snapshot() });
@@ -691,7 +691,7 @@ async function createBot(): Promise<OpenBot> {
   );
   manager.serveBot = (appSessionId, role) => runtime.serve(appSessionId, role);
   manager.botTurnEnded = (appSessionId, reply, error) => {
-    runtime.childTurnEnded(appSessionId, reply, error);
+    runtime.chatTurnEnded(appSessionId, reply, error);
   };
   manager.projectInteractions.allowBotStep = (chat, approval) => runtime.allowStep(chat, approval);
   manager.projectInteractions.consumeBotGrant = (chat, approval) =>

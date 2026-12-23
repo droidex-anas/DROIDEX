@@ -1,5 +1,7 @@
 import type { z } from 'zod/v3';
+import type { ArtifactKind } from './library.js';
 import { isRecord } from './record.js';
+import type { TranscriptEvent } from './transcript.js';
 import type {
   botActivityDetailSchema,
   botActivityRowSchema,
@@ -199,6 +201,19 @@ export const BOT_TIMELINE_KINDS = [
 /** The Home settings that settle one by one after `bot.home.updateSettings`. */
 export const BOT_HOME_SETTING_FIELDS = ['login', 'modelId', 'reasoningEffort'] as const;
 
+/** The settings of a child that settle one by one after `bot.chat.updateSettings`. */
+export const BOT_CHILD_SETTING_FIELDS = ['modelId', 'reasoningEffort', 'autonomy'] as const;
+
+/** What an output is. A file in a child's worktree is a `file`. */
+export const BOT_FILE_TYPES = [
+  'doc',
+  'table',
+  'image',
+  'design',
+  'file',
+  'change',
+] as const satisfies readonly ArtifactKind[];
+
 /** Why a command changed nothing. `stale` carries the current revision, epoch or generation. */
 export const BOT_RESULT_CODES = [
   'invalid',
@@ -231,6 +246,12 @@ export type BotReminder = z.infer<typeof botReminderSchema>;
 export type BotSnapshot = z.infer<typeof botSnapshotSchema>;
 export type BotEvent = z.infer<typeof botEventSchema>;
 export type BotCommand = z.infer<typeof botCommandSchema>;
-export type BotServerEvent = z.infer<typeof botServerEventSchema>;
-/** A direct reply to one `bot.*` request; `bot.batch` travels only on the ordered stream. */
-export type BotReply = Exclude<BotServerEvent, { type: 'bot.batch' }>;
+type WireEvent = z.infer<typeof botServerEventSchema>;
+type RowsEvent = 'bot.chat.page' | 'bot.chat.live';
+/** The wire checks only the parts of a transcript row it needs, so the rows are typed here. */
+export type BotServerEvent =
+  | Exclude<WireEvent, { type: RowsEvent }>
+  | (Omit<Extract<WireEvent, { type: 'bot.chat.page' }>, 'rows'> & { rows: TranscriptEvent[] })
+  | (Omit<Extract<WireEvent, { type: 'bot.chat.live' }>, 'row'> & { row?: TranscriptEvent });
+/** A direct reply to one `bot.*` request; the others travel only on the ordered stream. */
+export type BotReply = Exclude<BotServerEvent, { type: 'bot.batch' | 'bot.chat.live' }>;

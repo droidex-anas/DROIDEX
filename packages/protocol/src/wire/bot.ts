@@ -5,6 +5,7 @@ import {
   BOT_ID,
   BOT_OUTPUT_ID,
   BOT_CHILD_KINDS,
+  BOT_CHILD_SETTING_FIELDS,
   BOT_CHILD_STATES,
   BOT_COMMITMENT_STATUSES,
   BOT_DECISION_RESULTS,
@@ -12,6 +13,7 @@ import {
   BOT_DEPTHS,
   BOT_EVIDENCE_KINDS,
   BOT_EVIDENCE_STATES,
+  BOT_FILE_TYPES,
   BOT_HOME_SETTING_FIELDS,
   BOT_INSTRUCTIONS_LIMIT,
   BOT_MEMORY_ITEM_LIMIT,
@@ -29,6 +31,7 @@ import { GATE_KINDS } from '../projects.js';
 import { githubPrUrl } from '../pullRequests.js';
 import {
   appSessionIdSchema,
+  autonomySchema,
   boundedInt,
   finiteNum,
   nonEmptyStr,
@@ -37,7 +40,8 @@ import {
   reasoningEffortSchema,
   wireId,
 } from './primitives.js';
-import { droidProfileSchema, providerKindSchema } from './providers.js';
+import { droidProfileSchema, providerKindSchema, usageLimitSchema } from './providers.js';
+import { transcriptEventSchema } from './transcript.js';
 
 export const botIdSchema = z.string().regex(BOT_ID);
 export const commitmentIdSchema = z.string().regex(BOT_COMMITMENT_ID);
@@ -68,14 +72,13 @@ export const botHomeSettingsSchema = z.object({
   reasoningEffort: reasoningEffortSchema.optional(),
 });
 
-const homeSettingFieldsSchema = z.record(
-  z.enum(BOT_HOME_SETTING_FIELDS),
-  z.discriminatedUnion('state', [
-    z.object({ state: z.literal('pending') }).strict(),
-    z.object({ state: z.literal('applied') }).strict(),
-    z.object({ state: z.literal('rejected'), reason: nonEmptyStr }).strict(),
-  ]),
-);
+const settingFieldSchema = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('pending') }).strict(),
+  z.object({ state: z.literal('applied') }).strict(),
+  z.object({ state: z.literal('rejected'), reason: nonEmptyStr }).strict(),
+]);
+
+const homeSettingFieldsSchema = z.record(z.enum(BOT_HOME_SETTING_FIELDS), settingFieldSchema);
 
 /**
  * A model change resets the effort to the new model's default unless the same
@@ -111,6 +114,10 @@ const botHomeSchema = z.object({
   switching: z.object({ target: botHomeSettingsSchema, interrupt: z.boolean() }).optional(),
   busy: z.boolean(),
   queued: z.array(z.object({ messageId: wireId, text: z.string(), at })),
+  /** Why Home takes nothing now, or only the user's messages, and when it tries again. */
+  waiting: z
+    .object({ what: z.enum(['all', 'updates']), reason: nonEmptyStr, until: at })
+    .optional(),
 });
 
 const botProfileSchema = z.object({
@@ -135,6 +142,7 @@ export const botMemorySchema = z.object({
 /** A time Bot set to come back at: for the user, or to go on with a commitment. */
 export const botReminderSchema = z.object({
   id: wireId,
+  /** In the past for one that came due and Bot has not taken up yet. */
   at,
   repeat: z.enum(BOT_REMINDER_REPEATS).optional(),
   text: z.string(),
@@ -199,7 +207,15 @@ export const botQuotaLineSchema = z.object({
 
 export const botHarnessOptionSchema = z.object({
   provider: providerKindSchema,
-  logins: z.array(z.object({ login: botLoginSchema, label: nonEmptyStr, connected: z.boolean() })),
+  logins: z.array(
+    z.object({
+      login: botLoginSchema,
+      label: nonEmptyStr,
+      connected: z.boolean(),
+      /** Why Bot cannot run on it now. */
+      reason: nonEmptyStr.optional(),
+    }),
+  ),
   /** Whether each role's capability boundary is proven on this harness, and why not. */
   roles: z.array(
     z.object({
@@ -268,6 +284,8 @@ export const botDecisionViewSchema = z
     subject: decisionSubjectSchema,
     gate: gateKindSchema.optional(),
     state: z.enum(BOT_DECISION_STATES),
+    /** Whether the user can still settle it, which `state` alone does not say. */
+    awaitsUser: z.boolean(),
     settlement: z
       .object({ by: z.enum(['user', 'rule']), choice: botDecisionChoiceSchema, at })
       .strict()
@@ -291,6 +309,7 @@ export const botFileRefSchema = z.discriminatedUnion('kind', [
 
 export const botFileRowSchema = z.object({
   ref: botFileRefSchema,
+  type: z.enum(BOT_FILE_TYPES),
   title: z.string(),
   commitmentId: commitmentIdSchema,
   chat: chat.optional(),
@@ -344,20 +363,30 @@ export const botActivityRowSchema = z.object({
   outputs: z.array(botFileRefSchema),
 });
 
+/** What a child runs on, on the login it was started with. */
+const childSettingsSchema = z.object({
+  modelId: wireId,
+  reasoningEffort: reasoningEffortSchema.optional(),
+  autonomy: autonomySchema,
+});
+
 export const botActivityDetailSchema = botActivityRowSchema.extend({
+  goal: z.string(),
+  scope: z.string(),
   source: z.object({ text: z.string(), at }),
   timeline: z.array(
     z.object({ at, kind: z.enum(BOT_TIMELINE_KINDS), text: z.string(), chat: chat.optional() }),
   ),
   children: z.array(
-    z.object({
+    childSettingsSchema.extend({
       chat,
       epoch: nonNegInt,
       role: z.enum(['reader', 'writer']),
       kind: childKindSchema,
       login: botLoginSchema,
-      modelId: wireId,
-      reasoningEffort: reasoningEffortSchema.optional(),
+      settingsRevision: revision,
+      /** What was asked for and it takes with its next message. */
+      pending: childSettingsSchema.optional(),
       state: z.enum(BOT_CHILD_STATES),
       title: z.string(),
       branch: nonEmptyStr.optional(),
@@ -367,7 +396,8 @@ export const botActivityDetailSchema = botActivityRowSchema.extend({
     z.object({
       url: z.string().regex(githubPrUrl),
       head: nonEmptyStr,
-      state: z.enum(['open', 'merged', 'closed']),
+      /** `unknown` once Bot stopped watching it before it was merged or closed. */
+      state: z.enum(['open', 'merged', 'closed', 'unknown']),
       ci: z.enum(['passed', 'failed', 'pending', 'unknown']),
       owner: chat.optional(),
     }),
@@ -395,6 +425,16 @@ export const botHomeMessageSchema = z.discriminatedUnion('kind', [
     segment: chat,
     /** The user's reaction to it. */
     reaction: reactionSchema.optional(),
+  }),
+  /** Why a Home turn ended before it was done. Home goes on by itself. */
+  z.object({
+    kind: z.literal('notice'),
+    id: wireId,
+    at,
+    text: nonEmptyStr,
+    segment: chat,
+    /** Set when the account ran out, and when it has room again. */
+    limit: usageLimitSchema.optional(),
   }),
   /** Where a new Home segment begins, with the settings it started on. */
   z.object({
@@ -463,6 +503,8 @@ export const botCommandSchema = z.discriminatedUnion('type', [
   z
     .object({ type: z.literal('bot.home.send'), ...request, text: text(BOT_MESSAGE_LIMIT) })
     .strict(),
+  /** Takes back a message Home has not been given yet. */
+  z.object({ type: z.literal('bot.home.withdraw'), ...request, messageId: wireId }).strict(),
   z.object({ type: z.literal('bot.home.stop'), ...request }).strict(),
   /** The user's reaction to one of Bot's messages, which Bot hears. Null takes it back. */
   z
@@ -552,6 +594,22 @@ export const botCommandSchema = z.discriminatedUnion('type', [
       type: z.literal('bot.commitment.steer'),
       ...commitment,
       text: text(BOT_MESSAGE_LIMIT),
+    })
+    .strict(),
+  /** One page of what a chat of Bot's did, a child or Home itself, from the newest. */
+  z
+    .object({ type: z.literal('bot.chat.read'), ...request, chat, before: wireId.optional() })
+    .strict(),
+  z
+    .object({
+      type: z.literal('bot.chat.updateSettings'),
+      ...expected,
+      chat,
+      epoch: nonNegInt,
+      changes: childSettingsSchema
+        .partial()
+        .strict()
+        .refine((changes) => Object.keys(changes).length > 0),
     })
     .strict(),
   /** A user stop, which Bot never resumes. */
@@ -657,12 +715,30 @@ export const botReplyTable = {
       availability: z.literal('available'),
       /** The file to open, for a workspace ref; a Library ref opens by its id and version. */
       path: absolutePath.optional(),
+      /** The worktree that file is in. */
+      root: absolutePath.optional(),
       /** The workspace file differs from what Bot recorded. */
       changedSince: z.literal(true).optional(),
     }),
     z.object({ ...fileOpenedBase, availability: z.literal('missing') }),
     z.object({ ...fileOpenedBase, availability: z.literal('revoked') }),
   ]),
+  'bot.chat.page': z.object({
+    type: z.literal('bot.chat.page'),
+    ...reply,
+    chat,
+    /** Oldest first. */
+    rows: z.array(transcriptEventSchema),
+    nextCursor: wireId.optional(),
+  }),
+  /** Each changed field as it stands now, and the revision the next change has to name. */
+  'bot.chat.settings': z.object({
+    type: z.literal('bot.chat.settings'),
+    ...reply,
+    chat,
+    fields: z.record(z.enum(BOT_CHILD_SETTING_FIELDS), settingFieldSchema),
+    settingsRevision: revision,
+  }),
   'bot.decision.settled': botDecisionSettledSchema,
   'bot.result': botResultSchema,
 };
@@ -675,7 +751,22 @@ const botBatchSchema = z.object({
   events: z.array(botEventSchema).min(1),
 });
 
-export const botServerEventTable = { ...botReplyTable, 'bot.batch': botBatchSchema };
+/**
+ * What a chat of Bot's does as it happens: a row of its transcript, or whether
+ * it runs a turn. Nothing keeps these, so a client that missed some reads the chat again.
+ */
+const botChatLiveSchema = z.object({
+  type: z.literal('bot.chat.live'),
+  chat,
+  row: transcriptEventSchema.optional(),
+  streaming: z.boolean().optional(),
+});
+
+export const botServerEventTable = {
+  ...botReplyTable,
+  'bot.batch': botBatchSchema,
+  'bot.chat.live': botChatLiveSchema,
+};
 
 export const botServerEventSchema = z.union([
   botServerEventTable['bot.snapshot'],
@@ -686,7 +777,10 @@ export const botServerEventSchema = z.union([
   botServerEventTable['bot.activity.detail'],
   botServerEventTable['bot.files.rows'],
   botServerEventTable['bot.files.opened'],
+  botServerEventTable['bot.chat.page'],
+  botServerEventTable['bot.chat.settings'],
   botServerEventTable['bot.decision.settled'],
   botServerEventTable['bot.result'],
   botServerEventTable['bot.batch'],
+  botServerEventTable['bot.chat.live'],
 ]);

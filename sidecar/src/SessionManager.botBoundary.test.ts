@@ -6,7 +6,7 @@ import type { ClientCommand, ServerEvent } from '@droidex/protocol';
 import { droidexUserDataDir, providerSessionsDir } from './droidexPaths.js';
 import { HistoryIndex } from './history.js';
 import { LiveRuntimeJournal, liveRuntimeJournalPath } from './liveRuntimeJournal.js';
-import { ordinaryEvent } from './ownedSession.js';
+import { windowEvent } from './ownedSession.js';
 import { persistTestSummaries } from './testing/historyPersistenceFixture.js';
 import { providerIdentityCli } from './testing/providerIdentityCli.js';
 import { botToolSet } from './bot/botMcpServer.js';
@@ -133,7 +133,7 @@ test('ordinary commands, tools, history and startup can neither list nor reach a
   await h.handle({ type: 'history.list' });
   const history = h.events.findLast((event) => event.type === 'history.list');
   assert.ok(history);
-  const shown = ordinaryEvent(history, (id) => h.manager.isBotSession(id));
+  const shown = windowEvent(history, (id) => h.manager.isBotSession(id));
   assert.ok(shown?.type === 'history.list');
   assert.deepEqual(
     shown.sessions.map((entry) => entry.providerSessionId),
@@ -215,12 +215,11 @@ test('an ordinary message waiting behind a compaction is dropped once the Bot cl
   assert.equal(provider.prompts.includes('Later'), false);
 });
 
-test('a window sees no event about a Bot chat, and lists without their Bot entries', () => {
+test('a window sees a Bot chat only through the events of Bot, and lists without its entries', () => {
   const isBot = (id: string) => id === 'bot';
-  const shown = (event: ServerEvent) => ordinaryEvent(event, isBot);
+  const shown = (event: ServerEvent) => windowEvent(event, isBot);
   const summary = (appSessionId: string) => historicalSummary(appSessionId, appSessionId);
   for (const event of [
-    { type: 'session.updated', session: summary('bot') },
     { type: 'session.closed', appSessionId: 'bot' },
     {
       type: 'child.updated',
@@ -232,6 +231,11 @@ test('a window sees no event about a Bot chat, and lists without their Bot entri
     { type: 'question.answered', appSessionId: 'bot', requestId: 'r' },
   ] satisfies ServerEvent[])
     assert.equal(shown(event), undefined, event.type);
+  assert.deepEqual(shown({ type: 'session.updated', session: summary('bot') }), {
+    type: 'bot.chat.live',
+    chat: 'bot',
+    streaming: summary('bot').streaming,
+  });
   const ordinary: ServerEvent = { type: 'session.updated', session: summary('chat') };
   assert.equal(shown(ordinary), ordinary);
 
@@ -326,12 +330,12 @@ test('a restored Bot transcript with a path but no display summary is omitted fr
   await h.handle({ type: 'history.list' });
   const history = h.events.findLast((event) => event.type === 'history.list');
   assert.ok(history);
-  // loadSessionHistory skips Bot-marked files directly; ordinaryEvent omits persisted-only Bot rows.
+  // loadSessionHistory skips Bot-marked files directly; windowEvent omits persisted-only Bot rows.
   assert.equal(
     history.sessions.some((entry) => entry.providerSessionId === markedOnly),
     false,
   );
-  const shown = ordinaryEvent(history, (id) => h.manager.isBotSession(id));
+  const shown = windowEvent(history, (id) => h.manager.isBotSession(id));
   assert.ok(shown?.type === 'history.list');
   assert.deepEqual(
     shown.sessions.map((entry) => entry.providerSessionId),
@@ -350,9 +354,9 @@ test('a restored Bot transcript with a path but no display summary is omitted fr
   }
 });
 
-test('ordinaryEvent drops Bot-scoped skill catalog updates', () => {
+test('windowEvent drops Bot-scoped skill catalog updates', () => {
   const isBot = (id: string) => id === 'bot';
-  const shown = (event: ServerEvent) => ordinaryEvent(event, isBot);
+  const shown = (event: ServerEvent) => windowEvent(event, isBot);
 
   assert.equal(
     shown({

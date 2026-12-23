@@ -22,13 +22,18 @@ export function addEvent(draft: BotRecord, event: BotTimelineEvent): void {
   if (dropped.size > 0) draft.timeline = draft.timeline.filter((item) => !dropped.has(item));
 }
 
-/** Adds an event the user should see on the row at once. `preview` is DROIDEX's words, never a model's. */
+/**
+ * Adds an event the row should say at once, unless its chat has done more
+ * since. `preview` is DROIDEX's words, never a model's.
+ */
 export function showEvent(draft: BotRecord, event: BotTimelineEvent, preview: string): void {
+  const { commitmentId, chat, at } = event;
+  const isPast = draft.timeline.some((other) => chat && other.chat === chat && other.at > at);
   addEvent(draft, event);
-  const item = draft.commitments.find(({ commitmentId }) => commitmentId === event.commitmentId);
-  if (!item) return;
+  const item = draft.commitments.find((other) => other.commitmentId === commitmentId);
+  if (!item || isPast) return;
   item.preview = preview;
-  item.changedAt = event.at;
+  item.changedAt = Math.max(item.changedAt, at);
 }
 
 /** Every status change, whichever rule made it, becomes one event. */

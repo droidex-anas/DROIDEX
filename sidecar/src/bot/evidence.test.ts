@@ -194,14 +194,15 @@ test('exact Library versions and independent reviews stay bound across restart a
   const claim = await h.finish()();
   assert.equal(claim.evidence.length, 0);
   await assert.rejects(
-    h.saveOutput({ title: 'Review', content: 'Wrong head', review: { pr: h.prUrl, head: 'old' } }),
-    /current PR head/,
+    h.saveOutput({ title: 'Review', content: 'Wrong head', reviewOf: h.prUrl }),
+    /the pull request is at aaaa1111 now/,
   );
+  h.view.headRefOid = await h.head();
   const args = {
     title: 'Review',
     kind: 'doc',
     content: '# Findings\nNo correctness issues found.',
-    review: { pr: h.prUrl, head: h.view.headRefOid },
+    reviewOf: h.prUrl,
   };
   await writeFile(join(h.readerWorktree, 'notes.md'), 'draft one');
   const saved = await h.saveOutput(args);
@@ -232,10 +233,11 @@ test('a review without a PR and a review of an untargeted PR cannot verify a wri
   assert.deepEqual((await finish()).evidence, []);
 
   h.view.headRefOid = await h.head();
+  await git('git', ['merge', '--ff-only', h.view.headRefOid], { cwd: h.readerWorktree });
   await h.saveOutput({
     title: 'Unbound PR review',
     content: 'Reviewed the PR.',
-    review: { pr: h.prUrl, head: h.view.headRefOid },
+    reviewOf: h.prUrl,
   });
   assert.deepEqual((await finish()).evidence, []);
 
@@ -266,7 +268,7 @@ test('an exact PR review requires a clean writer before and after watch_cancel',
   await h.saveOutput({
     title: 'Reviewed PR',
     content: 'No issues at the published head.',
-    review: { pr: h.prUrl, head: h.view.headRefOid },
+    reviewOf: h.prUrl,
   });
   const clean = await finish();
   assert.equal(clean.evidence.length, 1);

@@ -70,7 +70,7 @@ interface SaveInput {
   path?: string;
   artifactId?: string;
   expectedVersion?: number;
-  review?: { pr: string; head: string };
+  reviewOf?: string;
 }
 
 function hash(value: unknown): string {
@@ -314,7 +314,7 @@ function recordWorkspaceOutput(
   if (recorded) return;
   const ref = { kind: 'workspace' as const, outputId: `o_${randomUUID()}`, path };
   const title = relative(workspace.cwd, path);
-  recordOutput(draft, { ref, commitmentId, chat, title, createdAt, sha256 });
+  recordOutput(draft, { ref, type: 'file', commitmentId, chat, title, createdAt, sha256 });
 }
 
 function libraryFor({ library }: ChildToolContext) {
@@ -344,7 +344,7 @@ async function saveArtifact(
 ) {
   const { child, service } = context;
   const library = libraryFor(context);
-  const { title, kind, content, path, artifactId, expectedVersion, review } = input;
+  const { title, kind, content, path, artifactId, expectedVersion, reviewOf } = input;
   if ((content === undefined) === (path === undefined) || (path !== undefined && !isAbsolute(path)))
     throw new Error(
       'Provide either inline content or an absolute file path inside the child worktree.',
@@ -358,7 +358,7 @@ async function saveArtifact(
     path,
     artifactId,
     expectedVersion,
-    ...(review ? [review] : []),
+    ...(reviewOf ? [reviewOf] : []),
   ]);
   const prior = service.peek(({ intents }) =>
     intents
@@ -393,7 +393,8 @@ async function saveArtifact(
     if (!saved.objectPath) throw new Error('Library could not verify the saved output.');
     const ref = { kind: 'library' as const, artifactId: destination.artifactId, version };
     const { appSessionId: chat, commitmentId } = child;
-    const output = { ref, commitmentId, chat, title: saved.artifact.title };
+    const { kind: type, title } = saved.artifact;
+    const output = { ref, type, commitmentId, chat, title };
     await service.recordChildArtifact(intent, output, requireCurrent);
     return ref;
   };
@@ -408,7 +409,7 @@ async function saveArtifact(
   }
   if (path) await context.checkWorkspace();
   requireCurrent();
-  const observed = await captureArtifactOrigin(context, child, review, requireCurrent);
+  const observed = await captureArtifactOrigin(context, child, reviewOf, requireCurrent);
   const fingerprint = hash([request.fingerprint, observed]);
   const key = { actionId: `${request.actionId}:${fingerprint}`, fingerprint };
   const baseVersion = expectedVersion ?? previousVersion?.version;
@@ -432,7 +433,7 @@ async function saveArtifact(
   const destination = destinationFor(intent);
   const replay = library.reconcileBotWrite(destination);
   if (replay) return record(intent, destination, replay.version);
-  const current = await captureArtifactOrigin(context, child, review, requireCurrent);
+  const current = await captureArtifactOrigin(context, child, reviewOf, requireCurrent);
   if (hash([request.fingerprint, current]) !== fingerprint)
     throw new Error('The worktree or reviewed head changed before the artifact was saved; retry.');
   requireCurrent();
@@ -440,7 +441,7 @@ async function saveArtifact(
     library.reconcileBotWrite(destination)?.version ??
     library.saveArtifact({
       title,
-      kind: kind ?? (review ? 'doc' : undefined),
+      kind: kind ?? (reviewOf ? 'doc' : undefined),
       content,
       sourcePath: path,
       botDestination: destination,

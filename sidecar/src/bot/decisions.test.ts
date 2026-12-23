@@ -769,6 +769,7 @@ test('boot recovery settles messages and children from the store, and Home hears
     isLive: (id) => id === stopped && !closed.includes(id),
     isWorking: () => false,
     readLatest: () => Promise.resolve({}),
+    readPage: () => Promise.resolve({ rows: [] }),
     create: () => assert.fail('Recovery never creates a chat'),
     resume: () => Promise.resolve(),
     stop: (id) => {

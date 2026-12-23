@@ -4,7 +4,7 @@ import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { objectValue } from '../values.js';
 import { botAnswerDeliveryId } from './answeredBy.js';
 import { childMessage } from './botGuidance.js';
-import { explainAdmissionRefusal, refusalText } from './botRouter.js';
+import { atWork, explainAdmissionRefusal, refusalText } from './botRouter.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import type { BotService } from './BotService.js';
 import {
@@ -178,7 +178,14 @@ export async function messageChild(
     await service.recordEffect(key, 'queued', 'cancelled');
     return reply('cancelled');
   }
-  const sent = { commitmentId, chat, kind: kind ? 'answer' : 'message', text } as const;
+  const sent = {
+    commitmentId,
+    chat,
+    at: Date.now(),
+    kind: kind ? 'answer' : 'message',
+    text,
+    preview: atWork(child),
+  } as const;
   const started = handoversOf(service);
   try {
     if (kind === 'native') {

@@ -187,6 +187,50 @@ test('what Bot remembers leads every later Home, and the user has the last word 
   h.endTurn();
 });
 
+test('a message is taken back only while Home has not been given it', async (t) => {
+  const h = await talking(t);
+  const given = await h.runtime.send('Fix the auth test');
+  await h.waitFor(() => h.delivered.length === 2);
+  const queued = await h.runtime.send('Also bump the version');
+  await h.service.withdrawHomeMessage(queued);
+  await h.service.withdrawHomeMessage(queued);
+  await assert.rejects(h.service.withdrawHomeMessage(given), { code: 'refused' });
+  h.endTurn();
+  await h.waitFor(() => !h.service.snapshot().home.busy);
+  assert.equal(h.delivered.length, 2);
+  const last = h.runtime.homeMessages().messages.at(-1);
+  assert.equal(last?.kind === 'user' && last.delivery, 'cancelled');
+});
+
+test('a Home turn that failed says why and goes on by itself later, or at once with the user', async (t) => {
+  const h = await talking(t);
+  const limit = { window: 'five_hour', resetsAt: Date.now() + 3_600_000 };
+  const summaryOf = h.host.summary;
+  t.mock.method(h.host, 'summary', (id: string) => ({ ...summaryOf(id), usageLimit: limit }));
+  await h.runtime.send('Fix the auth test');
+  await h.waitFor(() => h.delivered.length === 2);
+  const reason = 'You have used your session limit.';
+  h.runtime.chatTurnEnded(h.segment, '', reason);
+  h.endTurn();
+  await h.waitFor(() => !h.service.snapshot().home.busy);
+
+  assert.deepEqual(h.service.snapshot().home.waiting, {
+    what: 'updates',
+    reason,
+    until: limit.resetsAt,
+  });
+  const notice = h.runtime.homeMessages().messages.at(-1);
+  assert.deepEqual(notice?.kind === 'notice' && [notice.text, notice.limit], [reason, limit]);
+  assert.equal(h.delivered.length, 2);
+
+  await h.runtime.send('Try again');
+  await h.waitFor(() => h.delivered.length === 3);
+  assert.match(h.delivered[2].prompt, /Your last turn failed[\s\S]*Try again/);
+  h.runtime.chatTurnEnded(h.segment, 'Done.');
+  h.endTurn();
+  await h.waitFor(() => h.service.snapshot().home.waiting === undefined);
+});
+
 test('older pages join the newest without a gap or a repeat, and an unknown cursor is refused', async (t) => {
   const h = await talking(t);
   for (let index = 0; index < 60; index += 1)

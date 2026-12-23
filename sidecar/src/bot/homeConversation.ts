@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import type { BotHomeMessage, BotReceiptState, TranscriptEvent } from '@droidex/protocol';
+import type {
+  BotHomeMessage,
+  BotReceiptState,
+  TranscriptEvent,
+  UsageLimit,
+} from '@droidex/protocol';
 import type { BotRecord } from './botStore.js';
 import { tellHome, withdrawNotice } from './commitments.js';
 
@@ -16,6 +21,19 @@ const QUOTED_CHARS = 200;
 
 export function addHomeMessage(draft: BotRecord, message: BotHomeMessage): void {
   draft.conversation = [...draft.conversation, message].slice(-KEPT_MESSAGES);
+}
+
+/** Why a Home turn failed, shown once while the same thing keeps happening. */
+export function addFailureNotice(
+  draft: BotRecord,
+  failure: { segment: string; text: string; limit?: UsageLimit },
+  at: number,
+): void {
+  const last = draft.conversation.at(-1);
+  const isRepeat = last?.kind === 'notice' && last.text === failure.text;
+  const id = isRepeat ? last.id : randomUUID();
+  if (isRepeat) draft.conversation.pop();
+  addHomeMessage(draft, { kind: 'notice', id, at, ...failure });
 }
 
 export function markDelivery(

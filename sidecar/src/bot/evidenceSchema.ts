@@ -16,8 +16,8 @@ export const artifactOriginSchema = z
     chat: z.string().uuid(),
     worktree: z.string().min(1),
     head: z.string().min(1),
+    /** The pull request it reviews, whose head was `head` when it was saved. */
     reviewPr: z.string().min(1).optional(),
-    reviewedHead: z.string().min(1).optional(),
   })
   .strict();
 

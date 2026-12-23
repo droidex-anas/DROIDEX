@@ -82,11 +82,25 @@ function namedChats(event: ServerEvent): string[] {
   return ids;
 }
 
+/** What the Bot's own views follow of one of its chats: its transcript as it grows, and its turns. */
+function botChatEvent(event: ServerEvent): ServerEvent | undefined {
+  if (event.type === 'event.appended') {
+    const { event: row } = event;
+    // The rows of its subagents are no part of what the chat reads back as.
+    return row.role === 'primary'
+      ? { type: 'bot.chat.live', chat: row.appSessionId, row }
+      : undefined;
+  }
+  if (event.type !== 'session.updated') return undefined;
+  const { appSessionId: chat, streaming } = event.session;
+  return { type: 'bot.chat.live', chat, streaming };
+}
+
 /**
- * An event as an ordinary window may see it: nothing about a Bot chat, and
- * lists without their Bot entries. The Bot's own views travel as `bot.*` events.
+ * An event as a window may see it. A Bot chat is in no ordinary list, and its
+ * own events reach only the Bot's views, as `bot.*` events.
  */
-export function ordinaryEvent(
+export function windowEvent(
   event: ServerEvent,
   isBot: (id: string) => boolean,
 ): ServerEvent | undefined {
@@ -109,6 +123,6 @@ export function ordinaryEvent(
         ),
       };
     default:
-      return namedChats(event).every(ordinary) ? event : undefined;
+      return namedChats(event).every(ordinary) ? event : botChatEvent(event);
   }
 }

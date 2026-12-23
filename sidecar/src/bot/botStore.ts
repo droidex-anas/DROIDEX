@@ -5,11 +5,11 @@ import {
   BOT_COMMITMENT_ID,
   BOT_CHILD_KINDS,
   BOT_DEPTHS,
+  BOT_FILE_TYPES,
   BOT_INSTRUCTIONS_LIMIT,
   BOT_RECEIPT_STATES,
   BOT_REMINDER_REPEATS,
   BOT_TIMELINE_KINDS,
-  type BotDecisionView,
   type ProviderKind,
 } from '@droidex/protocol';
 import {
@@ -36,6 +36,7 @@ export const COALESCE_MS = 500;
 const counter = z.number().int().nonnegative().safe();
 
 const decisionSchema = botDecisionViewSchema
+  .omit({ awaitsUser: true })
   .extend({
     policyRevision: counter,
     criteriaChange: z.literal(true).optional(),
@@ -69,24 +70,6 @@ const decisionSchema = botDecisionViewSchema
   );
 
 export type BotDecision = z.infer<typeof decisionSchema>;
-
-export function decisionView(decision: BotDecision): BotDecisionView {
-  const { id, revision, commitmentId, subject, gate, state, settlement, result, createdAt } =
-    decision;
-  return {
-    id,
-    revision,
-    commitmentId,
-    subject,
-    gate,
-    state,
-    result,
-    createdAt,
-    ...(settlement && {
-      settlement: { by: settlement.by, choice: settlement.choice, at: settlement.at },
-    }),
-  };
-}
 
 const commitmentSchema = botActivityRowSchema
   .omit({ actions: true })
@@ -323,8 +306,8 @@ const timeWatchSchema = z
       .strict()
       .optional(),
     reason: z.string().min(1),
-    /** One that fired, was cancelled or lost its commitment leaves the record. */
-    state: z.literal('active'),
+    /** `due` until Home has it. One that was heard or cancelled, or lost its commitment, leaves the record. */
+    state: z.enum(['active', 'due']),
     createdAt: counter,
   })
   .strict();
@@ -395,6 +378,7 @@ export type BotTimelineEvent = z.infer<typeof timelineEventSchema>;
 const outputSchema = z
   .object({
     ref: botFileRefSchema,
+    type: z.enum(BOT_FILE_TYPES),
     commitmentId: z.string().regex(BOT_COMMITMENT_ID),
     chat: z.string().min(1).optional(),
     title: z.string(),
@@ -405,7 +389,7 @@ const outputSchema = z
 
 export type BotOutput = z.infer<typeof outputSchema>;
 
-const queuedMessageSchema = botSnapshotSchema.shape.home.shape.queued.element;
+const holdSchema = z.object({ until: counter, reason: z.string().min(1).optional() }).strict();
 
 const recordSchema = botSnapshotSchema
   .omit({
@@ -418,6 +402,7 @@ const recordSchema = botSnapshotSchema
   .extend({
     seq: counter,
     policyRevision: counter,
+    home: botSnapshotSchema.shape.home.omit({ waiting: true }),
     commitments: z.array(commitmentSchema),
     decisions: z.array(decisionSchema),
     intents: z.array(intentSchema),
@@ -432,20 +417,14 @@ const recordSchema = botSnapshotSchema
     segments: z.array(segmentSchema),
     /** A replacement segment, until its first delivered turn has given it the checkpoint. */
     handoffTo: z.string().min(1).optional(),
-    /** The user's latest messages Home heard, stamped when it heard them, for the next checkpoint. */
-    heard: z.array(queuedMessageSchema).default([]),
     /** The Home conversation as the user reads it. homeConversation.ts keeps it. */
-    conversation: z.array(botHomeMessageSchema).default([]),
+    conversation: z.array(botHomeMessageSchema),
     inbox: z.array(inboxItemSchema),
     delivery: homeDeliverySchema.optional(),
-    /** User messages whose delivery could not be confirmed. They are never sent again; the user checks them. */
-    unconfirmed: z.array(queuedMessageSchema),
-    /** Background items Home may or may not have heard. They are never sent again either. */
+    /** Background items Home may or may not have heard. They are never sent again. */
     unconfirmedItems: z.array(inboxItemSchema),
-    /** Every Home delivery waits until this time after a held one. A user message clears it. */
-    retryAt: counter.optional(),
-    /** Background items alone wait until this time: their coalescing window or a quota hold. */
-    inboxAt: counter.optional(),
+    /** Until when Home is not given anything, or no background items. homeHolds.ts keeps them. */
+    holds: z.object({ all: holdSchema.optional(), updates: holdSchema.optional() }).strict(),
     /** The user message Home heard last, which a commitment saved in its turn answers. */
     lastUserMessageId: z.string().min(1).optional(),
   })
@@ -492,11 +471,10 @@ export function newBotRecord(): BotRecord {
     outputs: [],
     admission: { admittedAt: {} },
     segments: [],
-    heard: [],
     conversation: [],
     inbox: [],
-    unconfirmed: [],
     unconfirmedItems: [],
+    holds: {},
   };
 }
 

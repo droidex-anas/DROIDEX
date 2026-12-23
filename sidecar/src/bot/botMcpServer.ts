@@ -153,7 +153,7 @@ const HOME_TOOLS = [
   ),
   declare(
     'chat_update_settings',
-    "Change a running child's model, reasoning effort or autonomy on its own harness and login. Autonomy only lowers.",
+    "Change a running child's model, reasoning effort or autonomy on its own harness and login. Autonomy only lowers. A pending change applies before the next message to the child, unless its settings or Delegation change first.",
     {
       chat,
       expectedRevision: revision.describe('The settingsRevision from chat_read or chat_list.'),
@@ -308,15 +308,10 @@ const CHILD_ARTIFACT_SAVE = declare(
     path: text(4_096).optional(),
     artifactId: text(200).optional(),
     expectedVersion: z.number().int().positive().optional(),
-    review: z
-      .object({
-        pr: text(500),
-        head: text(64),
-      })
-      .strict()
+    reviewOf: text(500)
       .optional()
       .describe(
-        'For a PR review: the exact PR URL and head you reviewed. DROIDEX verifies the head before binding the saved review.',
+        'For the findings of a pull request review: its URL. It counts as a review while the pull request is at the commit your checkout is at.',
       ),
   },
 );

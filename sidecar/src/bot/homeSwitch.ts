@@ -17,7 +17,7 @@ import {
   labelForLogin,
   sameLogin,
   supportsEffort,
-  type BotLoginCatalog,
+  type BotLoginAvailability,
 } from './botRouter.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import {
@@ -38,7 +38,7 @@ const RETRY_MS = 5_000;
 const CANDIDATE_READY_MS = 60_000;
 
 /** One harness account as Home could run on it now. */
-export interface HomeLoginStatus extends BotLoginCatalog {
+export interface HomeLoginStatus extends BotLoginAvailability {
   readiness: ProviderReadiness;
 }
 
@@ -126,7 +126,7 @@ function resolveTarget(
   current: BotHomeSettings | undefined,
   login: BotLogin,
   changes: HomeChanges,
-  catalog: BotLoginCatalog,
+  catalog: BotLoginAvailability,
 ): { target: BotHomeSettings; effortRefused?: string } {
   const stays = current !== undefined && sameLogin(login, current.login);
   const modelId = changes.modelId ?? (stays ? current.modelId : undefined);

@@ -594,9 +594,10 @@ cancelled before the point of no return:
 
 **Checkpoint.** Built from `BotRecord` only: profile at its revision, open
 commitments with criteria and evidence state, live children, PR heads, open
-decisions, next actions, and the user's messages since the last verified
-result in their own words, bounded to 8,000 characters (oldest first out).
-No provider ids, secrets or data outside the destination's grant.
+decisions, next actions, and the end of the Home conversation, both sides,
+bounded to 8,000 characters (oldest first out). Bot's own words are left out
+while any commitment has work in a folder the user took back, since they may
+describe it. No provider ids, secrets or data outside the destination's grant.
 
 **Tool manifests.** Codex freezes declarations at `thread/start`. Every Bot
 role's full declaration set (Home, read-only child, writer child) is written
@@ -635,7 +636,13 @@ user" settings block on the next delivered turn when the revision changed.
   Home heard it is never heard.
 - **Reminders and routines** are `time` watches. One may serve no commitment, and
   one may repeat at the same local time. A Mac that was off gets one wake, not one
-  for each it missed.
+  for each it missed. One that came due stays listed until Home has it.
+- **A Home turn that fails** leaves a `notice` in the conversation, with the reset
+  time when a usage limit ended it. Its input is never sent again. Home is told
+  the turn failed and goes on by itself, after the reset or a wait that doubles
+  from 30 seconds to 15 minutes, or at once with the user's next message.
+- **Nothing waits without a reason on screen.** While Home takes nothing, or only
+  the user's messages, `home.waiting` says why and when it tries again.
 - **Every Home turn starts with the local time**, since its conversation spans
   days.
 - **Connectors** (mail, calendar and other services) get their place in Customize
@@ -772,14 +779,15 @@ by the ledger.
 | `bot.open` | `bot.snapshot`; creates the Bot on first call (4.12) |
 | `bot.snapshot` | `bot.snapshot` (below) |
 | `bot.home.read { before? }` | `bot.home.page { messages, nextCursor }` across segments, with dividers |
-| `bot.home.send { text, attachments? }` | `bot.home.queued { messageId }`; later the message's delivery state in a batch |
+| `bot.home.send { text }` | `bot.home.queued { messageId }`; later the message's delivery state in a batch. An attached file travels as an `@path` mention |
+| `bot.home.withdraw { messageId }` | `bot.result`; only while Home has not been given the message |
 | `bot.home.stop` | `bot.result` |
 | `bot.home.react { messageId, reaction or null }` | `bot.result`; only on a message Bot wrote |
 | `bot.home.updateSettings { expectedGeneration, expectedRevision, changes, interrupt? }` | `bot.home.settings { requestId, fields, confirmed }`, then field settles in batches |
-| `bot.activity.list { filter? }` | `bot.activity.list { seq, rows }`, every row, no pagination in the beta |
+| `bot.activity.list { status? }` | `bot.activity.rows { seq, rows }`, every row, no pagination in the beta |
 | `bot.activity.read { commitmentId }` | `bot.activity.detail { seq, … }` |
-| `bot.files.list` | `bot.files.list { seq, rows }` |
-| `bot.files.open { ref }` | `bot.files.opened { path or artifactId, version, changedSince? }` or `{ unavailable: 'missing' or 'revoked' }` |
+| `bot.files.list` | `bot.files.rows { seq, rows }` |
+| `bot.files.open { ref }` | `bot.files.opened { ref, availability, path?, root?, changedSince? }`; `root` is the workspace folder a workspace file is in |
 | `bot.profile.update { expectedRevision, name?, personality?, appearance?, reset? }` | `bot.result` |
 | `bot.instructions.update { expectedRevision, text }` | `bot.result`; a conflict returns the current text and revision |
 | `bot.memory.update { expectedRevision, items: [{ id?, text }] }` | `bot.result`; replaces the whole list |
@@ -787,42 +795,54 @@ by the ledger.
 | `bot.delegation.update`, `bot.rules.update` (each with `expectedRevision`) | `bot.result` |
 | `bot.pause`, `bot.resume` | `bot.result` |
 | `bot.commitment.cancel`, `.pause`, `.resume`, `.steer { text }` with `{ commitmentId, revision }` | `bot.result` |
+| `bot.chat.read { chat, before? }` | `bot.chat.page { chat, rows, nextCursor? }`: transcript rows of any chat Bot ever had, open or closed |
+| `bot.chat.updateSettings { expectedRevision, chat, epoch, changes }` | `bot.chat.settings { chat, fields, settingsRevision }`; the same checks as `chat_update_settings` |
 | `bot.chat.stop { chat, epoch }` | `bot.result`; a user stop that Bot never resumes |
-| `bot.decision.settle { decisionId, revision, choice: 'approve' or 'deny' or 'later' or an option }` | `bot.result` with the decision's state and result |
+| `bot.decision.settle { decisionId, revision, choice: 'approve' or 'deny' or 'later' or an option }` | `bot.decision.settled { seq, decision }` |
 
 `bot.result` is `{ ok: true, seq } | { ok: false, code, message, current? }`.
 A stale `revision` or `epoch` returns `current` and changes nothing.
 
 **Snapshot.** `botId`, `seq`, profile with revision and instruction limit,
-memory with its revision, reminders that are still ahead (the next one first),
+memory with its revision, reminders Home has not taken up (the next one first),
 Home (generation, active segment, confirmed and pending settings, switching,
-paused, busy, queued messages), Customize options per harness and role
+busy, queued messages, what it waits for), Customize options per harness and role
 (proven or not and why, effective scope, models with advertised efforts and
-default, logins and their connection state), delegation and rules with
-revisions, quota line state per login and pool, open decisions with ids and
-revisions, and all Activity rows.
+default, logins with their connection state and why one is not connected), delegation and rules with
+revisions, quota line state per login and pool, decisions that await the user
+with ids and revisions, and all Activity rows.
 
 **Events.** One batch per store commit:
 `{ type: 'bot.batch', botId, seq, events }`, with `seq` advancing by exactly
 one per commit over the existing ordered bridge transport. `events` are
 `changed` (snapshot fields), `activityChanged { row }`, `activityRemoved`,
-`homeMessage`, `homeSettings`, `decisionChanged`, `filesChanged`. A client
+`homeMessage`, `decisionChanged`, `filesChanged`. A client
 buffers batches while a snapshot is in flight, then applies those with `seq`
 above the snapshot's. A gap (`seq` not previous + 1) or a reconnect fetches a
 new snapshot and refreshes any open detail.
+
+**Live chats.** `{ type: 'bot.chat.live', chat, row?, streaming? }` carries what a
+Bot chat does as it happens: each transcript row as it streams, and whether a turn
+runs. Bot chats are in no ordinary list and their own session events reach no
+window, so this is how Home's words stream and how an open child is watched.
+These events have no `seq` and are stored nowhere. The newest page of a chat ends
+with the message being written, and the rows sent before the page are in it, so a
+client that may have missed some reads the chat again and shows that page instead.
+A Droid page holds finished messages only.
 
 **Activity row.** `{ commitmentId, revision, title, sourceMessageId, status,
 preview, criteria, blocker?, changedAt, actions, outputs }`. Only `verified`
 maps to Completed. `actions` are `{ command, commitmentId, revision }` or, for
 a child, `{ command, chat, epoch }`, valid at this revision.
 
-**Activity detail.** The row plus criteria with evidence state (verified,
-stale, missing, not verifiable) and the bound fact, the timeline, children
-with harness, model, role and status, PRs with head and CI state, open
-decisions, and the source message.
+**Activity detail.** The row plus its goal and scope, criteria with evidence
+state (verified, stale, missing) and the bound fact, the timeline, children with
+harness, model, effort, autonomy, a change that waits, role and status, PRs with
+head, state (`unknown` once Bot stopped following one) and CI, the decisions that
+await the user, and the source message.
 
-**Files row.** `{ ref, title, kind, version, commitmentId, chat, createdAt,
-available | unavailable }`. Only outputs Bot recorded on a commitment. Open
+**Files row.** `{ ref, type, title, commitmentId, chat?, createdAt,
+availability }`. Only outputs Bot recorded on a commitment. Open
 checks: the output is recorded; a Library ref reads that exact version; a
 workspace ref is inside a workspace still in the delegation grant (else
 `revoked`) and exists (else `missing`), and `changedSince` is set when its

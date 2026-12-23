@@ -40,7 +40,7 @@ export function removeReminders(
   draft.inbox = draft.inbox.filter(({ key }) => key === undefined || !keys.has(key));
 }
 
-/** What Bot set itself to come back to, the next one first. */
+/** What Bot set itself to come back to, and what came due that it does not have yet, the next one first. */
 export function reminderRows({ watches }: Pick<BotRecord, 'watches'>): BotReminder[] {
   return watches
     .flatMap((watch) => {

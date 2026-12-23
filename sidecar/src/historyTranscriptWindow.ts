@@ -415,12 +415,30 @@ export class HistoryTranscriptWindow {
     chainProviderSessionIds: string[],
     opts: TranscriptWindowOptions = {},
   ): Promise<TranscriptWindow> {
-    const limit = Math.max(1, opts.limit ?? DEFAULT_HISTORY_WINDOW);
-    const role = opts.role ?? 'primary';
     const chain = chainProviderSessionIds.flatMap((providerSessionId) => {
       const path = sessionIndex.get(providerSessionId);
       return path === undefined ? [] : [{ providerSessionId, path }];
     });
+    return this.windowOf(appSessionId, chain, opts);
+  }
+
+  /** The same for a session still open, whose own file the history index does not know yet. */
+  async loadOpenWindow(
+    appSessionId: string,
+    path: string,
+    opts: TranscriptWindowOptions = {},
+  ): Promise<TranscriptWindow> {
+    if (!existsSync(path)) return { events: [] };
+    return this.windowOf(appSessionId, [{ providerSessionId: appSessionId, path }], opts);
+  }
+
+  private async windowOf(
+    appSessionId: string,
+    chain: readonly { providerSessionId: string; path: string }[],
+    opts: TranscriptWindowOptions,
+  ): Promise<TranscriptWindow> {
+    const limit = Math.max(1, opts.limit ?? DEFAULT_HISTORY_WINDOW);
+    const role = opts.role ?? 'primary';
     if (chain.length === 0) return { events: [] };
 
     let startIdx = chain.length - 1;
@@ -471,18 +489,5 @@ export class HistoryTranscriptWindow {
       }
     }
     return { ...page, pullRequestUpdates: [...latest.values()] };
-  }
-
-  async loadOpenTail(
-    appSessionId: string,
-    path: string,
-    limit: number,
-    fullText = false,
-  ): Promise<TranscriptEvent[]> {
-    if (!existsSync(path)) return [];
-    const reader = fullText
-      ? await SessionTranscriptReader.open(appSessionId, appSessionId, path, 'primary', true)
-      : await this.readerFor(appSessionId, appSessionId, path, 'primary');
-    return reader.windowBackward(Math.max(1, limit), 0).events;
   }
 }
