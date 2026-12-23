@@ -39,11 +39,11 @@ import { Menu } from '../../components/ui/Menu';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { useEscapeLayer } from '../../components/ui/useEscapeLayer';
 import { useStoreSelector } from '../../hooks/useStore';
+import { formatFileSize } from '../../lib/fileSize';
 import { WINDOW_CONTROLS_LEAD_PX } from '../../lib/windowChrome';
 import { readLibraryArtifact } from './libraryClient';
 import {
   ARTIFACT_KIND_META,
-  formatFileSize,
   formatRelativeTime,
   isWorkbook,
   triggerDownload,

@@ -12,6 +12,7 @@ import {
 import type {
   ChildSessionSummary,
   ProgressEntry,
+  ProviderKind,
   ServerEvent,
   SessionRole,
   SessionSummary,
@@ -22,6 +23,7 @@ import type {
 } from '@droidex/protocol';
 import type { CompactType } from './compaction.js';
 import { errMsg } from './errors.js';
+import type { ProviderAgentTranscriptSource } from './providers/session.js';
 import { StreamingDeltaCoalescer, streamingEventOwner } from './streamingDeltaCoalescer.js';
 import { DEFAULT_HISTORY_WINDOW, type TranscriptWindow } from './historyTranscriptWindow.js';
 import { userPromptDisplay } from './sessionTranscriptParser.js';
@@ -62,11 +64,10 @@ export interface SessionTimelineDependencies {
   liveSessionFile?: (providerSessionId: string) => string | undefined;
   // An agent's transcript from its harness's own record, for one whose steps
   // never reached the app. Undefined when the app holds them.
-  readAgentTranscript?: (agent: {
-    appSessionId: string;
-    childSessionId: string;
-    providerSessionId: string;
-  }) => Promise<TranscriptEvent[] | undefined>;
+  readAgentTranscript?: (
+    provider: ProviderKind,
+    source: ProviderAgentTranscriptSource,
+  ) => Promise<TranscriptEvent[] | undefined>;
   // Streaming deltas buffered longer than this are flushed as one event.
   // 0 disables coalescing (every delta records and emits immediately).
   streamingCoalesceMs?: number;
@@ -360,6 +361,25 @@ export class SessionTimeline {
     ]);
   }
 
+  private async readHarnessRecord(
+    appSessionId: string,
+    childSessionId: string,
+    providerSessionId: string,
+  ): Promise<TranscriptEvent[] | undefined> {
+    const parent = this.dependencies.registry.resolveSummary(appSessionId);
+    if (!parent?.providerSessionId) return undefined;
+    const group = this.dependencies
+      .getChildSessions(appSessionId)
+      .find((child) => child.childSessionId === childSessionId)?.group;
+    return this.dependencies.readAgentTranscript?.(parent.provider, {
+      appSessionId,
+      parentProviderSessionId: parent.providerSessionId,
+      cwd: parent.cwd,
+      providerSessionId,
+      ...(group ? { group } : {}),
+    });
+  }
+
   private async performLoadChildHistory({
     appSessionId,
     childSessionId,
@@ -379,11 +399,11 @@ export class SessionTimeline {
   }): Promise<void> {
     try {
       const currentProviderSessionId = childProviderSessionIds.at(-1) ?? childSessionId;
-      const harnessRecord = await this.dependencies.readAgentTranscript?.({
+      const harnessRecord = await this.readHarnessRecord(
         appSessionId,
         childSessionId,
-        providerSessionId: currentProviderSessionId,
-      });
+        currentProviderSessionId,
+      );
       const window = harnessRecord
         ? recordWindow(harnessRecord, cursor, limit)
         : await this.loaders.transcriptWindow(

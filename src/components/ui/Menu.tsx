@@ -144,7 +144,7 @@ export const ITEM_ROW =
 // elevated rung.
 export const ITEM_HIGHLIGHT = {
   focus: 'focus:bg-elevated dark:focus:bg-active',
-  active: 'aria-selected:bg-elevated dark:aria-selected:bg-active',
+  active: 'data-[highlighted]:bg-elevated dark:data-[highlighted]:bg-active',
   pointer:
     'hover:bg-elevated focus-visible:bg-elevated aria-expanded:bg-elevated dark:hover:bg-active dark:focus-visible:bg-active dark:aria-expanded:bg-active',
 };

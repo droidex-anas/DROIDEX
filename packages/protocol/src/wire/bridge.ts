@@ -279,6 +279,11 @@ const libraryEventTable = {
     requestId: z.string(),
     artifacts: z.array(z.unknown()),
   }),
+  'library.artifact.resolve.result': z.object({
+    type: z.literal('library.artifact.resolve.result'),
+    requestId: z.string(),
+    results: z.array(z.unknown()),
+  }),
   'library.artifact.content': z.object({
     type: z.literal('library.artifact.content'),
     requestId: z.string(),

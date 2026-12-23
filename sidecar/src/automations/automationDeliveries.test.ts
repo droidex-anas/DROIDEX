@@ -380,7 +380,7 @@ test(
         assert.equal(id, 'files');
         assert.equal(
           prompt,
-          `${automation.prompt}\n\n${saved.map((path) => `@${path}`).join('\n')}`,
+          `${automation.prompt}\n\n${saved.map((path) => `@${path}`).join(' ')}`,
         );
         assert.deepEqual(await Promise.all(saved.map((path) => readFile(path, 'utf8'))), [
           'snapshot 0',

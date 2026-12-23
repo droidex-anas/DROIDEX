@@ -38,9 +38,9 @@ import { ChildSessionLine } from './transcript/ChildSessionLine';
 import { SpawnCard } from './transcript/SpawnCard';
 import { ReportClamp } from './transcript/ReportClamp';
 
-const GeneratedImageCard = lazy(async () => {
-  const module = await import('./media/GeneratedImageCard');
-  return { default: module.GeneratedImageCard };
+const GeneratedImages = lazy(async () => {
+  const module = await import('./media/GeneratedImages');
+  return { default: module.GeneratedImages };
 });
 
 const AutomationProposalCard = lazy(async () => {
@@ -467,18 +467,18 @@ export const FeedItemView = memo(function FeedItemView({
           live={sessionLive ?? live}
         />
       );
-    case 'generated_image':
+    case 'generated_images':
       return (
         <LazyBoundary
           loading={
-            <div className="my-1.5 aspect-square w-chat-card max-w-full rounded-xl bg-elevated" />
+            item.images.length > 1 ? (
+              <div className="my-1.5 size-40 rounded-xl bg-elevated" />
+            ) : (
+              <div className="my-1.5 aspect-square w-chat-card max-w-full rounded-xl bg-elevated" />
+            )
           }
         >
-          <GeneratedImageCard
-            event={item.event}
-            result={item.result}
-            running={(sessionLive ?? live) && !item.result}
-          />
+          <GeneratedImages images={item.images} live={sessionLive ?? live} />
         </LazyBoundary>
       );
     case 'canvas_artifact':

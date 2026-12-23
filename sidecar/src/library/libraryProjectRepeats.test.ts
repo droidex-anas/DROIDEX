@@ -161,16 +161,25 @@ it("browses without a Project team's own files, which a typed search, a pin and 
     writeFileSync(path, '# Launch handoff');
     const handoff = captureFile(service, { root: dir, path, from: 'project' }, { projectId: 'p1' });
     assert.ok(handoff);
-    const { artifacts, counts } = service.snapshot();
+    const { artifacts, artifactProjects, artifactTags, counts } = service.snapshot();
     assert.deepEqual(
       artifacts.map(({ title }) => title),
       ['Launch report'],
     );
     assert.equal(counts?.activeFiles, 1);
+    assert.deepEqual(
+      artifactProjects?.map(({ projectId, count }) => [projectId, count]),
+      [[undefined, 1]],
+    );
+    assert.deepEqual(artifactTags, [{ tag: 'project', count: 1 }]);
     assert.deepEqual(await search(), ['Launch report']);
     assert.deepEqual(await search('launch'), ['Launch handoff', 'Launch report']);
     service.updateArtifact({ id: handoff.artifact.id, pinned: true });
     assert.deepEqual(await search(), ['Launch handoff', 'Launch report']);
+    assert.equal(
+      service.snapshot().artifactProjects?.find(({ projectId }) => projectId === 'p1')?.count,
+      1,
+    );
     service.updateArtifact({ id: handoff.artifact.id, pinned: false, title: 'Launch story' });
     assert.deepEqual(await search(), ['Launch report', 'Launch story']);
   } finally {

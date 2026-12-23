@@ -44,6 +44,13 @@ export function LibraryRoute({ workspaceScopes }: { workspaceScopes: readonly Wo
     [dispatch],
   );
 
+  const handleOpenProject = useCallback(
+    (projectId: string) => {
+      dispatch({ type: 'OPEN_PROJECT', projectId });
+    },
+    [dispatch],
+  );
+
   return (
     <LibraryView
       key={state.libraryVisit}
@@ -58,6 +65,7 @@ export function LibraryRoute({ workspaceScopes }: { workspaceScopes: readonly Wo
       defaultCwd={newChatCwd || undefined}
       onAddArtifactToChat={handleAddArtifactToChat}
       onOpenSession={handleOpenSession}
+      onOpenProject={handleOpenProject}
     />
   );
 }

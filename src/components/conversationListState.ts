@@ -196,7 +196,6 @@ const FIXED_ITEM_HEIGHT: Partial<Record<FeedItem['type'], number>> = {
   error: 36,
   diff: 44,
   child_session: 36,
-  generated_image: 280,
   screen: 68,
   canvas_artifact: 160,
 };
@@ -214,6 +213,8 @@ export function estimateConversationItemHeight(item: FeedItem): number {
       return Math.min(220, 12 + item.events.length * 30);
     case 'diffs':
       return Math.min(240, 16 + item.changes.length * 36);
+    case 'generated_images':
+      return item.images.length > 1 ? 172 : 280;
     case 'turn_skeleton':
       return item.outline.estimatedHeightPx;
     default:

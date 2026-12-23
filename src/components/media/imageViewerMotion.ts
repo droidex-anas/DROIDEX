@@ -2,9 +2,8 @@ import type { Transition } from 'framer-motion';
 import { EASE_SMOOTH_OUT } from '../../lib/motion';
 
 /**
- * Open motion shared by the two full-window image viewers — the transcript
- * lightbox and the composer's attachment viewer — so they read as the same
- * surface. Short expo fade; the content adds a small scale on top of it.
+ * Open motion of the full-window image viewer. Short expo fade; the content
+ * adds a small scale on top of it.
  *
  * Under reduced motion the scale is dropped and only the fade remains, which is
  * what the setting asks for: no movement, still a state change the eye can

@@ -130,18 +130,29 @@ interface PickerSearchProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
   ref?: Ref<HTMLInputElement>;
   /** Shows a spinner at the end while the list is being refreshed. */
   busy?: boolean;
+  /** A control in the search icon's place, such as the way back from a second list. */
+  leading?: ReactNode;
   /** Controls at the end of the strip, such as a preview toggle. */
   children?: ReactNode;
 }
 
 // The search strip at the head of the picker, on the footer's band.
-function PickerSearch({ busy = false, onChange, onKeyDown, children, ...rest }: PickerSearchProps) {
+function PickerSearch({
+  busy = false,
+  leading,
+  onChange,
+  onKeyDown,
+  children,
+  ...rest
+}: PickerSearchProps) {
   const picker = usePickerContext();
   return (
     <div className={cn('flex shrink-0 items-center gap-2 px-3.5 py-2', BAND)}>
-      <span className="flex w-icon-md shrink-0 justify-center">
-        <Search aria-hidden className="size-icon-sm text-muted" />
-      </span>
+      {leading ?? (
+        <span className="flex w-icon-md shrink-0 justify-center">
+          <Search aria-hidden className="size-icon-sm text-muted" />
+        </span>
+      )}
       <Input
         variant="embedded"
         autoFocus
@@ -229,6 +240,7 @@ function PickerOption({
       id={optionId(picker.listId, index)}
       role="option"
       aria-selected={active}
+      data-highlighted={active || undefined}
       aria-checked={checked}
       aria-disabled={disabled || undefined}
       {...rest}
