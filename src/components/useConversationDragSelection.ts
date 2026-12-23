@@ -12,6 +12,9 @@ const MAX_SCROLL_PX_PER_FRAME = 36;
 // A press on a control or on media keeps the browser's own handling.
 const NATIVE_TARGETS =
   'a, button, input, textarea, select, summary, label, iframe, img, svg, [contenteditable], [role="button"], [draggable="true"]';
+// Chrome between the words, such as a code block's header. A selection never
+// ends inside it: there the end waits on the last text the pointer crossed.
+const CHROME = 'button, svg';
 
 interface Caret {
   node: Node;
@@ -30,6 +33,11 @@ interface SelectedRows {
 interface Drag {
   pointerX: number;
   pointerY: number;
+  // The pointer moved since the selection last followed it.
+  moved: boolean;
+  // The selection has its start. A press with no text beside it, such as next
+  // to a code block's header, starts at the first text the pointer reaches.
+  anchored: boolean;
   frame: number;
   // A code block that scrolls sideways follows the pointer past its edges.
   sideways: HTMLElement | null;
@@ -39,11 +47,11 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
-function rowIndexOf(node: Node, list: HTMLElement): number | null {
+function isTextOfRow(node: Node, list: HTMLElement): boolean {
   const element = node instanceof Element ? node : node.parentElement;
-  const row = element?.closest<HTMLElement>('[data-index]');
-  if (row?.parentElement !== list) return null;
-  return Number(row.dataset.index);
+  if (!element || element.closest(CHROME)) return false;
+  if (element.closest('[data-index]')?.parentElement !== list) return false;
+  return getComputedStyle(element).userSelect !== 'none';
 }
 
 // Rows are positioned siblings, so a point in the gap between two rows hits the
@@ -54,7 +62,7 @@ function caretInRow(list: HTMLElement, x: number, y: number): Caret | null {
     for (const probeY of step === 0 ? [y] : [y - step, y + step]) {
       const position = document.caretPositionFromPoint(x, probeY);
       if (!position) continue;
-      if (rowIndexOf(position.offsetNode, list) !== null) {
+      if (isTextOfRow(position.offsetNode, list)) {
         return { node: position.offsetNode, offset: position.offset };
       }
     }
@@ -115,8 +123,9 @@ function sidewaysScroller(target: Element): HTMLElement | null {
  * Drag-to-select in the transcript, owned by the list rather than the browser.
  * The native drag resolves a pointer above the scroller, or in the gap between
  * positioned rows, to the start of the mounted rows and so selects everything
- * before it, and its autoscroll leaps by screens. Here the selection end
- * follows the pointer clamped to the visible rows, the scroller moves at a
+ * before it, and its autoscroll leaps by screens. A drag from the margin beside
+ * the text does the same. Here the selection end follows the pointer once a
+ * frame, clamped to the visible rows, the scroller moves at a
  * speed set by how far past its edge the pointer is, and the rows a selection
  * spans stay mounted so the copied text has no holes.
  *
@@ -132,29 +141,37 @@ export function useConversationDragSelection(
 
   useEffect(() => {
     const list = listRef.current;
-    if (!list) return;
+    const scroller = getScrollElement();
+    if (!list || !scroller) return;
     let drag: Drag | null = null;
 
-    const extendSelection = (current: Drag) => {
-      const scroller = getScrollElement();
-      if (!scroller) return;
+    // The text nearest a pointer that may be in the margins or past the edges.
+    const caretNear = (x: number, y: number): Caret | null => {
       const listBox = list.getBoundingClientRect();
       const scrollBox = scroller.getBoundingClientRect();
-      const caret = caretInRow(
+      return caretInRow(
         list,
-        clamp(current.pointerX, listBox.left + 1, listBox.right - 1),
+        clamp(x, listBox.left + 1, listBox.right - 1),
         clamp(
-          current.pointerY,
+          y,
           Math.max(listBox.top, scrollBox.top) + 1,
           Math.min(listBox.bottom, scrollBox.bottom) - 1,
         ),
       );
-      if (caret) window.getSelection()?.extend(caret.node, caret.offset);
+    };
+
+    const extendSelection = (current: Drag) => {
+      current.moved = false;
+      const caret = caretNear(current.pointerX, current.pointerY);
+      const selection = window.getSelection();
+      if (!caret || !selection) return;
+      if (current.anchored) selection.extend(caret.node, caret.offset);
+      else selection.collapse(caret.node, caret.offset);
+      current.anchored = true;
     };
 
     const tick = () => {
-      const scroller = getScrollElement();
-      if (!drag || !scroller) return;
+      if (!drag) return;
       const box = scroller.getBoundingClientRect();
       const down = scrollStep(edgeDepth(drag.pointerY, box.top, box.bottom));
       if (down !== 0) scroller.scrollTop += down;
@@ -164,7 +181,7 @@ export function useConversationDragSelection(
         across = scrollStep(edgeDepth(drag.pointerX, sideBox.left, sideBox.right));
         if (across !== 0) drag.sideways.scrollLeft += across;
       }
-      if (down !== 0 || across !== 0) extendSelection(drag);
+      if (drag.moved || down !== 0 || across !== 0) extendSelection(drag);
       drag.frame = requestAnimationFrame(tick);
     };
 
@@ -172,12 +189,13 @@ export function useConversationDragSelection(
       if (!drag) return;
       drag.pointerX = event.clientX;
       drag.pointerY = event.clientY;
-      extendSelection(drag);
+      drag.moved = true;
     };
 
     const stop = () => {
       if (!drag) return;
       cancelAnimationFrame(drag.frame);
+      if (drag.moved) extendSelection(drag);
       drag = null;
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', stop);
@@ -189,23 +207,29 @@ export function useConversationDragSelection(
       if (event.button !== 0 || event.detail > 1) return;
       if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
       if (!(target instanceof Element) || target.closest(NATIVE_TARGETS)) return;
+      // The rows, or the margins around them: not a banner beside the list, nor
+      // the scrollbar.
+      if (!list.contains(target) && !target.contains(list)) return;
+      const contentLeft = scroller.getBoundingClientRect().left + scroller.clientLeft;
+      if (event.clientX >= contentLeft + scroller.clientWidth) return;
       if (getComputedStyle(target).userSelect === 'none') return;
       const selection = window.getSelection();
       // Pressing on selected text may start dragging it into the composer.
       if (!selection || isInsideSelection(selection, event.clientX, event.clientY)) return;
-      const caret = caretInRow(list, event.clientX, event.clientY);
-      if (!caret) return;
       event.preventDefault();
       // Preventing the press also keeps focus where it was; a press on text
       // releases it, as the browser would.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-      selection.setBaseAndExtent(caret.node, caret.offset, caret.node, caret.offset);
+      selection.removeAllRanges();
       drag = {
         pointerX: event.clientX,
         pointerY: event.clientY,
+        moved: false,
+        anchored: false,
         frame: requestAnimationFrame(tick),
         sideways: sidewaysScroller(target),
       };
+      extendSelection(drag);
       window.addEventListener('mousemove', onMove);
       window.addEventListener('mouseup', stop);
       window.addEventListener('blur', stop);
@@ -216,11 +240,11 @@ export function useConversationDragSelection(
       setSelectedRows((current) => (isSameRows(current, next) ? current : next));
     };
 
-    list.addEventListener('mousedown', onDown);
+    scroller.addEventListener('mousedown', onDown);
     document.addEventListener('selectionchange', onSelectionChange);
     return () => {
       stop();
-      list.removeEventListener('mousedown', onDown);
+      scroller.removeEventListener('mousedown', onDown);
       document.removeEventListener('selectionchange', onSelectionChange);
     };
   }, [getItemKey, getScrollElement, listRef]);
