@@ -1,6 +1,7 @@
-import { ArrowLeft, X } from '@droidex/icons';
+import { X } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
 import { Tooltip } from '../../components/ui/Tooltip';
+import { BackButton } from '../../components/ui/BackButton';
 
 /** The way out of an opened artifact: back to the Library, or closed when it lies over another view. */
 export function ArtifactWayOut({ overView, onBack }: { overView: boolean; onBack: () => void }) {
@@ -12,11 +13,7 @@ export function ArtifactWayOut({ overView, onBack }: { overView: boolean; onBack
     );
   return (
     <>
-      <Tooltip label="Back to Library" placement="bottom">
-        <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={onBack}>
-          Library
-        </Button>
-      </Tooltip>
+      <BackButton to="Library" named onClick={onBack} />
       <span className="select-none text-caption text-muted/60" aria-hidden="true">
         /
       </span>

@@ -1,3 +1,4 @@
+import { WindowBar } from '../../components/ui/WindowBar';
 import { X, ChatText } from '@droidex/icons';
 import { useMemo } from 'react';
 import { ChipRow } from '../../components/composer/ChipRow';
@@ -94,7 +95,7 @@ export function AutomationEditor({
 
   return (
     <aside aria-busy={saving} className="flex h-full w-full flex-col bg-bg shadow-lg">
-      <div data-electron-drag-region className="h-9 shrink-0" />
+      <WindowBar />
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-center justify-between px-5 pb-3 pt-2">
           <div>

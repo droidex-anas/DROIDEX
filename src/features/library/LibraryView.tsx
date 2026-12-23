@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, Download, Plus, RefreshCw } from '@droidex/icons';
+import { Download, Plus, RefreshCw } from '@droidex/icons';
 import type { ArtifactRecord, MemoryEntry, ProjectView, ProviderKind } from '@droidex/protocol';
 import type { WorkspaceScope } from '../../lib/workspaces';
 import { CountBadge } from '../../components/ui/Badge';
@@ -20,6 +20,7 @@ import { HeaderAndHarnessesPanel, PersonalReadLog } from './MemoryHeaderHarnesse
 import { UnifiedMemoryView } from './UnifiedMemoryView';
 import { MemoryEditorDialog } from './MemoryEditorDialog';
 import { MemoryImportDialog } from './MemoryImportDialog';
+import { BackButton } from '../../components/ui/BackButton';
 
 type LibraryTab = 'memory' | 'artifacts' | 'changes';
 
@@ -348,10 +349,7 @@ export function LibraryView({
                   </Button>
                 </Tooltip>
               </>
-            ) : (
-              // Holds the actions' height, so the page does not move between sections.
-              <div className="h-control-md" />
-            )
+            ) : undefined
           }
         />
       )}
@@ -446,18 +444,13 @@ export function LibraryView({
           />
         ) : memoryPanel ? (
           <div className="space-y-4">
-            <Tooltip label="Back to memory">
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={ArrowLeft}
-                onClick={() => {
-                  setMemoryPanel(null);
-                }}
-              >
-                Memory
-              </Button>
-            </Tooltip>
+            <BackButton
+              to="Memory"
+              named
+              onClick={() => {
+                setMemoryPanel(null);
+              }}
+            />
             {memoryPanel === 'personal' ? (
               <PersonalReadLog reads={snapshot.personalReads} />
             ) : (

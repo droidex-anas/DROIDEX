@@ -139,6 +139,7 @@ export function PrDetail({
   number,
   pr,
   compact = false,
+  windowLead = null,
   onBack,
   queueNav,
   onOpenChat,
@@ -151,6 +152,8 @@ export function PrDetail({
   // The utility-pane layout: panel padding instead of page padding, a smaller
   // title, and the link actions fold into one overflow menu.
   compact?: boolean;
+  /** Where the view reaches the window's edge, how far its bar starts in. */
+  windowLead?: number | null;
   onBack?: () => void;
   queueNav?: PrToolbarQueueNav | null;
   onOpenChat: (pr: PullRequest) => void;
@@ -252,6 +255,7 @@ export function PrDetail({
         cubicInstalled={cubicActive || isCubicRemembered(repoKey)}
         requestingReview={requestingReview}
         merging={detail.merging}
+        windowLead={windowLead}
         onBack={onBack}
         queueNav={queueNav}
         onTabChange={setTab}
