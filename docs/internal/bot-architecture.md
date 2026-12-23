@@ -825,8 +825,10 @@ new snapshot and refreshes any open detail.
 Bot chat does as it happens: each transcript row as it streams, and whether a turn
 runs. Bot chats are in no ordinary list and their own session events reach no
 window, so this is how Home's words stream and how an open child is watched.
-These events have no `seq` and are stored nowhere; a client that may have missed
-some reads the chat again.
+These events have no `seq` and are stored nowhere. The newest page of a chat ends
+with the message being written, and the rows sent before the page are in it, so a
+client that may have missed some reads the chat again and shows that page instead.
+A Droid page holds finished messages only.
 
 **Activity row.** `{ commitmentId, revision, title, sourceMessageId, status,
 preview, criteria, blocker?, changedAt, actions, outputs }`. Only `verified`

@@ -433,6 +433,17 @@ export class SessionTimeline {
     throw new Error(`Session history not found for ${providerSessionId}`);
   }
 
+  /** The newest page as far as the chat has got, so a message still being written ends it. */
+  async pageToNow(appSessionId: string): ReturnType<SessionTimeline['page']> {
+    for (;;) {
+      const written = this.transcripts.written(appSessionId);
+      const page = await this.page(appSessionId);
+      // A line stored meanwhile is in neither, so it is read again.
+      if (this.transcripts.written(appSessionId) !== written) continue;
+      return { ...page, events: [...page.events, ...this.transcripts.openEvents(appSessionId)] };
+    }
+  }
+
   useTranscript(appSessionId: string, transcript: TimelineTranscript): void {
     this.transcripts.use(appSessionId, transcript);
   }

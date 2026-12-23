@@ -558,6 +558,7 @@ export class BotChildLauncher {
     if (intent.state !== 'queued') return result(child, intent.state);
     const id = child.appSessionId;
     const deliveryId = id;
+    const at = Date.now();
     const requireCurrent = () => {
       this.requireRunning();
       this.service.peek((bot) => {
@@ -588,7 +589,7 @@ export class BotChildLauncher {
       }
       const { commitmentId } = child;
       const text = atWork(child);
-      const event = { commitmentId, chat: id, kind: 'status', text, preview: text } as const;
+      const event = { commitmentId, chat: id, at, kind: 'status', text, preview: text } as const;
       await this.service.recordEffect(key, 'queued', state, undefined, event);
       return result(child, state);
     };

@@ -1120,13 +1120,13 @@ export class BotService {
     });
   }
 
-  /** `event` joins the timeline once the effect is delivered, and `preview` the row. */
+  /** `event`, from when it was handed over, joins the timeline once delivered, and `preview` the row. */
   async recordEffect(
     key: EffectKey,
     expectedState: 'queued' | 'unknown',
     state: Exclude<BotIntent['state'], 'queued'>,
     result?: BotIntent['result'],
-    event?: Omit<BotTimelineEvent, 'at'> & { preview: string },
+    event?: BotTimelineEvent & { preview: string },
   ): Promise<BotIntent> {
     const input = { ...key, result: structuredClone(result) };
     const { value } = await this.mutate((draft) => {
@@ -1141,7 +1141,7 @@ export class BotService {
       else intent.result = input.result;
       if (event && state === 'delivered') {
         const { preview, ...shown } = event;
-        showEvent(draft, { ...shown, at: Date.now() }, preview);
+        showEvent(draft, shown, preview);
       }
       if (state === 'unknown' && intent.child) {
         const { appSessionId, commitmentId } = intent.child;

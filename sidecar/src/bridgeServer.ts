@@ -394,6 +394,8 @@ export function startBridgeServer(options: {
         void runVoiceCommand(command, pageId).catch(reportFailure);
       else {
         const reply = (message: ServerWireMessage) => {
+          // What happened before the answer arrives before it.
+          batcher.flush();
           sendDirectWire(ws, message);
         };
         void options.onCommand(command, pageId, reply).catch(reportFailure);

@@ -416,6 +416,7 @@ test('deliveryId turns fail closed before dispatch when no durable transcript ex
         append: () => undefined,
         flush: () => Promise.resolve(),
         written: () => Promise.resolve(),
+        openEvents: () => [],
         read: () => Promise.resolve(''),
       });
     }

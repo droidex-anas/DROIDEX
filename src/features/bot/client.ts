@@ -22,7 +22,6 @@ import { withoutKey } from '../../lib/records';
 import {
   UNREAD_CHAT,
   appendRow,
-  applyChatPage,
   applyChildTurn,
   prependChatPage,
   rowsAfter,
@@ -415,8 +414,10 @@ function applyBatch(
         details.delete(event.commitmentId);
         break;
       case 'homeMessage':
+        // A message that only changed, as by a reaction, ends nothing Home does now.
+        if (!homeMessages.some(({ id }) => id === event.message.id))
+          homeLive = rowsAfter(homeLive, event.message);
         homeMessages = applyHomeMessage(homeMessages, state.homeNextCursor, event.message);
-        homeLive = rowsAfter(homeLive, event.message);
         break;
       case 'decisionChanged': {
         snapshot.decisions = applyOpenDecision(snapshot.decisions, event.decision);
@@ -452,10 +453,6 @@ function applyBatch(
     activityChangedIds,
     activityRemovedIds,
   };
-}
-
-function newestRowAt({ rows }: BotChat): number {
-  return rows.at(-1)?.ts ?? 0;
 }
 
 /** Counts one more view on `key`, until the returned function is called. */
@@ -517,8 +514,6 @@ export class BotClient {
    * gap. Unset once a newest page has joined.
    */
   private homeJoinEdge: string | null | undefined;
-  /** The same for each open chat, as the time of its newest row. */
-  private readonly chatJoinEdges = new Map<string, number>();
   private olderHomeReadOrder = 0;
   private readonly olderHomeLatestOrder = new Map<string, number>();
   private readonly olderHomeInFlight = new Map<number, string>();
@@ -576,7 +571,6 @@ export class BotClient {
    */
   trackChat(chat: string): () => void {
     return track(this.trackedChats, chat, () => {
-      this.chatJoinEdges.delete(chat);
       this.publish({ ...this.state, chats: withoutKey(this.state.chats, chat) });
     });
   }
@@ -920,17 +914,17 @@ export class BotClient {
     options?: { before?: string },
   ): Promise<BotCommandOutcome<BotChatPage>> {
     const before = options?.before;
+    const generation = this.syncGeneration;
     const input = before === undefined ? { chat } : { chat, before };
     const reply = await this.sendCommand('bot.chat.read', input, 'bot.chat.page');
     if (reply.type === 'bot.result') return toFailureOutcome(reply);
     const page: BotChatPage = { rows: reply.rows };
     if (reply.nextCursor !== undefined) page.nextCursor = reply.nextCursor;
-    this.updateChat(chat, (shown) => {
-      if (before !== undefined) return prependChatPage(shown, page, before);
-      const joinEdge = this.chatJoinEdges.get(chat) ?? newestRowAt(shown);
-      this.chatJoinEdges.delete(chat);
-      return applyChatPage(shown, page, joinEdge);
-    });
+    if (before !== undefined)
+      this.updateChat(chat, (shown) => prependChatPage(shown, page, before));
+    // It holds every row that came before it, unless rows were missed since it was asked for.
+    else if (generation === this.syncGeneration)
+      this.updateChat(chat, () => ({ ...page, loaded: true }));
     return { ok: true, ...page };
   }
 
@@ -1213,17 +1207,10 @@ export class BotClient {
     this.homeJoinEdge = this.state.homeMessages.at(-1)?.id ?? null;
   }
 
-  private markChatJoinEdges(): void {
-    for (const [chat, shown] of Object.entries(this.state.chats)) {
-      if (!this.chatJoinEdges.has(chat)) this.chatJoinEdges.set(chat, newestRowAt(shown));
-    }
-  }
-
   /** Invalidates in-flight view reads so pre-resync replies cannot populate the cache. */
   private beginResync(): void {
     this.syncGeneration += 1;
     this.markHomeJoinEdge();
-    this.markChatJoinEdges();
     if (this.liveHomeDuringRead.size > 0) this.homeResyncPending = true;
     const currentHomeCursor = this.state.homeNextCursor;
     const retryOlderHome =
@@ -1334,7 +1321,7 @@ export class BotClient {
     const home = this.state.snapshot?.home;
     if (reply.type === 'bot.result' || generation !== this.syncGeneration) return;
     if (!home?.busy || home.activeAppSessionId !== chat) return;
-    const rows = turnUnderWay(this.state.homeLive, reply.rows);
+    const rows = turnUnderWay(reply.rows);
     this.publish({ ...this.state, homeLive: this.state.homeMessages.reduce(rowsAfter, rows) });
   }
 

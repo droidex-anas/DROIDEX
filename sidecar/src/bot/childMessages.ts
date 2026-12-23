@@ -181,6 +181,7 @@ export async function messageChild(
   const sent = {
     commitmentId,
     chat,
+    at: Date.now(),
     kind: kind ? 'answer' : 'message',
     text,
     preview: atWork(child),

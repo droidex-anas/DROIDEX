@@ -51,26 +51,24 @@ test('Home shows its turn as it happens, and each finished message takes the pla
 
 test('opening Bot in the middle of a Home turn shows what the turn did so far', async () => {
   const { transport, client } = await openClient({ seq: 9, home: { ...home, busy: true } });
-  transport.emit({
-    type: 'bot.chat.live',
-    chat: 'home-1',
-    row: row('t2', 5, { kind: 'tool_call' }),
-  });
+  const live = row('g it.', 5);
+  transport.emit({ type: 'bot.chat.live', chat: 'home-1', row: live });
   const { requestId, chat } = transport.lastCommand('bot.chat.read');
   const rows = [
     row('Earlier', 1),
     row('Fix it', 2, { author: 'user' }),
     row('On it.', 3),
     row('t1', 4, { kind: 'tool_call' }),
+    row('Checking it.', 5),
   ];
   transport.emitReply({ type: 'bot.chat.page', requestId, chat, rows, nextCursor: 'older' });
   await flush();
   const ids = client.getState().homeLive.map(({ id }) => id);
-  assert.deepEqual([chat, ids], ['home-1', ['On it.', 't1', 't2']]);
+  assert.deepEqual([chat, ids], ['home-1', ['On it.', 't1', 'Checking it.']]);
   client.dispose();
 });
 
-test('an open chat grows as it works, pages back, and never joins pages over a gap', async () => {
+test('an open chat grows as it works, pages back, and is read afresh after a gap', async () => {
   const { transport, client } = await openClient({ seq: 9 });
   const reply = (rows: TranscriptEvent[], nextCursor?: string) => {
     const { requestId } = transport.lastCommand('bot.chat.read');
@@ -87,13 +85,7 @@ test('an open chat grows as it works, pages back, and never joins pages over a g
   await reply([row('a', 1)]);
   assert.deepEqual([texts(chat().rows), chat().nextCursor], [['a', 'b', 'c'], undefined]);
 
-  // What came while the connection was down is read again, and joins what is shown.
-  transport.triggerReconnect();
-  transport.replySnapshot('bot.snapshot');
-  await flush();
-  await reply([row('c', 3), row('d', 4)], 'before-c');
-  assert.deepEqual([texts(chat().rows), chat().nextCursor], [['a', 'b', 'c', 'd'], undefined]);
-  // A row that came after the gap joins nothing before it.
+  // The rows from before the gap go, as others may be missing after them.
   transport.triggerReconnect();
   transport.emit({ type: 'bot.chat.live', chat: 'chat-1', row: row('y', 10) });
   transport.replySnapshot('bot.snapshot');
@@ -106,7 +98,7 @@ test('an open chat grows as it works, pages back, and never joins pages over a g
   transport.triggerReconnect();
   transport.replySnapshot('bot.snapshot');
   await flush();
-  assert.equal(sentCount(transport, 'bot.chat.read'), 4);
+  assert.equal(sentCount(transport, 'bot.chat.read'), 3);
   client.dispose();
 });
 

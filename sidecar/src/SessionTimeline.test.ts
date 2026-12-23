@@ -480,6 +480,16 @@ test('an open session reads its own transcript before the history index knows th
   const steeredTail = await harness.timeline.tail('claude-live', 10);
   assert.equal(steeredTail.at(-1)?.text, 'Check the next path.');
   assert.equal(steeredTail.at(-1)?.steered, true, 'a replayed steer stays inside its turn');
+
+  // The page to now ends with the message still being written, and leaves it open.
+  const textUpdate = { messageId: 'next', kind: 'delta' } as const;
+  const newest = async () => (await harness.timeline.pageToNow('claude-live')).events.at(-1)?.text;
+  for (const text of ['Checking ', 'the '])
+    file.append({ ...transcript(text, 'claude-live'), text, textUpdate });
+  assert.equal(await newest(), 'Checking the ');
+  file.append({ ...transcript('path', 'claude-live'), text: 'path.', textUpdate });
+  await file.flush();
+  assert.equal(await newest(), 'Checking the path.');
 });
 
 test('an open Droid session reads the file its runtime writes before the index knows it', async (t) => {

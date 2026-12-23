@@ -15,6 +15,8 @@ export interface TimelineTranscript {
   flush(): Promise<void>;
   // Every line queued so far is on disk; the message still streaming stays open.
   written(): Promise<void>;
+  /** The message still streaming, which no stored line holds yet. */
+  openEvents(): readonly TranscriptEvent[];
   // The stored file once every line queued before the call is written.
   read(): Promise<string>;
 }
@@ -96,8 +98,13 @@ export class TimelineTranscripts {
     await this.byId.get(appSessionId)?.flush();
   }
 
-  async written(appSessionId: string): Promise<void> {
-    await this.byId.get(appSessionId)?.written();
+  /** The same promise until another line is queued or another writer takes over. */
+  written(appSessionId: string): Promise<void> | undefined {
+    return this.byId.get(appSessionId)?.written();
+  }
+
+  openEvents(appSessionId: string): readonly TranscriptEvent[] {
+    return this.byId.get(appSessionId)?.openEvents() ?? [];
   }
 
   // Undefined when no writer holds the session, whose file is then complete.

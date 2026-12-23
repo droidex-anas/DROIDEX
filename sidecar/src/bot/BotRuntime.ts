@@ -217,7 +217,9 @@ export function sessionManagerHomeHost(manager: SessionManager): BotHomeHost {
       };
     },
     readPage: async (id, before) => {
-      const { events: rows, olderCursor } = await manager.timeline.page(id, { cursor: before });
+      const { events: rows, olderCursor } = await (before === undefined
+        ? manager.timeline.pageToNow(id)
+        : manager.timeline.page(id, { cursor: before }));
       return { rows, ...(olderCursor && { nextCursor: olderCursor }) };
     },
     create: (command, id, launch) =>
@@ -1103,7 +1105,6 @@ export class BotRuntime {
     // Background wakes pass admission; the user's own messages always go.
     const background = input.messageIds.length === 0;
     if (background && !(await this.admitBackground(bot, segment, settings))) return;
-    const key = settingsKey(bot);
     const deliveryId = randomUUID();
     const claimed = await this.service.claimHomeDelivery({
       deliveryId,
@@ -1116,7 +1117,8 @@ export class BotRuntime {
       this.pending = true;
       return;
     }
-    const { policyRevision } = this.service.peek((current) => current);
+    // The user may have changed anything while the account was read.
+    const claim = this.service.readRecord();
     const isCurrent = () =>
       !this.stopped &&
       this.service.peek(
@@ -1125,23 +1127,23 @@ export class BotRuntime {
           current.delivery?.deliveryId === deliveryId &&
           current.home.activeAppSessionId === segment &&
           // A checkpoint names only what the user's grants allow.
-          current.policyRevision === policyRevision &&
+          current.policyRevision === claim.policyRevision &&
           // What the user took back meanwhile goes to Home no more.
           input.itemIds.every((id) => current.inbox.some((item) => item.id === id)),
       );
-    const sourceMessageId = input.messageIds.at(-1) ?? bot.lastUserMessageId;
+    const sourceMessageId = input.messageIds.at(-1) ?? claim.lastUserMessageId;
     const { messageIds } = input;
     this.turn = {
       segment,
       deliveryId,
       messageIds,
-      memoryRevision: bot.memory.userRevision,
+      memoryRevision: claim.memory.userRevision,
       ...(sourceMessageId && { sourceMessageId }),
     };
-    const prompt = this.withContext(this.service.readRecord(), segment, input.text);
-    const receipt = await this.handOver(bot, segment, prompt, deliveryId, isCurrent);
+    const prompt = this.withContext(claim, segment, input.text);
+    const receipt = await this.handOver(claim, segment, prompt, deliveryId, isCurrent);
     if (receipt.status !== 'accepted') this.turn = undefined;
-    await this.settle(segment, deliveryId, receipt, key);
+    await this.settle(segment, deliveryId, receipt, settingsKey(claim));
   }
 
   /** A hand-over that throws may have reached the runtime, so its transcript decides. */

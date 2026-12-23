@@ -1,8 +1,5 @@
 import type { BotActivityDetail, BotHomeMessage, TranscriptEvent } from '@droidex/protocol';
-import {
-  reconcilePrependedTranscript,
-  reconcileRestoredTranscript,
-} from '../../lib/transcriptHistory';
+import { reconcilePrependedTranscript } from '../../lib/transcriptHistory';
 import { ingestTranscriptEvents } from '../../lib/transcriptIngestion';
 
 /** A chat Bot runs, as its transcript was read and has grown since, the newest row last. */
@@ -27,25 +24,9 @@ export function prependChatPage(chat: BotChat, page: BotChatPage, before: string
   return { ...page, rows: reconcilePrependedTranscript(chat.rows, page.rows), loaded: true };
 }
 
-/** Joins the newest page onto what is shown, which is known to have no gap up to `joinEdge`. */
-export function applyChatPage(chat: BotChat, page: BotChatPage, joinEdge: number): BotChat {
-  const oldest = page.rows.at(0)?.ts ?? 0;
-  const isKept = chat.loaded && (page.nextCursor === undefined || oldest <= joinEdge);
-  // Rows before a page that does not join may have a gap after them, so they are read again.
-  const rows = isKept ? chat.rows : chat.rows.filter(({ ts }) => ts >= oldest);
-  return {
-    rows: reconcileRestoredTranscript(rows, page.rows, page.nextCursor === undefined),
-    loaded: true,
-    nextCursor: isKept ? chat.nextCursor : page.nextCursor,
-  };
-}
-
-/** What Home did in the turn under way, from a page of its chat and the rows seen since. */
-export function turnUnderWay(live: TranscriptEvent[], page: TranscriptEvent[]): TranscriptEvent[] {
-  const prompt = page.findLastIndex(({ author }) => author === 'user');
-  const startedAt = page.at(Math.max(prompt, 0))?.ts ?? 0;
-  const seen = live.filter(({ ts }) => ts >= startedAt);
-  return reconcileRestoredTranscript(seen, page.slice(prompt + 1), true);
+/** What Home did in the turn under way, from the newest page of its chat. */
+export function turnUnderWay(page: TranscriptEvent[]): TranscriptEvent[] {
+  return page.slice(page.findLastIndex(({ author }) => author === 'user') + 1);
 }
 
 /**
