@@ -308,6 +308,8 @@ export type ClientCommand =
     }
   | { type: 'browser.close'; appSessionId: string }
   | { type: 'browser.reload'; appSessionId: string }
+  /** The user takes the page to themselves, or gives it back to the chat's agent. */
+  | { type: 'browser.setUserControl'; appSessionId: string; userControl: boolean }
   | {
       // The browsers the app kept from its last run, sent on each connection.
       // The sidecar takes up any it lacks under the same id, leaving the page.

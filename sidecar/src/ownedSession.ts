@@ -54,6 +54,7 @@ const PAGE_CONTROLS = new Set<ClientCommand['type']>([
   'browser.open',
   'browser.reload',
   'browser.resizeViewport',
+  'browser.setUserControl',
   'browser.close',
 ]);
 

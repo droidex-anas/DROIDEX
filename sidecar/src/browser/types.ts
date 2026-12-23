@@ -96,6 +96,7 @@ export interface BrowserState extends BrowserSnapshot {
   appSessionId?: string;
   viewport: BrowserViewport;
   viewportMode: BrowserViewportMode;
+  userControl?: boolean;
   error?: string;
 }
 
