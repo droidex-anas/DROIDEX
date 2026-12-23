@@ -1,4 +1,3 @@
-import { homedir } from 'node:os';
 import {
   RequestError,
   type CreateElicitationRequest,
@@ -116,7 +115,7 @@ export class OpenCodeSession extends AcpSession {
       (handlers) =>
         createOpenCodeClient(
           executable,
-          input.cwd ?? homedir(),
+          input.cwd,
           {
             ...handlers,
             elicitation: (request, signal) => {

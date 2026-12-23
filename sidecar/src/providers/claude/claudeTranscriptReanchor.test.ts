@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sessionSummary } from '../../testing/sessionSummaryFixture.js';
+import { ClaudeProvider } from './ClaudeProvider.js';
 import { hasClaudeTranscript, relocateClaudeTranscripts } from './claudeTranscriptReanchor.js';
 
 const checkout = '/repo/.worktrees/task-x/repo';
@@ -120,6 +121,41 @@ test('a saved chat is found by its file, whatever is in it and wherever it ran',
     f.write('-elsewhere', 'saved', '{"type":"queue-operation"}\n');
     assert.equal(hasClaudeTranscript('saved'), true);
     assert.equal(hasClaudeTranscript('never-saved'), false);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('a chat with no folder on record forks beside its transcript, where the copy resumes', async () => {
+  const f = fixture();
+  try {
+    const sessionId = '6f2b1c1e-6d0f-4b7e-9a53-0d6f3f1f7a10';
+    const [firstPrompt, firstAnswer, secondPrompt, secondAnswer] = [1, 2, 3, 4].map(
+      (index) => `00000000-0000-4000-8000-00000000000${index}`,
+    );
+    const line = (type: string, uuid: string, parentUuid: string | null, content: string) =>
+      JSON.stringify({ type, uuid, parentUuid, sessionId, message: { role: type, content } });
+    f.write(
+      '-app-chats',
+      sessionId,
+      [
+        line('user', firstPrompt, null, 'one'),
+        line('assistant', firstAnswer, firstPrompt, 'first'),
+        line('user', secondPrompt, firstAnswer, 'two'),
+        line('assistant', secondAnswer, secondPrompt, 'second'),
+      ].join('\n') + '\n',
+    );
+    const provider = new ClaudeProvider();
+    const source = { providerSessionId: sessionId, title: 'Copy' };
+
+    const whole = await provider.fork(source);
+    assert.match(f.read('-app-chats', whole.providerSessionId) ?? '', /"second"/);
+    assert.deepEqual([...(whole.forkPointRenames?.keys() ?? [])], [firstPrompt, secondPrompt]);
+
+    const cut = await provider.fork({ ...source, forkPointId: firstPrompt });
+    const cutTranscript = f.read('-app-chats', cut.providerSessionId) ?? '';
+    assert.match(cutTranscript, /"first"/);
+    assert.doesNotMatch(cutTranscript, /"two"/);
   } finally {
     f.cleanup();
   }
