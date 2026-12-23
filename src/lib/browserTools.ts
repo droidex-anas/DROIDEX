@@ -17,34 +17,44 @@ export interface BrowserStep {
   verb: string;
   // The same step while the call is in flight: "Opening", "Reading the page".
   liveVerb: string;
+  // The same step when it failed: "Didn't open".
+  failedVerb: string;
   object: string;
 }
 
-type Verbs = [done: string, live: string];
+type Verbs = [done: string, live: string, base: string];
 
 const STEPS: Record<string, Verbs> = {
-  browser_read_page: ['Read the page', 'Reading the page'],
-  browser_read_text: ['Read the page text', 'Reading the page text'],
-  browser_screenshot: ['Took a screenshot', 'Taking a screenshot'],
-  browser_click: ['Clicked', 'Clicking'],
-  browser_drag: ['Dragged', 'Dragging'],
-  browser_hover: ['Hovered', 'Hovering'],
-  browser_fill: ['Filled in a field', 'Filling in a field'],
-  browser_fill_login: ['Filled in the saved login', 'Filling in the saved login'],
-  browser_type: ['Typed', 'Typing'],
-  browser_scroll: ['Scrolled', 'Scrolling'],
-  browser_wait: ['Waited', 'Waiting'],
-  browser_batch: ['Ran steps on the page', 'Running steps on the page'],
-  browser_inspect: ['Inspected an element', 'Inspecting an element'],
-  browser_network: ['Read network activity', 'Reading network activity'],
-  browser_console: ['Read the console', 'Reading the console'],
-  browser_evaluate: ['Ran a script', 'Running a script'],
+  browser_read_page: ['Read the page', 'Reading the page', 'read the page'],
+  browser_read_text: ['Read the page text', 'Reading the page text', 'read the page text'],
+  browser_screenshot: ['Took a screenshot', 'Taking a screenshot', 'take a screenshot'],
+  browser_click: ['Clicked', 'Clicking', 'click'],
+  browser_drag: ['Dragged', 'Dragging', 'drag'],
+  browser_hover: ['Hovered', 'Hovering', 'hover'],
+  browser_fill: ['Filled in a field', 'Filling in a field', 'fill in a field'],
+  browser_fill_login: [
+    'Filled in the saved login',
+    'Filling in the saved login',
+    'fill in the saved login',
+  ],
+  browser_type: ['Typed', 'Typing', 'type'],
+  browser_scroll: ['Scrolled', 'Scrolling', 'scroll'],
+  browser_wait: ['Waited', 'Waiting', 'finish waiting'],
+  browser_batch: [
+    'Ran steps on the page',
+    'Running steps on the page',
+    'finish the steps on the page',
+  ],
+  browser_inspect: ['Inspected an element', 'Inspecting an element', 'inspect an element'],
+  browser_network: ['Read network activity', 'Reading network activity', 'read network activity'],
+  browser_console: ['Read the console', 'Reading the console', 'read the console'],
+  browser_evaluate: ['Ran a script', 'Running a script', 'run a script'],
 };
 
 const HISTORY: Record<string, Verbs> = {
-  back: ['Went back', 'Going back'],
-  forward: ['Went forward', 'Going forward'],
-  reload: ['Reloaded the page', 'Reloading the page'],
+  back: ['Went back', 'Going back', 'go back'],
+  forward: ['Went forward', 'Going forward', 'go forward'],
+  reload: ['Reloaded the page', 'Reloading the page', 'reload the page'],
 };
 
 // Only what the call itself says: a ref means nothing to a reader, and typed
@@ -52,22 +62,36 @@ const HISTORY: Record<string, Verbs> = {
 export function describeBrowserCall(tool: string, args: unknown): BrowserStep | null {
   const record = args && typeof args === 'object' ? (args as Record<string, unknown>) : {};
   const text = (key: string) => (typeof record[key] === 'string' ? record[key] : '');
-  const step = ([verb, liveVerb]: Verbs, object = ''): BrowserStep => ({ verb, liveVerb, object });
+  const step = ([verb, liveVerb, base]: Verbs, object = ''): BrowserStep => ({
+    verb,
+    liveVerb,
+    failedVerb: `Didn't ${base}`,
+    object,
+  });
   if (tool === 'browser_open') {
     return Object.hasOwn(HISTORY, text('action'))
       ? step(HISTORY[text('action')])
-      : step(['Opened', 'Opening'], text('url'));
+      : step(['Opened', 'Opening', 'open'], text('url'));
   }
   if (tool === 'browser_viewport') {
     // A call that names neither does nothing, and is not described as a change.
     if (!text('size') && !text('scheme')) return null;
-    if (!text('size')) return step(['Changed the color scheme', 'Changing the color scheme']);
+    if (!text('size'))
+      return step([
+        'Changed the color scheme',
+        'Changing the color scheme',
+        'change the color scheme',
+      ]);
     return text('scheme')
-      ? step(['Changed the page size and color scheme', 'Changing the page size and color scheme'])
-      : step(['Changed the page size', 'Changing the page size']);
+      ? step([
+          'Changed the page size and color scheme',
+          'Changing the page size and color scheme',
+          'change the page size and color scheme',
+        ])
+      : step(['Changed the page size', 'Changing the page size', 'change the page size']);
   }
-  if (tool === 'browser_find') return step(['Looked for', 'Looking for'], text('query'));
-  if (tool === 'browser_press') return step(['Pressed', 'Pressing'], text('key'));
+  if (tool === 'browser_find') return step(['Looked for', 'Looking for', 'find'], text('query'));
+  if (tool === 'browser_press') return step(['Pressed', 'Pressing', 'press'], text('key'));
   return Object.hasOwn(STEPS, tool) ? step(STEPS[tool]) : null;
 }
 
