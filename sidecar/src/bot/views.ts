@@ -180,7 +180,7 @@ function timeline(bot: Bot, { commitmentId, criteria }: BotCommitment): Timeline
     if (decision.commitmentId !== commitmentId) return [];
     const { subject, settlement } = decision;
     const chat = 'chat' in subject ? { chat: subject.chat } : {};
-    const question = asked(decision);
+    const question = asked(bot, decision);
     return [
       { at: decision.createdAt, kind: 'decision', text: question, ...chat },
       ...(settlement
@@ -199,6 +199,8 @@ function settled({ by, choice }: NonNullable<BotRecord['decisions'][number]['set
   switch (choice.kind) {
     case 'approve':
       return `${who} approved it.`;
+    case 'always':
+      return `${who} allowed it for good.`;
     case 'deny':
       return `${who} denied it.`;
     case 'later':

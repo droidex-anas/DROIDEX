@@ -389,7 +389,7 @@ export class SessionManager {
   readonly sessionFiles: SessionFileServing;
   private readonly sessionBrowser: SessionBrowser;
   private readonly secretTools: SecretToolsHost;
-  private readonly computerUse: SessionComputerUse;
+  readonly computerUse: SessionComputerUse;
   readonly chatOrganization: ChatOrganizationStore;
   private readonly windowOpen: SessionManagerOptions['windowOpen'];
   /** Opens the chats DROIDEX starts on its own; the sidecar entry feeds it events and first turns. */
@@ -1156,7 +1156,7 @@ export class SessionManager {
         this.timeline.settleStreaming(appSessionId, sourceSessionId),
       releaseRuntimeForCapacity: (excludedAppSessionId) =>
         this.runtimeRetirement.releaseOldestForCapacity(excludedAppSessionId),
-      hasPendingInteractions: (appSessionId) => this.interactions.hasPending(appSessionId),
+      hasPendingInteractions: (appSessionId) => this.interactions.holdsUp(appSessionId),
       hasActiveSettingsChanges: (appSessionId) =>
         this.modelSettings.hasActiveMutations(appSessionId) ||
         this.autonomyMutationTails.has(appSessionId),
@@ -1234,6 +1234,7 @@ export class SessionManager {
       hasAgentProcesses: (id) => this.agentProcesses.hasProcesses(id),
       hasOwnedProcesses: (id) => this.agentProcesses.hasOwnedProcesses(id).catch(() => true),
       hasLiveVoice: (id) => this.sessionVoice.isLive(id),
+      hasAppQuestion: (id) => this.computerUse.tool?.isBotAsking(id) ?? false,
       retire: (id) => this.lifecycle.close(id, 'preserve-pending', { abortIfOwnedProcesses: true }),
       emitError: (appSessionId, message) => {
         emitError({ appSessionId, message });

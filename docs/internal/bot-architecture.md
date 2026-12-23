@@ -292,6 +292,8 @@ sessions (`childSteps.ts`):
 - **Refused, nobody asked:** a wait for CI, since DROIDEX watches the pull request and
   writes to the child.
 - **Within its autonomy:** allowed once, no wake.
+- **Using an app on the Mac** above what the user allows there: a decision for the user
+  at every level, from Home and readers as well (`app-use`, 4.4).
 - **Anything else:** a decision for the user, without a `gate` because nothing sorted it,
   and with the child's own reason. Home hears of every one, so it can explain it or send
   the child another way.
@@ -361,11 +363,14 @@ type DecisionSubject =
   | { kind: 'native-permission'; chat: string; requestId: string; runtime: number; target: string }
   | { kind: 'gate-request'; chat: string; toolCallId: string; action: string; command?: string }
   | { kind: 'merge'; pr: string; number: number; title: string; base: string; head: string }
-  | { kind: 'user-choice'; commitmentId: string; question: string; options: string[]; recommendation?: string };
+  | { kind: 'user-choice'; commitmentId: string; question: string; options: string[]; recommendation?: string }
+  | { kind: 'app-use'; chat: string; requestId: string; runtime: number; app: { name: string; bundleId: string };
+      level: ComputerUseLevel; does: string; reason?: string; lasting: boolean };
 
 interface Decision {
   id: string;                 // d_…
   revision: number;
+  commitmentId?: string;      // absent only on Home's own app-use
   subject: DecisionSubject;
   gate?: GateKind;
   bindingEpoch?: number;      // child binding epoch when opened
@@ -395,7 +400,21 @@ interface Decision {
   `SessionInteractions` consumes it. Stop, cancel, revoke and a user pause
   bump the binding epoch, so every grant for that binding expires at once
   and stopped work stays stopped.
-- **Never through the model.** No Bot tool settles a permission or a gate.
+- **Using an app** (`app-use`, `appUse.ts`). `ComputerUse` owns what is allowed in
+  each app and raises the card (`docs/architecture.md`, Computer use). For a Bot chat
+  that card becomes the user's decision: a child's for its commitment, Home's own for
+  none. `approve` allows the step once, or a `lasting` request for good; `always`
+  saves the level for every chat. It is answered in place or not at all, so it never
+  becomes a grant. Once nothing can answer it (a pause, a changed delegation, a Stop,
+  a closed chat, a restart) it is `expired`, its work goes on, and the agent hears
+  that it was taken back, not that the user refused. An answer in Settings closes it
+  too.
+- **An app answer can come late.** A tool call waits 45 seconds and the user can take
+  hours, so the chat's deliveries go on under the open card, its runtime is kept, and
+  an unused yes is kept for 30 minutes. When no call waits as the user answers, Home
+  gets one inbox item with what was asked, by whom, and yes or no, and has the call
+  made again or goes on without it. When a call waits, nobody is told.
+- **Never through the model.** No Bot tool settles a permission, a gate or the use of an app.
   `chat_message` text is never consent.
 - **Child questions.** The `ask` tool and native questions both go to Bot's
   inbox with the `requestId` and runtime. `chat_message { chat, questionId }`
@@ -700,6 +719,8 @@ user" settings block on the next delivered turn when the revision changed.
   time when a usage limit ended it. Its input is never sent again. Home is told
   the turn failed and goes on by itself, after the reset or a wait that doubles
   from 30 seconds to 15 minutes, or at once with the user's next message.
+- **What the user types to Bot about an app counts**, as in any chat: "you can always
+  use Safari" saves the level, once per message, and a `notice` with `newSetting` says so.
 - **Nothing waits without a reason on screen.** While Home takes nothing, or only
   the user's messages, `home.waiting` says why and when it tries again.
 - **Every Home turn starts with the local time**, since its conversation spans
@@ -861,7 +882,7 @@ by the ledger.
 | `bot.chat.read { chat, before? }` | `bot.chat.page { chat, rows, nextCursor? }`: transcript rows of any chat Bot ever had, open or closed |
 | `bot.chat.updateSettings { expectedRevision, chat, epoch, changes }` | `bot.chat.settings { chat, fields, settingsRevision }`; the same checks as `chat_update_settings` |
 | `bot.chat.stop { chat, epoch }` | `bot.result`; a user stop that Bot never resumes |
-| `bot.decision.settle { decisionId, revision, choice: 'approve' or 'deny' or 'later' or an option }` | `bot.decision.settled { seq, decision }` |
+| `bot.decision.settle { decisionId, revision, choice: 'approve' or 'always' or 'deny' or 'later' or an option }` | `bot.decision.settled { seq, decision }` |
 
 `bot.result` is `{ ok: true, seq } | { ok: false, code, message, current? }`.
 A stale `revision` or `epoch` returns `current` and changes nothing.

@@ -243,7 +243,7 @@ test('a Library output opens at its exact version until the user deletes it', as
 test('a commitment keeps the whole message it answers, after Home has moved on to later ones', async (t) => {
   const { service, runtime, homeId } = await writing(t);
   const say = async (text: string) => {
-    const messageId = await service.queueHomeMessage(text);
+    const { messageId } = await service.queueHomeMessage(text);
     const delivery = {
       deliveryId: messageId,
       segment: homeId,
@@ -283,8 +283,9 @@ test('a step a child went on without waits on the user until its work is done', 
     ...{ appSessionId: WRITER_CHAT, requestId: 'r1', kind: 'exec', canAlwaysAllow: false },
     ...{ title: 'Merge', detail: '', raw: { command: 'gh pr merge 42' } },
   };
-  const port: Pick<BotInteractionPort, 'pendingApprovals'> = {
+  const port: Pick<BotInteractionPort, 'pendingApprovals' | 'appQuestion'> = {
     pendingApprovals: () => [{ request, confirmationType: 'exec' }] as never,
+    appQuestion: () => undefined,
   };
   const noMerge = () => Promise.reject(new Error('Nothing here merges.'));
   const decisions = new BotDecisions(service, port as BotInteractionPort, 1, noMerge);

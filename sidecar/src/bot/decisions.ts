@@ -1,9 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type { BotDecisionChoice, BotDecisionView, SessionQuestion } from '@droidex/protocol';
+import type {
+  BotDecisionChoice,
+  BotDecisionView,
+  PermissionRequest,
+  SessionQuestion,
+} from '@droidex/protocol';
+import type { ComputerUse } from '../computerUse/ComputerUse.js';
 import { singleShellCommand, watchesCi } from '../projects/gateApproval.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { errMsg } from '../errors.js';
+import { appUseAsked, askerIn, lateAnswer, outcomeOf, type AppUse } from './appUse.js';
 import type { BotService } from './BotService.js';
 import {
   activeChild,
@@ -81,8 +88,16 @@ function isBotChild(bot: Readonly<BotRecord>, chat: string): boolean {
   return bot.intents.some(({ child }) => child?.appSessionId === chat);
 }
 
+/** Whether `chat` is or was Bot's, a child or Home itself. */
+function isBotChat(bot: Readonly<BotRecord>, chat: string): boolean {
+  return isBotChild(bot, chat) || bot.segments.some(({ appSessionId }) => appSessionId === chat);
+}
+
+type AskedIn = Pick<BotRecord, 'commitments'>;
+
 /** What waits for the user, in words they can read. */
-export function asked({ subject }: BotDecision): string {
+export function asked(bot: AskedIn, decision: BotDecision): string {
+  const { subject } = decision;
   switch (subject.kind) {
     case 'native-permission':
       return `A child asks to run ${subject.target}`;
@@ -92,13 +107,16 @@ export function asked({ subject }: BotDecision): string {
       return `Merge pull request #${String(subject.number)} "${subject.title}" into ${subject.base}`;
     case 'user-choice':
       return subject.question;
+    case 'app-use':
+      return appUseAsked(bot, decision, subject);
   }
 }
 
 /** The same for Home, which has to know whose request it is. */
-export function askedBy(decision: BotDecision): string {
-  const { subject } = decision;
-  return 'chat' in subject ? `${asked(decision)}, chat ${subject.chat}` : asked(decision);
+export function askedBy(bot: AskedIn, decision: BotDecision): string {
+  const { subject, bindingEpoch } = decision;
+  const isChilds = 'chat' in subject && bindingEpoch !== undefined;
+  return isChilds ? `${asked(bot, decision)}, chat ${subject.chat}` : asked(bot, decision);
 }
 
 /** Points each open commitment at the first decision it waits on, or releases it once none is left. */
@@ -114,7 +132,7 @@ export function refreshBlockers(draft: BotRecord, now: number): void {
     if (waiting) {
       const { subject } = waiting;
       commitment.blocker = {
-        text: asked(waiting),
+        text: asked(draft, waiting),
         decisionId: waiting.id,
         ...('chat' in subject && { chat: subject.chat }),
       };
@@ -149,15 +167,33 @@ export function closeQuestion(draft: BotRecord, decisionId: string, now: number)
   refreshBlockers(draft, now);
 }
 
+/** Ends a decision nobody needs to answer any more. */
+export function expireDecision(draft: BotRecord, decision: BotDecision): void {
+  decision.state = 'expired';
+  decision.revision += 1;
+  dropAsksNotice(draft, decision);
+}
+
+/** Home has not heard yet that this waits on the user, and need not any more. */
+function dropAsksNotice(draft: BotRecord, { id }: BotDecision): void {
+  draft.inbox = draft.inbox.filter(({ key }) => key !== asksKey(id));
+}
+
+/** Takes an open question about an app from the user. BotDecisions.releaseStale then ends it in its chat. */
+function withdrawAppUse(decision: BotDecision): void {
+  if (decision.subject.kind !== 'app-use') return;
+  if (decision.state !== 'open' && decision.state !== 'deferred') return;
+  decision.state = 'stale';
+  decision.revision += 1;
+}
+
 /** A child whose work is done went on without the steps it had asked for, so nobody needs to answer those. */
 export function dropGoneRequests(draft: BotRecord, chat: string, now: number): void {
   for (const decision of draft.decisions) {
     const { state, subject } = decision;
-    if (state !== 'stale' || subject.kind !== 'native-permission' || subject.chat !== chat)
-      continue;
-    decision.state = 'expired';
-    decision.revision += 1;
-    draft.inbox = draft.inbox.filter(({ key }) => key !== asksKey(decision.id));
+    if (!('chat' in subject) || subject.chat !== chat) continue;
+    if (state === 'stale' && subject.kind === 'native-permission') expireDecision(draft, decision);
+    else withdrawAppUse(decision);
   }
   refreshBlockers(draft, now);
 }
@@ -223,11 +259,37 @@ function issueGrant(draft: BotRecord, decision: BotDecision, now: number): BotGr
 }
 
 /**
- * What answering a native request in place did: `settled` it answered,
- * `gone` nothing waited on it so nothing was sent, `uncertain` it may have
- * reached the provider (a crash or an error mid hand-over).
+ * What answering a request in place did: `settled` it answered, `unheard` it
+ * answered a question about an app that no call waited on any more, `gone`
+ * nothing waited on it so nothing was sent, `uncertain` it may have reached the
+ * provider (a crash or an error mid hand-over).
  */
-export type CallbackOutcome = 'settled' | 'gone' | 'uncertain';
+export type CallbackOutcome = 'settled' | 'unheard' | 'gone' | 'uncertain';
+
+/**
+ * An answer about an app that found its question still open. One that did not
+ * allows nothing, now or later: the agent asks again.
+ */
+function finishAppUse(
+  draft: BotRecord,
+  decision: BotDecision,
+  subject: AppUse,
+  callback: CallbackOutcome,
+  now: number,
+): void {
+  if (callback !== 'settled' && callback !== 'unheard') {
+    decision.result = 'callback-gone';
+    expireDecision(draft, decision);
+    return;
+  }
+  const outcome = outcomeOf(decision);
+  decision.result = 'callback-settled';
+  decision.state = outcome === 'refuse' ? 'denied' : 'approved';
+  decision.revision += 1;
+  dropAsksNotice(draft, decision);
+  if (callback === 'unheard')
+    notifyHome(draft, decision, lateAnswer(decision, subject, outcome), now);
+}
 
 /** Records what became of a merge the user approved, for them and for Home. */
 function finishMerge(
@@ -244,9 +306,11 @@ function finishMerge(
     'merge-unconfirmed': `The merge of ${name} is not confirmed.`,
   }[outcome.result];
   const text = 'said' in outcome ? `${shown} ${outcome.said}` : shown;
+  const { commitmentId } = decision;
   decision.result = outcome.result;
-  showEvent(draft, { commitmentId: decision.commitmentId, at, kind: 'pr', text }, shown);
-  notifyHome(draft, decision, `The user approved ${decision.id}: ${asked(decision)}. ${text}`, at);
+  if (commitmentId) showEvent(draft, { commitmentId, at, kind: 'pr', text }, shown);
+  const question = asked(draft, decision);
+  notifyHome(draft, decision, `The user approved ${decision.id}: ${question}. ${text}`, at);
 }
 
 /**
@@ -263,6 +327,10 @@ export function finishSettlement(
   callback: CallbackOutcome | MergeOutcome,
   now: number,
 ): void {
+  if (decision.subject.kind === 'app-use' && typeof callback === 'string') {
+    finishAppUse(draft, decision, decision.subject, callback, now);
+    return;
+  }
   const approved = decision.settlement?.choice.kind === 'approve';
   const native = decision.subject.kind === 'native-permission';
   decision.state = approved ? 'approved' : 'denied';
@@ -278,7 +346,12 @@ export function finishSettlement(
   }
   if (!approved) {
     decision.result = native ? 'callback-gone' : 'callback-settled';
-    notifyHome(draft, decision, `The user denied ${decision.id}: ${askedBy(decision)}.`, now);
+    notifyHome(
+      draft,
+      decision,
+      `The user denied ${decision.id}: ${askedBy(draft, decision)}.`,
+      now,
+    );
     return;
   }
   if (callback === 'uncertain') {
@@ -286,7 +359,7 @@ export function finishSettlement(
     notifyHome(
       draft,
       decision,
-      `The user approved ${decision.id}: ${askedBy(decision)}, but handing the approval over was interrupted, so it may or may not have run. Check with chat_read; if it did not run and the work still needs it, have the child ask again.`,
+      `The user approved ${decision.id}: ${askedBy(draft, decision)}, but handing the approval over was interrupted, so it may or may not have run. Check with chat_read; if it did not run and the work still needs it, have the child ask again.`,
       now,
     );
     return;
@@ -296,7 +369,7 @@ export function finishSettlement(
     notifyHome(
       draft,
       decision,
-      `The user paused the work while their approval of ${decision.id} (${askedBy(decision)}) was being applied, so it allows nothing. If the work still needs it once they resume, it has to be asked again.`,
+      `The user paused the work while their approval of ${decision.id} (${askedBy(draft, decision)}) was being applied, so it allows nothing. If the work still needs it once they resume, it has to be asked again.`,
       now,
     );
     return;
@@ -307,7 +380,7 @@ export function finishSettlement(
     notifyHome(
       draft,
       decision,
-      `The user approved ${decision.id}: ${askedBy(decision)}. ${grant.chat} may run \`${grant.command}\` once in its worktree until ${new Date(grant.expiresAt).toISOString()}. Tell it to run it now with chat_message.`,
+      `The user approved ${decision.id}: ${askedBy(draft, decision)}. ${grant.chat} may run \`${grant.command}\` once in its worktree until ${new Date(grant.expiresAt).toISOString()}. Tell it to run it now with chat_message.`,
       now,
     );
     return;
@@ -317,7 +390,7 @@ export function finishSettlement(
     notifyHome(
       draft,
       decision,
-      `The user approved ${decision.id}: ${askedBy(decision)}. Tell the child to go ahead with chat_message; each step that leaves its worktree still asks.`,
+      `The user approved ${decision.id}: ${askedBy(draft, decision)}. Tell the child to go ahead with chat_message; each step that leaves its worktree still asks.`,
       now,
     );
     return;
@@ -379,11 +452,15 @@ export function expireGrants(draft: BotRecord, now: number, chat?: string): void
   }
 }
 
-/** A pause ends each approval that has not run yet: its unspent grant, or the one still being applied. */
+/**
+ * A pause ends each approval that has not run yet: its unspent grant, or the one
+ * still being applied. A question about an app ends with it, to be asked again.
+ */
 export function voidApprovals(draft: BotRecord, now: number, commitmentId?: string): void {
   for (const decision of draft.decisions) {
     if (commitmentId !== undefined && decision.commitmentId !== commitmentId) continue;
     if (decision.state === 'settling') decision.voided = true;
+    withdrawAppUse(decision);
     const grant = draft.grants.find(
       ({ decisionId, state }) => decisionId === decision.id && state === 'issued',
     );
@@ -405,17 +482,38 @@ export function stalePolicyDecisions(draft: BotRecord, now: number): void {
     notifyHome(
       draft,
       decision,
-      `Bot's policy changed, so ${decision.id} (${askedBy(decision)}) was withdrawn from the user. If the work still needs it, it has to be asked again.`,
+      `Bot's policy changed, so ${decision.id} (${askedBy(draft, decision)}) was withdrawn from the user. If the work still needs it, it has to be asked again.`,
       now,
     );
   }
   refreshBlockers(draft, now);
 }
 
-/** A native request nothing waits on any more: it can only be approved as a grant now. */
-export function markCallbackGone(decision: BotDecision): void {
-  if (decision.subject.kind !== 'native-permission' || decision.callbackGone) return;
+/**
+ * A request nothing waits on any more. A native one can only be approved as a
+ * grant now. A question about an app has ended, and Home hears the answer the
+ * user gave it in Settings (`inSettings`) when no call of the agent waited for that.
+ */
+export function endRequest(
+  draft: BotRecord,
+  decision: BotDecision,
+  now: number,
+  inSettings?: boolean,
+): void {
+  const { subject } = decision;
   if (!['open', 'deferred', 'stale'].includes(decision.state)) return;
+  if (subject.kind === 'app-use') {
+    expireDecision(draft, decision);
+    if (inSettings !== undefined)
+      notifyHome(
+        draft,
+        decision,
+        lateAnswer(decision, subject, inSettings ? 'proceed_always' : 'refuse'),
+        now,
+      );
+    return;
+  }
+  if (subject.kind !== 'native-permission' || decision.callbackGone) return;
   if (decision.state === 'open') decision.state = 'stale';
   decision.callbackGone = true;
   decision.revision += 1;
@@ -436,23 +534,23 @@ function interrupted({ subject, settlement, callbackGone }: BotDecision) {
  * interrupted between its recorded choice and its result finishes from the
  * choice: one whose callback was already gone surely sent nothing, while one
  * whose callback was live may have been answered before the crash, so it is
- * never granted again. Open requests turn stale; grants past their time
- * expire. Requests this run already raised keep their callbacks.
+ * never granted again. Open requests turn stale, and questions about an app
+ * end; grants past their time expire. Requests this run already raised keep
+ * their callbacks.
  */
 export function recoverDecisions(draft: BotRecord, now: number, runId: number): void {
   for (const decision of draft.decisions) {
     const { subject } = decision;
-    const native = subject.kind === 'native-permission';
-    if (native && subject.runtime === runId) continue;
+    if ('runtime' in subject && subject.runtime === runId) continue;
     if (decision.state === 'settling') {
       finishSettlement(draft, decision, interrupted(decision), now);
-    } else markCallbackGone(decision);
+    } else endRequest(draft, decision, now);
   }
   expireGrants(draft, now);
   refreshBlockers(draft, now);
 }
 
-/** What SessionInteractions exposes for Bot to read and settle its children's requests. */
+/** What the chats' own request handling and computer use expose for Bot to settle what its chats ask. */
 export interface BotInteractionPort {
   pendingApprovals(appSessionId: string): ProviderApprovalRequest[];
   respondToApproval(appSessionId: string, requestId: string, outcome: string): Promise<boolean>;
@@ -465,6 +563,9 @@ export interface BotInteractionPort {
     deliveryId: string,
     isCurrent: () => boolean,
   ): Promise<boolean>;
+  appQuestion(requestId: string): ReturnType<ComputerUse['question']>;
+  /** Follows what the user typed to Bot about using an app from now on, and passes on each change to show. */
+  followUser(text: string, show: (change: string) => Promise<void>): void;
 }
 
 /** The durable record that `chat` asked native question `requestId`, written with Home's notice of it. */
@@ -474,7 +575,7 @@ function nativeQuestionKey(chat: string, requestId: string) {
 }
 
 /** Home's notice that a child waits on the user for this decision. */
-export function asksKey(decisionId: string): string {
+function asksKey(decisionId: string): string {
   return `asks:${decisionId}`;
 }
 
@@ -485,9 +586,10 @@ export function decisionIdFor(...asked: (string | number)[]): string {
 }
 
 /**
- * The live side of decisions. A writer child's native request becomes the
- * user's decision; the user's settlement answers it in place, or as a grant
- * when its callback is gone. Bot answers questions, never permissions.
+ * The live side of decisions. A writer child's native request, and any Bot
+ * chat's question about using an app, becomes the user's decision. The user's
+ * settlement answers it in place, or a native one as a grant when its callback
+ * is gone. Bot answers questions, never permissions.
  */
 export class BotDecisions {
   private readonly questions = new Map<string, SessionQuestion>();
@@ -505,6 +607,10 @@ export class BotDecisions {
     const approval = this.interactions
       .pendingApprovals(chat)
       .find(({ request }) => request.requestId === requestId);
+    if (approval?.request.app) {
+      await this.appUseRequested(chat, approval.request, approval.request.app);
+      return;
+    }
     // Ordinary chats and Project workers answer their own requests.
     if (!approval || !this.service.peek((bot) => isBotChild(bot, chat))) return;
     const child = this.service.peek((bot) => authorizedChild(bot, chat));
@@ -558,13 +664,68 @@ export class BotDecisions {
     );
   }
 
+  /** A question about using an app, from a child or from Home itself. No level, rule or grant answers it. */
+  private async appUseRequested(
+    chat: string,
+    { requestId, detail, access }: PermissionRequest,
+    { name, bundleId, level }: NonNullable<PermissionRequest['app']>,
+  ): Promise<void> {
+    if (!this.service.peek((bot) => isBotChat(bot, chat))) return;
+    const asker = this.service.peek((bot) => askerIn(bot, chat));
+    if (!asker) {
+      await this.interactions.respondToApproval(chat, requestId, 'cancel');
+      return;
+    }
+    const id = decisionIdFor(chat, this.runId, requestId);
+    const subject = {
+      kind: 'app-use' as const,
+      chat,
+      requestId,
+      runtime: this.runId,
+      app: { name, bundleId },
+      level,
+      // The reason has a field of its own.
+      does: access ? detail.split('\n')[0] : detail,
+      ...(access?.reason && { reason: access.reason }),
+      lasting: access !== undefined,
+    };
+    let decision: BotDecision;
+    try {
+      decision = await this.service.openDecision({ id, ...asker, subject }, () => {
+        if (!this.service.peek((bot) => isDeepStrictEqual(askerIn(bot, chat), asker)))
+          throw new Error('This Bot chat was stopped or held before its question was recorded.');
+      });
+    } catch (error) {
+      // The user would never see it, and the agent would wait for them.
+      await this.interactions.respondToApproval(chat, requestId, 'cancel');
+      throw error;
+    }
+    if (decision.commitmentId === undefined) return;
+    const question = this.service.peek((bot) => askedBy(bot, decision));
+    const why = access?.reason ? `, because: ${access.reason}` : '';
+    await this.service.queueInboxItem(
+      {
+        source: 'decision',
+        commitmentId: decision.commitmentId,
+        key: asksKey(id),
+        text: `${question} (${id})${why}. Only the user can allow that, and they see the request. Wait for their answer, or have the child take another way.`,
+      },
+      Date.now() + COALESCE_MS,
+    );
+  }
+
   /**
    * A request stopped waiting: answered, cancelled with its turn, or its chat
    * closed. It queues behind the commit that may still be opening its decision.
    */
   async requestClosed(chat: string, requestId: string): Promise<void> {
-    if (!this.service.peek((bot) => isBotChild(bot, chat))) return;
-    await this.service.requestGone(decisionIdFor(chat, this.runId, requestId));
+    if (!this.service.peek((bot) => isBotChat(bot, chat))) return;
+    // Read now: the agent's call and its question go on without this.
+    const question = this.interactions.appQuestion(requestId);
+    await this.service.requestGone(
+      decisionIdFor(chat, this.runId, requestId),
+      question?.isAwaited ? undefined : question?.inSettings,
+    );
   }
 
   /**
@@ -613,8 +774,7 @@ export class BotDecisions {
       this.service.peek(({ decisions }) =>
         decisions.some(
           ({ id, subject }) =>
-            id === questionId ||
-            (subject.kind === 'native-permission' && subject.requestId === questionId),
+            id === questionId || ('requestId' in subject && subject.requestId === questionId),
         ),
       );
     if (permission)
@@ -651,14 +811,11 @@ export class BotDecisions {
     return await this.interactions.answerQuestion(chat, questionId, answers, deliveryId, isCurrent);
   }
 
-  /** Cancels each live request a policy edit withdrew, so no child stays blocked on it. */
+  /** Cancels each live request that was withdrawn from the user, so no chat stays blocked on it. */
   async releaseStale(): Promise<void> {
     const withdrawn = this.service.peek(({ decisions }) =>
       decisions.flatMap(({ id, state, callbackGone, subject }) =>
-        state === 'stale' &&
-        !callbackGone &&
-        subject.kind === 'native-permission' &&
-        subject.runtime === this.runId
+        state === 'stale' && !callbackGone && 'runtime' in subject && subject.runtime === this.runId
           ? [{ id, chat: subject.chat, requestId: subject.requestId }]
           : [],
       ),
@@ -714,31 +871,28 @@ export class BotDecisions {
   }
 
   private async answerInPlace(decision: BotDecision): Promise<CallbackOutcome> {
-    const { subject } = decision;
-    if (
-      subject.kind !== 'native-permission' ||
-      decision.callbackGone ||
-      subject.runtime !== this.runId
-    )
+    const { subject, bindingEpoch } = decision;
+    if (!('runtime' in subject) || decision.callbackGone || subject.runtime !== this.runId)
       return 'gone';
-    const approve = decision.settlement?.choice.kind === 'approve';
+    const { chat, requestId } = subject;
+    const outcome = outcomeOf(decision);
     const bound = this.service.peek(
       (bot) =>
-        authorizedChild(bot, subject.chat)?.epoch === decision.bindingEpoch &&
+        (bindingEpoch === undefined
+          ? bot.home.activeAppSessionId === chat
+          : authorizedChild(bot, chat)?.epoch === bindingEpoch) &&
         bot.decisions.find(({ id }) => id === decision.id)?.voided !== true,
     );
     try {
-      if (approve && !bound) {
-        await this.interactions.respondToApproval(subject.chat, subject.requestId, 'cancel');
+      if (outcome !== 'refuse' && !bound) {
+        await this.interactions.respondToApproval(chat, requestId, 'cancel');
         return 'gone';
       }
-      const outcome = approve ? 'proceed_once' : 'refuse';
-      const settled = await this.interactions.respondToApproval(
-        subject.chat,
-        subject.requestId,
-        outcome,
-      );
-      return settled ? 'settled' : 'gone';
+      const isUnheard =
+        subject.kind === 'app-use' && !this.interactions.appQuestion(requestId)?.isAwaited;
+      const settled = await this.interactions.respondToApproval(chat, requestId, outcome);
+      if (!settled) return 'gone';
+      return isUnheard ? 'unheard' : 'settled';
     } catch (error) {
       // It may have reached the provider before it failed, so it never becomes a grant.
       console.error(`Bot could not answer ${subject.chat}'s request ${subject.requestId}`, error);
@@ -767,7 +921,8 @@ export class BotDecisions {
   /** Section 4.3: the steps a writer child takes by itself, each allowed once with no wake or decision. */
   allowStep(chat: string, approval: ProviderApprovalRequest): boolean {
     const child = this.activeWriterChild(chat);
-    if (!child) return false;
+    // Autonomy says nothing about the user's apps.
+    if (!child || approval.request.app) return false;
     // A new level holds from the next step, before the chat itself has taken it.
     return allowBotChildStep(approval, this.ownOf(child), (child.pending ?? child).autonomy);
   }

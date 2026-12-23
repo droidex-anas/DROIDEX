@@ -102,7 +102,7 @@ function waitsFor(bot: BotRecord, chat: string) {
   const questionId = openQuestion(bot.intents, chat);
   const decisions = decisionsOf(bot, chat).map((decision) => ({
     decisionId: decision.id,
-    asks: asked(decision),
+    asks: asked(bot, decision),
   }));
   return {
     ...(questionId && {

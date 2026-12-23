@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { parseSessionLineEvents } from '../sessionTranscriptParser.js';
@@ -10,35 +7,13 @@ import { answeredByOf } from './answeredBy.js';
 import { botToolSet } from './botMcpServer.js';
 import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
-import { BotStore, type BotChildLaunch, type BotIntent } from './botStore.js';
+import { BotStore } from './botStore.js';
 import { homeToolHandlers } from './botTools.js';
 import { awaitedDelivery, lastDelivery } from './childDeliveries.js';
-import { codexWithoutLimits } from './childLaunchTestSupport.js';
 import { messageChild } from './childMessages.js';
 import { childToolHandlers } from './childTools.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
-
-const chat = '11111111-1111-4111-8111-111111111111';
-const child: BotChildLaunch = {
-  appSessionId: chat,
-  commitmentId: 'c_ship',
-  kind: 'implement',
-  depth: 'standard',
-  route: 'auto',
-  brief: 'Merge the release PR once it is green.',
-  doneWhen: 'PR 7 is merged.',
-  settings: { login: { provider: 'codex' }, modelId: 'gpt-x' },
-  autonomy: 'medium',
-  settingsRevision: 0,
-  manifest: botToolSet('writer'),
-  workspaceGrant: '/repo',
-  policyRevision: 0,
-  epoch: 0,
-  workspace: { root: '/repo', cwd: '/repo/.bot/ship', branch: 'bot/ship', baseCommit: 'abc123' },
-  base: { name: 'main', since: 'abc123' },
-  title: 'Ship',
-  prompt: 'Ship it',
-};
+import { chat, child, noMerge, seeded } from './decisionsTestSupport.js';
 
 /** The settings side of a host whose child keeps the ones it started on. */
 const unchanged = {
@@ -49,8 +24,6 @@ const unchanged = {
   loginStatus: () => Promise.resolve(undefined),
 };
 
-const noMerge = () => Promise.reject(new Error('Nothing here merges.'));
-
 /** Takes a prompt as an idle runtime does: prepared first, then `run` is the turn it starts. */
 function takes(run: () => Promise<void>): BotHomeHost['deliver'] {
   return async (_chat, _prompt, _isCurrent, _deliveryId, prepare) => {
@@ -58,36 +31,6 @@ function takes(run: () => Promise<void>): BotHomeHost['deliver'] {
     await run();
     return { status: 'accepted', settled: Promise.resolve() };
   };
-}
-
-/** A Bot with one commitment and one running writer child, as a launch leaves it. */
-async function seeded(t: TestContext, extra: (intents: BotIntent[]) => void = () => undefined) {
-  const directory = await mkdtemp(join(tmpdir(), 'droidex-bot-decisions-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const service = await BotService.open(directory, () => undefined);
-  await service.saveCommitment(undefined, {
-    commitmentId: child.commitmentId,
-    title: 'Ship the release',
-    goal: 'Release v2',
-    scope: 'Merge PR 7',
-    status: 'running',
-    preview: 'Working',
-    criteria: [],
-    outputs: [],
-    sourceMessageId: 'user-1',
-    criteriaFrozenAt: 0,
-    createdAt: 1,
-    changedAt: 1,
-  });
-  const record = service.readRecord();
-  record.delegation.workspaces = ['/repo'];
-  record.delegation.unmetered = true;
-  record.delegation.logins = [{ login: { provider: 'codex' }, enabled: true }];
-  record.intents.push({ actionId: 'launch', fingerprint: 'f', state: 'delivered', child });
-  extra(record.intents);
-  await new BotStore(directory).save(record);
-  const limits = { read: () => Promise.resolve({ harnesses: [codexWithoutLimits] }) };
-  return { directory, service: await BotService.open(directory, () => undefined, limits) };
 }
 
 const shell = (requestId: string, command: string, cwd = child.workspace.cwd) =>
@@ -124,6 +67,8 @@ function interactions() {
       answeredWith.push(deliveryId);
       return Promise.resolve(isCurrent() && questions.delete(requestId));
     },
+    appQuestion: () => undefined,
+    followUser: () => undefined,
   };
   const fail = () => {
     failing = true;

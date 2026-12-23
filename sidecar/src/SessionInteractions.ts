@@ -447,9 +447,12 @@ export class SessionInteractions {
     }
     return await new Promise<PermissionOutcome>((resolve) => {
       const { request, signature } = approval;
-      // What a gated agent still asks is decided every time.
+      // What a gated agent still asks is decided every time, apart from a level for an app,
+      // which only the user gives a Bot chat.
       const canAlwaysAllow =
-        request.canAlwaysAllow && Boolean(signature) && !isGatedAgent(liveSession.summary);
+        request.canAlwaysAllow &&
+        Boolean(signature) &&
+        (!isGatedAgent(liveSession.summary) || isBotAppCard);
       if (canAlwaysAllow && signature && scope.permissionGrants.has(signature)) {
         resolve('proceed_always');
         return;
@@ -761,6 +764,24 @@ export class SessionInteractions {
       (scope.pendingPermissions.size > 0 ||
         scope.pendingQuestions.size > 0 ||
         scope.pendingSecrets.size > 0),
+    );
+  }
+
+  /**
+   * Whether a request keeps a delivery out of the chat. A Bot chat goes on under
+   * a question about an app: the user can take hours, and its turn does not wait.
+   */
+  holdsUp(appSessionId: string): boolean {
+    const summary = this.dependencies.getLiveSession(appSessionId)?.summary;
+    if (summary?.botTools === undefined) return this.hasPending(appSessionId);
+    const scope = this.scopes.get(appSessionId);
+    return Boolean(
+      scope &&
+      (scope.pendingQuestions.size > 0 ||
+        scope.pendingSecrets.size > 0 ||
+        [...scope.pendingPermissions.values()].some(
+          ({ approval }) => approval.confirmationType !== COMPUTER_USE_CONFIRMATION,
+        )),
     );
   }
 
