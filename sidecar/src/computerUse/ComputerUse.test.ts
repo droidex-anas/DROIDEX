@@ -72,7 +72,7 @@ console.log(JSON.stringify({ ok: true, data: answers[args[0]] ?? {} }));
     existsSync(log)
       ? readFileSync(log, 'utf8')
           .split('\n')
-          .filter((line) => line && !/^(list-|session|cursor-overlay)/.test(line))
+          .filter((line) => line && !/^(list-|session|cursor-overlay|get )/.test(line))
       : [];
   return { computerUse, cards, acted };
 }
