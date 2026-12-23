@@ -184,6 +184,8 @@ export const meanings = {
   FileText: 'A written document, such as text or a PDF',
   FileDiff: 'A file with changes',
   Files: 'The Files tool',
+  Video: 'A video',
+  Music: 'An audio file',
   Folder: 'A folder',
   FolderOpen: 'A folder that is open',
 
@@ -270,6 +272,8 @@ export const meanings = {
   Vector: 'A vector path',
   Repeat: 'A repeated element',
   LayoutTemplate: 'A layout',
+  LayoutGrid: 'Show as a grid',
+  LayoutList: 'Show as a list',
   NoWrap: 'Keep on one line',
   AlignCenter: 'Align text centre',
   AlignRight: 'Align text right',

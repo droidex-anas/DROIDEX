@@ -118,7 +118,7 @@ function failureText(text: string, unreadable: boolean, failedPath?: string): st
 // Two layers: a dim grid across the whole square, and the same grid used as a
 // mask over a diagonal band that drifts, so the dots themselves brighten in a
 // slow sweep rather than a highlight sliding over the surface.
-function GeneratingGrid() {
+export function GeneratingGrid() {
   return (
     <div className="relative h-full w-full" aria-hidden>
       <div className="image-grid-dots absolute inset-0" />

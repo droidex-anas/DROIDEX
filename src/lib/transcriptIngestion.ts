@@ -279,8 +279,20 @@ export function latestTranscriptActivityForSource(
   return transcriptRuntime(events).indexes.latestActivityBySource.get(sourceSessionId);
 }
 
-export function childSpawnTranscriptEvents(events: readonly TranscriptEvent[]): TranscriptEvent[] {
-  return [...transcriptRuntime(events).indexes.childSpawns.values()];
+// The index keeps its map until a spawn touches it, so the same map always means
+// the same spawns and readers can compare this list by reference.
+const spawnLists = new WeakMap<ReadonlyMap<string, TranscriptEvent>, readonly TranscriptEvent[]>();
+
+export function childSpawnTranscriptEvents(
+  events: readonly TranscriptEvent[],
+): readonly TranscriptEvent[] {
+  const { childSpawns } = transcriptRuntime(events).indexes;
+  let spawns = spawnLists.get(childSpawns);
+  if (!spawns) {
+    spawns = [...childSpawns.values()];
+    spawnLists.set(childSpawns, spawns);
+  }
+  return spawns;
 }
 
 function transcriptRuntime(events: readonly TranscriptEvent[]): TranscriptRuntime {

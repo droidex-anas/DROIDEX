@@ -8,10 +8,9 @@ const ImageLightboxContent = lazy(() =>
 );
 
 /**
- * Read-only full-view for a single image: click a transcript thumbnail to
- * inspect it, zoom and pan, download it, then Escape or a backdrop click to
- * leave. The composer's ImageViewerModal stays separate because it owns
- * cropping of a staged attachment; this one only displays.
+ * The full view of an image, wherever its thumbnail is: zoom and pan, copy,
+ * download, then Escape or a backdrop click to leave. Given `pages`, it steps
+ * through the images shown with it; given `onCrop`, it can crop the image.
  *
  * Portalled to the body like every other overlay in the app: the thumbnails
  * that open it live inside animated (transformed) transcript rows, and a
@@ -21,8 +20,7 @@ const ImageLightboxContent = lazy(() =>
 export function ImageLightbox(props: ImageLightboxProps) {
   return createPortal(
     <Suspense fallback={null}>
-      {/* Keyed by src: another image starts from a fresh view, not the last one's zoom. */}
-      <ImageLightboxContent key={props.src} {...props} />
+      <ImageLightboxContent {...props} />
     </Suspense>,
     document.body,
   );

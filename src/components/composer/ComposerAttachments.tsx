@@ -1,22 +1,30 @@
+import { lazy, Suspense } from 'react';
 import type { DesignReference } from '@droidex/protocol';
 import type {
   ComposerDraftImage,
   ComposerDraftPastedFile,
+  ComposerDraftPastedText,
 } from '../../features/composer-drafts/composerDrafts';
-import { attachmentDisplayName } from '../../lib/fileKind';
+import { pictureName } from '../../lib/fileKind';
 import { imageSrc, imageThumbSrc } from '../../lib/localImage';
 import type { StagedLibraryArtifact } from '../../features/library/stagedLibraryArtifacts';
 import { DesignMarkChip } from './DesignMarkChip';
 import { CanvasImageChip } from './CanvasImageChip';
 import { ImageChip } from './ImageChip';
 import { FileCard } from './FileCard';
-import { LibraryArtifactChip } from './LibraryArtifactChip';
+import { ChipRow } from './ChipRow';
+import { PastedTextChip } from './PastedTextChip';
 import type { CanvasImageReference } from './useCanvasImageReferences';
 
+const StagedLibraryChips = lazy(() => import('./StagedLibraryChips'));
+
 interface ComposerAttachmentsProps {
-  libraryArtifacts?: readonly StagedLibraryArtifact[];
-  onOpenLibraryArtifact?: (item: StagedLibraryArtifact) => void;
-  onRemoveLibraryArtifact?: (artifactId: string) => void;
+  draftKey: string;
+  pastedTexts: readonly ComposerDraftPastedText[];
+  onChangePastedText: (id: string, text: string) => void;
+  onRemovePastedText: (id: string) => void;
+  onMovePastedText: (pasted: ComposerDraftPastedText) => void;
+  libraryArtifacts: readonly StagedLibraryArtifact[];
   designMarks: readonly DesignReference[];
   images: readonly ComposerDraftImage[];
   files: readonly ComposerDraftPastedFile[];
@@ -34,9 +42,12 @@ interface ComposerAttachmentsProps {
 }
 
 export function ComposerAttachments({
-  libraryArtifacts = [],
-  onOpenLibraryArtifact,
-  onRemoveLibraryArtifact,
+  draftKey,
+  pastedTexts,
+  onChangePastedText,
+  onRemovePastedText,
+  onMovePastedText,
+  libraryArtifacts,
   designMarks,
   images,
   files,
@@ -52,102 +63,125 @@ export function ComposerAttachments({
   onOpenPath,
   onRemovePath,
 }: ComposerAttachmentsProps) {
+  const tileCount =
+    libraryArtifacts.length +
+    designMarks.length +
+    images.length +
+    files.length +
+    attachedImagePaths.length +
+    attachedDocumentPaths.length;
   return (
-    <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
-      {libraryArtifacts.map((item) => (
-        <LibraryArtifactChip
-          key={item.artifact.id}
-          item={item}
-          onOpen={() => {
-            onOpenLibraryArtifact?.(item);
-          }}
-          onRemove={() => {
-            onRemoveLibraryArtifact?.(item.artifact.id);
-          }}
-        />
-      ))}
-      {designMarks.map((mark) => (
-        <DesignMarkChip
-          key={mark.id}
-          mark={mark}
-          onInsert={() => {
-            onInsertMark(mark);
-          }}
-          onRemove={() => {
-            onRemoveMark(mark);
-          }}
-        />
-      ))}
-      {images.map((image) => {
-        const reference = canvasReferenceOf(image.sequence);
-        const src =
-          imageThumbSrc(image.path, 512, workspaceRoot) ??
-          imageSrc(image.path, workspaceRoot) ??
-          '';
-        const open = () => {
-          onOpenImage(image);
-        };
-        const remove = () => {
-          onRemoveImage(image);
-        };
-        return reference ? (
-          <CanvasImageChip
-            key={image.id}
-            src={src}
-            path={image.path}
-            reference={reference}
-            onOpen={open}
-            onRemove={remove}
-          />
-        ) : (
-          <ImageChip
-            key={image.id}
-            src={src}
-            label={attachmentDisplayName(image.path)}
-            onOpen={open}
-            onRemove={remove}
-          />
-        );
-      })}
-      {files.map((file) => (
-        <FileCard
-          key={file.id}
-          path={file.path}
-          name={file.name}
-          onRemove={() => {
-            onRemoveFile(file.id);
-          }}
-        />
-      ))}
-      {attachedImagePaths.map((path) => {
-        const src = imageThumbSrc(path, 512, workspaceRoot) ?? imageSrc(path, workspaceRoot);
-        const remove = () => {
-          onRemovePath(path);
-        };
-        return src === null ? (
-          <FileCard key={path} path={path} onRemove={remove} />
-        ) : (
-          <ImageChip
-            key={path}
-            src={src}
-            label={attachmentDisplayName(path)}
-            onOpen={() => {
-              onOpenPath(path);
-            }}
-            onRemove={remove}
-          />
-        );
-      })}
-      {attachedDocumentPaths.map((path) => (
-        <FileCard
-          key={path}
-          path={path}
-          workspaceRoot={workspaceRoot}
-          onRemove={() => {
-            onRemovePath(path);
-          }}
-        />
-      ))}
+    <div className="flex flex-col pt-1" key={draftKey}>
+      {tileCount > 0 && (
+        <ChipRow count={tileCount}>
+          {libraryArtifacts.length > 0 && (
+            <Suspense fallback={null}>
+              <StagedLibraryChips draftKey={draftKey} items={libraryArtifacts} />
+            </Suspense>
+          )}
+          {designMarks.map((mark) => (
+            <DesignMarkChip
+              key={mark.id}
+              mark={mark}
+              onInsert={() => {
+                onInsertMark(mark);
+              }}
+              onRemove={() => {
+                onRemoveMark(mark);
+              }}
+            />
+          ))}
+          {images.map((image) => {
+            const reference = canvasReferenceOf(image.sequence);
+            const src =
+              imageThumbSrc(image.path, 512, workspaceRoot) ??
+              imageSrc(image.path, workspaceRoot) ??
+              '';
+            const open = () => {
+              onOpenImage(image);
+            };
+            const remove = () => {
+              onRemoveImage(image);
+            };
+            return reference ? (
+              <CanvasImageChip
+                key={image.id}
+                src={src}
+                path={image.path}
+                reference={reference}
+                onOpen={open}
+                onRemove={remove}
+              />
+            ) : (
+              <ImageChip
+                key={image.id}
+                src={src}
+                name={pictureName(image.path)}
+                onOpen={open}
+                onRemove={remove}
+              />
+            );
+          })}
+          {files.map((file) => (
+            <FileCard
+              key={file.id}
+              path={file.path}
+              name={file.name}
+              onRemove={() => {
+                onRemoveFile(file.id);
+              }}
+            />
+          ))}
+          {attachedImagePaths.map((path) => {
+            const src = imageThumbSrc(path, 512, workspaceRoot) ?? imageSrc(path, workspaceRoot);
+            const remove = () => {
+              onRemovePath(path);
+            };
+            return src === null ? (
+              <FileCard key={path} path={path} onRemove={remove} />
+            ) : (
+              <ImageChip
+                key={path}
+                src={src}
+                name={pictureName(path)}
+                onOpen={() => {
+                  onOpenPath(path);
+                }}
+                onRemove={remove}
+              />
+            );
+          })}
+          {attachedDocumentPaths.map((path) => (
+            <FileCard
+              key={path}
+              path={path}
+              workspaceRoot={workspaceRoot}
+              onRemove={() => {
+                onRemovePath(path);
+              }}
+            />
+          ))}
+        </ChipRow>
+      )}
+      {pastedTexts.length > 0 && (
+        <ChipRow count={pastedTexts.length}>
+          {pastedTexts.map((pasted) => (
+            <PastedTextChip
+              key={pasted.id}
+              text={pasted.text}
+              onChange={(text) => {
+                onChangePastedText(pasted.id, text);
+              }}
+              onMoveToPrompt={() => {
+                onMovePastedText(pasted);
+              }}
+              onRemove={() => {
+                onRemovePastedText(pasted.id);
+              }}
+            />
+          ))}
+        </ChipRow>
+      )}
     </div>
   );
 }

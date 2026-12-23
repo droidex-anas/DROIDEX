@@ -386,7 +386,6 @@ test('child replace reconciles only its logical source and removes a superseded 
     isLoaded: true,
     isLoadingOlder: false,
     olderCursor: 'child-cursor',
-    isViewportPinned: true,
   });
   assert.equal(next.historyCursor.m1, undefined);
   assert.equal(next.sessionRestore.m1, undefined);
@@ -472,7 +471,6 @@ test('child prepend advances only that child cursor and preserves parent and sib
           isLoaded: true,
           isLoadingOlder: true,
           olderCursor: 'cursor-2',
-          isViewportPinned: false,
         },
       },
     },
@@ -503,7 +501,6 @@ test('child prepend advances only that child cursor and preserves parent and sib
   );
   assert.equal(next.childHistory.m1['child-a'].olderCursor, 'cursor-1');
   assert.equal(next.childHistory.m1['child-a'].isLoadingOlder, false);
-  assert.equal(next.childHistory.m1['child-a'].isViewportPinned, false);
 });
 
 test('child refresh preserves earlier history and an in-flight page while updating its saved tail', () => {
@@ -526,7 +523,6 @@ test('child refresh preserves earlier history and an in-flight page while updati
             isLoaded: true,
             isLoadingOlder: true,
             olderCursor: 'oldest-loaded-cursor',
-            isViewportPinned: false,
           },
         },
       },
@@ -559,7 +555,6 @@ test('child refresh preserves earlier history and an in-flight page while updati
   );
   assert.equal(refreshed.childHistory.m1['child-a'].olderCursor, 'oldest-loaded-cursor');
   assert.equal(refreshed.childHistory.m1['child-a'].isLoadingOlder, true);
-  assert.equal(refreshed.childHistory.m1['child-a'].isViewportPinned, false);
   assert.equal(
     refreshed.transcripts.m1.find((event) => event.id === primary.id),
     primary,
@@ -592,7 +587,7 @@ test('a child refresh that starts after the loaded history replaces it and pages
   const loaded = { status: 'loaded', loadedCount: 1, hasMore: false, isLoaded: true } as const;
   const seeded = withLive([childEv('child-a', 'stale', 5), sibling], {
     childHistory: {
-      m1: { 'child-a': { ...loaded, isLoadingOlder: false, isViewportPinned: true } },
+      m1: { 'child-a': { ...loaded, isLoadingOlder: false } },
     },
   });
   const refreshed = reducer(seeded, {
@@ -631,7 +626,6 @@ test('successful empty child history settles loading without clearing other sour
           hasMore: false,
           isLoaded: false,
           isLoadingOlder: false,
-          isViewportPinned: true,
         },
       },
     },
@@ -655,7 +649,6 @@ test('successful empty child history settles loading without clearing other sour
     isLoaded: true,
     isLoadingOlder: false,
     olderCursor: undefined,
-    isViewportPinned: true,
   });
 });
 
@@ -681,7 +674,6 @@ test('opening an unloaded child creates explicit history loading state', () => {
     hasMore: false,
     isLoaded: false,
     isLoadingOlder: false,
-    isViewportPinned: true,
   });
   assert.deepEqual(next.childAccess.m1['child-a'], {
     state: 'opening',
@@ -747,7 +739,6 @@ test('child history failures preserve the retry cursor and settle only that chil
           isLoaded: true,
           isLoadingOlder: true,
           olderCursor: 'child-older',
-          isViewportPinned: false,
         },
       },
     },
@@ -768,7 +759,6 @@ test('child history failures preserve the retry cursor and settle only that chil
     isLoaded: true,
     isLoadingOlder: false,
     olderCursor: 'child-older',
-    isViewportPinned: false,
   });
   assert.equal(next.sessionRestore.m1, undefined);
 });
@@ -792,7 +782,6 @@ test('a failed child older-history load releases the inactive child window it ha
           isLoaded: true,
           isLoadingOlder: true,
           olderCursor: 'child-older',
-          isViewportPinned: true,
         },
       },
     },

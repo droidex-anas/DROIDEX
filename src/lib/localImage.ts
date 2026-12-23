@@ -181,10 +181,13 @@ export function attachmentFilePath(
   return normalizePath(`${workspaceRoot}/${reference}`);
 }
 
-/** The first page of a local PDF as an image, drawn by the desktop's OS previewer. */
-export function pdfThumbSrc(reference: string, workspaceRoot?: string | null): string | null {
+// Mirrors PREVIEWED_FILE in electron/appProtocols.cjs.
+const PREVIEWED_FILE = /\.(?:pdf|docx?|rtf|pptx?|txt|md|markdown|log|mp4|mov|m4v)$/i;
+
+/** A document's first page or a video's poster, drawn by the desktop's OS previewer. */
+export function fileThumbSrc(reference: string, workspaceRoot?: string | null): string | null {
   const filePath = attachmentFilePath(reference, workspaceRoot);
-  if (filePath === null || !/\.pdf$/i.test(filePath)) return null;
+  if (filePath === null || !PREVIEWED_FILE.test(filePath)) return null;
   return loadableLocalImage(`${localImageUrl(filePath)}&w=512`);
 }
 

@@ -13,23 +13,7 @@ export type ScrollDispatch = (
   action:
     | { type: 'TRANSCRIPT_VIEWPORT'; appSessionId: string; pinned: boolean }
     | { type: 'TRANSCRIPT_RELEASE_VIEWPORT'; appSessionId: string }
-    | { type: 'SESSION_HISTORY_LOADING_OLDER'; appSessionId: string }
-    | {
-        type: 'CHILD_HISTORY_LOADING_OLDER';
-        parentAppSessionId: string;
-        childSessionId: string;
-      }
-    | {
-        type: 'CHILD_TRANSCRIPT_VIEWPORT';
-        parentAppSessionId: string;
-        childSessionId: string;
-        pinned: boolean;
-      }
-    | {
-        type: 'CHILD_TRANSCRIPT_RELEASE_VIEWPORT';
-        parentAppSessionId: string;
-        childSessionId: string;
-      },
+    | { type: 'SESSION_HISTORY_LOADING_OLDER'; appSessionId: string },
 ) => void;
 
 export interface PendingHistoryPrepend {
@@ -128,30 +112,6 @@ export function shouldReportPinnedViewport(
 ): boolean {
   if (!reported) return true;
   return reported.conversationKey !== conversationKey || reported.pinned !== pinned;
-}
-
-export function pinnedViewportAction({
-  appSessionId,
-  childSessionId,
-  pinned,
-}: {
-  appSessionId: string;
-  childSessionId?: string;
-  pinned: boolean;
-}): Parameters<ScrollDispatch>[0] {
-  if (childSessionId) {
-    return {
-      type: 'CHILD_TRANSCRIPT_VIEWPORT',
-      parentAppSessionId: appSessionId,
-      childSessionId,
-      pinned,
-    };
-  }
-  return {
-    type: 'TRANSCRIPT_VIEWPORT',
-    appSessionId,
-    pinned,
-  };
 }
 
 export function shouldReleaseConversationTranscript(options: {

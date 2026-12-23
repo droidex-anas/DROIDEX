@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { useSessionLive } from '../hooks/useSessionLive';
 import { useGitEnvironment } from '../hooks/useGitEnvironment';
@@ -18,16 +18,12 @@ import {
 } from './ModelIcon';
 import { SubagentsSection } from './SubagentsPanel';
 import { useOpenAgent } from './agents/useOpenAgent';
+import { useAgentRows } from './agents/useAgentRows';
 import { Row } from './ui/Row';
 import { SectionHeader } from './ui/SectionHeader';
 import { EnvironmentSection } from './environment/EnvironmentSection';
 import type { DiffStatMode } from '../types/vcs';
 import { diffModeToReviewScope } from '../lib/reviewScopes';
-import {
-  childSessionIsLive,
-  spawnedChildSessions,
-  visibleSessionTarget,
-} from '../lib/childSessions';
 import { Card } from './ui/Card';
 import { PanelHeader } from './ui/PanelHeader';
 
@@ -40,13 +36,8 @@ export default function RightPanel() {
       : null;
     return {
       activeSession,
-      activeTranscript: activeSession ? current.transcripts[activeSession.appSessionId] : undefined,
-      childAccess: current.childAccess,
-      childRuntime: current.childRuntime,
-      childSessions: current.childSessions,
       models: current.models,
       providerStatuses: current.providerStatuses,
-      selectedChild: current.selectedChild,
       sessionSpecs: current.sessionSpecs,
     };
   }, shallowEqual);
@@ -62,14 +53,6 @@ export default function RightPanel() {
     appSessionId: activeSession?.appSessionId,
   });
 
-  const visibleTarget = visibleSessionTarget(
-    activeSession?.appSessionId,
-    state.selectedChild,
-    state.childSessions,
-    state.childAccess,
-  );
-  const selectedAgent = visibleTarget.kind === 'child' ? visibleTarget.childSessionId : null;
-
   const sessionSpecsById: Partial<typeof state.sessionSpecs> = state.sessionSpecs;
   const activeSpec = activeSession ? sessionSpecsById[activeSession.appSessionId] : undefined;
   const specTitle = activeSpec?.title.trim() ?? '';
@@ -78,31 +61,9 @@ export default function RightPanel() {
   // backend `streaming` flag and terminal phases, so the spinner stops on reply.
   const working = useSessionLive(activeSession?.appSessionId ?? null);
 
-  // Subagents spawned by this session, shown in the panel's Subagents section
-  // (which owns their display order). Derived from the spawn events the same way
-  // the feed's subagents card is, so both surfaces list a new agent at the same
-  // moment instead of the panel waiting for the store to register it.
   const activeAppSessionId = activeSession?.appSessionId;
-  const transcript = state.activeTranscript;
-  const childSessions = useMemo(
-    () =>
-      activeAppSessionId
-        ? spawnedChildSessions(
-            transcript ?? [],
-            Object.values(state.childSessions[activeAppSessionId] ?? {}),
-          )
-        : [],
-    [activeAppSessionId, transcript, state.childSessions],
-  );
-  // Index access on these records is typed as always-present; Partial keeps the
-  // lookup honest without changing runtime behavior.
-  const childRuntimeByParent: Partial<typeof state.childRuntime> = state.childRuntime;
-  const childSessionsRunning = childSessions.some((childSession) =>
-    childSessionIsLive(
-      childSession,
-      childRuntimeByParent[childSession.parentAppSessionId]?.[childSession.childSessionId],
-    ),
-  );
+  const agentRows = useAgentRows(activeAppSessionId);
+  const agentsWorking = agentRows.some((row) => row.status === 'running');
 
   const { modelInfo, modelLabel, reasoningEffort } = sessionModelDisplay(activeSession, state);
 
@@ -186,7 +147,7 @@ export default function RightPanel() {
                 diffMode={diffMode}
                 onDiffModeChange={setDiffMode}
                 refresh={git.refresh}
-                live={working || childSessionsRunning}
+                live={working || agentsWorking}
                 githubAvailability={githubSetup.availability}
                 githubAction={githubSetup.action}
                 githubError={githubSetup.error}
@@ -228,16 +189,12 @@ export default function RightPanel() {
 
           {/* Subagents — keyed by session so the popover's open state resets
               on a session switch instead of leaking into the next session. */}
-          {activeSession && childSessions.length > 0 && (
+          {activeSession && agentRows.length > 0 && (
             <div>
               <SubagentsSection
                 key={activeSession.appSessionId}
-                childSessions={childSessions}
-                models={state.models}
-                selectedChildSessionId={selectedAgent}
-                onSelect={(child) => {
-                  openAgent(child.childSessionId);
-                }}
+                rows={agentRows}
+                onSelect={openAgent}
               />
             </div>
           )}

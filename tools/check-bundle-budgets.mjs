@@ -289,14 +289,34 @@ import { join } from 'node:path';
 // badge and the settleNeedsYou command. The merged build measures 1_556_446,
 // leaving ~3.5KB of headroom.
 //
+// Raised from 1_560_000 to 1_564_000 on 2026-12-22 for Attach from Library.
+// Main (#934, aeb081a6e) measures 1_558_490. The picker, the attached files'
+// cards and the Library page all load lazily. What stays on the entry is ~2KB:
+// carrying pinned versions through sending, queueing and new chats, checking
+// the files before a send, and the grid and list icons, which share a module
+// with the panel icons. The build measures 1_560_539, leaving ~3.5KB of headroom.
+//
 // Raised from 1_560_000 to 1_566_000 for tagging DROIDEX's own tools with "@":
 // the integration branch measured 1_559_950, 50 bytes under the line. The five
 // menu rows, the words a tag travels as and its chip in a sent message add
 // ~2.2KB that the composer and the transcript paint at first frame. The build
 // measures 1_562_145, leaving ~3.9KB of headroom.
+//
+// Raised from 1_566_000 to 1_581_000 on 2026-12-23 for the composer's cards and
+// image rows, merged with the "@" tools above. Every viewer, the pasted-text
+// dialog and the crop tool load on first open. What stays on the entry is what
+// the composer and the transcript draw at first frame: the image row (~2KB),
+// the pasted-text card and its parsing (~2KB), the shared cards, their file
+// icons and the row chips, and the steps that send, queue and give back each
+// part of a prompt. Main (6589e9814) measures 1_562_281 and the merged build
+// 1_576_715, leaving ~4.3KB of headroom.
+//
+// initialCssBytes raised from 122_000 to 123_500 on the same merge: main stood
+// at 121_841, 159 bytes under the line, and the cards and image rows add ~690
+// bytes. The merged build measures 122_527, leaving ~1KB of headroom.
 const BUDGETS = {
-  initialRendererJsBytes: 1_566_000,
-  initialCssBytes: 122_000,
+  initialRendererJsBytes: 1_581_000,
+  initialCssBytes: 123_500,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,
 };

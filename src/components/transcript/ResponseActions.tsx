@@ -67,6 +67,7 @@ export function PromptActions({
   onSendNow,
   onWithdraw,
 }: {
+  /** What Copy copies; empty for a prompt that is only files. */
   text: string;
   ts?: number | undefined;
   onSendNow?: (() => void) | undefined;
@@ -77,7 +78,7 @@ export function PromptActions({
     <div className="absolute right-0 top-full mt-0.5 flex h-control-sm items-center">
       <div className="pointer-events-none flex items-center opacity-0 transition-opacity duration-150 delay-300 focus-within:pointer-events-auto focus-within:opacity-100 focus-within:delay-0 group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 group-hover/msg:delay-0">
         {ts !== undefined ? <PromptTime ts={ts} /> : null}
-        <CopyButton text={text} label="Copy prompt" />
+        {text ? <CopyButton text={text} label="Copy prompt" /> : null}
         {onWithdraw ? (
           <Tooltip label="Edit before sending">
             <Button
