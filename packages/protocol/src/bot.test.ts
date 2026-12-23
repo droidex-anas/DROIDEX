@@ -497,6 +497,8 @@ test('a settled reply names how the decision settled, and an open one is refused
   assert.equal(settled({}), null);
   assert.equal(settled({ ...deferred, state: 'open' }), null);
   assert.equal(settled({ ...deferred, state: 'approved' }), null);
+  const always = { by: 'user', choice: { kind: 'always' }, at: 10 };
+  assert.notEqual(settled({ state: 'approved', settlement: always }), null);
 });
 
 test('a decision view never carries the durable record', () => {

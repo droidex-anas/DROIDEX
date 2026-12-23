@@ -331,7 +331,7 @@ async function readAltLogin(
   }
 }
 
-/** Bot's side of SessionInteractions: its children's open requests, answered on the user's or Bot's word. */
+/** Bot's side of SessionInteractions and computer use: what its chats ask, answered on the user's or Bot's word. */
 export function sessionManagerInteractions(manager: SessionManager): BotInteractionPort {
   const interactions = manager.projectInteractions;
   return {
@@ -346,6 +346,10 @@ export function sessionManagerInteractions(manager: SessionManager): BotInteract
         deliveryId,
         () => isCurrent() && manager.answerQuestion(id, requestId, answers),
       ),
+    appQuestion: (requestId) => manager.computerUse.tool?.question(requestId),
+    followUser: (text, show) => {
+      manager.computerUse.follow(text, show);
+    },
   };
 }
 
@@ -464,7 +468,7 @@ export class BotRuntime {
     private readonly service: BotService,
     private readonly host: BotHomeHost,
     private readonly library?: LibraryService,
-    interactions?: BotInteractionPort,
+    private readonly interactions?: BotInteractionPort,
     prWatch?: BotPrWatchService,
     watchOptions?: BotWatchOptions,
   ) {
@@ -529,9 +533,15 @@ export class BotRuntime {
     return this.opening;
   }
 
-  /** `bot.home.send`: stored first, once per request, then delivered ahead of any background item, even over the quota line. */
+  /**
+   * `bot.home.send`: stored first, once per request, then delivered ahead of any
+   * background item, even over the quota line. The user typed it, so what it says
+   * about using an app from now on counts, once.
+   */
   async send(text: string, requestId?: string): Promise<string> {
-    const messageId = await this.service.queueHomeMessage(text, requestId);
+    const { messageId, isNew } = await this.service.queueHomeMessage(text, requestId);
+    if (isNew)
+      this.interactions?.followUser(text, (change) => this.service.recordNewSetting(change));
     this.wake();
     return messageId;
   }

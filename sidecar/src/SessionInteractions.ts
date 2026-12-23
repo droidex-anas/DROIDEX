@@ -407,12 +407,17 @@ export class SessionInteractions {
       return 'proceed_once';
     }
     if (!isCurrent()) return 'cancel';
+    const isAppQuestion = approval.confirmationType === COMPUTER_USE_CONFIRMATION;
     if (botRole) {
       if (liveSession.closePromise) return 'cancel';
-      if (botStepRunsUnreviewed(approval.request.kind, approval.request.raw)) return 'proceed_once';
-      // Bot Home and its readers have nothing else to ask for; only a writer's step can become a decision.
-      if (botRole !== 'writer') return 'refuse';
-      if (this.allowBotStep?.(appSessionId, approval)) return 'proceed_once';
+      // Using an app is always the user's to allow, whichever Bot chat asks.
+      if (!isAppQuestion) {
+        if (botStepRunsUnreviewed(approval.request.kind, approval.request.raw))
+          return 'proceed_once';
+        // Bot Home and its readers have nothing else to ask for; only a writer's step can become a decision.
+        if (botRole !== 'writer') return 'refuse';
+        if (this.allowBotStep?.(appSessionId, approval)) return 'proceed_once';
+      }
     }
     const scope = this.scope(appSessionId);
     const generation = scope.generation;
@@ -444,9 +449,12 @@ export class SessionInteractions {
     }
     return await new Promise<PermissionOutcome>((resolve) => {
       const { request, signature } = approval;
-      // What a gated agent still asks is decided every time.
+      // What a gated agent still asks is decided every time, apart from a level for an app,
+      // which only the user gives a Bot chat.
       const canAlwaysAllow =
-        request.canAlwaysAllow && Boolean(signature) && !isGatedAgent(liveSession.summary);
+        request.canAlwaysAllow &&
+        Boolean(signature) &&
+        (!isGatedAgent(liveSession.summary) || (botRole !== undefined && isAppQuestion));
       if (canAlwaysAllow && signature && scope.permissionGrants.has(signature)) {
         resolve('proceed_always');
         return;
@@ -758,6 +766,24 @@ export class SessionInteractions {
       (scope.pendingPermissions.size > 0 ||
         scope.pendingQuestions.size > 0 ||
         scope.pendingSecrets.size > 0),
+    );
+  }
+
+  /**
+   * Whether a request keeps a delivery out of the chat. A Bot chat goes on under
+   * a question about an app: the user can take hours, and its turn does not wait.
+   */
+  holdsUp(appSessionId: string): boolean {
+    const summary = this.dependencies.getLiveSession(appSessionId)?.summary;
+    if (summary?.botTools === undefined) return this.hasPending(appSessionId);
+    const scope = this.scopes.get(appSessionId);
+    return Boolean(
+      scope &&
+      (scope.pendingQuestions.size > 0 ||
+        scope.pendingSecrets.size > 0 ||
+        [...scope.pendingPermissions.values()].some(
+          ({ approval }) => approval.confirmationType !== COMPUTER_USE_CONFIRMATION,
+        )),
     );
   }
 

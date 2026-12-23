@@ -421,9 +421,10 @@ function applyBatch(
         break;
       case 'decisionChanged': {
         snapshot.decisions = applyOpenDecision(snapshot.decisions, event.decision);
-        const detail = olderDetail(event.decision.commitmentId);
+        const { commitmentId } = event.decision;
+        const detail = commitmentId && olderDetail(commitmentId);
         if (detail) {
-          details.set(event.decision.commitmentId, {
+          details.set(detail.commitmentId, {
             ...detail,
             decisions: applyOpenDecision(detail.decisions, event.decision),
           });

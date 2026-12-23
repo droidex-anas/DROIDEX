@@ -34,6 +34,8 @@ const execFileAsync = promisify(execFile);
 const APPROVAL_WAIT_MS = 45_000;
 /** How long an answer that came between two calls waits for the second one. */
 const ANSWER_KEPT_MS = 60_000;
+/** The same for a yes in a Bot chat, whose agent may have to be told of it first. */
+const BOT_YES_KEPT_MS = 30 * 60_000;
 const actedSchema = z.object({
   post_state: z.unknown(),
   surfaces: z.unknown(),
@@ -110,9 +112,12 @@ interface Question extends Pick<PermissionRequest, 'detail' | 'access'> {
 /** A question in a chat. */
 interface Card {
   chat: string;
+  requestId: string;
   bundleId: string;
   level: ComputerUseLevel;
   answer: Promise<PermissionOutcome>;
+  /** How many calls of the agent wait for the answer now. */
+  waiting: number;
   /** Closes it, once it is answered in Settings. */
   closed: AbortController;
 }
@@ -122,6 +127,8 @@ interface Step {
   app: Target;
   request: AppRequest;
   ref?: string | undefined;
+  /** What the ref names: the element's name in quotation marks, or only its role. */
+  label?: string | undefined;
   /** What it does, worded when the call came in: a later read can reuse the ref. */
   says: string;
 }
@@ -131,6 +138,8 @@ export interface ComputerUseHost {
   interactionsFor: (chat: string) => ProviderInteractions;
   /** Who works in a chat, as its cursor says it. */
   agentName: (chat: string) => string;
+  /** Whether it is one of Bot's, whose user can answer long after the agent stopped waiting. */
+  isBotChat: (chat: string) => boolean;
   /** A level or a proposal changed, so Settings is out of date. */
   changed: () => void;
 }
@@ -247,7 +256,7 @@ export class ComputerUse {
         input: { action: 'request_access', app: app.name, level },
       });
     }
-    const outcome = await within(APPROVAL_WAIT_MS, card.answer);
+    const outcome = await answerInTime(card);
     if (this.allows(app.bundleId, level)) return `${app.name} now allows this, in every chat.`;
     return outcome === 'refuse'
       ? `The user did not allow this. They are asked for each step ${app.name} does not allow.`
@@ -299,8 +308,12 @@ export class ComputerUse {
       request.ref && !WHOLE_APP_ACTIONS.has(request.action)
         ? this.qualifiedRef(chat, app, request.ref)
         : undefined;
-    const call = { app, request, ref };
-    const step = { ...call, says: this.describe(chat, call) };
+    const label = ref && this.snapshots.get(chat)?.get(app.bundleId)?.labels.get(ref.split(':')[1]);
+    const says = ACTIONS[request.action].says(
+      label ? `${label} in ${app.name}` : app.name,
+      request,
+    );
+    const step = { app, request, ref, label, says };
     const refusal = await this.refusal(chat, step);
     if (refusal) return refusal;
     try {
@@ -340,6 +353,21 @@ export class ComputerUse {
       // An app whose window has closed has no picture either.
       return { picture: null, isRefused: isRefusal(error) };
     }
+  }
+
+  /** How a question stands: whether a call waits for its answer now, and whether Settings has allowed or refused it. */
+  question(requestId: string): { isAwaited: boolean; inSettings?: boolean } | undefined {
+    const card = [...this.cards.values()].find((it) => it.requestId === requestId);
+    if (!card) return undefined;
+    const isAwaited = card.waiting > 0;
+    return card.closed.signal.aborted
+      ? { isAwaited, inSettings: this.allows(card.bundleId, card.level) }
+      : { isAwaited };
+  }
+
+  /** Whether a Bot chat has an open question or an answer still to use, which would end with its runtime. */
+  isBotAsking(chat: string): boolean {
+    return [...this.cards.values()].some((card) => card.chat === chat) && this.host.isBotChat(chat);
   }
 
   async closeChat(chat: string): Promise<void> {
@@ -387,7 +415,7 @@ export class ComputerUse {
     const { app, request } = step;
     const { level } = ACTIONS[request.action];
     if (this.allows(app.bundleId, level)) return undefined;
-    const key = JSON.stringify([chat, step]);
+    const key = this.questionKey(chat, step);
     const card =
       this.cards.get(key) ??
       this.openCard(chat, key, {
@@ -396,11 +424,15 @@ export class ComputerUse {
         detail: step.says,
         input: request,
       });
-    const outcome = await within(APPROVAL_WAIT_MS, card.answer);
+    const outcome = await answerInTime(card);
     if (outcome === undefined) {
       this.desktop.keep(chat);
-      return 'Still waiting for the user to allow this. Call again with the same arguments to keep waiting.';
+      return this.host.isBotChat(chat)
+        ? 'The user has not answered yet, and may take hours. Go on with what does not need this, or end your turn. You are told when they answer, and can then make the same call again.'
+        : 'Still waiting for the user to allow this. Call again with the same arguments to keep waiting.';
     }
+    if (outcome === 'cancel')
+      return `This was taken back before the user answered, so they did not refuse it. Ask again only if you still need it in ${app.name}.`;
     // One answer covers one call, so the first call it reaches takes it.
     const isUnused = this.cards.get(key) === card;
     if (isUnused) this.cards.delete(key);
@@ -409,6 +441,20 @@ export class ComputerUse {
     return isUnused || this.allows(app.bundleId, level)
       ? undefined
       : 'The user allowed this once, for another call. Call again to ask them again.';
+  }
+
+  /**
+   * What makes a later call the same question. A Bot chat can come back to one
+   * after a new read, which gives every element another ref, so an element with
+   * a name goes by that there, as on the card.
+   */
+  private questionKey(chat: string, step: Step): string {
+    const goesByName = step.label?.startsWith('"') === true && this.host.isBotChat(chat);
+    const { ref, request, ...rest } = step;
+    return JSON.stringify([
+      chat,
+      goesByName ? { ...rest, request: { ...request, ref: undefined } } : { ref, request, ...rest },
+    ]);
   }
 
   /** Asks the user. The answer is kept a while for the call that asks the same again. */
@@ -442,22 +488,26 @@ export class ComputerUse {
       if (outcome === 'refuse' && this.requests.delete(key)) this.host.changed();
       return outcome;
     };
-    const card = { chat, bundleId: app.bundleId, level, answer: ask(), closed };
+    const card: Card = {
+      chat,
+      requestId,
+      bundleId: app.bundleId,
+      level,
+      answer: ask(),
+      waiting: 0,
+      closed,
+    };
     this.cards.set(key, card);
     const forget = () => {
       if (this.cards.get(key) === card) this.cards.delete(key);
     };
     card.answer.then((outcome) => {
       // A stopped turn cancels its card, which says nothing about the next turn.
+      const isBotYes = outcome.startsWith('proceed') && this.host.isBotChat(chat);
       if (outcome === 'cancel') forget();
-      else setTimeout(forget, ANSWER_KEPT_MS).unref();
+      else setTimeout(forget, isBotYes ? BOT_YES_KEPT_MS : ANSWER_KEPT_MS).unref();
     }, forget);
     return card;
-  }
-
-  private describe(chat: string, { app, request, ref }: Omit<Step, 'says'>): string {
-    const label = ref && this.snapshots.get(chat)?.get(app.bundleId)?.labels.get(ref.split(':')[1]);
-    return ACTIONS[request.action].says(label ? `${label} in ${app.name}` : app.name, request);
   }
 
   private async perform(chat: string, step: Step): Promise<ToolHandlerResult> {
@@ -562,15 +612,17 @@ export class ComputerUse {
   }
 }
 
-/** What a promise resolves to, or undefined when that takes longer. */
-async function within<T>(ms: number, promise: Promise<T>): Promise<T | undefined> {
+/** The user's answer, or undefined when it takes longer than a call can wait. */
+async function answerInTime(card: Card): Promise<PermissionOutcome | undefined> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<undefined>((resolve) => {
-    timer = setTimeout(resolve, ms, undefined);
+    timer = setTimeout(resolve, APPROVAL_WAIT_MS, undefined);
   });
+  card.waiting += 1;
   try {
-    return await Promise.race([promise, late]);
+    return await Promise.race([card.answer, late]);
   } finally {
+    card.waiting -= 1;
     clearTimeout(timer);
   }
 }

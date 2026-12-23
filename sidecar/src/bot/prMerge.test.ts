@@ -10,6 +10,8 @@ const noInteractions: BotInteractionPort = {
   respondToApproval: () => Promise.resolve(false),
   isQuestionPending: () => false,
   answerQuestion: () => Promise.resolve(false),
+  appQuestion: () => undefined,
+  followUser: () => undefined,
 };
 
 /** Home's `pr_merge` and the user's card for it, over a GitHub whose `merge` the test decides. */
