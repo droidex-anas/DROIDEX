@@ -8,6 +8,7 @@ import type {
   AgentCursorLook,
   ComputerUseApp,
   ComputerUseAppsEvent,
+  ComputerUseInstalledEvent,
   ComputerUseLevel,
   ComputerUsePictureEvent,
   ComputerUseProposal,
@@ -27,6 +28,7 @@ import {
 import { AppLevels, isPartOfMacOs, isUserOnlyApp, levelAllows } from './appLevels.js';
 import { permissionsIn } from './appPermissions.js';
 import { COMPUTER_USE_CONFIRMATION, COMPUTER_USE_TOOL } from './computerUsePolicy.js';
+import { installedApps } from './installedApps.js';
 import { readSnapshot, type Snapshot } from './snapshotText.js';
 
 const execFileAsync = promisify(execFile);
@@ -163,20 +165,25 @@ export class ComputerUse {
     }));
   }
 
-  async apps(): Promise<ComputerUseAppsEvent> {
-    const apps = this.levels.list();
-    const known = new Set(apps.map((app) => app.bundleId.toLowerCase()));
-    const running = (await this.openApps()).filter(
-      ({ bundleId }) => !known.has(bundleId.toLowerCase()),
-    );
+  apps(): ComputerUseAppsEvent {
     return {
       type: 'computerUse.apps',
-      apps,
+      apps: this.levels.list(),
       others: this.levels.others,
       cursor: this.levels.cursor,
       // An app has one row, for what was asked last.
       proposed: [...new Map([...this.requests.values()].map((it) => [it.bundleId, it])).values()],
-      running,
+    };
+  }
+
+  /** The apps on this Mac, and any open ones that are kept somewhere else. */
+  async installed(): Promise<ComputerUseInstalledEvent> {
+    const [open, installed] = await Promise.all([this.openApps(), installedApps()]);
+    const allowed = installed.filter(({ bundleId }) => !isUserOnlyApp(bundleId));
+    const apps = new Map([...open, ...allowed].map((app) => [app.bundleId.toLowerCase(), app]));
+    return {
+      type: 'computerUse.installed',
+      apps: [...apps.values()].sort((a, b) => a.name.localeCompare(b.name)),
     };
   }
 
