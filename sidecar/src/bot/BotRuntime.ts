@@ -54,6 +54,7 @@ import {
   type BotHomeSettingsCommand,
   type BotService,
 } from './BotService.js';
+import { childRole } from './botRoles.js';
 import {
   COALESCE_MS,
   chatProvider,
@@ -65,13 +66,7 @@ import { explainAdmissionRefusal, refusalText, type BotLoginAvailability } from 
 import { BotTimer, nextBotDeadline } from './botTimers.js';
 import { homeToolHandlers } from './botTools.js';
 import { BotChildLauncher, checkChildWorkspace } from './childLaunch.js';
-import {
-  childInScope,
-  childRole,
-  mayWork,
-  requireChildDispatch,
-  requireChildScope,
-} from './childScope.js';
+import { childInScope, mayWork, requireChildDispatch, requireChildScope } from './childScope.js';
 import { awaitedDelivery, lastDelivery } from './childDeliveries.js';
 import { recoverChildMessages } from './childMessages.js';
 import { followChildSettings, startedChild, updateChildSettings } from './childSettings.js';

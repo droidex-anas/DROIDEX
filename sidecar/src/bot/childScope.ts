@@ -1,26 +1,6 @@
-import { isDeepStrictEqual } from 'node:util';
-import type { BotChildKind, BotHomeSettings, BotToolRole, ProviderKind } from '@droidex/protocol';
 import { botToolSet } from './botMcpServer.js';
+import { childRole, mayLaunch } from './botRoles.js';
 import type { BotChildLaunch, BotRecord } from './botStore.js';
-
-export function childRole(kind: BotChildKind): Exclude<BotToolRole, 'home'> {
-  return kind === 'implement' ? 'writer' : 'reader';
-}
-
-/** Only the Codex adapter currently contains writer tools; Claude Code and Droid contain readers. */
-export function runsChildRole(provider: ProviderKind, role: Exclude<BotToolRole, 'home'>): boolean {
-  return provider === 'codex' || (role === 'reader' && ['claude', 'droid'].includes(provider));
-}
-
-/** Whether the launcher can start this role on this account and the delegation lets it. */
-export function mayLaunch(
-  { logins }: Pick<BotRecord['delegation'], 'logins'>,
-  role: Exclude<BotToolRole, 'home'>,
-  login: BotHomeSettings['login'],
-): boolean {
-  if (!runsChildRole(login.provider, role)) return false;
-  return logins.some((grant) => grant.enabled && isDeepStrictEqual(grant.login, login));
-}
 
 /** Whether a child was opened with the tools it would get now. A chat keeps the ones it started with. */
 export function hasCurrentTools({ kind, manifest }: BotChildLaunch): boolean {

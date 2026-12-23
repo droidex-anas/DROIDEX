@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { childRole } from './botRoles.js';
 import {
   COALESCE_MS,
   isActiveChildIntent,
@@ -12,7 +13,6 @@ import {
   type BotPrWatch,
   type BotRecord,
 } from './botStore.js';
-import { childRole } from './childScope.js';
 import { expireGrants, refreshBlockers, voidApprovals } from './decisions.js';
 import { holdHome } from './homeHolds.js';
 import { removeReminders } from './reminders.js';

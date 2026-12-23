@@ -10,7 +10,7 @@ Bot is one persistent agent with one conversation, called Home. It turns what th
 
 **Turn it on:** `DROIDEX_BOT=1 npm run electron`.
 
-**When it is off:** every `bot.*` command answers `unavailable`, "Bot is not turned on in this version." To find out without creating a Bot, call `client.refresh()` before `client.open()`: off, it rejects with `BotClientError` code `command-failed` and that sentence.
+**When it is off:** every `bot.*` command answers `unavailable`, "Bot is not turned on in this version." To find out without opening Home, call `client.refresh()` before `client.open()`: off, it rejects with `BotClientError` code `command-failed` and that sentence, and `status` becomes `error`. On, it brings the snapshot; `home.settings` stays absent until `open()` starts Home's first chat.
 
 **Using the client.** Create one `BotClient` in the app shell, not in a screen, and keep it for the life of the window. Notifications and unread marks need it while no Bot screen is open.
 
@@ -52,9 +52,9 @@ One section's loading or failure is the return value of the call that section ma
 
 ## 2. The four screens
 
-Call `open()` when the first Bot screen mounts. It creates the Bot on the first call. It does not read Home messages or Files.
+Call `open()` when the first Bot screen mounts. The first call also starts Home's chat on a signed-in harness. It does not read Home messages or Files.
 
-Limits (constants in `bot.ts`): name 40, personality 2,000, instructions 4,000, message 20,000, one memory 500, all memory 12,000, appearance 200.
+Limits (constants in `bot.ts`): name 40, personality 2,000, instructions 4,000, message 20,000, one memory 500, all memory 12,000. `appearance` takes 200 and has no constant. Going over rejects `invalid-command`, except all memory together: that answers `{ ok: false, code: 'invalid' }`.
 
 ### 2.1 Home
 
@@ -90,7 +90,7 @@ On mount: `open()`, then `readHome()`.
 | Shows | Field |
 |---|---|
 | One row per commitment, newest change first | `snapshot.activity[]`, already sorted |
-| Row | `title`, `status`, `preview`, `blocker { text, decisionId, chat? }`, `changedAt`, `criteria`, `outputs`, `actions`, `revision`, `sourceMessageId` |
+| Row | `title`, `status`, `preview`, `blocker { text, decisionId, chat? }`, `changedAt`, `criteria`, `outputs[]` (file refs: call `listFiles()` and match `ref` in `files` for the title, type and availability), `actions`, `revision`, `sourceMessageId` |
 | Opened row | `activityDetails[id]`: the row plus `goal`, `scope`, `source { text, at }`, `timeline[]`, `children[]`, `pullRequests[]`, `decisions[]` |
 | Child | `title`, `state`, `role`, `kind`, `login`, `modelId`, `reasoningEffort?`, `autonomy`, `pending?`, `settingsRevision`, `branch?`, `chat`, `epoch` |
 | Pull request | `url`, `head`, `state` (`open`, `merged`, `closed`, `unknown`), `ci` (`passed`, `failed`, `pending`, `unknown`), `owner?` |
@@ -100,13 +100,13 @@ Opening a row: `const release = client.trackActivityDetail(id)`, then `readActiv
 
 **Opening a child's chat** (or an old Home segment): `const release = client.trackChat(chat)`, then `readChat(chat)`. Rows are in `chats[chat]` `{ rows, loaded, nextCursor? }` as ordinary `TranscriptEvent`s, so the transcript components render them. They stream while the child works, and the newest page ends with the message still being written; on Droid that page holds finished messages only, so a chat opened in the middle of a message shows the rest of it from there on. After a reconnect only the newest page is shown again. Older rows: `readChat(chat, { before: nextCursor })`. These chats are Bot's: they are in no sidebar list, and the ordinary session commands do not act on them.
 
-**Buttons come from `row.actions`.** Show a control only when its command is listed, and pass the ids from that entry.
+**Buttons come from `row.actions`.** Show cancel, pause, resume, steer, stop and decide only when their command is listed, and pass the ids from that entry. A child's settings are not in that list: offer them while its `state` is `running`, `waiting` or `idle` and neither Bot nor the commitment is paused.
 
 | Action | Method | Refusals to expect |
 |---|---|---|
 | Cancel | `cancelCommitment({ commitmentId, revision })` | `stale`; `refused` "That commitment is already ..." |
-| Pause, resume | `pauseCommitment(same)`, `resumeCommitment(same)` | `refused` when it already is |
-| Steer | `steerCommitment({ commitmentId, revision, text })` | as Cancel. The text also shows in Home. |
+| Pause, resume | `pauseCommitment(same)`, `resumeCommitment(same)` | as Cancel; `refused` when it already is |
+| Steer | `steerCommitment({ commitmentId, revision, text })` | as Cancel; rejects `invalid-command` if blank or too long. Home shows it as `About "<title>" (<id>): <text>`. |
 | Stop one child | `stopChat({ chat, epoch })` | `stale`; `refused` "That child is not running." |
 | Change a child's model, effort or autonomy | `updateChatSettings({ expectedRevision: settingsRevision, chat, epoch, changes })` | section 3 |
 | Decide | `settleDecision` | section 4 |
@@ -140,7 +140,7 @@ On mount: `listFiles()`. After that `files` stays current.
 
 `openFile(ref)` answers `{ availability, ref, path?, root?, changedSince? }`:
 - `missing`: the file is gone. `revoked`: its folder is no longer allowed in Delegation. The row updates by itself.
-- `library`: `readLibraryArtifact(artifactId, version)` (`src/features/library/libraryClient.ts`), then `openArtifact({ artifact, draftKey: null })` (`src/features/library/openedArtifact.ts`).
+- `library`: `const { artifact } = await readLibraryArtifact(artifactId, version)` (`src/features/library/libraryClient.ts`), then `openArtifact({ artifact, draftKey: null })` (`src/features/library/openedArtifact.ts`). While another artifact is open, that does nothing.
 - `workspace`: `openWorkspaceFile(root, path)` or `revealWorkspaceFile(root, path)` (`src/lib/workspaceFileActions.ts`). `changedSince` means the file differs from what Bot recorded.
 
 ### 2.4 Customize
@@ -164,11 +164,11 @@ On mount: `refresh()`. Harness sign-in and usage are read with a snapshot; signi
 | Buttons, rows, cards, headers | `src/components/ui/`: `Button`, `Row`, `Card`, `SectionHeader`, `PanelHeader`, `Page` |
 | Forms | `Field`, `Select`, `Picker`, `SegmentedControl`, `Dialog` |
 | Decisions | `src/components/ui/Choice.tsx`; patterns in `src/features/projects/InlinePrompts.tsx` and `ApprovalBody.tsx` |
-| Status | `src/components/ActivityStatusGlyph.tsx`, `src/features/projects/statusWords.ts`, `Badge`, `Spinner` |
+| Status | `src/components/ActivityStatusGlyph.tsx`, `Badge`, `Spinner`; follow the pattern of `src/features/projects/statusWords.ts`, whose functions take Project types |
 | Usage | `src/components/ui/Meter.tsx` |
 | Empty, errors | `src/components/ui/EmptyState.tsx`, `toast` in `src/lib/toast.ts` |
 | Messages | `src/components/Markdown.tsx`, `src/components/transcript/UserBubble.tsx`, `TimeDivider.tsx`, `JumpToLatest.tsx`, `src/hooks/useFollowLatest.ts` |
-| Harness names and marks | `logins[].label`, `src/components/ModelIcon.tsx` |
+| Harness names and marks | `logins[].label`, `src/components/ModelIcon.tsx` with `PROVIDER_MARKS[provider]` (`src/features/providers/providerIdentity.ts`) |
 | Long lists | `useVirtualizer`, as in `src/features/library/ArtifactsSection.tsx` |
 
 Virtualize Home (up to 1,000 messages), child transcripts, Activity and Files.
@@ -202,9 +202,9 @@ updateHomeSettings({
 }); // { ok: true, requestId, fields, confirmed? }
 ```
 
-Each changed field is `pending`, `applied` or `rejected` with a display `reason`. Later outcomes arrive in `snapshot.home.request.fields`; match `request.requestId` to your receipt, and show a rejection once. While pending, `home.settings` is still what runs. A change on the same account applies between turns. A change of account opens a new chat behind the scenes and carries everything over; `home.switching.target` says where it is going. If it fails, Home stays where it was.
+It answers `stale` with `current { revision, generation }` when Home changed first, and `refused` while the last change is still being applied. Otherwise each changed field is `pending`, `applied` or `rejected` with a display `reason`. Later outcomes arrive in `snapshot.home.request.fields`; match `request.requestId` to your receipt, and show a rejection once. While pending, `home.settings` is still what runs. A change on the same account applies between turns. A change of account opens a new chat behind the scenes and carries everything over; `home.switching.target` says where it is going. If it fails, Home stays where it was.
 
-**A child's settings** work the same way with `updateChatSettings`: `fields` and the new `settingsRevision` come back at once. `pending` on the child is what it takes with its next message. Autonomy can only be lowered. A child cannot change account; Bot starts another one for that.
+**A child's settings** change with `updateChatSettings`: `fields` and the new `settingsRevision` come back at once, and `pending` on the child is what it takes with its next message. An old `settingsRevision` comes back as `ok` with every field `rejected`, not as `stale`; `stale` means an old `epoch`. `reasoningEffort` cannot be `null` here. Autonomy can only be lowered. A child cannot change account; Bot starts another one for that.
 
 ## 4. Decisions and questions
 
@@ -223,10 +223,9 @@ Each changed field is `pending`, `applied` or `rejected` with a display `reason`
 
 - `open`: waiting. `deferred`: the user chose later; still listed and still answerable.
 - `stale`: the live request is gone (a restart, a closed child). Approving it lets the child run that exact command once within 30 minutes.
-- `settling`: disable the buttons.
-- `approved`, `denied`, `expired`: it leaves the list. `expired` means the work was stopped.
+- `settling`, `approved`, `denied`, `expired`: it has left both lists. `expired` means the work was stopped. While your own `settleDecision` runs, keep the card and disable its buttons from that promise.
 
-**The merge card.** Approving it is what merges the pull request, with the user's own GitHub login, so name `base` plainly and make it a deliberate press. `settleDecision` answers once GitHub did, which takes some seconds; if it times out, the outcome still arrives through the state. `result` says what came of it: `merged`, `not-merged` (GitHub refused, or the pull request changed since the card), or `merge-unconfirmed` (nobody could tell yet; Bot looks again). Home says why in its next message. After a new push, Bot puts up a new card once the pull request is ready again; approving the old one merges nothing.
+**The merge card.** Approving it is what merges the pull request, with the user's own GitHub login, so name `base` plainly and make it a deliberate press. `settleDecision` answers once GitHub did, which takes some seconds; if it times out, read the outcome in the commitment's `timeline` (`kind: 'pr'`) and `pullRequests`. `decision.result` in the reply says what came of it: `merged`, `not-merged` (GitHub refused, or the pull request changed since the card), or `merge-unconfirmed` (nobody could tell yet; Bot looks again). Home says why in its next message. After a new push, Bot puts up a new card once the pull request is ready again; approving the old one merges nothing.
 
 For a permission, `result` does not prove the action ran. Refusals carry display text, for example "This work is paused. Resume it, then approve."
 
@@ -234,7 +233,7 @@ For a permission, `result` does not prove the action ran. Refusals carry display
 
 **Revisions.** Every save sends the `revision` that section had when editing began. On mismatch nothing changes and you get `stale` with `current.revision` (Instructions also return `current.text`). Keep the user's draft, show the newer value, and let them save again. Never retry silently.
 
-**Profile.** A string sets a field, `null` resets it, an absent field stays.
+**Profile.** A string sets a field, `null` resets it, an absent field stays. Blank text and an empty `changes` reject `invalid-command`: send `null` for a cleared field.
 
 **Memory** is Bot's own notes. It writes them itself, so conflicts are real. Send the whole list: kept items with `id`, new ones without.
 
@@ -244,12 +243,12 @@ For a permission, `result` does not prove the action ran. Refusals carry display
 
 | Part | Rules |
 |---|---|
-| Accounts | `customize[]` lists each harness with its `logins`, `roles` and `models`. The switch is `delegation.logins[] { login, enabled }`; no entry means on. |
-| Roles | `home`, `reader`, `writer`. When `proven` is false, show `reason`. |
+| Accounts | `customize[]` lists each harness with its `logins`, `roles` and `models`. The switch is `delegation.logins[] { login, enabled }`; no entry means on, for Home and children alike. For Droid, `models` is the main account's list. An Alt account's own list is checked on save, which can take 10 s and be refused. |
+| Roles | `home`, `reader`, `writer`. `scope` is a technical note, not display text. When `proven` is false, show `reason`. Only Codex runs writers today, so without a Codex account Bot can research and review but not change code. |
 | Pins | One per kind of work (`implement`, `review`, `investigate`, `write`): `{ kind, login?, modelId?, reasoningEffort? }`. Without one, Bot chooses. |
 | Depth models | `{ login, depth: 'deep' or 'standard' or 'light', modelId }` |
 | Folders | `workspaces`: absolute paths, each the root of a Git checkout. Pick with `pickDirectory()` (`src/lib/desktop.ts`). With none, Bot can talk and answer but start no child. |
-| Switches | `unmetered` (harnesses without usage meters may work unattended), `extraUsage` (paid usage past the plan may be spent), `claudeShell` (Claude Code may write code). All off by default. |
+| Switches | `unmetered` (harnesses without usage meters may work unattended), `extraUsage` (paid usage past the plan may be spent). Both off by default. |
 | Usage line | `quotaShare`, 1 to 100, default 90. Past it Bot holds its own work; the user's messages still go. |
 
 `snapshot.quota[]` is `{ login, pool?, state, usedPercent?, resetsAt?, observedAt? }`, with `state` `below`, `at-line`, `stale` (no current reading) or `unmetered`. Droid has two lines per account, `standard` and `core`.

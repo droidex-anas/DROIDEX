@@ -13,6 +13,7 @@ import {
   LibraryAuthorizationError,
   resolveAndReadAllowedArtifactPath,
 } from '../library/librarySourcePath.js';
+import { childRole } from './botRoles.js';
 import {
   isActiveChildIntent,
   isOpenCommitment,
@@ -24,7 +25,6 @@ import {
   type BotRecord,
 } from './botStore.js';
 import { pushBranch } from './childBase.js';
-import { childRole } from './childScope.js';
 import { isWaiting } from './childSupervision.js';
 import { asked, awaitsUser, decisionView } from './decisions.js';
 import { readWorkspaceFile, reservedWorktree } from './workspaceFiles.js';

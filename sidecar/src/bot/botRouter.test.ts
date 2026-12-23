@@ -8,14 +8,13 @@ import type { BotLogin, DroidProfile, ModelInfo, ProviderKind } from '@droidex/p
 import { AccountUsage } from '../providers/accountUsage.js';
 import { STANDARD_POOL, type AfterStandard } from '../providers/droid/factoryUsage.js';
 import { HarnessLimits, type HarnessLimitRow } from '../providers/harnessLimits.js';
+import { harnessRoles, roleCapability } from './botRoles.js';
 import { BotService, SAMPLE_MAX_AGE_MS, loginKey } from './BotService.js';
 import {
   admitRouteCandidate,
-  botHarnessRoles,
   droidModelPool,
   effortForDepth,
   evaluateLoginQuota,
-  isBotRoleEnabled,
   resolveLoginQuota,
   routeWork,
   selectDefaultHome,
@@ -25,7 +24,6 @@ import {
   type BotRouteBlockReason,
   type BotRouteInput,
 } from './botRouter.js';
-import { childRole } from './childScope.js';
 
 const NOW = 1_000_000;
 const FRESH_AT = NOW - 5_000;
@@ -109,7 +107,6 @@ const delegation = (overrides: Partial<BotDelegationPolicy> = {}): BotDelegation
   depthModels: [],
   unmetered: false,
   extraUsage: false,
-  claudeShell: false,
   quotaShare: 90,
   ...overrides,
 });
@@ -212,45 +209,26 @@ async function tempHistory(t: TestContext): Promise<string> {
   return directory;
 }
 
-test('default capability matrix gates unproven adapters, Droid writers and Claude writer grant', () => {
-  assert.equal(childRole('implement'), 'writer');
-  assert.equal(childRole('review'), 'reader');
-  assert.equal(childRole('investigate'), 'reader');
-  assert.equal(childRole('write'), 'reader');
-
-  const off = delegation({ claudeShell: false });
-  assert.equal(isBotRoleEnabled('codex', 'writer', off).enabled, true);
-  assert.equal(isBotRoleEnabled('claude', 'reader', off).enabled, true);
-  const claudeWriterOff = isBotRoleEnabled('claude', 'writer', off);
-  assert.equal(claudeWriterOff.enabled, false);
-  assert.equal(claudeWriterOff.blockReason, 'claude-shell-disabled');
-
-  for (const provider of ['opencode', 'devin'] as const) {
-    const check = isBotRoleEnabled(provider, 'reader', off);
-    assert.equal(check.enabled, false);
-    assert.equal(check.blockReason, 'adapter-unproven');
+test('only Codex may write, and an unproven adapter runs nothing', () => {
+  assert.equal(roleCapability('codex', 'writer').proven, true);
+  for (const provider of ['opencode', 'devin'] as const)
+    assert.equal(roleCapability(provider, 'reader').proven, false);
+  // Claude Code and Droid contain Home and readers, never a writer.
+  for (const provider of ['claude', 'droid'] as const) {
+    assert.deepEqual(
+      harnessRoles(provider).map((r) => [r.role, r.proven]),
+      [
+        ['home', true],
+        ['reader', true],
+        ['writer', false],
+      ],
+    );
   }
-  // Droid contains Home and readers, never a writer (droidBotContainment.ts).
-  assert.deepEqual(
-    botHarnessRoles('droid', delegation({ claudeShell: true })).map((r) => [r.role, r.proven]),
-    [
-      ['home', true],
-      ['reader', true],
-      ['writer', false],
-    ],
-  );
-
-  assert.equal(botHarnessRoles('claude', off).find((r) => r.role === 'writer')?.proven, false);
-  assert.equal(
-    botHarnessRoles('claude', delegation({ claudeShell: true })).find((r) => r.role === 'writer')
-      ?.proven,
-    true,
-  );
 
   const result = route({
     commitmentId: 'c_1',
     kind: 'implement',
-    delegation: off,
+    delegation: delegation(),
     limits: [
       limitRow({ harness: 'claude', observedAt: FRESH_AT }),
       limitRow({ harness: 'codex', observedAt: FRESH_AT }),
@@ -259,7 +237,7 @@ test('default capability matrix gates unproven adapters, Droid writers and Claud
   });
   assert.deepEqual(candidateProviders(result), ['codex']);
   const expectedSkipped: Record<string, BotRouteBlockReason> = {
-    claude: 'claude-shell-disabled',
+    claude: 'adapter-unproven',
     droid: 'adapter-unproven',
   };
   for (const [provider, reason] of Object.entries(expectedSkipped)) {
@@ -796,21 +774,7 @@ test('admitRouteCandidate integrates with BotService admission, rechecks policy,
     candidate: Parameters<typeof admitRouteCandidate>[0]['candidate'],
   ) => admitRouteCandidate({ service, kind, candidate });
 
-  // Enable claudeShell so routeWork produces a Claude writer candidate, then revoke it before admission.
-  await updateDelegation({ claudeShell: true });
   const firstRead = await limits.read(undefined, { immediate: true });
-  const claudeWriter = routeFromService(firstRead.harnesses, 'implement').candidates.find(
-    (c) => c.login.provider === 'claude',
-  );
-  assert.ok(claudeWriter);
-
-  await updateDelegation({ claudeShell: false });
-  const revokedShell = await admit('implement', claudeWriter);
-  assert.equal(revokedShell.admitted, false);
-  assert.equal(revokedShell.blockReason, 'claude-shell-disabled');
-  // Refusal happened before quota admission, so Claude's sample was NOT consumed.
-  assert.equal(service.readRecord().admission.admittedAt['claude'], undefined);
-
   // Disabling a login or changing pins between route and admission refuses without consuming the sample.
   const codexCandidate = routeFromService(firstRead.harnesses, 'review').candidates.find(
     (c) => c.login.provider === 'codex',
@@ -852,15 +816,18 @@ test('admitRouteCandidate integrates with BotService admission, rechecks policy,
   assert.equal(unprovenResult.admitted, false);
   assert.equal(unprovenResult.blockReason, 'adapter-unproven');
 
-  // Revoking claudeShell while service.admit awaits a quota refresh still refuses launch.
-  await updateDelegation({ claudeShell: true });
+  // Turning the account off while service.admit awaits a quota refresh still refuses the launch.
+  const claudeReader = routeFromService(firstRead.harnesses, 'review').candidates.find(
+    (c) => c.login.provider === 'claude',
+  );
+  assert.ok(claudeReader);
   claudeReadHook = async () => {
-    await updateDelegation({ claudeShell: false });
+    await updateDelegation({ logins: [{ login: { provider: 'claude' }, enabled: false }] });
   };
   t.mock.timers.tick(SAMPLE_MAX_AGE_MS + 5_000);
-  const midFlightRevoked = await admit('implement', claudeWriter);
+  const midFlightRevoked = await admit('review', claudeReader);
   assert.equal(midFlightRevoked.admitted, false);
-  assert.equal(midFlightRevoked.blockReason, 'claude-shell-disabled');
+  assert.equal(midFlightRevoked.blockReason, 'login-disabled');
 
   // One reading admits several turns while there is room under the line.
   t.mock.timers.tick(5_000);

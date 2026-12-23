@@ -55,7 +55,7 @@ confirms them with the user before the release slice.
 
 | Specification | Beta | Why |
 | --- | --- | --- |
-| Home and children at maximum autonomy | Home and review/write children run read-only; only `implement` children write, and on Codex only by default (4.3) | DROIDEX has no OS sandbox for Claude Code, and a command classifier is not a boundary. Claude Code implement children need the user's explicit "classifier-gated shell" grant. |
+| Home and children at maximum autonomy | Home and review/write children run read-only; only `implement` children write, and only on Codex (4.3) | DROIDEX has no OS sandbox for a Claude Code or Droid writer, and a command classifier is not a boundary. |
 | Budget | A quota stop line (4.10); daily spend caps and reservations deferred | A reading is an aggregate per account; no harness reports per-turn cost in advance. |
 | Rename from Home or Customize | Customize only; in Home, Bot points to Customize | Settings change only through authenticated bridge commands (4.4). |
 | Taking over a chat the user started | Deferred; a child starts from its branch or pull request with `from` | A chat's owner decides who may message, stop and answer for it, and that must never change under the user. |
@@ -219,7 +219,7 @@ classified and hoped for.
 | --- | --- | --- | --- |
 | Home | `tools: ['Read', 'Glob', 'Grep']`, `strictMcpConfig`, servers: droidex-bot (Home) and scoped Library | `rescue` scope: `read-only`, `never`; `outsideServersOff(config, true)`; Home declarations | Only Bot tools, each checked by the sidecar before its effect |
 | Read-only child (`review`, `investigate`, `write`) | as Home, with the child manifest | as Home, with the child manifest | Child tools and scoped Library save |
-| Writer child (`implement`) | Not enabled by default. Enabled only by the user's "classifier-gated shell" grant, which runs at `high` with `claudeAutoFixHook` asking on gated classifications and says so in Customize | `medium`: `workspace-write` in its own worktree, no network, `on-request`; `outsideServersOff(config, true)` | Writes inside its worktree; anything leaving the sandbox escalates |
+| Writer child (`implement`) | Refused: a classifier in front of its shell is not a boundary. Offered once Claude Code can run a writer in a sandbox | `medium`: `workspace-write` in its own worktree, no network, `on-request`; `outsideServersOff(config, true)` | Writes inside its worktree; anything leaving the sandbox escalates |
 
 Codex writer escalations, handled in `SessionInteractions` for
 `isGatedAgent` sessions:
@@ -477,7 +477,8 @@ that.
 judged by the model from the task.
 
 1. **Eligible.** The role for `kind` is proven on the harness (4.3); login
-   enabled; quota line not crossed for the login and pool (4.10).
+   not turned off in Delegation (one the user never set is on, for Home and
+   children alike); quota line not crossed for the login and pool (4.10).
 2. **User pins** win: a pinned harness, login, model or effort per kind.
 3. **Model and effort.** The catalog has no strongest or lightest flag, so
    depth maps to effort on the login's default model: `standard` uses its
@@ -692,7 +693,8 @@ sidecar/src/bot/botTools.ts             Home tool handlers
 sidecar/src/bot/childTools.ts           child tool handlers
 sidecar/src/bot/botMcpServer.ts         role manifests (full declarations), hash, droidex-bot server
 sidecar/src/bot/botGuidance.ts          Home and child guides, user layer, checkpoint text
-sidecar/src/bot/botRouter.ts            route (4.9) and the per-role harness matrix (4.3)
+sidecar/src/bot/botRouter.ts            route (4.9)
+sidecar/src/bot/botRoles.ts             the per-role harness matrix (4.3) and which accounts are on
 sidecar/src/bot/evidence.ts             evidence reads and item_finish checks
 sidecar/src/bot/outputs.ts              reading an output that Bot's work saved
 sidecar/src/bot/views.ts                Activity and Files projections
@@ -723,7 +725,7 @@ interface BotRecord {
     paused: boolean;
   };
   delegation: { harnesses: HarnessGrant[]; pins: RoutePin[]; depthModels?: DepthModels; workspaces: string[];
-                unmetered: boolean; spend: boolean; claudeShell: boolean; quotaShare: number; revision: number };
+                unmetered: boolean; spend: boolean; quotaShare: number; revision: number };
   rules: StandingRule[];                // user-written only
   commitments: Commitment[];
   children: ChildBinding[];             // appSessionId, commitmentId, role, epoch, provider, login, worktree, branch, autonomyCap, manifest, stoppedBy?
@@ -964,7 +966,6 @@ without a turn.
 | Risk | Mitigation |
 | --- | --- |
 | A Bot role causes an effect it should not | Per-role scope the launch seam enforces (4.3); unprovable escalations go to the user; other harnesses refused until proven. |
-| A Claude Code writer runs an indirect gated command | Off by default; enabled only by the user's explicit grant, labelled classifier-gated. |
 | Approval acted on after Stop or revoke | Epoch bump expires grants; grants rechecked at consumption (4.4). |
 | Duplicate child, delivery or artifact after a crash | Intent before effect; delivery and artifact ids reconciled by id, never by text (4.6). |
 | Bot writes over a user's Library artifact | Destination checked in `saveArtifact` after resolution (4.6). |
@@ -1001,7 +1002,7 @@ sidecar/src/bot (new).
 | S8 | Child launch | B/childLaunch.ts, B/childTools.ts, `sidecar/src/projects/sessions.ts`, `sidecar/src/projects/threadWorkspace.ts` (exact branch and path), `sidecar/src/SessionManager.ts`, `sidecar/src/SessionLifecycle.ts`, B/BotRuntime.ts, B/botTools.ts (`chat_*`) | S6 | Launch intent before effects; crash at each step adopts or relaunches exactly one child; read-only and writer children start with their scopes; one writer per branch. |
 | S9 | Decisions and questions | B/decisions.ts, `sidecar/src/SessionInteractions.ts` (Bot routing, grant consumption), `sidecar/src/SessionTimeline.ts` (`answeredBy`), B/BotRuntime.ts, B/botTools.ts (`ask_user`, `questionId`) | S7, S8 | Settle is intent first; crash in `settling` recovers; stale approval issues a grant the re-ask uses once; Stop before consumption expires it; Bot's answer never settles a permission. |
 | S10 | Router | B/botRouter.ts, B/botTools.ts (`route`) | S9 | Pins, depth to effort, Droid pools, proven roles only; stale candidate refused at admission. |
-| S11 | Additional harness adapters | the adapter file for each of Droid, OpenCode, Devin, B/botRouter.ts (matrix rows) | S10 | Per harness and role, 4.3 acceptance on the real adapter; only then is its row enabled. |
+| S11 | Additional harness adapters | the adapter file for each of Droid, OpenCode, Devin, B/botRoles.ts (matrix rows) | S10 | Per harness and role, 4.3 acceptance on the real adapter; only then is its row enabled. |
 | S12 | PR signals and watches | `sidecar/src/pullRequests/PrWatchService.ts`, `sidecar/src/pullRequests/requiredChecks.ts`, B/watches.ts, B/watchedPrs.ts, B/prWatchRecord.ts, B/BotRuntime.ts, B/botTimers.ts, B/botTools.ts (`pr_status`, `watch_*`) | S10 | Watch binding checked at set, dispatch and stop; one slot per chat; typed signals deduped by source revision; paused delivery kept and sent on resume. |
 | S13 | Evidence and finish | B/evidence.ts, B/botTools.ts (`item_finish`) | S12 | Each kind in 4.8 read from its owner; a new head stales evidence; a never-run required check is not green; frozen criteria enforced. |
 | S14 | Home settings and replacement | B/homeSwitch.ts, B/BotRuntime.ts (turn gate, segment activation), `sidecar/src/SessionModelSettings.ts` (field acks for the active segment) | S12 | Field-level settle with effort reset; failed candidate leaves old Home, its questions and queued input intact; commit rechecks revision and grant; late results refused. |
@@ -1110,7 +1111,7 @@ is unsupported.
 
 | Finding | Checked in code | Change |
 | --- | --- | --- |
-| P0 Role containment; predicate missed Home | Yes: worker-only checks at `SessionInteractions.ts` 199, 318, 386, 568; Claude loads user settings and restricts only lead and rescue (`claudeOptions.ts` 62 to 72); Codex `medium` is `workspace-write` with `on-request` | Per-role scopes on the existing `rescue` seam, `strictMcpConfig` and `outsideServersOff` for every role; Claude writers off by default; escalation allow-list; `isGatedAgent` covers Home; acceptance per role before start (4.3, S4) |
+| P0 Role containment; predicate missed Home | Yes: worker-only checks at `SessionInteractions.ts` 199, 318, 386, 568; Claude loads user settings and restricts only lead and rescue (`claudeOptions.ts` 62 to 72); Codex `medium` is `workspace-write` with `on-request` | Per-role scopes on the existing `rescue` seam, `strictMcpConfig` and `outsideServersOff` for every role; Claude writers refused; escalation allow-list; `isGatedAgent` covers Home; acceptance per role before start (4.3, S4) |
 | P0 Library destination | Yes: `saveArtifact` resolves by id, design link or source path (728 to 746) | Destination check in `LibraryService` after resolution; preallocated id; restart readback (4.6, S7) |
 | P1 Durable decisions and receipts | Yes: `respondToApproval` settles the callback only (498); `deliverScheduledMessage` takes text (22); `createThreadWorkspace` picks branch late (38 to 63) | Typed decision kinds with revision and settlement intent; grant eligibility; `actionId` apart from fingerprint; one receipt vocabulary; `deliveryId` on the row; exact worktree target (4.4, 4.6) |
 | P1 Generic paths and renderer list | Yes: `src/lib/listedChats.ts` line 7; generic commands in the `SessionManager.ts` table; PR delivery in `index.ts` 198 to 237 | Entry-point table in 4.2, all in S3 |

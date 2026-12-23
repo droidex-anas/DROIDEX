@@ -454,7 +454,6 @@ export function newBotRecord(): BotRecord {
       workspaces: [],
       unmetered: false,
       extraUsage: false,
-      claudeShell: false,
       quotaShare: 90,
     },
     rules: { revision: 0, items: [] },

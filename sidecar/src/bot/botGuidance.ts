@@ -1,8 +1,8 @@
 import { BOT_DEFAULT_NAME } from '@droidex/protocol';
 import type { BotToolRole } from '@droidex/protocol';
+import { childRole } from './botRoles.js';
 import type { BotChildLaunch, BotCommitment, BotInboxItem, BotRecord } from './botStore.js';
 import { startsInWork } from './childBase.js';
-import { childRole } from './childScope.js';
 
 export function childGuidance(role: Exclude<BotToolRole, 'home'>): string {
   return [

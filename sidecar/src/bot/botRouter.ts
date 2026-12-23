@@ -1,10 +1,8 @@
 import {
-  BOT_TOOL_ROLES,
   PROVIDER_KINDS,
   type BotChildKind,
   type BotDelegation,
   type BotDepth,
-  type BotHarnessOption,
   type BotHomeSettings,
   type BotLogin,
   type BotToolRole,
@@ -29,8 +27,8 @@ import {
   type BotService,
   unreadUsage,
 } from './BotService.js';
+import { childRole, isLoginEnabled, roleCapability, sameLogin } from './botRoles.js';
 import type { BotChildLaunch, BotRecord } from './botStore.js';
-import { childRole } from './childScope.js';
 import { localTime } from './reminders.js';
 
 const MAX_CANDIDATES = 5;
@@ -60,91 +58,9 @@ const MAX_EFFORT_INDEX = CONCRETE_EFFORT_ORDER.indexOf('max');
 // Factory's SDK (`LLMModelTier.Overage`) and usage API label Droid Core models with these tiers.
 const DROID_CORE_COST_TIERS = new Set(['overage', 'droid_core', 'droid core']);
 
-interface BotRoleCapability {
-  readonly proven: boolean;
-  readonly scope: string;
-  readonly reason?: string;
-  readonly requiresGrant?: 'claudeShell';
-}
-
-type BotAdapterCapabilityMatrix = Readonly<
-  Record<ProviderKind, Readonly<Record<BotToolRole, BotRoleCapability>>>
->;
-
-function unprovenAdapter(name: string): Readonly<Record<BotToolRole, BotRoleCapability>> {
-  return {
-    home: {
-      proven: false,
-      scope: 'Unavailable',
-      reason: `${name} Home containment is not proven yet.`,
-    },
-    reader: {
-      proven: false,
-      scope: 'Unavailable',
-      reason: `${name} reader containment is not proven yet.`,
-    },
-    writer: {
-      proven: false,
-      scope: 'Unavailable',
-      reason: `${name} writer containment is not proven yet.`,
-    },
-  };
-}
-
-/**
- * Per-harness, per-role containment matrix (docs/internal/bot-architecture.md 4.3).
- * Claude Code and Codex contain every role; Droid contains Home and readers
- * (providers/droid/droidBotContainment.ts) but has no sandbox for a writer.
- * OpenCode and Devin stay gated until their adapter containment checks pass.
- */
-const BOT_ADAPTER_CAPABILITIES: BotAdapterCapabilityMatrix = {
-  claude: {
-    home: { proven: true, scope: 'Read/Glob/Grep, strict MCP (droidex-bot home)' },
-    reader: { proven: true, scope: 'Read/Glob/Grep, strict MCP (droidex-bot reader)' },
-    writer: {
-      proven: true,
-      requiresGrant: 'claudeShell',
-      scope: 'Classifier-gated shell (high autonomy with gate hook)',
-      reason: 'Enable "classifier-gated shell" in Delegation to allow Claude Code writers.',
-    },
-  },
-  codex: {
-    home: {
-      proven: true,
-      scope: 'Read-only sandbox, approvals never, outside MCP servers off (droidex-bot home)',
-    },
-    reader: {
-      proven: true,
-      scope: 'Read-only sandbox, approvals never, outside MCP servers off (droidex-bot reader)',
-    },
-    writer: {
-      proven: true,
-      scope: 'Workspace-write sandbox in worktree, no network, on-request approvals',
-    },
-  },
-  droid: {
-    home: {
-      proven: true,
-      scope: 'Read/Grep/Glob/LS, autonomy off, Bot-only Factory home (droidex-bot home)',
-    },
-    reader: {
-      proven: true,
-      scope: 'Read/Grep/Glob/LS, autonomy off, Bot-only Factory home (droidex-bot reader)',
-    },
-    writer: {
-      proven: false,
-      scope: 'Unavailable',
-      reason: 'Droid has no sandbox that keeps a writer inside its worktree.',
-    },
-  },
-  opencode: unprovenAdapter('OpenCode'),
-  devin: unprovenAdapter('Devin'),
-};
-
 export type BotRouteBlockReason =
   | 'paused'
   | 'adapter-unproven'
-  | 'claude-shell-disabled'
   | 'login-disabled'
   | 'provider-unavailable'
   | 'not-signed-in'
@@ -166,7 +82,6 @@ const BLOCK_PRIORITY: readonly BotRouteBlockReason[] = [
   'effort-unsupported',
   'model-unavailable',
   'quota-unavailable',
-  'claude-shell-disabled',
   'login-disabled',
   'not-signed-in',
   'provider-unavailable',
@@ -193,7 +108,7 @@ export interface BotProviderAvailability extends BotLoginAvailability {
 
 export type BotDelegationPolicy = Pick<
   BotDelegation,
-  'logins' | 'pins' | 'depthModels' | 'unmetered' | 'extraUsage' | 'claudeShell' | 'quotaShare'
+  'logins' | 'pins' | 'depthModels' | 'unmetered' | 'extraUsage' | 'quotaShare'
 >;
 
 export interface BotRouteInput {
@@ -202,10 +117,6 @@ export interface BotRouteInput {
   readonly depth: BotDepth;
   readonly prefer?: string;
   readonly requested?: BotHomeSettings;
-  readonly launchBlock?: (
-    login: BotLogin,
-    role: Exclude<BotToolRole, 'home'>,
-  ) => Pick<BotRouteSkipped, 'blockReason' | 'reason'> | undefined;
   /** For review work, the harness that authored the change so another harness ranks first. */
   readonly authorHarness?: ProviderKind;
   readonly continuityLogins?: readonly BotLogin[];
@@ -289,7 +200,7 @@ interface QuotaBlocked {
 export type BotQuotaEvaluation = QuotaAdmitted | QuotaBlocked;
 
 export interface BotHomeSelectionInput {
-  readonly delegation: Pick<BotDelegation, 'logins' | 'claudeShell'>;
+  readonly delegation: Pick<BotDelegation, 'logins'>;
   readonly limits: readonly HarnessLimitRow[];
   readonly availability: Readonly<
     Partial<Record<ProviderKind, BotProviderAvailability | undefined>>
@@ -310,7 +221,6 @@ export type BotAdmitCandidateResult =
       readonly blockReason:
         | 'paused'
         | 'adapter-unproven'
-        | 'claude-shell-disabled'
         | 'login-disabled'
         | 'not-pinned'
         | 'stale-quota'
@@ -320,50 +230,6 @@ export type BotAdmitCandidateResult =
       readonly reason: string;
       readonly resetsAt?: number;
     };
-
-export function isBotRoleEnabled(
-  provider: ProviderKind,
-  role: BotToolRole,
-  delegation: Pick<BotDelegation, 'claudeShell'>,
-):
-  | { readonly enabled: true; readonly scope: string }
-  | {
-      readonly enabled: false;
-      readonly blockReason: 'adapter-unproven' | 'claude-shell-disabled';
-      readonly reason: string;
-    } {
-  const capability = BOT_ADAPTER_CAPABILITIES[provider][role];
-  if (!capability.proven) {
-    return {
-      enabled: false,
-      blockReason: 'adapter-unproven',
-      reason: capability.reason ?? `${harnessNames[provider]} ${role} containment is not proven.`,
-    };
-  }
-  if (capability.requiresGrant === 'claudeShell' && !delegation.claudeShell) {
-    return {
-      enabled: false,
-      blockReason: 'claude-shell-disabled',
-      reason:
-        capability.reason ??
-        'Enable "classifier-gated shell" in Delegation to allow Claude Code writers.',
-    };
-  }
-  return { enabled: true, scope: capability.scope };
-}
-
-export function botHarnessRoles(
-  provider: ProviderKind,
-  delegation: Pick<BotDelegation, 'claudeShell'>,
-): BotHarnessOption['roles'] {
-  return BOT_TOOL_ROLES.map((role) => {
-    const capability = BOT_ADAPTER_CAPABILITIES[provider][role];
-    const availability = isBotRoleEnabled(provider, role, delegation);
-    return availability.enabled
-      ? { role, proven: true, scope: capability.scope }
-      : { role, proven: false, scope: capability.scope, reason: availability.reason };
-  });
-}
 
 /**
  * Droid Core is the models Factory serves itself. Droid lists each with
@@ -601,10 +467,6 @@ export function evaluateLoginQuota(input: {
   );
 }
 
-export function sameLogin(left: BotLogin, right: BotLogin): boolean {
-  return left.provider === right.provider && left.droidProfile === right.droidProfile;
-}
-
 function loginFromRow(row: HarnessLimitRow): BotLogin {
   return row.harness === 'droid' && row.profile && row.profile !== 'main'
     ? { provider: 'droid', droidProfile: row.profile }
@@ -627,14 +489,6 @@ const AT_WORK: Record<BotChildKind, string> = {
 /** What the user reads of a child from the moment it is handed work. */
 export function atWork({ kind, settings }: Pick<BotChildLaunch, 'kind' | 'settings'>): string {
   return `${labelForLogin(settings.login, true)} ${AT_WORK[kind]}`;
-}
-
-export function isLoginEnabled(
-  login: BotLogin,
-  delegation: Pick<BotDelegation, 'logins'>,
-): boolean {
-  const entry = delegation.logins.find((item) => sameLogin(item.login, login));
-  return entry ? entry.enabled : true;
 }
 
 // An Alt login routes only on its own catalog: Main's would offer models and a
@@ -873,13 +727,9 @@ function checkLoginEligibility(params: {
       ),
     };
   }
-  const roleCheck = isBotRoleEnabled(login.provider, role, input.delegation);
-  if (!roleCheck.enabled) {
-    return { ok: false, skipped: skipEntry(login, label, roleCheck.blockReason, roleCheck.reason) };
-  }
-  const launchBlock = input.launchBlock?.(login, role);
-  if (launchBlock) {
-    return { ok: false, skipped: { login, label, ...launchBlock } };
+  const capability = roleCapability(login.provider, role);
+  if (!capability.proven) {
+    return { ok: false, skipped: skipEntry(login, label, 'adapter-unproven', capability.reason) };
   }
   if (!isLoginEnabled(login, input.delegation)) {
     return {
@@ -1426,7 +1276,7 @@ function defaultHomeForProvider(
  */
 export function selectDefaultHome(input: BotHomeSelectionInput): BotHomeSettings | undefined {
   for (const provider of HOME_DEFAULT_PROVIDER_ORDER) {
-    if (!isBotRoleEnabled(provider, 'home', input.delegation).enabled) continue;
+    if (!roleCapability(provider, 'home').proven) continue;
     const avail = input.availability[provider];
     if (avail?.readiness !== 'ready') continue;
     const selected = defaultHomeForProvider(provider, avail, input);
@@ -1477,9 +1327,9 @@ export function checkCandidatePolicy(
     };
   }
   const role = childRole(kind);
-  const roleCheck = isBotRoleEnabled(candidate.login.provider, role, record.delegation);
-  if (!roleCheck.enabled) {
-    return { admitted: false, blockReason: roleCheck.blockReason, reason: roleCheck.reason };
+  const capability = roleCapability(candidate.login.provider, role);
+  if (!capability.proven) {
+    return { admitted: false, blockReason: 'adapter-unproven', reason: capability.reason };
   }
   if (!isLoginEnabled(candidate.login, record.delegation)) {
     const label = labelForLogin(candidate.login, candidate.login.droidProfile !== undefined);
