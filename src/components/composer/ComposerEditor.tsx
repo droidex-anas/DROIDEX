@@ -15,6 +15,7 @@ import {
 } from './liveMarkdown';
 import { diffEdit } from './composerEditorSync';
 import { inlineSkills, setSkillNames } from './inlineSkills';
+import { isLongPaste } from '../../lib/pastedText';
 import { noteComposerInteractive } from '../../lib/rendererPerf';
 
 export interface ComposerHandle {
@@ -47,6 +48,8 @@ interface ComposerEditorProps {
   onKeyDown: (event: KeyboardEvent) => void;
   onContextMenu: (event: React.MouseEvent) => void;
   onPasteFiles: (files: File[]) => void;
+  // A paste too long to sit in the draft.
+  onPasteLongText: (text: string) => void;
   // The editor loads lazily; edits queued before it exists apply on this.
   onReady: () => void;
 }
@@ -65,6 +68,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
     onKeyDown,
     onContextMenu,
     onPasteFiles,
+    onPasteLongText,
     onReady,
   },
   ref,
@@ -78,8 +82,9 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
   // them as value changes, not as user typing (which would reset history
   // recall mode in the composer).
   const applyingExternal = useRef(false);
-  const propsRef = useRef({ onChange, onCaret, onKeyDown, onPasteFiles, onReady });
-  propsRef.current = { onChange, onCaret, onKeyDown, onPasteFiles, onReady };
+  const callbacks = { onChange, onCaret, onKeyDown, onPasteFiles, onPasteLongText, onReady };
+  const propsRef = useRef(callbacks);
+  propsRef.current = callbacks;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -123,10 +128,20 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
     };
     const onHostPaste = (event: ClipboardEvent) => {
       const files = Array.from(event.clipboardData?.files ?? []);
-      if (files.length === 0) return;
+      const text = event.clipboardData?.getData('text/plain') ?? '';
+      // A rendered table's cell takes its own paste.
+      const intoTable =
+        event.target instanceof HTMLElement && event.target.closest('.cm-md-tableframe') !== null;
+      if (files.length === 0 && (intoTable || !isLongPaste(text))) return;
       event.preventDefault();
       event.stopPropagation();
-      propsRef.current.onPasteFiles(files);
+      if (files.length > 0) {
+        propsRef.current.onPasteFiles(files);
+        return;
+      }
+      // Like any paste, it takes the place of what was selected.
+      if (!view.state.selection.main.empty) view.dispatch(view.state.replaceSelection(''));
+      propsRef.current.onPasteLongText(text);
     };
     host.addEventListener('keydown', onHostKeyDown, true);
     host.addEventListener('paste', onHostPaste, true);

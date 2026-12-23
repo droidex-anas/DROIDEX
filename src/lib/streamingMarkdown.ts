@@ -143,6 +143,38 @@ export function ingestStreamingMarkdown(
   };
 }
 
+// A paragraph holding pictures and nothing else.
+const PICTURES_ONLY = /^\s*(?:!\[[^\]\n]*\]\((?:[^()\n]|\([^()\n]*\))+\)\s*)+$/;
+
+/**
+ * Pictures a reply puts in paragraphs of their own, one after another, as one
+ * block: each block is parsed alone, so split apart they would stack down the
+ * chat until it was reopened, when the whole reply is parsed as one and they
+ * make a row. The unfinished tail joins too, once its picture is complete.
+ */
+export function joinPictureRuns(document: StreamingDocument): StreamingDocument {
+  const blocks: StreamingBlock[] = [];
+  let open = false;
+  for (const block of document.completedBlocks) {
+    const pictures = block.kind === 'paragraph' && PICTURES_ONLY.test(block.source);
+    const last = blocks.at(-1);
+    if (pictures && open && last) {
+      blocks[blocks.length - 1] = { ...last, source: last.source + block.source };
+    } else {
+      blocks.push(block);
+    }
+    open = pictures;
+  }
+  const last = blocks.at(-1);
+  if (open && last && PICTURES_ONLY.test(document.pendingSource)) {
+    blocks[blocks.length - 1] = { ...last, source: last.source + document.pendingSource };
+    return { completedBlocks: blocks, pendingSource: '', pendingKind: 'empty' };
+  }
+  return blocks.length === document.completedBlocks.length
+    ? document
+    : { ...document, completedBlocks: blocks };
+}
+
 function absorbLeadingBlanks(
   blocks: readonly StreamingBlock[],
   pending: string,

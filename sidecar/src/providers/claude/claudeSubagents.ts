@@ -1,9 +1,15 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { NormalizedEvent } from '../../normalize.js';
 import type { ChildActivity, ChildStatus } from '@droidex/protocol';
-import { taskPollTargetId, taskPrompt, type ChildSessionSignal } from '../../subagentSignals.js';
+import { taskPollTargetId, taskPrompt } from '../../subagentSignals.js';
 import { trimmedString as str } from '../../values.js';
+import type { ChildSessionSignal } from '../childSessionSignal.js';
 import type { ProviderChildSession } from '../session.js';
+import {
+  toolCallTally,
+  workflowAgentReports,
+  workflowAgentTallies,
+} from './claudeWorkflowProgress.js';
 
 type SystemMessage = Extract<SDKMessage, { type: 'system' }>;
 type TaskStarted = Extract<SystemMessage, { subtype: 'task_started' }>;
@@ -13,51 +19,8 @@ type TaskUpdated = Extract<SystemMessage, { subtype: 'task_updated' }>;
 interface WorkflowRun {
   name: string;
   toolUseId?: string;
-  // Provider ids of the agents this run has reported, so a workflow that stops
-  // can settle the ones its last snapshot still showed working.
-  agentIds: Set<string>;
-}
-
-// One agent inside a workflow's progress snapshot. The CLI sends this array on
-// `task_progress` outside the SDK's declared shape, so it is read defensively.
-interface WorkflowAgentEntry {
-  agentId?: string;
-  label?: string;
-  model?: string;
-  phaseTitle?: string;
-  promptPreview?: string;
-  resultPreview?: string;
-  state?: string;
-}
-
-function workflowAgentEntries(message: TaskProgress): WorkflowAgentEntry[] {
-  const progress: unknown = Reflect.get(message, 'workflow_progress');
-  if (!Array.isArray(progress)) return [];
-  return progress.flatMap((entry: unknown) => {
-    if (typeof entry !== 'object' || entry === null) return [];
-    const read = (key: string) => str(Reflect.get(entry, key));
-    return Reflect.get(entry, 'type') === 'workflow_agent'
-      ? [
-          {
-            agentId: read('agentId'),
-            label: read('label'),
-            model: read('model'),
-            phaseTitle: read('phaseTitle'),
-            promptPreview: read('promptPreview'),
-            resultPreview: read('resultPreview'),
-            state: read('state'),
-          },
-        ]
-      : [];
-  });
-}
-
-// The CLI's own reading of an entry: 'done' and 'error' are terminal, and an
-// agent that has an id has left the queue, so anything else is working.
-function workflowAgentStatus(state: string | undefined): ChildStatus {
-  if (state === 'done') return 'completed';
-  if (state === 'error') return 'failed';
-  return 'running';
+  // The agents this run has reported, by their place in its snapshots.
+  agentIds: Map<number, string>;
 }
 
 // A task that was killed stopped because something asked it to; only a real
@@ -66,8 +29,7 @@ function taskStatus(status: NonNullable<TaskUpdated['patch']['status']>): ChildS
   return status === 'killed' ? 'paused' : status;
 }
 
-// Whether every field this patch would write already holds that value, so the
-// snapshot repeats what the row already says.
+// Whether every field this patch would write already holds that value.
 function writesNothingNew(known: ChildSessionSignal, patch: Partial<ChildSessionSignal>): boolean {
   return Object.entries(patch).every(([key, value]) =>
     key === 'activity'
@@ -124,9 +86,7 @@ export class ClaudeSubagents {
       const args =
         typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {};
       this.spawnCalls.set(id, {
-        ...(str(args.subagent_type) || str(args.description)
-          ? { label: str(args.subagent_type) ?? str(args.description) }
-          : {}),
+        ...(str(args.description) ? { label: str(args.description) } : {}),
         ...(taskPrompt(args) ? { prompt: taskPrompt(args) } : {}),
       });
     }
@@ -153,7 +113,6 @@ export class ClaudeSubagents {
       {
         childSession: {
           toolUseId,
-          done: true,
           status: 'failed',
           ...call,
           transcriptAvailable: false,
@@ -195,7 +154,7 @@ export class ClaudeSubagents {
     const known = this.children.get(taskId);
     // Workflow frames identify the outer spawn, even while only one leaf is known.
     if (!known || known.group) return [];
-    return writesNothingNew(known, patch) ? [] : this.update(taskId, patch);
+    return this.updateChanged(taskId, patch);
   }
 
   map(message: SystemMessage): NormalizedEvent[] {
@@ -221,6 +180,7 @@ export class ClaudeSubagents {
         return this.update(message.task_id, {
           ...(message.tool_use_id ? { toolUseId: message.tool_use_id } : {}),
           status: ended,
+          ...(ended === 'failed' ? { activity: { preview: message.summary } } : {}),
         });
       }
       // Background task snapshots contain only ids, so they cannot determine outcomes.
@@ -238,7 +198,7 @@ export class ClaudeSubagents {
         this.workflows.set(message.task_id, {
           name: message.workflow_name,
           toolUseId: this.claimSpawnToolUseId(message.tool_use_id),
-          agentIds: new Set(),
+          agentIds: new Map(),
         });
       return [];
     }
@@ -251,7 +211,7 @@ export class ClaudeSubagents {
       toolUseId,
       label: message.description,
       ...(message.prompt ? { prompt: message.prompt } : {}),
-      ...(workflow ? { group: workflow.name } : {}),
+      ...(workflow ? { group: workflow.name } : { streamFidelity: 'tool' }),
       status: 'running',
     });
   }
@@ -272,7 +232,8 @@ export class ClaudeSubagents {
   }
 
   private updated(message: TaskUpdated): NormalizedEvent[] {
-    const { status, description } = message.patch;
+    const { status, description, error } = message.patch;
+    const preview = error ?? description;
     const workflow = this.workflows.get(message.task_id);
     if (workflow) {
       if (status !== 'completed' && status !== 'failed' && status !== 'killed') return [];
@@ -282,52 +243,42 @@ export class ClaudeSubagents {
     if (!this.children.has(message.task_id)) return [];
     return this.update(message.task_id, {
       ...(status ? { status: taskStatus(status) } : {}),
-      ...(description ? { activity: { preview: description } } : {}),
+      ...(preview ? { activity: { preview } } : {}),
     });
   }
 
-  // A workflow's agents never get a `task_started` of their own: the CLI reports
-  // the whole fan-out as a snapshot array on the workflow's own `task_progress`.
-  // Each entry is one agent and carries what a child needs — its id, label,
-  // model, phase and prompt — so without this the whole wave is invisible.
   private workflowAgents(message: TaskProgress, workflow: WorkflowRun): NormalizedEvent[] {
     const events: NormalizedEvent[] = [];
-    for (const entry of workflowAgentEntries(message)) {
-      // An agent still waiting for a slot has no id yet; it appears when it starts.
-      const providerSessionId = entry.agentId;
-      if (!providerSessionId) continue;
-      const status = workflowAgentStatus(entry.state);
-      const preview = entry.resultPreview;
-      const patch: Partial<ChildSessionSignal> = {
-        toolUseId: workflow.toolUseId,
-        label: entry.label,
-        group: workflow.name,
-        status,
-        ...(entry.promptPreview ? { prompt: entry.promptPreview } : {}),
-        ...(entry.model ? { modelId: entry.model } : {}),
-        ...(entry.phaseTitle ? { phase: entry.phaseTitle } : {}),
-        ...(preview ? { activity: { preview } } : {}),
-      };
-      // One snapshot arrives per agent transition and each repeats every agent,
-      // so only a snapshot that changes something the row shows is an event.
-      const known = this.children.get(providerSessionId);
-      if (known && writesNothingNew(known, patch)) continue;
-      workflow.agentIds.add(providerSessionId);
-      events.push(...this.update(providerSessionId, patch));
+    for (const { index, agentId, signal } of workflowAgentReports(message)) {
+      workflow.agentIds.set(index, agentId);
+      events.push(
+        ...this.updateChanged(agentId, {
+          ...signal,
+          toolUseId: workflow.toolUseId,
+          group: workflow.name,
+          groupRunning: true,
+        }),
+      );
+    }
+    for (const { index, toolCalls } of workflowAgentTallies(message)) {
+      const agentId = workflow.agentIds.get(index);
+      if (agentId && this.children.get(agentId)?.status === 'running')
+        events.push(
+          ...this.updateChanged(agentId, { activity: { preview: toolCallTally(toolCalls) } }),
+        );
     }
     return events;
   }
 
-  // The workflow stopped, so nothing more will arrive for an agent the last
-  // snapshot still showed working.
+  // The workflow stopped, so no more agents follow, and nothing more will arrive
+  // for one the last snapshot still showed working.
   private settleWorkflowAgents(workflow: WorkflowRun, status: ChildStatus): NormalizedEvent[] {
-    const events: NormalizedEvent[] = [];
-    for (const agentId of workflow.agentIds) {
-      const child = this.children.get(agentId);
-      if (child && child.status !== 'completed' && child.status !== 'failed')
-        events.push(...this.update(agentId, { status }));
-    }
-    return events;
+    return [...workflow.agentIds.values()].flatMap((agentId) =>
+      this.update(agentId, {
+        groupRunning: false,
+        ...(this.children.get(agentId)?.status === 'running' ? { status } : {}),
+      }),
+    );
   }
 
   // An explicit id is certain; without one, only the oldest unexplained spawn
@@ -348,6 +299,13 @@ export class ClaudeSubagents {
     return !toolUseId && this.workflows.size === 1
       ? this.workflows.values().next().value
       : undefined;
+  }
+
+  // A snapshot repeats every agent each time one of them changes, so only what
+  // a row would show differently is an event.
+  private updateChanged(taskId: string, patch: Partial<ChildSessionSignal>): NormalizedEvent[] {
+    const known = this.children.get(taskId);
+    return known && writesNothingNew(known, patch) ? [] : this.update(taskId, patch);
   }
 
   private update(taskId: string, patch: Partial<ChildSessionSignal>): NormalizedEvent[] {

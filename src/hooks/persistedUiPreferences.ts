@@ -234,7 +234,7 @@ export function saveDiffView(mode: DiffViewMode): void {
 }
 
 export function loadLibraryView(): LibraryView {
-  return readItem(LIBRARY_VIEW_STORAGE_KEY) === 'list' ? 'list' : 'grid';
+  return readItem(LIBRARY_VIEW_STORAGE_KEY) === 'grid' ? 'grid' : 'list';
 }
 
 export function saveLibraryView(view: LibraryView): void {

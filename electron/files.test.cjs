@@ -329,6 +329,9 @@ test('classifyByName routes previewable types to their categories and the rest t
   assert.equal(classifyByName('paper.pdf'), 'pdf');
   assert.equal(classifyByName('report.docx'), 'docx');
   assert.equal(classifyByName('sheet.xlsx'), 'xlsx');
+  assert.equal(classifyByName('walkthrough.MP4'), 'video');
+  assert.equal(classifyByName('recording.mov'), 'video');
+  assert.equal(classifyByName('voice-note.m4a'), 'audio');
   // Legacy and macro-enabled Office formats open externally, like archives and unknown types.
   for (const name of [
     'old.doc',

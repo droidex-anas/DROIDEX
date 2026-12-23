@@ -84,11 +84,14 @@ const KIND_BY_EXTENSION: Record<string, FileKind> = {
   mkv: 'video',
   avi: 'video',
   m4v: 'video',
+  ogv: 'video',
   mp3: 'audio',
   wav: 'audio',
   m4a: 'audio',
   aac: 'audio',
   ogg: 'audio',
+  oga: 'audio',
+  opus: 'audio',
   flac: 'audio',
   zip: 'archive',
   tar: 'archive',
@@ -132,25 +135,32 @@ export function fileKindInfo(name: string, mime?: string): FileKindInfo {
   return { kind, label: KIND_LABELS[kind] };
 }
 
-// Legacy temp saves are named file-<ts>-<rand>-<original name>; durable object
-// names stay hashes and their display names come from the attachment manifest.
-const TEMP_FILE_PREFIX = /^file-\d+-[0-9a-f]{8}-/;
+// Legacy temp saves are named file-<ts>-<rand>-<original name>, and a scheduled
+// prompt's copies <uuid>--<original name>; durable object names stay hashes and
+// their display names come from the attachment manifest.
+const SAVED_COPY_PREFIX =
+  /^(?:file-\d+-[0-9a-f]{8}-|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}--)/;
 
 export function attachmentDisplayName(path: string): string {
   const base = pathFileName(path);
-  if (!TEMP_FILE_PREFIX.test(base)) return base;
-  const original = base.replace(TEMP_FILE_PREFIX, '');
+  const original = base.replace(SAVED_COPY_PREFIX, '');
   return original.length > 0 ? original : base;
 }
 
 /** A picture a tool returned, as the sidecar saves it: provider-sessions/images/tool-<hash>.<ext>. */
-export function isSavedToolImagePath(path: string): boolean {
+function isSavedToolImagePath(path: string): boolean {
   const parts = path.replace(/\\/g, '/').split('/');
   return (
     parts.at(-3) === 'provider-sessions' &&
     parts.at(-2) === 'images' &&
     /^tool-[0-9a-f]{32}\.[a-z0-9]{1,16}$/.test(parts.at(-1) ?? '')
   );
+}
+
+/** A picture's own file name, or undefined when the app named it by a hash. */
+export function pictureName(path: string): string | undefined {
+  if (isDurableAttachmentPath(path) || isSavedToolImagePath(path)) return undefined;
+  return attachmentDisplayName(path) || undefined;
 }
 
 /** Exactly userData/chat-attachments/objects/<sha256>.<ext>, POSIX or Windows separators. */

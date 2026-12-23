@@ -3,32 +3,25 @@ import assert from 'node:assert/strict';
 import type { ChildAccess, ChildSessionInfo } from '../hooks/storeChildSession';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
-  childSessionActivityForTarget,
+  agentsOfSpawn,
   childSessionIdForFeature,
   childSessionLabel,
   childSelectionForFeature,
-  childSessionLatest,
   childSessionMeta,
-  childSessionTargetFromEvent,
   childRuntimeSubmitTarget,
   commitChildPromptAfterBaseline,
   childSessionIsLive,
-  childSessionKey,
-  findChildSessionForTarget,
   isPendingChildPlaceholder,
-  mergeChildSessionSpawn,
   orderedChildSessions,
   shouldOpenSelectedChild,
-  shouldRequestReleasedChildHistory,
   spawnedChildSessions,
-  resolveWaveSessions,
-  workingFirstChildSessions,
   transcriptForVisibleSession,
   visibleSessionCanCompact,
   visibleSessionIsPending,
   visibleSessionTarget,
   type VisibleSessionTarget,
 } from './childSessions';
+import { mergeChildSessionSpawn } from './childSessionEvents';
 import { childSessionInfo } from './tools';
 import { childSummary } from '../test/childSummary';
 
@@ -78,32 +71,18 @@ const spawn = (toolArgs: Record<string, unknown>): TranscriptEvent =>
     toolArgs,
   });
 
-test('childSessionTargetFromEvent falls back to the spawn event id', () => {
+test('a spawn finds only the agents its own call started', () => {
+  const agent = (childSessionId: string, id: string) =>
+    child({ childSessionId, label: 'same label', spawnLink: { kind: 'tool-use', id } });
   const spawnEvent = spawn({ subagent_type: 'explorer' });
-  assert.deepEqual(childSessionTargetFromEvent(spawnEvent), {
-    toolUseId: spawnEvent.id,
-    label: 'explorer',
-  });
-  assert.deepEqual(childSessionTargetFromEvent({ ...spawnEvent, toolUseId: 'tool-a' }), {
-    toolUseId: 'tool-a',
-    label: 'explorer',
-  });
-});
+  const agents = [agent('a', 'tool-1'), agent('b', 'tool-1'), agent('c', spawnEvent.id)];
+  const idsOf = (event: TranscriptEvent) =>
+    agentsOfSpawn(event, agents).map((entry) => entry.childSessionId);
 
-test('resolveWaveSessions matches a registered child by spawn event id when toolUseId is absent', () => {
-  const spawnEvent = spawn({ subagent_type: 'explorer' });
-  const registered = child({
-    parentAppSessionId: spawnEvent.appSessionId,
-    spawnLink: { kind: 'tool-use', id: spawnEvent.id },
-  });
-  const [resolved] = resolveWaveSessions([spawnEvent], [registered]);
-  assert.equal(resolved?.childSessionId, 'child-a');
-  assert.equal(resolved?.status, 'running');
-  const siblings = resolveWaveSessions(
-    [spawnEvent],
-    [registered, { ...registered, childSessionId: 'child-b' }],
-  );
-  assert.deepEqual(siblings.map(childSessionKey), ['child-a', 'child-b']);
+  assert.deepEqual(idsOf({ ...spawnEvent, toolUseId: 'tool-1' }), ['a', 'b']);
+  // A call without a tool-use id is named by its own event.
+  assert.deepEqual(idsOf(spawnEvent), ['c']);
+  assert.deepEqual(idsOf({ ...spawnEvent, toolUseId: 'tool-2' }), []);
 });
 
 test('mergeChildSessionSpawn combines label and description deltas in either order', () => {
@@ -131,19 +110,6 @@ test('a spawn is timed from its first delta, not from the last one to stream in'
     mergeChildSessionSpawn(first, { ...late, toolArgs: { subagent_type: 'worker' } }).ts,
     first.ts,
   );
-});
-
-test('childSessionLatest surfaces failures and errors, not stale activity', () => {
-  const out = childSessionLatest({
-    kind: 'tool_result',
-    text: 'command exited 1',
-    toolName: 'Bash',
-    isError: true,
-  });
-  assert.equal(out?.head, 'Failed');
-  assert.equal(out?.body, 'command exited 1');
-  assert.equal(childSessionLatest({ kind: 'error', text: 'boom' })?.head, 'Error');
-  assert.equal(childSessionLatest(undefined), null);
 });
 
 test('feature child selection only targets exact registered children', () => {
@@ -189,153 +155,28 @@ test('child ordering gives unlabeled siblings one stable label across surfaces',
   );
 });
 
-test('spawned sessions cover a spawn the store has not registered yet', () => {
-  const spawnA = ev({
-    id: 'e1',
-    sourceSessionId: 'orc',
-    role: 'primary',
-    ts: 10,
-    kind: 'tool_call',
-    toolName: 'Task',
+test('a spawn stands in for its agent only until the harness reports on it', () => {
+  const spawnEvent = {
+    ...spawn({ subagent_type: 'explorer', description: 'read the code' }),
     toolUseId: 'tool-a',
-    toolArgs: { subagent_type: 'explorer' },
-  });
-  // Streaming deltas arrive as further tool_call events on the same tool-use id:
-  // one agent, with the fields spread across them merged.
-  const spawnADelta = { ...spawnA, id: 'e2', ts: 11, toolArgs: { description: 'read the code' } };
-  const registered = child({
-    parentAppSessionId: 'app-1',
-    spawnLink: { kind: 'tool-use', id: 'tool-a' },
-    startedAt: 50,
-  });
+  };
+  const registered = child({ spawnLink: { kind: 'tool-use', id: 'tool-a' } });
+  const elsewhere = child({ childSessionId: 'child-old' });
 
-  const pending = spawnedChildSessions([spawnA, spawnADelta], []);
-  assert.equal(pending.length, 1);
-  assert.equal(pending[0].label, 'explorer');
-  assert.equal(pending[0].prompt, 'read the code');
-  assert.equal(pending[0].status, 'pending');
-  assert.equal(pending[0].streamFidelity, 'state');
-  assert.ok(isPendingChildPlaceholder(pending[0]));
+  const pending = spawnedChildSessions([spawnEvent], [elsewhere]);
+  assert.equal(pending.length, 2);
+  // An agent whose spawn is outside the loaded transcript is kept too.
+  assert.equal(pending[0].childSessionId, 'child-old');
+  assert.equal(pending[1].label, 'read the code');
+  assert.equal(pending[1].status, 'pending');
+  assert.ok(isPendingChildPlaceholder(pending[1]));
 
-  // Registration replaces the placeholder with the stable logical child identity.
-  const resolved = spawnedChildSessions([spawnA], [registered]);
-  assert.deepEqual(
-    resolved.map((childSession) => childSession.childSessionId),
-    ['child-a'],
-  );
-  assert.equal(childSessionKey(pending[0]), 'pending-tool-a');
-  assert.equal(childSessionKey(resolved[0]), 'child-a');
-  // The spawn event's time is the true start, not the store's later stamp.
-  assert.equal(resolved[0].startedAt, 10);
-
-  // A child whose spawn is outside the loaded transcript is kept too.
-  const restored = child({
-    childSessionId: 'child-old',
-    status: 'completed',
-    spawnLink: { kind: 'tool-use', id: 'tool-old' },
-    startedAt: 5,
-  });
-  assert.deepEqual(
-    spawnedChildSessions([], [restored]).map((childSession) => childSession.childSessionId),
-    ['child-old'],
-  );
+  assert.deepEqual(spawnedChildSessions([spawnEvent], [registered]), [registered]);
 });
 
-test('the panel order pins working agents on top, then newest first, without renumbering', () => {
-  const rows = workingFirstChildSessions([
-    child({ childSessionId: 'c1', status: 'completed', startedAt: 10 }),
-    child({ childSessionId: 'c2', status: 'running', startedAt: 20 }),
-    child({ childSessionId: 'c3', status: 'paused', startedAt: 30 }),
-    child({ childSessionId: 'c4', status: 'pending', startedAt: 40 }),
-    child({ childSessionId: 'c5', status: 'running', startedAt: 50 }),
-  ]);
-  assert.deepEqual(
-    rows.map((row) => [row.child.childSessionId, row.name]),
-    [
-      // Running first, then newest spawn first; the spawn-order numbering (and
-      // the name it produced) survives the reordering.
-      ['c5', 'Worker 5'],
-      ['c2', 'Worker 2'],
-      ['c4', 'Worker 4'],
-      ['c3', 'Worker 3'],
-      ['c1', 'Worker 1'],
-    ],
-  );
-});
-
-test('queued children are not live and do not sort as working', () => {
-  const queued = child({
-    childSessionId: 'queued',
-    queued: true,
-    transcriptAvailable: false,
-    startedAt: 50,
-  });
-  const running = child({ childSessionId: 'live', transcriptAvailable: false, startedAt: 10 });
-  assert.equal(childSessionIsLive(queued, { available: true }), false);
-  assert.equal(childSessionIsLive(running, { available: true }), true);
-  assert.deepEqual(
-    workingFirstChildSessions([queued, running]).map((row) => row.child.childSessionId),
-    ['live', 'queued'],
-  );
-});
-
-test('running child activity stays running even without an open runtime', () => {
-  const running = child({ spawnLink: { kind: 'tool-use', id: 'tool-a' } });
-
-  // Autonomous subagents never open a runtime; the store status is authoritative.
-  assert.equal(
-    childSessionActivityForTarget([running], [], { toolUseId: 'tool-a' })?.status,
-    'running',
-  );
-  assert.equal(
-    childSessionActivityForTarget([{ ...running, status: 'paused' }], [], {
-      toolUseId: 'tool-a',
-    })?.status,
-    'paused',
-  );
-});
-
-test('child activity keeps its reference across commits the child did not emit in', () => {
-  const running = child({ spawnLink: { kind: 'tool-use', id: 'tool-a' } });
-  const childText = ev({
-    id: 't1',
-    appSessionId: 'parent-a',
-    sourceSessionId: 'child-a',
-    role: 'primary',
-    ts: 1,
-    kind: 'text',
-    text: 'child working',
-  });
-  const parentText = ev({
-    id: 'p1',
-    sourceSessionId: 'orc',
-    role: 'primary',
-    ts: 2,
-    kind: 'text',
-    text: 'parent streaming on',
-  });
-
-  const first = childSessionActivityForTarget([running], [childText], { toolUseId: 'tool-a' });
-  const quiet = childSessionActivityForTarget([running], [childText, parentText], {
-    toolUseId: 'tool-a',
-  });
-  assert.notEqual(first, undefined);
-  assert.equal(quiet, first);
-
-  const childAgain = ev({
-    id: 't2',
-    appSessionId: 'parent-a',
-    sourceSessionId: 'child-a',
-    role: 'primary',
-    ts: 3,
-    kind: 'text',
-    text: 'child emits more',
-  });
-  const active = childSessionActivityForTarget([running], [childText, parentText, childAgain], {
-    toolUseId: 'tool-a',
-  });
-  assert.notEqual(active, first);
-  assert.equal(active?.latest?.text, 'child emits more');
+test('a queued agent is not live', () => {
+  assert.equal(childSessionIsLive(child({ queued: true }), { available: true }), false);
+  assert.equal(childSessionIsLive(child(), { available: true }), true);
 });
 
 test('visible child actionability is exact and readiness-gated', () => {
@@ -533,21 +374,17 @@ test('primary and exact child transcripts remain isolated while switching', () =
   );
 });
 
-test('only an unopened child opens itself; released history rehydrates from any settled access', () => {
-  // [access, opens the selected child, requests released history]
-  const cases: Array<[ChildAccess | undefined, boolean, boolean]> = [
-    [undefined, true, true],
-    [{ state: 'opening', requestId: 'request-a' }, false, false],
-    [{ state: 'ready', requestId: 'request-a', runtimeGeneration: 2 }, false, true],
-    [{ state: 'history', requestId: 'request-a' }, false, true],
-    [{ state: 'failed', requestId: 'request-a' }, false, true],
-    [{ state: 'closed', requestId: null }, false, true],
+test('only an unopened child opens itself', () => {
+  const cases: Array<[ChildAccess | undefined, boolean]> = [
+    [undefined, true],
+    [{ state: 'opening', requestId: 'request-a' }, false],
+    [{ state: 'ready', requestId: 'request-a', runtimeGeneration: 2 }, false],
+    [{ state: 'history', requestId: 'request-a' }, false],
+    [{ state: 'failed', requestId: 'request-a' }, false],
+    [{ state: 'closed', requestId: null }, false],
   ];
-  for (const [access, opens, requestsHistory] of cases) {
-    const label = access?.state ?? 'no access';
-    assert.equal(shouldOpenSelectedChild(access), opens, label);
-    assert.equal(shouldRequestReleasedChildHistory(access), requestsHistory, label);
-  }
+  for (const [access, opens] of cases)
+    assert.equal(shouldOpenSelectedChild(access), opens, access?.state ?? 'no access');
 });
 
 test('feature navigation uses only the latest exact progress child link', () => {
@@ -578,45 +415,15 @@ test('child metadata shows provider-managed autonomy unless the runtime confirme
   // Without a live runtime confirmation the child shows "provider managed",
   // never a parent or guessed autonomy value.
   assert.equal(
-    childSessionMeta(first, 'Model A'),
-    'worker · running · Model A · high · provider managed · transcript',
+    childSessionMeta(first, 'running', 'Model A'),
+    'worker · working · Model A · high · provider managed · transcript',
   );
   assert.equal(
-    childSessionMeta(second, 'Model A'),
-    'worker · completed · Model A · high · provider managed · no transcript',
+    childSessionMeta(second, 'completed', 'Model A'),
+    'worker · done · Model A · high · provider managed · no transcript',
   );
   assert.equal(
-    childSessionMeta({ ...first, autonomy: 'low' as const }, 'Model A'),
-    'worker · running · Model A · high · low autonomy · transcript',
-  );
-});
-
-test('spawn navigation resolves only an exact tool-use link', () => {
-  const sibling = { status: 'completed' as const, label: 'same label' };
-  const childSessions = [
-    child({
-      ...sibling,
-      childSessionId: 'worker-a',
-      spawnLink: { kind: 'tool-use', id: 'tool-a' },
-    }),
-    child({
-      ...sibling,
-      childSessionId: 'worker-b',
-      spawnLink: { kind: 'tool-use', id: 'tool-b' },
-    }),
-  ];
-
-  assert.equal(
-    findChildSessionForTarget(childSessions, {
-      toolUseId: 'tool-b',
-      label: 'same label',
-    })?.childSessionId,
-    'worker-b',
-  );
-  assert.equal(
-    findChildSessionForTarget(childSessions, {
-      label: 'same label',
-    }),
-    undefined,
+    childSessionMeta({ ...first, autonomy: 'low' as const }, 'running', 'Model A'),
+    'worker · working · Model A · high · low autonomy · transcript',
   );
 });

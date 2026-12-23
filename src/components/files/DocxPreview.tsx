@@ -85,11 +85,13 @@ export function DocxPreview({ bytes }: { bytes: Uint8Array }) {
     <div className="relative h-full overflow-auto bg-surface/20 p-4">
       {error && <PreviewProblem title="Couldn't render this document" detail={error} />}
       {loading && <PreviewBusyChip label="Rendering…" />}
+      {/* docx-preview draws each page as white paper, on a grey desk of its own
+          that the preview's background replaces. The padding stands in for a
+          document that sets no margins; one that does sets them inline. */}
       <div
         hidden={!!error}
         ref={containerRef}
-        // eslint-disable-next-line design-policy/design-tokens -- rendered document paper: documents are authored black on white
-        className="mx-auto max-w-3xl rounded-sm bg-white p-6 text-black shadow-lg"
+        className="[&>.docx-preview-wrapper>section]:!mb-4 [&>.docx-preview-wrapper>section]:!max-w-full [&>.docx-preview-wrapper>section]:rounded-sm [&>.docx-preview-wrapper>section]:p-12 [&>.docx-preview-wrapper>section]:!shadow-lg [&>.docx-preview-wrapper]:!bg-transparent [&>.docx-preview-wrapper]:!p-0"
       />
     </div>
   );

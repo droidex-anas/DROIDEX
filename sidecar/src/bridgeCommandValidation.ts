@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   DROID_PROFILES,
+  MAX_LIBRARY_ATTACHMENTS,
   NATIVE_IMPORT_PROVIDERS,
   PR_WATCH_MODES,
   githubPrUrl,
@@ -49,6 +50,7 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
   assertValidWorktreeCleanup(command);
   assertValidProcessStop(command);
   assertValidNativeImportCommand(command);
+  assertValidLibraryAttachments(command);
 }
 
 // Optional on a send; queue actions name the steer they are for.
@@ -226,5 +228,44 @@ function assertValidNativeImportCommand(command: object): void {
     assertValidListNativeCommand(command);
   } else if (command.type === 'sessions.importNative') {
     assertValidImportNativeCommand(command);
+  }
+}
+
+const LIBRARY_ATTACHMENT_COMMANDS = new Set([
+  'session.create',
+  'session.send',
+  'browser.design.sendPrompt',
+]);
+
+function assertValidLibraryAttachments(command: object): void {
+  if (!('libraryAttachments' in command) || command.libraryAttachments === undefined) return;
+  const type = 'type' in command && typeof command.type === 'string' ? command.type : '';
+  if (!LIBRARY_ATTACHMENT_COMMANDS.has(type)) {
+    throw new Error('libraryAttachments is only valid on prompt-sending commands.');
+  }
+  const raw = command.libraryAttachments;
+  if (!Array.isArray(raw) || raw.length > MAX_LIBRARY_ATTACHMENTS) {
+    throw new Error(
+      `libraryAttachments must be an array of at most ${String(MAX_LIBRARY_ATTACHMENTS)} attachments.`,
+    );
+  }
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) {
+      throw new Error('Each Library attachment must be an object.');
+    }
+    const ref = item as Record<string, unknown>;
+    if (
+      typeof ref.artifactId !== 'string' ||
+      !ref.artifactId.trim() ||
+      ref.artifactId.length > 256
+    ) {
+      throw new Error('Each Library attachment needs a valid artifactId.');
+    }
+    if (
+      ref.version !== undefined &&
+      (typeof ref.version !== 'number' || !Number.isSafeInteger(ref.version) || ref.version < 1)
+    ) {
+      throw new Error('Library attachment version must be a positive integer.');
+    }
   }
 }

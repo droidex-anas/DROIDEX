@@ -5,6 +5,7 @@ import type { SessionEventFlow } from '../SessionEventFlow.js';
 import { errMsg, isUserCancellation } from '../errors.js';
 
 import type { LiveSession } from '../SessionLifecycle.js';
+import type { ResolvedTurnAttachment } from '../library/LibraryService.js';
 import type { ScheduledTurnDelivery } from '../sessionAutomationDelivery.js';
 import { isReportedStreamingTranscriptError, type SessionTimeline } from '../SessionTimeline.js';
 import { UsageLimitError, usageLimitDetails } from './usageLimit.js';
@@ -32,6 +33,7 @@ export interface PrimaryTurnRequest {
   onTurnStart?: (id: string) => void;
   autoFix?: boolean;
   mentions?: ProviderMention[];
+  attachments?: readonly ResolvedTurnAttachment[];
   delivery?: ScheduledTurnDelivery;
   // Set when the app, not the user, started this turn. Nobody typed the prompt,
   // so it is never drawn as a bubble; the notice, when given, is the quiet
@@ -171,6 +173,7 @@ export async function runPrimaryTurn(
           else attempt.retry = true;
           return false;
         },
+        request.attachments,
       )) {
         // The runtime answered, so the prompt is accepted even if this turn stops
         // applying events; acknowledgement must never depend on the turn's outcome.

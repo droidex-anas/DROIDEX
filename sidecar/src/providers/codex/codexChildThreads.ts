@@ -1,5 +1,6 @@
 import type { NormalizedEvent } from '../../normalize.js';
 import type { ChildRole } from '@droidex/protocol';
+import { isSettledChildStatus } from '../../childWaveWake.js';
 import { errMsg } from '../../errors.js';
 import type { ProviderChildSession, ProviderModelSettings } from '../session.js';
 import type { AppServerClient } from './appServer.js';
@@ -54,8 +55,7 @@ export class CodexChildThreads {
       if (!id) return [event];
       // A child's code-mode activity can refer to the parent without spawning it.
       if (id === this.rootThreadId()) return [];
-      if (child.done || child.status === 'completed' || child.status === 'failed')
-        this.settled.add(id);
+      if (isSettledChildStatus(child.status)) this.settled.add(id);
       else if (child.status === 'running') this.settled.delete(id);
       const model = {
         modelId: child.modelId ?? this.model.modelId,
@@ -306,7 +306,7 @@ export class CodexChildThreads {
       this.settled.add(threadId);
       return [
         ...(turn.error ? [mapper.errorEvent(turn.error)] : []),
-        this.status(threadId, childStatus(turn.status)),
+        this.status(threadId, childStatus(turn.status), turn.error),
       ];
     }
     if (method === 'error') {
@@ -352,12 +352,13 @@ export class CodexChildThreads {
   private status(
     providerSessionId: string,
     status: 'running' | 'paused' | 'completed' | 'failed',
+    failure?: Error,
   ): NormalizedEvent {
     return {
       childSession: {
         providerSessionId,
         status,
-        done: status === 'completed' || status === 'failed',
+        ...(failure ? { activity: { preview: errMsg(failure) } } : {}),
         transcriptAvailable: true,
         streamFidelity: 'token',
       },

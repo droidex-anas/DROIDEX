@@ -354,7 +354,6 @@ test('child history errors settle the loading state for retry', () => {
     isLoaded: false,
     isLoadingOlder: false,
     olderCursor: undefined,
-    isViewportPinned: true,
   });
 });
 
