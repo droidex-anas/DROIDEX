@@ -4,8 +4,8 @@
 // on them, and there is no list of exceptions to maintain.
 //
 // Usage: node tools/check-ui-sizes.mjs [base-ref]
-// Compares the working tree with the merge base; the default, HEAD, checks what
-// is not committed yet.
+// Compares the working tree with where the branch left the base: origin/main
+// unless one is given, or the last commit in a checkout without it.
 
 import { Linter } from 'eslint';
 import { execFileSync } from 'node:child_process';
@@ -90,7 +90,9 @@ function git(...args) {
   return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 }
 
-const base = git('merge-base', process.argv[2] ?? 'HEAD', 'HEAD').trim();
+const defaultBase =
+  git('for-each-ref', '--format=%(refname)', 'refs/remotes/origin/main').trim() || 'HEAD';
+const base = git('merge-base', process.argv[2] ?? defaultBase, 'HEAD').trim();
 const list = (...args) =>
   git(...args)
     .split('\0')

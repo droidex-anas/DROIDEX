@@ -10,7 +10,8 @@ import { Spinner } from './Spinner';
 import { cn } from './cn';
 
 type ButtonVariant = 'primary' | 'secondary' | 'raised' | 'ghost' | 'danger' | 'success';
-type ButtonSize = 'sm' | 'md';
+// `lg` is for the phone client's full-width actions; the desktop app has two sizes.
+type ButtonSize = 'sm' | 'md' | 'lg';
 
 // Hover states only apply while enabled, so a disabled button stays still.
 // A ghost toggle that is on (pressed, its menu open, or `data-selected`)
@@ -33,6 +34,7 @@ const VARIANT: Record<ButtonVariant, string> = {
 const SIZE: Record<ButtonSize, { text: string; square: string }> = {
   sm: { text: 'h-control-sm min-w-16 px-2.5 text-label', square: 'size-control-sm' },
   md: { text: 'h-control-md min-w-16 px-3 text-body-strong', square: 'size-control-md' },
+  lg: { text: 'h-control-lg min-w-16 px-3 text-body-strong', square: 'size-control-lg' },
 };
 
 interface ButtonBaseProps extends ButtonHTMLAttributes<HTMLButtonElement> {
