@@ -37,6 +37,7 @@ const ANSWER_KEPT_MS = 60_000;
 const actedSchema = z.object({
   post_state: z.unknown(),
   surfaces: z.unknown(),
+  effect: z.unknown(),
 });
 const APP_FOLDERS = [
   '/Applications',
@@ -631,7 +632,14 @@ async function installedApp(name: string): Promise<Target | undefined> {
  */
 function acted(described: string, result: unknown): string {
   const [step] = described.split('\n');
-  const { post_state: state, surfaces: opened } = actedSchema.parse(result);
+  const { post_state: state, surfaces: opened, effect } = actedSchema.parse(result);
   const changed = JSON.stringify({ state, opened });
-  return changed === '{}' ? `Done: ${step}.` : `Done: ${step}. ${changed}`;
+  return [
+    `Done: ${step}.`,
+    changed === '{}' ? '' : changed,
+    // Many clicks that work show nothing the program can see, so this is no failure.
+    effect === 'not_observed' ? 'No change seen yet: read the app before you rely on it.' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
