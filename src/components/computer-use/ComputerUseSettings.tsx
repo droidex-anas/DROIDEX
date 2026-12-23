@@ -1,10 +1,8 @@
-import { Check } from '@droidex/icons';
 import { useEffect, useState } from 'react';
 import type { MacPermission } from '../../lib/desktopContract';
 import { relaunchApp } from '../../lib/onboarding';
 import { AppLevels } from './AppLevels';
 import { SettingRow } from '../settingsKit';
-import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Collapse, FoldChevron } from '../ui/Collapse';
@@ -110,11 +108,6 @@ function MacPermissions() {
         <Collapse open={open}>
           {PERMISSIONS.map(({ name, label, description }) => (
             <SettingRow key={name} label={label} description={description}>
-              {status?.[name] === true && (
-                <Badge tone="success" icon={Check}>
-                  Working
-                </Badge>
-              )}
               {status?.[name] === false && (
                 <div className="flex gap-2">
                   {name === 'screenRecording' && (

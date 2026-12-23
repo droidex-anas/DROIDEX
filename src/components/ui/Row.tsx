@@ -14,6 +14,8 @@ interface RowBaseProps extends Omit<HTMLAttributes<HTMLElement>, 'onClick'> {
   label: ReactNode;
   /** Extra label styling for compact numeric readouts. */
   labelClassName?: string;
+  /** What the label names, on the trailing side. It truncates; the label does not. */
+  value?: ReactNode;
   /** Short trailing meta: a count, a timestamp, a state. */
   meta?: ReactNode;
   /** Anything after the meta, such as a caret. */
@@ -37,6 +39,7 @@ export function Row({
   icon,
   label,
   labelClassName,
+  value,
   meta,
   trailing,
   active = false,
@@ -52,9 +55,18 @@ export function Row({
           {icon}
         </span>
       )}
-      <span className={cn('min-w-0 flex-1 truncate text-body text-primary', labelClassName)}>
+      <span
+        className={cn(
+          'text-body text-primary',
+          value === undefined ? 'min-w-0 flex-1 truncate' : 'shrink-0',
+          labelClassName,
+        )}
+      >
         {label}
       </span>
+      {value !== undefined && (
+        <span className="min-w-0 flex-1 truncate text-right text-body text-muted">{value}</span>
+      )}
       {meta !== undefined && (
         <span className="shrink-0 text-caption tabular-nums text-muted">{meta}</span>
       )}

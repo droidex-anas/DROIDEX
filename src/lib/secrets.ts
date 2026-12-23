@@ -34,11 +34,8 @@ export const SECRET_SERVICE_TOKEN_PAGE: Partial<Record<SecretService, string>> =
   figma: 'https://www.figma.com/settings',
 };
 
-export const SECRET_STATUS: Record<
-  SecretStatus,
-  { label: string; tone: 'success' | 'danger' | 'neutral' }
-> = {
-  working: { label: 'Working', tone: 'success' },
+export const SECRET_STATUS: Record<SecretStatus, { label: string; tone: 'danger' | 'neutral' }> = {
+  working: { label: 'Working', tone: 'neutral' },
   expired: { label: 'Expired', tone: 'danger' },
   invalid: { label: 'Not working', tone: 'danger' },
   unchecked: { label: 'Not checked', tone: 'neutral' },

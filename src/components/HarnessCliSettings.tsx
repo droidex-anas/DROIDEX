@@ -15,7 +15,7 @@ import type {
 import { ModelIcon } from './ModelIcon';
 import { SettingRow } from './settingsKit';
 import { Switch } from './Switch';
-import { Badge } from './ui/Badge';
+import { StatusText } from './ui/StatusText';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 
@@ -102,7 +102,7 @@ function HarnessCliRow({ cli, status }: { cli: HarnessCliState; status?: Provide
     >
       <div className="flex shrink-0 items-center gap-2">
         <span className="text-body tabular-nums text-muted">{cli.version ?? 'installed'}</span>
-        {status?.readiness === 'ready' && <SignInBadge provider={cli.provider} status={status} />}
+        {status?.readiness === 'ready' && <SignInStatus provider={cli.provider} status={status} />}
         {cli.source !== 'chatgpt' && (
           <Button
             size="sm"
@@ -121,7 +121,7 @@ function HarnessCliRow({ cli, status }: { cli: HarnessCliState; status?: Provide
 
 // Claude and Codex can use a gateway without a CLI login. Devin's ready probe
 // already confirms its CLI login, even when it supplies no account label.
-function SignInBadge({
+function SignInStatus({
   provider,
   status,
 }: {
@@ -129,15 +129,11 @@ function SignInBadge({
   status: ProviderStatus;
 }) {
   if (status.accountLabel || (provider === 'devin' && status.readiness === 'ready')) {
-    return (
-      <Badge tone="success" title={status.accountLabel ?? 'Devin CLI login'}>
-        Signed in
-      </Badge>
-    );
+    return <StatusText title={status.accountLabel ?? 'Devin CLI login'}>Signed in</StatusText>;
   }
   return (
-    <Badge title={`Run \`${PROVIDER_SIGN_IN_COMMANDS[provider]}\` in a terminal to sign in.`}>
+    <StatusText title={`Run \`${PROVIDER_SIGN_IN_COMMANDS[provider]}\` in a terminal to sign in.`}>
       Not signed in
-    </Badge>
+    </StatusText>
   );
 }

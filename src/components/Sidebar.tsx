@@ -124,6 +124,7 @@ export default function Sidebar({
   // The unread-only filter (Codex-style bell toggle) belongs to the sidebar,
   // not the root store.
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [optionsSlot, setOptionsSlot] = useState<HTMLElement | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   useScrolling(scrollRef);
   const translucentSidebar = useStoreSelector((current) => current.theme.translucentSidebar);
@@ -477,6 +478,10 @@ export default function Sidebar({
         unreadCount={unreadCount}
         onChange={activity.update}
         onMarkAllRead={markAllSessionsRead}
+        inHeading={
+          view === 'workspaces' && !unreadOnly && (filter === 'all' || workspaces.length > 0)
+        }
+        headingSlot={optionsSlot}
       />
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
@@ -525,6 +530,7 @@ export default function Sidebar({
                   sessionIsLive(m) || Boolean(state.agentsWorkingByParent[m.appSessionId])
                 }
                 isUnread={isUnread}
+                optionsSlot={setOptionsSlot}
                 onAddWorkspace={pickAndChat}
                 onNewChat={startChat}
                 onRemoveWorkspace={(cwd) => {

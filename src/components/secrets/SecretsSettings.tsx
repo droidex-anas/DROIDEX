@@ -4,7 +4,7 @@ import { CircleAlert, Ellipsis, KeyRound } from '@droidex/icons';
 import type { SecretSummary } from '@droidex/protocol';
 import { SECRET_SERVICE_NAME, SECRET_STATUS, secretVault } from '../../lib/secrets';
 import { formatRelativeTime } from '../../lib/time';
-import { Badge } from '../ui/Badge';
+import { StatusText } from '../ui/StatusText';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { EmptyState } from '../ui/EmptyState';
@@ -216,7 +216,9 @@ function SecretRow({
           </div>
         )}
       </div>
-      <Badge tone={status.tone}>{checking ? 'Checking…' : status.label}</Badge>
+      <StatusText tone={checking ? 'neutral' : status.tone}>
+        {checking ? 'Checking…' : status.label}
+      </StatusText>
       <Button
         ref={moreRef}
         variant="ghost"

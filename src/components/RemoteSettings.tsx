@@ -1,6 +1,7 @@
 import { AnimatePresence } from 'framer-motion';
 import { useRef, useState } from 'react';
 import { ShieldCheck } from '@droidex/icons';
+import type { ReactNode } from 'react';
 import type { RemoteDevice, RemoteState, TrustDays } from '../../packages/remote/src/desktop';
 import { useRemoteAccess } from '../features/remote/useRemoteAccess';
 import { RemoteOnboarding } from './RemoteOnboarding';
@@ -8,7 +9,7 @@ import { RemotePairingCode } from './RemotePairing';
 import { SettingRow } from './settingsKit';
 import { Select } from './ui/Select';
 import { Switch } from './Switch';
-import { Badge } from './ui/Badge';
+import { StatusText } from './ui/StatusText';
 import { Button } from './ui/Button';
 import { cn } from './ui/cn';
 import { Dialog, DialogActions, DialogTitle } from './ui/Dialog';
@@ -26,14 +27,10 @@ const TRUST_OPTIONS: { value: TrustDays; label: string }[] = [
 
 type Run = (action: () => Promise<RemoteState>) => Promise<boolean>;
 
-const STATUS_BADGE: Record<
-  RemoteState['status'],
-  { tone: 'success' | 'neutral' | 'danger'; label: string }
-> = {
-  connected: { tone: 'success', label: 'Live' },
-  connecting: { tone: 'neutral', label: 'Connecting' },
-  error: { tone: 'danger', label: 'Can’t reach relay' },
-  off: { tone: 'neutral', label: 'Off' },
+// Off and connected need no word: the switch and the line under it say so.
+const STATUS_WORD: Partial<Record<RemoteState['status'], ReactNode>> = {
+  connecting: <StatusText>Connecting</StatusText>,
+  error: <StatusText tone="danger">Can’t reach relay</StatusText>,
 };
 
 function connectionDetail(state: RemoteState) {
@@ -89,7 +86,6 @@ function RemoteManagement({
 }) {
   const api = window.droidex;
   if (!api) return null;
-  const badge = STATUS_BADGE[state.status];
   return (
     <>
       <Card className="mb-8">
@@ -97,7 +93,7 @@ function RemoteManagement({
           label={
             <span className="flex items-center gap-2">
               Remote access
-              <Badge tone={badge.tone}>{badge.label}</Badge>
+              {STATUS_WORD[state.status]}
             </span>
           }
           description={connectionDetail(state)}
@@ -219,7 +215,7 @@ function DeviceRow({
   remove,
 }: {
   device: RemoteDevice;
-  description: React.ReactNode;
+  description: ReactNode;
   action: 'Revoke' | 'Disconnect';
   busy: boolean;
   remove: () => void;
