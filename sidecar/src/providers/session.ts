@@ -74,7 +74,7 @@ export interface ProviderResumeInput {
   // The provider's own resume handle when it differs from providerSessionId
   // (a Codex thread id); absent for providers that resume by session id.
   resumeId?: string;
-  cwd?: string;
+  cwd: string;
   extraEnv?: Readonly<Record<string, string>>;
   mcpServers?: McpServerConfig[];
   ownedMcpServerNames?: readonly string[];

@@ -1,4 +1,3 @@
-import { homedir } from 'node:os';
 import type {
   InitializeResponse,
   RequestPermissionRequest,
@@ -180,7 +179,7 @@ export abstract class AcpSession implements ProviderSession {
       this.requireOpen();
       const mcpServers = await this.startMcp();
       this.requireOpen();
-      const cwd = this.input.cwd ?? homedir();
+      const { cwd } = this.input;
       if (resumeId) await this.openResumedSession(resumeId, cwd, mcpServers);
       else await this.openNewSession(cwd, mcpServers);
       this.mapper = new AcpEvents(
