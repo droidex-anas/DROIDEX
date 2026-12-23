@@ -10,6 +10,7 @@ import { Spinner } from './Spinner';
 import { cn } from './cn';
 
 type ButtonVariant = 'primary' | 'secondary' | 'raised' | 'ghost' | 'danger' | 'success';
+// `lg` is for the phone client's full-width actions; the desktop app has two sizes.
 type ButtonSize = 'sm' | 'md' | 'lg';
 
 // Hover states only apply while enabled, so a disabled button stays still.
@@ -92,7 +93,7 @@ export function Button({
       {...rest}
       disabled={disabled === true || busy}
       className={cn(
-        'relative inline-flex select-none items-center justify-center gap-1.5',
+        'relative inline-flex select-none items-center justify-center gap-2',
         motion === 'press'
           ? 'transition duration-150 ease-out enabled:active:scale-97 enabled:active:duration-75'
           : 'transition-opacity',

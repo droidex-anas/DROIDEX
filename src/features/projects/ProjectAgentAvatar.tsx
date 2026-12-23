@@ -12,7 +12,7 @@ import type { ProjectAgent } from './projectNames';
 const SIZES = {
   sm: { box: 18, mark: 12, radius: 'rounded-xs', hitArea: 'after:absolute after:-inset-1.5' },
   md: { box: 20, mark: 14, radius: 'rounded-xs', hitArea: 'after:absolute after:-inset-1' },
-  lg: { box: 28, mark: 18, radius: 'rounded-sm', hitArea: '' },
+  lg: { box: 28, mark: 18, radius: 'rounded-md', hitArea: '' },
 };
 export type AvatarSize = keyof typeof SIZES;
 

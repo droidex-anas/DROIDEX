@@ -52,10 +52,10 @@ export function UtilityToolGrid({
             onClick={() => {
               onSelect(tool);
             }}
-            className="group flex select-none flex-col items-center justify-center gap-2.5 rounded-xl bg-elevated/50 px-3 py-6 text-label text-secondary transition-colors hover:bg-elevated hover:text-primary"
+            className="group flex select-none flex-col items-center justify-center gap-2.5 rounded-lg bg-elevated/50 px-3 py-6 text-label text-secondary transition-colors hover:bg-elevated hover:text-primary"
           >
             {Icon && (
-              <Icon className="size-icon-lg text-muted transition-colors group-hover:text-primary" />
+              <Icon className="size-icon-md text-muted transition-colors group-hover:text-primary" />
             )}
             <span>{option.label}</span>
           </motion.button>

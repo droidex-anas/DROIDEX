@@ -66,22 +66,17 @@ The UI uses the platform system face (`sans`: SF Pro on macOS), code uses bundle
 
 - Messages and markdown paragraphs: `prose` (15/24).
 - Rows, menu items and most labels: `body` (13/18). Button labels, row titles and selected items: `body-strong`.
-- Section headers, meta pills, tooltips: `label` (12/16, medium).
-- Timestamps, counts, hints: `caption` (12/16).
-- Badges: `overline` (11/14, medium, uppercase, 0.08em).
-- Titles: `display` 24/30, `title` 22/28, `heading` 18/22, `subheading` 16/20, all semibold with negative tracking. The first-run setup alone sets larger, lighter titles: `hero` 48/52 at 400 for its welcome and closing screens, and `headline` 30/36 at 500 for each step.
+- Panel and page section headers, meta pills, tooltips: `label` (12/16, medium). Sidebar section headings are `body` in `text-muted`.
+- Timestamps, counts, hints: `caption` (12/16). Badges: `caption` in medium.
+- Titles: page and dialog titles and markdown h1 are `heading` (18/22, semibold, negative tracking). Card titles, empty-state headlines and markdown h2 to h3 are `prose` in semibold. The first-run setup alone sets larger, lighter titles: `hero` 48/52 at 400 for its welcome and closing screens, and `headline` 30/36 at 500 for each step.
 - Code, terminal, diffs: `code` (12/18) and `code-sm` (11/16) in `mono`, tabular figures.
 - Inline code in running text: a faint chip in mono at 0.9em and weight 400, radius 4px, never bold.
+- `title`, `display`, `subheading`, `body-lg` and `overline` are not for new work. They remain only on screens not yet moved (Library, Design, Mission Control).
 - Weights are 400, 500 and 600 only. Medium (500) is the working weight for interactive labels; semibold (600) is for headings. Never bold (700).
 
 ### Text by surface
 
-Text doesn't grow or shrink with the window. Each surface uses its own fixed set of styles, and the user's UI size setting in Appearance scales the type, icon, and control tokens in crisp integer steps while keeping window chrome and layout columns fixed.
-
-| Surface | Examples | Styles | Controls |
-| --- | --- | --- | --- |
-| **Dense** | sidebar, menus, popovers, chips, tool panels, tooltips, status lines | `body`, `body-strong`, `label`, `caption`, `overline` | `control-sm`/`control-md`, `icon-sm`/`icon-md`, padding `space-1.5` to `space-3` |
-| **Reading** | transcript, markdown, settings pages, dialogs, welcome, first-run setup | `prose`, `hero`, `headline`, `display`, `title`, `heading`, `subheading` | `control-md`/`control-lg`, padding `space-4` to `space-6`, a 60–80 character measure for `prose` |
+Text doesn't grow or shrink with the window or the surface. Every surface uses the same short list of sizes ([rules.md](rules.md#sizes)), and the user's UI size setting in Appearance scales the type, icon, and control tokens in crisp integer steps while keeping window chrome and layout columns fixed. A narrow surface truncates, wraps or hides meta. It never picks smaller sizes.
 
 Size changes how the text is set:
 
@@ -89,17 +84,17 @@ Size changes how the text is set:
 - **Larger text tightens.** Headings run at 1.22–1.27 leading with −0.01 to −0.02em tracking, in semibold.
 - **The tracking follows Apple's SF Pro table** for text sizes (13px −0.08, 14px −0.15, 11px +0.06), which browsers don't apply on their own. Headings keep the app's tighter setting.
 - **Optical sizes come free.** With the system face, macOS switches between SF Pro Text and SF Pro Display at about 20px, so small text is drawn with the version made for small sizes. Keep `sans` as the default face for this reason.
-- **Nothing below 11px**, except `overline` badges.
-- **Don't put `prose` on dense surfaces,** and don't use `caption` for reading copy.
+- **Nothing below 12px**, except `code-sm`.
+- **Don't use `caption` for reading copy.**
 
-The scale is a cleaned-up version of what the code uses today. Sizes 9, 11.5, 12.5, 15, 17, 19 and 20px map to the nearest step above.
+The scale is a cleaned-up version of what the code used before. Older sizes map to the nearest step above.
 
 ## Spacing, size and radius
 
-- **4px grid**, with half steps for dense UI: `space-0.5` (2) through `space-10` (40). Rows are `space-3` × `space-2` with a `space-2.5` gap between icon and label; cards pad `space-4`; sections sit `space-6` apart.
+- **4px grid.** Gaps are `space-1`, `space-2`, `space-3`, `space-4` and `space-6`, plus the `space-2.5` gap between a row's icon and label. Padding may still use the half steps. Rows are `space-3` × `space-2`; cards pad `space-4`; sections sit `space-6` apart.
 - **Icons** are `icon-md` (16px) by default, `icon-sm` (14px) inside 12–13px text.
-- **Controls** are `control-sm` 28px (icon buttons), `control-md` 32px (buttons, triggers), `control-lg` 36px (inputs, primary actions in sheets).
-- **Radii nest from small to large.** `radius-md` (8px) is the control radius: buttons, icon buttons, rows, inputs and menu items all use it. `radius-sm` is for shortcut chips and tags sitting inside a control, `radius-lg` for the popovers, menus, tool panels and composer that hold controls, `radius-xl` for cards and sheets, `radius-2xl` for dialogs and large panels, and `radius-full` for the send button, round icon buttons, pills and dots. `radius-xs` is only for inline code and tiny badges. A container's radius is always larger than the radius of what it holds, and radius grows with size (8 → 12 → 16 → 24px), so a big dialog looks as soft as a small button rather than boxy.
+- **Controls** are `control-sm` 28px (icon buttons, chips) and `control-md` 32px (buttons, inputs, menu rows).
+- **Radii.** `radius-md` (8px) is for controls, rows, chips, menu items, shortcut chips and tooltips. `radius-lg` (12px) is for cards, popovers, dialogs, the composer and bubbles. `radius-full` is for the send button, round icon buttons, pills and dots. Marks under 20px (checkbox, favicon, activity cell) keep `radius-xs` (4px), the one open exception.
 
 ## Elevation
 

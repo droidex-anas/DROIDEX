@@ -56,7 +56,7 @@ function HardwareAccelerationSettingPanel() {
     <>
       <SectionHeader title="Performance" />
       <Card className="mb-8">
-        <div className="flex items-start justify-between gap-5 px-4 py-3.5">
+        <div className="flex items-start justify-between gap-6 px-4 py-3.5">
           <div className="min-w-0">
             <div className="text-body text-primary">Hardware acceleration</div>
             <p className="mt-0.5 max-w-xl text-caption text-muted">

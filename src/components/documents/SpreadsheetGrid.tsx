@@ -201,7 +201,7 @@ export function SpreadsheetGrid({
     <div className={cn('flex min-h-0 flex-1 flex-col overflow-hidden bg-bg', className)}>
       {/* Formula / Cell inspector bar */}
       <div className="flex h-9 shrink-0 select-none items-center gap-2 bg-surface/60 px-3">
-        <div className="flex h-6 min-w-11 items-center justify-center rounded-sm bg-elevated px-2 font-mono text-caption text-primary">
+        <div className="flex h-control-sm min-w-11 items-center justify-center rounded-md bg-elevated px-2 font-mono text-caption text-primary">
           {cellAddress(safeRow, safeCol)}
         </div>
         <span className="font-mono text-caption italic text-muted" aria-hidden="true">
@@ -222,7 +222,7 @@ export function SpreadsheetGrid({
                 icon={copiedCell ? Check : Copy}
                 aria-label="Copy selected cell"
                 onClick={copyActiveCell}
-                className="h-6 w-6 px-0"
+                className="size-control-sm px-0"
               />
             </Tooltip>
           </>
@@ -265,12 +265,12 @@ export function SpreadsheetGrid({
           </colgroup>
           <thead className="sticky top-0 z-10 select-none bg-surface">
             <tr className="divide-x divide-divider">
-              <th className="h-7 bg-surface text-center text-caption font-medium text-muted" />
+              <th className="h-control-sm bg-surface text-center text-caption font-medium text-muted" />
               {Array.from({ length: colCount }, (_, colIndex) => (
                 <th
                   key={colIndex}
                   className={cn(
-                    'h-7 px-2 text-center font-mono text-caption font-medium text-muted',
+                    'h-control-sm px-2 text-center font-mono text-caption font-medium text-muted',
                     safeCol === colIndex && 'bg-active/60 text-primary',
                   )}
                 >
@@ -278,7 +278,7 @@ export function SpreadsheetGrid({
                 </th>
               ))}
               {!readOnly && onAddCol && (
-                <th className="h-7 bg-surface p-0 text-center">
+                <th className="h-control-sm bg-surface p-0 text-center">
                   <Tooltip label="Add column" placement="bottom">
                     <button
                       type="button"
@@ -298,7 +298,7 @@ export function SpreadsheetGrid({
               <tr key={rowIndex} className="divide-x divide-divider">
                 <td
                   className={cn(
-                    'sticky left-0 z-0 h-8 select-none bg-surface px-2 text-right font-mono text-caption tabular-nums text-muted',
+                    'sticky left-0 z-0 h-control-md select-none bg-surface px-2 text-right font-mono text-caption tabular-nums text-muted',
                     safeRow === rowIndex && 'bg-active/60 text-primary',
                   )}
                 >
@@ -337,7 +337,7 @@ export function SpreadsheetGrid({
                         setEditing(true);
                       }}
                       className={cn(
-                        'h-8 cursor-cell select-text px-2.5 text-body text-primary transition-colors',
+                        'h-control-md cursor-cell select-text px-2.5 text-body text-primary transition-colors',
                         rowIndex === 0 && 'bg-elevated/40 text-body-strong',
                         isSelected && 'bg-active/60',
                         fmt.bold && 'font-semibold',

@@ -28,7 +28,7 @@ export default function SecretInline({ appSessionId }: { appSessionId: string })
         <motion.div
           key={pending.requestId}
           {...inlineCardMotion(reduceMotion)}
-          className="mb-2.5 overflow-hidden rounded-xl bg-raised shadow-lg"
+          className="mb-2.5 overflow-hidden rounded-lg bg-raised shadow-lg"
         >
           {pending.kind === 'request' ? (
             <SecretRequestCard request={pending} agent={agent} />

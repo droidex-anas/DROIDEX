@@ -11,7 +11,7 @@ export function VisualizeIcon({ className }: { className?: string }) {
 export function VisualizeTile() {
   return (
     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-visualize-mark/15">
-      <VisualizeIcon className="h-5 w-5" />
+      <VisualizeIcon className="size-icon-md" />
     </span>
   );
 }

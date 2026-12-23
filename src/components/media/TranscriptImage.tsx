@@ -43,7 +43,7 @@ export function TranscriptImage({
     return (
       <span
         title={title ?? reference}
-        className="my-1 inline-flex max-w-full items-center gap-1.5 rounded-md bg-elevated/50 px-2 py-1 text-label text-muted"
+        className="my-1 inline-flex max-w-full items-center gap-2 rounded-md bg-elevated/50 px-2 py-1 text-label text-muted"
       >
         <ImageOff className="size-icon-sm shrink-0" />
         <span className="truncate">{label}</span>

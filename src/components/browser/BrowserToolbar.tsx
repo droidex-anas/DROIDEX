@@ -116,7 +116,7 @@ export function BrowserToolbar({
         <div
           role="group"
           aria-label="Design tools"
-          className={`flex items-center gap-0.5 rounded-full p-0.5 transition-colors duration-150 ease-out ${
+          className={`flex items-center gap-1 rounded-full p-0.5 transition-colors duration-150 ease-out ${
             designMode ? 'bg-elevated' : 'bg-elevated/50'
           }`}
         >
@@ -180,7 +180,7 @@ function AddressBar({
 
   return (
     <form
-      className={`group mx-auto flex h-9 min-w-0 max-w-2xl flex-1 items-center gap-2.5 rounded-full bg-elevated/60 pl-3.5 pr-1 transition-colors duration-150 ease-out hover:bg-elevated focus-within:!bg-raised motion-reduce:transition-none`}
+      className={`group mx-auto flex h-control-md min-w-0 max-w-2xl flex-1 items-center gap-2.5 rounded-full bg-elevated/60 pl-3.5 pr-1 transition-colors duration-150 ease-out hover:bg-elevated focus-within:!bg-raised motion-reduce:transition-none`}
       onSubmit={(event) => {
         event.preventDefault();
         onOpen();
@@ -189,7 +189,7 @@ function AddressBar({
       {searching ? (
         <Search className="size-icon-md shrink-0 text-muted" />
       ) : link ? (
-        <LinkBadge key={link.host} link={link} className="h-4 w-4 shrink-0" />
+        <LinkBadge key={link.host} link={link} className="size-icon-md shrink-0" />
       ) : (
         <Globe className="size-icon-md shrink-0 text-muted" />
       )}
@@ -228,7 +228,7 @@ function AddressBar({
         <span
           role="img"
           aria-label="Secure connection"
-          className="flex h-7 w-5 shrink-0 items-center justify-center text-muted group-focus-within:hidden"
+          className="flex h-control-sm w-5 shrink-0 items-center justify-center text-muted group-focus-within:hidden"
         >
           <Lock className="size-icon-sm" />
         </span>

@@ -58,7 +58,7 @@ export function VoiceSettingsSheet({
         onClick={(event) => {
           event.stopPropagation();
         }}
-        className="w-96 max-w-full overflow-hidden rounded-2xl bg-elevated shadow-lg"
+        className="w-96 max-w-full overflow-hidden rounded-lg bg-elevated shadow-lg"
       >
         <div className="px-4 pt-3.5 pb-2 text-label text-secondary">Voice</div>
         <div

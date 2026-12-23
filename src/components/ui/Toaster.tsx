@@ -140,7 +140,7 @@ const Toaster = memo(function Toaster() {
                   t.action?.run();
                   dismissToast(t.id);
                 }}
-                className="-my-0.5 h-6 shrink-0 rounded-sm bg-text/[0.06] px-2 text-label text-primary transition-colors hover:bg-text/[0.11] active:scale-97"
+                className="-my-1 h-control-sm shrink-0 rounded-md bg-text/[0.06] px-2 text-label text-primary transition-colors hover:bg-text/[0.11] active:scale-97"
               >
                 {t.action.label}
               </button>
@@ -152,7 +152,7 @@ const Toaster = memo(function Toaster() {
                 dismissToast(t.id);
               }}
               className={cn(
-                '-my-0.5 grid size-6 shrink-0 place-items-center rounded-md text-muted transition duration-150 ease-out hover:bg-text/5 hover:text-primary focus-visible:opacity-100',
+                '-my-1 grid size-control-sm shrink-0 place-items-center rounded-md text-muted transition duration-150 ease-out hover:bg-text/5 hover:text-primary focus-visible:opacity-100',
                 // Timed toasts stay clean until hovered; persistent ones always offer the X.
                 t.ttl > 0 && 'opacity-0 group-hover:opacity-100',
               )}

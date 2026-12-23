@@ -28,7 +28,7 @@ export function PrSection({
         onClick={() => {
           setOpen((value) => !value);
         }}
-        className="group -mx-2 flex h-7 min-w-0 select-none items-center gap-1.5 rounded-sm px-2 text-left transition-colors duration-quick hover:bg-elevated"
+        className="group -mx-2 flex h-control-sm min-w-0 select-none items-center gap-2 rounded-md px-2 text-left transition-colors duration-quick hover:bg-elevated"
       >
         <h2 className="truncate text-label text-muted group-hover:text-secondary">{title}</h2>
         {count ? <CountBadge size="sm">{count}</CountBadge> : null}

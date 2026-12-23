@@ -167,7 +167,7 @@ export function ProfileUsageDetails({ usage }: { usage: ProfileUsageSnapshot }) 
           ))}
         </ul>
         {note && (
-          <p className="mt-auto flex gap-1.5 pt-3 text-caption tabular-nums text-muted">
+          <p className="mt-auto flex gap-2 pt-3 text-caption tabular-nums text-muted">
             <CircleInfo className="mt-px size-icon-sm shrink-0" aria-hidden="true" />
             {note}
           </p>

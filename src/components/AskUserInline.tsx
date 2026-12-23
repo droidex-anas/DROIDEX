@@ -238,7 +238,7 @@ export function QuestionCard({
       tabIndex={-1}
       onKeyDown={onKeyDown}
       {...(inComposer ? composerFieldMotion(reduceMotion) : inlineCardMotion(reduceMotion))}
-      className={cn('outline-none', inComposer ? '' : 'rounded-xl bg-surface shadow-sm', className)}
+      className={cn('outline-none', inComposer ? '' : 'rounded-lg bg-surface shadow-sm', className)}
     >
       <div className={cn('flex items-center gap-2 pt-3', textInset)}>
         <ActivityStatusGlyph status="input" decorative />
@@ -283,7 +283,7 @@ export function QuestionCard({
             held.typing ? 'bg-elevated' : 'hover:bg-elevated focus-within:bg-elevated',
           )}
         >
-          <span className="flex size-5 shrink-0 items-center justify-center text-muted">
+          <span className="flex size-icon-md shrink-0 items-center justify-center text-muted">
             <PenLine className="size-icon-sm" />
           </span>
           <input

@@ -44,9 +44,9 @@ export async function copyMarkdownCode(
 
 export function CardHeader({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex h-8 select-none items-center justify-between gap-2 pl-3.5 pr-1.5">
+    <div className="flex h-control-md select-none items-center justify-between gap-2 pl-3.5 pr-1.5">
       <span className="truncate text-label text-muted">{label}</span>
-      <div className="flex shrink-0 items-center gap-0.5">{children}</div>
+      <div className="flex shrink-0 items-center gap-1">{children}</div>
     </div>
   );
 }
@@ -208,7 +208,7 @@ function CodeCardControls({
         </Button>
       )}
       {/* Wrap and copy wait for the pointer or the keyboard to reach the block. */}
-      <span className="flex items-center gap-0.5 opacity-0 transition-opacity duration-quick focus-within:opacity-100 group-hover/code:opacity-100">
+      <span className="flex items-center gap-1 opacity-0 transition-opacity duration-quick focus-within:opacity-100 group-hover/code:opacity-100">
         <Tooltip label={wrapped ? 'Disable soft wrap' : 'Soft wrap long lines'}>
           <Button
             variant="ghost"

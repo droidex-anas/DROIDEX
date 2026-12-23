@@ -104,7 +104,7 @@ function RestoringState() {
 function RestoreFailedState({ message, onRetry }: { message?: string; onRetry: () => void }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
-      <span className="text-balance text-subheading text-primary">
+      <span className="text-balance text-prose font-semibold text-primary">
         Couldn&apos;t restore this conversation
       </span>
       {message && <span className="max-w-md text-pretty text-body text-muted">{message}</span>}

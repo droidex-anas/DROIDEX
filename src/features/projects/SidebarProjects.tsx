@@ -231,9 +231,7 @@ export function SidebarProjects() {
           labelClassName={unread ? 'font-semibold' : undefined}
           // The "..." button takes this slot on hover, so it is always kept.
           meta={
-            <span
-              className={`flex min-w-icon-md items-center justify-end gap-1.5 ${HIDE_ON_HOVER}`}
-            >
+            <span className={`flex min-w-icon-md items-center justify-end gap-2 ${HIDE_ON_HOVER}`}>
               {watching && (
                 <Tooltip label="Auto-fix is watching this pull request" className="flex">
                   <GitPullRequest
@@ -309,7 +307,7 @@ export function SidebarProjects() {
                   onClick={() => {
                     setCreating(true);
                   }}
-                  className="-m-1 flex size-control-sm shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted -outline-offset-2 transition-colors hover:text-primary"
+                  className="-m-1.5 flex size-control-sm shrink-0 cursor-pointer items-center justify-center rounded-md text-muted -outline-offset-2 transition-colors hover:text-primary"
                 >
                   <Plus className="size-icon-md" />
                 </button>

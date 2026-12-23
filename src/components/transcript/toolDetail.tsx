@@ -260,7 +260,7 @@ function FieldList({ value, depth = 0 }: { value: Fields; depth?: number }) {
     ...ids,
   ];
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2">
       {lists.map(({ key, records }) =>
         lists.length === 1 ? (
           <RecordList key={key} records={records} detail={recordDetail(depth)} />
@@ -526,7 +526,7 @@ function BriefPreview({ args, who }: { args: Fields; who: string | undefined }) 
     ? args.may_touch.flatMap((glob) => textOf(glob) ?? [])
     : [];
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2">
       <MetaLine parts={[who, harnessName(args.harness), textOf(args.model)]} />
       {textOf(args.task_text) && <Prose text={textOf(args.task_text) ?? ''} />}
       <ProseSections
@@ -577,7 +577,7 @@ const REPORT_FIELDS: [string, string][] = [
 function ReportPreview({ args }: { args: Fields }) {
   const message = textOf(args.message);
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2">
       {message ? <Prose text={message} /> : <MetaLine parts={[textOf(args.status)]} />}
       <ProseSections fields={args} labels={REPORT_FIELDS} />
     </div>
@@ -659,9 +659,9 @@ function AgentsPreview({ result }: { result: Fields }) {
   const tasks = listOf(result.tasks);
   if (tasks.length === 0) return <Empty>No tasks in the plan yet.</Empty>;
   return (
-    <ul className="space-y-1.5">
+    <ul className="space-y-2">
       {tasks.map((task) => (
-        <li key={String(task.task)} className="space-y-0.5">
+        <li key={String(task.task)}>
           <div className="flex min-w-0 items-baseline gap-2.5">
             <span className="shrink-0 text-muted tabular-nums">{textOf(task.task)}</span>
             <span className="min-w-0 flex-1 truncate text-primary">{textOf(task.title)}</span>
@@ -897,7 +897,7 @@ function projectPreview(
   switch (tool) {
     case 'message_agent':
       return (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           <MetaLine parts={[DELIVERY.get(textOf(result.delivered) ?? '')]} />
           {textOf(args.text) && <Prose text={textOf(args.text) ?? ''} />}
         </div>
@@ -937,7 +937,7 @@ function projectPreview(
       return <TeamFiles result={result} />;
     case 'write_note':
       return (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           {textOf(args.title) && <p className="text-primary">{textOf(args.title)}</p>}
           {textOf(args.text) && <Prose text={textOf(args.text) ?? ''} />}
         </div>
@@ -1037,7 +1037,7 @@ function chatPreview(
         ? args.answers.flatMap((a) => textOf(a) ?? [])
         : [];
       return (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           {answers.length > 0 && <p className="text-secondary">Answered {answers.join(', ')}</p>}
           {textOf(args.text) && <Prose text={textOf(args.text) ?? ''} />}
         </div>
@@ -1242,14 +1242,14 @@ export default function ToolDetail({
     body = callPreview(asked, error ? { kind: 'none' } : answer);
   }
   return (
-    <div ref={ref} className="space-y-1.5">
+    <div ref={ref} className="space-y-2">
       <ImageStrip images={images} />
       {body && (
         <ToolPanel
           // Usage meters read at the width of the chat's other cards, not as a table.
           className={cn(
             // A picture on its own needs no panel.
-            'space-y-2.5 text-body empty:hidden',
+            'space-y-2 text-body empty:hidden',
             droidex?.tool === 'check_limits' && 'max-w-chat-card',
           )}
         >

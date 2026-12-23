@@ -59,7 +59,7 @@ export function PageHeader({ title, description, actions, className, ...rest }: 
   return (
     <div {...rest} className={cn('flex items-start gap-6 pb-6', className)}>
       <div className="min-w-0 flex-1">
-        <h1 className="flex items-baseline gap-2.5 text-balance text-title text-primary">
+        <h1 className="flex items-baseline gap-2.5 text-balance text-heading text-primary">
           {title}
         </h1>
         {description ? (

@@ -82,7 +82,7 @@ export default function ModelPicker({
     <div
       ref={rootRef}
       style={{ width: WIDTH_PX }}
-      className="flex min-h-0 max-w-full flex-1 flex-col gap-1.5 p-1.5"
+      className="flex min-h-0 max-w-full flex-1 flex-col gap-2 p-1.5"
     >
       {onSelectHarness && (
         // A pointer pick keeps typing focus in the search field; Tab still reaches the row.
@@ -95,7 +95,7 @@ export default function ModelPicker({
           <HarnessSegments provider={provider} statuses={statuses} onSelect={onSelectHarness} />
         </div>
       )}
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-2">
         <div className="flex h-control-md min-w-0 flex-1 items-center gap-2 rounded-md bg-field px-2 dark:bg-bg/50">
           <Search className="size-icon-sm shrink-0 text-muted" />
           <Input

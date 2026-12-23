@@ -40,9 +40,9 @@ export function HoverCard({
   return (
     <div className={width}>
       {media}
-      <div className="flex flex-col gap-1.5 p-3">
+      <div className="flex flex-col gap-2 p-3">
         {context !== undefined && (
-          <div className="flex min-w-0 items-center gap-1.5 text-label text-muted">
+          <div className="flex min-w-0 items-center gap-2 text-label text-muted">
             {icon}
             <span className="truncate">{context}</span>
           </div>
@@ -55,7 +55,7 @@ export function HoverCard({
         )}
         {(badge !== undefined || facts.length > 0) && (
           // The facts move under the badge together rather than cut a name short.
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             {badge}
             <span className="flex min-w-0 max-w-full items-center gap-1 text-caption tabular-nums text-muted">
               {facts.map((fact, index) => (

@@ -260,7 +260,7 @@ function FallbackNotice({
     <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
       <Icon className="size-7 text-muted" />
       <div className="space-y-1">
-        <p className="text-subheading text-balance text-primary">
+        <p className="text-prose font-semibold text-balance text-primary">
           {payload.oversize ? 'This file is too large to preview' : 'No preview for this file'}
         </p>
         <p className="max-w-sm text-body text-pretty text-muted">

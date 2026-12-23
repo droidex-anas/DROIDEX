@@ -62,9 +62,9 @@ export function StarterTiles({
             onBlur={() => {
               onPreview(null);
             }}
-            className="group flex w-full cursor-pointer flex-col gap-1 rounded-xl bg-raised p-1.5 text-left shadow-sm transition duration-200 ease-out hover:shadow-lg active:scale-97 active:duration-75"
+            className="group flex w-full cursor-pointer flex-col gap-1 rounded-lg bg-raised p-1.5 text-left shadow-sm transition duration-200 ease-out hover:shadow-lg active:scale-97 active:duration-75"
           >
-            <span className="flex h-20 items-center justify-center rounded-lg bg-text/5 transition-colors duration-200 group-hover:bg-text/10">
+            <span className="flex h-20 items-center justify-center rounded-md bg-text/5 transition-colors duration-200 group-hover:bg-text/10">
               <span className="transition-transform duration-200 motion-safe:group-hover:-translate-y-0.5">
                 {starter.sketch}
               </span>

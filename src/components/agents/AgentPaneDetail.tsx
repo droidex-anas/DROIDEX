@@ -91,11 +91,11 @@ export function AgentPaneDetail({
         <AgentAvatar seed={row.child.childSessionId} size={20} working={working} />
         <span
           title={row.name}
-          className="min-w-0 flex-1 truncate text-body-lg font-medium text-primary"
+          className="min-w-0 flex-1 truncate text-body font-medium text-primary"
         >
           {row.name}
         </span>
-        <span className="flex shrink-0 items-center gap-1.5 text-label text-muted">
+        <span className="flex shrink-0 items-center gap-2 text-label text-muted">
           <span className="max-w-40 truncate">{row.modelName}</span>
           {row.effortName ? (
             <>

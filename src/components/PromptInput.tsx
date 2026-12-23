@@ -219,10 +219,13 @@ type FieldStyle = CSSProperties &
     '--composer-min-height' | '--composer-foot' | '--composer-lead' | '--composer-trail',
     string
   >;
+// One line and the field's padding. The + and the send centre on it at every
+// text size.
+const ROW_HEIGHT = 'calc(var(--line-height-prose) + 32px)';
 // One line between the + and the send, growing with the draft.
 const ROW_FIELD_INSETS = { leadPx: 44, trailPx: 50 };
 const ROW_FIELD: FieldStyle = {
-  '--composer-min-height': '52px',
+  '--composer-min-height': ROW_HEIGHT,
   '--composer-foot': '0px',
   '--composer-lead': `${String(ROW_FIELD_INSETS.leadPx)}px`,
   '--composer-trail': `${String(ROW_FIELD_INSETS.trailPx)}px`,
@@ -2133,15 +2136,15 @@ export default function PromptInput({
     );
   })();
   const actionSlot = (
-    <div ref={scheduleAnchorRef} className="absolute bottom-2.5 right-2.5">
-      {actionSlotContent}
+    <div className="absolute bottom-0 right-2.5 flex items-center" style={{ height: ROW_HEIGHT }}>
+      <div ref={scheduleAnchorRef}>{actionSlotContent}</div>
     </div>
   );
   const modeBadge = (() => {
     if (missionPreview) {
       return (
         <div
-          className="absolute -top-5 left-1 flex items-center gap-1.5 text-caption font-medium"
+          className="absolute -top-5 left-1 flex items-center gap-2 text-caption font-medium"
           style={{ color: ACCENT }}
         >
           <span className="w-1.5 h-1.5 rounded-full" style={{ background: ACCENT }} />
@@ -2237,7 +2240,7 @@ export default function PromptInput({
         )}
         {showStartIn && !usageOpen && (
           // The composer's own corner, carried onto the tab above it.
-          <div className="relative z-0 mx-10 -mb-3 min-w-0 rounded-t-xl bg-surface px-4 pb-4 pt-1.5 shadow-sm">
+          <div className="relative z-0 mx-10 -mb-3 min-w-0 rounded-t-lg bg-surface px-4 pb-4 pt-1.5 shadow-sm">
             <StartInBar />
           </div>
         )}
@@ -2260,7 +2263,7 @@ export default function PromptInput({
             as a docked surface rather than a typeable field. */}
         <div
           ref={editorCardRef}
-          className={`relative z-10 rounded-xl ${
+          className={`relative z-10 rounded-lg ${
             questionCoversField
               ? 'bg-surface shadow-sm'
               : 'bg-elevated dark:focus-within:bg-gradient-to-b dark:focus-within:from-text/5 dark:focus-within:to-text/5'
@@ -2321,7 +2324,7 @@ export default function PromptInput({
                   setMissionAutonomyGateOpen(false);
                   void handleSubmit('queue', 'high');
                 }}
-                className="shrink-0 px-2.5 py-1.5 rounded-md text-label text-bg transition-opacity hover:opacity-90"
+                className="shrink-0 h-control-sm px-2.5 rounded-md text-label text-bg transition-opacity hover:opacity-90"
                 style={{ background: ACCENT }}
               >
                 Set High and start
@@ -2330,7 +2333,7 @@ export default function PromptInput({
                 onClick={() => {
                   setMissionAutonomyGateOpen(false);
                 }}
-                className="shrink-0 px-2 py-1.5 rounded-md text-label text-muted hover:text-primary transition-colors"
+                className="shrink-0 h-control-sm px-2 rounded-md text-label text-muted hover:text-primary transition-colors"
               >
                 Not now
               </button>
@@ -2351,7 +2354,7 @@ export default function PromptInput({
                 seeds, and formatting actions. */}
             <Suspense
               fallback={
-                <div className="text-body-lg text-muted/50" style={FIELD_FALLBACK_STYLE}>
+                <div className="text-prose text-muted/50" style={FIELD_FALLBACK_STYLE}>
                   {promptPlaceholder}
                 </div>
               }
@@ -2379,7 +2382,10 @@ export default function PromptInput({
                 }}
               />
             </Suspense>
-            <div className="absolute bottom-3 left-2 flex">
+            <div
+              className="absolute bottom-0 left-2 flex items-center"
+              style={{ height: ROW_HEIGHT }}
+            >
               <AddMenu
                 open={addMenuOpen}
                 onOpenChange={setAddMenuOpen}

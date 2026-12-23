@@ -24,7 +24,7 @@ const FILES_PER_STEP = 3;
 
 function ChangeCount({ added, removed }: { added: number; removed: number }) {
   return (
-    <span className="flex shrink-0 gap-1.5 tabular-nums">
+    <span className="flex shrink-0 gap-2 tabular-nums">
       <span style={{ color: 'var(--diff-add-fg)' }}>+{countFormat.format(added)}</span>
       <span style={{ color: 'var(--diff-del-fg)' }}>−{countFormat.format(removed)}</span>
     </span>
@@ -60,7 +60,7 @@ export default function TurnChangesRow({
           onClick={() => {
             setOpen((current) => !current);
           }}
-          className="-ml-1.5 flex h-control-sm items-center gap-1.5 rounded-md px-1.5 text-body text-muted transition-colors hover:bg-elevated/60 hover:text-secondary"
+          className="-ml-1.5 flex h-control-sm items-center gap-2 whitespace-nowrap rounded-md px-1.5 text-body text-muted transition-colors hover:bg-elevated/60 hover:text-secondary"
         >
           <span>
             {countFormat.format(files.length)} {files.length === 1 ? 'file' : 'files'} changed

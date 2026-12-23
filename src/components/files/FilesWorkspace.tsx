@@ -265,7 +265,7 @@ export function FilesWorkspace({
             className="skeleton-delayed min-h-0 flex-1 space-y-1 overflow-auto px-3 py-2"
           >
             {(['58%', '74%', '46%', '68%', '52%', '64%'] as const).map((width, index) => (
-              <div key={index} className="flex h-7 items-center gap-2 px-1.5">
+              <div key={index} className="flex h-control-sm items-center gap-2 px-1.5">
                 <div className="skeleton-block size-4 shrink-0" aria-hidden="true" />
                 <div className="skeleton-block h-3" style={{ width }} aria-hidden="true" />
               </div>
@@ -341,7 +341,7 @@ export function FilesWorkspace({
         <PanelHeader
           leading={
             relative && (
-              <div className="flex h-control-sm min-w-0 items-center gap-1.5 rounded-md bg-elevated pl-2 pr-1">
+              <div className="flex h-control-sm min-w-0 items-center gap-2 rounded-md bg-elevated pl-2 pr-1">
                 <FileTypeIcon filename={fileName} className="size-icon-sm" />
                 <span className="min-w-0 truncate text-label text-primary">{fileName}</span>
                 <button
@@ -352,9 +352,9 @@ export function FilesWorkspace({
                     focusTreeAfterPreviewClose();
                     onSelectPath('');
                   }}
-                  className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted transition-colors hover:bg-active hover:text-primary"
+                  className="flex size-control-sm shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-active hover:text-primary"
                 >
-                  <X className="h-3 w-3" />
+                  <X className="size-icon-sm" />
                 </button>
               </div>
             )
@@ -442,7 +442,7 @@ function FileTreeRow({
 }) {
   const chevron =
     entry.kind !== 'directory' ? null : loading ? (
-      <Spinner className="h-3 w-3 motion-safe:animate-spin-slow" />
+      <Spinner className="size-icon-sm motion-safe:animate-spin-slow" />
     ) : (
       <ChevronRight
         className={`h-3 w-3 transition-transform duration-150 ${expanded ? 'rotate-90' : ''}`}
@@ -460,7 +460,7 @@ function FileTreeRow({
         aria-expanded={entry.kind === 'directory' ? expanded : undefined}
         onClick={onClick}
         title={entry.relative}
-        className={`file-tree-row flex h-control-sm w-full select-none items-center gap-1.5 rounded-md pr-2 text-left text-body transition-colors ${
+        className={`file-tree-row flex h-control-sm w-full select-none items-center gap-2 rounded-md pr-2 text-left text-body transition-colors ${
           selected
             ? 'bg-active text-primary'
             : 'text-secondary hover:bg-elevated hover:text-primary'

@@ -48,7 +48,7 @@ export function GeneratedImageCard({
   if (src === null || displaySrc === null || unreadable) {
     return (
       <div
-        className="my-1.5 flex aspect-square w-chat-card max-w-full items-center justify-center overflow-hidden rounded-xl bg-elevated"
+        className="my-1.5 flex aspect-square w-chat-card max-w-full items-center justify-center overflow-hidden rounded-lg bg-elevated"
         title={label}
         {...(running
           ? { role: 'status', 'aria-label': `Generating ${label}` }
@@ -73,7 +73,7 @@ export function GeneratedImageCard({
             setOpen(true);
           }}
           title={`View ${label}`}
-          className="block h-full w-full overflow-hidden rounded-xl bg-elevated"
+          className="block h-full w-full overflow-hidden rounded-lg bg-elevated"
         >
           <img
             src={displaySrc}

@@ -17,7 +17,7 @@ export function PrReviewBar({
 }) {
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4">
-      <div className="pr-note-enter pointer-events-auto flex h-10 items-center gap-1.5 rounded-full bg-raised pr-1.5 pl-4 shadow-lg">
+      <div className="pr-note-enter pointer-events-auto flex h-10 items-center gap-2 rounded-full bg-raised pr-1.5 pl-4 shadow-lg">
         <span className="mr-1 whitespace-nowrap text-body-strong text-primary tabular-nums">
           {count} {count === 1 ? 'note' : 'notes'}
         </span>

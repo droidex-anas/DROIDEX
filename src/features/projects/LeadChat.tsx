@@ -290,7 +290,7 @@ function LeadSwitch({ lead, previous }: { lead: ProjectLead; previous: ProjectLe
       role="separator"
       aria-label={text}
       data-testid="project-lead-switch"
-      className="mx-auto flex min-w-0 max-w-transcript select-none items-center justify-center gap-1.5 py-3 text-caption text-muted"
+      className="mx-auto flex min-w-0 max-w-transcript select-none items-center justify-center gap-2 py-3 text-caption text-muted"
     >
       <ModelIcon provider={PROVIDER_MARKS[lead.provider]} size={12} />
       <span className="truncate">{text}</span>

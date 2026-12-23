@@ -127,7 +127,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
             />
           </Field>
 
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2">
             <label htmlFor={goalId} className="select-none text-label text-secondary">
               Goal
             </label>
@@ -139,11 +139,11 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
               onChange={(event) => {
                 setGoal(event.target.value);
               }}
-              className="w-full resize-none rounded-md bg-field px-3 py-2 text-body-lg text-primary transition-colors duration-150 ease-out placeholder:text-muted hover:bg-active"
+              className="w-full resize-none rounded-md bg-field px-3 py-2 text-body text-primary transition-colors duration-150 ease-out placeholder:text-muted hover:bg-active"
             />
           </div>
 
-          <div className="flex flex-col items-start gap-1.5">
+          <div className="flex flex-col items-start gap-2">
             <span className="select-none text-label text-secondary">Lead</span>
             {/* A quiet chip aligns its text, not its fill, with the fields above. */}
             <div className="-ml-2.5 flex min-w-0 max-w-full">

@@ -515,6 +515,12 @@ const UI_SIZE_SCALE = {
   'icon-lg': { base: 20, min: 16, max: 32 },
 } as const;
 
+/** A control or icon size in pixels, for a list that places rows it has not drawn. */
+export function uiSizePx(name: keyof typeof UI_SIZE_SCALE, uiFontSize: number): number {
+  const { base, min, max } = UI_SIZE_SCALE[name];
+  return roundEven((base * normalizeUiFontSize(uiFontSize)) / UI_FONT_SIZE_BASE_PX, min, max);
+}
+
 function roundEven(value: number, min: number, max?: number): number {
   const even = Math.round(value / 2) * 2;
   const low = Math.max(min, even);
@@ -560,8 +566,8 @@ export function deriveUiScaleTokens(
   tokens['--font-size-code-sm'] = `${String(codeSmSize)}px`;
   tokens['--line-height-code-sm'] = `${String(codeSmLine)}px`;
 
-  for (const [name, spec] of Object.entries(UI_SIZE_SCALE)) {
-    tokens[`--size-${name}`] = `${String(roundEven(spec.base * uiScale, spec.min, spec.max))}px`;
+  for (const name of Object.keys(UI_SIZE_SCALE) as (keyof typeof UI_SIZE_SCALE)[]) {
+    tokens[`--size-${name}`] = `${String(uiSizePx(name, uiFontSize))}px`;
   }
 
   return tokens;

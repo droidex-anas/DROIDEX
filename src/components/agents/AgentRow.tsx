@@ -12,7 +12,7 @@ import type { AgentRow as AgentRowModel } from './agentMonitorModel';
 export function AgentEffortChip({ name, ultra }: { name: string; ultra: boolean }) {
   return (
     <span
-      className={`shrink-0 rounded-sm px-1.5 py-0.5 text-caption font-medium capitalize ${
+      className={`shrink-0 rounded-md px-1.5 py-0.5 text-caption font-medium capitalize ${
         ultra ? 'bg-ultra/15 text-ultra' : 'bg-active/60 text-secondary'
       }`}
     >
@@ -69,7 +69,7 @@ export const AgentRow = memo(function AgentRow({
         >
           {step}
         </span>
-        <span className="hidden shrink-0 items-center gap-1.5 text-caption text-muted [@container(min-width:600px)]:flex">
+        <span className="hidden shrink-0 items-center gap-2 text-caption text-muted [@container(min-width:600px)]:flex">
           {modelName}
           {effortName ? (
             <AgentEffortChip name={effortName} ultra={child.reasoningEffort === 'ultra'} />

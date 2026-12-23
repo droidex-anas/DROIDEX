@@ -33,7 +33,7 @@ In code this is `usePopoverPosition` (`src/components/ui/usePopoverPosition.ts`)
 
 - Centre dialogs. Cap their height at the window height minus `space-8` above and below, and scroll the body while the title and actions stay put.
 - Sheets slide in from the side they belong to and take the full height.
-- Use `radius-2xl`, `shadow-lg` and `space-6` padding. Put the title in `heading`, with actions bottom-right: the primary action last, a danger action on the left.
+- Use `radius-lg`, `shadow-lg` and `space-6` padding. Put the title in `heading`, with actions bottom-right: the primary action last, a danger action on the left.
 - Darken the backdrop (`bg` at 60%). Don't blur it.
 - **Blur on its own layer.** Wherever blur is used (the frosted sidebar, a translucent toolbar), put `backdrop-filter` on a `::before` pseudo-layer behind the content, not on the element itself. The content then repaints without re-running the blur, which keeps animations smooth.
 - **Exits need no wrapper.** A `Dialog` fades a copy of its last frame when it unmounts, so it closes the same way however the caller mounts it. Don't wrap it in `AnimatePresence`.
@@ -50,8 +50,8 @@ Change a value in both places at once. `src/main.tsx` wraps the app in `<MotionC
 ## Spacing inside components
 
 - **Padding ≥ gap.** A container's padding is at least the gap between its children, or the content looks like it's spilling out.
-- **Nested radius = outer radius − padding.** A 12px popover with 6px padding holds 6–8px items. That's why menus use `radius-lg` with `space-1.5` padding and `radius-md` items.
-- **Icon + label gap**: `space-1.5` in buttons and chips, `space-2` in menu items, `space-2.5` in rows.
+- **Radius.** A container takes `radius-lg` and what it holds takes `radius-md`. A menu uses `radius-lg` with `space-1.5` padding and `radius-md` items.
+- **Icon + label gap**: `space-2` in buttons, chips and menu items, `space-2.5` in rows.
 - **Control padding**: `space-3` sides on `control-md`, `space-2.5` on `control-sm`. Icon-only controls are square.
 - **Groups.** Use `space-1` to `space-2` between items in a group and `space-4` to `space-6` between groups. Never a line between rows, around groups, under headers or above footers: rows in a grouped card keep the same vertical padding and an interactive row takes an `elevated` fill on hover. Only data-table bodies (`<tbody>`) use `divide-y divide-divider`.
 - **Optical alignment.** Line up the text edge, not the box edge: a row's label sits on the same vertical line as the section header above it.
@@ -61,10 +61,9 @@ Change a value in both places at once. `src/main.tsx` wraps the app in `<MotionC
 | Thing | Size |
 | --- | --- |
 | Click target | 28px minimum (`control-sm`), even when the icon is 14px |
-| Buttons and triggers | `control-md` 32px |
-| Inputs and sheet actions | `control-lg` 36px |
+| Buttons, triggers, inputs, menu rows | `control-md` 32px |
 | Icons | 16px in controls, 14px inside 12–13px text |
-| Menus | 200–320px wide, items 30px tall |
+| Menus | 200–320px wide, items 32px tall |
 | Tooltips | max 240px wide, `label` text |
 | Dialogs | 440px (confirm), 560px (form), 720px (content), 768px wide × 82vh tall (expanded), 1152px wide × the window's height (full) |
 | Command palette | 576px |
@@ -168,7 +167,7 @@ Small engineering choices that decide whether the app feels finished.
 - **Explain disabled.** A disabled control shows a tooltip saying why ("Commit your changes first").
 - **Search feels instant.** The input updates on every keystroke. Debounce only the query (100–150ms), and keep the old results visible until the new ones arrive.
 - **Remember the layout.** Panel sizes, collapsed sections, the last selected tab and scroll positions survive a restart.
-- **Keyboard shortcuts.** Show them in menus and tooltips with Mac glyphs (⌘ ⇧ ⌥ ⌃ ↩), right-aligned in a `radius-sm` chip. One shortcut does one thing everywhere.
+- **Keyboard shortcuts.** Show them in menus and tooltips with Mac glyphs (⌘ ⇧ ⌥ ⌃ ↩), right-aligned in a `radius-md` chip. One shortcut does one thing everywhere.
 
 ## Enforcement
 
@@ -176,4 +175,5 @@ Small engineering choices that decide whether the app feels finished.
 - **The lint rule.** `tools/eslint/design-tokens.mjs` flags raw hex, Tailwind palette colours, arbitrary values, border edges (including `border-divider`), resting rings/outlines, weights outside 400–600, non-token focus colours, and `uppercase`. Edge resets and `focus-visible:` edges are allowed; `divide-y` / `divide-x` count as edges too, except with same-variant `divide-divider` on a data table's `<tbody>` or `<tr>`. `npm run lint` reports only what exceeds a file's count in `tools/design-token-baseline.json`.
 - **Meaningful edges.** For the explicit cases in [rule 4](rules.md#lines-that-carry-meaning), put `eslint-disable-next-line design-policy/design-tokens -- <allowed case and why>` immediately before the class value (use a JSX comment inside markup). Name the case, for example `agent-to-agent project-chat instruction: marks the speaker` or `dashed drop target: drag cue`. Both lint and the ratchet respect the directive. Never exempt a whole file or a decorative surface.
 - **The ratchet.** `npm run quality:design-tokens` (`tools/check-design-tokens.mjs`) counts every violation and compares it with the baseline. It runs in CI and in the pre-commit hook when `.tsx` files are staged. The baseline only goes down: after removing violations, lower it with `npm run quality:design-tokens -- --update-baseline` and commit the new numbers.
+- **The size check.** `npm run quality:ui-sizes` (`tools/check-ui-sizes.mjs`) compares the changed `.tsx` files with the base and fails when the change adds a size outside [rules.md](rules.md#sizes). Older sizes may stay or move. There is no list of exceptions, and an inline disable does not apply. It runs in CI on pull requests, against the PR's base, and in the pre-commit hook when `.tsx` files are staged.
 - **A deliberate rise.** `--update-baseline --force` writes through a rise once, for a deliberate change such as a stricter matcher. It prints each raise; say why in the pull request. Never use it to land new violations.

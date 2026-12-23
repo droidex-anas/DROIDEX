@@ -60,8 +60,8 @@ export default function ScheduledPrompts({
   };
 
   return (
-    <section aria-label="Scheduled prompts" className="mb-2 flex flex-col gap-1.5">
-      <div className="flex items-center gap-1.5 px-1 text-label text-muted">
+    <section aria-label="Scheduled prompts" className="mb-2 flex flex-col gap-2">
+      <div className="flex items-center gap-2 px-1 text-label text-muted">
         <Clock className="size-icon-sm" />
         Scheduled · sends to this conversation
       </div>
@@ -87,7 +87,7 @@ export default function ScheduledPrompts({
                 {hint}
               </span>
             </PendingPromptPreview>
-            <div className="flex shrink-0 items-center gap-0.5">
+            <div className="flex shrink-0 items-center gap-1">
               <Button
                 variant="ghost"
                 size="sm"
@@ -123,7 +123,7 @@ export default function ScheduledPrompts({
           onClick={() => {
             dispatch({ type: 'OPEN_AUTOMATIONS' });
           }}
-          className="rounded-xs px-1 text-left text-caption text-muted transition-colors hover:text-primary"
+          className="rounded-md px-1 text-left text-caption text-muted transition-colors hover:text-primary"
         >
           {prompts.length - VISIBLE_PROMPTS} more in Automations
         </button>

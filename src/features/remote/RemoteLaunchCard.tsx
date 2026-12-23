@@ -145,7 +145,7 @@ export function RemoteLaunchCard({
     >
       <section
         aria-labelledby="remote-launch-title"
-        className="relative overflow-hidden rounded-xl bg-raised shadow-lg"
+        className="relative overflow-hidden rounded-lg bg-raised shadow-lg"
       >
         {/* Short windows drop the art so the chat list above keeps room. */}
         <div className="bg-elevated/60 px-5 pb-2 pt-5 short:hidden">
@@ -159,7 +159,7 @@ export function RemoteLaunchCard({
             Open this laptop’s chats from your phone or another computer, end-to-end encrypted.
           </p>
           <Button variant="primary" size="sm" onClick={onClaim} className="mt-2.5">
-            <span className="flex items-center gap-1.5">
+            <span className="flex items-center gap-2">
               Claim your username
               <ArrowRight className="size-icon-sm" aria-hidden="true" />
             </span>

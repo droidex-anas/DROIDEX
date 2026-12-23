@@ -155,7 +155,7 @@ export function Dialog({
         {...rest}
         onKeyDown={handleKeyDown}
         className={cn(
-          'flex max-h-full w-full flex-col rounded-2xl bg-surface p-6 shadow-lg outline-none',
+          'flex max-h-full w-full flex-col rounded-lg bg-surface p-6 shadow-lg outline-none',
           SIZE[size],
           className,
         )}

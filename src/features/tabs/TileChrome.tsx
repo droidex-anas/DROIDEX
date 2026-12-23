@@ -23,9 +23,9 @@ export function CloseTileButton({ tileId, title }: { tileId: string; title: stri
       onClick={() => {
         dispatch({ type: 'CLOSE_TILE', tileId });
       }}
-      className="-mr-1.5 flex size-5 shrink-0 items-center justify-center rounded-sm text-muted transition-colors hover:bg-active hover:text-primary"
+      className="-mr-1.5 flex size-control-sm shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-active hover:text-primary"
     >
-      <X className="size-3" />
+      <X className="size-icon-sm" />
     </button>
   );
 }

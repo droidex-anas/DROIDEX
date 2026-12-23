@@ -72,7 +72,6 @@ export function RemoteAuthenticatorSetup({
       <div>
         <Button
           variant="primary"
-          size="lg"
           icon={PairingCode}
           loading={starting}
           disabled={busy || starting}
@@ -139,7 +138,6 @@ export function RemoteAuthenticatorSetup({
           <Button
             type="submit"
             variant="primary"
-            size="lg"
             loading={busy}
             disabled={busy || code.length !== 6}
           >

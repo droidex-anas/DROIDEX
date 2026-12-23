@@ -77,13 +77,7 @@ function ApiKeyForm({
             if (event.key === 'Escape') onClose();
           }}
         />
-        <Button
-          type="submit"
-          variant="secondary"
-          size="lg"
-          loading={saving}
-          disabled={saving || !key.trim()}
-        >
+        <Button type="submit" variant="secondary" loading={saving} disabled={saving || !key.trim()}>
           Save key
         </Button>
       </div>

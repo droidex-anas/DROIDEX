@@ -64,7 +64,7 @@ export function DetachedFocusPane({
           onClick={onClose}
           title="Close"
           aria-label="Close"
-          className="shrink-0 rounded-sm p-1 text-muted transition-colors hover:bg-elevated hover:text-primary"
+          className="flex size-control-sm shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-elevated hover:text-primary"
         >
           <X className="size-icon-sm" />
         </button>
@@ -75,7 +75,7 @@ export function DetachedFocusPane({
             <DiffLines ops={focus.change.ops} />
           </div>
         ) : focus.content === null ? (
-          <div role="status" aria-label="Loading file" className="skeleton-delayed space-y-2.5 p-4">
+          <div role="status" aria-label="Loading file" className="skeleton-delayed space-y-2 p-4">
             {(['52%', '86%', '72%', '64%', '90%', '48%', '76%'] as const).map((width, index) => (
               <div key={index} className="flex items-center gap-3">
                 <div className="skeleton-block h-3 w-8 shrink-0" aria-hidden="true" />

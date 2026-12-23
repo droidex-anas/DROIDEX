@@ -51,7 +51,7 @@ const HEADING_CLASSES = new Map([
 ]);
 
 export function HeadingEl({ level, text }: { level: string; text: string }) {
-  const cls = HEADING_CLASSES.get(level) ?? 'text-subheading';
+  const cls = HEADING_CLASSES.get(level) ?? 'text-prose font-semibold';
   return <div className={`${cls} text-balance text-primary break-words`}>{text}</div>;
 }
 
@@ -76,7 +76,7 @@ export function BarChartEl({
   const max = Math.max(1, ...data.map((d) => d.value));
   const total = data.reduce((s, d) => s + d.value, 0) || 1;
   return (
-    <div className="flex flex-col gap-1.5 w-full">
+    <div className="flex flex-col gap-2 w-full">
       {data.map(({ value, color, label }, i) => {
         const displayValue = showPercentage
           ? `${String(Math.round((value / total) * 100))}%`
@@ -272,7 +272,7 @@ const METRIC_TRENDS = new Map([
 export function MetricEl({ trend, label, value }: { trend: string; label: string; value: string }) {
   const trendStyle = METRIC_TRENDS.get(trend);
   return (
-    <div className="flex flex-col gap-0.5">
+    <div className="flex flex-col gap-1">
       <span className="text-caption text-muted">{label}</span>
       <span className="inline-flex items-center gap-1 text-heading tabular-nums text-primary">
         {value}
@@ -337,7 +337,7 @@ export function TimelineEl({
               <span className="mt-1 w-2 h-2 rounded-full shrink-0" style={{ background: color }} />
               {!last && <span className="w-px flex-1 bg-muted/30 my-1" />}
             </div>
-            <div className={`flex flex-col gap-0.5 ${last ? '' : 'pb-3'}`}>
+            <div className={`flex flex-col gap-1 ${last ? '' : 'pb-3'}`}>
               <span className="text-body-strong text-balance text-primary">{title}</span>
               {description && (
                 <span className="text-caption text-pretty text-secondary">{description}</span>

@@ -1,11 +1,12 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { ModelInfo } from '@droidex/protocol';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { useStoreSelector } from '../hooks/useStore';
+import { uiSizePx } from '../lib/theme';
 
-const ROW_H = 40;
-// Five rows. The height holds whatever the list shows, so a search or another
+// The height holds whatever the list shows, so a search or another
 // harness's catalog never resizes the picker under the pointer.
-const MODEL_LIST_HEIGHT_PX = 200;
+const VISIBLE_ROWS = 6;
 
 export default function VirtualModelListbox({
   models,
@@ -23,13 +24,14 @@ export default function VirtualModelListbox({
   const rows = hasRealModels ? models : [];
   // -1 when the active model is filtered out: nothing is highlighted then.
   const selectedIndex = rows.findIndex((model) => model.id === selectedModelId);
-  const { scrollRef, virtualizer } = useModelListVirtualizer(rows.length, selectedIndex);
+  const rowHeight = useStoreSelector((state) => uiSizePx('control-md', state.theme.uiFontSize));
+  const { scrollRef, virtualizer } = useModelListVirtualizer(rows.length, selectedIndex, rowHeight);
 
   return (
     <div
       ref={scrollRef}
       className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1"
-      style={{ height: MODEL_LIST_HEIGHT_PX }}
+      style={{ height: VISIBLE_ROWS * rowHeight }}
     >
       <div
         role="listbox"
@@ -37,7 +39,7 @@ export default function VirtualModelListbox({
         className="relative"
         style={{ height: `${String(virtualizer.getTotalSize())}px` }}
       >
-        <SelectionHighlight index={selectedIndex} />
+        <SelectionHighlight index={selectedIndex} rowHeight={rowHeight} />
         {virtualizer.getVirtualItems().map((item) => {
           const model = rows[item.index];
           return (
@@ -57,15 +59,16 @@ export default function VirtualModelListbox({
 }
 
 /** Opens with the selected row in view and follows it; -1 returns to the top. */
-function useModelListVirtualizer(count: number, selectedIndex: number) {
+function useModelListVirtualizer(count: number, selectedIndex: number, rowHeight: number) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const listHeight = VISIBLE_ROWS * rowHeight;
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW_H,
+    estimateSize: () => rowHeight,
     overscan: 4,
-    initialRect: { width: 0, height: MODEL_LIST_HEIGHT_PX },
-    initialOffset: Math.max(0, selectedIndex * ROW_H - MODEL_LIST_HEIGHT_PX / 2 + ROW_H / 2),
+    initialRect: { width: 0, height: listHeight },
+    initialOffset: Math.max(0, selectedIndex * rowHeight - listHeight / 2 + rowHeight / 2),
   });
 
   useEffect(() => {
@@ -77,15 +80,15 @@ function useModelListVirtualizer(count: number, selectedIndex: number) {
 }
 
 /** The filled row behind the selection, sliding between rows as it changes. */
-function SelectionHighlight({ index }: { index: number }) {
+function SelectionHighlight({ index, rowHeight }: { index: number; rowHeight: number }) {
   return (
     <div
       aria-hidden
-      className={`pointer-events-none absolute inset-x-0 top-0 h-10 rounded-md bg-raised-pressed ${
+      className={`pointer-events-none absolute inset-x-0 top-0 h-control-md rounded-md bg-raised-pressed ${
         index < 0 ? 'opacity-0' : ''
       }`}
       style={{
-        transform: `translateY(${String(Math.max(0, index) * ROW_H)}px)`,
+        transform: `translateY(${String(Math.max(0, index) * rowHeight)}px)`,
         transition: 'transform .22s cubic-bezier(.16,1,.3,1), opacity .15s',
       }}
     />

@@ -59,7 +59,7 @@ export function SideChatComposer({
               onClick={onStop}
               aria-label="Stop side chat"
               title="Stop"
-              icon={<Square className="h-3 w-3" fill="currentColor" strokeWidth={0} />}
+              icon={<Square className="size-icon-sm" fill="currentColor" strokeWidth={0} />}
             />
           ) : undefined
         }

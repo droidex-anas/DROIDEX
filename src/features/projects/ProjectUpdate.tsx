@@ -36,7 +36,7 @@ export function ProjectUpdate({
   return (
     <div data-testid="project-update" className="flex flex-col gap-1">
       {title && (
-        <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted">
+        <span className="flex min-w-0 items-center gap-2 text-caption text-muted">
           <ListTodo aria-hidden="true" className="size-icon-sm shrink-0" />
           <span className="truncate">{title}</span>
         </span>
@@ -55,7 +55,7 @@ export function ReplyOutputs({ id }: { id: string }) {
   const made = outputs?.byReply.get(id);
   if (!outputs || !made) return null;
   return (
-    <div className="flex flex-wrap gap-1.5 pt-1">
+    <div className="flex flex-wrap gap-2 pt-1">
       {made.map((artifact) => (
         <LibraryArtifactChip
           key={artifact.id}

@@ -61,7 +61,7 @@ export function SidebarCustomize({
         <button
           type="button"
           onClick={onMarkAllRead}
-          className="rounded-sm text-label text-muted transition-colors hover:text-primary"
+          className="rounded-md text-label text-muted transition-colors hover:text-primary"
         >
           Mark all as read
         </button>

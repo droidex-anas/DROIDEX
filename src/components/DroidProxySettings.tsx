@@ -305,7 +305,7 @@ function DroidProxyProviderRow({
   const accountListId = useId();
   const heading = (
     <div className="min-w-0">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-body text-primary">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-body text-primary">
         <ModelIcon provider={PROVIDER_ICONS[row.provider]} size={15} />
         <span>{label}</span>
         {row.accounts.length > 0 && (
@@ -330,7 +330,7 @@ function DroidProxyProviderRow({
             onClick={() => {
               setExpanded((current) => !current);
             }}
-            className="group flex min-w-0 items-center gap-2 rounded-sm text-left"
+            className="group flex min-w-0 items-center gap-2 rounded-md text-left"
           >
             {heading}
             <ChevronDown
@@ -384,7 +384,7 @@ function AccountList({
 }) {
   const enabledCount = row.accounts.filter((account) => !account.disabled).length;
   return (
-    <div className="mt-2 space-y-0.5">
+    <div className="mt-2">
       {row.accounts.map((account, index) => (
         <DroidProxyAccountRow
           key={account.id ?? `${account.email ?? account.login ?? 'account'}-${String(index)}`}
@@ -417,7 +417,7 @@ function DroidProxyAccountRow({
   const pending = pendingAccountId === account.id;
   const action = account.disabled ? 'Enable' : 'Disable';
   return (
-    <div className="flex min-w-0 items-center gap-2 rounded-sm px-2 py-1.5 transition-colors duration-200 ease-out hover:bg-elevated/60 motion-reduce:transition-none">
+    <div className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 transition-colors duration-200 ease-out hover:bg-elevated/60 motion-reduce:transition-none">
       <span
         aria-hidden="true"
         className={`h-1.5 w-1.5 shrink-0 rounded-full transition-colors duration-200 motion-reduce:transition-none ${account.disabled ? 'bg-muted/50' : 'bg-warning'}`}
@@ -440,7 +440,7 @@ function DroidProxyAccountRow({
           disabled={pendingAccountId !== null || lastEnabled}
           aria-label={`${action} ${label}`}
           title={lastEnabled ? 'Keep at least one account enabled' : undefined}
-          className="inline-flex min-h-control-md shrink-0 items-center rounded-sm px-2 text-label text-warning transition-colors duration-200 ease-out hover:bg-warning-soft disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
+          className="inline-flex min-h-control-md shrink-0 items-center rounded-md px-2 text-label text-warning transition-colors duration-200 ease-out hover:bg-warning-soft disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none"
         >
           {pending ? (
             <Spinner aria-hidden="true" className="size-icon-sm motion-safe:animate-spin" />

@@ -122,7 +122,7 @@ export function ProfileSharePanel({
   return (
     <motion.section
       aria-label={published ? 'Published profile' : 'Publish your profile'}
-      className="profile-share-panel relative mt-3 grid gap-5 rounded-xl bg-surface p-4"
+      className="profile-share-panel relative mt-3 grid gap-6 rounded-lg bg-surface p-4"
       initial={{ opacity: 0, y: -6 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -6 }}
@@ -242,7 +242,7 @@ export function ProfileSharePanel({
           />
         </div>
 
-        <p className="mt-auto flex gap-1.5 pt-4 text-caption text-muted">
+        <p className="mt-auto flex gap-2 pt-4 text-caption text-muted">
           <ShieldCheck className="mt-px size-icon-sm shrink-0" aria-hidden="true" />
           {published
             ? 'Public: display name, username, aggregate token activity, DROIDEX session count, streaks and harness/model names. Never prompts, responses, chats, files, paths, costs or device data. Public until you unpublish; downloads and screenshots cannot be recalled.'

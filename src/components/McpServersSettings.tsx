@@ -336,14 +336,14 @@ function McpServerCard({
             setExpanded((value) => !value);
           }}
           aria-expanded={expanded}
-          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-sm text-left active:opacity-70"
+          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-left active:opacity-70"
         >
           <ChevronRight
             className={`size-icon-sm shrink-0 text-muted transition-transform duration-100 ${expanded ? 'rotate-90' : ''}`}
           />
           <StatusIcon status={server.status} />
           <span className="min-w-0 flex-1">
-            <span className="flex flex-wrap items-center gap-1.5">
+            <span className="flex flex-wrap items-center gap-2">
               <span className="truncate text-body-strong text-primary">{server.name}</span>
               <Badge>{sourceLabel(server.source)}</Badge>
               {server.serverType && (
@@ -402,7 +402,7 @@ function McpServerCard({
               <div className="grid gap-x-6 gap-y-3 pb-1 sm:grid-cols-2">
                 {tools.map((tool) => (
                   <div key={tool.name} className="min-w-0">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                       <span className="truncate text-label text-secondary">{tool.name}</span>
                       {!tool.isEnabled && <Badge>Off</Badge>}
                     </div>

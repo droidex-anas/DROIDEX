@@ -77,7 +77,7 @@ export function SecretsSettings() {
       <Card role="status" aria-label="Loading secrets" className="skeleton-delayed">
         {(['34%', '42%'] as const).map((width) => (
           <div key={width} className="flex items-center gap-2.5 px-4 py-3.5">
-            <div className="skeleton-block size-4 shrink-0 rounded-sm" aria-hidden />
+            <div className="skeleton-block size-4 shrink-0 rounded-md" aria-hidden />
             <div className="min-w-0 flex-1 space-y-2">
               <div className="skeleton-block h-3.5" style={{ width }} aria-hidden />
               <div className="skeleton-block h-2.5 w-40" aria-hidden />

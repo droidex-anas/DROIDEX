@@ -74,7 +74,7 @@ export function XlsxPreview({ bytes }: { bytes: Uint8Array }) {
               onClick={() => {
                 setActiveSheet(idx);
               }}
-              className={`h-6 shrink-0 select-none rounded-sm px-2 text-label transition-colors ${
+              className={`h-control-sm shrink-0 select-none rounded-md px-2 text-label transition-colors ${
                 idx === activeSheet
                   ? 'bg-active text-primary'
                   : 'text-muted hover:bg-elevated hover:text-primary'

@@ -145,7 +145,7 @@ function QuestionDetail({
           {ask.options.map((option) => (
             <li
               key={option}
-              className={`flex items-center gap-1.5 text-body ${option === chosen ? 'text-secondary' : 'text-muted'}`}
+              className={`flex items-center gap-2 text-body ${option === chosen ? 'text-secondary' : 'text-muted'}`}
             >
               <Check
                 aria-label={option === chosen ? 'Chosen' : undefined}
@@ -193,7 +193,7 @@ export function ReportCard({
       data-testid="project-report"
       className="flex max-w-chat-card flex-col gap-1"
     >
-      <div className="flex min-w-0 items-center gap-1.5 text-body">
+      <div className="flex min-w-0 items-center gap-2 text-body">
         <ProjectAgentAvatar agent={workerAgent(worker)} />
         <span className="min-w-0 truncate text-body-strong text-primary">{name}</span>
         <span

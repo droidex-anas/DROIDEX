@@ -228,7 +228,7 @@ function PromptHeading({
     </>
   );
   return (
-    <div className="flex h-6 min-w-0 items-center gap-2 px-1 text-body">
+    <div className="flex h-control-sm min-w-0 items-center gap-2 px-1 text-body">
       <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
       {workerId ? (
         <button
@@ -237,12 +237,12 @@ function PromptHeading({
           onClick={() => {
             onOpenWorker(workerId);
           }}
-          className="-my-0.5 flex h-control-sm min-w-0 items-center gap-1.5 rounded-sm transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="-my-0.5 flex h-control-sm min-w-0 items-center gap-2 rounded-md transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           {face}
         </button>
       ) : (
-        <span className="flex min-w-0 items-center gap-1.5">{face}</span>
+        <span className="flex min-w-0 items-center gap-2">{face}</span>
       )}
       {/* Laid out by the gap; the space keeps the words apart when read as text. */}{' '}
       <span className="shrink-0 text-muted">{phrase}</span>
@@ -344,7 +344,7 @@ function ReplyForm({
     >
       <Input
         variant="embedded"
-        className="h-8 rounded-lg pl-2 pr-0.5 focus-within:bg-elevated hover:bg-elevated"
+        className="h-control-md rounded-lg pl-2 pr-0.5 focus-within:bg-elevated hover:bg-elevated"
         value={words}
         disabled={busy}
         aria-label={placeholder}
@@ -353,7 +353,7 @@ function ReplyForm({
           setWords(event.target.value);
         }}
         leading={
-          <span className="mr-2.5 flex size-5 items-center justify-center">
+          <span className="mr-2.5 flex size-icon-md items-center justify-center">
             <PenLine className="size-icon-sm" />
           </span>
         }

@@ -28,7 +28,7 @@ const CHAT_STARTERS: readonly Starter[] = [
           { indent: 'pl-3', tone: INK, width: 'w-9' },
           { indent: 'pl-3', tone: MARK, width: 'w-14' },
         ].map(({ indent, tone, width }) => (
-          <span key={width} className={`flex items-center gap-1.5 ${indent}`}>
+          <span key={width} className={`flex items-center gap-2 ${indent}`}>
             <span className={`size-2 rounded-xs ${tone}`} />
             <span className={`h-1.5 rounded-full ${width} ${tone}`} />
           </span>
@@ -53,7 +53,7 @@ const CHAT_STARTERS: readonly Starter[] = [
     hint: 'code and suggest changes',
     prompt: 'Review this code and suggest changes: ',
     sketch: (
-      <span className="flex w-24 flex-col gap-1.5">
+      <span className="flex w-24 flex-col gap-2">
         <span className={`h-1.5 w-20 rounded-full ${INK}`} />
         <span className={`h-1.5 w-14 rounded-full ${INK}`} />
         <span className={`ml-5 mt-0.5 h-4 w-16 rounded-md ${MARK}`} />
@@ -67,7 +67,7 @@ const CHAT_STARTERS: readonly Starter[] = [
     sketch: (
       <span className="flex w-20 flex-col gap-2">
         {[INK, INK, MARK].map((tone, index) => (
-          <span key={index} className="flex items-center gap-1.5">
+          <span key={index} className="flex items-center gap-2">
             <span className={`size-2 shrink-0 rounded-full ${tone}`} />
             <span className={`h-1.5 flex-1 rounded-full ${INK}`} />
           </span>
@@ -160,7 +160,7 @@ export function NewChatHeading({ start, folder }: { start: NewChatStart; folder?
       </div>
       <div className="droid-rise mt-6 w-full short:mt-3" style={{ animationDelay: '90ms' }}>
         <Swap start={start} align="items-end">
-          <h1 className="max-w-lg text-center text-title text-primary">
+          <h1 className="max-w-lg text-center text-heading text-primary">
             {start.kind === 'chat' && greeting(folder)}
             {start.kind === 'design' &&
               (start.canvasId === null ? (
@@ -234,7 +234,7 @@ export function NewChatStarters({
             </div>
           )}
           {start.kind === 'design' && start.canvasId === null && (
-            <div className="flex w-full flex-col gap-10">
+            <div className="flex w-full flex-col gap-6">
               <StarterTiles
                 starters={DESIGN_STARTER_TILES}
                 onPick={(prompt) => {

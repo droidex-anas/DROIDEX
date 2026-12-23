@@ -29,7 +29,7 @@ export function StatusText({
     <span
       title={title}
       className={cn(
-        'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-body tabular-nums',
+        'inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-body tabular-nums',
         TONE[tone],
       )}
     >

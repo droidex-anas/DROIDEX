@@ -135,7 +135,7 @@ export function DiffCard({
           type="button"
           aria-expanded={onOpen ? undefined : open}
           onClick={onOpen ?? toggle}
-          className="flex min-w-0 items-center gap-1.5 text-left"
+          className="flex min-w-0 items-center gap-2 text-left"
         >
           <ChangeVerb verb={change.verb} running={running} />
           <RowObject title={change.path}>{label}</RowObject>

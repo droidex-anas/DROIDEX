@@ -95,7 +95,7 @@ function FilePreview({ fileName, src }: { fileName: string; src: string | null }
             fillsCard
               ? 'absolute inset-0'
               : // The page peeks up from the footer, cut off below its top.
-                `absolute inset-x-4 bottom-0 top-3 overflow-hidden rounded-t-sm ${drawn ? 'shadow-sm' : ''}`
+                `absolute inset-x-4 bottom-0 top-3 overflow-hidden rounded-t-md ${drawn ? 'shadow-sm' : ''}`
           }
         >
           <img

@@ -154,7 +154,7 @@ function SleepingCard({ agents, onOpenAgents }: { agents: number; onOpenAgents: 
       aria-label="Agent status"
       className="mx-3 mt-3 flex items-center gap-2.5 rounded-lg bg-surface p-3"
     >
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-elevated text-secondary">
+      <span className="flex size-control-sm shrink-0 items-center justify-center rounded-md bg-elevated text-secondary">
         <Sleep className="size-icon-md" aria-hidden="true" />
       </span>
       <div className="min-w-0 flex-1">
@@ -181,7 +181,7 @@ function SectionHeading({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex h-8 items-center gap-1.5 pl-5 pr-3 pt-4 pb-1">
+    <div className="flex h-8 items-center gap-2 pl-5 pr-3 pt-4 pb-1">
       <h3 className="text-label text-muted">{label}</h3>
       <span className="text-caption tabular-nums text-muted">{count}</span>
       <span className="ml-auto">{action}</span>

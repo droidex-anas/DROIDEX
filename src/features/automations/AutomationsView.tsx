@@ -259,7 +259,7 @@ export function AutomationsView({
             <>
               Schedule tasks and automations to run through DROIDEX on the model, workspace, and
               timezone you choose.
-              <div className="mt-2 flex items-center gap-1.5 text-caption text-muted/75">
+              <div className="mt-2 flex items-center gap-2 text-caption text-muted/75">
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
                     snapshot.scheduler.ready ? 'bg-accent/70' : 'bg-muted/35'
@@ -295,15 +295,15 @@ export function AutomationsView({
             aria-label="Loading automations"
             className="skeleton-delayed space-y-4"
           >
-            <div className="skeleton-block h-9 w-full rounded-lg" aria-hidden="true" />
+            <div className="skeleton-block h-control-md w-full rounded-lg" aria-hidden="true" />
             <div className="space-y-2 pt-2">
               {(['44%', '56%', '38%'] as const).map((width, index) => (
                 <div
                   key={index}
-                  className="flex h-20 items-center gap-3 rounded-xl bg-surface px-4"
+                  className="flex h-20 items-center gap-3 rounded-lg bg-surface px-4"
                 >
                   <div
-                    className="skeleton-block size-control-lg shrink-0 rounded-lg"
+                    className="skeleton-block size-control-md shrink-0 rounded-lg"
                     aria-hidden="true"
                   />
                   <div className="min-w-0 flex-1 space-y-2">
@@ -440,7 +440,7 @@ export function AutomationsView({
             />
             {saving && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-bg/30">
-                <Spinner className="size-icon-lg motion-safe:animate-spin-slow text-muted" />
+                <Spinner className="size-icon-md motion-safe:animate-spin-slow text-muted" />
               </div>
             )}
           </motion.div>

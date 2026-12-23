@@ -48,7 +48,7 @@ export function PendingPromptPreview({
       <span className="line-clamp-2 block break-words text-body text-secondary">
         {queuedPromptPreview(promptDisplayText(text, skills)) || '(empty)'}
       </span>
-      <span className="mt-1 flex flex-wrap items-center gap-1.5 empty:hidden">
+      <span className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">
         {attachmentGroups(files).map((group, index) =>
           group.type === 'images' ? (
             <PendingImages key={index} paths={group.paths} workspaceRoot={workspaceRoot} />
@@ -91,11 +91,11 @@ function PendingImages({
 
   return (
     <Tooltip label={names.join('\n') || label}>
-      <span className="relative block h-6 w-6">
-        <span className="block h-full w-full overflow-hidden rounded-sm bg-bg/60 shadow-sm">
+      <span className="relative block size-control-sm">
+        <span className="block h-full w-full overflow-hidden rounded-md bg-bg/60 shadow-sm">
           {src === null || failed ? (
             <span className="flex h-full w-full items-center justify-center text-muted">
-              <ImageOff className="h-3 w-3" />
+              <ImageOff className="size-icon-sm" />
             </span>
           ) : (
             <img
@@ -110,7 +110,7 @@ function PendingImages({
           )}
         </span>
         {paths.length > 1 && (
-          <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-raised px-0.5 text-overline tabular-nums text-primary shadow-sm">
+          <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-raised px-0.5 text-caption tabular-nums text-primary shadow-sm">
             {paths.length}
           </span>
         )}

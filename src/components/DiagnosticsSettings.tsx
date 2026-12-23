@@ -80,7 +80,7 @@ export function DiagnosticsSettings() {
 
       <SectionHeader title="Automatic diagnostics" />
       <Card>
-        <div className="flex items-start justify-between gap-5 px-4 py-4">
+        <div className="flex items-start justify-between gap-6 px-4 py-4">
           <div className="min-w-0">
             <div className="text-body text-primary">Crash reports and Release Health</div>
             <p className="mt-1 max-w-xl text-body text-muted">
@@ -114,7 +114,7 @@ export function DiagnosticsSettings() {
 
       <SectionHeader title="Anonymous usage analytics" className="mt-8" />
       <Card>
-        <div className="flex items-start justify-between gap-5 px-4 py-4">
+        <div className="flex items-start justify-between gap-6 px-4 py-4">
           <div className="min-w-0">
             <div className="text-body text-primary">Count this installation</div>
             <p className="mt-1 max-w-xl text-body text-muted">

@@ -34,7 +34,7 @@ export function Field({ label, hint, error, className, children, ...rest }: Fiel
   const note = error ?? hint;
   const invalid = error !== undefined;
   return (
-    <div {...rest} className={cn('flex flex-col gap-1.5', className)}>
+    <div {...rest} className={cn('flex flex-col gap-2', className)}>
       <label htmlFor={inputId} className="select-none text-label text-secondary">
         {label}
       </label>
@@ -55,14 +55,14 @@ export function Field({ label, hint, error, className, children, ...rest }: Fiel
 type InputVariant = 'default' | 'compact' | 'embedded' | 'inline';
 
 const VARIANT: Record<InputVariant, string> = {
-  default: 'h-control-lg rounded-md px-3 text-body-lg',
+  default: 'h-control-md rounded-md px-3 text-body',
   compact: 'h-control-md rounded-md px-2.5 text-body',
   // A search sitting in a picker's header strip: the strip is the field, and
   // the caret shows focus, so it draws no fill and no ring of its own.
   embedded: 'bg-transparent text-body focus-visible:outline-none',
   // Text edited where it reads: the box of the text it replaces, in the type
   // the caller sets, so nothing moves as editing starts or ends.
-  inline: '-mx-1 rounded-sm px-1',
+  inline: '-mx-1 rounded-md px-1',
 };
 
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
@@ -159,7 +159,7 @@ export function Input({
 
 function Actions({ children }: { children: ReactNode }) {
   if (children === undefined) return null;
-  return <span className="flex shrink-0 items-center gap-0.5 pl-1">{children}</span>;
+  return <span className="flex shrink-0 items-center gap-1 pl-1">{children}</span>;
 }
 
 function Affix({ className, children }: { className?: string; children: ReactNode }) {

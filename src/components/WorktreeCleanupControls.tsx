@@ -121,7 +121,7 @@ export function WorktreeCleanupControls({
               generated dependency or build output is treated as disposable.
             </p>
           </div>
-          <ul className="mt-4 max-h-40 space-y-1.5 overflow-y-auto text-body text-muted">
+          <ul className="mt-4 max-h-40 space-y-2 overflow-y-auto text-body text-muted">
             {candidates.map((candidate) => (
               <li key={candidate.path} className="truncate" title={candidate.path}>
                 {worktreeName({ path: candidate.path, branch: null })}

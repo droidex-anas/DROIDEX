@@ -67,7 +67,7 @@ export default function SchedulePromptPopover({
         <div className="flex items-start gap-3">
           <Clock className="mt-1 size-icon-md shrink-0 text-secondary" />
           <div className="min-w-0 flex-1">
-            <h2 className="text-subheading text-primary">Send later</h2>
+            <h2 className="text-prose font-semibold text-primary">Send later</h2>
             <p className="mt-0.5 truncate text-caption text-muted" title={sessionTitle}>
               Continue in {sessionTitle || 'this conversation'}
             </p>

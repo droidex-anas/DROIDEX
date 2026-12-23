@@ -126,13 +126,13 @@ export function SecretRequestCard({
               className={
                 error
                   ? 'mt-1.5 text-caption text-danger'
-                  : 'mt-1.5 flex items-center gap-1.5 text-caption text-muted'
+                  : 'mt-1.5 flex items-center gap-2 text-caption text-muted'
               }
               role={error ? 'alert' : undefined}
             >
               {error ?? (
                 <>
-                  <Lock className="size-3 shrink-0" aria-hidden />
+                  <Lock className="size-icon-sm shrink-0" aria-hidden />
                   Kept in your Keychain. The agent can use it but never sees it.
                 </>
               )}
@@ -195,8 +195,8 @@ export function SecretRequestCard({
           </div>
         </>
       ) : (
-        <p className="mt-3 flex items-center gap-1.5 text-caption text-muted">
-          <Lock className="size-3 shrink-0" aria-hidden />
+        <p className="mt-3 flex items-center gap-2 text-caption text-muted">
+          <Lock className="size-icon-sm shrink-0" aria-hidden />
           Open DROIDEX on your Mac to paste this. Secrets are only typed where they are stored.
         </p>
       )}

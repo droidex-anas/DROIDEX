@@ -71,7 +71,7 @@ export function BranchWorktreeCreateForm({
     });
 
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       <Input
         variant="compact"
         autoFocus
@@ -93,7 +93,7 @@ export function BranchWorktreeCreateForm({
         }}
         aria-haspopup="menu"
         aria-expanded={pickingBase}
-        className="flex w-full items-center gap-1.5 rounded-md bg-field px-2.5 py-1.5 text-label text-secondary hover:bg-active"
+        className="flex h-control-md w-full items-center gap-2 rounded-md bg-field px-2.5 text-label text-secondary hover:bg-active"
       >
         <span className="text-muted">Base</span>
         <span className="flex-1 truncate text-left text-primary">{base}</span>
@@ -123,7 +123,7 @@ export function BranchWorktreeCreateForm({
           </Menu.Item>
         ))}
       </Menu>
-      <div className="flex items-center justify-end gap-1.5">
+      <div className="flex items-center justify-end gap-2">
         <Button variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
           Cancel
         </Button>

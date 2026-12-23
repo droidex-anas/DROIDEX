@@ -2,10 +2,10 @@
 
 The single-line text field used in settings, sheets and search. It is filled, never outlined.
 
-- `field` fill, no border, `radius-md`, `control-lg` (36px) tall with `space-3` side padding, `body-lg` text in `text`.
+- `field` fill, no border, `radius-md`, `control-md` (32px) tall with `space-3` side padding, `body` text in `text`.
 - Placeholder: `text-muted`. Hover steps the fill to `active`. Keyboard focus adds the 1.5px `focus-ring`.
 - Invalid: `danger-soft` fill, plus a `caption` hint in `danger` underneath that says how to fix it. No state ring; only keyboard focus adds one.
-- Label above in `label` style and `text-secondary`, `space-1.5` gap. Never use the placeholder as the label.
+- Label above in `label` style and `text-secondary`, `space-2` gap. Never use the placeholder as the label.
 - The consumer provides the label, placeholder, value, and error text.
 
 Implemented by `Field` and `Input` in `src/components/ui/Field.tsx`.

@@ -191,7 +191,7 @@ export default function WorktreeMenuBody({
             ) : removing === w.path ? (
               <Spinner className="size-icon-sm shrink-0 motion-safe:animate-spin-slow text-muted" />
             ) : confirming === w.path ? (
-              <div className="flex shrink-0 items-center gap-0.5">
+              <div className="flex shrink-0 items-center gap-1">
                 <button
                   onClick={() => {
                     setConfirming(null);
@@ -199,7 +199,7 @@ export default function WorktreeMenuBody({
                   }}
                   disabled={busy}
                   title="Confirm removal"
-                  className="rounded-xs p-1 text-warning hover:bg-warning-soft disabled:opacity-40"
+                  className="flex size-control-sm items-center justify-center rounded-md text-warning hover:bg-warning-soft disabled:opacity-40"
                 >
                   <Check className="size-icon-sm" />
                 </button>
@@ -208,7 +208,7 @@ export default function WorktreeMenuBody({
                     setConfirming(null);
                   }}
                   title="Cancel"
-                  className="rounded-xs p-1 text-muted hover:bg-elevated"
+                  className="flex size-control-sm items-center justify-center rounded-md text-muted hover:bg-elevated"
                 >
                   <X className="size-icon-sm" />
                 </button>
@@ -220,7 +220,7 @@ export default function WorktreeMenuBody({
                 }}
                 disabled={busy}
                 title="Remove worktree"
-                className="shrink-0 rounded-xs p-1 text-muted/0 transition-colors group-hover:text-muted hover:!text-warning disabled:opacity-40"
+                className="flex size-control-sm shrink-0 items-center justify-center rounded-md text-muted/0 transition-colors group-hover:text-muted hover:!text-warning disabled:opacity-40"
               >
                 <Trash className="size-icon-sm" />
               </button>

@@ -20,7 +20,7 @@ const EMPTY_TRANSCRIPT: TranscriptEvent[] = [];
 const HISTORY_PAGE_EVENTS = 240;
 // The worker's column is narrower than the lead's, so its replies read a size down.
 const COMPACT_PROSE =
-  '[--font-size-prose:var(--font-size-body-lg)] [--line-height-prose:var(--line-height-body-lg)]';
+  '[--font-size-prose:var(--font-size-body)] [--line-height-prose:var(--line-height-body)]';
 
 /** Something shown in the conversation that its chats do not record. */
 export interface FeedNote {
