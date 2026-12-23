@@ -1,7 +1,6 @@
-// Appearance settings composition: color-scheme cards with live wireframe
-// previews, the theme preset card (see ThemePresetCard.tsx), the app icon
-// selector, the new-chat look, and the typography/behavior card. Manual color edits still work
-// directly; they become an unsaved "custom" look until saved as a theme.
+// Appearance, from what people change most to least: the scheme and theme, text,
+// the window, and what a new chat shows. A colour edited by hand becomes an
+// unsaved custom look until it is saved as a theme.
 
 import { Monitor, Moon, Sun } from '@droidex/icons';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
@@ -20,7 +19,7 @@ import {
   type ThemeMode,
 } from '../lib/theme';
 import { NewChatLookSettings } from '../features/new-chat/NewChatLookSettings';
-import { PreviewCard } from './settingsKit';
+import { PreviewCard, SettingRow } from './settingsKit';
 import { PageHeader } from './ui/Page';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { Select } from './ui/Select';
@@ -36,10 +35,9 @@ const APP_ICON_MODES = [
   { value: 'system', label: 'System' },
 ] as const;
 
-/* ── shared controls ── */
-function Slider({
+function SliderRow({
   label,
-  sub,
+  description,
   value,
   min,
   max,
@@ -47,7 +45,7 @@ function Slider({
   suffix = '',
 }: {
   label: string;
-  sub?: string;
+  description: string;
   value: number;
   min: number;
   max: number;
@@ -55,12 +53,9 @@ function Slider({
   suffix?: string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 py-3">
-      <div>
-        <div className="text-body text-primary">{label}</div>
-        {sub && <div className="text-caption text-pretty text-muted">{sub}</div>}
-      </div>
-      <div className="flex items-center gap-2">
+    <SettingRow label={label} description={description}>
+      {/* As wide as a select, so every control on the page starts on one line. */}
+      <div className="flex w-52 shrink-0 items-center gap-2">
         <input
           type="range"
           min={min}
@@ -70,7 +65,7 @@ function Slider({
           onChange={(e) => {
             onChange(Number(e.target.value));
           }}
-          className="w-32 h-1 rounded-full cursor-pointer"
+          className="h-1 min-w-0 flex-1 cursor-pointer rounded-full"
           style={{ accentColor: 'var(--accent)' }}
         />
         <span className="w-8 text-right text-caption tabular-nums text-muted">
@@ -78,12 +73,12 @@ function Slider({
           {suffix}
         </span>
       </div>
-    </div>
+    </SettingRow>
   );
 }
 
 /* ── appearance content ── */
-export function AppearanceSection() {
+export function AppearanceSection({ found }: { found: readonly string[] }) {
   const dispatch = useStoreDispatch();
   const { theme, customThemes } = useStoreSelector(
     (state) => ({ theme: state.theme, customThemes: state.customThemes }),
@@ -120,9 +115,8 @@ export function AppearanceSection() {
         description="Choose how DROIDEX looks. Use a built-in theme or make your own."
       />
 
-      {/* Color scheme */}
       <SectionHeader title="Color scheme" />
-      <div className="grid grid-cols-3 gap-3 mb-8">
+      <div className="mb-8 grid grid-cols-3 gap-3">
         {schemes.map(({ mode, label }) => (
           <PreviewCard
             key={mode}
@@ -137,19 +131,70 @@ export function AppearanceSection() {
         ))}
       </div>
 
-      {/* Themes */}
-      <SectionHeader title="Themes" />
-      <ThemePresetCard resolvedScheme={resolvedScheme} />
+      <SectionHeader title="Theme" />
+      <ThemePresetCard resolvedScheme={resolvedScheme} found={found} />
 
-      {/* App icon */}
-      <Card padded className="mb-6">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="text-body text-primary">App icon</div>
-            <div className="text-caption text-pretty text-muted">
-              Match the system, or pick the light or dark DROIDEX icon
-            </div>
-          </div>
+      <SectionHeader title="Text" />
+      <Card className="mb-8">
+        <SettingRow label="UI font" description="The whole app. Your system's own by default.">
+          <Select
+            label="UI font"
+            value={theme.uiFont}
+            options={UI_FONTS.map((f) => ({ value: f.id, label: f.label }))}
+            onChange={(v) => {
+              updateTheme({ uiFont: v });
+            }}
+          />
+        </SettingRow>
+        <SliderRow
+          label="UI font size"
+          description="Everything but code"
+          value={theme.uiFontSize}
+          min={UI_FONT_SIZE_MIN_PX}
+          max={UI_FONT_SIZE_MAX_PX}
+          onChange={(v) => {
+            updateTheme({ uiFontSize: v });
+          }}
+          suffix="px"
+        />
+        <SliderRow
+          label="Code font size"
+          description="Code in chats, files and diffs"
+          value={theme.codeFontSize}
+          min={CODE_FONT_SIZE_MIN_PX}
+          max={CODE_FONT_SIZE_MAX_PX}
+          onChange={(v) => {
+            updateTheme({ codeFontSize: v });
+          }}
+          suffix="px"
+        />
+      </Card>
+
+      <SectionHeader title="Window" />
+      <Card className="mb-8">
+        <SliderRow
+          label="Contrast"
+          description="How far text and surfaces stand apart"
+          value={theme.contrast}
+          min={40}
+          max={100}
+          onChange={(v) => {
+            updateTheme({ contrast: v });
+          }}
+        />
+        <SettingRow
+          label="Translucent sidebar"
+          description="Lets what is behind the window show through"
+        >
+          <Switch
+            label="Translucent sidebar"
+            checked={theme.translucentSidebar}
+            onChange={(v) => {
+              updateTheme({ translucentSidebar: v });
+            }}
+          />
+        </SettingRow>
+        <SettingRow label="App icon" description="The DROIDEX icon in the Dock">
           <SegmentedControl
             size="md"
             label="App icon"
@@ -159,79 +204,10 @@ export function AppearanceSection() {
               updateTheme({ appIconMode });
             }}
           />
-        </div>
+        </SettingRow>
       </Card>
 
       <NewChatLookSettings />
-
-      {/* Typography + behavior */}
-      <SectionHeader title="Typography & behavior" />
-      <Card className="px-4">
-        <div className="flex items-center justify-between py-3">
-          <div>
-            <div className="text-body text-primary">UI font</div>
-            <div className="text-caption text-pretty text-muted">
-              Typeface for the whole app (defaults to your OS font)
-            </div>
-          </div>
-          <Select
-            label="UI font"
-            value={theme.uiFont}
-            className="w-44"
-            options={UI_FONTS.map((f) => ({ value: f.id, label: f.label }))}
-            onChange={(v) => {
-              updateTheme({ uiFont: v });
-            }}
-          />
-        </div>
-        <Slider
-          label="UI font size"
-          sub="Base size used across the DROIDEX UI"
-          value={theme.uiFontSize}
-          min={UI_FONT_SIZE_MIN_PX}
-          max={UI_FONT_SIZE_MAX_PX}
-          onChange={(v) => {
-            updateTheme({ uiFontSize: v });
-          }}
-          suffix="px"
-        />
-        <Slider
-          label="Code font size"
-          sub="Base size for code across chats and diffs"
-          value={theme.codeFontSize}
-          min={CODE_FONT_SIZE_MIN_PX}
-          max={CODE_FONT_SIZE_MAX_PX}
-          onChange={(v) => {
-            updateTheme({ codeFontSize: v });
-          }}
-          suffix="px"
-        />
-        <Slider
-          label="Contrast"
-          sub="Adjust overall UI contrast"
-          value={theme.contrast}
-          min={40}
-          max={100}
-          onChange={(v) => {
-            updateTheme({ contrast: v });
-          }}
-        />
-        <div className="flex items-center justify-between gap-3 py-3">
-          <div>
-            <div className="text-body text-primary">Translucent sidebar</div>
-            <div className="text-caption text-pretty text-muted">
-              Blur and lighten the sidebar surface
-            </div>
-          </div>
-          <Switch
-            label="Translucent sidebar"
-            checked={theme.translucentSidebar}
-            onChange={(v) => {
-              updateTheme({ translucentSidebar: v });
-            }}
-          />
-        </div>
-      </Card>
     </div>
   );
 }

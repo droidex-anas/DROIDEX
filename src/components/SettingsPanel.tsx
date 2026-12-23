@@ -20,6 +20,7 @@ import {
   Privacy,
   ComputerUse,
   Mcp,
+  Server,
   KeyRound,
   Worktree,
   Archive,
@@ -63,7 +64,7 @@ import { SectionHeader } from './ui/SectionHeader';
 
 interface NavItem {
   label: SettingsTab;
-  icon: IconComponent | null;
+  icon: IconComponent;
 }
 const NAV: { group: string; items: NavItem[] }[] = [
   {
@@ -87,7 +88,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { label: 'Computer use', icon: ComputerUse },
       { label: 'MCP servers', icon: Mcp },
       { label: 'Secrets', icon: KeyRound },
-      { label: 'DroidProxy', icon: null },
+      { label: 'DroidProxy', icon: Server },
     ],
   },
   {
@@ -142,7 +143,6 @@ function ConfigurationSection() {
           <Select
             label="Side chats open in"
             value={sideChatPlacement}
-            className="w-44"
             options={[
               { value: 'docked', label: 'Side pane' },
               { value: 'floating', label: 'Popup window' },
@@ -279,7 +279,7 @@ export default function SettingsPanel() {
       );
       break;
     case 'Appearance':
-      content = <AppearanceSection />;
+      content = <AppearanceSection found={hits.map((hit) => hit.label)} />;
       break;
     case 'General':
       content = <GeneralSettingsSection />;
@@ -373,12 +373,12 @@ export default function SettingsPanel() {
             if (filtered.length === 0) return null;
             return (
               <div key={group}>
-                <div className="mb-1 select-none px-3 text-label text-muted">{group}</div>
+                <div className="mb-1 select-none px-3 text-body text-muted">{group}</div>
                 <div className="flex flex-col">
                   {filtered.map((item) => (
                     <Row
                       key={item.label}
-                      icon={item.icon && <item.icon className="size-icon-md" />}
+                      icon={<item.icon className="size-icon-md" />}
                       label={item.label}
                       active={active === item.label}
                       aria-current={active === item.label ? 'page' : undefined}

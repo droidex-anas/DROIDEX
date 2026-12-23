@@ -182,7 +182,6 @@ function HarnessRow({
           <Select
             label={`${PROVIDER_LABELS[harness]} chats`}
             value={agent.chatAccess}
-            className="w-36"
             options={CHAT_ACCESS_OPTIONS}
             disabled={accessLocked}
             onChange={onChatAccess}

@@ -2,10 +2,9 @@ import { useEffect, useState } from 'react';
 import type { MacPermission } from '../../lib/desktopContract';
 import { relaunchApp } from '../../lib/onboarding';
 import { AppLevels } from './AppLevels';
-import { SettingRow } from '../settingsKit';
+import { SettingFold, SettingRow } from '../settingsKit';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
-import { Collapse, FoldChevron } from '../ui/Collapse';
 import { PageHeader } from '../ui/Page';
 import { SectionHeader } from '../ui/SectionHeader';
 
@@ -87,25 +86,14 @@ function MacPermissions() {
     <>
       <SectionHeader title="macOS permissions" />
       <Card>
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => {
+        <SettingFold
+          label={allWork ? 'DROIDEX has every permission it needs' : 'What macOS lets DROIDEX do'}
+          summary={status && `${String(working)} of ${String(PERMISSIONS.length)} working`}
+          open={open}
+          onToggle={() => {
             setChoice(!open);
           }}
-          className="group flex w-full items-center gap-2 px-4 py-3.5 text-left transition-colors hover:bg-elevated/40 focus-visible:-outline-offset-2"
         >
-          <span className="min-w-0 flex-1 truncate text-body text-primary">
-            {allWork ? 'DROIDEX has every permission it needs' : 'What macOS lets DROIDEX do'}
-          </span>
-          {status && (
-            <span className="text-caption tabular-nums text-muted">
-              {`${String(working)} of ${String(PERMISSIONS.length)} working`}
-            </span>
-          )}
-          <FoldChevron open={open} />
-        </button>
-        <Collapse open={open}>
           {PERMISSIONS.map(({ name, label, description }) => (
             <SettingRow key={name} label={label} description={description}>
               {status?.[name] === false && (
@@ -131,7 +119,7 @@ function MacPermissions() {
             DROIDEX tests each one when you open this page, so this can differ from the switches in
             System Settings.
           </p>
-        </Collapse>
+        </SettingFold>
       </Card>
       {error && (
         <p role="alert" className="mt-3 text-body text-danger">

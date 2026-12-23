@@ -7,7 +7,7 @@ import { diffPaletteForTheme } from '../lib/diffTheme';
 import { searchModels } from '../lib/modelSearch';
 import { applyTheme, resolveScheme } from '../lib/theme';
 import { ModelIcon, providerOf } from './ModelIcon';
-import { Dropdown, SettingRow } from './settingsKit';
+import { Dropdown, PreviewCard, SettingRow } from './settingsKit';
 import { Select, type SelectOption } from './ui/Select';
 import { HardwareAccelerationSetting } from './HardwareAccelerationSetting';
 import { Button } from './ui/Button';
@@ -54,7 +54,7 @@ function voiceOptions(known: string[], chosen: string): SelectOption<string>[] {
 function TokenLimitSelect({
   value,
   onSelect,
-  width = 'w-40',
+  width,
 }: {
   value?: number;
   onSelect: (n?: number) => void;
@@ -162,15 +162,15 @@ function CompactionModelPicker({
           if (open) close();
           else setOpen(true);
         }}
-        className={`flex h-control-md select-none items-center gap-2 rounded-md px-3 text-body text-primary transition-colors duration-150 ease-out ${
+        className={`flex h-control-md w-52 shrink-0 select-none items-center gap-2 rounded-md px-3 text-body text-primary transition-colors duration-150 ease-out ${
           open ? 'bg-active' : 'bg-elevated hover:bg-active'
         }`}
       >
         {!isCurrent && <ModelIcon provider={providerOf(selModel, selected)} size={14} />}
-        <span className="max-w-40 truncate">{label}</span>
+        <span className="min-w-0 flex-1 truncate text-left">{label}</span>
         <ChevronDown
           aria-hidden="true"
-          className={`size-icon-sm text-muted transition-transform ${open ? 'rotate-180' : ''}`}
+          className={`size-icon-sm shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`}
         />
       </button>
 
@@ -253,8 +253,8 @@ function DiffSkinPreview({ style, isDark }: { style: DiffStyle; isDark: boolean 
     },
   ];
   return (
-    <div aria-hidden className="overflow-hidden rounded-md font-mono text-caption leading-4">
-      <div className="px-1.5 py-px" style={{ background: palette.hunkBg, color: palette.hunkFg }}>
+    <div aria-hidden className="bg-bg font-mono text-caption leading-6">
+      <div className="px-1.5" style={{ background: palette.hunkBg, color: palette.hunkFg }}>
         @@ -1,3 +1,3 @@
       </div>
       {rows.map((row) => (
@@ -288,32 +288,20 @@ function DiffSkinPicker({
     { value: 'focused', label: 'Focused' },
   ];
   return (
-    <div role="radiogroup" aria-label="Diff theme" className="flex gap-2">
-      {options.map((option) => {
-        const selected = option.value === value;
-        return (
-          <button
-            key={option.value}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            onClick={() => {
-              onChange(option.value);
-            }}
-            className={`w-32 rounded-lg p-1.5 text-left transition-colors ${
-              selected ? 'bg-active' : 'bg-elevated hover:bg-active/60'
-            }`}
-          >
-            <DiffSkinPreview style={option.value} isDark={isDark} />
-            <span className="mt-1 flex items-center gap-1 px-0.5 text-caption text-secondary">
-              {selected ? (
-                <Check size={11} strokeWidth={3} className="text-primary" aria-hidden />
-              ) : null}
-              {option.label}
-            </span>
-          </button>
-        );
-      })}
+    <div role="radiogroup" aria-label="Diff theme" className="grid grid-cols-2 gap-3 px-4 pb-4">
+      {options.map((option) => (
+        <PreviewCard
+          key={option.value}
+          radio
+          label={option.label}
+          active={option.value === value}
+          onClick={() => {
+            onChange(option.value);
+          }}
+        >
+          <DiffSkinPreview style={option.value} isDark={isDark} />
+        </PreviewCard>
+      ))}
     </div>
   );
 }
@@ -376,7 +364,6 @@ export function GeneralSettingsSection() {
           <Select
             label="Enter while working"
             value={state.liveEnterBehavior}
-            className="w-44"
             options={[
               { value: 'steer', label: 'Steer message' },
               { value: 'queue', label: 'Queue message' },
@@ -393,7 +380,6 @@ export function GeneralSettingsSection() {
           <Select
             label="Image paste quality"
             value={state.imagePasteQuality}
-            className="w-52"
             options={[
               { value: 'original', label: 'Original · exact bytes' },
               { value: 'high', label: 'High · 2048px PNG' },
@@ -415,7 +401,6 @@ export function GeneralSettingsSection() {
           <Select
             label="Voice"
             value={state.defaultVoice}
-            className="w-44"
             options={voiceOptions(state.knownVoices, state.defaultVoice)}
             onChange={(voice) => {
               dispatch({ type: 'SET_DEFAULT_VOICE', voice });
@@ -429,7 +414,6 @@ export function GeneralSettingsSection() {
           <Select
             label="While it works"
             value={state.narrationMode}
-            className="w-52"
             options={[
               { value: 'brief', label: 'Brief acknowledgement' },
               { value: 'commentary', label: 'Narrate the work' },
@@ -450,7 +434,6 @@ export function GeneralSettingsSection() {
           <Select
             label="Diff view"
             value={state.diffView}
-            className="w-44"
             options={[
               { value: 'unified', label: 'Unified' },
               { value: 'split', label: 'Split' },
@@ -463,17 +446,16 @@ export function GeneralSettingsSection() {
         <SettingRow
           label="Diff theme"
           description="Choose a softer GitHub-style tint or a stronger focused change treatment."
-        >
-          <DiffSkinPicker
-            value={state.theme.diffStyle}
-            isDark={resolveScheme(state.theme.mode) === 'dark'}
-            onChange={(diffStyle) => {
-              const theme = { ...state.theme, diffStyle };
-              dispatch({ type: 'SET_THEME', theme: { diffStyle } });
-              applyTheme(theme);
-            }}
-          />
-        </SettingRow>
+        />
+        <DiffSkinPicker
+          value={state.theme.diffStyle}
+          isDark={resolveScheme(state.theme.mode) === 'dark'}
+          onChange={(diffStyle) => {
+            const theme = { ...state.theme, diffStyle };
+            dispatch({ type: 'SET_THEME', theme: { diffStyle } });
+            applyTheme(theme);
+          }}
+        />
       </Card>
 
       <HardwareAccelerationSetting />

@@ -19,6 +19,7 @@ import { Switch } from './Switch';
 import { Button } from './ui/Button';
 import { PageHeader } from './ui/Page';
 import { Card } from './ui/Card';
+import { SettingRow } from './settingsKit';
 import { SectionHeader } from './ui/SectionHeader';
 
 // Settings → Notifications. Desktop turn-finished banners.
@@ -122,16 +123,7 @@ export function NotificationsSettings({ highlightQuery = '' }: { highlightQuery?
         {FINISH_NOTIFICATION_TOGGLES.map(({ key, label, description, needsMaster }) => {
           const highlighted = rowMatches(label, description, highlightQuery);
           return (
-            <div
-              key={key}
-              className={`flex items-center justify-between gap-4 px-4 py-3.5 transition-colors ${
-                highlighted ? 'bg-elevated' : ''
-              }`}
-            >
-              <div className="min-w-0">
-                <div className="text-body text-primary">{label}</div>
-                <div className="mt-0.5 text-caption text-pretty text-muted">{description}</div>
-              </div>
+            <SettingRow key={key} label={label} description={description} highlighted={highlighted}>
               <Switch
                 label={label}
                 checked={settings[key]}
@@ -144,20 +136,14 @@ export function NotificationsSettings({ highlightQuery = '' }: { highlightQuery?
                   }
                 }}
               />
-            </div>
+            </SettingRow>
           );
         })}
-        <div
-          className={`flex items-center justify-between gap-4 px-4 py-3.5 transition-colors ${
-            testHighlighted ? 'bg-elevated' : ''
-          }`}
+        <SettingRow
+          label={FINISH_NOTIFICATION_TEST_ACTION.label}
+          description={FINISH_NOTIFICATION_TEST_ACTION.description}
+          highlighted={testHighlighted}
         >
-          <div className="min-w-0">
-            <div className="text-body text-primary">{FINISH_NOTIFICATION_TEST_ACTION.label}</div>
-            <div className="mt-0.5 text-caption text-pretty text-muted">
-              {FINISH_NOTIFICATION_TEST_ACTION.description}
-            </div>
-          </div>
           <Button
             size="sm"
             disabled={testing}
@@ -167,7 +153,7 @@ export function NotificationsSettings({ highlightQuery = '' }: { highlightQuery?
           >
             {testing ? 'Sending…' : 'Test'}
           </Button>
-        </div>
+        </SettingRow>
       </Card>
     </div>
   );

@@ -153,7 +153,6 @@ function RemoteManagement({
           <Select
             label="Device trust duration"
             value={String(state.trustDays)}
-            className="w-44"
             options={TRUST_OPTIONS.map((option) => ({
               value: String(option.value),
               label: option.label,

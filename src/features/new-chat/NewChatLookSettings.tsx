@@ -175,7 +175,6 @@ export function NewChatLookSettings() {
           <Select
             label="Logo"
             value={look.logo}
-            className="w-44"
             options={LOGO_OPTIONS}
             onChange={(logo) => {
               choose({ logo });
