@@ -2,16 +2,17 @@ import type { ReactNode } from 'react';
 import { CountBadge } from '../ui/Badge';
 import { cn } from '../ui/cn';
 import { Row } from '../ui/Row';
-import { BotAvatar } from './BotAvatar';
 import { openBotChat, useBotChatOpen } from './botChatOpen';
+import { BotGlyph } from './BotGlyph';
 import { reactBot } from './botReactions';
+import { MOOD_LABEL } from './moodLabels';
 import { MoodMark } from './kit/MoodMark';
 import { BOT_ID, useBotChat } from './chat/chatStore';
 
 /**
- * The bot's own row, right under New chat: its live face, its name, and the
- * one cue that matters (new to meet, how many texts you haven't read, or what it
- * is up to while you are elsewhere).
+ * The bot's own row, right under New chat: its face as an icon that shows how it
+ * is doing, its name, and one cue (a dot until you meet, how many texts you haven't
+ * read, or what it is up to).
  */
 export function SidebarBotRow() {
   const chat = useBotChat();
@@ -19,29 +20,30 @@ export function SidebarBotRow() {
   const unread = chat.unread > 0;
 
   let meta: ReactNode;
-  if (!chat.met) meta = 'New';
+  if (!chat.met) meta = <span className="block size-2 rounded-full bg-presence-blue" />;
   else if (unread) {
     meta = (
-      <CountBadge size="sm" tone="active">
+      <CountBadge size="sm" tone="unread">
         {chat.unread}
       </CountBadge>
     );
-  } else if (!open) meta = <MoodMark mood={chat.mood} />;
+  } else meta = <MoodMark mood={chat.mood} />;
+
+  const label = [
+    chat.name,
+    chat.met ? MOOD_LABEL[chat.mood] : 'new',
+    unread && `${String(chat.unread)} unread`,
+  ]
+    .filter(Boolean)
+    .join(', ');
 
   return (
     <Row
       data-bot-row
-      icon={
-        <BotAvatar
-          look={chat.look}
-          mood={chat.mood}
-          size={18}
-          botId={BOT_ID}
-          talking={chat.typing}
-        />
-      }
+      icon={<BotGlyph look={chat.look} mood={chat.mood} />}
       label={chat.name}
       labelClassName={cn(unread && 'text-body-strong')}
+      aria-label={label}
       meta={meta}
       active={open}
       onClick={() => {

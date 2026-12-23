@@ -267,7 +267,7 @@ export function MemoryCard({
     <BotCard label="Remember this">
       <BotCardHeader
         icon={<Memory className="size-icon-md shrink-0 text-muted" aria-hidden="true" />}
-        title={saved ? 'Saved to instructions' : 'Remember this?'}
+        title={saved ? 'Saved to memory' : 'Remember this?'}
         meta={
           saved && (
             <Button variant="ghost" size="sm" className="-mr-2.5" onClick={onUndo}>
@@ -278,7 +278,7 @@ export function MemoryCard({
       />
       <BotCardBody>
         {saved ? (
-          <p className="text-pretty text-body-lg text-primary">{draft}</p>
+          <p className="whitespace-pre-line text-pretty text-body-lg text-primary">{draft}</p>
         ) : (
           <textarea
             value={draft}

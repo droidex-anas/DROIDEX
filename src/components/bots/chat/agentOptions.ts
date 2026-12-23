@@ -17,6 +17,12 @@ export const AGENT_OPTIONS: AgentOption[] = [
     ],
   },
   { provider: 'droid', models: [{ id: 'core', name: 'Droid Core', efforts: ['low', 'high'] }] },
+  { provider: 'grok', models: [{ id: 'grok', name: 'Grok 4.7', efforts: ['low', 'high'] }] },
+  {
+    provider: 'opencode',
+    models: [{ id: 'kimi', name: 'Kimi K3', efforts: ['low', 'medium', 'high'] }],
+  },
+  { provider: 'devin', models: [{ id: 'swe', name: 'SWE-1.6', efforts: ['medium', 'high'] }] },
 ];
 
 export function modelName(id: string): string {

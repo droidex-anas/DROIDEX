@@ -133,6 +133,7 @@ import {
 } from './lib/lazySurfaces';
 import { noteComposerNotApplicable, noteFirstMeaningfulShellPaint } from './lib/rendererPerf';
 import { BOT_PREVIEW_ENABLED, useBotChatRoute } from './components/bots/botPreview';
+import { BotWelcomeLayer } from './components/bots/welcome/BotWelcomeLayer';
 
 const LazyRemoteApprovalPanel = lazy(() =>
   import('./components/RemoteApprovalPanel').then((module) => ({
@@ -1327,6 +1328,8 @@ export default function App() {
         )}
 
         <AnimatePresence>{state.settingsOpen && <SettingsLazyHost />}</AnimatePresence>
+
+        {BOT_PREVIEW_ENABLED && !embedded && onboard.ready && !showWizard && <BotWelcomeLayer />}
 
         <AnimatePresence>
           {showWizard && onboard.ready && (

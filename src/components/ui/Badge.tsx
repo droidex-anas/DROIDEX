@@ -45,7 +45,7 @@ export function Badge({
   );
 }
 
-type CountBadgeTone = 'subtle' | 'recessed' | 'active' | 'warning';
+type CountBadgeTone = 'subtle' | 'recessed' | 'active' | 'warning' | 'unread';
 type CountBadgeSize = 'sm' | 'md';
 
 const COUNT_TONE: Record<CountBadgeTone, string> = {
@@ -55,6 +55,8 @@ const COUNT_TONE: Record<CountBadgeTone, string> = {
   // Things that wait on the user. An amber number on the recessed chip, which
   // keeps it readable on a hovered or selected row too.
   warning: 'bg-surface text-warning',
+  // Messages you haven't read, like a phone's badge.
+  unread: 'bg-presence-blue text-on-presence',
 };
 
 const COUNT_SIZE: Record<CountBadgeSize, string> = {

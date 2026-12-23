@@ -10,7 +10,7 @@ const HOUR = 60 * MINUTE;
 
 export type SampleDay = Pick<
   BotChatState,
-  'met' | 'items' | 'activity' | 'files' | 'connected' | 'chips' | 'readAt'
+  'met' | 'items' | 'activity' | 'files' | 'chips' | 'readAt'
 >;
 
 export function sampleDay(now: number): SampleDay {
@@ -25,14 +25,14 @@ export function sampleDay(now: number): SampleDay {
       at: morning,
       kind: 'text',
       from: 'bot',
-      text: 'Morning. 1.7.16 went out overnight and crash-free sessions are at 99.6%.',
+      text: 'Morning. 1.7.16 is out, and CI on main is green.',
     },
     {
       id: 'sample-started',
       at: at(morning, 0.2),
       kind: 'text',
       from: 'bot',
-      text: 'I started 1.7.17 from main. Here is where it stands:',
+      text: 'I started 1.7.17 from main. Here’s where it stands:',
     },
     {
       id: 'sample-checklist',
@@ -59,7 +59,7 @@ export function sampleDay(now: number): SampleDay {
       at: at(morning, 5),
       kind: 'text',
       from: 'bot',
-      text: 'Will do. I asked Benji to renew the cert.',
+      text: 'Will do. I’ll text you when both are ready.',
     },
     {
       id: 'sample-ready',
@@ -97,10 +97,10 @@ export function sampleDay(now: number): SampleDay {
     {
       id: 'sample-a2',
       at: at(yesterday, 40),
-      title: 'Triaged 4 Sentry issues',
-      detail: 'One real, filed as #655',
+      title: 'Fixed the sidecar timeout',
+      detail: 'Merged as #655',
       state: 'done',
-      app: 'sentry',
+      app: 'github',
     },
     {
       id: 'sample-a3',
@@ -110,14 +110,6 @@ export function sampleDay(now: number): SampleDay {
       state: 'done',
       app: 'github',
       itemId: 'sample-checklist',
-    },
-    {
-      id: 'sample-a4',
-      at: at(morning, 5),
-      title: 'Asked Benji to renew the cert',
-      detail: 'Windows signing',
-      state: 'done',
-      itemId: 'sample-asked',
     },
     {
       id: 'sample-a5',
@@ -134,7 +126,7 @@ export function sampleDay(now: number): SampleDay {
     {
       id: 'sample-f1',
       at: at(yesterday, 45),
-      name: 'Crash report, Dec 19.md',
+      name: 'Why CI got slow, Dec 19.md',
       meta: 'Summary · 2 pages',
     },
     {
@@ -151,7 +143,6 @@ export function sampleDay(now: number): SampleDay {
     items,
     activity,
     files,
-    connected: ['github', 'sentry', 'linear'],
     chips: [],
     readAt: at(morning, 4.5),
   };

@@ -1,30 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowUp, CornerDownLeft, Mic, Plus, X } from '@droidex/icons';
+import { ArrowUp, CornerDownLeft, X } from '@droidex/icons';
 import { EASE_SMOOTH_OUT, SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import { Button } from '../../ui/Button';
-import { Tooltip } from '../../ui/Tooltip';
 import { cancelReply, excerpt, sendChip, sendText, type BotChatState } from './chatStore';
 import { useBotEscape } from './useBotEscape';
-
-const NOT_YET = 'Comes with the real bot';
-
-/** Attachments and voice are part of the design but not wired yet: shown, quiet, and honest about it. */
-function NotYet({ icon, label }: { icon: typeof Plus; label: string }) {
-  return (
-    <Tooltip label={NOT_YET}>
-      <span className="flex">
-        <Button
-          variant="ghost"
-          shape="round"
-          icon={icon}
-          aria-label={`${label} (${NOT_YET})`}
-          disabled
-        />
-      </span>
-    </Tooltip>
-  );
-}
 
 /** Where you text the bot: a plain rounded field and a round send, with its answers-in-waiting above. */
 export function BotComposer({ chat }: { chat: BotChatState }) {
@@ -34,6 +14,10 @@ export function BotComposer({ chat }: { chat: BotChatState }) {
   const repliedName =
     replyingTo?.kind === 'text' && replyingTo.from === 'you' ? 'yourself' : chat.name;
 
+  // You open a chat to write in it, and the welcome hands the keyboard over here.
+  useEffect(() => {
+    if (chat.met) field.current?.focus();
+  }, [chat.met]);
   useBotEscape(cancelReply, chat.replyTo !== null);
   useEffect(() => {
     if (chat.replyTo) field.current?.focus();
@@ -112,7 +96,6 @@ export function BotComposer({ chat }: { chat: BotChatState }) {
           )}
         </AnimatePresence>
         <div className="flex items-end gap-1">
-          <NotYet icon={Plus} label="Attach" />
           <textarea
             ref={field}
             value={text}
@@ -123,9 +106,8 @@ export function BotComposer({ chat }: { chat: BotChatState }) {
               setText(event.target.value);
             }}
             onKeyDown={onKeyDown}
-            className="field-sizing-content max-h-32 min-h-control-md min-w-0 flex-1 resize-none bg-transparent px-1 py-1.5 text-prose text-primary placeholder:text-muted focus-visible:outline-none"
+            className="field-sizing-content max-h-32 min-h-control-md min-w-0 flex-1 resize-none bg-transparent px-3 py-1.5 text-prose text-primary placeholder:text-muted focus-visible:outline-none"
           />
-          <NotYet icon={Mic} label="Voice" />
           <Button
             type="submit"
             variant="primary"

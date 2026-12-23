@@ -2,7 +2,8 @@
 // (packages/protocol/src/bot.ts on integration/bot). When that file lands
 // here, these become imports from it and no component changes.
 
-import type { Autonomy, BotMood, ProviderKind, ReasoningEffort } from '@droidex/protocol';
+import type { Autonomy, BotMood, ReasoningEffort } from '@droidex/protocol';
+import type { BotAgent, HomeAgent } from './botAgents';
 
 export type CommitmentStatus =
   | 'waiting'
@@ -39,7 +40,7 @@ export type DecisionState =
 export interface BotChild {
   chat: string;
   role: 'reader' | 'writer';
-  provider: ProviderKind;
+  provider: BotAgent;
   modelName: string;
   reasoningEffort?: ReasoningEffort;
   state: ChildState;
@@ -55,7 +56,7 @@ export interface DelegationJob {
   /** Why the bot picked this agent and this much reasoning. */
   why: string;
   role: 'reader' | 'writer';
-  provider: ProviderKind;
+  provider: BotAgent;
   modelId: string;
   effort: ReasoningEffort;
   autonomy: Autonomy;
@@ -64,7 +65,7 @@ export interface DelegationJob {
 
 /** An agent you are signed in to, and what it can run. */
 export interface AgentOption {
-  provider: ProviderKind;
+  provider: BotAgent;
   models: { id: string; name: string; efforts: ReasoningEffort[] }[];
 }
 
@@ -107,8 +108,28 @@ export interface BotPullRequest {
   checks: { name: string; state: 'passed' | 'failed' | 'pending' }[];
 }
 
+/**
+ * What the bot itself runs on, as the contract asks for it: a login alone runs
+ * its default model, and a model alone runs at its default effort.
+ */
+export interface BotHomeSettings {
+  login: { provider: HomeAgent };
+  modelId?: string;
+  reasoningEffort?: ReasoningEffort;
+}
+
+/** What the bot may hand work to, and where, as the contract keeps it. */
+export interface BotDelegation {
+  /** A switch per account; one with no entry is on. */
+  logins: { login: { provider: BotAgent }; enabled: boolean }[];
+  /** The Git checkouts it may work in, as absolute paths. */
+  workspaces: string[];
+  /** The share of each plan, in percent, past which it starts no work of its own. */
+  quotaShare: number;
+}
+
 export interface BotQuotaLine {
-  provider: ProviderKind;
+  provider: BotAgent;
   state: 'below' | 'at-line' | 'stale' | 'unmetered';
   usedPercent?: number;
   /** "Resets at 4 PM", ready to show. */

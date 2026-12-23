@@ -1,15 +1,16 @@
 // What the bot's chat shows. Renderer-only for now: the team's BotService
 // fills these same shapes once it lands.
 
-import type { BotBrowser, BotChild, BotPullRequest, DelegationJob } from '../kit/contract';
-import type { PlanState } from '../kit/DelegationCard';
-import type { TaskSuggestion } from '../kit/SuggestionsCard';
+import type { BotAgent } from '../kit/botAgents';
+import type { BotBrowser, BotChild, BotPullRequest } from '../kit/contract';
 import type { BotStatus } from '../kit/status';
 import type { AgentTurn, StatusLine } from '../kit/WorkCards';
-import type { ProviderKind } from '@droidex/protocol';
 import type { SamplePageState } from './SamplePage';
 
 export type BotApp = 'github' | 'linear' | 'sentry' | 'figma' | 'vercel';
+
+/** What the bot asks when you first meet, one at a time. */
+export type Question = 'name' | 'focus' | 'updates';
 
 /** The reactions you can leave on a message, as in Messages. */
 export const TAPBACKS = ['❤️', '👍', '👎', '😂', '‼️', '❓'] as const;
@@ -26,13 +27,19 @@ export type ChatItem = {
   replyTo?: string;
 } & (
   | { kind: 'text'; from: 'bot' | 'you'; text: string }
-  | { kind: 'choice'; prompt: string; options: string[]; picked: string | null }
+  | {
+      kind: 'choice';
+      prompt: string;
+      options: string[];
+      /** Your answer: an option, or what you texted instead. */
+      picked: string | null;
+      /** What the introduction is asking, when it is the one asking. */
+      asks?: Question;
+    }
   | { kind: 'checklist'; title: string; lines: StatusLine[] }
   | { kind: 'file'; name: string; meta: string }
-  | { kind: 'suggestions'; suggestions: TaskSuggestion[] }
-  | { kind: 'plan'; jobs: DelegationJob[]; state: PlanState }
   | { kind: 'team'; agents: BotChild[] }
-  | { kind: 'talk'; provider: ProviderKind; task: string; turns: AgentTurn[] }
+  | { kind: 'talk'; provider: BotAgent; task: string; turns: AgentTurn[] }
   | {
       kind: 'pull-request';
       pr: BotPullRequest;
@@ -71,14 +78,6 @@ export interface BotFile {
 
 /** As the bot's contract allows. */
 export const INSTRUCTIONS_LIMIT = 4000;
-
-export const CHECK_INS = [
-  { value: 'needs', label: 'When it needs me', phrase: 'when I need you' },
-  { value: 'morning', label: 'Every morning', phrase: 'every morning' },
-  { value: 'done', label: 'When work is done', phrase: 'when work is done' },
-] as const;
-
-export type CheckIn = (typeof CHECK_INS)[number]['value'];
 
 export const APP_NAMES: Record<BotApp, string> = {
   github: 'GitHub',

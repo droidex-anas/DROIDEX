@@ -3,7 +3,6 @@
 
 import type { ReactNode } from 'react';
 import type { BotLook, BotMood } from '@droidex/protocol';
-import { PROVIDER_LABELS } from '../../../features/providers/providerIdentity';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { Meter } from '../../ui/Meter';
@@ -13,6 +12,7 @@ import { BotAppMark } from '../BotAppMark';
 import { BotAvatar } from '../BotAvatar';
 import { APP_NAMES, type BotApp } from '../chat/types';
 import { BotCard, BotCardActions, BotCardHeader, BotCardRow } from './BotCard';
+import { AGENT_LABELS } from './botAgents';
 import { MoodMark } from './MoodMark';
 import type { BotCriterion, BotQuotaLine, CommitmentStatus } from './contract';
 import { COMMITMENT_STATUS, EVIDENCE_STATUS, STATUS, StatusIcon } from './status';
@@ -76,7 +76,7 @@ export function GoalCard({
 export type ConnectionState = 'connected' | 'connecting' | 'off';
 
 /** An app the bot can use, connected once, in place. */
-export function ConnectionRow({
+function ConnectionRow({
   app,
   state,
   onConnect,
@@ -148,7 +148,7 @@ export function QuotaCard({ line, quotas }: { line: number; quotas: BotQuotaLine
       <ul className="flex flex-col gap-4 px-5 pb-3 pt-1.5 text-body-lg">
         {quotas.map((quota) => {
           const note = QUOTA_NOTE[quota.state] ?? quota.resets;
-          const label = PROVIDER_LABELS[quota.provider];
+          const label = AGENT_LABELS[quota.provider];
           return quota.usedPercent === undefined ? (
             <li key={quota.provider} className="flex justify-between gap-3 text-secondary">
               {label}

@@ -1,23 +1,18 @@
 // What you can do from the cards in the chat. Each changes its card at once,
 // then lets the script carry on from there.
 
-import type { BotBrowser, DelegationJob } from '../kit/contract';
+import type { BotBrowser } from '../kit/contract';
 import {
   botChatSnapshot,
   changeItem,
   halt,
   hold,
-  releaseMood,
   resume,
-  saveInstructions,
-  removeItem,
   sendBotEvent,
-  sendText,
+  setMemory,
   setPanel,
 } from './chatStore';
 import type { ChatItem, ItemOf } from './types';
-import type { TaskSuggestion } from '../kit/SuggestionsCard';
-import { asChild } from './workFlows';
 
 function change<K extends ChatItem['kind']>(
   id: string,
@@ -25,26 +20,6 @@ function change<K extends ChatItem['kind']>(
   update: (item: ItemOf<K>) => ItemOf<K>,
 ): void {
   changeItem(id, (item) => (item.kind === kind ? update(item as ItemOf<K>) : item));
-}
-
-export function changeJob(id: string, job: DelegationJob): void {
-  change(id, 'plan', (item) => ({
-    ...item,
-    jobs: item.jobs.map((other) => (other.id === job.id ? job : other)),
-  }));
-}
-
-/** The plan turns into the agents it started, where it stands. */
-export function startPlan(item: ItemOf<'plan'>): void {
-  const jobs = item.jobs.filter((job) => job.included);
-  changeItem(item.id, ({ id, at }) => ({ id, at, kind: 'team', agents: jobs.map(asChild) }));
-  sendBotEvent({ type: 'plan-started', jobs });
-}
-
-export function declinePlan(id: string): void {
-  change(id, 'plan', (plan) => ({ ...plan, state: 'declined' }));
-  releaseMood();
-  sendBotEvent({ type: 'plan-declined' });
 }
 
 /** Stopping the last agent ends the work, so nothing it would have done follows. */
@@ -58,21 +33,21 @@ export function stopAgent(item: ItemOf<'team'>, chat: string): void {
   sendBotEvent({ type: 'all-stopped' });
 }
 
-export function mergePullRequest(id: string): void {
+export function mergePullRequest({ id, pr }: ItemOf<'pull-request'>): void {
   change(id, 'pull-request', (item) => ({ ...item, merging: true }));
-  sendBotEvent({ type: 'merging' });
+  sendBotEvent({ type: 'merging', pr: pr.number });
 }
 
+/** One note a line, so a card can keep several. */
 export function saveMemory(id: string, text: string): void {
   change(id, 'memory', (item) => ({ ...item, text, saved: true }));
-  saveInstructions(`${botChatSnapshot().instructions}\n${text}`.trim());
+  setMemory([...botChatSnapshot().memory, ...text.split('\n')]);
 }
 
 export function undoMemory(item: ItemOf<'memory'>): void {
   change(item.id, 'memory', (memory) => ({ ...memory, saved: false }));
-  const lines = botChatSnapshot().instructions.split('\n');
-  const at = lines.lastIndexOf(item.text);
-  if (at !== -1) saveInstructions(lines.toSpliced(at, 1).join('\n'));
+  const undone = item.text.split('\n');
+  setMemory(botChatSnapshot().memory.filter((note) => !undone.includes(note)));
 }
 
 /** Taking over pauses the bot where it stands; handing back lets it go on. */
@@ -96,16 +71,4 @@ export function toggleBrowserBeside(): void {
   const { panel } = botChatSnapshot();
   const beside = panel.open && panel.view === 'browser';
   setPanel({ open: !beside, view: 'browser' });
-}
-
-/** Picking a suggestion sends it as your text, and it leaves the list. */
-export function pickSuggestion(item: ItemOf<'suggestions'>, suggestion: TaskSuggestion): void {
-  dropSuggestion(item, suggestion.id);
-  sendText(suggestion.text);
-}
-
-export function dropSuggestion(item: ItemOf<'suggestions'>, id: string): void {
-  const suggestions = item.suggestions.filter((other) => other.id !== id);
-  if (suggestions.length === 0) removeItem(item.id);
-  else change(item.id, 'suggestions', (card) => ({ ...card, suggestions }));
 }

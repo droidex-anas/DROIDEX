@@ -2,9 +2,8 @@
 // something on the way.
 
 import type { ReactNode } from 'react';
-import type { BotLook, BotMood, ProviderKind } from '@droidex/protocol';
+import type { BotLook, BotMood } from '@droidex/protocol';
 import { Square } from '@droidex/icons';
-import { PROVIDER_LABELS } from '../../../features/providers/providerIdentity';
 import { Button } from '../../ui/Button';
 import { Tooltip } from '../../ui/Tooltip';
 import { cn } from '../../ui/cn';
@@ -18,6 +17,7 @@ import {
   Tile,
   effortName,
 } from './BotCard';
+import { AGENT_LABELS, type BotAgent } from './botAgents';
 import type { BotChild } from './contract';
 import { CHILD_STATUS, StatusIcon, StatusNote, type BotStatus } from './status';
 import { StepText } from './StepText';
@@ -128,18 +128,18 @@ export function AgentTalkCard({
   bot,
   turns,
 }: {
-  provider: ProviderKind;
+  provider: BotAgent;
   task: string;
   bot: { name: string; look: BotLook; mood: BotMood };
   turns: AgentTurn[];
 }) {
   return (
-    <BotCard label={`${PROVIDER_LABELS[provider]} and ${bot.name}`}>
+    <BotCard label={`${AGENT_LABELS[provider]} and ${bot.name}`}>
       <BotCardHeader
         icon={<HarnessMark provider={provider} />}
         title={
           <>
-            <span className="text-primary">{PROVIDER_LABELS[provider]}</span> · {task}
+            <span className="text-primary">{AGENT_LABELS[provider]}</span> · {task}
           </>
         }
       />

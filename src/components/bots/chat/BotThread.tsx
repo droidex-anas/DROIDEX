@@ -160,7 +160,7 @@ export function BotThread({ chat }: { chat: BotChatState }) {
             initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0, transition: TRANSITION.open }}
             exit={{ opacity: 0, transition: TRANSITION.close }}
-            className="absolute bottom-3 left-1/2 -translate-x-1/2"
+            className="absolute inset-x-0 bottom-3 mx-auto w-fit"
           >
             <Button
               variant="secondary"

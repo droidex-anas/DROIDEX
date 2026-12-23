@@ -1,13 +1,14 @@
-import { useEffect, useId, useRef, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import type { BotLook, BotMood } from '@droidex/protocol';
 import { Clock } from '@droidex/icons';
 import { useDocumentVisible } from '../../hooks/useDocumentVisible';
 import { prefersReducedMotion } from '../../lib/motion';
-import { HEAD_TOP, SILHOUETTE } from './botGeometry';
-import { BotBrows, BotEyesArt, BotMouth, type EyePose } from './BotEyes';
-import { BotFaceExtraArt, BotHeadBack, BotHeadFront } from './BotExtras';
+import { beadScale, svg } from './botGeometry';
+import { BotBrows, BotEyesArt, BotMouth, BotSockets, FacePaints, type EyePose } from './BotEyes';
+import { BotFaceExtraArt } from './BotExtras';
 import { useBotReactions } from './botReactions';
-import { MOOD_LABEL } from './moodLabels';
+import { PlushBody } from './plush/PlushBody';
+import { plushArt, type Picture, type PlushArt } from './plush/plushArt';
 import { useBotPointer } from './useBotPointer';
 import './bots.css';
 
@@ -40,8 +41,6 @@ export interface BotAvatarProps {
   size?: number;
   /** Lets reactions sent to this bot play here, and keeps its loops offset from other bots'. */
   botId?: string;
-  /** The bot's name when the avatar stands alone; omit it beside a visible name. */
-  label?: string;
   /** `true` talks to a rhythm (streaming text); a reader of 0–1 follows a live voice level. */
   talking?: boolean | (() => number);
   /** The surface behind the avatar, so a badge reads as cut out of it. */
@@ -59,7 +58,6 @@ export function BotAvatar({
   mood,
   size = 32,
   botId,
-  label,
   talking = false,
   cutout = 'var(--bg)',
   badge = true,
@@ -78,14 +76,16 @@ export function BotAvatar({
   useMoodBlink(blinkRef, mood);
   useTalkLevel(rootRef, talking, visible);
 
-  const pose = reactionPose ?? moodPose(mood);
-  const top = HEAD_TOP[look.shape];
-  const silhouette = SILHOUETTE[look.shape];
+  const art = plushArt(look, size);
+  // The last body that could be drawn whole stays on until the next one can.
+  const [shown, setShown] = useState<PlushArt | null>(null);
+  const bodies = shown && shown.id !== art.id ? [shown, art] : [art];
+  const beads = beadScale(size);
   const detailed = size >= DETAIL_SIZE;
   const style = {
     width: size,
     height: size,
-    '--bot-hue': `var(--bot-${look.hue})`,
+    '--bot-hue': `var(--bot-${(shown ?? art).hue})`,
     '--bot-phase': phaseFor(botId ?? `${look.shape}${look.hue}${look.eyes}${String(look.tilt)}`),
   } as CSSProperties;
 
@@ -98,56 +98,36 @@ export function BotAvatar({
       data-talking={talkMode(talking)}
       data-pressable={interactive || undefined}
       data-paused={visible ? undefined : true}
-      {...labelProps(label, mood)}
+      aria-hidden="true"
     >
       <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden="true">
         <defs>
-          <radialGradient id={`${id}shine`} cx="0.32" cy="0.24" r="0.8">
-            <stop offset="0" stopColor="var(--bot-shine)" stopOpacity="0.4" />
-            <stop offset="0.6" stopColor="var(--bot-shine)" stopOpacity="0" />
-          </radialGradient>
-          <linearGradient id={`${id}shade`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0.5" stopColor="var(--bot-ink)" stopOpacity="0" />
-            <stop offset="1" stopColor="var(--bot-ink)" stopOpacity="0.18" />
-          </linearGradient>
+          <FacePaints id={id} scale={beads} />
         </defs>
         <g className="bot-squish">
           <g ref={bodyRef} className="bot-react">
             <g className="bot-body">
-              <BotHeadBack head={look.head} top={top} />
-              <path d={silhouette} fill="var(--bot-hue)" />
-              <path d={silhouette} fill={`url(#${id}shade)`} />
-              <path d={silhouette} fill={`url(#${id}shine)`} />
-              <BotHeadFront head={look.head} top={top} />
-              <g transform={`rotate(${String(look.tilt)} 24 24)`}>
-                <g className="bot-look">
-                  <g ref={faceRef} className="bot-face-react">
-                    <g className="bot-gaze" fill="var(--bot-ink)" stroke="var(--bot-ink)">
-                      <g ref={blinkRef} className="bot-blink">
-                        <BotEyesArt eyes={look.eyes} pose={pose} />
-                      </g>
-                      {mood === 'stuck' && <BotBrows eyes={look.eyes} />}
-                      <BotMouth />
-                      <BotFaceExtraArt face={look.face} eyes={look.eyes} />
-                    </g>
-                  </g>
-                </g>
-              </g>
-              {mood === 'asleep' && detailed && (
-                <g
-                  fill="var(--bot-ink)"
-                  fontSize={7}
-                  fontWeight={700}
-                  fontFamily="var(--ui-font-family)"
-                >
-                  <text className="bot-z" x={36} y={top + 6}>
-                    z
-                  </text>
-                  <text className="bot-z" x={36} y={top + 6}>
-                    z
-                  </text>
-                </g>
+              {bodies.map((body) => (
+                <PlushBody
+                  key={body.id}
+                  art={body}
+                  hidden={body.id !== shown?.id}
+                  onReady={setShown}
+                />
+              ))}
+              {shown && (
+                <Face
+                  id={id}
+                  look={look}
+                  mood={mood}
+                  pose={reactionPose ?? moodPose(mood)}
+                  fur={shown.body}
+                  scale={beads}
+                  faceRef={faceRef}
+                  blinkRef={blinkRef}
+                />
               )}
+              {mood === 'asleep' && detailed && <SleepingZs top={art.top} />}
             </g>
           </g>
         </g>
@@ -159,10 +139,62 @@ export function BotAvatar({
   );
 }
 
-/** A named bot reads as one picture with its mood; an unnamed one is decoration. */
-function labelProps(label: string | undefined, mood: BotMood) {
-  if (!label) return { 'aria-hidden': true } as const;
-  return { role: 'img', 'aria-label': `${label}, ${MOOD_LABEL[mood]}` } as const;
+/** The face: live over the baked body, so it can look about, blink and talk. */
+function Face({
+  id,
+  look,
+  mood,
+  pose,
+  fur,
+  scale,
+  faceRef,
+  blinkRef,
+}: {
+  id: string;
+  look: BotLook;
+  mood: BotMood;
+  pose: EyePose;
+  fur: Picture;
+  scale: number;
+  faceRef: RefObject<SVGGElement | null>;
+  blinkRef: RefObject<SVGGElement | null>;
+}) {
+  const { eyes, face, tilt } = look;
+  return (
+    <g transform={svg`rotate(${tilt} 24 24)`}>
+      <g className="bot-look">
+        <g ref={faceRef} className="bot-face-react">
+          <g className="bot-gaze">
+            {pose === 'open' && <BotSockets id={id} eyes={eyes} scale={scale} />}
+            <g ref={blinkRef} className="bot-blink">
+              <BotEyesArt id={id} eyes={eyes} pose={pose} fur={fur} scale={scale} />
+            </g>
+            {mood === 'stuck' && <BotBrows eyes={eyes} scale={scale} />}
+            <BotMouth />
+            <BotFaceExtraArt id={id} face={face} eyes={eyes} />
+          </g>
+        </g>
+      </g>
+    </g>
+  );
+}
+
+function SleepingZs({ top }: { top: number }) {
+  return (
+    <g
+      fill="var(--text-secondary)"
+      fontSize={7}
+      fontWeight={600}
+      fontFamily="var(--ui-font-family)"
+    >
+      <text className="bot-z" x={38} y={top + 5}>
+        z
+      </text>
+      <text className="bot-z" x={38} y={top + 5}>
+        z
+      </text>
+    </g>
+  );
 }
 
 /** A clock when the bot waits on you; a quieter hourglass when it waits on anything else. */

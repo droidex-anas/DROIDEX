@@ -17,8 +17,10 @@ import {
   type BotChatState,
 } from './chatStore';
 
-/** The one face you follow: from the setup, to the chat, to the panel. */
+/** The one face you follow: from the welcome, to the chat, to the panel. */
 export const FACE_LAYOUT_ID = 'bot-face';
+/** How it travels between them: heavier than a panel, so your eye can go with it. */
+export const FACE_FLIGHT = { type: 'spring', stiffness: 190, damping: 25 } as const;
 
 /**
  * The chat's top row, on the same 36px line as every other view's: its
@@ -78,10 +80,10 @@ export function BotFace({ chat }: { chat: BotChatState }) {
         <motion.button
           type="button"
           layoutId={FACE_LAYOUT_ID}
-          transition={SPRING.panel}
+          transition={FACE_FLIGHT}
           aria-label={`About ${chat.name}`}
           onClick={open}
-          className="rounded-full"
+          className="flex rounded-full"
         >
           <BotAvatar
             look={chat.look}

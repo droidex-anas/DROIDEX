@@ -1,0 +1,105 @@
+{
+  "box": {
+    "large": {
+      "bloom": { "x": 2.47, "y": 4.5, "width": 43.06, "height": 39 },
+      "orb": { "x": 3.18, "y": 3.18, "width": 41.65, "height": 41.56 },
+      "clover": { "x": 6.18, "y": 6.26, "width": 35.74, "height": 35.56 },
+      "peak": { "x": 3.88, "y": 2.65, "width": 40.06, "height": 38.38 },
+      "cloud": { "x": 3.26, "y": 2.47, "width": 41.74, "height": 40.41 },
+      "pebble": { "x": 3.26, "y": 5.65, "width": 42.79, "height": 35.74 },
+      "bunny-ears": { "x": 9.88, "y": -11.38, "width": 26.91, "height": 21.97 },
+      "cat-ears": { "x": 9.71, "y": -6.53, "width": 28.59, "height": 20.65 },
+      "beanie": { "x": 8.56, "y": -6.97, "width": 30.79, "height": 20.21 },
+      "cap": { "x": 10.94, "y": -1.76, "width": 32.21, "height": 24.35 },
+      "antenna": { "x": 20.56, "y": -7.5, "width": 6.88, "height": 11.47 },
+      "left-cup": { "x": -1.85, "y": 18.44, "width": 8.65, "height": 12.88 },
+      "right-cup": { "x": 41.12, "y": 18.44, "width": 8.74, "height": 12.88 },
+      "sprout": { "x": 16.24, "y": -5.38, "width": 14.38, "height": 9.44 },
+      "band-bloom": { "x": 1.76, "y": 2.74, "width": 44.47, "height": 21.62 },
+      "band-orb": { "x": 1.85, "y": 1.85, "width": 44.29, "height": 22.59 },
+      "band-clover": { "x": 4.32, "y": 4.41, "width": 39.35, "height": 19.76 },
+      "band-peak": { "x": 3.44, "y": 1.59, "width": 41.12, "height": 22.94 },
+      "band-cloud": { "x": 2.21, "y": 1.76, "width": 43.59, "height": 22.5 },
+      "band-pebble": { "x": 1.94, "y": 4.41, "width": 45.26, "height": 19.94 }
+    },
+    "small": {
+      "bloom": { "x": 2, "y": 4, "width": 44, "height": 40 },
+      "orb": { "x": 3, "y": 3, "width": 42, "height": 42 },
+      "clover": { "x": 6, "y": 6, "width": 36, "height": 36 },
+      "peak": { "x": 3.5, "y": 2.5, "width": 40.5, "height": 39 },
+      "cloud": { "x": 3, "y": 2, "width": 42, "height": 41 },
+      "pebble": { "x": 3, "y": 5.5, "width": 43.5, "height": 36 },
+      "bunny-ears": { "x": 9.5, "y": -11.5, "width": 27.5, "height": 22.5 },
+      "cat-ears": { "x": 9.5, "y": -7, "width": 29, "height": 21.5 },
+      "beanie": { "x": 8.5, "y": -7, "width": 31, "height": 20 },
+      "cap": { "x": 10.5, "y": -2, "width": 32.5, "height": 24.5 },
+      "antenna": { "x": 20.5, "y": -7.5, "width": 7, "height": 11.5 },
+      "left-cup": { "x": -2, "y": 18, "width": 8.5, "height": 13.5 },
+      "right-cup": { "x": 41.5, "y": 18, "width": 8.5, "height": 13.5 },
+      "sprout": { "x": 16, "y": -5.5, "width": 15, "height": 10 },
+      "band-bloom": { "x": 1.5, "y": 2.5, "width": 45, "height": 22 },
+      "band-orb": { "x": 1.5, "y": 1.5, "width": 45, "height": 23 },
+      "band-clover": { "x": 4, "y": 4, "width": 40, "height": 20.5 },
+      "band-peak": { "x": 3, "y": 1.5, "width": 42, "height": 23 },
+      "band-cloud": { "x": 2, "y": 1.5, "width": 44, "height": 23 },
+      "band-pebble": { "x": 1.5, "y": 4, "width": 46, "height": 20.5 }
+    }
+  },
+  "seat": {
+    "bloom": {
+      "top": 6.3,
+      "crown": [0, 2.28],
+      "cat-ears": [0, 2.28],
+      "beanie": [0, 0.2],
+      "cap": [0, -0.25],
+      "left-cup": [-0.7, 0],
+      "right-cup": [0.7, 0]
+    },
+    "orb": {
+      "top": 4,
+      "crown": [0, 0],
+      "cat-ears": [0, 0],
+      "beanie": [0, 0],
+      "cap": [0, 0],
+      "left-cup": [0, 0],
+      "right-cup": [0, 0]
+    },
+    "clover": {
+      "top": 8,
+      "crown": [0, 3.97],
+      "cat-ears": [0, 3.97],
+      "beanie": [0, 0.6],
+      "cap": [0, 1.39],
+      "left-cup": [4, 0],
+      "right-cup": [-4, 0]
+    },
+    "peak": {
+      "top": 3.4,
+      "crown": [0, -0.6],
+      "cat-ears": [0, 2.58],
+      "beanie": [0, 5.06],
+      "cap": [0, 4.17],
+      "left-cup": [1.6, 0],
+      "right-cup": [-1.6, 0]
+    },
+    "cloud": {
+      "top": 3.3,
+      "crown": [0, -0.69],
+      "cat-ears": [0, 3.18],
+      "beanie": [0, 2.78],
+      "cap": [0, 3.08],
+      "left-cup": [1, 0],
+      "right-cup": [-1, 0]
+    },
+    "pebble": {
+      "top": 7.3,
+      "crown": [0, 3.27],
+      "cat-ears": [0, 3.27],
+      "beanie": [-2.98, 2.23],
+      "cap": [-3.35, 2.33],
+      "left-cup": [0.2, 0],
+      "right-cup": [1.2, 0]
+    }
+  },
+  "inside": { "beanie": [11.4, 36.6, 10.21], "cap": [12.4, 35.6, 7.62] }
+}

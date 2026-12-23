@@ -33,6 +33,9 @@ const GLANCE: Record<BotGlanceDirection, string> = {
 };
 
 const REST = 'translate(0, 0)';
+/** `--bot-hop` lowers it where something stands close over the bot's head. */
+const HOP_TOP =
+  'translateY(calc(var(--bot-hop, 1) * -9px)) scale(0.93, calc(1 + var(--bot-hop, 1) * 0.09))';
 
 function motionFor(reaction: BotReaction): Motion {
   switch (reaction.kind) {
@@ -67,7 +70,7 @@ function motionFor(reaction: BotReaction): Motion {
         body: [
           { transform: 'translateY(0) scale(1, 1)', easing: 'ease-out' },
           { transform: 'translateY(0) scale(1.12, 0.84)', offset: 0.18, easing: 'ease-out' },
-          { transform: 'translateY(-9px) scale(0.93, 1.09)', offset: 0.46, easing: 'ease-in' },
+          { transform: HOP_TOP, offset: 0.46, easing: 'ease-in' },
           { transform: 'translateY(0) scale(1.07, 0.92)', offset: 0.74, easing: 'ease-out' },
           { transform: 'translateY(0) scale(1, 1)' },
         ],

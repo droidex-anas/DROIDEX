@@ -15,10 +15,18 @@ import { AGENT_OPTIONS } from '../chat/agentOptions';
 import { CURATED_LOOKS } from '../chat/curatedLooks';
 import { setGallery } from '../chat/chatStore';
 import { SamplePage, type SamplePageState } from '../chat/SamplePage';
-import { JOBS, SUGGESTED } from '../chat/workFlows';
+import { STORIES } from '../chat/stories';
+import { BROWSE_CHIP } from '../chat/workFlows';
 import { BotJobCard } from './BotJobCard';
 import { BeforeAfterCard, BrowserAway, BrowserCard } from './BrowserCards';
-import type { BotBrowser, BotChild, BotGate, BotPullRequest, StartPolicy } from './contract';
+import type {
+  BotBrowser,
+  BotChild,
+  BotGate,
+  BotPullRequest,
+  DelegationJob,
+  StartPolicy,
+} from './contract';
 import { ApprovalCard, MemoryCard, PullRequestCard, SuggestionCard } from './DecisionCards';
 import { DelegationCard, type PlanState } from './DelegationCard';
 import {
@@ -31,13 +39,28 @@ import {
   type ConnectionState,
 } from './OverviewCards';
 import { SAMPLE_BOTS } from './sampleBots';
-import { SuggestionsCard } from './SuggestionsCard';
+import { SuggestionsCard, type TaskSuggestion } from './SuggestionsCard';
 import { MoodMark } from './MoodMark';
 import { AgentTalkCard, StatusCard, TeamCard } from './WorkCards';
 
 const BOT = { name: 'Bot', look: CURATED_LOOKS[0] };
 const [RELEASE, REVIEW, TRIAGE] = SAMPLE_BOTS;
 const nothing = () => undefined;
+
+const SUGGESTED: TaskSuggestion[] = [
+  {
+    id: 'fix',
+    text: STORIES[0].ask,
+    reason: 'Failed in 6 of the last 40 runs',
+    app: 'github',
+  },
+  {
+    id: 'browse',
+    text: BROWSE_CHIP,
+    reason: 'Changed in #902 and not tried yet',
+    app: 'vercel',
+  },
+];
 
 export default function BotGallery() {
   return (
@@ -117,7 +140,7 @@ export default function BotGallery() {
               text="Both builds are signed. Want me to publish 1.7.17?"
               onOpen={nothing}
             />
-            <ThreadNote icon={Memory}>Saved to instructions</ThreadNote>
+            <ThreadNote icon={Memory}>Saved to memory</ThreadNote>
             <ThreadNote icon={Moon}>Quiet until 8 AM</ThreadNote>
           </div>
         </Section>
@@ -240,7 +263,7 @@ function Suggestions() {
 }
 
 function Plan() {
-  const [jobs, setJobs] = useState(JOBS);
+  const [jobs, setJobs] = useState<DelegationJob[]>(STORIES[0].jobs);
   const [policy, setPolicy] = useState<StartPolicy>('ask');
   const [state, setState] = useState<PlanState>('open');
   return (

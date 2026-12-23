@@ -20,17 +20,14 @@ function optionName(option: string | null): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** Every part of a bot's look, each picked by seeing the bot wear it. Compact fits a dialog. */
+/** Every part of a bot's look, each picked by seeing the bot wear it. */
 export function BotLookPickers({
   value,
   onChange,
-  compact = false,
 }: {
   value: BotLook;
   onChange: (look: BotLook) => void;
-  compact?: boolean;
 }) {
-  const small = compact ? 'compact' : 'regular';
   const reroll = (part: BotLookPart) => () => {
     onChange(rerollPart(value, part));
   };
@@ -46,8 +43,8 @@ export function BotLookPickers({
         onReroll={reroll('shape')}
       >
         {(shape, picked) => (
-          <Tile picked={picked} size={compact ? 'compact' : 'large'}>
-            <BotAvatar look={{ ...value, shape, tilt: 0 }} mood="idle" size={compact ? 34 : 44} />
+          <Tile picked={picked}>
+            <BotAvatar look={{ ...value, shape, tilt: 0 }} mood="idle" size={34} />
           </Tile>
         )}
       </PickerRow>
@@ -79,7 +76,7 @@ export function BotLookPickers({
         onReroll={reroll('eyes')}
       >
         {(eyes, picked) => (
-          <Tile picked={picked} size={small}>
+          <Tile picked={picked}>
             <BotAvatar look={{ ...value, eyes }} mood="idle" size={34} />
           </Tile>
         )}
@@ -94,7 +91,7 @@ export function BotLookPickers({
         onReroll={reroll('head')}
       >
         {(head, picked) => (
-          <Tile picked={picked} size={small}>
+          <Tile picked={picked}>
             <BotAvatar look={{ ...value, head }} mood="idle" size={34} />
           </Tile>
         )}
@@ -109,7 +106,7 @@ export function BotLookPickers({
         onReroll={reroll('face')}
       >
         {(face, picked) => (
-          <Tile picked={picked} size={small}>
+          <Tile picked={picked}>
             <BotAvatar look={{ ...value, face }} mood="idle" size={34} />
           </Tile>
         )}
@@ -118,22 +115,11 @@ export function BotLookPickers({
   );
 }
 
-const TILE = { large: 'size-16 pb-2.5', regular: 'size-14 pb-2', compact: 'size-12 pb-1.5' };
-
-function Tile({
-  picked,
-  size,
-  children,
-}: {
-  picked: boolean;
-  size: keyof typeof TILE;
-  children: ReactNode;
-}) {
+function Tile({ picked, children }: { picked: boolean; children: ReactNode }) {
   return (
     <span
       className={cn(
-        'flex items-end justify-center rounded-lg transition-colors duration-150',
-        TILE[size],
+        'flex size-12 items-end justify-center rounded-lg pb-1 transition-colors duration-150',
         picked ? 'bg-active' : 'group-hover:bg-elevated',
       )}
     >

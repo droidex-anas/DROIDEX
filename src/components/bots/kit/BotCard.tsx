@@ -4,12 +4,12 @@
 // their own padding, never a line.
 
 import type { ReactNode } from 'react';
-import type { ProviderKind, ReasoningEffort } from '@droidex/protocol';
-import { PROVIDER_LABELS, PROVIDER_MARKS } from '../../../features/providers/providerIdentity';
+import type { ReasoningEffort } from '@droidex/protocol';
 import { reasoningEffortLabel } from '../../../lib/reasoningEffort';
 import { ModelIcon } from '../../ModelIcon';
 import { Card } from '../../ui/Card';
 import { cn } from '../../ui/cn';
+import { AGENT_LABELS, AGENT_MARKS, type BotAgent } from './botAgents';
 
 export function BotCard({
   label,
@@ -111,8 +111,8 @@ export function BotCardActions({ children }: { children: ReactNode }) {
 /** What an agent may do to your files. */
 export const ROLE_LABEL = { reader: 'Reads', writer: 'Edits' } as const;
 
-export function effortName(effort: ReasoningEffort, provider: ProviderKind): string {
-  const word = reasoningEffortLabel(effort, provider);
+export function effortName(effort: ReasoningEffort, provider: BotAgent): string {
+  const word = reasoningEffortLabel(effort, provider === 'grok' ? undefined : provider);
   return word === 'xhigh' ? 'Extra high' : word.charAt(0).toUpperCase() + word.slice(1);
 }
 
@@ -125,15 +125,15 @@ export function Tile({ children }: { children: ReactNode }) {
   );
 }
 
-export function HarnessMark({ provider, size = 16 }: { provider: ProviderKind; size?: number }) {
+export function HarnessMark({ provider, size = 16 }: { provider: BotAgent; size?: number }) {
   return (
     <span
       className="flex shrink-0 text-primary"
       role="img"
-      aria-label={PROVIDER_LABELS[provider]}
-      title={PROVIDER_LABELS[provider]}
+      aria-label={AGENT_LABELS[provider]}
+      title={AGENT_LABELS[provider]}
     >
-      <ModelIcon provider={PROVIDER_MARKS[provider]} size={size} />
+      <ModelIcon provider={AGENT_MARKS[provider]} size={size} />
     </span>
   );
 }

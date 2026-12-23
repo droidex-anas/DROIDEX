@@ -2,22 +2,14 @@ import { motion } from 'framer-motion';
 import { SPRING, prefersReducedMotion } from '../../../lib/motion';
 import { BeforeAfterCard, BrowserCard } from '../kit/BrowserCards';
 import { MemoryCard, PullRequestCard } from '../kit/DecisionCards';
-import { DelegationCard } from '../kit/DelegationCard';
-import { SuggestionsCard } from '../kit/SuggestionsCard';
 import { AgentTalkCard, StatusCard, TeamCard } from '../kit/WorkCards';
-import { AGENT_OPTIONS } from './agentOptions';
-import { removeItem, setStartPolicy, type BotChatState } from './chatStore';
+import { removeItem, type BotChatState } from './chatStore';
 import { SamplePage } from './SamplePage';
 import type { ChatItem } from './types';
 import {
-  changeJob,
-  declinePlan,
-  dropSuggestion,
   handBack,
   mergePullRequest,
-  pickSuggestion,
   saveMemory,
-  startPlan,
   stopAgent,
   takeOver,
   toggleBrowserBeside,
@@ -58,37 +50,6 @@ function CardFor({ item, chat }: { item: WorkItem; chat: BotChatState }) {
   switch (item.kind) {
     case 'checklist':
       return <StatusCard title={item.title} lines={item.lines} />;
-    case 'suggestions':
-      return (
-        <SuggestionsCard
-          suggestions={item.suggestions}
-          onPick={(suggestion) => {
-            pickSuggestion(item, suggestion);
-          }}
-          onDismiss={(id) => {
-            dropSuggestion(item, id);
-          }}
-        />
-      );
-    case 'plan':
-      return (
-        <DelegationCard
-          jobs={item.jobs}
-          agents={AGENT_OPTIONS}
-          policy={chat.startPolicy}
-          state={item.state}
-          onChange={(job) => {
-            changeJob(item.id, job);
-          }}
-          onPolicy={setStartPolicy}
-          onStart={() => {
-            startPlan(item);
-          }}
-          onDismiss={() => {
-            declinePlan(item.id);
-          }}
-        />
-      );
     case 'team':
       return (
         <TeamCard
@@ -114,7 +75,7 @@ function CardFor({ item, chat }: { item: WorkItem; chat: BotChatState }) {
           fixes={item.fixes}
           merging={item.merging}
           onMerge={() => {
-            mergePullRequest(item.id);
+            mergePullRequest(item);
           }}
         />
       );

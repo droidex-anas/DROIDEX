@@ -4,7 +4,6 @@ import { useWidth } from '../../../hooks/useWidth';
 import { BotComposer } from './BotComposer';
 import { BotFace, BotTopRow } from './BotHeader';
 import { BotPanel } from './BotPanel';
-import { BotSetup } from './BotSetup';
 import { BotThread } from './BotThread';
 import { CharacterDialog } from './CharacterDialog';
 import { InstructionsDialog } from './InstructionsDialog';
@@ -46,20 +45,16 @@ export default function BotChat() {
       <div ref={root} className="relative flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
         <div onPointerDown={onChatPress} className="bot-pane relative flex min-w-0 flex-1 flex-col">
           <BotTopRow chat={chat} />
-          {chat.met ? (
-            <>
-              {/* The chat runs up under the bot's face and fades out before the window's edge. */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-0 z-10 h-32 bg-gradient-to-b from-bg from-50% to-transparent"
-              />
-              <BotFace chat={chat} />
-              <BotThread chat={chat} />
-              <BotComposer chat={chat} />
-            </>
-          ) : (
-            <BotSetup chat={chat} />
-          )}
+          {/* The chat runs up under the bot's face and fades out before the window's edge. */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 z-10 h-32 bg-gradient-to-b from-bg from-50% to-transparent"
+          />
+          {/* The rest is here before you meet, behind the welcome, so the bot's
+              flight from there to here has nothing else to wait for. */}
+          {chat.met && <BotFace chat={chat} />}
+          <BotThread chat={chat} />
+          <BotComposer chat={chat} />
         </div>
         <AnimatePresence>
           {panelOpen && <BotPanel key="panel" chat={chat} width={panelWidth} overlay={narrow} />}

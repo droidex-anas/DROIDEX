@@ -1,22 +1,12 @@
-// The two pieces of real-looking work the scripted bot can do, start to
-// finish: handing a fix to agents, and trying a page in its browser. Each
-// stops where it needs you and goes on from your answer.
+// The beats every script is written in, and trying a page in the bot's browser,
+// which stops where it needs you and goes on from your answer.
 
-import type { BotBrowser, BotChild, DelegationJob, StartPolicy } from '../kit/contract';
-import type { TaskSuggestion } from '../kit/SuggestionsCard';
-import { modelName } from './agentOptions';
+import type { BotBrowser } from '../kit/contract';
 import type { SamplePageState } from './SamplePage';
 import type { Beat } from './botScript';
 import type { ChatItem, ItemOf, NewItem } from './types';
 
-export const FIX_CHIP = 'Fix the flaky login tests';
 export const BROWSE_CHIP = 'Try the new signup page';
-
-/** What the bot noticed on its own, most pressing first. */
-export const SUGGESTED: TaskSuggestion[] = [
-  { id: 'fix', text: FIX_CHIP, reason: 'Failed in 6 of the last 40 runs', app: 'github' },
-  { id: 'browse', text: BROWSE_CHIP, reason: 'Changed in #902 and not tried yet', app: 'vercel' },
-];
 
 export const say = (text: string): Beat => ({
   type: 'say',
@@ -24,8 +14,8 @@ export const say = (text: string): Beat => ({
 });
 /** What you might say next, offered above the composer once the bot is done talking. */
 export const next = (...chips: string[]): Beat => ({ type: 'chips', chips });
-const show = (item: NewItem): Beat => ({ type: 'say', item });
-const pause = (ms: number): Beat => ({ type: 'pause', ms });
+export const show = (item: NewItem): Beat => ({ type: 'say', item });
+export const pause = (ms: number): Beat => ({ type: 'pause', ms });
 
 /** Updates the latest item of a kind where it stands, the way live work moves on. */
 export function change<K extends ChatItem['kind']>(
@@ -34,168 +24,6 @@ export function change<K extends ChatItem['kind']>(
 ): Beat {
   return { type: 'change', kind, update: (item) => update(item as ItemOf<K>) };
 }
-
-export const JOBS: DelegationJob[] = [
-  {
-    id: 'find',
-    title: 'Find why they fail',
-    why: 'Reading 40 runs is quick work, so a light model is enough. It only reads.',
-    role: 'reader',
-    provider: 'claude',
-    modelId: 'sonnet',
-    effort: 'medium',
-    autonomy: 'off',
-    included: true,
-  },
-  {
-    id: 'fix',
-    title: 'Fix the token clock',
-    why: 'Timing bugs hide well. I picked high reasoning so it checks every caller first.',
-    role: 'writer',
-    provider: 'codex',
-    modelId: 'sol',
-    effort: 'high',
-    autonomy: 'low',
-    included: true,
-  },
-];
-
-const NOW: Partial<Record<string, string[]>> = {
-  find: ['Reading the last 40 runs', 'Comparing the failures'],
-  fix: ['Reading auth.test.ts', 'Running 48 tests'],
-};
-
-export const asChild = (job: DelegationJob): BotChild => ({
-  chat: job.id,
-  role: job.role,
-  provider: job.provider,
-  modelName: modelName(job.modelId),
-  reasoningEffort: job.effort,
-  state: 'starting',
-  title: job.title,
-});
-
-/** Moves every agent you haven't stopped to its next step. */
-const agentsNow = (step: number): Beat =>
-  change('team', (item) => ({
-    ...item,
-    agents: item.agents.map((agent) =>
-      agent.state === 'stopped'
-        ? agent
-        : { ...agent, state: 'running', now: NOW[agent.chat]?.[step] },
-    ),
-  }));
-
-const agentDone = (id?: string): Beat =>
-  change('team', (item) => ({
-    ...item,
-    agents: item.agents.map((agent) =>
-      agent.state === 'stopped' || (id && agent.chat !== id) ? agent : { ...agent, state: 'idle' },
-    ),
-  }));
-
-export function planFix(policy: StartPolicy): Beat[] {
-  if (policy === 'always') {
-    return [
-      say('On it. Two agents can sort this out.'),
-      show({ kind: 'team', agents: JOBS.map(asChild) }),
-      ...agentsWork(JOBS),
-    ];
-  }
-  return [
-    { type: 'tapback', tapback: '👍' },
-    say("Two agents can sort this out. Here's how I'd set them up:"),
-    show({ kind: 'plan', jobs: JOBS, state: 'open' }),
-    { type: 'mood', mood: 'needs_you' },
-    next('Why two agents?', 'What if it breaks something?'),
-  ];
-}
-
-export function agentsWork(jobs: DelegationJob[]): Beat[] {
-  return [
-    { type: 'mood', mood: 'working' },
-    pause(900),
-    agentsNow(0),
-    pause(2600),
-    agentsNow(1),
-    pause(1600),
-    agentDone('find'),
-    show({
-      kind: 'talk',
-      provider: jobs.at(-1)?.provider ?? 'codex',
-      task: jobs.at(-1)?.title ?? '',
-      turns: [
-        {
-          id: 'ask',
-          from: 'agent',
-          text: 'The test expects tokens to last an hour. The docs say 30 minutes. Which one is right?',
-        },
-        { id: 'answer', from: 'bot', text: '30 minutes. You changed it last week in #884.' },
-      ],
-    }),
-    pause(2400),
-    agentDone(),
-    show({
-      kind: 'pull-request',
-      pr: {
-        number: 911,
-        title: 'Fix the token clock',
-        base: 'main',
-        state: 'open',
-        checks: ['Typecheck', 'Unit tests', 'macOS build', 'Windows build'].map((name) => ({
-          name,
-          state: 'pending',
-        })),
-      },
-      fixes: [],
-      merging: false,
-    }),
-    ...[1, 2, 3].flatMap((passed) => [pause(1100), checksPassed(passed)]),
-    change('pull-request', (item) => ({
-      ...item,
-      fixes: [{ text: 'Rename t to token', by: 'Codex' }],
-    })),
-    pause(1100),
-    checksPassed(4),
-    { type: 'mood', mood: 'needs_you' },
-    say("CI is green on #911. It's ready for your merge."),
-    next('What changed in #911?', 'Is it safe to merge?'),
-  ];
-}
-
-const checksPassed = (count: number): Beat =>
-  change('pull-request', (item) => ({
-    ...item,
-    pr: {
-      ...item.pr,
-      checks: item.pr.checks.map((check, index) =>
-        index < count ? { ...check, state: 'passed' } : check,
-      ),
-    },
-  }));
-
-export const AFTER_MERGE: Beat[] = [
-  pause(1300),
-  change('pull-request', (item) => ({
-    ...item,
-    merging: false,
-    pr: { ...item.pr, state: 'merged' },
-  })),
-  { type: 'mood', mood: 'done', ms: 5000 },
-  { type: 'react', reaction: { kind: 'hop' } },
-  {
-    type: 'activity',
-    entry: {
-      title: 'Fixed the flaky login tests',
-      detail: 'Merged as #911',
-      state: 'done',
-      app: 'github',
-    },
-  },
-  say('Merged. 50 runs since, no failures.'),
-  show({ kind: 'memory', text: 'Login tokens last 30 minutes, not an hour.', saved: false }),
-  next('Watch it overnight', BROWSE_CHIP, 'Plan my day'),
-];
 
 /** One step in the browser: what it does, how it feels about it, where it points, what shows. */
 function browse(
@@ -227,7 +55,7 @@ const FILLED: SamplePageState = { at: 'filled', fixed: false };
 const FIXED: SamplePageState = { at: 'filled', fixed: true };
 
 export const TRY_SIGNUP: Beat[] = [
-  say("I'll sign up like a new person would. You can watch, or take over any time."),
+  say('I’ll sign up like a new person would. You can watch, or take over any time.'),
   show({
     kind: 'browser',
     browser: {
@@ -279,5 +107,5 @@ export const AFTER_HAND_BACK: Beat[] = [
     },
   },
   { type: 'mood', mood: 'done', ms: 5000 },
-  next('Does it fit on a phone?', FIX_CHIP, 'Plan my day'),
+  next('Does it fit on a phone?'),
 ];

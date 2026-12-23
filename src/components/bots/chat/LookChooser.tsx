@@ -29,14 +29,14 @@ export function NameField({ name, onName }: { name: string; onName: (name: strin
 /** Hand-picked looks to choose from, or build one part by part. */
 export function LookChooser({
   look,
-  yours = [],
+  yours,
   buildRef,
   onLook,
 }: {
   look: BotLook;
   /** Looks you built before. */
-  yours?: BotLook[];
-  buildRef?: RefObject<HTMLButtonElement | null>;
+  yours: BotLook[];
+  buildRef: RefObject<HTMLButtonElement | null>;
   onLook: (look: BotLook, built: boolean) => void;
 }) {
   const [building, setBuilding] = useState(false);
@@ -70,7 +70,6 @@ export function LookChooser({
         <div className="min-h-0 overflow-hidden">
           <div className="flex flex-col gap-3 pt-1" inert={!building}>
             <BotLookPickers
-              compact
               value={look}
               onChange={(next) => {
                 onLook(next, true);
@@ -96,6 +95,38 @@ function LookGroup({
   onPick: (look: BotLook) => void;
   action?: ReactNode;
 }) {
+  return (
+    <div>
+      <div className="flex min-h-control-sm items-center justify-between">
+        <p className="text-body text-secondary">{legend}</p>
+        {action}
+      </div>
+      <LookRadios
+        label={legend}
+        looks={looks}
+        value={value}
+        onPick={onPick}
+        className="bot-columns-looks mt-2 gap-1"
+      />
+    </div>
+  );
+}
+
+/** Looks side by side; pick one by seeing it. */
+export function LookRadios({
+  label,
+  looks,
+  value,
+  onPick,
+  className,
+}: {
+  label: string;
+  looks: BotLook[];
+  value: BotLook;
+  onPick: (look: BotLook) => void;
+  /** How the looks are laid out. */
+  className: string;
+}) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const picked = looks.findIndex((look) => sameLook(look, value));
 
@@ -111,40 +142,29 @@ function LookGroup({
   };
 
   return (
-    <div>
-      <div className="flex min-h-control-sm items-center justify-between">
-        <p className="text-body text-secondary">{legend}</p>
-        {action}
-      </div>
-      <div
-        role="radiogroup"
-        aria-label={legend}
-        onKeyDown={onKeyDown}
-        className="bot-columns-looks mt-2 gap-1"
-      >
-        {looks.map((look, index) => (
-          <button
-            key={`${look.shape}-${look.hue}-${look.eyes}-${String(look.head)}-${String(look.face)}-${String(look.tilt)}`}
-            ref={(button) => {
-              buttons.current[index] = button;
-            }}
-            type="button"
-            role="radio"
-            aria-checked={index === picked}
-            aria-label={`${look.hue} ${look.shape}`}
-            tabIndex={index === Math.max(0, picked) ? 0 : -1}
-            onClick={() => {
-              onPick(look);
-            }}
-            className={cn(
-              'flex h-16 w-full items-end justify-center rounded-lg pb-2.5 transition-colors duration-quick ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring',
-              index === picked ? 'bg-active' : 'hover:bg-elevated',
-            )}
-          >
-            <BotAvatar look={look} mood="idle" size={44} />
-          </button>
-        ))}
-      </div>
+    <div role="radiogroup" aria-label={label} onKeyDown={onKeyDown} className={className}>
+      {looks.map((look, index) => (
+        <button
+          key={`${look.shape}-${look.hue}-${look.eyes}-${String(look.head)}-${String(look.face)}-${String(look.tilt)}`}
+          ref={(button) => {
+            buttons.current[index] = button;
+          }}
+          type="button"
+          role="radio"
+          aria-checked={index === picked}
+          aria-label={`${look.hue} ${look.shape}`}
+          tabIndex={index === Math.max(0, picked) ? 0 : -1}
+          onClick={() => {
+            onPick(look);
+          }}
+          className={cn(
+            'flex h-16 w-full items-end justify-center rounded-lg pb-1.5 transition-colors duration-quick ease-out focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring',
+            index === picked ? 'bg-active' : 'hover:bg-elevated',
+          )}
+        >
+          <BotAvatar look={look} mood="idle" size={44} />
+        </button>
+      ))}
     </div>
   );
 }

@@ -8,7 +8,7 @@ import { useScrolling } from '../../ui/useScrolling';
 import { BotAvatar } from '../BotAvatar';
 import { BrowserView } from '../kit/BrowserCards';
 import { ActivityTab } from './ActivityTab';
-import { PanelToggle, FACE_LAYOUT_ID } from './BotHeader';
+import { FACE_FLIGHT, FACE_LAYOUT_ID, PanelToggle } from './BotHeader';
 import { BOT_ID, openDialog, setPanel, type BotChatState, type PanelTab } from './chatStore';
 import { CustomizeTab } from './CustomizeTab';
 import { FilesTab } from './FilesTab';
@@ -109,12 +109,12 @@ function About({ chat }: { chat: BotChatState }) {
         <motion.button
           type="button"
           layoutId={FACE_LAYOUT_ID}
-          transition={SPRING.panel}
+          transition={FACE_FLIGHT}
           aria-label={`Change how ${chat.name} looks`}
           onClick={() => {
             openDialog('character');
           }}
-          className="rounded-full"
+          className="flex rounded-full"
         >
           <BotAvatar
             look={chat.look}

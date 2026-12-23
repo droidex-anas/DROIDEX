@@ -23,7 +23,7 @@ import { StepText } from './StepText';
 const CURSOR_PX = 22;
 
 /** The page with the bot's cursor on it, gliding from place to place. */
-export function BrowserStage({
+function BrowserStage({
   browser,
   page,
   className,
@@ -57,7 +57,7 @@ export function BrowserStage({
         <motion.p
           initial={{ opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0, transition: TRANSITION.open }}
-          className="absolute left-1/2 top-3 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-raised px-3 py-1 text-label text-primary shadow-lg"
+          className="absolute inset-x-0 top-3 mx-auto flex w-fit items-center gap-1.5 rounded-full bg-raised px-3 py-1 text-label text-primary shadow-lg"
         >
           <MousePointer className="size-icon-sm text-muted" aria-hidden="true" />
           You have control

@@ -4,13 +4,18 @@ import {
   botChatSnapshot,
   loadSampleDay,
   meetBot,
+  pickChoice,
   sendChip,
   sendText,
   startOver,
 } from './chatStore';
 import type { ChatItem, ItemOf } from './types';
-import { handBack, saveMemory, startPlan, stopAgent, takeOver, undoMemory } from './workActions';
-import { BROWSE_CHIP, FIX_CHIP } from './workFlows';
+import { handBack, stopAgent, takeOver, undoMemory } from './workActions';
+import { BOT_AGENTS } from '../kit/botAgents';
+import { STORIES } from './stories';
+import { BROWSE_CHIP } from './workFlows';
+
+const FIX_CHIP = STORIES[0].ask;
 
 beforeEach(() => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
@@ -35,10 +40,57 @@ function latest<K extends ChatItem['kind']>(kind: K): ItemOf<K> {
 const has = (kind: ChatItem['kind']) => botChatSnapshot().items.some((item) => item.kind === kind);
 
 function meet() {
-  const { name, look, areas, connected, checkIn, startPolicy, instructions } = botChatSnapshot();
-  meetBot({ name, look, areas, connected, checkIn, startPolicy, instructions });
-  drain();
+  const { name, look, delegation, home } = botChatSnapshot();
+  meetBot({
+    name,
+    look,
+    delegation: { ...delegation, workspaces: ['/code/notes'] },
+    team: [...BOT_AGENTS],
+    home,
+  });
 }
+
+const openQuestions = () =>
+  botChatSnapshot().items.filter((item) => item.kind === 'choice' && item.picked === null);
+
+test('the bot texts first, asks one question at a time and keeps the answers', () => {
+  meet();
+  drain();
+  assert.equal(latest('choice').asks, 'name');
+  sendText('Call me Sam.');
+  drain();
+  assert.equal(openQuestions().length, 1);
+  pickChoice(latest('choice').id, 'Something new');
+  drain();
+  assert.equal(openQuestions().length, 1);
+  sendText('Only on Fridays');
+  drain();
+  const { memory, chips } = botChatSnapshot();
+  assert.deepEqual(memory, [
+    'You go by Sam.',
+    'First in notes: something new',
+    'How you like updates: Only on Fridays',
+  ]);
+  assert.deepEqual(
+    chips,
+    STORIES.map(({ ask }) => ask),
+  );
+  undoMemory(latest('memory'));
+  assert.deepEqual(botChatSnapshot().memory, []);
+});
+
+test('texting a job cuts the introduction short, whether or not it is asking', () => {
+  for (const wait of [1500, 20_000]) {
+    startOver();
+    meet();
+    mock.timers.tick(wait);
+    sendText(FIX_CHIP);
+    drain();
+    assert.ok(has('pull-request'));
+    assert.equal(openQuestions().length, 0);
+    assert.equal(botChatSnapshot().memory.length, 0);
+  }
+});
 
 test('a suggestion sends once, however fast it is pressed', () => {
   loadSampleDay();
@@ -57,9 +109,7 @@ test('a suggestion sends once, however fast it is pressed', () => {
 test('stopping every agent ends the work before a pull request appears', () => {
   meet();
   sendText(FIX_CHIP);
-  drain();
-  startPlan(latest('plan'));
-  mock.timers.tick(1000);
+  while (!has('team')) mock.timers.tick(100);
   for (const { chat } of latest('team').agents) stopAgent(latest('team'), chat);
   drain();
   assert.ok(!has('pull-request'));
@@ -81,17 +131,4 @@ test('taking over holds the bot where it is, and handing back lets it finish', (
   drain();
   assert.equal(latest('browser').browser.mood, 'done');
   assert.ok(has('before-after'));
-});
-
-test('undoing a saved memory leaves the instructions as they were', () => {
-  meet();
-  const before = botChatSnapshot().instructions;
-  sendText(FIX_CHIP);
-  drain();
-  const plan = latest('plan');
-  // Any item can carry the test's memory; the store only needs its id.
-  saveMemory(plan.id, 'Squash small fixes');
-  assert.equal(botChatSnapshot().instructions, `${before}\nSquash small fixes`);
-  undoMemory({ ...plan, kind: 'memory', text: 'Squash small fixes', saved: true });
-  assert.equal(botChatSnapshot().instructions, before);
 });
