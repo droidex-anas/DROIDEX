@@ -66,9 +66,7 @@ test('batched indexes stay private to each retained branch and match single-even
   assert.equal(latestTranscriptActivityForSource(batch.events, 'child'), batchChild);
   assert.deepEqual(childSpawnTranscriptEvents(batch.events), batchSpawns);
   assert.deepEqual(ingestTranscriptEvents(retained, cost, []).events, original);
-  const duplicate = ingestTranscriptEvents(retained, cost, [retained[0]]);
-  assert.equal(duplicate.change, null);
-  assert.equal(duplicate.events, retained);
+  assert.equal(ingestTranscriptEvents(retained, cost, [retained[0]]).change, null);
 });
 
 /** A streamed tool-call snapshot: no author or text, merged by `toolUseId`. */
@@ -153,6 +151,25 @@ test('primary text provenance is not masked by an earlier worker mutation', () =
   assert.equal(result.change?.firstChangedIndex, 0);
   assert.equal(result.change?.primaryTextChangedIndex, 1);
   assert.equal(result.events[1]?.text, 'primary p');
+});
+
+test('ingestion reports the first changed index and leaves duplicate-only runs untouched', () => {
+  const retained = [transcriptEvent('retained-1'), transcriptEvent('retained-2')];
+  const appended = transcriptEvent('appended', { ts: 3 });
+
+  const changed = ingestTranscriptEvents(retained, estimateTranscriptCost(retained), [
+    retained[0],
+    appended,
+  ]);
+  const unchanged = ingestTranscriptEvents(retained, estimateTranscriptCost(retained), retained);
+
+  assert.deepEqual(changed.change, {
+    kind: 'append',
+    previousLength: 2,
+    firstChangedIndex: 2,
+  });
+  assert.equal(unchanged.change, null);
+  assert.equal(unchanged.events, retained);
 });
 
 test('a live-only tool-call snapshot is kept once the stored call joins it', () => {

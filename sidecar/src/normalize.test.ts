@@ -226,24 +226,6 @@ test('captures Task prompt metadata before the subagent session id exists', () =
   assert.equal(normalized?.transcript?.toolUseId, 'tool-1');
 });
 
-test('stamps toolUseId on ordinary (non-subagent) tool_call and tool_result transcripts', () => {
-  const call = stream({
-    type: 'tool_call',
-    toolUseId: 'edit-1',
-    name: 'edit',
-    input: { path: 'src/app.ts', old_string: 'a', new_string: 'b' },
-  });
-  const done = result('edit', 'edit-1', 'ok');
-  for (const [normalized, kind] of [
-    [call, 'tool_call'],
-    [done, 'tool_result'],
-  ] as const) {
-    assert.equal(normalized?.childSession, undefined);
-    assert.equal(normalized?.transcript?.kind, kind);
-    assert.equal(normalized?.transcript?.toolUseId, 'edit-1');
-  }
-});
-
 test("a script's own call names the Script call it ran in", () => {
   const step = stream({
     type: 'tool_call_delta',
@@ -257,6 +239,7 @@ test("a script's own call names the Script call it ran in", () => {
   });
   assert.equal(step?.transcript?.toolUseId, 'run-1-1');
   assert.equal(step?.transcript?.parentToolUseId, 'script-1');
+  assert.equal(step?.childSession, undefined);
 });
 
 test('Task progress forwards the subagent id, linking it only from a spawn', () => {
@@ -397,6 +380,7 @@ test('only Task-family results can describe a subagent', () => {
   const shellOutput = result('Bash', 'bash-1', 'Task ID: not-a-subagent\nStatus: running\n');
   assert.equal(shellOutput?.childSession, undefined);
   assert.equal(shellOutput?.transcript?.kind, 'tool_result');
+  assert.equal(shellOutput?.transcript?.toolUseId, 'bash-1');
 
   // A result whose tool name never made it through still parses: dropping those
   // would lose real subagent completions.

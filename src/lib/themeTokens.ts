@@ -437,7 +437,7 @@ export function raisedSurfaceColor(theme: { bg: string; surface: string }): stri
  * white on a dark one) only as far as AA on that surface demands. A shade that
  * already reads comes back unchanged, so only the presets that need it shift.
  */
-export function readableStatusColor(hex: string, ground: string): string {
+function readableStatusColor(hex: string, ground: string): string {
   const extreme =
     contrastRatio('#000000', ground) > contrastRatio('#ffffff', ground) ? '#000000' : '#ffffff';
   return pullToContrast(hex, extreme, ground, AA_TEXT);

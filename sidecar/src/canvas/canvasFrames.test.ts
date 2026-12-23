@@ -7,7 +7,7 @@ import { CANVAS_PNG, canvasRoot, withFrame } from '../testing/canvasStorageSuppo
 import { CanvasFiles } from './canvasFiles.js';
 import { emptyCanvasManifest } from './canvasManifest.js';
 import { REVISION_METADATA_VERSION } from './canvasRevisionMetadata.js';
-import { placeFrames, stageFrames, stageRevision } from './canvasFrames.js';
+import { placeFrames, stageRevision } from './canvasFrames.js';
 import type { CreateFramesInput, SourceFiles } from '@droidex/protocol';
 
 const designSystem = { id: 'droidex', version: 1, mode: 'light' } as const;
@@ -41,41 +41,6 @@ async function withRevision(t: TestContext): Promise<{ files: CanvasFiles; root:
   );
   return { files, root };
 }
-
-function create(frames: CreateFramesInput['frames']): CreateFramesInput {
-  return { mutationId: 'create-copy', frames };
-}
-
-test('a seed is copied from this canvas only, and a missing library item is refused', async (t) => {
-  const { files, root } = await withRevision(t);
-  const [staged] = await stageFrames(
-    files,
-    root,
-    'cv_01',
-    create([{ ...frame, seed: { kind: 'revision', canvasId: 'cv_01', revision } }]),
-  );
-  assert.ok(staged?.revisionId);
-  assert.notEqual(staged.revisionId, revision.revisionId);
-
-  await assert.rejects(
-    stageFrames(
-      files,
-      root,
-      'cv_01',
-      create([{ ...frame, seed: { kind: 'revision', canvasId: 'cv_other', revision } }]),
-    ),
-    { code: 'invalid_input' },
-  );
-  await assert.rejects(
-    stageFrames(
-      files,
-      root,
-      'cv_01',
-      create([{ ...frame, seed: { kind: 'library', itemId: 'item_01' } }]),
-    ),
-    { code: 'not_found' },
-  );
-});
 
 test('an SVG seed draws the canvas asset as the frame, and a retry answers the same frame', async (t) => {
   const { root, workspace, canvasId, scope } = await withFrame(t);

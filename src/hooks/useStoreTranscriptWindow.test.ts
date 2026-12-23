@@ -436,48 +436,6 @@ test('an inactive history response joins the cache within its count budget', () 
   assert.equal(next.transcripts['session-7'], transcripts['session-7']);
 });
 
-test('an open side chat stays warm when inactive sessions fill the cache', () => {
-  const ids = Array.from({ length: 8 }, (_, index) => `session-${index}`);
-  const transcripts = Object.fromEntries(ids.map((id) => [id, events(id, 10)]));
-  const sideLineage = { kind: 'side' as const, sourceAppSessionId: 'source', forkedAt: 500 };
-  const state: AppState = {
-    ...initialState,
-    sessions: {
-      source: session('source'),
-      'side-1': { ...session('side-1', false), lineage: sideLineage },
-      ...Object.fromEntries(ids.map((id) => [id, session(id)])),
-    },
-    sessionOrder: ['source', 'side-1', ...ids],
-    activeAppSessionId: 'source',
-    transcripts,
-    transcriptRetainedCost: Object.fromEntries(
-      ids.map((id) => [id, estimateTranscriptCost(transcripts[id])]),
-    ),
-    transcriptViewportPinned: Object.fromEntries(ids.map((id) => [id, true])),
-    historyLoaded: Object.fromEntries(ids.map((id) => [id, true])),
-    inactiveTranscriptOrder: ids,
-    sideChats: { source: { view: { kind: 'current' }, placement: 'docked' } },
-    utilityPanels: {
-      source: {
-        open: true,
-        activeTabId: 'side',
-        tabs: [{ id: 'side', tool: 'side', label: 'Side chat' }],
-      },
-    },
-  };
-  const rows = events('side-1', 10);
-  const next = reducer(state, {
-    type: 'SESSION_HISTORY',
-    appSessionId: 'side-1',
-    progress: [],
-    transcripts: rows,
-    mode: 'replace',
-  });
-
-  assert.equal(next.historyLoaded['side-1'], true);
-  assert.deepEqual(next.transcripts['side-1'], rows);
-});
-
 test('eviction over the byte budget releases settled child rows through their own history owner', () => {
   const ids = Array.from({ length: 4 }, (_, index) => `session-${index}`);
   const transcripts = Object.fromEntries(

@@ -212,7 +212,7 @@ test('tool prose never loads remote images or renders app and svg fences', () =>
   assert.match(html, /&lt;svg/);
 });
 
-test('a long list keeps its other items one click away', () => {
+test('a long list or a wide result keeps its other items one click away', () => {
   const chats = Array.from({ length: 30 }, (_, index) => ({
     id: `s${String(index)}`,
     title: `Chat ${String(index)}`,
@@ -225,6 +225,13 @@ test('a long list keeps its other items one click away', () => {
     render(call('mcp__other__list_things', {}), JSON.stringify({ chats: many })),
     /Show 25 more · 92 left/,
   );
+  const wide = Object.fromEntries(many.map((_, index) => [`field_${String(index)}`, index]));
+  const fields = renderToStaticMarkup(
+    createElement(ResultFields, { output: JSON.stringify(wide) }),
+  );
+  assert.equal(fields.match(/<dt/g)?.length, 8);
+  assert.match(fields, /Show 25 more · 92 left/);
+  assert.match(fields, /aria-label="Tool details"/);
 });
 
 test('a message to a worker says whether it arrived now or waits for its next turn', () => {
@@ -253,22 +260,4 @@ test('a PR watch says what it does, and only its own answer can say nothing is w
   ];
   const html = render(event, JSON.stringify({ watches }));
   assert.match(html, /Waiting for checks and reviewers to finish[^]*PR #9[^]*Watching[^]*PR #8/);
-});
-
-test('a result with no call shows every field, empty ones as None, a batch at a time', () => {
-  const empty = renderToStaticMarkup(
-    createElement(ResultFields, { output: '{"matches":[],"nextCursor":null}' }),
-  );
-  assert.match(empty, />Matches</);
-  assert.match(empty, />Next cursor</);
-  assert.equal(empty.match(/>None</g)?.length, 2);
-  assert.doesNotMatch(empty, RAW_JSON);
-
-  const wide = Object.fromEntries(
-    Array.from({ length: 100 }, (_, index) => [`field_${String(index)}`, index]),
-  );
-  const large = renderToStaticMarkup(createElement(ResultFields, { output: JSON.stringify(wide) }));
-  assert.equal(large.match(/<dt/g)?.length, 8);
-  assert.match(large, /Show 25 more · 92 left/);
-  assert.match(large, /aria-label="Tool details"/);
 });

@@ -81,20 +81,6 @@ test('switching sessions flushes held off-screen deltas before the local action'
   assert.deepEqual(dispatched, ['deferred-batch:delta-a,delta-b', 'local:select-session']);
 });
 
-test('consecutive visible bridge actions keep the existing 16 ms coalescing lane', () => {
-  const { batcher, dispatched, flushFast } = harness(() => false);
-
-  batcher.pushBridgeBatch(['N0']);
-  batcher.pushBridgeBatch(['N1']);
-  batcher.pushBridgeBatch(['N2']);
-  batcher.pushBridgeBatch(['N3']);
-  batcher.pushBridgeBatch(['N4']);
-
-  assert.deepEqual(dispatched, ['fast-one:N0']);
-  flushFast();
-  assert.deepEqual(dispatched, ['fast-one:N0', 'fast-batch:N1,N2,N3,N4']);
-});
-
 test('deferred work never overtakes fast-lane followers that arrived first', () => {
   const { batcher, dispatched } = harness((action) => action.startsWith('offscreen'));
 

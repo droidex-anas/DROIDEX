@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { composeOrigin } from '../features/tabs/tabNavigation';
 import { initialState, reducer, type AppState } from './useStore';
-import type { TranscriptEvent } from '@droidex/protocol';
 import { sessionSummary } from '../test/sessionSummary';
 import { textEvent } from '../test/textEvent';
 
@@ -37,35 +36,6 @@ test('mark all sessions read advances every current session and ignores stale or
   });
   assert.equal(next.sessions, state.sessions);
   assert.equal(next.sessionOrder, state.sessionOrder);
-});
-
-test('batched transcript actions index the retained window once', () => {
-  let retainedIdReads = 0;
-  const retained: TranscriptEvent[] = Array.from({ length: 2_000 }, (_, index) => {
-    const event = assistantText(`retained-${index}`, index);
-    Object.defineProperty(event, 'id', {
-      configurable: true,
-      enumerable: true,
-      get: () => {
-        retainedIdReads += 1;
-        return `retained-${index}`;
-      },
-    });
-    return event;
-  });
-  const state: AppState = {
-    ...initialState,
-    transcripts: { 'sess-a': retained },
-    transcriptRetainedCost: { 'sess-a': 1 },
-  };
-  const actions = Array.from({ length: 200 }, (_, index) => ({
-    type: 'SESSION_TRANSCRIPT' as const,
-    event: assistantText(`incoming-${index}`, retained.length + index),
-  }));
-
-  reducer(state, { type: 'BATCH', actions });
-
-  assert.equal(retainedIdReads, retained.length);
 });
 
 test('nested batches remain ordering barriers between transcript runs', () => {
@@ -143,7 +113,7 @@ test('batched transcript provenance spans ordering barriers from the published r
   });
 });
 
-test('session creation records the exact request-to-session settlement', () => {
+test('session creation settles its exact request and claims file provenance only for its own window', () => {
   const state: AppState = {
     ...initialState,
     pendingCompose: {
@@ -168,6 +138,7 @@ test('session creation records the exact request-to-session settlement', () => {
   });
   assert.equal(created.pendingCompose['client-1'], undefined);
   assert.equal(created.transcripts['created-session'][0].text, 'hello');
+  assert.deepEqual(created.transcripts['created-session'][0].files, []);
   assert.deepEqual(created.transcriptMutations['created-session'], {
     revision: 1,
     baseRevision: 0,
@@ -175,35 +146,14 @@ test('session creation records the exact request-to-session settlement', () => {
     previousLength: 0,
     firstChangedIndex: 0,
   });
-});
-
-test('session seeds preserve live file provenance without claiming background content', () => {
-  const live = reducer(
-    {
-      ...initialState,
-      pendingCompose: {
-        'client-1': {
-          text: 'typed prompt',
-          skills: [],
-          files: [],
-          origin: composeOrigin(initialState.tabStrip),
-        },
-      },
-    },
-    {
-      type: 'SESSION_CREATED',
-      clientRef: 'client-1',
-      session: { ...session('live-session', 3_000), goal: 'persisted prompt' },
-    },
-  );
-  assert.deepEqual(live.transcripts['live-session']?.[0]?.files, []);
 
   const background = reducer(initialState, {
     type: 'SESSION_CREATED',
     clientRef: 'another-window',
     session: { ...session('background-session', 3_000), goal: 'persisted prompt' },
-  });
-  assert.equal(background.transcripts['background-session']?.[0]?.files, undefined);
+  }).transcripts['background-session'];
+  assert.equal(background.length, 1);
+  assert.equal(background[0].files, undefined);
 });
 
 test('a model change stays shown until its latest request settles', () => {

@@ -129,33 +129,24 @@ test('#19/#14 a spec fragment split by reconciliation is not merged into prose',
   assert.equal(html.split('The sole spec body line').length - 1, 0);
 });
 
-test('an incomplete live App owns its building state without exposing Play or a trailing caret', () => {
-  const incompleteApp = [
-    'Preparing the visualization.',
-    '',
-    '```app',
-    '<main><script>const points = [',
-  ].join('\n');
-  const html = renderToStaticMarkup(
-    createElement(MessageFeed, { events: [asst(incompleteApp)], pending: true }),
-  );
-
-  assert.match(html, /Building interactive app/);
-  assert.match(html, /role="status"/);
-  assert.doesNotMatch(html, /aria-label="Play app"/);
-  assert.doesNotMatch(html, /md-typing/);
-  assert.doesNotMatch(html, />Starting interactive app</);
-});
-
 // The caret is the only cue while prose streams (drawn by CSS on the typing
 // message); Working takes over once the stream idles, never alongside it.
-test('ordinary live prose shows the streaming caret and no Working cue', () => {
+test('live prose shows the streaming caret and no Working cue; an open App shows it is building instead', () => {
   const html = renderToStaticMarkup(
     createElement(MessageFeed, { events: [asst('Still writing')], pending: true }),
   );
 
   assert.match(html, /md-typing/);
   assert.doesNotMatch(html, /Working/);
+
+  const openApp = renderToStaticMarkup(
+    createElement(MessageFeed, {
+      events: [asst('Preparing.\n\n```app\n<main>')],
+      pending: true,
+    }),
+  );
+  assert.match(openApp, /Building interactive app/);
+  assert.doesNotMatch(openApp, /md-typing/);
 });
 
 test('a running child-session tail without toolUseId still suppresses the Working cue', () => {

@@ -79,13 +79,14 @@ test('working-directory evidence follows tool corrections, prepends and resets f
       [{ cwd: '/worktree' }],
     );
     const older = { ...tool, id: 'older', toolUseId: 'older', toolArgs: { cwd: '/older' } };
+    const olderPage = [textEvent('older-text', { appSessionId: 's1' }), older];
     const previous = state.transcripts.s1;
-    state = withUpdatedTranscript(state, 's1', [older, ...previous], 0, {
+    state = withUpdatedTranscript(state, 's1', [...olderPage, ...previous], 0, {
       mutation: {
         kind: 'prepend',
         previousLength: previous.length,
         firstChangedIndex: 0,
-        insertedCount: 1,
+        insertedCount: olderPage.length,
       },
     });
     assert.deepEqual(

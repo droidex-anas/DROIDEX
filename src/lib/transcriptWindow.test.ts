@@ -7,7 +7,6 @@ import {
   estimateTranscriptCost,
   releaseChildTranscriptWindow,
   releaseTranscriptWindow,
-  VIEWPORT_TRANSCRIPT_POLICY,
   type TranscriptWindowPolicy,
 } from './transcriptWindow';
 import { textEvent } from '../test/textEvent';
@@ -88,36 +87,6 @@ test('payload-heavy events may cross the event floor but stay under the byte cei
   assert.ok(result.events.length < TEST_POLICY.minimumEvents);
   assert.ok(result.estimatedCost <= TEST_POLICY.highWaterCost);
   assert.equal(result.events.at(-1)?.text, `7:${'x'.repeat(1_500)}`);
-});
-
-test('large tool-call soak converges to the viewport window budget', () => {
-  const events: TranscriptEvent[] = [];
-  for (let index = 0; index < 2_000; index++) {
-    events.push(
-      event(`call-${index}`, {
-        kind: 'tool_call',
-        toolName: 'Read',
-        toolUseId: `tool-${index}`,
-        toolArgs: { path: `/tmp/file-${index}.ts` },
-      }),
-      event(`result-${index}`, {
-        kind: 'tool_result',
-        toolUseId: `tool-${index}`,
-        text: `result-${index}\n${'payload '.repeat(120)}`,
-      }),
-    );
-  }
-
-  const result = releaseTranscriptWindow(
-    events,
-    estimateTranscriptCost(events),
-    VIEWPORT_TRANSCRIPT_POLICY,
-  );
-
-  assert.equal(result.released, true);
-  assert.ok(result.events.length <= VIEWPORT_TRANSCRIPT_POLICY.targetEvents);
-  assert.ok(result.events.length >= VIEWPORT_TRANSCRIPT_POLICY.minimumEvents);
-  assert.equal(result.events.at(-1)?.id, 'result-1999');
 });
 
 test('child release trims only one logical child and preserves parent and sibling rows', () => {

@@ -16,21 +16,6 @@ const SAMPLE = [
   '\\ No newline at end of file',
 ].join('\n');
 
-test('parseUnifiedDiff counts and numbers lines', () => {
-  const parsed = parseUnifiedDiff(SAMPLE);
-  assert.equal(parsed.binary, false);
-  assert.equal(parsed.additions, 2);
-  assert.equal(parsed.deletions, 1);
-  assert.equal(parsed.hunks.length, 1);
-  const lines = parsed.hunks[0].lines;
-  const firstCtx = lines.find((l) => l.type === 'ctx');
-  assert.equal(firstCtx?.oldLine, 1);
-  assert.equal(firstCtx?.newLine, 1);
-  const add = lines.find((l) => l.type === 'add');
-  assert.equal(add?.oldLine, null);
-  assert.equal(typeof add?.newLine, 'number');
-});
-
 test('parseUnifiedDiff ignores the trailing-newline artifact', () => {
   const diff = ['@@ -1,2 +1,2 @@', ' keep', '-old', '+new', ''].join('\n');
   const parsed = parseUnifiedDiff(diff);
@@ -42,9 +27,11 @@ test('parseUnifiedDiff ignores the trailing-newline artifact', () => {
   assert.equal(parsed.deletions, 1);
 });
 
-test('toSplitRows context after an insertion carries divergent old/new numbers', () => {
+test('an insertion is numbered in the new file only, and context after it carries divergent numbers', () => {
   const diff = ['@@ -1,2 +1,3 @@', ' a', '+inserted', ' b'].join('\n');
   const parsed = parseUnifiedDiff(diff);
+  const inserted = parsed.hunks[0].lines[1];
+  assert.deepEqual([inserted.oldLine, inserted.newLine], [null, 2]);
   const rows = toSplitRows(parsed.hunks[0].lines);
   const tail = rows[rows.length - 1];
   // Context line 'b' is old line 2 but new line 3; the split view's right pane

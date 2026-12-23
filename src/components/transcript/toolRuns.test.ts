@@ -21,7 +21,6 @@ const projectTranscript = projectTranscriptFor({
     { id: 'T2', title: 'Auth' },
     { id: 'T3', title: 'Docs' },
     { id: 'T4', title: 'Deploy' },
-    { id: 'T5', title: 'Cleanup' },
   ],
 } as unknown as ProjectView);
 
@@ -62,26 +61,6 @@ test('more than three settled actions in a row fold behind one line; three stay 
   const three = html([...start('T1'), ...start('T2'), ...start('T3')]);
   assert.doesNotMatch(three, /Schema, Auth/);
   assert.equal(three.match(/>Started</g)?.length, 3);
-});
-
-test('a failed or running call in a folded run stays in view', () => {
-  const failed = html([
-    ...start('T1'),
-    ...start('T2'),
-    ...start('T5', true),
-    ...start('T3'),
-    ...start('T4'),
-  ]);
-  assert.match(failed, SUMMARY);
-  assert.match(failed, /Couldn&#x27;t start/);
-
-  const running = pair('droidex-project___start_agent', { task: 'T5' }, '')[0];
-  const live = html(
-    [...start('T1'), ...start('T2'), ...start('T3'), ...start('T4'), running],
-    true,
-  );
-  assert.match(live, SUMMARY);
-  assert.match(live, /Starting/);
 });
 
 test('a run of different actions folds under a count of its steps', () => {

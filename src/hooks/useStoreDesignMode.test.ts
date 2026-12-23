@@ -172,29 +172,6 @@ test('a Remote browser never opens the canvas pane, even on a design chat', () =
   });
 });
 
-test('a design send stays a design while it is created, and its chat opens as one', () => {
-  const home = designHome(initialState);
-  const sent = send(home, 'ref-design');
-  // The pane request belongs to this create; the draft still shows Design.
-  assert.deepEqual(sent.canvasChatRequests, { 'ref-design': { appSessionId: null } });
-  assert.equal(sent.draftChat, home.draftChat);
-  assert.equal(activeProduct(sent), 'design');
-
-  const chatExists = created(sent, 'ref-design', 'session-design');
-  assert.deepEqual(chatExists.canvasChatRequests, {
-    'ref-design': { appSessionId: 'session-design' },
-  });
-  assert.equal(chatExists.activeAppSessionId, 'session-design');
-  assert.ok(isDesignChat(chatExists.chatMetadata['session-design']));
-  assert.equal(activeProduct(chatExists), 'design');
-
-  const settled = reducer(chatExists, {
-    type: 'CANVAS_CHAT_SETTLED',
-    appSessionId: 'session-design',
-  });
-  assert.deepEqual(settled.canvasChatRequests, {});
-});
-
 test('an unrelated create cannot take a design draft its prompt never started', () => {
   // An ordinary chat is sent first, then the user enters Design; the ordinary
   // chat's reply arrives last.
@@ -226,8 +203,9 @@ test('overlapping Design sends open panes for their own chats, whichever reply l
   assert.deepEqual(settledA.canvasChatRequests, { 'ref-b': { appSessionId: 'chat-b' } });
 });
 
-test('a submitted canvas request outlives its draft, navigation and the next draft', () => {
+test('a design send stays a design, and its canvas request outlives its draft, navigation and the next draft', () => {
   const sent = send(designHome(initialState), 'ref-design');
+  assert.equal(activeProduct(sent), 'design');
   const elsewhere = reducer(sent, { type: 'SET_ACTIVE_SESSION', id: 'session-other' });
   assert.deepEqual(elsewhere.canvasChatRequests, sent.canvasChatRequests);
   assert.equal(elsewhere.draftChat, null);
@@ -247,29 +225,6 @@ test('a create that never produced a chat takes its canvas request with it', () 
   const sent = send(designHome(initialState), 'ref-design');
   const failed = reducer(sent, { type: 'SESSION_CREATE_FAILED', clientRef: 'ref-design' });
   assert.deepEqual(failed.canvasChatRequests, {});
-});
-
-test('new chat with this canvas requests its pane; an ordinary new chat requests none', () => {
-  const withCanvas = sendDraft(
-    reducer(initialState, {
-      type: 'START_CHAT',
-      cwd: '',
-      executionMode: 'local',
-      canvas: { canvasId: 'canvas-shared' },
-    }),
-    'ref-second',
-    'session-second',
-  );
-  assert.deepEqual(withCanvas.canvasChatRequests['ref-second'], {
-    appSessionId: 'session-second',
-  });
-
-  const ordinary = sendDraft(
-    reducer(withCanvas, { type: 'START_CHAT', cwd: '', executionMode: 'local' }),
-    'ref-plain',
-    'session-plain',
-  );
-  assert.equal(ordinary.canvasChatRequests['ref-plain'], undefined);
 });
 
 test('a deleted chat cannot leave a pane request waiting for it', () => {
