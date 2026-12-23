@@ -219,7 +219,7 @@ This is the authoritative list. Every surface uses the same sizes. A narrow surf
 | Menus | 200–320 wide, items 32 tall |
 | Tooltips | up to 240 wide |
 | Dialogs | 440 (confirm), 560 (form), 720 (content), 768 wide × 82vh tall (expanded), 1152 wide × the window's height (full, a document over the view it opened from), `radius-lg` |
-| Command palette | 576 (`max-w-palette`), `radius-lg` |
+| Command palette | 576 (`max-w-palette`), `radius-lg`; results 384 tall, so the field stays put while they change |
 | Sidebar | 288 by default, resizable to 480; the Settings nav matches it ([Frame](#frame)) |
 | Page column | 672 reading (`max-w-page-reading`), 960 wide (`max-w-page-wide`) |
 | Reading column | transcript rows 736 (`max-w-transcript`); replies fill the row, edge to edge with cards and the composer |

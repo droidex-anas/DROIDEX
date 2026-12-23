@@ -1,4 +1,6 @@
-import { lazy, useEffect, useState } from 'react';
+import { lazy, useCallback, useEffect, useState } from 'react';
+import { useStoreDispatch } from '../hooks/useStore';
+import { toast } from './toast';
 import type { UtilityTool } from './utilityPanel';
 import {
   CommandPaletteSkeleton,
@@ -16,7 +18,6 @@ const named =
 export const LAZY_SURFACE_LOADERS = {
   settings: () => import('../components/SettingsPanel'),
   commandPalette: () => import('../components/CommandPalette'),
-  sidebarSearch: () => import('../components/SidebarSearch'),
   importSession: () => import('../components/ImportSessionPalette'),
   specWiki: () => import('../components/SpecWikiModal'),
   onboarding: () => import('../components/onboarding/OnboardingWizard'),
@@ -76,7 +77,6 @@ export const LAZY_SURFACE_LOADERS = {
 export type LazySurface = keyof typeof LAZY_SURFACE_LOADERS;
 
 export const LazySettingsPanel = lazy(LAZY_SURFACE_LOADERS.settings);
-export const LazyCommandPalette = lazy(LAZY_SURFACE_LOADERS.commandPalette);
 export const LazyOnboardingWizard = lazy(LAZY_SURFACE_LOADERS.onboarding);
 export const LazyMissionControl = lazy(LAZY_SURFACE_LOADERS.missionControl);
 export const LazyPullRequestsView = lazy(LAZY_SURFACE_LOADERS.pullRequests);
@@ -90,7 +90,7 @@ const LazyRightPanel = lazy(LAZY_SURFACE_LOADERS.rightPanel);
 // Declared once at module scope: Chromium caches a rejected dynamic-import URL
 // for the document's lifetime, so a recreated lazy component would replay the
 // cached rejection, and a memoized one can be discarded mid-suspension.
-const LazySidebarSearch = lazy(LAZY_SURFACE_LOADERS.sidebarSearch);
+const CommandPalette = lazy(LAZY_SURFACE_LOADERS.commandPalette);
 const LazyImportSessionPalette = lazy(LAZY_SURFACE_LOADERS.importSession);
 const LazySpecWikiModal = lazy(LAZY_SURFACE_LOADERS.specWiki);
 export const LazyBrowserFocusWorkspace = lazy(LAZY_SURFACE_LOADERS.browser);
@@ -117,13 +117,37 @@ export function RightPanelLazySurface({ onError }: { onError: () => void }) {
   );
 }
 
-function PaletteModalLoading({ label, onClose }: { label: string; onClose: () => void }) {
+function PaletteModalLoading({
+  onClose,
+  ...skeleton
+}: {
+  label: string;
+  hasToolbar?: boolean;
+  onClose: () => void;
+}) {
   useEffect(() => pushEscapeLayer(onClose), [onClose]);
-  return <CommandPaletteSkeleton label={label} onBackdropClick={onClose} />;
+  return <CommandPaletteSkeleton {...skeleton} onBackdropClick={onClose} />;
+}
+
+export function LazyCommandPalette({ onOpenTool }: { onOpenTool: (tool: UtilityTool) => void }) {
+  const dispatch = useStoreDispatch();
+  const close = useCallback(() => {
+    dispatch({ type: 'CLOSE_COMMAND_PALETTE' });
+  }, [dispatch]);
+  return (
+    <LazyBoundary
+      onError={() => {
+        close();
+        toast.error('Search could not be loaded. Reload the window to retry.');
+      }}
+      loading={<PaletteModalLoading label="Loading command palette" onClose={close} />}
+    >
+      <CommandPalette onOpenTool={onOpenTool} />
+    </LazyBoundary>
+  );
 }
 
 export function ModalPaletteLazySurface({
-  kind,
   onClose,
   onError,
 }: {
@@ -135,13 +159,10 @@ export function ModalPaletteLazySurface({
     <LazyBoundary
       onError={onError}
       loading={
-        <PaletteModalLoading
-          label={`Loading ${kind === 'sidebarSearch' ? 'search' : 'session importer'}`}
-          onClose={onClose}
-        />
+        <PaletteModalLoading label="Loading session importer" hasToolbar onClose={onClose} />
       }
     >
-      {kind === 'sidebarSearch' ? <LazySidebarSearch /> : <LazyImportSessionPalette />}
+      <LazyImportSessionPalette />
     </LazyBoundary>
   );
 }

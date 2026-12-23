@@ -1745,12 +1745,11 @@ function reduceChrome(state: AppState, action: Action): AppState | undefined {
       return state.expandedUtilityPaneAppSessionId === action.appSessionId
         ? state
         : { ...state, expandedUtilityPaneAppSessionId: action.appSessionId };
-    // The command palette, chat search, and session importer are modal; one replaces the others.
+    // The command palette and the session importer are modal; one replaces the other.
     case 'TOGGLE_COMMAND_PALETTE':
       return {
         ...state,
         commandPaletteOpen: !state.commandPaletteOpen,
-        sidebarSearchOpen: false,
         importSessionOpen: false,
       };
     case 'CLOSE_COMMAND_PALETTE':
@@ -1758,8 +1757,7 @@ function reduceChrome(state: AppState, action: Action): AppState | undefined {
     case 'OPEN_SIDEBAR_SEARCH':
       return {
         ...state,
-        sidebarSearchOpen: true,
-        commandPaletteOpen: false,
+        commandPaletteOpen: true,
         importSessionOpen: false,
       };
     case 'CLOSE_SIDEBAR_SEARCH':
@@ -1769,7 +1767,6 @@ function reduceChrome(state: AppState, action: Action): AppState | undefined {
         ...state,
         importSessionOpen: true,
         commandPaletteOpen: false,
-        sidebarSearchOpen: false,
       };
     case 'CLOSE_IMPORT_SESSION':
       return { ...state, importSessionOpen: false };

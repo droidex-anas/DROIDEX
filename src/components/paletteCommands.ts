@@ -1,0 +1,103 @@
+import { useMemo, type ComponentType } from 'react';
+import { Download, GitPullRequest, Settings, SquarePen, SquareTerminal } from '@droidex/icons';
+import { resolvePrWorkspaceCwd } from '../features/pull-requests/lib/prWorkspaceCwd';
+import { activeProduct } from '../features/tabs/tabStrip';
+import { useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
+import { isEmbedded } from '../lib/embed';
+import { formatChord } from '../lib/shortcuts';
+import type { UtilityTool } from '../lib/utilityPanel';
+
+export interface PaletteCommand {
+  label: string;
+  icon: ComponentType<{ className?: string }>;
+  shortcut?: string;
+  keywords?: string;
+  run: () => void;
+}
+
+export function usePaletteCommands(onOpenTool: (tool: UtilityTool) => void): PaletteCommand[] {
+  const dispatch = useStoreDispatch();
+  const store = useStoreApi();
+  const hasActiveSession = useStoreSelector((current) => current.activeAppSessionId !== null);
+  const shortcutBindings = useStoreSelector((current) => current.shortcutBindings);
+
+  return useMemo(() => {
+    // An embedded app has no tabs, and a terminal needs a session.
+    const commands: PaletteCommand[] = [];
+    if (!isEmbedded()) {
+      commands.push({
+        label: 'New Tab',
+        icon: SquarePen,
+        shortcut: formatChord(shortcutBindings.newTab),
+        run: () => {
+          dispatch({ type: 'OPEN_NEW_TAB', product: activeProduct(store.getState()) });
+        },
+      });
+    }
+    if (hasActiveSession) {
+      commands.push({
+        label: 'New Terminal',
+        icon: SquareTerminal,
+        shortcut: formatChord('Ctrl+`'),
+        run: () => {
+          onOpenTool('terminal');
+        },
+      });
+    }
+    commands.push(
+      {
+        label: 'Import Session',
+        icon: Download,
+        keywords: 'claude code codex opencode droid cli history transcript',
+        run: () => {
+          dispatch({ type: 'OPEN_IMPORT_SESSION' });
+        },
+      },
+      {
+        label: 'Pull Requests',
+        icon: GitPullRequest,
+        run: () => {
+          const state = store.getState();
+          const session = state.activeAppSessionId
+            ? state.sessions[state.activeAppSessionId]
+            : null;
+          const cwd = resolvePrWorkspaceCwd({
+            boundCwd: state.prWorkspaceCwd,
+            activeCwd: session?.cwd,
+            workspaceKind: session?.workspaceKind,
+            workspaceCwds: state.workspaceCwds,
+          });
+          dispatch({ type: 'OPEN_PULL_REQUESTS', cwd });
+        },
+      },
+      {
+        label: 'Settings',
+        icon: Settings,
+        shortcut: formatChord(shortcutBindings.openSettings),
+        run: () => {
+          dispatch({ type: 'TOGGLE_SETTINGS' });
+        },
+      },
+    );
+    return commands;
+  }, [dispatch, store, hasActiveSession, shortcutBindings, onOpenTool]);
+}
+
+// Shorter than this, a query is as likely the start of a chat's title.
+const NAMED_MIN_QUERY = 3;
+
+/** The commands a query finds. `named` when it is the start of one's name. */
+export function matchCommands(
+  commands: PaletteCommand[],
+  query: string,
+): { found: PaletteCommand[]; named: boolean } {
+  const needle = query.toLowerCase();
+  const found = commands.filter(
+    ({ label, keywords }) =>
+      label.toLowerCase().includes(needle) || (keywords?.includes(needle) ?? false),
+  );
+  const named =
+    needle.length >= NAMED_MIN_QUERY &&
+    found.some(({ label }) => label.toLowerCase().startsWith(needle));
+  return { found, named };
+}

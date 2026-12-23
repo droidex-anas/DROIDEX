@@ -7,7 +7,6 @@ const APP_SOURCE = readFileSync('src/App.tsx', 'utf8');
 const OPTIONAL_SURFACE_IMPORTS = [
   './components/SettingsPanel',
   './components/CommandPalette',
-  './components/SidebarSearch',
   './components/SpecWikiModal',
   './components/onboarding/OnboardingWizard',
   './components/MissionControl',
