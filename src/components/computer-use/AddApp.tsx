@@ -75,7 +75,11 @@ function InstalledApps({ listed, onAdd }: AddAppProps) {
   const taken = new Set(listed.map(({ bundleId }) => bundleId.toLowerCase()));
   const addable = (installed ?? []).filter(({ bundleId }) => !taken.has(bundleId.toLowerCase()));
   const matches = searchItems(query, addable, ({ name }) => [name]);
-  const picker = usePicker(matches.length, 0);
+  const picker = usePicker(
+    matches.length,
+    0,
+    matches.map(({ bundleId }) => bundleId),
+  );
   return (
     <Picker state={picker}>
       <Picker.Search

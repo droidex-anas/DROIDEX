@@ -1,8 +1,4 @@
-import { execFile } from 'node:child_process';
-import { existsSync, realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
-import { promisify } from 'node:util';
+import { join } from 'node:path';
 import { z } from 'zod';
 import type {
   AgentCursorLook,
@@ -31,7 +27,6 @@ import { COMPUTER_USE_CONFIRMATION, COMPUTER_USE_TOOL } from './computerUsePolic
 import { installedApps } from './installedApps.js';
 import { readSnapshot, type Snapshot } from './snapshotText.js';
 
-const execFileAsync = promisify(execFile);
 // Below the shortest tool-call limit a harness enforces (Codex, about 60 s).
 const APPROVAL_WAIT_MS = 45_000;
 /** How long an answer that came between two calls waits for the second one. */
@@ -41,12 +36,6 @@ const actedSchema = z.object({
   surfaces: z.unknown(),
   effect: z.unknown(),
 });
-const APP_FOLDERS = [
-  '/Applications',
-  '/System/Applications',
-  '/System/Applications/Utilities',
-  join(homedir(), 'Applications'),
-];
 
 interface ActionRule {
   /** The least an app must allow for this action to run without asking. */
@@ -613,26 +602,12 @@ function isOffLimits(bundleId: string, running: RunningApp[]): boolean {
 
 /** An app by the name people use for it: "chrome" is Google Chrome. */
 async function findApp(asked: string, running: RunningApp[]): Promise<Target | undefined> {
+  const open = running.find((app) => isNamed(app, asked));
+  if (open) return open;
+  const apps = [...running, ...(await installedApps())];
   for (const name of [asked, `Google ${asked}`, `Microsoft ${asked}`]) {
-    const app = running.find((target) => isNamed(target, name)) ?? (await installedApp(name));
+    const app = apps.find((target) => isNamed(target, name));
     if (app) return app;
-  }
-  return undefined;
-}
-
-// AppleScript could also answer this, but asks the user to pick an app when it
-// finds none.
-async function installedApp(name: string): Promise<Target | undefined> {
-  if (name !== basename(name)) return undefined;
-  for (const folder of APP_FOLDERS) {
-    const app = join(folder, `${name}.app`);
-    const plist = join(app, 'Contents/Info.plist');
-    if (!existsSync(plist)) continue;
-    const { stdout } = await execFileAsync('/usr/bin/plutil', [
-      ...['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', plist],
-    ]);
-    // The disk finds an app in any case, and knows how its name is written.
-    return { name: basename(realpathSync.native(app), '.app'), bundleId: stdout.trim() };
   }
   return undefined;
 }

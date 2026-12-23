@@ -10,7 +10,6 @@ import { childEnv } from '../childEnv.js';
 const execFileAsync = promisify(execFile);
 
 const FOLDERS = ['/Applications', '/System/Applications', join(homedir(), 'Applications')];
-const FINDER = '/System/Library/CoreServices/Finder.app';
 
 // One process reads every app's bundle ID. Spotlight could too, but it can be
 // off and leaves out some of macOS's own apps.
@@ -25,7 +24,8 @@ const bundleIdsSchema = z.array(z.string().nullable());
 /** The apps in the Applications folders, by the names Finder shows there. */
 export async function installedApps(): Promise<{ name: string; bundleId: string }[]> {
   const found = await Promise.all(FOLDERS.map((folder) => appsIn(folder, { subfolders: true })));
-  const paths = [...found.flat(), FINDER];
+  const paths = found.flat();
+  if (!paths.length) return [];
   const { stdout } = await execFileAsync(
     '/usr/bin/osascript',
     ['-l', 'JavaScript', '-e', READ_BUNDLE_IDS, ...paths],
