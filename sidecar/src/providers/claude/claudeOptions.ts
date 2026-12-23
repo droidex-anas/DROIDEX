@@ -30,6 +30,7 @@ import {
 } from '../../processes/subprocessPriority.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
 import {
+  BOT_AGENT_SERVERS,
   BOT_MCP_SERVER_NAME,
   BOT_READ_TOOLS,
   BOT_WRITE_TOOLS,
@@ -156,14 +157,21 @@ function roleScope(
   const botRole = botToolRole(input.botTools);
   // A Bot session loads no settings file: their hooks, plugins, helpers and
   // permission rules act outside its tool scope, and a child can start from
-  // anyone's pull request. strictMcpConfig drops only their MCP servers, so its
-  // one server is its role's Bot tools. Its guide has it read CLAUDE.md.
+  // anyone's pull request. strictMcpConfig drops only their MCP servers, so it
+  // has its role's Bot tools, the browser and computer use. The Bot tools are
+  // always in view; the others wait for a tool search. Its guide has it read
+  // CLAUDE.md.
   if (botRole) {
     if (!Object.hasOwn(mcpServers, BOT_MCP_SERVER_NAME))
       throw new Error(`This Bot ${botRole} chat was opened without its Bot tools.`);
     return {
       tools: botRole === 'writer' ? BOT_WRITE_TOOLS : BOT_READ_TOOLS,
-      mcpServers: { [BOT_MCP_SERVER_NAME]: mcpServers[BOT_MCP_SERVER_NAME] },
+      mcpServers: {
+        [BOT_MCP_SERVER_NAME]: { ...mcpServers[BOT_MCP_SERVER_NAME], alwaysLoad: true },
+        ...Object.fromEntries(
+          Object.entries(mcpServers).filter(([name]) => BOT_AGENT_SERVERS.includes(name)),
+        ),
+      },
       strictMcpConfig: true,
       settingSources: [],
     };

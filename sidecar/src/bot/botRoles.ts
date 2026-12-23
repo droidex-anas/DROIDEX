@@ -14,7 +14,8 @@ type ChildRole = Exclude<BotToolRole, 'home'>;
 // What each harness gives each role, and which accounts the user turned off in
 // Delegation.
 
-const GATED_WRITER = 'Its own worktree, every step decided by DROIDEX before it runs, no sandbox';
+const AGENT_TOOLS = 'browser and computer use';
+const GATED_WRITER = `Its own worktree, every step decided by DROIDEX before it runs, no sandbox, ${AGENT_TOOLS}`;
 
 /**
  * What a role can do on each harness (docs/internal/bot-architecture.md 4.3).
@@ -26,27 +27,27 @@ const SCOPES: Readonly<
   Record<ProviderKind, Readonly<Record<ChildRole, string> & { home?: string }>>
 > = {
   claude: {
-    home: 'Read/Glob/Grep and web, strict MCP (droidex-bot home)',
-    reader: 'Read/Glob/Grep and web, strict MCP (droidex-bot reader)',
+    home: `Read/Glob/Grep and web, ${AGENT_TOOLS}, strict MCP (droidex-bot home)`,
+    reader: `Read/Glob/Grep and web, ${AGENT_TOOLS}, strict MCP (droidex-bot reader)`,
     writer: GATED_WRITER,
   },
   codex: {
-    home: 'Read-only sandbox and web search, approvals never, outside MCP servers off (droidex-bot home)',
-    reader:
-      'Read-only sandbox and web search, approvals never, outside MCP servers off (droidex-bot reader)',
-    writer: 'Workspace-write sandbox in worktree, every step out of it decided by DROIDEX',
+    home: `Read-only sandbox and web search, ${AGENT_TOOLS}, approvals never, outside MCP servers off (droidex-bot home)`,
+    reader: `Read-only sandbox and web search, ${AGENT_TOOLS}, approvals never, outside MCP servers off (droidex-bot reader)`,
+    writer: `Workspace-write sandbox in worktree, every step out of it decided by DROIDEX, ${AGENT_TOOLS}`,
   },
   droid: {
-    home: 'Read/Grep/Glob/LS and web, autonomy off, Bot-only Factory home (droidex-bot home)',
-    reader: 'Read/Grep/Glob/LS and web, autonomy off, Bot-only Factory home (droidex-bot reader)',
+    home: `Read/Grep/Glob/LS and web, ${AGENT_TOOLS}, autonomy off, Bot-only Factory home (droidex-bot home)`,
+    reader: `Read/Grep/Glob/LS and web, ${AGENT_TOOLS}, autonomy off, Bot-only Factory home (droidex-bot reader)`,
     writer: GATED_WRITER,
   },
   opencode: {
-    reader: 'Read/glob/grep/list and web, all else denied (droidex-bot reader)',
+    reader: `Read/glob/grep/list and web, ${AGENT_TOOLS}, all else denied (droidex-bot reader)`,
     writer: GATED_WRITER,
   },
   devin: {
-    reader: 'Ask mode, every command refused (droidex-bot reader)',
+    reader:
+      'Ask mode, every command refused, no browser or computer use: that mode calls only read-only tools (droidex-bot reader)',
     writer: GATED_WRITER,
   },
 };
@@ -56,6 +57,14 @@ export const NO_HOME_HERE = 'Bot itself cannot run on this agent yet. Its childr
 /** Whether Bot itself, not only its children, may run on the harness. */
 export function runsHome(provider: ProviderKind): boolean {
   return SCOPES[provider].home !== undefined;
+}
+
+/**
+ * Whether the role gets the browser and computer use on the harness. Devin's read-only
+ * mode calls only tools that say they are read-only, and these act.
+ */
+export function usesAgentTools(provider: ProviderKind, role: BotToolRole): boolean {
+  return provider !== 'devin' || role === 'writer';
 }
 
 /** Whether the harness starts a writer's commands in a sandbox, and asks before one leaves it. */

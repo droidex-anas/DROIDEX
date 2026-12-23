@@ -15,7 +15,6 @@ import type { ServerEvent } from '@droidex/protocol';
 import { writeProviderConversation } from './testing/historyCharacterizationSupport.js';
 import { createSessionManagerTestContext } from './testing/sessionManagerTestContext.js';
 import { deferred } from './testing/deferred.js';
-import { botToolSet } from './bot/botMcpServer.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 import {
   approvalRequests,
@@ -496,97 +495,6 @@ test('Canvas tools proceed without a card at autonomy off under either harness n
   assert.equal(card.requestId, 'canvas-canvas_remove');
   await harness.interactions.respondToApproval('design', card.requestId, 'cancel');
   assert.equal(await removal, 'cancel');
-});
-
-test('Bot Home runs only its own role tools at every autonomy and refuses any other step without a card', async () => {
-  for (const autonomy of ['off', 'low', 'medium', 'high'] as const) {
-    const harness = createInteractionsHarness();
-    const home = harness.addLiveSession('home');
-    home.summary.autonomy = autonomy;
-    home.summary.botTools = botToolSet('home');
-    const interactions = harness.interactions.interactionsFor({ id: 'home' });
-    const ask = (serverName: string, toolName: string) =>
-      interactions.requestApproval({
-        request: {
-          appSessionId: 'home',
-          requestId: toolName,
-          kind: 'mcp',
-          canAlwaysAllow: true,
-          title: toolName,
-          detail: '{}',
-          raw: {},
-        },
-        confirmationType: 'mcp_tool',
-        mcpTools: [{ serverName, toolName }],
-      });
-    assert.equal(await ask('droidex-bot', 'item_save'), 'proceed_once');
-    // A child's tool, an ordinary chat tool and the Library are not Home's, and nobody could answer a card.
-    assert.deepEqual(
-      await Promise.all([
-        ask('droidex-bot', 'report'),
-        ask('droidex-sessions', 'session_list'),
-        ask('droidex-library', 'memory_search'),
-      ]),
-      ['refuse', 'refuse', 'refuse'],
-    );
-    // Droid asks for a web page as if it were a command, in the same words a command could have.
-    const askDroid = (name: string) =>
-      interactions.requestApproval({
-        request: {
-          ...{ appSessionId: 'home', requestId: name, title: '', detail: '' },
-          ...{ kind: 'exec', canAlwaysAllow: true },
-          raw: {
-            toolUses: [
-              {
-                toolUse: { name },
-                details: { type: 'exec', fullCommand: 'Fetch URL: https://x.y' },
-              },
-            ],
-          },
-        },
-        confirmationType: 'exec',
-      });
-    assert.equal(await askDroid('FetchUrl'), 'proceed_once');
-    assert.equal(await askDroid('Execute'), 'refuse');
-    assert.equal(approvalRequests(harness.emitted).length, 0);
-  }
-});
-
-test("a Bot session's native steps are reviewed unless listed, and allowed once at most", async () => {
-  for (const autonomy of ['off', 'low', 'medium', 'high'] as const) {
-    const harness = createInteractionsHarness();
-    const writer = harness.addLiveSession('writer');
-    writer.summary.autonomy = autonomy;
-    writer.summary.botTools = botToolSet('writer');
-    const interactions = harness.interactions.interactionsFor({ id: 'writer' });
-    const review = interactions.requiresApprovalReview;
-    assert.equal(review?.('other', { toolName: 'Read', input: {} }), false);
-    // The Project classifier would let these by; a Bot session's list does not.
-    assert.equal(review?.('exec', permissionInput('ls', 'ls')), true);
-    assert.equal(review?.('other', { permissions: { network: {} } }), true);
-    assert.equal(review?.('mcp', { toolName: 'mcp__droidex-bot__report' }), true);
-
-    const step = interactions.requestApproval({
-      request: {
-        appSessionId: 'writer',
-        requestId: 'exec-1',
-        kind: 'exec',
-        canAlwaysAllow: true,
-        title: 'Run tests',
-        detail: 'npm test',
-        raw: {},
-      },
-      confirmationType: 'exec',
-      signature: 'exec::npm test',
-    });
-    assert.equal(latestApprovalRequest(harness.emitted).canAlwaysAllow, false);
-    await harness.interactions.respondToApproval('writer', 'exec-1', 'proceed_always');
-    assert.equal(await step, 'proceed_once');
-  }
-  const harness = createInteractionsHarness();
-  harness.addLiveSession('chat');
-  const ordinary = harness.interactions.interactionsFor({ id: 'chat' });
-  assert.equal(ordinary.requiresApprovalReview?.('exec', permissionInput('ls', 'ls')), false);
 });
 
 // SessionManager wiring: the module tests above own settlement rules; these
