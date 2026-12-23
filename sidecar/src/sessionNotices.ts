@@ -10,6 +10,7 @@ interface StoredNoticeLine {
   timestamp: string;
   text: string;
   modelSwitch?: TranscriptEvent['modelSwitch'];
+  newSetting?: true;
   errorKind?: TranscriptEvent['errorKind'];
   resetsAt?: number;
   compactType?: TranscriptEvent['compactType'];
@@ -79,6 +80,7 @@ export function storedNoticeLine(event: TranscriptEvent): StoredNoticeLine | und
     timestamp: new Date(event.ts).toISOString(),
     text: event.text ?? '',
     ...(event.modelSwitch ? { modelSwitch: event.modelSwitch } : {}),
+    ...(event.newSetting ? { newSetting: true } : {}),
     ...(event.errorKind ? { errorKind: event.errorKind } : {}),
     ...(event.resetsAt !== undefined ? { resetsAt: event.resetsAt } : {}),
     ...(event.compactType ? { compactType: event.compactType } : {}),
@@ -117,6 +119,7 @@ export function parseStoredNotice(
     kind: line.type,
     text,
     ...(line.type === 'error' ? { isError: true } : {}),
+    ...(line.newSetting === true ? { newSetting: true } : {}),
     ...(line.type === 'status' && from && to
       ? {
           modelSwitch: {

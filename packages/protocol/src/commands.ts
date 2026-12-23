@@ -1,5 +1,6 @@
 import type { PrWatchSet } from './pullRequests.js';
 import type { CanvasCommand } from './canvas.js';
+import type { ComputerUseCommand } from './computerUse.js';
 import type { ProjectCommand } from './projects.js';
 import type { AutomationBridgeCommand } from './automations.js';
 import type { BotCommand } from './bot.js';
@@ -342,6 +343,7 @@ export type ClientCommand =
       canvasContext?: CanvasTurnContext;
     }
   | { type: 'chats.organize'; appSessionId: string; change: ChatOrganizationChange }
+  | ComputerUseCommand
   /** The window's own saved organization, from before the sidecar kept it. Applied once. */
   | { type: 'chats.import'; chats: ChatOrganizationMap }
   /** The user's answer to a Needs You item; it goes straight to the asking chat. */

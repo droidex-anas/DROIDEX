@@ -24,16 +24,12 @@ import type { DroidTool } from '@factory/droid-sdk/node';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import {
-  catalogModel,
-  isRecord,
-  OUTSIDE_CHATS_SERVER,
-  OUTSIDE_SECRETS_SERVER,
-} from '@droidex/protocol';
+import { catalogModel, isRecord } from '@droidex/protocol';
 import type {
   AutomationBridgeCommand,
   BotCommand,
   CanvasCommand,
+  ComputerUsePictureEvent,
   LibraryCommand,
   ProjectCommand,
   Autonomy,
@@ -43,6 +39,7 @@ import type {
   FactoryDefaultSettings,
   InstallChannel,
   HistorySearchReply,
+  PermissionOutcome,
   PersistenceRecovery,
   ProviderStatus,
   SessionSummary,
@@ -52,7 +49,6 @@ import type {
   ResponseFormat,
   ServerEvent,
   SessionInteractionMode,
-  SessionPurpose,
   TranscriptEvent,
   ProviderKind,
 } from '@droidex/protocol';
@@ -87,8 +83,11 @@ import { buildRuntimeSnapshot } from './runtimeSnapshot.js';
 import { droidexUserDataDir } from './droidexPaths.js';
 import type { SessionFileChange } from './sessionFileCache.js';
 import { SessionBrowser, type SessionBrowsers } from './SessionBrowser.js';
+import { SessionComputerUse } from './SessionComputerUse.js';
+import { SessionToolServers, type StartableLocalMcpResource } from './SessionToolServers.js';
 import { appendSessionNotice } from './sessionNotices.js';
 import type { RequestBrowser } from './browser/desktopBrowserChannel.js';
+import type { AgentDesktopFiles } from './computerUse/agentDesktop.js';
 import type { SecretsChannel } from './secrets/secretsChannel.js';
 import type { SecretToolsHost } from './secrets/secretTools.js';
 import { ChatOrganizationStore, isHidden } from './sidebar/chatOrganization.js';
@@ -96,13 +95,7 @@ import { SidebarSessions } from './sidebar/SidebarSessions.js';
 import type { OutsideCaller } from './sidebar/sessionCaller.js';
 import { SpawnedChats } from './sidebar/spawnedChats.js';
 import { ProjectSessions } from './projects/sessions.js';
-import type { ProjectRole } from './projects/projectMcpPolicy.js';
-import {
-  projectToolRole,
-  type ProjectMcpServerResource,
-  type ProjectSessionRef,
-  type ProjectSessionTools,
-} from './projects/projectSessionTools.js';
+import { projectToolRole, type ProjectSessionTools } from './projects/projectSessionTools.js';
 import type { ProjectService } from './projects/ProjectService.js';
 import type { LibraryService } from './library/LibraryService.js';
 import {
@@ -127,10 +120,6 @@ import {
 } from './FactorySettingsWatch.js';
 import { BrowserSessionManager } from './browser/BrowserSessionManager.js';
 import { isUnattendedAutomationSession } from './automations/automationSessionLookup.js';
-import {
-  normalizeMcpServerName,
-  shouldAttachAutomationMcp,
-} from './automations/permissionPolicy.js';
 import { canOpenSessionInBackground, SessionRegistry } from './SessionRegistry.js';
 import { mergeModelCatalog } from './modelCatalog.js';
 import { SessionEventFlow, type NormalizedSideEffects } from './SessionEventFlow.js';
@@ -147,9 +136,9 @@ import {
 } from './SessionCompaction.js';
 import {
   SessionLifecycle,
+  type SessionCreateCommand,
   type SessionLifecycleDependencies,
   type LiveSession,
-  type StartedLocalMcpResources,
 } from './SessionLifecycle.js';
 import { ChildSessions } from './ChildSessions.js';
 import { ChildHistoryWatch } from './ChildHistoryWatch.js';
@@ -238,11 +227,6 @@ type SessionHistory = SessionHistoryBase & {
   reconcileSessionFilePaths(changes: SessionFileChange[]): Promise<number>;
 };
 
-export interface StartableLocalMcpResource {
-  start(): Promise<McpServerConfig>;
-  close(): Promise<void>;
-}
-
 export interface SessionManagerDependencies {
   runtime: FactoryRuntime;
   history: SessionHistory;
@@ -302,6 +286,7 @@ export interface SessionManagerOptions {
   requestBrowser?: RequestBrowser;
   /** The desktop app's secrets channel; without one, secret tools fail. */
   secretsChannel?: SecretsChannel;
+  agentDesktop?: AgentDesktopFiles | undefined;
   /** Finds a session's Project role; without it every session opens as an ordinary chat. */
   projectTools?: ProjectSessionTools;
   prWatch?: PrWatchService;
@@ -309,9 +294,6 @@ export interface SessionManagerOptions {
   windowOpen?: () => boolean;
 }
 
-const OUTSIDE_SERVER_NAMES = new Set(
-  [OUTSIDE_SECRETS_SERVER, OUTSIDE_CHATS_SERVER].map(normalizeMcpServerName),
-);
 // The renderer caps chat titles the same way (MAX_CHAT_TITLE_LENGTH).
 const MAX_SESSION_TITLE_LENGTH = 200;
 const MAX_OPEN_CHILD_SESSIONS = boundedInt(
@@ -346,8 +328,6 @@ function runtimeLimits(dependencies: SessionManagerDependencies | undefined) {
 const STARTUP_BACKGROUND_WORK_DELAY_MS = 4_000;
 const CATALOG_REFRESH_SHUTDOWN_DRAIN_MS = 500;
 
-const ignoreError = (): undefined => undefined;
-
 const nextChildSessionId = () => `child-${randomUUID()}`;
 
 // MCP settings commands run in a throwaway session; without a workspace they
@@ -361,7 +341,7 @@ type UpstreamCommand =
   | LibraryCommand
   | ProjectCommand
   | AutomationBridgeCommand
-  | Extract<ClientCommand, { type: 'child.watchHistory' }>;
+  | Extract<ClientCommand, { type: 'child.watchHistory' | 'computerUse.picture' }>;
 
 type HandledCommand = Exclude<ClientCommand, UpstreamCommand>;
 type CommandHandlers = {
@@ -409,6 +389,7 @@ export class SessionManager {
   readonly sessionFiles: SessionFileServing;
   private readonly sessionBrowser: SessionBrowser;
   private readonly secretTools: SecretToolsHost;
+  private readonly computerUse: SessionComputerUse;
   readonly chatOrganization: ChatOrganizationStore;
   private readonly windowOpen: SessionManagerOptions['windowOpen'];
   /** Opens the chats DROIDEX starts on its own; the sidecar entry feeds it events and first turns. */
@@ -542,9 +523,12 @@ export class SessionManager {
     // Not the user's Stop, so it never holds a project the way theirs does.
     interrupt: (appSessionId) => this.handle({ type: 'session.interrupt', appSessionId }),
     respondToApproval: (appSessionId, requestId, decision) => {
+      const request = this.interactions.pendingApproval(appSessionId, requestId);
+      let approve: PermissionOutcome = 'proceed_once';
       // A plan runs at the autonomy its own card's Implement starts on.
-      const plan = this.interactions.pendingApproval(appSessionId, requestId)?.kind === 'spec';
-      const approve = plan ? 'proceed_auto_run_high' : 'proceed_once';
+      if (request?.kind === 'spec') approve = 'proceed_auto_run_high';
+      // Access to an app is for good, as its own card's Allow gives it.
+      if (request?.access) approve = 'proceed_always';
       const outcome = decision === 'approve' ? approve : 'refuse';
       return this.interactions.respondToApproval(appSessionId, requestId, outcome, true);
     },
@@ -574,21 +558,10 @@ export class SessionManager {
   private readonly turnFiles = new WeakMap<LiveSession, SessionFiles>();
   private readonly canvasTurns: CanvasTurns;
   private readonly projectExports = new ProjectExports();
-  private readonly canvasWorkspace: () => Promise<CanvasWorkspace>;
-  private readonly canvasCapture: CanvasCapture;
-  private readonly importProjectImage: ImportProjectImage;
   private readonly prWatch?: PrWatchService;
   private readonly projectTools: ProjectSessionTools | undefined;
-  private readonly kitPreviews: Pick<KitPreviews, 'check'>;
   private readonly browsers: SessionBrowsers;
-  private readonly createLocalMcpResource:
-    | SessionManagerDependencies['createLocalMcpResource']
-    | undefined;
-  private readonly createAutomationMcpResource: SessionManagerDependencies['createAutomationMcpResource'];
-  private readonly createSessionsMcpResource: SessionManagerDependencies['createSessionsMcpResource'];
-  // The browser MCP factory needs the concrete manager, which exists only in
-  // the production branch — the only branch the factory fallback can reach.
-  private browserSessionManager: BrowserSessionManager | undefined;
+  private readonly toolServers: SessionToolServers;
   private readonly mcpConfiguration: McpConfiguration;
   private readonly loadConfiguredMcpServers: SessionManagerDependencies['loadConfiguredMcpServers'];
   private readonly mcpSettings: McpSettings;
@@ -751,10 +724,6 @@ export class SessionManager {
     this.prWatch = options.prWatch;
     const canvasHost = resolveCanvasHost(options);
     this.canvasTurns = canvasHost.canvasTurns;
-    this.canvasWorkspace = canvasHost.canvasWorkspace;
-    this.canvasCapture = canvasHost.canvasCapture;
-    this.kitPreviews = canvasHost.kitPreviews;
-    this.importProjectImage = canvasHost.importProjectImage;
     const deps = options.dependencies;
     const limits = runtimeLimits(deps);
     const resolved = resolveDependencies(
@@ -766,10 +735,6 @@ export class SessionManager {
     this.runtime = resolved.runtime;
     this.history = resolved.history;
     this.browsers = resolved.browsers;
-    this.browserSessionManager = resolved.browserSessionManager;
-    this.createLocalMcpResource = resolved.createLocalMcpResource;
-    this.createAutomationMcpResource = resolved.createAutomationMcpResource;
-    this.createSessionsMcpResource = resolved.createSessionsMcpResource;
     this.mcpConfiguration = resolved.mcpConfiguration;
     this.loadConfiguredMcpServers = resolved.loadConfiguredMcpServers;
     this.factoryDefaultsOverride = resolved.factoryDefaultsOverride;
@@ -1160,7 +1125,7 @@ export class SessionManager {
       },
       getFactoryDefaults,
       maxContextTokensForModel,
-      startLocalMcpServers: (ref, kind, cwd) => this.startLocalMcpServers(ref, kind, cwd),
+      startLocalMcpServers: (ref, kind, cwd) => this.toolServers.start(ref, kind, cwd),
       interactionsFor: (ref) => this.interactions.interactionsFor(ref),
       compaction: this.compaction,
       isShutdownStarted,
@@ -1226,6 +1191,7 @@ export class SessionManager {
       // shutdown is kept for the next sidecar to take up.
       closeBrowserSession: async (appSessionId) => {
         await this.browsers.close(appSessionId);
+        await this.computerUse.tool?.closeChat(appSessionId);
         if (!this.shutdownStarted && !this.browsers.hasSession(appSessionId))
           emit({ type: 'browser.closed', appSessionId, keepPane: true });
       },
@@ -1365,10 +1331,14 @@ export class SessionManager {
         });
       },
       waitForPendingClose: (appSessionId) => this.lifecycle.waitForPendingClose(appSessionId),
-      requestBrowser:
-        options.requestBrowser ??
-        (() =>
-          Promise.reject(new Error('The browser is only available in the DROIDEX desktop app.'))),
+      requestBrowser: (request) => {
+        if (!options.requestBrowser)
+          return Promise.reject(
+            new Error('The browser is only available in the DROIDEX desktop app.'),
+          );
+        const cursor = this.computerUse.tool?.cursorLook(request.appSessionId);
+        return options.requestBrowser({ ...request, cursor });
+      },
     });
     const noSecrets = () => Promise.reject(new Error('Secrets need the DROIDEX desktop app.'));
     this.secretTools = {
@@ -1377,6 +1347,33 @@ export class SessionManager {
       projectFolder: (appSessionId) => this.projectFolder(appSessionId),
       emit,
     };
+    this.computerUse = new SessionComputerUse(options.agentDesktop, {
+      emit,
+      interactionsFor: (id) => this.interactions.interactionsFor({ id }),
+      summary: (id) => this.sessionSummary(id),
+      liveSummaries: () => this.registry.liveSessionsSnapshot().map(({ summary }) => summary),
+      showSetting: (id, text) => this.appendStoredStatus(id, text, { newSetting: true }),
+    });
+    this.toolServers = new SessionToolServers({
+      canvas: canvasHost,
+      browsers: resolved.browserSessionManager,
+      computerUse: this.computerUse.tool,
+      library: this.library,
+      projectTools: this.projectTools,
+      prWatch: this.prWatch,
+      secretTools: this.secretTools,
+      sidebarSessions: this.sidebarSessions,
+      spawnedChats: this.spawnedChats,
+      harnessLimits: this.harnessLimits,
+      create: resolved.createMcpResource,
+      loadConfiguredMcpServers: (cwd) => this.loadConfiguredMcpServers(cwd),
+      projectsKnown: () => this.projectsKnown(),
+      isOwnedSession: (id) => this.isOwnedSession(id),
+      isBotSession: (id) => this.isBotSession(id),
+      serveBot: () => this.serveBot,
+      projectFolder: (id) => this.projectFolder(id),
+      summary: (id) => this.sessionSummary(id),
+    });
     this.commandHandlers = this.buildCommandHandlers();
   }
 
@@ -1658,6 +1655,21 @@ export class SessionManager {
     else return this.sessionFiles.whenBootReconciled().then(refuse);
   }
 
+  computerUsePicture(
+    cmd: Extract<ClientCommand, { type: 'computerUse.picture' }>,
+  ): Promise<ComputerUsePictureEvent> {
+    return this.computerUse.picture(cmd);
+  }
+
+  /** Starts a chat. DROIDEX's own, such as an automation's, come straight here: nobody typed their prompt. */
+  async startChat(command: SessionCreateCommand): Promise<void> {
+    if (this.shutdownStarted) throw new Error('Session manager is shutting down.');
+    await this.lifecycle.create({
+      ...command,
+      goal: this.sessionPrompt('', command.goal, command.responseFormat),
+    });
+  }
+
   async handle(cmd: ClientCommand): Promise<void> {
     if (this.shutdownStarted) throw new Error('Session manager is shutting down.');
     if (!Object.hasOwn(this.commandHandlers, cmd.type)) {
@@ -1685,6 +1697,8 @@ export class SessionManager {
       this.interactions.handle(cmd);
     const browser = (cmd: Parameters<SessionBrowser['handle']>[0]) =>
       this.sessionBrowser.handle(cmd);
+    const computerUse = (cmd: Parameters<SessionComputerUse['handle']>[0]) =>
+      this.computerUse.handle(cmd);
     return {
       'harness.cli.check': harness,
       'harness.cli.install': harness,
@@ -1733,9 +1747,11 @@ export class SessionManager {
         this.runtimeRetirement.arm();
       },
       'session.create': (cmd) =>
-        this.lifecycle.create({
+        this.startChat({
           ...cmd,
-          goal: this.sessionPrompt('', cmd.goal, cmd.responseFormat),
+          onUserDelivery: (appSessionId) => {
+            this.computerUse.followUser(appSessionId, cmd.goal);
+          },
         }),
       'session.send': (cmd) =>
         this.lifecycle.send(
@@ -1745,7 +1761,10 @@ export class SessionManager {
           cmd.steerId,
           cmd.canvasContext,
           {
-            onUserDelivery: (appSessionId) => this.projectTools?.heardUser(appSessionId, cmd.text),
+            onUserDelivery: (appSessionId) => {
+              this.projectTools?.heardUser(appSessionId, cmd.text);
+              this.computerUse.followUser(appSessionId, cmd.text);
+            },
             isCurrent: this.stillOrdinary(cmd.appSessionId),
           },
         ),
@@ -1915,6 +1934,11 @@ export class SessionManager {
         await this.sessionFiles.whenBootReconciled();
         await this.sidebarSessions.needsYou.settle(cmd.itemId, cmd);
       },
+      'computerUse.list': computerUse,
+      'computerUse.setLevel': computerUse,
+      'computerUse.setOthers': computerUse,
+      'computerUse.setCursor': computerUse,
+      'computerUse.dismiss': computerUse,
     };
   }
 
@@ -2071,7 +2095,11 @@ export class SessionManager {
   }
 
   /** A row the chat's stored conversation keeps, open or closed, such as a Project answer. */
-  async appendStoredStatus(appSessionId: string, text: string): Promise<void> {
+  async appendStoredStatus(
+    appSessionId: string,
+    text: string,
+    mark: Pick<TranscriptEvent, 'newSetting'> = {},
+  ): Promise<void> {
     const summary = this.registry.resolveSummary(appSessionId);
     if (!summary) return;
     const event: TranscriptEvent = {
@@ -2082,6 +2110,7 @@ export class SessionManager {
       ts: Date.now(),
       kind: 'status',
       text,
+      ...mark,
     };
     // Droid's own session file takes no app rows; its notices file keeps them.
     if (summary.provider === DEFAULT_PROVIDER) {
@@ -2405,205 +2434,6 @@ export class SessionManager {
       this.harnessLimits,
       this.prWatch,
     );
-  }
-
-  private async startLocalMcpServers(
-    ref: ProjectSessionRef & Pick<SessionSummary, 'botTools'> & { purpose?: SessionPurpose },
-    kind: ProviderKind,
-    cwd?: string,
-  ): Promise<StartedLocalMcpResources> {
-    if (ref.botTools || (ref.id && this.isBotSession(ref.id))) {
-      const { startBotSessionMcp } = await import('./bot/botMcpServer.js');
-      return startBotSessionMcp(ref, kind, (mcp) => this.startListeners(mcp, []), this.serveBot);
-    }
-    const project = await this.projectTools?.serve(ref);
-    if (project) {
-      const mcp = await this.startProjectMcpServers(
-        project.server,
-        project.caller.role,
-        kind,
-        ref,
-        cwd,
-      );
-      return { ...mcp, retainWorkerPorts: project.retainWorkerPorts };
-    }
-    // In-app MCP server modules pull in the provider SDKs and the canvas kit
-    // chain; they load with the first session that needs them, not at boot.
-    const [
-      { createAutomationMcpServer },
-      { createSessionsMcpServer },
-      { createBrowserMcpServer },
-      { createLibraryMcpServer },
-    ] = await Promise.all([
-      import('./automations/automationMcpServer.js'),
-      import('./sessionsMcpServer.js'),
-      import('./browser/browserMcpServer.js'),
-      import('./library/libraryMcpServer.js'),
-    ]);
-    const appSessionId = () => ref.id;
-    const libraryServer = this.library
-      ? createLibraryMcpServer(
-          this.library,
-          appSessionId,
-          (sessionId) => {
-            const summary = this.sessionSummary(sessionId);
-            return summary
-              ? {
-                  cwd: this.projectFolder(sessionId) ?? undefined,
-                  title: summary.title,
-                  provider: summary.provider,
-                  modelId: summary.modelId,
-                }
-              : undefined;
-          },
-          ref.clientRef,
-        )
-      : undefined;
-    const attended = shouldAttachAutomationMcp(
-      ref.clientRef,
-      await isUnattendedAutomationSession(ref.id),
-    );
-    // The session tools start and steer chats a person watches. An unattended
-    // run has nobody watching, and only an ordinary chat may call them, so no
-    // other session carries their schemas.
-    const ordinary = attended && (ref.purpose === undefined || ref.purpose === 'chat');
-    const managesChats = ordinary && (await this.projectsKnown()) && !this.isOwnedSession(ref.id);
-    const canvas = await this.canvasMcpServer(kind, ref);
-    const makeSessionsServer = () =>
-      createSessionsMcpServer(
-        appSessionId,
-        this.sidebarSessions,
-        this.spawnedChats,
-        this.harnessLimits,
-        this.secretTools,
-        this.prWatch,
-      );
-    if (kind === 'codex') {
-      const inAppServers = [
-        ...(managesChats ? [makeSessionsServer()] : []),
-        ...(attended ? [createAutomationMcpServer(appSessionId)] : []),
-        ...(libraryServer ? [libraryServer] : []),
-        canvas,
-      ];
-      requireUniqueMcpNames(inAppServers.map((server) => server.name));
-      return { servers: [], configs: [], inAppServers };
-    }
-    const browserServer = this.browserMcpServer(createBrowserMcpServer, appSessionId);
-    const servers: StartableLocalMcpResource[] = [
-      browserServer,
-      canvas,
-      ...(libraryServer ? [libraryServer] : []),
-    ];
-    if (attended) {
-      servers.push((this.createAutomationMcpResource ?? createAutomationMcpServer)(appSessionId));
-    }
-    if (managesChats) {
-      servers.push(
-        this.createSessionsMcpResource
-          ? this.createSessionsMcpResource(appSessionId)
-          : makeSessionsServer(),
-      );
-    }
-    return this.startListeners(servers, this.configuredMcpServers(cwd));
-  }
-
-  /**
-   * A Project session gets only what its role allows: the lead and a rescue
-   * the droidex-project server alone, a worker also the browser, Canvas and the
-   * user's own servers. None of them gets the session or automation tools.
-   */
-  private async startProjectMcpServers(
-    project: ProjectMcpServerResource,
-    role: ProjectRole['role'],
-    kind: ProviderKind,
-    ref: { id: string; purpose?: SessionPurpose },
-    cwd?: string,
-  ): Promise<StartedLocalMcpResources> {
-    if (role !== 'worker') {
-      if (kind === 'codex')
-        return { servers: [], configs: [], inAppServers: [project], projectRole: role };
-      return { ...(await this.startListeners([project], [])), projectRole: role };
-    }
-    const canvas = await this.canvasMcpServer(kind, ref);
-    if (kind === 'codex')
-      return { servers: [], configs: [], inAppServers: [project, canvas], projectRole: role };
-    const { createBrowserMcpServer } = await import('./browser/browserMcpServer.js');
-    const appSessionId = () => ref.id;
-    const browser = this.browserMcpServer(createBrowserMcpServer, appSessionId);
-    const servers = [project, browser, canvas];
-    return {
-      ...(await this.startListeners(servers, this.configuredMcpServers(cwd))),
-      projectRole: role,
-    };
-  }
-
-  private browserMcpServer(
-    createServer: (
-      manager: BrowserSessionManager,
-      appSessionId: () => string,
-    ) => StartableLocalMcpResource,
-    appSessionId: () => string,
-  ): StartableLocalMcpResource {
-    if (this.createLocalMcpResource) return this.createLocalMcpResource(appSessionId);
-    if (!this.browserSessionManager)
-      throw new Error('Browser MCP tools need the desktop browser manager.');
-    return createServer(this.browserSessionManager, appSessionId);
-  }
-
-  private async canvasMcpServer(kind: ProviderKind, ref: { id: string; purpose?: SessionPurpose }) {
-    const { createCanvasMcpServer, canvasMcpInstructions } =
-      await import('./canvas/canvasMcpServer.js');
-    return createCanvasMcpServer(
-      this.canvasWorkspace,
-      this.canvasTurns,
-      this.canvasCapture,
-      this.kitPreviews,
-      () => ref.id,
-      (appSessionId) => this.projectFolder(appSessionId),
-      this.importProjectImage,
-      canvasMcpInstructions(kind, ref.purpose),
-    );
-  }
-
-  // A folderless session has no project scope: user-level config only, the
-  // same rule the MCP settings flows follow. The servers an agent outside
-  // DROIDEX reaches it through are never a chat's: through them a chat could
-  // pass as that agent.
-  private configuredMcpServers(cwd: string | undefined) {
-    const workspace = cwd?.trim();
-    return this.loadConfiguredMcpServers(
-      workspace !== undefined && workspace.length > 0 ? workspace : undefined,
-    ).filter((server) => !OUTSIDE_SERVER_NAMES.has(normalizeMcpServerName(server.name)));
-  }
-
-  private async startListeners(
-    servers: StartableLocalMcpResource[],
-    configured: readonly McpServerConfig[],
-  ): Promise<StartedLocalMcpResources> {
-    const configs: StartedLocalMcpResources['configs'] = [...configured];
-    const ownedMcpServerNames: string[] = [];
-    try {
-      for (const server of servers) {
-        const config = await server.start();
-        ownedMcpServerNames.push(config.name);
-        const collision = configs.find(
-          (candidate) =>
-            normalizeMcpServerName(candidate.name) === normalizeMcpServerName(config.name),
-        );
-        if (collision) {
-          throw new Error(
-            configured.includes(collision)
-              ? `Droid MCP server "${collision.name}" collides with "${config.name}", which is reserved by DROIDEX. Rename it in your Droid MCP configuration and start the session again.`
-              : `DROIDEX in-app MCP servers "${collision.name}" and "${config.name}" share a reserved name.`,
-          );
-        }
-        configs.push(config);
-      }
-      return { servers, configs, ownedMcpServerNames };
-    } catch (err) {
-      await Promise.all(servers.map((server) => server.close().catch(ignoreError)));
-      throw err;
-    }
   }
 
   private maxContextTokensForModel(modelId?: string): number | undefined {
@@ -3350,6 +3180,7 @@ export class SessionManager {
       this.compaction.clearAll();
     });
     await run(() => this.browsers.closeAll());
+    await run(() => this.computerUse.tool?.close());
     await run(() => {
       this.timeline.flushStreaming();
     });
@@ -3400,9 +3231,11 @@ function resolveDependencies(
       history: deps.history,
       browsers: deps.browsers,
       browserSessionManager: undefined,
-      createLocalMcpResource: deps.createLocalMcpResource,
-      createAutomationMcpResource: deps.createAutomationMcpResource,
-      createSessionsMcpResource: deps.createSessionsMcpResource,
+      createMcpResource: {
+        agentTools: deps.createLocalMcpResource,
+        automations: deps.createAutomationMcpResource,
+        sessions: deps.createSessionsMcpResource,
+      },
       mcpConfiguration: deps.mcpConfiguration,
       loadConfiguredMcpServers: deps.loadConfiguredMcpServers,
       factoryDefaultsOverride: deps.getFactoryDefaults,
@@ -3421,9 +3254,7 @@ function resolveDependencies(
     }),
     browsers,
     browserSessionManager: browsers,
-    createLocalMcpResource: undefined,
-    createAutomationMcpResource: undefined,
-    createSessionsMcpResource: undefined,
+    createMcpResource: {},
     mcpConfiguration: new DroidMcpConfiguration(),
     loadConfiguredMcpServers: loadFactoryMcpServers,
     factoryDefaultsOverride: undefined,
@@ -3455,16 +3286,6 @@ function resolveCanvasHost(options: SessionManagerOptions) {
           canvasError('storage_failed', 'Importing project images needs the DROIDEX desktop app.'),
         )),
   };
-}
-
-function requireUniqueMcpNames(names: readonly string[]): void {
-  const seen = new Set<string>();
-  for (const name of names) {
-    const normalized = normalizeMcpServerName(name);
-    if (seen.has(normalized))
-      throw new Error(`DROIDEX MCP server "${name}" has a reserved-name collision.`);
-    seen.add(normalized);
-  }
 }
 
 function arrayItems(result: unknown, key: string): unknown[] {

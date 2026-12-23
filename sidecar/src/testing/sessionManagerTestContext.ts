@@ -6,11 +6,8 @@ import path from 'node:path';
 
 import { McpServerConfigSchema, type McpServerConfig } from '@factory/droid-sdk';
 
-import {
-  SessionManager,
-  type SessionManagerDependencies,
-  type StartableLocalMcpResource,
-} from '../SessionManager.js';
+import { SessionManager, type SessionManagerDependencies } from '../SessionManager.js';
+import type { StartableLocalMcpResource } from '../SessionToolServers.js';
 import { HistoryIndex } from '../history.js';
 import { NO_PROVIDER_PROBES, type ProviderProbeMap } from '../providers/providerProbes.js';
 import type * as Protocol from '@droidex/protocol';

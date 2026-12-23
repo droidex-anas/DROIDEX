@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 
 import { CountBadge } from '../../../components/ui/Badge';
-import { FoldChevron, PrCollapse } from './PrCollapse';
+import { FoldChevron, Collapse } from '../../../components/ui/Collapse';
 
 // Every long stretch of a pull request (description, conflicts, conversation)
 // folds from its own header, so a 200-line description never buries the
@@ -36,9 +36,9 @@ export function PrSection({
       </button>
       {/* The spacing lives inside the folding panel so a closed section takes
           exactly the height of its header. */}
-      <PrCollapse open={open}>
+      <Collapse open={open}>
         <div className="pt-2">{children}</div>
-      </PrCollapse>
+      </Collapse>
     </section>
   );
 }

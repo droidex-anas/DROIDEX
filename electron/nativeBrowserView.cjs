@@ -11,6 +11,7 @@ function createNativeBrowserViewFactory({
   redactBrowserDiagnosticUrl,
   urls,
   loadUrl,
+  interruptions,
   emitLoaded,
   emitLoadFailed,
   applyDesignState,
@@ -20,7 +21,7 @@ function createNativeBrowserViewFactory({
   listEntries,
 }) {
   let browserSessionConfigured = false;
-  const requestStarts = new Map(); // webRequest id -> when its headers went out
+  const requestStarts = new Map(); // webRequest id -> { page, resourceType, at } once it went out
 
   function configureSession() {
     if (browserSessionConfigured) return;
@@ -38,15 +39,27 @@ function createNativeBrowserViewFactory({
     // would stay here, so the lot is dropped once it grows past any real page.
     ses.webRequest.onSendHeaders(pages, (details) => {
       if (requestStarts.size >= 500) requestStarts.clear();
-      requestStarts.set(details.id, details.timestamp);
+      requestStarts.set(details.id, {
+        page: details.webContentsId,
+        resourceType: details.resourceType,
+        at: details.timestamp,
+      });
     });
     ses.webRequest.onCompleted(pages, recordNetworkEvent);
     ses.webRequest.onErrorOccurred(pages, recordNetworkEvent);
+    interruptions.watchDownloads(ses);
     browserSessionConfigured = true;
   }
 
+  // Whether the page still waits for data its scripts asked for since then.
+  function isFetching(contents, since) {
+    return [...requestStarts.values()].some(
+      ({ page, resourceType, at }) => page === contents.id && resourceType === 'xhr' && at >= since,
+    );
+  }
+
   function recordNetworkEvent(details) {
-    const startedAt = requestStarts.get(details.id);
+    const startedAt = requestStarts.get(details.id)?.at;
     requestStarts.delete(details.id);
     const entry = [...listEntries()].find(
       (candidate) => candidate.contents?.id === details.webContentsId,
@@ -90,6 +103,13 @@ function createNativeBrowserViewFactory({
       networkEvents: [],
       consoleEvents: [],
       errorTimes: [],
+      // The page tree as the agent last saw it, and the document it was of.
+      seen: undefined,
+      // The action running on the page or just done, what the page raised since
+      // the agent was last told, and the agent's downloads under way, by path.
+      action: undefined,
+      notes: [],
+      downloads: new Map(),
     };
   }
 
@@ -98,8 +118,14 @@ function createNativeBrowserViewFactory({
     entry.contents = contents;
     entry.crashed = false;
     const current = () => entry.contents === contents && !contents.isDestroyed();
-    contents.setWindowOpenHandler(({ url: nextUrl }) => {
-      if (current()) void loadUrl(entry, nextUrl);
+    interruptions.watch(entry, contents);
+    // The browser has one page, so a link to a new tab opens in it. A pop-up
+    // window, or one the page fills in itself, has nothing to open here.
+    contents.setWindowOpenHandler(({ url: nextUrl, disposition, postBody }) => {
+      if (!current()) return { action: 'deny' };
+      const isTab = disposition !== 'new-window' && !postBody && !nextUrl.startsWith('about:');
+      if (isTab && urls.isAllowedUrl(nextUrl)) void loadUrl(entry, nextUrl);
+      else interruptions.refusePopup(entry, nextUrl);
       return { action: 'deny' };
     });
     // Only the page the browser shows forwards app shortcuts, not one let go,
@@ -169,7 +195,7 @@ function createNativeBrowserViewFactory({
     contents.on('did-navigate-in-page', (_event, nextUrl, isMainFrame) => {
       if (!current() || !isMainFrame) return;
       entry.targetUrl = nextUrl;
-      emitLoaded(entry, nextUrl);
+      emitLoaded(entry, nextUrl, { isSamePage: true });
       if (entry.state.designMode && entry.shown) applyDesignState(entry);
     });
     contents.on('render-process-gone', (_event, details) => {
@@ -184,7 +210,7 @@ function createNativeBrowserViewFactory({
     });
   }
 
-  return { bindGuest, configureSession, createEntry };
+  return { bindGuest, configureSession, createEntry, isFetching };
 }
 
 // The size the server states for a response; many state none.

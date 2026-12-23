@@ -6,7 +6,7 @@ import {
   PROJECT_WORKER_STATES,
   PROVIDER_KINDS,
 } from '@droidex/protocol';
-import { reasoningEffortSchema } from '@droidex/protocol/wire';
+import { computerAccessSchema, reasoningEffortSchema } from '@droidex/protocol/wire';
 
 import { writeFileAtomically } from './atomicWrite.js';
 import type { ProjectRecord } from './types.js';
@@ -33,6 +33,7 @@ const gate = z
           requestId: text,
           detail: z.string().default(''),
           diff: z.string().optional(),
+          access: computerAccessSchema.optional(),
         })
         .strict(),
       gateInput,

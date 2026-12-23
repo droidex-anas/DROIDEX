@@ -60,6 +60,7 @@ const menuFor = (
   return composerMenu(trigger, {
     commands: { provider, commands },
     catalog,
+    appTools: [],
     files,
     frames,
     components,
@@ -128,6 +129,7 @@ test('a fully typed name narrows the menu to it, and a space stages a named skil
     const menu = composerMenu(trigger, {
       commands: { provider: 'droid', commands: [...commands, ...extra] },
       catalog,
+      appTools: [],
       files: [],
       frames: [],
       components: [],
@@ -280,6 +282,7 @@ test("a command that supersedes the harness's own hides that catalog row", () =>
       commands: [{ ...command('/fast'), supersedesHarnessCommand: true }],
     },
     catalog: [harnessFast],
+    appTools: [],
     files: [],
     frames: [],
     components: [],
@@ -319,6 +322,7 @@ test("a user command sharing an app command's name stays offered", () => {
       ],
     },
     catalog,
+    appTools: [],
     files: [],
     frames: [],
     components: [],

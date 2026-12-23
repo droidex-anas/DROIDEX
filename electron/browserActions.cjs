@@ -7,9 +7,10 @@
 
 const { send, frameHolds, focusedFrame, ELEMENT_TAKES_TEXT } = require('./browserFrames.cjs');
 const { callPageScript } = require('./browserPageScript.cjs');
-const { keyOf, modifiersOf, createBrowserKeys } = require('./browserKeys.cjs');
+const { keyOf, modifiersOf, pressOn, insertTextOn } = require('./browserKeys.cjs');
 const { observeNavigation, NAVIGATION_GRACE_MS } = require('./browserNavigation.cjs');
 const { createBrowserCover } = require('./browserCover.cjs');
+const { dragOn } = require('./browserDrag.cjs');
 
 const PAGE_CHANGED = 'The page changed before the action ran; call browser_read_page.';
 const LATE = 'The browser page did not finish in time.';
@@ -22,14 +23,15 @@ function createBrowserActions({
   reading,
   runWithWebContentsDebugger,
   credentials,
+  interruptions,
+  files,
   unthrottled,
   redactUrl,
-  clipboard,
   onPoint,
+  onTouch,
   onPress,
 }) {
   const { refuseCovered } = createBrowserCover({ reading });
-  const { pressOn, insertTextOn } = createBrowserKeys({ clipboard });
 
   async function act(contents, entry, request) {
     // After a navigation or a wait, errors count from when the request came.
@@ -46,53 +48,58 @@ function createBrowserActions({
           sent: false,
           startBy: request.startBy,
           runEnded: request.runEnded,
+          scrolled: undefined,
         };
         // The action's own input ends before it reports, even when a navigation
         // settles first, so nothing of it lands under the next one.
-        let failure;
-        await perform(contents, entry, request, step).catch((error) => {
-          failure = error;
-        });
-        if (navigation.started() && !step.sent) throw new Error(PAGE_CHANGED);
-        // Once its input went out, a navigation that started is the answer,
-        // whatever that navigation then cut short.
-        if (failure && !navigation.started()) throw failure;
-        // An action that started a navigation reports the page it led to; a
-        // click on a link starts one a moment after the input lands.
-        const mayNavigate =
-          ['click', 'press'].includes(request.action) ||
+        const run = async () => {
+          let failure;
+          await perform(contents, entry, request, step).catch((error) => {
+            failure = error;
+          });
+          if (navigation.started() && !step.sent) throw new Error(PAGE_CHANGED);
+          // Once its input went out, a navigation that started is the answer,
+          // whatever that navigation then cut short.
+          if (failure && !navigation.started()) throw failure;
+        };
+        const activates =
+          ['click', 'drag', 'press'].includes(request.action) ||
           (request.action === 'type' && request.submit);
-        if (mayNavigate && step.sent && !navigation.started())
-          await navigation.startsWithin(NAVIGATION_GRACE_MS);
+        if (activates)
+          await files.withoutChooser(contents, entry, async () => {
+            await run();
+            // A click starts a navigation, or opens a file chooser, a moment
+            // after the input lands.
+            if (step.sent && !navigation.started())
+              await navigation.startsWithin(NAVIGATION_GRACE_MS);
+          });
+        else await run();
+        // An action that started a navigation reports the page it led to.
         if (navigation.started()) await navigation.wait();
-        return result(request, contents, entry, since, urlBefore);
+        const outcome = await result(request, contents, entry, since, urlBefore);
+        return { ...outcome, scrolled: step.scrolled };
       });
     } finally {
       navigation.dispose();
     }
   }
 
-  function perform(contents, entry, request, step) {
+  async function perform(contents, entry, request, step) {
     switch (request.action) {
       case 'click':
       case 'hover':
         return pointer(contents, entry, request, step);
+      case 'drag':
+        return drag(contents, entry, request, step);
       case 'scroll':
         return scroll(contents, entry, request, step);
       case 'type':
+        if (request.ref) await showField(contents, entry, request, step);
         return type(contents, entry, request, step);
       case 'press':
         return press(contents, request, step);
       case 'fill':
-        if (!request.ref) throw new Error('Filling a field needs its ref from browser_read_page.');
-        return reading.callOnRef(
-          contents,
-          entry,
-          request.ref,
-          [request.value, step.startBy],
-          FILL,
-          () => startInput(step),
-        );
+        return fill(contents, entry, request, step);
       case 'fillCredentials':
         startInput(step);
         return credentials.fillForAgent(contents, step.startBy);
@@ -101,11 +108,23 @@ function createBrowserActions({
     }
   }
 
+  async function fill(contents, entry, request, step) {
+    if (!request.ref) throw new Error('Filling a field needs its ref from browser_read_page.');
+    await showField(contents, entry, request, step);
+    const { value: isFile } = await reading.callOnRef(
+      contents,
+      entry,
+      request.ref,
+      [request.value, step.startBy],
+      FILL,
+      () => startInput(step),
+    );
+    if (isFile) await files.setFiles(contents, entry, request);
+  }
+
   async function pointer(contents, entry, request, step) {
-    const target = await targetOf(contents, entry, request, step);
-    const { x, y } = target;
-    // Where the pane draws the agent's cursor; the input does not wait for it.
-    onPoint(entry, { x, y });
+    const target = await pointAt(entry, request, () => targetOf(contents, entry, request, step));
+    const { x, y, box } = target;
     const modifiers = modifiersOf(request.modifiers);
     await dispatchMouse(contents, step, target, [{ type: 'mouseMoved', x, y, modifiers }]);
     if (request.action !== 'click') return;
@@ -122,6 +141,7 @@ function createBrowserActions({
           throw new Error(`${request.ref} moved when the pointer reached it; try again.`);
         await refuseCovered(contents, entry, request.ref, now);
       }
+      onTouch(entry, { x, y, box, isPress: true });
       const press = { x, y, button, clickCount, modifiers };
       // A press moves the app's keyboard focus into the page; the pane hands
       // it back if the user's focus left after the press began.
@@ -138,6 +158,61 @@ function createBrowserActions({
     }
   }
 
+  // Presses on the ref or point, and lets go on the one it is dragged to.
+  async function drag(contents, entry, request, step) {
+    const end = request.to;
+    if (Boolean(request.ref) !== Boolean(end.ref))
+      throw new Error(
+        'Drag from a ref to a ref, or from a point to a point: bringing a ref into view can move a point.',
+      );
+    const to = await targetOf(contents, entry, end, step);
+    const from = await pointAt(entry, request, () => targetOf(contents, entry, request, step));
+    // Bringing the first into view can scroll the second away.
+    if (end.ref)
+      await refuseCovered(contents, entry, end.ref, to).catch(() => {
+        throw new Error(
+          `${end.ref} is not in view with it; scroll so that both are, then try again.`,
+        );
+      });
+    onTouch(entry, { ...from, isPress: true });
+    const pressedAt = Date.now();
+    onPress(entry, { pressedAt, done: false });
+    void onPoint(entry, request.cursor, to);
+    try {
+      await runWithWebContentsDebugger(contents, (dbg, holding) =>
+        dragOn(dbg, {
+          from,
+          to,
+          ready: () => inputReady(dbg, step, holding, from.sessionId, from.document),
+          stillOn: onSamePage(dbg, holding, from.sessionId, from.document),
+        }),
+      );
+    } finally {
+      onPress(entry, { pressedAt, done: true });
+    }
+  }
+
+  // Takes the agent's cursor to what an action is about to touch, and says
+  // where that is once the cursor is there: the page can move it meanwhile.
+  async function pointAt(entry, request, find) {
+    const target = await find();
+    if (!(await onPoint(entry, request.cursor, target))) return target;
+    const now = await find();
+    if (now.x !== target.x || now.y !== target.y) void onPoint(entry, request.cursor, now);
+    return now;
+  }
+
+  // Takes the agent's cursor to a field and outlines it. This is only for
+  // whoever watches: a field with no place on the page is filled all the same.
+  async function showField(contents, entry, request, step) {
+    const field = await reading
+      .pointForRef(contents, entry, request.ref, () => notLate(step))
+      .catch(() => undefined);
+    if (!field) return;
+    await onPoint(entry, request.cursor, field);
+    onTouch(entry, { x: field.x, y: field.y, box: field.box, isPress: false });
+  }
+
   // A wheel turn at the ref (scrolling whatever scrolls under it) or at the
   // given point; a ref with no direction is only brought into view.
   async function scroll(contents, entry, request, step) {
@@ -146,10 +221,11 @@ function createBrowserActions({
       return;
     }
     // No cover check: the wheel scrolls whatever is under the point.
-    const target = request.ref
-      ? await reading.pointForRef(contents, entry, request.ref, () => notLate(step))
-      : await targetOf(contents, entry, request, step);
-    onPoint(entry, { x: target.x, y: target.y });
+    const target = await pointAt(entry, request, () =>
+      request.ref
+        ? reading.pointForRef(contents, entry, request.ref, () => notLate(step))
+        : targetOf(contents, entry, request, step),
+    );
     const pixels = Math.max(1, Math.round(Number(request.pixels) || 500));
     const sign = request.direction === 'up' || request.direction === 'left' ? -1 : 1;
     const horizontal = request.direction === 'left' || request.direction === 'right';
@@ -163,21 +239,23 @@ function createBrowserActions({
         deltaY: horizontal ? 0 : sign * pixels,
       },
     ]);
-    await scrollSettled(contents, target, before);
+    step.scrolled = await scrollSettled(contents, target, before);
   }
 
   // Wheel scrolling animates, so the page is read once it has moved and
   // stopped, or once nothing has moved for a moment (nothing could scroll).
+  // Says whether anything moved.
   async function scrollSettled(contents, point, before) {
     const started = Date.now();
     let last = before;
     while (Date.now() - started < SCROLL_SETTLE_MS) {
       await new Promise((resolve) => setTimeout(resolve, SCROLL_POLL_MS));
       const now = await scrollPosition(contents, point);
-      if (now === before && Date.now() - started > SCROLL_START_MS) return;
-      if (now !== before && now === last) return;
+      if (now === before && Date.now() - started > SCROLL_START_MS) return false;
+      if (now !== before && now === last) return true;
       last = now;
     }
+    return true;
   }
 
   // Where the page and every box around the element at the point are
@@ -373,12 +451,14 @@ function createBrowserActions({
     });
   }
 
-  // The page after an action, with what the agent reads about it: what
-  // changed besides the action itself, then the [Title · url] footer.
+  // Where the page is after an action, with what the agent reads about it: what
+  // came up besides the action itself, then the [Title · url] footer.
   async function result(request, contents, entry, since, urlBefore = contents.getURL()) {
     const snapshot = await pageSnapshot(contents);
     const notes = [];
     if (snapshot.url !== urlBefore) notes.push('The page went to a new address.');
+    if (contents.isLoadingMainFrame()) notes.push('The page is still loading.');
+    notes.push(...(await interruptions.told(entry, request.startBy)));
     const errors = entry.errorTimes.filter((at) => at >= since).length;
     if (errors)
       notes.push(
@@ -425,8 +505,12 @@ function notLate(step) {
 // Run on the ref's own element. A value goes through the element's own
 // setter and the input and change events, so frameworks that track it (React
 // and others) see the change; a checkbox or radio is clicked when it needs to
-// change. Nothing is read back, so a masked field stays unread.
-const FILL = `function (value, startBy) {
+// change. The value is never handed back, so a masked field stays unread. Says
+// whether the field takes a file, which a page's own script cannot give it.
+const FILL = `function fill(value, startBy) {
+  // A date or time field reads as its parts; filling one fills the field.
+  const whole = this.getRootNode().host;
+  if (whole instanceof HTMLInputElement) return fill.call(whole, value, startBy);
   // The page can run this late, and its focus handlers can take their time;
   // nothing changes once the caller has given up, or once a focus handler has
   // swapped the field for another.
@@ -456,10 +540,18 @@ const FILL = `function (value, startBy) {
       throw new Error(this.type === 'radio' ? 'a radio turns off when another one is chosen' : 'the page kept it as it was');
     return;
   } else if (this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) {
-    if (this.type === 'file') throw new Error('file inputs need the user');
+    if (this.type === 'file') return true;
     const proto = this instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
     focus();
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(this, String(value));
+    // The browser empties a typed field, such as a date, of what it cannot read.
+    if (String(value) && !this.value) {
+      const takes = {
+        number: 'a plain number', date: 'YYYY-MM-DD', time: 'HH:MM', month: 'YYYY-MM',
+        week: 'YYYY-Www', 'datetime-local': 'YYYY-MM-DDTHH:MM',
+      };
+      throw new Error('this field takes ' + (takes[this.type] ?? 'something else') + ', so it is empty now');
+    }
   } else if (this.isContentEditable) {
     focus();
     this.textContent = String(value);

@@ -25,6 +25,15 @@ function canvasRuntimeDir() {
   return app.isPackaged ? path.join(process.resourcesPath, 'sidecar/canvas-runtime') : undefined;
 }
 
+// The program behind agents' computer use. Its cursor only starts from a file
+// with this name or the package's own.
+function agentDesktop() {
+  if (process.platform !== 'darwin') return undefined;
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'agent-desktop/agent-desktop')
+    : path.join(appRoot(), `node_modules/agent-desktop/bin/agent-desktop-darwin-${process.arch}`);
+}
+
 function sidecarCwd() {
   return app.isPackaged ? process.resourcesPath : appRoot();
 }
@@ -35,6 +44,7 @@ function readBuildMetadata() {
       sentryDsn: process.env.SENTRY_DSN || '',
       sparkleFeedUrl: process.env.SPARKLE_FEED_URL || '',
       updateInstallMode: 'sparkle',
+      isSignedRelease: false,
       datadog: readDatadogMetadata(process.env),
     };
   }
@@ -44,6 +54,7 @@ function readBuildMetadata() {
       sentryDsn: typeof metadata.sentryDsn === 'string' ? metadata.sentryDsn : '',
       sparkleFeedUrl: typeof metadata.sparkleFeedUrl === 'string' ? metadata.sparkleFeedUrl : '',
       updateInstallMode: metadata.updateInstallMode === 'automatic' ? 'automatic' : 'sparkle',
+      isSignedRelease: metadata.isSignedRelease === true,
       datadog: readDatadogMetadata(metadata.datadog || {}),
     };
   } catch {
@@ -51,6 +62,7 @@ function readBuildMetadata() {
       sentryDsn: '',
       sparkleFeedUrl: '',
       updateInstallMode: 'sparkle',
+      isSignedRelease: false,
       datadog: readDatadogMetadata({}),
     };
   }
@@ -70,4 +82,11 @@ function readDatadogMetadata(source) {
   };
 }
 
-module.exports = { appRoot, sidecarEntry, canvasRuntimeDir, sidecarCwd, readBuildMetadata };
+module.exports = {
+  appRoot,
+  sidecarEntry,
+  canvasRuntimeDir,
+  agentDesktop,
+  sidecarCwd,
+  readBuildMetadata,
+};

@@ -25,6 +25,7 @@ export const REMOTE_DESKTOP_METHODS = [
   'repoStatus',
   'listEditors',
   'editorIcon',
+  'macAppIcon',
   'openProject',
   'gitEnvironment',
   'gitBranches',

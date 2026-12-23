@@ -1,8 +1,8 @@
-// A small live picture of a page for picture in picture: a CDP screencast
+// A small live picture of a page for its card in the chat: a CDP screencast
 // that runs only while the app's renderer says a preview is watching the page.
 
-// Sharp at twice the preview window's 320 CSS pixels.
-const MAX_WIDTH = 640;
+// Sharp at twice the card's 544 CSS pixels.
+const MAX_WIDTH = 1088;
 const MAX_HEIGHT = 800;
 const JPEG_QUALITY = 60;
 // At most fifteen frames and 1.5 MB of JPEG a second reach the renderer.
@@ -92,7 +92,7 @@ function createBrowserPreview({ liveContentsOf, runWithWebContentsDebugger, send
     };
   }
 
-  return { watch, sync, forget };
+  return { watch, sync, forget, isWatched: (browserSessionId) => watched.has(browserSessionId) };
 }
 
 module.exports = { createBrowserPreview };

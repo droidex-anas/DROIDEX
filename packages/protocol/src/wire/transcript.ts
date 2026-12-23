@@ -81,6 +81,7 @@ export const transcriptEventSchema = z
     canvasComponents: z.array(z.string()).optional(),
     canvasActivity: canvasActivitySchema.optional(),
     modelSwitch: modelSwitchSchema.optional(),
+    newSetting: z.literal(true).optional(),
     textUpdate: textUpdateSchema.optional(),
     text: z.unknown().optional(),
     author: z.unknown().optional(),
