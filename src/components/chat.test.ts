@@ -4,8 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { prerenderToNodeStream } from 'react-dom/static';
 import { text as streamText } from 'node:stream/consumers';
-import { feedItemPropsEqual, FeedItemView, type FeedItemViewProps } from './chat';
-import { childSessionLineIsRunning } from './transcript/ChildSessionLine';
+import { FeedItemView } from './chat';
 import { fetchSizeBadge, WebFetchCard } from './transcript/webCards';
 import { WebFetchBody } from './transcript/webCardBodies';
 import { UserBubble } from './transcript/UserBubble';
@@ -55,12 +54,6 @@ function topLevelAnswers(items: FeedItem[]): string[] {
     .filter((it) => it.event.author !== 'user')
     .map((it) => it.event.text ?? '');
 }
-
-test('parent liveness cannot make paused historical child activity look running', () => {
-  assert.equal(childSessionLineIsRunning({ status: 'paused' }), false);
-  assert.equal(childSessionLineIsRunning({ status: 'completed' }), false);
-  assert.equal(childSessionLineIsRunning({ status: 'running' }), true);
-});
 
 test('a sent prompt shows Visualize and skill chips instead of slash text', () => {
   const html = renderToStaticMarkup(
@@ -168,24 +161,6 @@ test('ordinary live prose shows the streaming caret and no Working cue', () => {
   );
 
   assert.match(html, /md-typing/);
-  assert.doesNotMatch(html, /Working/);
-});
-
-test('a running child-session tail without toolUseId still suppresses the Working cue', () => {
-  const spawnEvent = ev({
-    kind: 'tool_call',
-    toolName: 'Task',
-    toolArgs: { subagent_type: 'explorer', description: 'look around' },
-  });
-  const html = renderToStaticMarkup(
-    createElement(MessageFeed, {
-      events: [userMsg('go'), spawnEvent],
-      pending: true,
-      childSessionActivity: (target) =>
-        target.toolUseId === spawnEvent.id ? { status: 'running' } : undefined,
-    }),
-  );
-  assert.match(html, /Running/);
   assert.doesNotMatch(html, /Working/);
 });
 
@@ -533,51 +508,6 @@ test('settled compaction history does not show a live shimmer', () => {
     }),
   );
   assert.equal(html.includes('shimmer-text'), false);
-});
-
-test('feedItemPropsEqual re-renders agent lines, and folds holding them, only when agent data changes', () => {
-  const props = (
-    item: FeedItem,
-    overrides: Partial<FeedItemViewProps> = {},
-  ): FeedItemViewProps => ({
-    item,
-    live: false,
-    sessionLive: true,
-    ...overrides,
-  });
-  const spawn = ev({
-    kind: 'tool_call',
-    toolName: 'Task',
-    toolUseId: 't1',
-    toolArgs: { subagent_type: 'explorer' },
-  });
-  const wave: FeedItem = { type: 'child_sessions', key: 'wave', events: [spawn] };
-  const worked: FeedItem = { type: 'worked', key: 'worked', durationMs: 10, items: [wave] };
-  const prose: FeedItem = { type: 'message', key: 'prompt', event: userMsg('prompt') };
-  const running = () => ({ status: 'running' as const });
-  const completed = () => ({ status: 'completed' as const });
-
-  for (const item of [wave, worked]) {
-    assert.equal(
-      feedItemPropsEqual(
-        props(item, { childSessionActivity: running }),
-        props(item, { childSessionActivity: completed }),
-      ),
-      false,
-    );
-  }
-  assert.equal(
-    feedItemPropsEqual(props(worked, { sessionLive: false }), props(worked, { sessionLive: true })),
-    false,
-  );
-  // Prose ignores agent data entirely.
-  assert.equal(
-    feedItemPropsEqual(
-      props(prose, { childSessionActivity: running }),
-      props(prose, { childSessionActivity: completed }),
-    ),
-    true,
-  );
 });
 
 test('live commands show an activity cue at every density until their result lands', () => {

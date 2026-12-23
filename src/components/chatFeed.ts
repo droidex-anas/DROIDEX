@@ -1,6 +1,6 @@
 import { extractFileChange, type FileChange } from '../lib/diff';
 import { agentScreenOf, type AgentScreen } from '../lib/agentScreen';
-import { mergeChildSessionSpawn } from '../lib/childSessions';
+import { mergeChildSessionSpawn } from '../lib/childSessionEvents';
 import { classifyEvent } from '../lib/transcript';
 import { mergeToolCall, toolCallIndexKey } from '../lib/transcriptIngestion';
 import {

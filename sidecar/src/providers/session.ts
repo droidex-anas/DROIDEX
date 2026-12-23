@@ -14,6 +14,7 @@ import type {
   SessionInteractionMode,
   SessionPurpose,
   SessionSummary,
+  TranscriptEvent,
   UsageMeter,
   VoiceNarration,
   ProviderMention,
@@ -197,6 +198,17 @@ export interface ProviderChildSession {
   group?: string;
 }
 
+/** An agent whose transcript the app asks its harness for. */
+export interface ProviderAgentTranscriptSource {
+  appSessionId: string;
+  /** The conversation that started the agent, and its folder: empty for a chat without one. */
+  parentProviderSessionId: string;
+  cwd: string;
+  /** The agent's own id, as its signals named it, and the workflow it belongs to. */
+  providerSessionId: string;
+  group?: string;
+}
+
 /** Only false permits replay; withdrawal and uncertainty settle without it. */
 export type SteerOutcome = boolean | 'withdrawn' | 'unconfirmed';
 
@@ -303,6 +315,12 @@ export interface Provider {
   // resume. The caller releases any provisional client after the first send,
   // or when the copy fails or stays unopened.
   fork(source: ProviderForkSource): Promise<ProviderForkHandle>;
+  // Reads an agent's transcript, oldest first, from the harness's own record.
+  // Undefined for an agent whose steps streamed: the app recorded those itself.
+  // An event keeps its id from one read to the next.
+  readAgentTranscript?(
+    source: ProviderAgentTranscriptSource,
+  ): Promise<TranscriptEvent[] | undefined>;
   // Reads the account's usage with no session to go through. Claude Code and
   // Codex start a short-lived process for it, which `signal` ends.
   readUsage(signal: AbortSignal): Promise<UsageReading>;

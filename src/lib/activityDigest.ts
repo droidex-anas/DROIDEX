@@ -64,7 +64,8 @@ function digestTranscript(events: readonly TranscriptEvent[]): ActivityDigest | 
   };
 }
 
-function describeTool(ev: TranscriptEvent): string {
+/** What a tool call is doing, in a few words: "Reading Sidebar.tsx". */
+export function describeTool(ev: TranscriptEvent): string {
   const { cat, detail } = toolMeta(ev.toolName, ev.toolArgs);
   // An unknown tool's argument is often a selector or raw input, not words to read.
   if (cat === 'other') return VERB.other;

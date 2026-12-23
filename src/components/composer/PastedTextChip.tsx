@@ -1,7 +1,7 @@
 import { lazy, startTransition, Suspense, useState } from 'react';
 import { formatFileSize } from '../../lib/fileSize';
 import { lineCount, lineCountLabel } from '../../lib/pastedText';
-import { firstLine } from '../transcript/primitives';
+import { firstLine } from '../../lib/firstLine';
 import { ChipRemoveButton } from './ChipRemoveButton';
 import { CHIP_SURFACE } from './chipSurface';
 

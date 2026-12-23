@@ -208,6 +208,30 @@ test('Spec restores the chosen permission mode and rejected changes keep the sel
   assert.equal(modes.selection(), 'low');
 });
 
+test("stopping one agent leaves another agent's card waiting", async () => {
+  const h = createInteractionsHarness();
+  h.addLiveSession('chat');
+  const callback = claudeCanUseTool(
+    'chat',
+    h.interactions.interactionsFor({ id: 'chat' }),
+    () => false,
+    () => 'off',
+  );
+  const ask = (command: string) => {
+    const abort = new AbortController();
+    const options = { signal: abort.signal, toolUseID: command, requestId: command };
+    return { abort, answer: callback('Bash', { command }, options) };
+  };
+  const stopped = ask('sleep 1');
+  const working = ask('sleep 2');
+  stopped.abort.abort();
+  assert.equal((await stopped.answer)?.behavior, 'deny');
+  assert.ok(h.interactions.hasPendingApproval('chat'));
+  working.abort.abort();
+  assert.equal((await working.answer)?.behavior, 'deny');
+  assert.equal(h.interactions.hasPending('chat'), false);
+});
+
 test('Claude rechecks automatic grants after revocation and cancellation crosses the callback await', async () => {
   for (const tool of ['Bash', 'Edit']) {
     let level: Autonomy = tool === 'Bash' ? 'high' : 'low';

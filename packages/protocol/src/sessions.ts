@@ -71,8 +71,14 @@ export interface ProgressEntry {
 
 export type ChildRole = 'worker' | 'validator';
 
-// 'failed' is terminal like 'completed': the agent stopped, but it did not
-// deliver. Never fold the two together in a count, a label, or a tint.
+// The one word on how an agent is doing, on every harness:
+//   pending    asked for, not started yet
+//   running    working
+//   paused     stopped before it finished: interrupted, killed, or left behind
+//              by a restart. It may be sent on again.
+//   completed  finished and delivered
+//   failed     ended without delivering. Never fold it into 'completed' in a
+//              count, a label, or a tint.
 export type ChildStatus = 'pending' | 'running' | 'paused' | 'completed' | 'failed';
 
 export type StreamFidelity = 'token' | 'tool' | 'state';
@@ -82,12 +88,10 @@ export interface ChildSpawnLink {
   id: string;
 }
 
-// Live activity of an autonomous child, as observed by polling its background
-// task from the parent: the task's status ("Running", "Completed") and the last
-// line it had produced at that moment.
+// What an agent is doing now, in its harness's own words: a step, a tally of its
+// calls, or the last line it had produced. For one that failed, why it did.
 export interface ChildActivity {
-  phase?: string;
-  preview?: string;
+  preview: string;
 }
 
 export interface ChildSessionSummary {
@@ -100,6 +104,9 @@ export interface ChildSessionSummary {
   // Orchestration name and phase title, when reported by the provider.
   group?: string;
   phase?: string;
+  // Live-only: that orchestration may still start more agents, so the moment
+  // between two of its phases, with nobody working, is not its end.
+  groupRunning?: boolean;
   modelId: string;
   reasoningEffort?: ReasoningEffort;
   // Confirmed effective autonomy, runtime-scoped: present only while the child
@@ -108,14 +115,15 @@ export interface ChildSessionSummary {
   autonomy?: Autonomy;
   spawnLink?: ChildSpawnLink;
   transcriptAvailable: boolean;
+  // When its current run began. An agent sent on again starts a new clock, so
+  // the time it sat idle never counts as work.
   startedAt?: number;
-  // When the child reached 'completed' or 'failed'. Absent while it can still
-  // run, and absent for children stored before this was recorded.
+  // When that run stopped, however it ended. Absent while the agent is pending
+  // or running, and when nobody saw it stop.
   settledAt?: number;
   // Provider-declared: how live output actually arrives. Orthogonal to phase.
   streamFidelity: StreamFidelity;
-  // Live-only (never persisted) and absent unless the parent actually polled the
-  // child; autonomous children stream nothing to the parent themselves.
+  // Live-only (never persisted), and absent unless its harness reported one.
   activity?: ChildActivity;
   // What this child alone has spent, as its own provider reports it. Live-only,
   // and absent for a provider that reports no per-child usage. The parent's
@@ -123,6 +131,14 @@ export interface ChildSessionSummary {
   tokensUsed?: number;
   // Live-only: waiting for a runtime slot. Never persisted; never means running.
   queued?: boolean;
+}
+
+// What an agent is called wherever it is named: the name its harness gave it,
+// else the first line of its brief.
+export function childSessionName(
+  agent: Pick<ChildSessionSummary, 'label' | 'prompt'>,
+): string | undefined {
+  return [agent.label, agent.prompt?.trim().split('\n', 1)[0]].find((name) => Boolean(name));
 }
 
 export type SessionLineage = z.infer<typeof sessionLineageSchema>;

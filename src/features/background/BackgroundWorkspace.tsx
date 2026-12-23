@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Sleep } from '@droidex/icons';
 import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import ChatPullRequestCard from '../../components/ChatPullRequestCard';
 import { Button } from '../../components/ui/Button';
+import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
+import { useSecondClock } from '../../hooks/useSecondClock';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { isWorkingAgent } from '../../lib/childSessions';
 import { openBrowser, stopAgentProcess } from '../../lib/commands';
@@ -83,7 +85,7 @@ export function BackgroundWorkspace({ appSessionId }: { appSessionId: string }) 
         <SleepingCard
           agents={sleepingOnAgents}
           onOpenAgents={() => {
-            dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'agents', appSessionId });
+            dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'agents', appSessionId, agentId: null });
           }}
         />
       )}
@@ -134,7 +136,7 @@ export function BackgroundWorkspace({ appSessionId }: { appSessionId: string }) 
           </p>
         )}
       </div>
-      <EarlierCommands commands={earlier} now={now} />
+      <EarlierCommands commands={earlier} />
     </div>
   );
 }
@@ -193,7 +195,8 @@ const OUTCOME = {
   interrupted: { status: 'interrupted', label: 'Interrupted' },
 } as const;
 
-function EarlierCommands({ commands, now }: { commands: FinishedCommand[]; now: number }) {
+function EarlierCommands({ commands }: { commands: FinishedCommand[] }) {
+  const now = useRelativeTimeNow();
   const [showAll, setShowAll] = useState(false);
   const shown = showAll ? commands : commands.slice(0, EARLIER_FOLD);
   return (
@@ -248,23 +251,4 @@ function EarlierCommands({ commands, now }: { commands: FinishedCommand[]; now: 
       </div>
     </>
   );
-}
-
-// Elapsed times tick each second while something runs; otherwise a minute is
-// fine-grained enough for "5m ago".
-function useSecondClock(isTicking: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    setNow(Date.now());
-    const timer = setInterval(
-      () => {
-        setNow(Date.now());
-      },
-      isTicking ? 1000 : 60_000,
-    );
-    return () => {
-      clearInterval(timer);
-    };
-  }, [isTicking]);
-  return now;
 }

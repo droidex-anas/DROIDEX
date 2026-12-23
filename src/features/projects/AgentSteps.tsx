@@ -7,7 +7,8 @@ import {
 } from '@droidex/protocol';
 import { MessageBody } from '../../components/MessageBody';
 import { ToolGroupItem } from '../../components/transcript/groups';
-import { Caret, firstLine } from '../../components/transcript/primitives';
+import { Caret } from '../../components/transcript/primitives';
+import { firstLine } from '../../lib/firstLine';
 import {
   RowBody,
   RowButton,

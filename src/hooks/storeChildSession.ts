@@ -2,11 +2,7 @@ import type { ChildSessionSummary, ContextStatsSnapshot, TranscriptEvent } from 
 import type { SessionTurnHistory } from '../lib/transcriptTurnOutline';
 import { releaseSessionChildTranscriptWindow } from '../lib/transcriptStoreMemory';
 import type { TranscriptMutation } from '../lib/transcriptMutation';
-import {
-  INACTIVE_TRANSCRIPT_POLICY,
-  VIEWPORT_TRANSCRIPT_POLICY,
-  type TranscriptWindowPolicy,
-} from '../lib/transcriptWindow';
+import { INACTIVE_TRANSCRIPT_POLICY, type TranscriptWindowPolicy } from '../lib/transcriptWindow';
 import { withoutKey } from '../lib/records';
 import type { UtilityPanelState } from '../lib/utilityPanel';
 import { lookupChild, lookupRecord } from './storeLookup';
@@ -43,7 +39,6 @@ export interface ChildHistoryState extends SessionRestore {
   isLoaded: boolean;
   isLoadingOlder: boolean;
   olderCursor?: string;
-  isViewportPinned: boolean;
 }
 
 export type ChildSessionAction =
@@ -72,17 +67,6 @@ export type ChildSessionAction =
     }
   | { type: 'CHILD_HISTORY_LOADING'; parentAppSessionId: string; childSessionId: string }
   | { type: 'CHILD_HISTORY_LOADING_OLDER'; parentAppSessionId: string; childSessionId: string }
-  | {
-      type: 'CHILD_TRANSCRIPT_VIEWPORT';
-      parentAppSessionId: string;
-      childSessionId: string;
-      pinned: boolean;
-    }
-  | {
-      type: 'CHILD_TRANSCRIPT_RELEASE_VIEWPORT';
-      parentAppSessionId: string;
-      childSessionId: string;
-    }
   | { type: 'SELECT_CHILD'; selection: ChildSelection | null; requestId?: string };
 
 type ChildSessionActionOf<T extends ChildSessionAction['type']> = Extract<
@@ -225,9 +209,7 @@ export function releaseInactiveChildTranscript<S extends ChildSessionStore>(
 ): S {
   if (isReadingChildInPane(state, parentAppSessionId, childSessionId)) return state;
   const history = lookupChild(state.childHistory, parentAppSessionId, childSessionId);
-  if (history && (!history.isLoaded || !history.isViewportPinned || history.isLoadingOlder)) {
-    return state;
-  }
+  if (history && (!history.isLoaded || history.isLoadingOlder)) return state;
   if (isChildLiveRunning(state, parentAppSessionId, childSessionId)) return state;
   return releaseSessionChildTranscriptWindow(state, parentAppSessionId, childSessionId, policy);
 }
@@ -268,10 +250,6 @@ export function reduceChildSession<S extends ChildSessionStore>(
       return reduceChildHistoryLoading(state, action);
     case 'CHILD_HISTORY_LOADING_OLDER':
       return reduceChildHistoryLoadingOlder(state, action);
-    case 'CHILD_TRANSCRIPT_VIEWPORT':
-      return reduceChildTranscriptViewport(state, action);
-    case 'CHILD_TRANSCRIPT_RELEASE_VIEWPORT':
-      return reduceChildTranscriptReleaseViewport(state, action);
     case 'SELECT_CHILD':
       return reduceSelectChild(state, action);
   }
@@ -336,7 +314,6 @@ function reduceChildHistoryLoadError<S extends ChildSessionStore>(
     isLoaded: previous?.isLoaded ?? false,
     isLoadingOlder: false,
     olderCursor: previous?.olderCursor,
-    isViewportPinned: previous?.isViewportPinned ?? true,
   });
 }
 
@@ -376,7 +353,6 @@ function reduceChildHistoryLoading<S extends ChildSessionStore>(
     isLoaded: false,
     isLoadingOlder: false,
     olderCursor: undefined,
-    isViewportPinned: previous?.isViewportPinned ?? true,
   });
 }
 
@@ -394,52 +370,6 @@ function reduceChildHistoryLoadingOlder<S extends ChildSessionStore>(
     ...previous,
     isLoadingOlder: true,
   });
-}
-
-function reduceChildTranscriptViewport<S extends ChildSessionStore>(
-  state: S,
-  action: ChildSessionActionOf<'CHILD_TRANSCRIPT_VIEWPORT'>,
-): S {
-  const previous = lookupChild(
-    state.childHistory,
-    action.parentAppSessionId,
-    action.childSessionId,
-  );
-  if (!previous || previous.isViewportPinned === action.pinned) return state;
-  return {
-    ...state,
-    childHistory: {
-      ...state.childHistory,
-      [action.parentAppSessionId]: {
-        ...state.childHistory[action.parentAppSessionId],
-        [action.childSessionId]: {
-          ...previous,
-          isViewportPinned: action.pinned,
-        },
-      },
-    },
-  };
-}
-
-function reduceChildTranscriptReleaseViewport<S extends ChildSessionStore>(
-  state: S,
-  action: ChildSessionActionOf<'CHILD_TRANSCRIPT_RELEASE_VIEWPORT'>,
-): S {
-  if (
-    state.activeAppSessionId !== action.parentAppSessionId ||
-    !isChildSelected(state, action.parentAppSessionId, action.childSessionId)
-  ) {
-    return state;
-  }
-  const history = lookupChild(state.childHistory, action.parentAppSessionId, action.childSessionId);
-  if (!history?.isLoaded || !history.isViewportPinned) return state;
-  if (isChildLiveRunning(state, action.parentAppSessionId, action.childSessionId)) return state;
-  return releaseSessionChildTranscriptWindow(
-    state,
-    action.parentAppSessionId,
-    action.childSessionId,
-    VIEWPORT_TRANSCRIPT_POLICY,
-  );
 }
 
 function openSelectedChild<S extends ChildSessionStore>(
@@ -462,7 +392,6 @@ function openSelectedChild<S extends ChildSessionStore>(
     hasMore: false,
     isLoaded: false,
     isLoadingOlder: false,
-    isViewportPinned: history?.isViewportPinned ?? true,
   });
 }
 

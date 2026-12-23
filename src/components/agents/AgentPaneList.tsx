@@ -1,19 +1,26 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { LayoutGroup, motion, useReducedMotion } from 'framer-motion';
-import { isPendingChildPlaceholder } from '../../lib/childSessions';
+import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
+import { AGENT_STATUS_LABEL, isPendingChildPlaceholder } from '../../lib/childSessions';
+import { EASE_SMOOTH_OUT } from '../../lib/motion';
 import { pauseAnimationsWhenOffscreen } from '../../lib/offscreenAnimations';
 import { formatRelativeTime } from '../../lib/time';
-import { formatDuration } from '../../lib/tools';
 import { AgentAvatar } from '../AgentAvatar';
 import { INLINE_CARD_DURATION_S } from '../inlineCardMotion';
+import { AgentElapsed } from './AgentElapsed';
 import { AgentPaneExpand } from './AgentPaneExpand';
-import { agentListSections, isSettledAgentStatus, type AgentRow } from './agentMonitorModel';
-import { EASE_SMOOTH_OUT } from '../../lib/motion';
+import {
+  agentListSections,
+  foldAgentRows,
+  isLiveAgentStatus,
+  type AgentRow,
+} from './agentMonitorModel';
+import { useAgentStep } from './useAgentStep';
 
 /* The Subagents tab's list. A workflow groups its rows under its own phases;
-   anything else splits into Active and Done. An active row carries what the
-   agent is doing and its live timer; a finished one only says how long ago it
-   stopped, because that is all anyone scans it for.
+   anything else splits into Active and Done. An agent at work carries what it is
+   doing and its live timer; one that finished only says how long ago it stopped,
+   because that is all anyone scans it for.
 
    A row keeps one shared layout identity across the groups, so an agent that
    finishes slides from Active to Done instead of blinking out of one list and
@@ -23,22 +30,28 @@ const SECTION_VISIBLE_LIMIT = 10;
 
 export function AgentPaneList({
   rows,
-  elapsedMs,
-  now,
   onOpenAgent,
   expanded,
   onToggleExpanded,
 }: {
   rows: readonly AgentRow[];
-  elapsedMs: ReadonlyMap<string, number>;
-  now: number;
   onOpenAgent: (childSessionId: string) => void;
   expanded: boolean;
   onToggleExpanded: () => void;
 }) {
   const [expandedSections, setExpandedSections] = useState<ReadonlySet<string>>(() => new Set());
   const reduceMotion = useReducedMotion() === true;
-  const sections = agentListSections(rows);
+  const now = useRelativeTimeNow();
+  const sections = agentListSections(rows).map((section) => ({
+    ...section,
+    visible: expandedSections.has(section.key)
+      ? section.rows
+      : foldAgentRows(section.rows, SECTION_VISIBLE_LIMIT),
+  }));
+  // Rows are measured only when one of them moves, not each time an agent reports.
+  const order = sections
+    .map(({ key, visible }) => [key, ...visible.map((row) => row.child.childSessionId)])
+    .join();
 
   return (
     <div
@@ -51,35 +64,35 @@ export function AgentPaneList({
       </div>
       <LayoutGroup>
         {sections.map((section) => {
-          const showAll = expandedSections.has(section.key);
-          const visible = showAll ? section.rows : section.rows.slice(0, SECTION_VISIBLE_LIMIT);
-          const hidden = section.rows.length - visible.length;
+          const hidden = section.rows.length - section.visible.length;
           return (
             <div key={section.key}>
-              {section.label ? (
-                <motion.div
-                  layout={!reduceMotion}
-                  className="px-3 pb-1.5 pt-5 text-label tabular-nums text-muted"
-                >
-                  {section.label} · {section.rows.length}
-                </motion.div>
-              ) : null}
+              <motion.div
+                layout={!reduceMotion}
+                layoutDependency={order}
+                className="truncate px-3 pb-1.5 pr-12 pt-5 text-label tabular-nums text-muted"
+              >
+                {section.label} · {section.rows.length}
+              </motion.div>
               {section.rows.length === 0 ? (
                 <div className="px-3 py-2 text-body text-muted">No active subagents</div>
               ) : null}
-              {visible.map((row) => (
-                <AgentListRow
-                  key={row.key}
-                  row={row}
-                  reduceMotion={reduceMotion}
-                  trailing={
-                    isSettledAgentStatus(row.status)
-                      ? finishedAgo(row, elapsedMs, now)
-                      : elapsedLabel(row, elapsedMs)
-                  }
-                  {...(isSettledAgentStatus(row.status) ? {} : { detail: activeDetail(row) })}
-                  onOpen={onOpenAgent}
-                />
+              {section.visible.map((row) => (
+                <motion.div
+                  key={row.child.childSessionId}
+                  layout={!reduceMotion}
+                  layoutDependency={order}
+                  layoutId={reduceMotion ? undefined : `agent-list:${row.child.childSessionId}`}
+                  transition={{ duration: INLINE_CARD_DURATION_S, ease: EASE_SMOOTH_OUT }}
+                >
+                  <AgentListRow
+                    child={row.child}
+                    status={row.status}
+                    name={row.name}
+                    endedAgo={isLiveAgentStatus(row.status) ? undefined : endedAgo(row, now)}
+                    onOpen={onOpenAgent}
+                  />
+                </motion.div>
               ))}
               {hidden > 0 ? (
                 <button
@@ -100,75 +113,59 @@ export function AgentPaneList({
   );
 }
 
-function AgentListRow({
-  row,
-  detail,
-  trailing,
-  reduceMotion,
+const AgentListRow = memo(function AgentListRow({
+  child,
+  status,
+  name,
+  endedAgo,
   onOpen,
-}: {
-  row: AgentRow;
-  detail?: string;
-  trailing: string;
-  reduceMotion: boolean;
+}: Pick<AgentRow, 'child' | 'status' | 'name'> & {
+  // Absent while the agent is at work, whose time still runs.
+  endedAgo: string | undefined;
   onOpen: (childSessionId: string) => void;
 }) {
-  const running = row.status === 'running' && !row.queued;
+  const detail = stateLine(status, useAgentStep(child));
   return (
-    <motion.button
+    <button
       ref={pauseAnimationsWhenOffscreen}
       type="button"
-      layout={!reduceMotion}
-      layoutId={reduceMotion ? undefined : `agent-list:${row.key}`}
-      transition={{ duration: INLINE_CARD_DURATION_S, ease: EASE_SMOOTH_OUT }}
       data-testid="agent-pane-row"
-      data-child-session-id={row.child.childSessionId}
-      disabled={isPendingChildPlaceholder(row.child)}
+      data-child-session-id={child.childSessionId}
+      disabled={isPendingChildPlaceholder(child)}
       onClick={() => {
-        onOpen(row.child.childSessionId);
+        onOpen(child.childSessionId);
       }}
-      title={row.agentName}
-      className="group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-elevated/50 disabled:cursor-default disabled:hover:bg-transparent"
+      title={name}
+      className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-elevated/50 disabled:cursor-default disabled:hover:bg-transparent"
     >
       {/* One harness runs every agent of a chat, so its mark would say nothing
           here: each agent carries its own creature, the one the context panel
           already gives it. */}
-      <AgentAvatar seed={row.key} size={20} working={running} />
+      <AgentAvatar seed={child.childSessionId} size={20} working={status === 'running'} />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-body-lg font-medium text-primary">{row.agentName}</span>
-        {detail ? (
-          <span className={`truncate text-label ${running ? 'shimmer-text' : 'text-muted'}`}>
-            {detail}
-          </span>
-        ) : null}
+        <span className="truncate text-body-lg font-medium text-primary">{name}</span>
+        {detail ? <span className="truncate text-label text-muted">{detail}</span> : null}
       </span>
-      <span className="shrink-0 text-caption tabular-nums text-muted">{trailing}</span>
-    </motion.button>
+      <span className="shrink-0 text-caption tabular-nums text-muted">
+        {endedAgo ?? <AgentElapsed agent={child} />}
+      </span>
+    </button>
   );
+});
+
+// The line under a name. An agent that finished needs none; one that ended any
+// other way says so, since it sits among those that did.
+function stateLine(status: AgentRow['status'], step: string): string {
+  if (status === 'completed') return '';
+  if (status === 'failed' && step) return `${AGENT_STATUS_LABEL.failed} · ${step}`;
+  return step || AGENT_STATUS_LABEL[status];
 }
 
-// What the agent is doing: its live step, or the plain state when it has none.
-function activeDetail(row: AgentRow): string {
-  if (row.queued) return 'Queued';
-  if (row.status === 'paused') return 'Awaiting approval';
-  if (row.status === 'pending') return 'Starting';
-  return row.snapshot.step || 'Working';
-}
-
-function elapsedLabel(row: AgentRow, elapsedMs: ReadonlyMap<string, number>): string {
-  const ms = elapsedMs.get(row.key);
-  return ms != null ? formatDuration(ms) : '';
-}
-
-// When the agent finished. The recorded settling time when there is one, then
-// what this window watched; for agents that settled before the app recorded it,
-// the start stands in, which at the scale this reads at ("18h ago") is the same
-// answer.
-function finishedAgo(row: AgentRow, elapsedMs: ReadonlyMap<string, number>, now: number): string {
-  const settledAt =
-    row.settledAt ??
-    (row.startedAt == null ? undefined : row.startedAt + (elapsedMs.get(row.key) ?? 0));
-  if (settledAt == null) return '';
-  const relative = formatRelativeTime(settledAt, now);
+// For an agent that settled before the app recorded when, the start stands in: at
+// the scale this reads at ("18h ago") it is the same answer.
+function endedAgo({ child }: AgentRow, now: number): string {
+  const endedAt = child.settledAt ?? child.startedAt;
+  if (endedAt === undefined) return '';
+  const relative = formatRelativeTime(endedAt, now);
   return relative === 'now' ? 'just now' : `${relative} ago`;
 }

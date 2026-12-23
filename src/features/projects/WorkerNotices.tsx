@@ -2,7 +2,8 @@ import { Fragment, useContext, useState } from 'react';
 import { Check, GitPullRequest } from '@droidex/icons';
 import type { ProjectView, ProjectWorkerView } from '@droidex/protocol';
 import { MessageBody } from '../../components/MessageBody';
-import { Caret, firstLine, openLink } from '../../components/transcript/primitives';
+import { Caret, openLink } from '../../components/transcript/primitives';
+import { firstLine } from '../../lib/firstLine';
 import {
   RowBody,
   RowButton,
