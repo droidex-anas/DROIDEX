@@ -294,6 +294,10 @@ focused window stay the user's. Electron passes the program's path as
   answers on a card in the chat or in Settings > Computer use, and either one
   settles both. Only a lasting Allow changes the level, so an Allow once given
   elsewhere, such as by a Project, never does.
+- A call waits 45 seconds for the answer, and one that comes later holds for a minute
+  for the same call made again. In a Bot chat a yes holds for 30 minutes, since the
+  user may answer hours later and the agent has to be told first; there the card is
+  one of Bot's decisions (`docs/internal/bot-architecture.md` 4.4).
 - The user can also say it in the chat: "you can always use Safari" sets Full
   access, "ask me before you use Safari" takes it back, and a line in the chat says
   so. The sidecar reads the sentence itself (`appPermissions.ts`), so it works the

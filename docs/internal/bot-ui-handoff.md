@@ -183,6 +183,8 @@ Virtualize Home (up to 1,000 messages), child transcripts, Activity and Files.
 
 **A turn that failed** leaves a `notice` with `text`. With `limit`, the account ran out: show it as a quiet notice with the reset time (`limit.resetsAt`), not as an error. Bot goes on by itself, so offer no retry button.
 
+**A changed setting.** When the user types "you can always use Safari" to Bot, that counts, as in any chat, and a `notice` with `newSetting: true` says what changed ("Agents can now always use Safari."). It has no `segment`. Show it as a quiet line where it stands, not as a failure.
+
 **Stop** interrupts the running turn, or the one about to take messages already sent. Offer it while `busy`.
 
 **Reactions.** One emoji each way (`isBotReaction`). The user reacts to `bot` messages; Bot reacts to `user` messages, and a reaction can be its whole answer. A reaction is never consent. After a reconnect, an old reaction can stay out of date until its page is read again.
@@ -216,6 +218,7 @@ It answers `stale` with `current { revision, generation }` when Home changed fir
 | `gate-request` | `action`, `command?`, `reason`, the child | `approve`, `deny`, `later` |
 | `merge` | `title`, `#number`, `base`, `head` (short), a link to `pr` | `approve`, `deny`, `later` |
 | `user-choice` | `question`, `options[]`, `recommendation?` | `{ kind: 'option', option }`, `{ kind: 'answer', text }`, `later` |
+| `app-use` | `app.name`, `does`, `reason?`, who asks (the child from `chat`, or Bot itself) | `approve`, `always`, `deny`, `later` |
 
 `gate` is `merge-to-main`, `deploy`, `delete`, `spend`, `send-outside` or `change-goal`. A `native-permission` without a gate is a command DROIDEX could not sort, so show it in full.
 
@@ -223,7 +226,16 @@ It answers `stale` with `current { revision, generation }` when Home changed fir
 
 - `open`: waiting. `deferred`: the user chose later; still listed and still answerable.
 - `stale`: the live request is gone (a restart, a closed child). Approving it lets the child run that exact command once within 30 minutes.
-- `settling`, `approved`, `denied`, `expired`: it has left both lists. `expired` means the work was stopped, or a higher autonomy let the step run by itself. While your own `settleDecision` runs, keep the card and disable its buttons from that promise.
+- `settling`, `approved`, `denied`, `expired`: it has left both lists. `expired` means the work was stopped, a higher autonomy let the step run by itself, or nothing is left that could take the answer to an app card. While your own `settleDecision` runs, keep the card and disable its buttons from that promise.
+
+**The app card** (`app-use`). A child, or Bot itself, wants to do something in an app on this Mac that the user does not allow there yet. Only the user can answer it. Bot never can, so offer nothing like "let Bot decide".
+
+- Show who asks, the app and the step. `does` is the step in plain words (`Click "Save" in TextEdit`). When the step types something, the text follows on the lines below it: show all of it, since that is what the user allows. `reason` is the agent's own word, so mark it as such.
+- Its three answers are **Allow once** (`approve`), **Always allow** (`always`) and **Don't allow** (`deny`). Always allow gives the app `level` (`read`, `click` or `full`) from now on, for every chat and not only Bot's, so say what that covers. It shows in Settings > Computer use, where the user can take it back.
+- With `lasting: true` the agent asks for the level itself, not for one step (`Let agents read Notes in every chat`). `approve` is then that lasting yes, so show only Allow and Don't allow.
+- Bot's own has no `commitmentId`, so it is in `snapshot.decisions` alone and in no commitment's detail. Its `chat` is `home.activeAppSessionId`.
+- The user can take hours. The agent goes on meanwhile, and hears the answer when it comes. A yes for one step holds for 30 minutes.
+- It leaves the list as `expired` once nothing can answer it: Bot or the work was paused, the chat was stopped or closed, DROIDEX restarted, or the user answered in Settings. An answer that comes just too late is `refused`: nothing was allowed, and the agent asks again if it still needs to.
 
 **The merge card.** Approving it is what merges the pull request, with the user's own GitHub login, so name `base` plainly and make it a deliberate press. `settleDecision` answers once GitHub did, which takes some seconds; if it times out, read the outcome in the commitment's `timeline` (`kind: 'pr'`), not in `pullRequests`, which is what the watch last read. `decision.result` in the reply says what came of it: `merged`, `not-merged` (GitHub refused, or the pull request changed since the card), or `merge-unconfirmed` (GitHub gave no answer, has not merged it yet, or merged something other than the card showed). Point the user to the pull request then. Home says why in its next message. After a new push, Bot puts up a new card once the pull request is ready again; approving the old one merges nothing.
 
