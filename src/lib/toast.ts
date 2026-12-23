@@ -1,4 +1,4 @@
-export type ToastVariant = 'success' | 'error' | 'info';
+export type ToastVariant = 'success' | 'error' | 'warning' | 'loading' | 'info';
 
 /** One button beside the message; running it also dismisses the toast. */
 export interface ToastAction {
@@ -12,6 +12,16 @@ export interface ToastItem {
   variant: ToastVariant;
   ttl: number;
   action?: ToastAction;
+  /** Runs when the person closes it, not when its time or its state ends. */
+  onClose?: () => void;
+}
+
+/** What is wrong for as long as it is wrong, as a toast that waits for it to end. */
+export interface StandingToast {
+  message: string;
+  variant: ToastVariant;
+  action?: ToastAction;
+  onClose?: () => void;
 }
 
 type Listener = (toasts: ToastItem[]) => void;
@@ -62,6 +72,13 @@ export function dismissToast(id: number): void {
   emit();
 }
 
+/** The person closed it: its close button, or Escape. */
+export function closeToast(id: number): void {
+  const closed = toasts.find((t) => t.id === id);
+  dismissToast(id);
+  closed?.onClose?.();
+}
+
 export function pauseToast(id: number): void {
   if (!timers.has(id)) return;
   clearTimeout(timers.get(id));
@@ -94,6 +111,24 @@ export function pushToast(
   emit();
   if (ttl > 0) scheduleDismiss(id, ttl);
   return id;
+}
+
+/**
+ * Shows, changes or (with null) ends the standing toast held under `id`, and
+ * returns the id it is held under now. It changes where it is, so one state
+ * following another never pops a card out and back in. Once the person has
+ * dismissed it, the next state raises a new one.
+ */
+export function setStandingToast(id: number | null, next: StandingToast | null): number | null {
+  if (!next) {
+    if (id !== null) dismissToast(id);
+    return null;
+  }
+  const shown = toasts.some((t) => t.id === id);
+  const item = { ...next, id: shown && id !== null ? id : nextId++, ttl: 0 };
+  toasts = shown ? toasts.map((t) => (t.id === id ? item : t)) : [...toasts, item];
+  emit();
+  return item.id;
 }
 
 export const toast = {
