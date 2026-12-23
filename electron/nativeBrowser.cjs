@@ -1,8 +1,10 @@
 const {
   normalizeBrowserConsoleMessage,
   redactBrowserDiagnosticUrl,
+  redactBrowserPageUrl,
 } = require('./browserDiagnostics.cjs');
 const { createBrowserGuests } = require('./browserGuests.cjs');
+const { createBrowserInterruptions } = require('./browserInterruptions.cjs');
 const { runWithWebContentsDebugger } = require('./nativeBrowserEmulation.cjs');
 const { mountDevice } = require('./browserDevice.cjs');
 const { createNativeBrowserUrlPolicy } = require('./nativeBrowserUrls.cjs');
@@ -17,6 +19,7 @@ const { createNativeBrowserViewFactory } = require('./nativeBrowserView.cjs');
 // user does not have to sign in again every time.
 const BROWSER_PARTITION = 'persist:droidex-browser';
 const VIEWPORT_MODES = ['fit', 'desktop', 'laptop', 'tablet', 'mobile'];
+const SLOW_LOAD_MS = 3_000;
 
 // Pages live in <webview> guests the app renderer mounts and unmounts; main
 // keeps one entry per browser session with the page's URL, history, logs and
@@ -42,6 +45,21 @@ function createNativeBrowserManager(options) {
     preloadPath: options.preloadPath,
     onBound: bindNativeBrowserGuest,
   });
+  const interruptions = createBrowserInterruptions({
+    findEntry: findNativeBrowserEntryForWebContents,
+    // Electron needs the answer at once, so the app waits for it.
+    askToLeave: () =>
+      options.dialog.showMessageBoxSync(options.getMainWindow(), {
+        message: 'Leave this page?',
+        detail: 'Changes you made may not be saved.',
+        buttons: ['Leave', 'Stay'],
+        defaultId: 0,
+        cancelId: 1,
+      }) === 0,
+    // Nobody waits any longer for a page that will not come.
+    onStayed: forgetLoadWaiters,
+    redactUrl: redactBrowserPageUrl,
+  });
   const views = createNativeBrowserViewFactory({
     session: options.session,
     partition: BROWSER_PARTITION,
@@ -49,6 +67,7 @@ function createNativeBrowserManager(options) {
     redactBrowserDiagnosticUrl,
     urls,
     loadUrl: loadNativeBrowserUrl,
+    interruptions,
     emitLoaded: emitNativeBrowserLoaded,
     emitLoadFailed: emitNativeBrowserLoadFailed,
     applyDesignState: (entry) => page.applyDesignState(entry),
@@ -68,12 +87,14 @@ function createNativeBrowserManager(options) {
     restoreForAction: requireLoadedGuest,
     liveContents,
     credentials,
+    interruptions,
     devTools,
     runWithWebContentsDebugger,
     sendToRenderer: options.sendToRenderer,
+    isWatched: (browserSessionId) => preview.isWatched(browserSessionId),
     findEntryForContents: findNativeBrowserEntryForWebContents,
+    isFetching: views.isFetching,
     nativeImage: options.nativeImage,
-    clipboard: options.clipboard,
   });
 
   const preview = createBrowserPreview({
@@ -103,19 +124,9 @@ function createNativeBrowserManager(options) {
   // again: the URL if allowed, the size's name for the device it asks for.
   function reserveNativeBrowser(browserSessionId, host, savedUrl, savedMode) {
     const entry = ensureNativeBrowserEntry(browserSessionId);
-    if (!entry.targetUrl && savedUrl && isAllowedUrl(savedUrl)) entry.targetUrl = savedUrl;
+    if (!entry.targetUrl && savedUrl && urls.isAllowedUrl(savedUrl)) entry.targetUrl = savedUrl;
     if (!entry.viewportMode && VIEWPORT_MODES.includes(savedMode)) entry.viewportMode = savedMode;
     return guests.reserve(entry.browserSessionId, host);
-  }
-
-  function isAllowedUrl(url) {
-    try {
-      urls.rejectHostAppUrl(url);
-      urls.validateUrl(url);
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   function releaseNativeBrowser(browserSessionId) {
@@ -132,6 +143,7 @@ function createNativeBrowserManager(options) {
   function bindNativeBrowserGuest(browserSessionId, contents) {
     const entry = ensureNativeBrowserEntry(browserSessionId);
     forgetLoad(entry);
+    // Nobody waiting on a guest's next load hears about its replacement's loads.
     forgetLoadWaiters(entry);
     const restoreUrl = urls.restorableUrlForEntry(entry, entry.targetUrl);
     views.bindGuest(entry, contents);
@@ -161,7 +173,6 @@ function createNativeBrowserManager(options) {
     entry.setup = null;
   }
 
-  // Nobody waiting on a guest's next load hears about its replacement's loads.
   function forgetLoadWaiters(entry) {
     for (const settle of [...(loadWaiters.get(entry.browserSessionId) ?? [])]) settle(undefined);
   }
@@ -221,7 +232,10 @@ function createNativeBrowserManager(options) {
     if (nativeBrowsers.get(entry.browserSessionId) !== entry)
       throw new Error(`${options.appName} browser is not open.`);
     before?.();
-    await loadNativeBrowserUrl(entry, url, { force: true });
+    const { error } = await loadNativeBrowserUrl(entry, url, { force: true });
+    // A load that something else replaced, or that became a download, has not failed.
+    if (error && !urls.isLoadAbortError(error) && !(await interruptions.becameDownload(entry)))
+      throw new Error(`The page did not load: ${error.message}`);
   }
 
   // Only an open browser is shown or hidden: the renderer hides a page it
@@ -256,6 +270,7 @@ function createNativeBrowserManager(options) {
     const contents = nativeBrowsers.get(entry.browserSessionId) === entry && liveContents(entry);
     if (!contents) throw new Error(`${options.appName} browser is not open.`);
     before?.();
+    interruptions.userActed(entry);
     entry.crashed = false;
     const pendingUrl = entry.loadingUrl === entry.targetUrl ? entry.loadingUrl : null;
     const retryUrl = entry.failedRestoreUrl ?? pendingUrl;
@@ -275,6 +290,7 @@ function createNativeBrowserManager(options) {
     if (!contents) throw new Error(`${options.appName} browser is not open.`);
     const history = contents.navigationHistory;
     if (!history) return false;
+    interruptions.userActed(entry);
     if (direction === 'back') {
       if (!history.canGoBack()) return false;
       before?.();
@@ -301,7 +317,7 @@ function createNativeBrowserManager(options) {
     return browserSessionId ? nativeBrowsers.get(browserSessionId) : undefined;
   }
 
-  function emitNativeBrowserLoaded(entry, url) {
+  function emitNativeBrowserLoaded(entry, url, { isSamePage = false } = {}) {
     const history = liveContents(entry)?.navigationHistory;
     const event = {
       browserSessionId: entry.browserSessionId,
@@ -310,21 +326,25 @@ function createNativeBrowserManager(options) {
       canGoForward: history?.canGoForward() ?? false,
     };
     options.sendToRenderer('native-browser-loaded', event);
-    for (const settle of [...(loadWaiters.get(entry.browserSessionId) ?? [])]) settle(event);
+    for (const settle of [...(loadWaiters.get(entry.browserSessionId) ?? [])])
+      settle(event, isSamePage);
   }
 
-  // The next page load in a session, or undefined once `timeoutMs` passes.
+  // The next page load in a session, once there is a page to read, or undefined
+  // when none has come after `timeoutMs`.
   function nextNativeBrowserLoad(browserSessionId, timeoutMs) {
     const id = urls.normalizeNativeBrowserSessionId(browserSessionId);
     return new Promise((resolve) => {
       const waiters = loadWaiters.get(id) ?? new Set();
       loadWaiters.set(id, waiters);
       const timer = setTimeout(() => settle(undefined), timeoutMs);
-      function settle(event) {
+      function settle(event, isSamePage) {
         clearTimeout(timer);
         waiters.delete(settle);
         if (waiters.size === 0 && loadWaiters.get(id) === waiters) loadWaiters.delete(id);
-        resolve(event);
+        const contents = liveContents(nativeBrowsers.get(id));
+        const isNewPage = event && !isSamePage && contents;
+        resolve(isNewPage ? loaded(contents).then(() => event) : event);
       }
       waiters.add(settle);
     });
@@ -361,8 +381,7 @@ function createNativeBrowserManager(options) {
     if (!loadOptions.force && contents.getURL() === url) return { ok: true };
     if (entry.loadingUrl === url && entry.loadingPromise) return entry.loadingPromise;
     entry.targetUrl = url;
-    const load = contents
-      .loadURL(url)
+    const load = loadPage(contents, url)
       .then(() => {
         if (liveContents(entry) !== contents || urls.isChromeErrorUrl(contents.getURL()))
           return { ok: false };
@@ -414,6 +433,8 @@ function createNativeBrowserManager(options) {
       navigateNativeBrowserHistory(browserSessionId, 'forward', before),
     setDesignState: page.setDesignState,
     runAgentAction: page.runAgentAction,
+    during: (browserSessionId, request, run) =>
+      interruptions.during(ensureNativeBrowserEntry(browserSessionId), request, run),
     waitForPaint: page.waitForPaint,
     abandonWork: (browserSessionId) => {
       const entry = nativeBrowsers.get(urls.normalizeNativeBrowserSessionId(browserSessionId));
@@ -432,6 +453,55 @@ function createNativeBrowserManager(options) {
       return { live, sessions: nativeBrowsers.size };
     },
   };
+}
+
+// Settles as loadURL does, or as soon as the page has arrived and `loaded` says so.
+async function loadPage(contents, url) {
+  // A load still under way would answer for this one as it is dropped.
+  if (contents.isLoadingMainFrame()) await stopLoading(contents);
+  return new Promise((resolve, reject) => {
+    const onNavigated = () => void loaded(contents).then(resolve);
+    contents.once('did-navigate', onNavigated);
+    void contents
+      .loadURL(url)
+      .then(resolve, reject)
+      .finally(() => contents.removeListener('did-navigate', onNavigated));
+  });
+}
+
+function stopLoading(contents) {
+  return new Promise((resolve) => {
+    function done() {
+      contents.removeListener('did-stop-loading', done);
+      contents.removeListener('destroyed', done);
+      resolve();
+    }
+    contents.once('did-stop-loading', done);
+    contents.once('destroyed', done);
+    contents.stop();
+  });
+}
+
+// Settles once the page has loaded, or has been there to read for a while:
+// some never finish loading.
+function loaded(contents) {
+  return new Promise((resolve) => {
+    let timer;
+    const onReady = () => {
+      timer = setTimeout(done, SLOW_LOAD_MS);
+    };
+    function done() {
+      clearTimeout(timer);
+      contents.removeListener('dom-ready', onReady);
+      contents.removeListener('did-stop-loading', done);
+      contents.removeListener('destroyed', done);
+      resolve();
+    }
+    contents.once('dom-ready', onReady);
+    contents.once('did-stop-loading', done);
+    contents.once('destroyed', done);
+    if (!contents.isLoadingMainFrame()) done();
+  });
 }
 
 module.exports = { createNativeBrowserManager };

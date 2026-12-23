@@ -139,11 +139,6 @@ const LazyRemoteApprovalPanel = lazy(() =>
     default: module.RemoteApprovalPanel,
   })),
 );
-const LazyComputerUsePictureInPicture = lazy(() =>
-  import('./components/computer-use/ComputerUsePictureInPicture').then((module) => ({
-    default: module.ComputerUsePictureInPicture,
-  })),
-);
 
 function ContextListIcon({ className }: { className?: string }) {
   return (
@@ -1304,13 +1299,6 @@ export default function App() {
         {!isRemoteClient() && (
           <Suspense fallback={null}>
             <LazyRemoteApprovalPanel />
-          </Suspense>
-        )}
-        {!embedded && (
-          <Suspense fallback={null}>
-            <LazyComputerUsePictureInPicture
-              hidden={showWizard || state.settingsOpen || fullContentRoute}
-            />
           </Suspense>
         )}
 

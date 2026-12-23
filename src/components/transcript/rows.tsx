@@ -27,6 +27,7 @@ import {
   isWebFetchTool,
   shellCommandOf,
 } from '../../lib/tools';
+import { computerUseApp } from '../../lib/computerUseTool';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { classifyEvent } from '../../lib/transcript';
 import { compactPath } from '../../lib/pathDisplay';
@@ -34,7 +35,7 @@ import { StreamingCaret } from '../StreamingCaret';
 import { Caret, ChatSkeleton, Expand, linkify, useElapsed } from './primitives';
 import { FailedRow, RowBody, RowToggle, ToolOutput, ToolPanel, ToolScroll } from './row';
 import { CommandCard, CommandLine } from './commandCard';
-import { ImageFold, RunImages, toolEventImages } from './toolImages';
+import { ImageFold, keepsPicturesInRow, RunImages, toolEventImages } from './toolImages';
 import { ProjectTranscript } from './projectTranscript';
 import { ToolLine } from './toolLine';
 import { imageRead, ToolFilesCard, type ExplorationCall } from './toolFilesCard';
@@ -414,7 +415,11 @@ function summarizeRun(steps: RunStep[], labelProjectTool: ProjectToolLabel | und
   );
   const { verb } = labels[0];
   const count = String(steps.length);
-  if (labels.some((label) => label.verb !== verb)) return `Took ${count} steps`;
+  if (labels.some((label) => label.verb !== verb)) {
+    const apps = new Set(steps.map(({ call }) => computerUseApp(call)));
+    const [app] = apps;
+    return app && apps.size === 1 ? `Took ${count} steps in ${app}` : `Took ${count} steps`;
+  }
   if (labels[0].objectKind === 'command') return `${verb} ${count} commands`;
   const objects = [
     ...new Set(
@@ -565,6 +570,7 @@ export function renderToolEvents(
       }
       const result = resultByCall.get(e);
       const images = toolEventImages([...retried, ...withSteps(e)]);
+      const rowImages = keepsPicturesInRow(e) ? result?.images : undefined;
       const attempts = retried;
       retried = [];
       // The provider says when a call never ran because the user steered or
@@ -588,6 +594,7 @@ export function renderToolEvents(
             event={e}
             steps={stepsOf.get(e) ?? []}
             output={result?.text}
+            images={rowImages}
             error={isError}
             interrupted={interrupted}
             running={running}
@@ -659,6 +666,7 @@ export function renderToolEvents(
               <CommandCard
                 command={command}
                 output={result?.text ?? e.text}
+                images={rowImages}
                 error={isError}
                 interrupted={interrupted}
                 running={running}
@@ -669,6 +677,7 @@ export function renderToolEvents(
               key={e.id}
               command={command}
               output={result?.text ?? e.text}
+              images={rowImages}
               error={isError}
               interrupted={interrupted}
               running={running}
@@ -701,6 +710,7 @@ export function renderToolEvents(
             key={e.id}
             event={e}
             output={result?.text}
+            images={rowImages}
             error={isError}
             interrupted={interrupted}
             running={running}

@@ -339,7 +339,7 @@ test('a turn that used the browser gets one Browser card outside the Worked fold
   const click = browserCall('browser_click', { ref: 'e3' }, 'b2', 'mcp__droidex-browser__');
   const running = buildFeed([userMsg('check the pricing page'), open, opened, grep(), click]);
   const cards = running.filter(
-    (it): it is Extract<FeedItem, { type: 'browser' }> => it.type === 'browser',
+    (it): it is Extract<FeedItem, { type: 'screen' }> => it.type === 'screen',
   );
   assert.equal(cards.length, 1);
   // The card holds the turn's browser work, later groups included, and nothing else.
@@ -372,27 +372,27 @@ test('a turn that used the browser gets one Browser card outside the Worked fold
   assert.equal(groupTurns(completed, true).at(-1)?.type, 'message');
   assert.deepEqual(
     groupTurns(running, false).map((it) => it.type),
-    ['message', 'worked', 'browser'],
+    ['message', 'worked', 'screen'],
   );
   const settled = groupTurns(completed, false);
   assert.deepEqual(
     settled.map((it) => it.type),
-    ['message', 'worked', 'message', 'browser'],
+    ['message', 'worked', 'message', 'screen'],
   );
-  const card = settled[3] as Extract<FeedItem, { type: 'browser' }>;
+  const card = settled[3] as Extract<FeedItem, { type: 'screen' }>;
   assert.equal(browserPageOf(card.events)?.title, 'Plans');
   assert.equal(browserStepInFlight(card.events), null);
   // A later turn that uses the browser gets its own card, and the earlier
   // turn's card is over: a call it left unanswered is not work in flight.
   const next = buildFeed([userMsg('a'), open, asst('ok'), userMsg('b'), click]);
   const [first, second] = next.filter(
-    (it): it is Extract<FeedItem, { type: 'browser' }> => it.type === 'browser',
+    (it): it is Extract<FeedItem, { type: 'screen' }> => it.type === 'screen',
   );
   assert.deepEqual([first.ended, second.ended], [true, false]);
   // A result that lands after the next prompt still belongs to its call's turn.
   const late = buildFeed([userMsg('a'), open, userMsg('b'), opened, asst('ok')]);
   const lateCards = late.filter(
-    (it): it is Extract<FeedItem, { type: 'browser' }> => it.type === 'browser',
+    (it): it is Extract<FeedItem, { type: 'screen' }> => it.type === 'screen',
   );
   assert.equal(lateCards.length, 1);
   assert.deepEqual(lateCards[0].events, [open, opened]);
@@ -420,7 +420,7 @@ test('a Browser card names the last page a result confirmed', () => {
   });
   const bareResult = ev({ kind: 'tool_result', text: 'Opened.\n[A · https://a.dev/]' });
   const bareCard = buildFeed([userMsg('go'), bare, bareResult]).find(
-    (it): it is Extract<FeedItem, { type: 'browser' }> => it.type === 'browser',
+    (it): it is Extract<FeedItem, { type: 'screen' }> => it.type === 'screen',
   );
   assert.deepEqual(bareCard?.events, [bare, bareResult]);
   // Each such result is read as its own call's: a console answer after the

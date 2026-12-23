@@ -10,7 +10,13 @@ import {
 } from './projects/gateApproval.js';
 import type { PrimaryTurnState } from './PrimaryTurnState.js';
 import { shouldAutoApproveAutomationTool } from './automations/permissionPolicy.js';
+import { shouldAutoApproveBrowserTool } from './browser/browserMcpName.js';
 import { shouldAutoApproveCanvasTool } from './canvas/canvasMcpNames.js';
+import {
+  COMPUTER_USE_CONFIRMATION,
+  shouldAutoApproveComputerUse,
+} from './computerUse/computerUsePolicy.js';
+import { shouldAutoApproveLoadTools } from './deferredTools.js';
 import { shouldAutoApproveLibraryTool } from './library/libraryMcpPolicy.js';
 import { shouldAutoApproveSessionsTool } from './sessionsMcpPolicy.js';
 import { shouldAutoApproveProjectTool } from './projects/projectMcpPolicy.js';
@@ -333,11 +339,14 @@ export class SessionInteractions {
       return 'refuse';
     }
     // A Project worker's step runs unless a Project gate holds it. Auto-fix at
-    // full access runs whatever blockedDuringAutoFix let through.
+    // full access runs whatever blockedDuringAutoFix let through, apart from
+    // using an app, which is always the user's to allow.
     const allowed =
       projectRole === 'worker'
         ? this.projectGate?.(appSessionId, approval) === 'none'
-        : liveSession.turn?.typedTurn?.autoFix && providerSession.autonomy === 'high';
+        : liveSession.turn?.typedTurn?.autoFix &&
+          providerSession.autonomy === 'high' &&
+          approval.confirmationType !== COMPUTER_USE_CONFIRMATION;
     if (allowed)
       return liveSession.closePromise || approval.signal?.aborted ? 'cancel' : 'proceed_once';
     const tools = approval.mcpTools ?? [];
@@ -362,6 +371,10 @@ export class SessionInteractions {
               sessionId,
             ) ||
             shouldAutoApproveCanvasTool(tool.serverName, tool.toolName) ||
+            (liveSession.summary.interactionMode !== 'spec' &&
+              (shouldAutoApproveBrowserTool(tool.serverName, autonomy) ||
+                shouldAutoApproveComputerUse(tool.serverName, tool.toolName))) ||
+            shouldAutoApproveLoadTools(tool.serverName, tool.toolName) ||
             (projectRole
               ? shouldAutoApproveProjectTool(tool.serverName, tool.toolName, projectRole)
               : shouldAutoApproveLibraryTool(tool.serverName, tool.toolName)),
