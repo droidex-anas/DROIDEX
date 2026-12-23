@@ -56,5 +56,9 @@ export const LOAD_TOOLS = 'load_tools';
 
 /** Loading only shows the model tools it already has, so nobody is asked. */
 export function shouldAutoApproveLoadTools(serverName: string, toolName: string): boolean {
-  return toolName === LOAD_TOOLS && MCP_SERVER_DESCRIPTIONS.has(normalizeMcpServerName(serverName));
+  const name = normalizeMcpServerName(serverName);
+  // Bot's server lists its tools itself, so load_tools there is some other server's.
+  return (
+    toolName === LOAD_TOOLS && name !== BOT_MCP_SERVER_NAME && MCP_SERVER_DESCRIPTIONS.has(name)
+  );
 }

@@ -60,7 +60,7 @@ export interface SessionToolServersDependencies {
   create: Partial<
     Record<
       'agentTools' | 'automations' | 'sessions',
-      (appSessionId: () => string) => StartableLocalMcpResource
+      ((appSessionId: () => string) => StartableLocalMcpResource) | undefined
     >
   >;
   loadConfiguredMcpServers: (cwd: string | undefined) => McpServerConfig[];
