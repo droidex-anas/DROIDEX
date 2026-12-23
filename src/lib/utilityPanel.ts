@@ -18,8 +18,8 @@ export interface UtilityTab {
   filePath?: string;
   // The pull-request pane: the number it shows in the tab's cwd repository.
   prNumber?: number;
-  // The agents pane: the agent it is showing, absent while it shows the list.
-  agentId?: string;
+  // The agents pane: the agent it is showing, absent or null while it shows the list.
+  agentId?: string | null;
   // A named Canvas Open views this canvas without changing the chat attachment.
   canvasId?: string | null;
   // The frame an Open asked it to focus; null clears an earlier request.

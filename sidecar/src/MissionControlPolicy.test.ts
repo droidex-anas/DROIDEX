@@ -54,7 +54,7 @@ function createHarness(
     childSessions: {
       admitChildObservation: (observation) => {
         admissions.push(observation);
-        if (observation.done || !observation.spawnLink) return undefined;
+        if (observation.status || !observation.spawnLink) return undefined;
         if (observation.providerSessionId && rejectedProviders.has(observation.providerSessionId))
           return undefined;
         const existing = childrenBySpawn.get(observation.spawnLink.id);
@@ -166,7 +166,7 @@ test('settles completion received before exact spawn correlation', () => {
       providerSessionId: 'provider-worker',
       role: 'worker',
       spawnLink: { kind: 'spawn', id: 'spawn-1' },
-      done: true,
+      status: 'completed',
     },
   ]);
 });
@@ -183,7 +183,6 @@ test('a nonzero worker exit settles the child as failed', () => {
     providerSessionId: 'provider-worker',
     role: 'worker',
     spawnLink: { kind: 'spawn', id: 'spawn-1' },
-    done: true,
     status: 'failed',
   });
 });
@@ -214,7 +213,7 @@ test('provider replacement preserves child identity and rejects stale provider c
     progressEntries(h.events).map((entry) => entry.workerChildSessionId),
     ['child-1', 'child-1', undefined, undefined],
   );
-  assert.equal(h.admissions.filter((observation) => observation.done).length, 1);
+  assert.equal(h.admissions.filter((observation) => observation.status === 'completed').length, 1);
   assert.equal(h.admissions.at(-1)?.providerSessionId, 'provider-new');
 });
 
@@ -297,7 +296,7 @@ test('owns Mission defaults, features, phase, and teardown-only correlation stat
   h.policy.forget('parent-app');
   h.apply({ progress: [workerStarted('provider-stale', 'spawn-fresh')] });
   assert.equal(h.admissions.length, 1);
-  assert.equal(h.admissions[0]?.done, undefined);
+  assert.equal(h.admissions[0]?.status, undefined);
   h.policy.clear();
 });
 

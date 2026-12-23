@@ -296,7 +296,8 @@ test('native child streams remain separate from the parent turn and stop at sett
   assert.ok(
     background.some(
       (event) =>
-        event.childSession?.providerSessionId === 'native-first' && event.childSession.done,
+        event.childSession?.providerSessionId === 'native-first' &&
+        event.childSession.status === 'completed',
     ),
   );
   notifications.get('turn/completed')?.({

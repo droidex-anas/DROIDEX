@@ -2,9 +2,9 @@ import { CircleCheckFilled, CircleDashed } from '@droidex/icons';
 import { Spinner } from '../ui/Spinner';
 import { memo, useMemo } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
-import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';
+import { lookupRecord } from '../../hooks/storeLookup';
+import { useStoreSelector, type AppState } from '../../hooks/useStore';
 import { useSessionLive } from '../../hooks/useSessionLive';
-import { visibleSessionTarget } from '../../lib/childSessions';
 import { createIncrementalTranscriptFilter } from '../../lib/incrementalTranscriptFilter';
 import {
   activeTodoIndex,
@@ -29,14 +29,10 @@ function sameTodoItems(left: readonly TodoItem[], right: readonly TodoItem[]): b
   );
 }
 
-// A complete plan from the agent whose steps are shown: the primary, or the
-// selected child.
-function isPlanUpdate(event: TranscriptEvent, childSessionId: string | null): boolean {
-  const matchesSource = childSessionId
-    ? event.sourceSessionId === childSessionId
-    : event.role === 'primary';
+// A complete plan from the chat itself; an agent's plan is its own.
+function isPlanUpdate(event: TranscriptEvent): boolean {
   return (
-    matchesSource &&
+    event.role === 'primary' &&
     event.kind === 'tool_call' &&
     isTodoTool(event.toolName) &&
     hasTodoPayload(event.toolArgs)
@@ -45,13 +41,11 @@ function isPlanUpdate(event: TranscriptEvent, childSessionId: string | null): bo
 
 export function createPlanStepsSelector(
   appSessionId: string | null,
-  childSessionId: string | null,
 ): (state: Pick<AppState, 'transcripts' | 'transcriptMutations'>) => TodoItem[] {
   const filterTranscript = createIncrementalTranscriptFilter();
   let previousTranscript = EMPTY_TRANSCRIPT;
   let previousTodoEvents = EMPTY_TRANSCRIPT;
   let previousSteps: TodoItem[] = [];
-  const includes = (event: TranscriptEvent) => isPlanUpdate(event, childSessionId);
   return (state) => {
     const transcript = appSessionId
       ? (state.transcripts[appSessionId] ?? EMPTY_TRANSCRIPT)
@@ -63,7 +57,7 @@ export function createPlanStepsSelector(
       conversationKey: appSessionId ?? '',
       source: transcript,
       mutation,
-      includes,
+      includes: isPlanUpdate,
     });
     if (todoEvents === previousTodoEvents) return previousSteps;
     previousTodoEvents = todoEvents;
@@ -76,14 +70,11 @@ export function createPlanStepsSelector(
 // True when the person has written into the turn since the plan last changed:
 // the steps shown may no longer be what the agent will do next. Read from the
 // tail, so it stops at whichever of the two came last.
-function planPredatesSteer(
-  transcript: readonly TranscriptEvent[],
-  childSessionId: string | null,
-): boolean {
+function planPredatesSteer(transcript: readonly TranscriptEvent[]): boolean {
   for (let index = transcript.length - 1; index >= 0; index -= 1) {
     const event = transcript[index];
     if (event.author === 'user') return event.steered === true;
-    if (isPlanUpdate(event, childSessionId)) return false;
+    if (isPlanUpdate(event)) return false;
   }
   return false;
 }
@@ -96,30 +87,20 @@ export default memo(function TurnSteps({
   // Design reads the plan from its status line instead.
   plan?: boolean;
 }) {
-  const { missionControl, selectedAgent } = useStoreSelector((state) => {
-    // A Project can show its new lead's chat a moment before the chat itself arrives.
-    const sessions: Partial<AppState['sessions']> = state.sessions;
-    const visible = visibleSessionTarget(
-      appSessionId,
-      state.selectedChild,
-      state.childSessions,
-      state.childAccess,
-    );
-    return {
-      // Mission control owns its own feature progress.
-      missionControl: sessions[appSessionId]?.sessionPurpose === 'mission-control',
-      selectedAgent: visible.kind === 'child' ? visible.childSessionId : null,
-    };
-  }, shallowEqual);
+  // Mission control owns its own feature progress. A Project can show its new
+  // lead's chat a moment before the chat itself arrives.
+  const missionControl = useStoreSelector(
+    (state) => lookupRecord(state.sessions, appSessionId)?.sessionPurpose === 'mission-control',
+  );
   const live = useSessionLive(appSessionId);
   const showPlan = plan && !missionControl;
   const selectSteps = useMemo(
-    () => createPlanStepsSelector(showPlan ? appSessionId : null, selectedAgent),
-    [appSessionId, showPlan, selectedAgent],
+    () => createPlanStepsSelector(showPlan ? appSessionId : null),
+    [appSessionId, showPlan],
   );
   const steps = useStoreSelector(selectSteps);
   const stale = useStoreSelector((state) =>
-    planPredatesSteer(state.transcripts[appSessionId] ?? EMPTY_TRANSCRIPT, selectedAgent),
+    planPredatesSteer(state.transcripts[appSessionId] ?? EMPTY_TRANSCRIPT),
   );
   if (!live || steps.every((step) => step.status === 'completed')) return null;
   return (

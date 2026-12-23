@@ -195,7 +195,7 @@ const FIXED_ITEM_HEIGHT: Partial<Record<FeedItem['type'], number>> = {
   status: 36,
   error: 36,
   diff: 44,
-  child_session: 44,
+  child_session: 36,
   generated_image: 280,
   browser: 160,
   canvas_artifact: 160,
@@ -210,11 +210,10 @@ export function estimateConversationItemHeight(item: FeedItem): number {
       return item.clamped ? Math.min(height, CLAMPED_REPORT_HEIGHT) : height;
     }
     case 'tools':
+    case 'child_sessions':
       return Math.min(220, 12 + item.events.length * 30);
     case 'diffs':
       return Math.min(240, 16 + item.changes.length * 36);
-    case 'child_sessions':
-      return Math.min(220, 48 + item.events.length * 34);
     case 'turn_skeleton':
       return item.outline.estimatedHeightPx;
     default:

@@ -62,7 +62,7 @@ flowchart LR
 - `SessionVoice` forwards live speech to the voice surface and sends finished utterances through `SessionTimeline` as spoken chat rows. Provider transcript files retain the speaker, spoken mark, and corrected text under one stable row id for reload and paging.
 - Completed child waves retain their result previews until the parent accepts them. Pending and running siblings block delivery; manual and automatic compaction retry it on settlement. Stop and Send now never accept a wake. Accepted wakes use the ordinary background-turn error owner.
 - `SessionContext` owns context snapshots, polling, compaction generations, and usage carryover. Parent and child targets remain isolated by `appSessionId` or the exact `parentAppSessionId + childSessionId` pair.
-- Task children keep the custom-agent label and the effective model/reasoning from that exact provider-session launch as separate metadata. The renderer never derives a child model from its label or parent session; stable child IDs remain available in row diagnostics when labels repeat.
+- Task children carry the name of their task, or the first line of their brief when it has none, and the effective model/reasoning from that exact provider-session launch as separate metadata. The renderer never derives a child model from its label or parent session; stable child IDs remain available in row diagnostics when labels repeat.
 - `SessionCompaction` owns compaction-limit policy, provider arming, automatic notification transitions and watchdogs, and live or historical manual compaction. Child automatic settlements validate the captured parent, runtime, turn, and configuration generations before publishing or mutating state.
 - `SessionInteractions` owns permission and question correlation, equivalent-signature grants, and the Spec-to-Auto transition. After successful Registry unregister, Lifecycle calls `forgetSession()`, which discards module-owned state without resolving callbacks or emitting events. PR 4 introduces no deterministic shutdown settlement; that behavior remains deferred.
 - Approval and question requests carry stable `requestId`s. The renderer keeps each session's pending requests in arrival order and settles only the matching id; consumers display the first pending request. Questions retain headers, option descriptions, and multiple selections as `{ selected: string[], custom?: string }` answers. Claude serializes selections into its question-text keyed answer map; Codex keeps arrays; Droid receives its scalar answer at its adapter boundary.
@@ -173,6 +173,32 @@ tool contract, and [Projects](projects.md) for the Project files.
 - Canonical durability uses `session-index.sqlite`; the separate `session-search.sqlite` holds cached file summaries and FTS5 state. The canonical schema version and user-data rows are unchanged. An absent search database is initialized from available provider JSONL; FTS schema rebuilds stay within search tables. Corrupt search storage fails without deleting the database because retained summaries for unavailable transcripts cannot be reconstructed from provider files. Quit DROIDEX, back up `session-search.sqlite` and its WAL/SHM files, then repair it or restore a known-good backup. The worker bundle ships beside `sidecar.mjs` in packaged updates.
 - The worker bundle carries no third-party runtime: both worker isolates compile it, so a value import of the Droid SDK from the history graph costs the sidecar tens of MiB of resident memory for code the workers never call. `historyWorkerBundle.test.ts` gates this.
 
+### Agents and harness adapters
+
+A subagent, whichever harness runs it, is a child session. It passes through three
+stages, and only the first knows the harness:
+
+1. An adapter in `providers/<harness>/` turns native events into
+   `ChildSessionSignal` fragments. `providers/childSessionSignal.ts` is the whole
+   contract and states what an adapter owes: every ending reported through
+   `status`, a `childOwner` on the agent's own rows, a `readAgentTranscript` when
+   those rows never stream, and `restoreChildren` when a resumed session can still
+   hear from earlier agents.
+2. `ChildSessions` merges the fragments into one `ChildSessionSummary` per agent
+   and publishes it. Closing a chat settles the agents still at work in it.
+3. The renderer builds rows from those summaries in `agentMonitorModel.ts`. The
+   card above the composer, the Subagents pane, the context panel and the
+   transcript's line all draw them, with the status words of
+   `AGENT_STATUS_LABEL`.
+
+Adding a harness means writing the first stage. A harness that tells less leaves
+fields out, and the surfaces show less.
+
+An agent's step is the latest event it emitted, or its reported `activity` when its
+steps do not stream (`streamFidelity: 'state'`). Each row subscribes to its own
+agent's step, and one shared timer drives every elapsed time, so a token streamed
+by one agent renders one row.
+
 ### Child transcript views
 
 The visible Agents detail pane owns a child-history subscription on its bridge
@@ -244,9 +270,10 @@ Inspected screenshots stay open until the user closes them.
 
 - The left navigation and `sessions.list` contain parent sessions only.
 - The active parent's canonical child summaries appear in the right context panel, including historical and same-role siblings.
-- Selection, readiness, transcript filtering, settings, send, steer, Stop, and interrupt all resolve through one visible target keyed by `parentAppSessionId + childSessionId`.
+- In Mission Control, selection, readiness, transcript filtering, settings, send, steer, Stop, and interrupt all resolve through one visible target keyed by `parentAppSessionId + childSessionId`.
 - A provider runtime identity is never stored as a renderer child key. Historical or unavailable children remain selectable for transcript review while mutating actions stay disabled.
-- The Agents utility pane loads the selected child's history and renders the chat's existing `MessageFeed`, with retry and earlier-message controls. Streaming follows the latest messages until the reader scrolls back; earlier history and resized rows preserve that reader's anchor. Its visible child retains loaded history; leaving the pane releases the inactive transcript window unless that child is still selected in the chat.
+- Clicking an agent anywhere in a chat opens it in the Subagents utility pane, never in place of the chat. Mission Control selects its workers in its own view.
+- The Subagents utility pane loads the selected child's history and renders the chat's existing `MessageFeed`, with retry and earlier-message controls. Streaming follows the latest messages until the reader scrolls back; earlier history and resized rows preserve that reader's anchor. Its visible child retains loaded history; leaving the pane releases the inactive transcript window unless that child is still selected in the chat.
 
 ### Renderer transcript runtime
 

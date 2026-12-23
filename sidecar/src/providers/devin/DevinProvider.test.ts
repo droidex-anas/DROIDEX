@@ -445,10 +445,11 @@ test('Devin native children keep sibling and parent transcripts isolated through
     const result = rows.find((row) => row?.kind === 'tool_result');
     assert.equal(result?.text, `Result ${id}`);
     assert.equal(result?.isError, id === 'child-b');
-    const completed = background.find(
-      (event) => event.childSession?.providerSessionId === id && event.childSession.done,
+    const ending = background.findLast(
+      (event) => event.childSession?.providerSessionId === id,
     )?.childSession;
-    assert.equal(completed?.activity?.preview, `Summary ${id}`);
+    assert.notEqual(ending?.status, 'running');
+    assert.equal(ending?.activity?.preview, `Summary ${id}`);
   }
   assert.ok(
     background
@@ -591,7 +592,7 @@ test('a native child approval stays answerable after the Devin parent turn settl
   h.input.interactions = interactions.interactionsFor({ id: 'app-one' });
   const finished = deferred();
   session.onBackgroundEvent((event) => {
-    if (event.childSession?.done) finished.resolve();
+    if (event.childSession?.status === 'completed') finished.resolve();
   });
   await collect(session.stream('approve-background'));
   const requested = events.find((event) => event.type === 'approval.requested');

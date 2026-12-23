@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { loadChildHistory, loadSessionHistory } from '../lib/commands';
+import { loadSessionHistory } from '../lib/commands';
 import {
   captureViewportAnchor,
   restoreViewportAnchor,
@@ -14,7 +14,6 @@ import {
   isProgrammaticViewportRestoreScroll,
   didCommitRequestedHistoryPrepend,
   disclosureAnchorDelta,
-  pinnedViewportAction,
   touchDisclosureAnchor,
   type DisclosureAnchor,
   rememberScrollSnapshot,
@@ -45,10 +44,7 @@ const USER_SCROLL_IDLE_MS = 200;
 interface ConversationScrollWindowOptions {
   scrollRef: RefObject<HTMLDivElement | null>;
   visibleConversationKey: string | null;
-  isViewingChildSession: boolean;
   activeAppSessionId: string | undefined;
-  historyAppSessionId: string | undefined;
-  historyChildSessionId: string | undefined;
   olderCursor: string | undefined;
   isLoadingOlder: boolean;
   hasTurnOutline?: boolean;
@@ -70,10 +66,7 @@ interface ActiveConversationContentResizeBinding extends ConversationContentResi
 export function useConversationScrollWindow({
   scrollRef,
   visibleConversationKey,
-  isViewingChildSession,
   activeAppSessionId,
-  historyAppSessionId,
-  historyChildSessionId,
   olderCursor,
   isLoadingOlder,
   hasTurnOutline = false,
@@ -190,7 +183,7 @@ export function useConversationScrollWindow({
     if (isLoadingOlder) return;
     isOlderRequestPending.current = false;
     pendingHistoryPrepend.current = null;
-  }, [historyAppSessionId, historyChildSessionId, isLoadingOlder, olderCursor]);
+  }, [activeAppSessionId, isLoadingOlder, olderCursor]);
 
   // Scroll snapshots are current before a keyed transcript swap because every
   // user and programmatic scroll passes through onScroll.
@@ -228,26 +221,15 @@ export function useConversationScrollWindow({
         conversationKey: visibleConversationKey,
         pinned: isPinned.current,
       };
-      dispatch(
-        isViewingChildSession && historyChildSessionId
-          ? {
-              type: 'CHILD_TRANSCRIPT_VIEWPORT',
-              parentAppSessionId: activeAppSessionId,
-              childSessionId: historyChildSessionId,
-              pinned: isPinned.current,
-            }
-          : {
-              type: 'TRANSCRIPT_VIEWPORT',
-              appSessionId: activeAppSessionId,
-              pinned: isPinned.current,
-            },
-      );
+      dispatch({
+        type: 'TRANSCRIPT_VIEWPORT',
+        appSessionId: activeAppSessionId,
+        pinned: isPinned.current,
+      });
     }
   }, [
     activeAppSessionId,
     dispatch,
-    historyChildSessionId,
-    isViewingChildSession,
     scrollRef,
     scrollSnapshots,
     viewportLayoutRef,
@@ -256,7 +238,7 @@ export function useConversationScrollWindow({
 
   const requestOlderHistory = useCallback(
     (limit: number = CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT) => {
-      if (!historyAppSessionId || !olderCursor || isLoadingOlder || isOlderRequestPending.current)
+      if (!activeAppSessionId || !olderCursor || isLoadingOlder || isOlderRequestPending.current)
         return;
       isOlderRequestPending.current = true;
       const element = scrollRef.current;
@@ -271,22 +253,12 @@ export function useConversationScrollWindow({
       } else {
         pendingHistoryPrepend.current = null;
       }
-      if (historyChildSessionId) {
-        dispatch({
-          type: 'CHILD_HISTORY_LOADING_OLDER',
-          parentAppSessionId: historyAppSessionId,
-          childSessionId: historyChildSessionId,
-        });
-        loadChildHistory(historyAppSessionId, historyChildSessionId, olderCursor, limit);
-      } else {
-        dispatch({ type: 'SESSION_HISTORY_LOADING_OLDER', appSessionId: historyAppSessionId });
-        loadSessionHistory(historyAppSessionId, olderCursor, limit);
-      }
+      dispatch({ type: 'SESSION_HISTORY_LOADING_OLDER', appSessionId: activeAppSessionId });
+      loadSessionHistory(activeAppSessionId, olderCursor, limit);
     },
     [
       dispatch,
-      historyAppSessionId,
-      historyChildSessionId,
+      activeAppSessionId,
       isLoadingOlder,
       olderCursor,
       scrollRef,
@@ -303,21 +275,9 @@ export function useConversationScrollWindow({
         return;
       }
       reportedPinned.current = { conversationKey: visibleConversationKey, pinned };
-      dispatch(
-        pinnedViewportAction({
-          appSessionId: activeAppSessionId,
-          childSessionId: isViewingChildSession ? historyChildSessionId : undefined,
-          pinned,
-        }),
-      );
+      dispatch({ type: 'TRANSCRIPT_VIEWPORT', appSessionId: activeAppSessionId, pinned });
     },
-    [
-      activeAppSessionId,
-      dispatch,
-      historyChildSessionId,
-      isViewingChildSession,
-      visibleConversationKey,
-    ],
+    [activeAppSessionId, dispatch, visibleConversationKey],
   );
 
   // Capture-phase click: before React applies a disclosure toggle, remember
@@ -523,7 +483,7 @@ export function useConversationScrollWindow({
     if (hasTurnOutline) {
       if (!isProgrammaticRestore) onVisibleViewportChange?.();
     } else if (
-      historyAppSessionId &&
+      activeAppSessionId &&
       shouldLoadOlderHistoryAtTop({
         scrollTop,
         hasOlderCursor: Boolean(olderCursor),
@@ -546,7 +506,7 @@ export function useConversationScrollWindow({
     cancelSettledTopLoad,
     hasTurnOutline,
     markUserScrolling,
-    historyAppSessionId,
+    activeAppSessionId,
     isLoadingOlder,
     olderCursor,
     onVisibleViewportChange,
@@ -788,24 +748,8 @@ export function useConversationScrollWindow({
       })
     )
       return;
-    dispatch(
-      isViewingChildSession && historyChildSessionId
-        ? {
-            type: 'CHILD_TRANSCRIPT_RELEASE_VIEWPORT',
-            parentAppSessionId: activeAppSessionId,
-            childSessionId: historyChildSessionId,
-          }
-        : { type: 'TRANSCRIPT_RELEASE_VIEWPORT', appSessionId: activeAppSessionId },
-    );
-  }, [
-    activeAppSessionId,
-    dispatch,
-    historyChildSessionId,
-    isConversationLive,
-    isLoadingOlder,
-    isViewingChildSession,
-    retainedTranscriptLength,
-  ]);
+    dispatch({ type: 'TRANSCRIPT_RELEASE_VIEWPORT', appSessionId: activeAppSessionId });
+  }, [activeAppSessionId, dispatch, isConversationLive, isLoadingOlder, retainedTranscriptLength]);
 
   const restoredSnapshot = visibleConversationKey
     ? scrollSnapshots.get(visibleConversationKey)

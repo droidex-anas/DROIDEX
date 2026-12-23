@@ -418,7 +418,7 @@ export class CodexSession implements ProviderSession {
         this.pendingInterrupt = false;
       } else if (this.turn === turn) {
         this.pendingInterrupt = false;
-        this.prompts.cancel();
+        this.prompts.cancelThread(this.threadId);
         this.dropSteers();
         this.turn = undefined;
         this.turnId = undefined;
@@ -497,7 +497,7 @@ export class CodexSession implements ProviderSession {
       return;
     // Thread settings cannot revoke a turn whose tools bypass host callbacks.
     try {
-      this.prompts.cancel();
+      this.prompts.cancelThread(this.threadId);
       this.deliver([
         this.mapper.statusEvent(
           `Stopped the turn to apply ${latest}: Codex keeps a turn's permissions until it ends`,
@@ -682,7 +682,7 @@ export class CodexSession implements ProviderSession {
 
   async interrupt(): Promise<void> {
     if (!this.threadId) return;
-    this.prompts.cancel();
+    this.prompts.cancelThread(this.threadId);
     // Stop reaches a delegated turn by its own id: it is running on this
     // thread, and the user can see its work in the chat.
     if (!this.turn) {
@@ -861,7 +861,7 @@ export class CodexSession implements ProviderSession {
         this.setDelegatedTurn(undefined, delegatedTurnEnd(turn));
         // Same as settle() does for a typed turn: an approval nobody can
         // answer any more leaves the screen with the turn that asked.
-        this.prompts.cancel();
+        this.prompts.cancelThread(this.threadId);
         return;
       }
       this.settle(turn);
@@ -988,7 +988,7 @@ export class CodexSession implements ProviderSession {
   }
 
   private settle(turn: CodexTurn): void {
-    this.prompts.cancel();
+    this.prompts.cancelThread(this.threadId);
     this.dropSteers();
     if (turn.status === 'failed') this.turn?.fail(turnFailure(turn));
     else {

@@ -843,6 +843,20 @@ export class SessionManager {
       registry: this.registry,
       history: this.history,
       getChildSessions: (appSessionId) => this.childSessions.list(appSessionId),
+      readAgentTranscript: async ({ appSessionId, childSessionId, providerSessionId }) => {
+        const parent = this.registry.resolveSummary(appSessionId);
+        if (!parent?.providerSessionId) return undefined;
+        const group = this.childSessions
+          .list(appSessionId)
+          .find((child) => child.childSessionId === childSessionId)?.group;
+        return this.providers[parent.provider].readAgentTranscript?.({
+          appSessionId,
+          parentProviderSessionId: parent.providerSessionId,
+          cwd: parent.cwd,
+          providerSessionId,
+          ...(group ? { group } : {}),
+        });
+      },
       emit: (event) => {
         if (
           this.library &&
@@ -958,6 +972,9 @@ export class SessionManager {
           agentWakePrompt(agents),
           AGENT_WAKE_NOTICE,
         ),
+      onAgentReported: (providerSessionId) => {
+        this.childHistoryWatch.transcriptGrew(providerSessionId);
+      },
       onParentClosing: (parentAppSessionId) => {
         this.childHistoryWatch.parentClosing(parentAppSessionId);
       },
@@ -1005,7 +1022,7 @@ export class SessionManager {
         this.childHistoryWatch.filesReconciled(changes);
       },
       onSessionFileWrite: (providerSessionId) => {
-        this.childHistoryWatch.fileWritten(providerSessionId);
+        this.childHistoryWatch.transcriptGrew(providerSessionId);
       },
       listSummaries: (listOptions) => this.registry.listSummaries(listOptions),
       emitList: ({ sessions, earlierSessionsByCwd, catalogComplete }) => {

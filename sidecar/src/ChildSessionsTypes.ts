@@ -66,6 +66,8 @@ export interface ChildSessionsDependencies {
   >;
   // True transfers the wave to the parent turn; false retains it for retry.
   onAgentWaveSettled(parentAppSessionId: string, agents: readonly SettledAgent[]): boolean;
+  // A harness said something about this agent, so its own record may have grown.
+  onAgentReported?(providerSessionId: string): void;
   onParentClosing?(parentAppSessionId: string): void;
   onParentAttached?(parentAppSessionId: string): void;
   resolveDefaultSettings(

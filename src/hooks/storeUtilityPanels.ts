@@ -29,7 +29,7 @@ export type UtilityPanelsAction =
       filePath?: string;
       prNumber?: number;
       label?: string;
-      agentId?: string;
+      agentId?: string | null;
       canvasId?: string | null;
       frameId?: string | null;
       designSystemId?: string | null;

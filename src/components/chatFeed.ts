@@ -1,6 +1,6 @@
 import { extractFileChange, type FileChange } from '../lib/diff';
 import { browserToolOf } from '../lib/browserTools';
-import { mergeChildSessionSpawn } from '../lib/childSessions';
+import { mergeChildSessionSpawn } from '../lib/childSessionEvents';
 import { classifyEvent } from '../lib/transcript';
 import { mergeToolCall, toolCallIndexKey } from '../lib/transcriptIngestion';
 import {

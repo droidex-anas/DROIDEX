@@ -4,7 +4,6 @@ import { promptAnchorsFromItems, type ConversationAnchor } from '../components/c
 import type { TranscriptEvent, TranscriptTurnOutline } from '@droidex/protocol';
 
 export const MAX_TIMELINE_SLOTS = 24;
-const NO_TIMELINE_ANCHORS: ConversationAnchor[] = [];
 
 export interface TimelineSlot {
   slotIndex: number;
@@ -289,13 +288,11 @@ export function projectTimelineAnchors(
 export function useConversationTimeline({
   feedItems,
   projectionMode,
-  isViewingChildSession,
   conversationKey,
   turnOutline,
 }: {
   feedItems: FeedItem[];
   projectionMode: 'full' | 'incremental' | 'prepend';
-  isViewingChildSession: boolean;
   conversationKey: string | null;
   turnOutline?: readonly TranscriptTurnOutline[];
 }): {
@@ -304,19 +301,20 @@ export function useConversationTimeline({
   // When a full-session turn outline is available, anchor the rail from that
   // outline immediately on open so it never reshapes as slices hydrate.
   const anchorProjectionRef = useRef<TimelineAnchorProjection | undefined>(undefined);
-  const anchorProjection = useMemo(() => {
-    if (isViewingChildSession) return undefined;
-    return projectTimelineAnchors(anchorProjectionRef.current, {
-      conversationKey,
-      feedItems,
-      projectionMode,
-      ...(turnOutline !== undefined ? { turnOutline } : {}),
-    });
-  }, [conversationKey, feedItems, isViewingChildSession, projectionMode, turnOutline]);
+  const anchorProjection = useMemo(
+    () =>
+      projectTimelineAnchors(anchorProjectionRef.current, {
+        conversationKey,
+        feedItems,
+        projectionMode,
+        ...(turnOutline !== undefined ? { turnOutline } : {}),
+      }),
+    [conversationKey, feedItems, projectionMode, turnOutline],
+  );
   useEffect(() => {
     anchorProjectionRef.current = anchorProjection;
   }, [anchorProjection]);
   return {
-    timelineAnchors: anchorProjection?.anchors ?? NO_TIMELINE_ANCHORS,
+    timelineAnchors: anchorProjection.anchors,
   };
 }

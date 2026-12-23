@@ -138,8 +138,7 @@ export class MissionControlPolicy {
       providerSessionId,
       role: 'worker',
       ...(pending.spawnId ? { spawnLink: { kind: 'spawn' as const, id: pending.spawnId } } : {}),
-      done: true,
-      ...(pending.failed ? { status: 'failed' as const } : {}),
+      status: pending.failed ? 'failed' : 'completed',
     });
   }
 
@@ -196,8 +195,7 @@ export class MissionControlPolicy {
         providerSessionId,
         role: 'worker',
         spawnLink: { kind: 'spawn', id: spawnId },
-        done: true,
-        ...(correlation.failed ? { status: 'failed' as const } : {}),
+        status: correlation.failed ? 'failed' : 'completed',
       });
     return correlation;
   }

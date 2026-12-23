@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { TranscriptEvent } from '@droidex/protocol';
-import type { ChildSessionSignal } from '../../subagentSignals.js';
+import type { ChildSessionSignal } from '../childSessionSignal.js';
 import { ClaudeEventMapper } from './claudeEvents.js';
 
 // The cross-provider contract: a Claude turn has to reach the transcript in the
@@ -587,9 +587,8 @@ test('an errored spawn without task_started settles a providerless failed child'
     [
       {
         toolUseId: 'toolu_spawn',
-        done: true,
         status: 'failed',
-        label: 'worker',
+        label: 'survey the code',
         prompt: 'inspect the repository',
         transcriptAvailable: false,
       },

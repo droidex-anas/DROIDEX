@@ -150,6 +150,7 @@ const childSessionSummarySchema = z.object({
   streamFidelity: z.enum(['token', 'tool', 'state']),
   group: z.string().optional(),
   phase: z.string().optional(),
+  groupRunning: z.boolean().optional(),
   startedAt: nonNegInt.optional(),
   settledAt: nonNegInt.optional(),
   tokensUsed: nonNegInt.optional(),

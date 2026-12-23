@@ -23,6 +23,7 @@ import type {
 import type { CompactType } from './compaction.js';
 import { errMsg } from './errors.js';
 import { StreamingDeltaCoalescer, streamingEventOwner } from './streamingDeltaCoalescer.js';
+import { DEFAULT_HISTORY_WINDOW, type TranscriptWindow } from './historyTranscriptWindow.js';
 import { userPromptDisplay } from './sessionTranscriptParser.js';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 
@@ -59,6 +60,13 @@ export interface SessionTimelineDependencies {
   // Where an open session writes its own file when DROIDEX does not write it
   // (Droid), so a session opened this run can be read before it closes.
   liveSessionFile?: (providerSessionId: string) => string | undefined;
+  // An agent's transcript from its harness's own record, for one whose steps
+  // never reached the app. Undefined when the app holds them.
+  readAgentTranscript?: (agent: {
+    appSessionId: string;
+    childSessionId: string;
+    providerSessionId: string;
+  }) => Promise<TranscriptEvent[] | undefined>;
   // Streaming deltas buffered longer than this are flushed as one event.
   // 0 disables coalescing (every delta records and emits immediately).
   streamingCoalesceMs?: number;
@@ -99,6 +107,24 @@ function historyWindowOptions(
   }
   if (role !== undefined) options.role = role;
   return options;
+}
+
+// One page of a record read whole. It only ever grows at the end, so a position
+// from the start keeps naming the same event.
+function recordWindow(
+  events: readonly TranscriptEvent[],
+  cursor: string | undefined,
+  limit: number | undefined,
+): TranscriptWindow {
+  const end = Math.min(events.length, cursor === undefined ? events.length : Number(cursor) || 0);
+  const start = Math.max(
+    0,
+    end - (historyWindowOptions(cursor, limit).limit ?? DEFAULT_HISTORY_WINDOW),
+  );
+  return {
+    events: events.slice(start, end),
+    ...(start > 0 ? { olderCursor: String(start) } : {}),
+  };
 }
 
 const DEFAULT_STREAMING_COALESCE_MS = 40;
@@ -321,6 +347,19 @@ export class SessionTimeline {
     );
   }
 
+  private childChain(
+    childSessionId: string,
+    childProviderSessionIds: readonly string[],
+    currentProviderSessionId: string,
+  ): string[] {
+    const discovered = this.loaders.resolveChain(childSessionId, currentProviderSessionId);
+    return dedupeProviderSessionIds([
+      ...childProviderSessionIds.slice(0, -1),
+      ...discovered.filter((id) => id !== currentProviderSessionId),
+      currentProviderSessionId,
+    ]);
+  }
+
   private async performLoadChildHistory({
     appSessionId,
     childSessionId,
@@ -340,17 +379,18 @@ export class SessionTimeline {
   }): Promise<void> {
     try {
       const currentProviderSessionId = childProviderSessionIds.at(-1) ?? childSessionId;
-      const discoveredChain = this.loaders.resolveChain(childSessionId, currentProviderSessionId);
-      const chain = dedupeProviderSessionIds([
-        ...childProviderSessionIds.slice(0, -1),
-        ...discoveredChain.filter((id) => id !== currentProviderSessionId),
-        currentProviderSessionId,
-      ]);
-      const window = await this.loaders.transcriptWindow(
+      const harnessRecord = await this.dependencies.readAgentTranscript?.({
         appSessionId,
-        chain,
-        historyWindowOptions(cursor, limit, role),
-      );
+        childSessionId,
+        providerSessionId: currentProviderSessionId,
+      });
+      const window = harnessRecord
+        ? recordWindow(harnessRecord, cursor, limit)
+        : await this.loaders.transcriptWindow(
+            appSessionId,
+            this.childChain(childSessionId, childProviderSessionIds, currentProviderSessionId),
+            historyWindowOptions(cursor, limit, role),
+          );
       const transcripts = window.events.map((event) => ({
         ...event,
         appSessionId,

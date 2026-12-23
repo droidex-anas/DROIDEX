@@ -201,7 +201,6 @@ export function reduceSessionHistoryFailed<S extends SessionRestoreStore>(
       isLoaded: prev?.isLoaded ?? false,
       isLoadingOlder: false,
       olderCursor: prev?.olderCursor,
-      isViewportPinned: prev?.isViewportPinned ?? true,
     });
     const isSelected =
       failed.selectedChild?.parentAppSessionId === action.appSessionId &&
@@ -272,7 +271,6 @@ export function reduceSessionHistory<S extends SessionRestoreStore>(
       isLoaded: true,
       isLoadingOlder: preservesPagination ? previousHistory.isLoadingOlder : false,
       olderCursor,
-      isViewportPinned: previousHistory?.isViewportPinned ?? true,
     });
     const next = transcriptChanged
       ? withUpdatedTranscript(

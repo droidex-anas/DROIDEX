@@ -7,11 +7,6 @@ import type { FileChange } from '../lib/diff';
 import type { OpenReviewFileHandler } from '../lib/reviewFocus';
 import { copyTextForMessage } from '../features/transcript-reach/transcriptMessageCopy';
 import { useStreamingActivity } from '../hooks/streamingText';
-import {
-  childSessionTargetFromEvent,
-  type ChildSessionActivity,
-  type ChildSessionTarget,
-} from '../lib/childSessions';
 import { DEFAULT_TOOL_ACTIVITY, type ToolActivityDensity } from '../lib/toolActivity';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { MessageBody } from './MessageBody';
@@ -180,8 +175,7 @@ export interface FeedItemViewProps {
   cwd?: string;
   onOpenDiff?: (c: FileChange) => void;
   onOpenReviewFile?: OpenReviewFileHandler;
-  onOpenChildSession?: (target: ChildSessionTarget) => void;
-  childSessionActivity?: (target: ChildSessionTarget) => ChildSessionActivity | undefined;
+  onOpenChildSession?: (childSessionId: string | null) => void;
   liveTiming?: boolean;
   specContent?: string;
   isFinalResponse?: boolean;
@@ -326,60 +320,14 @@ function inlineDiffsOf(props: FeedItemViewProps): boolean {
   return props.inlineDiffs ?? DEFAULT_TOOL_ACTIVITY.inlineDiffs;
 }
 
-function itemUsesChildSessions(item: FeedItem): boolean {
-  if (item.type === 'child_session' || item.type === 'child_sessions') return true;
-  if (item.type === 'worked') return item.items.some(itemUsesChildSessions);
-  return false;
-}
-
-function childSessionTargetsIn(item: FeedItem): ChildSessionTarget[] {
-  if (item.type === 'child_session') return [childSessionTargetFromEvent(item.event)];
-  if (item.type === 'child_sessions') return item.events.map(childSessionTargetFromEvent);
-  if (item.type === 'worked') return item.items.flatMap(childSessionTargetsIn);
-  return [];
-}
-
-// Activity values are memoized on the child entry and its latest transcript
-// event, so the same reference from both callbacks means nothing about this
-// target changed — even though the two closures scan different transcript
-// versions. The callback identity itself says nothing and is never compared.
-function sameChildActivity(prev: FeedItemViewProps, next: FeedItemViewProps): boolean {
-  if (!itemUsesChildSessions(next.item)) return true;
-  for (const target of childSessionTargetsIn(next.item)) {
-    if (prev.childSessionActivity?.(target) !== next.childSessionActivity?.(target)) return false;
-  }
-  return true;
-}
-
-function sameChildSessionInputs(prev: FeedItemViewProps, next: FeedItemViewProps): boolean {
-  return (
-    !itemUsesChildSessions(next.item) ||
-    (prev.onOpenChildSession === next.onOpenChildSession && sameChildActivity(prev, next))
-  );
-}
-
 // Lets memo skip the many static items while a response streams, re-rendering
 // only the growing tail.
 export function feedItemPropsEqual(prev: FeedItemViewProps, next: FeedItemViewProps): boolean {
-  // Live-updating spawn lines re-render when their child's activity value
-  // changes — a quiet child's is reference-stable, so its line skips every
-  // commit carried by other streams. A child_sessions wave skips unless this
-  // card's events, dock (including throttled snapshots), or liveness changed.
   // Settled worked groups compare nested items so a later streaming turn does
-  // not rebuild every historical fold. Only folds that actually nest a wave
-  // watch dock identity; messages and tool rows stay out.
+  // not rebuild every historical fold. An agent's line follows its agent itself,
+  // so nothing here has to.
   if (next.item.type === 'turn_skeleton') {
     return prev.item.type === 'turn_skeleton' && prev.item.outline === next.item.outline;
-  }
-  if (next.item.type === 'child_sessions') {
-    return (
-      prev.live === next.live &&
-      prev.textStreaming === next.textStreaming &&
-      prev.sessionLive === next.sessionLive &&
-      prev.onOpenChildSession === next.onOpenChildSession &&
-      sameChildActivity(prev, next) &&
-      sameFeedEvents(prev.item, next.item)
-    );
   }
   return (
     prev.live === next.live &&
@@ -400,7 +348,6 @@ export function feedItemPropsEqual(prev: FeedItemViewProps, next: FeedItemViewPr
     prev.onOpenDiff === next.onOpenDiff &&
     prev.onOpenReviewFile === next.onOpenReviewFile &&
     prev.onOpenChildSession === next.onOpenChildSession &&
-    sameChildSessionInputs(prev, next) &&
     sameFeedEvents(prev.item, next.item)
   );
 }
@@ -415,7 +362,6 @@ export const FeedItemView = memo(function FeedItemView({
   onOpenDiff,
   onOpenReviewFile,
   onOpenChildSession,
-  childSessionActivity,
   liveTiming,
   specContent,
   isFinalResponse,
@@ -466,27 +412,16 @@ export const FeedItemView = memo(function FeedItemView({
         />
       );
     case 'child_session':
-      return (
-        <ChildSessionLine
-          event={item.event}
-          onOpen={onOpenChildSession}
-          activity={childSessionActivity?.(childSessionTargetFromEvent(item.event))}
-        />
-      );
+      return <ChildSessionLine event={item.event} onOpen={onOpenChildSession} />;
     case 'child_sessions': {
       // The record of a wave the turn spawned, one line an agent. The live
       // view of running agents is the line docked above the composer.
       return (
-        <>
+        <div className="space-y-2.5">
           {item.events.map((event) => (
-            <ChildSessionLine
-              key={event.id}
-              event={event}
-              onOpen={onOpenChildSession}
-              activity={childSessionActivity?.(childSessionTargetFromEvent(event))}
-            />
+            <ChildSessionLine key={event.id} event={event} onOpen={onOpenChildSession} />
           ))}
-        </>
+        </div>
       );
     }
     case 'status': {
@@ -595,7 +530,6 @@ export const FeedItemView = memo(function FeedItemView({
               onOpenDiff={onOpenDiff}
               onOpenReviewFile={onOpenReviewFile}
               onOpenChildSession={onOpenChildSession}
-              childSessionActivity={childSessionActivity}
               specContent={specContent}
               density={density}
               inlineDiffs={inlineDiffs}

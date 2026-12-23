@@ -1,54 +1,11 @@
-import type { ChildStatus, ProgressEntry, TranscriptEvent } from '@droidex/protocol';
-import type { ChildAccess, ChildSessionInfo } from '../hooks/storeChildSession';
-import { toolMeta, CAT_LABEL } from './tools';
-import { childSessionInfo } from './childSessionEvents';
 import {
-  childSpawnTranscriptEvents,
-  latestTranscriptActivityForSource,
-} from './transcriptIngestion';
-import { lastLines } from './textTail';
-
-// A single Task spawn streams many tool_call/tool_call_delta events sharing one
-// toolUseId; the subagent_type (label) and description can arrive in separate
-// deltas, so merge their args rather than picking one event and dropping the
-// field the other carried.
-export { mergeChildSessionSpawn } from './childSessionEvents';
-
-export interface ChildSessionLatest {
-  kind: TranscriptEvent['kind'];
-  text?: string;
-  toolName?: string;
-  toolArgs?: unknown;
-  isError?: boolean;
-}
-
-export interface ChildSessionTarget {
-  toolUseId?: string;
-  label?: string;
-  // Several children may share a spawn call.
-  childSessionId?: string;
-}
-
-// Spawn events identify a child by toolUseId once it arrives; until then the
-// transcript event id is the only stable handle. Every activity/nav lookup
-// must use the same fallback so the row and the Working cue agree.
-export function childSessionTargetFromEvent(
-  event: Pick<TranscriptEvent, 'id' | 'toolUseId' | 'toolArgs'>,
-): ChildSessionTarget {
-  const label = childSessionInfo(event.toolArgs).label;
-  return {
-    toolUseId: event.toolUseId ?? event.id,
-    ...(label !== undefined ? { label } : {}),
-  };
-}
-
-export interface ChildSessionActivity {
-  // The store's child status passes through verbatim; autonomous subagents
-  // never open a runtime, so nothing here demotes running to paused.
-  status?: ChildStatus;
-  startedAt?: number;
-  latest?: ChildSessionLatest;
-}
+  agentName,
+  type ChildStatus,
+  type ProgressEntry,
+  type TranscriptEvent,
+} from '@droidex/protocol';
+import type { ChildAccess, ChildSessionInfo } from '../hooks/storeChildSession';
+import { childSessionInfo } from './childSessionEvents';
 
 export type VisibleSessionTarget =
   | { kind: 'primary' }
@@ -200,10 +157,6 @@ export function shouldOpenSelectedChild(access: ChildAccess | undefined): boolea
   return access === undefined;
 }
 
-export function shouldRequestReleasedChildHistory(access: ChildAccess | undefined): boolean {
-  return access?.state !== 'opening';
-}
-
 export function childSessionIdForFeature(
   progress: ProgressEntry[],
   featureId: string,
@@ -229,12 +182,15 @@ export function childSelectionForFeature(
     : null;
 }
 
+// Spawn order. One yet to start is the next to, so it takes its place at the end
+// rather than jumping there from the top when it does.
 export function orderedChildSessions(
   childSessions: readonly ChildSessionInfo[],
 ): ChildSessionInfo[] {
+  const startOf = (child: ChildSessionInfo) =>
+    child.startedAt ?? child.settledAt ?? Number.MAX_SAFE_INTEGER;
   return [...childSessions].sort(
-    (a, b) =>
-      (a.startedAt ?? 0) - (b.startedAt ?? 0) || a.childSessionId.localeCompare(b.childSessionId),
+    (a, b) => startOf(a) - startOf(b) || a.childSessionId.localeCompare(b.childSessionId),
   );
 }
 
@@ -251,8 +207,7 @@ export function childSessionIsLive(
 // a spawn in progress. Once the turn has ended nothing will ever report on it
 // (Codex mints a pending child before the agent initialises, and a restart
 // restores it unchanged), so counting it would pin the docked line open for the
-// life of the session. A paused agent is waiting on the user, and a settled one
-// has stopped.
+// life of the session. Any other agent has stopped.
 export function isWorkingAgent(
   child: Pick<ChildSessionInfo, 'status'>,
   turnLive: boolean,
@@ -260,19 +215,48 @@ export function isWorkingAgent(
   return child.status === 'running' || (turnLive && child.status === 'pending');
 }
 
+export type AgentStatus = ChildStatus | 'queued';
+
+// Live states first, then the ways an agent can end.
+export const AGENT_STATUS_ORDER: readonly AgentStatus[] = [
+  'running',
+  'pending',
+  'queued',
+  'failed',
+  'paused',
+  'completed',
+];
+
+// The only words for an agent's state, on every surface and for every harness.
+export const AGENT_STATUS_LABEL: Record<AgentStatus, string> = {
+  running: 'Working',
+  pending: 'Starting',
+  queued: 'Queued',
+  failed: 'Failed',
+  paused: 'Stopped',
+  completed: 'Done',
+};
+
+// Only a live turn can still report on an agent that never got going. Once it is
+// over, that agent is not starting any more.
+export function agentStatus(child: ChildSessionInfo, turnLive: boolean): AgentStatus {
+  if (child.queued) return 'queued';
+  return child.status === 'pending' && !turnLive ? 'paused' : child.status;
+}
+
 export function childSessionLabel(childSession: ChildSessionInfo, index: number): string {
-  if (childSession.label) return childSession.label;
   const role = childSession.role === 'validator' ? 'Validator' : 'Worker';
-  return `${role} ${String(index + 1)}`;
+  return agentName(childSession) ?? `${role} ${String(index + 1)}`;
 }
 
 export function childSessionMeta(
   childSession: ChildSessionInfo,
-  displayedModel = childSession.modelId,
+  status: AgentStatus,
+  displayedModel: string,
 ): string {
   return [
     childSession.role,
-    childSession.status,
+    AGENT_STATUS_LABEL[status].toLowerCase(),
     displayedModel,
     childSession.reasoningEffort,
     // Autonomy is only known once a live runtime confirmed it; a parent value
@@ -284,108 +268,34 @@ export function childSessionMeta(
     .join(' · ');
 }
 
-export function findChildSessionForTarget(
-  childSessions: readonly ChildSessionInfo[],
-  target: ChildSessionTarget,
-): ChildSessionInfo | undefined {
-  if (target.childSessionId)
-    return childSessions.find((child) => child.childSessionId === target.childSessionId);
-  if (!target.toolUseId) return undefined;
-  const matches = childSessions.filter(
-    (child) => child.spawnLink?.kind === 'tool-use' && child.spawnLink.id === target.toolUseId,
-  );
-  return matches.length === 1 ? matches[0] : matches.find((child) => child.label === target.label);
-}
-
-// The spawn-event fields the dock needs to synthesize a placeholder session.
-type ChildSessionSpawnRef = Pick<
-  TranscriptEvent,
-  'id' | 'toolUseId' | 'appSessionId' | 'ts' | 'endTs' | 'toolArgs'
->;
-
-// Resolve each spawn in a wave to its registered child session. A spawn whose
-// session hasn't reached the store yet gets a placeholder built from the spawn
-// event itself, so the dock card renders the instant the spawn streams in
-// instead of flashing per-spawn lines while the store catches up.
-// The store children a spawn row resolves to, in array order. Identity of the
-// entries is meaningful: the store replaces child objects immutably, so an
-// unchanged child is the same object.
-function spawnRegisteredChildren(
-  childSessions: readonly ChildSessionInfo[],
-  toolUseId: string,
+// The reported agents one spawn call started: one for a delegation, and every
+// agent of a workflow, which all share its call. A call is named by its tool-use
+// id once it has one, and by its own event until then.
+export function agentsOfSpawn(
+  spawn: Pick<TranscriptEvent, 'id' | 'toolUseId'>,
+  agents: readonly ChildSessionInfo[],
 ): ChildSessionInfo[] {
-  return childSessions.filter(
-    (child) => child.spawnLink?.kind === 'tool-use' && child.spawnLink.id === toolUseId,
+  const spawnId = spawn.toolUseId ?? spawn.id;
+  return agents.filter(
+    (agent) => agent.spawnLink?.kind === 'tool-use' && agent.spawnLink.id === spawnId,
   );
 }
 
-export function resolveWaveSessions(
-  spawns: readonly ChildSessionSpawnRef[],
-  childSessions: readonly ChildSessionInfo[],
-): ChildSessionInfo[] {
-  return spawns.flatMap((spawn) => {
-    const toolUseId = spawn.toolUseId ?? spawn.id;
-    const registered = spawnRegisteredChildren(childSessions, toolUseId);
-    if (registered.length === 0) return [pendingChildSession(spawn)];
-    return registered.map((child) =>
-      child.startedAt != null && child.startedAt > spawn.ts
-        ? { ...child, startedAt: spawn.ts }
-        : child,
-    );
-  });
-}
-
-// Every subagent this session has spawned, whether or not the store has caught
-// up. The feed card and the context panel must list the same agents at the same
-// moment, and the store only registers a background Task once its provider
-// session id is observed — which can lag the whole run — so both surfaces derive
-// their rows from the spawn events and let registration fill the detail in.
+// Every agent a session has started, whether or not its harness has reported on
+// it yet: that can take a while, so a spawn stands in for its agent until then.
 export function spawnedChildSessions(
-  transcript: readonly TranscriptEvent[],
-  childSessions: readonly ChildSessionInfo[],
+  spawns: readonly TranscriptEvent[],
+  agents: readonly ChildSessionInfo[],
 ): ChildSessionInfo[] {
-  const resolved = resolveWaveSessions(childSpawnTranscriptEvents(transcript), childSessions);
-  const seen = new Set(resolved.map((child) => child.childSessionId));
-  // A registered child whose spawn scrolled out of the loaded transcript window
-  // (paged or compacted history) still belongs to the session.
-  return [...resolved, ...childSessions.filter((child) => !seen.has(child.childSessionId))];
-}
-
-export function childSessionKey(child: ChildSessionInfo): string {
-  return child.childSessionId;
-}
-
-export interface NamedChildSession {
-  child: ChildSessionInfo;
-  name: string;
-  key: string;
-}
-
-// Panel display order: whatever is still working sits on top so a live agent is
-// never pushed behind the fold, then newest spawn first. Recency (not status)
-// ranks the rest so paging older history in — which reveals old spawns that
-// often resolve to nothing more than "Awaiting status" placeholders — appends
-// them behind the fold instead of reshuffling the visible rows.
-export function workingFirstChildSessions(
-  childSessions: readonly ChildSessionInfo[],
-): NamedChildSession[] {
-  // Fallback names are numbered from spawn order, so reordering must not
-  // renumber anyone: "Worker 2" stays Worker 2 when Worker 1 finishes.
-  return orderedChildSessions(childSessions)
-    .map((child, index) => ({
-      child,
-      name: childSessionLabel(child, index),
-      key: childSessionKey(child),
-    }))
-    .sort((a, b) => {
-      const runningRank = (row: NamedChildSession) =>
-        row.child.status === 'running' && !row.child.queued ? 0 : 1;
-      return (
-        runningRank(a) - runningRank(b) ||
-        (b.child.startedAt ?? 0) - (a.child.startedAt ?? 0) ||
-        a.child.childSessionId.localeCompare(b.child.childSessionId)
-      );
-    });
+  const reported = new Set(
+    agents.flatMap((agent) => (agent.spawnLink?.kind === 'tool-use' ? agent.spawnLink.id : [])),
+  );
+  return [
+    ...agents,
+    ...spawns
+      .filter((spawn) => !reported.has(spawn.toolUseId ?? spawn.id))
+      .map(pendingChildSession),
+  ];
 }
 
 // Placeholder ids carry this prefix; unresolved spawns can't be opened.
@@ -395,105 +305,22 @@ export function isPendingChildPlaceholder(
   return child.childSessionId.startsWith('pending-');
 }
 
-function pendingChildSession(spawn: ChildSessionSpawnRef): ChildSessionInfo {
-  const target = childSessionTargetFromEvent(spawn);
-  const toolUseId = target.toolUseId ?? spawn.id;
-  const info = childSessionInfo(spawn.toolArgs);
+// Stands in for an agent its harness has yet to report on.
+export function pendingChildSession(spawn: TranscriptEvent): ChildSessionInfo {
+  const toolUseId = spawn.toolUseId ?? spawn.id;
+  const { label, description } = childSessionInfo(spawn.toolArgs);
   return {
     parentAppSessionId: spawn.appSessionId,
     childSessionId: `pending-${toolUseId}`,
     role: 'worker',
-    // Until the provider session registers, its lifecycle is unknown. Parent
-    // activity and the Task tool call ending cannot prove that the background
-    // child started or finished. Only an exact child lifecycle event may do so.
+    // A call that returned proves neither that its agent started nor that it
+    // finished; only the agent's own report may.
     status: 'pending',
-    label: target.label ?? 'Subagent',
-    prompt: info.description,
+    label: description ?? label ?? 'Subagent',
     modelId: '',
     spawnLink: { kind: 'tool-use', id: toolUseId },
     transcriptAvailable: false,
     startedAt: spawn.ts,
     streamFidelity: 'state',
   };
-}
-
-// Child entries are immutable — the store replaces them on any change — and a
-// transcript event keeps its identity until the child actually emits more, so
-// an activity object keyed on both is reusable verbatim across the stream
-// commits that change neither. Rows and cards can then compare it by reference
-// instead of re-rendering on every token carried by the parent transcript.
-const activityByChild = new WeakMap<
-  ChildSessionInfo,
-  { latestEvent: TranscriptEvent | undefined; activity: ChildSessionActivity }
->();
-
-export function childSessionActivityForTarget(
-  childSessions: readonly ChildSessionInfo[],
-  allTx: readonly TranscriptEvent[],
-  target: ChildSessionTarget,
-): ChildSessionActivity | undefined {
-  const childSession = findChildSessionForTarget(childSessions, target);
-  if (!childSession) return undefined;
-  const scanned = latestTranscriptActivityForSource(allTx, childSession.childSessionId);
-  const latestEvent =
-    scanned?.appSessionId === childSession.parentAppSessionId ? scanned : undefined;
-  const cached = activityByChild.get(childSession);
-  if (cached !== undefined && cached.latestEvent === latestEvent) return cached.activity;
-  const latest: ChildSessionLatest | undefined = latestEvent
-    ? {
-        kind: latestEvent.kind,
-        text: latestEvent.text,
-        toolName: latestEvent.toolName,
-        toolArgs: latestEvent.toolArgs,
-        isError: latestEvent.isError,
-      }
-    : undefined;
-  const activity: ChildSessionActivity = {
-    // Autonomous subagents never open a runtime, so runtime availability must
-    // not demote a running child to "paused"; the store status is authoritative.
-    status: childSession.status,
-    startedAt: childSession.startedAt,
-    latest,
-  };
-  activityByChild.set(childSession, { latestEvent, activity });
-  return activity;
-}
-
-// Last non-empty line, capped, so a long thinking block stays a one-line cue.
-function previewLine(text?: string): string | undefined {
-  if (!text) return undefined;
-  const [line = ''] = lastLines(text.trim(), 1);
-  return line.length > 160 ? `${line.slice(0, 159)}…` : line || undefined;
-}
-
-// Map the child session's newest transcript event to a short head + body, mirroring
-// how the main feed labels thinking/tool steps.
-export function childSessionLatest(
-  latest: ChildSessionLatest | undefined,
-): { head: string; body?: string } | null {
-  if (!latest) return null;
-  // A failed tool result is surfaced by the activity scanners (which skip only
-  // successful results), so render it as a failure instead of stale "Working".
-  if (latest.isError || latest.kind === 'error') {
-    const { detail } = toolMeta(latest.toolName, latest.toolArgs);
-    return {
-      head: latest.kind === 'tool_result' ? 'Failed' : 'Error',
-      // First non-empty wins; empty strings are placeholders, not values.
-      body: [previewLine(latest.text), detail, latest.toolName].find((text) => Boolean(text)),
-    };
-  }
-  switch (latest.kind) {
-    case 'thinking':
-      return { head: 'Thinking', body: previewLine(latest.text) };
-    case 'tool_call': {
-      const { cat, detail } = toolMeta(latest.toolName, latest.toolArgs);
-      return { head: CAT_LABEL[cat], body: detail || latest.toolName };
-    }
-    case 'text':
-      return { head: 'Responding', body: previewLine(latest.text) };
-    case 'status':
-      return { head: 'Working', body: previewLine(latest.text) };
-    default:
-      return { head: 'Working', body: previewLine(latest.text) };
-  }
 }

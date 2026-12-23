@@ -17,15 +17,12 @@ import type { FileChange } from '../lib/diff';
 import { displayPath } from '../lib/pathDisplay';
 import { DiffFull } from './DiffView';
 import {
-  childSessionActivityForTarget,
   childSessionIdForFeature,
   childSessionLabel,
   childSelectionForFeature,
-  findChildSessionForTarget,
   orderedChildSessions,
   visibleSessionIsPending,
   visibleSessionTarget,
-  type ChildSessionActivity,
 } from '../lib/childSessions';
 import { sessionIsLive } from '../lib/sessions';
 import { MessageFeed } from './MessageFeed';
@@ -57,7 +54,6 @@ function ChatArea({
   cwd,
   onOpenDiff,
   onOpenChildSession,
-  childSessionActivity,
   streamingTextEvent,
   big,
 }: {
@@ -69,11 +65,7 @@ function ChatArea({
   pending: boolean;
   cwd?: string;
   onOpenDiff?: (c: FileChange) => void;
-  onOpenChildSession?: (target: { toolUseId?: string; label?: string }) => void;
-  childSessionActivity?: (target: {
-    toolUseId?: string;
-    label?: string;
-  }) => ChildSessionActivity | undefined;
+  onOpenChildSession?: (childSessionId: string | null) => void;
   streamingTextEvent?: TranscriptEvent;
   big?: boolean;
 }) {
@@ -107,7 +99,6 @@ function ChatArea({
           onOpenChildSession={onOpenChildSession}
           density={toolActivity.density}
           inlineDiffs={toolActivity.inlineDiffs}
-          childSessionActivity={childSessionActivity}
           scrollElementRef={scrollRef}
           onListResize={followLatest}
         />
@@ -367,22 +358,6 @@ export default function MissionControl() {
     [dispatch, mission],
   );
 
-  // Click a spawn name in the orchestrator transcript to select that exact child.
-  const openChildSession = useCallback(
-    (target: { toolUseId?: string; label?: string }) => {
-      const childSession = findChildSessionForTarget(childSessions, target);
-      if (!childSession) return;
-      selectChild(childSession.childSessionId);
-    },
-    [childSessions, selectChild],
-  );
-
-  const childSessionActivity = useCallback(
-    (target: { toolUseId?: string; label?: string }) => {
-      return childSessionActivityForTarget(childSessions, allTx, target);
-    },
-    [childSessions, allTx],
-  );
   const isLive = mission ? sessionIsLive(mission) : false;
   const visibleChildSessionId =
     visibleTarget.kind === 'child' ? visibleTarget.child.childSessionId : null;
@@ -552,8 +527,7 @@ export default function MissionControl() {
               pending={visiblePending}
               cwd={mission.cwd}
               onOpenDiff={setOpenDiff}
-              onOpenChildSession={onOrchestrator ? openChildSession : undefined}
-              childSessionActivity={onOrchestrator ? childSessionActivity : undefined}
+              onOpenChildSession={onOrchestrator ? selectChild : undefined}
               streamingTextEvent={streamingTextEvent}
             />
           )}

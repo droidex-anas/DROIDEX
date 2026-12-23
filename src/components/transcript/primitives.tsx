@@ -6,7 +6,7 @@ import {
   FoldVertical,
   CircleInfo,
 } from '@droidex/icons';
-import { useDocumentVisible } from '../../hooks/useDocumentVisible';
+import { useSecondClock } from '../../hooks/useSecondClock';
 import { formatDuration } from '../../lib/tools';
 import { openExternal } from '../../lib/onboarding';
 import { useStoreSelector } from '../../hooks/useStore';
@@ -18,18 +18,7 @@ import { Button } from '../ui/Button';
 
 /* ── Live elapsed-time hook: ticks while active and visible. ── */
 export function useElapsed(startTs: number | undefined, active: boolean): number {
-  const visible = useDocumentVisible();
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active || !visible) return;
-    setNow(Date.now());
-    const id = setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
-    return () => {
-      clearInterval(id);
-    };
-  }, [active, visible]);
+  const now = useSecondClock(active);
   return startTs != null ? Math.max(0, now - startTs) : 0;
 }
 
@@ -123,11 +112,6 @@ export function useCopiedFlash(): { copied: boolean; copy: (text: string) => voi
 // the neutral badge rather than the error red.
 export function InterruptedTag() {
   return <Badge>Interrupted</Badge>;
-}
-
-export function firstLine(text: string): string {
-  const line = text.split('\n').find((l) => l.trim()) ?? text;
-  return line.trim();
 }
 
 // Turn bare URLs in captured tool output into clickable links, so a web search

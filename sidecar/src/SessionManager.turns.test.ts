@@ -134,7 +134,7 @@ for (const compaction of ['manual', 'automatic'] as const)
 
       const launched = h.history.childSessions('provider-1')[0];
       assert.equal(launched?.status, 'running');
-      assert.equal(launched?.label, 'worker-2');
+      assert.equal(launched?.label, 'worker-2 work');
       assert.equal(launched?.modelId, 'custom:glm-5.2');
       assert.equal(launched?.reasoningEffort, 'max');
 
@@ -188,7 +188,7 @@ for (const compaction of ['manual', 'automatic'] as const)
       assert.deepEqual(provider.prompts.slice(2), [
         [
           'The agents you started have finished while this chat was idle.',
-          '- worker-2: completed',
+          '- worker-2 work: completed',
           'Continue from these results.',
         ].join('\n'),
       ]);

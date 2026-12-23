@@ -274,7 +274,7 @@ export const requestVoices = (input: CommandInput<'voice.voices'>) => {
   bridge.send({ type: 'voice.voices', ...input });
 };
 
-export const interruptChild = (parentAppSessionId: string, childSessionId: string) => {
+const interruptChild = (parentAppSessionId: string, childSessionId: string) => {
   bridge.send({
     type: 'child.interrupt',
     parentAppSessionId,
