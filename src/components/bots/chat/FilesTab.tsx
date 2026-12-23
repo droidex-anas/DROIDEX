@@ -1,34 +1,98 @@
-import { FileText, Files } from '@droidex/icons';
+import { useEffect, useState } from 'react';
+import {
+  Code,
+  FileDiff,
+  FileText,
+  Files,
+  Palette,
+  Table,
+  type IconComponent,
+} from '@droidex/icons';
+import type { BotFileRef, BotFileRow } from '@droidex/protocol';
+import { bot, useBot } from '../../../features/bot/bot';
+import { readLibraryArtifact } from '../../../features/library/libraryClient';
+import { openArtifact } from '../../../features/library/openedArtifact';
+import { toast } from '../../../lib/toast';
+import { openWorkspaceFile } from '../../../lib/workspaceFileActions';
+import { Button } from '../../ui/Button';
 import { EmptyState } from '../../ui/EmptyState';
+import { cn } from '../../ui/cn';
+import { useBotStatus } from '../botStatus';
+import { OpensMark } from '../kit/BotCard';
+import { attempt, whyNot } from './act';
 import { formatTime, groupByDay } from './chatTime';
-import type { BotChatState } from './chatStore';
-import { revealItem } from './revealItem';
-import type { BotFile } from './types';
 
-/** "release-notes-final" + ".md": the name gives way in the middle so the extension always shows. */
-function splitName(name: string): [string, string] {
-  const dot = name.lastIndexOf('.');
-  return dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+const FILE_ICON: Record<BotFileRow['type'], IconComponent> = {
+  doc: FileText,
+  table: Table,
+  image: Palette,
+  design: Palette,
+  file: Code,
+  change: FileDiff,
+};
+
+export const fileKey = (ref: BotFileRef) =>
+  ref.kind === 'library' ? `${ref.artifactId}@${String(ref.version)}` : ref.outputId;
+
+async function open(ref: BotFileRef): Promise<void> {
+  const file = await attempt(bot.openFile(ref));
+  if (!file) return;
+  if (file.availability !== 'available') {
+    toast.error(
+      file.availability === 'missing'
+        ? 'That file is gone.'
+        : 'That file is in a folder Bot may no longer use.',
+    );
+    return;
+  }
+  try {
+    if (file.ref.kind === 'library') {
+      const { artifact } = await readLibraryArtifact(file.ref.artifactId, file.ref.version);
+      openArtifact({ artifact, draftKey: null });
+    } else if (file.root && file.path) await openWorkspaceFile(file.root, file.path);
+  } catch (error) {
+    toast.error(whyNot(error));
+  }
 }
 
-/** What the bot made for you, newest first by day; a row takes you to the message it came in. */
-export function FilesTab({ chat }: { chat: BotChatState }) {
-  if (chat.files.length === 0) {
+function useFiles() {
+  const [failure, setFailure] = useState<string | null>(null);
+  const load = () => {
+    setFailure(null);
+    bot.listFiles().catch((error: unknown) => {
+      setFailure(whyNot(error));
+    });
+  };
+  useEffect(load, []);
+  const files = useBot((state) => state.files);
+  const loaded = useBot((state) => state.filesLoaded);
+  return { files, loaded, failure, load };
+}
+
+/** What the bot made for you, newest first by day. */
+export function FilesTab() {
+  const { name } = useBotStatus();
+  const { files, loaded, failure, load } = useFiles();
+  if (!loaded && !failure) return null;
+  if (files.length === 0) {
     return (
       <EmptyState
         icon={Files}
-        title="No files yet"
-        description={`Plans and notes ${chat.name} makes for you land here.`}
-      />
+        title={failure ? 'Couldn’t load the files' : 'No files yet'}
+        description={failure ?? `Plans and notes ${name} makes for you land here.`}
+      >
+        {failure && <Button onClick={load}>Try again</Button>}
+      </EmptyState>
     );
   }
+  const days = groupByDay(files.map((file) => ({ file, at: file.createdAt })));
   return (
     <div className="flex flex-col">
-      {groupByDay(chat.files).map(({ day, entries }) => (
+      {days.map(({ day, entries }) => (
         <section key={day} aria-label={day}>
           <h3 className="px-3 pb-1 pt-3 text-label text-muted">{day}</h3>
-          {entries.map((file) => (
-            <FileRow key={file.id} file={file} />
+          {entries.map(({ file }) => (
+            <FileRow key={fileKey(file.ref)} file={file} />
           ))}
         </section>
       ))}
@@ -36,31 +100,40 @@ export function FilesTab({ chat }: { chat: BotChatState }) {
   );
 }
 
-function FileRow({ file }: { file: BotFile }) {
-  const [base, extension] = splitName(file.name);
-  const { itemId } = file;
+const GONE = { missing: 'Gone', revoked: 'Folder turned off' };
+
+/** One file; pressing it opens it where files of its kind open. */
+export function FileRow({ file }: { file: BotFileRow }) {
+  const { title, availability, createdAt, ref, type } = file;
+  const Icon = FILE_ICON[type];
+  const here = availability === 'available';
   return (
     <button
       type="button"
-      disabled={!itemId}
-      title={file.name}
+      disabled={!here}
+      title={title}
       onClick={() => {
-        if (itemId) revealItem(itemId);
+        void open(ref);
       }}
       className="group flex w-full items-center gap-3 rounded-md px-3 py-2 text-left transition-colors duration-quick ease-out enabled:hover:bg-elevated"
     >
       <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-elevated text-secondary transition-colors duration-quick ease-out group-enabled:group-hover:bg-active">
-        <FileText className="size-icon-md" aria-hidden="true" />
+        <Icon className="size-icon-md" aria-hidden="true" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="flex text-body-strong text-primary">
-          <span className="truncate">{base}</span>
-          <span className="shrink-0">{extension}</span>
+        <span
+          className={cn(
+            'line-clamp-2 break-words text-body-strong',
+            here ? 'text-primary' : 'text-muted',
+          )}
+        >
+          {title}
         </span>
         <span className="block truncate text-caption text-muted">
-          {file.meta} · {formatTime(file.at)}
+          {here ? formatTime(createdAt) : GONE[availability]}
         </span>
       </span>
+      {here && <OpensMark />}
     </button>
   );
 }

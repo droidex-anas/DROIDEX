@@ -1,25 +1,29 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import type { BotReaction, InstallChannel } from '@droidex/protocol';
-import { PROVIDER_SIGN_IN_COMMANDS } from '../../../features/providers/providerIdentity';
+import type {
+  BotDelegation,
+  BotReaction,
+  BotSnapshot,
+  InstallChannel,
+  ProviderKind,
+} from '@droidex/protocol';
+import { bot } from '../../../features/bot/bot';
+import {
+  PROVIDER_LABELS,
+  PROVIDER_MARKS,
+  PROVIDER_SIGN_IN_COMMANDS,
+} from '../../../features/providers/providerIdentity';
 import { ModelIcon } from '../../ModelIcon';
 import { Switch } from '../../Switch';
-import { installOptions, type AgentStatuses } from '../../onboarding/agents';
+import { canStartChats, installOptions, type AgentStatuses } from '../../onboarding/agents';
 import { recheckAgents } from '../../onboarding/useAgentSetup';
 import { Button } from '../../ui/Button';
 import { cn } from '../../ui/cn';
-import {
-  AGENT_LABELS,
-  AGENT_MARKS,
-  BOT_AGENTS,
-  HOME_AGENTS,
-  type BotAgent,
-  type HomeAgent,
-} from '../kit/botAgents';
-import type { BotDelegation } from '../kit/contract';
-import { sideOf, spotAround, spotAway, spotOnBranch, spotThinking, type Spot } from './crewSpots';
+import { allow, harnessOf, signedIn, whyNotThinking } from '../accounts';
+import { BOT_AGENTS, HOME_AGENTS, type HomeAgent } from '../kit/botAgents';
+import { sideOf, spotAround, spotAway, spotThinking, type Spot } from './crewSpots';
 import type { WelcomeStep } from './steps';
-import { allow, canJoin, statusOf, statusWord, whyNotThinking, type CrewStatus } from './team';
+import { statusWord } from './team';
 
 /** Light things: they land with a small bounce. */
 const WALK = { type: 'spring', stiffness: 260, damping: 21 } as const;
@@ -27,11 +31,10 @@ const WALK = { type: 'spring', stiffness: 260, damping: 21 } as const;
 const BACK = { opacity: 0.4, scale: 0.8 };
 const FORWARD = { opacity: 1, scale: 1 };
 
-const WELCOME_LINE: Record<BotAgent, string> = {
+const WELCOME_LINE: Record<ProviderKind, string> = {
   claude: 'Claude Code’s in. Glad to have you.',
   codex: 'Codex is in. Good to see you.',
   droid: 'Droid’s in. This will be fun.',
-  grok: 'Grok Build’s in. Hello, you.',
   opencode: 'OpenCode’s in. Come on over.',
   devin: 'Devin’s in. Nice to have you.',
 };
@@ -41,7 +44,7 @@ const towards = (index: number): BotReaction => ({
   direction: sideOf(index) < 0 ? 'left' : 'right',
 });
 
-const canThink = (agent: BotAgent): agent is HomeAgent =>
+const canThink = (agent: ProviderKind): agent is HomeAgent =>
   HOME_AGENTS.some((other) => other === agent);
 
 const THINKING_LINE: Record<HomeAgent, string> = {
@@ -52,16 +55,16 @@ const THINKING_LINE: Record<HomeAgent, string> = {
 
 /**
  * The agents, on stage from the moment you meet them: around the bot, then up
- * to its side to lend it a brain, then each out on its branch.
+ * to its side to lend it a brain.
  */
 export function Crew({
   step,
   arrived,
   team,
   thinksWith,
-  working,
   feet,
   logins,
+  customize,
   statuses,
   channels,
   onLogins,
@@ -71,13 +74,12 @@ export function Crew({
   step: WelcomeStep;
   arrived: number;
   /** Who is on the team, in order. */
-  team: BotAgent[];
+  team: ProviderKind[];
   /** The one the bot itself runs on. */
   thinksWith: HomeAgent | null;
-  /** There is a project for them to work in. */
-  working: boolean;
   feet: number;
   logins: BotDelegation['logins'];
+  customize: BotSnapshot['customize'];
   statuses: AgentStatuses;
   channels: readonly InstallChannel[];
   onLogins: (logins: BotDelegation['logins']) => void;
@@ -95,9 +97,14 @@ export function Crew({
       window.removeEventListener('focus', recheckAgents);
     };
   }, [gathering]);
+  // The bot signs in on its own account of who is ready, so it looks again when the app's changes.
+  const ready = BOT_AGENTS.filter((agent) => canStartChats(statuses[agent])).join();
+  useEffect(() => {
+    if (gathering) bot.refresh().catch(() => undefined);
+  }, [gathering, ready]);
 
   const chosen = BOT_AGENTS.findIndex((agent) => agent === thinksWith);
-  const spot = (agent: BotAgent, index: number): Spot => {
+  const spot = (index: number): Spot => {
     switch (step) {
       case 'meet':
         return spotAround(index, false);
@@ -105,8 +112,6 @@ export function Crew({
         return spotAround(index, index < arrived);
       case 'thinks':
         return spotThinking(index, chosen, feet);
-      case 'place':
-        return spotOnBranch(index, working ? team.indexOf(agent) : -1, team.length, feet);
       case 'yours':
         return spotAway(index, feet);
     }
@@ -139,8 +144,9 @@ export function Crew({
       data-choosing={gathering || thinking || undefined}
     >
       {BOT_AGENTS.map((agent, index) => {
-        const { scale, ...place } = spot(agent, index);
-        const status = statusOf(agent, statuses);
+        const { scale, ...place } = spot(index);
+        const accounts = signedIn(customize, agent);
+        const canJoin = accounts.length > 0;
         const on = team.includes(agent);
         let details: ReactNode = null;
         if (gathering && index < arrived) {
@@ -148,12 +154,15 @@ export function Crew({
             <Joining
               agent={agent}
               on={on}
-              status={status}
-              channels={channels}
+              canJoin={canJoin}
+              word={statusWord(agent, customize, statuses)}
+              command={canJoin ? undefined : setUpCommand(agent, statuses, channels)}
               onToggle={(enabled) => {
-                onLogins(allow(logins, agent, enabled));
+                onLogins(allow(logins, accounts, enabled));
                 say(
-                  enabled ? WELCOME_LINE[agent] : `Okay, ${AGENT_LABELS[agent]} sits this one out.`,
+                  enabled
+                    ? WELCOME_LINE[agent]
+                    : `Okay, ${PROVIDER_LABELS[agent]} sits this one out.`,
                   towards(index),
                 );
               }}
@@ -168,18 +177,25 @@ export function Crew({
               ref={(radio) => {
                 radios.current[agent] = radio;
               }}
-              name={AGENT_LABELS[agent]}
+              name={PROVIDER_LABELS[agent]}
               chosen={agent === thinksWith}
-              unready={whyNotThinking(agent, team, statuses)}
+              unready={
+                whyNotThinking(customize, logins, agent) &&
+                (canJoin ? 'Not on the team' : statusWord(agent, customize, statuses))
+              }
               // With nothing chosen the group still needs a way in.
               tabStop={agent === (thinksWith ?? HOME_AGENTS[0])}
               onChoose={() => {
                 if (on) thinkWith(agent);
-                else if (canJoin(status))
+                else if (canJoin)
                   say(
-                    `${AGENT_LABELS[agent]} is sitting this one out. You can switch it on a step back.`,
+                    `${PROVIDER_LABELS[agent]} is sitting this one out. You can switch it on a step back.`,
                   );
-                else say(`I can’t think with ${AGENT_LABELS[agent]} until it’s set up.`);
+                else
+                  say(
+                    harnessOf(customize, agent)?.logins.at(0)?.reason ??
+                      `I can’t think with ${PROVIDER_LABELS[agent]} until it’s set up.`,
+                  );
               }}
             />
           );
@@ -208,7 +224,7 @@ export function Crew({
                   data-chosen={(thinking && agent === thinksWith) || undefined}
                   className="bot-welcome-tile origin-bottom"
                 >
-                  <ModelIcon provider={AGENT_MARKS[agent]} size={30} />
+                  <ModelIcon provider={PROVIDER_MARKS[agent]} size={30} />
                 </motion.span>
               </motion.span>
               <AnimatePresence initial={false} mode="popLayout">
@@ -236,20 +252,23 @@ export function Crew({
 function Joining({
   agent,
   on,
-  status,
-  channels,
+  canJoin,
+  word,
+  command,
   onToggle,
   say,
 }: {
-  agent: BotAgent;
+  agent: ProviderKind;
   on: boolean;
-  status: CrewStatus;
-  channels: readonly InstallChannel[];
+  canJoin: boolean;
+  /** Where it stands, in a word or two. */
+  word: string;
+  /** What gets it ready, to run in a terminal. */
+  command: string | undefined;
   onToggle: (enabled: boolean) => void;
   say: (line: string, reaction?: BotReaction) => void;
 }) {
-  const name = AGENT_LABELS[agent];
-  const command = setUpCommand(agent, status, channels);
+  const name = PROVIDER_LABELS[agent];
   const copyCommand = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -261,11 +280,9 @@ function Joining({
   return (
     <>
       <span className="mt-2.5 text-body-strong text-primary">{name}</span>
-      <span className={`text-body ${status.state === 'checking' ? 'shimmer-text' : 'text-muted'}`}>
-        {statusWord(status)}
-      </span>
+      <span className="text-body text-muted">{word}</span>
       <span className="mt-2 flex h-control-sm items-center">
-        {canJoin(status) && <Switch label={name} checked={on} onChange={onToggle} />}
+        {canJoin && <Switch label={name} checked={on} onChange={onToggle} />}
         {command && (
           <Button
             size="sm"
@@ -322,12 +339,12 @@ function Brain({
 
 /** What gets an agent ready: its installer, or its own sign-in. */
 function setUpCommand(
-  agent: BotAgent,
-  status: CrewStatus,
+  agent: ProviderKind,
+  statuses: AgentStatuses,
   channels: readonly InstallChannel[],
 ): string | undefined {
-  if (agent === 'grok' || canJoin(status)) return undefined;
-  if (status.state === 'signin') return PROVIDER_SIGN_IN_COMMANDS[agent];
-  if (status.state === 'missing') return installOptions(agent, channels).at(0)?.command;
+  const { state } = statuses[agent];
+  if (state === 'signin') return PROVIDER_SIGN_IN_COMMANDS[agent];
+  if (state === 'missing') return installOptions(agent, channels).at(0)?.command;
   return undefined;
 }

@@ -3,7 +3,7 @@
 // redrawn, and drawn in currentColor like every other icon.
 
 import { cn } from '../ui/cn';
-import type { BotApp } from './chat/types';
+import type { BotApp } from './kit/botApps';
 
 const PATHS: Record<BotApp, string> = {
   github:

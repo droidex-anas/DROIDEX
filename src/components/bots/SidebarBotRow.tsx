@@ -7,7 +7,8 @@ import { BotGlyph } from './BotGlyph';
 import { reactBot } from './botReactions';
 import { MOOD_LABEL } from './moodLabels';
 import { MoodMark } from './kit/MoodMark';
-import { BOT_ID, useBotChat } from './chat/chatStore';
+import { useBotStatus } from './botStatus';
+import { BOT_ID } from './chat/botUi';
 
 /**
  * The bot's own row, right under New chat: its face as an icon that shows how it
@@ -15,9 +16,10 @@ import { BOT_ID, useBotChat } from './chat/chatStore';
  * read, or what it is up to).
  */
 export function SidebarBotRow() {
-  const chat = useBotChat();
+  const chat = useBotStatus();
   const open = useBotChatOpen();
   const unread = chat.unread > 0;
+  if (!chat.on) return null;
 
   let meta: ReactNode;
   if (!chat.met) meta = <span className="block size-2 rounded-full bg-presence-blue" />;
@@ -39,7 +41,6 @@ export function SidebarBotRow() {
 
   return (
     <Row
-      data-bot-row
       icon={<BotGlyph look={chat.look} mood={chat.mood} />}
       label={chat.name}
       labelClassName={cn(unread && 'text-body-strong')}

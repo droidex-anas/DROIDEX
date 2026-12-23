@@ -4,7 +4,7 @@ import {
   attachSessionTurnOutline,
   hydrateHistoricalSession,
   loadSessionHistory,
-  loadOpenTranscriptTail,
+  loadOpenTranscriptWindow,
   loadSessionTranscriptWindow,
   loadSessionTurnSlice,
   resolveSessionChain,
@@ -23,6 +23,7 @@ import type {
 import type { CompactType } from './compaction.js';
 import { errMsg } from './errors.js';
 import { StreamingDeltaCoalescer, streamingEventOwner } from './streamingDeltaCoalescer.js';
+import { answeredByOf } from './bot/answeredBy.js';
 import { userPromptDisplay } from './sessionTranscriptParser.js';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 
@@ -40,7 +41,7 @@ export interface SessionTimelineLoaders {
   transcriptWindow: typeof loadSessionTranscriptWindow;
   attachTurnOutline?: typeof attachSessionTurnOutline;
   turnSlice?: typeof loadSessionTurnSlice;
-  openTranscriptTail: typeof loadOpenTranscriptTail;
+  openTranscriptWindow: typeof loadOpenTranscriptWindow;
 }
 
 export interface SessionTimelineRegistry {
@@ -149,7 +150,7 @@ export class SessionTimeline {
       transcriptWindow: loadSessionTranscriptWindow,
       attachTurnOutline: attachSessionTurnOutline,
       turnSlice: loadSessionTurnSlice,
-      openTranscriptTail: loadOpenTranscriptTail,
+      openTranscriptWindow: loadOpenTranscriptWindow,
     };
     this.streaming = new StreamingDeltaCoalescer({
       windowMs: dependencies.streamingCoalesceMs ?? DEFAULT_STREAMING_COALESCE_MS,
@@ -400,11 +401,20 @@ export class SessionTimeline {
     }
   }
 
-  /**
-   * The newest events of a conversation's stored transcript, for a caller that
-   * only looks at it: nothing is recorded or sent to the window.
-   */
+  /** The newest events of a conversation's stored transcript, as `page` reads them. */
   async tail(appSessionId: string, limit: number, fullText = false): Promise<TranscriptEvent[]> {
+    return (await this.page(appSessionId, { limit, fullText })).events;
+  }
+
+  /**
+   * A page of a conversation's stored transcript, the newest unless a cursor
+   * names an older one, for a caller that only looks at it: nothing is recorded
+   * or sent to the window.
+   */
+  async page(
+    appSessionId: string,
+    { cursor, limit, fullText }: { cursor?: string; limit?: number; fullText?: boolean } = {},
+  ): Promise<{ events: TranscriptEvent[]; olderCursor?: string }> {
     const summary = this.dependencies.registry.resolveSummary(appSessionId);
     if (!summary) throw new Error(`Session history not found for ${appSessionId}`);
     const providerSessionId = summary.providerSessionId ?? summary.appSessionId;
@@ -415,13 +425,23 @@ export class SessionTimeline {
       this.dependencies.liveSessionFile?.(providerSessionId);
     // Lines still in the write queue land before either file is read.
     await this.transcripts.written(summary.appSessionId);
-    if (openFile && !this.loaders.resolveChain(summary.appSessionId, providerSessionId).length)
-      return this.loaders.openTranscriptTail(summary.appSessionId, openFile, limit, fullText);
-    return (
-      await this.loadStandard(summary.appSessionId, providerSessionId, undefined, limit, {
-        fullText,
-      })
-    ).transcripts;
+    const chain = this.loaders.resolveChain(summary.appSessionId, providerSessionId);
+    const options = { cursor, limit, fullText };
+    if (chain.length > 0)
+      return this.loaders.transcriptWindow(summary.appSessionId, chain, options);
+    if (openFile) return this.loaders.openTranscriptWindow(summary.appSessionId, openFile, options);
+    throw new Error(`Session history not found for ${providerSessionId}`);
+  }
+
+  /** The newest page as far as the chat has got, so a message still being written ends it. */
+  async pageToNow(appSessionId: string): ReturnType<SessionTimeline['page']> {
+    for (;;) {
+      const written = this.transcripts.written(appSessionId);
+      const page = await this.page(appSessionId);
+      // A line stored meanwhile is in neither, so it is read again.
+      if (this.transcripts.written(appSessionId) !== written) continue;
+      return { ...page, events: [...page.events, ...this.transcripts.openEvents(appSessionId)] };
+    }
   }
 
   useTranscript(appSessionId: string, transcript: TimelineTranscript): void {
@@ -436,13 +456,26 @@ export class SessionTimeline {
     return this.transcripts.path(appSessionId) !== undefined;
   }
 
+  canRecordDelivery(appSessionId: string): boolean {
+    return this.transcripts.canRecordDelivery(appSessionId);
+  }
+
   readTranscript(appSessionId: string): Promise<string> | undefined {
     return this.transcripts.read(appSessionId);
   }
 
   // The renderer already showed the prompt; only persist it here.
-  recordPrompt(appSessionId: string, prompt: string, steered = false): void | Promise<void> {
-    return this.transcripts.recordPrompt(appSessionId, prompt, steered);
+  recordPrompt(
+    appSessionId: string,
+    prompt: string,
+    steered = false,
+    deliveryId?: string,
+  ): void | Promise<void> {
+    return this.transcripts.recordPrompt(appSessionId, prompt, steered, deliveryId);
+  }
+
+  recordDeliveryAccepted(appSessionId: string, deliveryId: string): void | Promise<void> {
+    return this.transcripts.recordDeliveryAccepted(appSessionId, deliveryId);
   }
 
   append(event: TranscriptEvent): void {
@@ -609,22 +642,54 @@ export class SessionTimeline {
     prompt: string,
     steered = false,
     steerId?: string,
+    deliveryId?: string,
   ): void | Promise<void> {
     const ts = this.clock();
-    this.streaming.flushSource(appSessionId, appSessionId);
-    this.emitRecordedEvent({
-      id: this.noticeId('prompt', ts),
-      appSessionId,
-      sourceSessionId: 'user',
-      role: 'primary',
-      ts,
-      kind: 'text',
-      author: 'user',
-      ...userPromptDisplay(prompt),
-      ...(steered ? { steered: true } : {}),
-      ...(steerId ? { steerId } : {}),
-    });
-    return this.recordPrompt(appSessionId, prompt, steered);
+    const emitPrompt = () => {
+      this.streaming.flushSource(appSessionId, appSessionId);
+      this.emitRecordedEvent({
+        id: this.noticeId('prompt', ts),
+        appSessionId,
+        sourceSessionId: 'user',
+        role: 'primary',
+        ts,
+        kind: 'text',
+        author: 'user',
+        ...userPromptDisplay(prompt),
+        ...(steered ? { steered: true } : {}),
+        ...(steerId ? { steerId } : {}),
+        ...(deliveryId ? { deliveryId, ...answeredByOf(deliveryId) } : {}),
+      });
+    };
+    if (deliveryId) {
+      const writing = this.recordPrompt(appSessionId, prompt, steered, deliveryId);
+      if (!writing) return undefined;
+      return writing.then(() => {
+        emitPrompt();
+      });
+    }
+    emitPrompt();
+    return this.recordPrompt(appSessionId, prompt, steered, deliveryId);
+  }
+
+  // Bot's answer to a question the chat is waiting on, which the waiting tool
+  // call takes in, so it is never a turn of its own. Only an answer `land`
+  // handed over is shown and stored, as Bot's, with its delivery accepted; one
+  // that missed leaves no row, so a fallback under the same id is the only one.
+  async recordAnswer(
+    appSessionId: string,
+    answer: string,
+    deliveryId: string,
+    land: () => boolean,
+  ): Promise<boolean> {
+    if (!land()) return false;
+    try {
+      await this.announcePrompt(appSessionId, answer, true, undefined, deliveryId);
+      await this.recordDeliveryAccepted(appSessionId, deliveryId);
+    } catch {
+      // It was handed over; a restart reads the answer as unknown and never sends it again.
+    }
+    return true;
   }
 
   // A status row that is only true right now — a CLI booting, a turn stopping
@@ -700,13 +765,7 @@ export class SessionTimeline {
     providerSessionId: string,
     cursor?: string,
     limit?: number,
-    {
-      fullText,
-      includePullRequestUpdates,
-    }: {
-      fullText?: boolean;
-      includePullRequestUpdates?: boolean;
-    } = {},
+    { includePullRequestUpdates }: { includePullRequestUpdates?: boolean } = {},
   ): Promise<{
     progress: ProgressEntry[];
     transcripts: TranscriptEvent[];
@@ -716,15 +775,12 @@ export class SessionTimeline {
   }> {
     const chain = this.loaders.resolveChain(appSessionId, providerSessionId);
     if (chain.length === 0) throw new Error(`Session history not found for ${providerSessionId}`);
-    const options = fullText
-      ? { cursor, limit, fullText: true }
-      : historyWindowOptions(cursor, limit);
     const window = await this.loaders.transcriptWindow(appSessionId, chain, {
-      ...options,
+      ...historyWindowOptions(cursor, limit),
       ...(includePullRequestUpdates ? { includePullRequestUpdates: true } : {}),
     });
     const news = window.pullRequestUpdates ? { pullRequestUpdates: window.pullRequestUpdates } : {};
-    if (!cursor && !fullText && window.olderCursor && this.loaders.attachTurnOutline) {
+    if (!cursor && window.olderCursor && this.loaders.attachTurnOutline) {
       try {
         const outlined = await this.loaders.attachTurnOutline(
           appSessionId,

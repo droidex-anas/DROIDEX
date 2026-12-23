@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import type { BotReaction } from '@droidex/protocol';
-import { STORIES } from '../chat/stories';
 import { BotCard, BotCardActions, BotCardHeader } from '../kit/BotCard';
 import { PullRequestCard } from '../kit/DecisionCards';
 import { keptText, ShareSlider } from '../kit/ShareSlider';
@@ -80,7 +79,7 @@ function PracticeMerge({ say }: { say: (line: string, reaction?: BotReaction) =>
     <PullRequestCard
       pr={{
         number: 214,
-        title: STORIES[0].ask,
+        title: 'Fix the flaky login tests',
         base: 'main',
         state: state === 'merged' ? 'merged' : 'open',
         checks: CHECKS.map((name, index) => ({

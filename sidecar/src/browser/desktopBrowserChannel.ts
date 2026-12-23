@@ -14,8 +14,10 @@ const BROWSER_REQUEST_TIMEOUT_MS = boundedInt(
   60_000,
 );
 
-// How long a script may wait on the user's answer to "Let agents run JavaScript".
-const CONSENT_MS = 60_000;
+// Matches browserDevTools.cjs (5 s SCRIPT_MS + 1 s forced termination grace) so
+// `evaluate` keeps the full base timeout for queued turns, navigation waits
+// (up to 7.15 s), and the final snapshot.
+const EVALUATE_SCRIPT_BUDGET_MS = 6_000;
 
 export type RequestBrowser = (request: BrowserNativeRequest) => Promise<BrowserNativeResult>;
 
@@ -56,19 +58,19 @@ export function createDesktopBrowserChannel(
     if (!send || !channel.connected) {
       return Promise.reject(new Error('The browser is only available in the DROIDEX desktop app.'));
     }
-    // A wait is given its own length on top, and a script the time to answer
-    // the consent dialog it may raise. Main gets the expiry too, so the time a
-    // request spends on the way counts against it.
+    // Waits and script execution get their own duration on top of the base
+    // timeout (which covers queued turns, navigation waits, and the snapshot).
+    // Main gets the expiry too, so time spent in transit counts against it.
     const limitMs =
       timeoutMs +
       (request.action === 'wait' ? (request.waitMs ?? 0) : 0) +
-      (request.action === 'evaluate' ? CONSENT_MS : 0);
+      (request.action === 'evaluate' ? EVALUATE_SCRIPT_BUDGET_MS : 0);
     const expiresAt = Date.now() + limitMs;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         settle(request.requestId)?.reject(
           new Error(
-            `DROIDEX browser did not respond to ${request.action} within ${String(limitMs)}ms.`,
+            `The browser gave no answer to ${request.action} in ${String(limitMs / 1000)} seconds. The page may still be busy: read it, or reload it.`,
           ),
         );
       }, limitMs);

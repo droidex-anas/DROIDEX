@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   factoryReasoningEffort,
   mapAutonomy,
@@ -85,7 +87,9 @@ export class DroidProviderSession implements ProviderSession {
 
   private get targetAutonomy() {
     const level = this.permissions.latestAutonomy;
-    return mapAutonomy(this.autoFix && level === 'high' ? 'off' : level);
+    // A step Droid runs without asking never reaches DROIDEX's own review. At
+    // medium that is any command the model itself rates as medium risk.
+    return mapAutonomy(this.gated || (this.autoFix && level === 'high') ? 'off' : level);
   }
 
   constructor(
@@ -96,6 +100,8 @@ export class DroidProviderSession implements ProviderSession {
     private readonly runtime: DroidProcessRuntime,
     autonomy: Autonomy = 'off',
     private readonly droidProfile?: DroidProfile,
+    /** Whether DROIDEX decides this session's steps, whatever autonomy it shows. */
+    private readonly gated = false,
   ) {
     this.nativeAutonomy = droid.initResult.settings.autonomyLevel;
     this.permissions = new SessionAutonomy(autonomy, {
@@ -125,7 +131,7 @@ export class DroidProviderSession implements ProviderSession {
         if (this.retired) throw new Error('This Droid session is closed.');
       },
     });
-    if (this.nativeAutonomy !== mapAutonomy(autonomy))
+    if (this.nativeAutonomy !== this.targetAutonomy)
       this.permissions.confirm(normalizeAutonomy(this.nativeAutonomy) ?? 'off');
     this.modelId = droid.initResult.settings.modelId;
     this.backgroundProcesses = new DroidBackgroundProcesses(
@@ -210,9 +216,11 @@ export class DroidProviderSession implements ProviderSession {
       // any, has been read. The chat follows the switch from there, or as the
       // turn ends however it ends.
       this.limitDetail = undefined;
+      const turnId = randomUUID();
       try {
         for await (const event of this.runtime.streamTurn(this.droid, prompt, {
           includePartialMessages: true,
+          turnId,
         })) {
           if (this.pendingSwitch && event.type !== 'settings_updated')
             yield this.reportSwitch(this.pendingSwitch);
@@ -220,6 +228,8 @@ export class DroidProviderSession implements ProviderSession {
           // with a result.
           if (event.type === 'error' && droidErrorDetails(event.message).errorKind)
             this.limitDetail ??= event.message;
+          // Droid adds the prompt to its conversation, under the turn's id, only once it takes it up.
+          if (event.type === 'user' && event.message.id === turnId) yield { promptTaken: true };
           const normalizeStartedAt = performance.now();
           const normalized = normalizeStreamEvent(
             this.appSessionId,

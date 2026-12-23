@@ -35,6 +35,14 @@ type Runtime =
   | { kind: 'live'; activity: Activity }
   | { kind: 'closing'; mode: SessionCloseMode; activity: Activity };
 
+/** Whether somebody outside this chat hears how its turns end. */
+export function reportsTurns({
+  startedBy,
+  botTools,
+}: Pick<SessionSummary, 'startedBy' | 'botTools'>): boolean {
+  return botTools !== undefined || (startedBy?.by === 'chat' && startedBy.reportBack);
+}
+
 export class PrimaryTurnState {
   private runtime: Runtime = { kind: 'live', activity: { kind: 'idle' } };
   private stopRequested = false;
@@ -104,6 +112,10 @@ export class PrimaryTurnState {
   }
   get steers(): readonly SessionPrompt[] {
     return this.heldSteers;
+  }
+  /** Everything the model has not taken yet, in the order it was sent. */
+  get untaken(): readonly SessionPrompt[] {
+    return [...new Set([...this.heldSteers, ...this.sends])].sort((a, b) => a.order - b.order);
   }
 
   private setOwners(typed: TypedOwner | undefined, delegated: DelegatedOwner | undefined): void {
@@ -218,14 +230,11 @@ export class PrimaryTurnState {
     this.sends.unshift(...prompts);
   }
   prioritizeForSendNow(steerId: string): SessionPrompt | undefined {
-    const prompts = [...this.heldSteers, ...this.sends];
-    const prompt = prompts.find((pending) => pending.steerId === steerId);
+    const { untaken } = this;
+    const prompt = untaken.find((pending) => pending.steerId === steerId);
     if (!prompt) return undefined;
-    const rest = [...new Set(prompts)]
-      .filter((pending) => pending !== prompt)
-      .sort((a, b) => a.order - b.order);
     // Harness ownership lasts until delivery or cancellation settles.
-    this.sends = [prompt, ...rest];
+    this.sends = [prompt, ...untaken.filter((pending) => pending !== prompt)];
     return prompt;
   }
   takeAllPending(): SessionPrompt[] {
@@ -257,19 +266,17 @@ export class PrimaryTurnState {
     publication: 'current' | 'stop-receipt' = 'current',
   ): Pick<SessionSummary, 'streaming' | 'queuedSends' | 'pendingSteers'> &
     Partial<Pick<SessionSummary, 'phase'>> {
-    const pendingSteers = [...new Set([...this.heldSteers, ...this.sends])]
-      .sort((a, b) => a.order - b.order)
-      .flatMap((prompt) =>
-        prompt.steerId
-          ? [
-              {
-                id: prompt.steerId,
-                text: userPromptDisplay(prompt.text).text,
-                canWithdraw: !this.heldSteers.includes(prompt) || canWithdrawSteer,
-              },
-            ]
-          : [],
-      );
+    const pendingSteers = this.untaken.flatMap((prompt) =>
+      prompt.steerId
+        ? [
+            {
+              id: prompt.steerId,
+              text: userPromptDisplay(prompt.text).text,
+              canWithdraw: !this.heldSteers.includes(prompt) || canWithdrawSteer,
+            },
+          ]
+        : [],
+    );
     // Stop acknowledges the command before the runtime necessarily stops draining.
     if (publication === 'stop-receipt')
       return { phase: 'paused', streaming: false, queuedSends: this.sends.length, pendingSteers };

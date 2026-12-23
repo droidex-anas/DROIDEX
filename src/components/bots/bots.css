@@ -21,7 +21,6 @@
   --bot-wire: color-mix(in oklab, var(--bot-shine) 24%, var(--bot-bead));
   --bot-bead-glow: color-mix(in oklab, var(--bot-hue) 28%, var(--bot-bead));
   --bot-mouth: color-mix(in oklab, var(--bot-hue) 16%, var(--bot-bead));
-  --bot-talk: 0;
 }
 
 .bot > svg {
@@ -68,7 +67,7 @@
   transition: transform 90ms ease-out;
 }
 
-/* Talking: a mouth that opens to a rhythm, or to a live voice level. */
+/* Talking: a mouth that opens to a rhythm. */
 .bot-mouth {
   opacity: 0;
   transform: scaleY(0.2);
@@ -76,11 +75,6 @@
 }
 .bot[data-talking] .bot-mouth {
   opacity: 1;
-}
-.bot[data-talking='level'] .bot-mouth {
-  transform: scaleY(calc(0.2 + var(--bot-talk) * 0.8));
-}
-.bot[data-talking='rhythm'] .bot-mouth {
   animation: bot-talk 0.9s ease-in-out infinite;
 }
 
@@ -494,6 +488,25 @@
   grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 
+/* Older messages land above the ones you read; the chat keeps its own place then. */
+.bot-thread {
+  overflow-anchor: none;
+}
+/* The bot may write lists and code, a little closer together than a document. */
+.bot-prose .md-shell {
+  --md-block-gap: 0.5rem;
+  color: inherit;
+}
+/* Far enough from both ends for a black heart and white eyes to show. */
+.bot-tapback {
+  background: color-mix(in srgb, var(--text) 24%, var(--bg));
+}
+/* An agent's chat in the panel reads a size down. */
+.bot-agent-feed {
+  --font-size-prose: var(--font-size-body-lg);
+  --line-height-prose: var(--line-height-body-lg);
+}
+
 /* The chat fits its own pane, not the window: the sidebar and the side panel
    both change how much room it really has. */
 .bot-pane {
@@ -555,6 +568,13 @@
   }
 }
 
+/* Folded words fade out where "More" sits at the end of their last line. */
+.bot-words-cut {
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - 1lh) no-repeat,
+    linear-gradient(to left, transparent 2.75rem, #000 4.75rem) bottom / 100% 1lh no-repeat;
+}
+
 /* A live step is there to be read, so its shimmer never dims as far as a status label's. */
 .bot-step.shimmer-text {
   --shimmer-dim: color-mix(in srgb, var(--text) 68%, var(--bg));
@@ -596,7 +616,10 @@
   background: inherit;
   animation: bot-mark-ping 1.8s ease-out infinite;
 }
-.bot-mark:is([data-mark='stuck'], [data-mark='waiting'], [data-mark='scouting']) > i {
+.bot-mark[data-mark='waiting'] > svg {
+  animation: bot-mark-turn 5s ease-in-out infinite;
+}
+.bot-mark:is([data-mark='stuck'], [data-mark='scouting']) > i {
   width: 9px;
   height: 9px;
   border: 2px solid currentColor;
@@ -621,6 +644,16 @@
   100% {
     opacity: 0;
     transform: scale(2.4);
+  }
+}
+/* Turned over once its sand has run down. */
+@keyframes bot-mark-turn {
+  0%,
+  80% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(180deg);
   }
 }
 @keyframes bot-mark-tap {
@@ -648,6 +681,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .bot-mark > svg,
   .bot-mark > i,
   .bot-mark > i::after {
     animation: none !important;
@@ -805,6 +839,75 @@
     animation: none;
     opacity: 0.6;
   }
+  .bot-doing-question *,
+  .bot-doing-search,
+  .bot-doing-bar {
+    animation: none !important;
+  }
+}
+
+/* The same bubble while it thinks, looks something up, or works. */
+.bot-doing-question path {
+  stroke-dasharray: 1;
+  animation: bot-doing-draw 2.4s ease-in-out infinite;
+}
+.bot-doing-question circle {
+  transform-origin: 8px 13.4px;
+  animation: bot-doing-dot 2.4s ease-out infinite;
+}
+.bot-doing-search {
+  animation: bot-doing-search 1.8s linear infinite;
+}
+.bot-doing-bar {
+  animation: bot-mark-bar 0.9s ease-in-out infinite;
+}
+@keyframes bot-doing-draw {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  5% {
+    opacity: 1;
+  }
+  35%,
+  80% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  95%,
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+@keyframes bot-doing-dot {
+  0%,
+  32% {
+    transform: scale(0);
+    opacity: 1;
+  }
+  42% {
+    transform: scale(1.35);
+  }
+  50%,
+  80% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  95%,
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+/* Round a small circle, as a glass passes over a page. */
+@keyframes bot-doing-search {
+  from {
+    transform: rotate(0deg) translateX(2px) rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg) translateX(2px) rotate(-360deg);
+  }
 }
 
 /* A picked answer blinks once before it settles, like a menu item confirming a click. */
@@ -818,23 +921,6 @@
   }
   50% {
     background-color: var(--active);
-  }
-}
-
-/* A message the panel or a reply points at swells once, like Messages. */
-.bot-item-flash {
-  animation: bot-item-flash 420ms var(--ease-smooth-out);
-}
-
-@keyframes bot-item-flash {
-  40% {
-    transform: scale(1.04);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .bot-item-flash {
-    animation: none;
   }
 }
 
@@ -967,35 +1053,6 @@
 }
 .bot-welcome-tile[data-chosen] {
   background: var(--active);
-}
-
-.bot-welcome-branches {
-  position: absolute;
-  inset-inline: 0;
-}
-.bot-welcome-branches > svg {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  width: 1px;
-  height: 1px;
-}
-.bot-welcome-main {
-  position: absolute;
-  inset-inline: 0;
-  top: -1px;
-  height: 2px;
-  background: var(--text);
-}
-.bot-welcome-main-name {
-  position: absolute;
-  bottom: 12px;
-  left: 2rem;
-}
-.bot-welcome-branch-name {
-  position: absolute;
-  transform: translateX(-50%);
-  white-space: nowrap;
 }
 
 .bot-welcome-yours {

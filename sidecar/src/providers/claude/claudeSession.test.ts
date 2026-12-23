@@ -6,7 +6,11 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import type { NormalizedEvent } from '../../normalize.js';
 
+import { PrimaryTurnState } from '../../PrimaryTurnState.js';
+import type { LiveSession } from '../../SessionLifecycle.js';
+import { runPrimaryTurn, type PrimaryTurnDependencies } from '../primaryTurn.js';
 import { ClaudeSession, type ClaudeSessionInput } from './claudeSession.js';
+import { ClaudeProvider } from './ClaudeProvider.js';
 import { CLAUDE_SIGN_IN_MESSAGE } from './claudeEvents.js';
 import { DESIGN_SESSION_GUIDANCE } from '../../canvas/designSessionGuidance.js';
 import { PROJECT_WORKER_GUIDE } from '../../sessionGuidance.js';
@@ -259,6 +263,55 @@ test('Design and Project worker guidance use Claude native system append on crea
       rmSync(directory, { recursive: true, force: true });
     }
   }
+});
+
+test('a Claude chat the CLI never saved reopens under its id instead of resuming nothing', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'claude-unsaved-resume-'));
+  const executable = join(directory, 'fake-cli.mjs');
+  writeFileSync(executable, fakeCli);
+  chmodSync(executable, 0o755);
+  t.after(() => {
+    delete process.env.CLAUDE_PATH;
+    rmSync(directory, { recursive: true, force: true });
+  });
+  process.env.CLAUDE_PATH = executable;
+  const appSessionId = randomUUID();
+  const session = await new ClaudeProvider().resume(appSessionId, {
+    appSessionId,
+    cwd: directory,
+    interactions: unusedInteractions,
+  });
+  // Settings wait for the CLI to initialize, by when it has recorded its launch.
+  await session.setModel({ fastMode: false });
+  await session.close();
+  const args: string[] = JSON.parse(readFileSync(join(directory, 'launch.json'), 'utf8'));
+  assert.ok(args.includes(`--session-id=${appSessionId}`));
+  assert.ok(!args.some((arg) => arg.startsWith('--resume')));
+});
+
+// What Claude Code does when asked to resume a conversation it has no transcript for.
+const unresumableCli = String.raw`#!/usr/bin/env node
+process.stdout.write(JSON.stringify({
+  type: 'result', subtype: 'success', is_error: true, uuid: 'failed', session_id: 'gone',
+  result: 'No conversation found with session ID: gone', permission_denials: [], modelUsage: {},
+  usage: { input_tokens: 0, output_tokens: 0 },
+}) + '\n', () => process.exit(1));
+`;
+
+test('a CLI that fails before taking the prompt fails the turn instead of handing the prompt back', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'claude-unresumable-'));
+  const executable = join(directory, 'fake-cli.mjs');
+  writeFileSync(executable, unresumableCli);
+  chmodSync(executable, 0o755);
+  const session = claudeSession({ executable, cwd: directory, resumeId: 'gone' });
+  t.after(async () => {
+    await session.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  await session.start();
+  // A sender that withdraws a prompt once the chat has closed, as a Project wake does.
+  const turn = session.stream('wake', undefined, false, () => !session.isClosed);
+  await assert.rejects(turn.next(), /No conversation found/);
 });
 
 test('native child text continues after the parent settles without a delegated parent turn', async () => {
@@ -563,6 +616,121 @@ test('a crash after a later healthy turn is not owned by an earlier failure', as
     const crash = await session.closed;
     assert.deepEqual(delegatedEnds, ['completed']);
     assert.equal(crash?.message, 'Session process exited with code 2.');
+  } finally {
+    await session.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('local permission status notices before native ack never trigger delivery_accepted', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'claude-preack-notice-'));
+  const script = join(directory, 'cli.mjs');
+  writeFileSync(
+    script,
+    String.raw`#!/usr/bin/env node
+import { createInterface } from 'node:readline';
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const msg = JSON.parse(line);
+  if (msg.type === 'control_request') {
+    const req = msg.request;
+    const isAuto = req.subtype === 'set_permission_mode' && req.mode === 'auto';
+    process.stdout.write(JSON.stringify({
+      type: 'control_response',
+      response: isAuto
+        ? { subtype: 'error', request_id: msg.request_id, error: 'auto unsupported' }
+        : { subtype: 'success', request_id: msg.request_id, response: { models: [], commands: [] } },
+    }) + '\n');
+    return;
+  }
+  if (msg.type === 'user') process.exit(1);
+});
+`,
+  );
+  chmodSync(script, 0o755);
+  const session = claudeSession({ executable: script, cwd: directory, autonomy: 'medium' });
+  const recordedAcks: string[] = [];
+  const outcomes: string[] = [];
+  try {
+    await session.start();
+    const liveSession = {
+      summary: { appSessionId: 'app-preack', provider: 'claude' },
+      turn: new PrimaryTurnState(),
+      session,
+    } as unknown as LiveSession;
+    const deps: PrimaryTurnDependencies = {
+      eventFlow: { beginTurn: () => undefined, apply: () => undefined },
+      context: {
+        beginTurn: () => undefined,
+        startPolling: () => undefined,
+        stopPolling: () => undefined,
+        refresh: () => Promise.resolve(),
+      },
+      timeline: {
+        canRecordDelivery: () => true,
+        recordPrompt: () => Promise.resolve(),
+        announcePrompt: () => Promise.resolve(),
+        recordDeliveryAccepted: (_id, deliveryId) => {
+          recordedAcks.push(deliveryId);
+          return Promise.resolve();
+        },
+        settleStreaming: () => Promise.resolve(),
+        appendStatus: () => undefined,
+        appendError: () => undefined,
+      },
+      contextTarget: () => undefined,
+      isCurrent: () => true,
+      applyDesignToolPolicy: () => Promise.resolve(true),
+      updateSummary: () => undefined,
+      emitError: () => undefined,
+    };
+
+    // Real ClaudeSession with a queued permission notice that crashes before native ack.
+    await runPrimaryTurn(deps, liveSession, {
+      prompt: 'must not ack on local notice',
+      announce: true,
+      deliveryId: 'del-claude-preack',
+      refuseTurn: () => false,
+      delivery: {
+        deliveryId: 'del-claude-preack',
+        isCurrent: () => true,
+        accepted: () => outcomes.push('accepted'),
+        declined: (reason) => outcomes.push(reason),
+      },
+    });
+
+    // Direct primaryTurn guard: a bare status event followed by failure must not ack either.
+    liveSession.session = {
+      isClosed: false,
+      stream: async function* () {
+        yield {
+          transcript: {
+            id: 'st-1',
+            appSessionId: 'app-preack',
+            sourceSessionId: 'app-preack',
+            role: 'primary',
+            ts: Date.now(),
+            kind: 'status',
+            text: 'Local permission notice',
+          },
+        };
+        throw new Error('CLI exited before native ack');
+      },
+    } as unknown as LiveSession['session'];
+    await runPrimaryTurn(deps, liveSession, {
+      prompt: 'must not ack on bare status',
+      announce: true,
+      deliveryId: 'del-status-only',
+      refuseTurn: () => false,
+      delivery: {
+        deliveryId: 'del-status-only',
+        isCurrent: () => true,
+        accepted: () => outcomes.push('accepted'),
+        declined: (reason) => outcomes.push(reason),
+      },
+    });
+
+    assert.deepEqual(recordedAcks, []);
+    assert.deepEqual(outcomes, []);
   } finally {
     await session.close();
     rmSync(directory, { recursive: true, force: true });

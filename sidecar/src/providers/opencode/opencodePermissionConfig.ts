@@ -1,4 +1,5 @@
 import { OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
+import { BOT_AGENT_SERVERS, BOT_MCP_SERVER_NAME } from '../../bot/botMcpServer.js';
 import { childEnv } from '../../childEnv.js';
 import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 
@@ -33,6 +34,15 @@ const policies = {
   session,
   projectLead: [rule('*', 'deny'), projectTools],
   projectRescue: [rule('*', 'deny'), ...readOnly, projectTools],
+  botReader: [
+    rule('*', 'deny'),
+    ...readOnly,
+    rule('webfetch', 'allow'),
+    rule('websearch', 'allow'),
+    rule(`${BOT_MCP_SERVER_NAME}-*`, 'allow'),
+    // These act, so DROIDEX hears of each call and can end them with the turn.
+    ...BOT_AGENT_SERVERS.map((name) => rule(`${name}-*`, 'ask')),
+  ],
 };
 
 function effect(value: unknown): value is Effect {

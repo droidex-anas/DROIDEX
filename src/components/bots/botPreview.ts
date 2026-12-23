@@ -1,33 +1,28 @@
 import { useEffect } from 'react';
 import { useStoreApi } from '../../hooks/useStore';
 import { closeBotChat, useBotChatOpen } from './botChatOpen';
-import { useBotMet } from './chat/chatStore';
+import { useBotStatus } from './botStatus';
 
-// The bot is a preview until its runtime lands: on in dev and in review builds
-// (VITE_BOT_GALLERY=1), off in releases.
+// The bot's screens are in dev and in review builds (VITE_BOT_GALLERY=1), not yet
+// in releases. They stay out of sight until the sidecar runs Bot (DROIDEX_BOT=1).
 export const BOT_PREVIEW_ENABLED = import.meta.env.DEV || import.meta.env.VITE_BOT_GALLERY === '1';
 
 /**
  * Whether the bot's chat fills the main pane. Going anywhere else leaves it:
- * another view, chat or project changing in the app, or any press in the
- * sidebar outside the bot's own row (which also covers pressing the chat you
- * were already on). The shell owns this, so it holds while the chat still loads.
+ * another view, chat, project or new chat in the app, or a press on the row in
+ * the sidebar for the one behind it, which changes nothing else. The shell owns
+ * this, so it holds while the chat still loads.
  * The welcome covers all of that, so nothing behind it leaves it.
  */
 export function useBotChatRoute(): boolean {
   const open = useBotChatOpen();
-  const met = useBotMet();
+  const { met } = useBotStatus();
   const store = useStoreApi();
   useEffect(() => {
     if (!open || !met) return;
     const where = () => {
       const state = store.getState();
-      return [
-        state.mainView,
-        state.activeAppSessionId,
-        state.activeProjectId,
-        state.draftChat !== null,
-      ];
+      return [state.mainView, state.activeAppSessionId, state.activeProjectId, state.draftChat];
     };
     const start = where();
     const unsubscribe = store.subscribe(() => {
@@ -35,8 +30,7 @@ export function useBotChatRoute(): boolean {
     });
     const onSidebarPress = (event: MouseEvent) => {
       if (!(event.target instanceof Element)) return;
-      const control = event.target.closest('[data-testid="left-navigation"] button');
-      if (control && !control.closest('[data-bot-row]')) closeBotChat();
+      if (event.target.closest('[data-testid="left-navigation"] [aria-current]')) closeBotChat();
     };
     document.addEventListener('click', onSidebarPress, true);
     return () => {

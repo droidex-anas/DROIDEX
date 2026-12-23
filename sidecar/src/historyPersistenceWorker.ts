@@ -101,6 +101,7 @@ async function handle(envelope: HistoryWorkerEnvelope, searchEpoch: number): Pro
         const results = index.search(
           request.query,
           () => searchEpoch !== latestSearchEpoch || closed,
+          request.hidden,
         );
         reply(replyPort, {
           ok: true,

@@ -1,25 +1,24 @@
 import { useRef, useState } from 'react';
-import type { BotReaction, ModelInfo, ReasoningEffort } from '@droidex/protocol';
+import type { BotReaction, ReasoningEffort } from '@droidex/protocol';
 import { Check } from '@droidex/icons';
+import { PROVIDER_LABELS } from '../../../features/providers/providerIdentity';
 import { shortModelName } from '../../ModelIcon';
 import { Button } from '../../ui/Button';
+import type { BotModel, Home, HomeSettings } from '../accounts';
 import { HomeEffort, ModelMark, ModelMenu } from '../chat/HomeControls';
-import { homeSettings, type Home } from '../chat/useHome';
-import { AGENT_LABELS } from '../kit/botAgents';
 import { effortName } from '../kit/BotCard';
-import type { BotHomeSettings } from '../kit/contract';
 
 /** More models than this read as a catalog; the rest wait behind one button. */
 const FEW = 4;
 
 /** The first few, always with the one it runs on among them. */
-function atHand({ models, model }: Home): ModelInfo[] {
+function atHand({ models, model }: Home): BotModel[] {
   const few = models.slice(0, FEW);
   return !model || few.includes(model) ? few : [...few.slice(0, -1), model];
 }
 
-function effortLine(effort: ReasoningEffort, { provider, efforts }: Home): string {
-  const name = effortName(effort, provider);
+function effortLine(effort: ReasoningEffort, { login, efforts }: Home): string {
+  const name = effortName(effort, login.provider);
   if (effort === efforts[0]) return `${name}. Quick answers, easy on your plan.`;
   if (effort === efforts[efforts.length - 1])
     return `${name}. I’ll take longer and use more of your plan.`;
@@ -33,7 +32,7 @@ export function ThinksStep({
   say,
 }: {
   home: Home | null;
-  onHome: (home: BotHomeSettings) => void;
+  onHome: (home: HomeSettings) => void;
   say: (line: string, reaction?: BotReaction) => void;
 }) {
   const more = useRef<HTMLButtonElement>(null);
@@ -42,13 +41,13 @@ export function ThinksStep({
 
   const few = atHand(home);
   const rest = home.models.filter((model) => !few.includes(model));
-  const pick = (model: ModelInfo) => {
-    onHome({ login: { provider: home.provider }, modelId: model.id });
+  const pick = (model: BotModel) => {
+    onHome({ login: home.login, modelId: model.id });
     say(`${shortModelName(model.displayName)}. New thoughts already.`, { kind: 'hop' });
   };
 
   if (few.length === 0) {
-    const name = AGENT_LABELS[home.provider];
+    const name = PROVIDER_LABELS[home.login.provider];
     return (
       <p className="pt-8 text-center text-body-lg text-muted">
         {name} hasn’t told me its models yet, so I’ll start on its usual one.
@@ -64,7 +63,7 @@ export function ThinksStep({
             <Button
               key={model.id}
               shape="round"
-              icon={on ? Check : <ModelMark model={model} provider={home.provider} />}
+              icon={on ? Check : <ModelMark model={model} provider={home.login.provider} />}
               aria-pressed={on}
               labelClassName="max-w-40"
               onClick={() => {
@@ -106,7 +105,7 @@ export function ThinksStep({
         <HomeEffort
           home={home}
           onEffort={(reasoningEffort) => {
-            onHome({ ...homeSettings(home), reasoningEffort });
+            onHome({ login: home.login, modelId: home.model?.id, reasoningEffort });
             say(effortLine(reasoningEffort, home), { kind: 'nod' });
           }}
         />

@@ -1,50 +1,85 @@
-import { lazy, Suspense, useEffect, useRef, type PointerEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, type PointerEvent } from 'react';
 import { AnimatePresence, LayoutGroup } from 'framer-motion';
+import type { BotSnapshot } from '@droidex/protocol';
+import { bot, useBot } from '../../../features/bot/bot';
+import { useComposerFileDrop } from '../../../hooks/useComposerFileDrop';
 import { useWidth } from '../../../hooks/useWidth';
+import { toast } from '../../../lib/toast';
+import { useBotStatus } from '../botStatus';
+import { whyNot } from './act';
 import { BotComposer } from './BotComposer';
 import { BotFace, BotTopRow } from './BotHeader';
+import { BotLinks } from './BotLinks';
 import { BotPanel } from './BotPanel';
 import { BotThread } from './BotThread';
+import { closePanel, useBotUi, type PanelPage } from './botUi';
 import { CharacterDialog } from './CharacterDialog';
 import { InstructionsDialog } from './InstructionsDialog';
-import { markRead, setPanel, useBotChat, type PanelView } from './chatStore';
+import { CHAT_DRAFT, useAddFiles } from './draft';
+import { doingOf, threadEntries } from './thread';
 
 const BotGallery = lazy(() => import('../kit/BotGallery'));
 
 /** The bot's chat, filling the main pane: you text it like a person. */
 export default function BotChat() {
-  const chat = useBotChat();
+  const snapshot = useBot((state) => state.snapshot);
+  const { gallery } = useBotUi();
 
+  // The first time, this also has Bot pick what it runs on.
   useEffect(() => {
-    markRead();
-  }, [chat.items.length]);
+    bot.open().catch((error: unknown) => {
+      toast.error(whyNot(error));
+    });
+  }, []);
 
-  const root = useRef<HTMLDivElement>(null);
-  const width = useWidth(root);
-  const panelWidth = panelWidthFor(chat.panel.view, width);
-  const narrow = width - panelWidth < CHAT_MIN_PX;
-  const panelOpen = chat.met && chat.panel.open;
-
-  // Over the chat in a narrow window, the panel closes when you go back to the chat.
-  const onChatPress = (event: PointerEvent) => {
-    if (!narrow || !panelOpen) return;
-    if (event.target instanceof Element && event.target.closest('[data-panel-toggle]')) return;
-    setPanel({ open: false });
-  };
-
-  if (chat.gallery) {
+  if (gallery) {
     return (
       <Suspense fallback={null}>
         <BotGallery />
       </Suspense>
     );
   }
+  return snapshot && <Conversation snapshot={snapshot} />;
+}
+
+function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
+  const { panel, dialog, settled, meetAgain } = useBotUi();
+  const met = useBotStatus().met && !meetAgain;
+  const messages = useBot((state) => state.homeMessages);
+  const doing = useBot(doingOf);
+  const { activity: jobs, decisions } = snapshot;
+  const entries = useMemo(
+    () => threadEntries({ messages, jobs, decisions, settled, doing }),
+    [messages, jobs, decisions, settled, doing],
+  );
+
+  const drop = useComposerFileDrop(useAddFiles(CHAT_DRAFT));
+  const root = useRef<HTMLDivElement>(null);
+  const width = useWidth(root);
+  const panelWidth = panelWidthFor(panel.page, width);
+  const narrow = width - panelWidth < CHAT_MIN_PX;
+  const panelOpen = met && panel.open;
+
+  // Over the chat in a narrow window, the panel closes when you go back to the chat.
+  const onChatPress = (event: PointerEvent) => {
+    if (!narrow || !panelOpen) return;
+    if (event.target instanceof Element && event.target.closest('[data-panel-toggle]')) return;
+    closePanel();
+  };
 
   return (
     <LayoutGroup id="bot-chat">
-      <div ref={root} className="relative flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
-        <div onPointerDown={onChatPress} className="bot-pane relative flex min-w-0 flex-1 flex-col">
-          <BotTopRow chat={chat} />
+      {/* Its own layer, so the Browser host's page draws over the panel that holds its place. */}
+      <div
+        ref={root}
+        className="relative isolate flex h-full min-h-0 min-w-0 flex-1 overflow-hidden"
+      >
+        <div
+          {...drop}
+          onPointerDown={onChatPress}
+          className="bot-pane relative flex min-w-0 flex-1 flex-col"
+        >
+          <BotTopRow />
           {/* The chat runs up under the bot's face and fades out before the window's edge. */}
           <div
             aria-hidden="true"
@@ -52,15 +87,19 @@ export default function BotChat() {
           />
           {/* The rest is here before you meet, behind the welcome, so the bot's
               flight from there to here has nothing else to wait for. */}
-          {chat.met && <BotFace chat={chat} />}
-          <BotThread chat={chat} />
-          <BotComposer chat={chat} />
+          {met && <BotFace talking={doing === 'typing'} />}
+          <BotLinks chat={snapshot.home.activeAppSessionId}>
+            <BotThread snapshot={snapshot} entries={entries} besidePanel={panel.open} />
+          </BotLinks>
+          <BotComposer snapshot={snapshot} entries={entries} met={met} besidePanel={panel.open} />
         </div>
         <AnimatePresence>
-          {panelOpen && <BotPanel key="panel" chat={chat} width={panelWidth} overlay={narrow} />}
+          {panelOpen && (
+            <BotPanel key="panel" snapshot={snapshot} width={panelWidth} overlay={narrow} />
+          )}
         </AnimatePresence>
-        {chat.dialog === 'character' && <CharacterDialog chat={chat} />}
-        {chat.dialog === 'instructions' && <InstructionsDialog chat={chat} />}
+        {dialog === 'character' && <CharacterDialog snapshot={snapshot} />}
+        {dialog === 'instructions' && <InstructionsDialog snapshot={snapshot} />}
       </div>
     </LayoutGroup>
   );
@@ -69,8 +108,9 @@ export default function BotChat() {
 /** Below this the chat gets too thin beside the panel, so the panel goes over it. */
 const CHAT_MIN_PX = 440;
 
-/** As wide as DROIDEX's context panel; the browser takes about half, for the page. */
-function panelWidthFor(view: PanelView, width: number): number {
-  if (view === 'about') return 312;
+/** As wide as DROIDEX's context panel; what there is to read or watch takes about half. */
+function panelWidthFor(page: PanelPage, width: number): number {
+  if (page.kind === 'about') return 312;
+  if (page.kind === 'job') return 400;
   return Math.round(Math.min(720, Math.max(400, width * 0.52)));
 }

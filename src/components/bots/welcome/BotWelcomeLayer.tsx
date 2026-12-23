@@ -3,8 +3,10 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { getLocalStorage } from '../../../lib/localStorage';
 import { prefersReducedMotion } from '../../../lib/motion';
+import { bot, useBot } from '../../../features/bot/bot';
 import { closeBotChat, openBotChat, useBotChatOpen } from '../botChatOpen';
-import { botChatSnapshot, meetBot, useBotMet, type BotWelcomeChoices } from '../chat/chatStore';
+import { readBotStatus, useBotStatus } from '../botStatus';
+import { setBotUi, useBotUi } from '../chat/botUi';
 
 const loadSteps = () => import('./BotWelcome');
 const BotWelcome = lazy(loadSteps);
@@ -23,12 +25,13 @@ function rememberSeen(key: string) {
 
 function skip() {
   rememberSeen(SEEN_KEY);
-  closeBotChat();
+  setBotUi({ meetAgain: false });
+  if (!readBotStatus().met) closeBotChat();
 }
 
-function finish(choices: BotWelcomeChoices) {
+function finish() {
   rememberSeen(SEEN_KEY);
-  meetBot(choices);
+  setBotUi({ meetAgain: false });
 }
 
 /**
@@ -41,6 +44,11 @@ function FirstMeeting() {
     prefersReducedMotion() || getLocalStorage()?.getItem(FILM_SEEN_KEY) ? 'over' : 'playing',
   );
   const [filmed] = useState(film === 'playing');
+  const snapshot = useBot((state) => state.snapshot);
+  // The first time, this has Bot pick what it runs on, for you to agree with or change.
+  useEffect(() => {
+    bot.open().catch(() => undefined);
+  }, []);
   useEffect(() => {
     if (!filmed) return;
     rememberSeen(FILM_SEEN_KEY);
@@ -49,7 +57,9 @@ function FirstMeeting() {
   return (
     <>
       <Suspense fallback={null}>
-        {film !== 'playing' && <BotWelcome awakeAlready={filmed} onSkip={skip} onFinish={finish} />}
+        {film !== 'playing' && snapshot && (
+          <BotWelcome snapshot={snapshot} awakeAlready={filmed} onSkip={skip} onMet={finish} />
+        )}
       </Suspense>
       <Suspense fallback={null}>
         {film !== 'over' && (
@@ -74,11 +84,12 @@ function FirstMeeting() {
  */
 export function BotWelcomeLayer() {
   const open = useBotChatOpen();
-  const met = useBotMet();
-  const shown = open && !met;
+  const { met } = useBotStatus();
+  const { meetAgain } = useBotUi();
+  const shown = open && (!met || meetAgain);
 
   useEffect(() => {
-    if (!botChatSnapshot().met && !getLocalStorage()?.getItem(SEEN_KEY)) openBotChat();
+    if (!readBotStatus().met && !getLocalStorage()?.getItem(SEEN_KEY)) openBotChat();
   }, []);
 
   // The app behind it is out of reach until it closes, and then gets its focus back.

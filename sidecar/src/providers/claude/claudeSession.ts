@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import type { NormalizedEvent } from '../../normalize.js';
 import type {
   Autonomy,
+  BotToolSet,
   ContextWindowTokens,
   DesignSystemRef,
   ProviderMention,
@@ -51,6 +52,9 @@ import { sessionOptions, claudeEffort } from './claudeOptions.js';
 import { ClaudePermissionModes } from './claudePermissionModes.js';
 import { ClaudeUsage } from './claudeRateLimits.js';
 
+/** A server Claude Code connects to itself. DROIDEX runs none inside the SDK. */
+export type ClaudeMcpServer = Exclude<McpServerConfig, { type: 'sdk' }>;
+
 export interface ClaudeSessionInput {
   appSessionId: string;
   executable: string;
@@ -60,6 +64,7 @@ export interface ClaudeSessionInput {
   sessionPurpose?: SessionPurpose;
   appDesignSystem?: DesignSystemRef;
   projectRole?: ProjectRole['role'];
+  botTools?: BotToolSet;
   systemPromptAppend?: string;
   extraEnv?: Readonly<Record<string, string>>;
   modelId?: string;
@@ -70,11 +75,13 @@ export interface ClaudeSessionInput {
   // CLI's own default would.
   defaultModel?: ClaudeDefaultModel;
   models: ModelInfo[];
-  mcpServers: Record<string, McpServerConfig>;
+  mcpServers: Record<string, ClaudeMcpServer>;
   canvasActiveScope?: () => string | undefined;
   interactions: ProviderInteractions;
   // Set when reopening a stored session instead of starting a new one.
   resumeId?: string;
+  // Claude Code never saved the stored session, so it starts again under resumeId.
+  resumeUnsaved?: boolean;
   onUsage?: UsageMetersListener;
 }
 
@@ -302,14 +309,15 @@ export class ClaudeSession implements ProviderSession {
       });
       if (!sent) return;
     } catch (error) {
-      if (canSend && !canSend()) return;
+      // A CLI that failed before it took the prompt fails the turn. Asking the
+      // sender first would hand the prompt back to be sent to the dead CLI again.
+      if (!this.failure && canSend && !canSend()) return;
       throw error;
     } finally {
       this.startingTurnId = undefined;
     }
     try {
-      const notice = this.permissions.takeNotice();
-      if (notice) yield this.mapper.statusEvent(notice);
+      let noticeEmitted = false;
       for (;;) {
         const next = await turnQueue.next();
         // An exhausted stream is a failure, unless Stop closed it on a turn
@@ -322,6 +330,13 @@ export class ClaudeSession implements ProviderSession {
           return;
         }
         const { message, events } = next.value;
+        // Emit local permission notices only after the CLI sends a message for
+        // this turn so a pre-ack exit never looks like provider acceptance.
+        if (!noticeEmitted && message) {
+          noticeEmitted = true;
+          const notice = this.permissions.takeNotice();
+          if (notice) yield this.mapper.statusEvent(notice);
+        }
         refusal ??= next.value.refusal;
         authFailure ??= next.value.authFailure;
         if (message?.type === 'result') resultTaken = true;

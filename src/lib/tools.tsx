@@ -1,6 +1,8 @@
 import { isRecord, type TranscriptEvent } from '@droidex/protocol';
 import { browserToolOf, describeBrowserCall } from './browserTools';
 import { isChildSessionTool } from './childSessionEvents';
+import { describeComputerUse, isComputerUseTool } from './computerUseTool';
+import { splitToolName } from './toolNames';
 import { pathFileName } from './pathDisplay';
 export { childSessionInfo, isChildSessionTool } from './childSessionEvents';
 
@@ -161,16 +163,16 @@ export interface LoadedTool {
 
 // `mcp__server__tool`, `server___tool`, or Droid's `server__tool`.
 export function loadedTool(entry: string): LoadedTool {
-  const { server: source, tool } = splitToolName(entry);
-  let server = source;
-  // DROIDEX's own servers go by the names the app gives them ("Library"); its
-  // chats and Projects server is the app itself.
-  const own = server && /^droidex[_-](.+)$/.exec(server)?.[1];
-  if (own) server = own === 'sessions' ? 'DROIDEX' : humanizeToolName(own);
-  return {
-    name: humanizeToolName(tool),
-    ...(server && { server: server.replace(/[_-]+/g, ' ') }),
-  };
+  const { server, tool } = splitToolName(entry);
+  return { name: humanizeToolName(tool), ...(server && { server: serverLabel(server) }) };
+}
+
+// DROIDEX's own servers go by the names the app gives them ("Library"); its
+// chats and Projects server is the app itself.
+function serverLabel(server: string): string {
+  const own = /^droidex[_-](.+)$/.exec(server)?.[1];
+  if (own) return own === 'sessions' ? 'DROIDEX' : humanizeToolName(own);
+  return server.replace(/[_-]+/g, ' ');
 }
 
 /** The tools a tool search that names them (`select:server__a,server__b`) loaded. */
@@ -197,6 +199,16 @@ function loadedTools(
   name: string | undefined,
   args: Record<string, unknown>,
 ): ToolCallLabel | null {
+  const { server: own, tool } = splitToolName(name ?? '');
+  // The loader DROIDEX's own servers offer a harness that has no tool search.
+  if (tool === 'load_tools' && own?.startsWith('droidex-'))
+    return {
+      verb: 'Loaded',
+      liveVerb: 'Loading',
+      object: 'tools',
+      objectKind: 'text',
+      source: serverLabel(own),
+    };
   const tools = loadedToolsOf(name, args);
   if (tools.length === 0) return null;
   const servers = new Set(tools.map((tool) => tool.server));
@@ -355,6 +367,8 @@ function labelToolCall(
     return { verb: label, liveVerb: label, object, objectKind: object ? 'text' : 'none' };
   }
   if (droidex?.family === 'library') return libraryToolLabel(droidex.tool, a, outcome);
+  const computerStep = isComputerUseTool(name) ? describeComputerUse(a) : null;
+  if (computerStep) return phrase(outcome.failed, computerStep.verbs, computerStep.app);
   const { server, tool } = splitToolName(name ?? '');
   if (DROIDEX_MCP_SERVER.test(server ?? '')) return droidexMcpLabel(tool, a, outcome);
   const loaded = loadedTools(name, a);
@@ -364,11 +378,15 @@ function labelToolCall(
   const objectKind = toolObjectKind(detail, a);
   // Every namespaced tool names its server, categorised or not, so a GitHub
   // server's create call can wear the octocat like its uncategorised siblings.
-  const source = server ? server.replace(/[_-]+/g, ' ') : undefined;
+  const source = server ? serverLabel(server) : undefined;
   // The app's own browser tools say what the agent did on the page.
   const browserTool = browserToolOf(name);
   const step = browserTool ? describeBrowserCall(browserTool, a) : null;
-  if (step) return { ...step, objectKind: step.object ? 'text' : 'none', source };
+  if (step) {
+    const { failedVerb, ...label } = step;
+    const verb = outcome.failed ? failedVerb : label.verb;
+    return { ...label, verb, objectKind: label.object ? 'text' : 'none', source };
+  }
   if (cat === 'other') {
     // No card, no borrowed verb: the tool says its own name, and one argument
     // stands in for what it was asked to do.
@@ -604,21 +622,25 @@ export function pullNumber(value: unknown): string | undefined {
   return typeof value === 'string' ? /\/pull\/(\d+)/.exec(value)?.[1] : undefined;
 }
 
+const PR_WATCH_VERBS = new Map<unknown, Verbs>([
+  ['fix', ['Turned on Auto-fix for', 'Turning on Auto-fix for', 'turn on Auto-fix for']],
+  ['once', ['Awaiting checks on', 'Awaiting checks on', 'await checks on']],
+  ['notify', ['Watching', 'Watching', 'watch']],
+  ['off', ['Stopped watching', 'Stopping its watch on', 'stop watching']],
+]);
+
 export function prWatchLabel(
   tool: string,
   args: Record<string, unknown>,
   result: Record<string, unknown>,
   failed: boolean | undefined,
 ): ToolCallLabel {
-  const watch = recordOf(result.watch);
-  const pr = pullNumber(watch.prNumber) ?? pullNumber(watch.prUrl) ?? pullNumber(args.pr);
-  if (tool === 'pr_watch_status')
-    return phrase(failed, CHECKED, 'Auto-fix', pr ? `on PR #${pr}` : '');
-  const verbs: Verbs =
-    args.enabled === false
-      ? ['Turned off', 'Turning off', 'turn off']
-      : ['Turned on', 'Turning on', 'turn on'];
-  return phrase(failed, verbs, 'Auto-fix', pr ? `for PR #${pr}` : '');
+  const watches = Array.isArray(result.watches) ? result.watches.map(recordOf) : [];
+  const pr =
+    pullNumber(args.pr) ?? (watches.length === 1 ? pullNumber(watches[0].prNumber) : undefined);
+  const object = pr ? `PR #${pr}` : 'its pull requests';
+  if (tool === 'pr_watch_status') return phrase(failed, CHECKED, '', object);
+  return phrase(failed, PR_WATCH_VERBS.get(args.mode) ?? CHECKED, '', object);
 }
 
 export function cutTitle(value: unknown): string {
@@ -841,7 +863,7 @@ const ROUTINE_PHRASES: Record<string, (count: number) => string> = {
   check_limits: (n) => `Checked usage limits${times(n)}`,
   route: (n) => `Ranked harnesses for ${counted(n, 'task', 'tasks')}`,
   pr_status: (n) => `Checked ${counted(n, 'pull request', 'pull requests')}`,
-  pr_watch_status: (n) => `Checked Auto-fix PR${times(n)}`,
+  pr_watch_status: (n) => `Checked its pull requests${times(n)}`,
   library_search: (n) => `Searched the Library${times(n)}`,
   artifact_read: (n) => `Read ${counted(n, 'Library entry', 'Library entries')}`,
   session_list: (n) => `Listed chats${times(n)}`,
@@ -1032,21 +1054,6 @@ export function parseTruncatedTail(text: string): { body: string; truncatedChars
   return { body: text.slice(0, m.index).trimEnd(), truncatedChars: Number(m[1]) };
 }
 
-// MCP-style tool names carry a server prefix (`mcp__server__tool`, `server___tool`).
-// An explicit `mcp__` prefix wins, so its tool keeps any `___` inside it.
-// Categories and labels come from the bare tool, so a namespaced fetch still
-// routes as a fetch and `droidex-browser___browser_open` is not a "read".
-export function splitToolName(name: string): { server?: string; tool: string } {
-  const qualified =
-    /^mcp__(.+?)__(.+)$/i.exec(name) ??
-    /^(.+)___(.+)$/.exec(name) ??
-    /^(.+?)__(.+)$/.exec(name) ??
-    /^(droidex[-_]\w+)-[a-f0-9]+_(.+)$/.exec(name);
-  if (qualified)
-    return { server: qualified[1].replace(/^droidex_/, 'droidex-'), tool: qualified[2] };
-  return { tool: name };
-}
-
 // Lowercase word tokens of a tool name: `_`/`-`/`.`/space separators and
 // camelCase boundaries all split ("FetchUrl" → ["fetch", "url"]). Word tokens
 // keep "browser" distinct from "browse", so browser-automation tools never
@@ -1137,7 +1144,7 @@ export function isWebFetchTool(name?: string): boolean {
   return hasVerb && hasUrl;
 }
 
-function toolArgRecord(args: unknown): Record<string, unknown> {
+export function toolArgRecord(args: unknown): Record<string, unknown> {
   return isRecord(args) ? args : {};
 }
 

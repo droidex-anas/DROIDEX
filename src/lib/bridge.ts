@@ -176,9 +176,8 @@ export class Bridge {
       }
       const wireMessage = wireValidation.serverWireMessage(parsed);
       if (wireMessage === null) {
-        if (isRecord(parsed) && parsed.type === 'events.batch') {
-          this.handleMalformedBatch(ws);
-        }
+        if (isRecord(parsed) && parsed.type === 'events.batch') this.handleMalformedBatch(ws);
+        else this.failMalformedReply(parsed);
         return;
       }
       if (wireMessage.type === 'events.batch') this.receiveBatch(wireMessage, wireValidation);
@@ -283,6 +282,22 @@ export class Bridge {
     ws.close(4002, 'malformed bridge message');
   }
 
+  // A direct reply that fails validation still names its request; failing that
+  // request now beats leaving it to time out.
+  private failMalformedReply(parsed: unknown): void {
+    if (!isRecord(parsed) || typeof parsed.requestId !== 'string') return;
+    const type = typeof parsed.type === 'string' ? parsed.type : 'unknown';
+    this.publishEvents([
+      {
+        type: 'error',
+        code: 'bridge.invalid_reply',
+        requestId: parsed.requestId,
+        message: `The agent runtime sent a malformed ${type} reply.`,
+        recoverable: true,
+      },
+    ]);
+  }
+
   private publishEvents(events: readonly ServerEvent[], fromSnapshot = false): void {
     for (const event of events) {
       noteBridgeEventReceived(event);
@@ -363,7 +378,7 @@ export class Bridge {
 
   sendIfConnected(command: ClientCommand): boolean {
     if (this.ws?.readyState !== WebSocket.OPEN) return false;
-    this.ws.send(JSON.stringify(command));
+    this.sendOpen(this.ws, command);
     return true;
   }
 
@@ -432,11 +447,8 @@ function eventsFromSnapshot(message: BridgeSnapshotMessage): ServerEvent[] {
       recoverable: false,
     });
   }
-  if (message.snapshot.prAutoFixWatches)
-    events.push({
-      type: 'pr_autofix.snapshot',
-      prAutoFixWatches: message.snapshot.prAutoFixWatches,
-    });
+  if (message.snapshot.prWatches)
+    events.push({ type: 'pr_watch.snapshot', prWatches: message.snapshot.prWatches });
   for (const session of message.snapshot.sessions) {
     events.push({ type: 'session.updated', session });
   }
@@ -449,6 +461,11 @@ function eventsFromSnapshot(message: BridgeSnapshotMessage): ServerEvent[] {
       runtimeGeneration: 0,
     });
   }
+  // The window drops its cards on a snapshot, so these are all the ones still waiting.
+  for (const request of message.snapshot.approvals)
+    events.push({ type: 'approval.requested', request });
+  for (const question of message.snapshot.questions)
+    events.push({ type: 'question.requested', question });
   for (const interrupted of message.snapshot.interrupted) {
     events.push({
       type: 'error',

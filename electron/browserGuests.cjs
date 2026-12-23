@@ -48,7 +48,8 @@ function createBrowserGuests({ partition, preloadPath, onBound }) {
       webSecurity: true,
       webviewTag: false,
       plugins: false,
-      disablePopups: true,
+      // Asked for all the same: the guest's window-open handler opens none.
+      disablePopups: false,
     });
     // Electron loads `src` once the guest attaches, after main's own
     // navigation; an empty one leaves every navigation to main.

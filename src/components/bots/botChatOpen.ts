@@ -25,7 +25,7 @@ export function isBotChatOpen(): boolean {
   return chatOpen;
 }
 
-function subscribe(listener: () => void): () => void {
+export function onBotChatOpen(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
@@ -33,5 +33,5 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function useBotChatOpen(): boolean {
-  return useSyncExternalStore(subscribe, isBotChatOpen);
+  return useSyncExternalStore(onBotChatOpen, isBotChatOpen);
 }

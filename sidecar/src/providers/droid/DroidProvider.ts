@@ -7,20 +7,27 @@ import type { DroidProfile, Autonomy } from '@droidex/protocol';
 import { normalizeAutonomy } from '../../values.js';
 import type { FactoryRuntime, FactorySession } from '../../DroidRuntime.js';
 import { sessionFilePath } from '../../history.js';
+import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 import type { StoredMessageLine } from '../../sessionTranscriptParser.js';
-import type {
-  Provider,
-  ProviderForkHandle,
-  ProviderForkSource,
-  ProviderOpenInput,
-  ProviderResumeInput,
-  ProviderSession,
-  UsageReading,
+import {
+  asksFirst,
+  type Provider,
+  type ProviderForkHandle,
+  type ProviderForkSource,
+  type ProviderOpenInput,
+  type ProviderResumeInput,
+  type ProviderSession,
+  type UsageReading,
 } from '../session.js';
 import { droidInteractionHandlers } from './droidInteractions.js';
 import { readFactoryUsage } from './factoryUsage.js';
 import { DroidProviderSession, droidSessionOf } from './DroidProviderSession.js';
 import { requireAltDroidModel } from './droidModels.js';
+import {
+  containDroidBotSession,
+  droidBotAutonomy,
+  droidBotEnvironment,
+} from './droidBotContainment.js';
 
 export class DroidProvider implements Provider {
   readonly kind = 'droid' as const;
@@ -35,7 +42,7 @@ export class DroidProvider implements Provider {
     appSessionId,
     cwd,
     interactionMode,
-    autonomy,
+    autonomy: asked,
     modelId,
     reasoningEffort,
     mcpServers,
@@ -47,8 +54,13 @@ export class DroidProvider implements Provider {
     systemPromptAppend,
     droidProfile,
     projectRole,
-    extraEnv,
+    botTools,
+    extraEnv: launchEnv,
   }: ProviderOpenInput): Promise<ProviderSession> {
+    const botEnv = droidBotEnvironment(botTools, cwd, droidProfile);
+    const extraEnv = botEnv ? { ...launchEnv, ...botEnv } : launchEnv;
+    const autonomy = droidBotAutonomy(botTools, asked);
+    const gated = asksFirst({ projectRole, botTools });
     const sessionAppend = droidSessionAppend(systemPromptAppend, extraEnv?.DROIDEX_OUTPUTS);
     const guidance = sessionGuidance(sessionPurpose, appDesignSystem, projectRole);
     // Ordinary chats adopt Droid's id; queued threads bring their own. The daemon
@@ -66,7 +78,7 @@ export class DroidProvider implements Provider {
       interactionMode,
       ...(modelId !== undefined ? { modelId } : {}),
       ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
-      autonomyLevel: autonomy,
+      autonomyLevel: gated ? 'off' : autonomy,
       mcpServers,
       // Design's guidance and Library memory append ride the process, which every
       // load passes again; a chat's guidance is kept with the session.
@@ -84,6 +96,7 @@ export class DroidProvider implements Provider {
       ...droidLaunch,
       droidProfile,
       extraEnv,
+      ...(botEnv && { fencedFolder: cwd }),
       ...droidInteractionHandlers(ref, interactions),
     });
     try {
@@ -99,7 +112,8 @@ export class DroidProvider implements Provider {
         ])
           if (model) requireAltDroidModel(session, model, droidProfile);
       } else this.onAvailableModels(session.initResult.availableModels ?? []);
-      if (projectRole === 'lead' || projectRole === 'rescue')
+      if (botEnv) await containDroidBotSession(session, botTools);
+      else if (projectRole === 'lead' || projectRole === 'rescue')
         await removeBuiltInTools(session, projectRole);
       ref.id = appSessionId ?? session.sessionId;
       if (title?.trim()) {
@@ -111,6 +125,7 @@ export class DroidProvider implements Provider {
         this.runtime,
         autonomy,
         droidProfile,
+        gated,
       );
       return providerSession;
     } catch (error) {
@@ -126,14 +141,19 @@ export class DroidProvider implements Provider {
       interactions,
       cwd,
       mcpServers,
-      autonomy,
+      autonomy: asked,
       sessionPurpose,
       systemPromptAppend,
       droidProfile,
       projectRole,
-      extraEnv,
+      botTools,
+      extraEnv: launchEnv,
     }: ProviderResumeInput,
   ): Promise<ProviderSession> {
+    const botEnv = droidBotEnvironment(botTools, cwd, droidProfile);
+    const extraEnv = botEnv ? { ...launchEnv, ...botEnv } : launchEnv;
+    const autonomy = droidBotAutonomy(botTools, asked);
+    const gated = asksFirst({ projectRole, botTools });
     const sessionAppend = droidSessionAppend(systemPromptAppend, extraEnv?.DROIDEX_OUTPUTS);
     // Droid resumes by session id, so the generic resume handle is not needed.
     let providerSession: DroidProviderSession | undefined = undefined;
@@ -158,6 +178,7 @@ export class DroidProvider implements Provider {
       })(),
       droidProfile,
       extraEnv,
+      ...(botEnv && { fencedFolder: cwd }),
       ...droidInteractionHandlers(ref, interactions),
     });
     try {
@@ -170,12 +191,14 @@ export class DroidProvider implements Provider {
         this.runtime,
         autonomy ?? 'off',
         droidProfile,
+        gated,
       );
       // The SDK's stored level cannot distinguish Supervised from edits-only.
       await providerSession.setAutonomy(
         autonomy ?? normalizeAutonomy(session.initResult.settings.autonomyLevel) ?? 'off',
       );
-      if (projectRole === 'lead' || projectRole === 'rescue')
+      if (botEnv) await containDroidBotSession(session, botTools);
+      else if (projectRole === 'lead' || projectRole === 'rescue')
         await removeBuiltInTools(session, projectRole);
       return providerSession;
     } catch (error) {
@@ -297,10 +320,16 @@ function droidSessionAppend(systemPromptAppend?: string, outputsDir?: string): s
 // keeps only the built-in tools that read. The built-in set differs by Droid
 // version and model, so it is read from the session. ToolSearch cannot be
 // disabled; with nothing else left it finds nothing.
+//
+// The Project tools are also kept by name: on a slow resume Droid has listed
+// them without source `mcp`, and disabling them leaves the lead with only
+// ToolSearch.
 async function removeBuiltInTools(session: FactorySession, role: 'lead' | 'rescue'): Promise<void> {
   const tools = await session.listTools();
   const kept = (tool: (typeof tools)[number]) =>
-    tool.source === 'mcp' || (role === 'rescue' && tool.category === 'read');
+    tool.source === 'mcp' ||
+    tool.id.startsWith(`${PROJECT_MCP_SERVER_NAME}__`) ||
+    (role === 'rescue' && tool.category === 'read');
   await session.updateSettings({
     disabledToolIds: tools.filter((tool) => !kept(tool)).map((tool) => tool.id),
   });

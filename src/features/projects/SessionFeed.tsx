@@ -12,15 +12,12 @@ import { loadSessionHistory } from '../../lib/commands';
 import { primaryStreamingTextEvent } from '../../lib/transcriptMutation';
 import { MessageFeed } from '../../components/MessageFeed';
 import TurnSteps from '../../components/transcript/TurnSteps';
+import { PendingSteers } from '../../components/transcript/PendingSteers';
 import { Button } from '../../components/ui/Button';
 import { firstShownChat, readToStart } from './projectFeed';
 
 const EMPTY_TRANSCRIPT: TranscriptEvent[] = [];
 const HISTORY_PAGE_EVENTS = 240;
-// How the sidecar's Project wake prompt opens (projectMessages.ts). A lead
-// that takes over gets the Project's files ahead of it, which the user never
-// wrote and never needs to read again.
-const PROJECT_WAKE_PREFIX = 'From DROIDEX, not the user: your Project woke you.';
 // The worker's column is narrower than the lead's, so its replies read a size down.
 const COMPACT_PROSE =
   '[--font-size-prose:var(--font-size-body-lg)] [--line-height-prose:var(--line-height-body-lg)]';
@@ -38,8 +35,6 @@ export interface FeedPart {
   appSessionId: string;
   /** Drawn where this chat takes over from the one before it. */
   divider?: ReactNode;
-  /** The chat opened on the Project's files, ahead of its first wake. */
-  takesOver?: boolean;
   /** The chat opened while the feed showed it, so the chats before it stay while its history loads. */
   opened?: boolean;
 }
@@ -98,12 +93,10 @@ export function SessionFeed({
     const marks = new Map<string, ReactNode>();
     parts.slice(first).forEach((part, index) => {
       const transcript = state.chats[first + index].transcript;
-      const opening = transcript.findIndex((event) => event.kind === 'text');
-      const chat = part.takesOver ? withoutHandover(transcript, opening) : transcript;
-      const anchor = opening >= 0 ? chat[opening] : undefined;
+      const anchor = transcript.find((event) => event.kind === 'text');
       if (part.divider && anchor && (index > 0 || readToStart(state.chats[first])))
         marks.set(anchor.id, part.divider);
-      shown.push(chat);
+      shown.push(transcript);
     });
     // One chat keeps its transcript's identity, so the feed's own memos hold.
     return { events: shown.length === 1 ? shown[0] : shown.flat(), dividers: marks };
@@ -153,6 +146,7 @@ export function SessionFeed({
     </div>
   );
 
+  const pendingSteers = latest && <PendingSteers appSessionId={latest} />;
   let body: ReactNode;
   if (events.length > 0)
     body = (
@@ -166,6 +160,7 @@ export function SessionFeed({
           onListResize={follow.followLatest}
           density={state.toolActivity.density}
           inlineDiffs={state.toolActivity.inlineDiffs}
+          pendingSteers={pendingSteers}
           turnSteps={latest && <TurnSteps key={latest} appSessionId={latest} plan />}
           inProject
           dividers={placed.dividers}
@@ -175,13 +170,17 @@ export function SessionFeed({
         {failure}
       </>
     );
-  else if (failure) body = failure;
   else
     body = (
-      // Under a head it sits on the conversation's edge, as its first line would.
-      <p className={`text-body text-muted ${head === undefined ? 'pt-6 text-center' : 'py-1'}`}>
-        {last?.restore?.status === 'loading' ? 'Loading conversation…' : empty}
-      </p>
+      <>
+        {failure ?? (
+          // Under a head it sits on the conversation's edge, as its first line would.
+          <p className={`text-body text-muted ${head === undefined ? 'pt-6 text-center' : 'py-1'}`}>
+            {last?.restore?.status === 'loading' ? 'Loading conversation…' : empty}
+          </p>
+        )}
+        {pendingSteers}
+      </>
     );
 
   const column = (
@@ -304,15 +303,4 @@ function placeNotes(
     else trailing.push(<Fragment key={note.key}>{note.node}</Fragment>);
   }
   return { dividers: marks, trailing };
-}
-
-// The lead that takes over reads the Project's files in its first prompt; the
-// conversation shows only the wake that came with them.
-function withoutHandover(transcript: TranscriptEvent[], opening: number): TranscriptEvent[] {
-  const event = opening >= 0 ? transcript[opening] : undefined;
-  const start = event?.text?.indexOf(PROJECT_WAKE_PREFIX) ?? -1;
-  if (!event?.text || event.author !== 'user' || start <= 0) return transcript;
-  const shown = [...transcript];
-  shown[opening] = { ...event, text: event.text.slice(start) };
-  return shown;
 }

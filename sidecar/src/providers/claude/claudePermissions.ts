@@ -70,7 +70,8 @@ export function claudeAutoFixHook(
           hookSpecificOutput: {
             hookEventName: 'PreToolUse',
             permissionDecision: 'deny',
-            permissionDecisionReason: 'This action is not allowed during Auto-fix PR.',
+            permissionDecisionReason:
+              'This action is not allowed during Auto-fix. DROIDEX already watches the PR and wakes you with its news.',
           },
         });
       },
@@ -81,6 +82,9 @@ export function claudeAutoFixHook(
 const INTERRUPTED = Symbol('interrupted');
 const AUTOMATIC_ALLOW = Symbol('automatic allow');
 
+// DROIDEX answers these by itself or for the user, so the agent is not told that the user did.
+const NOT_LET_RUN =
+  'DROIDEX did not let this step run. If your instructions name a tool for it, use that. Do not try it again as it is.';
 const WAIT_FOR_REVIEW = 'Stop here and wait for the user to review the plan.';
 
 type CanUseToolOptions = Parameters<CanUseTool>[2];
@@ -207,7 +211,12 @@ async function approveTool(
   });
   if (outcome === 'cancel')
     return { behavior: 'deny', message: 'The user stopped this tool.', interrupt: true };
-  if (!outcome.startsWith('proceed')) return deny('The user declined this tool.');
+  if (!outcome.startsWith('proceed'))
+    return deny(
+      interactions.requiresApprovalReview?.(kind, { toolName, input })
+        ? NOT_LET_RUN
+        : 'The user declined this tool.',
+    );
   // A grant narrower than the whole MCP tool stays DROIDEX's to match: the
   // CLI's own rule would name the tool and allow every later call of it.
   const cliMayRemember = !mcp || signature === `mcp::${mcp.serverName}::${mcp.toolName}`;

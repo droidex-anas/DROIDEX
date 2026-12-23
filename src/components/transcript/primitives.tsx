@@ -12,7 +12,7 @@ import { openExternal } from '../../lib/onboarding';
 import { useStoreSelector } from '../../hooks/useStore';
 import { PROVIDER_LABELS, providerModelCatalog } from '../../features/providers/providerIdentity';
 import { resetLabel } from '../../lib/usageLimit';
-import type { ModelInfo, TranscriptEvent, TranscriptTurnOutline } from '@droidex/protocol';
+import { catalogModel, type TranscriptEvent, type TranscriptTurnOutline } from '@droidex/protocol';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 
@@ -367,44 +367,29 @@ export function CompactingIndicator() {
   );
 }
 
-// The switch record stores the ids the session ran on; a Claude Code session can
-// carry the dated wire id while the catalog lists the CLI's alias, so an alias
-// matches the wire id that begins with it. The id itself is the last resort.
-function catalogModelName(models: readonly ModelInfo[] | undefined, id: string): string {
-  const match = models?.find(
-    (model) =>
-      model.id === id ||
-      id.startsWith(`claude-${model.id}-`) ||
-      model.id.startsWith(`claude-${id}-`),
-  );
-  return match?.displayName ?? id;
-}
-
 export function TranscriptNotice({ event }: { event: TranscriptEvent }) {
+  // A chat Bot runs is not among the listed ones, so nothing here knows its harness.
+  const provider = useStoreSelector((state) =>
+    event.appSessionId in state.sessions ? state.sessions[event.appSessionId].provider : undefined,
+  );
   const models = useStoreSelector((state) =>
-    event.modelSwitch
-      ? providerModelCatalog(
-          state.sessions[event.appSessionId].provider,
-          state.models,
-          state.providerStatuses,
-        )
+    event.modelSwitch && provider
+      ? providerModelCatalog(provider, state.models, state.providerStatuses)
       : undefined,
   );
   // A switch the harness made by itself names the harness that made it.
-  const harness = useStoreSelector((state) =>
-    event.modelSwitch?.cause
-      ? PROVIDER_LABELS[state.sessions[event.appSessionId].provider]
-      : undefined,
-  );
-  const name = (id: string) => catalogModelName(models, id);
-  let text: string;
+  const harness = event.modelSwitch?.cause && provider && PROVIDER_LABELS[provider];
+  const name = (id: string) => catalogModel(models ?? [], id)?.displayName ?? id;
+  let text: string | undefined;
   if (event.modelSwitch) {
     const { from, to, cause } = event.modelSwitch;
     const by = harness ? ` by ${harness}` : '';
     const why = cause === 'usage_limit' ? ' · usage limit reached' : '';
     text = `Model switched${by}: ${name(from)} → ${name(to)}${why}`;
   } else {
-    text = `Usage limit reached · ${resetLabel(event.resetsAt, Date.now())}`;
+    text = event.newSetting
+      ? event.text
+      : `Usage limit reached · ${resetLabel(event.resetsAt, Date.now())}`;
   }
   return (
     <div

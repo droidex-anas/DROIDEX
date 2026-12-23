@@ -2,12 +2,16 @@ const { createBrowserReading } = require('./browserReading.cjs');
 const { createBrowserScreenshot } = require('./browserScreenshot.cjs');
 const { redactBrowserPageUrl } = require('./browserDiagnostics.cjs');
 const { createBrowserActions } = require('./browserActions.cjs');
+const { createBrowserChanges } = require('./browserChanges.cjs');
+const { createBrowserFiles } = require('./browserFiles.cjs');
 const { createBrowserWait } = require('./browserWait.cjs');
 const { observeNavigation, NAVIGATION_GRACE_MS } = require('./browserNavigation.cjs');
 const { callPageScript } = require('./browserPageScript.cjs');
 const { useDevice } = require('./browserDevice.cjs');
 
 const VIEWPORT_WAIT_MS = 2_000;
+// The longest the agent's cursor takes to a target (cursorTravel in the renderer).
+const CURSOR_TRAVEL_MS = 320;
 
 function createNativeBrowserPage({
   appName,
@@ -15,12 +19,14 @@ function createNativeBrowserPage({
   restoreForAction,
   liveContents,
   credentials,
+  interruptions,
   devTools,
   runWithWebContentsDebugger,
   sendToRenderer,
+  isWatched,
   findEntryForContents,
+  isFetching,
   nativeImage,
-  clipboard,
 }) {
   const operationsOn = new WeakMap(); // guest contents -> { count, generation }
   const reading = createBrowserReading({
@@ -37,15 +43,24 @@ function createNativeBrowserPage({
     reading,
     runWithWebContentsDebugger,
     credentials,
+    interruptions,
+    files: createBrowserFiles({ reading, runWithWebContentsDebugger }),
     unthrottled,
     redactUrl: redactBrowserPageUrl,
-    clipboard,
-    onPoint: ({ browserSessionId }, { x, y }) =>
-      sendToRenderer('native-browser-agent-point', { browserSessionId, x, y }),
+    // Input waits for the cursor only while someone can see it. Says if it did.
+    onPoint: async ({ browserSessionId, shown }, look, { x, y }) => {
+      sendToRenderer('native-browser-agent-point', { browserSessionId, look, x, y });
+      const isSeen = shown || isWatched(browserSessionId);
+      if (isSeen) await new Promise((resolve) => setTimeout(resolve, CURSOR_TRAVEL_MS));
+      return isSeen;
+    },
+    onTouch: ({ browserSessionId }, touch) =>
+      sendToRenderer('native-browser-agent-touch', { browserSessionId, ...touch }),
     onPress: ({ browserSessionId }, { pressedAt, done }) =>
       sendToRenderer('native-browser-agent-press', { browserSessionId, pressedAt, done }),
   });
   const waits = createBrowserWait({ reading });
+  const changes = createBrowserChanges({ reading, isFetching });
 
   // Design mode as the app shows it: on or off, drawing or not, the scale the
   // pane draws the page at (so the overlay keeps its size on screen), the
@@ -88,19 +103,32 @@ function createNativeBrowserPage({
     if (Date.now() >= request.startBy) throw new Error('The browser page did not finish in time.');
     if (request.action === 'find') {
       const found = await reading.find(contents, entry, request.query);
-      return { requestId: request.requestId, ok: true, ...found };
+      return {
+        requestId: request.requestId,
+        ok: true,
+        ...found,
+        text: withNews(entry, found.text),
+      };
     }
     if (request.action === 'readPage') {
       const text = await reading.readPage(contents, entry, {
         ref: request.ref,
         filter: request.filter,
         maxChars: request.maxChars,
+        offset: request.offset,
       });
-      return { requestId: request.requestId, ok: true, text };
+      return { requestId: request.requestId, ok: true, text: withNews(entry, text) };
     }
     if (request.action === 'readText') {
-      const text = await reading.readText(contents, { maxChars: request.maxChars });
-      return { requestId: request.requestId, ok: true, text };
+      const text = await reading.readText(contents, {
+        maxChars: request.maxChars,
+        offset: request.offset,
+      });
+      return { requestId: request.requestId, ok: true, text: withNews(entry, text) };
+    }
+    if (request.action === 'changes') {
+      const text = await unthrottled(contents, () => changes.since(contents, entry));
+      return { requestId: request.requestId, ok: true, text: withNews(entry, text) };
     }
     if (request.action === 'screenshot') {
       // Capturing needs the page to keep producing frames.
@@ -113,12 +141,11 @@ function createNativeBrowserPage({
       return actions.act(contents, entry, { ...request, action: 'snapshot' });
     }
     if (request.action === 'evaluate') {
-      // The user's answer can outlast the browser, its guest or the caller.
+      // Waiting on the debugger queue can outlast the browser, its guest or the caller.
       const stillOpen = () => {
         if (findEntryForContents(contents) !== entry) throw new Error('The browser page closed.');
       };
-      // Watched from the moment the script runs, not while the user is still
-      // being asked: only a navigation the script caused counts.
+      // Watched from the moment the script runs so only a navigation the script caused counts.
       let navigation;
       try {
         // The page runs at full speed for the script, shown or not.
@@ -164,7 +191,14 @@ function createNativeBrowserPage({
       await unthrottled(contents, () => waits.wait(contents, entry, request));
       return actions.act(contents, entry, { ...request, action: 'snapshot' });
     }
+    // A step goes ahead even on a page that cannot be read.
+    if (request.action !== 'snapshot' && request.action !== 'inspect')
+      await changes.look(contents, entry).catch(() => undefined);
     return actions.act(contents, entry, request);
+  }
+
+  function withNews(entry, text) {
+    return [...interruptions.toldLate(entry), text].filter(Boolean).join('\n');
   }
 
   // Reading the logs or recording the viewport or scheme never needs the page

@@ -1,10 +1,11 @@
 import type { MARK_PATHS } from '../../components/ModelIcon';
-import type {
-  DroidProfile,
-  ModelInfo,
-  ProviderKind,
-  ProviderReadiness,
-  ProviderStatus,
+import {
+  catalogModel,
+  type DroidProfile,
+  type ModelInfo,
+  type ProviderKind,
+  type ProviderReadiness,
+  type ProviderStatus,
 } from '@droidex/protocol';
 
 export const PROVIDER_LABELS: Record<ProviderKind, string> = {
@@ -163,7 +164,7 @@ export function providerModelSelection(
   // means the id is not theirs.
   if (catalog.length === 0)
     return !status || (provider === 'droid' && status.readiness === 'ready') ? modelId : undefined;
-  return catalog.some((model) => model.id === modelId) ? modelId : undefined;
+  return catalogModel(catalog, modelId)?.id;
 }
 
 // How each harness's own CLI picks a conversation back up, and the id it takes.

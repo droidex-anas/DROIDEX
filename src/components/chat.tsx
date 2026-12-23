@@ -17,7 +17,7 @@ import type { TranscriptEvent } from '@droidex/protocol';
 import { MessageBody } from './MessageBody';
 import { DiffCard } from './DiffView';
 import TurnChangesRow from './TurnChangesRow';
-import TurnPullRequestCard from './TurnPullRequestCard';
+import ChatPullRequestCard from './ChatPullRequestCard';
 import {
   isCompactionCompleteStatus,
   isSettingsStatus,
@@ -42,7 +42,6 @@ import { LazyBoundary } from './ui/LazyBoundary';
 import { ChildSessionLine } from './transcript/ChildSessionLine';
 import { SpawnCard } from './transcript/SpawnCard';
 import { ReportClamp } from './transcript/ReportClamp';
-import { BrowserCard } from './browser/BrowserCard';
 
 const GeneratedImageCard = lazy(async () => {
   const module = await import('./media/GeneratedImageCard');
@@ -54,6 +53,9 @@ const AutomationProposalCard = lazy(async () => {
   return { default: module.AutomationProposalCard };
 });
 
+// Few chats hold one of these cards, so they load with the first.
+const BrowserCard = lazy(() => import('./agent-screen/BrowserCard'));
+const ComputerCard = lazy(() => import('./agent-screen/ComputerCard'));
 const CanvasArtifactCard = lazy(() => import('../features/canvas/CanvasArtifactCard'));
 const KitChip = lazy(() => import('../features/canvas/KitChip'));
 
@@ -490,14 +492,13 @@ export const FeedItemView = memo(function FeedItemView({
       );
     }
     case 'status': {
-      if (item.event.modelSwitch) return <TranscriptNotice event={item.event} />;
+      if (isSettingsStatus(item.event)) return <TranscriptNotice event={item.event} />;
       const text = item.event.text ?? '';
       if (item.event.kind === 'compaction') return <CompactionDivider compactType="auto" />;
       if (compacting) return <CompactingIndicator />;
       if (isCompactionCompleteStatus(text))
         return <CompactionDivider compactType={item.event.compactType} />;
-      if (live && !isSettingsStatus(item.event))
-        return <span className="shimmer-text text-body-strong">{text}</span>;
+      if (live) return <span className="shimmer-text text-body-strong">{text}</span>;
       const notice = statusNotice(text);
       return notice ? (
         <ChatNotices notices={[notice]} />
@@ -555,8 +556,18 @@ export const FeedItemView = memo(function FeedItemView({
           )}
         </Suspense>
       );
-    case 'browser':
-      return <BrowserCard events={item.events} working={!item.ended && (sessionLive ?? live)} />;
+    case 'screen': {
+      const ScreenKind = item.screen === 'browser' ? BrowserCard : ComputerCard;
+      return (
+        <LazyBoundary loading={<div className="my-1.5 h-14" />}>
+          <ScreenKind
+            events={item.events}
+            working={!item.ended && (sessionLive ?? live)}
+            ended={item.ended}
+          />
+        </LazyBoundary>
+      );
+    }
     case 'tools':
       return (
         <ToolGroupWithCards
@@ -572,7 +583,9 @@ export const FeedItemView = memo(function FeedItemView({
     case 'turnChanges':
       return <TurnChangesRow item={item} cwd={cwd} onOpenFile={onOpenReviewFile} />;
     case 'pullRequest':
-      return <TurnPullRequestCard item={item} />;
+      return (
+        <ChatPullRequestCard appSessionId={item.appSessionId} url={item.url} action={item.action} />
+      );
     case 'turn_skeleton':
       return <TurnSkeleton outline={item.outline} />;
     case 'worked':

@@ -1,126 +1,161 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from 'react';
+import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowUp, CornerDownLeft, X } from '@droidex/icons';
+import { CornerDownLeft, X } from '@droidex/icons';
+import type { BotSnapshot } from '@droidex/protocol';
+import { bot } from '../../../features/bot/bot';
 import { EASE_SMOOTH_OUT, SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import { Button } from '../../ui/Button';
-import { cancelReply, excerpt, sendChip, sendText, type BotChatState } from './chatStore';
+import { nameOf } from '../botView';
+import { attempt, settle } from './act';
+import { cancelReply, setBotUi, useBotUi } from './botUi';
+import { CHAT_DRAFT, useDraft } from './draft';
+import { Held, isHeld } from './Held';
+import { MessageField } from './MessageField';
+import { suggestionsFor } from './suggestions';
+import { excerpt, writeMessage, type ThreadEntry } from './thread';
 import { useBotEscape } from './useBotEscape';
 
-/** Where you text the bot: a plain rounded field and a round send, with its answers-in-waiting above. */
-export function BotComposer({ chat }: { chat: BotChatState }) {
-  const [text, setText] = useState('');
+type Answerable = Extract<ThreadEntry, { kind: 'yours' | 'bots' | 'decision' }>;
+
+function find(entries: readonly ThreadEntry[], id: string | null): Answerable | undefined {
+  const entry = entries.find((candidate) => candidate.id === id);
+  return entry?.kind === 'yours' || entry?.kind === 'bots' || entry?.kind === 'decision'
+    ? entry
+    : undefined;
+}
+
+function quoted(entry: Answerable): string {
+  if (entry.kind !== 'decision') return entry.message.text;
+  const { subject } = entry.decision;
+  return subject.kind === 'user-choice' ? subject.question : '';
+}
+
+/** Where you text the bot: a plain rounded field and a round send, with what you might say above. */
+export function BotComposer({
+  snapshot,
+  entries,
+  met,
+  besidePanel,
+}: {
+  snapshot: BotSnapshot;
+  entries: ThreadEntry[];
+  met: boolean;
+  besidePanel: boolean;
+}) {
+  const draft = useDraft(CHAT_DRAFT);
   const field = useRef<HTMLTextAreaElement>(null);
-  const replyingTo = chat.items.find((item) => item.id === chat.replyTo);
-  const repliedName =
-    replyingTo?.kind === 'text' && replyingTo.from === 'you' ? 'yourself' : chat.name;
+  const { replyTo } = useBotUi();
+  const answering = find(entries, replyTo);
+  const name = nameOf(snapshot);
+  const asked = answering?.kind === 'decision';
+  const suggestions =
+    met && draft.text === '' && draft.files.length === 0 && !answering
+      ? suggestionsFor(snapshot, entries)
+      : [];
 
   // You open a chat to write in it, and the welcome hands the keyboard over here.
   useEffect(() => {
-    if (chat.met) field.current?.focus();
-  }, [chat.met]);
-  useBotEscape(cancelReply, chat.replyTo !== null);
+    if (met) field.current?.focus();
+  }, [met]);
+  useBotEscape(cancelReply, replyTo !== null);
   useEffect(() => {
-    if (chat.replyTo) field.current?.focus();
-  }, [chat.replyTo]);
+    if (replyTo) field.current?.focus();
+  }, [replyTo]);
 
-  const send = (event?: SyntheticEvent) => {
-    event?.preventDefault();
-    if (!text.trim()) return;
-    sendText(text);
-    setText('');
+  const send = async (text: string, files: readonly string[]) => {
+    cancelReply();
+    const sent =
+      answering?.kind === 'decision'
+        ? await settle(answering.decision, { kind: 'answer', text })
+        : await attempt(bot.sendHomeMessage(writeMessage(text, files, answering?.message.text)));
+    // What you were answering comes back with the words.
+    if (!sent) setBotUi({ replyTo });
+    return Boolean(sent);
   };
-
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) send(event);
-  };
-
-  const still = prefersReducedMotion();
 
   return (
     <motion.div
       layout="position"
-      layoutDependency={chat.panel.open}
+      layoutDependency={besidePanel}
       transition={SPRING.panel}
       className="bot-measure shrink-0 pb-4"
     >
-      <div className="flex min-h-control-sm flex-wrap justify-end gap-2 pb-2.5">
-        <AnimatePresence initial={false}>
-          {chat.chips.map((chip, index) => (
-            <motion.div
-              key={chip}
-              initial={still ? { opacity: 0 } : { opacity: 0, y: 6 }}
-              animate={{
-                opacity: 1,
-                y: 0,
-                transition: { duration: 0.2, ease: EASE_SMOOTH_OUT, delay: index * 0.03 },
-              }}
-              exit={{ opacity: 0, transition: TRANSITION.close }}
-            >
-              <Button
-                size="sm"
-                shape="round"
-                onClick={() => {
-                  sendChip(chip);
-                }}
-              >
-                {chip}
-              </Button>
-            </motion.div>
-          ))}
-        </AnimatePresence>
-      </div>
-      <form onSubmit={send} className="rounded-2xl bg-elevated p-1">
-        <AnimatePresence initial={false}>
-          {replyingTo && (
-            <motion.div
-              key={replyingTo.id}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1, transition: TRANSITION.open }}
-              exit={{ opacity: 0, transition: TRANSITION.close }}
-              className="flex items-center gap-2 py-1 pl-3 pr-1"
-            >
-              <CornerDownLeft className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />
-              <p className="min-w-0 flex-1 truncate text-body text-secondary">
-                <span className="text-body-strong text-primary">Replying to {repliedName}</span>{' '}
-                {excerpt(replyingTo)}
-              </p>
-              <Button
-                variant="ghost"
-                size="sm"
-                shape="round"
-                icon={X}
-                aria-label="Cancel reply"
-                onClick={cancelReply}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
-        <div className="flex items-end gap-1">
-          <textarea
-            ref={field}
-            value={text}
-            rows={1}
-            aria-label={`Message ${chat.name}`}
-            placeholder={`Message ${chat.name}`}
-            onChange={(event) => {
-              setText(event.target.value);
-            }}
-            onKeyDown={onKeyDown}
-            className="field-sizing-content max-h-32 min-h-control-md min-w-0 flex-1 resize-none bg-transparent px-3 py-1.5 text-prose text-primary placeholder:text-muted focus-visible:outline-none"
-          />
-          <Button
-            type="submit"
-            variant="primary"
-            shape="round"
-            icon={ArrowUp}
-            aria-label="Send"
-            disabled={!text.trim()}
-          />
-        </div>
-      </form>
+      {isHeld(snapshot) ? <Held snapshot={snapshot} /> : <Suggestions suggestions={suggestions} />}
+      <MessageField
+        draftId={CHAT_DRAFT}
+        label={`Message ${name}`}
+        placeholder={asked ? 'Your answer' : `Message ${name}`}
+        // An answer to a question is words alone.
+        wordsAlone={asked}
+        above={
+          <AnimatePresence initial={false}>
+            {answering && <ReplyingTo key={answering.id} entry={answering} name={name} />}
+          </AnimatePresence>
+        }
+        field={field}
+        onSend={send}
+      />
       <p className="mt-2 select-none text-center text-caption text-muted">
-        {chat.name} checks with you before it sends, merges or deletes.
+        {name} asks you before it merges, deploys or spends.
       </p>
+    </motion.div>
+  );
+}
+
+function Suggestions({ suggestions }: { suggestions: string[] }) {
+  const still = prefersReducedMotion();
+  return (
+    <div className="flex min-h-control-sm flex-wrap justify-end gap-2 pb-2.5">
+      <AnimatePresence initial={false}>
+        {suggestions.map((suggestion, index) => (
+          <motion.div
+            key={suggestion}
+            initial={still ? { opacity: 0 } : { opacity: 0, y: 6 }}
+            animate={{
+              opacity: 1,
+              y: 0,
+              transition: { duration: 0.2, ease: EASE_SMOOTH_OUT, delay: index * 0.03 },
+            }}
+            exit={{ opacity: 0, transition: TRANSITION.close }}
+          >
+            <Button
+              size="sm"
+              shape="round"
+              onClick={() => {
+                void attempt(bot.sendHomeMessage(suggestion));
+              }}
+            >
+              {suggestion}
+            </Button>
+          </motion.div>
+        ))}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function ReplyingTo({ entry, name }: { entry: Answerable; name: string }) {
+  let to = `Replying to ${entry.kind === 'yours' ? 'yourself' : name}`;
+  if (entry.kind === 'decision') to = `Answering ${name}`;
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1, transition: TRANSITION.open }}
+      exit={{ opacity: 0, transition: TRANSITION.close }}
+      className="flex items-center gap-2 py-1 pl-3 pr-1"
+    >
+      <CornerDownLeft className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />
+      <p className="min-w-0 flex-1 truncate text-body text-secondary">
+        <span className="text-body-strong text-primary">{to}</span> {excerpt(quoted(entry))}
+      </p>
+      <Button
+        variant="ghost"
+        size="sm"
+        shape="round"
+        icon={X}
+        aria-label="Cancel reply"
+        onClick={cancelReply}
+      />
     </motion.div>
   );
 }

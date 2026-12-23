@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type MouseEvent } from 'react';
+import { lazy, useCallback, useRef, useState, type MouseEvent } from 'react';
 import { shallowEqual, useStoreDispatch, useStoreSelector, type Action } from '../hooks/useStore';
 import { bindLazySurfaceIntent } from '../lib/chunkPreloader';
 import { isEmbedded } from '../lib/embed';
@@ -24,7 +24,11 @@ import {
 import { Row } from './ui/Row';
 import { Menu } from './ui/Menu';
 import { Badge } from './ui/Badge';
-import { SidebarNavEditor } from './SidebarNavEditor';
+import { LazyBoundary } from './ui/LazyBoundary';
+
+// Loaded once More opens, so it is ready by the time its item is picked.
+const loadNavEditor = () => import('./SidebarNavEditor');
+const SidebarNavEditor = lazy(async () => ({ default: (await loadNavEditor()).SidebarNavEditor }));
 
 // The names the editor lists; the outside-agent row names the agent waiting.
 const NAV: Record<NavItem, { label: string; icon: IconComponent }> = {
@@ -130,12 +134,19 @@ export function SidebarNavigation() {
 
   if (editing) {
     return (
-      <SidebarNavEditor
-        layout={layout}
-        items={NAV}
-        onChange={changeLayout}
-        onDone={finishEditing}
-      />
+      <LazyBoundary
+        onError={() => {
+          setEditing(false);
+          toast.error('The sidebar editor could not load. Reload the window to try again.');
+        }}
+      >
+        <SidebarNavEditor
+          layout={layout}
+          items={NAV}
+          onChange={changeLayout}
+          onDone={finishEditing}
+        />
+      </LazyBoundary>
     );
   }
 
@@ -174,6 +185,7 @@ export function SidebarNavigation() {
         trailing={tucked.includes('outside-secrets') ? waitingBadge : undefined}
         active={tucked.some((item) => state.mainView === item)}
         onClick={() => {
+          void loadNavEditor().catch(() => undefined);
           setMoreOpen(!moreOpen);
         }}
       />

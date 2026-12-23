@@ -1,7 +1,7 @@
 import { ArrowUp, ListTodo, X } from '@droidex/icons';
 import { Button } from '../../ui/Button';
 import { BotAppMark } from '../BotAppMark';
-import type { BotApp } from '../chat/types';
+import type { BotApp } from './botApps';
 import { BotCard, BotCardHeader, RowText, Tile } from './BotCard';
 
 /** Something worth doing, and the fact that makes it worth doing now. */

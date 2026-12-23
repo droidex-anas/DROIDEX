@@ -11,7 +11,15 @@ import {
   uniqueStrings,
 } from './values.js';
 import { reasoningValue } from './modelCatalog.js';
-import { DROID_PROFILES, PROJECT_TOOL_SETS, isRecord } from '@droidex/protocol';
+import {
+  DROID_PROFILES,
+  PROJECT_TOOL_SETS,
+  SESSION_PURPOSES,
+  botSessionMetadataValid,
+  isBotStarter,
+  isBotToolSet,
+  isRecord,
+} from '@droidex/protocol';
 import type {
   SessionRole,
   FactoryDefaultSettings,
@@ -27,7 +35,11 @@ import {
   normalizeCompactionTokenLimit,
   normalizeCompactionTokenLimitPerModel,
 } from './compaction.js';
-import type { SessionFileReconciliation, SessionFileSnapshot } from './sessionFileCache.js';
+import type {
+  SessionFileNativeBinding,
+  SessionFileReconciliation,
+  SessionFileSnapshot,
+} from './sessionFileCache.js';
 import { SessionFileMirror } from './sessionFileMirror.js';
 import { readSessionRawWindow, type StoredMessageLine } from './sessionTranscript.js';
 import { decodeProviderSessionIdList } from './historyProviderIds.js';
@@ -46,6 +58,7 @@ import {
   ensureCanonicalHistorySchema,
   historySchemaRecovery,
 } from './historySchema.js';
+import { isBotTranscriptStart } from './ownedSession.js';
 import { migrateHistoryPermissions } from './permissionSemantics.js';
 import { readSessionStart } from './sessionFileHead.js';
 import { droidexHistoryDir } from './droidexPaths.js';
@@ -72,12 +85,13 @@ export {
 
 const SUMMARY_ROWS_SQL = `
   SELECT app_sessions.*, p.value_json AS droid_profile_json, t.value_json AS project_tools_json,
-         s.value_json AS started_by, w.value_json AS report_wakes
+         s.value_json AS started_by, w.value_json AS report_wakes, b.value_json AS bot_tools
   FROM app_sessions
   LEFT JOIN settings p ON p.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings t ON t.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings s ON s.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings w ON w.scope = ? || app_sessions.app_session_id
+  LEFT JOIN settings b ON b.scope = ? || app_sessions.app_session_id
 `;
 const SESSION_SETTING_SCOPES = Object.values(SESSION_SETTINGS);
 
@@ -144,6 +158,7 @@ export function loadSessionHistory(): SessionHistoryEntry[] {
   for (const [providerSessionId, path] of sessionPathIndex()) {
     const stat = statSync(path);
     const start = readSessionStart(path, stat.size);
+    if (isBotTranscriptStart(start)) continue;
     rows.push({
       providerSessionId,
       title: sessionTitle(start, providerSessionId),
@@ -158,6 +173,20 @@ export function loadSessionHistory(): SessionHistoryEntry[] {
 
 export function sessionFilePath(providerSessionId: string): string | undefined {
   return sessionPathIndex().get(providerSessionId);
+}
+
+/**
+ * Whether an indexed transcript file's head line carries any Bot mark, even
+ * when the file has no admitted display summary.
+ */
+export function isBotTranscriptFile(providerSessionId: string): boolean {
+  const path = sessionFilePath(providerSessionId);
+  if (!path) return false;
+  try {
+    return isBotTranscriptStart(readSessionStart(path, statSync(path).size));
+  } catch {
+    return false;
+  }
 }
 
 export function wasStartedByDroidex(providerSessionId: string): boolean {
@@ -219,6 +248,10 @@ export class HistoryIndex {
     providerSessionId: string,
   ): Pick<FactoryDefaults, 'modelId' | 'reasoningEffort'> | undefined {
     return this.sessionFiles.sessionLaunchSettings(providerSessionId);
+  }
+
+  sessionNativeBindings(): Map<string, SessionFileNativeBinding> {
+    return this.sessionFiles.nativeBindings();
   }
 
   listHistoricalSessions(options: HistoricalSummaryFilter = {}): HistoricalSession[] {
@@ -403,13 +436,12 @@ function summaryPatchesFromRows(
       providerSessionId,
       ...storedDroidProfile(row.droid_profile_json),
       projectTools: PROJECT_TOOL_SETS.find((set) => JSON.stringify(set) === row.project_tools_json),
-      ...storedStarter(row.started_by),
+      ...storedBotOwnership(row),
       ...storedReportWakes(row.report_wakes),
       compactedFromProviderSessionIds: decodeProviderSessionIdList(
         row.compacted_from_provider_session_ids,
         historySchemaRecovery(),
       ),
-      sessionPurpose: sessionPurpose(stringValue(row.session_purpose)),
       interactionMode: sessionInteractionModeValue(stringValue(row.interaction_mode)),
       title: stringValue(row.title),
       cwd: stringValue(row.cwd),
@@ -448,6 +480,29 @@ function storedReportWakes(value: unknown): Pick<SessionSummary, 'reportWakes'> 
   return { reportWakes: wakes };
 }
 
+// A Bot session restored without its whole ownership record could be resumed
+// as a plain chat, so an incomplete one is refused like any corrupt binding.
+function storedBotOwnership(
+  row: Record<string, unknown>,
+): Partial<Pick<SessionSummary, 'startedBy' | 'sessionPurpose' | 'botTools'>> {
+  const ownership = {
+    ...storedStarter(row.started_by),
+    sessionPurpose: sessionPurpose(stringValue(row.session_purpose)),
+    ...storedBotTools(row.bot_tools),
+  };
+  if (!botSessionMetadataValid(ownership))
+    throw new Error('Stored Bot session ownership is invalid. Restore the history database.');
+  return ownership;
+}
+
+function storedBotTools(value: unknown): Pick<SessionSummary, 'botTools'> {
+  if (value === null || value === undefined) return {};
+  const botTools = typeof value === 'string' ? value.slice(1, -1) : undefined;
+  if (!isBotToolSet(botTools) || value !== JSON.stringify(botTools))
+    throw new Error('Stored Bot tools are invalid. Restore the history database.');
+  return { botTools };
+}
+
 function storedStarter(value: unknown): Pick<SessionSummary, 'startedBy'> {
   if (value === null || value === undefined) return {};
   const starter: unknown = typeof value === 'string' ? JSON.parse(value) : undefined;
@@ -470,6 +525,10 @@ function storedStarter(value: unknown): Pick<SessionSummary, 'startedBy'> {
       };
     if (starter.by === 'outside' && 'clientId' in starter && typeof starter.clientId === 'string')
       return { startedBy: { by: 'outside', clientId: starter.clientId } };
+    if (isBotStarter(starter))
+      return {
+        startedBy: { by: 'bot', botId: starter.botId, commitmentId: starter.commitmentId },
+      };
   }
   throw new Error('Stored chat starter is invalid. Restore the history database.');
 }
@@ -571,18 +630,25 @@ export async function hydrateHistoricalSession(
   return { progress, transcripts: window.events, olderCursor: window.olderCursor };
 }
 
-// Resolve the compaction chain (oldest -> newest backing session ids) from the
-// persisted app-session row, filtered to session files that still exist.
-export function resolveSessionChain(appSessionId: string, providerSessionId: string): string[] {
+// The provider session ids (oldest -> newest) the persisted app-session row
+// names, whether or not their session files still exist.
+export function storedProviderSessionIds(
+  appSessionId: string,
+  providerSessionId: string,
+): string[] {
   const patch = readCanonicalHistory(undefined, (db) =>
     storedChainPatch(db, appSessionId, providerSessionId),
   );
   const currentSession = patch?.providerSessionId ?? providerSessionId;
-  const sessionFiles = sessionPathIndex();
   const compactedFrom = patch?.compactedFromProviderSessionIds ?? [];
-  return uniqueStrings([appSessionId, ...compactedFrom, currentSession]).filter((id) =>
-    sessionFiles.has(id),
-  );
+  return uniqueStrings([...compactedFrom, currentSession]);
+}
+
+// The compaction chain, filtered to session files that still exist.
+export function resolveSessionChain(appSessionId: string, providerSessionId: string): string[] {
+  const sessionFiles = sessionPathIndex();
+  const providerIds = storedProviderSessionIds(appSessionId, providerSessionId);
+  return uniqueStrings([appSessionId, ...providerIds]).filter((id) => sessionFiles.has(id));
 }
 
 const transcriptWindow = new HistoryTranscriptWindow();
@@ -641,16 +707,15 @@ export function loadSessionTurnSlice(
 }
 
 /**
- * The newest events of the transcript DROIDEX is writing for a session still
- * open. The history index learns of that file only when the session closes.
+ * A page of the transcript DROIDEX is writing for a session still open. The
+ * history index learns of that file only when the session closes.
  */
-export function loadOpenTranscriptTail(
+export function loadOpenTranscriptWindow(
   appSessionId: string,
   path: string,
-  limit: number,
-  fullText = false,
-): Promise<TranscriptEvent[]> {
-  return transcriptWindow.loadOpenTail(appSessionId, path, limit, fullText);
+  opts?: TranscriptWindowOptions,
+): Promise<TranscriptWindow> {
+  return transcriptWindow.loadOpenWindow(appSessionId, path, opts);
 }
 
 export function readFactoryDefaults(home = homedir()): FactoryDefaults {
@@ -723,8 +788,7 @@ function contextAccuracy(value: unknown): SessionSummary['contextAccuracy'] | un
 }
 
 function sessionPurpose(value?: string): SessionSummary['sessionPurpose'] | undefined {
-  if (value === 'chat' || value === 'design' || value === 'mission-control') return value;
-  return undefined;
+  return SESSION_PURPOSES.find((purpose) => purpose === value);
 }
 
 function sessionInteractionModeValue(

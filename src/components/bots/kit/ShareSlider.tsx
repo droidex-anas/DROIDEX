@@ -11,9 +11,13 @@ export function keptText(share: number): string {
 export function ShareSlider({
   share,
   onShare,
+  onSettle,
 }: {
   share: number;
+  /** At every step of a drag. */
   onShare: (share: number) => void;
+  /** Once you let go. */
+  onSettle?: () => void;
 }) {
   return (
     <input
@@ -29,6 +33,8 @@ export function ShareSlider({
       onChange={(event) => {
         onShare(Number(event.target.value));
       }}
+      onPointerUp={onSettle}
+      onKeyUp={onSettle}
     />
   );
 }

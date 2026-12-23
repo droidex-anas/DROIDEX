@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
-import { homedir } from 'node:os';
+import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { classifyGatePrompt, type GateClassification, type GatePrompt } from './gateNet.js';
+import {
+  classifyGatePrompt,
+  pullRequestMergeTarget,
+  type GateClassification,
+  type GatePrompt,
+} from './gateNet.js';
 
 const context = {
   worktree: '/tmp/wt',
@@ -52,6 +58,11 @@ test('each command in a chain can stop an otherwise allowed prompt', () => {
     'echo "$(printf "%s" "$(npx vercel)")"',
     'echo `docker push image`',
     '(git status; (firebase deploy))',
+    '> build.log npm publish',
+    "bash <<'EOF'\nnpm publish\nEOF",
+    "cat <<'EOF' | sh\nnpm publish\nEOF",
+    "cat > notes.md <<'EOF' && npm test\nDon't publish yet.\nEOF\nnpm publish",
+    'npm test > build.log 2>&1 && npm publish &> publish.log',
   ]);
   commands('none', [
     `printf '%s' '$(vercel) && gh pr merge; git push origin main'`,
@@ -71,6 +82,7 @@ test('pushes use destination refs, including multiple refs, not the source or a 
     'git push --force-with-lease=topic origin topic',
     'git push origin +HEAD:topic',
     'gh pr merge 12 --squash',
+    'GH=/opt/homebrew/bin/gh; $GH pr merge 12 --squash',
     'git push origin main',
     'git push -f origin HEAD:master',
     'git -C /tmp/wt push --force origin +task/T1:refs/heads/trunk',
@@ -79,7 +91,23 @@ test('pushes use destination refs, including multiple refs, not the source or a 
     'gh api repos/o/r/merges -f head=topic',
     'gh api --method PUT /repos/o/r/pulls/123/merge',
   ]);
-  commands('delete', ['git reset --hard', 'git -C . reset --hard HEAD']);
+  commands('delete', [
+    'git reset --hard',
+    'git -C . reset --hard HEAD',
+    'git branch -D other',
+    'git branch --delete --force other',
+    'git branch -f topic HEAD',
+    'git stash drop',
+    'git worktree remove ../other',
+    'git update-ref -d refs/heads/other',
+  ]);
+  commands('none', [
+    'git branch --show-current',
+    'git branch -d merged',
+    'git branch topic',
+    'git stash pop',
+    'git worktree list',
+  ]);
   for (const branch of ['main', 'master', 'trunk']) {
     for (const command of [
       'git push',
@@ -169,9 +197,43 @@ test('only deletions with a target beyond the worktree boundary need a gate', ()
     'find -L . ../outside -name x -delete',
     'git clean -fdx -- ../sibling',
     'git -C /tmp/wt2 clean -fd',
+    'rm -rf "$HOME/Downloads/old"',
+    'D=~/Downloads/old; rm -rf "${D}"',
+    'if true; then export D=$HOME/x; fi; rm -rf $D',
+    'for f in build ~/Downloads/*.dmg; do rm "$f"; done',
+    "find ~/Downloads -name '*.dmg' -exec rm {} +",
+    "find ~/Downloads -name '*.dmg' -print0 | xargs -0 -n 1 rm",
+    'cd ~/Downloads && ls | grep dmg | xargs rm',
+    'grep -rl draft ~/notes | xargs rm',
+    `bash -c 'rm -rf "$HOME/Downloads/old"'`,
+    'rsync -a --delete ./out/ ~/Documents/site/',
+    'rsync -a --remove-source-files ~/photos/ ./photos/',
+    'src=host:/photos/; rsync -a --remove-source-files "$src" ./photos/',
+    'find ~/Downloads | while IFS= read -r f; do rm "$f"; done',
+    'time -p rm -rf ~/x',
+    'nohup timeout -k 5 60 nice -n 5 rm -rf ~/x',
+    'find ~/Downloads -name "*.dmg" | while read -r f; do rm "$f"; done',
+    "find ~/Downloads -type f -exec sh -c 'rm {}' \\;",
+    'git -C ~/repo restore .',
+    'git -C ~/repo checkout -- .',
+    'cd "$HOME/repo" && git switch --discard-changes topic',
   ]);
   commands('none', [
     'rm -rf build',
+    'T=$(mktemp -d); rm -rf "$T"',
+    'for f in *.tmp; do rm "$f"; done',
+    "find . -name '*.tmp' -exec rm {} +",
+    'git ls-files -o | xargs rm',
+    'git ls-files -o | while read -r f; do rm "$f"; done',
+    'rm -rf "$TMPDIR/scratch"',
+    `bash -c 'export HOME="$PWD/.home"; rm -f "$HOME/test.log"'`,
+    "rg -l -0 -F '/usr/include' build/ | xargs -0 rm -f",
+    'rsync -an --delete dist/ ~/preview/',
+    "find ~/notes -name '*.md' -exec grep -l tea {} +",
+    'rsync -a --delete ~/site/ ./out/',
+    'git restore .',
+    'git checkout -- src',
+    'git -C ~/repo restore --staged .',
     'rm /tmp/wt/folder/../file',
     'rm ../wt/file',
     'rm ..hidden',
@@ -188,6 +250,27 @@ test('only deletions with a target beyond the worktree boundary need a gate', ()
     classifyGatePrompt({ command: 'rm ~/wt/file' }, { worktree: '/tmp/wt', homeDir: '/tmp' }).kind,
     'none',
   );
+});
+
+test('a deletion through a link counts where the link leads', async (t) => {
+  const worktree = await mkdtemp(join(tmpdir(), 'droidex-gate-link-'));
+  t.after(() => rm(worktree, { recursive: true, force: true }));
+  await symlink('/usr/local', join(worktree, 'out'));
+  const kindOf = (command: string) =>
+    classifyGatePrompt({ command }, { ...context, worktree }).kind;
+  assert.equal(kindOf('rm out/notes.txt'), 'delete');
+  assert.equal(kindOf('rm out'), 'none');
+});
+
+test('a checkout by path restores files, which only the agent’s own worktree can lose freely', async (t) => {
+  const theirs = await mkdtemp(join(tmpdir(), 'droidex-gate-checkout-'));
+  t.after(() => rm(theirs, { recursive: true, force: true }));
+  await writeFile(join(theirs, 'notes.txt'), '');
+  const kindOf = (command: string, worktree = context.worktree) =>
+    classifyGatePrompt({ command }, { ...context, worktree }).kind;
+  assert.equal(kindOf(`git -C ${theirs} checkout notes.txt`), 'delete');
+  assert.equal(kindOf(`git -C ${theirs} checkout feature`), 'none');
+  assert.equal(kindOf('git checkout notes.txt', theirs), 'none');
 });
 
 test('remote ref, release, repository and SQL deletions are independent of local paths', () => {
@@ -458,6 +541,26 @@ test('destination detection ignores option values and trailing transfer flags', 
   ]);
 });
 
+test('tearing down what runs elsewhere is a delete, and options before an action do not hide it', () => {
+  commands('delete', [
+    'terraform destroy -auto-approve',
+    'kubectl -n prod delete pod web',
+    'helm uninstall app',
+    'aws s3 rm s3://bucket --recursive',
+    'aws --region eu-west-1 rds delete-db-instance --db-instance-identifier prod',
+    'gcloud sql instances delete prod',
+  ]);
+  commands('deploy', [
+    'npm --prefix app publish',
+    'npm -w pkg publish',
+    'pnpm --filter pkg publish',
+    'yarn npm publish',
+    'wrangler pages deploy dist',
+    'aws cloudformation deploy --stack-name x',
+    'gh release edit v1 --draft=false',
+  ]);
+});
+
 test('explicit read-only GitHub methods, cloud subcommands and MCP prefixes stay ungated', () => {
   commands('none', [
     'gh api -X GET search/issues -f q=is:open',
@@ -504,4 +607,54 @@ test('SQL string literals are not destructive statements', () => {
     `mysql -e "SELECT 'safe'; TRUNCATE TABLE jobs"`,
     `mysql -e 'SELECT "safe"; DROP TABLE jobs'`,
   ]);
+});
+
+test('a push or merge after checking out a default branch in the same command is gated', () => {
+  commands('merge-to-main', [
+    'git checkout main && git merge integration/bot && git push',
+    'git switch trunk; git push origin HEAD',
+    'git -C . checkout -q master && git push',
+    'git checkout -B main origin/main && git merge integration/bot && git push',
+    'git checkout --track origin/main && git merge integration/bot',
+  ]);
+  commands('none', [
+    'git checkout main && git pull --ff-only',
+    'git checkout -b topic main && git push -u origin HEAD',
+    'git checkout main -- file.ts && git push',
+    'git checkout topic && git push',
+  ]);
+});
+
+test('only a plain merge of a numbered pull request, with nothing gated after it, can skip the user', () => {
+  const branches: Record<string, string> = { '/repo': 'integration/bot', '/live': 'trunk' };
+  const target = (command: string) =>
+    pullRequestMergeTarget(command, { ...context, branchForDir: (dir) => branches[dir] });
+  for (const command of [
+    'gh pr merge 7 --squash',
+    'gh pr merge 7 --merge && gh pr view 7 --json state,mergeCommit,baseRefName',
+    'gh pr merge 7 --merge && git -C /repo fetch origin integration/bot && git -C /repo merge --ff-only origin/integration/bot',
+    'gh pr merge 7 --merge 2>&1 | tail -3; gh pr view 7 --json state,baseRefName',
+  ])
+    assert.equal(target(command), '7', command);
+  for (const command of [
+    'gh pr merge 7 --admin',
+    'gh pr merge 7 --squash>notes.md',
+    'gh pr merge 7 && git push origin main',
+    'gh pr merge 7 && git checkout main && git merge integration/bot && git push',
+    'gh pr merge 7; gh pr view 7\ngit push origin main',
+    'gh pr merge 7 && gh pr merge 8',
+    'gh pr merge 7 && git -C /live merge --ff-only origin/integration/bot',
+    'gh pr merge 7 && echo "$(git push origin main)"',
+    'gh pr merge 7 --repo other/repo',
+    'gh pr merge 7 --repo "a && b"',
+    'gh pr merge $(cat number) && gh pr view 7',
+    'gh pr merge 7 `cat flags`; gh pr view 7',
+    'gh pr merge 7 || gh pr view 7',
+    'gh pr merge 7 & gh pr view 7',
+    'gh pr merge 7 | tee notes.md',
+    'gh pr merge 7\ngh pr view 7',
+    'git status && gh pr merge 7',
+    'gh pr merge',
+  ])
+    assert.equal(target(command), undefined, command);
 });

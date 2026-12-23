@@ -1,20 +1,26 @@
 import type { AutomationDeliveryReceipt } from '../automations/types.js';
-import type { AutomaticSessionLaunch, SteeredReportDelivery } from '../SessionLifecycle.js';
+import type {
+  AutomaticSessionLaunch,
+  SessionCreateCommand,
+  SteeredReportDelivery,
+} from '../SessionLifecycle.js';
 import { randomUUID } from 'node:crypto';
+import { appPromptDisplayFromText } from '../appPrompt.js';
 import type { SessionManager } from '../SessionManager.js';
 import type { ScheduledTurnOptions } from '../SessionLifecycle.js';
 import type { ProjectRole } from './projectMcpPolicy.js';
-import type {
-  Autonomy,
-  ContextWindowTokens,
-  DroidProfile,
-  ModelInfo,
-  PermissionRequest,
-  ProviderKind,
-  ProviderStatus,
-  ReasoningEffort,
-  ServerEvent,
-  SessionSummary,
+import {
+  catalogModel,
+  type Autonomy,
+  type ContextWindowTokens,
+  type DroidProfile,
+  type ModelInfo,
+  type PermissionRequest,
+  type ProviderKind,
+  type ProviderStatus,
+  type ReasoningEffort,
+  type ServerEvent,
+  type SessionSummary,
 } from '@droidex/protocol';
 
 /** Everything a chat DROIDEX starts on its own is opened with. */
@@ -158,6 +164,15 @@ export class ProjectSessions implements ProjectPort {
     return { session: launch.session, receipt: await receipt };
   }
 
+  /** Opens a reserved Bot child through the same create-error correlation as Project chats. */
+  async createBotChild(
+    command: SessionCreateCommand,
+    appSessionId: string,
+    launch: AutomaticSessionLaunch,
+  ): Promise<boolean> {
+    return (await this.createTracked(command, {}, appSessionId, launch)) === true;
+  }
+
   /** The catalog row of the model a Project chat runs on, when the catalog lists it. */
   async modelRow({
     provider,
@@ -167,7 +182,7 @@ export class ProjectSessions implements ProjectPort {
     // An Alt profile can offer models the main catalog does not list.
     const alt = provider === 'droid' && droidProfile ? this.host.altModels(droidProfile) : [];
     const main = (await this.catalog()).find((status) => status.provider === provider)?.models;
-    return [...alt, ...(main ?? [])].find((entry) => entry.id === modelId);
+    return catalogModel([...alt, ...(main ?? [])], modelId);
   }
 
   /** Null when capacity refused the start. */
@@ -179,17 +194,26 @@ export class ProjectSessions implements ProjectPort {
     automaticLaunch?: AutomaticSessionLaunch,
   ): Promise<true | null> {
     // A launch is found again by its clientRef, so each one gets its own.
-    const clientRef = `project:${randomUUID()}`;
+    const command = {
+      ...settings,
+      type: 'session.create' as const,
+      clientRef: `project:${randomUUID()}`,
+      goal,
+      sessionPurpose: 'chat' as const,
+      interactionMode: 'auto' as const,
+    };
+    return this.createTracked(command, launch, appSessionId, automaticLaunch);
+  }
+
+  private async createTracked(
+    command: SessionCreateCommand,
+    launch: Launch,
+    appSessionId?: string,
+    automaticLaunch?: AutomaticSessionLaunch,
+  ): Promise<true | null> {
+    const { clientRef } = command;
     this.launching.set(clientRef, launch);
     try {
-      const command = {
-        ...settings,
-        type: 'session.create' as const,
-        clientRef,
-        goal,
-        sessionPurpose: 'chat' as const,
-        interactionMode: 'auto' as const,
-      };
       if (!(await this.host.lifecycle.createAutomatic(command, appSessionId, automaticLaunch)))
         return null;
       if (launch.error) throw new Error(launch.error);
@@ -230,6 +254,14 @@ export class ProjectSessions implements ProjectPort {
     return this.host.registry.getLive(appSessionId) !== undefined;
   }
 
+  /** The steers a chat has not taken yet, whole: its summary lists them shortened. */
+  pendingSteers(appSessionId: string): string[] {
+    const untaken = this.host.registry.getLive(appSessionId)?.turn.untaken ?? [];
+    return untaken.flatMap(({ steerId, text }) =>
+      steerId ? [appPromptDisplayFromText(text) ?? text] : [],
+    );
+  }
+
   awaitingApproval(appSessionId: string): boolean {
     return this.host.interactions.hasPendingApproval(appSessionId);
   }
@@ -254,7 +286,7 @@ export class ProjectSessions implements ProjectPort {
  * a level its model offers. Left unset, the harness would apply its own
  * default, which the user set for some other model.
  */
-function effortFor(
+export function effortFor(
   model: ModelInfo | undefined,
   asked: ReasoningEffort | undefined,
 ): ReasoningEffort | undefined {

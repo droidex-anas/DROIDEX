@@ -5,16 +5,14 @@ import type { ReactNode } from 'react';
 import type { BotLook, BotMood } from '@droidex/protocol';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
-import { Meter } from '../../ui/Meter';
 import { cn } from '../../ui/cn';
 import type { IconComponent } from '@droidex/icons';
 import { BotAppMark } from '../BotAppMark';
 import { BotAvatar } from '../BotAvatar';
-import { APP_NAMES, type BotApp } from '../chat/types';
 import { BotCard, BotCardActions, BotCardHeader, BotCardRow } from './BotCard';
-import { AGENT_LABELS } from './botAgents';
+import { APP_NAMES, type BotApp } from './botApps';
 import { MoodMark } from './MoodMark';
-import type { BotCriterion, BotQuotaLine, CommitmentStatus } from './contract';
+import type { BotCriterion, GoalView } from './contract';
 import { COMMITMENT_STATUS, EVIDENCE_STATUS, STATUS, StatusIcon } from './status';
 
 /** One thing the bot promised you: what done means, what proves each part, and what's in the way. */
@@ -26,11 +24,7 @@ export function GoalCard({
   onPause,
   onResume,
   onCancel,
-}: {
-  title: string;
-  status: CommitmentStatus;
-  criteria: BotCriterion[];
-  blocker?: string;
+}: GoalView & {
   onPause: () => void;
   onResume: () => void;
   onCancel: () => void;
@@ -44,13 +38,7 @@ export function GoalCard({
         meta={<Badge tone={tone}>{label}</Badge>}
       />
       {criteria.map((criterion) => (
-        <BotCardRow
-          key={criterion.id}
-          leading={<StatusIcon status={EVIDENCE_STATUS[criterion.state]} />}
-          title={criterion.text}
-          detail={criterion.fact}
-          muted={criterion.state === 'missing'}
-        />
+        <CriterionRow key={criterion.id} criterion={criterion} />
       ))}
       {blocker && (
         <p className="mx-5 my-2 text-pretty rounded-lg bg-warning-soft px-3.5 py-2.5 text-body-lg text-warning">
@@ -70,6 +58,18 @@ export function GoalCard({
         </BotCardActions>
       )}
     </BotCard>
+  );
+}
+
+/** One part of what done means, and what proves it. */
+export function CriterionRow({ criterion }: { criterion: BotCriterion }) {
+  return (
+    <BotCardRow
+      leading={<StatusIcon status={EVIDENCE_STATUS[criterion.state]} />}
+      title={<span className="line-clamp-3 whitespace-normal">{criterion.text}</span>}
+      detail={criterion.fact}
+      muted={criterion.state === 'missing'}
+    />
   );
 }
 
@@ -132,49 +132,6 @@ export function ConnectionsCard({
     </BotCard>
   );
 }
-
-const QUOTA_NOTE: Record<BotQuotaLine['state'], string | undefined> = {
-  below: undefined,
-  'at-line': 'At your line',
-  stale: 'Not up to date',
-  unmetered: 'No limit to show',
-};
-
-/** What the bot has used of each plan, against the line you set. */
-export function QuotaCard({ line, quotas }: { line: number; quotas: BotQuotaLine[] }) {
-  return (
-    <BotCard label="Usage">
-      <BotCardHeader title="Usage" meta={<Badge>Stops at {line}%</Badge>} />
-      <ul className="flex flex-col gap-4 px-5 pb-3 pt-1.5 text-body-lg">
-        {quotas.map((quota) => {
-          const note = QUOTA_NOTE[quota.state] ?? quota.resets;
-          const label = AGENT_LABELS[quota.provider];
-          return quota.usedPercent === undefined ? (
-            <li key={quota.provider} className="flex justify-between gap-3 text-secondary">
-              {label}
-              <span className="text-muted">{note}</span>
-            </li>
-          ) : (
-            <Meter
-              key={quota.provider}
-              label={label}
-              usedPercent={quota.usedPercent}
-              tone={METER_TONE[quota.state]}
-              trailing={note}
-            />
-          );
-        })}
-      </ul>
-    </BotCard>
-  );
-}
-
-const METER_TONE = {
-  below: 'normal',
-  'at-line': 'warning',
-  stale: 'stale',
-  unmetered: 'normal',
-} as const;
 
 /** A line between messages that nobody said: what was saved, connected or changed. */
 export function ThreadNote({ icon: Icon, children }: { icon: IconComponent; children: ReactNode }) {

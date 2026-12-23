@@ -2,11 +2,9 @@
 // something on the way.
 
 import type { ReactNode } from 'react';
-import type { BotLook, BotMood } from '@droidex/protocol';
-import { Square } from '@droidex/icons';
+import type { BotLook, BotMood, ProviderKind } from '@droidex/protocol';
+import { PROVIDER_LABELS } from '../../../features/providers/providerIdentity';
 import { Button } from '../../ui/Button';
-import { Tooltip } from '../../ui/Tooltip';
-import { cn } from '../../ui/cn';
 import { BotAvatar } from '../BotAvatar';
 import {
   BotCard,
@@ -17,7 +15,6 @@ import {
   Tile,
   effortName,
 } from './BotCard';
-import { AGENT_LABELS, type BotAgent } from './botAgents';
 import type { BotChild } from './contract';
 import { CHILD_STATUS, StatusIcon, StatusNote, type BotStatus } from './status';
 import { StepText } from './StepText';
@@ -47,7 +44,8 @@ export function StatusCard({ title, lines }: { title: string; lines: StatusLine[
   );
 }
 
-const LIVE = new Set<BotChild['state']>(['starting', 'running', 'waiting']);
+/** Still at it, rather than done or stopped. */
+export const LIVE = new Set<BotChild['state']>(['starting', 'running', 'waiting']);
 
 /** The agents at work on one thing. A live one can be stopped from its row. */
 export function TeamCard({
@@ -65,53 +63,59 @@ export function TeamCard({
           working > 0 ? `${String(working)} of ${String(agents.length)} working` : 'All finished'
         }
       />
-      {agents.map((agent) => {
-        const effort = agent.reasoningEffort && effortName(agent.reasoningEffort, agent.provider);
-        const about = [agent.modelName, effort, ROLE_LABEL[agent.role]].filter(Boolean).join(' · ');
-        const now = agent.state === 'running' && agent.now;
-        const live = LIVE.has(agent.state);
-        return (
-          <div key={agent.chat} className="group/agent">
-            <BotCardRow
-              leading={
-                <Tile>
-                  <HarnessMark provider={agent.provider} />
-                </Tile>
-              }
-              title={agent.title}
-              detail={now ? <StepText text={now} live /> : about}
-              trailing={
-                // Stop waits behind the status, and takes its place when you reach for it.
-                <span className="relative flex size-7 shrink-0 items-center justify-center">
-                  <StatusIcon
-                    status={CHILD_STATUS[agent.state]}
-                    className={cn(
-                      live && 'group-focus-within/agent:opacity-0 group-hover/agent:opacity-0',
-                    )}
-                  />
-                  {live && (
-                    <Tooltip
-                      label="Stop"
-                      className="absolute inset-0 flex items-center justify-center opacity-0 focus-within:opacity-100 group-hover/agent:opacity-100"
-                    >
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        icon={Square}
-                        aria-label={`Stop ${agent.title}`}
-                        onClick={() => {
-                          onStop(agent.chat);
-                        }}
-                      />
-                    </Tooltip>
-                  )}
-                </span>
-              }
-            />
-          </div>
-        );
-      })}
+      {agents.map((agent) => (
+        <AgentRow
+          key={agent.chat}
+          agent={agent}
+          onStop={
+            LIVE.has(agent.state)
+              ? () => {
+                  onStop(agent.chat);
+                }
+              : undefined
+          }
+        />
+      ))}
     </BotCard>
+  );
+}
+
+/** One agent: what it works on, what it runs on, and how it is doing. */
+export function AgentRow({
+  agent,
+  onOpen,
+  onStop,
+}: {
+  agent: BotChild;
+  /** Shows what it is doing. */
+  onOpen?: () => void;
+  /** Left out for one that cannot be stopped. */
+  onStop?: () => void;
+}) {
+  const effort = agent.reasoningEffort && effortName(agent.reasoningEffort, agent.provider);
+  const about = [agent.modelName, effort, ROLE_LABEL[agent.role]].filter(Boolean).join(' · ');
+  const now = agent.state === 'running' && agent.now;
+  return (
+    <BotCardRow
+      leading={
+        <Tile>
+          <HarnessMark provider={agent.provider} />
+        </Tile>
+      }
+      title={agent.title}
+      detail={now ? <StepText text={now} live /> : about}
+      trailing={
+        <>
+          <StatusIcon status={CHILD_STATUS[agent.state]} />
+          {onStop && (
+            <Button size="sm" aria-label={`Stop ${agent.title}`} onClick={onStop}>
+              Stop
+            </Button>
+          )}
+        </>
+      }
+      onOpen={onOpen}
+    />
   );
 }
 
@@ -128,18 +132,18 @@ export function AgentTalkCard({
   bot,
   turns,
 }: {
-  provider: BotAgent;
+  provider: ProviderKind;
   task: string;
   bot: { name: string; look: BotLook; mood: BotMood };
   turns: AgentTurn[];
 }) {
   return (
-    <BotCard label={`${AGENT_LABELS[provider]} and ${bot.name}`}>
+    <BotCard label={`${PROVIDER_LABELS[provider]} and ${bot.name}`}>
       <BotCardHeader
         icon={<HarnessMark provider={provider} />}
         title={
           <>
-            <span className="text-primary">{AGENT_LABELS[provider]}</span> · {task}
+            <span className="text-primary">{PROVIDER_LABELS[provider]}</span> · {task}
           </>
         }
       />

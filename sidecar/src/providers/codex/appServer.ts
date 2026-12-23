@@ -2,6 +2,8 @@
 // JSON-RPC's envelope shapes but without its `jsonrpc` field. Owns the framing,
 // request correlation and the lifetime of the one process it speaks to.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { readdir } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 import { errMsg } from '../../errors.js';
 import {
@@ -307,6 +309,41 @@ export async function effectiveConfig(
   } catch {
     return undefined;
   }
+}
+
+// Where a config layer came from: a file, a project's `.codex` folder, or
+// neither (managed preferences and session flags have no folder).
+interface ConfigLayer {
+  name: { file?: string; dotCodexFolder?: string };
+}
+
+/**
+ * The execution rule files Codex loads in this folder: every `.rules` file in
+ * the `rules` folder beside each config layer. Throws when Codex does not list
+ * its layers, so a caller that must see every rule cannot miss one.
+ */
+export async function executionRuleFiles(client: AppServerClient, cwd: string): Promise<string[]> {
+  const { layers } = await client.request<{ layers?: ConfigLayer[] | null }>('config/read', {
+    cwd,
+    includeLayers: true,
+  });
+  if (!Array.isArray(layers)) throw new Error('Codex did not list the config it loads here.');
+  const folders = layers.flatMap(({ name }) => {
+    if (name.dotCodexFolder) return [name.dotCodexFolder];
+    return name.file ? [dirname(name.file)] : [];
+  });
+  const files = await Promise.all(
+    folders.map(async (folder) => {
+      const rules = join(folder, 'rules');
+      const names = await readdir(rules).catch((error: unknown) => {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'ENOTDIR') return [];
+        throw error;
+      });
+      return names.filter((name) => name.endsWith('.rules')).map((name) => join(rules, name));
+    }),
+  );
+  return files.flat();
 }
 
 // A chat has its own secret and chat tools. The servers the user connected

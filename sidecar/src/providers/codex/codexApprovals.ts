@@ -1,7 +1,7 @@
 // How DROIDEX's autonomy levels and approval cards meet Codex's approval
 // protocol: the sandbox a thread and a turn run under, the decision sent back
 // for an approval request, and the answers sent back for a mid-turn question.
-import type { Autonomy, PermissionKind, PermissionOutcome } from '@droidex/protocol';
+import type { Autonomy, BotToolRole, PermissionKind, PermissionOutcome } from '@droidex/protocol';
 import type { ProjectRole } from '../../projects/projectMcpPolicy.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
 import { objectValue } from '../../values.js';
@@ -30,33 +30,77 @@ const AUTONOMY: Record<Autonomy, { approvalPolicy: AskForApproval; sandbox: Sand
   high: { approvalPolicy: 'never', sandbox: 'danger-full-access' },
 };
 
-// A Project rescue agent only reads, whatever autonomy the chat shows: it never
-// asks to leave the read-only sandbox, so nothing can approve a write.
-const RESCUE = { approvalPolicy: 'never', sandbox: 'read-only' } as const;
+/** The role a session launched with, which bounds what its autonomy can reach. */
+export type LaunchRole = ProjectRole['role'] | BotToolRole;
+
+export function isBotRole(role: LaunchRole | undefined): role is BotToolRole {
+  return role === 'home' || role === 'reader' || role === 'writer';
+}
+
+// A Project rescue and a Bot reader only read, whatever autonomy the chat shows:
+// they never ask to leave the read-only sandbox, so nothing can approve a write.
+const READ_ONLY = { approvalPolicy: 'never', sandbox: 'read-only' } as const;
 
 export function codexAutonomy(
   autonomy: Autonomy,
-  projectRole?: ProjectRole['role'],
+  role?: LaunchRole,
 ): {
   approvalPolicy: AskForApproval;
   sandbox: SandboxMode;
 } {
-  return projectRole === 'rescue' ? RESCUE : AUTONOMY[autonomy];
+  if (role === 'rescue' || role === 'reader') return READ_ONLY;
+  // Home and a Bot writer never lose their sandbox. From medium DROIDEX lets them out for any step it does not gate.
+  if (isBotRole(role) && autonomy === 'high') return AUTONOMY.medium;
+  return AUTONOMY[autonomy];
 }
 
 // `thread/start` takes the coarse sandbox enum; `turn/start` takes this richer
-// union for the same intent, so each call site gets the shape it accepts.
-export function codexSandboxPolicy(sandbox: SandboxMode): SandboxPolicy {
+// union for the same intent, so each call site gets the shape it accepts. A Bot
+// chat writes its own folder alone, not the temporary ones.
+export function codexSandboxPolicy(sandbox: SandboxMode, role?: LaunchRole): SandboxPolicy {
   if (sandbox === 'danger-full-access') return { type: 'dangerFullAccess' };
   if (sandbox === 'read-only') return { type: 'readOnly', networkAccess: false };
+  const ownFolderOnly = isBotRole(role);
   return {
     type: 'workspaceWrite',
     writableRoots: [],
     networkAccess: false,
-    excludeTmpdirEnvVar: false,
-    excludeSlashTmp: false,
+    excludeTmpdirEnvVar: ownFolderOnly,
+    excludeSlashTmp: ownFolderOnly,
   };
 }
+
+/**
+ * Who answers a Bot session's approvals: the user, through Bot's decisions.
+ * Codex would otherwise let its own reviewer model approve eligible
+ * escalations. Other chats keep the reviewer the user configured.
+ */
+export function codexReviewer(role: LaunchRole | undefined): { approvalsReviewer?: 'user' } {
+  return isBotRole(role) ? { approvalsReviewer: 'user' } : {};
+}
+
+/**
+ * Config a Bot thread opens and resumes with. Hooks run the user's commands
+ * and can answer approvals; plugins, apps, the browser and computer use bring
+ * tools outside the role's own, and the permissions tool asks for grants that
+ * outlast one action. The workspace-write settings are the ones the
+ * coarse sandbox at `thread/start` reads, so the user's config cannot widen them.
+ */
+export const BOT_THREAD_CONFIG = {
+  'features.hooks': false,
+  'features.plugins': false,
+  'features.apps': false,
+  'features.browser_use': false,
+  'features.in_app_browser': false,
+  'features.computer_use': false,
+  'features.request_permissions_tool': false,
+  // Pages as they are now, not Codex's saved copies of them.
+  web_search: 'live',
+  'sandbox_workspace_write.writable_roots': [],
+  'sandbox_workspace_write.network_access': false,
+  'sandbox_workspace_write.exclude_tmpdir_env_var': true,
+  'sandbox_workspace_write.exclude_slash_tmp': true,
+} as const;
 
 // `decline` lets the turn continue with something else; `cancel` ends it. They
 // are not synonyms, and mapping every refusal to `cancel` would abort turns the
@@ -214,9 +258,12 @@ async function answerQuestions(
 export class OpenPrompts {
   private readonly pending = new Map<JsonRpcId, AbortController>();
 
+  // Codex grants requested permissions for the rest of a turn or session,
+  // never for one action, so a Bot session refuses every such request.
   constructor(
     private readonly appSessionId: string,
     private readonly interactions: ProviderInteractions,
+    private readonly refusesPermissionGrants = false,
   ) {}
 
   // File-change requests take their paths and diff from the tracked item.
@@ -249,6 +296,7 @@ export class OpenPrompts {
       };
     });
     client.onRequest('item/permissions/requestApproval', async (params, id) => {
+      if (this.refusesPermissionGrants) return { permissions: {}, scope: 'turn' };
       const request = params as PermissionsApproval;
       const network = objectValue(request.permissions.network);
       const fileSystem = objectValue(request.permissions.fileSystem);

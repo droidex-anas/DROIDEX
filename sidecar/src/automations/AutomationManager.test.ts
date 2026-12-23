@@ -598,6 +598,39 @@ test('a chat creates automations directly only at High autonomy, and never from 
   assert.equal((await manager.snapshot()).automations.length, 1);
 });
 
+test('Bot runs automations below High in chats of their own, pauses any, and moves them with its folder', async (t) => {
+  const { manager } = await open(t, {
+    resolveSessionContext: () =>
+      Promise.resolve({
+        cwd: '/bot/scout',
+        modelId: 'm',
+        reasoningEffort: 'high',
+        autonomy: 'low',
+      }),
+  });
+  const chat = { kind: 'existing-session', appSessionId: 'their-chat' } as const;
+  const onlyTheUser = /Only the user/;
+  for (const refused of [task({ autonomy: 'high' }), task({ target: chat })])
+    await assert.rejects(manager.createFromSession(refused, 'home', true), onlyTheUser);
+
+  const theirs = await manager.create(task({ autonomy: 'high' }));
+  await assert.rejects(manager.update(theirs.id, { autonomy: 'low' }, true), onlyTheUser);
+  await assert.rejects(manager.runNow(theirs.id, true), onlyTheUser);
+  await manager.setEnabled(theirs.id, false, true);
+  await assert.rejects(manager.setEnabled(theirs.id, true, true), onlyTheUser);
+
+  await manager.createFromSession(task(), 'home', true);
+  await manager.moveFolder('/bot/scout', '/bot/atlas');
+  const { automations } = await manager.snapshot();
+  assert.deepEqual(
+    automations.map(({ workspaceCwd, enabled }) => [workspaceCwd, enabled]),
+    [
+      ['/bot/atlas', true],
+      [null, false],
+    ],
+  );
+});
+
 test('concurrent proposal confirmations create one automation from the first input', async (t) => {
   const gate = blockValidation(1);
   t.after(gate.release);

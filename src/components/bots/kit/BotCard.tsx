@@ -4,12 +4,13 @@
 // their own padding, never a line.
 
 import type { ReactNode } from 'react';
-import type { ReasoningEffort } from '@droidex/protocol';
+import { ChevronRight, ExternalLink } from '@droidex/icons';
+import type { ProviderKind, ReasoningEffort } from '@droidex/protocol';
+import { PROVIDER_LABELS, PROVIDER_MARKS } from '../../../features/providers/providerIdentity';
 import { reasoningEffortLabel } from '../../../lib/reasoningEffort';
 import { ModelIcon } from '../../ModelIcon';
 import { Card } from '../../ui/Card';
 import { cn } from '../../ui/cn';
-import { AGENT_LABELS, AGENT_MARKS, type BotAgent } from './botAgents';
 
 export function BotCard({
   label,
@@ -52,25 +53,59 @@ export function BotCardHeader({
   );
 }
 
-/** One thing in a card: a mark or tile, its name, a quiet line under it, and what trails. */
+/** Ends every row that opens something, so you can tell before you reach for it. */
+export function OpensMark({ outside = false }: { outside?: boolean }) {
+  const Mark = outside ? ExternalLink : ChevronRight;
+  return <Mark aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />;
+}
+
+/**
+ * One thing in a card: a mark or tile, its name, a quiet line under it, and
+ * what trails. With `onOpen` the whole row is the button.
+ */
 export function BotCardRow({
   leading,
   title,
   detail,
   trailing,
   muted = false,
+  onOpen,
+  opensOutside = false,
 }: {
   leading: ReactNode;
   title: ReactNode;
   detail?: ReactNode;
   trailing?: ReactNode;
   muted?: boolean;
+  onOpen?: () => void;
+  /** It opens in another app. */
+  opensOutside?: boolean;
 }) {
-  return (
-    <div className="flex min-h-12 items-center gap-3.5 px-5 py-2">
+  const content = (
+    <>
       {leading}
       <RowText title={title} detail={detail} muted={muted} />
       {trailing}
+    </>
+  );
+  const layout = 'flex min-h-12 w-full items-center gap-3.5 px-3 py-2';
+  return (
+    <div className="px-2">
+      {onOpen ? (
+        <button
+          type="button"
+          onClick={onOpen}
+          className={cn(
+            layout,
+            'group/row rounded-lg text-left transition-colors duration-quick ease-out hover:bg-elevated active:bg-active',
+          )}
+        >
+          {content}
+          <OpensMark outside={opensOutside} />
+        </button>
+      ) : (
+        <div className={layout}>{content}</div>
+      )}
     </div>
   );
 }
@@ -111,29 +146,29 @@ export function BotCardActions({ children }: { children: ReactNode }) {
 /** What an agent may do to your files. */
 export const ROLE_LABEL = { reader: 'Reads', writer: 'Edits' } as const;
 
-export function effortName(effort: ReasoningEffort, provider: BotAgent): string {
-  const word = reasoningEffortLabel(effort, provider === 'grok' ? undefined : provider);
+export function effortName(effort: ReasoningEffort, provider: ProviderKind): string {
+  const word = reasoningEffortLabel(effort, provider);
   return word === 'xhigh' ? 'Extra high' : word.charAt(0).toUpperCase() + word.slice(1);
 }
 
 /** A 32px tile that holds an app's or an agent's mark. */
 export function Tile({ children }: { children: ReactNode }) {
   return (
-    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-primary">
+    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-primary transition-colors duration-quick ease-out group-hover/row:bg-active">
       {children}
     </span>
   );
 }
 
-export function HarnessMark({ provider, size = 16 }: { provider: BotAgent; size?: number }) {
+export function HarnessMark({ provider, size = 16 }: { provider: ProviderKind; size?: number }) {
   return (
     <span
       className="flex shrink-0 text-primary"
       role="img"
-      aria-label={AGENT_LABELS[provider]}
-      title={AGENT_LABELS[provider]}
+      aria-label={PROVIDER_LABELS[provider]}
+      title={PROVIDER_LABELS[provider]}
     >
-      <ModelIcon provider={AGENT_MARKS[provider]} size={size} />
+      <ModelIcon provider={PROVIDER_MARKS[provider]} size={size} />
     </span>
   );
 }

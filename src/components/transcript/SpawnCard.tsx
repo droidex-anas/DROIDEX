@@ -1,4 +1,4 @@
-import { ChevronRight, Spinner } from '@droidex/icons';
+import { ChevronRight } from '@droidex/icons';
 import { DROID_PROFILES, type SessionSummary, type TranscriptEvent } from '@droidex/protocol';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { AccountMark } from '../../features/providers/AccountMark';
@@ -9,7 +9,8 @@ import {
   sessionActivityStatus,
   type ActivityStatus,
 } from '../../lib/sidebarActivity';
-import { spawnedChat, splitToolName, toolArgString, type SpawnedChat } from '../../lib/tools';
+import { splitToolName } from '../../lib/toolNames';
+import { spawnedChat, toolArgString, type SpawnedChat } from '../../lib/tools';
 import { ActivityStatusGlyph, type GlyphStatus } from '../ActivityStatusGlyph';
 import { firstLine } from './primitives';
 
@@ -128,7 +129,6 @@ function SpawnLine({ call, result, sessionLive }: Spawn & { sessionLive: boolean
   const starting = result === undefined && sessionLive;
   // Accepted but not admitted yet: it opens once its chat exists.
   const queued = spawned?.waiting === true && !session;
-  const live = starting || status === 'working';
   const requested = DROID_PROFILES.find((known) => known === stringArg(call, 'profile'));
   const prompt = stringArg(call, 'prompt');
   let detail = [latest, firstLine(prompt ?? '')].find(Boolean) ?? words.started;
@@ -139,7 +139,10 @@ function SpawnLine({ call, result, sessionLive }: Spawn & { sessionLive: boolean
   let glyph: GlyphStatus = status ?? 'ready';
   if (queued) glyph = 'queued';
   if (unstarted) glyph = 'interrupted';
-  if (starting) detail = words.starting;
+  if (starting) {
+    glyph = 'working';
+    detail = words.starting;
+  }
 
   return (
     <button
@@ -153,14 +156,7 @@ function SpawnLine({ call, result, sessionLive }: Spawn & { sessionLive: boolean
       className="group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors enabled:hover:bg-elevated/50"
     >
       <span className="flex w-3.5 shrink-0 items-center justify-center">
-        {live ? (
-          <Spinner
-            aria-label="Working"
-            className="size-icon-sm text-primary motion-safe:animate-spin-slow"
-          />
-        ) : (
-          <ActivityStatusGlyph status={glyph} />
-        )}
+        <ActivityStatusGlyph status={glyph} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-body-strong text-primary">
@@ -169,7 +165,7 @@ function SpawnLine({ call, result, sessionLive }: Spawn & { sessionLive: boolean
         <span
           title={prompt}
           className={`mt-0.5 block truncate text-caption ${
-            live ? 'shimmer-text font-medium' : 'text-muted'
+            glyph === 'working' ? 'shimmer-text font-medium' : 'text-muted'
           }`}
         >
           {detail}

@@ -3,11 +3,14 @@ import { z } from 'zod';
 import type { BrowserSessionManager } from './BrowserSessionManager.js';
 import type { BrowserViewportMode } from '@droidex/protocol';
 import type { BrowserState, StoredDesignReference } from './types.js';
+import { BROWSER_MCP_SERVER_NAME } from './browserMcpName.js';
 import { redactBrowserUrl } from './browserUrl.js';
 import { jsonResult, safeTool } from '../mcpToolUtils.js';
 import {
   browserActs,
   clickShape,
+  confirmShape,
+  dragShape,
   fillShape,
   MAX_BATCH_STEPS,
   pointShape,
@@ -22,16 +25,29 @@ import { consoleText, inspectionText, networkText } from './browserDebugText.js'
 
 const viewportModeSchema = z.enum(['fit', 'desktop', 'laptop', 'tablet', 'mobile']);
 
+// The part of a long page to read.
+const rangeShape = {
+  max_chars: z
+    .number()
+    .int()
+    .min(500)
+    .max(100_000)
+    .optional()
+    .describe('Longest answer to return. Defaults to 12000 characters.'),
+  offset: z.number().int().min(0).optional().describe('Read on from here, as a cut answer says.'),
+};
+
 export function createBrowserMcpServer(
   manager: BrowserSessionManager,
   appSessionIdForTool: () => string | undefined,
+  projectFolder: (appSessionId: string) => string | null,
 ) {
   const appSessionId = () => {
     const id = appSessionIdForTool();
     if (!id) throw new Error('Browser tools are not attached to a live DROIDEX session yet.');
     return id;
   };
-  const { act, batch } = browserActs(manager);
+  const { step, batch } = browserActs(manager, projectFolder);
 
   // What browser_viewport says once a size is in place.
   async function useSize(size: BrowserViewportMode): Promise<string> {
@@ -47,7 +63,7 @@ export function createBrowserMcpServer(
   }
 
   return createSdkMcpServer({
-    name: 'droidex-browser',
+    name: BROWSER_MCP_SERVER_NAME,
     version: '0.1.0',
     tools: [
       tool(
@@ -69,18 +85,26 @@ export function createBrowserMcpServer(
             .enum(['back', 'forward', 'reload'])
             .optional()
             .describe('Go back, forward or reload instead of opening a URL.'),
+          ...confirmShape,
         },
         safeTool(async (input) => {
           const id = appSessionId();
+          const { confirm = false } = input;
           if (input.action === 'back')
-            return said({ done: 'Went back.', outcome: await manager.goBack(id) });
+            return said({ done: 'Went back.', outcome: await manager.goBack(id, { confirm }) });
           if (input.action === 'forward')
-            return said({ done: 'Went forward.', outcome: await manager.goForward(id) });
+            return said({
+              done: 'Went forward.',
+              outcome: await manager.goForward(id, { confirm }),
+            });
           if (input.action === 'reload')
-            return said({ done: 'Reloaded the page.', outcome: await manager.reload(id) });
+            return said({
+              done: 'Reloaded the page.',
+              outcome: await manager.reload(id, { confirm }),
+            });
           if (!input.url) throw new Error('Pass a url, or an action: back, forward or reload.');
           // A browser the agent starts is on Fit, so the page takes the pane's size.
-          const outcome = await manager.open({ appSessionId: id, url: input.url });
+          const outcome = await manager.open({ appSessionId: id, url: input.url, confirm });
           return said({ done: 'Opened the page.', outcome });
         }),
       ),
@@ -89,7 +113,7 @@ export function createBrowserMcpServer(
         [
           'Read the page as a compact accessibility tree, one element per line, such as - button "Sign in" [ref=e3].',
           'Use the refs with browser_click, browser_hover, browser_fill, browser_type, browser_scroll and browser_inspect.',
-          'A ref stays valid while its element is on the page; after a navigation, read the page again.',
+          'A ref stays valid while its element is on the page. The answer to an action already tells what it changed there, with refs, so read again only after a navigation or for more.',
           'Ends with [Title · url]. Sensitive field values are masked.',
         ].join(' '),
         {
@@ -100,19 +124,14 @@ export function createBrowserMcpServer(
             .describe(
               'interactive lists only controls; all (default) includes text and structure.',
             ),
-          max_chars: z
-            .number()
-            .int()
-            .min(500)
-            .max(100_000)
-            .optional()
-            .describe('Longest answer to return. Defaults to 12000 characters.'),
+          ...rangeShape,
         },
         safeTool(async (input) =>
           manager.readPage(appSessionId(), {
             ref: input.ref,
             filter: input.filter,
             maxChars: input.max_chars,
+            offset: input.offset,
           }),
         ),
       ),
@@ -124,15 +143,11 @@ export function createBrowserMcpServer(
           'Field values are left out. Ends with [Title · url].',
         ].join(' '),
         {
-          max_chars: z
-            .number()
-            .int()
-            .min(500)
-            .max(100_000)
-            .optional()
-            .describe('Longest answer to return. Defaults to 12000 characters.'),
+          ...rangeShape,
         },
-        safeTool(async (input) => manager.readText(appSessionId(), input.max_chars)),
+        safeTool(async (input) =>
+          manager.readText(appSessionId(), { maxChars: input.max_chars, offset: input.offset }),
+        ),
       ),
       tool(
         'browser_find',
@@ -193,34 +208,40 @@ export function createBrowserMcpServer(
           'A click by ref is refused, naming the element in the way, when something covers it.',
         ].join(' '),
         clickShape,
-        safeTool(async (input) => said(await act.click(appSessionId(), input))),
+        safeTool(async (input) => step(appSessionId(), { action: 'click', ...input })),
       ),
       tool(
         'browser_hover',
         'Move the pointer over an element by ref or viewport x and y, to open menus or tooltips.',
         pointShape,
-        safeTool(async (input) => said(await act.hover(appSessionId(), input))),
+        safeTool(async (input) => step(appSessionId(), { action: 'hover', ...input })),
+      ),
+      tool(
+        'browser_drag',
+        'Drag an element onto another, or to a viewport point, such as a card to a list or a slider to a value. Both ends have to be in view together.',
+        dragShape,
+        safeTool(async (input) => step(appSessionId(), { action: 'drag', ...input })),
       ),
       tool(
         'browser_fill',
         [
-          'Set a field by ref in one step: text, a select option (its value or visible label), a checkbox or radio (true or false), or a date (YYYY-MM-DD).',
+          'Set a field by ref in one step: text, a select option (its value or visible label), a checkbox or radio (true or false), a date (YYYY-MM-DD), or a file of the project folder by its path.',
           'Frameworks see the change as typed input. To type into the focused element use browser_type; for keys, browser_press.',
         ].join(' '),
         fillShape,
-        safeTool(async (input) => said(await act.fill(appSessionId(), input))),
+        safeTool(async (input) => step(appSessionId(), { action: 'fill', ...input })),
       ),
       tool(
         'browser_type',
         'Type text into a field by ref, or into whatever has focus, and optionally press Enter after. The page gets it as text input, not a key event per character; for keys use browser_press.',
         typeShape,
-        safeTool(async (input) => said(await act.type(appSessionId(), input))),
+        safeTool(async (input) => step(appSessionId(), { action: 'type', ...input })),
       ),
       tool(
         'browser_press',
         'Press a key or chord on whatever has focus, such as Enter, Escape, Tab, ArrowDown, Shift+Tab or Meta+a.',
         pressShape,
-        safeTool(async (input) => said(await act.press(appSessionId(), input))),
+        safeTool(async (input) => step(appSessionId(), { action: 'press', ...input })),
       ),
       tool(
         'browser_viewport',
@@ -254,9 +275,9 @@ export function createBrowserMcpServer(
       ),
       tool(
         'browser_scroll',
-        'Scroll the page, or inside the element a ref names; a ref with no direction is only brought into view. Then read the page again to see what came into view.',
+        'Scroll the page, or inside the element a ref names; a ref with no direction is only brought into view. The answer tells what the page loaded.',
         scrollShape,
-        safeTool(async (input) => said(await act.scroll(appSessionId(), input))),
+        safeTool(async (input) => step(appSessionId(), { action: 'scroll', ...input })),
       ),
       tool(
         'browser_wait',
@@ -265,13 +286,13 @@ export function createBrowserMcpServer(
           'Checked again as the page changes, so it returns as soon as everything holds.',
         ].join(' '),
         waitShape,
-        safeTool(async (input) => said(await act.wait(appSessionId(), input))),
+        safeTool(async (input) => step(appSessionId(), { action: 'wait', ...input })),
       ),
       tool(
         'browser_batch',
         [
           `Run up to ${String(MAX_BATCH_STEPS)} actions in order in one call, such as filling a form, submitting it and waiting for the result.`,
-          'Each step is { action, ...the fields of browser_<action> }. It stops at the first step that fails and answers one line per step, then [Title · url].',
+          'Each step is { action, ...the fields of browser_<action> }. It stops at the first step that fails and answers one line per step, then what they changed on the page and [Title · url].',
         ].join(' '),
         {
           steps: z.array(stepSchema).min(1).max(MAX_BATCH_STEPS).describe('The actions, in order.'),
@@ -311,8 +332,7 @@ export function createBrowserMcpServer(
       tool(
         'browser_evaluate',
         [
-          'Run JavaScript in the page. The script is the body of an async function: `return` what you want back and `await` as needed. The result comes back as JSON, cut at 4,000 characters, within 5 seconds.',
-          'It works only on a site the user has allowed for developer tools: the first call on a site asks them, and their answer stands until they quit the app.',
+          'Run JavaScript in the current web page (http/https only, never the app shell). The script is the body of an async function: `return` what you want back and `await` as needed. The result comes back as JSON, cut at 4,000 characters, within 5 seconds.',
           'Use it for what the other tools cannot reach, such as app state, storage or a computed value. Read and act with the other tools.',
         ].join(' '),
         { script: z.string().describe('The function body, such as `return document.title`.') },

@@ -3,6 +3,7 @@
 
 import type { ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import type { BotCommitmentStatus, BotEvidenceState } from '@droidex/protocol';
 import {
   Circle,
   CircleAlertFilled,
@@ -15,7 +16,7 @@ import {
 } from '@droidex/icons';
 import { SPRING, TRANSITION } from '../../../lib/motion';
 import { cn } from '../../ui/cn';
-import type { BotPullRequest, ChildState, CommitmentStatus, EvidenceState } from './contract';
+import type { CheckState, ChildState } from './contract';
 
 export type BotStatus =
   | 'todo'
@@ -48,7 +49,7 @@ export const STATUS: Record<
   stopped: { label: 'Stopped', icon: Square, className: 'text-muted', tone: 'neutral' },
 };
 
-export const COMMITMENT_STATUS: Record<CommitmentStatus, BotStatus> = {
+export const COMMITMENT_STATUS: Record<BotCommitmentStatus, BotStatus> = {
   waiting: 'waiting',
   ready: 'todo',
   running: 'running',
@@ -68,17 +69,17 @@ export const CHILD_STATUS: Record<ChildState, BotStatus> = {
   failed: 'failed',
 };
 
-export const EVIDENCE_STATUS: Record<EvidenceState, BotStatus> = {
+export const EVIDENCE_STATUS: Record<BotEvidenceState, BotStatus> = {
   verified: 'done',
   stale: 'waiting',
   missing: 'todo',
-  'not-verifiable': 'needs-you',
 };
 
-export const CHECK_STATUS: Record<BotPullRequest['checks'][number]['state'], BotStatus> = {
+export const CHECK_STATUS: Record<CheckState, BotStatus> = {
   passed: 'done',
   failed: 'failed',
   pending: 'running',
+  unknown: 'waiting',
 };
 
 /**

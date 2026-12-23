@@ -1,5 +1,5 @@
 import { realpathSync, readlinkSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { isPathInside } from './usage/isPathInside.js';
 
 // Admission cannot yield. Resolve the existing prefix too, so a missing child
@@ -29,4 +29,9 @@ function canonical(absolute: string, seen: Set<string>): string {
 
 export function pathWithin(root: string, path: string): boolean {
   return path === root || isPathInside(root, path);
+}
+
+/** Where `path` is once the folder `from` has become `to`. */
+export function movedPath(path: string, from: string, to: string): string {
+  return pathWithin(from, path) ? join(to, relative(from, path)) : path;
 }

@@ -1,35 +1,63 @@
 import { useRef, useState } from 'react';
+import { BOT_PERSONALITY_LIMIT, type BotSnapshot } from '@droidex/protocol';
+import { bot } from '../../../features/bot/bot';
 import { Button } from '../../ui/Button';
 import { Dialog, DialogActions, DialogBody, DialogTitle } from '../../ui/Dialog';
+import { Field } from '../../ui/Field';
 import { BotAvatar } from '../BotAvatar';
 import { reactBot } from '../botReactions';
 import { LookChooser, NameField } from './LookChooser';
-import { openDialog, saveCharacter, type BotChatState } from './chatStore';
+import { appearanceOf, lookOf, nameOf } from '../botView';
+import { attempt } from './act';
+import { BOT_ID, openDialog, setBotUi, useBotUi } from './botUi';
 import { CURATED_LOOKS, sameLook } from './curatedLooks';
 
 /** The big face in the dialog reacts on its own, not with every face of the bot. */
 const DRAFT_ID = 'bot-draft';
 
 /**
- * The bot's look and name, as in Dots: its face large and live, the name
- * edited where it reads, hand-picked looks to choose from, and "+" to build
- * one part by part. Nothing changes until Save.
+ * The bot's look, name and manner, as in Dots: its face large and live, the
+ * name edited where it reads, hand-picked looks to choose from, and "+" to
+ * build one part by part. Nothing changes until Save.
  */
-export function CharacterDialog({ chat }: { chat: BotChatState }) {
-  const [look, setLook] = useState(chat.look);
-  const [name, setName] = useState(chat.name);
-  const [built, setBuilt] = useState(false);
+export function CharacterDialog({ snapshot }: { snapshot: BotSnapshot }) {
+  // What you opened it on: a change from elsewhere meanwhile is not saved over.
+  const [saved] = useState(snapshot);
+  const savedLook = lookOf(saved);
+  const savedName = nameOf(saved);
+  const savedPersonality = saved.profile.personality ?? '';
+  const { yours: built } = useBotUi();
+  const [look, setLook] = useState(savedLook);
+  const [name, setName] = useState(savedName);
+  const [personality, setPersonality] = useState(savedPersonality);
+  const [saving, setSaving] = useState(false);
   const buildButton = useRef<HTMLButtonElement>(null);
 
   const yours = [
-    ...(CURATED_LOOKS.some((curated) => sameLook(curated, chat.look)) ? [] : [chat.look]),
-    ...chat.yours,
+    ...(CURATED_LOOKS.some((curated) => sameLook(curated, savedLook)) ? [] : [savedLook]),
+    ...built,
   ].filter((mine, index, all) => all.findIndex((other) => sameLook(other, mine)) === index);
 
   const trimmed = name.trim();
-  const changed = !sameLook(look, chat.look) || trimmed !== chat.name;
+  const manner = personality.trim();
+  const changes = {
+    ...(!sameLook(look, savedLook) && { appearance: appearanceOf(look) }),
+    ...(trimmed !== savedName && { name: trimmed }),
+    ...(manner !== savedPersonality && { personality: manner || null }),
+  };
   const close = () => {
     openDialog(null);
+  };
+  const save = async () => {
+    setSaving(true);
+    const { revision } = saved.profile;
+    const done = await attempt(bot.updateProfile({ expectedRevision: revision, changes }));
+    setSaving(false);
+    if (!done) return;
+    if (!CURATED_LOOKS.some((curated) => sameLook(curated, look)))
+      setBotUi({ yours: [look, ...built] });
+    close();
+    reactBot(BOT_ID, { kind: 'hop' });
   };
 
   return (
@@ -46,10 +74,22 @@ export function CharacterDialog({ chat }: { chat: BotChatState }) {
           buildRef={buildButton}
           onLook={(next, isBuilt) => {
             setLook(next);
-            setBuilt(isBuilt);
             if (!isBuilt) reactBot(DRAFT_ID, { kind: 'nod' });
           }}
         />
+        <Field label="Personality">
+          <textarea
+            value={personality}
+            rows={2}
+            maxLength={BOT_PERSONALITY_LIMIT}
+            aria-label="Personality"
+            placeholder="How should it sound? Warm and brief, say."
+            onChange={(event) => {
+              setPersonality(event.target.value);
+            }}
+            className="field-sizing-content max-h-32 w-full resize-none rounded-md bg-field px-3 py-2 text-body-lg text-primary placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring"
+          />
+        </Field>
       </DialogBody>
       <DialogActions>
         <Button variant="ghost" onClick={close}>
@@ -57,9 +97,10 @@ export function CharacterDialog({ chat }: { chat: BotChatState }) {
         </Button>
         <Button
           variant="primary"
-          disabled={!changed || !trimmed}
+          loading={saving}
+          disabled={Object.keys(changes).length === 0 || !trimmed}
           onClick={() => {
-            saveCharacter(look, trimmed, built);
+            void save();
           }}
         >
           Save

@@ -1,11 +1,23 @@
 import { z } from 'zod/v3';
+import { AGENT_CURSORS, COMPUTER_USE_LEVELS } from '../computerUse.js';
 import { isRecord } from '../record.js';
 import type { ServerEvent, ServerWireMessage } from '../events.js';
 import { NATIVE_IMPORT_PROVIDERS } from '../environment.js';
 import { SECRET_SERVICES, SECRET_STATUSES } from '../secrets.js';
 import { automationBridgeEventSchema, automationSnapshotSchema } from './automations.js';
+import { botSessionMetadataValid, isBotToolSet, type BotToolSet } from '../bot.js';
+import { SESSION_PURPOSES } from '../sessions.js';
+import { botIdSchema, botReplyTable, botServerEventTable, commitmentIdSchema } from './bot.js';
 import { canvasEventSchema } from './canvas.js';
-import { finiteNum, nonEmptyStr, nonNegInt, plainRecord, posInt } from './primitives.js';
+import {
+  computerAccessSchema,
+  computerUseAppSchema,
+  finiteNum,
+  nonEmptyStr,
+  nonNegInt,
+  plainRecord,
+  posInt,
+} from './primitives.js';
 import { PROJECT_TOOL_SETS } from '../projects.js';
 import {
   projectFileResultSchema,
@@ -14,11 +26,7 @@ import {
   projectResultSchema,
   projectsSnapshotSchema,
 } from './projects.js';
-import {
-  prAutoFixWatchSchema,
-  pullRequestUpdateSchema,
-  timedPullRequestUpdateSchema,
-} from './pullRequests.js';
+import { prWatchSchema, timedPullRequestUpdateSchema } from './pullRequests.js';
 import {
   contextWindowTokensSchema,
   droidProfileSchema,
@@ -27,8 +35,28 @@ import {
   providerStatusSchema,
   providerUsageSchema,
   skillInfoSchema,
-  usageWindowSchema,
+  usageLimitSchema,
 } from './providers.js';
+import {
+  transcriptEventSchema,
+  transcriptTurnOutlineSchema,
+  transcriptTurnRangeSchema,
+} from './transcript.js';
+
+const computerUsePictureSchema = z.object({
+  appSessionId: z.string(),
+  app: z.string(),
+  agent: z.string(),
+  isRefused: z.boolean().optional(),
+  picture: z
+    .object({
+      image: z.string(),
+      width: z.number(),
+      height: z.number(),
+      cursor: z.object({ x: z.number(), y: z.number(), look: z.enum(AGENT_CURSORS) }).nullable(),
+    })
+    .nullable(),
+});
 
 const processSchema = z.object({
   pid: posInt,
@@ -65,12 +93,6 @@ const interruptedRecordSchema = z.object({
   childSessionId: z.string().optional(),
 });
 
-export const usageLimitSchema = z.object({
-  window: usageWindowSchema.optional(),
-  model: z.string().optional(),
-  resetsAt: nonNegInt.optional(),
-});
-
 export const sessionLineageSchema = z.object({
   kind: z.enum(['fork', 'side']),
   sourceAppSessionId: z.string(),
@@ -93,7 +115,7 @@ const sessionSummarySchema = z
   .object({
     appSessionId: z.string(),
     provider: providerKindSchema,
-    sessionPurpose: z.string(),
+    sessionPurpose: z.enum(SESSION_PURPOSES),
     interactionMode: z.string(),
     role: z.string(),
     title: z.string(),
@@ -111,6 +133,7 @@ const sessionSummarySchema = z
     resumeId: z.string().optional(),
     canvasTools: z.enum(['v2', 'none']).optional(),
     projectTools: z.enum(PROJECT_TOOL_SETS).optional(),
+    botTools: z.custom<BotToolSet>(isBotToolSet).optional(),
     reportsHeld: z.literal(true).optional(),
     startedBy: z
       .discriminatedUnion('by', [
@@ -121,6 +144,7 @@ const sessionSummarySchema = z
           coPiloted: z.literal(true).optional(),
         }),
         z.object({ by: z.literal('outside'), clientId: z.string() }),
+        z.object({ by: z.literal('bot'), botId: botIdSchema, commitmentId: commitmentIdSchema }),
       ])
       .optional(),
     projectThread: z.literal(true).optional(),
@@ -138,7 +162,8 @@ const sessionSummarySchema = z
     (s) =>
       s.droidProfile === undefined ||
       (s.provider === 'droid' && droidProfileSchema.safeParse(s.droidProfile).success),
-  );
+  )
+  .refine(botSessionMetadataValid);
 
 const childSessionSummarySchema = z.object({
   parentAppSessionId: z.string(),
@@ -155,14 +180,45 @@ const childSessionSummarySchema = z.object({
   tokensUsed: nonNegInt.optional(),
 });
 
+const permissionRequestSchema = z
+  .object({
+    appSessionId: z.string(),
+    requestId: z.string(),
+    kind: z.enum(['edit', 'exec', 'create', 'apply_patch', 'mcp', 'spec', 'mission_plan', 'other']),
+    title: z.string(),
+    detail: z.string(),
+    canAlwaysAllow: z.boolean(),
+    app: computerUseAppSchema.optional(),
+    access: computerAccessSchema.optional(),
+    diff: z.string().optional(),
+    raw: z.unknown(),
+  })
+  .refine((value) => 'raw' in value);
+
+const sessionQuestionSchema = z.object({
+  appSessionId: z.string(),
+  requestId: z.string(),
+  questions: z.array(
+    z.object({
+      index: finiteNum,
+      question: z.string(),
+      header: z.string().optional(),
+      multiSelect: z.boolean().optional(),
+      options: z.array(z.object({ label: z.string(), description: z.string().optional() })),
+    }),
+  ),
+});
+
 const runtimeSnapshotSchema = z.object({
   runtime: runtimeStatusSchema,
   sessions: z.array(sessionSummarySchema),
   children: z.array(childSessionSummarySchema),
-  prAutoFixWatches: z.array(prAutoFixWatchSchema).optional(),
+  prWatches: z.array(prWatchSchema).optional(),
   processes: processSnapshotSchema,
   persistence: persistenceRecoverySchema,
   interrupted: z.array(interruptedRecordSchema),
+  approvals: z.array(permissionRequestSchema),
+  questions: z.array(sessionQuestionSchema),
 });
 
 function hasOrderedBatchEntries(
@@ -204,6 +260,7 @@ const serverWireMessageSchema = z.union([
     snapshot: runtimeSnapshotSchema,
   }),
   z.object({ type: z.literal('error'), message: z.string() }),
+  computerUsePictureSchema.extend({ type: z.literal('computerUse.picture') }),
 ]);
 
 function isServerWireMessage(value: unknown): value is ServerWireMessage {
@@ -262,138 +319,22 @@ const libraryEventTable = {
   'library.error': z.object({ type: z.literal('library.error'), message: z.string() }),
 };
 
-const libraryEventSchemas = new Map<string, z.ZodTypeAny>(Object.entries(libraryEventTable));
+// Library and Bot replies go straight to the client that asked, outside events.batch.
+const directReplySchemas = new Map<string, z.ZodTypeAny>(
+  Object.entries({ ...libraryEventTable, ...botReplyTable }),
+);
 
-function isLibraryWireMessage(
+function isDirectReply(
   value: unknown,
-): value is Extract<ServerWireMessage, { type: `library.${string}` }> {
+): value is Extract<ServerWireMessage, { type: `library.${string}` | `bot.${string}` }> {
   if (!isRecord(value) || typeof value['type'] !== 'string') return false;
-  return libraryEventSchemas.get(value['type'])?.safeParse(value).success === true;
+  return directReplySchemas.get(value['type'])?.safeParse(value).success === true;
 }
 
 export function serverWireMessage(value: unknown): ServerWireMessage | null {
   if (isServerWireMessage(value)) return value;
-  return isLibraryWireMessage(value) ? value : null;
+  return isDirectReply(value) ? value : null;
 }
-
-const kitActivitySchema = z.object({
-  id: z.string(),
-  version: posInt,
-  status: z.enum(['saved', 'proposed', 'applied']),
-});
-
-const canvasActivitySchema = z.object({
-  toolUseId: z.string(),
-  message: z.string(),
-  action: z.enum(['create', 'write', 'inspect', 'arrange', 'remove', 'annotate', 'theme', 'image']),
-  state: z.enum(['running', 'completed', 'failed']),
-  designIds: z.array(z.string()),
-  canvasId: z.string().optional(),
-  title: z.string().optional(),
-  revisionId: z.string().optional(),
-  firstArtifact: z.literal(true).optional(),
-  designSystem: kitActivitySchema.optional(),
-});
-
-const textUpdateSchema = z.object({
-  messageId: nonEmptyStr,
-  kind: z.enum(['delta', 'snapshot']),
-});
-
-export const modelSwitchSchema = z.object({
-  from: z.string(),
-  to: z.string(),
-  cause: z.enum(['harness', 'usage_limit']).optional(),
-});
-
-const nonNegFiniteNum = z.number().finite().nonnegative();
-const posFiniteNum = z.number().finite().positive();
-
-const transcriptTurnRangeSchema = z
-  .object({
-    start: nonNegInt,
-    end: nonNegInt,
-  })
-  .refine((r) => r.start <= r.end);
-
-const transcriptTurnOutlineSchema = z
-  .object({
-    turnIndex: nonNegInt,
-    promptEventId: z.string(),
-    label: z.string(),
-    reply: z.string().optional(),
-    startSeq: nonNegFiniteNum,
-    endSeq: nonNegFiniteNum,
-    estimatedHeightPx: posFiniteNum,
-    promptLines: nonNegFiniteNum,
-    replyLines: nonNegFiniteNum,
-    hasWorkFold: z.boolean().optional(),
-  })
-  .refine((o) => o.startSeq <= o.endSeq);
-
-const transcriptEventSchema = z
-  .object({
-    id: z.string(),
-    appSessionId: z.string(),
-    sourceSessionId: z.string(),
-    role: z.string(),
-    kind: z.string(),
-    ts: finiteNum,
-    errorKind: z.literal('usage_limit').optional(),
-    resetsAt: nonNegInt.optional(),
-    pollsChildSessionId: z.string().optional(),
-    parentToolUseId: z.string().optional(),
-    interrupted: z.literal(true).optional(),
-    pullRequestUpdate: pullRequestUpdateSchema.optional(),
-    transient: z.literal(true).optional(),
-    forkPointId: z.string().optional(),
-    steerId: z.string().optional(),
-    sideChatReplies: z.array(z.string()).optional(),
-    canvasFrames: z.array(z.string()).optional(),
-    canvasComponents: z.array(z.string()).optional(),
-    canvasActivity: canvasActivitySchema.optional(),
-    modelSwitch: modelSwitchSchema.optional(),
-    textUpdate: textUpdateSchema.optional(),
-    text: z.unknown().optional(),
-    author: z.unknown().optional(),
-    spoken: z.unknown().optional(),
-  })
-  .refine(
-    (e) =>
-      (e.pullRequestUpdate === undefined || e.kind === 'status') &&
-      (e.textUpdate === undefined ||
-        ((e.kind === 'text' || e.kind === 'thinking') &&
-          typeof e.text === 'string' &&
-          e.author === undefined &&
-          (e.spoken === undefined || e.spoken === false))),
-  );
-
-const permissionRequestSchema = z
-  .object({
-    appSessionId: z.string(),
-    requestId: z.string(),
-    kind: z.enum(['edit', 'exec', 'create', 'apply_patch', 'mcp', 'spec', 'mission_plan', 'other']),
-    title: z.string(),
-    detail: z.string(),
-    canAlwaysAllow: z.boolean(),
-    diff: z.string().optional(),
-    raw: z.unknown(),
-  })
-  .refine((value) => 'raw' in value);
-
-const sessionQuestionSchema = z.object({
-  appSessionId: z.string(),
-  requestId: z.string(),
-  questions: z.array(
-    z.object({
-      index: finiteNum,
-      question: z.string(),
-      header: z.string().optional(),
-      multiSelect: z.boolean().optional(),
-      options: z.array(z.object({ label: z.string(), description: z.string().optional() })),
-    }),
-  ),
-});
 
 const needsYouItemSchema = z.object({
   id: posInt,
@@ -553,6 +494,7 @@ const sessionHistoryEntrySchema = z.object({
 
 const browserStateSchema = z.object({
   browserSessionId: z.string(),
+  bot: z.literal(true).optional(),
   url: z.string(),
   viewportMode: z.string(),
   viewport: plainRecord,
@@ -580,13 +522,10 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'project.files.result': projectFilesResultSchema,
   'project.plan.result': projectPlanResultSchema,
   'project.file.result': projectFileResultSchema,
-  'pr_autofix.snapshot': z.object({ prAutoFixWatches: z.array(prAutoFixWatchSchema) }),
-  'pr_autofix.updated': z
-    .object({
-      appSessionId: nonEmptyStr,
-      watch: prAutoFixWatchSchema.nullable(),
-    })
-    .refine((event) => event.watch === null || event.watch.appSessionId === event.appSessionId),
+  'pr_watch.snapshot': z.object({ prWatches: z.array(prWatchSchema) }),
+  'pr_watch.updated': z
+    .object({ prUrl: nonEmptyStr, watch: prWatchSchema.nullable() })
+    .refine((event) => event.watch === null || event.watch.prUrl === event.prUrl),
   'canvas.summaries': canvasEventSchema,
   'canvas.snapshot': canvasEventSchema,
   'canvas.change': canvasEventSchema,
@@ -814,6 +753,14 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     chats: z.record(z.string(), chatOrganizationSchema),
     imported: z.boolean(),
   }),
+  'computerUse.apps': z.object({
+    apps: z.array(computerUseAppSchema),
+    others: z.enum(COMPUTER_USE_LEVELS),
+    cursor: z.enum(AGENT_CURSORS),
+    proposed: z.array(computerUseAppSchema.extend({ agent: z.string(), reason: z.string() })),
+    running: z.array(computerUseAppSchema.omit({ level: true })),
+  }),
+  'computerUse.picture': computerUsePictureSchema,
   'needsYou.items': z.object({ items: z.array(needsYouItemSchema) }),
   'mcp.authRequested': z.object({ requestId: z.string() }),
   'mcp.catalog': z.object({
@@ -839,6 +786,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     defaultVoice: z.string().optional(),
   }),
   'voice.error': appAndMessage,
+  ...botServerEventTable,
   ...libraryEventTable,
 };
 

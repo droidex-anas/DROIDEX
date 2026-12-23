@@ -1,6 +1,7 @@
 import { AutoFixPr } from '../../../components/AutoFixPr';
 import { useStoreSelector } from '../../../hooks/useStore';
 import { isChatHidden } from '../../../lib/chatMetadata';
+import { prWatchOn } from '../../../lib/prWatches';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
@@ -118,13 +119,16 @@ function handleDetailShortcut(
 
 function LinkedAutoFix({ pr: headerPr }: { pr: PullRequest }) {
   const linkedId = useStoreSelector((s) => {
+    const watch = prWatchOn(s.prWatches, headerPr.url);
+    // The chat already fixing it, before any other that knows it.
+    if (watch?.autoFix) return watch.autoFix.appSessionId;
     const linked = (id: string) =>
       !isChatHidden(s.chatMetadata[id]) &&
       (Boolean(
         Object.hasOwn(s.chatMetadata, id) &&
         s.chatMetadata[id].pullRequests?.some((link) => link.url === headerPr.url),
       ) ||
-        s.prAutoFixWatches[id]?.prUrl === headerPr.url);
+        !!watch?.chats.includes(id));
     if (s.activeAppSessionId && linked(s.activeAppSessionId)) return s.activeAppSessionId;
     return s.sessionOrder.find(linked);
   });

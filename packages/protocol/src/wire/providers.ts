@@ -6,6 +6,12 @@ export const providerKindSchema = z.enum(PROVIDER_KINDS);
 export const droidProfileSchema = z.enum(DROID_PROFILES);
 const providerReadinessSchema = z.enum(PROVIDER_READINESS);
 export const usageWindowSchema = z.enum(['five_hour', 'daily', 'weekly', 'monthly']);
+export const usageLimitSchema = z.object({
+  window: usageWindowSchema.optional(),
+  model: z.string().optional(),
+  resetsAt: nonNegInt.optional(),
+});
+
 export const contextWindowTokensSchema = z.union([z.literal(200000), z.literal(1000000)]);
 
 const percentSchema = finiteNum.min(0).max(100);
@@ -37,6 +43,7 @@ export const catalogIconSchema = z.union([
 export const modelInfoSchema = z.object({
   id: nonEmptyStr,
   displayName: nonEmptyStr,
+  alias: nonEmptyStr.optional(),
   isCustom: z.boolean(),
   supportedReasoningEfforts: z.array(z.string()).optional(),
   supportsFastMode: z.boolean().optional(),

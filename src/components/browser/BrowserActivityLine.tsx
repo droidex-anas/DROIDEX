@@ -70,8 +70,8 @@ export function BrowserActivityLine({ appSessionId }: { appSessionId: string }) 
   const feed = useMemo(
     () =>
       buildFeed(open ? panelEvents(turn.events) : recentEvents(turn.events, CUE_EVENTS))
-        // The page shows the browser's work itself, so its card stays in the transcript.
-        .filter((item) => item.type !== 'browser'),
+        // The page shows the browser's work itself, so screen cards stay in the transcript.
+        .filter((item) => item.type !== 'screen'),
     [turn.events, open],
   );
   const { steps, trimmed } = useMemo(() => latestSteps(feed), [feed]);

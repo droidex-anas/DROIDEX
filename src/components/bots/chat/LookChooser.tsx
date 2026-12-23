@@ -1,20 +1,18 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { Plus } from '@droidex/icons';
-import type { BotLook } from '@droidex/protocol';
+import { BOT_NAME_LIMIT, type BotLook } from '@droidex/protocol';
 import { Button } from '../../ui/Button';
 import { cn } from '../../ui/cn';
 import { BotAvatar } from '../BotAvatar';
 import { BotLookPickers } from '../BotLookPickers';
 import { CURATED_LOOKS, sameLook } from './curatedLooks';
 
-const NAME_LIMIT = 40;
-
 /** The bot's name, edited right where it reads under its face. */
 export function NameField({ name, onName }: { name: string; onName: (name: string) => void }) {
   return (
     <input
       value={name}
-      maxLength={NAME_LIMIT}
+      maxLength={BOT_NAME_LIMIT}
       aria-label="Name"
       placeholder="Name"
       spellCheck={false}
@@ -40,6 +38,8 @@ export function LookChooser({
   onLook: (look: BotLook, built: boolean) => void;
 }) {
   const [building, setBuilding] = useState(false);
+  // Two dozen live faces, so they are drawn only once you ask for them.
+  const [built, setBuilt] = useState(false);
   const pick = (next: BotLook) => {
     onLook(next, false);
   };
@@ -54,11 +54,11 @@ export function LookChooser({
         action={
           <Button
             ref={buildRef}
-            variant="ghost"
             size="sm"
             icon={Plus}
             aria-expanded={building}
             onClick={() => {
+              setBuilt(true);
               setBuilding((open) => !open);
             }}
           >
@@ -69,12 +69,14 @@ export function LookChooser({
       <div className="expand-rows" data-open={building || undefined}>
         <div className="min-h-0 overflow-hidden">
           <div className="flex flex-col gap-3 pt-1" inert={!building}>
-            <BotLookPickers
-              value={look}
-              onChange={(next) => {
-                onLook(next, true);
-              }}
-            />
+            {built && (
+              <BotLookPickers
+                value={look}
+                onChange={(next) => {
+                  onLook(next, true);
+                }}
+              />
+            )}
           </div>
         </div>
       </div>

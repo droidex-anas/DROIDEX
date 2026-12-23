@@ -60,6 +60,20 @@ test('removing a missing ID preserves queued prompts', () => {
   ]);
 });
 
+test('a moved queue goes ahead of what waits in its new chat, and only once', () => {
+  const state = {
+    ...initialState,
+    promptQueue: { old: [prompt('first'), prompt('second')], chat: [prompt('third')] },
+  };
+  const move = { type: 'MOVE_QUEUE', fromAppSessionId: 'old', toAppSessionId: 'chat' } as const;
+  const moved = reducer(state, move);
+  assert.deepEqual(moved.promptQueue, {
+    old: [],
+    chat: [prompt('first'), prompt('second'), prompt('third')],
+  });
+  assert.equal(reducer(moved, move), moved);
+});
+
 test('empty, unchanged, and out-of-range queue reorders are no-ops', () => {
   assert.equal(
     reducer(initialState, { type: 'REORDER_QUEUE', appSessionId: 'chat', from: 0, to: 1 }),

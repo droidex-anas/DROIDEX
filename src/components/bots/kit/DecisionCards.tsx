@@ -2,14 +2,15 @@
 // gate, a rule the bot wants to remember.
 
 import { useState } from 'react';
-import type { BotLook } from '@droidex/protocol';
-import { Memory, ShieldCheck } from '@droidex/icons';
+import type { BotDecisionState, BotLook } from '@droidex/protocol';
+import { Memory, ShieldCheck, type IconComponent } from '@droidex/icons';
 import { PR_STATE_BADGE } from '../../../features/pull-requests/lib/prStateBadge';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
+import { cn } from '../../ui/cn';
 import { BotAvatar } from '../BotAvatar';
 import { BotCard, BotCardActions, BotCardBody, BotCardHeader } from './BotCard';
-import type { BotGate, BotPullRequest, DecisionState } from './contract';
+import type { ApprovalRequest, BotPullRequest } from './contract';
 import { CHECK_STATUS, StatusIcon, StatusNote, type BotStatus, type StatusTone } from './status';
 
 const PR_STATE: Record<BotPullRequest['state'], { label: string; className: string }> = {
@@ -120,74 +121,75 @@ function CheckLine({
   );
 }
 
-const GATE_TITLE: Record<BotGate['gate'], string> = {
-  'merge-to-main': 'Merge to main',
-  deploy: 'Deploy',
-  delete: 'Delete',
-  spend: 'Spend',
-  'send-outside': 'Send outside',
-  'change-goal': 'Change the goal',
-};
-
-const SETTLED: Record<
-  Exclude<DecisionState, 'open' | 'deferred' | 'settling'>,
-  { label: string; tone: StatusTone }
-> = {
+const DECISION_BADGE: Record<BotDecisionState, { label: string; tone: StatusTone }> = {
+  open: { label: 'Needs you', tone: 'warning' },
+  settling: { label: 'Needs you', tone: 'warning' },
+  deferred: { label: 'Later', tone: 'warning' },
   approved: { label: 'Approved', tone: 'success' },
   denied: { label: 'Denied', tone: 'danger' },
   stale: { label: 'Out of date', tone: 'neutral' },
   expired: { label: 'Expired', tone: 'neutral' },
 };
 
+export interface ApprovalAnswer {
+  label: string;
+  variant: 'success' | 'secondary' | 'danger' | 'ghost';
+  onPick: () => void;
+}
+
 /** An action the bot can't take without you: what it is, the exact command, and your answer. */
 export function ApprovalCard({
   request,
-  onApprove,
-  onDeny,
-  onLater,
+  answers,
+  icon: Icon = ShieldCheck,
 }: {
-  request: BotGate;
-  onApprove: () => void;
-  onDeny: () => void;
-  onLater: () => void;
+  request: ApprovalRequest;
+  /** The one to take first, then the ways out. None once it is settled. */
+  answers: ApprovalAnswer[];
+  icon?: IconComponent;
 }) {
-  const { state } = request;
-  const open = state === 'open' || state === 'deferred' || state === 'settling';
-  const busy = state === 'settling';
+  const { state, title, action, command, reason } = request;
+  const open = answers.length > 0;
+  // One whose chat has gone can still be answered: the yes counts for the next try.
+  const { label, tone } = DECISION_BADGE[open && state === 'stale' ? 'open' : state];
   return (
-    <BotCard label={`Approval: ${request.action}`}>
+    <BotCard label={`${title}: ${action}`}>
       <BotCardHeader
-        icon={<ShieldCheck className="size-icon-md shrink-0 text-warning" aria-hidden="true" />}
-        title={GATE_TITLE[request.gate]}
-        meta={
-          open ? (
-            <Badge tone="warning">{state === 'deferred' ? 'Later' : 'Needs you'}</Badge>
-          ) : (
-            <Badge tone={SETTLED[state].tone}>{SETTLED[state].label}</Badge>
-          )
+        icon={
+          <Icon
+            className={cn('size-icon-md shrink-0', open ? 'text-warning' : 'text-muted')}
+            aria-hidden="true"
+          />
         }
+        title={title}
+        meta={<Badge tone={tone}>{label}</Badge>}
       />
       <BotCardBody>
-        <p className="text-pretty text-body-lg text-primary">{request.action}</p>
-        {request.command && (
-          <pre className="mt-2 overflow-x-auto rounded-lg bg-elevated px-3.5 py-2.5 text-code text-secondary">
-            {request.command}
+        <p className="whitespace-pre-line text-pretty break-words text-body-lg text-primary">
+          {action}
+        </p>
+        {command && (
+          <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-elevated px-3.5 py-2.5 text-code text-secondary">
+            {command}
           </pre>
+        )}
+        {reason && (
+          <p className="mt-2 whitespace-pre-line text-pretty text-body text-muted">{reason}</p>
         )}
       </BotCardBody>
       {open && (
         <BotCardActions>
-          <Button variant="success" loading={busy} onClick={onApprove}>
-            Approve
-          </Button>
-          <Button variant="danger" disabled={busy} onClick={onDeny}>
-            Deny
-          </Button>
-          {state !== 'deferred' && (
-            <Button variant="ghost" disabled={busy} onClick={onLater}>
-              Later
+          {answers.map(({ label: answer, variant, onPick }, index) => (
+            <Button
+              key={answer}
+              variant={variant}
+              loading={state === 'settling' && index === 0}
+              disabled={state === 'settling'}
+              onClick={onPick}
+            >
+              {answer}
             </Button>
-          )}
+          ))}
         </BotCardActions>
       )}
     </BotCard>

@@ -19,11 +19,16 @@ import type {
 import type {
   BrowserActionResult,
   BrowserClickOptions,
+  BrowserConfirm,
+  BrowserFillOptions,
+  BrowserPressOptions,
   BrowserReadOptions,
   BrowserScreenshot,
   BrowserScreenshotOptions,
   BrowserState,
   BrowserTarget,
+  BrowserTextRange,
+  BrowserTypeOptions,
   BrowserWaitCondition,
   StoredDesignReference,
   ScrollDirection,
@@ -45,21 +50,27 @@ export interface BrowserSessionManagerOptions {
 }
 
 export interface BrowserRuntime {
-  open(url: string): Promise<BrowserActionResult>;
-  reload(): Promise<BrowserActionResult>;
-  goBack(): Promise<BrowserActionResult>;
-  goForward(): Promise<BrowserActionResult>;
+  open(url: string, options?: BrowserConfirm): Promise<BrowserActionResult>;
+  reload(options?: BrowserConfirm): Promise<BrowserActionResult>;
+  goBack(options?: BrowserConfirm): Promise<BrowserActionResult>;
+  goForward(options?: BrowserConfirm): Promise<BrowserActionResult>;
   setViewport(viewport: BrowserViewport, mode: BrowserViewportMode): Promise<void>;
   setColorScheme(colorScheme: BrowserColorScheme): Promise<void>;
   screenshot(options?: BrowserScreenshotOptions): Promise<BrowserScreenshot>;
   readPage(options?: BrowserReadOptions): Promise<string>;
-  readText(maxChars?: number): Promise<string>;
+  readText(range?: BrowserTextRange): Promise<string>;
   find(query: string): Promise<{ text: string; matches: number }>;
+  changes(): Promise<string>;
   click(target: BrowserTarget, options?: BrowserClickOptions): Promise<BrowserActionResult>;
+  drag(
+    from: BrowserTarget,
+    to: BrowserTarget,
+    options?: BrowserConfirm,
+  ): Promise<BrowserActionResult>;
   hover(target: BrowserTarget): Promise<BrowserActionResult>;
-  fill(ref: string, value: string): Promise<BrowserActionResult>;
-  type(text: string, options?: { ref?: string; submit?: boolean }): Promise<BrowserActionResult>;
-  press(key: string, repeat?: number): Promise<BrowserActionResult>;
+  fill(ref: string, value: string, options?: BrowserFillOptions): Promise<BrowserActionResult>;
+  type(text: string, options?: BrowserTypeOptions): Promise<BrowserActionResult>;
+  press(key: string, options?: BrowserPressOptions): Promise<BrowserActionResult>;
   scroll(
     direction: ScrollDirection | undefined,
     pixels: number | undefined,
@@ -102,6 +113,8 @@ interface ManagedBrowserSession {
 export interface BrowserOutcome {
   state: BrowserState;
   text: string;
+  /** For a scroll in a direction, whether anything moved. */
+  scrolled?: boolean | undefined;
 }
 
 // The standard sizes an agent picks from; the renderer has the same ones for
@@ -136,6 +149,8 @@ export class BrowserSessionManager {
     url: string;
     viewport?: BrowserViewport;
     viewportMode?: BrowserViewportMode;
+    /** Set for an agent's own navigation, as for the three below. */
+    confirm?: boolean;
   }): Promise<BrowserOutcome> {
     const session = this.sessionFor(input.appSessionId, input.viewport, input.viewportMode);
     const url = normalizeBrowserUrl(input.url);
@@ -153,22 +168,22 @@ export class BrowserSessionManager {
       viewportMode: input.viewportMode ?? session.state.viewportMode,
     };
     this.emitUpdated(session.state);
-    return this.applied(session, await session.runtime.open(url));
+    return this.applied(session, await session.runtime.open(url, { confirm: input.confirm }));
   }
 
-  async reload(appSessionId: string): Promise<BrowserOutcome> {
+  async reload(appSessionId: string, options?: BrowserConfirm): Promise<BrowserOutcome> {
     const session = this.requireSession(appSessionId);
-    return this.applied(session, await session.runtime.reload());
+    return this.applied(session, await session.runtime.reload(options));
   }
 
-  async goBack(appSessionId: string): Promise<BrowserOutcome> {
+  async goBack(appSessionId: string, options?: BrowserConfirm): Promise<BrowserOutcome> {
     const session = this.requireSession(appSessionId);
-    return this.applied(session, await session.runtime.goBack());
+    return this.applied(session, await session.runtime.goBack(options));
   }
 
-  async goForward(appSessionId: string): Promise<BrowserOutcome> {
+  async goForward(appSessionId: string, options?: BrowserConfirm): Promise<BrowserOutcome> {
     const session = this.requireSession(appSessionId);
-    return this.applied(session, await session.runtime.goForward());
+    return this.applied(session, await session.runtime.goForward(options));
   }
 
   resizeViewport(input: {
@@ -238,40 +253,62 @@ export class BrowserSessionManager {
   }
 
   async click(
-    input: { appSessionId: string; ref?: string; x?: number; y?: number } & BrowserClickOptions,
+    input: { appSessionId: string } & BrowserPoint & BrowserClickOptions,
   ): Promise<BrowserOutcome> {
     const session = this.requireSession(input.appSessionId);
     const target = targetFrom(input);
-    const { button, count, modifiers } = input;
-    return this.applied(session, await session.runtime.click(target, { button, count, modifiers }));
+    const { button, count, modifiers, confirm } = input;
+    return this.applied(
+      session,
+      await session.runtime.click(target, { button, count, modifiers, confirm }),
+    );
   }
 
-  async hover(input: {
-    appSessionId: string;
-    ref?: string;
-    x?: number;
-    y?: number;
-  }): Promise<BrowserOutcome> {
+  async drag(
+    appSessionId: string,
+    from: BrowserPoint,
+    to: BrowserPoint,
+    options: BrowserConfirm = {},
+  ): Promise<BrowserOutcome> {
+    const session = this.requireSession(appSessionId);
+    return this.applied(
+      session,
+      await session.runtime.drag(targetFrom(from), targetFrom(to), options),
+    );
+  }
+
+  async hover(input: { appSessionId: string } & BrowserPoint): Promise<BrowserOutcome> {
     const session = this.requireSession(input.appSessionId);
     const target = targetFrom(input);
     return this.applied(session, await session.runtime.hover(target));
   }
 
-  async fill(appSessionId: string, ref: string, value: string): Promise<BrowserOutcome> {
+  async fill(
+    appSessionId: string,
+    ref: string,
+    value: string,
+    options: BrowserFillOptions = {},
+  ): Promise<BrowserOutcome> {
     const session = this.requireSession(appSessionId);
-    return this.applied(session, await session.runtime.fill(ref, value));
+    return this.applied(session, await session.runtime.fill(ref, value, options));
   }
 
   readPage(appSessionId: string, options: BrowserReadOptions = {}): Promise<string> {
     return this.requireSession(appSessionId).runtime.readPage(options);
   }
 
-  async readText(appSessionId: string, maxChars?: number): Promise<string> {
-    return this.requireSession(appSessionId).runtime.readText(maxChars);
+  async readText(appSessionId: string, range?: BrowserTextRange): Promise<string> {
+    return this.requireSession(appSessionId).runtime.readText(range);
   }
 
   async find(appSessionId: string, query: string): Promise<string> {
     return (await this.requireSession(appSessionId).runtime.find(query)).text;
+  }
+
+  // What the page's text and controls show that they did not when the agent
+  // last looked.
+  async changes(appSessionId: string): Promise<string> {
+    return this.requireSession(appSessionId).runtime.changes();
   }
 
   // Checked in the desktop app, where the page is, until it holds or the
@@ -284,15 +321,19 @@ export class BrowserSessionManager {
   async type(
     appSessionId: string,
     text: string,
-    options: { ref?: string; submit?: boolean } = {},
+    options: BrowserTypeOptions = {},
   ): Promise<BrowserOutcome> {
     const session = this.requireSession(appSessionId);
     return this.applied(session, await session.runtime.type(text, options));
   }
 
-  async press(appSessionId: string, key: string, repeat?: number): Promise<BrowserOutcome> {
+  async press(
+    appSessionId: string,
+    key: string,
+    options: BrowserPressOptions = {},
+  ): Promise<BrowserOutcome> {
     const session = this.requireSession(appSessionId);
-    return this.applied(session, await session.runtime.press(key, repeat));
+    return this.applied(session, await session.runtime.press(key, options));
   }
 
   // A direction scrolls the page (at its middle) or the ref; a ref with no
@@ -336,7 +377,7 @@ export class BrowserSessionManager {
     return this.requireSession(appSessionId).runtime.console();
   }
 
-  /** Runs script in the page, on a site the user allowed for developer tools. */
+  /** Runs script in the current web page. */
   async evaluate(appSessionId: string, script: string): Promise<BrowserOutcome> {
     const session = this.requireSession(appSessionId);
     return this.applied(session, await session.runtime.evaluate(script));
@@ -552,7 +593,7 @@ export class BrowserSessionManager {
 
   private requireSession(appSessionId: string): ManagedBrowserSession {
     const session = this.resolveSession(appSessionId);
-    if (!session) throw new Error('Browser session is not open yet.');
+    if (!session) throw new Error('No page is open in this chat yet; open one with browser_open.');
     return session;
   }
 
@@ -566,7 +607,7 @@ export class BrowserSessionManager {
     this.assertCurrent(session);
     session.state = { ...session.state, ...result.snapshot };
     this.emitUpdated(session.state);
-    return { state: session.state, text: result.text };
+    return { state: session.state, text: result.text, scrolled: result.scrolled };
   }
 
   // A pick as the agent reads it: on the page, title and scroll it was made
@@ -650,7 +691,13 @@ function nonEmpty(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
-function targetFrom(input: { ref?: string; x?: number; y?: number }): BrowserTarget {
+interface BrowserPoint {
+  ref?: string;
+  x?: number;
+  y?: number;
+}
+
+function targetFrom(input: BrowserPoint): BrowserTarget {
   if (input.ref) return { ref: input.ref };
   if (input.x === undefined || input.y === undefined)
     throw new Error('Browser interaction requires either a ref or x/y coordinates.');

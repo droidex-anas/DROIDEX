@@ -7,7 +7,12 @@ import {
   type ReactNode,
 } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
-import type { BotReaction } from '@droidex/protocol';
+import {
+  BOT_DEFAULT_NAME,
+  BOT_NAME_LIMIT,
+  type BotReaction,
+  type BotSnapshot,
+} from '@droidex/protocol';
 import { ArrowLeft } from '@droidex/icons';
 import { useOnboarding } from '../../../hooks/useOnboarding';
 import { wrapTabFocus } from '../../../lib/focusTrap';
@@ -16,33 +21,30 @@ import { WINDOW_CONTROLS_LEAD_PX } from '../../../lib/windowChrome';
 import { useAgentSetup } from '../../onboarding/useAgentSetup';
 import { Button } from '../../ui/Button';
 import { pushEscapeLayer } from '../../ui/escapeStack';
+import { onTheTeam } from '../accounts';
 import { reactBot } from '../botReactions';
-import { botChatSnapshot, type BotWelcomeChoices } from '../chat/chatStore';
-import type { BotDelegation } from '../kit/contract';
-import { homeSettings, useHome } from '../chat/useHome';
+import { lookOf, nameOf } from '../botView';
+import { whyNot } from '../chat/act';
+import { HOME_AGENTS } from '../kit/botAgents';
 import { Crew } from './Crew';
+import { finishWelcome } from './finishWelcome';
 import { MeetStep } from './MeetStep';
-import { NOWHERE_LINE, PlaceStep } from './PlaceStep';
 import { STEPS, type WelcomeStep } from './steps';
-import { BOT_AGENTS } from '../kit/botAgents';
-import { canJoin, nothingToThinkWithLine, onTheTeam, statusOf, teamLine } from './team';
+import { nothingToThinkWithLine, teamLine } from './team';
 import { ThinksStep } from './ThinksStep';
-import { useCheckouts } from './useCheckouts';
 import { useGathering } from './useGathering';
+import { useHomeDraft } from './useHomeDraft';
 import { WELCOME_BOT_ID, WelcomeFace, WelcomeSpeech } from './WelcomeFace';
 import { useWelcomeLayout } from './welcomeLayout';
 import { YoursStep } from './YoursStep';
 
 const WAKE_MS = 900;
-const NAME_LIMIT = 24;
-const DEFAULT_NAME = 'Bot';
 /** It leans against the one it thinks with, who stands to its left. */
 const LEAN_ON_CHOSEN = -0.5;
 
 /** How the bot takes each step as it comes. The team it looks at one by one instead. */
 const ON_STEP: Partial<Record<WelcomeStep, BotReaction>> = {
   thinks: { kind: 'attend' },
-  place: { kind: 'hop' },
   yours: { kind: 'attend' },
 };
 
@@ -58,39 +60,36 @@ const CHANGE = {
  * with a good answer already picked, so Return alone gets you to the chat.
  */
 export default function BotWelcome({
+  snapshot,
   awakeAlready,
   onSkip,
-  onFinish,
+  onMet,
 }: {
+  snapshot: BotSnapshot;
   /** The intro film leaves the bot awake, standing where the first step has it. */
   awakeAlready: boolean;
   onSkip: () => void;
-  onFinish: (choices: BotWelcomeChoices) => void;
+  onMet: () => void;
 }) {
   const layout = useWelcomeLayout();
   const controller = useOnboarding();
   const { statuses } = useAgentSetup(controller);
-  const checkouts = useCheckouts();
   const awake = useWaking(awakeAlready);
 
   const [at, setAt] = useState(0);
-  const [name, setName] = useState(() => botChatSnapshot().name);
-  const [look, setLook] = useState(() => botChatSnapshot().look);
-  const [delegation, setDelegation] = useState(() => botChatSnapshot().delegation);
-  const [pickedHome, setPickedHome] = useState(() => botChatSnapshot().home);
-  // Until you choose, the project you have at the top is a fair guess.
-  const [chosen, setChosen] = useState<string[] | null>(null);
+  const [name, setName] = useState(() => nameOf(snapshot));
+  const [look, setLook] = useState(() => lookOf(snapshot));
+  const [logins, setLogins] = useState(snapshot.delegation.logins);
+  const [quotaShare, setQuotaShare] = useState(snapshot.delegation.quotaShare);
+  const [finishing, setFinishing] = useState(false);
   /** The bot's answer to your last choice; each step opens with a line of its own. */
   const [answer, setAnswer] = useState<string | null>(null);
 
   const step = STEPS[at];
-  const workspaces = chosen ?? checkouts.slice(0, 1);
-  const team = onTheTeam(delegation.logins, statuses);
-  const home = useHome(pickedHome, team);
+  const { customize } = snapshot;
+  const team = onTheTeam(customize, logins);
+  const { home, onAgent, onHome } = useHomeDraft(snapshot, logins);
   const { arrived, gathered, lean } = useGathering(step === 'team');
-  const patch = (change: Partial<BotDelegation>) => {
-    setDelegation((current) => ({ ...current, ...change }));
-  };
   const say = useCallback((line: string, reaction?: BotReaction) => {
     setAnswer(line);
     if (reaction) reactBot(WELCOME_BOT_ID, reaction);
@@ -101,29 +100,41 @@ export default function BotWelcome({
     const reaction = ON_STEP[STEPS[next]];
     if (reaction) reactBot(WELCOME_BOT_ID, reaction);
   };
-  const next = () => {
-    if (at < STEPS.length - 1) {
-      go(at + 1);
-      return;
+  const finish = async () => {
+    setFinishing(true);
+    say('One moment, I’m settling in.');
+    try {
+      await finishWelcome({
+        name: name.trim() || BOT_DEFAULT_NAME,
+        look,
+        delegation: { logins, quotaShare },
+        home: home && {
+          login: home.login,
+          modelId: home.model?.id,
+          reasoningEffort: home.effort,
+        },
+      });
+      onMet();
+    } catch (error) {
+      setFinishing(false);
+      say(whyNot(error), { kind: 'wince' });
     }
-    onFinish({
-      name: name.trim() || DEFAULT_NAME,
-      look,
-      delegation: { ...delegation, workspaces },
-      team,
-      home: home && homeSettings(home),
-    });
+  };
+  const next = () => {
+    if (finishing) return;
+    if (at < STEPS.length - 1) go(at + 1);
+    else void finish();
   };
 
   useEffect(() => {
-    if (at === 0) return;
+    if (at === 0 || finishing) return;
     return pushEscapeLayer(() => {
       go(at - 1);
     });
-  }, [at]);
+  }, [at, finishing]);
 
   // Someone signing in outdates whatever it said last.
-  const joinable = BOT_AGENTS.filter((agent) => canJoin(statusOf(agent, statuses))).join();
+  const joinable = customize.flatMap((one) => one.logins.filter((login) => login.connected)).length;
   useEffect(() => {
     setAnswer(null);
   }, [joinable]);
@@ -173,37 +184,12 @@ export default function BotWelcome({
       line = home
         ? 'This is what I think with. The team still writes the code.'
         : nothingToThinkWithLine(statuses);
-      scene = <ThinksStep home={home} onHome={setPickedHome} say={say} />;
-      break;
-    case 'place':
-      title = 'Which projects can I work in?';
-      line =
-        workspaces.length > 0
-          ? 'I only stand on main. The work happens on branches.'
-          : NOWHERE_LINE;
-      scene = (
-        <PlaceStep
-          checkouts={checkouts}
-          workspaces={workspaces}
-          teamSize={team.length}
-          feet={layout.feet}
-          onWorkspaces={setChosen}
-          say={say}
-        />
-      );
+      scene = <ThinksStep home={home} onHome={onHome} say={say} />;
       break;
     case 'yours':
       title = 'I won’t merge without you';
       line = 'Same goes for deploying, publishing and spending.';
-      scene = (
-        <YoursStep
-          share={delegation.quotaShare}
-          onShare={(quotaShare) => {
-            patch({ quotaShare });
-          }}
-          say={say}
-        />
-      );
+      scene = <YoursStep share={quotaShare} onShare={setQuotaShare} say={say} />;
       break;
   }
 
@@ -243,6 +229,7 @@ export default function BotWelcome({
               size="sm"
               icon={ArrowLeft}
               aria-label="Back"
+              disabled={finishing}
               onClick={() => {
                 go(at - 1);
               }}
@@ -282,18 +269,14 @@ export default function BotWelcome({
                 step={step}
                 arrived={arrived}
                 team={team}
-                thinksWith={home?.provider ?? null}
-                working={workspaces.length > 0}
+                thinksWith={HOME_AGENTS.find((agent) => agent === home?.login.provider) ?? null}
                 feet={layout.feet}
-                logins={delegation.logins}
+                logins={logins}
+                customize={customize}
                 statuses={statuses}
                 channels={controller.env?.availableChannels ?? []}
-                onLogins={(logins) => {
-                  patch({ logins });
-                }}
-                onThinksWith={(provider) => {
-                  setPickedHome({ login: { provider } });
-                }}
+                onLogins={setLogins}
+                onThinksWith={onAgent}
                 say={say}
               />
               <AnimatePresence mode="wait">
@@ -308,7 +291,13 @@ export default function BotWelcome({
               className="absolute inset-x-0 flex justify-center"
               style={{ top: layout.actionTop }}
             >
-              <Button variant="primary" size="lg" className="w-40" onClick={next}>
+              <Button
+                variant="primary"
+                size="lg"
+                className="w-40"
+                loading={finishing}
+                onClick={next}
+              >
                 {at === STEPS.length - 1 ? 'Say hi' : 'Continue'}
               </Button>
             </motion.div>
@@ -359,9 +348,9 @@ function NameInTitle({ name, onName }: { name: string; onName: (name: string) =>
   return (
     <input
       value={name}
-      maxLength={NAME_LIMIT}
+      maxLength={BOT_NAME_LIMIT}
       aria-label="Name"
-      placeholder={DEFAULT_NAME}
+      placeholder={BOT_DEFAULT_NAME}
       spellCheck={false}
       onChange={(event) => {
         onName(event.target.value);
@@ -371,7 +360,7 @@ function NameInTitle({ name, onName }: { name: string; onName: (name: string) =>
   );
 }
 
-/** Where you are, as five dots. */
+/** Where you are, a dot for each step. */
 function Progress({ at }: { at: number }) {
   const state = (index: number) => {
     if (index === at) return 'here';

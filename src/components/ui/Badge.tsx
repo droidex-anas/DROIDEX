@@ -2,7 +2,7 @@ import type { HTMLAttributes, ReactNode, Ref } from 'react';
 import type { IconComponent } from '@droidex/icons';
 import { cn } from './cn';
 
-type BadgeTone = 'neutral' | 'success' | 'warning' | 'danger' | 'accent';
+type BadgeTone = 'neutral' | 'success' | 'warning' | 'danger' | 'accent' | 'violet';
 
 const TONE: Record<BadgeTone, string> = {
   neutral: 'bg-elevated text-secondary',
@@ -10,6 +10,7 @@ const TONE: Record<BadgeTone, string> = {
   warning: 'bg-warning-soft text-warning',
   danger: 'bg-danger-soft text-danger',
   accent: 'bg-accent/15 text-accent',
+  violet: 'bg-presence-violet/15 text-presence-violet',
 };
 
 interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {

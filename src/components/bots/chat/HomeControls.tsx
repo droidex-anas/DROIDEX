@@ -1,27 +1,30 @@
 // Picking what the bot runs on, the same in the welcome and in Customize.
 
 import { useMemo, useRef, type RefObject } from 'react';
-import type { ModelInfo, ReasoningEffort } from '@droidex/protocol';
+import type { ProviderKind, ReasoningEffort } from '@droidex/protocol';
 import { PROVIDER_MARKS } from '../../../features/providers/providerIdentity';
 import { isReasoningEffort } from '../../../lib/reasoningEffort';
 import EffortSlider from '../../effortSlider/EffortSlider';
 import { CARD_SLIDER_STYLE, effortSliderLevels } from '../../effortSlider/effortSliderCard';
 import { ModelIcon, resolveModelProvider, shortModelName } from '../../ModelIcon';
 import { Menu } from '../../ui/Menu';
-import type { HomeAgent } from '../kit/botAgents';
-import type { Home } from './useHome';
+import type { BotModel, Home } from '../accounts';
 
 /** Whose model it is, or the agent's own mark when nobody can tell. */
 export function ModelMark({
   model,
   provider,
 }: {
-  model: ModelInfo | undefined;
-  provider: HomeAgent;
+  model: BotModel | undefined;
+  provider: ProviderKind;
 }) {
   return (
     <ModelIcon
-      provider={resolveModelProvider(model, undefined, PROVIDER_MARKS[provider])}
+      provider={resolveModelProvider(
+        undefined,
+        model && `${model.displayName} ${model.id}`,
+        PROVIDER_MARKS[provider],
+      )}
       size={16}
     />
   );
@@ -40,8 +43,8 @@ export function ModelMenu({
   anchorRef: RefObject<HTMLButtonElement | null>;
   home: Home;
   /** The ones to offer here. */
-  models: ModelInfo[];
-  onPick: (model: ModelInfo) => void;
+  models: BotModel[];
+  onPick: (model: BotModel) => void;
 }) {
   return (
     <Menu
@@ -61,7 +64,7 @@ export function ModelMenu({
             onPick(model);
           }}
         >
-          <ModelMark model={model} provider={home.provider} />
+          <ModelMark model={model} provider={home.login.provider} />
           <Menu.Text>{shortModelName(model.displayName)}</Menu.Text>
         </Menu.Item>
       ))}
@@ -78,7 +81,8 @@ export function HomeEffort({
   onEffort: (effort: ReasoningEffort) => void;
 }) {
   const card = useRef<HTMLDivElement>(null);
-  const { provider, efforts, effort } = home;
+  const { efforts, effort } = home;
+  const { provider } = home.login;
   const levels = useMemo(() => effortSliderLevels(efforts, provider), [efforts, provider]);
   if (efforts.length === 0) return null;
   return (

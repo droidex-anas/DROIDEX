@@ -5,10 +5,12 @@ import type {
   RequestPermissionResponse,
 } from '@agentclientprotocol/sdk/unstable';
 import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
+import { isReadOnlyBot } from '../../bot/botMcpServer.js';
+import { MCP_SERVER_DESCRIPTIONS, toolGuidance } from '../../deferredTools.js';
 import { errMsg } from '../../errors.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
 import { childEnv } from '../../childEnv.js';
-import type { ProviderChildSession, ProviderProcess } from '../session.js';
+import { asksFirst, type ProviderChildSession, type ProviderProcess } from '../session.js';
 import { isAutonomyHigher, SessionAutonomy } from '../sessionAutonomy.js';
 import { AcpClient } from '../acp/acpClient.js';
 import { DEVIN_EVENTS_CONFIG } from '../acp/acpEvents.js';
@@ -37,7 +39,7 @@ const DEVIN_SESSION_CONFIG: AcpSessionConfig = {
   closedMessage: 'This Devin session is closed.',
   effortConfigId: 'thought_level',
   eventsConfig: DEVIN_EVENTS_CONFIG,
-  prependGuidance: true,
+  guidanceAfterPrompt: true,
   catalogOptions: {
     provider: 'devin',
     clientOwnedCommands: new Set([
@@ -93,8 +95,15 @@ export class DevinSession extends AcpSession {
 
   constructor(executable: string, input: AcpSessionInput, persistOnCreate = false) {
     const cwd = input.cwd ?? homedir();
-    const trimmedGuidance = input.systemPromptAppend?.trim();
-    const guidance = trimmedGuidance && trimmedGuidance.length > 0 ? trimmedGuidance : undefined;
+    // Devin tells its model a server's name, but not what the server is for.
+    const described = (input.ownedMcpServerNames ?? []).flatMap((name) => {
+      const description = MCP_SERVER_DESCRIPTIONS.get(name);
+      return description ? [{ name, description }] : [];
+    });
+    const guidance =
+      [input.systemPromptAppend?.trim(), described.length ? toolGuidance(described) : '']
+        .filter(Boolean)
+        .join('\n\n') || undefined;
     let terminals: DevinTerminals | undefined;
     const projectGuidance = sessionGuidance(undefined, undefined, input.projectRole);
     super({ ...DEVIN_SESSION_CONFIG, guidance, projectGuidance }, input, (handlers) => {
@@ -223,7 +232,9 @@ export class DevinSession extends AcpSession {
     autonomy: Autonomy,
     autoFix = this.autoFix,
   ): Promise<void> {
-    const level = autoFix && autonomy === 'high' ? 'low' : autonomy;
+    // Devin's own read-only mode. Its commands still ask, and DROIDEX refuses them.
+    if (isReadOnlyBot(this.input.botTools)) return this.configure('mode', 'ask');
+    const level = asksFirst(this.input) || (autoFix && autonomy === 'high') ? 'low' : autonomy;
     return this.configure('mode', mode === 'spec' ? 'plan' : MODES[level]);
   }
 

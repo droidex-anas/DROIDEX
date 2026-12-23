@@ -74,6 +74,8 @@ export function startBridgeServer(options: {
     reply?: (message: ServerWireMessage) => void,
   ) => Promise<void>;
   onWindowConnected?: () => void;
+  /** What windows may see of an event, or undefined to keep it from them and their replay. */
+  visibleEvent?: (event: ServerEvent) => ServerEvent | undefined;
   getSnapshot?: () => Promise<BridgeRuntimeSnapshot> | BridgeRuntimeSnapshot;
   // Electron reads it from /health to warn before a quit stops working agents.
   workingSessionCount?: () => number;
@@ -147,7 +149,8 @@ export function startBridgeServer(options: {
 
   function broadcast(event: ServerEvent): void {
     if (closed) return;
-    batcher.enqueue(event);
+    const visible = options.visibleEvent ? options.visibleEvent(event) : event;
+    if (visible) batcher.enqueue(visible);
   }
 
   function sendBatch(
@@ -391,6 +394,8 @@ export function startBridgeServer(options: {
         void runVoiceCommand(command, pageId).catch(reportFailure);
       else {
         const reply = (message: ServerWireMessage) => {
+          // What happened before the answer arrives before it.
+          batcher.flush();
           sendDirectWire(ws, message);
         };
         void options.onCommand(command, pageId, reply).catch(reportFailure);

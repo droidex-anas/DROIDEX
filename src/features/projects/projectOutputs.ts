@@ -1,20 +1,26 @@
 import { useEffect, useState } from 'react';
-import type { ArtifactRecord, ProjectView, TranscriptEvent } from '@droidex/protocol';
+import type {
+  ArtifactRecord,
+  ProjectTaskView,
+  ProjectView,
+  TranscriptEvent,
+} from '@droidex/protocol';
 import { bridge } from '../../lib/bridge';
 import { postedProjectUpdates } from '../../lib/tools';
 import { startsTurn } from '../../components/chatFeed';
 import { classifyEvent } from '../../lib/transcript';
 import { searchLibraryArtifacts } from '../library/libraryClient';
+import { leadAgent } from './projectNames';
 
 const LIBRARY_CHANGE_COALESCE_MS = 180;
 
-/* What the Project made for the user, as the Library saved it. The team's own
-   files (the plan, briefs and handoffs) live in the Project folder and are
-   left out. */
+/* What the Project saved to the Library for the user. The Library leaves out
+   the team's own files (the plan, handoffs and evidence); files it only
+   collected from a worker's checkout are left out here. */
 export function useProjectOutputs(project: ProjectView): ArtifactRecord[] {
   const [artifacts, setArtifacts] = useState<ArtifactRecord[]>([]);
   const [libraryRevision, setLibraryRevision] = useState(0);
-  const { id, folder, updatedAt } = project;
+  const { id, updatedAt } = project;
   // A worker can save an output without the project itself changing.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -32,10 +38,10 @@ export function useProjectOutputs(project: ProjectView): ArtifactRecord[] {
   }, []);
   useEffect(() => {
     let current = true;
-    searchLibraryArtifacts({ projectId: id }).then(
+    searchLibraryArtifacts({ projectId: id, uploads: 'exclude' }).then(
       (found) => {
         if (!current) return;
-        setArtifacts(found.filter((artifact) => !artifact.sourcePath?.startsWith(folder)));
+        setArtifacts(found.filter(({ tags }) => !(tags.length === 1 && tags[0] === 'workspace')));
       },
       // Outputs are extras: the Library being unreachable leaves them out.
       () => undefined,
@@ -43,17 +49,40 @@ export function useProjectOutputs(project: ProjectView): ArtifactRecord[] {
     return () => {
       current = false;
     };
-  }, [id, folder, updatedAt, libraryRevision]);
+  }, [id, updatedAt, libraryRevision]);
   return artifacts;
 }
 
 // The task each worker's chat works on.
-function tasksBySession(project: ProjectView): Map<string, string> {
-  const taskOf = new Map<string, string>();
+function tasksBySession(project: ProjectView): Map<string, ProjectTaskView> {
+  const taskOf = new Map<string, ProjectTaskView>();
   for (const task of project.tasks)
     for (const worker of task.workers)
-      if (worker.appSessionId) taskOf.set(worker.appSessionId, task.id);
+      if (worker.appSessionId) taskOf.set(worker.appSessionId, task);
   return taskOf;
+}
+
+/** Who made an output, as the panel names them: the task it came from, else the lead. */
+export function outputSource(project: ProjectView, artifact: ArtifactRecord): string {
+  return tasksBySession(project).get(artifact.appSessionId ?? '')?.title ?? leadAgent(project).name;
+}
+
+/** The outputs under the task each came from, in the order the outputs come. */
+export function outputsBySource(project: ProjectView, artifacts: readonly ArtifactRecord[]) {
+  const taskOf = tasksBySession(project);
+  const groups = new Map<string, { key: string; source: string; artifacts: ArtifactRecord[] }>();
+  for (const artifact of artifacts) {
+    const task = taskOf.get(artifact.appSessionId ?? '');
+    const key = task?.id ?? 'lead';
+    const group = groups.get(key) ?? {
+      key,
+      source: outputSource(project, artifact),
+      artifacts: [],
+    };
+    group.artifacts.push(artifact);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
 }
 
 /**
@@ -78,19 +107,19 @@ export function outputsByReply(
   );
   const taskOf = tasksBySession(project);
   for (const artifact of artifacts) {
-    const taskId = artifact.appSessionId ? taskOf.get(artifact.appSessionId) : undefined;
+    const task = taskOf.get(artifact.appSessionId ?? '');
     const names = [artifact.title, artifact.sourcePath?.split('/').at(-1)].flatMap((name) =>
       name ? [name.toLowerCase()] : [],
     );
     // The lead names a task by its title in what it writes for people.
-    const title = project.tasks.find((task) => task.id === taskId)?.title.toLowerCase();
+    const title = task?.title.toLowerCase();
     const after = shown.filter((reply) => reply.ts >= artifact.createdAt);
     const reply =
       after.find(({ text }) => names.some((name) => text.toLowerCase().includes(name))) ??
       after.find(
         (entry) =>
-          taskId !== undefined &&
-          (entry.about(taskId) || (title && entry.text.toLowerCase().includes(title))),
+          task !== undefined &&
+          (entry.about(task.id) || (title && entry.text.toLowerCase().includes(title))),
       ) ??
       after.find((entry) => entry.sumsUp);
     if (reply) found.set(reply.id, [...(found.get(reply.id) ?? []), artifact]);

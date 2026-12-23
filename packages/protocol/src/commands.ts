@@ -1,7 +1,9 @@
-import type { PrAutoFixSet } from './pullRequests.js';
+import type { PrWatchSet } from './pullRequests.js';
 import type { CanvasCommand } from './canvas.js';
+import type { ComputerUseCommand } from './computerUse.js';
 import type { ProjectCommand } from './projects.js';
 import type { AutomationBridgeCommand } from './automations.js';
+import type { BotCommand } from './bot.js';
 import type { LibraryCommand } from './library.js';
 import type { McpClientCommand } from './mcp.js';
 import type {
@@ -36,9 +38,10 @@ import type { ChatOrganizationChange, ChatOrganizationMap, NeedsYouAnswer } from
 export type ClientCommand =
   | CanvasCommand
   | ProjectCommand
-  | PrAutoFixSet
-  | { type: 'pr_autofix.check'; appSessionId: string }
+  | PrWatchSet
+  | { type: 'pr_watch.check' }
   | AutomationBridgeCommand
+  | BotCommand
   | LibraryCommand
   | McpClientCommand
   | { type: 'connect'; apiKey?: string }
@@ -340,6 +343,7 @@ export type ClientCommand =
       canvasContext?: CanvasTurnContext;
     }
   | { type: 'chats.organize'; appSessionId: string; change: ChatOrganizationChange }
+  | ComputerUseCommand
   /** The window's own saved organization, from before the sidecar kept it. Applied once. */
   | { type: 'chats.import'; chats: ChatOrganizationMap }
   /** The user's answer to a Needs You item; it goes straight to the asking chat. */

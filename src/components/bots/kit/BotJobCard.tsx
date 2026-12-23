@@ -3,7 +3,7 @@ import type { BotLook, ProviderKind } from '@droidex/protocol';
 import { Card } from '../../ui/Card';
 import { BotAppMark } from '../BotAppMark';
 import { BotAvatar } from '../BotAvatar';
-import { APP_NAMES, type BotApp } from '../chat/types';
+import { APP_NAMES, type BotApp } from './botApps';
 import { HarnessMark } from './BotCard';
 
 /** A bot that already knows a job. It looks up when you come near; pick it and make it yours. */

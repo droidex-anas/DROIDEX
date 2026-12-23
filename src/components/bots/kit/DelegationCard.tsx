@@ -1,4 +1,6 @@
 import { useId, useState } from 'react';
+import type { ProviderKind } from '@droidex/protocol';
+import { PROVIDER_LABELS } from '../../../features/providers/providerIdentity';
 import { AUTONOMY_LABELS, AUTONOMY_LEVELS } from '../../../lib/autonomy';
 import { Button } from '../../ui/Button';
 import { RowCaret } from '../../ui/Row';
@@ -14,7 +16,6 @@ import {
   Tile,
   effortName,
 } from './BotCard';
-import { AGENT_LABELS, type BotAgent } from './botAgents';
 import type { AgentOption, DelegationJob, StartPolicy } from './contract';
 import { StatusIcon } from './status';
 
@@ -120,7 +121,7 @@ function DelegationRow({
   const model = agent?.models.find((option) => option.id === job.modelId);
 
   // A new agent or model may not offer the old model or effort: take its first.
-  const pickModel = (provider: BotAgent, next: AgentOption['models'][number] | undefined) => {
+  const pickModel = (provider: ProviderKind, next: AgentOption['models'][number] | undefined) => {
     if (!next) return;
     const effort = next.efforts.includes(job.effort) ? job.effort : next.efforts[0];
     onChange({ ...job, provider, modelId: next.id, effort });
@@ -143,7 +144,7 @@ function DelegationRow({
           </Tile>
           <RowText
             title={job.title}
-            detail={`${model?.name ?? AGENT_LABELS[job.provider]} · ${effortName(job.effort, job.provider)} · ${AUTONOMY_LABELS[job.autonomy]}`}
+            detail={`${model?.name ?? PROVIDER_LABELS[job.provider]} · ${effortName(job.effort, job.provider)} · ${AUTONOMY_LABELS[job.autonomy]}`}
           />
         </span>
         <span className="bot-card-aside shrink-0 text-body text-muted">
@@ -161,7 +162,7 @@ function DelegationRow({
               value={job.provider}
               options={agents.map(({ provider }) => ({
                 value: provider,
-                label: AGENT_LABELS[provider],
+                label: PROVIDER_LABELS[provider],
                 icon: <HarnessMark provider={provider} size={14} />,
               }))}
               onChange={(provider) => {

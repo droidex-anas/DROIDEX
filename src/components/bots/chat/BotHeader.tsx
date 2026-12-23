@@ -1,21 +1,17 @@
 import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Ellipsis, Layers, PanelRight, RotateCcw, Sun } from '@droidex/icons';
+import { CirclePause, Ellipsis, Layers, PanelRight, Play, Square, Sun } from '@droidex/icons';
+import { bot, useBot } from '../../../features/bot/bot';
 import { EASE_SMOOTH_OUT, SPRING } from '../../../lib/motion';
-import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { Menu } from '../../ui/Menu';
 import { Tooltip } from '../../ui/Tooltip';
 import { BotAvatar } from '../BotAvatar';
+import { OpensMark } from '../kit/BotCard';
 import { MoodMark } from '../kit/MoodMark';
-import {
-  BOT_ID,
-  loadSampleDay,
-  setGallery,
-  setPanel,
-  startOver,
-  type BotChatState,
-} from './chatStore';
+import { useBotStatus } from '../botStatus';
+import { attempt } from './act';
+import { BOT_ID, closePanel, setBotUi, showPage, useBotUi } from './botUi';
 
 /** The one face you follow: from the welcome, to the chat, to the panel. */
 export const FACE_LAYOUT_ID = 'bot-face';
@@ -27,19 +23,16 @@ export const FACE_FLIGHT = { type: 'spring', stiffness: 190, damping: 25 } as co
  * controls end where DROIDEX's do, and the panel toggle keeps its place when
  * the panel opens under it.
  */
-export function BotTopRow({ chat }: { chat: BotChatState }) {
+export function BotTopRow() {
+  const { met } = useBotStatus();
+  const { panel } = useBotUi();
   return (
     <div
       data-electron-drag-region
       className="absolute inset-x-0 top-0 z-20 flex h-9 items-center justify-end gap-1 pr-1.5"
     >
-      <Tooltip label="Scripted for now: the real bot is on its way" placement="bottom">
-        <span className="mr-1 flex">
-          <Badge>Preview</Badge>
-        </span>
-      </Tooltip>
       <ChatMenu />
-      {chat.met && !chat.panel.open && <PanelToggle open={false} />}
+      {met && !panel.open && <PanelToggle open={false} />}
     </div>
   );
 }
@@ -56,7 +49,8 @@ export function PanelToggle({ open }: { open: boolean }) {
         aria-pressed={open}
         data-panel-toggle
         onClick={() => {
-          setPanel(open ? { open: false } : { open: true, view: 'about' });
+          if (open) closePanel();
+          else showPage({ kind: 'about' });
         }}
       />
     </Tooltip>
@@ -68,12 +62,14 @@ export function PanelToggle({ open }: { open: boolean }) {
  * reads over whatever scrolls beneath, and a small mark beside the name while
  * it is up to something. Either one opens the panel.
  */
-export function BotFace({ chat }: { chat: BotChatState }) {
+export function BotFace({ talking }: { talking: boolean }) {
+  const { name, look, mood } = useBotStatus();
+  const { panel } = useBotUi();
   const open = () => {
-    setPanel({ open: true, view: 'about' });
+    showPage({ kind: 'about' });
   };
   // The panel's own face takes over while the panel is about the bot.
-  if (chat.panel.open && chat.panel.view === 'about') return null;
+  if (panel.open && panel.page.kind === 'about') return null;
   return (
     <div className="pointer-events-none absolute inset-x-0 top-7 z-10 flex justify-center">
       <div className="pointer-events-auto flex flex-col items-center">
@@ -81,16 +77,16 @@ export function BotFace({ chat }: { chat: BotChatState }) {
           type="button"
           layoutId={FACE_LAYOUT_ID}
           transition={FACE_FLIGHT}
-          aria-label={`About ${chat.name}`}
+          aria-label={`About ${name}`}
           onClick={open}
           className="flex rounded-full"
         >
           <BotAvatar
-            look={chat.look}
-            mood={chat.mood}
+            look={look}
+            mood={mood}
             size={44}
             botId={BOT_ID}
-            talking={chat.typing}
+            talking={talking}
             badge={false}
             interactive
           />
@@ -101,15 +97,15 @@ export function BotFace({ chat }: { chat: BotChatState }) {
           transition={SPRING.press}
           onClick={open}
           style={{ borderRadius: 14 }}
-          className="-mt-1 flex h-7 max-w-72 items-center gap-2 bg-raised px-3 text-label text-primary shadow-sm transition-colors duration-quick ease-out hover:bg-raised-hover"
+          className="-mt-1 flex h-7 max-w-72 items-center gap-2 bg-raised pl-3 pr-2 text-label text-primary shadow-sm transition-colors duration-quick ease-out hover:bg-raised-hover"
         >
           <motion.span layout="position" className="truncate">
-            {chat.name}
+            {name}
           </motion.span>
           <AnimatePresence initial={false} mode="popLayout">
-            {chat.mood !== 'idle' && (
+            {mood !== 'idle' && (
               <motion.span
-                key={chat.mood}
+                key={mood}
                 layout="position"
                 initial={{ opacity: 0, scale: 0.5 }}
                 animate={{ opacity: 1, scale: 1 }}
@@ -117,10 +113,13 @@ export function BotFace({ chat }: { chat: BotChatState }) {
                 transition={{ duration: 0.18, ease: EASE_SMOOTH_OUT }}
                 className="flex"
               >
-                <MoodMark mood={chat.mood} />
+                <MoodMark mood={mood} />
               </motion.span>
             )}
           </AnimatePresence>
+          <motion.span layout="position" className="-ml-1 flex">
+            <OpensMark />
+          </motion.span>
         </motion.button>
       </div>
     </div>
@@ -130,6 +129,8 @@ export function BotFace({ chat }: { chat: BotChatState }) {
 function ChatMenu() {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const paused = useBot((state) => state.snapshot?.paused ?? false);
+  const busy = useBot((state) => state.snapshot?.home.busy ?? false);
   return (
     <>
       <Tooltip label="Chat options" placement="bottom">
@@ -156,20 +157,40 @@ function ChatMenu() {
         placement="bottom-end"
         width={220}
       >
-        <Menu.Item icon={Sun} onSelect={loadSampleDay}>
-          Show a sample day
+        {busy && (
+          <Menu.Item
+            icon={Square}
+            onSelect={() => {
+              void attempt(bot.stopHome());
+            }}
+          >
+            Stop what it’s doing
+          </Menu.Item>
+        )}
+        <Menu.Item
+          icon={paused ? Play : CirclePause}
+          onSelect={() => {
+            void attempt(paused ? bot.resume() : bot.pause());
+          }}
+        >
+          {paused ? 'Resume its work' : 'Pause its work'}
+        </Menu.Item>
+        <Menu.Divider />
+        <Menu.Item
+          icon={Sun}
+          onSelect={() => {
+            setBotUi({ meetAgain: true });
+          }}
+        >
+          Show the welcome
         </Menu.Item>
         <Menu.Item
           icon={Layers}
           onSelect={() => {
-            setGallery(true);
+            setBotUi({ gallery: true });
           }}
         >
           Show all components
-        </Menu.Item>
-        <Menu.Divider />
-        <Menu.Item icon={RotateCcw} danger onSelect={startOver}>
-          Start over
         </Menu.Item>
       </Menu>
     </>

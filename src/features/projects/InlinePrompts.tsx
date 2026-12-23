@@ -94,7 +94,7 @@ interface Asked {
   /** Approved or denied with two buttons; anything else takes lettered choices. */
   approval: boolean;
   /** The worker's whole request, read here before it is answered. */
-  request?: PermissionRequest;
+  request?: Pick<PermissionRequest, 'detail' | 'diff'>;
   choices: string[];
   /** Shown when the entry also takes the user's own words. */
   replyPlaceholder?: string;
@@ -104,28 +104,28 @@ interface Asked {
 
 // A request that does not say what it would do cannot be agreed to.
 const UNREADABLE = "The worker didn't say what this would do, so it can't be approved here.";
-const UNSEEN = "This window doesn't have the worker's request, so it can't be approved here.";
 
-// A gate on a worker's own request is approved only with that request in hand.
-function gateNote(requestId: string | undefined, request: PermissionRequest | undefined) {
-  if (requestId && !request) return UNSEEN;
-  if (request && unreadable(request)) return UNREADABLE;
-  return undefined;
+// A Project's answers cover one request, and this one asks for every chat.
+const LASTING = 'Allow this in Settings > Computer use.';
+
+function noteFor(request: Pick<PermissionRequest, 'access' | 'detail' | 'diff'>) {
+  if (request.access) return LASTING;
+  return unreadable(request) ? UNREADABLE : undefined;
 }
 
 function asked(entry: WaitingEntry): Asked {
   if (entry.kind === 'permission') {
     const { request } = entry;
-    const blind = unreadable(request);
+    const note = noteFor(request);
     return {
       text: request.title || 'A worker asks for permission',
       approval: true,
       request,
       choices: [ALLOW, 'Deny'],
-      ...(blind && { note: UNREADABLE }),
+      ...(note && { note }),
     };
   }
-  const { item, permission } = entry;
+  const { item } = entry;
   switch (item.kind) {
     case 'question':
       return {
@@ -142,11 +142,12 @@ function asked(entry: WaitingEntry): Asked {
         replyPlaceholder: 'Tell the lead what to do',
       };
     case 'gate': {
-      const note = gateNote(item.requestId, permission?.request);
+      const { request } = item;
+      const note = request && noteFor(request);
       return {
         text: item.text,
         approval: true,
-        ...(permission && { request: permission.request }),
+        ...(request && { request }),
         choices: ['Approve', 'Deny'],
         ...(note && { note }),
       };

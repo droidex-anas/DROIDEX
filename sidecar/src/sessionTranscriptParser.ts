@@ -12,10 +12,12 @@ import { designPromptDisplayFromText } from './browser/designPromptDisplay.js';
 import { appPromptDisplayFromText, hasAppFence } from './appPrompt.js';
 import { branchPromptDisplayFromText } from './branchPrompt.js';
 import { sideChatPromptDisplayFromText } from './sideChatPrompt.js';
+import { wakeWithoutHandover } from './projects/projectMessages.js';
 import { canvasPinsFromPrompt } from './canvas/canvasPinsPrompt.js';
 import { sideChatRepliesFromPrompt } from './sideChatReplies.js';
 import { parseSkillActivation } from './skillSignals.js';
 import type { SessionRole, TranscriptEvent, CanvasActivity } from '@droidex/protocol';
+import { answeredByOf } from './bot/answeredBy.js';
 import { droidPrAutofixNotice, parseStoredNotice } from './sessionNotices.js';
 import { CanvasToolPresentation, canvasToolProvenance } from './canvas/canvasToolPresentation.js';
 import { readCanvasToolBindings } from './canvas/canvasToolBindings.js';
@@ -49,6 +51,8 @@ export interface StoredMessageLine {
   // Where the provider can fork the conversation after this message. Written by
   // DROIDEX's own transcript; a Droid file's message id is already that point.
   forkPointId?: string;
+  // Written on a user prompt row before dispatch so delivery receipts reconcile by id.
+  deliveryId?: string;
 }
 
 export interface StoredSessionStart {
@@ -63,6 +67,11 @@ export interface StoredSessionStart {
   resumeId?: string;
   canvasTools?: string;
   projectTools?: string;
+  // A Bot session's role and tools, and for a Bot child its starter. Home
+  // names its purpose apart from its tools, so a Home that lost them is refused.
+  sessionPurpose?: string;
+  botTools?: string;
+  startedBy?: unknown;
   // Droid only loads a session from the Factory organization it was created in.
   organizationId?: string;
   decompSessionType?: string;
@@ -223,9 +232,13 @@ function nonAssistantBlockEvent(
 // side-chat framing it was sent with.
 export function userPromptDisplay(storedText: string) {
   const outer = attachedToPrompt(storedText);
-  // A branch prompt carries a whole copied conversation after its request; it
-  // is cut back to the request before the cap could cut the request off.
-  const rawText = trimText(branchPromptDisplayFromText(outer.text) ?? outer.text, MAX_TEXT_CHARS);
+  // A branch prompt carries a whole copied conversation after its request, and
+  // a lead that takes over gets the Project's files ahead of its wake. Each is
+  // cut to the part the user should see before the cap could cut that off.
+  const rawText = trimText(
+    branchPromptDisplayFromText(outer.text) ?? wakeWithoutHandover(outer.text) ?? outer.text,
+    MAX_TEXT_CHARS,
+  );
   // Design prompts once went out inside the App frame; both frames come off.
   const designDisplay = designPromptDisplayFromText(appPromptDisplayFromText(rawText) ?? rawText);
   // An App request wraps the whole composed prompt, frames and answers included.
@@ -374,6 +387,8 @@ export function parseSessionLineEvents(
     if (parsed) {
       if (parsed.author === 'user' && line.id?.startsWith(STEER_MESSAGE_PREFIX))
         parsed.steered = true;
+      if (parsed.author === 'user' && typeof line.deliveryId === 'string' && line.deliveryId)
+        Object.assign(parsed, { deliveryId: line.deliveryId }, answeredByOf(line.deliveryId));
       events.push(parsed);
     }
   });

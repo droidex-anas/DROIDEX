@@ -5,12 +5,11 @@
 
 import { useState, type PointerEvent, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
-import type { BotLook } from '@droidex/protocol';
+import { BOT_DEFAULT_NAME, type BotLook } from '@droidex/protocol';
 import { ChevronDown, Globe, MousePointer, PanelRight } from '@droidex/icons';
-import { SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
+import { TRANSITION } from '../../../lib/motion';
 import { AgentCursor } from '../../AgentCursor';
 import { Button } from '../../ui/Button';
-import { Card } from '../../ui/Card';
 import { Tooltip } from '../../ui/Tooltip';
 import { cn } from '../../ui/cn';
 import { BotAvatar } from '../BotAvatar';
@@ -19,8 +18,6 @@ import type { BotBrowser } from './contract';
 import { MoodMark } from './MoodMark';
 import { StatusIcon, type BotStatus } from './status';
 import { StepText } from './StepText';
-
-const CURSOR_PX = 22;
 
 /** The page with the bot's cursor on it, gliding from place to place. */
 function BrowserStage({
@@ -37,21 +34,18 @@ function BrowserStage({
   return (
     <div className={cn('relative aspect-browser overflow-hidden bg-elevated', className)}>
       {page}
-      {cursor && (
-        // As large as the page, so moving it by a share of itself is a share of the page.
-        <motion.div
+      {cursor && !yours && mood !== 'done' && (
+        <div
           aria-hidden="true"
-          initial={false}
-          animate={{
-            x: `${String(cursor.x)}%`,
-            y: `${String(cursor.y)}%`,
-            opacity: yours || mood === 'done' ? 0 : 1,
-          }}
-          transition={prefersReducedMotion() ? { duration: 0 } : SPRING.panel}
-          className="pointer-events-none absolute inset-0"
+          className="agent-cursor-layer pointer-events-none absolute inset-0 overflow-hidden"
         >
-          <AgentCursor size={CURSOR_PX} working={mood === 'working'} />
-        </motion.div>
+          <AgentCursor
+            x={`${String(cursor.x)}%`}
+            y={`${String(cursor.y)}%`}
+            look="droidex"
+            name={BOT_DEFAULT_NAME}
+          />
+        </div>
       )}
       {yours && (
         <motion.p
@@ -224,59 +218,6 @@ export function BrowserCard({
         </div>
       </div>
     </BotCard>
-  );
-}
-
-/** Beside the chat: the page as large as the panel, and every step so far under it. */
-export function BrowserView({
-  browser,
-  look,
-  page,
-  onTakeOver,
-  onHandBack,
-}: {
-  browser: BotBrowser;
-  look: BotLook;
-  page: ReactNode;
-  onTakeOver: () => void;
-  onHandBack: () => void;
-}) {
-  const steps = browser.steps.map((text, index) => ({ id: `${String(index)}-${text}`, text }));
-  return (
-    <div className="flex flex-col gap-6 px-4 pb-6 pt-1">
-      <Card className="overflow-hidden">
-        <p className="flex h-12 items-center gap-3 px-5 text-body-lg text-secondary">
-          <Globe className="size-icon-md shrink-0 text-muted" aria-hidden="true" />
-          <span className="truncate">{shortUrl(browser.url)}</span>
-        </p>
-        <BrowserStage browser={browser} page={page} />
-        <BrowserFooter
-          browser={browser}
-          look={look}
-          onTakeOver={onTakeOver}
-          onHandBack={onHandBack}
-        />
-      </Card>
-      <section aria-label="Steps">
-        <h3 className="px-5 pb-1.5 text-body text-muted">Steps</h3>
-        <ol className="flex flex-col">
-          {steps.map(({ id, text }, index) => {
-            const current = index === steps.length - 1;
-            return (
-              <motion.li
-                key={id}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0, transition: TRANSITION.open }}
-                className="flex items-center gap-3 px-5 py-2 text-body-lg text-secondary"
-              >
-                <StatusIcon status={current ? STRIP_STATUS[browser.mood] : 'done'} />
-                <span className={cn('min-w-0', current && 'text-primary')}>{text}</span>
-              </motion.li>
-            );
-          })}
-        </ol>
-      </section>
-    </div>
   );
 }
 

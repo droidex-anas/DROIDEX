@@ -23,7 +23,11 @@ import {
 import { fileVersion, ProjectFolder, workerFolder } from './projectFolder.js';
 import type { ApprovalGate } from './gateApproval.js';
 import { ProjectStore } from './projectStore.js';
-import { countChangedFiles } from './threadWorkspace.js';
+import {
+  countChangedFiles,
+  createIntegrationWorkspace,
+  removeThreadWorkspace,
+} from './threadWorkspace.js';
 import type {
   LeadWake,
   ProjectCommandGrant,
@@ -35,6 +39,7 @@ import type {
   ProjectWake,
   PullRequestSeen,
   WakeRequest,
+  WorkerRequest,
 } from './types.js';
 
 /** How the first wake of a lead chat that takes over starts, which the chat reads as that (projectTranscript.tsx). */
@@ -50,7 +55,7 @@ const COMMAND_GRANT_LIMIT = 8;
 type WorkerAdmission = ReturnType<ReturnType<typeof workerSlots>['admission']>;
 type Gate = Extract<ProjectWaiting, { kind: 'gate' }>;
 type Failure = Extract<ProjectWaiting, { kind: 'failure' }>;
-type WorkerStep = Exclude<Gate['step'], { requestId: string }>;
+type WorkerStep = Exclude<Gate['step'], WorkerRequest>;
 
 const gateActions = {
   'merge-to-main': 'merge to main',
@@ -124,6 +129,7 @@ export interface NewProject {
  */
 export class ProjectService {
   private changing: Promise<unknown> = Promise.resolve();
+  private checkingOut: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<(projectId: string) => void>();
   private readonly autoFixSlots = new Map<string, string>();
   /** This process's worker starts by assignment; a pending start missing here was left by an earlier run. */
@@ -139,6 +145,8 @@ export class ProjectService {
   private readonly deliveredAnswers = new Set<string>();
   private readonly gateStops = new WeakMap<ProjectWorker, symbol>();
   private readonly gateDeliveries = new Map<Gate, AbortController>();
+  /** The Project of every session in `records`, read once per save since a list asks for each chat. */
+  private owners?: { records: ProjectRecord[]; bySession: Map<string, ProjectRecord> };
 
   private constructor(
     private readonly store: ProjectStore,
@@ -202,6 +210,15 @@ export class ProjectService {
     return this.records.map((record) => this.view(record));
   }
 
+  /** Where the Projects not archived work: in their own checkout and their workers' worktrees. */
+  folders(): string[] {
+    return this.records.flatMap(({ archivedAt, cwd, tasks }) =>
+      archivedAt === undefined
+        ? [cwd, ...workersOf(tasks).flatMap(({ worktree }) => worktree ?? [])]
+        : [],
+    );
+  }
+
   /** The record as last saved; a change replaces it, so a held copy never changes under the reader. */
   find(projectId: string): Readonly<ProjectRecord> | undefined {
     return this.records.find((record) => record.id === projectId);
@@ -219,12 +236,9 @@ export class ProjectService {
 
   /** The Project whose lead, worker or rescue this session is; the Library files its work under it. */
   projectForSession(appSessionId: string): { id: string; title: string } | undefined {
-    const record = this.records.find(
-      (candidate) =>
-        candidate.lead.appSessionId === appSessionId ||
-        candidate.tasks.some((task) => task.rescue?.appSessionId === appSessionId) ||
-        workersOf(candidate.tasks).some((task) => task.appSessionId === appSessionId),
-    );
+    if (this.owners?.records !== this.records)
+      this.owners = { records: this.records, bySession: sessionOwners(this.records) };
+    const record = this.owners.bySession.get(appSessionId);
     return record && { id: record.id, title: record.name };
   }
 
@@ -286,19 +300,29 @@ export class ProjectService {
     return parsed.value;
   }
 
-  create(input: NewProject): Promise<ProjectView> {
+  /** In a Git repository the Project works on its own integration branch, in a worktree cut for it. */
+  async create(input: NewProject): Promise<ProjectView> {
+    const name = input.name.trim();
+    if (!name) throw new Error('A Project needs a name.');
+    if (!input.goal.trim()) throw new Error('A Project needs a goal.');
+    if (!isAbsolute(input.cwd) || !(await isDirectory(input.cwd)))
+      throw new Error(`${input.cwd} is not a folder on this computer.`);
+    // One at a time, so two creates never pick the same branch, but outside the
+    // change queue: a large checkout must not hold up the other Projects.
+    const checkout = this.checkingOut.then(() => createIntegrationWorkspace(input.cwd, name));
+    this.checkingOut = checkout.catch(() => undefined);
+    const integration = await checkout.catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`Could not create the Project's integration branch and worktree: ${reason}`);
+    });
     return this.change(async () => {
-      const name = input.name.trim();
-      if (!name) throw new Error('A Project needs a name.');
-      if (!input.goal.trim()) throw new Error('A Project needs a goal.');
-      if (!isAbsolute(input.cwd) || !(await isDirectory(input.cwd)))
-        throw new Error(`${input.cwd} is not a folder on this computer.`);
       const time = this.now();
       const record: ProjectRecord = {
         id: randomUUID(),
         name,
         goal: input.goal,
-        cwd: input.cwd,
+        cwd: integration?.folder ?? input.cwd,
+        ...(integration && { integrationBranch: integration.branch }),
         lead: input.lead,
         tasks: [],
         wakes: [],
@@ -316,6 +340,7 @@ export class ProjectService {
         await this.folder.put(record.id, 'LEAD.md', renderLead(record, undefined));
         await this.save([record, ...this.records], record.id);
       } catch (error) {
+        if (integration) await removeThreadWorkspace(input.cwd, integration).catch(() => undefined);
         await this.folder.remove(record.id);
         throw error;
       }
@@ -367,7 +392,8 @@ export class ProjectService {
 
   archive(projectId: string, archived: boolean): Promise<ProjectView> {
     return this.change(async () => {
-      const next = { ...this.record(projectId) };
+      const record = this.record(projectId);
+      const next = { ...(archived ? withoutLeadFailure(record) : record) };
       if (archived) {
         next.archivedAt = this.now();
         // An archived Project wakes no one.
@@ -1094,7 +1120,7 @@ export class ProjectService {
     projectId: string,
     taskId: string,
     worker: ProjectWorker,
-    requestId: string,
+    { requestId, detail, diff, access }: WorkerRequest,
     gate: Exclude<ApprovalGate, 'none'>,
     summary: string,
   ) {
@@ -1125,7 +1151,7 @@ export class ProjectService {
         workerId,
         appSessionId,
         assignmentId,
-        step: { requestId },
+        step: { requestId, detail, ...(diff && { diff }), ...(access && { access }) },
         text,
       });
     });
@@ -1919,6 +1945,8 @@ export class ProjectService {
     return this.change(async () => {
       const record = this.find(projectId);
       if (record?.lead.appSessionId !== appSessionId || record.heldLead === appSessionId) return;
+      // Archiving cleared the lead's failure, and nothing would lift a hold set after it.
+      if (record.archivedAt !== undefined) return;
       const batch = this.leadBatches.get(projectId);
       this.leadBatches.delete(projectId);
       const lost =
@@ -2108,6 +2136,18 @@ const waitingOrder: Record<ProjectWaiting['kind'], number> = {
   failure: 1,
   question: 2,
 };
+
+function sessionOwners(records: readonly ProjectRecord[]): Map<string, ProjectRecord> {
+  const owners = new Map<string, ProjectRecord>();
+  for (const record of records)
+    for (const { appSessionId } of [
+      record.lead,
+      ...workersOf(record.tasks),
+      ...record.tasks.flatMap(({ rescue }) => rescue ?? []),
+    ])
+      if (appSessionId && !owners.has(appSessionId)) owners.set(appSessionId, record);
+  return owners;
+}
 
 export function workersOf(tasks: readonly ProjectTask[]) {
   return tasks.flatMap((task) => task.workers);
@@ -2394,49 +2434,53 @@ function view(record: ProjectRecord, folder: string): ProjectView {
     goal: record.goal,
     cwd: record.cwd,
     folder,
+    ...(record.integrationBranch && { integrationBranch: record.integrationBranch }),
     lead: record.lead,
     ...(record.earlierLeads && { earlierLeads: record.earlierLeads }),
-    tasks: record.tasks.map(({ id, title: planTitle, state, workers, resolvedSummary }) => {
-      // Only a record older than titles whose PLAN.md is gone has none.
-      const title = planTitle ?? id;
-      return {
-        id,
-        title,
-        state,
-        ...(resolvedSummary && { resolvedSummary }),
-        workers: workers.map(
-          ({
-            id,
-            title: workerTitle,
-            label,
-            harness,
-            state,
-            modelId,
-            appSessionId,
-            pullRequestUrl,
-            lastReport,
-            reportedAt,
-            changedFiles,
-            worktree,
-            baseCommit,
-          }) => ({
-            id,
-            title: workerTitle ?? title,
-            label,
-            harness,
-            state,
-            ...(modelId && { modelId }),
-            ...(appSessionId && { appSessionId }),
-            ...(pullRequestUrl && { pullRequestUrl }),
-            ...(lastReport && { lastReport }),
-            ...(reportedAt !== undefined && { reportedAt }),
-            ...(changedFiles !== undefined && { changedFiles }),
-            ...(worktree && baseCommit && { baseCommit }),
-          }),
-        ),
-      };
-    }),
-    // A gate exposes only the request ID or command from its step.
+    tasks: record.tasks.map(
+      ({ id, title: planTitle, state, workers, resolvedSummary, resolvedAt }) => {
+        // Only a record older than titles whose PLAN.md is gone has none.
+        const title = planTitle ?? id;
+        return {
+          id,
+          title,
+          state,
+          ...(resolvedSummary && { resolvedSummary }),
+          ...(resolvedAt && { resolvedAt }),
+          workers: workers.map(
+            ({
+              id,
+              title: workerTitle,
+              label,
+              harness,
+              state,
+              modelId,
+              appSessionId,
+              pullRequestUrl,
+              lastReport,
+              reportedAt,
+              changedFiles,
+              worktree,
+              baseCommit,
+            }) => ({
+              id,
+              title: workerTitle ?? title,
+              label,
+              harness,
+              state,
+              ...(modelId && { modelId }),
+              ...(appSessionId && { appSessionId }),
+              ...(pullRequestUrl && { pullRequestUrl }),
+              ...(lastReport && { lastReport }),
+              ...(reportedAt !== undefined && { reportedAt }),
+              ...(changedFiles !== undefined && { changedFiles }),
+              ...(worktree && baseCommit && { baseCommit }),
+            }),
+          ),
+        };
+      },
+    ),
+    // A gate exposes the worker's request it holds, or only the command from its step.
     waiting: record.waiting.map((item) => ({
       id: item.id,
       kind: item.kind,
@@ -2444,9 +2488,7 @@ function view(record: ProjectRecord, folder: string): ProjectView {
       ...(item.workerId ? { workerId: item.workerId } : {}),
       text: item.text,
       options: item.options,
-      ...(item.kind === 'gate' && 'requestId' in item.step
-        ? { requestId: item.step.requestId }
-        : {}),
+      ...(item.kind === 'gate' && 'requestId' in item.step ? { request: item.step } : {}),
       ...(item.kind === 'gate' && 'command' in item.step && item.step.command
         ? { command: item.step.command }
         : {}),

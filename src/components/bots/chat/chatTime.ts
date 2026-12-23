@@ -19,6 +19,15 @@ export function dayName(at: number, now = Date.now()): string {
   return DATE.format(at);
 }
 
+/** When something still to come happens: "Today 6:00 PM", "Thursday 9:00 AM", then a date. */
+export function comingTime(at: number, now = Date.now()): string {
+  const tonight = new Date(now).setHours(24, 0, 0, 0);
+  const daysAhead = Math.floor((at - tonight) / 86_400_000) + 1;
+  if (daysAhead <= 0) return `Today ${formatTime(at)}`;
+  if (daysAhead === 1) return `Tomorrow ${formatTime(at)}`;
+  return `${(daysAhead < 7 ? WEEKDAY : DATE).format(at)} ${formatTime(at)}`;
+}
+
 /** Newest first, under the day each happened. */
 export function groupByDay<T extends { at: number }>(
   entries: T[],

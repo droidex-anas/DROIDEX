@@ -1,5 +1,5 @@
 // Every bot component in every state, on one page, with live parts live: the
-// place to judge the set and to copy from when the real bot is hooked up.
+// place to judge the set, and to copy from when the bot learns to show more.
 
 import { useState, type ReactNode } from 'react';
 import { ArrowLeft, Memory, Moon } from '@droidex/icons';
@@ -11,20 +11,18 @@ import { SegmentedControl } from '../../ui/SegmentedControl';
 import { BotAvatar } from '../BotAvatar';
 import { reactBot } from '../botReactions';
 import { MOOD_LABEL } from '../moodLabels';
-import { AGENT_OPTIONS } from '../chat/agentOptions';
+import { setBotUi } from '../chat/botUi';
 import { CURATED_LOOKS } from '../chat/curatedLooks';
-import { setGallery } from '../chat/chatStore';
-import { SamplePage, type SamplePageState } from '../chat/SamplePage';
-import { STORIES } from '../chat/stories';
-import { BROWSE_CHIP } from '../chat/workFlows';
+import type { AccountUsage } from '../accounts';
+import { UsageList } from '../UsageList';
+import { BotCard } from './BotCard';
 import { BotJobCard } from './BotJobCard';
 import { BeforeAfterCard, BrowserAway, BrowserCard } from './BrowserCards';
 import type {
+  ApprovalRequest,
   BotBrowser,
   BotChild,
-  BotGate,
   BotPullRequest,
-  DelegationJob,
   StartPolicy,
 } from './contract';
 import { ApprovalCard, MemoryCard, PullRequestCard, SuggestionCard } from './DecisionCards';
@@ -34,11 +32,11 @@ import {
   BotNotification,
   ConnectionsCard,
   GoalCard,
-  QuotaCard,
   ThreadNote,
   type ConnectionState,
 } from './OverviewCards';
-import { SAMPLE_BOTS } from './sampleBots';
+import { SAMPLE_AGENTS, SAMPLE_BOTS, SAMPLE_PLAN } from './sampleBots';
+import { SamplePage, type SamplePageState } from './SamplePage';
 import { SuggestionsCard, type TaskSuggestion } from './SuggestionsCard';
 import { MoodMark } from './MoodMark';
 import { AgentTalkCard, StatusCard, TeamCard } from './WorkCards';
@@ -47,16 +45,37 @@ const BOT = { name: 'Bot', look: CURATED_LOOKS[0] };
 const [RELEASE, REVIEW, TRIAGE] = SAMPLE_BOTS;
 const nothing = () => undefined;
 
+const SAMPLE_USAGE: AccountUsage[] = [
+  {
+    id: 'claude',
+    provider: 'claude',
+    label: 'Claude Code',
+    pools: [{ login: { provider: 'claude' }, state: 'below', usedPercent: 42 }],
+  },
+  {
+    id: 'codex',
+    provider: 'codex',
+    label: 'Codex',
+    pools: [{ login: { provider: 'codex' }, state: 'at-line', usedPercent: 81 }],
+  },
+  {
+    id: 'opencode',
+    provider: 'opencode',
+    label: 'OpenCode',
+    pools: [{ login: { provider: 'opencode' }, state: 'unmetered' }],
+  },
+];
+
 const SUGGESTED: TaskSuggestion[] = [
   {
     id: 'fix',
-    text: STORIES[0].ask,
+    text: 'Fix the flaky login tests',
     reason: 'Failed in 6 of the last 40 runs',
     app: 'github',
   },
   {
     id: 'browse',
-    text: BROWSE_CHIP,
+    text: 'Try the new sign-up page',
     reason: 'Changed in #902 and not tried yet',
     app: 'vercel',
   },
@@ -72,7 +91,7 @@ export default function BotGallery() {
           <Button
             icon={ArrowLeft}
             onClick={() => {
-              setGallery(false);
+              setBotUi({ gallery: false });
             }}
           >
             Back to the chat
@@ -123,14 +142,9 @@ export default function BotGallery() {
         <BrowserStates />
         <Section title="Setup and limits">
           <Connections />
-          <QuotaCard
-            line={80}
-            quotas={[
-              { provider: 'claude', state: 'below', usedPercent: 42, resets: 'Resets at 4 PM' },
-              { provider: 'codex', state: 'at-line', usedPercent: 81 },
-              { provider: 'opencode', state: 'unmetered' },
-            ]}
-          />
+          <BotCard label="Usage">
+            <UsageList usage={SAMPLE_USAGE} />
+          </BotCard>
         </Section>
         <Section title="Around the app">
           <div className="flex flex-col items-start gap-4">
@@ -263,13 +277,13 @@ function Suggestions() {
 }
 
 function Plan() {
-  const [jobs, setJobs] = useState<DelegationJob[]>(STORIES[0].jobs);
+  const [jobs, setJobs] = useState(SAMPLE_PLAN);
   const [policy, setPolicy] = useState<StartPolicy>('ask');
   const [state, setState] = useState<PlanState>('open');
   return (
     <DelegationCard
       jobs={jobs}
-      agents={AGENT_OPTIONS}
+      agents={SAMPLE_AGENTS}
       policy={policy}
       state={state}
       onChange={(job) => {
@@ -287,29 +301,39 @@ function Plan() {
 }
 
 function Approvals() {
-  const [requests, setRequests] = useState<BotGate[]>([
+  const [requests, setRequests] = useState<ApprovalRequest[]>([
     {
-      gate: 'deploy',
+      title: 'Deploy',
       action: 'Publish 1.7.17 to everyone',
       command: 'gh release edit v1.7.17 --draft=false',
       state: 'open',
     },
-    { gate: 'spend', action: 'Renew fernway.dev for a year, $12', state: 'open' },
+    { title: 'Spend', action: 'Renew fernway.dev for a year, $12', state: 'open' },
   ]);
-  const settle = (gate: BotGate['gate'], state: BotGate['state']) => () => {
+  const settle = (title: string, state: ApprovalRequest['state']) => () => {
     setRequests((current) =>
-      current.map((request) => (request.gate === gate ? { ...request, state } : request)),
+      current.map((request) => (request.title === title ? { ...request, state } : request)),
     );
   };
   return (
     <div className="flex flex-col gap-5">
       {requests.map((request) => (
         <ApprovalCard
-          key={request.gate}
+          key={request.title}
           request={request}
-          onApprove={settle(request.gate, 'approved')}
-          onDeny={settle(request.gate, 'denied')}
-          onLater={settle(request.gate, 'deferred')}
+          answers={
+            request.state === 'open' || request.state === 'deferred'
+              ? [
+                  {
+                    label: 'Approve',
+                    variant: 'success',
+                    onPick: settle(request.title, 'approved'),
+                  },
+                  { label: 'Deny', variant: 'danger', onPick: settle(request.title, 'denied') },
+                  { label: 'Later', variant: 'ghost', onPick: settle(request.title, 'deferred') },
+                ]
+              : []
+          }
         />
       ))}
     </div>

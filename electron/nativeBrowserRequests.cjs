@@ -13,7 +13,9 @@ const ACTIONS = new Set([
   'readPage',
   'readText',
   'find',
+  'changes',
   'click',
+  'drag',
   'hover',
   'fill',
   'type',
@@ -33,7 +35,7 @@ const ACTIONS = new Set([
 ]);
 // Reading the logs or recording the viewport or scheme never needs the page itself.
 const PAGELESS_ACTIONS = new Set(['resize', 'colorScheme', 'network', 'console']);
-const INPUT_ACTIONS = new Set(['click', 'hover', 'fill', 'type', 'press', 'scroll']);
+const INPUT_ACTIONS = new Set(['click', 'drag', 'hover', 'fill', 'type', 'press', 'scroll']);
 // What moves a page on, and so takes its turn; reads run alongside.
 const TURN_ACTIONS = new Set([
   ...INPUT_ACTIONS,
@@ -54,8 +56,7 @@ const LOAD_WAIT_MS = 8_000;
 // page, and whatever it does afterwards is dropped.
 const DEADLINE_MARGIN_MS = 3_000;
 const DEFAULT_SIDECAR_TIMEOUT_MS = 12_000;
-// The sidecar's longest timeout, 60 s, and the most it adds to one: a script's
-// 60 s to answer the consent dialog.
+// The sidecar's longest timeout, 60 s, plus headroom for waits or script execution added on top.
 const MAX_SIDECAR_TIMEOUT_MS = 120_000;
 
 function createNativeBrowserRequests({ manager, notifyRenderer }) {
@@ -69,7 +70,7 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
   // for a later run is left alone.
   async function handle(message, reply, runEnded) {
     const request = browserRequestFrom(message);
-    if (!request || runEnded()) return;
+    if (!request) return;
     const timeoutMs = sidecarTimeoutMs(message.timeoutMs);
     const receivedAt = Date.now();
     // Nothing starts once the caller has given up, by its own expiry when it
@@ -87,6 +88,8 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
 
   async function perform(request, timeoutMs) {
     try {
+      // Answered all the same: a stopping sidecar waits for it to clean up.
+      if (request.runEnded()) throw new Error(CLOSED);
       if (request.action === 'close') {
         // Actions still queued on it never start.
         const queue = queues.get(request.browserSessionId);
@@ -106,7 +109,7 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
         const releaseBy = request.receivedAt + timeoutMs + DEADLINE_MARGIN_MS;
         return inTurn(request.browserSessionId, request.startBy, releaseBy, async () => {
           if (INPUT_ACTIONS.has(request.action)) await painting.get(request.browserSessionId);
-          return performOnPage(request);
+          return manager.during(request.browserSessionId, request, () => performOnPage(request));
         });
       });
     } catch (error) {
@@ -215,13 +218,14 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
       return result(request, true, await snapshotAfter(request, (await loaded)?.url));
     }
     if (request.action === 'goBack' || request.action === 'goForward') {
+      const isBack = request.action === 'goBack';
       const loaded = manager.nextLoad(browserSessionId, LOAD_WAIT_MS);
-      const moved =
-        request.action === 'goBack'
-          ? await manager.goBack(browserSessionId, stillWanted)
-          : await manager.goForward(browserSessionId, stillWanted);
-      const url = moved ? (await loaded)?.url : undefined;
-      return result(request, true, await snapshotAfter(request, url));
+      const moved = await (isBack ? manager.goBack : manager.goForward)(
+        browserSessionId,
+        stillWanted,
+      );
+      if (!moved) throw new Error(`There is no page to go ${isBack ? 'back' : 'forward'} to.`);
+      return result(request, true, await snapshotAfter(request, (await loaded)?.url));
     }
     return performAction(request);
   }
@@ -235,6 +239,7 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
       consoleEvents: outcome.consoleEvents,
       text: outcome.text,
       matches: outcome.matches,
+      scrolled: outcome.scrolled,
       image: outcome.image,
       mimeType: outcome.mimeType,
       error: outcome.error,
@@ -250,6 +255,7 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
         action: 'snapshot',
         // New console errors count from when the request came.
         receivedAt: request.receivedAt,
+        startBy: request.startBy,
       })
       .catch(() => undefined);
     return outcome?.ok && outcome.snapshot
@@ -286,12 +292,14 @@ function agentAction(request) {
     ref: request.ref,
     filter: request.filter,
     maxChars: request.maxChars,
+    offset: request.offset,
     query: request.query,
     region: request.region,
     fullPage: request.fullPage,
     format: request.format,
     x: request.x,
     y: request.y,
+    to: request.to,
     selector: request.selector,
     text: request.text,
     textGone: request.textGone,
@@ -301,12 +309,14 @@ function agentAction(request) {
     startBy: request.startBy,
     runEnded: request.runEnded,
     value: request.value,
+    folder: request.folder,
     submit: request.submit,
     key: request.key,
     repeat: request.repeat,
     button: request.button,
     count: request.count,
     modifiers: request.modifiers,
+    cursor: request.cursor,
     direction: request.direction,
     pixels: request.pixels,
     viewport: request.viewport,

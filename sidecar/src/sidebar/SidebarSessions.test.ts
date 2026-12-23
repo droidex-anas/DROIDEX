@@ -76,14 +76,16 @@ function harness(options: {
     summary: (id) => sessions.get(id),
     generation: options.generation ?? (() => sessions),
     canOpenInBackground: (session) => session.provider !== 'droid',
-    isProjectSession: (id) => !!options.projects?.includes(id),
+    isOwnedSession: (id) => !!options.projects?.includes(id),
+    whenChatsKnown: () => Promise.resolve(),
     reportsChanged: () => undefined,
     coPilot: () => undefined,
     setReportWakes: () => undefined,
     isAutomationRun: (id) => Promise.resolve(!!options.automations?.includes(id)),
     isBlocked: (id) =>
       !!options.approvals?.includes(id) || questions.has(id) || !!options.blocked?.includes(id),
-    transcriptTail: () => Promise.resolve([]),
+    transcriptPage: () => Promise.resolve({ events: [] }),
+    searchChats: () => Promise.resolve({ results: [], indexingIncomplete: false }),
     steerRunningTurn: (id, prompt, isCurrent) => {
       if (!options.runningTurns?.includes(id) || !isCurrent()) return Promise.resolve(false);
       calls.push(`steer ${id}: ${prompt}`);
@@ -261,6 +263,28 @@ test('a chat can be pinned or archived, but not archived while it works, waits o
   await assert.rejects(sidebar.mark('caller', 'shown', 'archived'), /on the user's screen/);
   await assert.rejects(sidebar.mark('caller', 'caller', 'pinned'), /No sidebar chat/);
   assert.deepEqual(calls, ['organize idle: pin', 'organize idle: archive', 'organize shown: pin']);
+});
+
+test('Bot manages the user’s chats whatever their autonomy, and the agents it started cannot', async () => {
+  const { sidebar, calls } = harness({
+    sessions: [
+      summary('bot', { sessionPurpose: 'bot', autonomy: 'low' }),
+      summary('child', { sessionPurpose: 'chat' }),
+      summary('chat', { sessionPurpose: 'chat', autonomy: 'high' }),
+    ],
+    projects: ['bot', 'child'],
+  });
+  assert.deepEqual(
+    (await sidebar.list('bot')).sessions.map(({ sessionId }) => sessionId),
+    ['chat'],
+  );
+  await sidebar.send('bot', 'chat', 'hi');
+  await sidebar.mark('bot', 'chat', 'renamed', 'New title');
+  await sidebar.mark('bot', 'chat', 'archived');
+  assert.deepEqual(calls, ['deliver chat', 'organize chat: rename', 'organize chat: archive']);
+  await assert.rejects(sidebar.mark('bot', 'child', 'archived'), /No sidebar chat has that id/);
+  await assert.rejects(sidebar.mark('child', 'chat', 'archived'), /Only chats can manage/);
+  await assert.rejects(sidebar.send('child', 'chat', 'hi'), /Only chats can manage/);
 });
 
 test('a message steers a running turn without waiting for it, and starts an idle chat', async () => {

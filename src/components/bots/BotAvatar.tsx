@@ -1,4 +1,12 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import {
+  memo,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from 'react';
 import type { BotLook, BotMood } from '@droidex/protocol';
 import { Clock } from '@droidex/icons';
 import { useDocumentVisible } from '../../hooks/useDocumentVisible';
@@ -7,6 +15,7 @@ import { beadScale, svg } from './botGeometry';
 import { BotBrows, BotEyesArt, BotMouth, BotSockets, FacePaints, type EyePose } from './BotEyes';
 import { BotFaceExtraArt } from './BotExtras';
 import { useBotReactions } from './botReactions';
+import { Hourglass } from './Hourglass';
 import { PlushBody } from './plush/PlushBody';
 import { plushArt, type Picture, type PlushArt } from './plush/plushArt';
 import { useBotPointer } from './useBotPointer';
@@ -19,11 +28,6 @@ function moodPose(mood: BotMood): EyePose {
   if (mood === 'done') return 'happy';
   if (mood === 'asleep') return 'closed';
   return 'open';
-}
-
-function talkMode(talking: boolean | (() => number)): 'rhythm' | 'level' | undefined {
-  if (talking === false) return undefined;
-  return talking === true ? 'rhythm' : 'level';
 }
 
 /** A steady offset into every loop, so bots side by side never move in step. */
@@ -41,8 +45,8 @@ export interface BotAvatarProps {
   size?: number;
   /** Lets reactions sent to this bot play here, and keeps its loops offset from other bots'. */
   botId?: string;
-  /** `true` talks to a rhythm (streaming text); a reader of 0–1 follows a live voice level. */
-  talking?: boolean | (() => number);
+  /** Its mouth moves, while it is writing to you. */
+  talking?: boolean;
   /** The surface behind the avatar, so a badge reads as cut out of it. */
   cutout?: string;
   /** The clock or hourglass while it waits; off where a MoodMark already says it. */
@@ -53,7 +57,8 @@ export interface BotAvatarProps {
   followPointer?: boolean;
 }
 
-export function BotAvatar({
+/** Kept while nothing about it changes: a chat holds one for every run of texts. */
+export const BotAvatar = memo(function BotAvatar({
   look,
   mood,
   size = 32,
@@ -74,7 +79,6 @@ export function BotAvatar({
   useBotPointer(rootRef, followPointer);
 
   useMoodBlink(blinkRef, mood);
-  useTalkLevel(rootRef, talking, visible);
 
   const art = plushArt(look, size);
   // The last body that could be drawn whole stays on until the next one can.
@@ -95,7 +99,7 @@ export function BotAvatar({
       className="bot relative inline-flex shrink-0"
       style={style}
       data-mood={mood}
-      data-talking={talkMode(talking)}
+      data-talking={talking || undefined}
       data-pressable={interactive || undefined}
       data-paused={visible ? undefined : true}
       aria-hidden="true"
@@ -137,7 +141,7 @@ export function BotAvatar({
       )}
     </span>
   );
-}
+});
 
 /** The face: live over the baked body, so it can look about, blink and talk. */
 function Face({
@@ -214,15 +218,7 @@ function WaitBadge({ size, cutout, onUser }: { size: number; cutout: string; onU
         {onUser ? (
           <Clock size={glyph} strokeWidth={2.4} aria-hidden="true" />
         ) : (
-          <svg viewBox="0 0 24 24" width={glyph} height={glyph} aria-hidden="true">
-            <path
-              d="M7 4h10M7 20h10M8 4c0 4 8 5 8 8s-8 4-8 8M16 4c0 4-8 5-8 8s8 4 8 8"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2.2}
-              strokeLinecap="round"
-            />
-          </svg>
+          <Hourglass size={glyph} />
         )}
       </span>
     </span>
@@ -246,29 +242,4 @@ function useMoodBlink(blinkRef: RefObject<SVGGElement | null>, mood: BotMood) {
       { duration: 220, easing: 'ease-in-out' },
     );
   }, [blinkRef, mood]);
-}
-
-/** A live voice level opens the mouth frame by frame, written straight to a
- * CSS variable so talking never re-renders React. */
-function useTalkLevel(
-  rootRef: RefObject<HTMLSpanElement | null>,
-  talking: BotAvatarProps['talking'],
-  visible: boolean,
-) {
-  useEffect(() => {
-    const root = rootRef.current;
-    if (typeof talking !== 'function' || !root || !visible || prefersReducedMotion()) return;
-    let level = 0;
-    let frame = requestAnimationFrame(function tick() {
-      // Opens fast and closes slowly, which reads as speech rather than flicker.
-      const next = Math.max(0, Math.min(1, talking()));
-      level += (next - level) * (next > level ? 0.6 : 0.2);
-      root.style.setProperty('--bot-talk', level.toFixed(3));
-      frame = requestAnimationFrame(tick);
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-      root.style.removeProperty('--bot-talk');
-    };
-  }, [rootRef, talking, visible]);
 }

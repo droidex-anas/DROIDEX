@@ -209,18 +209,28 @@ export class AutomationManager {
     return this.catalog.create(input);
   }
 
-  async createFromSession(input: AutomationInput, sourceAppSessionId: string): Promise<Automation> {
+  async createFromSession(
+    input: AutomationInput,
+    sourceAppSessionId: string,
+    byBot = false,
+  ): Promise<Automation> {
     await this.ready;
-    return this.catalog.createFromSession(input, sourceAppSessionId);
+    return this.catalog.createFromSession(input, sourceAppSessionId, byBot);
   }
 
-  async update(id: string, patch: AutomationPatch): Promise<Automation> {
+  async update(id: string, patch: AutomationPatch, byBot = false): Promise<Automation> {
     await this.ready;
-    return this.catalog.update(id, patch);
+    return this.catalog.update(id, patch, byBot);
   }
 
-  async setEnabled(id: string, enabled: boolean): Promise<Automation> {
-    return this.update(id, { enabled });
+  async setEnabled(id: string, enabled: boolean, byBot = false): Promise<Automation> {
+    // Bot may pause any of them.
+    return this.update(id, { enabled }, byBot && enabled);
+  }
+
+  async moveFolder(from: string, to: string): Promise<void> {
+    await this.ready;
+    await this.catalog.moveFolder(from, to);
   }
 
   async remove(id: string): Promise<void> {
@@ -238,9 +248,9 @@ export class AutomationManager {
     });
   }
 
-  async runNow(id: string): Promise<AutomationRun> {
+  async runNow(id: string, byBot = false): Promise<AutomationRun> {
     await this.ready;
-    return this.runs.queueManual(id);
+    return this.runs.queueManual(id, byBot);
   }
 
   async propose(input: AutomationInput, sourceAppSessionId: string): Promise<AutomationProposal> {

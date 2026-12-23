@@ -1,8 +1,7 @@
 // Full-bleed workspace viewer/editor for any Library artifact.
-// Renders directly inside the Library page (no cramped modal) and also powers
-// the full-screen dialog when opened from an in-chat artifact card.
+// Fills the Library page, or an ArtifactViewerDialog over a chat or a Project.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import {
   Archive,
   ArchiveRestore,
@@ -38,6 +37,7 @@ import { PreviewBusyChip, PreviewProblem } from '../../components/files/PreviewS
 import { Button } from '../../components/ui/Button';
 import { Menu } from '../../components/ui/Menu';
 import { Tooltip } from '../../components/ui/Tooltip';
+import { useEscapeLayer } from '../../components/ui/useEscapeLayer';
 import { useStoreSelector } from '../../hooks/useStore';
 import { WINDOW_CONTROLS_LEAD_PX } from '../../lib/windowChrome';
 import { readLibraryArtifact } from './libraryClient';
@@ -48,13 +48,16 @@ import {
   isWorkbook,
   triggerDownload,
 } from './libraryFormat';
+import { ArtifactWayOut } from './ArtifactWayOut';
 import { DocStudioView } from './DocStudioView';
 import { SheetStudioView } from './SheetStudioView';
+import { useLibraryObjectUrl } from './useLibrary';
 import { WorkbookPreview } from './WorkbookPreview';
 
 interface ArtifactWorkspaceViewProps {
   artifact: ArtifactRecord;
-  objectUrl: (id: string, options?: { version?: number; download?: boolean }) => string | null;
+  /** Given by a dialog that shows this over another view: asks to close, unsaved edits first. */
+  closeRef?: Ref<() => void>;
   onBack: () => void;
   onUpdate: (patch: {
     id: string;
@@ -72,12 +75,13 @@ interface ArtifactWorkspaceViewProps {
 
 export function ArtifactWorkspaceView({
   artifact,
-  objectUrl,
+  closeRef,
   onBack,
   onUpdate,
   onDelete,
   onAddToChat,
 }: ArtifactWorkspaceViewProps) {
+  const objectUrl = useLibraryObjectUrl();
   const [detail, setDetail] = useState<ArtifactContentResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const canvasId = artifact.kind === 'design' ? artifact.designLink?.canvasId : undefined;
@@ -127,16 +131,7 @@ export function ArtifactWorkspaceView({
     if (error && !waiting) toast.error(error);
   }, [error, waiting]);
 
-  useEffect(() => {
-    if (!waiting) return;
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onBack();
-    };
-    window.addEventListener('keydown', escape);
-    return () => {
-      window.removeEventListener('keydown', escape);
-    };
-  }, [waiting, onBack]);
+  useEscapeLayer(waiting, onBack);
 
   if (error && waiting) {
     return (
@@ -163,6 +158,7 @@ export function ArtifactWorkspaceView({
         key={artifact.id}
         artifact={artifact}
         detail={currentDetail}
+        closeRef={closeRef}
         onBack={onBack}
         onSave={onUpdate}
         onDelete={onDelete}
@@ -183,6 +179,7 @@ export function ArtifactWorkspaceView({
         key={artifact.id}
         artifact={artifact}
         detail={currentDetail}
+        closeRef={closeRef}
         onBack={onBack}
         onSave={onUpdate}
         onDelete={onDelete}
@@ -197,6 +194,7 @@ export function ArtifactWorkspaceView({
       key={artifact.id}
       artifact={artifact}
       detail={currentDetail}
+      overView={closeRef !== undefined}
       snapshot={snapshot}
       previewUrl={previewUrl}
       downloadUrl={downloadUrl}
@@ -211,6 +209,7 @@ export function ArtifactWorkspaceView({
 function MediaArtifactView({
   artifact,
   detail,
+  overView,
   snapshot,
   previewUrl,
   downloadUrl,
@@ -221,6 +220,7 @@ function MediaArtifactView({
 }: {
   artifact: ArtifactRecord;
   detail: ArtifactContentResponse | null;
+  overView: boolean;
   snapshot: CanvasSnapshot | null;
   previewUrl: string | null;
   downloadUrl: string | null;
@@ -233,6 +233,9 @@ function MediaArtifactView({
   const moreBtnRef = useRef<HTMLButtonElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  useEscapeLayer(confirmDelete, () => {
+    setConfirmDelete(false);
+  });
   const [copied, setCopied] = useState(false);
 
   const kindMeta = ARTIFACT_KIND_META[artifact.kind];
@@ -241,7 +244,7 @@ function MediaArtifactView({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || moreOpen || confirmDelete) return;
+      if (event.key !== 'Escape' || moreOpen) return;
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -256,7 +259,7 @@ function MediaArtifactView({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [moreOpen, confirmDelete, onBack]);
+  }, [moreOpen, onBack]);
 
   const copyTimerRef = useRef<number | null>(null);
   useEffect(() => {
@@ -280,18 +283,11 @@ function MediaArtifactView({
     <div className="flex h-full min-h-0 flex-col bg-bg">
       <header
         data-electron-drag-region
-        style={sidebarCollapsed ? { paddingLeft: WINDOW_CONTROLS_LEAD_PX } : undefined}
+        style={sidebarCollapsed && !overView ? { paddingLeft: WINDOW_CONTROLS_LEAD_PX } : undefined}
         className="flex h-12 shrink-0 items-center justify-between gap-4 bg-surface/40 px-4"
       >
         <div className="flex min-w-0 items-center gap-2">
-          <Tooltip label="Back to Library" placement="bottom">
-            <Button variant="ghost" size="sm" icon={ArrowLeft} onClick={onBack}>
-              Library
-            </Button>
-          </Tooltip>
-          <span className="select-none text-caption text-muted/60" aria-hidden="true">
-            /
-          </span>
+          <ArtifactWayOut overView={overView} onBack={onBack} />
           <span className="truncate text-body-strong text-primary">{artifact.title}</span>
           <span className="shrink-0 select-none text-caption text-muted/60" aria-hidden="true">
             ·

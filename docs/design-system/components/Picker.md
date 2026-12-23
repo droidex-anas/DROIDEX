@@ -6,6 +6,7 @@ One choice from a list long enough to search, in a [Popover](Popover.md): branch
 - Options are [Popover](Popover.md) menu items: the same row, icon, label, `Menu.Description` or `Menu.Text`, `Menu.Meta`, and the check at the end of the chosen option. Groups open with `Menu.Label`, and a line that is not an option (loading, no match) is a `Menu.Note`.
 - Actions that are not options (create a branch, open settings) sit in the footer band as item rows.
 - The highlight moves with the arrows, Home and End, and with the pointer; it opens on the chosen option, if there is one, and on the first match while searching. Enter chooses the highlighted option, a click chooses the one under the pointer. Focus stays in the search so typing always filters, and Home and End there move the caret. Without a search the list takes focus and the keys itself.
+- Options that are one glyph each (emoji) sit in a grid as `cell` options, 36px high, and the arrows move in all four directions.
 - The search is a combobox naming the highlighted option, the list a listbox, so a screen reader follows the highlight.
 - Call sites pass options, labels, icons, handlers and the list's maximum height, never row sizing.
 

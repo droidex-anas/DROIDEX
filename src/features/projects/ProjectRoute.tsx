@@ -5,6 +5,7 @@ import type { ArtifactRecord, ProjectView, ProjectWorkerView } from '@droidex/pr
 import { useStoreSelector } from '../../hooks/useStore';
 import { useWidth } from '../../hooks/useWidth';
 import { getLocalStorage } from '../../lib/localStorage';
+import { autoFixedPrs, type PrWatches } from '../../lib/prWatches';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Chip } from '../../components/ui/Chip';
@@ -106,7 +107,7 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
   const entries = useWaitingEntries(project);
   const waiting = entries.length;
   const answers = useWaitingAnswers(project, reduceMotion ?? false);
-  const autoFixed = useStoreSelector((state) => watchedWorker(project, state.prAutoFixWatches));
+  const autoFixed = useStoreSelector((state) => autoFixedWorker(project, state.prWatches));
 
   const showPanel = () => {
     if (!panelOpen) focusNext.current = 'panel';
@@ -132,8 +133,8 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
     setNeedsYouAsked((count) => count + 1);
   };
   // Stable, so the lead's updates keep their rows while the chat streams.
-  const openArtifact = useCallback((artifact: ArtifactRecord) => {
-    setViews((stack) => pushView(stack, { kind: 'artifact', artifact }));
+  const openArtifact = useCallback(({ id }: ArtifactRecord) => {
+    setViews((stack) => pushView(stack, { kind: 'artifact', artifactId: id }));
     setPanelOpen(true);
   }, []);
   // A handoff the lead read opens beside its chat, as one opened from its task does.
@@ -248,13 +249,11 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
 }
 
 /** The worker whose pull request Auto-fix watches, the first when several are. */
-function watchedWorker(
-  project: ProjectView,
-  watches: Readonly<Record<string, { enabled: boolean } | undefined>>,
-): ProjectWorkerView | undefined {
+function autoFixedWorker(project: ProjectView, watches: PrWatches): ProjectWorkerView | undefined {
   for (const task of project.tasks)
     for (const worker of task.workers)
-      if (worker.appSessionId && watches[worker.appSessionId]?.enabled) return worker;
+      if (worker.appSessionId && autoFixedPrs(watches, worker.appSessionId).length > 0)
+        return worker;
   return undefined;
 }
 
@@ -268,7 +267,8 @@ function viewKey(view: PanelView): string {
   if (view.kind === 'worker') return `worker:${view.workerId}`;
   if (view.kind === 'handoff') return `handoff:${view.path}`;
   if (view.kind === 'diff') return `diff:${view.workerId}:${view.path}`;
-  return `artifact:${view.artifact.id}`;
+  if (view.kind === 'outputs') return 'outputs';
+  return `artifact:${view.artifactId}`;
 }
 
 function storedPanelWidth(): number {

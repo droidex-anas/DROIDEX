@@ -39,6 +39,7 @@ import type { ChildAccess } from './hooks/storeChildSession';
 import Sidebar from './components/Sidebar';
 import EditorOpenMenu from './components/EditorOpenMenu';
 import Toaster from './components/ui/Toaster';
+import { ArtifactViewer } from './features/library/ArtifactViewer';
 import { OutsideSecrets } from './components/secrets/OutsideSecrets';
 import { Button } from './components/ui/Button';
 import { Tooltip } from './components/ui/Tooltip';
@@ -133,7 +134,6 @@ import {
 } from './lib/lazySurfaces';
 import { noteComposerNotApplicable, noteFirstMeaningfulShellPaint } from './lib/rendererPerf';
 import { BOT_PREVIEW_ENABLED, useBotChatRoute } from './components/bots/botPreview';
-import { BotWelcomeLayer } from './components/bots/welcome/BotWelcomeLayer';
 
 const LazyRemoteApprovalPanel = lazy(() =>
   import('./components/RemoteApprovalPanel').then((module) => ({
@@ -141,12 +141,7 @@ const LazyRemoteApprovalPanel = lazy(() =>
   })),
 );
 const LazyBotChat = lazy(() => import('./components/bots/chat/BotChat'));
-const LazyBrowserAwayLayer = lazy(() => import('./components/bots/chat/BrowserAwayLayer'));
-const LazyComputerUsePictureInPicture = lazy(() =>
-  import('./components/computer-use/ComputerUsePictureInPicture').then((module) => ({
-    default: module.ComputerUsePictureInPicture,
-  })),
-);
+const LazyBotHost = lazy(() => import('./components/bots/BotHost'));
 
 function ContextListIcon({ className }: { className?: string }) {
   return (
@@ -844,11 +839,6 @@ export default function App() {
               </AnimatePresence>
             </div>
           </ResizableSidebar>
-          {!embedded && BOT_PREVIEW_ENABLED && (
-            <Suspense fallback={null}>
-              <LazyBrowserAwayLayer />
-            </Suspense>
-          )}
 
           {/* Every view under `main` owns a drag row as its top row, so a view
             never shifts when the sidebar collapses. Collapsing only moves the
@@ -1312,6 +1302,7 @@ export default function App() {
             </Suspense>
           ))}
         {!embedded && <OutsideSecrets />}
+        <ArtifactViewer />
         <Toaster />
 
         {!isRemoteClient() && (
@@ -1319,17 +1310,14 @@ export default function App() {
             <LazyRemoteApprovalPanel />
           </Suspense>
         )}
-        {!embedded && (
-          <Suspense fallback={null}>
-            <LazyComputerUsePictureInPicture
-              hidden={showWizard || state.settingsOpen || fullContentRoute}
-            />
-          </Suspense>
-        )}
 
         <AnimatePresence>{state.settingsOpen && <SettingsLazyHost />}</AnimatePresence>
 
-        {BOT_PREVIEW_ENABLED && !embedded && onboard.ready && !showWizard && <BotWelcomeLayer />}
+        {BOT_PREVIEW_ENABLED && !embedded && (
+          <Suspense fallback={null}>
+            <LazyBotHost welcome={onboard.ready && !showWizard} />
+          </Suspense>
+        )}
 
         <AnimatePresence>
           {showWizard && onboard.ready && (

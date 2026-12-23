@@ -25,6 +25,18 @@ export const PROJECT_TASK_STATES = [
 
 export type ProjectTaskState = (typeof PROJECT_TASK_STATES)[number];
 
+/** The effects only the user may allow, for Project workers and Bot alike. */
+export const GATE_KINDS = [
+  'merge-to-main',
+  'deploy',
+  'delete',
+  'spend',
+  'send-outside',
+  'change-goal',
+] as const;
+
+export type GateKind = (typeof GATE_KINDS)[number];
+
 /**
  * A Project role's tool set and its version. The number goes up when a role's
  * tools or schemas change in a way a chat holding the older set would get

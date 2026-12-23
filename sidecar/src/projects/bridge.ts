@@ -49,7 +49,10 @@ type Command = Exclude<z.infer<typeof commandSchema>, { type: 'projects.list' }>
 type Reply = Exclude<ProjectEvent, { type: 'projects.snapshot' }>;
 interface Projects {
   projects: ProjectService;
-  runtime: Pick<ProjectRuntime, 'answerGate' | 'answerFailure' | 'recordAnswer' | 'setLead'>;
+  runtime: Pick<
+    ProjectRuntime,
+    'answerGate' | 'answerFailure' | 'recordAnswer' | 'setLead' | 'archive' | 'delete'
+  >;
 }
 
 /**
@@ -159,11 +162,11 @@ async function runCommand(ready: () => Promise<Projects>, command: Command): Pro
         return { type: 'project.result', requestId, ok: true, project };
       }
       case 'project.archive': {
-        const project = await projects.archive(command.projectId, command.archived);
+        const project = await runtime.archive(command.projectId, command.archived);
         return { type: 'project.result', requestId, ok: true, project };
       }
       case 'project.delete':
-        await projects.delete(command.projectId);
+        await runtime.delete(command.projectId);
         return { type: 'project.result', requestId, ok: true };
       case 'project.files.list': {
         const files = await projects.files(command.projectId);

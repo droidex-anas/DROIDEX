@@ -4,7 +4,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   describeToolCall,
-  splitToolName,
   isImageGenerationTool,
   isWebSearchTool,
   isWebFetchTool,
@@ -19,6 +18,7 @@ import {
   summarizeRoutine,
   type TodoItem,
 } from './tools';
+import { splitToolName } from './toolNames';
 import type { TranscriptEvent } from '@droidex/protocol';
 
 function todoCall(id: string, toolArgs: unknown): TranscriptEvent {
@@ -190,7 +190,7 @@ test('describeToolCall categorises a namespaced tool by its bare name and keeps 
   const open = describeToolCall('droidex-browser___browser_open', { url: 'https://a.dev' });
   assert.equal(open.verb, 'Opened');
   assert.equal(open.object, 'https://a.dev');
-  assert.equal(open.source, 'droidex browser');
+  assert.equal(open.source, 'Browser');
   const click = describeToolCall('mcp__droidex-browser__browser_click', { ref: 'e3' });
   assert.equal(click.liveVerb, 'Clicking');
   assert.equal(click.object, '');
@@ -528,7 +528,7 @@ test('a Project tool says what it did to the Project, under any harness prefix',
   assert.notEqual(tool('mcp__other__update_plan', {}), 'Updated the plan');
 });
 
-test('secrets, Auto-fix PR, gates and the Library read as what they did', () => {
+test('secrets, PR watches, gates and the Library read as what they did', () => {
   const tool = (name: string, args: Record<string, unknown>, output?: string, failed = false) => {
     const label = describeToolCall(name, args, { output, failed }, projectToolLabel);
     return `${label.verb} ${label.object}`.trim();
@@ -539,16 +539,16 @@ test('secrets, Auto-fix PR, gates and the Library read as what they did', () => 
     'Asked you for GitHub token',
   );
   assert.equal(
-    tool(chat('pr_watch_set'), { enabled: true, pr: 'https://github.com/o/r/pull/42' }),
+    tool(chat('pr_watch_set'), { mode: 'fix', pr: 'https://github.com/o/r/pull/42' }),
     'Turned on Auto-fix for PR #42',
   );
   assert.equal(
     tool(
       'droidex-project___pr_watch_set',
-      { enabled: false },
-      '{"watch":{"prNumber":7,"enabled":false}}',
+      { mode: 'notify' },
+      '{"watches":[{"prNumber":7,"mode":"notify"}]}',
     ),
-    'Turned off Auto-fix for PR #7',
+    'Watching PR #7',
   );
   assert.equal(
     tool('droidex-project___request_gate', { kind: 'merge-to-main', what: 'Merge', why: 'ok' }),

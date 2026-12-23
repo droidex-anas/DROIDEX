@@ -2,6 +2,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { ProviderKind } from '@droidex/protocol';
 import { effectivePermissionToolUses } from '../automations/permissionPolicy.js';
+import { COMPUTER_USE_CONFIRMATION } from '../computerUse/computerUsePolicy.js';
 import type { ProviderApprovalRequest } from '../providers/interactions.js';
 import { objectValue, stringValue, trimmedString, uniqueStrings } from '../values.js';
 import { classifyGatePrompt, type GateContext, type GateKind, type GatePrompt } from './gateNet.js';
@@ -51,6 +52,7 @@ const userOnly = new Set([
   'propose_mission',
   'start_mission_run',
   'switch_mode',
+  COMPUTER_USE_CONFIRMATION,
 ]);
 const shells = new Set(['exec', 'bash', 'execute', 'commandexecution', 'shell']);
 
@@ -211,7 +213,7 @@ type GateApproval = Pick<ProviderApprovalRequest, 'confirmationType' | 'mcpTools
   request: Pick<ProviderApprovalRequest['request'], 'kind' | 'raw'> & { detail?: string };
 };
 
-function gatePrompts(approval: GateApproval): ApprovalPrompt[] {
+export function gatePrompts(approval: GateApproval): ApprovalPrompt[] {
   const { request, confirmationType, mcpTools } = approval;
   if (userOnly.has(request.kind) || userOnly.has(confirmationType)) return [{}];
   const raw = objectValue(request.raw) ?? {};
@@ -244,14 +246,27 @@ export function singleShellCommand(
   if (prompts.length !== 1 || prompts[0].toolKind !== 'shell') return;
   const raw = objectValue(approval.request.raw);
   if (Array.isArray(raw?.toolUses) && raw.toolUses.length !== 1) return;
-  if (Array.isArray(raw?.commandActions) && raw.commandActions.length > 1) return;
+  const actions: unknown[] = Array.isArray(raw?.commandActions) ? raw.commandActions : [];
+  if (actions.length > 1) return;
   const { command, cwd } = prompts[0];
   if (worker) {
     if (cwd === undefined) {
       if (worker.provider === 'opencode' || worker.provider === 'codex') return;
     } else if (!cwd || resolve(cwd) !== resolve(worker.worktree)) return;
   }
-  return command;
+  // Codex wraps a step in its shell, `/bin/zsh -lc '…'`. The one action it could
+  // not sort into a read or a search is the step as the worker wrote it.
+  const action = objectValue(actions[0]);
+  const step = action?.type === 'unknown' ? stringValue(action.command) : command;
+  return worker && step ? withoutOwnFolder(step, worker.worktree) : step;
+}
+
+/** A Droid worker opens most steps with a `cd` into the worktree it is already in. */
+export function withoutOwnFolder(command: string, worktree: string): string {
+  const cd = [worktree, `"${worktree}"`, `'${worktree}'`]
+    .map((folder) => `cd ${folder} && `)
+    .find((start) => command.startsWith(start));
+  return cd ? command.slice(cd.length) : command;
 }
 
 // Access that outlives the step: a sandbox permissions request, or a Codex
@@ -272,8 +287,20 @@ export function worktreeGateContext(worktree: string): GateContext {
   };
 }
 
+// DROIDEX already watches the PR, and a second watch would hold the turn open for nothing.
+const WATCHES_CI = /\bgh\s+(?:run\s+watch\b|pr\s+checks\b[^|;&\n]*--watch\b)/;
+
+export function isCiWatch(command: string): boolean {
+  return WATCHES_CI.test(command);
+}
+
+export function watchesCi(approval: GateApproval): boolean {
+  return gatePrompts(approval).some(({ command }) => !!command && isCiWatch(command));
+}
+
 export function blockedDuringAutoFix(approval: GateApproval, worktree: string): boolean {
   if (requestsSandboxAccess(approval.request.kind, approval.request.raw)) return true;
+  if (watchesCi(approval)) return true;
   return gatePrompts(approval).some((prompt) => {
     const { kind } = classifyGatePrompt(prompt, {
       ...(prompt.command ? worktreeGateContext(worktree) : { worktree }),
