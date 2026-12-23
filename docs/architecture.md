@@ -248,7 +248,7 @@ which tool a script calls. So there each server lists one small `load_tools`
 (`sidecar/src/onDemandMcpServer.ts`); calling it swaps in the real tools, under
 their own names, for the next step.
 
-A new harness gets both sets without changes to them. Its provider supplies three things:
+A new harness gets both sets without changes to them. Its provider supplies four things:
 
 - Its line in `DEFERS_TOOLS` (`sidecar/src/onDemandMcpServer.ts`), which says whether
   it looks tools up itself. Typechecking fails until the line is there.
@@ -256,6 +256,8 @@ A new harness gets both sets without changes to them. Its provider supplies thre
   server is for, `toolGuidance` gives it those lines, as for Devin.
 - `mcpTools` on each approval it raises, so DROIDEX knows which tool is asking and
   the user is not asked twice.
+- Tool names in its events in a form `splitToolName` (`src/lib/toolNames.ts`) reads,
+  such as `mcp__server__tool`, so the chat shows the steps and the live screen.
 
 The user can also ask for a set by name, with `@` or the composer's `+`
 (`src/lib/appTools.ts`). A tag travels as one plain sentence naming the server, the
