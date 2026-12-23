@@ -70,7 +70,8 @@ export function claudeAutoFixHook(
           hookSpecificOutput: {
             hookEventName: 'PreToolUse',
             permissionDecision: 'deny',
-            permissionDecisionReason: 'This action is not allowed during Auto-fix PR.',
+            permissionDecisionReason:
+              'This action is not allowed during Auto-fix. DROIDEX already watches the PR and wakes you with its news.',
           },
         });
       },

@@ -77,11 +77,9 @@ function createNativeBrowserManager(options) {
     listEntries: () => nativeBrowsers.values(),
   });
   const devTools = createBrowserDevTools({
-    appName: options.appName,
-    dialog: options.dialog,
-    getMainWindow: options.getMainWindow,
     isHostAppUrl: urls.isHostAppUrl,
     runWithWebContentsDebugger,
+    savedSecretsFor: (url) => credentials.savedSecretsFor(url),
   });
   const page = createNativeBrowserPage({
     appName: options.appName,

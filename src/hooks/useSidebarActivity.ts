@@ -4,6 +4,7 @@ import type { SessionSummary } from '@droidex/protocol';
 import type { GitDiffStat } from '../types/vcs';
 import { linkedPrsDone } from '../lib/chatMetadata';
 import { isListedChat } from '../lib/listedChats';
+import { prNewsAt } from '../lib/prWatches';
 import { sessionIsLive, sessionIsUnread } from '../lib/sessions';
 import { toast } from '../lib/toast';
 import { activityReason } from '../lib/activityReason';
@@ -55,6 +56,7 @@ export function useSidebarActivity(
     | 'sessions'
     | 'sessionOrder'
     | 'chatMetadata'
+    | 'prWatches'
   >,
   now: number,
 ) {
@@ -124,6 +126,7 @@ export function useSidebarActivity(
     activeAppSessionId,
     sessionLastSeen,
     chatMetadata,
+    prWatches,
   } = state;
 
   // Opening a chat marks it read, which would move it out from under the
@@ -142,7 +145,12 @@ export function useSidebarActivity(
       opened.id === activeAppSessionId
         ? opened.held
         : session !== undefined &&
-          sessionIsUnread(session, opened.id, opened.lastSeen[session.appSessionId]);
+          sessionIsUnread(
+            session,
+            opened.id,
+            opened.lastSeen[session.appSessionId],
+            prNewsAt(prWatches, session.appSessionId),
+          );
     setOpened({ id: activeAppSessionId, lastSeen: sessionLastSeen, held });
   }
   const heldId = opened.held ? opened.id : null;
@@ -158,6 +166,7 @@ export function useSidebarActivity(
           activeAppSessionId,
           sessionLastSeen,
           chatMetadata,
+          prWatches,
         },
         { settled: preferences.settled, reopened: preferences.reopened },
       );
@@ -177,6 +186,7 @@ export function useSidebarActivity(
       activeAppSessionId,
       sessionLastSeen,
       chatMetadata,
+      prWatches,
       preferences.settled,
       preferences.reopened,
       heldId,

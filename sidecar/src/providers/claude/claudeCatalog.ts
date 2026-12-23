@@ -135,7 +135,8 @@ function claudeCatalogItemsFromCached(
 
 function commandItem(command: SlashCommand, metadata?: ClaudeCatalogMetadata): SkillInfo[] {
   const name = command.name.trim();
-  if (!name) return [];
+  // It starts a cloud agent on the PR, a second watcher beside DROIDEX's Auto-fix.
+  if (!name || name === 'autofix-pr') return [];
   const prefix = name.includes(':') ? name.slice(0, name.indexOf(':')) : '';
   const pluginName =
     pluginForCommand(name, metadata?.plugins ?? []) ??

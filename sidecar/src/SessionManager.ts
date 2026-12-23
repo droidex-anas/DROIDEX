@@ -1,4 +1,4 @@
-import type { PrAutoFixService } from './pullRequests/PrAutoFixService.js';
+import type { PrWatchService } from './pullRequests/PrWatchService.js';
 import { TemporaryWorktreeCleanup } from './TemporaryWorktreeCleanup.js';
 import {
   clearRemovalIntent,
@@ -23,6 +23,7 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import {
   agentName,
+  catalogModel,
   isRecord,
   OUTSIDE_CHATS_SERVER,
   OUTSIDE_SECRETS_SERVER,
@@ -40,6 +41,7 @@ import type {
   FactoryDefaultSettings,
   InstallChannel,
   HistorySearchReply,
+  PermissionOutcome,
   PersistenceRecovery,
   ProviderStatus,
   SessionSummary,
@@ -200,7 +202,7 @@ import {
 } from './providers/ProviderTranscriptFile.js';
 import { SessionVoice } from './providers/SessionVoice.js';
 import { SessionModelSettings } from './SessionModelSettings.js';
-import { providerStatuses } from './providers/providerStatus.js';
+import { modelToRun, providerStatuses } from './providers/providerStatus.js';
 import type { Provider } from './providers/session.js';
 
 type Emit = (event: ServerEvent) => void;
@@ -304,7 +306,7 @@ export interface SessionManagerOptions {
   agentDesktop?: AgentDesktopFiles | undefined;
   /** Finds a session's Project role; without it every session opens as an ordinary chat. */
   projectTools?: ProjectSessionTools;
-  prAutoFix?: PrAutoFixService;
+  prWatch?: PrWatchService;
   /** Whether a window is connected, so a chat can be on screen; without it one always is. */
   windowOpen?: () => boolean;
 }
@@ -402,6 +404,7 @@ export class SessionManager {
   readonly runtimeRetirement: SessionRuntimeRetirement;
   readonly runtimeWarmUp: SessionRuntimeWarmUp;
   private readonly adoption: SessionAdoption;
+  private readonly continuedTurns = new Map<string, Promise<void>>();
   readonly agentProcesses: AgentProcessMonitor;
   readonly sessionFiles: SessionFileServing;
   private readonly sessionBrowser: SessionBrowser;
@@ -517,15 +520,17 @@ export class SessionManager {
     // Not the user's Stop, so it never holds a project the way theirs does.
     interrupt: (appSessionId) => this.handle({ type: 'session.interrupt', appSessionId }),
     respondToApproval: (appSessionId, requestId, decision) => {
+      const request = this.interactions.pendingApproval(appSessionId, requestId);
+      let approve: PermissionOutcome = 'proceed_once';
       // A plan runs at the autonomy its own card's Implement starts on.
-      const plan = this.interactions.pendingApproval(appSessionId, requestId)?.kind === 'spec';
-      const approve = plan ? 'proceed_auto_run_high' : 'proceed_once';
+      if (request?.kind === 'spec') approve = 'proceed_auto_run_high';
+      // Access to an app is for good, as its own card's Allow gives it.
+      if (request?.access) approve = 'proceed_always';
       const outcome = decision === 'approve' ? approve : 'refuse';
       return this.interactions.respondToApproval(appSessionId, requestId, outcome, true);
     },
     respondToQuestion: (appSessionId, requestId, answers) => {
-      if (this.interactions.respondToQuestion(appSessionId, requestId, false, answers, true))
-        this.emit({ type: 'question.answered', appSessionId, requestId });
+      this.interactions.respondToQuestion(appSessionId, requestId, false, answers, true);
     },
     needsYouChanged: (items) => {
       this.emit({ type: 'needsYou.items', items });
@@ -553,7 +558,7 @@ export class SessionManager {
   private readonly canvasWorkspace: () => Promise<CanvasWorkspace>;
   private readonly canvasCapture: CanvasCapture;
   private readonly importProjectImage: ImportProjectImage;
-  private readonly prAutoFix?: PrAutoFixService;
+  private readonly prWatch?: PrWatchService;
   private readonly projectTools: ProjectSessionTools | undefined;
   private readonly kitPreviews: Pick<KitPreviews, 'check'>;
   private readonly browsers: SessionBrowsers;
@@ -668,15 +673,9 @@ export class SessionManager {
     this.chatOrganization = new ChatOrganizationStore((event) => {
       this.emit(event);
       this.sidebarSessions.needsYou.organizationChanged();
-      // A hidden chat stops its Auto-fix PR watch, with or without a window.
-      for (const [appSessionId, chat] of Object.entries(event.chats)) {
-        if (!isHidden(chat) || !this.prAutoFix?.status(appSessionId)?.enabled) continue;
-        this.prAutoFix
-          .set({ type: 'pr_autofix.set', appSessionId, enabled: false })
-          .catch((error: unknown) => {
-            console.error(`Could not stop Auto-fix PR for a hidden chat: ${errMsg(error)}`);
-          });
-      }
+      // A hidden chat stops following its PRs, with or without a window.
+      for (const [appSessionId, chat] of Object.entries(event.chats))
+        if (isHidden(chat)) this.prWatch?.remove(appSessionId);
     });
     this.emit = (event) => {
       publish(event);
@@ -729,7 +728,7 @@ export class SessionManager {
     this.library = options.library;
     this.projectForSession = options.projectForSession;
     this.projectTools = options.projectTools;
-    this.prAutoFix = options.prAutoFix;
+    this.prWatch = options.prWatch;
     const canvasHost = resolveCanvasHost(options);
     this.canvasTurns = canvasHost.canvasTurns;
     this.canvasWorkspace = canvasHost.canvasWorkspace;
@@ -1043,17 +1042,24 @@ export class SessionManager {
     this.modelSettings = new SessionModelSettings({
       validateModelSettings: async (summary, settings) => {
         if (settings.contextWindowTokens !== undefined)
-          await this.providers[summary.provider].validateModelSettings?.(settings);
+          await this.providers[summary.provider].validateModelSettings?.({
+            ...settings,
+            modelId: modelToRun(this.providerProbes.status(summary.provider), {
+              modelId: settings.modelId ?? undefined,
+            }).modelId,
+          });
       },
       registry: this.registry,
       runtime: this.runtime,
       getFactoryDefaults,
       providerDefaultModelId: (provider) => this.providerProbes.status(provider)?.defaultModelId,
       knownModel: (provider, modelId) =>
-        (provider === DEFAULT_PROVIDER
-          ? this.droidModels.known()
-          : (this.providerProbes.status(provider)?.models ?? [])
-        ).find((model) => model.id === modelId),
+        catalogModel(
+          provider === DEFAULT_PROVIDER
+            ? this.droidModels.known()
+            : (this.providerProbes.status(provider)?.models ?? []),
+          modelId,
+        ),
       maxContextTokensForModel,
       isShutdownStarted,
       refreshPrimary: async (live, modelChanged) => {
@@ -1112,7 +1118,7 @@ export class SessionManager {
       },
       beforeFirstTurn: options.beforeFirstTurn,
       provider: (kind) => this.providers[kind],
-      providerDefaultModelId: (kind) => this.providerProbes.status(kind)?.defaultModelId,
+      providerStatus: (kind) => this.providerProbes.status(kind),
       prepareSessionLaunch: ({ appSessionId, provider, cwd }) =>
         this.prepareSessionLaunch(appSessionId, provider, cwd),
       restoreSessionLaunch: ({ appSessionId, provider, cwd }) =>
@@ -1260,7 +1266,7 @@ export class SessionManager {
       lifecycle: {
         resume: (id) => this.lifecycle.resume(id, true),
         continueTurn: (id, prompt) => {
-          this.lifecycle.continueTurn(id, prompt);
+          this.continuedTurns.set(id, this.lifecycle.continueTurn(id, prompt));
         },
       },
       liveChildren: () =>
@@ -1368,6 +1374,12 @@ export class SessionManager {
     return this.sessionFiles.whenBootReconciled();
   }
 
+  /** The turns the last run cut off that carry on, by chat, once boot adoption has settled. */
+  async turnsContinuedAtStart(): Promise<ReadonlyMap<string, Promise<void>>> {
+    await this.adoption.adopt();
+    return this.continuedTurns;
+  }
+
   /** Delivers the chat reports the last run left undelivered, once every chat is known. */
   async resumeReports(): Promise<void> {
     await this.whenSessionsKnown();
@@ -1464,6 +1476,7 @@ export class SessionManager {
       processes: this.agentProcesses.snapshot(),
       persistence,
       interrupted: [...this.adoption.records()],
+      ...this.interactions.waiting(),
     });
   }
 
@@ -1728,10 +1741,8 @@ export class SessionManager {
       },
       'session.resume': (cmd) => this.lifecycle.resume(cmd.appSessionId),
       'session.close': async (cmd) => {
-        await Promise.all([
-          this.prAutoFix?.remove(cmd.appSessionId),
-          this.retireSession(cmd.appSessionId),
-        ]);
+        this.prWatch?.remove(cmd.appSessionId);
+        await this.retireSession(cmd.appSessionId);
       },
       'session.processes.stop': async (cmd) => {
         await this.agentProcesses.stop(cmd.appSessionId, cmd.pid, cmd.managedId);
@@ -1794,18 +1805,18 @@ export class SessionManager {
         this.worktreeCleanup.cancel(cmd.requestId);
       },
       'sessions.reanchorCwd': (cmd) => this.handleReanchorCwd(cmd),
-      'pr_autofix.set': async (cmd) => {
+      'pr_watch.set': async (cmd) => {
         try {
-          await this.prAutoFix?.set(cmd);
+          await this.prWatch?.set(cmd);
         } catch (error) {
           this.emitError({
-            code: 'pr_autofix.set_failed',
-            message: `Could not turn Auto-fix ${cmd.enabled ? 'on' : 'off'}. ${errMsg(error)}`,
+            code: 'pr_watch.set_failed',
+            message: `Could not change the PR watch. ${errMsg(error)}`,
             recoverable: true,
           });
         }
       },
-      'pr_autofix.check': (cmd) => this.prAutoFix?.check(cmd.appSessionId),
+      'pr_watch.check': () => this.prWatch?.check(),
       'sessions.list': async (cmd) => {
         if (cmd.workspaceCwds) this.chatOrganization.rememberWorkspaces(cmd.workspaceCwds);
         await this.sessionFiles.list(cmd);
@@ -1913,6 +1924,7 @@ export class SessionManager {
     const previouslyInteractive = this.context.backgroundTier() === 'interactive';
     this.context.setBackgroundWork(cmd.tier, cmd.focusedAppSessionId, cmd.visibleAppSessionIds);
     this.runtimeRetirement.noteOnScreen(previouslyOnScreen);
+    if (cmd.tier === 'interactive' && !previouslyInteractive) this.prWatch?.resume();
     if (cmd.tier !== 'interactive') {
       this.runtimeWarmUp.selected(null);
     } else if (cmd.focusedAppSessionId !== previouslyFocused || !previouslyInteractive) {
@@ -2005,7 +2017,7 @@ export class SessionManager {
     | 'pendingApprovals'
     | 'respondToApproval'
     | 'consumeProjectGrant'
-    | 'isProjectGate'
+    | 'projectGate'
     | 'onPermissionAnswered'
   > {
     return this.interactions;
@@ -2080,6 +2092,16 @@ export class SessionManager {
     }
     const cap = chatCap(clientId);
     return cap === 'pending' ? undefined : this.sidebarSessions.canRunWatch(id, clientId, cap);
+  }
+
+  /** Whether Auto-fix, not the user, started the turn the chat is running. */
+  isAutoFixTurn(appSessionId: string): boolean {
+    return !!this.registry.getLive(appSessionId)?.turn.typedTurn?.autoFix;
+  }
+
+  /** Whether the user archived or deleted the chat. */
+  isChatHidden(appSessionId: string): boolean {
+    return isHidden(this.chatOrganization.get(appSessionId));
   }
 
   /** Whether this conversation is open right now, rather than merely known. */
@@ -2348,7 +2370,7 @@ export class SessionManager {
       this.sidebarSessions,
       this.spawnedChats,
       this.harnessLimits,
-      this.prAutoFix,
+      this.prWatch,
     );
   }
 
@@ -2413,7 +2435,7 @@ export class SessionManager {
         this.spawnedChats,
         this.harnessLimits,
         this.secretTools,
-        this.prAutoFix,
+        this.prWatch,
       );
     if (kind === 'codex') {
       const inAppServers = [
@@ -3031,8 +3053,8 @@ export class SessionManager {
       emitFailure('Autonomy can only be changed on a live session.');
       return false;
     }
-    // At Full access Codex and Droid stop asking, so a worker's gated steps
-    // would never reach the user. Its Project sets its autonomy.
+    // At Full access Codex stops asking, so a worker's gated steps would never
+    // reach the user. Its Project sets its autonomy.
     if (projectToolRole(liveSession.summary) === 'worker') {
       emitFailure("A Project worker's autonomy is set by its Project.");
       return false;
@@ -3279,6 +3301,10 @@ export class SessionManager {
       }
     };
 
+    // First, since closing a session ends its turn.
+    void run(() => {
+      this.adoption.persistForQuit();
+    });
     const closingSessions = run(() => this.lifecycle.closeAll());
     await stoppingCleanup;
     await run(() => this.sessionFiles.close());

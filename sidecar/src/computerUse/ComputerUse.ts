@@ -109,6 +109,7 @@ interface Question extends Pick<PermissionRequest, 'detail' | 'access'> {
 
 /** A question in a chat. */
 interface Card {
+  chat: string;
   bundleId: string;
   level: ComputerUseLevel;
   answer: Promise<PermissionOutcome>;
@@ -237,7 +238,7 @@ export class ComputerUse {
       card = this.openCard(chat, key, {
         app,
         level,
-        access: { level, reason },
+        access: { reason },
         detail: [`Let agents ${GRANTS[level]} ${app.name} in every chat`, reason]
           .filter(Boolean)
           .join('\n'),
@@ -339,6 +340,12 @@ export class ComputerUse {
   }
 
   async closeChat(chat: string): Promise<void> {
+    // Nobody can answer what it asked, so it asks anew once it is open again.
+    for (const [key, card] of this.cards) {
+      if (card.chat !== chat) continue;
+      this.cards.delete(key);
+      card.closed.abort();
+    }
     this.snapshots.delete(chat);
     this.lastSteps.delete(chat);
     await this.desktop.end(chat);
@@ -387,8 +394,10 @@ export class ComputerUse {
         input: request,
       });
     const outcome = await within(APPROVAL_WAIT_MS, card.answer);
-    if (outcome === undefined)
+    if (outcome === undefined) {
+      this.desktop.keep(chat);
       return 'Still waiting for the user to allow this. Call again with the same arguments to keep waiting.';
+    }
     // One answer covers one call, so the first call it reaches takes it.
     const isUnused = this.cards.get(key) === card;
     if (isUnused) this.cards.delete(key);
@@ -414,6 +423,7 @@ export class ComputerUse {
           canAlwaysAllow: true,
           raw: { toolName: COMPUTER_USE_TOOL, input },
           ...shown,
+          app: { ...app, level },
         },
         confirmationType: COMPUTER_USE_CONFIRMATION,
         signal: closed.signal,
@@ -429,7 +439,7 @@ export class ComputerUse {
       if (outcome === 'refuse' && this.requests.delete(key)) this.host.changed();
       return outcome;
     };
-    const card = { bundleId: app.bundleId, level, answer: ask(), closed };
+    const card = { chat, bundleId: app.bundleId, level, answer: ask(), closed };
     this.cards.set(key, card);
     const forget = () => {
       if (this.cards.get(key) === card) this.cards.delete(key);

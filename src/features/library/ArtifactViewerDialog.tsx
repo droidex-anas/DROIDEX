@@ -1,67 +1,77 @@
-// Edge-to-edge modal shell for opening an artifact directly from an in-chat
-// card (`ChatArtifactCard`) without leaving the current conversation.
-
-import { useEffect } from 'react';
-import type { ArtifactRecord } from '@droidex/protocol';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Dialog, DialogTitle } from '../../components/ui/Dialog';
+import { bridge } from '../../lib/bridge';
+import { toast } from '../../lib/toast';
 import { ArtifactWorkspaceView } from './ArtifactWorkspaceView';
+import { deleteLibraryArtifact, readLibraryArtifact, updateLibraryArtifact } from './libraryClient';
+import { closeArtifact, type OpenedArtifact } from './openedArtifact';
+import {
+  removeStagedLibraryArtifact,
+  stageLibraryArtifact,
+  stageLibraryArtifactForNextDraft,
+  updateStagedLibraryArtifact,
+} from './stagedLibraryArtifacts';
 
-interface ArtifactViewerDialogProps {
-  artifact: ArtifactRecord;
-  objectUrl: (id: string, options?: { version?: number; download?: boolean }) => string | null;
-  onUpdate: (patch: {
-    id: string;
-    title?: string;
-    content?: string;
-    tags?: string[];
-    pinned?: boolean;
-    archived?: boolean;
-    note?: string;
-    restoreVersion?: number;
-  }) => Promise<void>;
-  onDelete: (id: string) => Promise<void>;
-  onAddToChat: (artifact: ArtifactRecord, content?: string) => void;
-  onClose: () => void;
-}
+/* An artifact opened over a chat or a Project. Closing it leaves the reader
+   where they were, and asks first when a doc or sheet has unsaved edits. */
+export function ArtifactViewerDialog({ opened }: { opened: OpenedArtifact }) {
+  const { draftKey, onUpdated } = opened;
+  const [artifact, setArtifact] = useState(opened.artifact);
+  const { id } = artifact;
+  const close = () => {
+    closeArtifact(opened);
+  };
+  // Until the artifact's view is ready there is nothing to ask about.
+  const closeRef = useRef<() => void>(null);
 
-export function ArtifactViewerDialog({
-  artifact,
-  objectUrl,
-  onUpdate,
-  onDelete,
-  onAddToChat,
-  onClose,
-}: ArtifactViewerDialogProps) {
+  const refresh = useCallback(async () => {
+    const { artifact: updated, content } = await readLibraryArtifact(id);
+    setArtifact(updated);
+    onUpdated?.(updated);
+    return { artifact: updated, content };
+  }, [id, onUpdated]);
+  // It can be opened with an older copy, and an agent can save a newer one while it is open.
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+    const follow = () => {
+      refresh().catch(() => undefined);
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [onClose]);
+    follow();
+    return bridge.subscribe((event) => {
+      if (event.type === 'library.changed') follow();
+    });
+  }, [refresh]);
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={artifact.title}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/75 p-4 backdrop-blur-sm sm:p-6"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+    <Dialog
+      size="full"
+      onClose={() => {
+        (closeRef.current ?? close)();
       }}
     >
-      <div className="flex h-full max-h-screen w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-bg shadow-xl">
+      <DialogTitle className="sr-only">{artifact.title}</DialogTitle>
+      <div className="-m-6 min-h-0 flex-1 overflow-hidden rounded-2xl bg-bg">
         <ArtifactWorkspaceView
-          key={artifact.id}
           artifact={artifact}
-          objectUrl={objectUrl}
-          onBack={onClose}
-          onUpdate={onUpdate}
-          onDelete={onDelete}
-          onAddToChat={onAddToChat}
+          closeRef={closeRef}
+          onBack={close}
+          onUpdate={async (patch) => {
+            await updateLibraryArtifact(patch);
+            const saved = await refresh();
+            if (draftKey) updateStagedLibraryArtifact(draftKey, saved);
+          }}
+          onDelete={async () => {
+            await deleteLibraryArtifact(id);
+            if (draftKey) removeStagedLibraryArtifact(draftKey, id);
+          }}
+          onAddToChat={(added, content) => {
+            const item = { artifact: added, content };
+            if (draftKey) stageLibraryArtifact(draftKey, item);
+            else stageLibraryArtifactForNextDraft(item);
+            close();
+            toast.success(`Attached "${added.title}"`);
+          }}
         />
       </div>
-    </div>
+    </Dialog>
   );
 }

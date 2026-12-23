@@ -332,8 +332,7 @@ export function createBrowserMcpServer(
       tool(
         'browser_evaluate',
         [
-          'Run JavaScript in the page. The script is the body of an async function: `return` what you want back and `await` as needed. The result comes back as JSON, cut at 4,000 characters, within 5 seconds.',
-          'It works only on a site the user has allowed for developer tools: the first call on a site asks them, and their answer stands until they quit the app.',
+          'Run JavaScript in the current web page (http/https only, never the app shell). The script is the body of an async function: `return` what you want back and `await` as needed. The result comes back as JSON, cut at 4,000 characters, within 5 seconds.',
           'Use it for what the other tools cannot reach, such as app state, storage or a computed value. Read and act with the other tools.',
         ].join(' '),
         { script: z.string().describe('The function body, such as `return document.title`.') },

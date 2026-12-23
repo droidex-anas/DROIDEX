@@ -27,10 +27,12 @@ async function dragOn(dbg, { from, to, ready, stillOn }) {
 
   dbg.on('message', onMessage);
   let at = from;
+  let isPressed = false;
   let isDropped = false;
   try {
     await dbg.sendCommand('Input.setInterceptDrags', { enabled: true });
     await ready();
+    isPressed = true;
     await mouse('mousePressed', from);
     for (let step = 1; step <= STEPS; step++) {
       await ready();
@@ -48,7 +50,7 @@ async function dragOn(dbg, { from, to, ready, stillOn }) {
       isDropped = true;
     }
   } finally {
-    if (await stillOn()) {
+    if (isPressed && (await stillOn())) {
       if (carried && !isDropped) await carry('dragCancel', at).catch(() => undefined);
       await mouse('mouseReleased', at);
     }

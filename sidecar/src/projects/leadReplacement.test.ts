@@ -89,15 +89,29 @@ test("a lead from a new chat takes over at once, from the Project's files", asyn
   const first = new FakeFactorySession('lead', {}, h.calls);
   const second = new FakeFactorySession('lead-2', {}, h.calls);
   h.runtime.createQueue.push(first, second);
+  const working = first.deferNextStream();
   await projects.queueWake(id, { kind: 'message', text: 'Ship it' });
   historyLoaded.resolve();
   await runtime.start();
   await first.waitForPrompts(1);
   const chat = projects.find(id)?.lead.appSessionId;
+  assert.ok(chat);
+  // The chat's list of waiting messages shortens one this long; the new lead still gets all of it.
+  const long = `${'log line\n'.repeat(1_500)}Also the changelog`;
+  for (const text of [long, 'And the documentation'])
+    await h.handle({ type: 'session.send', appSessionId: chat, text, steerId: text });
 
   // As runtime.setLead hands another harness over; no other wake comes.
   await projects.setLead(id, { provider: 'droid', modelId: 'other-model' });
+  working.resolve();
   await second.waitForPrompts(1);
+  // What the user typed while the old lead worked reaches the new one, once and in order.
+  assert.deepEqual(second.prompts.join().match(/Also the changelog|And the documentation/g), [
+    'Also the changelog',
+    'And the documentation',
+  ]);
+  assert.ok(second.prompts.join().includes(long));
+  assert.equal(first.prompts.length, 1);
   assert.match(second.prompts[0] ?? '', /You are the Project's lead now: the user moved the lead/);
   assert.ok(second.prompts[0].includes('LEAD.md\n'));
   assert.equal(projects.find(id)?.earlierLeads?.at(-1)?.appSessionId, chat);

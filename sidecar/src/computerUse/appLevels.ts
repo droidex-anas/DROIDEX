@@ -26,6 +26,7 @@ const fileSchema = z
     apps: z.array(appSchema),
   })
   .strict();
+const UNSET: z.infer<typeof fileSchema> = { others: 'ask', cursor: 'droidex', apps: [] };
 
 export const computerUseCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('computerUse.list') }).strict(),
@@ -118,8 +119,13 @@ export class AppLevels {
     return this.load().others;
   }
 
+  /** A look grants nothing, so one that can't be read is DROIDEX's own, and the browser still works. */
   get cursor(): AgentCursorLook {
-    return this.load().cursor;
+    try {
+      return this.load().cursor;
+    } catch {
+      return UNSET.cursor;
+    }
   }
 
   /** The apps with a level of their own: the user's, or the one they start with. */
@@ -171,7 +177,7 @@ export class AppLevels {
   // the user had restricted.
   private load(): Saved {
     if (this.saved) return this.saved;
-    let saved: z.infer<typeof fileSchema> = { others: 'ask', cursor: 'droidex', apps: [] };
+    let saved = UNSET;
     try {
       saved = fileSchema.parse(JSON.parse(readFileSync(this.file, 'utf8')));
     } catch (error) {

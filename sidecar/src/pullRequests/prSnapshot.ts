@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 
@@ -8,9 +9,11 @@ const execFileAsync = promisify(execFile);
 
 const reading = z.object({
   headRefOid: z.string().optional(),
+  baseRefName: z.string().optional(),
   author: z.object({ login: z.string() }).nullish(),
   number: z.number().int().optional(),
   url: z.string().min(1).optional(),
+  title: z.string().optional(),
   state: z.enum(['OPEN', 'MERGED', 'CLOSED']),
   isDraft: z.boolean().optional(),
   mergeable: z.enum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']).optional(),
@@ -21,6 +24,7 @@ const reading = z.object({
         name: z.string().optional(),
         workflowName: z.string().nullish(),
         startedAt: z.string().nullish(),
+        completedAt: z.string().nullish(),
         detailsUrl: z.string().nullish(),
         status: z.string(),
         conclusion: z.string().nullable(),
@@ -28,6 +32,7 @@ const reading = z.object({
       z.object({
         context: z.string().optional(),
         targetUrl: z.string().nullish(),
+        startedAt: z.string().nullish(),
         state: z.string(),
       }),
     ]),
@@ -47,6 +52,7 @@ const PENDING = new Set(['PENDING', 'EXPECTED']);
 export function readPullRequest(json: string) {
   const {
     headRefOid,
+    baseRefName,
     author,
     state,
     reviewDecision,
@@ -68,10 +74,13 @@ export function readPullRequest(json: string) {
     mergeable,
     counts,
     ...(headRefOid ? { headRefOid, author: author?.login } : {}),
+    ...(baseRefName ? { baseRefName } : {}),
   };
 }
 function rollup(statusCheckRollup: z.infer<typeof reading>['statusCheckRollup']) {
   const failures: FailedCheck[] = [];
+  const waiting: string[] = [];
+  let checksMovedAt = 0;
   const counts = { passed: 0, failed: 0, pending: 0, failing: new Array<string>() };
   type Check = (typeof statusCheckRollup)[number];
   const latest = new Map<string, Check>();
@@ -96,6 +105,11 @@ function rollup(statusCheckRollup: z.infer<typeof reading>['statusCheckRollup'])
   }
   for (const check of latest.values()) {
     const result = outcome(check);
+    checksMovedAt = Math.max(
+      checksMovedAt,
+      timestamp(check.startedAt),
+      'status' in check ? timestamp(check.completedAt) : 0,
+    );
     if (FAILED.has(result)) {
       counts.failed++;
       const name = 'state' in check ? check.context : check.name;
@@ -106,13 +120,20 @@ function rollup(statusCheckRollup: z.infer<typeof reading>['statusCheckRollup'])
         detailsUrl: ('state' in check ? check.targetUrl : check.detailsUrl) ?? undefined,
       });
       if (name && counts.failing.length < 10) counts.failing.push(name);
-    } else if (PENDING.has(result)) counts.pending++;
-    else counts.passed++;
+    } else if (PENDING.has(result)) {
+      counts.pending++;
+      waiting.push(('state' in check ? check.context : check.name) ?? 'Unnamed check');
+    } else counts.passed++;
   }
   let checks: 'passed' | 'pending' | 'failed' = 'passed';
   if (counts.failed) checks = 'failed';
   else if (counts.pending) checks = 'pending';
-  return { counts, checks, failures };
+  return { counts, checks, failures, waiting, checksMovedAt };
+}
+
+/** GitHub writes a check that has not started or finished as year 1. */
+export function timestamp(value: string | null | undefined): number {
+  return Math.max(0, Date.parse(value ?? '') || 0);
 }
 
 /** A check run reports a conclusion once completed; a status context reports its state directly. */
@@ -155,7 +176,7 @@ export function viewPr(run: GhRunner, target?: string, cwd?: string, signal?: Ab
       'view',
       ...(target ? [target] : []),
       '--json',
-      'number,url,state,isDraft,mergeable,reviewDecision,statusCheckRollup,author,headRefOid',
+      'number,url,title,state,isDraft,mergeable,reviewDecision,statusCheckRollup,author,headRefOid,baseRefName',
     ],
     cwd,
     signal,
@@ -181,6 +202,11 @@ const conversation = z.object({
   data: z.object({
     repository: z.object({
       pullRequest: z.object({
+        commits: z
+          .object({
+            nodes: z.array(z.object({ commit: z.object({ committedDate: z.string() }) })),
+          })
+          .optional(),
         comments: z.object({ pageInfo, nodes: z.array(comment) }),
         reviews: z.object({ pageInfo, nodes: z.array(comment.extend({ state: z.string() })) }),
         reviewThreads: z.object({
@@ -202,6 +228,7 @@ const conversation = z.object({
 });
 const query = `query($owner:String!,$repo:String!,$number:Int!,$comments:String,$reviews:String,$reviewThreads:String){
  repository(owner:$owner,name:$repo){pullRequest(number:$number){
+ commits(last:1){nodes{commit{committedDate}}}
  comments(last:100,before:$comments){pageInfo{hasPreviousPage startCursor} nodes{id author{login} body updatedAt}}
  reviews(last:100,before:$reviews){pageInfo{hasPreviousPage startCursor} nodes{id author{login} state body updatedAt}}
  reviewThreads(last:100,before:$reviewThreads){pageInfo{hasPreviousPage startCursor} nodes{id isResolved isOutdated path line comments(last:20){nodes{id author{login} body updatedAt}}}}
@@ -214,26 +241,39 @@ export interface FailedCheck {
   detailsUrl?: string;
   log?: string;
 }
-export async function readPrSnapshot(
-  run: GhRunner,
-  cwd: string,
-  target?: string,
-  signal?: AbortSignal,
-) {
-  return enrichPr(run, cwd, await viewPr(run, target, cwd, signal), signal);
+
+// Snapshots stay in memory while a PR is watched, and a prompt quotes only an excerpt.
+const EXCERPT_CHARS = 600;
+
+/** CodeRabbit's status board, which it rewrites in place; what it finds comes as reviews and threads. */
+const STATUS_COMMENT = 'auto-generated comment: summarize by coderabbit.ai';
+
+export async function readPrSnapshot(run: GhRunner, url: string, signal?: AbortSignal) {
+  const json = await viewPr(run, url, undefined, signal);
+  const pr = await enrichPr(run, undefined, json, signal);
+  for (const said of [...pr.comments, ...pr.reviews, ...pr.threads])
+    said.body = said.body.slice(0, EXCERPT_CHARS);
+  return pr;
 }
 
-export async function enrichPr(run: GhRunner, cwd: string, json: string, signal?: AbortSignal) {
+export async function enrichPr(
+  run: GhRunner,
+  cwd: string | undefined,
+  json: string,
+  signal?: AbortSignal,
+) {
   const raw = fullReading.parse(JSON.parse(json));
   const { statusCheckRollup, ...metadata } = raw;
   const snapshot = { ...metadata, ...rollup(statusCheckRollup) };
-  if (raw.state !== 'OPEN') return { ...snapshot, comments: [], reviews: [], threads: [] };
+  if (raw.state !== 'OPEN')
+    return { ...snapshot, headCommittedAt: 0, comments: [], reviews: [], threads: [] };
   const { hostname, pathname } = new URL(raw.url);
   const [, owner, repo] = pathname.split('/');
   type Page = z.infer<typeof conversation>['data']['repository']['pullRequest'];
   const comments: Page['comments']['nodes'] = [];
   const reviews: Page['reviews']['nodes'] = [];
   const reviewThreads: Page['reviewThreads']['nodes'] = [];
+  let headCommittedAt = 0;
   const cursors = new Map<keyof Page, string>();
   for (let page = 0; page < 5; page++) {
     signal?.throwIfAborted();
@@ -257,6 +297,7 @@ export async function enrichPr(run: GhRunner, cwd: string, json: string, signal?
       signal,
     );
     const data = conversation.parse(JSON.parse(json)).data.repository.pullRequest;
+    headCommittedAt = timestamp(data.commits?.nodes.at(-1)?.commit.committedDate);
     for (const key of ['comments', 'reviews', 'reviewThreads'] as const) {
       if (page && !cursors.has(key)) continue;
       if (key === 'comments') comments.push(...data.comments.nodes);
@@ -283,7 +324,8 @@ export async function enrichPr(run: GhRunner, cwd: string, json: string, signal?
     );
   return {
     ...snapshot,
-    comments: comments.filter(other),
+    headCommittedAt,
+    comments: comments.filter((c) => other(c) && !c.body.includes(STATUS_COMMENT)),
     reviews: reviews.filter(
       (c) => other(c) && (c.state === 'CHANGES_REQUESTED' || c.state === 'COMMENTED'),
     ),
@@ -292,9 +334,64 @@ export async function enrichPr(run: GhRunner, cwd: string, json: string, signal?
 }
 export type PrSnapshot = Awaited<ReturnType<typeof readPrSnapshot>>;
 
+const PROBE_BATCH = 50;
+// A rerun can end with the same counts, so each check's own id tells it apart.
+const PROBE = `fragment Probe on PullRequest{
+ state isDraft headRefOid updatedAt mergeable reviewDecision
+ reviewThreads(last:100){nodes{isResolved isOutdated}}
+ commits(last:1){nodes{commit{statusCheckRollup{state contexts(last:100){
+ checkRunCountsByState{state count} statusContextCountsByState{state count}
+ nodes{...on CheckRun{databaseId} ...on StatusContext{createdAt}}}}}}}
+ }`;
+const probed = z.object({
+  data: z.record(
+    z
+      .object({ pullRequest: z.object({ mergeable: z.string() }).passthrough().nullable() })
+      .nullable(),
+  ),
+});
+
+/**
+ * One request for every watched PR: a fingerprint by URL that changes whenever
+ * a full read would say something new. A PR GitHub could not answer for is left out.
+ */
+export async function probePrs(run: GhRunner, urls: readonly string[], signal?: AbortSignal) {
+  const probes = new Map<string, string>();
+  for (let from = 0; from < urls.length; from += PROBE_BATCH) {
+    const batch = urls.slice(from, from + PROBE_BATCH);
+    const fields = batch.map((url, index) => {
+      const [, owner, repo, , number] = new URL(url).pathname.split('/');
+      return `p${String(index)}:repository(owner:"${owner}",name:"${repo}"){pullRequest(number:${number}){...Probe}}`;
+    });
+    const { data } = probed.parse(
+      JSON.parse(await runPartial(run, `query{${fields.join(' ')}} ${PROBE}`, signal)),
+    );
+    batch.forEach((url, index) => {
+      const pr = data[`p${String(index)}`]?.pullRequest;
+      // GitHub works out mergeability late, so only a conflict is a change.
+      if (!pr) return;
+      const read = JSON.stringify({ ...pr, mergeable: pr.mergeable === 'CONFLICTING' });
+      probes.set(url, createHash('sha1').update(read).digest('base64'));
+    });
+  }
+  return probes;
+}
+
+/** gh fails when any one PR cannot be read, and still prints the others. */
+async function runPartial(run: GhRunner, query: string, signal?: AbortSignal): Promise<string> {
+  try {
+    return await run(['api', 'graphql', '-f', `query=${query}`], undefined, signal);
+  } catch (error) {
+    if (error instanceof Error && 'stdout' in error && typeof error.stdout === 'string') {
+      if (error.stdout.startsWith('{"data":{')) return error.stdout;
+    }
+    throw error;
+  }
+}
+
 export async function attachFailureLogs(
   run: GhRunner,
-  cwd: string,
+  cwd: string | undefined,
   url: string,
   checks: FailedCheck[],
   signal?: AbortSignal,

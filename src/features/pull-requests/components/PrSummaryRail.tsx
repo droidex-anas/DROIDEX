@@ -32,7 +32,7 @@ const TONE_TEXT: Record<PrTone, string> = {
   neutral: 'text-secondary',
   success: 'text-success',
   danger: 'text-danger',
-  accent: 'text-accent',
+  violet: 'text-presence-violet',
 };
 
 function RailGroup({

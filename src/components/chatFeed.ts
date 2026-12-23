@@ -12,7 +12,7 @@ import {
 import type { TranscriptEvent, TranscriptTurnOutline } from '@droidex/protocol';
 import { canvasArtifactRows, type CanvasArtifactItem } from './chatFeedArtifacts';
 import type { TurnChangesItem } from './TurnChangesRow';
-import type { TurnPullRequestItem } from './TurnPullRequestCard';
+import type { TurnPullRequestItem } from './pullRequestTurn';
 
 // A status line that signals compaction is in progress (not the completion
 // line). Match the active gerund ("Compacting conversation...") specifically so
@@ -271,12 +271,15 @@ function sameListFeedItem(a: ListFeedItem, b: GroupFeedItem): boolean {
   }
 }
 
+function samePullRequestItem(a: TurnPullRequestItem, b: TurnPullRequestItem): boolean {
+  return a.url === b.url && a.tailEventId === b.tailEventId && a.action === b.action;
+}
+
 function sameGroupFeedItem(a: GroupFeedItem, b: GroupFeedItem): boolean {
   if (a.type === 'turn_skeleton') return b.type === 'turn_skeleton' && a.outline === b.outline;
   if (a.type === 'worked') return b.type === 'worked' && sameWorkedItem(a, b);
   if (a.type === 'turnChanges') return b.type === 'turnChanges' && sameTurnChangesItem(a, b);
-  if (a.type === 'pullRequest')
-    return b.type === 'pullRequest' && a.tailEventId === b.tailEventId && a.action === b.action;
+  if (a.type === 'pullRequest') return b.type === 'pullRequest' && samePullRequestItem(a, b);
   return sameListFeedItem(a, b);
 }
 

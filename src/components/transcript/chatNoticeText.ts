@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
+import { autoFixPrompt } from '@droidex/protocol';
 
 /* DROIDEX writes prompts of its own into conversations: the first turn of a
    chat another chat or an outside agent started, a message sent from one,
-   the reports of chats a chat started, Project wakes and what a Project lead
-   sends its workers. Each reads as a quiet notice, except the user's own
+   the reports of chats a chat started, Auto-fix's word of what is new on a pull
+   request, Project wakes and what a Project lead sends its workers. Each reads as a quiet notice, except the user's own
    words, which a wake or a lead passes on and which keep the user's bubble. */
 
 // Written by the sidecar's SpawnedChats.start, SidebarSessions' messagePrompt,
@@ -108,6 +109,8 @@ export function chatNotices(
     return body ? [{ lead: `Started by ${started[1].replace(CHAT_ID, '')}`, body }] : null;
   }
   if (text.startsWith(REPORT_PREFIX)) return reports(text);
+  const autoFix = autoFixPrompt.exec(text);
+  if (autoFix) return [{ lead: `Auto-fix on PR #${autoFix[2]}`, body: '', preview: autoFix[3] }];
   // One message: its head is the second line, and everything after it is the
   // message, however much of it looks like another head.
   if (MESSAGE_PREFIXES.some((prefix) => text.startsWith(prefix))) {

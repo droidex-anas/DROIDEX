@@ -5,6 +5,7 @@ import { WebSocket } from 'ws';
 
 import { assertValidInteractionResponse } from './interactionResponses.js';
 import { startBridgeServer } from './bridgeServer.js';
+import { emptyRuntimeSnapshot } from './runtimeSnapshot.js';
 import {
   BRIDGE_PROTOCOL_VERSION,
   type BridgeRuntimeSnapshot,
@@ -483,14 +484,7 @@ test('a generation change sends a snapshot, delivered before later broadcasts an
     socket.ping();
   });
   harness.broadcast({ type: 'connection', status: 'connected' });
-  releaseSnapshot?.({
-    runtime: { mode: 'cli_auth', droidPath: '/bin/droid', apiKeyConfigured: false },
-    sessions: [],
-    children: [],
-    processes: {},
-    persistence: { durable: true, hadUnflushedWork: false },
-    interrupted: [],
-  });
+  releaseSnapshot?.(emptyRuntimeSnapshot());
   await waitFor(() => received.length >= 2);
   const first = JSON.parse(received[0] ?? '') as { type: string; reason: string };
   assert.equal(first.type, 'bridge.snapshot');
@@ -614,7 +608,7 @@ test('a command sent while a slow resume is admitting still reaches the sidecar'
       // A runtime snapshot that takes its time is all it takes: the renderer
       // flushes its queue the moment its socket opens, long before this resolves.
       await release.promise;
-      return emptySnapshot();
+      return emptyRuntimeSnapshot();
     },
   );
   harness.broadcast({ type: 'mission.progress', appSessionId: 'app', entries: [] });
@@ -655,7 +649,7 @@ test('a full renderer queue flushed into a slow admission arrives whole and in o
     },
     async () => {
       await release.promise;
-      return emptySnapshot();
+      return emptyRuntimeSnapshot();
     },
   );
   harness.broadcast({ type: 'mission.progress', appSessionId: 'app', entries: [] });
@@ -690,7 +684,7 @@ test('a client that floods a slow admission is closed as a policy violation', as
   const release = deferred();
   const harness = await bridgeServer(t, undefined, async () => {
     await release.promise;
-    return emptySnapshot();
+    return emptyRuntimeSnapshot();
   });
   harness.broadcast({ type: 'mission.progress', appSessionId: 'app', entries: [] });
 
@@ -723,17 +717,6 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
     resolve = settle;
   });
   return { promise, resolve };
-}
-
-function emptySnapshot(): BridgeRuntimeSnapshot {
-  return {
-    runtime: { mode: 'cli_auth', droidPath: '/bin/droid', apiKeyConfigured: false },
-    sessions: [],
-    children: [],
-    processes: {},
-    persistence: { durable: true, hadUnflushedWork: false },
-    interrupted: [],
-  };
 }
 
 test('commands from one socket dispatch in receive order across Canvas validation', async (t) => {

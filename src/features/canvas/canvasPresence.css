@@ -82,3 +82,29 @@
   transform: scale(calc(1 / var(--board-scale)));
   transform-origin: 0 0;
 }
+
+/* An agent's cursor on a design board rocks about its tip and rests a moment
+   at each end. */
+@keyframes canvas-agent-cursor {
+  0%,
+  19% {
+    transform: rotate(-10deg);
+  }
+  50%,
+  69% {
+    transform: rotate(10deg);
+  }
+  100% {
+    transform: rotate(-10deg);
+  }
+}
+
+.canvas-agent-cursor {
+  animation: canvas-agent-cursor 1400ms ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-agent-cursor {
+    animation: none;
+  }
+}

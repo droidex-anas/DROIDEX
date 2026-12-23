@@ -528,7 +528,7 @@ test('a Project tool says what it did to the Project, under any harness prefix',
   assert.notEqual(tool('mcp__other__update_plan', {}), 'Updated the plan');
 });
 
-test('secrets, Auto-fix PR, gates and the Library read as what they did', () => {
+test('secrets, PR watches, gates and the Library read as what they did', () => {
   const tool = (name: string, args: Record<string, unknown>, output?: string, failed = false) => {
     const label = describeToolCall(name, args, { output, failed }, projectToolLabel);
     return `${label.verb} ${label.object}`.trim();
@@ -539,16 +539,16 @@ test('secrets, Auto-fix PR, gates and the Library read as what they did', () => 
     'Asked you for GitHub token',
   );
   assert.equal(
-    tool(chat('pr_watch_set'), { enabled: true, pr: 'https://github.com/o/r/pull/42' }),
+    tool(chat('pr_watch_set'), { mode: 'fix', pr: 'https://github.com/o/r/pull/42' }),
     'Turned on Auto-fix for PR #42',
   );
   assert.equal(
     tool(
       'droidex-project___pr_watch_set',
-      { enabled: false },
-      '{"watch":{"prNumber":7,"enabled":false}}',
+      { mode: 'notify' },
+      '{"watches":[{"prNumber":7,"mode":"notify"}]}',
     ),
-    'Turned off Auto-fix for PR #7',
+    'Watching PR #7',
   );
   assert.equal(
     tool('droidex-project___request_gate', { kind: 'merge-to-main', what: 'Merge', why: 'ok' }),

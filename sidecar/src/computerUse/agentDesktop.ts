@@ -145,10 +145,16 @@ export class AgentDesktop {
       return await this.exec(args, { session: id, input });
     } finally {
       // Calls can overlap: only the last one to finish starts the wait.
-      clearTimeout(session.idle);
-      if (this.sessions.get(chat) === session)
-        session.idle = setTimeout(() => void this.end(chat), IDLE_MS).unref();
+      if (this.sessions.get(chat) === session) this.keep(chat);
     }
+  }
+
+  /** Starts a chat's idle wait over, such as while the user decides on its next step. */
+  keep(chat: string): void {
+    const session = this.sessions.get(chat);
+    if (!session) return;
+    clearTimeout(session.idle);
+    session.idle = setTimeout(() => void this.end(chat), IDLE_MS).unref();
   }
 
   /** The running apps. Needs no session and no macOS permission. */

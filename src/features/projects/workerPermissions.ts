@@ -20,5 +20,5 @@ export function workerPermissions(
 
 /** A request only the user may answer waits once, as the gate that holds it. */
 export function gatedRequests(project: ProjectView): Set<string | undefined> {
-  return new Set(project.waiting.map((item) => item.requestId));
+  return new Set(project.waiting.map((item) => item.request?.requestId));
 }

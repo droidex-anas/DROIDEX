@@ -20,8 +20,7 @@ export const RESTART_CONTINUE_PROMPT =
   '<system-notification>DROIDEX restarted while you were working. Continue from where you stopped; your worktree and history are intact.</system-notification>';
 const SESSION_UNAVAILABLE = 'This session could not reconnect. Reopen it to continue.';
 const CHILD_INTERRUPTED = 'The agent runtime restarted and this child agent did not continue.';
-const UNSETTLED_PROJECT_START =
-  'Its Project never confirmed this worker started, so it waits for you to check it.';
+const PROJECT_WAITS = 'Its Project has it wait for you or its lead.';
 
 export interface SessionAdoptionDependencies {
   journal: LiveRuntimeJournal;
@@ -36,7 +35,7 @@ export interface SessionAdoptionDependencies {
   };
   historyReady: () => Promise<void>;
   canOpenInBackground: (summary: SessionSummary) => boolean;
-  /** False for a Project worker whose start is unsettled: nothing may run it until the user checks. */
+  /** False for a Project chat with nothing to carry on, such as a worker that waits on an answer. */
   mayContinue: (summary: SessionSummary) => Promise<boolean>;
   isShutdownStarted: () => boolean;
   liveChildren: () => readonly LiveChildIdentity[];
@@ -58,6 +57,9 @@ export interface SessionAdoptionResult {
 export class SessionAdoption {
   private started: Promise<SessionAdoptionResult> | null = null;
   private readonly interrupted: InterruptedSessionRecord[] = [];
+  // The last run's sessions not reopened yet. Every write keeps them, so a quit
+  // or a crash during startup loses none.
+  private unadopted: LiveSessionIdentity[] = [];
   private journaledStreaming = new Map<string, boolean>();
 
   constructor(private readonly dependencies: SessionAdoptionDependencies) {}
@@ -94,29 +96,39 @@ export class SessionAdoption {
   }
 
   persistLiveSet(): void {
-    const sessions: LiveSessionIdentity[] = this.dependencies.registry
-      .liveSessionsSnapshot()
-      .flatMap((live) => {
-        const providerSessionId = live.summary.providerSessionId;
-        if (!providerSessionId) return [];
-        return [
-          {
-            appSessionId: live.summary.appSessionId,
-            providerSessionId,
-            phase: live.summary.phase,
-            streaming: live.summary.streaming === true,
-            lastActiveAt: live.summary.updatedAt,
-          },
-        ];
-      });
+    // A quit closes every chat, which must not erase what persistForQuit kept.
+    if (this.dependencies.isShutdownStarted()) return;
+    const sessions = liveIdentities(this.dependencies.registry.liveSessionsSnapshot());
     this.journaledStreaming = new Map(
       sessions.map((session) => [session.appSessionId, session.streaming]),
     );
+    this.writeJournal(sessions, this.dependencies.liveChildren());
+  }
+
+  // Project chats work on their own, so the next run continues the turns a quit
+  // cuts off. Any other chat waits for its user. Call it before the sessions close.
+  persistForQuit(): void {
+    // Nothing of the last run was read yet, so its journal still stands.
+    if (!this.started) return;
+    const unfinished = this.dependencies.registry
+      .liveSessionsSnapshot()
+      .filter(({ summary }) => summary.streaming && summary.projectTools);
+    this.writeJournal(liveIdentities(unfinished), []);
+  }
+
+  private writeJournal(
+    sessions: LiveSessionIdentity[],
+    children: readonly LiveChildIdentity[],
+  ): void {
     if (this.journalIsForeign()) return;
+    const kept = new Set(this.unadopted.map((session) => session.appSessionId));
     this.dependencies.journal.write({
       owner: { pid: process.pid, bootedAt: systemBootedAt() },
-      sessions,
-      children: [...this.dependencies.liveChildren()],
+      sessions: [
+        ...this.unadopted,
+        ...sessions.filter((session) => !kept.has(session.appSessionId)),
+      ],
+      children: [...children],
       processes: this.dependencies.recordedProcesses(),
     });
   }
@@ -130,6 +142,7 @@ export class SessionAdoption {
       );
       return { interrupted: [] };
     }
+    this.unadopted = identities.sessions;
     // Before anything is resurrected: a session that comes back must not
     // inherit a dev server from the run that died holding the port.
     await d.reapProcesses(identities.processes);
@@ -156,11 +169,12 @@ export class SessionAdoption {
         ),
       }),
     );
+    this.unadopted = sessions;
     for (const session of sessions) {
-      if (retirableSessions(facts, d.now(), d.sessionRuntimeIdleMs).includes(session.appSessionId))
-        continue;
-      await this.adoptSession(session);
+      if (!retirableSessions(facts, d.now(), d.sessionRuntimeIdleMs).includes(session.appSessionId))
+        await this.adoptSession(session);
       if (d.isShutdownStarted()) return { interrupted: [...this.interrupted] };
+      this.unadopted = this.unadopted.filter((waiting) => waiting !== session);
     }
     for (const child of identities.children) this.markChildInterrupted(child);
     this.persistLiveSet();
@@ -184,12 +198,7 @@ export class SessionAdoption {
     if (!this.dependencies.canOpenInBackground(historical)) return;
     if (wasStreaming && !(await this.dependencies.mayContinue(historical))) {
       if (this.dependencies.isShutdownStarted()) return;
-      await this.markSessionInterrupted(
-        identity,
-        historical,
-        wasStreaming,
-        UNSETTLED_PROJECT_START,
-      );
+      await this.markSessionInterrupted(identity, historical, wasStreaming, PROJECT_WAITS);
       return;
     }
     try {
@@ -200,7 +209,8 @@ export class SessionAdoption {
         await this.markSessionInterrupted(identity, historical, wasStreaming, SESSION_UNAVAILABLE);
         return;
       }
-      if (!wasStreaming) return;
+      // Its Project may have been archived or deleted while it opened.
+      if (!wasStreaming || !(await this.dependencies.mayContinue(historical))) return;
       if (this.dependencies.registry.getLive(identity.appSessionId) !== resumed) return;
       // The composer already shows the turn running, so it leaves no row.
       this.dependencies.lifecycle.continueTurn(identity.appSessionId, RESTART_CONTINUE_PROMPT);
@@ -254,6 +264,22 @@ export class SessionAdoption {
       reason: CHILD_INTERRUPTED,
     });
   }
+}
+
+function liveIdentities(live: readonly { summary: SessionSummary }[]): LiveSessionIdentity[] {
+  return live.flatMap(({ summary }) => {
+    const { appSessionId, providerSessionId, phase, streaming, updatedAt } = summary;
+    if (!providerSessionId) return [];
+    return [
+      {
+        appSessionId,
+        providerSessionId,
+        phase,
+        streaming: streaming === true,
+        lastActiveAt: updatedAt,
+      },
+    ];
+  });
 }
 
 function interruption(

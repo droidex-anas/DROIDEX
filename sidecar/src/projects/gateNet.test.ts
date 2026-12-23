@@ -3,7 +3,12 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
-import { classifyGatePrompt, type GateClassification, type GatePrompt } from './gateNet.js';
+import {
+  classifyGatePrompt,
+  pullRequestMergeTarget,
+  type GateClassification,
+  type GatePrompt,
+} from './gateNet.js';
 
 const context = {
   worktree: '/tmp/wt',
@@ -504,4 +509,54 @@ test('SQL string literals are not destructive statements', () => {
     `mysql -e "SELECT 'safe'; TRUNCATE TABLE jobs"`,
     `mysql -e 'SELECT "safe"; DROP TABLE jobs'`,
   ]);
+});
+
+test('a push or merge after checking out a default branch in the same command is gated', () => {
+  commands('merge-to-main', [
+    'git checkout main && git merge integration/bot && git push',
+    'git switch trunk; git push origin HEAD',
+    'git -C . checkout -q master && git push',
+    'git checkout -B main origin/main && git merge integration/bot && git push',
+    'git checkout --track origin/main && git merge integration/bot',
+  ]);
+  commands('none', [
+    'git checkout main && git pull --ff-only',
+    'git checkout -b topic main && git push -u origin HEAD',
+    'git checkout main -- file.ts && git push',
+    'git checkout topic && git push',
+  ]);
+});
+
+test('only a plain merge of a numbered pull request, with nothing gated after it, can skip the user', () => {
+  const branches: Record<string, string> = { '/repo': 'integration/bot', '/live': 'trunk' };
+  const target = (command: string) =>
+    pullRequestMergeTarget(command, { ...context, branchForDir: (dir) => branches[dir] });
+  for (const command of [
+    'gh pr merge 7 --squash',
+    'gh pr merge 7 --merge && gh pr view 7 --json state,mergeCommit,baseRefName',
+    'gh pr merge 7 --merge && git -C /repo fetch origin integration/bot && git -C /repo merge --ff-only origin/integration/bot',
+    'gh pr merge 7 --merge 2>&1 | tail -3; gh pr view 7 --json state,baseRefName',
+  ])
+    assert.equal(target(command), '7', command);
+  for (const command of [
+    'gh pr merge 7 --admin',
+    'gh pr merge 7 --squash>notes.md',
+    'gh pr merge 7 && git push origin main',
+    'gh pr merge 7 && git checkout main && git merge integration/bot && git push',
+    'gh pr merge 7; gh pr view 7\ngit push origin main',
+    'gh pr merge 7 && gh pr merge 8',
+    'gh pr merge 7 && git -C /live merge --ff-only origin/integration/bot',
+    'gh pr merge 7 && echo "$(git push origin main)"',
+    'gh pr merge 7 --repo other/repo',
+    'gh pr merge 7 --repo "a && b"',
+    'gh pr merge $(cat number) && gh pr view 7',
+    'gh pr merge 7 `cat flags`; gh pr view 7',
+    'gh pr merge 7 || gh pr view 7',
+    'gh pr merge 7 & gh pr view 7',
+    'gh pr merge 7 | tee notes.md',
+    'gh pr merge 7\ngh pr view 7',
+    'git status && gh pr merge 7',
+    'gh pr merge',
+  ])
+    assert.equal(target(command), undefined, command);
 });

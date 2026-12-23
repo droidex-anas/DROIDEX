@@ -142,6 +142,9 @@ test('grants use the verbatim command and the tool execution directory, not a se
     approval('exec', { toolUses: [{ details: { type: 'exec', fullCommand: command } }] }),
   ])
     assert.equal(singleShellCommand(value, worker), command);
+  const inFolder = (folder: string) => approval('exec', { command: `cd ${folder} && npm publish` });
+  assert.equal(singleShellCommand(inFolder('"/work"'), worker), 'npm publish');
+  assert.equal(singleShellCommand(inFolder('/other'), worker), 'cd /other && npm publish');
   for (const key of ['cwd', 'workdir', 'workingDirectory']) {
     const rawInput = { command, [key]: '/other' };
     assert.equal(
@@ -150,6 +153,20 @@ test('grants use the verbatim command and the tool execution directory, not a se
     );
     assert.equal(singleShellCommand(approval('exec', rawInput), worker), undefined);
   }
+});
+
+test('a Codex step is read as the worker wrote it, without the shell Codex wraps it in', () => {
+  const step = 'gh pr merge 924 --merge && gh pr view 924';
+  const asked = (type: string, command: string) =>
+    approval('exec', {
+      command: `/bin/zsh -lc '${step}'`,
+      cwd: '/work',
+      commandActions: [{ type, command }],
+    });
+  const worker = { provider: 'codex' as const, worktree: '/work' };
+  assert.equal(singleShellCommand(asked('unknown', step), worker), step);
+  // Codex shortens the steps it sorts, so those keep the command it would run.
+  assert.equal(singleShellCommand(asked('read', 'cat a'), worker), `/bin/zsh -lc '${step}'`);
 });
 
 test('each implicit push resolves git -C relative to its own tool directory', () => {

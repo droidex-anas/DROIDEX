@@ -1,12 +1,4 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Books, Search, X } from '@droidex/icons';
 import type { ArtifactKind, ArtifactRecord, ProjectView } from '@droidex/protocol';
@@ -506,7 +498,8 @@ function ArtifactGallery({
   const gridRef = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState({ width: 0, margin: 0 });
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
-  useLayoutEffect(() => {
+  // After mount, once the page around the gallery has its scroller; the list draws nothing before.
+  useEffect(() => {
     const grid = gridRef.current;
     const scroll = scrollRef.current;
     if (!grid || !scroll) return;

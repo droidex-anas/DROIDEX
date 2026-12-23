@@ -1,6 +1,7 @@
 import './utilityParent.js';
-import { PrAutoFixService } from './pullRequests/PrAutoFixService.js';
-import { PrAutoFixStore } from './pullRequests/prAutoFixStore.js';
+import { openedPullRequests } from './pullRequests/openedPullRequests.js';
+import { PrWatchService } from './pullRequests/PrWatchService.js';
+import { PrWatchStore } from './pullRequests/prWatchStore.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -91,14 +92,16 @@ function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: Proj
       },
       undefined,
       library,
-      prAutoFix,
+      prWatch,
     );
     try {
       await runtime.start();
       openProjects = projects;
       openProjectRuntime = runtime;
-      projects.onChange(reconcileWatches);
-      reconcileWatches();
+      projects.onChange(() => {
+        prWatch.reconcile();
+      });
+      prWatch.reconcile();
       return { projects, runtime };
     } catch (error) {
       runtime.close();
@@ -170,11 +173,11 @@ const server = startBridgeServer({
   },
   getSnapshot: async () => ({
     ...(await manager.runtimeSnapshot()),
-    prAutoFixWatches: prAutoFix.snapshot(),
+    prWatches: prWatch.snapshot(),
   }),
   onWindowConnected: () => {
     manager.windowConnected();
-    server.broadcast({ type: 'pr_autofix.snapshot', prAutoFixWatches: prAutoFix.snapshot() });
+    server.broadcast({ type: 'pr_watch.snapshot', prWatches: prWatch.snapshot() });
   },
   workingSessionCount: () => manager.workingSessionCount(),
   reportWakesDue: () => manager.reportWakesDue(),
@@ -200,9 +203,12 @@ const canvasTurns = new CanvasTurns(
   (appSessionId) => canvasStorage.workspace?.attachedCanvasId(appSessionId) ?? null,
 );
 
-function watchFolder(id: string) {
+// A closing chat is unknown for a moment, until history lists it again, so
+// undefined says only that it cannot be found now.
+function watchFolder(id: string): string | null | undefined {
   const summary = manager.sessionSummary(id);
-  if (summary?.appSessionId !== id) return null;
+  if (summary?.appSessionId !== id) return undefined;
+  if (manager.isChatHidden(id)) return null;
   if (
     openProjects &&
     (summary.projectTools || openProjects.hasSession(id)) &&
@@ -211,15 +217,11 @@ function watchFolder(id: string) {
     return null;
   return manager.projectFolder(id);
 }
-function reconcileWatches() {
-  void prAutoFix.reconcile().catch((error: unknown) => {
-    console.error('Could not remove Auto-fix PR watch', error);
-  });
-}
-const prAutoFix = new PrAutoFixService(new PrAutoFixStore(droidexUserDataDir()), {
+const prWatch = new PrWatchService(new PrWatchStore(droidexUserDataDir()), {
   cwd: watchFolder,
   canRunOutsideWatch: (id, clientId) =>
     manager.canRunOutsideWatch(id, clientId, (client) => outsideSecrets.chatCap(client)),
+  isAutoFixTurn: (id) => manager.isAutoFixTurn(id),
   emit: (event) => {
     server.broadcast(event);
   },
@@ -243,6 +245,13 @@ const prAutoFix = new PrAutoFixService(new PrAutoFixStore(droidexUserDataDir()),
     );
   },
 });
+const followOpened = openedPullRequests((appSessionId, prUrl) => {
+  // A Project shows its workers' PRs itself.
+  if (manager.sessionSummary(appSessionId)?.projectTools) return;
+  prWatch.set({ appSessionId, mode: 'notify', prUrl }).catch((error: unknown) => {
+    console.error(`Could not follow the PR a chat opened: ${errMsg(error)}`);
+  });
+});
 const secretsChannel = createSecretsChannel();
 const agentDesktop = process.env.DROIDEX_AGENT_DESKTOP;
 const cursors = import.meta.url.endsWith('.ts')
@@ -252,6 +261,9 @@ manager = new SessionManager(
   (event) => {
     if (event.type === 'session.created') void usageSessions.queue([event.session.appSessionId]);
     manager.chatLaunches.observe(event);
+    if (event.type === 'event.appended') followOpened(event.event);
+    if (event.type === 'session.updated' && !event.session.streaming)
+      prWatch.available(event.session.appSessionId);
     whenProjectsOpen((runtime) => {
       runtime.observe(event);
     });
@@ -264,7 +276,7 @@ manager = new SessionManager(
   },
   {
     loadProjects,
-    prAutoFix,
+    prWatch,
     initialFactoryApiKey: initialFactoryApiKey ?? undefined,
     canvasTurns,
     canvasWorkspace: () => loadCanvasWorkspace(),
@@ -295,7 +307,7 @@ manager = new SessionManager(
     library,
     projectForSession: (id) => openProjects?.projectForSession(id),
     onSessionAvailable: (appSessionId) => {
-      prAutoFix.available(appSessionId);
+      prWatch.available(appSessionId);
       void automationManager?.observeSessionAvailability(appSessionId).catch((error: unknown) => {
         console.error('Automation availability observer failed', error);
       });
@@ -318,7 +330,7 @@ manager = new SessionManager(
       },
     },
     onScheduledCapacityChanged: () => {
-      prAutoFix.available();
+      prWatch.available();
       whenProjectsOpen((runtime) => {
         runtime.capacityChanged();
       });
@@ -367,9 +379,11 @@ if (interruptedRemovals.size > 0) {
   void reconcileInterruptedRemovals();
 }
 registerTerminalAdmission((cwd) => manager.lifecycle.acquireTerminalAdmission(cwd), process);
-void loadProjectRuntime().catch((error: unknown) => {
-  console.error('Projects did not open during startup:', error);
-});
+void loadProjectRuntime()
+  .then(({ runtime }) => runtime.reportStoppedWorkers())
+  .catch((error: unknown) => {
+    console.error('Projects did not open during startup:', error);
+  });
 void usageSessions.queue(manager.history.appSessionIds());
 
 const handleProjectCommand = createProjectCommandHandler(loadProjectRuntime, (event) => {
@@ -604,12 +618,12 @@ server.ready
         .whenSessionsKnown()
         .then(() => {
           if (!shuttingDown) {
-            reconcileWatches();
-            prAutoFix.start();
+            prWatch.reconcile();
+            prWatch.start();
           }
         })
         .catch((error: unknown) => {
-          console.error('Auto-fix PR could not load chats:', errMsg(error));
+          console.error('PR watches could not load chats:', errMsg(error));
         });
       void syncLibrary().catch((error: unknown) => {
         if (!shuttingDown) server.broadcast({ type: 'library.error', message: errMsg(error) });
@@ -635,7 +649,7 @@ const outsideSecrets = startOutsideEndpoint(
 async function shutdown(): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
-  const savedWatches = prAutoFix.close();
+  const savedWatches = prWatch.close();
   stopReconciliationTimer();
   void outsideSecrets.close();
   whenProjectsOpen((runtime) => {

@@ -141,12 +141,11 @@ function createNativeBrowserPage({
       return actions.act(contents, entry, { ...request, action: 'snapshot' });
     }
     if (request.action === 'evaluate') {
-      // The user's answer can outlast the browser, its guest or the caller.
+      // Waiting on the debugger queue can outlast the browser, its guest or the caller.
       const stillOpen = () => {
         if (findEntryForContents(contents) !== entry) throw new Error('The browser page closed.');
       };
-      // Watched from the moment the script runs, not while the user is still
-      // being asked: only a navigation the script caused counts.
+      // Watched from the moment the script runs so only a navigation the script caused counts.
       let navigation;
       try {
         // The page runs at full speed for the script, shown or not.

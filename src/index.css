@@ -750,7 +750,7 @@
   .screen-card-heading,
   .screen-card-screen {
     transition-property: width, height, margin, padding, opacity, background-color;
-    transition-duration: 250ms;
+    transition-duration: var(--duration-fast);
     transition-timing-function: var(--ease-smooth-out);
   }
   @media (prefers-reduced-motion: reduce) {
@@ -766,32 +766,6 @@
   }
   .screen-card[data-size='small'] .agent-cursor-name {
     display: none;
-  }
-
-  /* An agent's cursor on a design board rocks about its tip and rests a moment
-     at each end. */
-  @keyframes canvas-agent-cursor {
-    0%,
-    19% {
-      transform: rotate(-10deg);
-    }
-    50%,
-    69% {
-      transform: rotate(10deg);
-    }
-    100% {
-      transform: rotate(-10deg);
-    }
-  }
-
-  .canvas-agent-cursor {
-    animation: canvas-agent-cursor 1400ms ease-in-out infinite;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .canvas-agent-cursor {
-      animation: none;
-    }
   }
 
   /* Sidebar titles longer than the row rest truncated; on hover the title

@@ -125,10 +125,10 @@ export interface PermissionRequest {
   title: string;
   detail: string; // Concrete command, file path, or tool input.
   canAlwaysAllow: boolean;
-  /** The Mac app it is about. */
-  app?: { bundleId: string; name: string };
-  /** It asks for a level in that app, which an Allow gives for good. */
-  access?: { level: ComputerUseLevel; reason: string };
+  /** The Mac app it is about, and the level there that settles it for good. */
+  app?: { bundleId: string; name: string; level: ComputerUseLevel };
+  /** It asks for that level, not for one step. */
+  access?: { reason: string };
   diff?: string;
   plan?: string; // full plan/spec body (exit_spec_mode)
   options?: string[]; // custom option names offered by the tool

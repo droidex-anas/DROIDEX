@@ -10,7 +10,7 @@ import {
   stat,
   unlink,
 } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 
 import { childEnv } from './childEnv.js';
@@ -54,6 +54,15 @@ export async function repositoryRoot(cwd: string): Promise<string> {
 export async function resolveCommit(root: string, base?: string): Promise<string> {
   const revision = base?.trim() ? `${base.trim()}^{commit}` : 'HEAD^{commit}';
   return await git(root, ['rev-parse', '--verify', revision]).catch(() => '');
+}
+
+/**
+ * The checkout that holds the worktrees DROIDEX makes: the repository's main one,
+ * so none sits inside another worktree and goes when that one is removed.
+ */
+export async function worktreeHome(root: string): Promise<string> {
+  const commonDir = resolve(root, await git(root, ['rev-parse', '--git-common-dir']));
+  return basename(commonDir) === '.git' ? dirname(commonDir) : root;
 }
 
 function worktreePath(root: string, name: string): string {
@@ -108,8 +117,7 @@ export async function requireRealDirectoryPath(
 
 export async function ensureWorktreeDirectoryIgnored(root: string): Promise<void> {
   try {
-    const commonDirRaw = await git(root, ['rev-parse', '--git-common-dir']);
-    const commonDir = isAbsolute(commonDirRaw) ? commonDirRaw : resolve(root, commonDirRaw);
+    const commonDir = resolve(root, await git(root, ['rev-parse', '--git-common-dir']));
     const excludePath = join(commonDir, 'info', 'exclude');
     let contents = '';
     try {

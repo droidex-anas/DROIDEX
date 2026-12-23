@@ -285,6 +285,33 @@ test('turn range helpers coalesce adjacent slices and bound unloaded slice selec
   );
 });
 
+test('the tail still starts at its prompt when an older slice moves a live note to where it was', () => {
+  const split = createOutlinedTailSplitter();
+  // Turn 2 ran live before its history was read, so its note has no seq.
+  const loaded = [
+    makeEvent('u2', 300, 'Turn 2', 'user'),
+    makeEvent('note-2', undefined, 'Live note'),
+    makeEvent('a2', 310, 'Reply 2'),
+    makeEvent('u3', 400, 'Turn 3', 'user'),
+    makeEvent('a3', 410, 'Reply 3'),
+  ];
+  split(loaded, undefined, {
+    outline: OUTLINE,
+    loadedRanges: [{ start: 2, end: 3 }],
+    hydrationVersion: 1,
+  });
+  const older = [makeEvent('u1', 200, 'Turn 1', 'user'), makeEvent('a1', 210, 'Reply 1')];
+  const { tailTranscript } = split([...older, ...loaded], undefined, {
+    outline: OUTLINE,
+    loadedRanges: [{ start: 1, end: 3 }],
+    hydrationVersion: 2,
+  });
+  assert.deepEqual(
+    tailTranscript.map((ev) => ev.id),
+    ['u3', 'a3'],
+  );
+});
+
 test('outlined composer preserves unsequenced events, omits empty hydrated turns, and prunes evicted turns', () => {
   const compose = createOutlinedFeedComposer();
   const split = createOutlinedTailSplitter();

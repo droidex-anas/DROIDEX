@@ -6,6 +6,7 @@ import {
   PROJECT_WORKER_STATES,
   PROVIDER_KINDS,
 } from '@droidex/protocol';
+import { computerAccessSchema, reasoningEffortSchema } from '@droidex/protocol/wire';
 
 import { writeFileAtomically } from './atomicWrite.js';
 import type { ProjectRecord } from './types.js';
@@ -24,7 +25,19 @@ const gate = z
     options: z.tuple([z.literal('Approve'), z.literal('Deny')]),
     appSessionId: text,
     assignmentId: text,
-    step: z.union([z.object({ requestId: text }).strict(), gateInput]),
+    step: z.union([
+      // A gate saved by 1.7.17 or earlier has no detail. Loading drops every saved
+      // gate, so the default can go once no such store is left to open.
+      z
+        .object({
+          requestId: text,
+          detail: z.string().default(''),
+          diff: z.string().optional(),
+          access: computerAccessSchema.optional(),
+        })
+        .strict(),
+      gateInput,
+    ]),
   })
   .strict();
 const failureChoice = z.discriminatedUnion('kind', [
@@ -53,7 +66,7 @@ const assignment = {
       harness: z.enum(PROVIDER_KINDS),
       model: text,
       profile: z.enum(DROID_PROFILES).optional(),
-      effort: z.enum(['low', 'medium', 'high']).optional(),
+      effort: reasoningEffortSchema.optional(),
       restart: z.boolean(),
       moved: z.literal(true).optional(),
     })
@@ -120,6 +133,7 @@ const recordSchema = z
     name: text,
     goal: text,
     cwd: text,
+    integrationBranch: text.optional(),
     lead: z
       .object({
         provider: z.enum(PROVIDER_KINDS),

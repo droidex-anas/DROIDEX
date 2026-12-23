@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { canonicalPrUrl, type PrAutoFixWatch } from '@droidex/protocol';
+import type { PrWatch } from '@droidex/protocol';
 import { prKind, prKindLabel, type PrKind } from '../lib/github';
 import { describeLink } from '../lib/linkPresentation';
 import { openExternal } from '../lib/onboarding';
+import type { ShownPullRequest } from '../lib/shownPullRequest';
 import { PR_STATE_BADGE } from '../features/pull-requests/lib/prStateBadge';
 import type { PrChecksRollup, PullRequestDetail } from '../types/vcs';
 import { AutoFixPr } from './AutoFixPr';
@@ -10,16 +11,6 @@ import { LinkBadge } from './transcript/LinkBadge';
 import { Badge } from './ui/Badge';
 import { Card } from './ui/Card';
 import { HoverCard } from './ui/HoverCard';
-
-interface ShownPullRequest {
-  url: string;
-  number: number;
-  state: string | undefined;
-  isDraft: boolean;
-  /** The chat's own link may know the title before GitHub answers. */
-  title?: string;
-  checks?: PrChecksRollup | null;
-}
 
 /* A pull request as the link hover card shows one, laid in place: where it
    lives, its title, its state and facts, and under them the Auto-fix switch or
@@ -39,12 +30,12 @@ export function PullRequestCard({
   /** GitHub's own read of the PR, where the surface asked for one. */
   detail?: PullRequestDetail | null;
   loading?: boolean;
-  watch: PrAutoFixWatch | undefined;
+  watch: PrWatch | undefined;
   /** What the agent did to the PR, the first of its facts. */
   activity?: string;
   /** The chat whose Auto-fix can watch the PR; without one there is no switch. */
   autoFixFor?: string;
-  /** A row under the face, such as who else watches the PR. */
+  /** A row under the switch, such as when the PR was last checked. */
   children?: ReactNode;
   'data-testid'?: string;
 }) {
@@ -84,7 +75,7 @@ function PullRequestFace({
   pr: ShownPullRequest;
   detail: PullRequestDetail | null;
   loading: boolean;
-  watch: PrAutoFixWatch | undefined;
+  watch: PrWatch | undefined;
   activity: string | undefined;
 }) {
   const kind = pr.state === undefined ? undefined : prKind({ ...pr, state: pr.state });
@@ -124,21 +115,22 @@ function cardFacts(
   kind: PrKind | undefined,
   pr: ShownPullRequest,
   detail: PullRequestDetail | null,
-  watch: PrAutoFixWatch | undefined,
+  watch: PrWatch | undefined,
 ): ReactNode[] {
-  // A watch on this PR polls its checks, so its rollup and count are the current ones.
-  const watched = watch?.prUrl && canonicalPrUrl(watch.prUrl) === canonicalPrUrl(pr.url);
   const checks = checksWords(
     kind,
-    // GitHub's answer stands even when it found no checks; without one, the known ones do.
-    watched || !detail ? pr.checks : detail.checks,
-    watched ? watch.checks?.failed : undefined,
+    // A watch keeps polling the checks, so they are newer than GitHub's one answer. That
+    // answer stands even when it found no checks; without either, the known ones do.
+    watch || !detail ? pr.checks : detail.checks,
+    watch?.checks?.failed,
   );
-  const reviews = detail ? reviewsWords(detail.reviews.length) : undefined;
-  return [checks, reviews].filter((fact) => fact !== undefined);
+  const reviews = detail ? counted(detail.reviews.length, 'review') : undefined;
+  const open = kind === 'open' || kind === 'draft';
+  const threads = open && watch ? counted(watch.unresolvedThreads ?? 0, 'open comment') : undefined;
+  return [checks, reviews, threads].filter((fact) => fact !== undefined);
 }
 
-// The checks of a PR still open, in words; failing ones are counted when Auto-fix counted them.
+// The checks of a PR still open, in words; failing ones are counted when a watch counted them.
 function checksWords(
   kind: PrKind | undefined,
   rollup: PrChecksRollup | null | undefined,
@@ -147,13 +139,11 @@ function checksWords(
   if (kind === 'merged' || kind === 'closed' || !rollup) return undefined;
   if (rollup === 'pending') return 'Waiting for checks';
   if (rollup === 'pass') return 'Checks passing';
-  const words = failed
-    ? `${String(failed)} ${failed === 1 ? 'check' : 'checks'} failing`
-    : 'Checks failing';
-  return <span className="text-danger">{words}</span>;
+  const count = counted(failed ?? 0, 'check');
+  return <span className="text-danger">{count ? `${count} failing` : 'Checks failing'}</span>;
 }
 
-function reviewsWords(count: number): string | undefined {
+function counted(count: number, one: string): string | undefined {
   if (count === 0) return undefined;
-  return `${String(count)} ${count === 1 ? 'review' : 'reviews'}`;
+  return `${String(count)} ${one}${count === 1 ? '' : 's'}`;
 }

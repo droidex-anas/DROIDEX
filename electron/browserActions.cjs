@@ -161,6 +161,10 @@ function createBrowserActions({
   // Presses on the ref or point, and lets go on the one it is dragged to.
   async function drag(contents, entry, request, step) {
     const end = request.to;
+    if (Boolean(request.ref) !== Boolean(end.ref))
+      throw new Error(
+        'Drag from a ref to a ref, or from a point to a point: bringing a ref into view can move a point.',
+      );
     const to = await targetOf(contents, entry, end, step);
     const from = await pointAt(entry, request, () => targetOf(contents, entry, request, step));
     // Bringing the first into view can scroll the second away.
