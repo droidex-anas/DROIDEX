@@ -40,7 +40,7 @@ export class OnDemandMcpServer extends RawArgsMcpServer {
     const tools = answering(server.tools);
     super({ name: server.name, version: server.version, tools }, (toolName) =>
       toolName === LOAD_TOOLS
-        ? 'These tools are already loaded.'
+        ? { content: [{ type: 'text', text: 'These tools are already loaded.' }] }
         : `${toolName} is not loaded. Call ${LOAD_TOOLS} first.`,
     );
     this.listed = [

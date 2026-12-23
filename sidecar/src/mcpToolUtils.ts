@@ -13,6 +13,8 @@ type ToolContent =
   | { type: 'text'; text: string }
   | { type: 'image'; data: string; mimeType: string };
 export type ToolHandlerResult = string | { content: ToolContent[]; isError?: boolean };
+/** Why there is no such tool, or a whole answer when asking for it is no failure. */
+type UnknownToolAnswer = string | { content: ToolContent[] };
 
 /** How long a changed tool list waits for a client that may never read it again. */
 const LIST_READ_TIMEOUT_MS = 3_000;
@@ -96,7 +98,7 @@ export function sessionTool<S extends z.ZodRawShape, C>(
 export function rawArgsServer(
   info: { name: string; version: string },
   listTools: () => readonly DroidTool[],
-  refuseUnknown: (toolName: string) => string,
+  refuseUnknown: (toolName: string) => UnknownToolAnswer,
   { instructions, nextAnswer }: { instructions?: string; nextAnswer?: () => Promise<unknown> } = {},
 ): McpServer {
   const server = new McpServer(info, {
@@ -117,11 +119,12 @@ export function rawArgsServer(
     async ({ params }, { sendNotification }) => {
       const tools = listTools();
       const entry = tools.find((tool) => tool.name === params.name);
-      if (!entry)
-        return {
-          isError: true,
-          content: [{ type: 'text', text: refuseUnknown(params.name) }],
-        };
+      if (!entry) {
+        const refusal = refuseUnknown(params.name);
+        return typeof refusal === 'string'
+          ? { isError: true, content: [{ type: 'text', text: refusal }] }
+          : refusal;
+      }
       const result = await entry.handler(params.arguments ?? {});
       if (listTools() !== tools) {
         // The model steps on this call's result, so the new list has to land first.
@@ -145,7 +148,7 @@ export function rawArgsServer(
 export class RawArgsMcpServer extends SdkMcpServer {
   private readonly path = `/mcp/${randomBytes(16).toString('hex')}`;
   private readonly authorization = `Bearer ${randomBytes(32).toString('hex')}`;
-  private readonly refuseUnknown: (toolName: string) => string;
+  private readonly refuseUnknown: (toolName: string) => UnknownToolAnswer;
   private readonly instructions?: string;
   private readonly requests = new EventEmitter();
   private listener?: ReturnType<typeof createServer>;
@@ -156,7 +159,7 @@ export class RawArgsMcpServer extends SdkMcpServer {
       instructions,
       ...options
     }: { name: string; version?: string; tools: DroidTool[]; instructions?: string },
-    refuseUnknown: (toolName: string) => string,
+    refuseUnknown: (toolName: string) => UnknownToolAnswer,
   ) {
     super(options);
     this.instructions = instructions;
