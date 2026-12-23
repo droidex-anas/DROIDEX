@@ -81,7 +81,7 @@ function SelectionHighlight({ index }: { index: number }) {
   return (
     <div
       aria-hidden
-      className={`pointer-events-none absolute inset-x-0 top-0 h-10 rounded-md bg-active dark:bg-surface ${
+      className={`pointer-events-none absolute inset-x-0 top-0 h-10 rounded-md bg-raised-pressed ${
         index < 0 ? 'opacity-0' : ''
       }`}
       style={{

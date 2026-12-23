@@ -177,14 +177,14 @@ export default function WorktreeMenuBody({
             {w.isMain ? (
               <span
                 title="The repository's main worktree can't be removed"
-                className="shrink-0 rounded-xs bg-elevated px-1.5 py-0.5 text-caption text-muted"
+                className="shrink-0 text-caption text-muted"
               >
                 main
               </span>
             ) : w.path && isWorktreeInUse(w.path, sessionCwds) ? (
               <span
                 title="A chat is currently using this worktree"
-                className="shrink-0 rounded-xs bg-elevated px-1.5 py-0.5 text-caption text-muted"
+                className="shrink-0 text-caption text-muted"
               >
                 in use
               </span>

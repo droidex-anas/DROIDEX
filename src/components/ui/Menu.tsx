@@ -140,13 +140,10 @@ export const ITEM_ROW =
 
 // The item highlight, by what moves it: keyboard focus in a menu, the active
 // option of a picker, or the pointer and keyboard focus on an action row.
-// Elevated on light, active on dark, where the raised layer already is the
-// elevated rung.
 export const ITEM_HIGHLIGHT = {
-  focus: 'focus:bg-elevated dark:focus:bg-active',
-  active: 'data-[highlighted]:bg-elevated dark:data-[highlighted]:bg-active',
-  pointer:
-    'hover:bg-elevated focus-visible:bg-elevated aria-expanded:bg-elevated dark:hover:bg-active dark:focus-visible:bg-active dark:aria-expanded:bg-active',
+  focus: 'focus:bg-raised-hover',
+  active: 'data-[highlighted]:bg-raised-hover',
+  pointer: 'hover:bg-raised-hover focus-visible:bg-raised-hover aria-expanded:bg-raised-hover',
 };
 
 // The band of the window's tone that sets a footer, or a picker's search, apart.

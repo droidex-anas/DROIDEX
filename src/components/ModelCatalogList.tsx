@@ -185,7 +185,7 @@ const ModelRow = memo(function ModelRow({
           ? 'cursor-not-allowed opacity-50'
           : selected
             ? 'cursor-default'
-            : 'cursor-pointer hover:bg-elevated dark:hover:bg-surface/60'
+            : 'cursor-pointer hover:bg-raised-hover'
       }`}
     >
       <span
@@ -208,7 +208,7 @@ const ModelRow = memo(function ModelRow({
       {costTier && (
         <span
           title={costSummary}
-          className="max-w-24 shrink-0 truncate rounded-full bg-text/10 px-1.5 py-px text-caption text-muted"
+          className={`max-w-24 shrink-0 truncate text-caption ${selected ? 'text-secondary' : 'text-muted'}`}
         >
           {costTier}
         </span>

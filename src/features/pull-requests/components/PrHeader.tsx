@@ -1,6 +1,7 @@
 import { ArrowRight, GitBranch } from '@droidex/icons';
 
 import { Badge } from '../../../components/ui/Badge';
+import { StatusText } from '../../../components/ui/StatusText';
 import { prKind, prKindLabel, reviewDecisionBadge } from '../../../lib/github';
 import type { PullRequest } from '../../../types/vcs';
 import { displayLogin } from '../lib/prIdentity';
@@ -78,7 +79,11 @@ export function PrHeader({
             {repository ? `${repository} ` : ''}#{number}
           </span>
         ) : null}
-        {decision ? <Badge tone={decision.tone}>{decision.label}</Badge> : null}
+        {decision ? (
+          <StatusText tone={decision.tone === 'danger' ? 'danger' : 'neutral'}>
+            {decision.label}
+          </StatusText>
+        ) : null}
       </div>
       <h1 className={`mt-3 text-primary ${compact ? 'text-heading' : 'text-title'}`}>
         {pr ? pr.title : `Pull request #${String(number)}`}

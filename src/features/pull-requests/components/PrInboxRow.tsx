@@ -63,7 +63,7 @@ function RowQuickActions({
             event.stopPropagation();
             void openExternal(pr.url);
           }}
-          className="flex size-control-sm items-center justify-center rounded-md text-muted transition-colors hover:bg-elevated hover:text-primary"
+          className="flex size-control-sm items-center justify-center rounded-md text-muted transition-colors hover:bg-raised-hover hover:text-primary"
         >
           <ExternalLink className="size-icon-sm" aria-hidden="true" />
         </button>
@@ -76,7 +76,7 @@ function RowQuickActions({
           event.stopPropagation();
           onToggleBacklog(pr);
         }}
-        className="flex size-control-sm items-center justify-center rounded-md text-muted transition-colors hover:bg-elevated hover:text-primary"
+        className="flex size-control-sm items-center justify-center rounded-md text-muted transition-colors hover:bg-raised-hover hover:text-primary"
       >
         {backlogged ? (
           <Undo className="size-icon-sm" aria-hidden="true" />
@@ -118,7 +118,7 @@ export function PrInboxRow({
       transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 40 }}
       data-pr-row={`${pr.cwd}#${String(pr.number)}`}
       className={`group relative flex items-center rounded-lg transition-colors duration-quick ${
-        selected || focused ? 'bg-active' : 'hover:bg-surface'
+        selected || focused ? 'bg-active' : 'hover:bg-raised-hover'
       }`}
     >
       <button

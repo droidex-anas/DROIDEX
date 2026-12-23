@@ -1,6 +1,7 @@
-import { AlertTriangle, Check, RefreshCw } from '@droidex/icons';
+import { RefreshCw } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
+import { StatusText } from '../../components/ui/StatusText';
 import type { UsageSyncState } from '../../../packages/remote/src/usage';
 import type { ProfileUsageSnapshot } from './profileShare';
 
@@ -9,18 +10,6 @@ const SOURCES: { key: keyof ProfileUsageSnapshot['sync']['sources']; label: stri
   { key: 'droid', label: 'Droid' },
   { key: 'openCode', label: 'OpenCode' },
 ];
-
-function SourceMark({ state }: { state: UsageSyncState }) {
-  if (state === 'ready') return <Check className="size-icon-sm text-success" aria-hidden="true" />;
-  if (state === 'error')
-    return <AlertTriangle className="size-icon-sm text-danger" aria-hidden="true" />;
-  return (
-    <span className="relative flex size-3 items-center justify-center" aria-hidden="true">
-      <span className="absolute size-3 rounded-full bg-muted/30 motion-safe:animate-ping" />
-      <span className="size-1.5 rounded-full bg-muted" />
-    </span>
-  );
-}
 
 const STATE_LABEL: Record<UsageSyncState, string> = {
   indexing: 'Reading history',
@@ -80,14 +69,12 @@ export function ProfileSyncState({
         {SOURCES.map((source) => {
           const state = sync.sources[source.key];
           return (
-            <li
-              key={source.key}
-              className="flex items-center gap-2.5 rounded-lg bg-elevated/60 px-3 py-2.5"
-            >
-              <SourceMark state={state} />
+            <li key={source.key} className="rounded-lg bg-elevated/60 px-3 py-2.5">
               <div className="min-w-0">
                 <p className="truncate text-body text-primary">{source.label}</p>
-                <p className="text-caption text-muted">{STATE_LABEL[state]}</p>
+                <StatusText tone={state === 'error' ? 'danger' : 'neutral'}>
+                  {STATE_LABEL[state]}
+                </StatusText>
               </div>
             </li>
           );

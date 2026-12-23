@@ -1,7 +1,8 @@
 import { useMemo, useState, type ReactNode } from 'react';
 
 import { CheckStatusIcon } from '../../../components/environment/GithubIcons';
-import { Badge, CountBadge } from '../../../components/ui/Badge';
+import { CountBadge } from '../../../components/ui/Badge';
+import { StatusText } from '../../../components/ui/StatusText';
 import {
   bucketToStatus,
   checksBadge,
@@ -233,13 +234,11 @@ function ChecksState({
 }) {
   if (badge) {
     return (
-      <Badge tone={badge.tone} className="tabular-nums">
-        {badge.label}
-      </Badge>
+      <StatusText tone={badge.tone === 'danger' ? 'danger' : 'neutral'}>{badge.label}</StatusText>
     );
   }
   // A failed load must not read as "this pull request has no checks".
-  if (error && !loading) return <Badge>Unavailable</Badge>;
+  if (error && !loading) return <StatusText>Unavailable</StatusText>;
   return null;
 }
 

@@ -1,3 +1,5 @@
+import { DEFAULT_THEME } from '../lib/theme';
+
 export { hasAppBlock, hasCompleteAppBlock, hasIncompleteAppBlock } from '../lib/appBlocks';
 
 // A started App reports its height as soon as it renders. If one never does,
@@ -114,12 +116,12 @@ export function createAppBridgeSession(): AppBridgeSession {
 
 export const DEFAULT_APP_THEME: AppBlockTheme = {
   colorScheme: 'dark',
-  background: '#0a0a0a',
-  surface: '#111111',
-  foreground: '#ededed',
+  background: DEFAULT_THEME.dark.bg,
+  surface: DEFAULT_THEME.dark.surface,
+  foreground: DEFAULT_THEME.dark.fg,
   muted: '#9a9a9a',
-  border: '#222222',
-  accent: '#f2f2f2',
+  border: DEFAULT_THEME.dark.border,
+  accent: DEFAULT_THEME.dark.accent,
 };
 
 const SAFE_COLOR =

@@ -81,7 +81,7 @@ function ModelRow({
       }}
       title={model.displayName}
       className={`relative flex h-10 cursor-pointer items-center gap-2.5 rounded-md px-2 select-none ${
-        selected ? 'cursor-default' : 'hover:bg-elevated dark:hover:bg-active'
+        selected ? 'cursor-default' : 'hover:bg-raised-hover'
       }`}
     >
       <span
@@ -104,7 +104,11 @@ function ModelRow({
       >
         {shortModelName(model.displayName)}
       </span>
-      {isDefault && <span className="shrink-0 text-caption text-muted">Default</span>}
+      {isDefault && (
+        <span className={`shrink-0 text-caption ${selected ? 'text-secondary' : 'text-muted'}`}>
+          Default
+        </span>
+      )}
     </div>
   );
 }

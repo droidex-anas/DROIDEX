@@ -23,7 +23,7 @@ import {
 } from '@droidex/icons';
 import { Row } from './ui/Row';
 import { Menu } from './ui/Menu';
-import { Badge } from './ui/Badge';
+import { CountBadge } from './ui/Badge';
 import { LazyBoundary } from './ui/LazyBoundary';
 
 // Loaded once More opens, so it is ready by the time its item is picked.
@@ -124,11 +124,7 @@ export function SidebarNavigation() {
   const present = (item: NavItem) => item !== 'outside-secrets' || outside.name !== undefined;
   const label = (item: NavItem) =>
     item === 'outside-secrets' && outside.name ? `${outside.name} is waiting` : NAV[item].label;
-  const waitingBadge = (
-    <Badge tone="warning" className="-my-0.5 tabular-nums">
-      {outside.waiting}
-    </Badge>
-  );
+  const waitingBadge = <CountBadge tone="warning">{outside.waiting}</CountBadge>;
   const shown = layout.order.filter((item) => present(item) && !layout.hidden.includes(item));
   const tucked = layout.order.filter((item) => present(item) && layout.hidden.includes(item));
 
