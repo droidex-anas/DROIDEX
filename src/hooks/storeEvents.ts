@@ -32,6 +32,8 @@ export function adaptEvent(ev: ServerEvent): Action | null {
     case 'pr_watch.updated':
     case 'chats.organization':
     case 'needsYou.items':
+    case 'suggestions.settings':
+    case 'suggestions.prediction':
       return ev;
     case 'connection':
       return {

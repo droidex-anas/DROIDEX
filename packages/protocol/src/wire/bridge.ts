@@ -861,6 +861,11 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   }),
   'computerUse.picture': computerUsePictureSchema,
   'needsYou.items': z.object({ items: z.array(needsYouItemSchema) }),
+  'suggestions.settings': z.object({ settings: z.object({ predictions: z.boolean() }) }),
+  'suggestions.prediction': z.object({
+    appSessionId: z.string(),
+    prediction: z.object({ turnId: z.string(), text: z.string() }).nullable(),
+  }),
   'mcp.authRequested': z.object({ requestId: z.string() }),
   'mcp.catalog': z.object({
     requestId: z.string(),

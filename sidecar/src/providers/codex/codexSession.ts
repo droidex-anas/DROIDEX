@@ -11,8 +11,10 @@ import type {
   SessionSummary,
   ProviderMention,
   SkillInfo,
+  PromptPrediction,
 } from '@droidex/protocol';
 
+import { errMsg } from '../../errors.js';
 import type { ProviderInteractions } from '../interactions.js';
 import type {
   DelegatedTurnEnd,
@@ -86,6 +88,9 @@ interface ThreadResponse {
   model: string;
 }
 
+// Tools are named because a sample that calls one comes back empty.
+const PREDICTION_PROMPT = `Write the message this user is most likely to send next, as if you were them: their language, tone and length, at most 12 words, ready to send. If your last reply found a problem, offered something, asked something or left a step undone, that is what they answer. Reply with the message alone. Call no tools. If nothing in the conversation points to a next message, reply with exactly NO_PREDICTION.`;
+
 const STALE_TOOLS_NOTE =
   'This thread may have been started by an earlier DROIDEX. If a DROIDEX tool named above cannot be found, or answers that it is unknown, tell the user a new chat has the current DROIDEX tools.';
 
@@ -127,6 +132,8 @@ export class CodexSession implements ProviderSession {
   private interruption?: { turnId: string; interrupts: number };
   private failedTurnId?: string;
   private stoppedTurnId?: string;
+  private lastTurnId?: string;
+  private predictionsUnsupported = false;
   private readonly turnContainment = new Map<string, Promise<void>>();
   // A turn Codex started by itself, for a request spoken to a voice
   // conversation. It has no stream of its own, so its id is kept here: Stop has
@@ -796,6 +803,33 @@ export class CodexSession implements ProviderSession {
     for (const listener of this.delegatedListeners) listener(running, end);
   }
 
+  // Codex answers from the thread as it stands and adds nothing to it. The
+  // call is missing before Codex 0.164.
+  async predictNext(signal: AbortSignal): Promise<PromptPrediction | undefined> {
+    const turnId = this.lastTurnId;
+    if (!turnId || this.predictionsUnsupported) return undefined;
+    try {
+      const { text } = await this.client.request<{ text: string | null }>(
+        'thread/sample',
+        {
+          threadId: this.threadId,
+          expectedTurnId: turnId,
+          prompt: PREDICTION_PROMPT,
+          effort: 'low',
+          // Without this a cancelled guess still runs, and spends, to its end.
+          interruptOnCancel: true,
+        },
+        { method: 'thread/sample/cancel', signal },
+      );
+      return text && !text.includes('NO_PREDICTION') ? { turnId, text } : undefined;
+    } catch (error) {
+      // Codex words it this way when it does not know a call. Any other failure
+      // is about this one guess.
+      if (errMsg(error).includes('unknown variant')) this.predictionsUnsupported = true;
+      return undefined;
+    }
+  }
+
   onBackgroundEvent(listener: (event: NormalizedEvent) => void): () => void {
     this.backgroundListeners.add(listener);
     for (const event of this.heldBackgroundEvents.splice(0)) listener(event);
@@ -873,6 +907,7 @@ export class CodexSession implements ProviderSession {
     this.onThreadNotification('turn/completed', (params) => {
       const turn = turnOf(params, this.usage);
       if (!turn) return;
+      this.lastTurnId = turn.id;
       if (turn.id === this.delegatedTurnId) {
         // An active typed stream owns steering even when a delegated turn ends.
         if (!this.turn) this.dropSteers();

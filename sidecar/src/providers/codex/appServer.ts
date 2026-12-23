@@ -132,9 +132,22 @@ export class AppServerClient {
     if (this.failure) this.settle(this.failure);
   }
 
-  request<T>(method: string, params: unknown): Promise<T> {
+  // `cancel` names the call that tells Codex to abandon this one.
+  request<T>(
+    method: string,
+    params: unknown,
+    cancel?: { method: string; signal: AbortSignal },
+  ): Promise<T> {
     if (this.failure) return Promise.reject(this.failure);
     const id = this.nextRequestId++;
+    cancel?.signal.addEventListener(
+      'abort',
+      () => {
+        if (this.pending.has(id))
+          void this.request(cancel.method, { requestId: id }).catch(() => undefined);
+      },
+      { once: true },
+    );
     return new Promise<T>((resolve, reject) => {
       // Registered before the write, so a response cannot arrive unclaimed.
       this.pending.set(id, { resolve: resolve as (result: unknown) => void, reject });

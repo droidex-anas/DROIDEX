@@ -17,6 +17,7 @@ import {
   Bell,
   Configuration,
   Keyboard,
+  Lightbulb,
   Privacy,
   ComputerUse,
   Mcp,
@@ -38,6 +39,7 @@ import { KeyboardShortcutsSettings } from './KeyboardShortcutsSettings';
 import { McpServersSettings } from './McpServersSettings';
 import { SecretsSettings } from './secrets/SecretsSettings';
 import { NotificationsSettings } from './NotificationsSettings';
+import { SuggestionsSettings } from '../features/suggestions/SuggestionsSettings';
 import { WorktreesSettings } from './WorktreesSettings';
 import { SettingRow } from './settingsKit';
 import { Select } from './ui/Select';
@@ -74,6 +76,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { label: 'Remote', icon: Remote },
       { label: 'Appearance', icon: Palette },
       { label: 'Notifications', icon: Bell },
+      { label: 'Suggestions', icon: Lightbulb },
       { label: 'Configuration', icon: Configuration },
       { label: 'Keyboard shortcuts', icon: Keyboard },
       { label: 'Privacy & diagnostics', icon: Privacy },
@@ -291,6 +294,9 @@ export default function SettingsPanel() {
       break;
     case 'Notifications':
       content = <NotificationsSettings highlightQuery={q} />;
+      break;
+    case 'Suggestions':
+      content = <SuggestionsSettings />;
       break;
     case 'Privacy & diagnostics':
       content = <DiagnosticsSettings />;

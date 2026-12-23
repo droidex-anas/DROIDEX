@@ -2,6 +2,7 @@ import { bridge } from './bridge';
 import { getRuntimeHealth, subscribeRuntimeHealth } from './runtimeHealth';
 import { isAppUpdateInstalling } from './appUpdate';
 import type {
+  SuggestionSettings,
   CanvasTurnContext,
   BrowserState,
   ClientCommand,
@@ -618,6 +619,19 @@ export const settleNeedsYou = (itemId: number, answer: NeedsYouAnswer): Promise<
     if (!bridge.sendIfConnected({ type: 'needsYou.settle', requestId, itemId, ...answer }))
       finish('Reconnect to DROIDEX to answer.');
   });
+};
+
+export const configureSuggestions = (change: Partial<SuggestionSettings>) => {
+  bridge.send({ type: 'suggestions.configure', change });
+};
+
+// Both speak of this moment only, so neither waits for a lost connection.
+export const reportDrafting = (appSessionId: string, drafting: boolean) => {
+  bridge.sendIfConnected({ type: 'suggestions.drafting', appSessionId, drafting });
+};
+
+export const dismissPrediction = (appSessionId: string) => {
+  bridge.sendIfConnected({ type: 'suggestions.dismissPrediction', appSessionId });
 };
 
 export const importChatOrganization = (chats: ChatOrganizationMap) => {

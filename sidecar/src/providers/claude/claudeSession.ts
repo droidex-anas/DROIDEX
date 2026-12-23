@@ -16,6 +16,7 @@ import type {
   Autonomy,
   ContextWindowTokens,
   DesignSystemRef,
+  PromptPrediction,
   ProviderMention,
   ReasoningEffort,
   SessionInteractionMode,
@@ -47,7 +48,7 @@ import {
   resultFailure,
   type SteeringQuery,
 } from './claudeMessages.js';
-import { sessionOptions, claudeEffort } from './claudeOptions.js';
+import { claudeEffort, predictionSwitch, sessionOptions } from './claudeOptions.js';
 import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
 import { buildClaudeUserMessageContent } from '../turnAttachments.js';
 import { ClaudePermissionModes } from './claudePermissionModes.js';
@@ -80,6 +81,15 @@ export interface ClaudeSessionInput {
   // Claude Code never saved the stored session, so it starts again under resumeId.
   resumeUnsaved?: boolean;
   onUsage?: UsageMetersListener;
+}
+
+// The CLI's guess at the next prompt, which it sends after the turn's result.
+function pendingPrediction(turnId: string) {
+  let resolve: (prediction?: PromptPrediction) => void = () => undefined;
+  const promise = new Promise<PromptPrediction | undefined>((settle) => {
+    resolve = settle;
+  });
+  return { turnId, promise, resolve };
 }
 
 // Stands in for a turn id when Stop reaches a turn Claude Code started itself.
@@ -117,6 +127,8 @@ export class ClaudeSession implements ProviderSession {
   private readonly permissions: ClaudePermissionModes;
   private startingTurnId?: string;
   private activeTurnId?: string;
+  private prediction = pendingPrediction(randomUUID());
+  private predictionsAllowed = true;
   private delegatedTurnRunning = false;
   // Set when the chat stopped reading a turn the CLI is still running: what
   // the CLI says until that turn's result is the turn's own, not a new turn.
@@ -294,6 +306,7 @@ export class ClaudeSession implements ProviderSession {
         if (this.delegatedTurnRunning)
           throw new Error('This Claude session is finishing a turn it started itself.');
         this.activeTurnId = turnId;
+        this.prediction = pendingPrediction(turnId);
         this.turnQueue = turnQueue;
         this.turnFailureOwned = false;
         this.mapper.beginTurn(turnId);
@@ -528,6 +541,12 @@ export class ClaudeSession implements ProviderSession {
   }
 
   private dispatch(message: SDKMessage): void {
+    if (message.type === 'prompt_suggestion') {
+      // One that arrives once the next turn runs is about the turn before it.
+      if (!this.activeTurnId && !this.delegatedTurnRunning)
+        this.prediction.resolve({ turnId: this.prediction.turnId, text: message.suggestion });
+      return;
+    }
     this.catalog.observe(message);
     this.usage.observe(message);
     // Cancellation can confirm a withdrawal while the turn reader is busy.
@@ -618,11 +637,36 @@ export class ClaudeSession implements ProviderSession {
     if (this.delegatedTurnRunning === running) return;
     this.delegatedTurnRunning = running;
     if (running) {
+      this.prediction = pendingPrediction(randomUUID());
       this.delegatedRefusal = undefined;
       this.delegatedAuthFailure = undefined;
       this.turnFailureOwned = false;
     } else this.turnFailureOwned = end?.status === 'failed';
     for (const listener of this.delegatedListeners) listener(running, end);
+  }
+
+  predictNext(signal: AbortSignal): Promise<PromptPrediction | undefined> {
+    const { promise, resolve } = this.prediction;
+    signal.addEventListener(
+      'abort',
+      () => {
+        resolve();
+      },
+      { once: true },
+    );
+    return promise;
+  }
+
+  // Claude Code guesses after every turn it is allowed to, asked or not.
+  allowPredictions(allowed: boolean): void {
+    if (this.predictionsAllowed === allowed) return;
+    this.predictionsAllowed = allowed;
+    void this.waitUntilInitialized()
+      .then(() => this.query.applyFlagSettings({ env: predictionSwitch(allowed) }))
+      .catch(() => {
+        // Refused or closed: the next change tries again.
+        this.predictionsAllowed = !allowed;
+      });
   }
 
   async setAutonomy(autonomy: Autonomy): Promise<void> {

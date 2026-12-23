@@ -30,6 +30,7 @@ import {
   updateSessionSettings,
   newClientRef,
   listSkills,
+  dismissPrediction,
 } from '../lib/commands';
 import { returnSteersOnStop } from './transcript/restoreSteers';
 import { desktopApi, pickFiles, listFiles, isDesktop, pathForFile } from '../lib/desktop';
@@ -93,6 +94,7 @@ import { useComposerCatalog } from './composer/useComposerCatalog';
 import { useDraftSelections } from './composer/useDraftSelections';
 import { draftSessionAutonomy } from './composer/draftSessionAutonomy';
 import { useComposerReferences } from './composer/useComposerReferences';
+import { usePromptPrediction } from './composer/usePromptPrediction';
 import { useComponentMentions } from './composer/useComponentMentions';
 import { useFrameMentions } from './composer/useFrameMentions';
 import { useCanvasImageReferences } from './composer/useCanvasImageReferences';
@@ -1667,6 +1669,20 @@ export default function PromptInput({
   // Shell-style history recall. ArrowUp starts only from the top of the field
   // (so it doesn't hijack caret movement in a multi-line draft); once in
   // history, arrows step through past prompts and ArrowDown exits at the draft.
+  // Tab takes the predicted prompt into the draft, Escape waves it away. Any
+  // other key, Shift+Tab included, does what it always does.
+  const handlePredictionKeyDown = (e: KeyboardEvent): boolean => {
+    if (!prediction || !appSessionId || e.isComposing) return false;
+    if (e.shiftKey || e.metaKey || e.altKey || e.ctrlKey) return false;
+    if (e.key === 'Escape') dismissPrediction(appSessionId);
+    else if (e.key === 'Tab') {
+      editDraft(prediction);
+      pendingCaret.current = prediction.length;
+    } else return false;
+    consumeKeyEvent(e);
+    return true;
+  };
+
   const handleHistoryKeyDown = (e: KeyboardEvent): boolean => {
     if (e.shiftKey || e.metaKey || e.altKey || e.ctrlKey) return false;
     const recall = (prompt: { text: string; pastedTexts: readonly string[] }) => {
@@ -1715,6 +1731,7 @@ export default function PromptInput({
       return;
     }
     if (menuOpen && handleMenuKeyDown(e)) return;
+    if (handlePredictionKeyDown(e)) return;
     if (e.key === 'Backspace' && caretAtStart()) {
       const lastSelection = composerSelections.at(-1);
       if (lastSelection || (input === '' && chipCount > 0)) {
@@ -1772,6 +1789,10 @@ export default function PromptInput({
     imageAttachments.images.length > 0 ||
     libraryArtifacts.length > 0 ||
     sideChatReplies.length > 0;
+  const prediction = usePromptPrediction(appSessionId, {
+    drafting: input !== '' || chipCount > 0 || composerSelections.length > 0 || hasContent,
+    free: !primaryIsLive && !menuOpen && !addMenuOpen && targetChildSessionId === null,
+  });
   // The app's one conversation, which may belong to another chat entirely. The
   // orb is offered only where this chat's harness can hold a conversation and
   // none is running anywhere; the chat that owns one gets its controls instead.
@@ -2361,6 +2382,7 @@ export default function PromptInput({
                 value={input}
                 ariaLabel="Prompt"
                 placeholder={composerSelections.length > 0 ? '' : promptPlaceholder}
+                prediction={prediction}
                 leadPx={fieldInsets.leadPx}
                 trailPx={fieldInsets.trailPx}
                 indentPx={selectionsIndent}

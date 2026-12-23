@@ -190,6 +190,12 @@ export interface TurnAttachmentResolution {
   missing: Extract<LibraryAttachmentCheckResult, { ok: false }>[];
 }
 
+interface SessionLaunch {
+  appSessionId?: string;
+  provider: ProviderKind;
+  cwd?: string;
+}
+
 interface SearchArtifactsInput {
   query?: string;
   kind?: ArtifactKind;
@@ -756,8 +762,34 @@ export class LibraryService {
     };
   }
 
+  /** What a new chat outside any Project launches with. Its id may not be known yet. */
+  prepareLaunch({ appSessionId, provider, cwd }: SessionLaunch) {
+    const contextId = appSessionId ?? randomUUID();
+    const ctx = this.prepareSessionContext({
+      appSessionId: contextId,
+      workspaceKey: cwd?.trim() ? cwd.trim() : undefined,
+    });
+    return {
+      bindSession: (id: string) => {
+        this.bindSessionContext(contextId, id);
+      },
+      ...this.launchOptions(provider, ctx),
+    };
+  }
+
+  /** The same for a chat that opens again, in the folder and scope it had. */
+  restoreLaunch({ appSessionId, provider, cwd }: SessionLaunch & { appSessionId: string }) {
+    const ctx =
+      this.getSessionContext(appSessionId) ??
+      this.prepareSessionContext({
+        appSessionId,
+        workspaceKey: cwd?.trim() ? cwd.trim() : undefined,
+      });
+    return this.launchOptions(provider, ctx);
+  }
+
   /** Library options for a provider launch; the memory header is built fresh each time. */
-  launchOptions(provider: ProviderKind, ctx: SessionContextRecord) {
+  private launchOptions(provider: ProviderKind, ctx: SessionContextRecord) {
     // "No slot, no header": Devin/ACP has no native system prompt slot and must never receive memory headers in user messages.
     const systemPromptAppend =
       provider === 'devin'

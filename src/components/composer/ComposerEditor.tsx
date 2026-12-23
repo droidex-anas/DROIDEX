@@ -5,7 +5,7 @@
 // editor is the only writer while the user types.
 
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, placeholder as cmPlaceholder } from '@codemirror/view';
 import {
   caretFollowsInsets,
@@ -14,6 +14,7 @@ import {
   liveMarkdown,
 } from './liveMarkdown';
 import { diffEdit } from './composerEditorSync';
+import { ghostText } from './ghostText';
 import { inlineSkills, setSkillNames } from './inlineSkills';
 import { isLongPaste } from '../../lib/pastedText';
 import { noteComposerInteractive } from '../../lib/rendererPerf';
@@ -32,6 +33,8 @@ export interface ComposerHandle {
 interface ComposerEditorProps {
   value: string;
   placeholder: string;
+  /** What the user may send next, shown in place of the placeholder. */
+  prediction?: string;
   // Owned horizontal padding: the field's lead and trail, plus the width of
   // the skill/plugin chips sharing the draft's first line.
   leadPx: number;
@@ -54,10 +57,15 @@ interface ComposerEditorProps {
   onReady: () => void;
 }
 
+function emptyFieldText(placeholder: string, prediction: string | undefined): Extension {
+  return prediction ? ghostText(prediction) : cmPlaceholder(placeholder);
+}
+
 const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function ComposerEditor(
   {
     value,
     placeholder,
+    prediction,
     leadPx,
     trailPx,
     indentPx,
@@ -98,7 +106,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
           inlineSkills(skillNames),
           caretFollowsInsets(insetTargetsRef.current),
           EditorView.lineWrapping,
-          placeholderCompartment.current.of(cmPlaceholder(placeholder)),
+          placeholderCompartment.current.of(emptyFieldText(placeholder, prediction)),
           EditorView.contentAttributes.of({
             'aria-label': ariaLabel,
             'aria-multiline': 'true',
@@ -159,9 +167,9 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
     const view = viewRef.current;
     if (!view) return;
     view.dispatch({
-      effects: placeholderCompartment.current.reconfigure(cmPlaceholder(placeholder)),
+      effects: placeholderCompartment.current.reconfigure(emptyFieldText(placeholder, prediction)),
     });
-  }, [placeholder]);
+  }, [placeholder, prediction]);
 
   useEffect(() => {
     viewRef.current?.dispatch({ effects: setSkillNames.of(new Set(skillNames)) });

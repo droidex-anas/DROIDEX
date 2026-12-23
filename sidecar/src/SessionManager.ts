@@ -158,6 +158,7 @@ import {
   SessionRuntimeRetirement,
 } from './sessionRuntimeRetirement.js';
 import { SessionRuntimeWarmUp } from './sessionRuntimeWarmUp.js';
+import { Suggestions } from './suggestions/Suggestions.js';
 import { MissionControlPolicy } from './MissionControlPolicy.js';
 import {
   startupFactoryDefaults,
@@ -457,6 +458,21 @@ export class SessionManager {
       this.emitError({ appSessionId, message });
     },
   });
+  private readonly suggestions = new Suggestions({
+    emit: (event) => {
+      this.emit(event);
+    },
+    // A Project works through its own chats, and a voice conversation covers
+    // the composer.
+    canType: (appSessionId) =>
+      this.context.backgroundTier() === 'interactive' &&
+      this.isOnScreen(appSessionId) &&
+      !this.registry.getLive(appSessionId)?.turn.closeMode &&
+      !this.registry.resolveSummary(appSessionId)?.projectTools &&
+      !this.sessionVoice.isLive(appSessionId),
+    openChats: () => this.registry.liveSessionsSnapshot(),
+  });
+
   // Its host reaches the collaborators the constructor builds, and only once
   // a session tool is called.
   private readonly sidebarSessions = new SidebarSessions({
@@ -465,8 +481,7 @@ export class SessionManager {
     workspaces: () => this.chatOrganization.workspaces(),
     organization: (appSessionId) => this.chatOrganization.get(appSessionId),
     organize: (appSessionId, change) => this.chatOrganization.organize(appSessionId, change),
-    onScreen: (appSessionId) =>
-      (this.windowOpen?.() ?? true) && !!this.context.onScreenSessions()?.has(appSessionId),
+    onScreen: (appSessionId) => this.isOnScreen(appSessionId),
     pendingApproval: (appSessionId) => this.interactions.pendingApproval(appSessionId),
     pendingQuestion: (appSessionId) => this.interactions.pendingQuestion(appSessionId),
     awaitingAnswer: (appSessionId) => this.interactions.isAwaitingAnswer(appSessionId),
@@ -675,6 +690,7 @@ export class SessionManager {
     });
     this.emit = (event) => {
       publish(event);
+      this.suggestions.observe(event);
       switch (event.type) {
         case 'session.updated':
           if (!event.session.streaming) {
@@ -1110,7 +1126,9 @@ export class SessionManager {
           ? this.projectTools?.refusedTurn(summary.appSessionId, summary.projectTools)
           : undefined;
       },
-      onTurnEnded: ({ summary }, turn, error) => {
+      onTurnEnded: (liveSession, turn, error) => {
+        const { summary } = liveSession;
+        if (!error && summary.phase !== 'failed') this.suggestions.turnAnswered(liveSession);
         this.sidebarSessions.reports.turnEnded(
           summary,
           turn?.reportReply ?? '',
@@ -1120,10 +1138,8 @@ export class SessionManager {
       beforeFirstTurn: options.beforeFirstTurn,
       provider: (kind) => this.providers[kind],
       providerStatus: (kind) => this.providerProbes.status(kind),
-      prepareSessionLaunch: ({ appSessionId, provider, cwd }) =>
-        this.prepareSessionLaunch(appSessionId, provider, cwd),
-      restoreSessionLaunch: ({ appSessionId, provider, cwd }) =>
-        this.restoreSessionLaunch(appSessionId, provider, cwd),
+      prepareSessionLaunch: (launch) => this.library?.prepareLaunch(launch) ?? {},
+      restoreSessionLaunch: (launch) => this.library?.restoreLaunch(launch) ?? {},
       registry: this.registry,
       ensureConnected: () => {
         if (!this.ready) this.connect();
@@ -1729,6 +1745,7 @@ export class SessionManager {
         });
       },
       'session.send': (cmd) => {
+        this.suggestions.sent(cmd.appSessionId);
         const resolved = resolveTurnAttachments(this.library, cmd.libraryAttachments);
         if (!resolved.ok) {
           this.emitError({
@@ -1908,6 +1925,9 @@ export class SessionManager {
       'computerUse.setOthers': (cmd) => this.computerUse?.setOthers(cmd.level),
       'computerUse.setCursor': (cmd) => this.computerUse?.setCursor(cmd.cursor),
       'computerUse.dismiss': (cmd) => this.computerUse?.dismiss(cmd.bundleId),
+      'suggestions.configure': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.drafting': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.dismissPrediction': (cmd) => this.suggestions.handle(cmd),
       'needsYou.settle': (cmd) => this.sidebarSessions.needsYou.settle(cmd.itemId, cmd),
     };
   }
@@ -1959,12 +1979,17 @@ export class SessionManager {
     const previouslyInteractive = this.context.backgroundTier() === 'interactive';
     this.context.setBackgroundWork(cmd.tier, cmd.focusedAppSessionId, cmd.visibleAppSessionIds);
     this.runtimeRetirement.noteOnScreen(previouslyOnScreen);
+    this.suggestions.predictionsWantedChanged();
     if (cmd.tier === 'interactive' && !previouslyInteractive) this.prWatch?.resume();
     if (cmd.tier !== 'interactive') {
       this.runtimeWarmUp.selected(null);
     } else if (cmd.focusedAppSessionId !== previouslyFocused || !previouslyInteractive) {
       this.runtimeWarmUp.selected(cmd.focusedAppSessionId);
     }
+  }
+
+  private isOnScreen(appSessionId: string): boolean {
+    return (this.windowOpen?.() ?? true) && !!this.context.onScreenSessions()?.has(appSessionId);
   }
 
   private handleUnknownCommand(cmd: unknown): void {
@@ -1990,6 +2015,7 @@ export class SessionManager {
   windowConnected(): void {
     this.emit(this.chatOrganization.event());
     this.emit({ type: 'needsYou.items', items: this.sidebarSessions.needsYou.items() });
+    this.suggestions.windowConnected();
   }
 
   async automationSessionContext(appSessionId: string): Promise<{
@@ -2693,6 +2719,7 @@ export class SessionManager {
     request: PrimaryTurnRequest,
   ): Promise<void> {
     const turnStarted = Date.now();
+    this.suggestions.turnStarting(liveSession);
     if (this.library) this.turnFiles.set(liveSession, new SessionFiles());
     await runPrimaryTurn(
       {
@@ -2737,37 +2764,6 @@ export class SessionManager {
     }
   }
 
-  private prepareSessionLaunch(
-    appSessionId: string | undefined,
-    provider: ProviderKind,
-    cwd: string | undefined,
-  ) {
-    if (!this.library) return {};
-    const contextId = appSessionId ?? randomUUID();
-    const ctx = this.library.prepareSessionContext({
-      appSessionId: contextId,
-      workspaceKey: cwd?.trim() ? cwd.trim() : undefined,
-    });
-    return {
-      bindSession: (id: string) => this.library?.bindSessionContext(contextId, id),
-      ...this.library.launchOptions(provider, ctx),
-    };
-  }
-
-  private restoreSessionLaunch(
-    appSessionId: string,
-    provider: ProviderKind,
-    cwd: string | undefined,
-  ) {
-    if (!this.library) return {};
-    const ctx =
-      this.library.getSessionContext(appSessionId) ??
-      this.library.prepareSessionContext({
-        appSessionId,
-        workspaceKey: cwd?.trim() ? cwd.trim() : undefined,
-      });
-    return this.library.launchOptions(provider, ctx);
-  }
   private isCurrentPrimarySession(liveSession: LiveSession): boolean {
     return (
       !this.shutdownStarted &&

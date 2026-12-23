@@ -84,6 +84,9 @@ import type {
   PermissionRequest,
   SessionQuestion,
   NeedsYouItem,
+  PromptPrediction,
+  SuggestionSettings,
+  SuggestionsEvent,
   ModelInfo,
   ProviderKind,
   ProviderStatus,
@@ -240,6 +243,10 @@ export interface AppState {
   // What chats started by other chats wait on the user for, as the sidecar
   // lists it; each starter shows its own in a Needs You list.
   needsYou: NeedsYouItem[];
+  // Null until the sidecar, which owns them, has sent them.
+  suggestionSettings: SuggestionSettings | null;
+  // The next prompt guessed for a chat, by app session id.
+  promptPredictions: Partial<Record<string, PromptPrediction>>;
   pullRequestUpdates: Partial<Record<string, ReadonlyMap<string, TimedPullRequestUpdate>>>;
   // Connection
   connection: 'idle' | 'connecting' | 'connected' | 'error';
@@ -570,6 +577,7 @@ export type Action =
   | { type: 'SET_CHAT_METADATA'; chatMetadata: ChatMetadataMap }
   | Extract<ServerEvent, { type: 'chats.organization' }>
   | Extract<ServerEvent, { type: 'needsYou.items' }>
+  | SuggestionsEvent
   // A chat shown through Design opens as a design from then on.
   | { type: 'MARK_DESIGN_CHAT'; appSessionId: string }
   | { type: 'SESSION_FEATURES'; appSessionId: string; features: SessionSummary['features'] }
@@ -748,6 +756,8 @@ function createAutomationEditorRequest(automationId: string): AutomationEditorRe
 export const initialState: AppState = {
   prWatches: {},
   needsYou: [],
+  suggestionSettings: null,
+  promptPredictions: {},
   pullRequestUpdates: {},
   connection: 'idle',
   sessions: sessionSnapshot?.sessions ?? {},
@@ -1081,6 +1091,7 @@ type InlineReducerAction = ActionOf<
   | 'pr_watch.snapshot'
   | 'pr_watch.updated'
   | 'needsYou.items'
+  | SuggestionsEvent['type']
   | 'OPEN_AUTOMATIONS'
   | 'CLOSE_AUTOMATIONS'
   | 'OPEN_LIBRARY'
@@ -1210,7 +1221,13 @@ function reduceChatOrg(state: AppState, action: Action): AppState | undefined {
 
 function reduceSetConnection(state: AppState, action: ActionOf<'SET_CONNECTION'>): AppState {
   if (action.status === 'connected') {
-    return { ...state, connection: action.status, connectionError: action.message };
+    // A restarted sidecar cannot take back a guess the last one made.
+    return {
+      ...state,
+      promptPredictions: {},
+      connection: action.status,
+      connectionError: action.message,
+    };
   }
   const next = invalidateSelectedChildOpening(state);
   // A lost bridge never answers a fork either; a side chat still starting
@@ -1223,6 +1240,8 @@ function reduceSetConnection(state: AppState, action: ActionOf<'SET_CONNECTION'>
     ...next,
     pendingForks: {},
     sideChats,
+    suggestionSettings: null,
+    promptPredictions: {},
     connection: action.status,
     connectionError: action.message,
     selectedChild: null,
@@ -1481,6 +1500,15 @@ function reduceSessionData(state: AppState, action: Action): AppState | undefine
     }
     case 'needsYou.items':
       return { ...state, needsYou: action.items };
+    case 'suggestions.settings':
+      return { ...state, suggestionSettings: action.settings };
+    case 'suggestions.prediction':
+      return {
+        ...state,
+        promptPredictions: action.prediction
+          ? { ...state.promptPredictions, [action.appSessionId]: action.prediction }
+          : withoutKey(state.promptPredictions, action.appSessionId),
+      };
 
     case 'SESSIONS_PROCESSES':
       return { ...state, agentProcesses: action.processes };
