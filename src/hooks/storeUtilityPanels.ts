@@ -65,6 +65,7 @@ export type UtilityPanelsAction =
     }
   | { type: 'BROWSER_CLOSED'; appSessionId: string; keepPane?: boolean }
   | { type: 'BROWSER_ERROR'; appSessionId?: string; message: string }
+  | { type: 'BROWSER_ERROR_DISMISSED'; appSessionId?: string }
   | { type: 'TOGGLE_DESIGN_MODE'; appSessionId: string }
   | { type: 'SET_DESIGN_MODE'; appSessionId: string; open: boolean };
 
@@ -353,6 +354,15 @@ export function reduceUtilityPanels(state: AppState, action: UtilityPanelsAction
       return {
         ...state,
         browserErrors: { ...state.browserErrors, [action.appSessionId]: action.message },
+      };
+
+    case 'BROWSER_ERROR_DISMISSED':
+      if (!action.appSessionId) return { ...state, browserGlobalError: undefined };
+      return {
+        ...state,
+        browserErrors: Object.fromEntries(
+          Object.entries(state.browserErrors).filter(([id]) => id !== action.appSessionId),
+        ),
       };
 
     case 'TOGGLE_DESIGN_MODE':

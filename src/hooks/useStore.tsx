@@ -991,6 +991,7 @@ const UTILITY_PANEL_ACTIONS = [
   'BROWSER_NAVIGATED',
   'BROWSER_CLOSED',
   'BROWSER_ERROR',
+  'BROWSER_ERROR_DISMISSED',
   'TOGGLE_DESIGN_MODE',
   'SET_DESIGN_MODE',
 ] as const satisfies readonly UtilityPanelsAction['type'][];
