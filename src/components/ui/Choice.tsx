@@ -44,7 +44,7 @@ export function ChoiceRow({
       data-choice
       aria-pressed={picked}
       className={cn(
-        'group flex w-full min-w-0 items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none active:bg-active aria-pressed:bg-active aria-disabled:opacity-50 aria-disabled:hover:bg-transparent',
+        'group flex w-full min-w-0 items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-raised-hover focus-visible:bg-raised-hover focus-visible:outline-none active:bg-active aria-pressed:bg-active aria-disabled:opacity-50 aria-disabled:hover:bg-transparent',
         className,
       )}
       {...button}

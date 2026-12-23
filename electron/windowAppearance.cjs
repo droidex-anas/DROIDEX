@@ -2,7 +2,7 @@ const path = require('node:path');
 const { writeJsonFile } = require('./preferenceFile.cjs');
 
 const PREFERENCE_VERSION = 1;
-const DEFAULT_BACKGROUND_COLOR = '#0a0a0a';
+const DEFAULT_BACKGROUND_COLOR = '#121212';
 const PREFERENCE_FILENAME = 'window-appearance-preferences.json';
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 

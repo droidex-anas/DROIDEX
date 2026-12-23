@@ -70,9 +70,9 @@ const STATUS: Option<SidebarActivityPreferences['filter']>[] = [
 ];
 
 // The Menu item look; the cascade is hand-rolled because Menu has no submenus.
-const ROW_HIGHLIGHT = 'bg-elevated dark:bg-active';
+const ROW_HIGHLIGHT = 'bg-raised-hover';
 const ROW =
-  'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body text-primary outline-none transition-colors enabled:hover:bg-elevated enabled:focus-visible:bg-elevated dark:enabled:hover:bg-active dark:enabled:focus-visible:bg-active';
+  'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body text-primary outline-none transition-colors enabled:hover:bg-raised-hover enabled:focus-visible:bg-raised-hover';
 
 type Submenu = 'view' | 'order' | 'limit' | 'filter';
 

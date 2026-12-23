@@ -35,8 +35,8 @@ export default function ContextWindowMenu({
         }}
         className={`flex h-6 shrink-0 items-center gap-0.5 rounded-sm px-1.5 text-caption tabular-nums transition-colors ${
           open
-            ? 'bg-elevated text-primary dark:bg-active'
-            : 'text-muted hover:bg-elevated hover:text-primary dark:hover:bg-active'
+            ? 'bg-raised-pressed text-primary'
+            : 'text-muted hover:bg-raised-hover hover:text-primary'
         }`}
       >
         {label}

@@ -7,8 +7,8 @@ The checkable rulebook. Anyone building DROIDEX UI, person or agent, follows the
 1. **Only tokens.** Every colour, size, space, radius and shadow comes from this system. No hex, no `[13.5px]`, no `rounded-[5px]`.
 2. **Thirteen type styles, nothing else.** See the table below. If text needs to look different, it is a different style, not a tweak.
 3. **Three weights.** 400 for reading, 500 for anything you click or label, 600 for headings. The first-run setup's `hero` and `headline` titles are the one exception and run lighter, at 400 and 500. Never 300 or 700.
-4. **Space and tone, not lines.** Separate things with space and a subtle tone step, never with a line. No outline or stroke around cards, panels, the composer, chips, menus, popovers, sheets, dialogs or inputs, and no divider between rows, under headers, above footers or around groups. Surfaces step in tone (`bg` → `surface` → `elevated` → `raised`), with shadow when they float. Hover, selected and focused things change fill, never add a stroke or ring. A line is allowed only for data tables and the few cases below where it carries meaning tone cannot.
-5. **Colour is a signal.** Neutral by default. Colour appears only for links, status, destructive or confirming actions, and the brand mark.
+4. **Space and tone, not lines.** Separate things with space and a subtle tone step, never with a line. No outline or stroke around cards, panels, the composer, chips, menus, popovers, sheets, dialogs or inputs, and no divider between rows, under headers, above footers or around groups. Surfaces step in tone (`bg` → `surface` → `elevated` → `raised`), with shadow when they float. Hover, selected and focused things change fill, never add a stroke or ring. Hover is `raised-hover`, a tint that shows on every layer. Selected is `active` on the window and on cards, and `raised-pressed` on a layer that floats. A line is allowed only for data tables and the few cases below where it carries meaning tone cannot.
+5. **Colour is a signal.** Neutral by default. A state is a word ([StatusText](components/StatusText.md)), coloured only when someone must act on it; never a pill, a tick or a dot. Colour appears only for links, status, destructive or confirming actions, and the brand mark.
 6. **One primary action per surface.** Everything else is secondary or ghost.
 7. **Radius grows with size.** 8px controls inside 12px menus inside 16px cards inside 24px dialogs.
 8. **Every state, every time.** Rest, hover, pressed, keyboard focus, disabled, plus loading, empty and error where they can happen.
@@ -32,7 +32,7 @@ Lines are rare. These are the only places one belongs:
 
 Everything else separates by space and tone:
 
-- **Grouped rows in a card** (settings groups, automation fields) sit on one `surface` card with no divider between them. Each row carries the same vertical padding, so the rhythm alone separates them; an interactive row also takes a soft `elevated` fill on hover. Never swap a divider for a bordered box or a card nested in the card.
+- **Grouped rows in a card** (settings groups, automation fields) sit on one `surface` card with no divider between them. Each row carries the same vertical padding, so the rhythm alone separates them; an interactive row also takes the hover fill. Never swap a divider for a bordered box or a card nested in the card.
 - **Lists and menus** separate items by their padding and highlight the hovered or selected one with a fill.
 - **Headers, footers and groups** have no hairline. A sidebar or panel footer uses a soft blur/fade where content scrolls under it.
 - **Open layers** (menus, popovers, dropdowns) lift off what's beneath by tone and shadow, which is enough to read as on top in both themes.
@@ -54,26 +54,30 @@ Leave surfaces that already work without lines alone.
 | Rows, menu items, list labels | `body` | 13 / 18 | 400 | `text` |
 | Buttons, row titles, selected items | `body-strong` | 13 / 18 | 500 | `text` or `text-secondary` |
 | Section headers, tooltips, compact buttons | `label` | 12 / 16 | 500 | `text-muted` (headers), `text` (tooltips) |
-| Timestamps, counts, hints, field help | `caption` | 11 / 16 | 400 | `text-muted` |
-| Badges | `overline` or `caption` 500 | 10–11 | 500 | status colour |
+| Descriptions under a title or row | `body` | 13 / 18 | 400 | `text-muted` |
+| A state in words (Working, Not installed) | `body` | 13 / 18 | 400 | `text-secondary`, or a status colour when someone must act |
+| Timestamps, counts, hints, field help | `caption` | 12 / 16 | 400 | `text-muted` |
+| Badges, count bubbles | `overline` or `caption` 500 | 11–12 | 500 | status colour |
 | Code, terminal | `code` | 12 / 18 mono | 400 | `text` or `text-secondary` |
 | Diff gutters, line numbers | `code-sm` | 11 / 16 mono | 400 | `text-muted` |
+
+The Appearance text size is the size of `body`, and every other size follows it. Check a screen at 13, 14 and 18. macOS already tracks its own face for each size, so the reading styles add no letter spacing.
 
 Temporary exception: the five size-only `mission-*` aliases preserve legacy Mission Control chrome pixel-for-pixel where its markup relied on browser-normal line height. They are not additional type styles and must not be used outside that existing chrome. They are folded into the thirteen styles during the Mission Control redesign, when the aliases and this exception are removed.
 
 **Never use:**
 
-- sizes 9, 10 (except badges), 11.5, 12.5, 15, 17, 19 or 20px;
+- sizes under 11px, or 12.5, 17, 19 or 20px;
 - bold (700), light (300), or italic in UI chrome;
 - uppercase for anything but `overline` badges;
-- `prose` in menus or rows, or `caption` for anything people read for more than a glance;
+- `prose` in menus or rows, or `caption` for anything people read for more than a glance, such as a description;
 - mono anywhere but code, terminal output and diffs: labels, file names, IDs, token names and values, and numbers that aren't code are sans (with tabular figures for numbers);
 - centred text in lists, menus or forms (centre only empty states and the welcome screen);
-- more than three text styles in one component.
+- more than two text sizes on a screen besides its title, or more than three text styles in one component.
 
 ## Spacing between things
 
-Spacing is how DROIDEX groups things, instead of lines. The closer two things are, the more they belong together.
+Spacing is how DROIDEX groups things, instead of lines. The closer two things are, the more they belong together. The space between two groups is three to four times the space inside them; anything less and the groups blur.
 
 | Between | Space |
 | --- | --- |

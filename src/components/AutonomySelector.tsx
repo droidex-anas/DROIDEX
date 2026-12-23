@@ -1,7 +1,5 @@
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { Placement } from '@floating-ui/react';
-import { AcceptEdits, AutoApprove, Check, FullAccess, Supervised } from '@droidex/icons';
-import { Spinner } from './ui/Spinner';
 
 import type { Autonomy, ProviderKind } from '@droidex/protocol';
 import {
@@ -11,25 +9,23 @@ import {
   AUTONOMY_LEVELS,
 } from '../lib/autonomy';
 import { Chip } from './ui/Chip';
+import { cn } from './ui/cn';
 import { Menu } from './ui/Menu';
-
-// One glyph per mode, reading left to right as the permissions open up.
-const AUTONOMY_GLYPHS = {
-  off: Supervised,
-  low: AcceptEdits,
-  medium: AutoApprove,
-  high: FullAccess,
-};
-// At 14px this draws the same 1.33px line as the composer's + and send icons.
-const GLYPH_STROKE = 2.29;
 
 export type AutonomyScope = 'draft' | 'session' | 'settings';
 
 // In the composer the pill already says which chat it belongs to; only the
 // settings copy needs to say what its choice applies to.
-const SCOPE_CAPTIONS: Partial<Record<AutonomyScope, string>> = {
+const HEADINGS: Record<AutonomyScope, string> = {
+  draft: 'When should the agent ask first?',
+  session: 'When should the agent ask first?',
   settings: 'Default for new sessions',
 };
+
+// Full access is the one level that stops asking, so it alone takes a colour.
+function levelTone(level: Autonomy): string | undefined {
+  return level === 'high' ? 'text-warning' : undefined;
+}
 
 // The one autonomy control: a compact pill that opens the four levels with
 // their consequences. Controlled — the parent owns the value and the command
@@ -56,6 +52,7 @@ export default function AutonomySelector({
 }) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const consequenceId = useId();
 
   const choose = (level: Autonomy) => {
     // Reselecting the confirmed level can revoke a different pending grant.
@@ -77,19 +74,12 @@ export default function AutonomySelector({
     ? 'Updating autonomy…'
     : `${AUTONOMY_LABELS[value]} — ${AUTONOMY_DESCRIPTIONS[value]}`;
 
-  const Glyph = AUTONOMY_GLYPHS[value];
+  const consequence = autonomyConsequence(provider, value);
 
   return (
     <>
       <Chip
         ref={buttonRef}
-        icon={
-          pending ? (
-            <Spinner className="size-icon-sm shrink-0 motion-safe:animate-spin-slow" />
-          ) : (
-            <Glyph className="size-icon-sm shrink-0" strokeWidth={GLYPH_STROKE} />
-          )
-        }
         onClick={() => {
           setOpen((v) => !v);
         }}
@@ -100,7 +90,9 @@ export default function AutonomySelector({
         aria-label={`Autonomy: ${AUTONOMY_LABELS[value]}`}
         title={title}
       >
-        <span className="truncate">{AUTONOMY_LABELS[value]}</span>
+        <span className={cn('truncate', !inactive && levelTone(value))}>
+          {AUTONOMY_LABELS[value]}
+        </span>
       </Chip>
 
       <Menu
@@ -111,75 +103,28 @@ export default function AutonomySelector({
         anchorRef={buttonRef}
         label="Autonomy"
         placement={placement}
-        width={320}
+        width={400}
         onKeyDown={pickByNumber}
       >
-        <Menu.Label className="flex items-center justify-between gap-3">
-          <span>Autonomy</span>
-          {SCOPE_CAPTIONS[scope] && (
-            <span className="truncate text-caption text-muted">{SCOPE_CAPTIONS[scope]}</span>
-          )}
-        </Menu.Label>
-        {AUTONOMY_LEVELS.map((level, i) => (
+        <Menu.Label>{HEADINGS[scope]}</Menu.Label>
+        {AUTONOMY_LEVELS.map((level) => (
           <Menu.Item
             key={level}
-            role="menuitemradio"
-            aria-checked={level === value}
+            checked={level === value}
+            aria-describedby={level === value && consequence ? consequenceId : undefined}
             onSelect={() => {
               choose(level);
             }}
           >
-            <AutonomyRow
-              level={level}
-              number={i + 1}
-              selected={level === value}
-              provider={provider}
-            />
+            <span className="min-w-0 flex-1">
+              <span className={cn('block', levelTone(level))}>{AUTONOMY_LABELS[level]}</span>
+              <Menu.Description>{AUTONOMY_DESCRIPTIONS[level]}</Menu.Description>
+            </span>
           </Menu.Item>
         ))}
+        {/* What the chosen level means on this chat's harness. */}
+        {consequence && <Menu.Note id={consequenceId}>{consequence}</Menu.Note>}
       </Menu>
     </>
-  );
-}
-
-// One level with its description; the chosen one also says what it means on
-// this harness. A check marks it, and the number is the row's shortcut.
-function AutonomyRow({
-  level,
-  number,
-  selected,
-  provider,
-}: {
-  level: Autonomy;
-  number: number;
-  selected: boolean;
-  provider?: ProviderKind;
-}) {
-  const Mark = AUTONOMY_GLYPHS[level];
-  const consequence = selected ? autonomyConsequence(provider, level) : undefined;
-  return (
-    <span className="flex min-w-0 flex-1 items-start gap-2">
-      <Mark
-        className={`mt-0.5 size-icon-sm shrink-0 ${selected ? 'text-secondary' : 'text-muted'}`}
-        strokeWidth={GLYPH_STROKE}
-      />
-      <span className="min-w-0 flex-1">
-        <span
-          className={`block ${selected ? 'text-body-strong text-primary' : 'text-body text-secondary'}`}
-        >
-          {AUTONOMY_LABELS[level]}
-        </span>
-        <Menu.Description>{AUTONOMY_DESCRIPTIONS[level]}</Menu.Description>
-        {consequence && (
-          <span className="mt-1 block text-caption text-secondary">{consequence}</span>
-        )}
-      </span>
-      <Check
-        className={`mt-0.5 size-icon-sm shrink-0 text-accent ${selected ? '' : 'invisible'}`}
-      />
-      <span className="mt-0.5 w-3 shrink-0 text-right text-overline tabular-nums text-muted">
-        {number}
-      </span>
-    </span>
   );
 }

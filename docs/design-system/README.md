@@ -47,7 +47,7 @@ Two themes from the **Default** preset, dark first (the app's default and its `:
 
 Text colours use `text-primary` rather than `text-text`; the colour itself is also exposed as `text` for fills. The `diff-*` variables already had their final names.
 
-- **Neutral ramp.** Paint the window `bg`, cards and side panels `surface`, hover fills, chips and the composer `elevated`, inputs `field`, and selected rows and pressed controls `active`. The ramp always reads bg < surface < elevated < active, and each step reads about as strongly in light as in dark (hover about 1.13:1 and selection about 1.3:1 against the sidebar), so light rungs step further from the canvas. Floating layers (menus, popovers, tooltips, toasts) use `raised`, which lifts to near-white on light instead of darkening.
+- **Neutral ramp.** Paint the window `bg`, cards and side panels `surface`, filled controls, chips and the composer `elevated`, hover fills `raised-hover`, inputs `field`, and selected rows and pressed controls `active`. The ramp always reads bg < surface < elevated < active, and each step reads about as strongly in light as in dark (hover about 1.13:1 and selection about 1.3:1 against the sidebar), so light rungs step further from the canvas. Floating layers (menus, popovers, tooltips, toasts) use `raised`, which lifts to near-white on light instead of darkening.
 - **Text.** `text` for primary copy and icons, `text-secondary` for supporting text and resting icons, `text-muted` for meta, timestamps and placeholders. `text-quiet` is for long text that should recede, such as expanded thinking: it steps below muted on dark and matches it on light, where muted already sits at the floor. All four, and every status colour, hold at least 4.5:1 on every surface, `active` included, in both themes. Don't go lighter than muted for anything that must be read, except long receding text in `text-quiet`.
 - **Space and tone, not lines.** Things separate by space and a tone step, with shadow when floating, never an outline or a divider. State changes use fill. Rows in a grouped card separate by their padding, not a line. `divider` is only for data-table rows and the other meaningful lines in [rule 4](rules.md#lines-that-carry-meaning), such as agent reports and instructions in project chats; `divider-strong` is for the rare split that has to survive a busy area.
 - **Accent is neutral.** `accent` is near-white on dark and ink on light. It drives selection, toggles, sliders and the `focus-ring`, never status.
@@ -67,8 +67,8 @@ The UI uses the platform system face (`sans`: SF Pro on macOS), code uses bundle
 - Messages and markdown paragraphs: `prose` (15/24).
 - Rows, menu items and most labels: `body` (13/18). Button labels, row titles and selected items: `body-strong`.
 - Section headers, meta pills, tooltips: `label` (12/16, medium).
-- Timestamps, counts, hints: `caption` (11/16).
-- Badges: `overline` (10/12, medium, uppercase, 0.08em).
+- Timestamps, counts, hints: `caption` (12/16).
+- Badges: `overline` (11/14, medium, uppercase, 0.08em).
 - Titles: `display` 24/30, `title` 22/28, `heading` 18/22, `subheading` 16/20, all semibold with negative tracking. The first-run setup alone sets larger, lighter titles: `hero` 48/52 at 400 for its welcome and closing screens, and `headline` 30/36 at 500 for each step.
 - Code, terminal, diffs: `code` (12/18) and `code-sm` (11/16) in `mono`, tabular figures.
 - Inline code in running text: a faint chip in mono at 0.9em and weight 400, radius 4px, never bold.
@@ -85,7 +85,7 @@ Text doesn't grow or shrink with the window. Each surface uses its own fixed set
 
 Size changes how the text is set:
 
-- **Smaller text gets more room.** Line height rises as size falls (`caption` 1.45, `body` 1.38), and letter spacing goes from slightly negative at 13–14px to slightly positive at 11px. Interactive text at these sizes is medium (`body-strong`, `label`).
+- **Smaller text gets more room.** Line height rises as size falls (`caption` 1.45, `body` 1.38), and the reading sizes add no letter spacing, because the system face already tracks itself. Interactive text at these sizes is medium (`body-strong`, `label`).
 - **Larger text tightens.** Headings run at 1.22–1.27 leading with −0.01 to −0.02em tracking, in semibold.
 - **The tracking follows Apple's SF Pro table** for text sizes (13px −0.08, 14px −0.15, 11px +0.06), which browsers don't apply on their own. Headings keep the app's tighter setting.
 - **Optical sizes come free.** With the system face, macOS switches between SF Pro Text and SF Pro Display at about 20px, so small text is drawn with the version made for small sizes. Keep `sans` as the default face for this reason.
@@ -112,8 +112,8 @@ Every interactive thing has the same five states, and none of them adds a line:
 | State | What changes |
 | --- | --- |
 | Rest | Its fill: none for ghost, `elevated` for secondary, `text` for primary, a `-soft` fill for coloured actions |
-| Hover | One rung up the ramp (none → `elevated` → `active`), the text steps up to `text`, and the cursor becomes a pointer on anything clickable |
-| Pressed / selected | `active` |
+| Hover | `raised-hover` where there was no fill, a tint that shows on every layer; one rung up (`elevated` → `active`) where there was. The text steps up to `text`, and the cursor becomes a pointer on anything clickable |
+| Pressed / selected | `active`; `raised-pressed` on a floating layer, where its meta text steps up to `text-secondary` |
 | Keyboard focus | A 1.5px `focus-ring`, only on `:focus-visible`. Never show a ring or outline on mouse click. Set `outline: none` on `:focus` and draw the ring only for `:focus-visible` |
 | Disabled | 40% opacity, a not-allowed cursor, no hover |
 
