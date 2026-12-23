@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Browser } from '@droidex/icons';
+import type { BrowserState } from '@droidex/protocol';
 import { useDocumentVisible } from '../../hooks/useDocumentVisible';
-import { useBrowserHost } from '../../lib/browserHost';
-import { watchNativeBrowser, type NativeBrowserFrame } from '../../lib/nativeBrowser';
-import { BrowserAgentCursor } from './BrowserAgentCursor';
-import design from './browserAgentCursorDesign.json';
+import { useBrowserHost, watchBrowserPage } from '../../lib/browserHost';
+import type { NativeBrowserFrame } from '../../lib/nativeBrowser';
+import { BrowserAgentCursor } from '../browser/BrowserAgentCursor';
+import { ScreenNotice } from './ScreenCard';
 
 interface PageSize {
   width: number;
@@ -12,14 +13,17 @@ interface PageSize {
 }
 
 /** A read-only live picture; the native page keeps its viewport and ownership. */
-export function BrowserPreview({ browserSessionId }: { browserSessionId: string }) {
+export function BrowserScreen({ browser }: { browser: BrowserState }) {
+  const { browserSessionId } = browser;
+  // What the page takes up again if it was unloaded.
+  const saved = useRef(browser);
+  saved.current = browser;
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [frame, setFrame] = useState<PageSize | null>(null);
   const [width, setWidth] = useState(0);
   const visible = useDocumentVisible();
   const host = useBrowserHost();
-  const working = browserSessionId in host.working;
   const crashed = browserSessionId in host.crashed;
 
   useEffect(() => {
@@ -60,9 +64,11 @@ export function BrowserPreview({ browserSessionId }: { browserSessionId: string 
           : { width: next.width, height: next.height },
       );
     };
-    const stop = watchNativeBrowser(browserSessionId, (next) => {
+    const { url, viewportMode } = saved.current;
+    const onFrame = (next: NativeBrowserFrame) => {
       draw(next).catch(() => undefined);
-    });
+    };
+    const stop = watchBrowserPage(browserSessionId, onFrame, url, viewportMode);
     return () => {
       stopped = true;
       stop();
@@ -75,14 +81,11 @@ export function BrowserPreview({ browserSessionId }: { browserSessionId: string 
   const shown = frame !== null && !crashed;
 
   return (
-    <div ref={boxRef} className="relative aspect-browser overflow-hidden bg-elevated">
+    <div ref={boxRef} className="absolute inset-0">
       {!shown && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-muted">
-          <Browser className="size-icon-lg" aria-hidden="true" />
-          <span className="text-caption">
-            {crashed ? 'Open the browser to reload it.' : 'Waiting for the browser…'}
-          </span>
-        </div>
+        <ScreenNotice icon={<Browser className="size-icon-lg" aria-hidden="true" />}>
+          {crashed ? 'Open the browser to reload it.' : 'Waiting for the browser…'}
+        </ScreenNotice>
       )}
       <div
         className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
@@ -94,13 +97,7 @@ export function BrowserPreview({ browserSessionId }: { browserSessionId: string 
           aria-label="Agent's browser"
           className={`h-full w-full select-none ${shown ? 'block' : 'hidden'}`}
         />
-        <BrowserAgentCursor
-          browserSessionId={browserSessionId}
-          scale={fit}
-          shown={shown}
-          working={working}
-          size={design.size.min}
-        />
+        <BrowserAgentCursor browserSessionId={browserSessionId} scale={fit} shown={shown} />
       </div>
     </div>
   );

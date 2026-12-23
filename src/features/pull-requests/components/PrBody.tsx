@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { Markdown } from '../../../components/Markdown';
 import type { PrCommentBlock } from '../lib/prCommentBody';
-import { FoldChevron, PrCollapse } from './PrCollapse';
+import { FoldChevron, Collapse } from '../../../components/ui/Collapse';
 
 // Review bots hide their machine-readable prompts behind a disclosure on
 // GitHub; the workspace keeps that contract instead of inlining the payload.
@@ -21,11 +21,11 @@ function Disclosure({ summary, body }: { summary: string; body: string }) {
         <FoldChevron open={open} />
         <span className="truncate text-body text-secondary">{summary}</span>
       </button>
-      <PrCollapse open={open}>
+      <Collapse open={open}>
         <div className="px-2.5 py-2">
           <Markdown allowGeneratedContent={false}>{body}</Markdown>
         </div>
-      </PrCollapse>
+      </Collapse>
     </div>
   );
 }

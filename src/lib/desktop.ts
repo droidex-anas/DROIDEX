@@ -460,6 +460,16 @@ export async function editorIcon(editor: EditorId): Promise<string | null> {
   }
 }
 
+export async function macAppIcon(app: { bundleId?: string; name: string }): Promise<string | null> {
+  const api = desktopApi();
+  if (!api) return null;
+  try {
+    return await api.macAppIcon(app);
+  } catch {
+    return null;
+  }
+}
+
 /** The owned source every Canvas live preview guest loads (spec §6). */
 export function canvasPreviewUrl(): string | null {
   return desktopApi()?.canvasPreviewUrl ?? null;

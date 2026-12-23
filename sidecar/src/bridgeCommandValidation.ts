@@ -8,6 +8,7 @@ import {
 import { botCommandSchema } from '@droidex/protocol/wire';
 import { assertValidInteractionResponse } from './interactionResponses.js';
 import { assertValidResponseFormat } from './appPrompt.js';
+import { computerUseCommandSchema } from './computerUse/appLevels.js';
 import { assertValidMentions } from './providers/catalog.js';
 import { isSafeNativeSessionId, MAX_NATIVE_SESSION_LIST_LIMIT } from './nativeSessionImport.js';
 import { providerKind } from './providers/providerKind.js';
@@ -32,6 +33,8 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
       .parse(command);
   if ('type' in command && (command.type === 'chats.organize' || command.type === 'chats.import'))
     chatsCommandSchema.parse(command);
+  if ('type' in command && String(command.type).startsWith('computerUse.'))
+    computerUseCommandSchema.parse(command);
   if ('type' in command && command.type === 'needsYou.settle') needsYouSettleSchema.parse(command);
   assertValidBotCommand(command);
   // Only the Bot opens its Home segments.

@@ -1,3 +1,5 @@
+import type { AgentCursorLook } from './computerUse.js';
+
 export interface BrowserViewport {
   width: number;
   height: number;
@@ -82,39 +84,57 @@ interface BrowserNativeRequestEnvelope {
   appSessionId: string;
   browserSessionId: string;
   viewport?: BrowserViewport;
+  /** How the agent's cursor looks on the page. */
+  cursor?: AgentCursorLook | undefined;
 }
 
 type BrowserNativeTarget = { ref: string } | { x: number; y: number };
 
+interface BrowserNativeConfirm {
+  /** An agent's answer to what the page asks: OK when true. Unset on a navigation of the user's own. */
+  confirm?: boolean | undefined;
+}
+
 export type BrowserNativeActionPayload =
-  | { action: 'open'; url: string }
+  | ({ action: 'open'; url: string } & BrowserNativeConfirm)
+  | ({ action: 'reload' | 'goBack' | 'goForward' } & BrowserNativeConfirm)
   | {
-      action:
-        | 'reload'
-        | 'goBack'
-        | 'goForward'
-        | 'snapshot'
-        | 'network'
-        | 'console'
-        | 'close'
-        | 'fillCredentials';
+      action: 'snapshot' | 'changes' | 'network' | 'console' | 'close' | 'fillCredentials';
     }
   | { action: 'resize'; viewport: BrowserViewport; viewportMode: BrowserViewportMode }
   | { action: 'colorScheme'; colorScheme: BrowserColorScheme }
   | { action: 'awaitViewport'; viewport: BrowserViewport }
-  | { action: 'readPage'; ref?: string; filter?: 'interactive' | 'all'; maxChars?: number }
-  | { action: 'readText'; maxChars?: number }
+  | {
+      action: 'readPage';
+      ref?: string;
+      filter?: 'interactive' | 'all';
+      maxChars?: number;
+      offset?: number;
+    }
+  | { action: 'readText'; maxChars?: number; offset?: number }
   | { action: 'find'; query: string }
   | ({
       action: 'click';
       button?: 'left' | 'right' | 'middle';
       count?: number;
       modifiers?: string[];
-    } & BrowserNativeTarget)
+    } & BrowserNativeTarget &
+      BrowserNativeConfirm)
+  | ({
+      action: 'drag';
+      to: BrowserNativeTarget;
+    } & BrowserNativeTarget &
+      BrowserNativeConfirm)
   | ({ action: 'hover' } & BrowserNativeTarget)
-  | { action: 'fill'; ref: string; value: string }
-  | { action: 'type'; text: string; ref?: string; submit?: boolean }
-  | { action: 'press'; key: string; repeat?: number }
+  | ({
+      action: 'fill';
+      ref: string;
+      value: string;
+      /** The chat's project folder, which a file for the page has to come from. */
+      folder?: string;
+    } & BrowserNativeConfirm)
+  | ({ action: 'type'; text: string; ref?: string; submit?: boolean } & BrowserNativeConfirm)
+  | ({ action: 'press'; key: string; repeat?: number } & BrowserNativeConfirm)
   | ({
       action: 'scroll';
       direction?: BrowserScrollDirection;
@@ -161,6 +181,8 @@ export type BrowserNativeOkResult = BrowserNativeResultEnvelope & {
   text?: string;
   /** How many lines browser_find matched. */
   matches?: number;
+  /** For a scroll in a direction, whether anything moved. */
+  scrolled?: boolean | undefined;
 };
 
 type BrowserNativeErrorResult = BrowserNativeResultEnvelope & {

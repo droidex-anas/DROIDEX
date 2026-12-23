@@ -7,6 +7,7 @@ import type {
   SessionSummary,
 } from './sessions.js';
 import type { CanvasEvent } from './canvas.js';
+import type { ComputerUseAppsEvent, ComputerUsePictureEvent } from './computerUse.js';
 import type { ProjectEvent } from './projects.js';
 import type { McpServerEvent } from './mcp.js';
 import type { OutsideSecretCard, SecretRequest, SecretRun } from './secrets.js';
@@ -345,6 +346,8 @@ export type ServerEvent =
   | { type: 'browser.updated'; state: BrowserState }
   /** Every chat's organization; `imported` once a window's older saved copy was taken in. */
   | { type: 'chats.organization'; chats: ChatOrganizationMap; imported: boolean }
+  | ComputerUseAppsEvent
+  | ComputerUsePictureEvent
   /** Every Needs You item, sent on each change and to a window that connects. */
   | { type: 'needsYou.items'; items: NeedsYouItem[] }
   | {
@@ -414,6 +417,7 @@ export interface BridgeSnapshotMessage {
 
 export type ServerWireMessage =
   | Extract<ServerEvent, { type: 'error' }>
+  | ComputerUsePictureEvent
   | LibraryEvent
   | BotReply
   | ServerEventBatch

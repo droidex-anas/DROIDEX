@@ -194,7 +194,7 @@ export function startOutsideEndpoint(
     );
     return rawArgsServer(
       { name: OUTSIDE_CHATS_SERVER, version: '1.0.0' },
-      tools,
+      () => tools,
       (toolName) => `No DROIDEX chat tool is named ${toolName}.`,
     );
   }

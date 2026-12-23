@@ -10,7 +10,7 @@ const {
   app,
   BrowserWindow,
   Menu,
-  clipboard,
+  desktopCapturer,
   dialog,
   ipcMain,
   MessageChannelMain,
@@ -22,6 +22,7 @@ const {
   safeStorage,
   session,
   shell,
+  systemPreferences,
   webContents,
 } = require('electron');
 
@@ -68,6 +69,7 @@ const { createUsageAnalytics } = require('./usageAnalytics.cjs');
 const { createRemoteAccess } = require('./remoteAccess.cjs');
 const { createAgentSecrets } = require('./agentSecrets.cjs');
 const { registerAgentSecretsIpc } = require('./agentSecretsIpc.cjs');
+const { createMacPermissions, registerMacPermissionsIpc } = require('./macPermissions.cjs');
 const { createDesktopIpc } = require('./desktopIpc.cjs');
 const { createRemoteDesktop } = require('./remoteDesktop.cjs');
 const { createProfileUsage } = require('./profileUsage.cjs');
@@ -85,6 +87,7 @@ const {
   appRoot,
   sidecarEntry,
   canvasRuntimeDir,
+  agentDesktop,
   sidecarCwd,
   readBuildMetadata,
 } = require('./appPaths.cjs');
@@ -167,10 +170,19 @@ const agentSecrets = createAgentSecrets({
     if (isWindowUsable(getMainWindow())) getMainWindow().webContents.send('secrets-changed');
   },
 });
+const macPermissions = createMacPermissions({
+  app,
+  systemPreferences,
+  desktopCapturer,
+  shell,
+  isSignedRelease: buildMetadata.isSignedRelease,
+  logError: (message, error) => console.error('[permissions] %s:', message, error),
+});
 const sidecarSupervisor = createSidecarSupervisor({
   initialEnvReady: loadLoginPath(),
   entryPath: sidecarEntry,
   canvasRuntimeDir,
+  agentDesktop,
   cwd: sidecarCwd,
   userData: () => app.getPath('userData'),
   historyDir: () => (userDataOverride ? path.join(userDataOverride, 'history') : undefined),
@@ -218,7 +230,6 @@ const nativeBrowserManager = createNativeBrowserManager({
   appName: APP_NAME,
   session,
   nativeImage,
-  clipboard,
   dialog,
   safeStorage,
   getMainWindow,
@@ -391,6 +402,10 @@ app.whenReady().then(async () => {
   });
   remoteAccess.registerIpc(desktopIpc);
   registerAgentSecretsIpc({ ipcMain, assertRenderer: assertMainRenderer, agentSecrets });
+  if (process.platform === 'darwin') {
+    registerMacPermissionsIpc({ ipcMain, assertRenderer: assertMainRenderer, macPermissions });
+    void macPermissions.removeOutdatedEntries();
+  }
   profileUsage.registerIpc(desktopIpc);
   sidecarSupervisor.registerIpc(desktopIpc);
   registerNotificationIpc({ desktopIpc, remoteAccess, notificationActivation });

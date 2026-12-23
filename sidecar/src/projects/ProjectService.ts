@@ -1112,7 +1112,7 @@ export class ProjectService {
     projectId: string,
     taskId: string,
     worker: ProjectWorker,
-    { requestId, detail, diff }: WorkerRequest,
+    { requestId, detail, diff, access }: WorkerRequest,
     gate: Exclude<ApprovalGate, 'none'>,
     summary: string,
   ) {
@@ -1143,7 +1143,7 @@ export class ProjectService {
         workerId,
         appSessionId,
         assignmentId,
-        step: { requestId, detail, ...(diff && { diff }) },
+        step: { requestId, detail, ...(diff && { diff }), ...(access && { access }) },
         text,
       });
     });

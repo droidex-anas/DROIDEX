@@ -148,7 +148,6 @@ export function BrowserHost() {
             key={page.key}
             page={page}
             placement={placementOf(host, page.browserSessionId)}
-            working={page.browserSessionId in host.working}
             anchor={slot?.anchor}
             radius={slot?.radius ?? '0'}
             scale={slot?.scale}
@@ -163,7 +162,6 @@ export function BrowserHost() {
 function BrowserPageFrame({
   page,
   placement,
-  working,
   anchor,
   radius,
   scale,
@@ -171,8 +169,6 @@ function BrowserPageFrame({
 }: {
   page: BrowserPage;
   placement: Placement;
-  /** An agent has work in flight on the page. */
-  working: boolean;
   anchor?: string;
   radius: string;
   scale?: number;
@@ -246,7 +242,6 @@ function BrowserPageFrame({
         browserSessionId={page.browserSessionId}
         scale={scale ?? 1}
         shown={shown}
-        working={working}
       />
     </div>
   );

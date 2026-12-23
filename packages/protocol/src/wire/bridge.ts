@@ -1,4 +1,5 @@
 import { z } from 'zod/v3';
+import { AGENT_CURSORS, COMPUTER_USE_LEVELS } from '../computerUse.js';
 import { isRecord } from '../record.js';
 import type { ServerEvent, ServerWireMessage } from '../events.js';
 import { NATIVE_IMPORT_PROVIDERS } from '../environment.js';
@@ -8,7 +9,14 @@ import { botSessionMetadataValid, isBotToolSet, type BotToolSet } from '../bot.j
 import { SESSION_PURPOSES } from '../sessions.js';
 import { botIdSchema, botReplyTable, botServerEventTable, commitmentIdSchema } from './bot.js';
 import { canvasEventSchema } from './canvas.js';
-import { finiteNum, nonEmptyStr, nonNegInt, plainRecord, posInt } from './primitives.js';
+import {
+  computerAccessSchema,
+  finiteNum,
+  nonEmptyStr,
+  nonNegInt,
+  plainRecord,
+  posInt,
+} from './primitives.js';
 import { PROJECT_TOOL_SETS } from '../projects.js';
 import {
   projectFileResultSchema,
@@ -33,6 +41,27 @@ import {
   transcriptTurnOutlineSchema,
   transcriptTurnRangeSchema,
 } from './transcript.js';
+
+const computerUsePictureSchema = z.object({
+  appSessionId: z.string(),
+  app: z.string(),
+  agent: z.string(),
+  isRefused: z.boolean().optional(),
+  picture: z
+    .object({
+      image: z.string(),
+      width: z.number(),
+      height: z.number(),
+      cursor: z.object({ x: z.number(), y: z.number(), look: z.enum(AGENT_CURSORS) }).nullable(),
+    })
+    .nullable(),
+});
+
+const computerUseAppSchema = z.object({
+  bundleId: z.string(),
+  name: z.string(),
+  level: z.enum(COMPUTER_USE_LEVELS),
+});
 
 const processSchema = z.object({
   pid: posInt,
@@ -164,6 +193,8 @@ const permissionRequestSchema = z
     title: z.string(),
     detail: z.string(),
     canAlwaysAllow: z.boolean(),
+    app: computerUseAppSchema.optional(),
+    access: computerAccessSchema.optional(),
     diff: z.string().optional(),
     raw: z.unknown(),
   })
@@ -234,6 +265,7 @@ const serverWireMessageSchema = z.union([
     snapshot: runtimeSnapshotSchema,
   }),
   z.object({ type: z.literal('error'), message: z.string() }),
+  computerUsePictureSchema.extend({ type: z.literal('computerUse.picture') }),
 ]);
 
 function isServerWireMessage(value: unknown): value is ServerWireMessage {
@@ -725,6 +757,14 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     chats: z.record(z.string(), chatOrganizationSchema),
     imported: z.boolean(),
   }),
+  'computerUse.apps': z.object({
+    apps: z.array(computerUseAppSchema),
+    others: z.enum(COMPUTER_USE_LEVELS),
+    cursor: z.enum(AGENT_CURSORS),
+    proposed: z.array(computerUseAppSchema.extend({ agent: z.string(), reason: z.string() })),
+    running: z.array(computerUseAppSchema.omit({ level: true })),
+  }),
+  'computerUse.picture': computerUsePictureSchema,
   'needsYou.items': z.object({ items: z.array(needsYouItemSchema) }),
   'mcp.authRequested': z.object({ requestId: z.string() }),
   'mcp.catalog': z.object({
