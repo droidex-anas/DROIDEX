@@ -124,6 +124,10 @@ const TINY_PNG = Buffer.from(
 interface BridgeHarness {
   commands: ClientCommand[];
   setMissingIds: (ids: string[]) => void;
+  /** Holds the answers to file checks until the returned function is called. */
+  holdChecks: () => () => void;
+  /** Ends the turn running in Chat B. */
+  finishTurn: () => void;
 }
 
 async function setupLibraryBridge(
@@ -150,11 +154,13 @@ async function setupLibraryBridge(
     });
   });
 
+  let sequence = 0;
+  let emit: (event: ServerEvent) => void = () => undefined;
+  let heldCheck: Promise<void> | null = null;
   await page.routeWebSocket(
     (url) => url.searchParams.has('bridgeProtocol'),
     (socket) => {
-      let sequence = 0;
-      const emit = (event: ServerEvent) => {
+      emit = (event) => {
         sequence += 1;
         socket.send(
           JSON.stringify({
@@ -246,11 +252,15 @@ async function setupLibraryBridge(
                   mimeType: ref.mimeType ?? 'application/octet-stream',
                 },
           );
-          emit({
-            type: 'library.artifact.resolve.result',
-            requestId: command.requestId,
-            results,
-          });
+          const answer = () => {
+            emit({
+              type: 'library.artifact.resolve.result',
+              requestId: command.requestId,
+              results,
+            });
+          };
+          if (heldCheck) void heldCheck.then(answer);
+          else answer();
         }
       });
     },
@@ -260,6 +270,20 @@ async function setupLibraryBridge(
     commands,
     setMissingIds: (ids: string[]) => {
       missingIds = new Set(ids);
+    },
+    holdChecks: () => {
+      const held = Promise.withResolvers<void>();
+      heldCheck = held.promise;
+      return () => {
+        heldCheck = null;
+        held.resolve();
+      };
+    },
+    finishTurn: () => {
+      emit({
+        type: 'session.updated',
+        session: { ...sessions[1], phase: 'idle', streaming: false },
+      });
     },
   };
 }
@@ -412,8 +436,10 @@ test('the Library picker works from the keyboard alone', async ({ page }) => {
   // Backspace with nothing typed returns to the add menu.
   await search.press('Backspace');
   await expect(picker).toHaveCount(0);
-  await expect(page.getByRole('dialog', { name: 'Add to this prompt' })).toBeVisible();
+  const addMenu = page.getByRole('dialog', { name: 'Add to this prompt' });
+  await expect(addMenu).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(addMenu).toHaveCount(0);
 
   // Shift+Enter picks, plain Enter attaches every pick.
   await openPicker();
@@ -494,10 +520,55 @@ test('a queued prompt names its Library files and gives them back when it is edi
   await expect(removeChip).toBeVisible();
   // Only the words the user typed return to the draft, not the block for the agent.
   await expect(composer).toHaveText('Compare with the spec');
-  expect(bridge.commands).toContainEqual(
-    expect.objectContaining({ type: 'library.artifact.read', id: 'art-spec-doc', version: 2 }),
-  );
-  expect(bridge.commands.filter((c) => c.type === 'session.send')).toHaveLength(0);
+  const sent = () => bridge.commands.filter((c) => c.type === 'session.send');
+  expect(sent()).toHaveLength(0);
+
+  // Queued again, it waits when its file is gone by the time its turn comes.
+  await composer.press('ControlOrMeta+Enter');
+  await expect(removeChip).toHaveCount(0);
+  bridge.setMissingIds(['art-spec-doc']);
+  bridge.finishTurn();
+  await expect(page.getByText(/Your queued prompt was not sent.*no longer on disk/)).toBeVisible();
+  await expect(waiting).toBeVisible();
+  expect(sent()).toHaveLength(0);
+
+  // Back in the draft with its file found again, it goes at the version it was attached at.
+  bridge.setMissingIds([]);
+  await waiting.hover();
+  await page.getByRole('button', { name: 'Edit in composer' }).click();
+  await page.getByRole('button', { name: 'Send prompt' }).click();
+  await expect.poll(sent).toEqual([
+    expect.objectContaining({
+      libraryAttachments: [expect.objectContaining({ artifactId: 'art-spec-doc', version: 2 })],
+    }),
+  ]);
+});
+
+test('Escape while the files are being checked attaches nothing', async ({ page }) => {
+  const bridge = await setupLibraryBridge(page);
+  await page.goto(appUrl);
+  await page.locator('[data-testid="session-row"][data-app-session-id="chat-b"]').click();
+  await page.getByRole('button', { name: 'Add files or a plugin' }).click();
+  await page
+    .getByRole('dialog', { name: 'Add to this prompt' })
+    .getByText('Library', { exact: true })
+    .click();
+  const picker = page.getByRole('dialog', { name: 'Attach from Library' });
+  const option = picker.getByRole('option', { name: /Architecture Spec\.md/ });
+  await expect(option).toHaveAttribute('aria-selected', 'false');
+  await option.click();
+  await expect(option).toHaveAttribute('aria-selected', 'true');
+
+  const release = bridge.holdChecks();
+  await picker.getByRole('button', { name: 'Attach', exact: true }).click();
+  await expect
+    .poll(() => bridge.commands.some((c) => c.type === 'library.artifact.resolve'))
+    .toBe(true);
+  // The menu is still fading out, so its content is mounted, when the answer comes.
+  await page.keyboard.press('Escape');
+  release();
+  await expect(picker).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Remove Architecture Spec.md' })).toHaveCount(0);
 });
 
 test('a Library file opens over the chat from the draft and from the sent message', async ({

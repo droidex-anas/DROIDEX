@@ -75,6 +75,19 @@ test('a sent prompt shows Visualize and skill chips instead of slash text', () =
   assert.ok(html.indexOf('review') < html.indexOf('PR #100'));
 });
 
+test('a pending steer that is only a Library file can still be sent now or taken back', () => {
+  const html = renderToStaticMarkup(
+    createElement(UserBubble, {
+      event: { text: '<library-artifact id="art-1" kind="doc" title="Notes" version="v1" />' },
+      onSendNow: () => undefined,
+      onWithdraw: () => undefined,
+    }),
+  );
+  assert.ok(html.includes('Send now'));
+  assert.ok(html.includes('Take back to edit'));
+  assert.equal(html.includes('Copy prompt'), false);
+});
+
 // ── #14: spec mode must not capture normal chat responses ──
 
 test('#14 a spec only suppresses the assistant message that is exactly the spec text', () => {

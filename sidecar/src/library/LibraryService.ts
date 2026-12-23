@@ -1600,12 +1600,12 @@ export class LibraryService {
     }
     const rows = this.store
       .stmt(
-        `SELECT t.tag AS tag, COUNT(*) AS count
+        `SELECT MIN(t.tag) AS tag, COUNT(*) AS count
          FROM artifact_tags t
          INNER JOIN artifacts a ON a.id = t.artifact_id
          WHERE ${clauses.join(' AND ')}
-         GROUP BY t.tag
-         ORDER BY count DESC, t.tag ASC
+         GROUP BY t.tag_lower
+         ORDER BY count DESC, t.tag_lower ASC
          LIMIT ?`,
       )
       .all(...params, limit) as unknown as { tag: string; count: number }[];
@@ -1701,7 +1701,7 @@ export class LibraryService {
     const normalizedTag = input.tag?.trim().toLowerCase();
     if (normalizedTag) {
       baseClauses.push(
-        'EXISTS (SELECT 1 FROM artifact_tags t WHERE t.artifact_id = a.id AND t.tag = ?)',
+        'EXISTS (SELECT 1 FROM artifact_tags t WHERE t.artifact_id = a.id AND t.tag_lower = ?)',
       );
       baseParams.push(normalizedTag);
     }
@@ -1786,6 +1786,9 @@ export class LibraryService {
 
     const targetVersionNum = version ?? row.current_version;
     const targetVersionRow = versionRows.find((v) => v.version === targetVersionNum);
+    if (version !== undefined && !targetVersionRow) {
+      throw new Error(`"${row.title}" has no version ${String(version)}.`);
+    }
 
     const hash = targetVersionRow?.content_hash ?? row.content_hash;
     const mimeType = targetVersionRow?.mime_type ?? row.mime_type;

@@ -64,6 +64,8 @@ interface DraftPrompt {
   responseFormat: ResponseFormat | undefined;
   canvasContext: CanvasTurnContext | undefined;
   canvasKey: string | null;
+  /** The Canvas the draft was on when it was sent. */
+  canvas: CanvasDraft | undefined;
 }
 
 interface SubmitDraftPrompt {
@@ -73,7 +75,6 @@ interface SubmitDraftPrompt {
   turnStarting: TurnStartingFeedback;
   originHoldId: string | null;
   dispatch: (action: Action) => void;
-  getDraftState: () => Pick<AppState, 'draftChat' | 'activeAppSessionId'>;
   updateInterruptedSubmit: () => boolean;
   clearAfterSubmit: () => void;
 }
@@ -89,6 +90,7 @@ export async function submitDraftPrompt({
     responseFormat,
     canvasContext,
     canvasKey,
+    canvas,
   },
   target: {
     cwd,
@@ -104,11 +106,13 @@ export async function submitDraftPrompt({
   originHoldId,
   ownedAttachmentPaths,
   dispatch,
-  getDraftState,
   updateInterruptedSubmit,
   clearAfterSubmit,
 }: SubmitDraftPrompt): Promise<void> {
-  const registerFirstTurn = async (clientRef: string, canvas?: CanvasDraft): Promise<boolean> => {
+  const registerFirstTurn = async (
+    clientRef: string,
+    draftCanvas?: CanvasDraft,
+  ): Promise<boolean> => {
     if (updateInterruptedSubmit()) {
       turnStarting.stop();
       return false;
@@ -129,7 +133,7 @@ export async function submitDraftPrompt({
       skills: skillNames,
       files: allFiles,
       originHoldId,
-      canvas,
+      canvas: draftCanvas,
     });
     return true;
   };
@@ -195,7 +199,6 @@ export async function submitDraftPrompt({
 
   const selectedDir = cwd ?? '';
   const clientRef = newClientRef();
-  const draftAtSubmit = getDraftState().draftChat;
   const title = draftChatTitle(promptWords(displayText)) || skillNames[0] || 'Chat';
   turnStarting.start(clientRef);
   const preparation = await prepareDraftCwd(selectedDir, clientRef, title);
@@ -205,7 +208,7 @@ export async function submitDraftPrompt({
   }
   const dir = preparation.path;
   if (dir) await markGitTurnStart(dir, clientRef);
-  if (!(await registerFirstTurn(clientRef, draftAtSubmit?.canvas))) return;
+  if (!(await registerFirstTurn(clientRef, canvas))) return;
   clearAfterSubmit();
   createFirstSession(() => {
     if (canvasKey === NEW_CANVAS_KEY) {
@@ -214,7 +217,7 @@ export async function submitDraftPrompt({
     }
     return {
       ...sessionOptions(clientRef, dir, title, draftAutonomy),
-      canvas: canvasIntentForDraft(draftAtSubmit?.canvas ?? null, displayText, clientRef),
+      canvas: canvasIntentForDraft(canvas ?? null, displayText, clientRef),
       ...(canvasContext ? { canvasContext } : {}),
       sessionPurpose: 'chat',
       interactionMode: mode.interactionMode,

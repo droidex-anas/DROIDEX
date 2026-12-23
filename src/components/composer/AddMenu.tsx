@@ -4,6 +4,7 @@ import {
   type ReactNode,
   type RefObject,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -60,6 +61,10 @@ export default function AddMenu({
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const openRef = useRef(open);
+  useLayoutEffect(() => {
+    openRef.current = open;
+  }, [open]);
   // Each opening starts with an empty search, even one that catches the last
   // opening still fading out.
   const [opening, setOpening] = useState(0);
@@ -149,6 +154,7 @@ export default function AddMenu({
                 show('add');
               }}
               close={close}
+              isOpen={() => openRef.current}
             />
           ) : (
             <AddPicker

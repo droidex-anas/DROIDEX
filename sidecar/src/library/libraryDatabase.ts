@@ -193,7 +193,11 @@ export class LibraryDatabase {
     this.backfillArtifactIndexes();
   }
 
-  /** Populates normalized tag rows and indexed upload/project flags for existing databases once. */
+  /**
+   * Fills the tag rows and the upload and project flags once, for a Library
+   * created by v1.7.18 or earlier, which kept them only in `tags_json`. Remove it
+   * when upgrading from those versions is no longer supported.
+   */
   private backfillArtifactIndexes(): void {
     const key = 'artifact_index_v2';
     if (this.getMeta(key)) return;

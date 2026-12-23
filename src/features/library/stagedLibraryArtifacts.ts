@@ -14,16 +14,19 @@ export function pinnedArtifactVersion(item: StagedLibraryArtifact): number {
   return item.version ?? item.artifact.currentVersion;
 }
 
+/** The files to deliver beside a prompt. A design has none; its tag in the text is enough. */
 export function toLibraryAttachmentRefs(
   items: readonly StagedLibraryArtifact[],
 ): LibraryAttachmentRef[] {
-  return items.map((item) => ({
-    artifactId: item.artifact.id,
-    version: pinnedArtifactVersion(item),
-    title: item.artifact.title,
-    kind: item.artifact.kind,
-    mimeType: item.artifact.mimeType,
-  }));
+  return items
+    .filter(({ artifact }) => artifact.kind !== 'design')
+    .map((item) => ({
+      artifactId: item.artifact.id,
+      version: pinnedArtifactVersion(item),
+      title: item.artifact.title,
+      kind: item.artifact.kind,
+      mimeType: item.artifact.mimeType,
+    }));
 }
 
 const NONE: readonly StagedLibraryArtifact[] = [];
@@ -147,6 +150,23 @@ export function clearStagedLibraryArtifacts(targetKey: string): void {
   const next = { ...byTarget };
   Reflect.deleteProperty(next, targetKey);
   byTarget = next;
+  notify();
+}
+
+/** Takes the files a prompt carried off the draft; one staged while it was being sent stays. */
+export function clearSentLibraryArtifacts(
+  targetKey: string,
+  sent: readonly StagedLibraryArtifact[],
+): void {
+  const existing = byTarget[targetKey];
+  if (!existing) return;
+  const left = existing.filter(
+    (item) =>
+      !sent.some(
+        ({ artifact, version }) => artifact.id === item.artifact.id && version === item.version,
+      ),
+  );
+  byTarget = { ...byTarget, [targetKey]: left.length > 0 ? left : undefined };
   notify();
 }
 

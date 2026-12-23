@@ -240,6 +240,7 @@ function PickerOption({
       id={optionId(picker.listId, index)}
       role="option"
       aria-selected={active}
+      data-highlighted={active || undefined}
       aria-checked={checked}
       aria-disabled={disabled || undefined}
       {...rest}

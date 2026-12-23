@@ -162,6 +162,22 @@ test('Library sorting, normalized tags, and project/unassigned folder filters wo
   });
 });
 
+test('a tag filters and counts its files whatever its capitals', () => {
+  withLibrary(({ lib }) => {
+    const save = (title: string, tag: string) =>
+      lib.saveArtifact({ title, kind: 'doc', content: title, tags: [tag] }).id;
+    const ids = [save('One', 'Screens'), save('Two', 'screens')].sort();
+
+    const tags = lib.listArtifactTags();
+    assert.deepEqual(
+      tags.map(({ count }) => count),
+      [2],
+    );
+    const found = lib.searchArtifacts({ tag: tags[0].tag }).map(({ id }) => id);
+    assert.deepEqual(found.sort(), ids);
+  });
+});
+
 test('project folders count what their page lists and cover with the newest image', () => {
   withLibrary(({ lib }) => {
     const save = (
@@ -209,6 +225,20 @@ test('project folders count what their page lists and cover with the newest imag
       projectA?.cover?.artifactId,
       listed.find((artifact) => artifact.kind === 'image')?.id,
     );
+  });
+});
+
+test('reading a version that does not exist fails instead of returning the current copy', () => {
+  withLibrary(({ lib }) => {
+    const artifact = lib.saveArtifact({
+      title: 'Brief',
+      kind: 'doc',
+      mimeType: 'text/markdown',
+      ext: '.md',
+      content: 'Current words',
+    });
+    assert.equal(lib.readArtifact(artifact.id, 1).content, 'Current words');
+    assert.throws(() => lib.readArtifact(artifact.id, 9), /no version 9/);
   });
 });
 

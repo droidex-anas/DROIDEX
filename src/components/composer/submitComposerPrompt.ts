@@ -39,6 +39,7 @@ import { sideChatPromptFromCommand } from '../../lib/sideChats';
 import { toast } from '../../lib/toast';
 import {
   browserTranscriptReferencesFromDesignReferences,
+  MAX_LIBRARY_ATTACHMENTS,
   type ProviderKind,
   type SkillInfo,
 } from '@droidex/protocol';
@@ -111,7 +112,7 @@ interface ComposerPromptSubmission {
     canvasImages: Pick<ReturnType<typeof useCanvasImageReferences>, 'assetIdsFor' | 'remove'>;
     libraryArtifacts?: {
       items: readonly StagedLibraryArtifact[];
-      clear: () => void;
+      clearSent: (sent: readonly StagedLibraryArtifact[]) => void;
       markMissing: (errors: ReadonlyMap<string, string>) => void;
     };
     closeViewers: () => void;
@@ -189,6 +190,9 @@ export async function submitComposerPrompt({
     draft.clearTextAndHistory();
     return;
   }
+  // The Canvas is the draft's as well, and the user can open another draft
+  // before this one has settled.
+  const draftCanvas = appSessionId === null ? getState().draftChat?.canvas : undefined;
   // Snapshot the composer revision before the settle wait: text, files, and
   // skills are render-closure snapshots, so anything typed or staged while
   // images finish encoding is not part of this prompt — and must survive
@@ -235,7 +239,7 @@ export async function submitComposerPrompt({
         imageAttachments.clearReady(intakeCutoff);
         fileAttachments.clearReady(intakeCutoff);
         canvasImages.remove(sentImageSequences);
-        attachments.libraryArtifacts?.clear();
+        attachments.libraryArtifacts?.clearSent(stagedArtifacts);
         draft.clearPastedTexts(pastedTexts);
         // Image chips always clear on submit, so a viewer open over one of them
         // would be showing an attachment the composer no longer holds.
@@ -280,12 +284,17 @@ export async function submitComposerPrompt({
 
   if (visibleTarget.kind === 'child' && !visibleTarget.canSend) return;
 
-  const fileBackedLibrary = stagedArtifacts.filter((item) => item.artifact.kind !== 'design');
-  const libraryAttachments = toLibraryAttachmentRefs(fileBackedLibrary);
+  const libraryAttachments = toLibraryAttachmentRefs(stagedArtifacts);
   if (libraryAttachments.length > 0) {
     if (targetChildSessionId) {
       toast.error(
         'Library file attachments are only supported in primary chats, not worker or validator child sessions.',
+      );
+      return;
+    }
+    if (libraryAttachments.length > MAX_LIBRARY_ATTACHMENTS) {
+      toast.error(
+        `A message can carry ${String(MAX_LIBRARY_ATTACHMENTS)} Library files, and this one has ${String(libraryAttachments.length)}. Remove some to send it.`,
       );
       return;
     }
@@ -351,13 +360,13 @@ export async function submitComposerPrompt({
         responseFormat,
         canvasContext,
         canvasKey: references.canvasKey,
+        canvas: draftCanvas,
       },
       target: destination.options,
       turnStarting,
       originHoldId: destination.originHoldId,
       ownedAttachmentPaths,
       dispatch,
-      getDraftState: getState,
       updateInterruptedSubmit,
       clearAfterSubmit,
     });
@@ -370,7 +379,7 @@ export async function submitComposerPrompt({
     skills: skillNames,
     files: allFiles,
     ...(mentions.length > 0 ? { mentions } : {}),
-    ...(libraryAttachments.length > 0 ? { libraryAttachments } : {}),
+    ...(stagedArtifacts.length > 0 ? { libraryArtifacts: stagedArtifacts } : {}),
     ...(activeSkills.length > 0 ? { rowKeys: activeSkills.map(catalogRowKey) } : {}),
   });
   const pinOwnedAttachments = () => commitOwnedAttachments(ownedAttachmentPaths);

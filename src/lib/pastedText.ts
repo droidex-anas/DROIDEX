@@ -20,7 +20,9 @@ export function isLongPaste(text: string): boolean {
 }
 
 const TAG = 'pasted-content';
-const PASTED_BLOCK = /\n*<(pasted-content(?:-\d+)?)>\n([\s\S]*?)\n<\/\1>/g;
+// Where withPastedTexts puts a block: set apart by blank lines, or first, where a
+// lone skill's name can lead it. The same tags anywhere else were typed.
+const PASTED_BLOCK = /(^(?:\/\S+ )?|\n\n)<(pasted-content(?:-\d+)?)>\n([\s\S]*?)\n<\/\2>/g;
 
 // A paste that itself holds the closing tag, such as a copied prompt, gets a
 // numbered tag, so its own words can never end the block early.
@@ -39,10 +41,15 @@ export function withPastedTexts(prompt: string, pastedTexts: readonly string[]):
 export function splitPastedTexts(prompt: string): { text: string; pastedTexts: string[] } {
   if (!prompt.includes(`<${TAG}`)) return { text: prompt, pastedTexts: [] };
   const pastedTexts: string[] = [];
-  const text = prompt.replace(PASTED_BLOCK, (_block, _tag, pasted: string) => {
-    pastedTexts.push(pasted);
-    return '';
-  });
+  const text = prompt.replace(
+    PASTED_BLOCK,
+    (block: string, lead: string, _tag: string, pasted: string, at: number) => {
+      const after = prompt.slice(at + block.length);
+      if (after.trim() !== '' && !after.startsWith('\n\n')) return block;
+      pastedTexts.push(pasted);
+      return lead.trimStart();
+    },
+  );
   return pastedTexts.length > 0
     ? { text: text.trim(), pastedTexts }
     : { text: prompt, pastedTexts };

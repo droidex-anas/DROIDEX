@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   DROID_PROFILES,
+  MAX_LIBRARY_ATTACHMENTS,
   NATIVE_IMPORT_PROVIDERS,
   PR_WATCH_MODES,
   githubPrUrl,
@@ -240,8 +241,10 @@ function assertValidLibraryAttachments(command: object): void {
     throw new Error('libraryAttachments is only valid on prompt-sending commands.');
   }
   const raw = command.libraryAttachments;
-  if (!Array.isArray(raw) || raw.length > 50) {
-    throw new Error('libraryAttachments must be an array of at most 50 attachments.');
+  if (!Array.isArray(raw) || raw.length > MAX_LIBRARY_ATTACHMENTS) {
+    throw new Error(
+      `libraryAttachments must be an array of at most ${String(MAX_LIBRARY_ATTACHMENTS)} attachments.`,
+    );
   }
   for (const item of raw) {
     if (typeof item !== 'object' || item === null) {

@@ -38,3 +38,19 @@ test('words that only mention the tag are left as they were typed', () => {
   const typed = 'What does <pasted-content> mean here?';
   assert.deepEqual(splitPastedTexts(typed), { text: typed, pastedTexts: [] });
 });
+
+test('a tagged block typed as an example is left as it was typed', () => {
+  const fenced = 'Why this?\n\n```\n<pasted-content>\ninner\n</pasted-content>\n```';
+  assert.deepEqual(splitPastedTexts(fenced), { text: fenced, pastedTexts: [] });
+  assert.deepEqual(splitPastedTexts(withPastedTexts(fenced, ['real'])), {
+    text: fenced,
+    pastedTexts: ['real'],
+  });
+});
+
+test('a paste sent with only a skill comes back beside the skill', () => {
+  assert.deepEqual(splitPastedTexts(`/review ${withPastedTexts('', ['one', 'two'])}`), {
+    text: '/review',
+    pastedTexts: ['one', 'two'],
+  });
+});

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { ArtifactRecord, ClientCommand, ServerEvent, SkillInfo } from '@droidex/protocol';
-import type { Action } from '../../hooks/useStore';
+import type { Action, AppState } from '../../hooks/useStore';
 import { bridge } from '../../lib/bridge';
 import { submitComposerPrompt } from './submitComposerPrompt';
 
@@ -206,7 +206,7 @@ test('missing Library attachment aborts send, marks chip error, and preserves th
         canvasImages: { assetIdsFor: async () => [], remove: noop },
         libraryArtifacts: {
           items: [{ artifact: SAMPLE_ARTIFACT, version: 2 }],
-          clear: () => {
+          clearSent: () => {
             cleared = true;
           },
           markMissing: (errors) => {
@@ -257,6 +257,7 @@ test('missing Library attachment aborts send, marks chip error, and preserves th
 });
 
 test('valid Library attachment forwards exact pinned version on session.send', async () => {
+  const clearedIds: string[] = [];
   const commands: ClientCommand[] = [];
   const settled = { whenReady: async () => [], clearReady: noop };
   const listeners = new Set<(event: ServerEvent) => void>();
@@ -321,7 +322,9 @@ test('valid Library attachment forwards exact pinned version on session.send', a
         canvasImages: { assetIdsFor: async () => [], remove: noop },
         libraryArtifacts: {
           items: [{ artifact: SAMPLE_ARTIFACT, version: 2 }],
-          clear: noop,
+          clearSent: (sent) => {
+            clearedIds.push(...sent.map(({ artifact }) => artifact.id));
+          },
           markMissing: noop,
         },
         closeViewers: noop,
@@ -371,4 +374,80 @@ test('valid Library attachment forwards exact pinned version on session.send', a
   ]);
   assert.ok(sent.text.includes('Summarize this file'));
   assert.ok(sent.text.includes('version="v2"'));
+  assert.deepEqual(clearedIds, ['art-lib-1']);
+});
+
+test('a first message keeps the Canvas its draft was on when it was sent', async (t) => {
+  t.mock.method(bridge, 'send', noop);
+  let draftChat: AppState['draftChat'] = { cwd: null, canvas: { canvasId: 'canvas-sent' } };
+  const actions: Action[] = [];
+  const settled = { whenReady: async () => [], clearReady: noop };
+  await submitComposerPrompt({
+    mode: 'queue',
+    runtimeReady: true,
+    hasAppContext: false,
+    provider: 'droid',
+    harnessCommands: [],
+    draft: {
+      input: 'Make it calmer',
+      pastedTexts: [],
+      visualizeSelected: false,
+      activeSkills: [],
+      invocableSkills: [],
+      revision: () => 1,
+      clearTextAndHistory: noop,
+      clearPastedTexts: noop,
+      resetHistory: noop,
+      reset: noop,
+    },
+    attachments: {
+      intakeSequence: () => 0,
+      stagedFiles: () => [],
+      images: settled,
+      documents: settled,
+      canvasImages: {
+        // The user opens another draft while this one settles.
+        assetIdsFor: async () => {
+          draftChat = { cwd: null, canvas: { canvasId: 'canvas-opened-later' } };
+          return [];
+        },
+        remove: noop,
+      },
+      closeViewers: noop,
+    },
+    references: {
+      sideChatReplies: [],
+      canvasKey: null,
+      canvasContext: () => undefined,
+      compose: (prompt) => prompt,
+      queued: {},
+      transcript: {},
+      detach: noop,
+    },
+    destination: {
+      appSessionId: null,
+      originHoldId: null,
+      options: {
+        cwd: '',
+        mode: { kind: 'chat', interactionMode: 'auto' },
+        compactionModel: 'current-model',
+        compactionSettingsInput: { compactionTokenLimitPerModel: {} },
+        draftAutonomy: 'high',
+        draftProvider: 'droid',
+        draftModelSettings: {},
+        prepareDraftCwd: async () => ({ ok: true, path: '' }),
+      },
+    },
+    turnStarting: { start: noop, stop: noop, armTimeout: noop, trackPending: noop },
+    commands: {
+      openUsage: noop,
+      runFastCommand: () => false,
+      openFeedback: noop,
+      openSideChat: () => false,
+    },
+    dispatch: (action) => actions.push(action),
+    getState: () => ({ draftChat, activeAppSessionId: null, promptQueue: {} }),
+  });
+  const pending = actions.find((action) => action.type === 'SET_PENDING_COMPOSE');
+  assert.equal(pending?.canvas?.canvasId, 'canvas-sent');
 });

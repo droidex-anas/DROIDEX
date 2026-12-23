@@ -28,18 +28,18 @@ interface LibraryAttachPickerProps {
   workspaceCwd?: string | null;
   onBack: () => void;
   close: () => void;
+  /** Whether the menu is still open; a closed one goes on running while it fades out. */
+  isOpen: () => boolean;
 }
 
 const NONE_PICKED: ReadonlyMap<string, ArtifactRecord> = new Map();
 
-/** Which of the files can no longer be read, with why. A design has no file to lose. */
+/** Which of the files can no longer be read, with why. */
 async function findMissing(
   artifacts: readonly ArtifactRecord[],
 ): Promise<ReadonlyMap<string, string>> {
   const check = await verifyLibraryAttachmentsForSubmit(
-    toLibraryAttachmentRefs(
-      artifacts.filter(({ kind }) => kind !== 'design').map((artifact) => ({ artifact })),
-    ),
+    toLibraryAttachmentRefs(artifacts.map((artifact) => ({ artifact }))),
   );
   return check.ok ? new Map() : check.missingById;
 }
@@ -81,7 +81,7 @@ function AttachRow({
   return (
     <Picker.Option
       index={index}
-      aria-checked={picked || staged}
+      aria-selected={picked || staged}
       disabled={staged}
       onSelect={onToggle}
       className="gap-3"
@@ -117,6 +117,7 @@ export default function LibraryAttachPicker({
   workspaceCwd = null,
   onBack,
   close,
+  isOpen,
 }: LibraryAttachPickerProps) {
   const staged = useStagedLibraryArtifacts(draftKey);
   const stagedIds = useMemo(() => new Set(staged.map(({ artifact }) => artifact.id)), [staged]);
@@ -135,7 +136,8 @@ export default function LibraryAttachPicker({
   const keys = useMemo(() => rows.map((item) => item.id), [rows]);
   const picker = usePicker(rows.length, 0, keys);
 
-  // Another chat can take the composer while the files are being checked.
+  // The user can close the menu, or another chat take the composer, while the
+  // files are being checked.
   const mountedRef = useRef(false);
   useEffect(() => {
     mountedRef.current = true;
@@ -163,7 +165,7 @@ export default function LibraryAttachPicker({
     setAttaching(true);
     try {
       const missing = await findMissing(artifacts);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || !isOpen()) return;
       if (missing.size === 1) toast.error([...missing.values()][0]);
       if (missing.size > 1) {
         toast.error(`${String(missing.size)} files are no longer on disk, so they were left out.`);

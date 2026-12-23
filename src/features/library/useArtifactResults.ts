@@ -50,7 +50,8 @@ function matchesFilters(item: ArtifactRecord, filters: ArtifactFilters): boolean
   if (filters.projectId === NO_PROJECT && item.projectId) return false;
   if (filters.projectId && filters.projectId !== NO_PROJECT && item.projectId !== filters.projectId)
     return false;
-  return !filters.tag || item.tags.includes(filters.tag);
+  const tag = filters.tag.toLowerCase();
+  return !tag || item.tags.some((own) => own.toLowerCase() === tag);
 }
 
 function compareArtifacts(a: ArtifactRecord, b: ArtifactRecord, sortBy: ArtifactSortBy): number {

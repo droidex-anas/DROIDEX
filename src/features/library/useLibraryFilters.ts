@@ -64,7 +64,10 @@ export function useLibraryFilters({
     [changesOnly, query, type, projectId, tag, sortBy, includeArchived],
   );
   const tags = useMemo(
-    () => (artifactTags ?? countTags(artifacts)).filter((entry) => !CAPTURE_TAGS.has(entry.tag)),
+    () =>
+      (artifactTags ?? countTags(artifacts)).filter(
+        (entry) => !CAPTURE_TAGS.has(entry.tag.toLowerCase()),
+      ),
     [artifactTags, artifacts],
   );
 

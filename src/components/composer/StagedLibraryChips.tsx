@@ -33,8 +33,15 @@ export default function StagedLibraryChips({
 
   const openItem = async (item: StagedLibraryArtifact) => {
     try {
-      const { artifact } = await readLibraryArtifact(item.artifact.id, pinnedArtifactVersion(item));
-      if (shownDraft.current === draftKey) openArtifact({ artifact, draftKey });
+      const attached = pinnedArtifactVersion(item);
+      const { artifact } = await readLibraryArtifact(item.artifact.id, attached);
+      if (shownDraft.current !== draftKey) return;
+      openArtifact({ artifact, draftKey });
+      if (artifact.currentVersion !== attached) {
+        toast.info(
+          'This file changed after you attached it. Your message still sends the older copy.',
+        );
+      }
     } catch (cause) {
       const message =
         cause instanceof Error

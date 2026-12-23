@@ -59,9 +59,11 @@ import type { QueuedPrompt } from '../lib/promptQueue';
 import { removeDesignMark, setDesignMarks, useDesignMarks } from './browser/designMarks';
 import {
   claimPendingLibraryArtifacts,
+  clearSentLibraryArtifacts,
   clearStagedLibraryArtifacts,
   removeStagedLibraryArtifact,
   setStagedLibraryArtifactErrors,
+  stageLibraryArtifacts,
   useStagedLibraryArtifacts,
 } from '../features/library/stagedLibraryArtifacts';
 import type { ParsedLibraryArtifactRef } from '../features/library/libraryArtifactTags';
@@ -1294,10 +1296,10 @@ export default function PromptInput({
           canvasImages,
           libraryArtifacts: {
             items: libraryArtifacts,
-            clear: () => {
-              clearStagedLibraryArtifacts(draftKey);
+            clearSent: (sent) => {
+              clearSentLibraryArtifacts(draftKey, sent);
             },
-            markMissing: (errors: ReadonlyMap<string, string>) => {
+            markMissing: (errors) => {
               setStagedLibraryArtifactErrors(draftKey, errors);
             },
           },
@@ -1456,9 +1458,17 @@ export default function PromptInput({
   const addToDraft = (text: string) => {
     if (text) setInput((current) => (current.trim() ? `${current}\n\n${text}` : text));
   };
-  // A returned prompt names its Library files in its text; each comes back as
-  // the chip it was, at the version it was attached at.
-  const restageLibraryArtifacts = (artifacts: readonly ParsedLibraryArtifactRef[]) => {
+  // A returned prompt's Library files come back as the chips they were. One
+  // saved without them, such as a steer read back after a reload, still names
+  // them and their versions in its text.
+  const returnLibraryArtifacts = (
+    p: QueuedPrompt,
+    artifacts: readonly ParsedLibraryArtifactRef[],
+  ) => {
+    if (p.libraryArtifacts) {
+      stageLibraryArtifacts(draftKey, p.libraryArtifacts);
+      return;
+    }
     if (artifacts.length === 0) return;
     void import('../features/library/restageLibraryArtifacts')
       .then((module) => module.restageLibraryArtifacts(draftKey, artifacts))
@@ -1475,7 +1485,7 @@ export default function PromptInput({
     setInput(contents.text);
     replacePastedTexts(contents.pastedTexts);
     clearStagedLibraryArtifacts(draftKey);
-    restageLibraryArtifacts(contents.artifacts);
+    returnLibraryArtifacts(p, contents.artifacts);
     // Its own attachments come back as chips: images among them render as
     // thumbnails again, so the restored draft looks like the one that was queued.
     replaceAttachedPaths(p.files);
@@ -1507,7 +1517,7 @@ export default function PromptInput({
     const contents = promptContents(p.text);
     addToDraft(contents.text);
     composerDraft.addPastedTexts(contents.pastedTexts);
-    restageLibraryArtifacts(contents.artifacts);
+    returnLibraryArtifacts(p, contents.artifacts);
     appendAttachedPaths(p.files);
     // Without saved rows, a returned prompt's skills and catalog mentions still
     // bring their chips back, a mention by its full identity.

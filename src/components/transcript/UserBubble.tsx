@@ -138,6 +138,10 @@ export function UserBubble({
     frames.length > 0 ||
     components.length > 0;
   const hasPrompt = Boolean(display.text) || hasChips;
+  // The pending preview of a first message has no ts, and no actions yet; a
+  // pending steer has actions but no time, even when it is only files.
+  const isPendingSteer = Boolean(onSendNow ?? onWithdraw);
+  const hasActions = isPendingSteer || (Boolean(copyText) && event.ts !== undefined);
   const chips = hasChips ? (
     // Top-aligned because the icon, not the label, would set the row's baseline.
     <span
@@ -198,7 +202,7 @@ export function UserBubble({
           ))}
         </div>
       )}
-      {(hasPrompt || contents.pastedTexts.length > 0) && (
+      {(hasPrompt || contents.pastedTexts.length > 0 || hasActions) && (
         <div className="relative flex min-w-0 max-w-bubble flex-col items-end gap-1.5">
           {contents.pastedTexts.length > 0 && (
             <div className="flex max-w-full flex-wrap justify-end gap-2">
@@ -212,9 +216,7 @@ export function UserBubble({
               {display.text ? <ClampedPrompt source={display.text} chips={chips} /> : chips}
             </div>
           )}
-          {/* The pending preview of a first message has no ts, and no actions yet;
-              a pending steer has actions but no time. */}
-          {copyText && (event.ts !== undefined || onSendNow) ? (
+          {hasActions ? (
             <PromptActions
               text={copyText}
               ts={event.ts}

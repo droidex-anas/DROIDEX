@@ -1,5 +1,8 @@
 import type { ProviderKind } from './providers.js';
 
+/** How many Library files one prompt may carry. */
+export const MAX_LIBRARY_ATTACHMENTS = 50;
+
 export type ArtifactKind = 'doc' | 'table' | 'image' | 'design' | 'file' | 'change';
 
 export type ArtifactAuthorKind = 'user' | 'agent';
