@@ -1,3 +1,4 @@
+import { WindowBar } from './ui/WindowBar';
 import { lazy, useRef, useEffect, useCallback, useState, Suspense, type ReactNode } from 'react';
 import { Button } from './ui/Button';
 import { ScrollEdgeFade } from './ui/ScrollEdgeFade';
@@ -620,7 +621,7 @@ export default function ChatView({
   let header: ReactNode = null;
   if (activeSession && inDesign && boardCanvasId !== null && !tile) {
     header = (
-      <Suspense fallback={<div data-electron-drag-region className="h-9 shrink-0" />}>
+      <Suspense fallback={<WindowBar />}>
         <LazyDesignColumnHeader
           appSessionId={activeSession.appSessionId}
           canvasId={boardCanvasId}
@@ -651,7 +652,7 @@ export default function ChatView({
   } else if (!tabStripShown) {
     // The welcome screen has no header of its own, but the top row still
     // belongs to the window chrome.
-    header = <div data-electron-drag-region className="h-9 shrink-0" />;
+    header = <WindowBar />;
   }
 
   return (

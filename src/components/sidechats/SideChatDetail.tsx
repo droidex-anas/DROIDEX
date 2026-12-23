@@ -19,8 +19,9 @@ import PermissionInline from '../PermissionInline';
 import PlanApprovalInline from '../PlanApprovalInline';
 import { Button } from '../ui/Button';
 import { SideChatComposer } from './SideChatComposer';
-import { SideChatBackButton, SideChatHeader, SideChatHeaderButton } from './SideChatHeader';
+import { SideChatHeader, SideChatHeaderButton } from './SideChatHeader';
 import { runningSideChatCount, sendToSideChat } from './useAskSideChat';
+import { BackButton } from '../ui/BackButton';
 
 const EMPTY_TRANSCRIPT: TranscriptEvent[] = [];
 const SIDE_CHAT_HISTORY_PAGE_EVENTS = 240;
@@ -108,7 +109,7 @@ export function SideChatDetail({
   return (
     <div data-testid="side-chat-detail" className="flex min-h-0 flex-1 flex-col">
       <SideChatHeader controls={controls}>
-        {onBack && <SideChatBackButton onClick={onBack} />}
+        {onBack && <BackButton to="side chat" onClick={onBack} className="-ml-1.5" />}
         <span title={PROVIDER_LABELS[session.provider]} className="flex shrink-0">
           <ModelIcon provider={PROVIDER_MARKS[session.provider]} size={15} />
         </span>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { ArrowLeft, Books, Chat, Check, Search } from '@droidex/icons';
+import { Books, Chat, Check, Search } from '@droidex/icons';
 import type { ArtifactRecord } from '@droidex/protocol';
 import { ArtifactRowsSkeleton } from '../../features/library/ArtifactRowsSkeleton';
 import { ArtifactThumb } from '../../features/library/ArtifactThumb';
@@ -20,6 +20,7 @@ import { Picker, usePicker } from '../ui/Picker';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { cn } from '../ui/cn';
 import { useAttachableArtifacts, type LibraryScope } from './useAttachableArtifacts';
+import { BackButton } from '../ui/BackButton';
 
 interface LibraryAttachPickerProps {
   /** The draft the files join. The picker is remounted when another chat takes the composer. */
@@ -256,13 +257,7 @@ export default function LibraryAttachPicker({
         leading={
           // The width of a row's picture, so the search lines up with the names.
           <span className="mr-1 flex w-8 shrink-0 justify-center">
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={ArrowLeft}
-              aria-label="Back to the add menu"
-              onClick={onBack}
-            />
+            <BackButton to="the add menu" onClick={onBack} />
           </span>
         }
         onChange={(event) => {

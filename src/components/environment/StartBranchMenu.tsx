@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, Plus, GitBranch } from '@droidex/icons';
+import { Plus, GitBranch } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
 import { Menu } from '../ui/Menu';
@@ -11,6 +11,7 @@ import { useGitFetchOnOpen } from '../../hooks/useGitFetchOnOpen';
 import { useBusyAction } from '../../hooks/useBusyAction';
 import { toast } from '../../lib/toast';
 import type { GitBranchList, GitEnvironment, GitWorktree } from '../../types/vcs';
+import { BackButton } from '../ui/BackButton';
 
 export function StartBranchMenu({
   onClose,
@@ -201,17 +202,14 @@ export function StartBranchMenu({
     <div>
       {pending ? (
         <div className="p-2.5">
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={ChevronLeft}
+          <BackButton
+            to="Branches"
+            named
             className="mb-2"
             onClick={() => {
               setPending(null);
             }}
-          >
-            Branches
-          </Button>
+          />
           <div className="mb-1 text-body text-primary">
             Checkout <span className="text-body-strong">{pending.branch}</span> locally?
           </div>

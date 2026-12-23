@@ -59,9 +59,10 @@ import { Popover } from '../../components/ui/Popover';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { useEscapeLayer } from '../../components/ui/useEscapeLayer';
 import { cn } from '../../components/ui/cn';
-import { useStoreSelector } from '../../hooks/useStore';
 import { toast } from '../../lib/toast';
-import { WINDOW_CONTROLS_LEAD_PX } from '../../lib/windowChrome';
+import { WindowBar } from '../../components/ui/WindowBar';
+import { useStoreSelector } from '../../hooks/useStore';
+import { viewRowLeadPx } from '../tabs/tabStrip';
 import { ArtifactWayOut } from './ArtifactWayOut';
 import { formatRelativeTime, triggerDownload } from './libraryFormat';
 
@@ -108,7 +109,7 @@ export function DocStudioView({
 
   const [title, setTitle] = useState(artifact.title);
   const [content, setContent] = useState(detail.content ?? '');
-  const sidebarCollapsed = useStoreSelector((s) => s.sidebarCollapsed);
+  const windowLead = useStoreSelector(viewRowLeadPx);
   const { prefs, canZoomOut, canZoomIn, zoomOut, zoomIn, resetZoom, cycleWidth, setFontStyle } =
     useDocPreferences();
   const [saving, setSaving] = useState(false);
@@ -317,12 +318,7 @@ export function DocStudioView({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg">
-      {/* Aligned top bar matching every Artifact Studio */}
-      <header
-        data-electron-drag-region
-        style={sidebarCollapsed && !closeRef ? { paddingLeft: WINDOW_CONTROLS_LEAD_PX } : undefined}
-        className="flex h-12 shrink-0 select-none items-center justify-between gap-4 bg-bg px-4"
-      >
+      <WindowBar lead={closeRef ? null : windowLead} className="justify-between">
         <div className="flex min-w-0 items-center gap-2">
           <ArtifactWayOut overView={closeRef !== undefined} onBack={handleBack} />
           <span className="max-w-60 truncate text-body-strong text-primary">
@@ -467,7 +463,7 @@ export function DocStudioView({
             </Menu.Item>
           </Menu>
         </div>
-      </header>
+      </WindowBar>
 
       {confirmLeave && (
         <div className="flex items-center justify-between gap-3 bg-elevated px-5 py-2.5 text-label text-primary">

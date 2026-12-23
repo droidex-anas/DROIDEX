@@ -1,7 +1,7 @@
+import { WindowBar } from '../../../components/ui/WindowBar';
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft,
   Check,
   ChevronDown,
   ChevronUp,
@@ -21,6 +21,7 @@ import type { PrMergeMethod, PullRequest } from '../../../types/vcs';
 import { PR_DETAIL_TABS, prDetailTabId, prDetailTabPanelId, type PrDetailTab } from '../lib/prTabs';
 import { PrMergeButton } from './PrMergeButton';
 import { PrReviewButton } from './PrReviewButton';
+import { BackButton } from '../../../components/ui/BackButton';
 
 export interface PrToolbarQueueNav {
   index: number;
@@ -254,6 +255,7 @@ export function PrToolbar({
   cubicInstalled,
   requestingReview,
   merging,
+  windowLead = null,
   onBack,
   queueNav,
   onTabChange,
@@ -272,6 +274,7 @@ export function PrToolbar({
   cubicInstalled: boolean;
   requestingReview: boolean;
   merging: boolean;
+  windowLead?: number | null;
   onBack?: () => void;
   queueNav?: PrToolbarQueueNav | null;
   onTabChange: (tab: PrDetailTab) => void;
@@ -282,18 +285,9 @@ export function PrToolbar({
   onMerge: (method: PrMergeMethod) => Promise<boolean>;
 }) {
   return (
-    // This strip sits where the window's title bar would be, so it carries
-    // the drag region the session view gets from its floating controls.
-    <div
-      data-electron-drag-region
-      className={`flex h-12 shrink-0 items-center gap-2 ${compact ? 'px-3' : 'px-6'}`}
-    >
+    <WindowBar lead={windowLead}>
       {onBack && !compact ? (
-        <Tooltip label="Back to pull requests (Esc)" placement="bottom">
-          <Button variant="ghost" size="sm" icon={ArrowLeft} className="-ml-2.5" onClick={onBack}>
-            Pull Requests
-          </Button>
-        </Tooltip>
+        <BackButton to="Pull requests" named keys="Esc" onClick={onBack} />
       ) : null}
       {queueNav && queueNav.total > 1 && !compact ? (
         <div className="flex shrink-0 items-center gap-1">
@@ -345,6 +339,6 @@ export function PrToolbar({
         />
         <PrMergeButton pr={pr} repositoryKey={repositoryKey} merging={merging} onMerge={onMerge} />
       </div>
-    </div>
+    </WindowBar>
   );
 }

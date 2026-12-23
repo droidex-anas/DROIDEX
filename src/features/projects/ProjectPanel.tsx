@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
-import { ArrowLeft, Maximize, PanelRight } from '@droidex/icons';
+import { Maximize, PanelRight } from '@droidex/icons';
 import type { ArtifactRecord, ProjectPlan, ProjectView } from '@droidex/protocol';
 import { useStoreSelector } from '../../hooks/useStore';
 import { Button } from '../../components/ui/Button';
@@ -18,6 +18,7 @@ import type { ProjectRead } from './useProjectRead';
 import { ownCheckout } from './useWorkerCheckout';
 import { WorkerFileDiff } from './WorkerChanges';
 import { WorkerDetail } from './WorkerDetail';
+import { BackButton } from '../../components/ui/BackButton';
 
 /** What the panel shows over its Tasks home; each leads back to the one under it. */
 export type PanelView =
@@ -220,16 +221,7 @@ export function ProjectPanel({
         data-electron-drag-region
         className={`flex h-9 shrink-0 items-center gap-1 pr-2 ${view ? 'pl-2' : 'pl-5'}`}
       >
-        {view && (
-          <Button
-            ref={backRef}
-            variant="ghost"
-            size="sm"
-            icon={ArrowLeft}
-            aria-label="Back"
-            onClick={onBack}
-          />
-        )}
+        {view && <BackButton ref={backRef} onClick={onBack} />}
         {face}
         <h2
           ref={headingRef}

@@ -34,6 +34,7 @@ import {
 import type { InboxRepoError } from '../lib/prListState';
 import { PrFilterMenu, RepoScopeMenu } from './PrBoardMenus';
 import { PrInboxGroups } from './PrInboxGroups';
+import { PageHeader } from '../../../components/ui/Page';
 
 const TABS: { id: PrInboxTab; label: string }[] = [
   { id: 'all', label: 'All' },
@@ -300,115 +301,125 @@ export function PrInbox({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center gap-3 px-8 py-3">
-        <h1 className="text-heading text-primary">Pull requests</h1>
-        {totalOpenCount > 0 ? <CountBadge size="md">{totalOpenCount}</CountBadge> : null}
-        <RepoScopeMenu
-          repos={repoOptions}
-          repoScope={repoScope}
-          onSelect={(nextScope) => {
-            updateState({ repoScope: nextScope });
-          }}
-        />
-        <div className="ml-auto flex items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={RefreshCw}
-            loading={loading}
-            onClick={onRetry}
-            aria-label="Refresh"
-          >
-            Refresh
-          </Button>
-        </div>
-      </div>
-
-      <div className="flex shrink-0 flex-wrap items-center gap-2.5 px-8 pb-3">
-        <Tabs
-          size="md"
-          label="Pull request filters"
-          options={TABS.map((item) => {
-            const count = tabCounts.get(item.id) ?? 0;
-            return {
-              value: item.id,
-              label: item.label,
-              trailing:
-                count > 0 ? (
-                  <CountBadge
-                    aria-hidden="true"
-                    size="sm"
-                    tone={tab === item.id ? 'active' : 'recessed'}
-                  >
-                    {count}
-                  </CountBadge>
-                ) : null,
-            };
-          })}
-          value={tab}
-          tabId={tabId}
-          panelId={TAB_PANEL_ID}
-          onChange={(next) => {
-            updateState({ tab: next });
-          }}
+      {/* Reserves the list's scrollbar on both sides, as a Page does, so the title
+          stands where every other page's does. */}
+      <div className="scrollbar-gutter-both shrink-0 overflow-hidden px-8 pt-3">
+        <PageHeader
+          title={
+            <>
+              Pull requests
+              {totalOpenCount > 0 ? <CountBadge size="md">{totalOpenCount}</CountBadge> : null}
+            </>
+          }
+          actions={
+            <>
+              <RepoScopeMenu
+                repos={repoOptions}
+                repoScope={repoScope}
+                onSelect={(nextScope) => {
+                  updateState({ repoScope: nextScope });
+                }}
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={RefreshCw}
+                loading={loading}
+                onClick={onRetry}
+                aria-label="Refresh"
+              >
+                Refresh
+              </Button>
+            </>
+          }
         />
 
-        <PrFilterMenu
-          quickFilter={quickFilter}
-          sort={sort}
-          onQuickFilterChange={(next) => {
-            updateState({ quickFilter: next });
-          }}
-          onSortChange={(next) => {
-            updateState({ sort: next });
-          }}
-        />
-
-        <div className="ml-auto w-64 max-w-full">
-          <Input
-            ref={searchInputRef}
-            variant="compact"
-            value={query}
-            onChange={(event) => {
-              updateState({ query: event.target.value });
-            }}
-            aria-label="Search pull requests"
-            placeholder="Search pull requests…"
-            leading={<Search className="mr-1.5 size-icon-sm" />}
-            actions={
-              query ? (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  title="Clear search"
-                  onClick={() => {
-                    updateState({ query: '' });
-                  }}
-                  className="flex size-control-sm items-center justify-center rounded-md text-muted transition-colors hover:bg-active hover:text-primary"
-                >
-                  <X className="size-icon-sm" />
-                </button>
-              ) : undefined
-            }
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.stopPropagation();
-                if (query) updateState({ query: '' });
-                else searchInputRef.current?.blur();
-              }
+        <div className="-mt-3 flex flex-wrap items-center gap-2 pb-3">
+          <Tabs
+            size="md"
+            label="Pull request filters"
+            options={TABS.map((item) => {
+              const count = tabCounts.get(item.id) ?? 0;
+              return {
+                value: item.id,
+                label: item.label,
+                trailing:
+                  count > 0 ? (
+                    <CountBadge
+                      aria-hidden="true"
+                      size="sm"
+                      tone={tab === item.id ? 'active' : 'recessed'}
+                    >
+                      {count}
+                    </CountBadge>
+                  ) : null,
+              };
+            })}
+            value={tab}
+            tabId={tabId}
+            panelId={TAB_PANEL_ID}
+            onChange={(next) => {
+              updateState({ tab: next });
             }}
           />
-        </div>
-      </div>
 
-      {error ? (
-        <div className="flex shrink-0 items-center gap-2 px-8 pb-3 text-caption text-muted">
-          <span className="min-w-0 flex-1">{error}</span>
-          <Button variant="ghost" size="sm" onClick={onRetry}>
-            Retry
-          </Button>
+          <PrFilterMenu
+            quickFilter={quickFilter}
+            sort={sort}
+            onQuickFilterChange={(next) => {
+              updateState({ quickFilter: next });
+            }}
+            onSortChange={(next) => {
+              updateState({ sort: next });
+            }}
+          />
+
+          <div className="ml-auto w-64 max-w-full">
+            <Input
+              ref={searchInputRef}
+              variant="compact"
+              value={query}
+              onChange={(event) => {
+                updateState({ query: event.target.value });
+              }}
+              aria-label="Search pull requests"
+              placeholder="Search pull requests…"
+              leading={<Search className="mr-1.5 size-icon-sm" />}
+              actions={
+                query ? (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    title="Clear search"
+                    onClick={() => {
+                      updateState({ query: '' });
+                    }}
+                    className="flex size-control-sm items-center justify-center rounded-md text-muted transition-colors hover:bg-active hover:text-primary"
+                  >
+                    <X className="size-icon-sm" />
+                  </button>
+                ) : undefined
+              }
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.stopPropagation();
+                  if (query) updateState({ query: '' });
+                  else searchInputRef.current?.blur();
+                }
+              }}
+            />
+          </div>
         </div>
-      ) : null}
+
+        {error ? (
+          <div className="flex shrink-0 items-center gap-2 pb-3 text-caption text-muted">
+            <span className="min-w-0 flex-1">{error}</span>
+            <Button variant="ghost" size="sm" onClick={onRetry}>
+              Retry
+            </Button>
+          </div>
+        ) : null}
+      </div>
 
       <div
         ref={scrollRef}
@@ -418,7 +429,7 @@ export function PrInbox({
         onScroll={(event) => {
           if (scrollTopRef) scrollTopRef.current = event.currentTarget.scrollTop;
         }}
-        className="pr-workspace-scroll scroll-fade-y-end min-h-0 flex-1 overflow-y-auto px-5 pb-8"
+        className="pr-workspace-scroll scrollbar-gutter-both scroll-fade-y-end min-h-0 flex-1 overflow-y-auto px-5 pb-8"
       >
         <AnimatePresence initial={false} mode="wait">
           <motion.div

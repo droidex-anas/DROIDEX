@@ -5,7 +5,7 @@ import { PersonalisationSettings } from '../features/library/PersonalisationSett
 import { useRemoteAccess } from '../features/remote/useRemoteAccess';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import {
-  ChevronLeft,
+  ArrowLeft,
   Search,
   X,
   Settings,
@@ -25,7 +25,9 @@ import {
   Archive,
   type IconComponent,
 } from '@droidex/icons';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { WindowBar } from './ui/WindowBar';
+import { useScrolling } from './ui/useScrolling';
 import AutonomySelector from './AutonomySelector';
 import { isRemoteClient } from '../lib/desktop';
 import { GeneralSettingsSection } from './GeneralSettingsSection';
@@ -229,6 +231,8 @@ export default function SettingsPanel() {
   const sidebarWidth = useStoreSelector((state) => state.sidebarWidth);
   const [active, setActive] = useState<SettingsTab>(request?.tab ?? 'General');
   const [query, setQuery] = useState('');
+  const navRef = useRef<HTMLElement>(null);
+  useScrolling(navRef);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -323,14 +327,11 @@ export default function SettingsPanel() {
     <>
       {/* Left nav, as wide as the app's sidebar so the content edge stays put. */}
       <aside style={{ width: sidebarWidth }} className="flex shrink-0 flex-col bg-surface/40">
-        {/* Traffic-light clearance */}
-        <div data-electron-drag-region className="h-9 shrink-0" />
-        <button
-          onClick={close}
-          className="flex h-control-md shrink-0 select-none items-center gap-2 px-4 text-label text-secondary transition-colors hover:text-primary"
-        >
-          <ChevronLeft aria-hidden="true" className="size-icon-md" /> Back to app
-        </button>
+        <WindowBar />
+        {/* Stands where the sidebar's first row does, so opening Settings moves nothing. */}
+        <div className="px-2 pb-4 pt-2">
+          <Row icon={<ArrowLeft className="size-icon-md" />} label="Back to app" onClick={close} />
+        </div>
         <div className="px-2 pb-3">
           <div className="relative">
             <Search
@@ -361,7 +362,10 @@ export default function SettingsPanel() {
             ) : null}
           </div>
         </div>
-        <nav className="flex-1 space-y-4 overflow-y-auto px-2 pb-3">
+        <nav
+          ref={navRef}
+          className="scrollbar-while-scrolling flex-1 space-y-4 overflow-y-auto pb-3 pl-2 pr-0.5 [scrollbar-gutter:stable]"
+        >
           {NAV.map(({ group, items }) => {
             const filtered = items.filter(
               (it) => showsTab(it.label) && tabMatchesQuery(it.label, q),

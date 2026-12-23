@@ -38,9 +38,10 @@ import { Button } from '../../components/ui/Button';
 import { Menu } from '../../components/ui/Menu';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { useEscapeLayer } from '../../components/ui/useEscapeLayer';
-import { useStoreSelector } from '../../hooks/useStore';
 import { formatFileSize } from '../../lib/fileSize';
-import { WINDOW_CONTROLS_LEAD_PX } from '../../lib/windowChrome';
+import { WindowBar } from '../../components/ui/WindowBar';
+import { useStoreSelector } from '../../hooks/useStore';
+import { viewRowLeadPx } from '../tabs/tabStrip';
 import { readLibraryArtifact } from './libraryClient';
 import {
   ARTIFACT_KIND_META,
@@ -229,7 +230,7 @@ function MediaArtifactView({
   onDelete: (id: string) => Promise<void>;
   onAddToChat: (artifact: ArtifactRecord, content?: string) => void;
 }) {
-  const sidebarCollapsed = useStoreSelector((s) => s.sidebarCollapsed);
+  const windowLead = useStoreSelector(viewRowLeadPx);
   const moreBtnRef = useRef<HTMLButtonElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -281,11 +282,7 @@ function MediaArtifactView({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg">
-      <header
-        data-electron-drag-region
-        style={sidebarCollapsed && !overView ? { paddingLeft: WINDOW_CONTROLS_LEAD_PX } : undefined}
-        className="flex h-12 shrink-0 items-center justify-between gap-4 bg-surface/40 px-4"
-      >
+      <WindowBar lead={overView ? null : windowLead} className="justify-between">
         <div className="flex min-w-0 items-center gap-2">
           <ArtifactWayOut overView={overView} onBack={onBack} />
           <span className="truncate text-body-strong text-primary">{artifact.title}</span>
@@ -397,7 +394,7 @@ function MediaArtifactView({
             </Menu.Item>
           </Menu>
         </div>
-      </header>
+      </WindowBar>
 
       {confirmDelete && (
         <div className="flex items-center justify-between gap-3 bg-danger-soft px-5 py-2.5 text-label text-danger">
