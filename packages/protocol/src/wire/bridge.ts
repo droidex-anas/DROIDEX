@@ -179,6 +179,7 @@ const childSessionSummarySchema = z.object({
   streamFidelity: z.enum(['token', 'tool', 'state']),
   group: z.string().optional(),
   phase: z.string().optional(),
+  groupRunning: z.boolean().optional(),
   startedAt: nonNegInt.optional(),
   settledAt: nonNegInt.optional(),
   tokensUsed: nonNegInt.optional(),
@@ -277,6 +278,11 @@ const libraryEventTable = {
     type: z.literal('library.artifact.search.result'),
     requestId: z.string(),
     artifacts: z.array(z.unknown()),
+  }),
+  'library.artifact.resolve.result': z.object({
+    type: z.literal('library.artifact.resolve.result'),
+    requestId: z.string(),
+    results: z.array(z.unknown()),
   }),
   'library.artifact.content': z.object({
     type: z.literal('library.artifact.content'),

@@ -18,9 +18,10 @@ import { errMsg } from '../../errors.js';
 import { unavailableStatus } from '../providerStatus.js';
 import { reasoningValue } from '../../modelCatalog.js';
 import { objectValue } from '../../values.js';
-import type { ProviderStatus, ReasoningEffort } from '@droidex/protocol';
+import type { ProviderStatus, ReasoningEffort, TranscriptEvent } from '@droidex/protocol';
 import type {
   Provider,
+  ProviderAgentTranscriptSource,
   ProviderForkHandle,
   ProviderForkSource,
   ProviderOpenInput,
@@ -31,6 +32,7 @@ import type {
   UsageReading,
 } from '../session.js';
 import { resolveClaudePath } from './claudeExecutable.js';
+import { readClaudeAgentTranscript } from './claudeAgentTranscript.js';
 import { claudeCatalogItems } from './claudeCatalog.js';
 import { childEnv } from '../../childEnv.js';
 import { claudeContextEnv } from './claudeContextWindow.js';
@@ -107,6 +109,12 @@ export class ClaudeProvider implements Provider {
       providerSessionId: sessionId,
       forkPointRenames: await renamedPrompts(copied, sessionId, dir),
     };
+  }
+
+  readAgentTranscript(
+    source: ProviderAgentTranscriptSource,
+  ): Promise<TranscriptEvent[] | undefined> {
+    return readClaudeAgentTranscript(source);
   }
 
   private async open(

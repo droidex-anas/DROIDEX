@@ -1,28 +1,25 @@
+import { useSecondClock } from '../../hooks/useSecondClock';
+import { AGENT_STATUS_ORDER } from '../../lib/childSessions';
 import { formatDuration } from '../../lib/tools';
 import { AgentStatusPill } from './AgentStatusPill';
-import { AGENT_STATUS_ORDER } from './agentMonitorModel';
-import type { AgentWave } from './useAgentWave';
+import type { AgentWave } from './agentMonitorModel';
 
-/* One progress bar, its percentage, the count pills, and the wave's elapsed. The
-   transcript card and the docked line show the same line, so a glance at either
-   reports the same run. Rendered inside a button, so spans only. */
+/* The card's one line: a progress bar, its percentage, the count pills, and how
+   long the agents have been going. Rendered inside a button, so spans only. */
 
 export function AgentSummaryLine({
   wave,
   showCounts,
   morphId,
-  className = '',
 }: {
   wave: AgentWave;
   // Collapsed only: expanded, each count pill has become a row's status pill.
   showCounts: boolean;
   morphId?: string;
-  className?: string;
 }) {
   const percent = Math.round(wave.progress * 100);
-  const layoutId = (status: string) => (morphId === undefined ? undefined : `${morphId}:${status}`);
   return (
-    <span className={`flex items-center gap-2 ${className}`}>
+    <span className="flex min-w-0 flex-1 items-center gap-2">
       <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-active/60">
         <span
           data-testid="agent-progress"
@@ -41,20 +38,17 @@ export function AgentSummaryLine({
               key={status}
               status={status}
               count={wave.counts[status]}
-              {...(layoutId(status) !== undefined ? { layoutId: layoutId(status) } : {})}
+              {...(morphId !== undefined ? { layoutId: `${morphId}:${status}` } : {})}
             />
           ) : null,
         )}
-      {showCounts && wave.counts.queued > 0 ? (
-        <AgentStatusPill
-          status="queued"
-          count={wave.counts.queued}
-          {...(layoutId('queued') !== undefined ? { layoutId: layoutId('queued') } : {})}
-        />
-      ) : null}
       <span className="min-w-14 shrink-0 whitespace-nowrap text-right text-caption tabular-nums text-muted">
-        {wave.timeMs != null ? formatDuration(wave.timeMs) : ''}
+        {wave.startedAt === undefined ? null : <WaveElapsed startedAt={wave.startedAt} />}
       </span>
     </span>
   );
+}
+
+function WaveElapsed({ startedAt }: { startedAt: number }) {
+  return formatDuration(Math.max(0, useSecondClock(true) - startedAt));
 }

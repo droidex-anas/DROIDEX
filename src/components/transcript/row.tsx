@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
 import { AlertTriangle } from '@droidex/icons';
+import { firstLine } from '../../lib/firstLine';
 import { stripAnsi } from '../../lib/tools';
 import { Button } from '../ui/Button';
 import { cn } from '../ui/cn';
 import { useScrolling } from '../ui/useScrolling';
-import { Caret, Expand, firstLine, linkify } from './primitives';
+import { Caret, Expand, linkify } from './primitives';
 
 // One anatomy for the transcript's tool and step rows
 // (docs/design-system/components/TranscriptRow.md): a single `body` line that

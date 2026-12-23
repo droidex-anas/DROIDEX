@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'react';
-import { attachmentDisplayName, fileKindInfo, isDurableAttachmentPath } from '../../lib/fileKind';
+import {
+  attachmentDisplayName,
+  fileKindInfo,
+  isDurableAttachmentPath,
+  pictureName,
+} from '../../lib/fileKind';
 import { desktopApi } from '../../lib/desktop';
 
 const metadataCache = new Map<string, string | null>();
 
-export function useAttachmentDisplayName(path: string, explicit?: string): string {
-  const fallback = attachmentDisplayName(path);
+// The name a file had when it was attached, once read back for a saved copy.
+function useOriginalName(path: string, explicit?: string): string | null | undefined {
   const objectBacked = isDurableAttachmentPath(path);
   const [stored, setStored] = useState<string | null | undefined>(undefined);
   useEffect(() => {
@@ -33,11 +38,19 @@ export function useAttachmentDisplayName(path: string, explicit?: string): strin
       active = false;
     };
   }, [explicit, objectBacked, path]);
+  return stored;
+}
+
+export function useAttachmentDisplayName(path: string, explicit?: string): string {
+  const original = useOriginalName(path, explicit);
   if (explicit) return explicit;
-  if (stored) return stored;
-  if (objectBacked) {
-    const info = fileKindInfo(fallback);
-    return `${info.label} attachment`;
-  }
-  return fallback;
+  if (original) return original;
+  const fallback = attachmentDisplayName(path);
+  // A saved copy whose name is gone is named by its hash, which says nothing.
+  return /^[0-9a-f]{64}\./.test(fallback) ? `${fileKindInfo(fallback).label} attachment` : fallback;
+}
+
+/** What to call a picture, or undefined when it never had a name of its own. */
+export function usePictureName(path: string): string | undefined {
+  return useOriginalName(path) ?? pictureName(path);
 }

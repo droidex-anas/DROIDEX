@@ -1,0 +1,128 @@
+/* A project's folder on the Library page: a back panel with a tab, the papers
+   in it and the cover in front, all tinted from the one --folder colour. */
+
+.project-folder {
+  --folder-back: color-mix(in srgb, var(--folder) 58%, var(--raised));
+  --folder-face: color-mix(in srgb, var(--folder) 24%, var(--raised));
+  --folder-ink: color-mix(in srgb, var(--folder) 62%, var(--text));
+  --folder-paper: var(--raised);
+  --cover-tint: color-mix(in srgb, var(--folder) 26%, var(--raised));
+  position: relative;
+  display: block;
+  aspect-ratio: 8 / 5;
+}
+
+html[data-theme='dark'] .project-folder {
+  --folder-back: color-mix(in srgb, var(--folder) 46%, var(--bg));
+  --folder-face: color-mix(in srgb, var(--folder) 24%, var(--surface));
+  --folder-ink: color-mix(in srgb, var(--folder) 72%, var(--text));
+  --folder-paper: color-mix(in srgb, var(--text) 78%, var(--bg));
+  --cover-tint: color-mix(in srgb, var(--folder) 58%, var(--elevated));
+}
+
+.project-folder-back,
+.project-folder-tab,
+.project-folder-paper,
+.project-folder-face {
+  position: absolute;
+  inset: 0;
+}
+
+.project-folder-back {
+  top: 12px;
+  border-radius: 12px;
+  background: var(--folder-back);
+}
+
+.project-folder-tab {
+  right: 62%;
+  bottom: auto;
+  height: 28px;
+  border-top-left-radius: 12px;
+  background: var(--folder-back);
+}
+
+/* The tab's shoulder, easing down onto the back panel. */
+.project-folder-tab > svg {
+  position: absolute;
+  top: 0;
+  left: calc(100% - 0.5px);
+  width: 24px;
+  height: 12px;
+  fill: var(--folder-back);
+}
+
+.project-folder-paper {
+  bottom: 20%;
+  border-radius: 6px 6px 0 0;
+  background: var(--folder-paper);
+  transition: transform var(--duration-fast) var(--ease-smooth-out);
+}
+
+.project-folder-paper:nth-of-type(odd) {
+  inset: 10px 5% 20% 4%;
+  opacity: 0.6;
+  transform: rotate(-0.7deg);
+}
+
+.project-folder-paper:nth-of-type(even) {
+  inset: 16px 2.5% 20%;
+}
+
+.project-folder-face {
+  top: 24px;
+  overflow: hidden;
+  border-radius: 8px 8px 12px 12px;
+  background: var(--folder-face);
+  color: var(--folder-ink);
+  box-shadow: 0 -1px 3px color-mix(in srgb, var(--brand-ink) 10%, transparent);
+}
+
+/* The cover prints in shades of the folder's colour, so any picture sits in the
+   set: one layer gives its greys the folder's hue, the next tints its whites. */
+.project-folder-face:has(> img) {
+  isolation: isolate;
+}
+
+.project-folder-face:has(> img)::before,
+.project-folder-face:has(> img)::after {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: color-mix(in srgb, var(--folder) 68%, gray);
+  mix-blend-mode: color;
+  content: '';
+}
+
+.project-folder-face:has(> img)::after {
+  background: var(--cover-tint);
+  mix-blend-mode: multiply;
+}
+
+.project-folder-face > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  /* Lifts the blacks, so the darkest parts still show the hue. */
+  filter: contrast(0.78) brightness(1.12);
+}
+
+.project-folder-face > svg {
+  position: absolute;
+  right: -6%;
+  bottom: -22%;
+  width: auto;
+  height: 104%;
+  opacity: 0.32;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .group:hover .project-folder-paper:nth-of-type(odd) {
+    transform: translateY(-3px) rotate(-1.4deg);
+  }
+
+  .group:hover .project-folder-paper:nth-of-type(even) {
+    transform: translateY(-2px);
+  }
+}

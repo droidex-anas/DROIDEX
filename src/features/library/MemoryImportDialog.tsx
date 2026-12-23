@@ -10,13 +10,14 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Field';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Tooltip } from '../../components/ui/Tooltip';
+import { formatFileSize } from '../../lib/fileSize';
 import { toast } from '../../lib/toast';
 import {
   installDroidexMemorySkill,
   runLibraryImport,
   scanLibraryImportSources,
 } from './libraryClient';
-import { formatFileSize, IMPORT_CATEGORY_LABELS } from './libraryFormat';
+import { IMPORT_CATEGORY_LABELS } from './libraryFormat';
 
 interface MemoryImportDialogProps {
   defaultProvider?: ProviderKind;

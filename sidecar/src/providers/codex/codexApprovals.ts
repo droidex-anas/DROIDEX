@@ -4,7 +4,7 @@
 import type { Autonomy, PermissionKind, PermissionOutcome } from '@droidex/protocol';
 import type { ProjectRole } from '../../projects/projectMcpPolicy.js';
 import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
-import { objectValue } from '../../values.js';
+import { objectValue, stringValue } from '../../values.js';
 import { mcpElicitation } from '../mcpElicitation.js';
 import type { AppServerClient, JsonRpcId } from './appServer.js';
 import type { FileUpdateChange } from './codexItems.js';
@@ -208,11 +208,14 @@ async function answerQuestions(
 }
 
 // One session's prompt channel: the approval and question requests Codex sends,
-// and the cards they are waiting on. A turn that ends first has to take them off
-// the screen, since settling only Codex's side would leave the prompt and its
-// waiter behind, under the next turn.
+// and the cards they are waiting on. A turn that ends first has to take its own
+// off the screen, since settling only Codex's side would leave the prompt and
+// its waiter behind, under the next turn.
 export class OpenPrompts {
-  private readonly pending = new Map<JsonRpcId, AbortController>();
+  private readonly pending = new Map<
+    JsonRpcId,
+    { threadId: string | undefined; controller: AbortController }
+  >();
 
   constructor(
     private readonly appSessionId: string,
@@ -227,25 +230,35 @@ export class OpenPrompts {
   ): void {
     client.onNotification('serverRequest/resolved', (params) => {
       const id = objectValue(params)?.requestId;
-      if (typeof id === 'number' || typeof id === 'string') this.pending.get(id)?.abort();
+      if (typeof id === 'number' || typeof id === 'string')
+        this.pending.get(id)?.controller.abort();
     });
-    const decide = async (id: JsonRpcId, approval: CodexApproval): Promise<ApprovalDecision> => {
+    const decide = async (
+      id: JsonRpcId,
+      threadId: string,
+      approval: CodexApproval,
+    ): Promise<ApprovalDecision> => {
       if (
         canAutoApprove(approval) &&
         !this.interactions.requiresApprovalReview?.(approval.kind, approval.raw)
       )
         return 'accept';
-      return this.ask(id, (signal) =>
+      return this.ask(id, threadId, (signal) =>
         decideApproval(this.appSessionId, this.interactions, approval, signal),
       );
     };
-    client.onRequest('item/commandExecution/requestApproval', async (params, id) => ({
-      decision: await decide(id, commandApproval(params as CommandApproval)),
-    }));
+    client.onRequest('item/commandExecution/requestApproval', async (params, id) => {
+      const request = params as CommandApproval;
+      return { decision: await decide(id, request.threadId, commandApproval(request)) };
+    });
     client.onRequest('item/fileChange/requestApproval', async (params, id) => {
       const request = params as FileChangeApproval;
       return {
-        decision: await decide(id, fileChangeApproval(request, fileDetail(request.itemId))),
+        decision: await decide(
+          id,
+          request.threadId,
+          fileChangeApproval(request, fileDetail(request.itemId)),
+        ),
       };
     });
     client.onRequest('item/permissions/requestApproval', async (params, id) => {
@@ -253,7 +266,7 @@ export class OpenPrompts {
       const network = objectValue(request.permissions.network);
       const fileSystem = objectValue(request.permissions.fileSystem);
       const permissions = { ...(network && { network }), ...(fileSystem && { fileSystem }) };
-      const decision = await decide(id, {
+      const decision = await decide(id, request.threadId, {
         kind: 'other',
         title: request.reason ?? 'Additional permissions',
         detail: JSON.stringify(permissions),
@@ -266,15 +279,18 @@ export class OpenPrompts {
       };
     });
     client.onRequest('mcpServer/elicitation/request', async (params, id) => {
-      const result = await this.ask(id, (signal) =>
+      const result = await this.ask(id, stringValue(objectValue(params)?.threadId), (signal) =>
         mcpElicitation(params, this.interactions, signal),
       );
       return { action: result.action, content: result.content ?? null, _meta: null };
     });
     client.onRequest('item/tool/requestUserInput', async (params, id) => {
-      const { questions } = params as { questions: RequestedQuestion[] };
+      const { threadId, questions } = params as {
+        threadId: string;
+        questions: RequestedQuestion[];
+      };
       return {
-        answers: await this.ask(id, (signal) =>
+        answers: await this.ask(id, threadId, (signal) =>
           answerQuestions(this.interactions, questions, signal),
         ),
       };
@@ -285,13 +301,24 @@ export class OpenPrompts {
     if (this.pending.size) this.interactions.cancelPending();
   }
 
-  async ask<T>(id: JsonRpcId, request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  // An agent works on its own thread and can outlive the turn that started it,
+  // so what it is asking stays up when the main thread's turn ends.
+  cancelThread(threadId: string | undefined): void {
+    for (const prompt of [...this.pending.values()])
+      if (prompt.threadId === threadId) prompt.controller.abort();
+  }
+
+  async ask<T>(
+    id: JsonRpcId,
+    threadId: string | undefined,
+    request: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
     const controller = new AbortController();
-    this.pending.set(id, controller);
+    this.pending.set(id, { threadId, controller });
     try {
       return await request(controller.signal);
     } finally {
-      if (this.pending.get(id) === controller) this.pending.delete(id);
+      if (this.pending.get(id)?.controller === controller) this.pending.delete(id);
     }
   }
 }

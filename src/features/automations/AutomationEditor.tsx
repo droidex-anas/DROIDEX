@@ -1,6 +1,7 @@
 import { X, ChatText } from '@droidex/icons';
 import { useMemo } from 'react';
-import { FileChip } from '../../components/composer/FileChip';
+import { ChipRow } from '../../components/composer/ChipRow';
+import { FileCard } from '../../components/composer/FileCard';
 import { MarkdownEditor } from '../../components/markdown/MarkdownEditor';
 import { Button } from '../../components/ui/Button';
 import type { WorkspaceScope } from '../../lib/workspaces';
@@ -148,19 +149,22 @@ export function AutomationEditor({
             disabled={saving}
           />
           {draft.files.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Scheduled attachments">
-              {draft.files.map((path) => (
-                <FileChip
-                  key={path}
-                  path={path}
-                  onRemove={() => {
-                    update(
-                      'files',
-                      draft.files.filter((file) => file !== path),
-                    );
-                  }}
-                />
-              ))}
+            // The row pads itself for the composer; here its cards line up with the field.
+            <div className="-mx-3 mt-2" role="group" aria-label="Scheduled attachments">
+              <ChipRow count={draft.files.length}>
+                {draft.files.map((path) => (
+                  <FileCard
+                    key={path}
+                    path={path}
+                    onRemove={() => {
+                      update(
+                        'files',
+                        draft.files.filter((file) => file !== path),
+                      );
+                    }}
+                  />
+                ))}
+              </ChipRow>
             </div>
           )}
 

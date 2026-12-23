@@ -1,6 +1,7 @@
 import { getLocalStorage } from '../../lib/localStorage';
 import {
   composerDraftIsEmpty,
+  composerDraftTextChars,
   MAX_PERSISTED_DRAFT_ITEMS,
   MAX_PERSISTED_DRAFT_TEXT_CHARS,
   type ComposerDraft,
@@ -12,9 +13,15 @@ const MAX_STORED_CHARS = 256 * 1024;
 const SAVE_DELAY_MS = 250;
 
 function withinPersistedLimits(draft: ComposerDraft): boolean {
-  const items = [draft.attachedFiles, draft.images, draft.pastedFiles, draft.activeSkills];
+  const items = [
+    draft.pastedTexts,
+    draft.attachedFiles,
+    draft.images,
+    draft.pastedFiles,
+    draft.activeSkills,
+  ];
   return (
-    draft.text.length <= MAX_PERSISTED_DRAFT_TEXT_CHARS &&
+    composerDraftTextChars(draft) <= MAX_PERSISTED_DRAFT_TEXT_CHARS &&
     items.every((item) => item.length <= MAX_PERSISTED_DRAFT_ITEMS)
   );
 }

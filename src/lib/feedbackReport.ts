@@ -2,15 +2,9 @@ import type { FeedbackReportReceipt, FeedbackReportRequest } from './desktopCont
 import { getSessionLog, getCurrentAppState } from './rendererDiagnostics';
 
 export function feedbackDraftFromCommand(text: string): FeedbackReportRequest | null {
-  if (text === '/bug') return { category: 'bug', description: '' };
-  if (text.startsWith('/bug ')) {
-    return { category: 'bug', description: text.slice('/bug '.length).trim() };
-  }
-  if (text === '/feedback') return { category: 'other', description: '' };
-  if (text.startsWith('/feedback ')) {
-    return { category: 'other', description: text.slice('/feedback '.length).trim() };
-  }
-  return null;
+  const match = /^\/(bug|feedback)(?:\s+([\s\S]*))?$/.exec(text);
+  if (!match) return null;
+  return { category: match[1] === 'bug' ? 'bug' : 'other', description: match.at(2)?.trim() ?? '' };
 }
 
 export async function submitFeedbackReport(

@@ -14,7 +14,7 @@ import { canvasToolBindingsRevision } from './canvas/canvasToolBindings.js';
 // How many orchestrator scrollback events to load per page (initial open and
 // each lazy older-page fetch). Kept lean so opening or switching chats stays
 // fast and older history loads on demand where the reader scrolls.
-const DEFAULT_HISTORY_WINDOW = 120;
+export const DEFAULT_HISTORY_WINDOW = 120;
 // Per-segment span used to derive a global monotonic `seq` from a chain index +
 // in-segment position. Must exceed any single segment's seq band: the reader
 // assigns each line a LINE_EVENT_STRIDE band, so the ceiling is
