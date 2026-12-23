@@ -508,6 +508,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
       <div
         ref={railRef}
         data-timeline-rail="true"
+        data-tooltip=""
         role="navigation"
         aria-label="Prompts in this chat"
         onKeyDown={onRailKeyDown}

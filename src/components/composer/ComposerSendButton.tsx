@@ -85,6 +85,7 @@ export function ComposerSendButton({
     // Keyboard users reach the send button by tab, never by pointer, so focus
     // opens the same hint that hover does.
     <div
+      data-tooltip={disabled ? undefined : ''}
       className="relative shrink-0"
       onMouseEnter={setHint(true)}
       onMouseLeave={setHint(false)}
