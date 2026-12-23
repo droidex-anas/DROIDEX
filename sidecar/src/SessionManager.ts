@@ -106,12 +106,8 @@ import {
 } from './projects/projectSessionTools.js';
 import type { ProjectService } from './projects/ProjectService.js';
 import type { LibraryService } from './library/LibraryService.js';
-import {
-  captureFile,
-  profileFiles,
-  SessionFiles,
-  sessionOrigin,
-} from './library/libraryCapture.js';
+import { captureTurnFiles, SessionFiles } from './library/libraryCapture.js';
+import { resolveTurnAttachments } from './library/libraryTurnAttachments.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
 import {
   startSessionFileWatcher,
@@ -1320,8 +1316,19 @@ export class SessionManager {
       emit,
       framePrompt: (appSessionId, text, responseFormat) =>
         this.sessionPrompt(appSessionId, text, responseFormat),
-      sendPrompt: (appSessionId, prompt, mentions, canvasContext) =>
-        this.lifecycle.send(appSessionId, prompt, mentions, undefined, canvasContext),
+      sendPrompt: (appSessionId, prompt, mentions, canvasContext, libraryAttachments) => {
+        const resolved = resolveTurnAttachments(this.library, libraryAttachments);
+        if (!resolved.ok) throw new Error(resolved.message);
+        return this.lifecycle.send(
+          appSessionId,
+          prompt,
+          mentions,
+          undefined,
+          canvasContext,
+          undefined,
+          resolved.attachments,
+        );
+      },
       waitForPendingClose: (appSessionId) => this.lifecycle.waitForPendingClose(appSessionId),
       requestBrowser: (request) => {
         if (!options.requestBrowser)
@@ -1698,15 +1705,36 @@ export class SessionManager {
         // Closing the last resource a session was holding can make it retirable.
         this.runtimeRetirement.arm();
       },
-      'session.create': (cmd) =>
-        this.startChat({
+      'session.create': (cmd) => {
+        const resolved = resolveTurnAttachments(this.library, cmd.libraryAttachments);
+        if (!resolved.ok) {
+          this.emitError({
+            code: 'session.create_failed',
+            clientRef: cmd.clientRef,
+            message: resolved.message,
+          });
+          return;
+        }
+        return this.startChat({
           ...cmd,
+          attachments: resolved.attachments,
           onUserDelivery: (appSessionId) => {
             this.followAppPermissions(appSessionId, cmd.goal);
           },
-        }),
-      'session.send': (cmd) =>
-        this.lifecycle.send(
+        });
+      },
+      'session.send': (cmd) => {
+        const resolved = resolveTurnAttachments(this.library, cmd.libraryAttachments);
+        if (!resolved.ok) {
+          this.emitError({
+            code: 'library.attachment_missing',
+            appSessionId: cmd.appSessionId,
+            message: resolved.message,
+          });
+          this.timeline.appendError(cmd.appSessionId, resolved.message);
+          return;
+        }
+        return this.lifecycle.send(
           cmd.appSessionId,
           this.sessionPrompt(cmd.appSessionId, cmd.text, cmd.responseFormat),
           cmd.mentions,
@@ -1716,7 +1744,9 @@ export class SessionManager {
             this.projectTools?.heardUser(appSessionId, cmd.text);
             this.followAppPermissions(appSessionId, cmd.text);
           },
-        ),
+          resolved.attachments,
+        );
+      },
       'session.repairApp': (cmd) =>
         this.lifecycle.send(cmd.appSessionId, formatAppRepairPrompt(cmd.error, cmd.source)),
       'session.sendNow': (cmd) => this.lifecycle.sendNow(cmd.appSessionId, cmd.steerId),
@@ -2688,18 +2718,11 @@ export class SessionManager {
       try {
         const { summary } = liveSession;
         const project = this.projectForSession?.(summary.appSessionId);
-        const files = this.turnFiles.get(liveSession);
-        files?.capture(this.library, summary, project);
-        this.library.captureOutputsDir(sessionOrigin(summary, project), files);
-        const projects = new Map<string, string>();
-        if (project) projects.set(project.id, project.title);
-        for (const [file, origin] of profileFiles(
-          this.library,
-          turnStarted - 60_000,
-          projects,
-          summary,
-        ))
-          captureFile(this.library, file, origin);
+        captureTurnFiles(this.library, summary, {
+          files: this.turnFiles.get(liveSession),
+          project,
+          since: turnStarted - 60_000,
+        });
       } catch (error) {
         console.warn('Library could not capture all turn files:', errMsg(error));
       } finally {

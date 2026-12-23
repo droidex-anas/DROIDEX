@@ -27,6 +27,7 @@ const skill: SkillInfo = {
 function draft(text: string): ComposerDraft {
   return {
     text,
+    pastedTexts: [{ id: 'paste', text: 'a long paste' }],
     attachedFiles: [{ path: '/objects/document.pdf', sequence: 0 }],
     images: [{ id: 'image', path: '/objects/image.png', sequence: 1 }],
     pastedFiles: [{ id: 'file', path: '/objects/file.txt', name: 'file.txt', sequence: 2 }],
@@ -54,6 +55,17 @@ test('composer draft persistence round-trips metadata only, never image bytes', 
     ]);
     assert.deepEqual(loaded['chat:a']?.activeSkills, [skill]);
     assert.equal(loaded['chat:a']?.nextSequence, 3);
+    assert.deepEqual(loaded['chat:a']?.pastedTexts, [{ id: 'paste', text: 'a long paste' }]);
+  });
+});
+
+test('a draft saved before pasted texts were kept apart still loads', () => {
+  const older = { ...draft('typed last week'), pastedTexts: undefined };
+  const stored = JSON.stringify({ version: 1, drafts: { 'chat:a': older } });
+  withLocalStorageMap({ 'droid-composer-drafts': stored }, () => {
+    const loaded = loadComposerDrafts()['chat:a'];
+    assert.equal(loaded?.text, 'typed last week');
+    assert.deepEqual(loaded?.pastedTexts, []);
   });
 });
 
@@ -224,6 +236,10 @@ test('composer draft serialization stores oldest-first and never writes drafts t
   assert.deepEqual(Object.keys(parsed.drafts), ['chat:oldest', 'chat:newest']);
 
   const tooLong = { ...draft('x'.repeat(100 * 1024 + 1)), images: [] };
+  const pastedTooLong = {
+    ...draft('short'),
+    pastedTexts: [{ id: 'paste', text: 'x'.repeat(100 * 1024) }],
+  };
   const tooMany = {
     ...draft('many'),
     images: Array.from({ length: 201 }, (_, index) => ({
@@ -234,6 +250,7 @@ test('composer draft serialization stores oldest-first and never writes drafts t
   };
   const bounded = serializeComposerDrafts({
     'chat:too-long': tooLong,
+    'chat:pasted-too-long': pastedTooLong,
     'chat:too-many': tooMany,
     'chat:valid': draft('valid'),
   });

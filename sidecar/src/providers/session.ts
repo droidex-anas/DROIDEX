@@ -1,6 +1,7 @@
 import type { McpServerConfig, SdkMcpServer } from '@factory/droid-sdk/node';
 
 import type { NormalizedEvent } from '../normalize.js';
+import type { ResolvedTurnAttachment } from '../library/LibraryService.js';
 import type { PersistedChildSpawnLink } from '../history.js';
 import type {
   Autonomy,
@@ -246,6 +247,8 @@ export interface ProviderSession {
     autoFix?: boolean,
     // Providers with async setup recheck admission immediately before sending.
     canSend?: CanSend,
+    // Exact versioned Library files scoped to this single turn only.
+    attachments?: readonly ResolvedTurnAttachment[],
   ): AsyncGenerator<NormalizedEvent, void, undefined>;
   // Events delivered between turns, never duplicated by stream().
   onBackgroundEvent?(listener: (event: NormalizedEvent) => void): () => void;

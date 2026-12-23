@@ -1,37 +1,15 @@
 import type { ReactNode } from 'react';
+import { fileKindInfo } from '../../lib/fileKind';
+import { FILE_KIND_ICON } from '../files/fileKindIcon';
 import { Tooltip } from '../ui/Tooltip';
-import {
-  Archive,
-  Braces,
-  File,
-  FileText,
-  type IconComponent,
-  Picture,
-  Table,
-} from '@droidex/icons';
-import { fileKindInfo, type FileKind } from '../../lib/fileKind';
 import { ChipRemoveButton } from './ChipRemoveButton';
-
-// A few family glyphs rather than FileTypeIcon: its language marks would load
-// with the composer and push the first bundle over budget. Only a PDF keeps a
-// colour, as it does in the file's own icon.
-const KIND_ICON: Partial<Record<FileKind, IconComponent>> = {
-  pdf: FileText,
-  document: FileText,
-  text: FileText,
-  presentation: FileText,
-  spreadsheet: Table,
-  image: Picture,
-  code: Braces,
-  data: Braces,
-  archive: Archive,
-};
+import { CHIP_SURFACE } from './chipSurface';
 
 /**
  * The card every attachment wears, in the composer and above a sent message: a
  * preview on top and the file's icon and name below, with an optional status
- * line. Opening is a real button; the remove badge, any corner action and the
- * status sit beside it, not inside it, so each is announced on its own.
+ * line. Opening is a real button; the remove badge and the status sit beside it,
+ * not inside it, so each is announced on its own.
  */
 export function AttachmentCard({
   name,
@@ -39,7 +17,6 @@ export function AttachmentCard({
   preview,
   title,
   status,
-  corner,
   removeTitle = 'Remove file',
   onOpen,
   onRemove,
@@ -50,46 +27,57 @@ export function AttachmentCard({
   preview: ReactNode;
   title: string;
   status?: ReactNode;
-  corner?: ReactNode;
   removeTitle?: string;
   onOpen?: () => void;
   onRemove?: () => void;
 }) {
-  const kind = fileKindInfo(iconName).kind;
-  const Icon = KIND_ICON[kind] ?? File;
+  const { kind } = fileKindInfo(iconName);
+  const Icon = FILE_KIND_ICON[kind];
   const face = (
     <>
       <span className="relative flex h-20 items-center justify-center overflow-hidden bg-text/5">
         {preview}
       </span>
-      <span className="flex min-w-0 items-center gap-1.5 px-2.5 pt-2">
+      <span className="flex h-8 min-w-0 items-center gap-1.5 px-2.5">
+        {/* Only a PDF keeps a colour, as it does in the file's own icon. */}
         <Icon
           className={`size-icon-sm shrink-0 ${kind === 'pdf' ? 'text-danger' : 'text-muted'}`}
         />
-        <span className="truncate text-label text-primary">{name}</span>
+        <FileName name={name} />
       </span>
     </>
   );
   return (
     <Tooltip label={title}>
-      <span className="group relative block w-36 shrink-0 text-left">
-        <span className="flex flex-col overflow-hidden rounded-xl bg-surface pb-2 shadow-sm">
+      <span className="group/chip relative block w-32 shrink-0 text-left">
+        <span className={`flex flex-col overflow-hidden rounded-xl ${CHIP_SURFACE}`}>
           {onOpen ? (
             <button
               type="button"
+              aria-label={title}
               onClick={onOpen}
-              className="flex flex-col text-left transition-opacity hover:opacity-90"
+              className="flex flex-col text-left"
             >
               {face}
             </button>
           ) : (
             face
           )}
-          {status && <span className="px-2.5 pt-0.5">{status}</span>}
+          {status && <span className="px-2.5 pb-2">{status}</span>}
         </span>
-        {corner}
         {onRemove && <ChipRemoveButton title={removeTitle} onRemove={onRemove} />}
       </span>
     </Tooltip>
+  );
+}
+
+// A long name is cut before its extension, which says what the file is.
+function FileName({ name }: { name: string }) {
+  const extension = /\.[a-z0-9]{1,5}$/i.exec(name)?.[0] ?? '';
+  return (
+    <span className="flex min-w-0 text-label text-primary">
+      <span className="truncate">{name.slice(0, name.length - extension.length)}</span>
+      <span className="shrink-0">{extension}</span>
+    </span>
   );
 }

@@ -4,6 +4,7 @@ import { oweCreatedCanvasSeed } from '../../features/canvas/librarySeed';
 import type {
   CanvasTurnContext,
   Autonomy,
+  LibraryAttachmentRef,
   ProviderKind,
   ProviderMention,
   ResponseFormat,
@@ -11,6 +12,7 @@ import type {
 import type { Action, AppState, CanvasDraft } from '../../hooks/useStore';
 import { missionStartAllowed } from '../../lib/autonomy';
 import { draftChatTitle } from '../../lib/chatMetadata';
+import { promptWords } from '../../lib/promptContents';
 import type { ChatWorkingDirectoryResult } from '../../lib/chatWorkspace';
 import { createSession, newClientRef } from '../../lib/commands';
 import { compactionSettingsSnapshot } from '../../lib/compactionSettings';
@@ -59,9 +61,12 @@ interface DraftPrompt {
   allFiles: string[];
   composed: string;
   mentions: ProviderMention[];
+  libraryAttachments?: LibraryAttachmentRef[];
   responseFormat: ResponseFormat | undefined;
   canvasContext: CanvasTurnContext | undefined;
   canvasKey: string | null;
+  /** The Canvas the draft was on when it was sent. */
+  canvas: CanvasDraft | undefined;
 }
 
 interface SubmitDraftPrompt {
@@ -71,7 +76,6 @@ interface SubmitDraftPrompt {
   turnStarting: TurnStartingFeedback;
   originHoldId: string | null;
   dispatch: (action: Action) => void;
-  getDraftState: () => Pick<AppState, 'draftChat' | 'activeAppSessionId'>;
   updateInterruptedSubmit: () => boolean;
   clearAfterSubmit: () => void;
 }
@@ -83,9 +87,11 @@ export async function submitDraftPrompt({
     allFiles,
     composed,
     mentions,
+    libraryAttachments,
     responseFormat,
     canvasContext,
     canvasKey,
+    canvas,
   },
   target: {
     cwd,
@@ -101,12 +107,14 @@ export async function submitDraftPrompt({
   originHoldId,
   ownedAttachmentPaths,
   dispatch,
-  getDraftState,
   updateInterruptedSubmit,
   clearAfterSubmit,
 }: SubmitDraftPrompt): Promise<void> {
-  const { text: words, tools } = promptTools(displayText);
-  const registerFirstTurn = async (clientRef: string, canvas?: CanvasDraft): Promise<boolean> => {
+  const { text: words, tools } = promptTools(promptWords(displayText));
+  const registerFirstTurn = async (
+    clientRef: string,
+    draftCanvas?: CanvasDraft,
+  ): Promise<boolean> => {
     if (updateInterruptedSubmit()) {
       turnStarting.stop();
       return false;
@@ -127,7 +135,7 @@ export async function submitDraftPrompt({
       skills: skillNames,
       files: allFiles,
       originHoldId,
-      canvas,
+      canvas: draftCanvas,
     });
     return true;
   };
@@ -138,6 +146,7 @@ export async function submitDraftPrompt({
     title,
     goal: composed,
     ...(mentions.length > 0 ? { mentions } : {}),
+    ...(libraryAttachments && libraryAttachments.length > 0 ? { libraryAttachments } : {}),
     provider: draftProvider,
     autonomy,
     ...draftModelSettings,
@@ -192,7 +201,6 @@ export async function submitDraftPrompt({
 
   const selectedDir = cwd ?? '';
   const clientRef = newClientRef();
-  const draftAtSubmit = getDraftState().draftChat;
   const title = draftChatTitle(words) || skillNames[0] || (tools.at(0)?.name ?? 'Chat');
   turnStarting.start(clientRef);
   const preparation = await prepareDraftCwd(selectedDir, clientRef, title);
@@ -202,7 +210,7 @@ export async function submitDraftPrompt({
   }
   const dir = preparation.path;
   if (dir) await markGitTurnStart(dir, clientRef);
-  if (!(await registerFirstTurn(clientRef, draftAtSubmit?.canvas))) return;
+  if (!(await registerFirstTurn(clientRef, canvas))) return;
   clearAfterSubmit();
   createFirstSession(() => {
     if (canvasKey === NEW_CANVAS_KEY) {
@@ -211,7 +219,7 @@ export async function submitDraftPrompt({
     }
     return {
       ...sessionOptions(clientRef, dir, title, draftAutonomy),
-      canvas: canvasIntentForDraft(draftAtSubmit?.canvas ?? null, displayText, clientRef),
+      canvas: canvasIntentForDraft(canvas ?? null, displayText, clientRef),
       ...(canvasContext ? { canvasContext } : {}),
       sessionPurpose: 'chat',
       interactionMode: mode.interactionMode,

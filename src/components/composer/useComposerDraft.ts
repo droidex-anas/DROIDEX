@@ -4,6 +4,7 @@ import {
   EMPTY_COMPOSER_DRAFT,
   type ComposerDraft,
   type ComposerDraftKey,
+  type ComposerDraftPastedText,
   type ComposerDraftPatch,
 } from '../../features/composer-drafts/composerDrafts';
 import {
@@ -110,6 +111,37 @@ export function useComposerDraft(key: ComposerDraftKey, quality: ImagePasteQuali
     },
     [writeKey],
   );
+
+  const addPastedTexts = (texts: readonly string[]) => {
+    writeKey((current) => ({
+      pastedTexts: [
+        ...current.pastedTexts,
+        ...texts.map((text) => ({ id: crypto.randomUUID(), text })),
+      ],
+    }));
+  };
+  const updatePastedText = (id: string, text: string) => {
+    writeKey((current) => ({
+      pastedTexts: current.pastedTexts.map((pasted) => (pasted.id === id ? { id, text } : pasted)),
+    }));
+  };
+  const removePastedText = (id: string) => {
+    writeKey((current) => ({
+      pastedTexts: current.pastedTexts.filter((pasted) => pasted.id !== id),
+    }));
+  };
+  const replacePastedTexts = (texts: readonly string[]) => {
+    writeKey(() => ({
+      pastedTexts: texts.map((text) => ({ id: crypto.randomUUID(), text })),
+    }));
+  };
+  // One edited since the prompt was taken belongs to the next prompt, and an
+  // edit replaces the item, so only the very items that were sent go.
+  const clearSentPastedTexts = (sent: readonly ComposerDraftPastedText[]) => {
+    write(key, (current) => ({
+      pastedTexts: current.pastedTexts.filter((pasted) => !sent.includes(pasted)),
+    }));
+  };
 
   const attachPath = (path: string, sequence?: number) => {
     const seq = reserveSequence(key, sequence);
@@ -259,6 +291,12 @@ export function useComposerDraft(key: ComposerDraftKey, quality: ImagePasteQuali
   return {
     input: draft.text,
     setInput,
+    pastedTexts: draft.pastedTexts,
+    addPastedTexts,
+    updatePastedText,
+    removePastedText,
+    replacePastedTexts,
+    clearSentPastedTexts,
     revision: () => stagingEntry(key).revision,
     intakeSequence: () => stagingEntry(key).nextSequence,
     takeIntakeSeq: () => reserveSequence(key),

@@ -26,7 +26,7 @@ import { Tooltip } from './ui/Tooltip';
 import { ChatGitHubRepoContext, interceptLinkClick, LinkActionsContext } from './linkActions';
 import { describeLink, linkTextIsUrl } from '../lib/linkPresentation';
 import { remarkGfmParse } from '../lib/remarkGfmParse';
-import { remarkImageRuns } from '../lib/remarkImageRuns';
+import { AMONG_WORDS, remarkImageRuns } from '../lib/remarkImageRuns';
 import { remarkInlineCodeRuns } from '../lib/remarkInlineCodeRuns';
 import { remarkPullRequestRefs } from '../lib/remarkPullRequestRefs';
 import { TranscriptImage } from './media/TranscriptImage';
@@ -457,8 +457,15 @@ function createMarkdownComponents(specMode: boolean): Components {
     // Without this, react-markdown emits a bare <img src="/abs/path">,
     // which the renderer origin cannot resolve; TranscriptImage routes
     // local paths through the desktop image source and bounds the preview.
-    img: ({ src, alt, title }) =>
-      typeof src === 'string' ? <TranscriptImage reference={src} alt={alt} title={title} /> : null,
+    img: ({ src, alt, title, node }) =>
+      typeof src === 'string' ? (
+        <TranscriptImage
+          reference={src}
+          alt={alt}
+          title={title}
+          small={node?.properties[AMONG_WORDS] !== undefined}
+        />
+      ) : null,
     hr: () => <hr className={`border-0 h-px bg-divider/25 ${specMode ? 'my-8' : 'my-4'}`} />,
     // A fence is the only markdown that produces <pre>, so <pre> owns block
     // code and <code> is always inline. A fence without a language therefore

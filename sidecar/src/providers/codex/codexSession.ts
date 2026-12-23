@@ -50,6 +50,8 @@ import { CodexChildThreads } from './codexChildThreads.js';
 import { threadItem } from './codexItems.js';
 import { isAutonomyHigher, SessionAutonomy } from '../sessionAutonomy.js';
 import { CodexVoice } from './codexVoice.js';
+import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
+import { buildCodexImageInputs } from '../turnAttachments.js';
 import {
   harnessCommand,
   reviewStartParams,
@@ -367,6 +369,7 @@ export class CodexSession implements ProviderSession {
     mentions?: ProviderMention[],
     autoFix = false,
     canSend?: CanSend,
+    attachments?: readonly ResolvedTurnAttachment[],
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     if (this.startingTurn || this.turn)
       throw new Error('This Codex session is already running a turn.');
@@ -401,7 +404,15 @@ export class CodexSession implements ProviderSession {
       this.turnStarted = new Promise<void>((resolve) => {
         this.resolveTurnStarted = resolve;
       });
-      const startedTurnId = await this.startTurn(threadId, prompt, mentions, this.turnAutonomy);
+      const { notices: attachmentNotices } = buildCodexImageInputs(attachments);
+      for (const attNotice of attachmentNotices) yield this.mapper.statusEvent(attNotice);
+      const startedTurnId = await this.startTurn(
+        threadId,
+        prompt,
+        mentions,
+        this.turnAutonomy,
+        attachments,
+      );
       // Process death retains the stream's original failure and echoed deliveries.
       if (this.isClosed) yield* turn.drain();
       this.permissions.requireOpen();
@@ -437,8 +448,9 @@ export class CodexSession implements ProviderSession {
     prompt: string,
     mentions: ProviderMention[] | undefined,
     autonomy: Autonomy,
+    attachments?: readonly ResolvedTurnAttachment[],
   ): Promise<string | undefined> {
-    const command = harnessCommand(prompt);
+    const command = attachments?.length ? undefined : harnessCommand(prompt);
     if (command?.kind === 'compact') {
       await this.client.request('thread/compact/start', { threadId });
       return undefined;
@@ -451,12 +463,18 @@ export class CodexSession implements ProviderSession {
           )
         : await this.client.request<{ turn: CodexTurn }>(
             'turn/start',
-            turnStartParams(threadId, prompt, mentions, {
-              autonomy,
-              projectRole: this.projectRole,
-              model: this.model,
-              ...(this.threadModel ? { threadModel: this.threadModel } : {}),
-            }),
+            turnStartParams(
+              threadId,
+              prompt,
+              mentions,
+              {
+                autonomy,
+                projectRole: this.projectRole,
+                model: this.model,
+                ...(this.threadModel ? { threadModel: this.threadModel } : {}),
+              },
+              attachments,
+            ),
           );
     return started.turn.id;
   }

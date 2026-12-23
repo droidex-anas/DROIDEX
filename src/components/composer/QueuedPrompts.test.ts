@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueuedPrompts } from './QueuedPrompts';
+import { withPastedTexts } from '../../lib/pastedText';
 import type { QueuedPrompt } from '../../lib/promptQueue';
 
 const prompt = (overrides: Partial<QueuedPrompt> = {}): QueuedPrompt => ({
@@ -44,14 +45,31 @@ test('queued mixed attachments keep paste order', () => {
   const spec = html.indexOf('>spec.md<');
   assert.ok(pdf >= 0 && img >= 0 && spec >= 0);
   assert.ok(pdf < img && img < spec);
-  assert.match(html, />PDF</);
   assert.equal(html.match(/<img src="droidex-img:\/\/local/g)?.length, 1);
   assert.match(html, /min-w-3\.5[^>]*">2</);
 });
 
 test('queued duplicate native paths still render two chips', () => {
   const html = render([prompt({ files: ['/tmp/notes.pdf', '/tmp/notes.pdf'] })]);
-  assert.equal(html.split('>PDF<').length - 1, 2);
+  assert.equal(html.split('>notes.pdf<').length - 1, 2);
+});
+
+test('a queued prompt names its pasted text and Library files instead of showing their tags', () => {
+  const html = render([
+    prompt({
+      text: [
+        '<library-artifact id="a1" kind="doc" title="Launch plan" version="v2">',
+        'Ship on Friday.',
+        '</library-artifact>',
+        '',
+        withPastedTexts('Compare these', ['one\ntwo\nthree']),
+      ].join('\n'),
+    }),
+  ]);
+  assert.match(html, />Compare these</);
+  assert.match(html, />Launch plan</);
+  assert.match(html, />Pasted · 3 lines</);
+  assert.doesNotMatch(html, /library-artifact|pasted-content|Ship on Friday/);
 });
 
 test('a queued prompt names the canvas frame it was sent with, or counts several', () => {

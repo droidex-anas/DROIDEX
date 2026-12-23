@@ -9,6 +9,7 @@ import type {
   DroidProxyProviderKey,
   HarnessCliProvider,
   InstallChannel,
+  LibraryAttachmentRef,
   McpServerInput,
   NeedsYouAnswer,
   PermissionOutcome,
@@ -148,9 +149,10 @@ export const sendToSession = (
     mentions?: ProviderMention[];
     steerId?: string;
     canvasContext?: CanvasTurnContext;
+    libraryAttachments?: LibraryAttachmentRef[];
   } = {},
 ) => {
-  const { responseFormat, mentions, steerId, canvasContext } = options;
+  const { responseFormat, mentions, steerId, canvasContext, libraryAttachments } = options;
   requireAgentWorkAvailable();
   bridge.send({
     type: 'session.send',
@@ -160,6 +162,7 @@ export const sendToSession = (
     ...(responseFormat ? { responseFormat } : {}),
     ...(steerId ? { steerId } : {}),
     ...(canvasContext ? { canvasContext } : {}),
+    ...(libraryAttachments?.length ? { libraryAttachments } : {}),
   });
 };
 
@@ -545,9 +548,10 @@ export const sendDesignPrompt = (
     responseFormat?: ResponseFormat;
     mentions?: ProviderMention[];
     canvasContext?: CanvasTurnContext;
+    libraryAttachments?: LibraryAttachmentRef[];
   } = {},
 ) => {
-  const { responseFormat, mentions, canvasContext } = options;
+  const { responseFormat, mentions, canvasContext, libraryAttachments } = options;
   requireAgentWorkAvailable();
   bridge.send({
     type: 'browser.design.sendPrompt',
@@ -557,6 +561,7 @@ export const sendDesignPrompt = (
     ...(mentions?.length ? { mentions } : {}),
     ...(responseFormat ? { responseFormat } : {}),
     ...(canvasContext ? { canvasContext } : {}),
+    ...(libraryAttachments?.length ? { libraryAttachments } : {}),
   });
 };
 

@@ -48,6 +48,8 @@ import {
   type SteeringQuery,
 } from './claudeMessages.js';
 import { sessionOptions, claudeEffort } from './claudeOptions.js';
+import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
+import { buildClaudeUserMessageContent } from '../turnAttachments.js';
 import { ClaudePermissionModes } from './claudePermissionModes.js';
 import { ClaudeUsage } from './claudeRateLimits.js';
 
@@ -266,6 +268,7 @@ export class ClaudeSession implements ProviderSession {
     _mentions?: ProviderMention[],
     _autoFix?: boolean,
     canSend?: CanSend,
+    attachments?: readonly ResolvedTurnAttachment[],
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     if (this.startingTurnId || this.activeTurnId)
       throw new Error('This Claude session is already running a turn.');
@@ -281,8 +284,11 @@ export class ClaudeSession implements ProviderSession {
     // A result taken off the queue means the CLI has finished the turn, even if
     // the chat stops reading before the loop gets to end it.
     let resultTaken = false;
+    let attachmentNotices: string[] = [];
     try {
       await this.waitUntilInitialized();
+      const built = buildClaudeUserMessageContent(prompt, attachments);
+      attachmentNotices = built.notices;
       const sent = await this.permissions.startTurn(() => {
         if (canSend && !canSend()) return false;
         if (this.delegatedTurnRunning)
@@ -296,7 +302,7 @@ export class ClaudeSession implements ProviderSession {
           uuid: turnId,
           session_id: this.providerSessionId,
           parent_tool_use_id: null,
-          message: { role: 'user', content: prompt },
+          message: { role: 'user', content: built.content },
         });
         this.steerable = !isSlashCommand(prompt);
         this.discardUntilResult = false;
@@ -314,6 +320,7 @@ export class ClaudeSession implements ProviderSession {
     try {
       const notice = this.permissions.takeNotice();
       if (notice) yield this.mapper.statusEvent(notice);
+      for (const attNotice of attachmentNotices) yield this.mapper.statusEvent(attNotice);
       for (;;) {
         const next = await turnQueue.next();
         // An exhausted stream is a failure, unless Stop closed it on a turn

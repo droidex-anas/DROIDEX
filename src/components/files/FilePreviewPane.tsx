@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AlertTriangle, ExternalLink, FolderOpen } from '@droidex/icons';
+import { ExternalLink, FolderOpen } from '@droidex/icons';
 import { Highlight } from 'prism-react-renderer';
 import { readFilePreview } from '../../lib/desktop';
 import type { FilePreviewPayload } from '../../lib/desktopContract';
+import { fileKindInfo } from '../../lib/fileKind';
 import { resolveFilePresentation } from '../../lib/filePresentation';
 import { parseDelimitedText, previewErrorMessage } from '../../lib/filePreview';
+import { formatFileSize } from '../../lib/fileSize';
 import { pathFileName } from '../../lib/pathDisplay';
 import { DocumentViewer } from '../documents/DocumentViewer';
 import { downloadBlobImage } from '../media/downloadImage';
@@ -12,6 +14,8 @@ import { ImageLightbox } from '../media/ImageLightbox';
 import { CODE_THEME, HIGHLIGHT_CHAR_LIMIT } from '../codeTheme';
 import { Button } from '../ui/Button';
 import { DocxPreview } from './DocxPreview';
+import { FILE_KIND_ICON } from './fileKindIcon';
+import { MediaPreview } from './MediaPreview';
 import { PdfPreview } from './PdfPreview';
 import { PreviewBusyChip, PreviewLoading, PreviewProblem } from './PreviewStatus';
 import { PreviewTable, TABLE_COL_LIMIT, TABLE_ROW_LIMIT } from './PreviewTable';
@@ -44,12 +48,6 @@ export function normalizePreviewBytes(data: unknown): Uint8Array {
     if (Array.isArray(obj.data)) return new Uint8Array(obj.data as number[]);
   }
   return new Uint8Array(0);
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${String(n)} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function extensionOf(name: string): string {
@@ -194,16 +192,23 @@ export function FilePreviewBody({
   payload: FilePreviewPayload;
   fileName: string;
   // Absent for attachments: opening a file the renderer named in its default
-  // app is not something the viewer offers.
+  // app is not something the viewer offers, and its header shows the folder.
   onOpenExternal?: () => void;
-  onReveal: () => void;
+  onReveal?: () => void;
 }) {
   const canPreview = payload.previewable && !payload.oversize;
   const data = canPreview ? payload.data : undefined;
   const bytes = useMemo(() => normalizePreviewBytes(data), [data]);
 
   if (!canPreview) {
-    return <FallbackNotice payload={payload} onOpenExternal={onOpenExternal} onReveal={onReveal} />;
+    return (
+      <FallbackNotice
+        payload={payload}
+        fileName={fileName}
+        onOpenExternal={onOpenExternal}
+        onReveal={onReveal}
+      />
+    );
   }
 
   switch (payload.category) {
@@ -217,48 +222,67 @@ export function FilePreviewBody({
       return <DocxPreview bytes={bytes} />;
     case 'xlsx':
       return <XlsxPreview bytes={bytes} />;
+    case 'video':
+    case 'audio':
+      return (
+        <MediaPreview
+          kind={payload.category}
+          bytes={bytes}
+          fileName={fileName}
+          onReveal={onReveal}
+        />
+      );
     default:
       return (
-        <FallbackNotice payload={payload} onOpenExternal={onOpenExternal} onReveal={onReveal} />
+        <FallbackNotice
+          payload={payload}
+          fileName={fileName}
+          onOpenExternal={onOpenExternal}
+          onReveal={onReveal}
+        />
       );
   }
 }
 
 function FallbackNotice({
   payload,
+  fileName,
   onOpenExternal,
   onReveal,
 }: {
   payload: FilePreviewPayload;
+  fileName: string;
   onOpenExternal?: () => void;
-  onReveal: () => void;
+  onReveal?: () => void;
 }) {
-  const oversize = payload.oversize;
-  const reason = payload.reason ?? (oversize ? 'File exceeds the inline preview size cap.' : null);
+  const Icon = FILE_KIND_ICON[fileKindInfo(fileName).kind];
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
-      <AlertTriangle className={`size-icon-lg ${oversize ? 'text-warning' : 'text-muted'}`} />
+      <Icon className="size-7 text-muted" />
       <div className="space-y-1">
         <p className="text-subheading text-balance text-primary">
-          {oversize ? 'File too large to preview inline' : 'No inline preview available'}
+          {payload.oversize ? 'This file is too large to preview' : 'No preview for this file'}
         </p>
-        {reason && <p className="max-w-sm text-body text-muted">{reason}</p>}
-        {payload.totalSize > 0 && (
-          <p className="text-caption tabular-nums text-muted">
-            {formatBytes(payload.totalSize)} · cap {formatBytes(payload.sizeCapBytes)}
-          </p>
-        )}
+        <p className="max-w-sm text-body text-pretty text-muted">
+          {payload.oversize
+            ? `It is ${formatFileSize(payload.totalSize)}, and previews go up to ${formatFileSize(payload.sizeCapBytes)}.`
+            : "DROIDEX can't show this kind of file here."}
+        </p>
       </div>
-      <div className="flex items-center gap-2">
-        {onOpenExternal && (
-          <Button icon={ExternalLink} onClick={onOpenExternal}>
-            Open externally
-          </Button>
-        )}
-        <Button variant="ghost" icon={FolderOpen} onClick={onReveal}>
-          Reveal
-        </Button>
-      </div>
+      {(onOpenExternal ?? onReveal) && (
+        <div className="flex items-center gap-2">
+          {onOpenExternal && (
+            <Button icon={ExternalLink} onClick={onOpenExternal}>
+              Open externally
+            </Button>
+          )}
+          {onReveal && (
+            <Button variant="ghost" icon={FolderOpen} onClick={onReveal}>
+              Show in folder
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -284,7 +308,7 @@ function TextPreview({ text, fileName }: { text: string; fileName: string }) {
 
   if (isMarkdown) {
     const notice = truncated
-      ? `Showing first ${formatBytes(visibleText.length)} of ${formatBytes(text.length)} (truncated for performance).`
+      ? `Showing first ${formatFileSize(visibleText.length)} of ${formatFileSize(text.length)} (truncated for performance).`
       : null;
     return <DocumentViewer markdown={visibleText} notice={notice} />;
   }
@@ -293,8 +317,8 @@ function TextPreview({ text, fileName }: { text: string; fileName: string }) {
     <div className="h-full overflow-auto" tabIndex={0}>
       {truncated && (
         <div className="sticky top-0 z-10 bg-surface/80 px-3 py-1.5 text-caption text-pretty tabular-nums text-warning frosted">
-          Showing first {formatBytes(visibleText.length)} of {formatBytes(text.length)} (truncated
-          for performance).
+          Showing first {formatFileSize(visibleText.length)} of {formatFileSize(text.length)}{' '}
+          (truncated for performance).
         </div>
       )}
       <SyntaxCodePreview code={visibleText} fileName={fileName} />
@@ -359,8 +383,8 @@ function CsvPreview({
     <div className="flex h-full flex-col overflow-hidden">
       {truncated && (
         <div className="shrink-0 bg-surface px-3 py-1.5 text-caption text-pretty tabular-nums text-warning">
-          Showing first {formatBytes(text.length)} of {formatBytes(originalLength)} (truncated for
-          performance).
+          Showing first {formatFileSize(text.length)} of {formatFileSize(originalLength)} (truncated
+          for performance).
         </div>
       )}
       <PreviewTable rows={rows} />
