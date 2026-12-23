@@ -8,6 +8,7 @@ import { BotAvatar } from '../BotAvatar';
 import { lookOf, nameOf } from '../botView';
 import { HarnessMark } from '../kit/BotCard';
 import { dayName, formatTime } from './chatTime';
+import { wordsOf } from './thread';
 
 type Event = BotActivityDetail['timeline'][number];
 
@@ -108,7 +109,7 @@ function toSteps({ timeline, children }: BotActivityDetail, snapshot: BotSnapsho
         steps.push(
           chat
             ? { ...event, title: `${botName} told ${agent}`, mark: botMark, words: text }
-            : { ...event, title: 'You said', mark: null, words: text },
+            : { ...event, title: 'You said', mark: null, words: wordsOf(text) },
         );
         break;
       default: {

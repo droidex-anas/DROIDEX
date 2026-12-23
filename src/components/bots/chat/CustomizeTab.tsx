@@ -8,6 +8,7 @@ import { Row } from '../../ui/Row';
 import { BotGlyph } from '../BotGlyph';
 import { lookOf } from '../botView';
 import { OpensMark } from '../kit/BotCard';
+import { AccentPicker } from './AccentPicker';
 import { attempt } from './act';
 import { openDialog } from './botUi';
 import { comingTime } from './chatTime';
@@ -41,6 +42,7 @@ export function CustomizeTab({ snapshot }: { snapshot: BotSnapshot }) {
           }}
         />
       </SettingsGroup>
+      <AccentPicker snapshot={snapshot} />
       <ThinksWith snapshot={snapshot} />
       <DelegationSettings snapshot={snapshot} />
       {snapshot.reminders.length > 0 && <Reminders reminders={snapshot.reminders} />}

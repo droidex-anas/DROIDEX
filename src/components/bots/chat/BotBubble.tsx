@@ -10,7 +10,10 @@ export type Sender = 'bot' | 'you';
 
 const FILL: Record<Sender, { bubble: string; tail: string }> = {
   bot: { bubble: 'bg-elevated text-primary', tail: 'fill-elevated' },
-  you: { bubble: 'bg-text text-bg', tail: 'fill-text' },
+  you: {
+    bubble: 'bot-accent-fill transition-colors duration-quick',
+    tail: 'bot-accent-tail transition-colors duration-quick',
+  },
 };
 
 /**

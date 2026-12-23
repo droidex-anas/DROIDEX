@@ -7,7 +7,7 @@ import { Field } from '../../ui/Field';
 import { BotAvatar } from '../BotAvatar';
 import { reactBot } from '../botReactions';
 import { LookChooser, NameField } from './LookChooser';
-import { appearanceOf, lookOf, nameOf } from '../botView';
+import { accentOf, appearanceOf, lookOf, nameOf } from '../botView';
 import { attempt } from './act';
 import { BOT_ID, openDialog, setBotUi, useBotUi } from './botUi';
 import { CURATED_LOOKS, sameLook } from './curatedLooks';
@@ -41,7 +41,7 @@ export function CharacterDialog({ snapshot }: { snapshot: BotSnapshot }) {
   const trimmed = name.trim();
   const manner = personality.trim();
   const changes = {
-    ...(!sameLook(look, savedLook) && { appearance: appearanceOf(look) }),
+    ...(!sameLook(look, savedLook) && { appearance: appearanceOf(look, accentOf(saved)) }),
     ...(trimmed !== savedName && { name: trimmed }),
     ...(manner !== savedPersonality && { personality: manner || null }),
   };

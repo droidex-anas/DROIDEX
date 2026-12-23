@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { ArtifactRecord } from '@droidex/protocol';
+import { libraryArtifactTag } from './libraryArtifactTags';
 
 export interface StagedLibraryArtifact {
   artifact: ArtifactRecord;
@@ -108,24 +109,7 @@ export function formatLibraryArtifactsForPrompt(
   userText: string,
 ): string {
   if (items.length === 0) return userText;
-  const blocks = items.map(({ artifact, content }) => {
-    const versionTag = `v${String(artifact.currentVersion)}`;
-    const attrs = [
-      `id="${artifact.id}"`,
-      `kind="${artifact.kind}"`,
-      `title="${artifact.title.replaceAll('"', "'")}"`,
-      `version="${versionTag}"`,
-      ...(artifact.designLink
-        ? [`canvasId="${artifact.designLink.canvasId}"`, `frameId="${artifact.designLink.frameId}"`]
-        : []),
-    ].join(' ');
-    const excerpt = (content ?? artifact.previewText).trim();
-    const capped = excerpt.length > 2_000 ? `${excerpt.slice(0, 2_000)}\n…` : excerpt;
-    return capped
-      ? `<library-artifact ${attrs}>\n${capped}\n</library-artifact>`
-      : `<library-artifact ${attrs} />`;
-  });
-  const prefix = blocks.join('\n\n');
+  const prefix = items.map(libraryArtifactTag).join('\n\n');
   const trimmed = userText.trim();
   if (!trimmed) {
     return `${prefix}\n\nPlease review and work with the attached Library artifact${items.length === 1 ? '' : 's'}.`;

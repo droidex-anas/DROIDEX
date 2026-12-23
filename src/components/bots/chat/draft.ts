@@ -2,6 +2,8 @@
 // about each job. It waits here while you are elsewhere in the app.
 
 import { useCallback, useSyncExternalStore } from 'react';
+import type { ArtifactRecord } from '@droidex/protocol';
+import { readLibraryArtifact } from '../../../features/library/libraryClient';
 import { useStoreSelector } from '../../../hooks/useStore';
 import { discardAttachment, pathForFile, saveAttachment, saveImage } from '../../../lib/desktop';
 import { isDurableAttachmentPath } from '../../../lib/fileKind';
@@ -9,10 +11,21 @@ import { blobToDataUrl, processImage } from '../../../lib/imageFiles';
 import type { ImagePasteQuality } from '../../../lib/images';
 import { toast } from '../../../lib/toast';
 
-interface Draft {
+export interface LibraryItem {
+  artifact: ArtifactRecord;
+  /** Its content on this computer; a design made on a canvas may have none. */
+  path?: string;
+}
+
+/** What one message says and brings along. */
+export interface Said {
   text: string;
   /** Their paths, in the order you added them. */
   files: readonly string[];
+  library: readonly LibraryItem[];
+}
+
+interface Draft extends Said {
   /** How many are still being saved, which sending waits for. */
   saving: number;
 }
@@ -20,11 +33,11 @@ interface Draft {
 /** The chat's own draft; a job's goes by the job's id. */
 export const CHAT_DRAFT = 'chat';
 
-const EMPTY: Draft = { text: '', files: [], saving: 0 };
+const EMPTY: Draft = { text: '', files: [], library: [], saving: 0 };
 const drafts = new Map<string, Draft>();
 const listeners = new Set<() => void>();
 
-export function readDraft(id: string): Draft {
+function readDraft(id: string): Draft {
   return drafts.get(id) ?? EMPTY;
 }
 
@@ -32,6 +45,17 @@ export function editDraft(id: string, change: Partial<Draft>): void {
   drafts.set(id, { ...readDraft(id), ...change });
   listeners.forEach((listener) => {
     listener();
+  });
+}
+
+/** Puts back what didn't go, unless you are already writing the next one. */
+export function restoreDraft(id: string, { text, files, library }: Said): void {
+  const next = readDraft(id);
+  const added = new Set(next.library.map(({ artifact }) => artifact.id));
+  editDraft(id, {
+    text: next.text || text,
+    files: [...new Set([...files, ...next.files])],
+    library: [...library.filter(({ artifact }) => !added.has(artifact.id)), ...next.library],
   });
 }
 
@@ -53,6 +77,24 @@ export function addPaths(id: string, paths: readonly string[]): void {
 export function removeFile(id: string, path: string): void {
   editDraft(id, { files: readDraft(id).files.filter((file) => file !== path) });
   if (isDurableAttachmentPath(path)) void discardAttachment(path);
+}
+
+export async function addFromLibrary(id: string, artifactId: string): Promise<void> {
+  editDraft(id, { saving: readDraft(id).saving + 1 });
+  try {
+    const { artifact, objectPath } = await readLibraryArtifact(artifactId);
+    removeFromLibrary(id, artifactId);
+    editDraft(id, { library: [...readDraft(id).library, { artifact, path: objectPath }] });
+  } catch {
+    toast.error('Could not add that from your library.');
+  } finally {
+    editDraft(id, { saving: readDraft(id).saving - 1 });
+  }
+}
+
+export function removeFromLibrary(id: string, artifactId: string): void {
+  const { library } = readDraft(id);
+  editDraft(id, { library: library.filter(({ artifact }) => artifact.id !== artifactId) });
 }
 
 /** A picture is copied, as a screenshot's own file may not last; another file stays where it is. */

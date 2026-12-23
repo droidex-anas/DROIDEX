@@ -133,6 +133,7 @@ export type PresenceColor = keyof (typeof PRESENCE_COLORS)['light'];
 // mid-tones that carry dark eyes and read on both themes, so they stay the
 // same in light and dark.
 const BOT_COLORS = {
+  sky: '#1fa8ff',
   orange: '#ff8a4f',
   teal: '#57c2a6',
   blue: '#7397ff',

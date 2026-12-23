@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { BotHomeMessage, BotHomeSettings, TranscriptEvent } from '@droidex/protocol';
+import type {
+  ArtifactRecord,
+  BotHomeMessage,
+  BotHomeSettings,
+  TranscriptEvent,
+} from '@droidex/protocol';
 import {
   makeActivityRow,
   makeDecision,
   makeSnapshot,
 } from '../../../features/bot/client.test-fixtures';
-import { doingOf, readMessage, threadEntries, writeMessage } from './thread';
+import { doingOf, readMessage, threadEntries, wordsOf, writeMessage } from './thread';
 
 const you = (id: string, at: number, patch = {}): BotHomeMessage => ({
   kind: 'user',
@@ -98,23 +103,35 @@ test('it shows what each turn is at, and types only words meant for you', () => 
   assert.equal(doing({ kind: 'tool_call', toolName: 'Bash' }), 'working');
 });
 
-test('a message carries what it answers and its files, and reads back apart from them', () => {
+test('a message carries what it answers and what came along, and reads back apart from them', () => {
   const files = ['/Users/you/Desktop/two builds.png', '/tmp/notes.pdf'];
-  const shown = writeMessage('', files);
-  assert.deepEqual(readMessage(shown), { quote: null, text: '', files });
-  assert.deepEqual(readMessage(writeMessage('Ship it', files, shown)), {
-    quote: '2 files',
-    text: 'Ship it',
-    files,
-  });
-  assert.deepEqual(readMessage(writeMessage('Ship it', [], 'Two builds\nare green.')), {
+  const artifact = {
+    id: 'a1',
+    kind: 'doc',
+    title: 'The "auth" <plan>',
+    currentVersion: 2,
+    previewText: '',
+  } as ArtifactRecord;
+  const everything = { text: 'Ship it', files, library: [{ artifact, path: '/lib/objects/4f' }] };
+  assert.deepEqual(readMessage(writeMessage(everything, 'Two builds\nare green.')), {
     quote: 'Two builds are green.',
     text: 'Ship it',
-    files: [],
+    files,
+    library: [{ id: 'a1', kind: 'doc', title: "The 'auth' ‹plan›", version: 'v2' }],
   });
+  assert.match(writeMessage(everything), /path="\/lib\/objects\/4f"/);
+  const cutShort = writeMessage({ ...everything, files: [] }).slice(0, -9);
+  assert.equal(wordsOf(cutShort), 'Ship it');
+  const wordless = writeMessage({ ...everything, text: '' });
+  assert.equal(readMessage(wordless).text, '');
+  assert.equal(
+    readMessage(writeMessage({ text: 'Yes', files: [], library: [] }, wordless)).quote,
+    '3 files',
+  );
   assert.deepEqual(readMessage('About "Fix the auth test" (c_1): use tabs'), {
     quote: 'Fix the auth test',
     text: 'use tabs',
     files: [],
+    library: [],
   });
 });

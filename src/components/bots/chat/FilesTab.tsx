@@ -10,8 +10,6 @@ import {
 } from '@droidex/icons';
 import type { BotFileRef, BotFileRow } from '@droidex/protocol';
 import { bot, useBot } from '../../../features/bot/bot';
-import { readLibraryArtifact } from '../../../features/library/libraryClient';
-import { openArtifact } from '../../../features/library/openedArtifact';
 import { toast } from '../../../lib/toast';
 import { openWorkspaceFile } from '../../../lib/workspaceFileActions';
 import { Button } from '../../ui/Button';
@@ -20,6 +18,7 @@ import { cn } from '../../ui/cn';
 import { useBotStatus } from '../botStatus';
 import { OpensMark } from '../kit/BotCard';
 import { attempt, whyNot } from './act';
+import { openFromLibrary } from './openFromLibrary';
 import { formatTime, groupByDay } from './chatTime';
 
 const FILE_ICON: Record<BotFileRow['type'], IconComponent> = {
@@ -47,8 +46,7 @@ async function open(ref: BotFileRef): Promise<void> {
   }
   try {
     if (file.ref.kind === 'library') {
-      const { artifact } = await readLibraryArtifact(file.ref.artifactId, file.ref.version);
-      openArtifact({ artifact, draftKey: null });
+      await openFromLibrary(file.ref.artifactId, file.ref.version);
     } else if (file.root && file.path) await openWorkspaceFile(file.root, file.path);
   } catch (error) {
     toast.error(whyNot(error));

@@ -337,7 +337,7 @@ function EntryView({
     }
     case 'yours': {
       const { message, id, at } = entry;
-      const { quote, text, files } = readMessage(message.text);
+      const { quote, text, files, library } = readMessage(message.text);
       return (
         <>
           {quote && <Quote text={quote} />}
@@ -349,11 +349,11 @@ function EntryView({
             tools={toolsForYours(id, message.delivery === 'queued')}
           >
             <div className="flex min-w-0 flex-col items-end gap-0.5">
-              <SentFiles files={files} />
+              <SentFiles files={files} library={library} />
               {text && (
                 <TextBubble
                   {...placement}
-                  first={placement.first && files.length === 0}
+                  first={placement.first && files.length + library.length === 0}
                   text={text}
                 />
               )}

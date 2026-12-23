@@ -8,7 +8,7 @@ import { Button } from '../../ui/Button';
 import { nameOf } from '../botView';
 import { attempt, settle } from './act';
 import { cancelReply, setBotUi, useBotUi } from './botUi';
-import { CHAT_DRAFT, useDraft } from './draft';
+import { CHAT_DRAFT, useDraft, type Said } from './draft';
 import { Held, isHeld } from './Held';
 import { MessageField } from './MessageField';
 import { suggestionsFor } from './suggestions';
@@ -49,7 +49,7 @@ export function BotComposer({
   const name = nameOf(snapshot);
   const asked = answering?.kind === 'decision';
   const suggestions =
-    met && draft.text === '' && draft.files.length === 0 && !answering
+    met && draft.text === '' && draft.files.length + draft.library.length === 0 && !answering
       ? suggestionsFor(snapshot, entries)
       : [];
 
@@ -62,12 +62,12 @@ export function BotComposer({
     if (replyTo) field.current?.focus();
   }, [replyTo]);
 
-  const send = async (text: string, files: readonly string[]) => {
+  const send = async (said: Said) => {
     cancelReply();
     const sent =
       answering?.kind === 'decision'
-        ? await settle(answering.decision, { kind: 'answer', text })
-        : await attempt(bot.sendHomeMessage(writeMessage(text, files, answering?.message.text)));
+        ? await settle(answering.decision, { kind: 'answer', text: said.text })
+        : await attempt(bot.sendHomeMessage(writeMessage(said, answering?.message.text)));
     // What you were answering comes back with the words.
     if (!sent) setBotUi({ replyTo });
     return Boolean(sent);

@@ -2,7 +2,7 @@ import type { BotDelegation, BotLook } from '@droidex/protocol';
 import { bot } from '../../../features/bot/bot';
 import type { BotClientState, BotCommandOutcome } from '../../../features/bot/client';
 import { allow, isOn, loginKey, type HomeSettings } from '../accounts';
-import { appearanceOf, nameOf } from '../botView';
+import { accentOf, appearanceOf, nameOf } from '../botView';
 import { run, saveDelegation, saveHome, type HomeChanges } from '../chat/act';
 
 export interface WelcomeChoices {
@@ -91,7 +91,7 @@ export async function finishWelcome(choices: WelcomeChoices): Promise<void> {
     bot.updateProfile({
       expectedRevision: snapshot.profile.revision,
       changes: {
-        appearance: appearanceOf(choices.look),
+        appearance: appearanceOf(choices.look, accentOf(snapshot)),
         ...(choices.name !== nameOf(snapshot) && { name: choices.name }),
       },
     }),

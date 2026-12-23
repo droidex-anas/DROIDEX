@@ -497,6 +497,15 @@
   --md-block-gap: 0.5rem;
   color: inherit;
 }
+/* Your side of the chat, in the accent you picked for it (accents.ts). Named
+   twice to outweigh the send button's own fill, whichever stylesheet loads last. */
+.bot-accent-fill.bot-accent-fill {
+  background-color: var(--bot-accent, var(--text));
+  color: var(--bot-on-accent, var(--bg));
+}
+.bot-accent-tail {
+  fill: var(--bot-accent, var(--text));
+}
 /* Far enough from both ends for a black heart and white eyes to show. */
 .bot-tapback {
   background: color-mix(in srgb, var(--text) 24%, var(--bg));

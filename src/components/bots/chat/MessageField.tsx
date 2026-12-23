@@ -1,16 +1,23 @@
-import type { ClipboardEvent, KeyboardEvent, ReactNode, RefObject } from 'react';
-import { ArrowUp, Plus } from '@droidex/icons';
+import {
+  useRef,
+  type ClipboardEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { ArrowUp } from '@droidex/icons';
 import { BOT_MESSAGE_LIMIT } from '@droidex/protocol';
-import { pickFiles } from '../../../lib/desktop';
 import { commitOwnedAttachments } from '../../composer/commitOwnedAttachments';
 import { Button } from '../../ui/Button';
-import { Tooltip } from '../../ui/Tooltip';
-import { addPaths, editDraft, readDraft, removeFile, useAddFiles, useDraft } from './draft';
+import { AddToMessage } from './AddToMessage';
+import { editDraft, restoreDraft, useAddFiles, useDraft, type Said } from './draft';
 import { DraftFiles } from './MessageFiles';
+
+const NOTHING = { files: [], library: [] } satisfies Partial<Said>;
 
 /**
  * Where you write to the bot, in its chat and beside a job: a plain rounded
- * field that grows with what you write, a plus for files and a round send.
+ * field that grows with what you write, a plus for what goes along and a round send.
  */
 export function MessageField({
   draftId,
@@ -24,27 +31,27 @@ export function MessageField({
   draftId: string;
   label: string;
   placeholder: string;
-  /** Takes no files, so the ones you added wait for your next message. */
+  /** Nothing goes along, so what you added waits for your next message. */
   wordsAlone?: boolean;
   /** What this goes with, over the words. */
   above?: ReactNode;
   field: RefObject<HTMLTextAreaElement | null>;
   /** Whether it went. What didn't go comes back into the field. */
-  onSend: (text: string, files: readonly string[]) => Promise<boolean>;
+  onSend: (said: Said) => Promise<boolean>;
 }) {
   const draft = useDraft(draftId);
   const addFiles = useAddFiles(draftId);
-  const files = wordsAlone ? [] : draft.files;
-  const empty = !draft.text.trim() && files.length === 0;
+  const frame = useRef<HTMLFormElement>(null);
+  const { files, library } = wordsAlone ? NOTHING : draft;
+  const empty = !draft.text.trim() && files.length + library.length === 0;
 
   const send = async () => {
     if (empty || draft.saving > 0) return;
     const text = draft.text.trim();
-    editDraft(draftId, wordsAlone ? { text: '' } : { text: '', files: [] });
-    if ((await commitOwnedAttachments([...files])) && (await onSend(text, files))) return;
-    // Back where you wrote it, unless you are already writing the next one.
-    if (!readDraft(draftId).text) editDraft(draftId, { text });
-    addPaths(draftId, files);
+    editDraft(draftId, wordsAlone ? { text: '' } : { text: '', ...NOTHING });
+    if ((await commitOwnedAttachments([...files])) && (await onSend({ text, files, library })))
+      return;
+    restoreDraft(draftId, { text, files, library });
   };
 
   const onPaste = (event: ClipboardEvent) => {
@@ -62,6 +69,7 @@ export function MessageField({
 
   return (
     <form
+      ref={frame}
       onSubmit={(event) => {
         event.preventDefault();
         void send();
@@ -69,28 +77,9 @@ export function MessageField({
       className="rounded-2xl bg-elevated p-1.5"
     >
       {above}
-      <DraftFiles
-        files={files}
-        onRemove={(path) => {
-          removeFile(draftId, path);
-        }}
-      />
+      <DraftFiles draftId={draftId} files={files} library={library} />
       <div className="flex items-end gap-1">
-        {!wordsAlone && (
-          <Tooltip label="Add photos or files">
-            <Button
-              shape="round"
-              icon={Plus}
-              aria-label="Add photos or files"
-              onClick={() => {
-                void pickFiles().then((paths) => {
-                  addPaths(draftId, paths);
-                  field.current?.focus();
-                });
-              }}
-            />
-          </Tooltip>
-        )}
+        {!wordsAlone && <AddToMessage draftId={draftId} frame={frame} field={field} />}
         <textarea
           ref={field}
           value={draft.text}
@@ -107,6 +96,7 @@ export function MessageField({
         />
         <Button
           type="submit"
+          className="bot-accent-fill"
           variant="primary"
           shape="round"
           icon={ArrowUp}

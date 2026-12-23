@@ -5,7 +5,9 @@ import { bot, useBot } from '../../../features/bot/bot';
 import { useComposerFileDrop } from '../../../hooks/useComposerFileDrop';
 import { useWidth } from '../../../hooks/useWidth';
 import { toast } from '../../../lib/toast';
+import { accentStyle } from '../accents';
 import { useBotStatus } from '../botStatus';
+import { accentOf } from '../botView';
 import { whyNot } from './act';
 import { BotComposer } from './BotComposer';
 import { BotFace, BotTopRow } from './BotHeader';
@@ -72,6 +74,7 @@ function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
       {/* Its own layer, so the Browser host's page draws over the panel that holds its place. */}
       <div
         ref={root}
+        style={accentStyle(accentOf(snapshot))}
         className="relative isolate flex h-full min-h-0 min-w-0 flex-1 overflow-hidden"
       >
         <div

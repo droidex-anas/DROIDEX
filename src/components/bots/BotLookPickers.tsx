@@ -143,6 +143,50 @@ function PickerRow<T extends string | null>({
   onReroll: () => void;
   children: (option: T, picked: boolean) => ReactNode;
 }) {
+  return (
+    <div>
+      <div className="flex items-center gap-1">
+        <p className="text-label text-secondary">{legend}</p>
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={RefreshCw}
+          aria-label={`Another ${legend.toLowerCase()}`}
+          onClick={onReroll}
+        />
+      </div>
+      <Radios
+        label={legend}
+        options={options}
+        value={value}
+        onPick={onPick}
+        className="mt-1 gap-1.5"
+      >
+        {children}
+      </Radios>
+    </div>
+  );
+}
+
+/** Options side by side, each picked by seeing it. */
+export function Radios<T extends string | null>({
+  label,
+  options,
+  value,
+  onPick,
+  className,
+  round = false,
+  children,
+}: {
+  label: string;
+  options: readonly T[];
+  value: T;
+  onPick: (option: T) => void;
+  className: string;
+  /** Each option is a circle. */
+  round?: boolean;
+  children: (option: T, picked: boolean) => ReactNode;
+}) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const picked = Math.max(0, options.indexOf(value));
 
@@ -157,44 +201,35 @@ function PickerRow<T extends string | null>({
   };
 
   return (
-    <div>
-      <div className="flex items-center gap-1">
-        <p className="text-label text-secondary">{legend}</p>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={RefreshCw}
-          aria-label={`Another ${legend.toLowerCase()}`}
-          onClick={onReroll}
-        />
-      </div>
-      <div
-        role="radiogroup"
-        aria-label={legend}
-        className="mt-1 flex flex-wrap gap-1.5"
-        onKeyDown={onKeyDown}
-      >
-        {options.map((option, index) => (
-          <button
-            key={option ?? 'none'}
-            ref={(button) => {
-              buttons.current[index] = button;
-            }}
-            type="button"
-            role="radio"
-            aria-checked={index === picked}
-            aria-label={optionName(option)}
-            title={optionName(option)}
-            tabIndex={index === picked ? 0 : -1}
-            onClick={() => {
-              onPick(option);
-            }}
-            className="group rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring"
-          >
-            {children(option, index === picked)}
-          </button>
-        ))}
-      </div>
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className={cn('flex flex-wrap', className)}
+      onKeyDown={onKeyDown}
+    >
+      {options.map((option, index) => (
+        <button
+          key={option ?? 'none'}
+          ref={(button) => {
+            buttons.current[index] = button;
+          }}
+          type="button"
+          role="radio"
+          aria-checked={index === picked}
+          aria-label={optionName(option)}
+          title={optionName(option)}
+          tabIndex={index === picked ? 0 : -1}
+          onClick={() => {
+            onPick(option);
+          }}
+          className={cn(
+            'group focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring',
+            round ? 'rounded-full focus-visible:outline-offset-2' : 'rounded-lg',
+          )}
+        >
+          {children(option, index === picked)}
+        </button>
+      ))}
     </div>
   );
 }

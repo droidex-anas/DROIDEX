@@ -8,12 +8,18 @@ import {
   type TranscriptEvent,
 } from '@droidex/protocol';
 import type { BotClientState } from '../../../features/bot/client';
+import {
+  extractLibraryArtifactTags,
+  libraryArtifactTag,
+  type ParsedLibraryArtifactRef,
+} from '../../../features/library/libraryArtifactTags';
 import { composePrompt } from '../../../lib/composePrompt';
 import { isImagePath } from '../../../lib/localImage';
 import { userMessageAttachments } from '../../../lib/promptMentions';
 import { browserToolOf } from '../../../lib/browserTools';
 import { toolMeta, type ToolCat } from '../../../lib/tools';
 import { loginKey } from '../accounts';
+import type { Said } from './draft';
 
 type MessageOf<K extends BotHomeMessage['kind']> = Extract<BotHomeMessage, { kind: K }>;
 export type YourMessage = MessageOf<'user'>;
@@ -114,19 +120,28 @@ export function doingOf({
 const EXCERPT_CHARS = 140;
 
 export function excerpt(message: string): string {
-  const { text, files } = readMessage(message);
-  const line = text.replace(/\s+/g, ' ').trim() || filesInWords(files);
+  const line = wordsOf(message).replace(/\s+/g, ' ').trim();
   return line.length > EXCERPT_CHARS ? `${line.slice(0, EXCERPT_CHARS - 1)}…` : line;
 }
 
-function filesInWords(files: string[]): string {
-  if (files.length > 1) return `${String(files.length)} files`;
-  return files.every(isImagePath) ? 'Photo' : 'File';
+/** What a message says; one without words says what it brought. */
+export function wordsOf(message: string): string {
+  const { text, files, library } = readMessage(message);
+  // A job's timeline keeps only the start of a long message, which may end inside a tag.
+  const words = text.replace(/\s*<library-artifact [^]*$/, '');
+  if (words) return words;
+  if (files.length + library.length > 1) return `${String(files.length + library.length)} files`;
+  if (library.length > 0) return library[0].title;
+  return files.some(isImagePath) ? 'Photo' : 'File';
 }
 
-/** Home's messages are text alone: a reply quotes what it answers first, and files go last by path. */
-export function writeMessage(text: string, files: readonly string[], quoted?: string): string {
-  const said = composePrompt(text, [], [...files]);
+/**
+ * Home's messages are text alone: a reply quotes what it answers first, and
+ * what comes along goes last, library items as tags and then files by path.
+ */
+export function writeMessage({ text, files, library }: Said, quoted?: string): string {
+  const words = [text, ...library.map(libraryArtifactTag)].filter(Boolean).join('\n\n');
+  const said = composePrompt(words, [], [...files]);
   return quoted === undefined ? said : `> ${excerpt(quoted)}\n\n${said}`;
 }
 
@@ -138,9 +153,11 @@ export function readMessage(message: string): {
   quote: string | null;
   text: string;
   files: string[];
+  library: ParsedLibraryArtifactRef[];
 } {
   const [, quote, said] = QUOTED.exec(message) ?? ABOUT_A_JOB.exec(message) ?? [];
-  return quote && said
-    ? { quote, ...userMessageAttachments(said, undefined) }
-    : { quote: null, ...userMessageAttachments(message, undefined) };
+  const quoted = quote && said;
+  const { text, files } = userMessageAttachments(quoted ? said : message, undefined);
+  const { artifacts, cleanText } = extractLibraryArtifactTags(text);
+  return { quote: quoted ? quote : null, text: cleanText, files, library: artifacts };
 }

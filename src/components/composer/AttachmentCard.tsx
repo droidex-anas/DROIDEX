@@ -36,6 +36,7 @@ const KIND_ICON: Partial<Record<FileKind, IconComponent>> = {
 export function AttachmentCard({
   name,
   iconName = name,
+  icon,
   preview,
   title,
   status,
@@ -47,6 +48,8 @@ export function AttachmentCard({
   name: string;
   // The file name the footer icon is chosen from, when `name` is a label.
   iconName?: string;
+  // For what is no file: its icon, instead of one chosen from a name.
+  icon?: IconComponent;
   preview: ReactNode;
   title: string;
   status?: ReactNode;
@@ -56,7 +59,7 @@ export function AttachmentCard({
   onRemove?: () => void;
 }) {
   const kind = fileKindInfo(iconName).kind;
-  const Icon = KIND_ICON[kind] ?? File;
+  const Icon = icon ?? KIND_ICON[kind] ?? File;
   const face = (
     <>
       <span className="relative flex h-20 items-center justify-center overflow-hidden bg-text/5">
