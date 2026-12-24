@@ -33,7 +33,7 @@ const FILE_ICON: Record<BotFileRow['type'], IconComponent> = {
 export const fileKey = (ref: BotFileRef) =>
   ref.kind === 'library' ? `${ref.artifactId}@${String(ref.version)}` : ref.outputId;
 
-async function open(ref: BotFileRef): Promise<void> {
+export async function openFile(ref: BotFileRef): Promise<void> {
   const file = await attempt(bot.openFile(ref));
   if (!file) return;
   if (file.availability !== 'available') {
@@ -115,7 +115,7 @@ export function FileRow({ file }: { file: BotFileRow }) {
       disabled={!here}
       title={title}
       onClick={() => {
-        void open(ref);
+        void openFile(ref);
       }}
       className="group flex w-full items-center gap-3 rounded-md px-3 py-2 text-left transition-colors duration-quick ease-out enabled:hover:bg-elevated"
     >

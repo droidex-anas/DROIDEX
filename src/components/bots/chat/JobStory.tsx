@@ -44,28 +44,47 @@ export function JobStory({
           <Collapse open={all}>
             <Steps steps={earlier} goesOn />
           </Collapse>
-          <button
-            type="button"
-            aria-expanded={all}
-            onClick={() => {
+          <ShowEarlier
+            count={earlier.length}
+            open={all}
+            onToggle={() => {
               setAll(!all);
             }}
-            className="group -ml-2 flex items-center gap-3 rounded-md py-1.5 pl-2 pr-3 text-body-strong text-primary transition-colors duration-quick ease-out hover:bg-elevated active:bg-active"
-          >
-            <span className="flex size-5 items-center justify-center rounded-full bg-elevated transition-colors duration-quick ease-out group-hover:bg-active">
-              <ChevronDown
-                aria-hidden="true"
-                className={cn(
-                  'size-icon-sm transition-transform duration-fast ease-smooth-out motion-reduce:transition-none',
-                  all && 'rotate-180',
-                )}
-              />
-            </span>
-            {all ? 'Show less' : `Show ${String(earlier.length)} earlier`}
-          </button>
+          />
         </>
       )}
     </section>
+  );
+}
+
+/** Ends a list that shows only its newest, and brings in the rest. */
+export function ShowEarlier({
+  count,
+  open,
+  onToggle,
+}: {
+  count: number;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onToggle}
+      className="group -ml-2 flex items-center gap-3 rounded-md py-1.5 pl-2 pr-3 text-body-strong text-primary transition-colors duration-quick ease-out hover:bg-elevated active:bg-active"
+    >
+      <span className="flex size-5 items-center justify-center rounded-full bg-elevated transition-colors duration-quick ease-out group-hover:bg-active">
+        <ChevronDown
+          aria-hidden="true"
+          className={cn(
+            'size-icon-sm transition-transform duration-fast ease-smooth-out motion-reduce:transition-none',
+            open && 'rotate-180',
+          )}
+        />
+      </span>
+      {open ? 'Show less' : `Show ${String(count)} earlier`}
+    </button>
   );
 }
 
@@ -83,7 +102,8 @@ function Steps({ steps, goesOn }: { steps: Step[]; /** More follows. */ goesOn: 
   );
 }
 
-function toSteps({ timeline, children }: BotActivityDetail, snapshot: BotSnapshot): Step[] {
+/** What happened on a job, oldest first, by who did it. */
+export function toSteps({ timeline, children }: BotActivityDetail, snapshot: BotSnapshot): Step[] {
   const botName = nameOf(snapshot);
   const botMark = <BotAvatar look={lookOf(snapshot)} mood="idle" size={20} badge={false} />;
   const steps: Step[] = [];
@@ -135,9 +155,7 @@ function StepRow({ step, last }: { step: Step; last: boolean }) {
           className="absolute bottom-0.5 left-2.5 top-6 w-px -translate-x-1/2 bg-divider"
         />
       )}
-      <span className="flex size-5 shrink-0 items-center justify-center" aria-hidden="true">
-        {mark ?? <span className="size-1.5 rounded-full bg-muted" />}
-      </span>
+      <StepMark>{mark}</StepMark>
       <div className="min-w-0 flex-1">
         <p className="flex items-baseline gap-3">
           <span className="min-w-0 flex-1 text-pretty text-body-lg text-primary">{title}</span>
@@ -148,6 +166,15 @@ function StepRow({ step, last }: { step: Step; last: boolean }) {
         {words && <Words text={words} className="mt-0.5" />}
       </div>
     </li>
+  );
+}
+
+/** Who did it, or a dot where nobody did. */
+export function StepMark({ children }: { children: ReactNode }) {
+  return (
+    <span className="flex size-5 shrink-0 items-center justify-center" aria-hidden="true">
+      {children ?? <span className="size-1.5 rounded-full bg-muted" />}
+    </span>
   );
 }
 
