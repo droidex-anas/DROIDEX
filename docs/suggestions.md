@@ -6,7 +6,7 @@ The user's choices live in Settings > Suggestions and are kept by the sidecar in
 
 ## Prompt predictions
 
-Off until the user turns it on, because each guess is a request to a model. Suggested tasks are on from the start: they are found on this computer, without a model.
+Off until the user turns it on, because each guess is a request to a model. Suggested tasks are on from the start: they make no request of their own.
 
 After a reply, the empty composer shows what the user might send next as its placeholder.
 
@@ -34,17 +34,22 @@ The instruction in `predictionPrompt.ts` asks for an order to the agent, or noth
 
 ## Suggested tasks
 
-The ledger finds work the user's own chats left open in a repository, across every harness and worktree. It uses no model and makes no network request. It shows at most three tasks and prefers none to a doubtful one.
+The best ones are written by agents. An agent that finds real work outside its request, or leaves some for later, calls `task_suggest` with a title and a whole brief: background, task, goal, steps, how to verify and the user's limits. It still has everything in front of it then, which no later reading of the chat does. `taskTools.ts` describes the brief, and `taskGuidance.ts` is what every ordinary chat with a folder is told so that its agent does this unasked. It costs no request of its own, only the words of the brief, on the chat's own model. `task_withdraw` takes one back. A chat takes up a change of the setting when its runtime next starts, and Codex threads keep the tools they began with.
 
-What counts as open:
+A brief stays until the user sends or hides it, an agent withdraws it, it is found finished, or 45 days pass. It outlives its chat being archived, not its chat being deleted. What the writing chat's agent says about it settles nothing. Sending it teaches memory nothing either, because the words are not the user's.
+
+The ledger adds work the user's own chats left open in the repository, across every harness and worktree. It uses no model and makes no network request. At most three tasks show, and none is better than a doubtful one.
+
+What the ledger counts as open:
 
 | Kind | Where it comes from |
 | --- | --- |
-| Deferred, promised, blocked | Explicit words in a message, such as "later", "we still need to" or an agent's "Not done" list. Quotes, code blocks and anything that looks like a credential are ignored. |
-| Unfinished plan | The last todo snapshot of a chat, when some steps are done and the agent did not say it finished. |
+| Deferred, blocked | Explicit words of the user, such as "later" or "we still need to". Quotes, code blocks and anything that looks like a credential are ignored. |
 | Broken | A chat whose last turn failed, and an open pull request a chat follows whose checks failed while Auto-fix is off. A turn the user stopped does not count. |
 
-Later messages in any chat of the repository, and its commits and merge titles, then settle each piece. A piece is finished only on words that say so. When someone came back to it and did not say how it went, the task is hidden. "Never mind" drops it, and a chat that broke off is dropped once the user goes on with it in another chat. The user's words count for more than an agent's, and a task fades as it gets older and with each new chat the user opens on something else.
+An agent's own leftovers and unfinished plans are not read from its messages: replayed over real history, nobody ever went back to one.
+
+Later messages in any chat of the repository, and its commits and merge titles, then settle each piece. A piece is finished only on words that say so. When someone came back to it and did not say how it went, the task is hidden. "Never mind" drops it, and a chat that broke off is dropped once the user goes on with it in another chat. A task fades as it gets older and with each new chat the user opens on something else.
 
 Only chats DROIDEX ran for the user name tasks. Project workers, chats opened by other chats and chats hidden from the sidebar do not, but what they say can still show that something was finished.
 
@@ -53,7 +58,7 @@ Only chats DROIDEX ran for the user name tasks. Project workers, chats opened by
 A new chat shows three lines under its composer, headed Suggested. The open tasks of its repository come first and starting prompts fill the rest, so there are always three and a late task moves nothing. `docs/design-system/components/SuggestionLines.md` has how they look.
 
 - A line is the task's title. Its dot is blue for open work, amber for stuck work (blocked, broken or failed checks) and grey for a starting prompt. Hovering or focusing it says why it is open.
-- Pressing it fills the composer with a prompt to edit: the goal, the words it rests on, what is done and left, and the chats behind it. Nothing is sent. Pressing another line replaces that prompt, unless the user has edited it.
+- Pressing it fills the composer with the agent's brief to edit, or for the ledger's own tasks a prompt with the goal, the words it rests on, what is done and left, and the chats behind it. Nothing is sent. Pressing another line replaces that prompt, unless the user has edited it.
 - The cross at its end, shown on hover and focus, hides the task for good. The line keeps its place with an Undo until the pointer and the keyboard have left the list, and Settings can restore it later.
 - Lines never change while the pointer or the keyboard is on them (`useStill`). What was found last is kept in the window's storage (`taskStorage.ts`), so a launch shows it in its first frame.
 
@@ -77,6 +82,6 @@ Run it before and after changing what counts as open, and prefer the change that
 
 ### What is kept
 
-Everything in the search index can be rebuilt. What the user hid cannot, so `suggested-tasks.sqlite` in the user data folder holds it. A hidden task is matched by its words, so it stays hidden after the index is rebuilt. New versions of that file only add to its list of migrations.
+Everything in the search index can be rebuilt. What agents wrote and what the user hid cannot, so `suggested-tasks.sqlite` in the user data folder holds both. A hidden task is matched by its words, so it stays hidden after the index is rebuilt. New versions of that file only add to its list of migrations.
 
 Skipping a repository, or turning the feature off, stops the reading. A skipped repository is not read by [memory's learning pass](library-memory.md) either. Clearing the data forgets every task found and every one hidden. The chats stay, so work still open in them is found again the next time they are read. Each of these also moves `tasksForgottenAt` in the settings, and a window drops a copy from before it, also when it was closed at the time.

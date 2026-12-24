@@ -5,20 +5,27 @@ import { appWrote, readChatTasks } from './readChatTasks.js';
 import {
   couldSettle,
   openTasks,
+  settledTasks,
+  signalFor,
   type OpenTask,
   type TaskEvidence,
   type TaskSignal,
+  type WrittenTask,
 } from './reconcileTasks.js';
 
 export interface TaskLedgerRequest {
   /** Every chat of one workspace. Only the user's own that they would go back to can name a task. */
   chats: { appSessionId: string; title: string; isOwn: boolean; mayNameTasks: boolean }[];
   commits: { ts: number; text: string }[];
+  /** What agents suggested here, to learn which of it was finished since. */
+  written: Omit<WrittenTask, 'prompt'>[];
   now: number;
 }
 
 export interface TaskLedgerReply {
   tasks: OpenTask[];
+  /** The keys of written tasks that are finished or dropped. */
+  settled: string[];
   /** Chats are still being read: ask again. It lets a search in between two reads. */
   pending: boolean;
 }
@@ -48,7 +55,7 @@ export function openings<First extends IndexedMessage & { chat: string }>(
 }
 
 // Bump it when the rules change, so every chat is read again.
-const RULES_VERSION = 2;
+const RULES_VERSION = 3;
 
 /**
  * The work each workspace leaves open, built in the search worker from the
@@ -100,18 +107,18 @@ export class TaskLedger {
     transcripts: readonly ChatTranscript[],
     outOfTime: () => boolean,
   ): Promise<TaskLedgerReply> {
-    const { now, commits } = request;
+    const { now, commits, written } = request;
     if (this.gathered?.now !== now) {
       const signals = await this.signalsOf(request, transcripts, outOfTime);
-      if (!signals) return { tasks: [], pending: true };
+      if (!signals) return { tasks: [], settled: [], pending: true };
       // Not before: it also drops chats the index has yet to reach, which the next call goes on from.
       this.dropRemovedChats.run();
       const evidence = commits.map((commit) => ({ ...commit, by: 'commit' as const }));
       this.gathered = { now, signals, evidence, chatsRead: new Set() };
     }
     const { signals, evidence } = this.gathered;
-    if (!this.gatherEvidence(this.gathered, transcripts, outOfTime))
-      return { tasks: [], pending: true };
+    if (!this.gatherEvidence(this.gathered, written.map(signalFor), transcripts, outOfTime))
+      return { tasks: [], settled: [], pending: true };
     this.gathered = undefined;
     const own = new Set(request.chats.flatMap((chat) => (chat.isOwn ? chat.appSessionId : [])));
     const firsts = transcripts.flatMap(({ appSessionId: chat, entry }) => {
@@ -119,7 +126,11 @@ export class TaskLedger {
       return first ? { ...first, chat } : [];
     });
     const chatsOpened = openings(firsts).map(({ ts }) => ts);
-    return { tasks: openTasks(signals, evidence, now, chatsOpened), pending: false };
+    return {
+      tasks: openTasks(signals, evidence, now, chatsOpened),
+      settled: settledTasks(written, evidence),
+      pending: false,
+    };
   }
 
   /** What the chats leave open, or undefined when time ran out first. */
@@ -143,7 +154,7 @@ export class TaskLedger {
       if (!chat) continue;
       // A compacted chat went on in another transcript, so only its newest shows how it ended.
       const holds = ({ kind }: TaskSignal) =>
-        entry === newest.get(appSessionId) || (kind !== 'plan' && kind !== 'broken');
+        entry === newest.get(appSessionId) || kind !== 'broken';
       const indexed = this.indexedBytes.get(entry.providerSessionId)?.indexed_bytes;
       const stamp = [RULES_VERSION, entry.sizeBytes, entry.mtimeMs, indexed].join(':');
       const known = this.savedSignals.get(entry.providerSessionId);
@@ -162,11 +173,13 @@ export class TaskLedger {
   /** Adds what was said since that could settle them. False when time ran out first. */
   private gatherEvidence(
     { signals, evidence, chatsRead }: NonNullable<TaskLedger['gathered']>,
+    written: readonly TaskSignal[],
     transcripts: readonly ChatTranscript[],
     outOfTime: () => boolean,
   ): boolean {
-    const since = Math.min(...signals.map(({ ts }) => ts));
-    const matters = couldSettle(signals);
+    const open = [...signals, ...written];
+    const since = Math.min(...open.map(({ ts }) => ts));
+    const matters = couldSettle(open);
     for (const { appSessionId: chat, entry } of transcripts) {
       if (entry.summary.updatedAt <= since || chatsRead.has(entry.providerSessionId)) continue;
       if (outOfTime()) return false;

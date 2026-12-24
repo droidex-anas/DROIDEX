@@ -3,11 +3,11 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { HiddenTask } from '@droidex/protocol';
 import { droidexUserDataDir } from '../../droidexPaths.js';
-import type { OpenTask } from './reconcileTasks.js';
-import { sameTask } from './taskWords.js';
+import { taskKey, type OpenTask, type WrittenTask } from './reconcileTasks.js';
+import { sameTask, termsOf } from './taskWords.js';
 
 // Each entry takes the file one version further. Only ever add to the end:
-// what the user hid is theirs and cannot be worked out again.
+// what the user hid and what agents wrote cannot be worked out again.
 const MIGRATIONS = [
   `
   CREATE TABLE hidden_tasks (
@@ -23,12 +23,25 @@ const MIGRATIONS = [
     tasks TEXT NOT NULL
   );
   `,
+  // What was found before came from agents' wording too, which is no longer read.
+  `
+  CREATE TABLE written_tasks (
+    workspace TEXT NOT NULL,
+    key TEXT NOT NULL,
+    title TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    chat TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    PRIMARY KEY (workspace, key)
+  );
+  DELETE FROM open_tasks;
+  `,
 ];
 
 /**
- * The suggested tasks the user hid, kept apart from the search index so
- * rebuilding that one loses none of them, and the tasks each workspace had
- * when it was last read, so a new chat shows them at once.
+ * The suggested tasks agents wrote and those the user hid, kept apart from the
+ * search index so rebuilding that one loses none of them, and the tasks each
+ * workspace had when it was last read, so a new chat shows them at once.
  */
 export class SuggestedTaskStore {
   private readonly db: DatabaseSync;
@@ -63,6 +76,46 @@ export class SuggestedTaskStore {
     this.db.exec('DELETE FROM open_tasks');
   }
 
+  /** Newest first. */
+  writtenTasks(workspace: string): WrittenTask[] {
+    return this.db
+      .prepare(
+        'SELECT key, title, prompt, chat, ts FROM written_tasks WHERE workspace = ? ORDER BY ts DESC',
+      )
+      .all(workspace) as unknown as WrittenTask[];
+  }
+
+  /** In place of any brief for the same work. */
+  write(workspace: string, task: Omit<WrittenTask, 'key'>): void {
+    this.withdraw(workspace, task.title);
+    this.db
+      .prepare(
+        'INSERT INTO written_tasks (workspace, key, title, prompt, chat, ts) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(workspace, taskKey(termsOf(task.title)), task.title, task.prompt, task.chat, task.ts);
+  }
+
+  /** Whether there was one by that name, or close to it. */
+  withdraw(workspace: string, title: string): boolean {
+    const same = this.writtenTasks(workspace).filter(
+      (task) => task.title === title || sameTask(termsOf(task.title), termsOf(title)),
+    );
+    this.settle(
+      workspace,
+      same.map(({ key }) => key),
+    );
+    return same.length > 0;
+  }
+
+  settle(workspace: string, keys: readonly string[]): void {
+    const remove = this.db.prepare('DELETE FROM written_tasks WHERE workspace = ? AND key = ?');
+    for (const key of keys) remove.run(workspace, key);
+  }
+
+  forgetWritten(): void {
+    this.db.exec('DELETE FROM written_tasks');
+  }
+
   hide(workspace: string, { key, terms, title }: Pick<OpenTask, 'key' | 'terms' | 'title'>): void {
     this.db
       .prepare(
@@ -77,7 +130,7 @@ export class SuggestedTaskStore {
   }
 
   /** Whether the user hid this, in these words or close to them. */
-  hiddenIn(workspace: string): (task: OpenTask) => boolean {
+  hiddenIn(workspace: string): (task: Pick<OpenTask, 'key' | 'terms'>) => boolean {
     const hidden = this.db
       .prepare('SELECT key, terms FROM hidden_tasks WHERE workspace = ?')
       .all(workspace)

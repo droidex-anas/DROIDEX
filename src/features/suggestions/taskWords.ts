@@ -22,8 +22,8 @@ function day(ts: number): string {
 }
 
 /** Why the task is there, such as "Deferred in Pairing fixes". */
-export function whyOpen({ kind, saidBy, sources: [source] }: SuggestedTask): string {
-  return `${whyKept(kind, saidBy)} ${source.title}`;
+export function whyOpen({ kind, prompt, saidBy, sources: [source] }: SuggestedTask): string {
+  return `${prompt ? 'Suggested in' : whyKept(kind, saidBy)} ${source.title}`;
 }
 
 function whyKept(kind: SuggestedTaskKind, saidBy: SuggestedTask['saidBy']): string {
@@ -36,8 +36,10 @@ function whyKept(kind: SuggestedTaskKind, saidBy: SuggestedTask['saidBy']): stri
 const list = (items: readonly string[]): string =>
   new Intl.ListFormat('en', { type: 'conjunction' }).format(items);
 
-/** A prompt to edit before it is sent: the goal, the words it rests on, and where things stand. */
-export function taskPrompt({ title, quote, saidBy, done, left, sources }: SuggestedTask): string {
+/** A prompt to edit before it is sent: an agent's own brief, or else the goal, the words it rests on, and where things stand. */
+export function taskPrompt(task: SuggestedTask): string {
+  if (task.prompt) return task.prompt;
+  const { title, quote, saidBy, done, left, sources } = task;
   const [first, ...others] = sources.map((source) => `“${source.title}” (${day(source.ts)})`);
   const lead = saidBy === 'user' ? 'I said in' : 'Left open in';
   return [

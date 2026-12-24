@@ -35,8 +35,8 @@ const CHATS: MadeUpChat[] = [
     folder: 'harbour',
     provider: 'claude',
     says: [
-      'Fix pairing on the phone',
-      'Pairing works.\n\nPairing retry and cancel recovery are deferred.',
+      "Fix pairing on the phone. Don't forget about pairing retry and cancel recovery.",
+      'Pairing works.',
     ],
     expected: [],
   },
@@ -162,7 +162,7 @@ test(
     );
     assert.deepEqual(
       opened.map(({ askedNext }) => askedNext.length),
-      CHATS.map(({ says }) => (/pairing retry|app-chat-9/.test(says[0]) ? 1 : 0)),
+      CHATS.map(({ says }) => (/do the pairing retry|app-chat-9/.test(says[0]) ? 1 : 0)),
     );
     assert.deepEqual(
       opened.flatMap(({ maybeFinished }) => titles(maybeFinished)),
@@ -263,6 +263,6 @@ async function writeHistory(home: string, now: number): Promise<void> {
     isOwn: true,
     mayNameTasks: false,
   }));
-  while ((await index.openTasks({ now, chats, commits: [] })).pending);
+  while ((await index.openTasks({ now, chats, commits: [], written: [] })).pending);
   await index.close();
 }

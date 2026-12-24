@@ -189,7 +189,7 @@ export class HistoryIndexDatabase {
     const transcripts = this.transcriptsOf(request.chats, searchIndex);
     // What was said last settles most tasks, so those messages skip the indexing queue.
     if (!(await this.catchUpWith(transcripts, outOfTime, TASK_CATCH_UP_BYTES)))
-      return { tasks: [], pending: true };
+      return { tasks: [], settled: [], pending: true };
     return this.ledger().read(request, transcripts, outOfTime);
   }
 

@@ -901,6 +901,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
         kind: z.enum(['deferred', 'plan', 'promise', 'blocker', 'broken']),
         title: z.string(),
         quote: z.string(),
+        prompt: z.string().optional(),
         saidBy: z.enum(['user', 'agent']).optional(),
         done: z.array(z.string()),
         left: z.array(z.string()),

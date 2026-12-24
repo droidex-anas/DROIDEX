@@ -28,6 +28,8 @@ export interface SuggestedTask {
   title: string;
   /** The words that say it is open. */
   quote: string;
+  /** The whole brief, when an agent wrote one for this task. */
+  prompt?: string;
   /** Whose words they are. Absent when nobody's: a pull request's checks. */
   saidBy?: 'user' | 'agent';
   /** Its pieces, when some are finished already. */

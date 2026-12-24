@@ -17,6 +17,7 @@ import { PromptPredictions, type Guess } from './promptPredictions.js';
 import { SuggestionSettingsFile } from './suggestionSettings.js';
 import { SuggestedTasks, workspaceOf, type SuggestedTasksHost } from './tasks/SuggestedTasks.js';
 import { mayHoldSecret } from './tasks/taskSignals.js';
+import type { TaskSuggester } from './tasks/taskTools.js';
 
 interface OpenChat {
   summary: SessionSummary;
@@ -147,7 +148,8 @@ export class Suggestions {
 
   /** The user opened this chat with a prompt they typed. */
   opened(appSessionId: string, typed: string): void {
-    this.learning.typed(appSessionId, typed, 0);
+    // An agent's brief is not the user's own words.
+    if (!this.tasks.started(appSessionId, typed)) this.learning.typed(appSessionId, typed, 0);
   }
 
   turnEnded(
@@ -158,6 +160,12 @@ export class Suggestions {
     const guess = isAnswered ? this.guessFor(summary, turn) : undefined;
     if (guess) void this.predictions.turnAnswered(summary.appSessionId, guess);
     this.tasks.turnEnded(summary, session.providerSessionId);
+  }
+
+  /** For the agents of chats in this folder, unless the user wants no suggested tasks there. */
+  taskSuggester(cwd: string | undefined): TaskSuggester | undefined {
+    if (!cwd || !this.settings.current.tasks || this.isLeftOut(workspaceOf(cwd))) return undefined;
+    return this.tasks;
   }
 
   close(): void {

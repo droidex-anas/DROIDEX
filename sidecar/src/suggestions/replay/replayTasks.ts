@@ -108,7 +108,7 @@ async function tasksAsOf(
 ): Promise<OpenTask[]> {
   const known = chats.flatMap((chat) => chatAsOf(chat, now) ?? []);
   const { tasks } = await ledger.read(
-    { now, chats: known.map(({ request }) => request), commits },
+    { now, chats: known.map(({ request }) => request), commits, written: [] },
     known.flatMap(({ transcripts }) => transcripts),
     () => false,
   );

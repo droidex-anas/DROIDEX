@@ -163,6 +163,7 @@ import { runtimeLimits } from './sessionRuntimeLimits.js';
 import { SessionRuntimeRetirement } from './sessionRuntimeRetirement.js';
 import { SessionRuntimeWarmUp } from './sessionRuntimeWarmUp.js';
 import { Suggestions } from './suggestions/Suggestions.js';
+import { TASK_GUIDANCE } from './suggestions/tasks/taskGuidance.js';
 import { MissionControlPolicy } from './MissionControlPolicy.js';
 import {
   startupFactoryDefaults,
@@ -2518,6 +2519,7 @@ export class SessionManager {
     const ordinary = attended && (ref.purpose === undefined || ref.purpose === 'chat');
     const managesChats =
       ordinary && (await this.projectsKnown()) && !this.projects?.hasSession(ref.id);
+    const tasks = managesChats ? this.suggestions.taskSuggester(cwd) : undefined;
     const canvas = await this.canvasMcpServer(kind, ref);
     const makeSessionsServer = () =>
       createSessionsMcpServer(
@@ -2527,7 +2529,9 @@ export class SessionManager {
         this.harnessLimits,
         this.secretTools,
         this.prWatch,
+        tasks,
       );
+    const guidance = tasks && TASK_GUIDANCE;
     if (kind === 'codex') {
       const inAppServers = [
         ...(managesChats ? [makeSessionsServer()] : []),
@@ -2537,7 +2541,7 @@ export class SessionManager {
         ...(await this.agentToolServers(appSessionId)),
       ];
       requireUniqueMcpNames(inAppServers.map((server) => server.name));
-      return { servers: [], configs: [], inAppServers };
+      return { servers: [], configs: [], inAppServers, guidance };
     }
     const { describedMcpServer } = await import('./onDemandMcpServer.js');
     const servers: StartableLocalMcpResource[] = [
@@ -2555,7 +2559,7 @@ export class SessionManager {
           : makeSessionsServer(),
       );
     }
-    return this.startListeners(servers, this.configuredMcpServers(cwd));
+    return { ...(await this.startListeners(servers, this.configuredMcpServers(cwd))), guidance };
   }
 
   /**

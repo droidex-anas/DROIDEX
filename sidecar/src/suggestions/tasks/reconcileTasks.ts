@@ -10,9 +10,22 @@ import {
   type TaskPart,
 } from './taskWords.js';
 
+/** Older laptops also send plans and promises, which this one no longer reads. */
+export type OpenKind = Exclude<SuggestedTaskKind, 'plan' | 'promise'>;
+
+/** A task an agent wrote a whole brief for. */
+export interface WrittenTask {
+  key: string;
+  title: string;
+  prompt: string;
+  /** The chat that wrote it. */
+  chat: string;
+  ts: number;
+}
+
 /** One place that says some work is unfinished. */
 export interface TaskSignal {
-  kind: SuggestedTaskKind;
+  kind: OpenKind;
   author: 'user' | 'agent';
   /** Set when the subject is a chat or pull request's own name rather than words for the work. */
   title?: string;
@@ -36,9 +49,11 @@ export interface OpenTask {
   /** The same words give the same key after the history index is rebuilt. */
   key: string;
   terms: string[];
-  kind: SuggestedTaskKind;
+  kind: OpenKind;
   title: string;
   quote: string;
+  /** The brief an agent wrote for it. */
+  prompt?: string;
   saidBy?: TaskSignal['author'];
   done: string[];
   left: string[];
@@ -47,22 +62,18 @@ export interface OpenTask {
   confidence: number;
 }
 
-const CONFIDENCE: Record<SuggestedTaskKind, number> = {
+const CONFIDENCE: Record<OpenKind, number> = {
   broken: 0.85,
-  plan: 0.7,
   deferred: 0.65,
   blocker: 0.6,
-  promise: 0.6,
 };
 const USER_SAID_IT = 0.2;
 const SAID_AGAIN = 0.05;
 // A turn that failed weeks ago was left for a reason; put-off work stays put off.
-const LOST_PER_DAY: Record<SuggestedTaskKind, number> = {
+const LOST_PER_DAY: Record<OpenKind, number> = {
   broken: 0.04,
-  plan: 0.02,
   deferred: 0.01,
   blocker: 0.01,
-  promise: 0.01,
 };
 // The user went on to something else, so it is less likely to be what comes next.
 const LOST_PER_CHAT_OPENED = 0.03;
@@ -96,13 +107,7 @@ export function openTasks(
   /** When the user opened each new chat. */
   chatsOpened: readonly number[],
 ): OpenTask[] {
-  const later = evidence
-    .map((item) => ({
-      ...item,
-      searchable: item.text.toLowerCase(),
-      callsOff: item.by === 'user' && CALLED_OFF.test(item.text),
-    }))
-    .sort((left, right) => left.ts - right.ts);
+  const later = searchable(evidence);
   const tasks: OpenTask[] = [];
   // The user's own words name the task when an agent said the same.
   const ordered = [...signals].sort(
@@ -126,6 +131,52 @@ export function openTasks(
   return tasks
     .filter((task) => task.confidence >= WORTH_SHOWING)
     .sort((left, right) => right.confidence - left.confidence || right.updatedAt - left.updatedAt);
+}
+
+const searchable = (evidence: readonly TaskEvidence[]): SearchableEvidence[] =>
+  evidence
+    .map((item) => ({
+      ...item,
+      searchable: item.text.toLowerCase(),
+      callsOff: item.by === 'user' && CALLED_OFF.test(item.text),
+    }))
+    .sort((left, right) => left.ts - right.ts);
+
+/** How long agent briefs count: one is ready to start, so other new chats take nothing from it. */
+export const confidenceInBrief = (ts: number, now: number): number =>
+  0.95 - ((now - ts) / DAY) * 0.01;
+
+/** What a written task is called, in the form everything said later is held against. */
+export const signalFor = ({ title, chat, ts }: Omit<WrittenTask, 'prompt'>): TaskSignal => ({
+  kind: 'deferred',
+  author: 'agent',
+  title,
+  // The pull request it follows up on is often merged right after.
+  subject: title.replace(/#\d+/g, ''),
+  quote: '',
+  ts,
+  chat,
+});
+
+/**
+ * The written tasks that were finished or dropped since, by key. The agent that
+ * wrote one also talks about it, and withdraws it itself, so its words settle nothing.
+ */
+export function settledTasks(
+  written: readonly Omit<WrittenTask, 'prompt'>[],
+  evidence: readonly TaskEvidence[],
+): string[] {
+  const later = searchable(evidence);
+  return written.flatMap((task) => {
+    const signal = signalFor(task);
+    const after = later.filter(
+      ({ ts, chat, by }) => ts > task.ts && (chat !== task.chat || by === 'user'),
+    );
+    const [part] = partsNamedBy(signal);
+    const isSettled =
+      calledOff(signal, part.terms, after) || standingOf(part, signal, after).state === 'done';
+    return isSettled ? [task.key] : [];
+  });
 }
 
 function openTask(
@@ -182,7 +233,7 @@ export const shortened = (quote: string): string =>
   quote.length > LONGEST_QUOTE ? `${quote.slice(0, LONGEST_QUOTE)}…` : quote;
 
 export const confidenceIn = (
-  kind: SuggestedTaskKind,
+  kind: OpenKind,
   author: TaskSignal['author'],
   updatedAt: number,
   now: number,

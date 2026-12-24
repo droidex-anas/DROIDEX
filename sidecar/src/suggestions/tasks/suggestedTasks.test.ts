@@ -8,7 +8,7 @@ import test from 'node:test';
 import type { SessionSummary, SuggestedTask } from '@droidex/protocol';
 import { HistoryIndexDatabase } from '../../historyIndexDatabase.js';
 import { sqliteFts5UnavailableSkipReason } from '../../historySearchSchema.js';
-import { openTasks, type TaskEvidence } from './reconcileTasks.js';
+import { openTasks, settledTasks, type TaskEvidence } from './reconcileTasks.js';
 import { SuggestedTasks } from './SuggestedTasks.js';
 import { saidTasks } from './taskSignals.js';
 
@@ -26,22 +26,22 @@ function openAfter(...said: Said[]) {
     ts: now - (said.length - index) * DAY,
   }));
   const signals = evidence.flatMap(({ chat, by, text, ts }) =>
-    chat === undefined || by === 'commit'
+    chat === undefined || by !== 'user'
       ? []
-      : saidTasks(by, text).map((task) => ({ ...task, author: by, chat, ts })),
+      : saidTasks(text).map((task) => ({ ...task, author: by, chat, ts })),
   );
   return openTasks(signals, evidence, now, []);
 }
 
 test('work one harness put off and another finished is suggested only for what is left', () => {
   const [task, ...others] = openAfter(
-    ['claude', 'agent', 'Pairing works.\n\nPairing retry and cancel recovery are deferred.'],
+    ['claude', 'user', "Don't forget about pairing retry and cancel recovery."],
     ['codex', 'user', 'Can you do the pairing retry?'],
     ['codex', 'agent', 'Pairing retry is done and covered by a test.'],
   );
   assert.deepEqual(others, []);
   assert.equal(task.title, 'Finish pairing cancel recovery');
-  assert.deepEqual(task.done, ['Pairing retry']);
+  assert.deepEqual(task.done, ['pairing retry']);
   assert.deepEqual(
     task.sources.map(({ chat }) => chat),
     ['claude', 'codex'],
@@ -105,6 +105,45 @@ test(
     await rebuilt.close();
   },
 );
+
+test('a brief stays until it is sent, withdrawn or finished in another chat', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'droidex-briefs-'));
+  const previous = process.env.DROIDEX_USER_DATA_DIR;
+  process.env.DROIDEX_USER_DATA_DIR = join(home, 'profile');
+  t.after(() => {
+    if (previous === undefined) delete process.env.DROIDEX_USER_DATA_DIR;
+    else process.env.DROIDEX_USER_DATA_DIR = previous;
+    rmSync(home, { recursive: true, force: true });
+  });
+  const chats = [writeChat(home, 'shop', 'Fix the cart'), writeChat(home, 'shop', 'Look around')];
+  const [author, other] = chats.map(({ appSessionId }) => appSessionId);
+  const brief = {
+    title: 'Round invoice totals per order, after #12',
+    prompt: 'Background: the cart rounds each line.\nTask: round invoice totals per order.',
+  };
+  const { tasks, shown, close } = await openSuggestions(home, 'index', chats);
+  t.after(close);
+  tasks.show(join(home, 'shop'));
+
+  tasks.suggest(author, brief);
+  assert.equal(shown()[0].prompt, brief.prompt);
+  assert.throws(() => tasks.withdraw(other, 'Something else entirely'), /No suggested task/);
+  assert.equal(tasks.started(other, 'Look at the shipping page'), false);
+  assert.equal(tasks.started(other, `${brief.prompt}\nKeep it small.`), true);
+  assert.deepEqual(shown(), []);
+
+  tasks.suggest(author, brief);
+  tasks.hide(join(home, 'shop'), shown()[0].key);
+  assert.throws(() => tasks.suggest(other, brief), /chose not to be suggested/);
+
+  const written = [{ key: 'k', title: brief.title, chat: author, ts: 1 }];
+  const later = (by: TaskEvidence['by'], text: string, chat?: string) =>
+    settledTasks(written, [{ ts: 2, by, text, chat }]).length;
+  assert.equal(later('commit', 'Merge pull request #12: cart fixes'), 0);
+  assert.equal(later('agent', 'I added a suggestion: round invoice totals per order.', author), 0);
+  assert.equal(later('agent', 'Done: round invoice totals per order.', other), 1);
+  assert.equal(later('commit', 'Round invoice totals per order'), 1);
+});
 
 let written = 0;
 
