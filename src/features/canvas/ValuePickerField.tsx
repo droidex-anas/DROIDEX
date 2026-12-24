@@ -14,10 +14,11 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { Check, ChevronDown } from '@droidex/icons';
+import { ChevronDown } from '@droidex/icons';
 import { Input } from '../../components/ui/Field';
 import { Popover } from '../../components/ui/Popover';
 import { cn } from '../../components/ui/cn';
+import { PickedMark } from '../../components/ui/PickedMark';
 import { colourFace, sameValue } from './panelValues';
 
 export interface ValueOption {
@@ -302,7 +303,7 @@ export function OptionList({
                   {option.hint}
                 </span>
               )}
-              {isCurrent && <Check aria-hidden className="size-icon-sm shrink-0 text-muted" />}
+              {isCurrent && <PickedMark />}
             </button>
           );
         })}

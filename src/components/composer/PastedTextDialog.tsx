@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
-import { Check, Copy } from '@droidex/icons';
+import { CircleCheckFilled, Copy } from '@droidex/icons';
 import { formatFileSize } from '../../lib/fileSize';
 import { lineCountLabel } from '../../lib/pastedText';
 import { ViewerHeader } from '../files/ViewerHeader';
@@ -47,7 +47,7 @@ export function PastedTextDialog({
         <Button
           variant="ghost"
           size="sm"
-          icon={copied ? Check : Copy}
+          icon={copied ? CircleCheckFilled : Copy}
           aria-label={copied ? 'Copied' : 'Copy pasted text'}
           onClick={() => {
             copy(text);

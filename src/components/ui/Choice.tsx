@@ -1,67 +1,61 @@
 import type { ButtonHTMLAttributes, KeyboardEvent, ReactNode } from 'react';
-import { Check } from '@droidex/icons';
 import { cn } from './cn';
+import { Menu } from './Menu';
+import { Picker } from './Picker';
 
-/* The answers to a question an agent asks, wherever it is asked: lettered
-   rows that A, B, C pick, then the person's own words last. Answered, the
-   transcript folds it to one quiet line (`QuestionLine`). */
+/* The answers to anything an agent asks, wherever it is asked: a question, an
+   approval, a secret. They are the access picker's rows, words alone, and as
+   there only an answer that gives something lasting takes a colour. Answered,
+   the transcript folds a question to one quiet line (`QuestionLine`). */
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
-/** A choice's key, as the row shows it. A check takes its place once picked. */
-export function ChoiceLetter({ index, picked = false }: { index: number; picked?: boolean }) {
-  return (
-    <kbd
-      className={cn(
-        'flex size-5 shrink-0 items-center justify-center rounded-md font-sans text-caption font-medium transition-colors duration-150',
-        picked
-          ? 'text-primary'
-          : 'bg-raised-hover text-muted group-hover:text-primary group-focus-visible:text-primary',
-      )}
-    >
-      {picked ? <Check className="size-icon-md" /> : LETTERS[index]}
-    </kbd>
-  );
-}
-
-/** One lettered answer. */
+/** One answer: its words, and under them what picking it does. */
 export function ChoiceRow({
-  index,
   label,
   description,
   picked,
+  lasting = false,
+  sending = false,
   className,
   ...button
 }: {
-  index: number;
   label: ReactNode;
   description?: ReactNode;
+  /** Held until it is sent, for an answer that can still change. */
   picked?: boolean;
+  /** Picking it stops the agent asking again. */
+  lasting?: boolean;
+  /** The answer is on its way. */
+  sending?: boolean;
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>) {
   return (
-    <button
-      type="button"
+    <Picker.Action
       data-choice
-      aria-pressed={picked}
+      checked={picked}
       className={cn(
-        'group flex w-full min-w-0 items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-raised-hover focus-visible:bg-raised-hover focus-visible:outline-none active:bg-raised-pressed aria-pressed:bg-raised-pressed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent',
+        'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring aria-pressed:bg-raised-pressed',
         className,
       )}
       {...button}
     >
-      <span className="min-w-0 flex-1">
-        <span className="block break-words text-body text-primary">{label}</span>
-        {description && (
-          <span className="mt-0.5 block break-words text-body text-muted">{description}</span>
-        )}
+      <span className="min-w-0 flex-1 break-words">
+        <span className={cn('block', lasting && 'text-warning')}>{label}</span>
+        {description && <Menu.Description className="text-pretty">{description}</Menu.Description>}
       </span>
-      <ChoiceLetter index={index} picked={picked} />
-    </button>
+      {sending && <Menu.Meta>Sending…</Menu.Meta>}
+    </Picker.Action>
   );
 }
 
+// A or 1 is the first choice, B or 2 the second.
+function placeOf(key: string): number {
+  if (/^[1-9]$/.test(key)) return Number(key) - 1;
+  return key.length === 1 ? LETTERS.indexOf(key.toUpperCase()) : -1;
+}
+
 /**
- * Letters pick the lettered choices and arrows also reach the custom answer.
+ * Letters and numbers pick a choice by its place, and arrows also reach the custom answer.
  * Returns whether the key was taken.
  */
 export function handleChoiceKeys(event: KeyboardEvent<HTMLElement>): boolean {
@@ -83,7 +77,7 @@ export function handleChoiceKeys(event: KeyboardEvent<HTMLElement>): boolean {
     return true;
   }
   if (inField) return false;
-  const index = event.key.length === 1 ? LETTERS.indexOf(event.key.toUpperCase()) : -1;
+  const index = placeOf(event.key);
   const row =
     index < 0
       ? undefined

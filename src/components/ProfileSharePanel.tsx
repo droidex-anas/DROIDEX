@@ -1,5 +1,14 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowUp, Check, Copy, RefreshCw, ShieldCheck, Trash, X, ImageDown } from '@droidex/icons';
+import {
+  ArrowUp,
+  CircleCheckFilled,
+  Copy,
+  ImageDown,
+  RefreshCw,
+  ShieldCheck,
+  Trash,
+  X,
+} from '@droidex/icons';
 import { useEffect, useState, type ReactNode } from 'react';
 import { downloadProfileCard, profileCardBlob } from '../features/profile/profileCard';
 import type { PublicProfileSnapshot } from '../features/profile/profileShare';
@@ -178,7 +187,9 @@ export function ProfileSharePanel({
                     <IconSwap
                       swapped={copied}
                       icon={<Copy className="size-icon-md" aria-hidden="true" />}
-                      swappedIcon={<Check className="size-icon-md" aria-hidden="true" />}
+                      swappedIcon={
+                        <CircleCheckFilled className="size-icon-md" aria-hidden="true" />
+                      }
                     />
                   }
                 >

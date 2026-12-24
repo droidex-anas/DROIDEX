@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, PairingCode } from '@droidex/icons';
+import { CircleCheckFilled, Copy, PairingCode } from '@droidex/icons';
 import type { RemoteSetup, RemoteState } from '../../packages/remote/src/desktop';
 import { Button } from './ui/Button';
 import { Field, Input } from './ui/Field';
@@ -178,7 +178,7 @@ export function RemotePairingCode({
           The link carries this laptop’s key. Share it only with your own devices.
         </p>
         <Button
-          icon={copied ? Check : Copy}
+          icon={copied ? CircleCheckFilled : Copy}
           onClick={() => {
             void navigator.clipboard
               .writeText(url)

@@ -4,30 +4,39 @@ import { DiffPreview } from './DiffView';
 import { permissionDiff } from './permissionDiff';
 import { ToolOutput, ToolPanel } from './transcript/row';
 import { cn } from './ui/cn';
-import { Menu } from './ui/Menu';
-import { Picker } from './ui/Picker';
+import { ChoiceRow } from './ui/Choice';
 
 /* The parts every approval is made of, wherever it is asked: who wants what,
    the command or change in full, and the answers with what each one means. */
 
-/** An approval in a chat of its own: what is asked and why, then the thing itself. */
+/** What a chat is asked for: who wants what and why, then the thing itself. */
 export function Approval({
   asks,
+  secret,
   why,
   waiting = 0,
   children,
 }: {
   asks: string;
+  /** The secret it is about, which ends the sentence in the caution colour. */
+  secret?: string;
   why?: ReactNode;
   /** How many more requests wait behind this one. */
   waiting?: number;
   children: ReactNode;
 }) {
   return (
-    <div role="group" aria-label={asks} className="flex flex-col gap-3 px-4 pb-2 pt-3.5">
+    <div
+      role="group"
+      aria-label={secret ? `${asks} ${secret}` : asks}
+      className="flex flex-col gap-3 px-4 pb-2 pt-3.5"
+    >
       <div className="flex flex-col gap-1">
         <div className="flex items-baseline gap-3">
-          <p className="min-w-0 flex-1 break-words text-body-strong text-primary">{asks}</p>
+          <p className="min-w-0 flex-1 break-words text-body-strong text-primary">
+            {asks}
+            {secret && <span className="text-warning"> {secret}</span>}
+          </p>
           {waiting > 0 && (
             <span className="shrink-0 text-caption tabular-nums text-muted">
               {waiting} more waiting
@@ -96,6 +105,8 @@ export interface ApprovalAnswer {
   label: string;
   /** What picking it does, when the label alone does not say. */
   means?: string;
+  /** Picking it stops the agent asking again. */
+  lasting?: boolean;
   onPick: () => void;
 }
 
@@ -113,10 +124,14 @@ export function ApprovalAnswers({
   const [picked, setPicked] = useState<string>();
   return (
     <div className="group/answers -mx-2 flex flex-col">
-      {answers.map(({ label, means, onPick }) => (
-        <Picker.Action
+      {answers.map(({ label, means, lasting, onPick }) => (
+        <ChoiceRow
           key={label}
-          className="focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring first:bg-raised-hover group-hover/answers:[&:not(:hover)]:bg-transparent"
+          label={label}
+          description={means}
+          lasting={lasting}
+          sending={busy && picked === label}
+          className="first:bg-raised-hover group-hover/answers:[&:not(:hover)]:bg-transparent"
           aria-disabled={busy || undefined}
           onClick={(event) => {
             // The second click of a double click may land on the request that follows.
@@ -124,13 +139,7 @@ export function ApprovalAnswers({
             setPicked(label);
             onPick();
           }}
-        >
-          <span className="min-w-0 flex-1">
-            <span className="block">{label}</span>
-            {means && <Menu.Description className="text-pretty">{means}</Menu.Description>}
-          </span>
-          {busy && picked === label && <Menu.Meta>Sending…</Menu.Meta>}
-        </Picker.Action>
+        />
       ))}
     </div>
   );

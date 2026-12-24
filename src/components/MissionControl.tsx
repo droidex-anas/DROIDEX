@@ -5,7 +5,7 @@ import { useFollowLatest } from '../hooks/useFollowLatest';
 import { interruptVisibleSession } from '../lib/commands';
 import { utilityPanelForSession } from '../lib/utilityPanel';
 import { motion, AnimatePresence } from 'framer-motion';
-import { PanelLeft, Maximize, X, Check } from '@droidex/icons';
+import { CircleCheckFilled, Maximize, PanelLeft, X } from '@droidex/icons';
 
 import type {
   TranscriptEvent,
@@ -191,7 +191,10 @@ function FeaturesColumn({
                       working
                     </span>
                   ) : completed ? (
-                    <Check className="w-3 h-3 shrink-0 text-muted/60" strokeWidth={2.5} />
+                    <CircleCheckFilled
+                      className="w-3 h-3 shrink-0 text-muted/60"
+                      strokeWidth={2.5}
+                    />
                   ) : null}
                 </button>
               );

@@ -266,18 +266,23 @@ function PickerOption({
 interface PickerActionProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   ref?: Ref<HTMLButtonElement>;
   icon?: IconComponent;
+  /** Makes the row a choice that is held, with a check once it is made. */
+  checked?: boolean;
 }
 
 // A row that runs an action rather than choosing an option, such as Create
 // branch in the footer: an item's look, highlighted by the pointer and focus.
-function PickerAction({ icon, className, children, ...rest }: PickerActionProps) {
+function PickerAction({ icon, checked, className, children, ...rest }: PickerActionProps) {
   return (
     <button
       type="button"
+      aria-pressed={checked}
       {...rest}
       className={cn(ITEM_ROW, 'text-primary', ITEM_HIGHLIGHT.pointer, className)}
     >
-      <ItemContent icon={icon}>{children}</ItemContent>
+      <ItemContent icon={icon} checked={checked}>
+        {children}
+      </ItemContent>
     </button>
   );
 }

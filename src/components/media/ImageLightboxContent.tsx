@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Check, Copy, Crop, Download, ImageOff, Minus, Plus } from '@droidex/icons';
+import { CircleCheckFilled, Copy, Crop, Download, ImageOff, Minus, Plus } from '@droidex/icons';
 import { wrapTabFocus } from '../../lib/focusTrap';
 import type { CropRect } from '../../lib/images';
 import { pushEscapeLayer } from '../ui/escapeStack';
@@ -277,7 +277,11 @@ export function ImageLightboxContent({
                   label={copied ? 'Copied' : 'Copy image'}
                   onClick={() => void copy()}
                 >
-                  {copied ? <Check className="size-icon-md" /> : <Copy className="size-icon-md" />}
+                  {copied ? (
+                    <CircleCheckFilled className="size-icon-md" />
+                  ) : (
+                    <Copy className="size-icon-md" />
+                  )}
                 </ViewerToolbarButton>
               )}
               <ViewerToolbarButton

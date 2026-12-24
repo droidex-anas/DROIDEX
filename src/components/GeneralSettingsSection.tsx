@@ -1,4 +1,4 @@
-import { ChevronDown, Check, X, Plus } from '@droidex/icons';
+import { ChevronDown, Plus, X } from '@droidex/icons';
 import { memo, useCallback, useRef, useState } from 'react';
 import type { ModelInfo } from '@droidex/protocol';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
@@ -15,6 +15,7 @@ import { Input } from './ui/Field';
 import { PageHeader } from './ui/Page';
 import { Popover } from './ui/Popover';
 import { Card } from './ui/Card';
+import { PickedMark } from './ui/PickedMark';
 import { SectionHeader } from './ui/SectionHeader';
 
 /* ── compaction token limit helpers ── */
@@ -115,7 +116,7 @@ const CompactionModelOption = memo(function CompactionModelOption({
         <div className="truncate text-body text-primary">{label}</div>
         {sub && <div className="truncate text-caption text-muted">{sub}</div>}
       </div>
-      {active && <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />}
+      {active && <PickedMark />}
     </button>
   );
 });

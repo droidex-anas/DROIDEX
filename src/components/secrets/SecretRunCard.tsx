@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { AlertTriangle } from '@droidex/icons';
 import type { SecretRun } from '@droidex/protocol';
 import { quoted, secretVault } from '../../lib/secrets';
 import { Approval, ApprovalAnswers, CommandBlock } from '../Approval';
@@ -42,7 +41,8 @@ export function SecretRunCard({
 
   return (
     <Approval
-      asks={`${agent} wants to run a command with ${listed(names)}`}
+      asks={`${agent} wants to run a command with`}
+      secret={listed(names)}
       why={
         <>
           In <Path>{run.cwd}</Path>
@@ -57,8 +57,7 @@ export function SecretRunCard({
     >
       <CommandBlock label="Command">{run.argv.map(quoted).join(' ')}</CommandBlock>
       {run.warnings.map((warning) => (
-        <p key={warning} className="flex items-start gap-2 text-body text-warning">
-          <AlertTriangle className="mt-px size-icon-md shrink-0" aria-hidden />
+        <p key={warning} className="text-pretty text-body text-warning">
           {warning}
         </p>
       ))}

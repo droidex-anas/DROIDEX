@@ -3,9 +3,10 @@
 // state).
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, ChevronDown } from '@droidex/icons';
+import { ChevronDown } from '@droidex/icons';
 import { cn } from './ui/cn';
 import { Collapse, FoldChevron } from './ui/Collapse';
+import { PickedMark } from './ui/PickedMark';
 import { Popover } from './ui/Popover';
 
 /* ── settings row: label + description on the left, control on the right ── */
@@ -112,7 +113,7 @@ export function PreviewCard({
       <div className="h-24 overflow-hidden rounded-md shadow-sm">{children}</div>
       <div className="mt-2 flex items-center justify-between px-0.5 pb-0.5">
         <span className={`text-label ${active ? 'text-primary' : 'text-secondary'}`}>{label}</span>
-        {active && <Check aria-hidden="true" className="size-icon-sm text-accent" />}
+        {active && <PickedMark />}
       </div>
     </button>
   );
@@ -251,9 +252,7 @@ export function Dropdown({
               >
                 {o.icon}
                 <span className="min-w-0 flex-1 truncate">{o.label}</span>
-                {active && (
-                  <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
-                )}
+                {active && <PickedMark />}
               </button>
             );
           })}

@@ -7,9 +7,10 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { PickedMark } from './ui/PickedMark';
 import { createPortal } from 'react-dom';
 
-import { Check, Component, FileText, Frame, type IconComponent } from '@droidex/icons';
+import { Component, FileText, Frame, type IconComponent } from '@droidex/icons';
 
 import { CatalogRowIcon } from './composer/CatalogRowIcon';
 import { frameSizeLabel } from '../features/canvas/canvasGeometry';
@@ -90,7 +91,7 @@ function Row({
       className={`${ITEM_ROW} min-w-0 text-primary focus-visible:bg-elevated data-[selected]:bg-elevated dark:focus-visible:bg-active dark:data-[selected]:bg-active`}
     >
       {children}
-      {marked && <Check aria-label="Added" className="size-icon-sm shrink-0 text-accent" />}
+      {marked && <PickedMark label="Added" />}
     </button>
   );
 }
