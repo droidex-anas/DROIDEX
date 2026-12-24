@@ -88,8 +88,8 @@ export class Suggestions {
         this.tasks.listHidden();
         return;
       case 'suggestions.clear':
-        await this.tasks.clear();
-        await this.changeAndForget({});
+        // Every window hears of it, whatever becomes of the history worker's part.
+        await Promise.all([this.tasks.clearRecords(), this.changeAndForget({})]);
     }
   }
 

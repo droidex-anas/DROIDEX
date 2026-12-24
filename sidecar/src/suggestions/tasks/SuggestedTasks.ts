@@ -126,9 +126,8 @@ export class SuggestedTasks {
     this.host.emit({ type: 'suggestions.hidden', tasks: this.store.hiddenTasks(Date.now()) });
   }
 
-  /** Forgets the user's choices too, and what each chat was found to say. */
-  async clear(): Promise<void> {
-    this.forget();
+  /** Forgets the user's choices, and what each chat was found to say. */
+  async clearRecords(): Promise<void> {
     this.store.forgetChoices();
     this.listHidden();
     await this.host.history().forgetTasks?.();
