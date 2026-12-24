@@ -1,23 +1,24 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
-import { Brain, Notebook, X } from '@droidex/icons';
+import { Brain, Folder, Notebook, X } from '@droidex/icons';
 import { BOT_MEMORY_ITEM_LIMIT, type BotReminder, type BotSnapshot } from '@droidex/protocol';
 import { bot } from '../../../features/bot/bot';
+import { compactPath, pathFileName } from '../../../lib/pathDisplay';
 import { Button } from '../../ui/Button';
-import { Collapse, FoldChevron } from '../../ui/Collapse';
 import { Row } from '../../ui/Row';
 import { BotGlyph } from '../BotGlyph';
-import { lookOf } from '../botView';
+import { lookOf, nameOf } from '../botView';
 import { OpensMark } from '../kit/BotCard';
 import { AccentPicker } from './AccentPicker';
-import { attempt } from './act';
+import { attempt, saveDelegation } from './act';
 import { openDialog } from './botUi';
 import { comingTime } from './chatTime';
 import { DelegationSettings } from './DelegationSettings';
-import { SettingsGroup } from './SettingsGroup';
+import { FoldedList, SettingsGroup } from './SettingsGroup';
 import { ThinksWith } from './ThinksWith';
 
 /** How the bot works for you: who it is, what it thinks with, and what it may use. */
 export function CustomizeTab({ snapshot }: { snapshot: BotSnapshot }) {
+  const folders = snapshot.delegation.workspaces;
   // Signing in somewhere and what your plans have left are only read when asked for.
   useEffect(() => {
     bot.refresh().catch(() => undefined);
@@ -46,7 +47,10 @@ export function CustomizeTab({ snapshot }: { snapshot: BotSnapshot }) {
       <ThinksWith snapshot={snapshot} />
       <DelegationSettings snapshot={snapshot} />
       {snapshot.reminders.length > 0 && <Reminders reminders={snapshot.reminders} />}
-      {snapshot.memory.items.length > 0 && <MemoryNotes memory={snapshot.memory} />}
+      <SettingsGroup>
+        {folders.length > 0 && <Folders folders={folders} name={nameOf(snapshot)} />}
+        {snapshot.memory.items.length > 0 && <MemoryNotes memory={snapshot.memory} />}
+      </SettingsGroup>
     </div>
   );
 }
@@ -88,9 +92,38 @@ function Reminders({ reminders }: { reminders: BotReminder[] }) {
   );
 }
 
-/** What the bot wrote down about you, folded until you want it. Each is yours to correct or take back. */
+/** Where it has worked. The list grows by itself, so all there is to do here is take one back. */
+function Folders({ folders, name }: { folders: string[]; name: string }) {
+  return (
+    <FoldedList
+      icon={<Folder />}
+      label="Folders"
+      count={folders.length}
+      note={`Where ${name} works. Remove one and it stays out until you ask for it there.`}
+    >
+      {folders.map((folder) => (
+        <li key={folder} className="flex items-center gap-1 pl-9 pr-1.5" title={folder}>
+          <span className="min-w-0 flex-1 py-1.5">
+            <span className="block truncate text-body text-primary">{pathFileName(folder)}</span>
+            <span className="block truncate text-caption text-muted">{compactPath(folder)}</span>
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={X}
+            aria-label={`Remove: ${folder}`}
+            onClick={() => {
+              void attempt(saveDelegation({ workspaces: folders.filter((one) => one !== folder) }));
+            }}
+          />
+        </li>
+      ))}
+    </FoldedList>
+  );
+}
+
+/** What the bot wrote down about you. Each is yours to correct or take back. */
 function MemoryNotes({ memory }: { memory: BotSnapshot['memory'] }) {
-  const [open, setOpen] = useState(false);
   const save = (items: { id: string; text: string }[]) =>
     attempt(
       bot.updateMemory({
@@ -99,44 +132,20 @@ function MemoryNotes({ memory }: { memory: BotSnapshot['memory'] }) {
       }),
     );
   return (
-    // It is the last thing in the tab, so once open its notes come up from below the edge.
-    <div
-      onTransitionEnd={({ currentTarget, propertyName }) => {
-        if (open && propertyName === 'grid-template-rows')
-          currentTarget.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      }}
-    >
-      <SettingsGroup>
-        <Row
-          icon={<Brain />}
-          label="Remembers"
-          meta={memory.items.length}
-          trailing={<FoldChevron open={open} />}
-          aria-expanded={open}
-          onClick={() => {
-            setOpen(!open);
+    <FoldedList icon={<Brain />} label="Remembers" count={memory.items.length}>
+      {memory.items.map((note) => (
+        <MemoryNote
+          key={note.id}
+          text={note.text}
+          onSave={(text) => {
+            void save(memory.items.map((one) => (one.id === note.id ? { ...one, text } : one)));
+          }}
+          onForget={() => {
+            void save(memory.items.filter(({ id }) => id !== note.id));
           }}
         />
-        <Collapse open={open}>
-          <ul className="flex flex-col pt-1">
-            {memory.items.map((note) => (
-              <MemoryNote
-                key={note.id}
-                text={note.text}
-                onSave={(text) => {
-                  void save(
-                    memory.items.map((one) => (one.id === note.id ? { ...one, text } : one)),
-                  );
-                }}
-                onForget={() => {
-                  void save(memory.items.filter(({ id }) => id !== note.id));
-                }}
-              />
-            ))}
-          </ul>
-        </Collapse>
-      </SettingsGroup>
-    </div>
+      ))}
+    </FoldedList>
   );
 }
 
