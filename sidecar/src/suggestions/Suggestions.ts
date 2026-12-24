@@ -11,15 +11,11 @@ import type { ProviderSession } from '../providers/session.js';
 import type { TypedTurn } from '../PrimaryTurnState.js';
 import { userPromptDisplay } from '../sessionTranscriptParser.js';
 import { LearningPass, type LearningPassHost } from './LearningPass.js';
-import { PREDICTION_PROMPT, predictionIn } from './predictionPrompt.js';
+import { predictionIn, predictionQuestion } from './predictionPrompt.js';
 import { PromptPredictions, type Guess } from './promptPredictions.js';
 import { SuggestionSettingsFile } from './suggestionSettings.js';
 import { SuggestedTasks, workspaceOf, type SuggestedTasksHost } from './tasks/SuggestedTasks.js';
 import { mayHoldSecret } from './tasks/taskSignals.js';
-
-/** Enough of a long prompt, and of the end of a reply, to know what comes next. */
-const PROMPT_READ = 1_000;
-const REPLY_READ = 2_000;
 
 interface OpenChat {
   summary: SessionSummary;
@@ -177,17 +173,14 @@ export class Suggestions {
     const { provider, modelId } = this.settings.current.predictionModel ?? {
       provider: ANSWERING_PROVIDERS.find((able) => able === chat.provider),
     };
-    if (!provider || !turn?.prompt || !turn.reportReply || this.isLeftOut(workspaceOf(chat.cwd)))
-      return undefined;
+    // Not a worktree's own folder: Claude Code tells the model more about one, and Haiku guesses worse.
+    const cwd = workspaceOf(chat.cwd);
+    if (!provider || !turn?.prompt || !turn.reportReply || this.isLeftOut(cwd)) return undefined;
     const prompt = userPromptDisplay(turn.prompt).text;
     const reply = turn.reportReply;
     // The model may belong to another company than the chat's own.
     if (mayHoldSecret(prompt) || mayHoldSecret(reply)) return undefined;
-    const question = {
-      modelId,
-      instructions: PREDICTION_PROMPT,
-      prompt: `<user>\n${prompt.slice(0, PROMPT_READ)}\n</user>\n<reply>\n${reply.slice(-REPLY_READ)}\n</reply>`,
-    };
+    const question = { cwd, modelId, ...predictionQuestion(provider, prompt, reply) };
     return async (signal) => {
       try {
         return predictionIn((await this.host.ask(provider, question, signal)).text);

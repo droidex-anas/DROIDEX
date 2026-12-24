@@ -5,7 +5,7 @@ import { userPromptDisplay } from './sessionTranscriptParser.js';
 
 export type SessionCloseMode = 'discard-pending' | 'preserve-pending';
 interface TurnReport {
-  /** What the user typed to start it. Empty when nobody did. */
+  /** What the user sent from a composer to start it. Empty when nothing was. */
   prompt: string;
   reportReply: string;
   reportError?: string;

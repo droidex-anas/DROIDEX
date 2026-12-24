@@ -1,11 +1,10 @@
 import { query } from '@anthropic-ai/claude-agent-sdk';
-import { tmpdir } from 'node:os';
 import { childEnv } from '../../childEnv.js';
 import type { ProviderAnswer, ProviderQuestion } from '../session.js';
 
-/** Asks once in a Claude Code that has no tools, loads no project and saves nothing. */
+/** Asks once in a Claude Code that has no tools, reads no CLAUDE.md and saves nothing. */
 export async function askClaude(
-  { modelId, instructions, prompt }: ProviderQuestion & { modelId: string },
+  { cwd, modelId, instructions, prompt }: ProviderQuestion & { modelId: string },
   executable: string,
   signal: AbortSignal,
 ): Promise<ProviderAnswer> {
@@ -20,7 +19,7 @@ export async function askClaude(
       prompt,
       options: {
         abortController: abort,
-        cwd: tmpdir(),
+        cwd,
         pathToClaudeCodeExecutable: executable,
         model: modelId,
         systemPrompt: instructions,
@@ -30,10 +29,12 @@ export async function askClaude(
         mcpServers: {},
         strictMcpConfig: true,
         persistSession: false,
-        settingSources: ['user'],
+        // As in a chat there: a project can name its own gateway.
+        settingSources: ['user', 'project', 'local'],
         settings: { disableAllHooks: true, promptSuggestionEnabled: false },
         env: {
           ...childEnv(),
+          CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
           ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
           CLAUDE_CODE_AUTO_CONNECT_IDE: '0',
           CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL: '1',

@@ -308,6 +308,8 @@ export interface ProviderSession {
 
 /** One question to one model, with no chat around it. */
 export interface ProviderQuestion {
+  /** Where the chats it is about run. The settings there decide which account or gateway answers. */
+  cwd: string;
   /** Absent for the newest small model the harness has. */
   modelId?: string;
   instructions: string;

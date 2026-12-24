@@ -1,10 +1,10 @@
-import { tmpdir } from 'node:os';
 import type { ProviderAnswer, ProviderQuestion } from '../session.js';
 import { effectiveConfig, outsideServersOff, type AppServerClient } from './appServer.js';
 import { listModels } from './codexModels.js';
 
 // Codex describes its tools, skills and plugins to the model on every request.
-// A question needs none of them, and without them it costs about a third.
+// A question needs none of them, and without them it costs about a third. The
+// user's hooks are for their chats, and would be handed the question.
 const BARE = {
   web_search: 'disabled',
   project_doc_max_bytes: 0,
@@ -22,6 +22,7 @@ const BARE = {
       'shell_tool',
       'unified_exec',
       'code_mode_host',
+      'hooks',
     ].map((feature) => [`features.${feature}`, false]),
   ),
 };
@@ -43,7 +44,7 @@ interface TurnCompleted {
 /** Asks once in a thread that Codex does not save. The client is initialized and the caller's to close. */
 export async function askCodex(
   client: AppServerClient,
-  { modelId, instructions, prompt }: ProviderQuestion,
+  { cwd, modelId, instructions, prompt }: ProviderQuestion,
 ): Promise<ProviderAnswer> {
   let text = '';
   let tokens = 0;
@@ -63,7 +64,6 @@ export async function askCodex(
   });
   // The process can end before the turn is waited for.
   completed.catch(() => undefined);
-  const cwd = tmpdir();
   const servers = outsideServersOff(await effectiveConfig(client, cwd), true);
   const { thread } = await client.request<{ thread: { id: string } }>('thread/start', {
     cwd,

@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import type { ProviderKind, SessionSummary } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
 import type { HistoryPersistence } from '../HistoryPersistence.js';
@@ -137,7 +139,12 @@ export class LearningPass {
       const prompt = learningPrompt({ ...learning.material(workspaceKey), messages });
       answer = await this.host.ask(
         asks.provider,
-        { modelId: asks.modelId, instructions: LEARNING_INSTRUCTIONS, prompt },
+        {
+          cwd: workspaceKey && existsSync(workspaceKey) ? workspaceKey : tmpdir(),
+          modelId: asks.modelId,
+          instructions: LEARNING_INSTRUCTIONS,
+          prompt,
+        },
         AbortSignal.any([signal, AbortSignal.timeout(ANSWERS_WITHIN)]),
       );
     } catch (error) {

@@ -12,9 +12,9 @@ After a reply, the empty composer shows what the user might send next as its pla
 - It is announced to screen readers as the field's placeholder.
 - It is never part of the transcript, chat history or search.
 
-`sidecar/src/suggestions/Suggestions.ts` decides when to ask. There is one guess per answered turn, and only when the user typed that turn's prompt, the chat is on screen in the laptop's window, its composer is empty, it is not a Project and no voice conversation covers it. A turn that another chat, a schedule or Auto-fix started gets none, and opening a finished chat asks for nothing. A guess is dropped as soon as a new turn starts, a draft begins, the chat leaves the screen or the switch goes off, even when it is still on its way. Nothing is asked per keystroke; the composer only reports when a draft begins and ends.
+`sidecar/src/suggestions/Suggestions.ts` decides when to ask. There is one guess per answered turn, and only when the user sent that turn's prompt from a composer, the chat is on screen in the laptop's window, its composer is empty, it is not a Project and no voice conversation covers it. A turn that another chat, a schedule or Auto-fix started gets none, and opening a finished chat asks for nothing. A guess is dropped as soon as a new turn starts, a draft begins, the chat leaves the screen or the switch goes off, even when it is still on its way. Nothing is asked per keystroke; the composer only reports when a draft begins and ends.
 
-A small model makes the guess, asked once, without tools and without leaving a chat behind (`Provider.ask`). It is sent the start of the turn's prompt and the end of the reply to it, never the rest of the chat. No memories are added and no writing style is stored. Nothing is sent from a skipped repository, or when either text looks like it holds a credential.
+A small model makes the guess, asked once, without tools, hooks or `CLAUDE.md` and without leaving a chat behind (`Provider.ask`). It is sent the start of the turn's prompt and the end of the reply to it, never the rest of the chat. No memories are added and no writing style is stored. Nothing is sent from a skipped repository, or when either text looks like it holds a credential.
 
 | Chat | Automatic | Cost of a guess |
 | --- | --- | --- |
@@ -22,11 +22,11 @@ A small model makes the guess, asked once, without tools and without leaving a c
 | Codex | The newest Luna | About 7,600 tokens on the user's Codex account, most of them Codex's own |
 | Droid, Devin, OpenCode | None | |
 
-A Claude Code or Codex model the user picks in Settings predicts in every chat instead, whichever harness runs it. Automatic never sends a chat to a company other than the one it already runs on.
+A Claude Code or Codex model the user picks in Settings predicts in every chat instead, whichever harness runs it. Automatic never sends a chat to a company other than the one it already runs on. The question runs in the repository's main folder with the settings a chat there has, so a project that sends its harness through a gateway of its own gets its guesses through that gateway too.
 
 Claude Code and Codex can also predict by themselves. DROIDEX does not use that: they ask the chat's own model with the whole chat, and Claude Code stops near a plan's limit. Droid's MiniMax models are not offered. Asked through Droid they follow its agent instructions, and claim on the user's behalf that something was tested or approved.
 
-The instruction in `predictionPrompt.ts` asks for an order to the agent, or nothing. Asked for "the user's next message", small models also answer questions only the user can, such as whether something was tested. There is no reasoning setting: a larger budget did not score better, and Haiku on low effort stayed quiet even when the reply offered a step. Try any change to the instruction on made-up replies that ask such questions, and prefer the wording that stays quiet.
+The instruction in `predictionPrompt.ts` asks for an order to the agent, or nothing. Asked for "the user's next message", small models also answer questions only the user can, such as whether something was tested. For Claude the rule is repeated after the reply, because Claude Code adds lines of its own to every question and Haiku forgets it otherwise. There is no reasoning setting: a larger budget did not score better, and Haiku on low effort stayed quiet even when the reply offered a step. Try any change to the instruction on made-up replies that ask such questions, and prefer the wording that stays quiet.
 
 ## Suggested tasks
 

@@ -167,6 +167,7 @@ export interface ScheduledTurnOptions {
 export interface SessionPrompt {
   text: string;
   onUserAdmission?: (id: string) => void;
+  // Set only on what the user sends from a composer.
   onUserDelivery?: (id: string) => void;
   mentions?: ProviderMention[];
   // See PrimaryTurnRequest.appStarted: set for a turn the app owes the chat.
@@ -2842,7 +2843,7 @@ export class SessionLifecycle {
       liveSession.summary.appSessionId,
       prompt.canvasContext,
     );
-    const ownership = liveSession.turn.beginTypedTurn(isUserTyped(prompt) ? prompt.text : '');
+    const ownership = liveSession.turn.beginTypedTurn(prompt.onUserDelivery ? prompt.text : '');
     return this.runReservedTurn(liveSession, prompt, delivery, canvasTurn, ownership);
   }
 
@@ -3145,11 +3146,6 @@ function sessionPrompt(
     ...(attachments?.length ? { attachments } : {}),
     order: ++promptOrder,
   };
-}
-
-// Not a delivery, a message or a first prompt from another chat, nor a turn the app owes.
-function isUserTyped({ announce, appStarted, isCurrent }: SessionPrompt): boolean {
-  return !announce && !appStarted && !isCurrent;
 }
 
 function isWithdrawn(prompt: SessionPrompt): boolean {
