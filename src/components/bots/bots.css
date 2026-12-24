@@ -533,6 +533,10 @@
 .bot-accent-fill .md-shell .group\/code {
   background-color: var(--surface);
 }
+/* A darker chip on either theme; a lighter one costs the white words their contrast. */
+.bot-accent-fill .md-shell .inline-code:not(blockquote *, table *) {
+  background-color: color-mix(in srgb, var(--bot-ink) 12%, transparent);
+}
 .bot-accent-tail {
   fill: var(--bot-accent, var(--text));
 }
@@ -875,9 +879,10 @@
   }
 }
 
-/* Named twice to outweigh the other days' colour. */
+/* A tint, since the accents are too deep to read as text on a dark page. Named
+   twice to outweigh the other days' hover. */
 .bot-calendar-today.bot-calendar-today {
-  color: var(--bot-accent, var(--text));
+  background-color: color-mix(in srgb, var(--bot-accent) 24%, transparent);
 }
 
 /* A reminder's clock, and the bell in its place once it is due. */
