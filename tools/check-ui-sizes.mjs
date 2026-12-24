@@ -92,7 +92,7 @@ function git(...args) {
 
 const defaultBase =
   git('for-each-ref', '--format=%(refname)', 'refs/remotes/origin/main').trim() || 'HEAD';
-// A merge being committed already holds what it brings in, so that is not new here.
+// A merge being committed already holds what it brings in from the base, so that is not new here.
 const merging = existsSync(git('rev-parse', '--git-path', 'MERGE_HEAD').trim());
 const tips = merging ? ['HEAD', 'MERGE_HEAD'] : ['HEAD'];
 const base = git('merge-base', process.argv[2] ?? defaultBase, ...tips).trim();
