@@ -34,7 +34,7 @@ test("a worker's long request reads in full in the chat and is answered once the
   await expect(prompt.getByLabel('Changes')).toContainText('new');
   await expect(prompt.getByRole('button', { name: /Always allow/ })).toHaveCount(0);
   // Not taken until the worker settles it: the card stays, busy, and nothing reads as answered.
-  await prompt.getByRole('button', { name: 'Approve' }).click();
+  await prompt.getByRole('button', { name: 'Allow once' }).click();
   await expect
     .poll(() => bridge.responses)
     .toEqual([{ requestId: 'run-1', outcome: 'proceed_once' }]);
@@ -60,7 +60,7 @@ test("a worker's long request reads in full in the chat and is answered once the
   // One that says nothing of what it would do can only be denied.
   await expect(prompt).toContainText("The worker didn't say what this would do");
   await expect(prompt.getByLabel('Changes')).toHaveCount(0);
-  await expect(prompt.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  await expect(prompt.getByRole('button', { name: 'Allow once' })).toHaveCount(0);
   await expect(prompt.getByRole('button', { name: /Deny/ })).toBeVisible();
   bridge.emit({ type: 'interaction.cancelled', appSessionId: 'worker-2', requestId: 'run-3' });
   await expect(prompt).toHaveCount(0);
@@ -86,12 +86,12 @@ test("an answer to a worker's request that the connection lost can be given agai
     },
   });
   const prompt = page.getByTestId('project-prompt');
-  await prompt.getByRole('button', { name: 'Approve' }).click();
+  await prompt.getByRole('button', { name: 'Allow once' }).click();
   await expect.poll(() => bridge.responses).toHaveLength(1);
   await expect(prompt.getByRole('group')).toHaveAttribute('aria-busy', 'true');
   bridge.drop();
   await expect(prompt.getByRole('group')).toHaveAttribute('aria-busy', 'false');
-  await prompt.getByRole('button', { name: 'Approve' }).click();
+  await prompt.getByRole('button', { name: 'Allow once' }).click();
   await expect
     .poll(() => bridge.responses)
     .toEqual([
@@ -123,7 +123,7 @@ test("a done worker's Auto-fix request is approved in the chat or its panel, whi
   await expect(prompt.getByLabel('Request')).toHaveText(
     'git push --force-with-lease\norigin fix/nested-blocks',
   );
-  await expect(prompt.getByRole('button', { name: 'Approve' })).toBeVisible();
+  await expect(prompt.getByRole('button', { name: 'Allow once' })).toBeVisible();
   await prompt.getByRole('button', { name: 'Open Parser step 1' }).click();
   const detail = page.getByTestId('project-worker-detail');
   await expect(detail).toContainText('Done');
@@ -148,7 +148,7 @@ test("a done worker's Auto-fix request is approved in the chat or its panel, whi
     },
   });
   await expect(prompt.getByRole('button', { name: /Deny/ })).toBeVisible();
-  await expect(prompt.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  await expect(prompt.getByRole('button', { name: 'Allow once' })).toHaveCount(0);
   await expect(detail.getByRole('button', { name: 'Allow once' })).toHaveCount(0);
 });
 

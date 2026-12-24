@@ -171,8 +171,8 @@ const server = startBridgeServer({
     }
     await manager.handle(command);
   },
-  getSnapshot: async () => ({
-    ...(await manager.runtimeSnapshot()),
+  getSnapshot: async (reason) => ({
+    ...(await manager.runtimeSnapshot(reason)),
     prWatches: prWatch.snapshot(),
   }),
   onWindowConnected: () => {

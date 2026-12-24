@@ -396,6 +396,18 @@ export class Bridge {
 }
 
 function eventsFromSnapshot(message: BridgeSnapshotMessage): ServerEvent[] {
+  // The window drops its cards on a snapshot, so these are all the ones still waiting.
+  const waiting: ServerEvent[] = [
+    ...message.snapshot.approvals.map(
+      (request): ServerEvent => ({ type: 'approval.requested', request }),
+    ),
+    ...message.snapshot.questions.map(
+      (question): ServerEvent => ({ type: 'question.requested', question }),
+    ),
+    ...message.snapshot.secrets,
+  ];
+  // A page that just loaded asks for everything else itself, starting with `connect`.
+  if (message.reason === 'no_cursor') return waiting;
   const events: ServerEvent[] = [
     {
       type: 'connection',
@@ -446,11 +458,7 @@ function eventsFromSnapshot(message: BridgeSnapshotMessage): ServerEvent[] {
       runtimeGeneration: 0,
     });
   }
-  // The window drops its cards on a snapshot, so these are all the ones still waiting.
-  for (const request of message.snapshot.approvals)
-    events.push({ type: 'approval.requested', request });
-  for (const question of message.snapshot.questions)
-    events.push({ type: 'question.requested', question });
+  events.push(...waiting);
   for (const interrupted of message.snapshot.interrupted) {
     events.push({
       type: 'error',

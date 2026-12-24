@@ -6,7 +6,6 @@ import {
   type SecretRequest,
   type SecretRun,
   type SecretService,
-  type ServerEvent,
 } from '@droidex/protocol';
 import { jsonResult, safeTool } from '../mcpToolUtils.js';
 import type { SecretCard, SessionInteractions } from '../SessionInteractions.js';
@@ -35,9 +34,8 @@ const STILL_WAITING = {
 
 export interface SecretToolsHost {
   channel: SecretsChannel;
-  interactions: Pick<SessionInteractions, 'openSecretCard' | 'findSecretCard'>;
+  interactions: Pick<SessionInteractions, 'openSecretCard' | 'showSecretCard' | 'findSecretCard'>;
   projectFolder: (appSessionId: string) => string | null;
-  emit: (event: ServerEvent) => void;
 }
 
 /**
@@ -97,10 +95,16 @@ function chatScope(chat: string, host: SecretToolsHost): SecretScope {
       return folder;
     },
     showRequest: (request) => {
-      host.emit({ type: 'secret.requested', request: { appSessionId: chat, ...request } });
+      host.interactions.showSecretCard(chat, request.requestId, {
+        type: 'secret.requested',
+        request: { appSessionId: chat, ...request },
+      });
     },
     showRun: (run) => {
-      host.emit({ type: 'secret.run_requested', run: { appSessionId: chat, ...run } });
+      host.interactions.showSecretCard(chat, run.requestId, {
+        type: 'secret.run_requested',
+        run: { appSessionId: chat, ...run },
+      });
     },
   };
 }

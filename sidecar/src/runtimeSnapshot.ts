@@ -4,6 +4,7 @@ import type {
   InterruptedSessionRecord,
   PermissionRequest,
   PersistenceRecovery,
+  SecretCardEvent,
   SessionQuestion,
   SessionSummary,
 } from '@droidex/protocol';
@@ -26,6 +27,7 @@ export function emptyRuntimeSnapshot(
     interrupted: [],
     approvals: [],
     questions: [],
+    secrets: [],
   };
 }
 
@@ -38,6 +40,7 @@ export function buildRuntimeSnapshot(input: {
   interrupted: readonly InterruptedSessionRecord[];
   approvals: PermissionRequest[];
   questions: SessionQuestion[];
+  secrets: SecretCardEvent[];
 }): BridgeRuntimeSnapshot {
   return {
     runtime: { ...input.runtime },
@@ -48,5 +51,6 @@ export function buildRuntimeSnapshot(input: {
     interrupted: [...input.interrupted],
     approvals: input.approvals,
     questions: input.questions,
+    secrets: input.secrets,
   };
 }

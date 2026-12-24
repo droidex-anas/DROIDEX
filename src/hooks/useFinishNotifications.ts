@@ -217,7 +217,9 @@ export function useFinishNotifications(enabled: boolean): void {
       ) {
         const known = new Set(waiting.map((request) => request.requestId));
         waiting = waitingRequests(state);
-        arrived = waiting.filter((request) => !known.has(request.requestId));
+        // Until the page has connected, they are ones a reload brought back.
+        if (seen.connection !== 'idle')
+          arrived = waiting.filter((request) => !known.has(request.requestId));
       }
       seen = state;
       dismissChatCards(
