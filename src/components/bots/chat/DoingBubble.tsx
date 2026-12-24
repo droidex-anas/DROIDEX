@@ -46,7 +46,7 @@ export function DoingBubble({ doing, first }: { doing: Doing; first: boolean }) 
   );
 }
 
-const STEADY_MS = 350;
+const STEADY_MS = 800;
 
 /** Steps can follow each other in a blink, so a mark changes only for one that lasts. */
 function useSteady(doing: Doing): Doing {

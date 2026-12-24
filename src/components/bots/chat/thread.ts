@@ -106,18 +106,26 @@ function isForYou(row: TranscriptEvent): boolean {
 
 const LOOKS_UP = new Set<ToolCat>(['read', 'search', 'web']);
 
-/** Every turn shows, also one it takes on its own, but only words for you show as typing. */
+/**
+ * What it is at in the turn under way. A step shows until the next one, so what
+ * happens between two of them never does.
+ */
 export function doingOf({
   snapshot,
+  homeMessages,
   homeLive,
-}: Pick<BotClientState, 'snapshot' | 'homeLive'>): Doing | null {
+}: Pick<BotClientState, 'snapshot' | 'homeMessages' | 'homeLive'>): Doing | null {
   if (!snapshot?.home.busy) return null;
-  const row = homeLive.at(-1);
-  if (row && isForYou(row)) return 'typing';
+  const row = homeLive.findLast((one) => one.kind === 'tool_call' || isForYou(one));
+  if (row && row.kind !== 'tool_call') return 'typing';
   // Its own request holds the turn until you answer.
   if (snapshot.decisions.some((decision) => !decision.commitmentId && isOpen(decision)))
     return null;
-  if (row?.kind !== 'tool_call') return 'thinking';
+  if (!row) {
+    // It thinks over what you said. After words of its own the turn may just be ending.
+    const last = homeMessages.findLast(({ kind }) => kind === 'user' || kind === 'bot');
+    return last?.kind === 'user' ? 'thinking' : null;
+  }
   const { cat } = toolMeta(row.toolName, row.toolArgs);
   return LOOKS_UP.has(cat) || browserToolOf(row.toolName) ? 'searching' : 'working';
 }
