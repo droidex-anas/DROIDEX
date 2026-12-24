@@ -94,7 +94,7 @@ export function UtilityPane({
               role="tablist"
               aria-label="Open utility tools"
               onWheel={scrollTabsSideways}
-              className="no-scrollbar scroll-fade-x flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+              className="no-scrollbar scroll-fade-x flex min-w-0 items-center gap-1 overflow-x-auto"
             >
               {panel.tabs.map((tab) => (
                 <UtilityTabChip
@@ -124,6 +124,7 @@ export function UtilityPane({
                 }}
               />
             </Tooltip>
+            <div className="min-w-0 flex-1" />
           </>
         )}
         <Tooltip label="Hide utility pane" placement="bottom">

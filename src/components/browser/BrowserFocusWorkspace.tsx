@@ -20,7 +20,7 @@ export function BrowserFocusWorkspace({
   const appSessionId = useStoreSelector((state) => state.activeAppSessionId);
 
   return (
-    <div ref={rootRef} className="relative h-full min-h-0 bg-bg">
+    <div ref={rootRef} className="relative h-full min-h-0">
       <BrowserWorkspace
         expanded={expanded}
         onToggleExpanded={onToggleExpanded}

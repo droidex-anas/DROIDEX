@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { BrowserAgentCursor } from './BrowserAgentCursor';
@@ -177,6 +177,7 @@ function BrowserPageFrame({
   const dispatch = useStoreDispatch();
   const webviewRef = useRef<HTMLWebViewElement>(null);
   const shown = placement === 'shown';
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
     const webview = webviewRef.current;
@@ -190,9 +191,16 @@ function BrowserPageFrame({
         title: explicitSet ? title : undefined,
       });
     };
+    // The blank page it is set up on is not the page.
+    const onReady = () => {
+      const { getURL } = webview as HTMLWebViewElement & { getURL: () => string };
+      if (!getURL.call(webview).startsWith('about:blank')) setReady(true);
+    };
     webview.addEventListener('page-title-updated', onTitle);
+    webview.addEventListener('dom-ready', onReady);
     return () => {
       webview.removeEventListener('page-title-updated', onTitle);
+      webview.removeEventListener('dom-ready', onReady);
     };
   }, [dispatch, page.browserSessionId]);
 
@@ -250,12 +258,18 @@ function BrowserPageFrame({
   }, [page.browserSessionId]);
 
   return (
-    <div style={frameStyle(placement, anchor, radius)} aria-hidden={!shown}>
+    // eslint-disable-next-line design-policy/design-tokens -- web page canvas: pages paint on white unless they set their own background
+    <div className="bg-white" style={frameStyle(placement, anchor, radius)} aria-hidden={!shown}>
       <webview
         ref={webviewRef}
         src={page.src}
         tabIndex={shown ? undefined : -1}
         style={shown && scale === undefined ? FILL : pageStyle(size, shown ? scale : undefined)}
+      />
+      {/* The pane's own tone until the page has something to show, so opening
+          one never flashes white. */}
+      <div
+        className={`pointer-events-none absolute inset-0 bg-bg transition-opacity duration-200 motion-reduce:transition-none ${ready ? 'opacity-0' : ''}`}
       />
       <BrowserAgentCursor
         browserSessionId={page.browserSessionId}
