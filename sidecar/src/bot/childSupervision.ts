@@ -65,26 +65,26 @@ function describe(chat: string, ending: ChildEnding) {
     return {
       heard: `Child ${chat} had not reported since its last brief, message or fix when DROIDEX stopped, so its turn may have ended early.`,
       shown: 'DROIDEX stopped while it worked.',
-      preview: 'A child was interrupted when DROIDEX stopped.',
+      preview: 'An agent was interrupted when DROIDEX stopped.',
     };
   if (ending === 'held')
     return {
       heard: `The turn of child ${chat} was cut short, because the user paused this or changed what you may use.`,
       shown: 'Its turn was cut short.',
-      preview: 'A child was cut short.',
+      preview: 'An agent was cut short.',
     };
   const { reply, error } = ending;
   if (error)
     return {
       heard: `The turn of child ${chat} failed before it reported: ${error}`,
       shown: `Its turn failed: ${error}`,
-      preview: 'The turn of a child failed.',
+      preview: 'An agent’s turn failed.',
     };
   const words = reply.trim().slice(-LAST_WORDS_CHARS);
   return {
     heard: `Child ${chat} ended its turn without saying it is done, blocked or has a question.${words && ` Its last words: "${words}"`}`,
     shown: 'It ended its turn without saying it is done.',
-    preview: 'A child stopped before it was done.',
+    preview: 'An agent stopped before it was done.',
   };
 }
 

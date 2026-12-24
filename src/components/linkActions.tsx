@@ -29,6 +29,8 @@ import {
 // links open in the in-app browser by default — a pull request belongs next
 // to the conversation about it — and right-click always offers both targets.
 export interface LinkActions {
+  // Whether a click stays in the app; any other link opens as the system does.
+  opensInApp: (url: string) => boolean;
   // The default click target: a pull request link opens in the pane when it
   // names the chat's own repository, everything else in the in-app browser.
   openLink: (url: string) => void;
@@ -53,7 +55,7 @@ function linkOpensInApp(href: string): boolean {
   return description?.isGitHub === true && description.label != null;
 }
 
-interface MenuState {
+export interface LinkMenuState {
   point: AnchorPoint;
   url: string;
 }
@@ -61,23 +63,21 @@ interface MenuState {
 // The right-click menu for a link, opened at the pointer. It is the shared
 // Menu, so arrows, type-ahead, Tab and Escape behave as everywhere else and
 // focus returns to the link on close.
-function LinkMenu({
+export function LinkMenu({
   menu,
   anchorRef,
   inApp,
-  inPullRequestPane,
   onOpenInApp,
   onOpenInPullRequestPane,
   onClose,
 }: {
-  menu: MenuState | null;
+  menu: LinkMenuState | null;
   anchorRef: RefObject<HTMLElement | null>;
   inApp: boolean;
-  // The link names the pull request of the chat's own repository, so the pane
-  // can show it; the menu offers that target next to the browser.
-  inPullRequestPane: boolean;
   onOpenInApp: (url: string) => void;
-  onOpenInPullRequestPane: (url: string) => void;
+  // Given when the link names the pull request of the chat's own repository, so
+  // the pane can show it; the menu offers that target next to the browser.
+  onOpenInPullRequestPane?: (url: string) => void;
   onClose: () => void;
 }) {
   const url = menu?.url ?? '';
@@ -92,7 +92,7 @@ function LinkMenu({
         event.preventDefault();
       }}
     >
-      {inPullRequestPane ? (
+      {onOpenInPullRequestPane ? (
         <Menu.Item
           onSelect={() => {
             onOpenInPullRequestPane(url);
@@ -142,7 +142,7 @@ export function LinkActionsProvider({ children }: { children: ReactNode }) {
   // The session view subscribes this same poller for its own surfaces, so the
   // remote lookup a pull request link needs is already cached and fresh.
   const { env } = useGitEnvironment(activeCwd ?? '', 'worktree');
-  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [menu, setMenu] = useState<LinkMenuState | null>(null);
   const menuAnchorRef = useRef<HTMLElement | null>(null);
 
   const openInAppBrowser = useCallback(
@@ -214,6 +214,7 @@ export function LinkActionsProvider({ children }: { children: ReactNode }) {
 
   const actions = useMemo<LinkActions>(
     () => ({
+      opensInApp: linkOpensInApp,
       openLink,
       openInAppBrowser,
       openMenu: (link, point, url) => {
@@ -233,13 +234,12 @@ export function LinkActionsProvider({ children }: { children: ReactNode }) {
         menu={menu}
         anchorRef={menuAnchorRef}
         inApp={menu ? linkOpensInApp(menu.url) : false}
-        inPullRequestPane={
-          menu
-            ? resolvePullRequestPaneTarget(menu.url, activeCwd, env?.remoteUrl ?? null) !== null
-            : false
-        }
         onOpenInApp={openInAppBrowser}
-        onOpenInPullRequestPane={openInPullRequestPane}
+        onOpenInPullRequestPane={
+          menu && resolvePullRequestPaneTarget(menu.url, activeCwd, env?.remoteUrl ?? null)
+            ? openInPullRequestPane
+            : undefined
+        }
         onClose={closeMenu}
       />
     </LinkActionsContext.Provider>
@@ -253,7 +253,7 @@ export function interceptLinkClick(
   href: string,
   actions: LinkActions | null,
 ): boolean {
-  if (!actions || !linkOpensInApp(href)) return false;
+  if (!actions?.opensInApp(href)) return false;
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
   event.preventDefault();
   actions.openLink(href);

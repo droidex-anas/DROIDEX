@@ -621,7 +621,7 @@ test('chat_read exposes reserved launch inputs, reworded retries do not duplicat
   assert.deepEqual(stopped, { chat: child.appSessionId, delivery: 'cancelled', stopped: true });
   assert.deepEqual(f.stopped, [child.appSessionId]);
   assert.equal(f.service.readRecord().decisions[0]?.state, 'expired');
-  assert.equal(f.service.readRecord().commitments[0]?.preview, 'A child was stopped.');
+  assert.equal(f.service.readRecord().commitments[0]?.preview, 'An agent was stopped.');
   assert.throws(() => runtime.serve(child.appSessionId, 'reader'), /no longer active/);
 
   // After chat_stop cancels the previous child, a replacement with new inputs starts cleanly.

@@ -545,7 +545,7 @@ test('finish prefers a renewed PR watch and ignores unrelated poll bookkeeping',
     });
   });
   assert.equal((await h.finish()(evidence)).status, 'verified');
-  assert.equal(item(h.service).preview, 'All completion criteria verified.');
+  assert.equal(item(h.service).preview, 'Done and checked.');
 });
 
 test('clean CRLF and submodule checkouts retain PR and Library evidence', async (t) => {

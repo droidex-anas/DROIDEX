@@ -443,16 +443,18 @@ async function defaultHomeSettings(
 /**
  * The user's queued messages go first, together, past any background hold, and
  * with them whatever the user did with a control, so Home never answers
- * without knowing it. Other items wait for a turn of their own, after their window.
+ * without knowing it. Other items wait for a turn of their own, after their window,
+ * unless a full account or a failed turn holds those up: then Home hears them here.
  */
 function nextHomeInput(bot: BotRecord, now: number) {
   if (bot.home.queued.length > 0) {
-    const controls = bot.inbox.filter(isControlNotice);
+    const heldUp = bot.holds.updates?.reason !== undefined && heldUntil(bot, 'updates') > now;
+    const items = heldUp ? bot.inbox : bot.inbox.filter(isControlNotice);
     const words = userTurn(bot.home.queued);
     return {
       messageIds: bot.home.queued.map(({ messageId }) => messageId),
-      itemIds: controls.map(({ id }) => id),
-      text: controls.length > 0 ? `${inboxDigest(controls, bot.commitments)}\n\n${words}` : words,
+      itemIds: items.map(({ id }) => id),
+      text: items.length > 0 ? `${inboxDigest(items, bot.commitments)}\n\n${words}` : words,
     };
   }
   if (bot.inbox.length === 0 || heldUntil(bot, 'updates') > now) return undefined;

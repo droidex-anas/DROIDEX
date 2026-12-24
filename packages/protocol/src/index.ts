@@ -28,4 +28,5 @@ export * from './design-systems.js';
 export * from './design-system-document.js';
 export * from './library.js';
 export * from './record.js';
+export * from './bots.js';
 export * from './constants.js';

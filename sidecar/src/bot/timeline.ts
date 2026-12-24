@@ -10,7 +10,7 @@ const STATUS_TEXT: Record<BotCommitment['status'], string> = {
   running: 'Work is under way.',
   'needs-user': 'Waiting for you.',
   paused: 'Paused.',
-  verified: 'Verified complete.',
+  verified: 'Done and checked.',
   failed: 'Failed.',
   cancelled: 'Cancelled.',
 };

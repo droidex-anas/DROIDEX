@@ -24,7 +24,6 @@ import {
 import { botToolSet, startBotSessionMcp } from './botMcpServer.js';
 import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
-import { heldUntil } from './homeHolds.js';
 import {
   fakeHost as quietHost,
   startAutomations,
@@ -401,7 +400,7 @@ async function withSegment(service: BotService, segment = 'home-1'): Promise<str
   return segment;
 }
 
-test('a user message sent while a background wake waits on quota goes first, and no quota hold delays it', async (t) => {
+test('a user message sent while a background wake waits on quota goes first, and brings what the quota holds', async (t) => {
   for (const outcome of ['admitted', 'at-line'] as const) {
     const { service } = await openService(t);
     const segment = await withSegment(service);
@@ -423,12 +422,13 @@ test('a user message sent while a background wake waits on quota goes first, and
     answer(outcome);
 
     await until(() => turns.length === 1);
-    assert.equal(turns[0]?.prompt, 'Stop that and fix the build');
     await until(() => service.readRecord().home.queued.length === 0);
     if (outcome === 'at-line') {
-      // The hold covers background items only.
-      assert.ok(heldUntil(service.readRecord(), 'updates') > Date.now());
+      // No turn of its own can bring the update, so this one does.
+      assert.match(turns[0]?.prompt ?? '', /The child finished\.[^]*Stop that and fix the build$/);
+      assert.equal(service.readRecord().inbox.length, 0);
     } else {
+      assert.equal(turns[0]?.prompt, 'Stop that and fix the build');
       turns[0]?.end();
       await until(() => turns.length === 2);
       assert.match(turns[1]?.prompt ?? '', /The child finished\./);

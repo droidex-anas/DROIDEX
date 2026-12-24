@@ -1,0 +1,44 @@
+// How the bot's chat and panel say when something happened, as Messages does.
+
+const TIME = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
+const DATE = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+
+export function formatTime(at: number): string {
+  return TIME.format(at);
+}
+
+/** "Today", "Yesterday", a weekday within the week, then a date. */
+export function dayName(at: number, now = Date.now()): string {
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  if (at >= today.getTime()) return 'Today';
+  const daysAgo = Math.floor((today.getTime() - at) / 86_400_000) + 1;
+  if (daysAgo === 1) return 'Yesterday';
+  if (daysAgo < 7) return WEEKDAY.format(at);
+  return DATE.format(at);
+}
+
+/** When something still to come happens: "Today 6:00 PM", "Thursday 9:00 AM", then a date. */
+export function comingTime(at: number, now = Date.now()): string {
+  const tonight = new Date(now).setHours(24, 0, 0, 0);
+  const daysAhead = Math.floor((at - tonight) / 86_400_000) + 1;
+  if (daysAhead <= 0) return `Today ${formatTime(at)}`;
+  if (daysAhead === 1) return `Tomorrow ${formatTime(at)}`;
+  return `${(daysAhead < 7 ? WEEKDAY : DATE).format(at)} ${formatTime(at)}`;
+}
+
+/** Newest first, under the day each happened. */
+export function groupByDay<T extends { at: number }>(
+  entries: T[],
+): { day: string; entries: T[] }[] {
+  const now = Date.now();
+  const groups: { day: string; entries: T[] }[] = [];
+  for (const entry of [...entries].sort((a, b) => b.at - a.at)) {
+    const day = dayName(entry.at, now);
+    const group = groups.at(-1);
+    if (group?.day === day) group.entries.push(entry);
+    else groups.push({ day, entries: [entry] });
+  }
+  return groups;
+}

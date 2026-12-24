@@ -1,0 +1,1137 @@
+/* Bot characters. Each nested group owns one source of movement, and every
+   loop animates only transform or opacity, so a sidebar of bots runs on the
+   compositor:
+     .bot-squish     a press, from CSS :active
+     .bot-react      one-off reactions (Web Animations)
+     .bot-body       the mood's body loop
+     .bot-look       pointer follow, from --bot-look-x / --bot-look-y
+     .bot-face-react one-off face reactions (Web Animations)
+     .bot-gaze       the mood's gaze, which is also its still pose
+     .bot-blink      blinking
+   --bot-phase is a negative delay from the bot's id, so a list of bots never
+   breathes or blinks in unison. */
+
+/* The face is drawn over baked fur, so its shades keep the hue's own colour as
+   they darken, the way the fur does (scripts/bot-plush/colour.js). */
+.bot {
+  --bot-hue-deep: oklch(from var(--bot-hue) calc(l * 0.68) c h);
+  --bot-felt: oklch(from var(--bot-hue) calc(l * 0.6) calc(c * 0.9) h);
+  --bot-blush: oklch(from var(--bot-rose) calc(l - 0.02) 0.175 14);
+  --bot-bead: oklch(from var(--bot-ink) 0.15 0.006 h);
+  --bot-wire: color-mix(in oklab, var(--bot-shine) 24%, var(--bot-bead));
+  --bot-bead-glow: color-mix(in oklab, var(--bot-hue) 28%, var(--bot-bead));
+  --bot-mouth: color-mix(in oklab, var(--bot-hue) 16%, var(--bot-bead));
+}
+
+.bot > svg {
+  display: block;
+  overflow: visible;
+}
+
+.bot-squish,
+.bot-react,
+.bot-body {
+  transform-origin: 24px 44px;
+}
+
+.bot-blink,
+.bot-mouth,
+.bot-z {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.bot-body,
+.bot-gaze,
+.bot-blink,
+.bot-stalk,
+.bot-z {
+  animation-delay: var(--bot-phase);
+  animation-iteration-count: infinite;
+  animation-timing-function: ease-in-out;
+}
+
+/* Pointer follow. */
+.bot-look {
+  transform: translate(calc(var(--bot-look-x, 0) * 1px), calc(var(--bot-look-y, 0) * 1px));
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* A press squashes the bot; letting go springs it back past round. */
+.bot-squish {
+  transition: transform 460ms cubic-bezier(0.34, 1.8, 0.64, 1);
+}
+.bot[data-pressable]:active .bot-squish,
+:is(button, a, [role='button']):active .bot[data-pressable] .bot-squish {
+  transform: scale(1.1, 0.86);
+  transition: transform 90ms ease-out;
+}
+
+/* Talking: a mouth that opens to a rhythm. */
+.bot-mouth {
+  opacity: 0;
+  transform: scaleY(0.2);
+  transition: opacity 120ms ease-out;
+}
+.bot[data-talking] .bot-mouth {
+  opacity: 1;
+  animation: bot-talk 0.9s ease-in-out infinite;
+}
+
+/* Antennae and sprouts sway on their own, faster when the bot works. */
+.bot-stalk {
+  animation-name: bot-stalk;
+  animation-duration: 3.4s;
+}
+.bot[data-mood='working'] .bot-stalk {
+  animation-duration: 1.3s;
+}
+
+/* Idle: slow breathing, a blink every few seconds, now and then a look round. */
+.bot[data-mood='idle'] .bot-body {
+  animation-name: bot-breathe;
+  animation-duration: 3.6s;
+}
+.bot[data-mood='idle'] .bot-gaze {
+  animation-name: bot-gaze-idle;
+  animation-duration: 11s;
+}
+
+/* Thinking: head tipped, eyes up and wandering as it works it out. */
+.bot[data-mood='thinking'] .bot-body {
+  transform: rotate(-3deg);
+  animation-name: bot-ponder;
+  animation-duration: 3.8s;
+}
+.bot[data-mood='thinking'] .bot-gaze {
+  transform: translate(2.4px, -2.6px);
+  animation-name: bot-gaze-think;
+  animation-duration: 3.8s;
+}
+
+/* Stuck: worried brows, looking from side to side for another way round. */
+.bot[data-mood='stuck'] .bot-body {
+  animation-name: bot-fidget;
+  animation-duration: 2.6s;
+}
+.bot[data-mood='stuck'] .bot-gaze {
+  transform: translate(0, 1.4px);
+  animation-name: bot-gaze-stuck;
+  animation-duration: 2.6s;
+}
+
+/* Working: eyes down on the work, glancing across it; quicker breathing. */
+.bot[data-mood='working'] .bot-body {
+  animation-name: bot-breathe-quick;
+  animation-duration: 1.6s;
+}
+.bot[data-mood='working'] .bot-gaze {
+  transform: translate(0, 2.4px);
+  animation-name: bot-gaze-work;
+  animation-duration: 3.2s;
+}
+
+/* Scouting: peeking up, scanning slowly from side to side. */
+.bot[data-mood='scouting'] .bot-body {
+  transform: translateY(-1px);
+  animation-name: bot-peek;
+  animation-duration: 2.4s;
+}
+.bot[data-mood='scouting'] .bot-gaze {
+  transform: translate(0, -1px);
+  animation-name: bot-gaze-scan;
+  animation-duration: 5s;
+}
+
+/* Waiting on someone else: looking off to the side, patient and still. */
+.bot[data-mood='waiting'] .bot-body {
+  animation-name: bot-shift;
+  animation-duration: 8s;
+}
+.bot[data-mood='waiting'] .bot-gaze {
+  transform: translate(-3.2px, -0.6px);
+  animation-name: bot-gaze-wait;
+  animation-duration: 7s;
+}
+
+/* Waiting on you: looking up at you, nudging every few seconds. */
+.bot[data-mood='needs_you'] .bot-body {
+  animation-name: bot-nudge;
+  animation-duration: 3s;
+}
+.bot[data-mood='needs_you'] .bot-gaze {
+  transform: translate(0, -2.8px);
+  animation-name: bot-gaze-up;
+  animation-duration: 3s;
+}
+
+/* Done: smiling, swaying contentedly. */
+.bot[data-mood='done'] .bot-body {
+  animation-name: bot-sway;
+  animation-duration: 4s;
+}
+
+/* Asleep: eyes shut, deep slow breaths, a drifting z. */
+.bot[data-mood='asleep'] .bot-body {
+  animation-name: bot-breathe-deep;
+  animation-duration: 4.8s;
+}
+.bot[data-mood='asleep'] .bot-gaze {
+  transform: translate(0, 1px);
+}
+.bot-z {
+  opacity: 0;
+  animation-name: bot-z;
+  animation-duration: 3.2s;
+  animation-timing-function: ease-out;
+}
+.bot-z + .bot-z {
+  animation-delay: calc(var(--bot-phase) + 1.6s);
+}
+
+.bot:is(
+    [data-mood='idle'],
+    [data-mood='thinking'],
+    [data-mood='working'],
+    [data-mood='stuck'],
+    [data-mood='scouting'],
+    [data-mood='needs_you']
+  )
+  .bot-blink {
+  animation-name: bot-blink;
+  animation-duration: 5.2s;
+  animation-timing-function: linear;
+}
+.bot[data-mood='waiting'] .bot-blink {
+  animation-name: bot-blink-slow;
+  animation-duration: 6.5s;
+  animation-timing-function: linear;
+}
+
+/* A hidden window holds every bot still. */
+.bot[data-paused],
+.bot[data-paused] * {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot,
+  .bot * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@keyframes bot-breathe {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(0.99, 1.03);
+  }
+}
+@keyframes bot-breathe-quick {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(0.992, 1.024);
+  }
+}
+@keyframes bot-breathe-deep {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.02, 1.05);
+  }
+}
+@keyframes bot-peek {
+  0%,
+  100% {
+    transform: translateY(-1px) scale(0.99, 1.03);
+  }
+  50% {
+    transform: translateY(-2.2px) scale(0.985, 1.045);
+  }
+}
+@keyframes bot-shift {
+  0%,
+  40%,
+  70%,
+  100% {
+    transform: rotate(0deg);
+  }
+  48%,
+  60% {
+    transform: rotate(2.4deg);
+  }
+}
+@keyframes bot-nudge {
+  0%,
+  68%,
+  100% {
+    transform: rotate(0deg);
+  }
+  76% {
+    transform: rotate(-4deg);
+  }
+  84% {
+    transform: rotate(3.5deg);
+  }
+  92% {
+    transform: rotate(-1.5deg);
+  }
+}
+@keyframes bot-sway {
+  0%,
+  100% {
+    transform: rotate(-2.5deg);
+  }
+  50% {
+    transform: rotate(2.5deg);
+  }
+}
+@keyframes bot-gaze-idle {
+  0%,
+  58%,
+  88%,
+  100% {
+    transform: translate(0, 0);
+  }
+  62%,
+  70% {
+    transform: translate(-2.4px, -0.4px);
+  }
+  74%,
+  84% {
+    transform: translate(2.4px, -0.4px);
+  }
+}
+@keyframes bot-ponder {
+  0%,
+  100% {
+    transform: rotate(-3deg) scale(1, 1);
+  }
+  50% {
+    transform: rotate(-4.5deg) scale(0.99, 1.03);
+  }
+}
+@keyframes bot-gaze-think {
+  0%,
+  38%,
+  100% {
+    transform: translate(2.4px, -2.6px);
+  }
+  50%,
+  88% {
+    transform: translate(-2.4px, -2.8px);
+  }
+}
+@keyframes bot-fidget {
+  0%,
+  56%,
+  100% {
+    transform: translateX(0);
+  }
+  64%,
+  80% {
+    transform: translateX(-0.9px);
+  }
+  72%,
+  88% {
+    transform: translateX(0.9px);
+  }
+}
+@keyframes bot-gaze-stuck {
+  0%,
+  22%,
+  100% {
+    transform: translate(-2.6px, 1.4px);
+  }
+  36%,
+  84% {
+    transform: translate(2.6px, 1.4px);
+  }
+}
+@keyframes bot-gaze-work {
+  0%,
+  30% {
+    transform: translate(0, 2.4px);
+  }
+  40%,
+  70% {
+    transform: translate(2.5px, 2.4px);
+  }
+  80%,
+  100% {
+    transform: translate(-2px, 2.4px);
+  }
+}
+@keyframes bot-gaze-scan {
+  0%,
+  15%,
+  90%,
+  100% {
+    transform: translate(-3px, -1px);
+  }
+  45%,
+  60% {
+    transform: translate(3px, -1px);
+  }
+}
+@keyframes bot-gaze-wait {
+  0%,
+  78%,
+  100% {
+    transform: translate(-3.2px, -0.6px);
+  }
+  84%,
+  92% {
+    transform: translate(0, 0);
+  }
+}
+@keyframes bot-gaze-up {
+  0%,
+  100% {
+    transform: translate(0, -2.8px);
+  }
+  50% {
+    transform: translate(0, -3.4px);
+  }
+}
+@keyframes bot-blink {
+  0%,
+  93%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes bot-blink-slow {
+  0%,
+  86%,
+  100% {
+    transform: scaleY(1);
+  }
+  90%,
+  94% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes bot-stalk {
+  0%,
+  100% {
+    transform: rotate(-5deg);
+  }
+  50% {
+    transform: rotate(5deg);
+  }
+}
+@keyframes bot-talk {
+  0%,
+  100% {
+    transform: scaleY(0.25);
+  }
+  20% {
+    transform: scaleY(1);
+  }
+  40% {
+    transform: scaleY(0.45);
+  }
+  60% {
+    transform: scaleY(0.9);
+  }
+  80% {
+    transform: scaleY(0.35);
+  }
+}
+@keyframes bot-z {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.6);
+  }
+  20% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(4px, -9px) scale(1);
+  }
+}
+
+/* Columns that fit the pane rather than the window, so cards keep a readable
+   width with the sidebar open or closed. */
+.bot-columns,
+.bot-columns-xs,
+.bot-columns-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--bot-column), 1fr));
+}
+.bot-columns {
+  --bot-column: 21rem;
+}
+.bot-columns-xs {
+  --bot-column: 7.5rem;
+}
+.bot-columns-checks {
+  --bot-column: 10rem;
+}
+/* Six across, so the twelve looks always fill their rows. */
+.bot-columns-looks {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+/* Older messages land above the ones you read; the chat keeps its own place then. */
+.bot-thread {
+  overflow-anchor: none;
+}
+/* The bot may write lists and code, a little closer together than a document. */
+.bot-prose .md-shell {
+  --md-block-gap: 0.5rem;
+  color: inherit;
+}
+/* Your side of the chat, in the accent you picked for it (accents.ts). Named
+   twice to outweigh the send button's own fill, whichever stylesheet loads last. */
+.bot-accent-fill.bot-accent-fill {
+  background-color: var(--bot-accent, var(--text));
+  color: var(--bot-on-accent, var(--bg));
+}
+.bot-accent-tail {
+  fill: var(--bot-accent, var(--text));
+}
+/* Far enough from both ends for a black heart and white eyes to show. */
+.bot-tapback {
+  background: color-mix(in srgb, var(--text) 24%, var(--bg));
+}
+/* An agent's chat in the panel reads a size down. */
+.bot-agent-feed {
+  --font-size-prose: var(--font-size-body-lg);
+  --line-height-prose: var(--line-height-body-lg);
+}
+
+/* The chat fits its own pane, not the window: the sidebar and the side panel
+   both change how much room it really has. */
+.bot-pane {
+  container: bot-pane / inline-size;
+}
+.bot-measure {
+  width: 100%;
+  max-width: 44rem;
+  margin-inline: auto;
+  padding-inline: 1rem;
+}
+.bot-bubble {
+  max-width: 86%;
+}
+.bot-work {
+  width: 100%;
+  max-width: 32rem;
+}
+.bot-time {
+  display: none;
+}
+@container bot-pane (min-width: 36rem) {
+  .bot-measure {
+    padding-inline: 2rem;
+  }
+  .bot-bubble {
+    max-width: 74%;
+  }
+  .bot-time {
+    display: inline;
+  }
+}
+@container bot-pane (min-width: 68rem) {
+  .bot-measure {
+    max-width: 52rem;
+  }
+  .bot-work {
+    max-width: 36rem;
+  }
+}
+
+/* A card drops its side notes and its indent when it gets thin. */
+.bot-card {
+  container: bot-card / inline-size;
+}
+.bot-card-indent {
+  margin-left: 1.25rem;
+}
+.bot-card-aside {
+  display: none;
+}
+@container bot-card (min-width: 24rem) {
+  .bot-card-indent {
+    /* Past the tile, so the details line up under the title. */
+    margin-left: 4.375rem;
+  }
+  .bot-card-aside {
+    display: inline;
+  }
+}
+
+/* Folded words fade out where "More" sits at the end of their last line. */
+.bot-words-cut {
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - 1lh) no-repeat,
+    linear-gradient(to left, transparent 2.75rem, #000 4.75rem) bottom / 100% 1lh no-repeat;
+}
+
+/* A live step is there to be read, so its shimmer never dims as far as a status label's. */
+.bot-step.shimmer-text {
+  --shimmer-dim: color-mix(in srgb, var(--text) 68%, var(--bg));
+}
+
+/* The small mark beside a bot's name: what it is up to, without a word. */
+.bot-mark {
+  gap: 2px;
+}
+.bot-mark > i {
+  display: block;
+  width: 3px;
+  height: 3px;
+  border-radius: 99px;
+}
+.bot-mark[data-mark='thinking'] > i {
+  animation: bot-typing 1.2s ease-in-out infinite;
+}
+.bot-mark[data-mark='working'] > i {
+  height: 11px;
+  animation: bot-mark-bar 0.9s ease-in-out infinite;
+}
+.bot-mark > i:nth-child(2) {
+  animation-delay: 0.15s !important;
+}
+.bot-mark > i:nth-child(3) {
+  animation-delay: 0.3s !important;
+}
+.bot-mark[data-mark='needs_you'] > i {
+  position: relative;
+  width: 7px;
+  height: 7px;
+}
+.bot-mark[data-mark='needs_you'] > i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 99px;
+  background: inherit;
+  animation: bot-mark-ping 1.8s ease-out infinite;
+}
+.bot-mark[data-mark='waiting'] > svg {
+  animation: bot-mark-turn 5s ease-in-out infinite;
+}
+.bot-mark:is([data-mark='stuck'], [data-mark='scouting']) > i {
+  width: 9px;
+  height: 9px;
+  border: 2px solid currentColor;
+}
+.bot-mark[data-mark='stuck'] > i {
+  animation: bot-mark-tap 1.6s ease-in-out infinite;
+}
+.bot-mark[data-mark='scouting'] > i {
+  animation: bot-mark-scan 2.4s ease-in-out infinite;
+}
+@keyframes bot-mark-bar {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+@keyframes bot-mark-ping {
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+}
+/* Turned over once its sand has run down. */
+@keyframes bot-mark-turn {
+  0%,
+  80% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(180deg);
+  }
+}
+@keyframes bot-mark-tap {
+  0%,
+  50%,
+  100% {
+    transform: translateX(0);
+  }
+  58%,
+  74% {
+    transform: translateX(-1.5px);
+  }
+  66%,
+  82% {
+    transform: translateX(1.5px);
+  }
+}
+@keyframes bot-mark-scan {
+  0%,
+  100% {
+    transform: translateX(-2.5px);
+  }
+  50% {
+    transform: translateX(2.5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bot-mark > svg,
+  .bot-mark > i,
+  .bot-mark > i::after {
+    animation: none !important;
+  }
+}
+
+/* The bot as an icon: its face tells you how it is doing. It blinks when it is
+ * free, looks up to think, reads along its lines at work, glances about on the
+ * lookout, hops when it needs you and breathes while it sleeps. */
+.bot-glyph {
+  overflow: visible;
+}
+.bot-glyph :is(.bot-glyph-body, .bot-glyph-eyes) {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.bot-glyph .bot-glyph-body {
+  transform-origin: center bottom;
+}
+.bot-glyph[data-mood='idle'] .bot-glyph-eyes {
+  animation: bot-glyph-blink 5.2s ease-in-out infinite;
+}
+.bot-glyph[data-mood='thinking'] .bot-glyph-face {
+  animation: bot-glyph-think 3.2s ease-in-out infinite;
+}
+.bot-glyph[data-mood='working'] .bot-glyph-face {
+  animation: bot-glyph-read 1.8s ease-in-out infinite;
+}
+.bot-glyph[data-mood='scouting'] .bot-glyph-face {
+  animation: bot-glyph-scout 3.6s ease-in-out infinite;
+}
+.bot-glyph[data-mood='waiting'] .bot-glyph-face {
+  transform: translate(4px, 0);
+}
+.bot-glyph:is([data-mood='needs_you'], [data-mood='stuck']) {
+  color: var(--warning);
+}
+.bot-glyph[data-mood='needs_you'] .bot-glyph-body {
+  animation: bot-glyph-hop 2.4s ease-in-out infinite;
+}
+.bot-glyph[data-mood='stuck'] .bot-glyph-face {
+  animation: bot-glyph-shake 2.4s ease-in-out infinite;
+}
+/* On the picture itself, from the body's foot: it can sleep for days, and the
+ * compositor moves this without painting the sidebar again. */
+.bot-glyph[data-mood='asleep'] {
+  transform-origin: 50% 86%;
+  animation: bot-glyph-breathe 4s ease-in-out infinite;
+}
+@keyframes bot-glyph-blink {
+  0%,
+  93%,
+  100% {
+    transform: scaleY(1);
+  }
+  96.5% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes bot-glyph-think {
+  0%,
+  45%,
+  100% {
+    transform: translate(3.5px, -4px);
+  }
+  55%,
+  90% {
+    transform: translate(-3.5px, -4px);
+  }
+}
+@keyframes bot-glyph-read {
+  0%,
+  100% {
+    transform: translate(-4px, 3.5px);
+  }
+  75% {
+    transform: translate(4px, 3.5px);
+  }
+}
+@keyframes bot-glyph-scout {
+  0%,
+  20%,
+  100% {
+    transform: translateX(-5px);
+  }
+  50%,
+  70% {
+    transform: translateX(5px);
+  }
+}
+@keyframes bot-glyph-hop {
+  0%,
+  60%,
+  100% {
+    transform: none;
+  }
+  66% {
+    transform: scale(1.08, 0.9);
+  }
+  76% {
+    transform: translateY(-6px) scale(0.96, 1.05);
+  }
+  86% {
+    transform: scale(1.06, 0.93);
+  }
+}
+@keyframes bot-glyph-shake {
+  0%,
+  60%,
+  100% {
+    transform: translateX(0);
+  }
+  68%,
+  84% {
+    transform: translateX(-3px);
+  }
+  76%,
+  92% {
+    transform: translateX(3px);
+  }
+}
+@keyframes bot-glyph-breathe {
+  50% {
+    transform: scale(1.03, 0.95);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bot-glyph,
+  .bot-glyph * {
+    animation: none !important;
+  }
+}
+
+/* The typing bubble's dots: each rises and brightens in turn, like Messages. */
+.bot-typing-dot {
+  opacity: 0.35;
+  animation: bot-typing 1.2s ease-in-out infinite;
+}
+
+@keyframes bot-typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 0.9;
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-typing-dot {
+    animation: none;
+    opacity: 0.6;
+  }
+  .bot-doing-question *,
+  .bot-doing-search,
+  .bot-doing-bar {
+    animation: none !important;
+  }
+}
+
+/* The same bubble while it thinks, looks something up, or works. */
+.bot-doing-question path {
+  stroke-dasharray: 1;
+  animation: bot-doing-draw 2.4s ease-in-out infinite;
+}
+.bot-doing-question circle {
+  transform-origin: 8px 13.4px;
+  animation: bot-doing-dot 2.4s ease-out infinite;
+}
+.bot-doing-search {
+  animation: bot-doing-search 1.8s linear infinite;
+}
+.bot-doing-bar {
+  animation: bot-mark-bar 0.9s ease-in-out infinite;
+}
+@keyframes bot-doing-draw {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  5% {
+    opacity: 1;
+  }
+  35%,
+  80% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  95%,
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+@keyframes bot-doing-dot {
+  0%,
+  32% {
+    transform: scale(0);
+    opacity: 1;
+  }
+  42% {
+    transform: scale(1.35);
+  }
+  50%,
+  80% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  95%,
+  100% {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+/* Round a small circle, as a glass passes over a page. */
+@keyframes bot-doing-search {
+  from {
+    transform: rotate(0deg) translateX(2px) rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg) translateX(2px) rotate(-360deg);
+  }
+}
+
+/* A picked answer blinks once before it settles, like a menu item confirming a click. */
+.bot-choice-blink {
+  animation: bot-choice-blink 180ms steps(1, end);
+}
+
+@keyframes bot-choice-blink {
+  0% {
+    background-color: transparent;
+  }
+  50% {
+    background-color: var(--active);
+  }
+}
+
+/* The welcome (welcome/): one stage over the whole app. welcomeLayout.ts says
+   how far down each part stands; these say how wide they are and what fills them. */
+.bot-welcome-face {
+  --bot-hop: 0.15; /* its ears stay under what it says */
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+/* Everything but the face, enlarged as one with the window (`zoom`, inline). The
+   face stays out of it, because its flight into the chat is measured in px. */
+.bot-welcome-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.bot-welcome-stage > * {
+  pointer-events: auto;
+}
+.bot-welcome-title,
+.bot-welcome-speech,
+.bot-welcome-scene {
+  position: absolute;
+  inset-inline: 0;
+}
+.bot-welcome-title {
+  text-align: center;
+}
+.bot-welcome-speech {
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.bot-welcome-tail {
+  position: absolute;
+  top: 100%;
+  left: calc(50% - 11px);
+  width: 22px;
+  height: 9px;
+}
+.bot-welcome-scene {
+  height: 200px;
+  pointer-events: none;
+}
+.bot-welcome-scene > div {
+  pointer-events: auto;
+}
+
+.bot-welcome-name {
+  max-width: 34rem;
+  border-radius: 12px;
+  background: var(--elevated);
+  padding-inline: 0.75rem;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: center;
+  transition: background-color var(--duration-quick) ease-out;
+}
+.bot-welcome-name:hover,
+.bot-welcome-name:focus-visible {
+  background: var(--active);
+  outline: none;
+}
+
+.bot-welcome-progress {
+  position: absolute;
+  top: 15px;
+  left: 50%;
+  display: flex;
+  gap: 6px;
+  transform: translateX(-50%);
+}
+.bot-welcome-progress > span {
+  width: 6px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--active);
+  transition:
+    width var(--duration-fast) var(--ease-smooth-out),
+    background-color var(--duration-fast) ease-out;
+}
+.bot-welcome-progress > span[data-state='done'] {
+  background: var(--text-muted);
+}
+.bot-welcome-progress > span[data-state='here'] {
+  width: 18px;
+  background: var(--text);
+}
+
+.bot-welcome-looks {
+  display: grid;
+  grid-template-columns: repeat(12, 4rem);
+  gap: 0.25rem;
+}
+.bot-welcome-parts {
+  display: flex;
+  max-width: 58rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem 2rem;
+}
+
+.bot-welcome-crew {
+  position: absolute;
+  top: 0;
+  left: 50%;
+}
+.bot-welcome-crew > li {
+  position: absolute;
+  top: 0;
+  left: -4.5rem;
+  width: 9rem;
+}
+.bot-welcome-crew[data-choosing] > li {
+  z-index: 1;
+  pointer-events: auto;
+}
+.bot-welcome-tile {
+  display: flex;
+  width: 64px;
+  height: 64px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  background: var(--elevated);
+  color: var(--text);
+  transition: background-color var(--duration-quick) ease-out;
+}
+.bot-welcome-tile[data-chosen] {
+  background: var(--active);
+}
+
+.bot-welcome-yours {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 24rem));
+  justify-content: center;
+  gap: 1rem;
+}
+/* The part it may use is filled; what is left of the track is yours. */
+.bot-welcome-share {
+  display: block;
+  width: 100%;
+  height: 42px;
+  border-radius: 12px;
+  background: linear-gradient(
+    to right,
+    var(--text) calc(24px + var(--share) * (100% - 24px)),
+    var(--elevated) 0
+  );
+  appearance: none;
+  cursor: ew-resize;
+}
+.bot-welcome-share::-webkit-slider-thumb {
+  width: 24px;
+  height: 42px;
+  appearance: none;
+  background: linear-gradient(var(--bg), var(--bg)) center / 3px 16px no-repeat;
+  border-radius: 99px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-welcome-progress > span {
+    transition: none;
+  }
+}
+
+/* The intro film (welcome/film/): one picture, laid over the app's own ground and
+   sized to the window as a whole. Two clips cross over by adding up, so the
+   picture never thins between them. */
+.bot-film {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1920px;
+  height: 1440px;
+  isolation: isolate;
+  transform-origin: 0 0;
+}
+/* The bot's last leap: its landing place depends on the window. */
+.bot-film[data-ending] {
+  transition: transform 500ms ease-in-out 3010ms;
+}
+.bot-film > video,
+.bot-film-button {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 120ms linear;
+}
+.bot-film > video {
+  inset: 0;
+  mix-blend-mode: plus-lighter;
+}
+.bot-film-button {
+  transform-origin: 0 0;
+}
+/* As large as the drawn one, whatever size the interface is set to. */
+.bot-film-button > button {
+  width: 100%;
+  height: 100%;
+}
+.bot-film > [data-shown] {
+  opacity: 1;
+}

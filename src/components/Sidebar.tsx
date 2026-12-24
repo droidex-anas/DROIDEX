@@ -49,6 +49,8 @@ import { formatChord } from '../lib/shortcuts';
 import { SidebarFooter } from './SidebarFooter';
 import { SidebarNavigation } from './SidebarNavigation';
 import { SidebarNewProject, SidebarProjects } from '../features/projects/SidebarProjects';
+import { BOT_PREVIEW_ENABLED } from './bots/botPreview';
+import { SidebarBotRow } from './bots/SidebarBotRow';
 import { useRemoteLaunchCard } from '../features/remote/useRemoteLaunchCard';
 import { activeGrid } from '../features/tabs/tabStrip';
 
@@ -450,6 +452,7 @@ export default function Sidebar({
             />
           </Tooltip>
         </div>
+        {BOT_PREVIEW_ENABLED && <SidebarBotRow />}
         <Row
           icon={<Search className="size-icon-md" />}
           label="Search"

@@ -1,4 +1,4 @@
-import type { ArtifactKind } from '@droidex/protocol';
+import type { ArtifactKind, ArtifactRecord } from '@droidex/protocol';
 
 export interface ParsedLibraryArtifactRef {
   id: string;
@@ -12,6 +12,40 @@ export interface ParsedLibraryArtifactRef {
 const ARTIFACT_BLOCK_RE = /<library-artifact\s+([^>]*?)(?:\/>|>[\s\S]*?<\/library-artifact>)/g;
 const ATTR_RE = /(\w+)="([^"]*)"/g;
 const VALID_KINDS = new Set<ArtifactKind>(['doc', 'table', 'image', 'design', 'file', 'change']);
+
+const EXCERPT_CHARS = 2_000;
+
+/**
+ * An artifact as a message carries it: with its text, or where to read it whole
+ * for an agent that opens files. extractLibraryArtifactTags reads it back.
+ */
+export function libraryArtifactTag({
+  artifact,
+  content = artifact.previewText,
+  path,
+}: {
+  artifact: ArtifactRecord;
+  content?: string;
+  path?: string;
+}): string {
+  // A quote or a bracket in the title would end the tag early.
+  const title = artifact.title.replaceAll('"', "'").replaceAll('<', '‹').replaceAll('>', '›');
+  const attrs = [
+    `id="${artifact.id}"`,
+    `kind="${artifact.kind}"`,
+    `title="${title}"`,
+    `version="v${String(artifact.currentVersion)}"`,
+    ...(artifact.designLink
+      ? [`canvasId="${artifact.designLink.canvasId}"`, `frameId="${artifact.designLink.frameId}"`]
+      : []),
+    ...(path ? [`path="${path}"`] : []),
+  ].join(' ');
+  const text = path ? '' : content.trim();
+  const excerpt = text.length > EXCERPT_CHARS ? `${text.slice(0, EXCERPT_CHARS)}\n…` : text;
+  return excerpt
+    ? `<library-artifact ${attrs}>\n${excerpt}\n</library-artifact>`
+    : `<library-artifact ${attrs} />`;
+}
 
 /** Extracts `<library-artifact ...>` blocks from a user message so they render as rich cards. */
 export function extractLibraryArtifactTags(text: string): {

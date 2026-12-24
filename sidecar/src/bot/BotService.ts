@@ -1060,7 +1060,7 @@ export class BotService {
       commitment.criteriaFrozenAt ??= commitment.revision;
       if (commitment.status === 'ready') {
         commitment.status = 'running';
-        commitment.preview = 'A child is starting.';
+        commitment.preview = 'An agent is starting.';
         commitment.changedAt = Date.now();
         commitment.revision += 1;
       }

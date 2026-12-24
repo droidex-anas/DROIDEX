@@ -130,6 +130,15 @@
     --presence-amber: #ec7700;
     --presence-teal: #14a8b0;
     --on-presence: #111111;
+    --bot-sky: #1fa8ff;
+    --bot-orange: #ff8a4f;
+    --bot-teal: #57c2a6;
+    --bot-blue: #7397ff;
+    --bot-violet: #a98bff;
+    --bot-rose: #f583a4;
+    --bot-amber: #f2b544;
+    --bot-ink: #1f1b17;
+    --bot-shine: #ffffff;
     --ui-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
     --ui-font-size: 14px;
     --code-font-size: 12px;

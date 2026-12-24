@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type {
+  ArtifactRecord,
+  BotHomeMessage,
+  BotHomeSettings,
+  TranscriptEvent,
+} from '@droidex/protocol';
+import {
+  makeActivityRow,
+  makeDecision,
+  makeSnapshot,
+} from '../../../features/bot/client.test-fixtures';
+import { doingOf, readMessage, threadEntries, wordsOf, writeMessage } from './thread';
+
+const you = (id: string, at: number, patch = {}): BotHomeMessage => ({
+  kind: 'user',
+  id,
+  at,
+  text: id,
+  delivery: 'delivered',
+  ...patch,
+});
+const itself = (id: string, at: number): BotHomeMessage => ({
+  kind: 'bot',
+  id,
+  at,
+  text: id,
+  segment: 'home-1',
+});
+const writing = (text: string): TranscriptEvent => ({
+  id: 'live',
+  appSessionId: 'home-1',
+  sourceSessionId: 'home-1',
+  role: 'primary',
+  ts: 1,
+  kind: 'text',
+  text,
+});
+const nothing = { messages: [], jobs: [], decisions: [], settled: [], doing: null };
+const ids = (input: Partial<Parameters<typeof threadEntries>[0]>) =>
+  threadEntries({ ...nothing, ...input }).map(({ id }) => id);
+
+test('a job follows the message that asked for it, whatever was said since', () => {
+  const jobs = [makeActivityRow({ sourceMessageId: 'ask' })];
+  assert.deepEqual(ids({ messages: [you('ask', 1), itself('reply', 2)], jobs }), [
+    'ask',
+    'c_1',
+    'reply',
+  ]);
+});
+
+test('an open question stays last; one you answered or put off stays where that happened', () => {
+  const messages = [itself('a', 1), itself('b', 10)];
+  const open = makeDecision({ id: 'd_open', createdAt: 5 });
+  const later = makeDecision({ id: 'd_later', state: 'deferred', createdAt: 5 });
+  const answered = makeDecision({
+    id: 'd_done',
+    state: 'approved',
+    createdAt: 2,
+    settlement: { by: 'user', choice: { kind: 'approve' }, at: 12 },
+  });
+  assert.deepEqual(ids({ messages, decisions: [open, later], settled: [answered] }), [
+    'a',
+    'd_later',
+    'b',
+    'd_done',
+    'd_open',
+  ]);
+});
+
+test('a new chat behind the scenes shows only when it runs on another model or account', () => {
+  const chat = (id: string, at: number, settings: BotHomeSettings): BotHomeMessage => ({
+    kind: 'divider',
+    id,
+    at,
+    segment: id,
+    settings,
+  });
+  const claude: BotHomeSettings = { login: { provider: 'claude' }, modelId: 'opus' };
+  const messages = [
+    chat('first', 1, claude),
+    you('hi', 2),
+    chat('renamed', 3, claude),
+    chat('harder', 4, { ...claude, reasoningEffort: 'high' }),
+    chat('model', 5, { ...claude, modelId: 'sonnet' }),
+    chat('agent', 6, { login: { provider: 'codex' }, modelId: 'sonnet' }),
+  ];
+  assert.deepEqual(ids({ messages }), ['hi', 'model', 'agent']);
+});
+
+test('it shows what each turn is at, and types only words meant for you', () => {
+  const doing = (row?: Partial<TranscriptEvent>, busy = true) =>
+    doingOf({
+      snapshot: makeSnapshot({ home: { ...makeSnapshot().home, busy }, decisions: [] }),
+      homeLive: row ? [{ ...writing(''), ...row }] : [],
+    });
+  assert.equal(doing(undefined, false), null);
+  assert.equal(doing(), 'thinking');
+  assert.equal(doing(writing('Your build is green.')), 'typing');
+  assert.equal(doing(writing('NO_MES')), 'thinking');
+  assert.equal(doing({ kind: 'tool_call', toolName: 'WebSearch' }), 'searching');
+  assert.equal(doing({ kind: 'tool_call', toolName: 'Bash' }), 'working');
+});
+
+test('a message carries what it answers and what came along, and reads back apart from them', () => {
+  const files = ['/Users/you/Desktop/two builds.png', '/tmp/notes.pdf'];
+  const artifact = {
+    id: 'a1',
+    kind: 'doc',
+    title: 'The "auth" <plan>',
+    currentVersion: 2,
+    previewText: '',
+  } as ArtifactRecord;
+  const everything = { text: 'Ship it', files, library: [{ artifact, path: '/lib/objects/4f' }] };
+  assert.deepEqual(readMessage(writeMessage(everything, 'Two builds\nare green.')), {
+    quote: 'Two builds are green.',
+    text: 'Ship it',
+    files,
+    library: [{ id: 'a1', kind: 'doc', title: "The 'auth' ‹plan›", version: 'v2' }],
+  });
+  assert.match(writeMessage(everything), /path="\/lib\/objects\/4f"/);
+  const cutShort = writeMessage({ ...everything, files: [] }).slice(0, -9);
+  assert.equal(wordsOf(cutShort), 'Ship it');
+  const wordless = writeMessage({ ...everything, text: '' });
+  assert.equal(readMessage(wordless).text, '');
+  assert.equal(
+    readMessage(writeMessage({ text: 'Yes', files: [], library: [] }, wordless)).quote,
+    '3 files',
+  );
+  assert.deepEqual(readMessage('About "Fix the auth test" (c_1): use tabs'), {
+    quote: 'Fix the auth test',
+    text: 'use tabs',
+    files: [],
+    library: [],
+  });
+});

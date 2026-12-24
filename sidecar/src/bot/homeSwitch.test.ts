@@ -657,10 +657,10 @@ test("background work on a Droid Core model keeps to the user's line for the Cor
   await runtime.start();
   await until(() => turns.length > 0 || heldUntil(service.readRecord(), 'updates') > Date.now());
   assert.equal(turns.length, 0);
-  // The user's own message still goes.
+  // The user's own message still goes, and brings what waited.
   await runtime.send('Status?');
   await until(() => turns.length === 1);
-  assert.equal(turns[0]?.prompt, 'Status?');
+  assert.match(turns[0]?.prompt ?? '', /The child reported\.[^]*Status\?$/);
 });
 
 test("an Alt account's model is checked against its own list, which opens with the new Home", async (t) => {

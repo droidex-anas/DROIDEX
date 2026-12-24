@@ -84,14 +84,14 @@ test('an Activity row offers each exact action, and its detail follows the child
 
   await h.report();
   const reported = h.detail();
-  assert.equal(reported.preview, 'A child reported its work done.');
+  assert.equal(reported.preview, 'An agent reported its work done.');
   assert.deepEqual(
     reported.timeline
       .filter(({ chat }) => chat === WRITER_CHAT)
       .map(({ kind, text }) => [kind, text]),
     [
       ['question', 'Which base branch?'],
-      ['decision', 'A child asks to deploy'],
+      ['decision', 'An agent asks to deploy'],
       ['report', 'Shipped it.'],
     ],
   );

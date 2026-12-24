@@ -133,7 +133,7 @@ test("a child's app card is the user's decision alone, and Always allow sets the
     ['c_ship', { ...NOTES, level: 'read' }, 'Read Notes', undefined],
   );
   const [row] = service.snapshot().activity;
-  assert.equal(row.blocker?.text, 'A child wants to read Notes');
+  assert.equal(row.blocker?.text, 'An agent wants to read Notes');
   assert.match(heardByHome()[0], /Only the user can allow that/);
 
   // Bot can neither answer it nor take it off the user's list, and no rule can approve it.

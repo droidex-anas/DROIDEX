@@ -13,7 +13,7 @@ function stepOf({ does }: AppUse): string {
 
 /** Who wants what, for the user and for Home. */
 export function appUseAsked(commitmentId: string | undefined, subject: AppUse): string {
-  const who = commitmentId === undefined ? 'Bot' : 'A child';
+  const who = commitmentId === undefined ? 'Bot' : 'An agent';
   const step = stepOf(subject);
   return `${who} ${subject.access ? 'asks to' : 'wants to'} ${step.charAt(0).toLowerCase()}${step.slice(1)}`;
 }

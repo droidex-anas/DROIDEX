@@ -146,7 +146,7 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
       const reportId = await queue(context, text, key, requireCurrent, {
         record: (draft, at) => {
           const event = { commitmentId, at, chat, kind: 'report' as const, text: summary };
-          showEvent(draft, event, `A child reported ${REPORT_PREVIEW[status]}.`);
+          showEvent(draft, event, `An agent reported ${REPORT_PREVIEW[status]}.`);
           for (const file of files) recordWorkspaceOutput(draft, child, file, at);
           if (status === 'done') dropGoneRequests(draft, chat, at);
         },
@@ -165,7 +165,7 @@ export function childToolHandlers(context: ChildToolContext): Record<string, Bot
       await queue(context, text, key, requireCurrent, {
         record: (draft, at) => {
           const event = { commitmentId, at, chat, kind: 'question' as const, text: question };
-          showEvent(draft, event, 'A child asked Bot a question.');
+          showEvent(draft, event, 'An agent asked Bot a question.');
         },
       });
       return { questionId, state: 'queued' };

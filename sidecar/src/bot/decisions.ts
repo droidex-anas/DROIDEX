@@ -96,9 +96,9 @@ function authorizedChild(bot: Readonly<BotRecord>, chat: string) {
 export function asked({ subject, commitmentId }: BotDecision): string {
   switch (subject.kind) {
     case 'native-permission':
-      return `${commitmentId === undefined ? 'Bot' : 'A child'} asks to run ${subject.target}`;
+      return `${commitmentId === undefined ? 'Bot' : 'An agent'} asks to run ${subject.target}`;
     case 'gate-request':
-      return `A child asks to ${subject.action}${subject.command ? ` (${subject.command})` : ''}`;
+      return `An agent asks to ${subject.action}${subject.command ? ` (${subject.command})` : ''}`;
     case 'merge':
       return `Merge pull request #${String(subject.number)} "${subject.title}" into ${subject.base}`;
     case 'user-choice':
@@ -739,7 +739,7 @@ export class BotDecisions {
         key: nativeQuestionKey(chat, requestId),
         record: (draft, at) => {
           const event = { commitmentId: child.commitmentId, at, chat, text: asked };
-          showEvent(draft, { ...event, kind: 'question' }, 'A child asked Bot a question.');
+          showEvent(draft, { ...event, kind: 'question' }, 'An agent asked Bot a question.');
         },
       },
     );

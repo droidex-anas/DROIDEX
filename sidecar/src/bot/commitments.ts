@@ -145,7 +145,7 @@ export function stopChild(draft: BotRecord, intent: BotIntent, now: number): voi
       endPrWatch(watch, 'child-stopped');
   }
   const event = { commitmentId, at: now, kind: 'status', chat, text: `Stopped ${title}.` } as const;
-  showEvent(draft, event, 'A child was stopped.');
+  showEvent(draft, event, 'An agent was stopped.');
   refreshBlockers(draft, now);
 }
 

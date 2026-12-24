@@ -4,6 +4,7 @@ import { Settings } from '@droidex/icons';
 import { useStoreDispatch } from '../hooks/useStore';
 import { bindLazySurfaceIntent } from '../lib/chunkPreloader';
 import { Row } from './ui/Row';
+import { SidebarUsage } from './bots/SidebarUsage';
 import { SidebarAppUpdateButton } from './SidebarAppUpdateButton';
 import { SidebarWelcomeCard } from './SidebarWelcomeCard';
 
@@ -28,6 +29,7 @@ export function SidebarFooter({
 }) {
   const dispatch = useStoreDispatch();
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
+  const lineRef = useRef<HTMLDivElement>(null);
   useEffect(() => bindLazySurfaceIntent('settings', settingsButtonRef.current), []);
 
   return (
@@ -57,7 +59,7 @@ export function SidebarFooter({
           </Suspense>
         )}
       </AnimatePresence>
-      <div className="flex items-center gap-1">
+      <div ref={lineRef} className="flex items-center gap-1">
         <Row
           ref={settingsButtonRef}
           icon={<Settings className="size-icon-md" />}
@@ -68,6 +70,7 @@ export function SidebarFooter({
           className="min-w-0 flex-1"
         />
         <SidebarAppUpdateButton />
+        <SidebarUsage lineRef={lineRef} />
       </div>
     </div>
   );

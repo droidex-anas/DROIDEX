@@ -574,7 +574,7 @@ export async function finishItem(
     if (!discovery && !blockers.length && !diagnostics.length) {
       current.criteria = criteria;
       current.status = 'verified';
-      current.preview = 'All completion criteria verified.';
+      current.preview = 'Done and checked.';
       delete current.blocker;
       current.finish = { revision: input.revision, request };
       current.revision += 1;
