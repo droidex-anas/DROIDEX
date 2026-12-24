@@ -1,7 +1,11 @@
 import { PaletteFrame } from '../PaletteFrame';
 import { Card } from '../ui/Card';
 import { Kbd } from '../ui/Kbd';
+import { PageHeader } from '../ui/Page';
 import { PanelHeader } from '../ui/PanelHeader';
+import { Row } from '../ui/Row';
+import { WindowBar } from '../ui/WindowBar';
+
 function SkeletonLine({ width, height = 'h-3' }: { width: string; height?: string }) {
   return <div className={`skeleton-block ${height}`} style={{ width }} aria-hidden="true" />;
 }
@@ -16,14 +20,17 @@ function SkeletonLines({ widths, height }: { widths: readonly string[]; height?:
   );
 }
 
+// The sidebar's own rows, so what loads lands on what stood in for it.
 function SkeletonSidebarRows({ widths }: { widths: readonly string[] }) {
   return (
     <>
       {widths.map((width, index) => (
-        <div key={index} className="flex items-center gap-2.5 px-3 py-2">
-          <div className="skeleton-block size-4 shrink-0" aria-hidden="true" />
-          <SkeletonLine width={width} />
-        </div>
+        <Row
+          key={index}
+          aria-hidden
+          icon={<span className="skeleton-block size-icon-md" />}
+          label={<span className="skeleton-block inline-block h-3" style={{ width }} />}
+        />
       ))}
     </>
   );
@@ -41,7 +48,7 @@ export function SidebarShellSkeleton() {
           <SkeletonLine width="4.5rem" height="h-3.5" />
         </div>
         <div className="px-2 pb-4 pt-2">
-          <SkeletonSidebarRows widths={['42%', '36%', '48%']} />
+          <SkeletonSidebarRows widths={['42%', '32%', '58%', '52%', '34%', '28%']} />
         </div>
         <div className="px-5 pb-2 pt-1">
           <SkeletonLine width="34%" height="h-2.5" />
@@ -242,16 +249,15 @@ export function PullRequestsSkeleton() {
       aria-label="Loading pull requests"
       className="skeleton-delayed flex h-full flex-col"
     >
-      <div className="flex h-12 shrink-0 items-center gap-3 px-4">
-        <SkeletonLine width="20%" height="h-4" />
+      <WindowBar />
+      <div className="scrollbar-gutter-both overflow-hidden px-8 pt-3">
+        <PageHeader title="Pull requests" />
+        <div className="-mt-3 flex h-control-md items-center">
+          <SkeletonLine width="18rem" height="h-control-sm" />
+        </div>
       </div>
-      <div className="flex-1 space-y-2 px-3 pt-2">
-        {(['52%', '44%', '60%', '38%'] as const).map((width, index) => (
-          <div key={index} className="flex h-11 items-center gap-3 px-3">
-            <div className="skeleton-block size-4 shrink-0 rounded-full" aria-hidden="true" />
-            <SkeletonLine width={width} />
-          </div>
-        ))}
+      <div className="scrollbar-gutter-both overflow-hidden px-5 pt-3">
+        <SkeletonSidebarRows widths={['12%', '52%', '44%', '60%', '38%']} />
       </div>
     </div>
   );

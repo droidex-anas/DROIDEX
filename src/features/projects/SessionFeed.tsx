@@ -146,6 +146,7 @@ export function SessionFeed({
     </div>
   );
 
+  const loading = last?.restore?.status === 'loading';
   const pendingSteers = latest && <PendingSteers appSessionId={latest} />;
   let body: ReactNode;
   if (events.length > 0)
@@ -176,7 +177,7 @@ export function SessionFeed({
         {failure ?? (
           // Under a head it sits on the conversation's edge, as its first line would.
           <p className={`text-body text-muted ${head === undefined ? 'pt-6 text-center' : 'py-1'}`}>
-            {last?.restore?.status === 'loading' ? 'Loading conversation…' : empty}
+            {loading ? 'Loading conversation…' : empty}
           </p>
         )}
         {pendingSteers}
@@ -203,6 +204,10 @@ export function SessionFeed({
     </div>
   );
 
+  // The chat opens at its latest message, so what follows it waits at the foot:
+  // a request to approve must not move from under the pointer once it loads.
+  const waitsAtFoot = events.length === 0 && (loading || failed !== undefined);
+
   return (
     <div ref={follow.scrollRef} className="min-h-0 flex-1 overflow-y-auto">
       {parts.map((part) => (
@@ -210,7 +215,9 @@ export function SessionFeed({
       ))}
       {/* One child, which the scroll follows as it grows. */}
       {head === undefined ? (
-        column
+        <div className={waitsAtFoot ? 'flex min-h-full flex-col justify-end' : undefined}>
+          {column}
+        </div>
       ) : (
         <div>
           {head}
