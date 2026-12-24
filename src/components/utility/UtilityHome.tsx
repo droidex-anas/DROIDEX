@@ -1,7 +1,8 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Globe, Search, SquareTerminal } from '@droidex/icons';
+import { Globe, Search } from '@droidex/icons';
 import type { AgentProcess } from '@droidex/protocol';
-import { commandTypedByAgent } from '../../features/background/backgroundActivity';
+import { processKey } from '../../features/background/backgroundActivity';
+import { ProcessRow } from '../../features/background/ProcessRow';
 import { useReviewDiff } from '../../hooks/useReviewDiff';
 import { useSessionWorkingDirectory } from '../../hooks/useSessionWorkingDirectory';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
@@ -17,7 +18,6 @@ import { FileTypeIcon } from '../FileTypeIcon';
 import PaletteRow from '../PaletteRow';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
-import { Row } from '../ui/Row';
 import { SectionHeader } from '../ui/SectionHeader';
 import { usePaletteNavigation } from '../usePaletteNavigation';
 import { UtilityToolGrid } from './UtilityToolPicker';
@@ -184,7 +184,13 @@ function Section({
         inset
         title={title}
         action={
-          <Button variant="ghost" size="sm" aria-label={viewAllLabel} onClick={onViewAll}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-mr-2.5"
+            aria-label={viewAllLabel}
+            onClick={onViewAll}
+          >
             View all
           </Button>
         }
@@ -207,28 +213,16 @@ function Running({
 }) {
   const processes = useStoreSelector((state) => state.agentProcesses[appSessionId] ?? NO_PROCESSES);
   if (processes.length === 0) return null;
-  const servers = processes.flatMap((process) => process.ports.map((port) => ({ process, port })));
-  const others = processes.filter((process) => process.ports.length === 0);
   return (
     <Section title="Running" viewAllLabel="View all background processes" onViewAll={onOpenAll}>
-      {servers.slice(0, MAX_ROWS).map(({ process, port }) => (
-        <Row
-          key={`${String(process.pid)}:${String(port)}`}
-          icon={<Globe className="size-icon-md" />}
-          label={`localhost:${String(port)}`}
-          value={commandTypedByAgent(process)}
-          title={`Open localhost:${String(port)} in the browser`}
-          onClick={() => {
+      {processes.slice(0, MAX_ROWS).map((process) => (
+        <ProcessRow
+          key={processKey(process)}
+          process={process}
+          onOpenPort={(port) => {
             onOpenPage(`http://localhost:${String(port)}`);
           }}
-        />
-      ))}
-      {others.slice(0, Math.max(0, MAX_ROWS - servers.length)).map((process) => (
-        <Row
-          key={process.pid}
-          icon={<SquareTerminal className="size-icon-md" />}
-          label={commandTypedByAgent(process)}
-          onClick={onOpenAll}
+          onOpen={onOpenAll}
         />
       ))}
     </Section>

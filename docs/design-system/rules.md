@@ -209,7 +209,7 @@ This is the authoritative list. Every surface uses the same sizes. A narrow surf
 | Radii | `md` 8 (controls, rows, chips, menu items, kbd, tooltips), `lg` 12 (cards, popovers, dialogs, composer, bubbles), `full` |
 | Gaps | `space-1` 4, `space-2` 8, `space-3` 12, `space-4` 16, `space-6` 24, plus the 10px `space-2.5` between a row's icon and label |
 
-- **One open radius exception.** Marks under 20px (checkbox, favicon, activity cell) keep `xs` 4, because 8 would make them circles.
+- **Settled exceptions.** Marks under 20px (checkbox, favicon, activity cell, inline code) keep `xs` 4, because 8 would make them circles. The switch is 24px tall, and the DROIDEX wordmark keeps its own size. A new exception needs the owner's yes.
 - **Window bars are chrome, not controls.** The 36, 40 and 48px bars keep their text and height, such as the 36px [PanelHeader](components/PanelHeader.md).
 - **Setup only.** `hero` and `headline` are for first-run setup.
 - **The check.** `npm run quality:ui-sizes` fails when a change adds a size outside this list ([engineering.md](engineering.md#enforcement)).

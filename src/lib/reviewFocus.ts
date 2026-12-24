@@ -1,6 +1,7 @@
 import type { FileChange } from './diff';
 import type { FilePreviewPayload } from './desktopContract';
 import type { DiffScope } from '../types/vcs';
+import { fileKindInfo, type FileKind } from './fileKind';
 import { matchReviewFocusPath, nextReviewFocusScope } from './reviewScopes';
 
 export interface OpenReviewAtAction {
@@ -47,20 +48,20 @@ export function clearReviewFocus<T extends ReviewFocusFields>(state: T): T {
 
 // After every git scope has been tried, Review still has something to show:
 // the change captured from the transcript, or a path-only on-disk preview.
-export type ExhaustedReviewFocus =
+export type DetachedFocus =
   | { kind: 'change'; change: FileChange }
   | {
       kind: 'preview';
       path: string;
-      root?: string;
-      fallbackRoot?: string;
+      /** The workspace folder it was read from, or null for a file elsewhere. */
+      root?: string | null;
       content: FilePreviewPayload | null;
     };
 
 export function exhaustedReviewFocus(
   change: FileChange | null | undefined,
   path: string,
-): ExhaustedReviewFocus {
+): DetachedFocus {
   return change ? { kind: 'change', change } : { kind: 'preview', path, content: null };
 }
 
@@ -74,7 +75,10 @@ export type ReviewFocusPlan =
       scope: DiffScope;
       attemptKey: string;
     }
-  | { kind: 'detached'; focus: ExhaustedReviewFocus };
+  | { kind: 'detached'; focus: DetachedFocus };
+
+// Files with no lines to compare: they are looked at, never searched for in Git.
+const VIEWED_KINDS: ReadonlySet<FileKind> = new Set(['image', 'video', 'audio', 'pdf']);
 
 // Decide what Review should do with a focus request. A captured transcript
 // change is shown immediately regardless of the current Git list, so a
@@ -102,6 +106,9 @@ export function planReviewFocus(args: {
   if (!focusPath) return { kind: 'idle' };
   if (focusChange) {
     return { kind: 'detached', focus: exhaustedReviewFocus(focusChange, focusPath) };
+  }
+  if (VIEWED_KINDS.has(fileKindInfo(focusPath).kind)) {
+    return { kind: 'detached', focus: exhaustedReviewFocus(null, focusPath) };
   }
   if (loadingList) return { kind: 'wait' };
   const targetPath = matchReviewFocusPath(files, focusPath, cwd);
