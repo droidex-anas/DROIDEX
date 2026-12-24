@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentType,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type RefObject,
@@ -11,6 +12,7 @@ import {
 
 import { useGitEnvironment } from '../hooks/useGitEnvironment';
 import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
+import type { AppLink } from '../lib/appLinks';
 import { openBrowser } from '../lib/commands';
 import { isDesktop } from '../lib/desktop';
 import { getGitEnvironment } from '../lib/git';
@@ -45,6 +47,13 @@ export const LinkActionsContext = createContext<LinkActions | null>(null);
 // workspace has no GitHub remote. A bare `#826` in a message links to a pull
 // request only when this is known.
 export const ChatGitHubRepoContext = createContext<string | null>(null);
+
+// Draws a link to something in DROIDEX, such as a job. Where nothing can open
+// one, its words stay plain text.
+export const AppLinkContext = createContext<ComponentType<{
+  link: AppLink;
+  children: ReactNode;
+}> | null>(null);
 
 // A link opens in the side-panel browser when it names something the app has
 // a real view of: GitHub pull requests, issues, and commits. Everything else
