@@ -3,8 +3,7 @@ import type { ReactNode } from 'react';
 import { inlineCardMotion } from './inlineCardMotion';
 
 /** The surface of a card docked above the composer while the chat waits on the
-    user. One on its way out takes no more clicks, so a double click never
-    answers the request that follows it. */
+    user. One on its way out takes no more clicks. */
 export function DockedCard({ children }: { children: ReactNode }) {
   const reduceMotion = useReducedMotion();
   const present = useIsPresent();

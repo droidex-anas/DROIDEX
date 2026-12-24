@@ -116,10 +116,11 @@ export function ApprovalAnswers({
       {answers.map(({ label, means, onPick }) => (
         <Picker.Action
           key={label}
-          className="first:bg-raised-hover group-hover/answers:[&:not(:hover)]:bg-transparent"
+          className="focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring first:bg-raised-hover group-hover/answers:[&:not(:hover)]:bg-transparent"
           aria-disabled={busy || undefined}
-          onClick={() => {
-            if (busy) return;
+          onClick={(event) => {
+            // The second click of a double click may land on the request that follows.
+            if (busy || event.detail > 1) return;
             setPicked(label);
             onPick();
           }}

@@ -79,14 +79,14 @@ function appRisk({ level }: NonNullable<PermissionRequest['app']>): string {
   return level === 'click' || level === 'full' ? ', which can change or delete things' : '';
 }
 
-/** What Always allow covers. Droid and Codex hold a grant to the request; the
-    other harnesses decide for themselves, so nothing narrower is promised. */
+/** What Always allow covers. Codex holds it to the request, for the chat; the
+    other harnesses keep rules of their own, so nothing narrower is promised. */
 function alwaysMeans({ app, kind }: PermissionRequest, provider: ProviderKind): string {
   if (app) return `${levelLabel(app.level)} in every chat${appRisk(app)}.`;
-  if (provider !== 'droid' && provider !== 'codex')
-    return `${PROVIDER_LABELS[provider]} decides what to remember, which can be more than this.`;
+  if (provider !== 'codex')
+    return `${PROVIDER_LABELS[provider]} decides what to remember, which can go beyond this request and chat.`;
   if (kind === 'exec') return 'Stop asking about this command in this chat.';
-  if (FILE_KINDS.has(kind)) return 'Stop asking about changes to the same file in this chat.';
+  if (FILE_KINDS.has(kind)) return 'Stop asking about changes to these files in this chat.';
   return 'Stop asking about this tool in this chat.';
 }
 
@@ -97,7 +97,7 @@ function allowAnswers(
   respond: (outcome: PermissionOutcome) => void,
   openSettings: () => void,
 ): ApprovalAnswer[] {
-  const { access, app, canAlwaysAllow } = request;
+  const { access, app, canAlwaysAllow, kind } = request;
   const always = () => {
     respond('proceed_always');
   };
@@ -112,7 +112,11 @@ function allowAnswers(
   }
   const once = {
     label: 'Allow once',
-    means: 'Only this request.',
+    // Codex holds extra permissions open until the turn ends.
+    means:
+      provider === 'codex' && kind === 'other'
+        ? 'For the rest of this turn.'
+        : 'Only this request.',
     onPick: () => {
       respond('proceed_once');
     },
