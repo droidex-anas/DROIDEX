@@ -80,6 +80,7 @@ export class ProjectWakeQueue {
     /** A problem the user should hear about: the lead cannot be woken, or a pull request cannot be read. */
     private readonly failed: (projectId: string, message: string) => void,
     private readonly autoFixWatching: (prUrl: string) => boolean,
+    private readonly coalesceMs = COALESCE_MS,
   ) {}
 
   /** Picks up what a restart left behind: stored wakes now due, and wakes waiting for the lead. */
@@ -135,7 +136,7 @@ export class ProjectWakeQueue {
               this.failed(projectId, describe(error));
             });
         },
-        Math.min(COALESCE_MS * 2 ** watch.refused, MAX_REDELIVERY_MS),
+        Math.min(this.coalesceMs * 2 ** watch.refused, MAX_REDELIVERY_MS),
       );
   }
 

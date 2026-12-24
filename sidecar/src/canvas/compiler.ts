@@ -266,6 +266,13 @@ export class CompilerWorker {
     );
   }
 
+  /** Controls whether an idle worker keeps the Node event loop alive. */
+  setReferenced(referenced: boolean): void {
+    if (!this.compiler) return;
+    if (referenced) this.compiler.ref();
+    else this.compiler.unref();
+  }
+
   /** Final: rejects all requests, refuses new ones, and awaits the owned thread's exit. */
   terminate(): Promise<void> {
     if (this.termination !== null) return this.termination;
@@ -390,53 +397,82 @@ export class CompilerWorker {
   }
 }
 
-/** What each of `sources` imports and exports, read in a compiler thread that ends with the read. */
+// Reuse one parser-only worker across back-to-back module reads, pick writes,
+// and adherence checks, retiring it once idle so it neither pays worker startup
+// per call nor holds the parser heap or event loop open indefinitely.
+const ONE_SHOT_IDLE_MS = 5_000;
+let oneShot: { worker: CompilerWorker; inFlight: number; idle: NodeJS.Timeout | null } | null =
+  null;
+
+async function withOneShotCompiler<T>(run: (compiler: CompilerWorker) => Promise<T>): Promise<T> {
+  const entry = (oneShot ??= { worker: new CompilerWorker(), inFlight: 0, idle: null });
+  if (entry.idle !== null) {
+    clearTimeout(entry.idle);
+    entry.idle = null;
+  }
+  entry.inFlight += 1;
+  entry.worker.setReferenced(true);
+  try {
+    return await run(entry.worker);
+  } finally {
+    entry.inFlight -= 1;
+    if (entry.inFlight === 0) {
+      entry.worker.setReferenced(false);
+      entry.idle = setTimeout(() => {
+        if (oneShot === entry && entry.inFlight === 0) {
+          oneShot = null;
+          void entry.worker.terminate();
+        }
+      }, ONE_SHOT_IDLE_MS);
+      entry.idle.unref();
+    }
+  }
+}
+
+/** What each of `sources` imports and exports, read in the parser-owning compiler thread. */
 export async function readModules(
   sources: string[],
   signal?: AbortSignal,
 ): Promise<ModuleDeclarations[]> {
-  const compiler = new CompilerWorker();
   try {
-    return await compiler.readModules(sources, signal ?? new AbortController().signal);
+    return await withOneShotCompiler((compiler) =>
+      compiler.readModules(sources, signal ?? new AbortController().signal),
+    );
   } catch (error) {
     signal?.throwIfAborted();
     if (error instanceof CompilerUnavailableError) throw storageFailure(error.message, error);
     throw error;
-  } finally {
-    await compiler.terminate();
   }
 }
 
-/** The entry's JSX with `picks` written on it, by a compiler thread that ends with the write. */
+/** The entry's JSX with `picks` written on it, by the parser-owning compiler thread. */
 export async function entryWithPicks(
   entry: CatalogEntry,
   picks: readonly PropPick[],
 ): Promise<string> {
   if (picks.length === 0) return entry.jsx;
-  const compiler = new CompilerWorker();
   try {
-    return await compiler.writePicks(entry, picks, new AbortController().signal);
+    return await withOneShotCompiler((compiler) =>
+      compiler.writePicks(entry, picks, new AbortController().signal),
+    );
   } catch (error) {
     if (error instanceof CompilerUnavailableError) throw storageFailure(error.message, error);
     throw error;
-  } finally {
-    await compiler.terminate();
   }
 }
 
-/** What holding `files` to `kit` under the guide rule finds, checked by a compiler process that ends with the check. */
+/** What holding `files` to `kit` under the guide rule finds, checked in the compiler thread. */
 export async function checkAdherence(
   files: SourceFiles,
   kit: DesignSystem,
 ): Promise<CanvasDiagnostic[]> {
-  const compiler = new CompilerWorker();
   try {
-    return await compiler.checkAdherence(files, kit, new AbortController().signal);
+    return await withOneShotCompiler((compiler) =>
+      compiler.checkAdherence(files, kit, new AbortController().signal),
+    );
   } catch (error) {
     if (error instanceof CompilerUnavailableError) throw storageFailure(error.message, error);
     throw error;
-  } finally {
-    await compiler.terminate();
   }
 }
 

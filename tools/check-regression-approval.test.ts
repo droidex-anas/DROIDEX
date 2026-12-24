@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { runRegressionApproval } from './check-regression-approval.mjs';
 
-const guard = fileURLToPath(new URL('./check-regression-approval.mjs', import.meta.url));
 const gateContext = 'Held-out regression suite unchanged';
 type Status = { context: string; state: string; description: string; creator: { login: string } };
 
@@ -84,26 +82,22 @@ async function fixture(t: TestContext) {
         sender: { login: 'maintainer', type: senderType },
       }),
     );
-    const code = await new Promise<number>((resolve) => {
-      execFile(
-        process.execPath,
-        [guard],
-        {
-          env: {
-            ...process.env,
-            GITHUB_API_URL: `http://127.0.0.1:${address.port}`,
-            GITHUB_TOKEN: 'fixture-token',
-            GITHUB_REPOSITORY: 'owner/repo',
-            GITHUB_SERVER_URL: 'https://github.com',
-            GITHUB_RUN_ID: '1',
-            GITHUB_RUN_ATTEMPT: attempt,
-            GITHUB_EVENT_NAME: 'pull_request_target',
-            GITHUB_EVENT_PATH: eventPath,
-          },
-        },
-        (error) => resolve(error ? 1 : 0),
-      );
-    });
+    let code = 1;
+    try {
+      const outcome = await runRegressionApproval({
+        GITHUB_API_URL: `http://127.0.0.1:${address.port}`,
+        GITHUB_TOKEN: 'fixture-token',
+        GITHUB_REPOSITORY: 'owner/repo',
+        GITHUB_SERVER_URL: 'https://github.com',
+        GITHUB_RUN_ID: '1',
+        GITHUB_RUN_ATTEMPT: attempt,
+        GITHUB_EVENT_NAME: 'pull_request_target',
+        GITHUB_EVENT_PATH: eventPath,
+      });
+      code = outcome.code;
+    } catch {
+      code = 1;
+    }
     return {
       code,
       status: statuses.get(pr.head.sha)?.find((status) => status.context === gateContext)?.state,

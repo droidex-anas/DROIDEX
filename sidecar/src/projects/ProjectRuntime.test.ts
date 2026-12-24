@@ -240,7 +240,11 @@ test('route distinguishes loading, missing and signed-out harnesses and prices t
 });
 
 test("a closed lead's tools stop working, even once the chat reopens", async (t) => {
-  const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime();
+  const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime(
+    [],
+    undefined,
+    10,
+  );
   t.after(async () => {
     runtime.close();
     await projects.rename(id, 'Release');
@@ -278,7 +282,11 @@ test(
   'a Project worker can report after launch and resume, but the closed server cannot write',
   { timeout: 15_000 },
   async (t) => {
-    const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime();
+    const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime(
+      [],
+      undefined,
+      10,
+    );
     t.after(async () => {
       runtime.close();
       await projects.rename(id, 'Release');
@@ -395,7 +403,11 @@ test(
 );
 
 test('OpenCode and Devin briefs, lead messages and forwarded user captions stay unchanged', async (t) => {
-  const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime();
+  const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime(
+    [],
+    undefined,
+    10,
+  );
   t.after(async () => {
     runtime.close();
     await projects.rename(id, 'Release');
@@ -455,7 +467,11 @@ test(
   'a terminal report closes the worker and gives its port block to the next queued worker',
   { timeout: 15_000 },
   async (t) => {
-    const { h, runtime, projects, id, historyLoaded, served, problems } = await projectRuntime();
+    const { h, runtime, projects, id, historyLoaded, served, problems } = await projectRuntime(
+      [],
+      undefined,
+      10,
+    );
     t.after(async () => {
       runtime.close();
       await h.dispose();

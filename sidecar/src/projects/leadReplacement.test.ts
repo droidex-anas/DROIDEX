@@ -9,7 +9,11 @@ import { projectRuntime } from '../testing/projectRuntimeFixture.js';
 import { PROJECT_MCP_SERVER_NAME } from './projectMcpPolicy.js';
 
 test('a wake meant for a lead replaced mid-delivery goes to its replacement, not the old chat', async (t) => {
-  const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime();
+  const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime(
+    [],
+    undefined,
+    10,
+  );
   t.after(async () => {
     runtime.close();
     await projects.rename(id, 'Release');
@@ -51,7 +55,7 @@ test('a wake meant for a lead replaced mid-delivery goes to its replacement, not
 });
 
 test("another model on the lead's harness carries on in the lead's chat", async (t) => {
-  const { h, runtime, projects, id, historyLoaded } = await projectRuntime();
+  const { h, runtime, projects, id, historyLoaded } = await projectRuntime([], undefined, 10);
   t.after(async () => {
     runtime.close();
     await projects.rename(id, 'Release');
@@ -80,7 +84,7 @@ test("another model on the lead's harness carries on in the lead's chat", async 
 });
 
 test("a lead from a new chat takes over at once, from the Project's files", async (t) => {
-  const { h, runtime, projects, id, historyLoaded } = await projectRuntime();
+  const { h, runtime, projects, id, historyLoaded } = await projectRuntime([], undefined, 10);
   t.after(async () => {
     runtime.close();
     await projects.rename(id, 'Release');
@@ -119,7 +123,11 @@ test("a lead from a new chat takes over at once, from the Project's files", asyn
 });
 
 test('the first wake starts the lead with it as its first prompt, and later wakes reuse the chat', async (t) => {
-  const { h, runtime, projects, id, historyLoaded, problems, served } = await projectRuntime();
+  const { h, runtime, projects, id, historyLoaded, problems, served } = await projectRuntime(
+    [],
+    undefined,
+    10,
+  );
   t.after(async () => {
     runtime.close();
     // Changes run in order, so this lands after any save the queue began.
@@ -182,7 +190,7 @@ test('the first wake starts the lead with it as its first prompt, and later wake
 });
 
 test('a lead switched away and back ahead of a queued bind retires the stale chat', async (t) => {
-  const { h, runtime, projects, id, historyLoaded } = await projectRuntime();
+  const { h, runtime, projects, id, historyLoaded } = await projectRuntime([], undefined, 10);
   t.after(async () => {
     runtime.close();
     await h.dispose();
@@ -209,7 +217,7 @@ test('a lead switched away and back ahead of a queued bind retires the stale cha
 });
 
 test('withdrawing a wake during the lead write leaves memory and disk unbound', async (t) => {
-  const { h, runtime, projects, id } = await projectRuntime();
+  const { h, runtime, projects, id } = await projectRuntime([], undefined, 10);
   t.after(async () => {
     runtime.close();
     await h.dispose();
@@ -231,7 +239,7 @@ test('withdrawing a wake during the lead write leaves memory and disk unbound', 
 });
 
 test('switching an unbound lead away and back cancels the original catalog lookup', async (t) => {
-  const { h, runtime, projects, id, historyLoaded } = await projectRuntime();
+  const { h, runtime, projects, id, historyLoaded } = await projectRuntime([], undefined, 10);
   t.after(async () => {
     runtime.close();
     await h.dispose();
@@ -250,7 +258,7 @@ test('switching an unbound lead away and back cancels the original catalog looku
 });
 
 test('a second unbound lead selection withdraws a wake awaiting its model catalog', async (t) => {
-  const { h, runtime, projects, id } = await projectRuntime();
+  const { h, runtime, projects, id } = await projectRuntime([], undefined, 10);
   t.after(async () => {
     runtime.close();
     await h.dispose();
@@ -270,7 +278,7 @@ test('a second unbound lead selection withdraws a wake awaiting its model catalo
 });
 
 test('rescue and an unspecified lead use the cheapest model instead of the catalog default', async (t) => {
-  const { h, runtime, id } = await projectRuntime();
+  const { h, runtime, id } = await projectRuntime([], undefined, 10);
   t.after(async () => {
     runtime.close();
     await h.dispose();

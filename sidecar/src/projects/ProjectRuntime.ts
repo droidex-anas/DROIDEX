@@ -181,6 +181,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     private readonly portRanges = new PortRanges(),
     private readonly library?: LibraryService,
     private readonly prWatch?: PrWatchPort & Pick<PrWatchService, 'watching'>,
+    coalesceMs?: number,
   ) {
     this.queue = new ProjectWakeQueue(
       projects,
@@ -188,6 +189,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
       pullRequests,
       failed,
       (url) => this.prWatch?.watching(url) ?? false,
+      coalesceMs,
     );
     manager.projectInteractions.consumeProjectGrant = this.consumeGrant;
     manager.projectInteractions.projectGate = this.projectGate;

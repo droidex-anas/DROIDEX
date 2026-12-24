@@ -26,6 +26,7 @@ import { sessionSummary } from './sessionSummaryFixture.js';
 export async function projectRuntime(
   tasks: ProjectTask[] | ((cwd: string) => Promise<ProjectTask[]>) = [],
   harnessLimits = testLimits(),
+  coalesceMs?: number,
 ) {
   const observer: { runtime?: ProjectRuntime } = {};
   type Served = NonNullable<Awaited<ReturnType<ProjectRuntime['serve']>>>;
@@ -91,6 +92,9 @@ export async function projectRuntime(
     { view: () => Promise.reject(new Error('no pull requests here')) },
     (_projectId, message) => problems.push(message),
     new PortRanges(join(h.home, 'port-leases')),
+    undefined,
+    undefined,
+    coalesceMs,
   );
   observer.runtime = runtime;
   return { h, runtime, projects, id, historyLoaded, problems, served };
