@@ -1,6 +1,5 @@
 import type { CSSProperties } from 'react';
-import { reasoningEffortLabel } from '../../lib/reasoningEffort';
-import type { ProviderKind, ReasoningEffort } from '@droidex/protocol';
+import type { ReasoningEffort } from '@droidex/protocol';
 import type { EffortSliderLevel } from './effortSliderElement';
 
 // The card is already the surface, so the slider's own panel stays flat and
@@ -20,16 +19,10 @@ export const CARD_SLIDER_STYLE = {
   '--effort-accent': 'var(--ultra, #a392e5)',
 } as CSSProperties;
 
-// The slider speaks the chip's vocabulary (Xhigh, and the harness's own word
-// for ultra: Ultracode on Claude, Ultra elsewhere).
-function effortDisplay(effort: ReasoningEffort, provider: ProviderKind): string {
-  const label = reasoningEffortLabel(effort, provider);
-  return label.charAt(0).toUpperCase() + label.slice(1);
-}
-
-export function effortSliderLevels(
-  efforts: readonly ReasoningEffort[],
-  provider: ProviderKind,
-): EffortSliderLevel[] {
-  return efforts.map((effort) => ({ value: effort, label: effortDisplay(effort, provider) }));
+// The slider speaks the chip's vocabulary (Xhigh, not Extra).
+export function effortSliderLevels(efforts: readonly ReasoningEffort[]): EffortSliderLevel[] {
+  return efforts.map((effort) => ({
+    value: effort,
+    label: effort.charAt(0).toUpperCase() + effort.slice(1),
+  }));
 }

@@ -11,19 +11,24 @@ import ContextWindowMenu from '../ContextWindowMenu';
 import EffortSlider from '../effortSlider/EffortSlider';
 import { CARD_SLIDER_STYLE, effortSliderLevels } from '../effortSlider/effortSliderCard';
 import { FastModeToggle } from '../FastModeToggle';
+import { UltracodeSwitch } from '../UltracodeSwitch';
+import { runsUltracode, ultracodeBlockedReason } from '../../lib/ultracode';
 import { effortsFor } from '../ModelCatalogList';
 import useModelPicker from '../useModelPicker';
 
 const WIDTH_PX = 280;
 
-// The effort slider for the chat's current model, with the harness's fast mode
-// and context window when it offers them: how the model runs, apart from which.
+// The effort slider for the chat's current model, with the harness's fast mode,
+// context window and Ultracode when it offers them: how the model runs, apart from which.
 export default function ReasoningPanel({ appSessionId }: { appSessionId: string | null }) {
   const {
     provider,
     providerStatuses,
+    catalog,
     activeModel,
     effReasoning,
+    ultracode,
+    setUltracode,
     fastMode,
     setFastMode,
     scopedAppSessionId,
@@ -33,7 +38,7 @@ export default function ReasoningPanel({ appSessionId }: { appSessionId: string 
     useContextWindow(scopedAppSessionId);
   const panelRef = useRef<HTMLDivElement>(null);
   const efforts = effortsFor(activeModel, effReasoning);
-  const levels = useMemo(() => effortSliderLevels(efforts, provider), [efforts, provider]);
+  const levels = useMemo(() => effortSliderLevels(efforts), [efforts]);
   // An unset effort is provider-managed; the slider sits on the model's default.
   const shown = effReasoning ?? activeModel?.defaultReasoningEffort;
   const value = shown !== undefined && efforts.includes(shown) ? shown : efforts.at(-1);
@@ -73,6 +78,7 @@ export default function ReasoningPanel({ appSessionId }: { appSessionId: string 
         <EffortSlider
           levels={levels}
           value={value}
+          ultracode={runsUltracode(ultracode, activeModel)}
           autoFocus
           onCommit={(next) => {
             if (isReasoningEffort(next)) updateReasoning(next);
@@ -80,6 +86,15 @@ export default function ReasoningPanel({ appSessionId }: { appSessionId: string 
           style={CARD_SLIDER_STYLE}
           helpAnchor={panelRef}
         />
+      )}
+      {activeModel?.supportsUltracode !== undefined && (
+        <div className="px-1 pt-3">
+          <UltracodeSwitch
+            on={ultracode}
+            blockedReason={ultracodeBlockedReason(activeModel, catalog)}
+            onChange={setUltracode}
+          />
+        </div>
       )}
     </div>
   );

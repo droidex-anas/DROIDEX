@@ -91,6 +91,11 @@ function assertValidChatPreferences(command: object): void {
     if (typeof command.fastMode !== 'boolean') throw new Error('fastMode must be a boolean.');
     if (!settingsCommand) throw new Error('Fast mode only applies to top-level session settings.');
   }
+  if ('ultracode' in command) {
+    if (typeof command.ultracode !== 'boolean') throw new Error('ultracode must be a boolean.');
+    if (!settingsCommand && !('type' in command && command.type === 'session.fork'))
+      throw new Error('Ultracode only applies to top-level session settings.');
+  }
   if ('contextWindowTokens' in command) {
     if (command.contextWindowTokens !== 200000 && command.contextWindowTokens !== 1000000)
       throw new Error('contextWindowTokens must be 200000 or 1000000.');

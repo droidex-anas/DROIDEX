@@ -501,8 +501,8 @@
     will-change: opacity;
   }
 
-  /* The top reasoning level: a slow band of brightness travelling along the
-     effort dots, so the level reads as its own state and not just a brighter
+  /* The ultra level and Ultracode: a slow band of brightness travelling along the
+     effort dots, so it reads as its own state and not just a brighter
      one. Per-dot animation-delay (set inline) moves the band along the row. */
   @keyframes effort-ultra-shimmer {
     0%,
