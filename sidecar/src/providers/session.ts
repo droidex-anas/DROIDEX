@@ -316,6 +316,19 @@ export interface ProviderSession {
   close(): Promise<void>;
 }
 
+/** One question to one model, with no chat around it. */
+export interface ProviderQuestion {
+  modelId: string;
+  instructions: string;
+  prompt: string;
+}
+
+export interface ProviderAnswer {
+  text: string;
+  /** Everything it used, cached input included. */
+  tokens: number;
+}
+
 export interface Provider {
   readonly kind: ProviderKind;
   validateModelSettings?(settings: ProviderModelSettings): void | Promise<void>;
@@ -334,6 +347,9 @@ export interface Provider {
   // Reads the account's usage with no session to go through. Claude Code and
   // Codex start a short-lived process for it, which `signal` ends.
   readUsage(signal: AbortSignal): Promise<UsageReading>;
+  // Answers without tools and leaves no session behind. Absent on a harness
+  // that can only answer inside a chat it saves.
+  ask?(question: ProviderQuestion, signal: AbortSignal): Promise<ProviderAnswer>;
 }
 
 // A provider backed by a CLI learns what it can do by probing that CLI; Droid's

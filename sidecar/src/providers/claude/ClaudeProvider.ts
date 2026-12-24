@@ -22,10 +22,12 @@ import type { ProviderStatus, ReasoningEffort, TranscriptEvent } from '@droidex/
 import type {
   Provider,
   ProviderAgentTranscriptSource,
+  ProviderAnswer,
   ProviderForkHandle,
   ProviderForkSource,
   ProviderOpenInput,
   ProviderModelSettings,
+  ProviderQuestion,
   ProviderResumeInput,
   ProviderSession,
   UsageMetersListener,
@@ -45,6 +47,7 @@ import {
   LISTED_VERSIONS,
   type ClaudeDefaultModel,
 } from './claudeModels.js';
+import { askClaude } from './claudeQuestion.js';
 import { readClaudeUsage } from './claudeRateLimits.js';
 import { ClaudeSession, type ClaudeSessionInput } from './claudeSession.js';
 import { hasClaudeTranscript } from './claudeTranscriptReanchor.js';
@@ -219,6 +222,15 @@ export class ClaudeProvider implements Provider {
       signal.removeEventListener('abort', stop);
       abort.abort();
     }
+  }
+
+  async ask(question: ProviderQuestion, signal: AbortSignal): Promise<ProviderAnswer> {
+    const modelId = claudeLaunchModel(question.modelId, undefined, this.models, this.defaultModel);
+    return askClaude(
+      { ...question, modelId: modelId ?? question.modelId },
+      this.requireExecutable(),
+      signal,
+    );
   }
 
   private requireExecutable(): string {
