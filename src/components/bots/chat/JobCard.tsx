@@ -6,6 +6,7 @@ import { CHECK_STATUS, StatusIcon } from '../kit/status';
 import { StepText } from '../kit/StepText';
 import { AgentRow } from '../kit/WorkCards';
 import { showPage } from './botUi';
+import { JobPeek } from './JobPeek';
 import { agentOf, isOver, pullRequestNumber, standingOf, useJobDetail } from './jobs';
 
 /**
@@ -19,18 +20,20 @@ export function JobCard({ job, snapshot }: { job: BotActivityRow; snapshot: BotS
   const status = standingOf(job, detail, snapshot);
   return (
     <BotCard label={job.title}>
-      <BotCardRow
-        leading={
-          <span className="flex w-9 shrink-0 justify-center">
-            <StatusIcon status={status} />
-          </span>
-        }
-        title={job.title}
-        detail={<StepText text={job.preview} live={status === 'running'} />}
-        onOpen={() => {
-          showPage({ kind: 'job', id: job.commitmentId });
-        }}
-      />
+      <JobPeek job={job} snapshot={snapshot} placement="top-start">
+        <BotCardRow
+          leading={
+            <Tile>
+              <StatusIcon status={status} />
+            </Tile>
+          }
+          title={job.title}
+          detail={<StepText text={job.preview} live={status === 'running'} />}
+          onOpen={() => {
+            showPage({ kind: 'job', id: job.commitmentId });
+          }}
+        />
+      </JobPeek>
       {!over && detail && <JobWork job={job} detail={detail} snapshot={snapshot} />}
     </BotCard>
   );
