@@ -1,4 +1,4 @@
-import { Check, Download, RefreshCw } from '@droidex/icons';
+import { CircleCheckFilled, Download, RefreshCw } from '@droidex/icons';
 import { Spinner } from '../ui/Spinner';
 import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
 import type { InstallChannel, ProviderKind } from '@droidex/protocol';
@@ -91,7 +91,9 @@ function RunMark({ outcome }: { outcome: InstallRun['outcome'] }) {
     return <Spinner className="size-icon-sm shrink-0 animate-spin text-muted" aria-hidden="true" />;
   }
   if (outcome === 'failed') return <ActivityStatusGlyph status="failed" decorative />;
-  return <Check className="ob-pop size-icon-sm shrink-0 text-success" aria-hidden="true" />;
+  return (
+    <CircleCheckFilled className="ob-pop size-icon-sm shrink-0 text-success" aria-hidden="true" />
+  );
 }
 
 const RUN_TITLES: Record<InstallRun['outcome'], string> = {

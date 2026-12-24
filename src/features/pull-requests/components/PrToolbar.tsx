@@ -2,13 +2,13 @@ import { WindowBar } from '../../../components/ui/WindowBar';
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import {
-  Check,
+  Chat,
   ChevronDown,
   ChevronUp,
+  CircleCheckFilled,
   Copy,
   Ellipsis,
   ExternalLink,
-  Chat,
   RefreshCw,
 } from '@droidex/icons';
 
@@ -211,7 +211,7 @@ function InlineActions({
           <Button
             variant="ghost"
             size="sm"
-            icon={copied ? Check : Copy}
+            icon={copied ? CircleCheckFilled : Copy}
             aria-label="Copy link"
             disabled={!url}
             onClick={() => {

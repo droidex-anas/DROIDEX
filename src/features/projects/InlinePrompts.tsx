@@ -1,11 +1,12 @@
 import { useContext, useState, type KeyboardEvent, type Ref } from 'react';
-import { Check, PenLine, X } from '@droidex/icons';
+import { X } from '@droidex/icons';
 import type { PermissionRequest, ProjectView } from '@droidex/protocol';
-import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
+import { cn } from '../../components/ui/cn';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { ChoiceRow, handleChoiceKeys } from '../../components/ui/Choice';
 import { Input } from '../../components/ui/Field';
+import { PickedMark } from '../../components/ui/PickedMark';
 import { Caret } from '../../components/transcript/primitives';
 import {
   RowBody,
@@ -213,8 +214,7 @@ function PromptCard({
   );
 }
 
-/* One line: the mark of what it waits for, who asks, and what it wants, in words that finish
-   the sentence. The avatar and name open that worker, as they do everywhere. */
+/* One line: who asks and what it wants, in words that finish the sentence. The avatar and name open that worker, as they do everywhere. */
 function PromptHeading({
   from,
   approval,
@@ -233,7 +233,6 @@ function PromptHeading({
   );
   return (
     <div className="flex h-control-sm min-w-0 items-center gap-2 px-1 text-body">
-      <ActivityStatusGlyph status={approval ? 'approval' : 'input'} decorative />
       {workerId ? (
         <button
           type="button"
@@ -249,7 +248,7 @@ function PromptHeading({
         <span className="flex min-w-0 items-center gap-2">{face}</span>
       )}
       {/* Laid out by the gap; the space keeps the words apart when read as text. */}{' '}
-      <span className="shrink-0 text-muted">{phrase}</span>
+      <span className={cn('shrink-0', approval ? 'text-warning' : 'text-muted')}>{phrase}</span>
     </div>
   );
 }
@@ -296,11 +295,10 @@ function Choices({
   else
     answers = (
       <>
-        {ask.choices.map((choice, index) => (
+        {ask.choices.map((choice) => (
           // Busy rows stay focusable, so focus is still on the answer if it fails.
           <ChoiceRow
             key={choice}
-            index={index}
             label={choice}
             aria-disabled={busy}
             onClick={() => void onAnswer(ask.text, choice)}
@@ -356,11 +354,6 @@ function ReplyForm({
         onChange={(event) => {
           setWords(event.target.value);
         }}
-        leading={
-          <span className="mr-2.5 flex size-icon-md items-center justify-center">
-            <PenLine className="size-icon-sm" />
-          </span>
-        }
         actions={
           <Button
             type="submit"
@@ -384,10 +377,13 @@ export function AnsweredPrompt({ prompt, answer }: { prompt: string; answer: str
   const [open, setOpen] = useState(false);
   const agent = project ? askedBy(project, prompt, answer) : undefined;
   const asked = gateWords(prompt);
-  const Mark = answer === 'Deny' ? X : Check;
   const line = (
     <>
-      <Mark aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
+      {answer === 'Deny' ? (
+        <X aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
+      ) : (
+        <PickedMark />
+      )}
       {agent && <ProjectAgentAvatar agent={agent} />}
       {/* A worker's own request names no worker; its words say what it was. */}
       <span className="min-w-0 truncate text-secondary">{agent?.name ?? asked.sentence}</span>

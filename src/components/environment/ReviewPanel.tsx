@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  UnifiedDiff,
-  Check,
   ChevronDown,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -12,6 +10,7 @@ import {
   GitCommit,
   GitPullRequest,
   RefreshCw,
+  UnifiedDiff,
   WrapText,
   X,
 } from '@droidex/icons';
@@ -35,6 +34,7 @@ import { REVIEW_SCOPE_OPTIONS, reviewScopeLabel } from '../../lib/reviewScopes';
 import { openReviewAt, planReviewFocus, type DetachedFocus } from '../../lib/reviewFocus';
 import { createReviewPreviewRequest } from '../../lib/reviewPreview';
 import { TRANSITION } from '../../lib/motion';
+import { PickedMark } from '../ui/PickedMark';
 import { PanelHeader } from '../ui/PanelHeader';
 
 function ScopeSelector() {
@@ -84,9 +84,7 @@ function ScopeSelector() {
               <span className="truncate text-body text-primary">{option.label}</span>
               <span className="truncate text-caption text-muted">{option.hint}</span>
             </span>
-            {option.scope === reviewScope && (
-              <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
-            )}
+            {option.scope === reviewScope && <PickedMark />}
           </Menu.Item>
         ))}
       </Menu>
@@ -615,7 +613,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
             }}
           >
             <span className="flex-1 truncate">Word wrap</span>
-            {wrap && <Check aria-hidden="true" className="size-icon-sm text-accent" />}
+            {wrap && <PickedMark />}
           </Menu.Item>
           <Menu.Item
             icon={Eye}
@@ -624,7 +622,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
             }}
           >
             <span className="flex-1 truncate">Hide whitespace</span>
-            {hideWhitespace && <Check aria-hidden="true" className="size-icon-sm text-accent" />}
+            {hideWhitespace && <PickedMark />}
           </Menu.Item>
           <Menu.Item
             icon={Copy}

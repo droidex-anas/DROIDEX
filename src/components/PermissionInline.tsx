@@ -106,7 +106,7 @@ function allowAnswers(
     // A Project worker's chat cannot give anything lasting, but Settings can.
     return [
       canAlwaysAllow
-        ? { label: 'Allow', means, onPick: always }
+        ? { label: 'Allow', means, lasting: true, onPick: always }
         : { label: 'Open Settings', means, onPick: openSettings },
     ];
   }
@@ -122,7 +122,15 @@ function allowAnswers(
     },
   };
   if (!canAlwaysAllow) return [once];
-  return [once, { label: 'Always allow', means: alwaysMeans(request, provider), onPick: always }];
+  return [
+    once,
+    {
+      label: 'Always allow',
+      means: alwaysMeans(request, provider),
+      lasting: true,
+      onPick: always,
+    },
+  ];
 }
 
 /** The Mac app a request is about, with the step it wants to take when it asks for that step alone. */

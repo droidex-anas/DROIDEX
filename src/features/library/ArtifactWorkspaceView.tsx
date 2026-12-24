@@ -7,15 +7,15 @@ import {
   ArchiveRestore,
   ArrowLeft,
   ChatPlus,
-  Check,
+  CircleCheckFilled,
   Copy,
+  DesignCanvasFilled,
   Download,
   Ellipsis,
   ExternalLink,
   GitBranch,
   GitPullRequest,
   ImageOff,
-  DesignCanvasFilled,
   Pin,
   PinOff,
   Trash,
@@ -301,7 +301,7 @@ function MediaArtifactView({
               <Button
                 variant="ghost"
                 size="sm"
-                icon={copied ? Check : Copy}
+                icon={copied ? CircleCheckFilled : Copy}
                 onClick={() => {
                   void handleCopy();
                 }}

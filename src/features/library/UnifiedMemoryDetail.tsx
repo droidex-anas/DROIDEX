@@ -1,5 +1,14 @@
 import { useMemo, useState } from 'react';
-import { Archive, ArchiveRestore, Check, Globe, Lock, Pencil, Plus, Trash } from '@droidex/icons';
+import {
+  Archive,
+  ArchiveRestore,
+  CircleCheckFilled,
+  Globe,
+  Lock,
+  Pencil,
+  Plus,
+  Trash,
+} from '@droidex/icons';
 import type { LibraryUserProfile, MemoryEntry, MemoryGroupTarget } from '@droidex/protocol';
 import { MarkdownEditor } from '../../components/markdown/MarkdownEditor';
 import { Dropdown } from '../../components/settingsKit';
@@ -389,7 +398,7 @@ function ProfileInlineEditor({
           <Button
             variant="primary"
             size="sm"
-            icon={savedFlag && !dirty ? Check : undefined}
+            icon={savedFlag && !dirty ? CircleCheckFilled : undefined}
             loading={saving}
             disabled={saving || !dirty}
             onClick={() => {
@@ -449,7 +458,7 @@ function PreferencesInlineEditor({
           <Button
             variant="primary"
             size="sm"
-            icon={savedFlag && !dirty ? Check : undefined}
+            icon={savedFlag && !dirty ? CircleCheckFilled : undefined}
             loading={saving}
             disabled={saving || !dirty}
             onClick={() => {

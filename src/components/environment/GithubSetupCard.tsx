@@ -1,6 +1,13 @@
 import { useRef } from 'react';
 import type { IconComponent } from '@droidex/icons';
-import { Check, CircleUser, Copy, Download, ExternalLink, GitPullRequest } from '@droidex/icons';
+import {
+  CircleCheckFilled,
+  CircleUser,
+  Copy,
+  Download,
+  ExternalLink,
+  GitPullRequest,
+} from '@droidex/icons';
 
 import type { GithubAvailability } from '../../types/vcs';
 import type { GithubSetupAction } from '../../hooks/useGithubSetup';
@@ -116,7 +123,7 @@ export function GithubAuthPromptContent({
         <Button
           variant="secondary"
           size="sm"
-          icon={copied ? Check : Copy}
+          icon={copied ? CircleCheckFilled : Copy}
           onClick={onCopy}
           className="shrink-0"
         >

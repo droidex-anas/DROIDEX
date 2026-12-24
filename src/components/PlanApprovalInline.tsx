@@ -1,4 +1,3 @@
-import { Plan, Specification } from '@droidex/icons';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence } from 'framer-motion';
 import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
@@ -97,11 +96,6 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
     <AnimatePresence>
       <DockedCard key={req.requestId}>
         <div className="flex items-center gap-2 px-4 pt-3.5 pb-3">
-          {isSpec ? (
-            <Specification className="size-icon-md shrink-0 text-accent" />
-          ) : (
-            <Plan className="size-icon-md shrink-0 text-accent" />
-          )}
           <span className="min-w-0 flex-1 truncate text-body-strong text-primary">
             {isSpec ? 'Specification ready' : 'Mission plan proposed'}
           </span>

@@ -1,10 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown } from '@droidex/icons';
+import { ChevronDown } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
 import { Menu } from '../ui/Menu';
 import { createGitWorktree } from '../../lib/git';
 import { toast } from '../../lib/toast';
+import { PickedMark } from '../ui/PickedMark';
 import type { GitBranchList, GitEnvironment } from '../../types/vcs';
 
 // Branch-backed worktrees are the persistent counterpart to a chat-owned
@@ -119,7 +120,7 @@ export function BranchWorktreeCreateForm({
             }}
           >
             <span className="flex-1 truncate">{option}</span>
-            {option === base && <Check aria-hidden="true" className="size-icon-sm text-accent" />}
+            {option === base && <PickedMark />}
           </Menu.Item>
         ))}
       </Menu>

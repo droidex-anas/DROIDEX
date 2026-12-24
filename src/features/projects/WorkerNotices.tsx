@@ -1,5 +1,5 @@
 import { Fragment, useContext, useState } from 'react';
-import { Check, GitPullRequest } from '@droidex/icons';
+import { GitPullRequest } from '@droidex/icons';
 import type { ProjectView, ProjectWorkerView } from '@droidex/protocol';
 import { MessageBody } from '../../components/MessageBody';
 import { Caret, openLink } from '../../components/transcript/primitives';
@@ -26,6 +26,7 @@ import {
 } from './leadConversation';
 import { AvatarSlot, ProjectAgentAvatar } from './ProjectAgentAvatar';
 import { leadAgent, workerAgent } from './projectNames';
+import { PickedMark } from '../../components/ui/PickedMark';
 import { FilesChip, PullRequestChip, PullRequestHover, useWorkerPullRequest } from './TaskBadges';
 
 type Question = Extract<WorkerWake, { kind: 'question' }>;
@@ -147,10 +148,9 @@ function QuestionDetail({
               key={option}
               className={`flex items-center gap-2 text-body ${option === chosen ? 'text-secondary' : 'text-muted'}`}
             >
-              <Check
-                aria-label={option === chosen ? 'Chosen' : undefined}
-                aria-hidden={option !== chosen}
-                className={`size-icon-sm shrink-0 ${option === chosen ? '' : 'invisible'}`}
+              <PickedMark
+                label={option === chosen ? 'Chosen' : undefined}
+                className={option === chosen ? undefined : 'invisible'}
               />
               {option}
             </li>

@@ -17,7 +17,6 @@ import {
   ArchiveRestore,
   Bold,
   ChatPlus,
-  Check,
   Code,
   Download,
   Ellipsis,
@@ -64,6 +63,7 @@ import { WindowBar } from '../../components/ui/WindowBar';
 import { useStoreSelector } from '../../hooks/useStore';
 import { viewRowLeadPx } from '../tabs/tabStrip';
 import { ArtifactWayOut } from './ArtifactWayOut';
+import { PickedMark } from '../../components/ui/PickedMark';
 import { formatRelativeTime, triggerDownload } from './libraryFormat';
 
 interface DocStudioViewProps {
@@ -347,7 +347,6 @@ export function DocStudioView({
               <Button
                 variant="primary"
                 size="sm"
-                icon={Check}
                 loading={saving}
                 onClick={() => {
                   void commitSave(title, content);
@@ -941,9 +940,7 @@ export function DocStudioView({
                       )}
                     >
                       <span>{DOC_FONT_LABEL[style]}</span>
-                      {prefs.fontStyle === style && (
-                        <Check className="size-icon-sm text-accent" aria-hidden="true" />
-                      )}
+                      {prefs.fontStyle === style && <PickedMark />}
                     </button>
                   ))}
                 </div>

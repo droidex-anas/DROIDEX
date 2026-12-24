@@ -19,7 +19,6 @@ import {
   ArchiveRestore,
   Bold,
   ChatPlus,
-  Check,
   Download,
   Ellipsis,
   Italic,
@@ -381,7 +380,6 @@ export function SheetStudioView({
               <Button
                 variant="primary"
                 size="sm"
-                icon={Check}
                 loading={saving}
                 onClick={() => {
                   void commitSave();

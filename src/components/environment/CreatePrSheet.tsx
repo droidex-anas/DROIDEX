@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Check, ChevronDown } from '@droidex/icons';
+import { ChevronDown } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
 import { Menu } from '../ui/Menu';
@@ -8,6 +8,7 @@ import { baseDescriptor, gitPush, stripRemotePrefix } from '../../lib/git';
 import { openExternal } from '../../lib/onboarding';
 import { toast } from '../../lib/toast';
 import { useBusyAction } from '../../hooks/useBusyAction';
+import { PickedMark } from '../ui/PickedMark';
 import type { GitBranchList, GitEnvironment } from '../../types/vcs';
 
 // Inline "open pull request" form. Pushes the branch (setting upstream when
@@ -163,7 +164,7 @@ export function CreatePrSheet({
               }}
             >
               <span className="flex-1 truncate">{option}</span>
-              {option === base && <Check aria-hidden="true" className="size-icon-sm text-accent" />}
+              {option === base && <PickedMark />}
             </Menu.Item>
           ))}
         </Menu>

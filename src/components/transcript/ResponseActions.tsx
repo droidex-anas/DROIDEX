@@ -1,5 +1,5 @@
 import { useContext, type ReactNode } from 'react';
-import { ArrowUp, Check, Copy, GitFork, Quote, X } from '@droidex/icons';
+import { ArrowUp, CircleCheckFilled, Copy, GitFork, Quote, X } from '@droidex/icons';
 import { ChatDraftContext, withQuote } from '../../features/composer-drafts/chatDraft';
 import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
 import { Button } from '../ui/Button';
@@ -49,7 +49,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
       <Button
         variant="ghost"
         size="sm"
-        icon={copied ? Check : Copy}
+        icon={copied ? CircleCheckFilled : Copy}
         aria-label={label}
         onClick={() => {
           copy(text);
