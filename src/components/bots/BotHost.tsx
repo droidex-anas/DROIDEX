@@ -10,6 +10,7 @@ import {
   notificationSnippet,
 } from '../../lib/finishNotifications';
 import { getLocalStorage } from '../../lib/localStorage';
+import { markdownToPlainText } from '../../lib/markdownText';
 import { accountUsage, type AccountUsage } from './accounts';
 import { isBotChatOpen, onBotChatOpen } from './botChatOpen';
 import { publishBotStatus, readBotStatus, useBotStatus } from './botStatus';
@@ -147,7 +148,9 @@ function tellWhenAway(): () => void {
     if (!settings.enabled || isAppInForeground()) return;
     notify(
       nameOf(heard.snapshot),
-      texted === null ? 'It needs your answer before it goes on.' : notificationSnippet(texted),
+      texted === null
+        ? 'It needs your answer before it goes on.'
+        : notificationSnippet(markdownToPlainText(texted)),
       { silent: !settings.playSound },
     ).catch(() => undefined);
   });
