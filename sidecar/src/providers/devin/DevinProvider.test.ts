@@ -12,6 +12,7 @@ import { sessionSummary } from '../../testing/sessionSummaryFixture.js';
 import { tolerantCommandRunner } from '../../processes/processTree.js';
 import { DevinProvider } from './DevinProvider.js';
 import { collect, fixture } from '../../testing/devinProviderFixture.js';
+import { VISUALS_NOTE } from '../../testing/visualsNote.js';
 
 test('Devin accumulates reported inference usage without adding cache subsets or replayed usage', async (t) => {
   const h = await fixture(t);
@@ -292,6 +293,7 @@ test('Devin maps streamed text, reasoning, tools and context without leaking chi
   assert.deepEqual(sent.find((request) => request.method === 'session/prompt')?.params?.prompt, [
     { type: 'text', text: 'hello' },
     { type: 'resource_link', name: 'guide', uri: 'file:///guide.md' },
+    VISUALS_NOTE,
   ]);
 });
 
@@ -700,9 +702,10 @@ test('Devin forks stay idle and persist their seed until the first prompt, never
           },
         },
         { type: 'text', text: 'First request' },
+        VISUALS_NOTE,
       ],
       [{ type: 'text', text: 'Second request' }],
-      [{ type: 'text', text: 'Third request' }],
+      [{ type: 'text', text: 'Third request' }, VISUALS_NOTE],
     ],
   );
   assert.deepEqual(requests.find(({ method }) => method === 'session/new')?.params?._meta, {
@@ -728,18 +731,14 @@ test('Devin prefers an advertised native whole-session fork without seeding it',
   h.sessions.push(session);
   await collect(session.stream('First native request'));
   const requests = await h.requests();
-  assert.equal(
-    requests.some(({ method }) => method === 'session/new'),
-    false,
-  );
+  assert.ok(!requests.some(({ method }) => method === 'session/new'));
   assert.deepEqual(requests.find(({ method }) => method === 'session/fork')?.params, {
     sessionId: 'source',
     cwd: h.cwd,
     mcpServers: [],
   });
-  assert.deepEqual(requests.find(({ method }) => method === 'session/prompt')?.params?.prompt, [
-    { type: 'text', text: 'First native request' },
-  ]);
+  const sent = requests.find(({ method }) => method === 'session/prompt')?.params?.prompt;
+  assert.deepEqual(sent, [{ type: 'text', text: 'First native request' }, VISUALS_NOTE]);
 });
 
 test('copying a Devin fork before its first prompt seeds the copy instead of cloning', async (t) => {
@@ -788,6 +787,7 @@ test('Stop before a seeded Devin prompt is dispatched preserves the pending seed
       },
     },
     { type: 'text', text: 'Send now' },
+    VISUALS_NOTE,
   ]);
 });
 

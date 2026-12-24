@@ -31,8 +31,8 @@ test('hasAppFence recognizes the App answer shape the guidance asks for', () => 
 
 // The guidance is prose the model reads; only the names the host implements
 // are a contract, so a rewording must not break this test but a renamed API must.
-test('App guidance names the host APIs the runtime provides; a follow-up may revise the existing App', () => {
-  const prompt = formatAppPrompt('/visualize compare renderer timings', 'create');
+test('App guidance names the host APIs the runtime provides', () => {
+  const prompt = formatAppPrompt('/visualize compare renderer timings');
 
   assert.match(prompt, /^DROIDEX App request:\n\/visualize compare renderer timings\n/);
   assert.match(prompt, /fenced `app` block/);
@@ -61,16 +61,8 @@ test('App guidance names the host APIs the runtime provides; a follow-up may rev
   // Skill and file composition happen before sidecar formatting.
   const composed = formatAppPrompt(
     '/data-analysis /visualize compare the attached timings\n\n@timings.csv',
-    'create',
   );
   assert.match(composed, /Build the most useful interactive in-chat App/);
-  assert.doesNotMatch(composed, /chat already contains an interactive App/i);
-
-  const followup = formatAppPrompt('the hover interaction is not working, fix it', 'followup');
-  assert.match(followup, /chat already contains an interactive App/i);
-  assert.match(followup, /return a complete revised fenced `app` block/i);
-  assert.match(followup, /otherwise respond normally/i);
-  assert.match(followup, /the hover interaction is not working, fix it/);
 });
 
 test('App prompts display only what the user typed; Auto-fix also carries the exact source', () => {
@@ -79,11 +71,11 @@ test('App prompts display only what the user typed; Auto-fix also carries the ex
   const prompt = formatAppRepairPrompt(error, source);
 
   assert.ok(prompt.includes(JSON.stringify({ error, source })));
-  assert.match(prompt, /one complete corrected app block/);
+  assert.match(prompt, /one complete corrected fenced `app` block/);
   assert.equal(appPromptDisplayFromText(prompt), `Auto-fix this visualization.\n\nError: ${error}`);
 
   // A creation request displays only what the user typed; an ordinary prompt is not one.
-  const create = formatAppPrompt('/visualize compare renderer timings', 'create');
+  const create = formatAppPrompt('/visualize compare renderer timings');
   assert.equal(appPromptDisplayFromText(create), '/visualize compare renderer timings');
   assert.equal(appPromptDisplayFromText('ordinary prompt'), null);
 });

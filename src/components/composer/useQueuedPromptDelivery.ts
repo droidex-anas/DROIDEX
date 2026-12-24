@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { browserTranscriptReferencesFromDesignReferences, type SkillInfo } from '@droidex/protocol';
+import { browserTranscriptReferencesFromDesignReferences } from '@droidex/protocol';
 import { useStoreApi, useStoreDispatch, type AppState } from '../../hooks/useStore';
 import { promptWithCanvasPins } from '../../features/canvas/framePins';
 import { toLibraryAttachmentRefs } from '../../features/library/stagedLibraryArtifacts';
 import { isAppUpdateInstalling } from '../../lib/appUpdate';
 import { sendDesignPrompt, sendToSession } from '../../lib/commands';
-import {
-  composePrompt,
-  hasAppContextForTranscript,
-  responseFormatForPrompt,
-} from '../../lib/composePrompt';
+import { composePrompt, responseFormatForPrompt } from '../../lib/composePrompt';
 import { markGitTurnStart } from '../../lib/git';
 import { sessionIsLive } from '../../lib/sessions';
 import { promptWithSideChatReplies } from '../../lib/sideChats';
@@ -29,13 +25,11 @@ export function useQueuedPromptDelivery({
   usageLimited,
   appUpdateInstalling,
   appUpdateInstallResult,
-  harnessCommands,
 }: {
   appSessionId: string | null;
   cwd: string | null;
   isLive: boolean;
   hasQueuedPrompt: boolean;
-  harnessCommands: SkillInfo[];
   // The chat is held on a usage limit: its queue waits until the limit lifts.
   usageLimited: boolean;
   appUpdateInstalling: boolean;
@@ -108,12 +102,7 @@ export function useQueuedPromptDelivery({
           toast.error(`Your queued prompt was not sent. ${problem}`);
           return;
         }
-        const transcript = store.getState().transcripts[appSessionId] ?? [];
-        const { text, options } = queuedSend(
-          head,
-          hasAppContextForTranscript(transcript, null),
-          harnessCommands,
-        );
+        const { text, options } = queuedSend(head);
         // A design prompt goes with its own snapshots of its marks, which hold
         // all it needs even once the browser they were picked in has closed.
         if (head.design) {
@@ -151,7 +140,7 @@ export function useQueuedPromptDelivery({
     } catch (error) {
       console.error('[PromptInput] queued delivery failed:', error);
     }
-  }, [appSessionId, cwd, dispatch, guard, harnessCommands, store]);
+  }, [appSessionId, cwd, dispatch, guard, store]);
 
   useEffect(() => {
     const was = previous.current;
@@ -207,11 +196,10 @@ async function queuedLibraryProblem(prompt: QueuedPrompt): Promise<string | null
 }
 
 /** What a queued prompt is sent with: everything as it was when it was queued. */
-export function queuedSend(
-  head: QueuedPrompt,
-  hasAppContext: boolean,
-  harnessCommands: readonly Pick<SkillInfo, 'name' | 'aliases'>[] = [],
-): { text: string; options: NonNullable<Parameters<typeof sendToSession>[2]> } {
+export function queuedSend(head: QueuedPrompt): {
+  text: string;
+  options: NonNullable<Parameters<typeof sendToSession>[2]>;
+} {
   // Rows queued as mentions kept their place in the chip list for the
   // preview; the text they are sent with must still leave them out.
   const mentioned = new Set(head.mentions?.map((mention) => mention.name));
@@ -231,7 +219,7 @@ export function queuedSend(
   return {
     text,
     options: {
-      responseFormat: responseFormatForPrompt(head.text, hasAppContext, harnessCommands),
+      responseFormat: responseFormatForPrompt(head.text),
       mentions: head.mentions,
       canvasContext: head.canvasContext,
       libraryAttachments: toLibraryAttachmentRefs(head.libraryArtifacts ?? []),

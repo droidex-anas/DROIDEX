@@ -18,6 +18,7 @@ import { useSessionLive } from '../hooks/useSessionLive';
 import { primaryStreamingTextEvent } from '../lib/transcriptMutation';
 import { sessionAttention } from '../lib/sessionAttention';
 import { MessageFeed } from './MessageFeed';
+import { ChatDraftContext, useEditChatDraft } from '../features/composer-drafts/chatDraft';
 import { AppBlockRepairSessionContext } from './appBlockRepairContext';
 import { LiveProcessesContext } from './transcript/liveProcessesContext';
 import type { AgentProcess } from '@droidex/protocol';
@@ -238,6 +239,7 @@ export default function ChatView({
   const visibleConversationKey = activeSession ? `${activeSession.appSessionId}:primary` : null;
 
   const activeAppSessionId = activeSession?.appSessionId;
+  const editDraft = useEditChatDraft(activeAppSessionId ?? null);
   const openAgent = useOpenAgent();
 
   const cwd = activeSession?.cwd;
@@ -706,7 +708,9 @@ export default function ChatView({
               }}
             >
               <AppBlockRepairSessionContext.Provider value={activeAppSessionId ?? null}>
-                <KnownSkills session={activeSession}>{conversationContent}</KnownSkills>
+                <ChatDraftContext.Provider value={editDraft}>
+                  <KnownSkills session={activeSession}>{conversationContent}</KnownSkills>
+                </ChatDraftContext.Provider>
               </AppBlockRepairSessionContext.Provider>
             </div>
             {Boolean(activeSession ?? startingCompose) && (

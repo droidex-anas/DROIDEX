@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { AppBlockDrawing } from './AppBlockDrawing';
 import { AppBlockErrorFallback } from './AppBlockErrorFallback';
 import { AppLoadingSurface } from './AppLoadingSurface';
@@ -11,12 +19,14 @@ import {
   appBlockEscapeFromMessage,
   appBlockHeightFromMessage,
   appBlockMathRequestFromMessage,
+  appBlockPromptFromMessage,
   createAppBridgeSession,
   currentAppBlockTheme,
   renderAppBlockMath,
   type AppBlockStartupState,
 } from './appBlockRuntime';
 import { createAppDocument } from './appBlockDocument';
+import { ChatDraftContext } from '../features/composer-drafts/chatDraft';
 import { ExpandableAppSurface, type AppExpansion } from './AppBlockExpandableSurface';
 
 // The source up to a script the model is still writing: nothing in one can be
@@ -84,6 +94,21 @@ export function RunningAppFrame({
   const collapse = useCallback(() => {
     setExpansion(null);
   }, []);
+  const editDraft = useContext(ChatDraftContext);
+  const lastPick = useRef<string | null>(null);
+  // Another pick from the same App takes the place of an untouched earlier one.
+  const pick = useCallback(
+    (words: string) => {
+      if (!editDraft) return;
+      const replaced = lastPick.current;
+      lastPick.current = words;
+      setExpansion(null);
+      editDraft(iframeRef.current, ({ text }) => ({
+        text: !text.trim() || text === replaced ? words : `${text.trimEnd()}\n\n${words}`,
+      }));
+    },
+    [editDraft],
+  );
   // A failed App shows its error instead of a frame, so it never reveals.
   const hasFailed = runtimeError !== null;
   const isVisible = height !== null || expired;
@@ -153,6 +178,11 @@ export function RunningAppFrame({
         setExpansion(null);
         return;
       }
+      const words = appBlockPromptFromMessage(event.data, instanceId, bridge.token);
+      if (words) {
+        pick(words);
+        return;
+      }
       const nextHeight = appBlockHeightFromMessage(event.data, instanceId, bridge.token);
       if (nextHeight !== undefined) {
         if (!bridge.guard.acceptHeight(nextHeight)) return;
@@ -206,7 +236,7 @@ export function RunningAppFrame({
       heights.cancel();
       window.removeEventListener('message', onMessage);
     };
-  }, [bridge, instanceId]);
+  }, [bridge, instanceId, pick]);
 
   if (hasFailed) {
     return <AppBlockErrorFallback message={runtimeError} source={source} />;
