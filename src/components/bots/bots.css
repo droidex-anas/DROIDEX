@@ -923,6 +923,35 @@
   }
 }
 
+/* A reminder's clock, and the bell in its place once it is due. */
+.bot-reminder-pin {
+  fill: var(--bot-accent, var(--bg));
+}
+.bot-reminder-bell {
+  transform-origin: 50% 10%;
+  animation: bot-reminder-ring 2.4s ease-in-out infinite;
+}
+@keyframes bot-reminder-ring {
+  0%,
+  40%,
+  100% {
+    transform: rotate(0deg);
+  }
+  8%,
+  24% {
+    transform: rotate(14deg);
+  }
+  16%,
+  32% {
+    transform: rotate(-14deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bot-reminder-bell {
+    animation: none;
+  }
+}
+
 /* A picked answer blinks once before it settles, like a menu item confirming a click. */
 .bot-choice-blink {
   animation: bot-choice-blink 180ms steps(1, end);

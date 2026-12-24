@@ -1,6 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { Brain, Folder, Notebook, X } from '@droidex/icons';
-import { BOT_MEMORY_ITEM_LIMIT, type BotReminder, type BotSnapshot } from '@droidex/protocol';
+import { BOT_MEMORY_ITEM_LIMIT, type BotSnapshot } from '@droidex/protocol';
 import { bot } from '../../../features/bot/bot';
 import { compactPath, pathFileName } from '../../../lib/pathDisplay';
 import { Button } from '../../ui/Button';
@@ -12,8 +12,8 @@ import { OpensMark } from '../kit/BotCard';
 import { AccentPicker } from './AccentPicker';
 import { attempt, saveDelegation } from './act';
 import { openDialog } from './botUi';
-import { comingTime } from './chatTime';
 import { DelegationSettings } from './DelegationSettings';
+import { Reminders } from './Reminders';
 import { FoldedList, SettingsGroup } from './SettingsGroup';
 import { ThinksWith } from './ThinksWith';
 
@@ -53,43 +53,6 @@ export function CustomizeTab({ snapshot }: { snapshot: BotSnapshot }) {
         {snapshot.memory.items.length > 0 && <MemoryNotes memory={snapshot.memory} />}
       </SettingsGroup>
     </div>
-  );
-}
-
-function rhythm(repeat: BotReminder['repeat']): string {
-  if (repeat === undefined) return '';
-  if (typeof repeat === 'number') return `, every ${String(repeat)} minutes`;
-  return { daily: ', every day', weekdays: ', on weekdays', weekly: ', every week' }[repeat];
-}
-
-function dueText({ at, repeat }: BotReminder): string {
-  return (at <= Date.now() ? 'Due now' : comingTime(at)) + rhythm(repeat);
-}
-
-/** What it will come back to you about. You ask it for these in the chat. */
-function Reminders({ reminders }: { reminders: BotReminder[] }) {
-  return (
-    <SettingsGroup title="Reminders">
-      <ul>
-        {reminders.map((reminder) => (
-          <li key={reminder.id} className="flex items-start gap-2 py-1 pl-3 pr-1.5">
-            <span className="min-w-0 flex-1 py-1">
-              <span className="block break-words text-body text-primary">{reminder.text}</span>
-              <span className="text-caption tabular-nums text-muted">{dueText(reminder)}</span>
-            </span>
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={X}
-              aria-label={`Remove: ${reminder.text}`}
-              onClick={() => {
-                void attempt(bot.cancelReminder(reminder.id));
-              }}
-            />
-          </li>
-        ))}
-      </ul>
-    </SettingsGroup>
   );
 }
 
