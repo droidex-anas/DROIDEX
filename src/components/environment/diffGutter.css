@@ -1,0 +1,121 @@
+.review-diff-row,
+.review-split-cell {
+  --diff-gutter-width: max(40px, calc(var(--review-diff-gutter-content, 0ch) + 12px));
+}
+
+/* Plain diffs generate their unselectable line numbers and signs instead of
+   mounting three extra spans per row; reviewable diffs keep real elements
+   because the annotate control overlays the gutter. Both forms share one
+   width rule: compact for ordinary files, uniformly wider when the diff's
+   largest line number needs more digits. */
+.review-diff-gutter,
+.review-diff-row[data-old-line]::before,
+.review-diff-row[data-old-line]::after,
+.review-split-cell[data-line-number]::before {
+  flex: none;
+  width: var(--diff-gutter-width);
+  padding: 0 6px;
+  background: var(--diff-gutter);
+  color: color-mix(in srgb, var(--text-muted) 60%, transparent);
+  text-align: right;
+}
+
+/* Unwrapped code scrolls sideways under its line numbers, so they stick,
+   opaque: the row's own tones stacked on the page. */
+.review-diff-content .review-diff-gutters,
+.review-diff-content [data-old-line]::before,
+.review-diff-content [data-old-line]::after,
+.review-diff-content [data-line-number]::before {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  background:
+    linear-gradient(var(--diff-hover, transparent) 0 100%),
+    linear-gradient(var(--diff-gutter, transparent) 0 100%),
+    linear-gradient(var(--diff-row, transparent) 0 100%), var(--bg);
+}
+
+.review-diff-content [data-old-line]::after {
+  left: var(--diff-gutter-width);
+}
+
+.review-diff-content .review-diff-gutter {
+  background: none;
+}
+
+.review-diff-row[data-old-line]::before {
+  content: attr(data-old-line);
+}
+
+.review-diff-row[data-old-line]::after {
+  content: attr(data-new-line);
+}
+
+.review-split-cell[data-line-number]::before {
+  content: attr(data-line-number);
+}
+
+.review-diff-row [data-sign] {
+  order: 1;
+}
+
+:is(.review-diff-row, .review-split-cell) [data-sign]::before {
+  content: attr(data-sign);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1rem;
+  color: var(--diff-sign);
+  text-align: center;
+}
+
+/* Line-review affordance: the annotate button overlays the gutter, revealed
+   by the row's hover or focus-within with a soft rise. Centred on the
+   old-line gutter, a square on the 4px grid like every other control, so the
+   plus reads as part of the line numbers it sits over. */
+.review-diff-annotate {
+  left: 10px;
+  transform: translateY(-50%) scale(0.85);
+}
+
+:is(.review-diff-row, .review-split-cell):is(:hover, :focus-within) .review-diff-annotate,
+.review-diff-annotate:focus-visible {
+  opacity: 1;
+  transform: translateY(-50%) scale(1);
+  pointer-events: auto;
+}
+
+.review-diff-annotate:hover {
+  background: color-mix(in srgb, var(--text) 88%, var(--bg));
+}
+
+.review-diff-annotate:focus-visible {
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .review-diff-annotate {
+    transition:
+      opacity 140ms var(--ease-smooth-out),
+      transform 140ms var(--ease-smooth-out),
+      background-color 120ms ease;
+  }
+}
+
+@container (max-width: 700px) {
+  .review-diff-row,
+  .review-split-cell {
+    --diff-gutter-width: max(2rem, calc(var(--review-diff-gutter-content, 0ch) + 8px));
+  }
+
+  .review-diff-gutter,
+  .review-diff-row[data-old-line]::before,
+  .review-diff-row[data-old-line]::after,
+  .review-split-cell[data-line-number]::before {
+    padding: 0 4px;
+  }
+
+  .review-diff-annotate {
+    left: 6px;
+  }
+}

@@ -19,6 +19,7 @@ import {
 } from '../../lib/unifiedDiff';
 import { buildDiffChunks, type DiffRenderRow } from '../../lib/diffRows';
 import type { DiffViewMode } from '../../hooks/persistedUiPreferences';
+import './diffGutter.css';
 
 // A line the reader can attach a note to. `text` is the line without its
 // +/- marker, so the receiver never has to re-parse the diff row.
@@ -141,17 +142,17 @@ function renderUnifiedLine({
   const target = lineReview ? unifiedAnnotateTarget(line) : null;
   return (
     <div
-      className={`review-diff-row flex relative ${rowClass(line.type)}`}
+      className={`review-diff-row flex ${rowClass(line.type)}`}
       data-old-line={plain ? (line.oldLine ?? '') : undefined}
       data-new-line={plain ? (line.newLine ?? '') : undefined}
     >
-      {target && lineReview ? (
-        <AnnotateButton target={target} onAnnotate={lineReview.onAnnotate} />
-      ) : null}
       {lineReview ? (
         <>
-          <Gutter value={line.oldLine} />
-          <Gutter value={line.newLine} />
+          <span className="review-diff-gutters relative flex shrink-0">
+            <Gutter value={line.oldLine} />
+            <Gutter value={line.newLine} />
+            {target && <AnnotateButton target={target} onAnnotate={lineReview.onAnnotate} />}
+          </span>
           <span className="w-4 shrink-0 select-none text-center" style={SIGN_STYLE[line.type]}>
             {SIGN[line.type]}
           </span>
@@ -192,7 +193,7 @@ function renderSplitCell({
   wrap: boolean;
   lineReview?: DiffLineReview;
 }) {
-  if (!line) return <div className="review-split-cell flex min-w-0 bg-bg/30 relative" />;
+  if (!line) return <div className="review-split-cell flex min-w-0 bg-bg/30" />;
   const textClass = wrap ? 'review-diff-code-wrap' : 'review-diff-code';
   const isMeta = line.type === 'meta';
   const lineNumber = side === 'left' ? line.oldLine : line.newLine;
@@ -200,19 +201,19 @@ function renderSplitCell({
   const target = splitAnnotateTarget(line, side, lineReview);
   return (
     <div
-      className={`review-split-cell flex min-w-0 relative ${
+      className={`review-split-cell flex min-w-0 ${
         side === 'left' ? 'review-split-left ' : ''
       }${rowClass(line.type)}`}
       data-line-number={plain ? (lineNumber ?? '') : undefined}
     >
-      {target && lineReview ? (
-        <AnnotateButton target={target} onAnnotate={lineReview.onAnnotate} />
-      ) : null}
       {lineReview ? (
         <>
           {/* The left pane is the old file, the right pane the new one; a context
               row carries both numbers, so pick by side rather than by line type. */}
-          <Gutter value={lineNumber} />
+          <span className="review-diff-gutters relative flex shrink-0">
+            <Gutter value={lineNumber} />
+            {target && <AnnotateButton target={target} onAnnotate={lineReview.onAnnotate} />}
+          </span>
           <span className="w-4 shrink-0 select-none text-center" style={SIGN_STYLE[line.type]}>
             {SIGN[line.type]}
           </span>

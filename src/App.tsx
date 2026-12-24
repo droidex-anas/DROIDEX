@@ -711,6 +711,7 @@ export default function App() {
   }, [activeSession, embedded, state.selectedChild, state.childAccess, dispatch]);
 
   useAppKeyboardShortcuts({
+    enabled: !showWizard,
     embedded,
     shortcutBindings: state.shortcutBindings,
     openUtilityTool,
@@ -782,6 +783,7 @@ export default function App() {
     <LinkActionsProvider>
       <div
         id="app-root"
+        inert={showWizard}
         className="h-full w-full flex flex-col bg-bg text-primary overflow-hidden relative"
       >
         <div ref={bannerStackRef} className="shrink-0">
@@ -1275,31 +1277,32 @@ export default function App() {
           ))}
         {!embedded && <OutsideSecrets />}
         <ArtifactViewer />
-        <Toaster />
-
-        {!isRemoteClient() && (
-          <Suspense fallback={null}>
-            <LazyRemoteApprovalPanel />
-          </Suspense>
-        )}
 
         <AnimatePresence>{state.settingsOpen && <SettingsLazyHost />}</AnimatePresence>
 
-        <AnimatePresence>
-          {showWizard && onboard.ready && (
-            <OnboardingLazyHost
-              controller={onboard}
-              onComplete={() => {
-                setForceWizard(false);
-                setBannerDismissed(false);
-              }}
-            />
-          )}
-        </AnimatePresence>
         {/* Every chat's browser page. Last, so the pane's slot is laid out before
           the pages anchored to it. */}
         {!embedded && hasNativeBrowser() && <BrowserHost />}
       </div>
+      {/* Setup makes the app behind it inert, so it and what can show over it
+          stand beside the app rather than in it. */}
+      <Toaster />
+      {!isRemoteClient() && (
+        <Suspense fallback={null}>
+          <LazyRemoteApprovalPanel />
+        </Suspense>
+      )}
+      <AnimatePresence>
+        {showWizard && (
+          <OnboardingLazyHost
+            controller={onboard}
+            onComplete={() => {
+              setForceWizard(false);
+              setBannerDismissed(false);
+            }}
+          />
+        )}
+      </AnimatePresence>
     </LinkActionsProvider>
   );
 }

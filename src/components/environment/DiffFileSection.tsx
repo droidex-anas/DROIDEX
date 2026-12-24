@@ -115,6 +115,35 @@ function BinaryWorkspacePreview({
   );
 }
 
+function DiffSkeletonRows({ widths }: { widths: readonly string[] }) {
+  return widths.map((width, index) => (
+    <div key={index} className="flex items-center gap-3">
+      <div className="skeleton-block h-3 w-8 shrink-0" aria-hidden="true" />
+      <div className="skeleton-block h-3" style={{ width }} aria-hidden="true" />
+    </div>
+  ));
+}
+
+// A changeset before it arrives: one file's header over the rows of its diff.
+export function DiffListSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading changes"
+      className="skeleton-delayed flex h-full flex-col"
+    >
+      <div className="flex h-9 shrink-0 items-center gap-2 bg-surface px-3">
+        <div className="skeleton-block size-4 shrink-0" aria-hidden="true" />
+        <div className="skeleton-block h-3 w-40" aria-hidden="true" />
+      </div>
+      <div className="space-y-2 p-4">
+        <DiffSkeletonRows widths={['62%', '84%', '74%', '46%', '78%', '58%']} />
+        <p className="skeleton-slow-note pt-3 text-caption text-muted">Loading changes…</p>
+      </div>
+    </div>
+  );
+}
+
 export function DiffFileContent({
   entry,
   binary,
@@ -147,12 +176,7 @@ export function DiffFileContent({
           aria-label="Loading diff"
           className="skeleton-delayed space-y-2 px-4 py-3"
         >
-          {(['68%', '82%', '54%', '74%', '46%'] as const).map((width, index) => (
-            <div key={index} className="flex items-center gap-3">
-              <div className="skeleton-block h-3 w-8 shrink-0" aria-hidden="true" />
-              <div className="skeleton-block h-3" style={{ width }} aria-hidden="true" />
-            </div>
-          ))}
+          <DiffSkeletonRows widths={['68%', '82%', '54%', '74%', '46%']} />
         </div>
       );
     case 'failed':
@@ -256,7 +280,7 @@ export const DiffFileSection = memo(function DiffFileSection({
           />
           <FileTypeIcon filename={file.path} className="size-icon-sm" />
           <span className="min-w-0 flex-1 truncate text-body">
-            {dir && <span className="text-muted/70">{dir}</span>}
+            {dir && <span className="text-muted">{dir}</span>}
             <span className="text-secondary">{name}</span>
           </span>
           {entry?.loading && (
@@ -292,10 +316,10 @@ export const DiffFileSection = memo(function DiffFileSection({
           // its rows in chunks over several frames, so a measured height
           // animation would target a stale, still-growing height. Exit can
           // animate height because the content is settled by then, and the
-          // chunked rows keep the per-frame layout cheap. The overflow clip
-          // lives on exit only: a static clip would cut off long lines that
-          // scroll horizontally on the outer review-diff-scroll container.
+          // chunked rows keep the per-frame layout cheap. Long lines scroll
+          // here, inside the file, so its header never moves.
           <motion.div
+            className="overflow-x-auto"
             initial={{ opacity: 0, y: -3 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ height: 0, opacity: 0, overflow: 'hidden' }}

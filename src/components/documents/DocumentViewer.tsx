@@ -40,7 +40,7 @@ export function DocumentViewer({ markdown, notice, className }: DocumentViewerPr
 
   return (
     <div className={cn('flex h-full min-h-0 flex-col bg-bg', className)}>
-      <div className="flex h-10 shrink-0 select-none items-center justify-between gap-2 bg-bg/90 px-3 frosted">
+      <div className="flex h-10 shrink-0 select-none items-center justify-between gap-2 bg-bg/90 px-3 [container-type:inline-size] frosted">
         <DocumentViewControls
           scale={prefs.scale}
           width={prefs.width}
@@ -60,7 +60,7 @@ export function DocumentViewer({ markdown, notice, className }: DocumentViewerPr
           tooltipPlacement="bottom"
         />
         {headings.length > 0 && (
-          <span className="truncate text-caption tabular-nums text-muted">
+          <span className="truncate text-caption tabular-nums text-muted [@container(max-width:419px)]:hidden">
             {headings.length} {headings.length === 1 ? 'section' : 'sections'}
           </span>
         )}

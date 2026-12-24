@@ -105,7 +105,7 @@ export function CreatePrSheet({
   };
 
   return (
-    <div className="mx-2 mb-1.5 space-y-2 rounded-lg bg-elevated px-2.5 py-2.5">
+    <div className="space-y-2 p-3">
       <Input
         variant="compact"
         autoFocus
@@ -125,7 +125,7 @@ export function CreatePrSheet({
         onKeyDown={submitOnMetaEnter}
         rows={3}
         placeholder="Description (optional)"
-        className="w-full resize-none rounded-md bg-field px-2.5 py-2 text-body text-primary placeholder:text-muted"
+        className="block w-full resize-none rounded-md bg-field px-2.5 py-2 text-body text-primary placeholder:text-muted"
       />
       <div>
         <button
