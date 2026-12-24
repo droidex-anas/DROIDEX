@@ -5,7 +5,7 @@ import { checkHarnessClis, updateHarnessCli } from '../lib/commands';
 import { toast } from '../lib/toast';
 import type { HarnessCliProvider, HarnessCliState } from '@droidex/protocol';
 
-const HARNESS_CLI_PROVIDERS: readonly HarnessCliProvider[] = [
+export const HARNESS_CLI_PROVIDERS: readonly HarnessCliProvider[] = [
   'claude',
   'codex',
   'devin',

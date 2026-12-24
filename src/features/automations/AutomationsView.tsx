@@ -1,7 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Automation as AutomationMark, Chat, Plus, Search } from '@droidex/icons';
 import { Spinner } from '../../components/ui/Spinner';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { WorkspaceScope } from '../../lib/workspaces';
 import { toast } from '../../lib/toast';
 import { Badge } from '../../components/ui/Badge';
@@ -84,6 +84,7 @@ export function AutomationsView({
   const [followManualRunId, setFollowManualRunId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const reduceMotion = useReducedMotion();
+  const pageScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     requestAutomationSnapshot();
@@ -243,7 +244,7 @@ export function AutomationsView({
       data-testid="automations-workspace"
       className="relative flex h-full min-h-0 min-w-0 flex-1 overflow-hidden bg-bg text-primary"
     >
-      <Page measure="wide">
+      <Page measure="wide" scrollRef={pageScrollRef}>
         <PageHeader
           title={
             <>
@@ -259,9 +260,9 @@ export function AutomationsView({
             <>
               Schedule tasks and automations to run through DROIDEX on the model, workspace, and
               timezone you choose.
-              <div className="mt-2 flex items-center gap-2 text-caption text-muted/75">
+              <div className="mt-2 flex items-center gap-2 text-caption text-muted">
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${
+                  className={`size-1.5 shrink-0 rounded-full ${
                     snapshot.scheduler.ready ? 'bg-accent/70' : 'bg-muted/35'
                   }`}
                 />
@@ -359,6 +360,7 @@ export function AutomationsView({
 
             {visible.length > 0 && (
               <AutomationList
+                scrollRef={pageScrollRef}
                 automations={visible}
                 latestRuns={latestRuns}
                 models={models}

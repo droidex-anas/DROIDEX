@@ -429,7 +429,7 @@ export function PrInbox({
         onScroll={(event) => {
           if (scrollTopRef) scrollTopRef.current = event.currentTarget.scrollTop;
         }}
-        className="pr-workspace-scroll scrollbar-gutter-both scroll-fade-y-end min-h-0 flex-1 overflow-y-auto px-5 pb-8"
+        className="pr-workspace-scroll scrollbar-gutter-both scroll-fade-y-end min-h-0 flex-1 [container-type:inline-size] overflow-y-auto px-5 pb-8"
       >
         <AnimatePresence initial={false} mode="wait">
           <motion.div

@@ -27,11 +27,17 @@ export function SettingRow({
   return (
     <div
       className={cn(
-        'flex items-center justify-between gap-4 px-4 py-3.5 transition-colors',
+        'flex flex-wrap items-center justify-end gap-x-4 gap-y-3 px-4 py-3.5 transition-colors',
         highlighted && 'bg-elevated',
       )}
     >
-      <div className="flex min-w-0 items-center gap-3">
+      {/* The control drops under the text before it squeezes it into a thin column. */}
+      <div
+        className={cn(
+          'flex min-w-0 flex-1 items-center gap-3',
+          description ? 'basis-48' : undefined,
+        )}
+      >
         {icon}
         <div className="min-w-0">
           <div className="text-body text-primary">{label}</div>

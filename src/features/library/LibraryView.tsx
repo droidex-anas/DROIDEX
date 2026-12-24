@@ -466,26 +466,29 @@ export function LibraryView({
             )}
           </div>
         ) : (
-          <UnifiedMemoryView
-            memories={snapshot.memories}
-            totalActiveCount={snapshot.counts?.activeMemories}
-            totalRetiredCount={snapshot.counts?.retiredMemories}
-            profile={snapshot.profile}
-            busyId={busyId}
-            onSnapshot={setSnapshot}
-            onUpdateProfile={handleUpdateProfile}
-            onQuickCreateMemory={handleQuickCreateMemory}
-            onAddMemory={() => {
-              setMemoryEditorEntry('new');
-            }}
-            onEditMemory={(entry) => {
-              setMemoryEditorEntry(entry);
-            }}
-            onToggleRetire={handleToggleRetire}
-            onUndoAgentChange={handleUndoAgentChange}
-            onDeleteMemory={handleDeleteMemory}
-            onDeleteGroup={handleDeleteGroup}
-          />
+          // Room for the quick memory button that floats over the page.
+          <div className="pb-16">
+            <UnifiedMemoryView
+              memories={snapshot.memories}
+              totalActiveCount={snapshot.counts?.activeMemories}
+              totalRetiredCount={snapshot.counts?.retiredMemories}
+              profile={snapshot.profile}
+              busyId={busyId}
+              onSnapshot={setSnapshot}
+              onUpdateProfile={handleUpdateProfile}
+              onQuickCreateMemory={handleQuickCreateMemory}
+              onAddMemory={() => {
+                setMemoryEditorEntry('new');
+              }}
+              onEditMemory={(entry) => {
+                setMemoryEditorEntry(entry);
+              }}
+              onToggleRetire={handleToggleRetire}
+              onUndoAgentChange={handleUndoAgentChange}
+              onDeleteMemory={handleDeleteMemory}
+              onDeleteGroup={handleDeleteGroup}
+            />
+          </div>
         )
       ) : null}
 
