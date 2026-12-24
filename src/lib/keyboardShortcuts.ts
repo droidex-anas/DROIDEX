@@ -10,7 +10,7 @@ export function isTerminalTabShortcut(event: Pick<KeyboardEvent, 'ctrlKey' | 'ke
 
 const UTILITY_TOOL_SHORTCUTS = new Map<string, 'browser' | 'files' | 'review'>([
   ['B', 'browser'],
-  ['F', 'files'],
+  ['E', 'files'],
   ['R', 'review'],
 ]);
 export const UTILITY_TOOL_SHORTCUT_KEYS = [...UTILITY_TOOL_SHORTCUTS.keys()];
@@ -33,7 +33,7 @@ export function isSpecOutlineFindTarget(target: EventTarget | null): boolean {
   return typeof closest === 'function' && Boolean(closest.call(target, '[data-spec-outline]'));
 }
 
-// Cmd/Ctrl+F without Shift. Shift+Cmd/Ctrl+F already opens the Files pane.
+// Cmd/Ctrl+F without Shift. Shift+Cmd/Ctrl+F searches every chat.
 export function isTranscriptFindShortcut(event: ShortcutEvent): boolean {
   return isMod(event) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f';
 }

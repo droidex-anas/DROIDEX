@@ -6,7 +6,8 @@ import type { UtilityPanelState, UtilityTab, UtilityTool } from '../../lib/utili
 import { useStoreSelector } from '../../hooks/useStore';
 import { viewRowLeadPx } from '../../features/tabs/tabStrip';
 import { PaneResizeHandle } from './PaneResizeHandle';
-import { UtilityToolGrid, UtilityToolMenu } from './UtilityToolPicker';
+import { UtilityHome } from './UtilityHome';
+import { UtilityToolMenu } from './UtilityToolPicker';
 import { UTILITY_TOOL_OPTIONS, utilityToolOption } from './utilityToolOptions';
 
 export function UtilityPane({
@@ -165,15 +166,7 @@ export function UtilityPane({
         {activeTab ? (
           <Fragment key={activeTab.id}>{renderTab(activeTab)}</Fragment>
         ) : (
-          <div className="flex h-full items-center justify-center px-3 pb-16">
-            <div className="w-full max-w-sm">
-              <h2 className="mb-2 text-body text-muted">Open</h2>
-              <UtilityToolGrid
-                tools={UTILITY_TOOL_OPTIONS.map((option) => option.tool)}
-                onSelect={onOpenTool}
-              />
-            </div>
-          </div>
+          <UtilityHome onOpenTool={onOpenTool} />
         )}
       </div>
     </aside>

@@ -23,7 +23,7 @@ export const UTILITY_TOOL_OPTIONS: UtilityToolOption[] = [
   { tool: 'review', label: 'Review', icon: Changes, shortcut: '⌘⇧R' },
   { tool: 'terminal', label: 'Terminal', icon: SquareTerminal, shortcut: '⌃`' },
   { tool: 'browser', label: 'Browser', icon: Browser, shortcut: '⌘⇧B' },
-  { tool: 'files', label: 'Files', icon: Files, shortcut: '⌘⇧F' },
+  { tool: 'files', label: 'Files', icon: Files, shortcut: '⌘⇧E' },
 ];
 
 // Opened from an agent row, never from the picker: the tool grid stays the

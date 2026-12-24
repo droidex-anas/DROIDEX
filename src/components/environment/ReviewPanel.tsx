@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   UnifiedDiff,
@@ -19,8 +19,8 @@ import { Copy, PanelLeft } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Popover } from '../ui/Popover';
 import { Menu } from '../ui/Menu';
-import { Row } from '../ui/Row';
 import { SegmentedControl } from '../ui/SegmentedControl';
+import { ChangedFileRow } from './ChangedFileRow';
 import { DiffFileSection } from './DiffFileSection';
 import { DetachedFocusPane, type DetachedFocus } from './DetachedFocusPane';
 import { CommitSheet } from './CommitSheet';
@@ -32,11 +32,8 @@ import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/us
 import { toast } from '../../lib/toast';
 import { detectPullRequest } from '../../lib/github';
 import { REVIEW_SCOPE_OPTIONS, reviewScopeLabel } from '../../lib/reviewScopes';
-import { displayPath } from '../../lib/pathDisplay';
 import { openReviewAt, planReviewFocus } from '../../lib/reviewFocus';
 import { createReviewPreviewRequest } from '../../lib/reviewPreview';
-import type { DiffFile } from '../../types/vcs';
-import { FileTypeIcon } from '../FileTypeIcon';
 import { TRANSITION } from '../../lib/motion';
 import { PanelHeader } from '../ui/PanelHeader';
 
@@ -117,49 +114,6 @@ function ViewToggle() {
     />
   );
 }
-
-const FileRow = memo(function FileRow({
-  file,
-  cwd,
-  selected,
-  onSelect,
-}: {
-  file: DiffFile;
-  cwd?: string;
-  selected: boolean;
-  onSelect: (path: string) => void;
-}) {
-  const display = displayPath(file.path, cwd);
-  const slash = display.lastIndexOf('/');
-  const dir = slash >= 0 ? display.slice(0, slash + 1) : '';
-  const name = slash >= 0 ? display.slice(slash + 1) : display;
-  return (
-    <Row
-      onClick={() => {
-        onSelect(file.path);
-      }}
-      active={selected}
-      title={file.path}
-      icon={<FileTypeIcon filename={file.path} className="size-icon-sm" />}
-      label={
-        <>
-          {dir && <span className="text-muted/70">{dir}</span>}
-          <span className="text-primary">{name}</span>
-        </>
-      }
-      trailing={
-        <span className="shrink-0 text-caption tabular-nums">
-          {file.additions > 0 && (
-            <span style={{ color: 'var(--diff-add-fg)' }}>+{file.additions}</span>
-          )}{' '}
-          {file.deletions > 0 && (
-            <span style={{ color: 'var(--diff-del-fg)' }}>-{file.deletions}</span>
-          )}
-        </span>
-      }
-    />
-  );
-});
 
 // Below this many files a scope loads fully expanded (GitHub-style); larger
 // changesets start collapsed so the view stays snappy and the user expands what
@@ -729,7 +683,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
                 ) : (
                   <>
                     {review.files.slice(0, renderLimit).map((file) => (
-                      <FileRow
+                      <ChangedFileRow
                         key={file.path}
                         file={file}
                         cwd={cwd}
