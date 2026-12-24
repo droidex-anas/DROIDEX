@@ -187,7 +187,8 @@ export function ArtifactCard({
   );
 }
 
-function ArtifactThumbnailStage({
+/** An artifact's picture: what it says or looks like, filling the box it is in. */
+export function ArtifactThumbnailStage({
   artifact,
   objectUrl,
 }: {
