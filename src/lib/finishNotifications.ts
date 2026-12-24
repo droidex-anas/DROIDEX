@@ -152,7 +152,7 @@ export function decideFinishNotification(input: {
       body: assistantSnippet || 'The model finished its response.',
       silent,
     };
-  // A refused turn wrote no answer; the snippet would be an earlier turn's.
+  // The latest reply can be an earlier turn's, so a failure never quotes it.
   if (session.usageLimit)
     return {
       kind,
@@ -163,7 +163,7 @@ export function decideFinishNotification(input: {
   return {
     kind,
     title: sessionTitle,
-    body: assistantSnippet ? `Failed. ${assistantSnippet}` : 'Failed before finishing its reply.',
+    body: 'Failed before finishing its reply.',
     silent,
   };
 }
