@@ -209,8 +209,9 @@
 }
 
 /* Its sidebar row is on screen all day, and each frame of a loop paints it again.
- * With nothing going on it holds still, until the pointer comes by. */
-[data-bot-row]:not(:hover)
+ * With nothing going on it holds still, until the pointer comes by. So do the
+ * faces beside its older texts, and beside those in other chats: there are many. */
+:is([data-bot-row], [data-bot-rests]):not(:hover)
   .bot:is([data-mood='idle'], [data-mood='done'], [data-mood='waiting'], [data-mood='asleep'])
   * {
   animation: none;

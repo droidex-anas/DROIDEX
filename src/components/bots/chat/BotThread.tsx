@@ -304,7 +304,10 @@ function RunView({
     body = (
       <div className="flex items-end gap-3">
         {/* It takes no height of its own, so the room is all the bubbles'. */}
-        <span className="mb-px flex h-0 w-7 shrink-0 items-end justify-center">
+        <span
+          data-bot-rests={!latest || undefined}
+          className="mb-px flex h-0 w-7 shrink-0 items-end justify-center"
+        >
           <AnimatePresence>
             {run.entries.length > 0 && (
               <motion.span key="face" exit={{ opacity: 0, transition: TRANSITION.move }}>
