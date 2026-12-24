@@ -296,7 +296,13 @@ export default function SettingsPanel() {
       content = <NotificationsSettings highlightQuery={q} />;
       break;
     case 'Suggestions':
-      content = <SuggestionsSettings />;
+      content = (
+        <SuggestionsSettings
+          onOpenMemory={() => {
+            setActive('Personalisation');
+          }}
+        />
+      );
       break;
     case 'Privacy & diagnostics':
       content = <DiagnosticsSettings />;

@@ -75,4 +75,6 @@ export type SuggestionsEvent =
     }
   /** At most three, best first. Sent when the new chat screen opens on the folder, and as they change. */
   | { type: 'suggestions.tasks'; cwd: string; tasks: SuggestedTask[] }
+  /** What was found in any folder no longer holds, and no copy of it may stay. */
+  | { type: 'suggestions.forget' }
   | { type: 'suggestions.hidden'; tasks: HiddenTask[] };

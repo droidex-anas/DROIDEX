@@ -86,7 +86,6 @@ import type {
   NeedsYouItem,
   PromptPrediction,
   HiddenTask,
-  SuggestedTask,
   SuggestionSettings,
   SuggestionsEvent,
   ModelInfo,
@@ -184,6 +183,10 @@ import { reduceQueue, type QueueAction } from './storeQueue';
 import { reduceUtilityPanels, type UtilityPanelsAction } from './storeUtilityPanels';
 import { persistStoreChanges } from './storePersistence';
 import {
+  loadSuggestedTasks,
+  type SuggestedTasksByFolder,
+} from '../features/suggestions/taskStorage';
+import {
   reduceComposerDraftWrite,
   reduceComposerDraftsHydrate,
   withoutChatComposerDrafts,
@@ -247,8 +250,8 @@ export interface AppState {
   needsYou: NeedsYouItem[];
   // Null until the sidecar, which owns them, has sent them.
   suggestionSettings: SuggestionSettings | null;
-  /** Work left open, by the folder a new chat starts in. */
-  suggestedTasks: Partial<Record<string, SuggestedTask[]>>;
+  /** Work the chats of a folder's repository left open. */
+  suggestedTasks: SuggestedTasksByFolder;
   hiddenTasks: HiddenTask[];
   // The next prompt guessed for a chat, by app session id.
   promptPredictions: Partial<Record<string, PromptPrediction>>;
@@ -762,7 +765,7 @@ export const initialState: AppState = {
   prWatches: {},
   needsYou: [],
   suggestionSettings: null,
-  suggestedTasks: {},
+  suggestedTasks: loadSuggestedTasks(),
   hiddenTasks: [],
   promptPredictions: {},
   pullRequestUpdates: {},
@@ -1508,17 +1511,11 @@ function reduceSessionData(state: AppState, action: Action): AppState | undefine
     case 'needsYou.items':
       return { ...state, needsYou: action.items };
     case 'suggestions.settings':
-      return {
-        ...state,
-        suggestionSettings: action.settings,
-        // A repository left out since must not show what was found in it.
-        suggestedTasks:
-          String(state.suggestionSettings?.leftOut) === String(action.settings.leftOut)
-            ? state.suggestedTasks
-            : {},
-      };
+      return { ...state, suggestionSettings: action.settings };
     case 'suggestions.tasks':
       return { ...state, suggestedTasks: { ...state.suggestedTasks, [action.cwd]: action.tasks } };
+    case 'suggestions.forget':
+      return { ...state, suggestedTasks: {} };
     case 'suggestions.hidden':
       return { ...state, hiddenTasks: action.tasks };
     case 'suggestions.prediction':

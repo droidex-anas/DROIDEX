@@ -40,6 +40,15 @@ Later messages in any chat of the repository, and its commits and merge titles, 
 
 Only chats DROIDEX ran for the user name tasks. Project workers, chats opened by other chats and chats hidden from the sidebar do not, but what they say can still show that something was finished.
 
+### On the new chat screen
+
+A new chat in a folder shows the tasks of its repository in place of the starter tiles. With none to show, or without a folder, the tiles stay.
+
+- A row says what is open, then why and since when. Hovering or focusing it shows the task in the composer's placeholder, as the tiles do.
+- Pressing it fills the composer with a prompt to edit: the goal, the words it rests on, what is done and left, and the chats behind it. Nothing is sent.
+- Its buttons, shown on hover and focus, open the source chat or put the task away as Not now, Done or Don't suggest. The row keeps its place with an Undo until the screen is left.
+- Rows never change while the pointer or the keyboard is on them (`useStill`). What was found last is kept in the window's storage (`taskStorage.ts`), so a launch shows it in its first frame.
+
 ### Where it runs
 
 1. `SuggestedTasks.ts` asks for a repository's tasks when the new chat screen opens on it, and when a turn ends in a repository already read since launch. There is no timer. The last result shows at once and the fresh one replaces it.
@@ -52,4 +61,4 @@ History can take days to index, so an early result may miss older chats.
 
 Everything in the search index can be rebuilt. The user's own choices cannot, so `suggested-tasks.sqlite` in the user data folder holds them: Done and Don't suggest hide a task for good, Not now hides it for three days. They match a task by its words, so they still apply after the index is rebuilt. New versions of that file only add to its list of migrations.
 
-Leaving a repository out, or turning the feature off, stops the reading. A repository left out is not read by [memory's learning pass](library-memory.md) either. Clearing the data forgets every task found and every choice, and leaves the chats alone.
+Leaving a repository out, or turning the feature off, stops the reading. A repository left out is not read by [memory's learning pass](library-memory.md) either. Clearing the data forgets every task found and every choice. The chats stay, so work still open in them is found again the next time they are read. Each of these also sends `suggestions.forget`, which empties the copy a window keeps.

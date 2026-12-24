@@ -1,5 +1,6 @@
 import { saveDraftProvider } from '../features/providers/providerDraft';
 import { saveComposerDrafts } from '../features/composer-drafts/composerDraftWriter';
+import { saveSuggestedTasks } from '../features/suggestions/taskStorage';
 import { saveTabStrip } from '../features/tabs/tabStorage';
 import { saveDefaultAutonomy } from '../lib/autonomy';
 import { CHAT_METADATA_STORAGE_KEY, saveChatMetadata } from '../lib/chatMetadata';
@@ -54,6 +55,7 @@ const FIELD_SAVERS = [
   saver('chatMetadata', sharedSave(CHAT_METADATA_STORAGE_KEY, saveChatMetadata)),
   saver('sessionLastSeen', saveSessionLastSeen),
   saver('composerDrafts', saveComposerDrafts),
+  saver('suggestedTasks', saveSuggestedTasks),
   saver('workspaceCwds', sharedSave(WORKSPACES_STORAGE_KEY, saveWorkspaceCwds)),
   saver('reviewScope', saveReviewScope),
   saver('diffView', saveDiffView),

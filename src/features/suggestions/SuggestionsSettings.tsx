@@ -1,5 +1,6 @@
 import { SettingRow } from '../../components/settingsKit';
 import { Switch } from '../../components/Switch';
+import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { PageHeader } from '../../components/ui/Page';
 import { SectionHeader } from '../../components/ui/SectionHeader';
@@ -17,7 +18,7 @@ const PREDICTION_SUPPORT: readonly { harnesses: string; support: string }[] = [
   { harnesses: 'Droid, Devin and OpenCode', support: 'Not available.' },
 ];
 
-export function SuggestionsSettings() {
+export function SuggestionsSettings({ onOpenMemory }: { onOpenMemory: () => void }) {
   const settings = useStoreSelector((state) => state.suggestionSettings);
   return (
     <>
@@ -49,6 +50,17 @@ export function SuggestionsSettings() {
         ))}
       </Card>
       <SuggestedTaskSettings />
+      <SectionHeader title="Memory" />
+      <Card className="mb-8">
+        <SettingRow
+          label="Memory upkeep"
+          description="Learning from finished chats and tidying use one small model that you choose. They have their own switches, in Personalisation."
+        >
+          <Button size="sm" onClick={onOpenMemory}>
+            Choose model
+          </Button>
+        </SettingRow>
+      </Card>
     </>
   );
 }

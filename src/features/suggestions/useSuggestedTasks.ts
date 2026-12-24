@@ -8,9 +8,7 @@ const NONE: readonly SuggestedTask[] = [];
 /** The work left open in the folder a new chat starts in, asked for while its screen shows. */
 export function useSuggestedTasks(cwd: string | null): readonly SuggestedTask[] {
   const isConnected = useStoreSelector((state) => state.connection === 'connected');
-  const tasks = useStoreSelector((state) =>
-    cwd && state.suggestionSettings?.tasks ? state.suggestedTasks[cwd] : undefined,
-  );
+  const tasks = useStoreSelector((state) => (cwd ? state.suggestedTasks[cwd] : undefined));
   useEffect(() => {
     if (!cwd || !isConnected) return;
     showSuggestedTasks(cwd);
@@ -25,10 +23,7 @@ export function useSuggestedTasks(cwd: string | null): readonly SuggestedTask[] 
  * Keeps what the pointer or the keyboard is on in place: a newer value waits
  * until both have left. Another `scope` shows its own at once.
  */
-export function useStill<T>(
-  latest: T,
-  scope: string | null,
-): [T, DOMAttributes<HTMLElement> & { 'data-still'?: true }] {
+export function useStill<T>(latest: T, scope: string | null): [T, DOMAttributes<HTMLElement>] {
   const [held, setHeld] = useState<{ value: T; scope: string | null } | null>(null);
   const [isPointed, setIsPointed] = useState(false);
   const [isFocused, setIsFocused] = useState(false);

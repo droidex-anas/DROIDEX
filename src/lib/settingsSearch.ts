@@ -68,6 +68,7 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'harnesses',
     'library',
   ]),
+  e('Personalisation', 'Memory upkeep', ['learn', 'finished chats', 'tidy', 'small model']),
   e('Remote', 'Remote access', [
     'phone',
     'pair',
@@ -92,6 +93,13 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'next prompt',
     'tab',
     'predict',
+  ]),
+  e('Suggestions', 'Suggested tasks', [
+    'open tasks',
+    'hidden tasks',
+    'leave out',
+    'repositories',
+    'clear suggestion data',
   ]),
 
   // ── Appearance ───────────────────────────────────────────────────────────

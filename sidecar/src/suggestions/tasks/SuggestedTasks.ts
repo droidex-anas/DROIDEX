@@ -103,6 +103,7 @@ export class SuggestedTasks {
       this.store.forgetOpenTasks(workspace);
       this.lastRead.delete(workspace);
     }
+    this.host.emit({ type: 'suggestions.forget' });
     if (this.shown) this.show(this.shown.cwd);
   }
 
@@ -128,8 +129,10 @@ export class SuggestedTasks {
     this.era += 1;
     this.store.clear();
     this.lastRead.clear();
+    this.host.emit({ type: 'suggestions.forget' });
     this.choicesChanged();
     await this.host.history().forgetTasks?.();
+    if (this.shown) this.show(this.shown.cwd);
   }
 
   close(): void {

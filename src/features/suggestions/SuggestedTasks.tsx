@@ -67,6 +67,7 @@ function TaskRow({
   const dispatch = useStoreDispatch();
   // An answered row keeps its place, so the next one never slides under the pointer.
   const [outcome, setOutcome] = useState<string | null>(null);
+  const [isBack, setIsBack] = useState(false);
   if (outcome) {
     return (
       <li className="flex h-14 items-center gap-3 rounded-lg pl-3 pr-2">
@@ -74,13 +75,13 @@ function TaskRow({
           {outcome}: {task.title}
         </span>
         <Button
-          // The button that was pressed is gone, and the keyboard goes on from here.
           autoFocus
           variant="ghost"
           size="sm"
           onClick={() => {
             restoreSuggestedTask(cwd, task.key);
             setOutcome(null);
+            setIsBack(true);
           }}
         >
           Undo
@@ -98,6 +99,8 @@ function TaskRow({
     <li className="group flex h-14 items-center gap-2 rounded-lg pr-2 transition-colors duration-150 ease-out focus-within:bg-elevated hover:bg-elevated">
       <button
         type="button"
+        // Undo is gone once it is pressed, and the keyboard goes on from here.
+        autoFocus={isBack}
         onClick={() => {
           endPreview();
           dispatch({ type: 'SEED_COMPOSER', text: taskPrompt(task) });

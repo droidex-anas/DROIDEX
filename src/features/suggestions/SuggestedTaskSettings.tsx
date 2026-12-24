@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { SuggestedTaskChoice } from '@droidex/protocol';
 import { Dropdown, SettingRow } from '../../components/settingsKit';
 import { Switch } from '../../components/Switch';
@@ -41,7 +41,7 @@ export function SuggestedTaskSettings() {
       <Card className="mb-8">
         <SettingRow
           label="Suggested tasks"
-          description="A new chat shows up to three pieces of work your earlier chats left open in that repository. Found on this Mac without a model, so it uses no tokens. Turning this off stops the reading too."
+          description="A new chat shows up to three pieces of work your earlier chats left open in that repository. Found on this computer without a model, so it uses no tokens. Turning this off stops the reading too."
         >
           <Switch
             label="Suggested tasks"
@@ -80,6 +80,12 @@ export function SuggestedTaskSettings() {
             </Button>
           </SettingRow>
         ))}
+        <SettingRow
+          label="Clear suggestion data"
+          description="Forgets every task found and everything you put away. Your chats stay, so work still open in them is found again."
+        >
+          <ClearButton />
+        </SettingRow>
       </Card>
       <SectionHeader title="Hidden tasks" />
       <Card className="mb-8">
@@ -109,15 +115,38 @@ export function SuggestedTaskSettings() {
             </Button>
           </SettingRow>
         ))}
-        <SettingRow
-          label="Clear suggestion data"
-          description="Forgets every task found and everything you put away. Your chats stay as they are."
-        >
-          <Button size="sm" onClick={clearSuggestedTasks}>
-            Clear
-          </Button>
-        </SettingRow>
       </Card>
     </>
+  );
+}
+
+function ClearButton() {
+  const [isAsking, setIsAsking] = useState(false);
+  if (!isAsking) {
+    return (
+      <Button
+        key="clear"
+        size="sm"
+        onClick={() => {
+          setIsAsking(true);
+        }}
+      >
+        Clear
+      </Button>
+    );
+  }
+  const answer = (isSure: boolean) => () => {
+    if (isSure) clearSuggestedTasks();
+    setIsAsking(false);
+  };
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      <Button key="cancel" variant="ghost" size="sm" autoFocus onClick={answer(false)}>
+        Cancel
+      </Button>
+      <Button variant="danger" size="sm" onClick={answer(true)}>
+        Clear all
+      </Button>
+    </div>
   );
 }
