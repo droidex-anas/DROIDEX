@@ -1,7 +1,8 @@
-import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useMemo, useRef, type RefObject } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { ModelInfo, SessionSummary, Automation, AutomationRun } from '@droidex/protocol';
 import { Card } from '../../components/ui/Card';
+import { usePlaceInScroller } from '../../hooks/usePlaceInScroller';
 import { AutomationRow } from './AutomationRow';
 import { automationModelSelectionIssue } from './modelSelection';
 
@@ -35,24 +36,7 @@ export function AutomationList({
   onOpenSession: (appSessionId: string) => void;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
-  const [scrollMargin, setScrollMargin] = useState(0);
-  // What sits above the list can wrap or grow, which moves the list down the page.
-  useLayoutEffect(() => {
-    const list = listRef.current;
-    const scroll = scrollRef.current;
-    if (!list || !scroll?.firstElementChild) return;
-    const measure = () => {
-      setScrollMargin(
-        list.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop,
-      );
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(scroll.firstElementChild);
-    return () => {
-      observer.disconnect();
-    };
-  }, [scrollRef]);
+  const { margin: scrollMargin } = usePlaceInScroller(listRef, scrollRef);
   const modelsById = useMemo(() => new Map(models.map((model) => [model.id, model])), [models]);
   const virtualizer = useVirtualizer({
     count: automations.length,

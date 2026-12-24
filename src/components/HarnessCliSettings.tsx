@@ -3,7 +3,7 @@ import {
   PROVIDER_MARKS,
   PROVIDER_SIGN_IN_COMMANDS,
 } from '../features/providers/providerIdentity';
-import { useHarnessClis } from '../hooks/useHarnessClis';
+import { HARNESS_CLI_PROVIDERS, useHarnessClis } from '../hooks/useHarnessClis';
 import { useStoreSelector } from '../hooks/useStore';
 import { updateHarnessCli } from '../lib/commands';
 import type {
@@ -26,8 +26,6 @@ const SOURCE_LABELS: Record<HarnessInstallSource, string> = {
   chatgpt: 'Bundled with ChatGPT, which updates it',
 };
 
-const HARNESS_CLIS: readonly HarnessCliProvider[] = ['claude', 'codex', 'devin', 'opencode'];
-
 /**
  * Agent CLIs installed on this machine. Each updates through
  * whichever installer owns its binary, detected from where the binary lives.
@@ -46,7 +44,7 @@ export function HarnessCliSettings({
     <Card className="mb-8">
       {clis === null
         ? // One row for each, as tall as it will be, so the page below stays put.
-          HARNESS_CLIS.map((provider) => (
+          HARNESS_CLI_PROVIDERS.map((provider) => (
             <SettingRow
               key={provider}
               label={<HarnessLabel provider={provider} />}

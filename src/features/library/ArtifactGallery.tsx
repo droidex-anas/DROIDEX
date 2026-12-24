@@ -1,18 +1,11 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type RefObject,
-} from 'react';
+import { useMemo, useRef, useState, type RefObject } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { ArtifactRecord } from '@droidex/protocol';
 import { Button } from '../../components/ui/Button';
 import { SectionHeader } from '../../components/ui/SectionHeader';
 import { cn } from '../../components/ui/cn';
 import type { LibraryView } from '../../hooks/persistedUiPreferences';
+import { usePlaceInScroller } from '../../hooks/usePlaceInScroller';
 import { ArtifactCard } from './ArtifactCard';
 import { ArtifactListRow } from './ArtifactListRow';
 
@@ -138,40 +131,8 @@ export function ArtifactGallery({
   onDeleteArtifact,
 }: ArtifactGalleryProps) {
   const gridRef = useRef<HTMLDivElement>(null);
-  const [layout, setLayout] = useState({ width: 0, margin: 0 });
+  const layout = usePlaceInScroller(gridRef, scrollRef);
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
-  const measure = useCallback(() => {
-    const grid = gridRef.current;
-    const scroll = scrollRef.current;
-    if (!grid || !scroll) return;
-    const { width, top } = grid.getBoundingClientRect();
-    const margin = top - scroll.getBoundingClientRect().top + scroll.scrollTop;
-    setLayout((prev) =>
-      prev.width === width && prev.margin === margin ? prev : { width, margin },
-    );
-  }, [scrollRef]);
-  // The page's scroller is an ancestor, so its ref can still be empty here on
-  // the first mount. The observer reports once more before paint, when it is set.
-  useLayoutEffect(() => {
-    const grid = gridRef.current;
-    if (!grid) return;
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(grid);
-    return () => {
-      observer.disconnect();
-    };
-  }, [measure]);
-  // What sits above the gallery can grow, such as the folders, and moves it down.
-  useEffect(() => {
-    const page = scrollRef.current?.firstElementChild;
-    if (!page) return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(page);
-    return () => {
-      observer.disconnect();
-    };
-  }, [measure, scrollRef]);
 
   const columns =
     view === 'list'

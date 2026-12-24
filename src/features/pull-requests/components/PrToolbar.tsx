@@ -103,10 +103,12 @@ function useCopied(): [boolean, (text: string) => void] {
 // one menu, so the strip keeps a single row at their width.
 function OverflowActions({
   pr,
+  loading,
   onRefresh,
   onOpenChat,
 }: {
   pr: PullRequest | null;
+  loading: boolean;
   onRefresh: () => void;
   onOpenChat: (pr: PullRequest) => void;
 }) {
@@ -122,6 +124,7 @@ function OverflowActions({
           variant="ghost"
           size="sm"
           icon={Ellipsis}
+          loading={loading}
           aria-label="More actions"
           aria-haspopup="menu"
           aria-expanded={open}
@@ -326,11 +329,21 @@ export function PrToolbar({
       <PrTabs tab={tab} pr={pr} showCounts={!compact} onTabChange={onTabChange} />
       <div className="ml-auto flex min-w-0 items-center gap-2">
         {compact ? (
-          <OverflowActions pr={pr} onRefresh={onRefresh} onOpenChat={onOpenChat} />
+          <OverflowActions
+            pr={pr}
+            loading={loading}
+            onRefresh={onRefresh}
+            onOpenChat={onOpenChat}
+          />
         ) : (
           <>
             <div className="[@container(min-width:800px)]:hidden">
-              <OverflowActions pr={pr} onRefresh={onRefresh} onOpenChat={onOpenChat} />
+              <OverflowActions
+                pr={pr}
+                loading={loading}
+                onRefresh={onRefresh}
+                onOpenChat={onOpenChat}
+              />
             </div>
             <div className="hidden items-center gap-2 [@container(min-width:800px)]:flex">
               <InlineActions
