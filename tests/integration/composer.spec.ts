@@ -371,7 +371,7 @@ test('/spec, /fast and /side stay app-owned and target the current chat', async 
 
   await composer.fill('/spec');
   await page.getByText('spec', { exact: true }).click();
-  await expect(page.getByText('SPEC MODE', { exact: true })).toBeVisible();
+  await expect(page.getByText('Spec mode', { exact: true })).toBeVisible();
   await expect
     .poll(() => commands)
     .toContainEqual({
@@ -381,7 +381,7 @@ test('/spec, /fast and /side stay app-owned and target the current chat', async 
     });
   await composer.fill('/spec');
   await page.getByText('spec', { exact: true }).click();
-  await expect(page.getByText('SPEC MODE', { exact: true })).not.toBeVisible();
+  await expect(page.getByText('Spec mode', { exact: true })).not.toBeVisible();
   await expect
     .poll(() => commands)
     .toContainEqual({

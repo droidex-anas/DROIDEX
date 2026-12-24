@@ -77,7 +77,9 @@ export default function ScheduledPrompts({
             key={automation.id}
             className="group flex items-start gap-2 rounded-lg bg-elevated px-2 py-1.5 transition-colors"
           >
-            <Clock className="mt-0.5 size-icon-sm shrink-0 text-muted/60" />
+            <span className="flex h-control-sm shrink-0 items-center">
+              <Clock className="size-icon-sm text-muted/60" />
+            </span>
             <PendingPromptPreview
               text={automation.prompt}
               files={automation.files}
