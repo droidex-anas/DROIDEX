@@ -68,7 +68,7 @@ function Account({ account: { provider, label, pools } }: { account: AccountUsag
         <p className="flex justify-between gap-3 text-caption text-muted">
           <span className="truncate">{noteOf(plan)}</span>
           {core?.usedPercent !== undefined && (
-            <Tooltip label={resetText(core)}>
+            <Tooltip label={noteOf(core)}>
               <span className={cn('shrink-0', core.state === 'at-line' && 'text-warning')}>
                 Core {percent(core.usedPercent)}
               </span>

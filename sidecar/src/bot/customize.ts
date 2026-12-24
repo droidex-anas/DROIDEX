@@ -105,9 +105,8 @@ export async function readHarnessState(
   catalog: readonly ProviderStatus[],
 ): Promise<HarnessReading> {
   const harnesses = await readHarnesses(host, catalog);
-  const connected = harnesses.flatMap(({ accounts }) => accounts.filter((item) => !item.reason));
   const usage = await Promise.all(
-    connected.map(async ({ login }) => ({
+    connectedLogins(harnesses).map(async (login) => ({
       login,
       row: await within(service.readQuota(login), QUOTA_READ_MS),
     })),
@@ -115,27 +114,44 @@ export async function readHarnessState(
   return { harnesses, usage, readAt: Date.now() };
 }
 
-/** `reading`, with what was last known of each login whose usage it could not read. */
+function connectedLogins(harnesses: readonly Harness[]): BotLogin[] {
+  return harnesses.flatMap(({ accounts }) =>
+    accounts.filter(({ reason }) => !reason).map(({ login }) => login),
+  );
+}
+
+/**
+ * `reading`, with what was last known of each login whose usage it could not
+ * read. One that is not connected keeps it too, for when it is back.
+ */
 export function withKnownUsage(
   reading: HarnessReading,
   last: HarnessReading | undefined,
 ): HarnessReading {
-  const usage = reading.usage.map(({ login, row }) => {
-    const isRead = row && (row.windows.length > 0 || row.unavailable !== undefined);
-    const known = last?.usage.find((entry) => sameLogin(entry.login, login));
-    return isRead || !known ? { login, row } : known;
-  });
+  const usage = reading.harnesses.flatMap(({ accounts }) =>
+    accounts.map(({ login }) => {
+      const row = usageOf(reading, login);
+      const isRead = row && (row.windows.length > 0 || row.unavailable !== undefined);
+      return { login, row: isRead ? row : ((last && usageOf(last, login)) ?? row) };
+    }),
+  );
   return { ...reading, usage };
+}
+
+function usageOf({ usage }: HarnessReading, login: BotLogin): HarnessLimitRow | undefined {
+  return usage.find((entry) => sameLogin(entry.login, login))?.row;
 }
 
 /** Customize's harness options and quota lines, as `delegation` leaves them. */
 export function harnessView(
-  { harnesses, usage, readAt }: HarnessReading,
+  reading: HarnessReading,
   delegation: BotDelegationUpdate,
 ): BotHarnessView {
+  const { harnesses, readAt } = reading;
   return {
     customize: harnesses.map(harnessOption),
-    quota: usage.flatMap(({ login, row }) => {
+    quota: connectedLogins(harnesses).flatMap((login) => {
+      const row = usageOf(reading, login);
       const pools = login.provider === 'droid' ? (['standard', 'core'] as const) : [undefined];
       return pools.map((pool) => quotaLine(login, pool, row, delegation, readAt));
     }),

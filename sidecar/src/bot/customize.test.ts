@@ -40,7 +40,7 @@ test('a snapshot shows quota under the policy it returns, even one saved while u
 });
 
 test('what is used stays shown while a new reading cannot be had', async (t) => {
-  const { runtime, limits } = await setupWatchHarness(t);
+  const { runtime, host, limits } = await setupWatchHarness(t);
   const [row] = (await limits.read()).harnesses;
   const shownAs = async (reading: object) => {
     limits.read = () => Promise.resolve({ harnesses: [{ ...row, ...reading }] }) as never;
@@ -57,6 +57,11 @@ test('what is used stays shown while a new reading cannot be had', async (t) => 
 
   const over = { ...window, used_pct: 90, resets_at: new Date(Date.now() - 1_000).toISOString() };
   assert.deepEqual(await shownAs({ windows: [window, over] }), asBefore, 'one has started over');
+
+  const [status] = await host.host.catalog();
+  const { quota } = await runtime.snapshot(Promise.resolve([{ ...status, readiness: 'error' }]));
+  assert.deepEqual(quota, [], 'its harness dropped out');
+  assert.deepEqual(await shownAs({ windows: [] }), asBefore, 'and is back without its usage');
 });
 
 test('taking a grant away waits on no harness or usage read', async (t) => {
