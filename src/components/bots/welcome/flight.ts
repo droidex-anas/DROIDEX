@@ -11,7 +11,7 @@ const easeInOut = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 
 /** Its row, unless the sidebar is folded away. */
 export function sidebarRow(): { row: HTMLElement; icon: Element } | null {
   const row = document.querySelector<HTMLElement>('[data-bot-row]');
-  const icon = row?.querySelector('.bot-glyph');
+  const icon = row?.querySelector('.bot');
   const at = icon?.getBoundingClientRect();
   return row && icon && at && at.width > 0 && at.right > 0 ? { row, icon } : null;
 }

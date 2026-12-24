@@ -1,6 +1,5 @@
 import { useId } from 'react';
-import type { BotFaceExtra, BotHeadExtra, BotLook, BotMood, BotShape } from '@droidex/protocol';
-import type { EyePose } from './BotEyes';
+import type { BotFaceExtra, BotHeadExtra, BotLook, BotShape } from '@droidex/protocol';
 import { EYE_Y, svg } from './botGeometry';
 import './bots.css';
 
@@ -41,23 +40,14 @@ const BEAD = {
   wide: { rx: 2.6, ry: 3.6 },
 };
 
-const POSE: Partial<Record<BotMood, EyePose>> = {
-  done: 'happy',
-  asleep: 'closed',
-  stuck: 'squeeze',
-};
-
-/** How the bot is doing, told by its face alone: see "The bot as an icon" in bots.css. */
-export function BotGlyph({ look, mood }: { look: BotLook; mood: BotMood }) {
+export function BotGlyph({ look }: { look: BotLook }) {
   const id = useId();
   const body = outline(look.shape);
   const top = CENTRE - RADIUS[look.shape](1.5 * Math.PI);
-  const pose = POSE[mood] ?? 'open';
   return (
     <svg
       viewBox={VIEW}
       className="bot-glyph size-icon-md"
-      data-mood={mood}
       fill="none"
       stroke="currentColor"
       strokeWidth={LINE}
@@ -71,47 +61,29 @@ export function BotGlyph({ look, mood }: { look: BotLook; mood: BotMood }) {
       <clipPath id={`${id}out`}>
         <path d={`M-24-24H72V72H-24Z${body}`} clipRule="evenodd" />
       </clipPath>
-      <g className="bot-glyph-body">
-        <path d={body} />
-        {look.head && <Worn head={look.head} top={top} id={id} />}
-        <g className="bot-glyph-face">
-          <g className="bot-glyph-eyes">
-            {(look.eyes === 'wide' ? [16.5, 31.5] : [17.8, 30.2]).map((x, index) => (
-              <Eye key={x} x={x} side={index === 0 ? -1 : 1} pose={pose} look={look} />
-            ))}
-          </g>
-          {look.face && look.face !== 'blush' && <Glasses face={look.face} />}
-        </g>
+      <path d={body} />
+      {look.head && <Worn head={look.head} top={top} id={id} />}
+      <g className="bot-glyph-eyes">
+        {(look.eyes === 'wide' ? [16.5, 31.5] : [17.8, 30.2]).map((x) => (
+          <Eye key={x} x={x} look={look} />
+        ))}
       </g>
+      {look.face && look.face !== 'blush' && <Glasses face={look.face} />}
     </svg>
   );
 }
 
-function Eye({ x, side, pose, look }: { x: number; side: -1 | 1; pose: EyePose; look: BotLook }) {
-  switch (pose) {
-    case 'happy':
-      return <path d={svg`M${x - 2.9} ${EYE_Y + 1.6}q2.9-4.4 5.8 0`} strokeWidth={3} />;
-    case 'closed':
-      return <path d={svg`M${x - 2.9} ${EYE_Y + 0.4}q2.9 2.8 5.8 0`} strokeWidth={3} />;
-    case 'squeeze':
-      return (
-        <path
-          d={svg`M${x + side * 2.4} ${EYE_Y - 2.6}l${-side * 4.2} 2.6l${side * 4.2} 2.6`}
-          strokeWidth={3}
-        />
-      );
-    case 'open':
-      if (look.eyes === 'sleepy') return <path d={svg`M${x - 2.4} ${EYE_Y + 0.6}h4.8`} />;
-      return (
-        <ellipse
-          cx={x}
-          cy={EYE_Y}
-          {...(look.face && look.face !== 'blush' ? BEAD.dot : BEAD[look.eyes])}
-          fill="currentColor"
-          stroke="none"
-        />
-      );
-  }
+function Eye({ x, look }: { x: number; look: BotLook }) {
+  if (look.eyes === 'sleepy') return <path d={svg`M${x - 2.4} ${EYE_Y + 0.6}h4.8`} />;
+  return (
+    <ellipse
+      cx={x}
+      cy={EYE_Y}
+      {...(look.face && look.face !== 'blush' ? BEAD.dot : BEAD[look.eyes])}
+      fill="currentColor"
+      stroke="none"
+    />
+  );
 }
 
 /** Lines that end at the body's own outline: hats fold inside it, ears grow from behind it. */

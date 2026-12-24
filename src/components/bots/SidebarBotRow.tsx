@@ -1,18 +1,24 @@
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { CountBadge } from '../ui/Badge';
 import { cn } from '../ui/cn';
 import { Row } from '../ui/Row';
 import { openBotChat, useBotChatOpen } from './botChatOpen';
-import { BotGlyph } from './BotGlyph';
 import { reactBot } from './botReactions';
 import { MOOD_LABEL } from './moodLabels';
 import { MoodMark } from './kit/MoodMark';
 import { useBotStatus } from './botStatus';
 import { BOT_ID } from './chat/botUi';
 
+// Its pictures stay out of what the app loads first.
+const BotAvatar = lazy(() =>
+  import('./BotAvatar').then((module) => ({ default: module.BotAvatar })),
+);
+
+/** Larger than the icons around it, over a slot of their size, so its name lines up with theirs. */
+const FACE_PX = 24;
+
 /**
- * The bot's own row, right under New chat: its face as an icon that shows how it
- * is doing, its name, and one cue (a dot until you meet, how many texts you haven't
+ * The bot's own row, right under New chat: its face, its name, and one cue (a dot until you meet, how many texts you haven't
  * read, or what it is up to).
  */
 export function SidebarBotRow() {
@@ -42,7 +48,11 @@ export function SidebarBotRow() {
   return (
     <Row
       data-bot-row
-      icon={<BotGlyph look={chat.look} mood={chat.mood} />}
+      icon={
+        <Suspense fallback={null}>
+          <BotAvatar look={chat.look} mood={chat.mood} size={FACE_PX} botId={BOT_ID} />
+        </Suspense>
+      }
       label={chat.name}
       labelClassName={cn(unread && 'text-body-strong')}
       aria-label={label}

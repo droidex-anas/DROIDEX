@@ -28,7 +28,7 @@ export function CustomizeTab({ snapshot }: { snapshot: BotSnapshot }) {
     <div className="flex flex-col gap-6 pt-1">
       <SettingsGroup>
         <Row
-          icon={<BotGlyph look={lookOf(snapshot)} mood="idle" />}
+          icon={<BotGlyph look={lookOf(snapshot)} />}
           label="Character"
           trailing={<OpensMark />}
           onClick={() => {

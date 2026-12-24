@@ -119,7 +119,7 @@ function Asker({
   if (!jobId)
     return (
       <>
-        <BotGlyph look={lookOf(snapshot)} mood="idle" />
+        <BotGlyph look={lookOf(snapshot)} />
         {nameOf(snapshot)} asks
       </>
     );

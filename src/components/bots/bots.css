@@ -208,6 +208,14 @@
   animation-timing-function: linear;
 }
 
+/* Its sidebar row is on screen all day, and each frame of a loop paints it again.
+ * With nothing going on it holds still, until the pointer comes by. */
+[data-bot-row]:not(:hover)
+  .bot:is([data-mood='idle'], [data-mood='done'], [data-mood='waiting'], [data-mood='asleep'])
+  * {
+  animation: none;
+}
+
 /* A hidden window holds every bot still. */
 .bot[data-paused],
 .bot[data-paused] * {
@@ -723,48 +731,14 @@
   }
 }
 
-/* The bot as an icon: its face tells you how it is doing. It blinks when it is
- * free, looks up to think, reads along its lines at work, glances about on the
- * lookout, hops when it needs you and breathes while it sleeps. */
+/* The bot as an icon blinks now and then. */
 .bot-glyph {
   overflow: visible;
 }
-.bot-glyph :is(.bot-glyph-body, .bot-glyph-eyes) {
+.bot-glyph-eyes {
   transform-box: fill-box;
   transform-origin: center;
-}
-.bot-glyph .bot-glyph-body {
-  transform-origin: center bottom;
-}
-.bot-glyph[data-mood='idle'] .bot-glyph-eyes {
   animation: bot-glyph-blink 5.2s ease-in-out infinite;
-}
-.bot-glyph[data-mood='thinking'] .bot-glyph-face {
-  animation: bot-glyph-think 3.2s ease-in-out infinite;
-}
-.bot-glyph[data-mood='working'] .bot-glyph-face {
-  animation: bot-glyph-read 1.8s ease-in-out infinite;
-}
-.bot-glyph[data-mood='scouting'] .bot-glyph-face {
-  animation: bot-glyph-scout 3.6s ease-in-out infinite;
-}
-.bot-glyph[data-mood='waiting'] .bot-glyph-face {
-  transform: translate(4px, 0);
-}
-.bot-glyph:is([data-mood='needs_you'], [data-mood='stuck']) {
-  color: var(--warning);
-}
-.bot-glyph[data-mood='needs_you'] .bot-glyph-body {
-  animation: bot-glyph-hop 2.4s ease-in-out infinite;
-}
-.bot-glyph[data-mood='stuck'] .bot-glyph-face {
-  animation: bot-glyph-shake 2.4s ease-in-out infinite;
-}
-/* On the picture itself, from the body's foot: it can sleep for days, and the
- * compositor moves this without painting the sidebar again. */
-.bot-glyph[data-mood='asleep'] {
-  transform-origin: 50% 86%;
-  animation: bot-glyph-breathe 4s ease-in-out infinite;
 }
 @keyframes bot-glyph-blink {
   0%,
@@ -776,77 +750,9 @@
     transform: scaleY(0.1);
   }
 }
-@keyframes bot-glyph-think {
-  0%,
-  45%,
-  100% {
-    transform: translate(3.5px, -4px);
-  }
-  55%,
-  90% {
-    transform: translate(-3.5px, -4px);
-  }
-}
-@keyframes bot-glyph-read {
-  0%,
-  100% {
-    transform: translate(-4px, 3.5px);
-  }
-  75% {
-    transform: translate(4px, 3.5px);
-  }
-}
-@keyframes bot-glyph-scout {
-  0%,
-  20%,
-  100% {
-    transform: translateX(-5px);
-  }
-  50%,
-  70% {
-    transform: translateX(5px);
-  }
-}
-@keyframes bot-glyph-hop {
-  0%,
-  60%,
-  100% {
-    transform: none;
-  }
-  66% {
-    transform: scale(1.08, 0.9);
-  }
-  76% {
-    transform: translateY(-6px) scale(0.96, 1.05);
-  }
-  86% {
-    transform: scale(1.06, 0.93);
-  }
-}
-@keyframes bot-glyph-shake {
-  0%,
-  60%,
-  100% {
-    transform: translateX(0);
-  }
-  68%,
-  84% {
-    transform: translateX(-3px);
-  }
-  76%,
-  92% {
-    transform: translateX(3px);
-  }
-}
-@keyframes bot-glyph-breathe {
-  50% {
-    transform: scale(1.03, 0.95);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .bot-glyph,
-  .bot-glyph * {
-    animation: none !important;
+  .bot-glyph-eyes {
+    animation: none;
   }
 }
 

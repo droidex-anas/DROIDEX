@@ -96,7 +96,7 @@ function Work({
             give(null);
           }}
         >
-          <BotGlyph look={lookOf(snapshot)} mood="idle" />
+          <BotGlyph look={lookOf(snapshot)} />
           <Menu.Text>{decides}</Menu.Text>
         </Menu.Item>
         {team.map((login) => (
