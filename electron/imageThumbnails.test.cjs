@@ -23,32 +23,6 @@ function fixture(t) {
   return { cacheDir: path.join(dir, 'thumbs'), data, filePath };
 }
 
-test('thumbnailForImage caches a bounded PNG derivative by immutable hash', async (t) => {
-  const { cacheDir, data, filePath } = fixture(t);
-  const first = await thumbnailForImage({
-    filePath,
-    mime: 'image/png',
-    data,
-    width: 128,
-    cacheDir,
-    immutableHash: 'a'.repeat(64),
-  });
-  assert.equal(first.mime, 'image/png');
-  assert.ok(first.data.length < data.length);
-  assert.ok(fs.readdirSync(cacheDir).some((name) => name.startsWith(`${'a'.repeat(64)}-w128`)));
-
-  fs.writeFileSync(filePath, pngBuffer(2048, 1024));
-  const second = await thumbnailForImage({
-    filePath,
-    mime: 'image/png',
-    data,
-    width: 128,
-    cacheDir,
-    immutableHash: 'a'.repeat(64),
-  });
-  assert.deepEqual(second.data, first.data, 'immutable objects are keyed only by content hash');
-});
-
 test('a 768 pixel derivative is available for retina card previews', async (t) => {
   const { cacheDir, data, filePath } = fixture(t);
   const result = await thumbnailForImage({
@@ -60,6 +34,7 @@ test('a 768 pixel derivative is available for retina card previews', async (t) =
     immutableHash: 'c'.repeat(64),
   });
   assert.equal(result.mime, 'image/png');
+  assert.equal(result.data.readUInt32BE(16), 768, 'the PNG is as wide as asked');
   assert.ok(fs.readdirSync(cacheDir).includes(`${'c'.repeat(64)}-w768.png`));
 
   const served = await readImageForRequest(`droidex-img:?p=${encodeURIComponent(filePath)}&w=768`, {

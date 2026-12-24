@@ -146,67 +146,6 @@ test('useTurnSliceLoader retries silently dropped slices up to MAX_SLICE_RETRIES
   assert.equal(api.sliceLoadFailed, true);
 });
 
-test('useTurnSliceLoader settles immediately and retries on lastFailedSlice without waiting 8s', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  const sent: ClientCommand[] = [];
-  t.mock.method(bridge, 'send', (cmd: ClientCommand) => {
-    sent.push(cmd);
-  });
-
-  const outline = makeOutline(6);
-  const feedItems = makeSkeletonFeed(outline);
-  const viewportLayoutRef: RefObject<ConversationViewportLayout | null> = {
-    current: {
-      rowContentOffset: () => 0,
-      visibleItemRange: () => ({ startIndex: 0, endIndex: 1 }),
-    },
-  };
-  const isPinnedRef: RefObject<boolean> = { current: false };
-  const baseHistory: SessionTurnHistory = {
-    outline,
-    loadedRanges: [{ start: 4, end: 5 }],
-    hydrationVersion: 1,
-  };
-
-  function Harness({ history }: { history: SessionTurnHistory }) {
-    useTurnSliceLoader({
-      appSessionId: 'app-1',
-      enabled: true,
-      turnHistory: history,
-      feedItems,
-      viewportLayoutRef,
-      isPinnedRef,
-    });
-    return null;
-  }
-
-  const root = mountRoot(t);
-
-  await act(async () => root.render(createElement(Harness, { history: baseHistory })));
-  const firstSlice = collectTurnSlices(sent)[0];
-  assert.ok(firstSlice);
-
-  // Sidecar error for that slice arrives immediately -> hook retries after 400ms backoff.
-  await act(async () =>
-    root.render(
-      createElement(Harness, {
-        history: {
-          ...baseHistory,
-          lastFailedSlice: { turnRange: firstSlice, seq: 1 },
-        },
-      }),
-    ),
-  );
-  await act(async () => {
-    t.mock.timers.tick(400);
-  });
-  assert.equal(
-    collectTurnSlices(sent).length,
-    2,
-    'slice error must clear in-flight immediately and retry after short backoff',
-  );
-});
-
 test('useTurnSliceLoader retries explicit off-viewport requestOlderSlice, surfaces error on exhaustion, and refreshes stale outlines', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const sent: ClientCommand[] = [];

@@ -92,7 +92,6 @@ interface Props {
   onNewChat: (cwd: string) => void;
   onRemoveWorkspace: (cwd: string) => void;
   onReorderWorkspaces: (cwds: string[]) => void;
-  onShowEarlierSessions: (cwds: readonly string[]) => void;
   limit?: number;
 }
 
@@ -112,7 +111,6 @@ export function SidebarWorkspaceList({
   onNewChat,
   onRemoveWorkspace,
   onReorderWorkspaces,
-  onShowEarlierSessions,
   limit = SIDEBAR_VISIBLE_SESSION_LIMIT,
 }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -186,11 +184,7 @@ export function SidebarWorkspaceList({
     </SidebarMovingRow>
   );
 
-  const renderSessionList = (
-    sectionKey: string,
-    sessions: SessionSummary[],
-    earlier?: { count: number; onShow: () => void },
-  ) => (
+  const renderSessionList = (sectionKey: string, sessions: SessionSummary[]) => (
     <SidebarSessionList
       sessions={sessions}
       defaultVisibleCount={defaultVisibleCount}
@@ -203,8 +197,6 @@ export function SidebarWorkspaceList({
       onShowLess={() => {
         showLess(sectionKey);
       }}
-      earlierSessionCount={earlier?.count}
-      onShowEarlier={earlier?.onShow}
     />
   );
 
@@ -335,12 +327,7 @@ export function SidebarWorkspaceList({
                               }}
                             >
                               <Expand open={wsOpen}>
-                                {renderSessionList(ws.cwd, ws.sessions, {
-                                  count: ws.earlierSessionCount,
-                                  onShow: () => {
-                                    onShowEarlierSessions(ws.executionCwds);
-                                  },
-                                })}
+                                {renderSessionList(ws.cwd, ws.sessions)}
                               </Expand>
                             </SidebarWorkspaceRow>
                           )}

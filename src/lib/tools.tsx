@@ -1172,3 +1172,9 @@ export function toolArgStringArray(args: unknown, key: string): string[] {
     ? value.filter((item): item is string => typeof item === 'string')
     : [];
 }
+
+// Droid asks through `AskUser`, Claude through `AskUserQuestion`. A question
+// Codex asks while working is recorded as an `AskUser` call too.
+export function isQuestionTool(name?: string): boolean {
+  return name === 'AskUser' || name === 'AskUserQuestion';
+}

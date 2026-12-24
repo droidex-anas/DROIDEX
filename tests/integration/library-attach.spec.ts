@@ -184,7 +184,7 @@ async function setupLibraryBridge(
         }
 
         if (command.type === 'sessions.list') {
-          emit({ type: 'sessions.list', sessions, earlierSessionsByCwd: {} });
+          emit({ type: 'sessions.list', sessions });
           return;
         }
 

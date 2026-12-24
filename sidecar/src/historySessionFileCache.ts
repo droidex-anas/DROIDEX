@@ -11,11 +11,7 @@ import {
   normalizeCompactionTokenLimitPerModel,
 } from './compaction.js';
 import { droidProfileForSessionPath } from './droidProfiles.js';
-import {
-  EXTERNAL_DROID_RECENT_WINDOW_MS,
-  scanSessionFileTree,
-  statSessionFile,
-} from './historyDiscovery.js';
+import { scanSessionFileTree, statSessionFile } from './historyDiscovery.js';
 import { decodeProviderSessionIdList } from './historyProviderIds.js';
 import { readJson } from './jsonFiles.js';
 import { reasoningValue } from './modelCatalog.js';
@@ -43,10 +39,6 @@ export const SESSION_SEARCH_INDEX_FILENAME = 'session-search.sqlite';
 // keeps a session's tags in its settings file and copies them to its forks.
 export const DROIDEX_SESSION_TAG = 'droid-control';
 export const PROJECT_THREAD_TAG = 'droidex-project-thread';
-
-interface HistorySessionFileCacheOptions {
-  now?: () => number;
-}
 
 function loadOwnedProviderSessionIds(
   ownedSessions: ReturnType<DatabaseSync['prepare']>,
@@ -93,7 +85,6 @@ export function fastModeValue(value: unknown): boolean | undefined {
 export function createHistorySessionFileCache(
   db: DatabaseSync,
   canonicalDb: DatabaseSync,
-  options: HistorySessionFileCacheOptions = {},
 ): SessionFileCache {
   const ownedChat = canonicalDb.prepare(`
     SELECT * FROM app_sessions WHERE provider_session_id = ?
@@ -106,13 +97,11 @@ export function createHistorySessionFileCache(
     SELECT provider_session_id, previous_provider_session_ids
     FROM child_sessions
   `);
-  const now = options.now ?? Date.now;
   return new SessionFileCache(
     db,
     () =>
       scanSessionFileTree({
         ownedProviderSessionIds: loadOwnedProviderSessionIds(ownedSessions, ownedChildren),
-        recentCutoffMs: now() - EXTERNAL_DROID_RECENT_WINDOW_MS,
       }),
     summarizeSessionFile,
     statSessionFile,
@@ -154,7 +143,7 @@ function optionalSessionSummaryFields(
 // from a single bounded head read. The summary is null when the file is not
 // admitted to durable top-level history. The app_sessions patch overlay is
 // applied by the caller.
-function summarizeSessionFile(
+export function summarizeSessionFile(
   providerSessionId: string,
   file: SessionFileStat,
 ): SessionFileSummary {

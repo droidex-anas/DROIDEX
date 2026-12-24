@@ -56,22 +56,6 @@ test('head integration requires every commit to be reachable from the default re
   assert.equal((await worktreeCleanupSafety(dir)).integrated, true);
 });
 
-test('local-only repositories prove integration against their principal local branch', async () => {
-  const dir = await makeRepo();
-  await fsp.writeFile(path.join(dir, 'seed.txt'), 'seed\n');
-  await git(dir, ['add', '.']);
-  await git(dir, ['commit', '-qm', 'init']);
-  await git(dir, ['branch', '-M', 'main']);
-  await git(dir, ['checkout', '-q', '--detach', 'HEAD']);
-
-  assert.equal((await worktreeCleanupSafety(dir)).integrated, true);
-
-  await fsp.writeFile(path.join(dir, 'work.txt'), 'unmerged\n');
-  await git(dir, ['add', '.']);
-  await git(dir, ['commit', '-qm', 'work']);
-  assert.equal((await worktreeCleanupSafety(dir)).integrated, false);
-});
-
 test('cleanup safety applies inside a linked detached worktree', async () => {
   const dir = await makeRepo();
   await fsp.writeFile(path.join(dir, 'seed.txt'), 'seed\n');

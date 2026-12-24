@@ -488,6 +488,8 @@ test('below High, DROIDEX asks before a send and a denial never runs it', async 
       events.push(event);
     },
     emitError: () => {},
+    recordOutcome: () => {},
+    sendAnswer: () => {},
   });
   const { bridge, calls } = sendBridge(interactions.interactionsFor({ id: 'chat-one' }));
   const pending = bridge.call(17, send);

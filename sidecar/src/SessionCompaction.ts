@@ -28,6 +28,16 @@ import {
 
 export type { CompactionExecutionResult } from './sessionCompactionExecution.js';
 
+export function compactionBlockReason(liveSession: LiveSession | undefined): string | undefined {
+  if (liveSession?.createAdmission && !liveSession.createAdmission.canChangeProvider()) {
+    return 'This chat is still opening. Wait for it to finish before compacting.';
+  }
+  if (liveSession?.turn.streaming || liveSession?.compacting || liveSession?.autoCompacting) {
+    return 'Cannot compact while a turn is active. Try again when the model is idle.';
+  }
+  return undefined;
+}
+
 // Message notices, child announcements, and title updates can arrive outside a turn.
 const PRIMARY_RAW_NOTIFICATIONS = new Set([
   'create_message',

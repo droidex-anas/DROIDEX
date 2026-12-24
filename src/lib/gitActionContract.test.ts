@@ -63,20 +63,6 @@ test('action wrappers report no_dir, not_desktop, and IPC rejections as failed r
   });
 });
 
-test('wrappers pass successful bridge answers through untouched', async () => {
-  const result = { ok: true };
-  const detected = { ok: true, pr: { number: 12, title: 'x' } };
-  const listed = { ok: true, viewerLogin: 'octocat', prs: [] };
-  withBridge({
-    gitCheckout: () => Promise.resolve(result),
-    githubDetectPr: () => Promise.resolve(detected),
-    githubListPrs: () => Promise.resolve(listed),
-  });
-  assert.equal(await checkoutGitBranch('/repo', { ref: 'main' }), result);
-  assert.equal(await detectPullRequest('/repo', 'feature/foo'), detected);
-  assert.equal(await listPullRequests('/repo'), listed);
-});
-
 test('chat worktrees are created from the Git-owned main repository', async () => {
   let createArgs: unknown[] = [];
   withBridge({
@@ -294,8 +280,10 @@ test('detectPullRequest separates an authoritative empty answer from an IPC fail
   // { ok: true, pr: null } may clear a previously shown PR, while { ok: false }
   // must keep the last-known PR in usePullRequest.
   assert.deepEqual(await detectPullRequest('/repo'), { ok: true, pr: null });
-  withBridge({ githubDetectPr: () => Promise.resolve({ ok: true, pr: null }) });
+  const detected = { ok: true, pr: { number: 12, title: 'x' } };
+  withBridge({ githubDetectPr: () => Promise.resolve(detected) });
   assert.deepEqual(await detectPullRequest(''), { ok: true, pr: null });
+  assert.equal(await detectPullRequest('/repo', 'feature/foo'), detected);
   withBridge({ githubDetectPr: () => Promise.reject(new Error('bridge down')) });
   assert.deepEqual(await detectPullRequest('/repo'), { ok: false, pr: null });
 });
@@ -309,8 +297,10 @@ test('listPullRequests never reports an empty list it could not load', async () 
     viewerLogin: null,
     prs: [],
   });
-  withBridge({ githubListPrs: () => Promise.resolve({ ok: true, viewerLogin: null, prs: [] }) });
+  const listed = { ok: true, viewerLogin: 'octocat', prs: [] };
+  withBridge({ githubListPrs: () => Promise.resolve(listed) });
   assert.equal((await listPullRequests('')).ok, false);
+  assert.equal(await listPullRequests('/repo'), listed);
   withBridge({ githubListPrs: () => Promise.reject(new Error('bridge down')) });
   assert.deepEqual(await listPullRequests('/repo'), {
     ok: false,

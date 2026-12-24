@@ -2,16 +2,49 @@ import type {
   DroidProfile,
   NativeImportProvider,
   NativeSessionCandidate,
+  NativeSessionExactLookup,
   SessionSummary,
 } from '@droidex/protocol';
+import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
 import { bridge } from './bridge';
+
+export interface NativeSessionListResponse {
+  sessions: NativeSessionCandidate[];
+  exactLookup?: NativeSessionExactLookup;
+}
+
+const DISPLAY_PROVIDER_ORDER: readonly NativeImportProvider[] = [
+  'claude',
+  'codex',
+  'opencode',
+  'droid',
+];
+
+/** What a native session's app is called. */
+export const nativeSourceLabel = (provider: NativeImportProvider): string =>
+  provider === 'droid' ? 'Droid CLI' : PROVIDER_LABELS[provider];
+
+export const nativeSessionKey = (candidate: NativeSessionCandidate): string =>
+  `${candidate.provider}:${candidate.droidProfile ?? 'main'}:${candidate.nativeSessionId}`;
+
+export function formatCheckedHarnesses(providers: readonly NativeImportProvider[]): string {
+  const ordered = DISPLAY_PROVIDER_ORDER.filter((provider) => providers.includes(provider));
+  const list = ordered.length > 0 ? ordered : [...providers];
+  const labels = list.map(nativeSourceLabel);
+  const [first, second] = labels;
+  if (!first) return 'any local harness';
+  if (labels.length === 1) return first;
+  if (labels.length === 2 && second) return `${first} or ${second}`;
+  const last = labels[labels.length - 1] ?? '';
+  return `${labels.slice(0, -1).join(', ')}, or ${last}`;
+}
 
 export const listNativeSessions = (options?: {
   provider?: NativeImportProvider;
   cwd?: string;
   query?: string;
   limit?: number;
-}): Promise<NativeSessionCandidate[]> => {
+}): Promise<NativeSessionListResponse> => {
   const requestId = crypto.randomUUID();
   return new Promise((resolve, reject) => {
     const timeout = globalThis.setTimeout(() => {
@@ -32,7 +65,10 @@ export const listNativeSessions = (options?: {
       if (event.type !== 'sessions.nativeList' || event.requestId !== requestId) return;
       globalThis.clearTimeout(timeout);
       unsubscribe();
-      resolve(event.sessions);
+      resolve({
+        sessions: event.sessions,
+        ...(event.exactLookup ? { exactLookup: event.exactLookup } : {}),
+      });
     });
     if (
       !bridge.sendIfConnected({

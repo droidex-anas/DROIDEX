@@ -5,13 +5,9 @@ import { altSessionRoots } from './droidProfiles.js';
 import { providerSessionsDir } from './droidexPaths.js';
 import type { SessionFileScan, SessionFileStat } from './sessionFileCache.js';
 
-export const EXTERNAL_DROID_RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1_000;
-
 export interface SessionFileScanScope {
   // Provider session IDs owned by DROIDEX (app_sessions, compaction chains, child_sessions).
   ownedProviderSessionIds: ReadonlySet<string>;
-  // Unowned external Droid CLI files older than this mtime are skipped on full scans.
-  recentCutoffMs: number;
 }
 
 type SessionRootKind = 'provider' | 'droid-main' | 'droid-alt';
@@ -58,8 +54,14 @@ export function scanSessionFileTree(scope?: SessionFileScanScope): SessionFileSc
           target = statSync(path);
         } catch (error) {
           if (!isMissingSessionPath(error)) {
-            if (name.endsWith('.jsonl')) unreadablePaths.add(path);
-            else if (!name.endsWith('.settings.json')) isComplete = false;
+            if (name.endsWith('.jsonl')) {
+              const id = name.slice(0, -'.jsonl'.length);
+              if (!scope || rootKind === 'provider' || scope.ownedProviderSessionIds.has(id)) {
+                unreadablePaths.add(path);
+              }
+            } else if (!name.endsWith('.settings.json')) {
+              isComplete = false;
+            }
           }
           continue;
         }
@@ -75,6 +77,7 @@ export function scanSessionFileTree(scope?: SessionFileScanScope): SessionFileSc
       if (!name.endsWith('.jsonl')) continue;
       const id = name.slice(0, -'.jsonl'.length);
       if (rootKind === 'droid-alt' && files.has(id)) continue;
+      if (scope && rootKind !== 'provider' && !scope.ownedProviderSessionIds.has(id)) continue;
       let stat;
       try {
         stat = statSync(path);
@@ -96,14 +99,7 @@ export function scanSessionFileTree(scope?: SessionFileScanScope): SessionFileSc
   ) => {
     const id = name.slice(0, -'.jsonl'.length);
     if (rootKind === 'droid-alt' && files.has(id)) return;
-    if (
-      scope &&
-      rootKind !== 'provider' &&
-      !scope.ownedProviderSessionIds.has(id) &&
-      stat.mtimeMs < scope.recentCutoffMs
-    ) {
-      return;
-    }
+    if (scope && rootKind !== 'provider' && !scope.ownedProviderSessionIds.has(id)) return;
     const settingsName = `${id}.settings.json`;
     let settingsMtimeMs: number | null = null;
     if (settingsNames.has(settingsName)) {

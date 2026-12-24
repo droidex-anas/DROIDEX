@@ -11,6 +11,7 @@ import {
   type HistoryWriterLease,
 } from '../historyPersistenceProtocol.js';
 import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
+import { sessionSummary } from './sessionSummaryFixture.js';
 
 const testWriterLease: HistoryWriterLease = {
   owner: 'history-persistence-test-fixture',
@@ -20,6 +21,11 @@ const testWriterLease: HistoryWriterLease = {
 
 export function persistTestSummaries(summaries: SessionSummary[]): void {
   persistTestBatch({ events: [], summaries, children: [], estimatedBytes: 0 });
+}
+
+export function markOwnedTestSession(id: string, overrides: Partial<SessionSummary> = {}): void {
+  new HistoryIndex().close();
+  persistTestSummaries([sessionSummary({ appSessionId: id, title: '', ...overrides })]);
 }
 
 export function persistTestEvent(event: TranscriptEvent): void {

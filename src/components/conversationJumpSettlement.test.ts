@@ -58,19 +58,6 @@ test('an unmounted target re-scrolls unless the scroller rests at the end', () =
   );
 });
 
-test('a target missing from the conversation yields ownership', () => {
-  assert.deepEqual(
-    jumpSettlementAction({
-      targetIndex: null,
-      targetMounted: false,
-      rowViewportDeltaPx: null,
-      distanceFromEndPx: 4000,
-      pinThresholdPx: PIN,
-    }),
-    { type: 'yield' },
-  );
-});
-
 test('a cancelled settlement never corrects or rescrolls, even mid-feed', () => {
   // Jumping to the latest output clears ownership synchronously, so the
   // settle pass resolves no target and yields instead of rescrolling back

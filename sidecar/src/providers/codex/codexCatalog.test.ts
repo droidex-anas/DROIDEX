@@ -42,34 +42,6 @@ test('a failed app listing is asked once more before the apps are given up', asy
   );
 });
 
-test('the catalog carries the harness commands its session can execute', async () => {
-  const client = {
-    isAlive: () => true,
-    request: (method: string) => {
-      if (method === 'skills/list') return Promise.resolve({ data: [] });
-      if (method === 'plugin/installed') return Promise.resolve({ marketplaces: [] });
-      return Promise.resolve({ data: [], nextCursor: null });
-    },
-  } as unknown as AppServerClient;
-
-  const items = await new CodexCatalog(client, ['/tmp'], 0).catalogItems();
-  const commands = items.filter((item) => item.kind === 'command');
-
-  assert.deepEqual(
-    commands.map((item) => [item.name, item.argumentHint]),
-    [
-      ['compact', undefined],
-      ['review', '[instructions]'],
-    ],
-  );
-  for (const command of commands) {
-    assert.equal(command.provider, 'codex');
-    assert.equal(command.execution, 'harness');
-    assert.equal(command.userInvocable, true);
-    assert.equal(command.enabled, true);
-  }
-});
-
 test('skills named like the reserved harness commands never shadow them', async () => {
   const entry = (name: string) => ({
     name,
@@ -99,7 +71,19 @@ test('skills named like the reserved harness commands never shadow them', async 
     ['Review', 'explain'],
   );
   assert.deepEqual(
-    items.filter((item) => item.kind === 'command').map((item) => item.name),
-    ['compact', 'review'],
+    items
+      .filter((item) => item.kind === 'command')
+      .map((item) => [
+        item.provider,
+        item.name,
+        item.argumentHint,
+        item.execution,
+        item.enabled,
+        item.userInvocable,
+      ]),
+    [
+      ['codex', 'compact', undefined, 'harness', true, true],
+      ['codex', 'review', '[instructions]', 'harness', true, true],
+    ],
   );
 });

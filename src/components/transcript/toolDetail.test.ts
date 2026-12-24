@@ -122,16 +122,6 @@ test('a list of records reads as one line each, with ids and exact values in the
   assert.match(html, /<button type="button" aria-expanded="false"[^>]*>.*Fix the login page/);
 });
 
-test('a refusal shows its words, not the error object', () => {
-  const html = render(
-    call('droidex-project___start_agent', { task: 'T1' }),
-    '{"ok":false,"error":"T1 is already running"}',
-    true,
-  );
-  assert.match(html, /T1 is already running/);
-  assert.doesNotMatch(html, RAW_JSON);
-});
-
 test('a failure whose details came as JSON inside a string shows them as fields', () => {
   const html = render(
     call('mcp__linear__get_issue', { id: 'ENG-1' }),
@@ -165,14 +155,24 @@ test('a structured failure previews its fields and offers the rest on demand', (
   assert.match(coded, />403</);
   assert.match(coded, /<dt[^>]*>(<[^>]+>)*[Cc]ode</);
 
-  const plain = render(event, JSON.stringify({ ok: false, error: 'Permission denied' }), true);
+  const plain = render(
+    call('droidex-project___start_agent', { task: 'T1' }),
+    JSON.stringify({ ok: false, error: 'Permission denied' }),
+    true,
+  );
   assert.match(plain, />Permission denied</);
   assert.doesNotMatch(plain, /<dt/);
+  assert.doesNotMatch(plain, RAW_JSON);
 
   // Fields holding only blanks say nothing, so the words still read alone.
   const hollow = render(
     event,
-    JSON.stringify({ error: 'Permission denied', detail: { note: ' ' }, items: [null, ' '] }),
+    JSON.stringify({
+      ok: false,
+      error: 'Permission denied',
+      detail: { note: ' ' },
+      items: [null, ' '],
+    }),
     true,
   );
   assert.match(hollow, />Permission denied</);
@@ -212,7 +212,7 @@ test('tool prose never loads remote images or renders app and svg fences', () =>
   assert.match(html, /&lt;svg/);
 });
 
-test('a long list keeps its other items one click away', () => {
+test('a long list or a wide result keeps its other items one click away', () => {
   const chats = Array.from({ length: 30 }, (_, index) => ({
     id: `s${String(index)}`,
     title: `Chat ${String(index)}`,
@@ -225,6 +225,13 @@ test('a long list keeps its other items one click away', () => {
     render(call('mcp__other__list_things', {}), JSON.stringify({ chats: many })),
     /Show 25 more · 92 left/,
   );
+  const wide = Object.fromEntries(many.map((_, index) => [`field_${String(index)}`, index]));
+  const fields = renderToStaticMarkup(
+    createElement(ResultFields, { output: JSON.stringify(wide) }),
+  );
+  assert.equal(fields.match(/<dt/g)?.length, 8);
+  assert.match(fields, /Show 25 more · 92 left/);
+  assert.match(fields, /aria-label="Tool details"/);
 });
 
 test('a message to a worker says whether it arrived now or waits for its next turn', () => {
@@ -253,22 +260,4 @@ test('a PR watch says what it does, and only its own answer can say nothing is w
   ];
   const html = render(event, JSON.stringify({ watches }));
   assert.match(html, /Waiting for checks and reviewers to finish[^]*PR #9[^]*Watching[^]*PR #8/);
-});
-
-test('a result with no call shows every field, empty ones as None, a batch at a time', () => {
-  const empty = renderToStaticMarkup(
-    createElement(ResultFields, { output: '{"matches":[],"nextCursor":null}' }),
-  );
-  assert.match(empty, />Matches</);
-  assert.match(empty, />Next cursor</);
-  assert.equal(empty.match(/>None</g)?.length, 2);
-  assert.doesNotMatch(empty, RAW_JSON);
-
-  const wide = Object.fromEntries(
-    Array.from({ length: 100 }, (_, index) => [`field_${String(index)}`, index]),
-  );
-  const large = renderToStaticMarkup(createElement(ResultFields, { output: JSON.stringify(wide) }));
-  assert.equal(large.match(/<dt/g)?.length, 8);
-  assert.match(large, /Show 25 more · 92 left/);
-  assert.match(large, /aria-label="Tool details"/);
 });

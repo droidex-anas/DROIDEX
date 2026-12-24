@@ -35,6 +35,12 @@ test('queued prompts append, reorder, and remove only in their target chat', () 
     id: 'second',
   });
   assert.deepEqual(removed.promptQueue.chat, [first]);
+  const unchanged = reducer(removed, {
+    type: 'REMOVE_QUEUED_PROMPT',
+    appSessionId: 'chat',
+    id: 'missing',
+  });
+  assert.deepEqual(unchanged.promptQueue.chat, [first]);
   assert.deepEqual(reordered.promptQueue.chat, [second, first]);
   assert.deepEqual(removed.promptQueue.other, [
     { id: 'other', text: 'other', skills: [], files: [] },
@@ -42,22 +48,6 @@ test('queued prompts append, reorder, and remove only in their target chat', () 
   assert.deepEqual(start.promptQueue, {
     other: [{ id: 'other', text: 'other', skills: [], files: [] }],
   });
-});
-
-test('removing a missing ID preserves queued prompts', () => {
-  const queued = reducer(initialState, {
-    type: 'QUEUE_PROMPT',
-    appSessionId: 'chat',
-    prompt: prompt('first'),
-  });
-  const unchanged = reducer(queued, {
-    type: 'REMOVE_QUEUED_PROMPT',
-    appSessionId: 'chat',
-    id: 'missing',
-  });
-  assert.deepEqual(unchanged.promptQueue.chat, [
-    { id: 'first', text: 'first', skills: [], files: [] },
-  ]);
 });
 
 test('a moved queue goes ahead of what waits in its new chat, and only once', () => {
