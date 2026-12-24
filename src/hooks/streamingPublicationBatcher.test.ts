@@ -123,7 +123,7 @@ test('a session-list prune cannot reorder behind a held off-screen transcript de
   const delta = textEvent('live-after-prune', { appSessionId: 'sess-a' });
   const actions: Action[] = [
     { type: 'MARK_ALL_SESSIONS_READ', seenAt: 3_100 },
-    { type: 'SESSION_LIST', sessions: [], earlierSessionsByCwd: {} },
+    { type: 'SESSION_LIST', sessions: [] },
     { type: 'SESSION_TRANSCRIPT', event: delta },
     { type: 'MARK_ALL_SESSIONS_READ', seenAt: 3_200 },
   ];

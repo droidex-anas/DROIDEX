@@ -143,8 +143,9 @@ test('loadPersistedUiState sanitizes persisted shell fields', () => {
         prWorkspaceCwd: '/repo',
         prWorkspaceNumber: 42,
         prBacklogIds: [],
-        revealEarlierCwds: ['/repo', '/repo/.worktrees/a'],
       });
+      const cleaned = JSON.parse(globalThis.localStorage.getItem('droid-ui-state-v2') ?? '{}');
+      assert.equal('revealEarlierCwds' in cleaned, false);
     },
   );
 });

@@ -205,8 +205,6 @@ export type ClientCommand =
       type: 'sessions.list';
       workspaceCwds?: string[];
       includePlainChats?: boolean;
-      // Workspaces whose pre-existing session bound the user lifted.
-      revealEarlierCwds?: string[];
     }
   | {
       type: 'session.loadHistory';

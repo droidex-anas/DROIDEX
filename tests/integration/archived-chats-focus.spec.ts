@@ -61,7 +61,6 @@ async function openArchivedChats(page: Page, count = 2) {
                 updatedAt: now - 180_000,
               }),
             ),
-            earlierSessionsByCwd: {},
           });
       });
     },
@@ -162,7 +161,6 @@ test('an emptying delete does not pull focus from rows restored after new ones a
       sessionSummary('second', { title: 'Release notes', cwd: '' }),
       sessionSummary('third', { title: 'Parser cleanup', cwd: '' }),
     ],
-    earlierSessionsByCwd: {},
   });
   await page.getByRole('button', { name: 'Restore Release notes', exact: true }).focus();
   await page.keyboard.press('Enter');

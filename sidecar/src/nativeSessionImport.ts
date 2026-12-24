@@ -2125,6 +2125,22 @@ export function locateNativeDroidSessionFile(
   };
 }
 
+// Direct lookup across main and alt Droid roots for an ID whose profile is not
+// stored (such as an entry migrated from chat-organization.json on upgrade).
+export function locateAnyNativeDroidSessionFile(
+  nativeSessionId: string,
+  overrides?: Partial<NativeSessionSources>,
+): { path: string; droidProfile?: DroidProfile } | null {
+  const main = locateNativeDroidSessionFile(nativeSessionId, undefined, overrides);
+  if (main) return main;
+  const sources = resolveSources(overrides);
+  for (const { profile } of sources.droidAltRoots) {
+    const alt = locateNativeDroidSessionFile(nativeSessionId, profile, overrides);
+    if (alt) return alt;
+  }
+  return null;
+}
+
 // ── Public API ───────────────────────────────────────────────────────
 
 function buildTranscriptPayload(input: {

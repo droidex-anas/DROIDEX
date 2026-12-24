@@ -49,7 +49,7 @@ async function sessionBridge(page: Page, sessions: SessionSummary[]): Promise<vo
         if (typeof command !== 'object' || command === null || !('type' in command)) return;
         if (command.type === 'connect') emit({ type: 'connection', status: 'connected' });
         if (command.type === 'sessions.list') {
-          emit({ type: 'sessions.list', sessions, earlierSessionsByCwd: {} });
+          emit({ type: 'sessions.list', sessions });
         }
       });
     },

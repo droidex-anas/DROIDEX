@@ -45,7 +45,6 @@ async function openBrowser(page: Page) {
           emit({
             type: 'sessions.list',
             sessions: [sessionSummary('address-chat'), sessionSummary('other-chat')],
-            earlierSessionsByCwd: {},
           });
         }
         if (command.type === 'session.create') {

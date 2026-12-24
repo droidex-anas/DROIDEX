@@ -26,7 +26,11 @@ import {
   providerSessionJsonl,
   type ProviderMessageRole,
 } from './testing/providerSessionFixtures.js';
-import { persistTestEvent, persistTestSummaries } from './testing/historyPersistenceFixture.js';
+import {
+  persistTestChild,
+  persistTestEvent,
+  persistTestSummaries,
+} from './testing/historyPersistenceFixture.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 import { appendSessionNotice, readSessionNotices } from './sessionNotices.js';
 import { HistoryIndexDatabase } from './historyIndexDatabase.js';
@@ -117,6 +121,24 @@ function searchIndexPath(): string {
   return join(process.env.HOME ?? '', '.factory', 'droidex', SESSION_SEARCH_INDEX_FILENAME);
 }
 
+/** Records ownership in canonical app_sessions without overriding file-derived fields. */
+function ownDroidSessions(providerSessionIds: string[]): void {
+  const dbPath = join(process.env.HOME ?? '', '.factory', 'droidex', SESSION_INDEX_FILENAME);
+  const db = new DatabaseSync(dbPath);
+  try {
+    HistoryIndex.initializeOrValidateHistorySchema(db);
+    const stmt = db.prepare(
+      `INSERT INTO app_sessions (
+        app_session_id, provider_session_id, compacted_from_provider_session_ids,
+        session_purpose, interaction_mode, title, updated_at
+      ) VALUES (?, ?, '[]', 'chat', 'auto', '', 0)`,
+    );
+    for (const id of providerSessionIds) stmt.run(id, id);
+  } finally {
+    db.close();
+  }
+}
+
 /** Runs the worker's reconcile, of every file or of the reported ones, into `index`. */
 function reconcile(
   index: HistoryIndexType,
@@ -175,8 +197,31 @@ test('reconcile hides Task children, preserves forks, and a second boot reconcil
     callingToolUseId: 'tool-9',
   });
 
+  writeSession(home, 'outside-cli-unowned', workspace);
+
   const index = new HistoryIndex();
   try {
+    ownDroidSessions(['cache-plain', 'cache-workspace', 'forked-session']);
+    for (const [childId, parentId] of [
+      ['cache-child', 'cache-workspace'],
+      ['worker-old', 'cache-workspace'],
+      ['worker-new', 'cache-workspace'],
+      ['fork-task-child', 'forked-session'],
+    ] as const) {
+      persistTestChild({
+        parentAppSessionId: parentId,
+        childSessionId: childId,
+        providerSessionId: childId,
+        previousProviderSessionIds: [],
+        role: 'worker',
+        label: childId,
+        modelId: 'test-model',
+        status: 'completed',
+        transcriptAvailable: true,
+        startedAt: 1,
+        updatedAt: 1,
+      });
+    }
     assert.equal(reconcile(index), 7);
     // The Task child is cached as a known non-top-level file, not re-read later.
     assert.equal(index.sessionFileCacheSize, 7);
@@ -313,6 +358,7 @@ test('sessions without a real user turn and a model response never become sideba
   );
   const index = new HistoryIndex();
   t.after(() => index.close());
+  ownDroidSessions(['metadata-only', 'no-response', 'llm-only-context']);
   assert.equal(reconcile(index), 3);
   assert.deepEqual(index.listHistoricalSessions({ workspaceCwds: [workspace] }), []);
 });
@@ -344,10 +390,10 @@ test('cached list applies app summary patches and compaction state before filter
 
   const index = new HistoryIndex();
   t.after(() => index.close());
-  reconcile(index);
   persistTestSummaries([
     { ...patchFor('cache-patched', ''), autoCompactions: 3, contextWindowTokens: 200000 },
   ]);
+  reconcile(index);
 
   const plain = index.listHistoricalSessions({ includePlainChats: true });
   const plainRow = plain.find((row) => row.summary.appSessionId === 'cache-patched');
@@ -410,6 +456,7 @@ test('cached list returns every session when no limit is requested', (t) => {
 
   const index = new HistoryIndex();
   t.after(() => index.close());
+  ownDroidSessions(Array.from({ length: 7 }, (_, i) => `nolimit-${i}`));
   reconcile(index);
   const rows = index.listHistoricalSessions({ workspaceCwds: [cwd] });
 
@@ -423,6 +470,7 @@ test('a corrupt or superseded cache row is dropped and rebuilt on the next boot'
   writeEmptySession(freshRoot, 'previously-cached-empty', workspace);
 
   const first = new HistoryIndex();
+  ownDroidSessions(['corrupt-row', 'previously-cached-empty']);
   assert.equal(reconcile(first), 2);
   assert.equal(first.sessionFileCacheSize, 2);
   first.close();
@@ -491,6 +539,7 @@ test('a settings sidecar change refreshes the cached summary', () => {
 
   const first = new HistoryIndex();
   try {
+    ownDroidSessions(['cache-settings']);
     reconcile(first);
     const before = first
       .listHistoricalSessions()
@@ -526,6 +575,7 @@ test('reconcileSessionFilePaths touches exactly the reported files', (t) => {
   const change = [{ providerSessionId: 'cache-target-change', path: changePath }];
 
   const first = new HistoryIndex();
+  ownDroidSessions(['cache-target-keep', 'cache-target-change']);
   reconcile(first);
   first.close();
 
@@ -543,7 +593,14 @@ test('reconcileSessionFilePaths touches exactly the reported files', (t) => {
   assert.equal(reconcile(second, change), 1);
   assert.equal(row('cache-target-change')?.summary.title, 'Targeted rename');
 
-  // A reported file that no longer exists is dropped from the cache.
+  // A reported file for a deleted (unowned) session that no longer exists is dropped from the cache.
+  const canonical = new DatabaseSync(
+    join(process.env.HOME ?? '', '.factory', 'droidex', SESSION_INDEX_FILENAME),
+  );
+  canonical
+    .prepare('DELETE FROM app_sessions WHERE provider_session_id = ?')
+    .run('cache-target-change');
+  canonical.close();
   unlinkSync(changePath);
   assert.equal(reconcile(second, change), 1);
   assert.equal(row('cache-target-change'), undefined);
@@ -751,6 +808,9 @@ test('a SQLite write or delete failure leaves the in-memory cache unchanged', (t
 test('the first sessions.list serves discovered rows, and a warm cache publishes one authoritative list', async (t) => {
   const freshRoot = freshHome(t, 'droid-history-cache-warm-');
   const path = writeSession(freshRoot, 'warm-session', join(freshRoot, 'workspace'));
+  const seed = new HistoryIndex();
+  ownDroidSessions(['warm-session']);
+  seed.close();
   const sessionLists = async () => {
     const events: Protocol.ServerEvent[] = [];
     const manager = new SessionManager((event) => events.push(event));

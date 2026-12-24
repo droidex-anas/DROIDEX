@@ -35,9 +35,7 @@ test.after(() => {
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const SCOPING_BASE_MS = Date.now();
 
-// A session file a Droid CLI (or any other client) left behind. `ageRank` orders
-// the folder: 0 is the newest. mtime is the recency signal the list sorts by.
-function writePreexistingSession(id: string, cwd: string, ageRank: number, ageDays = 0): string {
+function writeDroidSession(id: string, cwd: string, ageRank: number, ageDays = 0): string {
   const dir = join(home, '.factory', 'sessions');
   mkdirSync(dir, { recursive: true });
   const path = join(dir, `${id}.jsonl`);
@@ -46,7 +44,7 @@ function writePreexistingSession(id: string, cwd: string, ageRank: number, ageDa
     providerSessionJsonl({
       type: 'session_start',
       cwd,
-      sessionTitle: `CLI chat ${id}`,
+      sessionTitle: `Chat ${id}`,
       settings: { interactionMode: 'auto' },
     }),
   );
@@ -55,62 +53,53 @@ function writePreexistingSession(id: string, cwd: string, ageRank: number, ageDa
   return path;
 }
 
-const PREEXISTING_COUNT = 12;
-for (let rank = 0; rank < PREEXISTING_COUNT; rank++) {
-  writePreexistingSession(`cli-${String(rank)}`, workspace, rank);
+// Unowned outside Droid CLI sessions stay out of the sidebar, cache, and index.
+for (let rank = 0; rank < 12; rank++) {
+  writeDroidSession(`cli-${String(rank)}`, workspace, rank);
 }
-// An older unowned Droid CLI session (>7d) stays off the boot list until imported.
-writePreexistingSession('cli-ancient-30d', workspace, 0, 30);
-// The oldest file in the folder (30d old), kept because DROIDEX owns it.
-writePreexistingSession('ours-oldest', workspace, PREEXISTING_COUNT + 10, 30);
+writeDroidSession('cli-ancient-30d', workspace, 0, 30);
+
+// Owned sessions (more than 5) are all listed with no 5-per-folder cap.
+const OWNED_COUNT = 7;
+const ownedSummaries = Array.from({ length: OWNED_COUNT }, (_, i) => {
+  const id = `ours-${String(i)}`;
+  writeDroidSession(id, workspace, i + 20, i === OWNED_COUNT - 1 ? 30 : 0);
+  return sessionSummary({
+    appSessionId: id,
+    cwd: workspace,
+    workspaceKind: 'folder',
+    updatedAt: SCOPING_BASE_MS - (i + 1) * 60_000,
+  });
+});
+
 const index = new HistoryIndex();
-persistTestSummaries([
-  sessionSummary({ appSessionId: 'ours-oldest', cwd: workspace, workspaceKind: 'folder' }),
-]);
+persistTestSummaries(ownedSummaries);
 index.close();
 
-test('opening and revealing a folder scopes its sessions and opens their complete history', async () => {
+test('opening a folder lists all owned sessions and excludes unowned outside Droid CLI sessions', async () => {
   const events: Protocol.ServerEvent[] = [];
   const manager = new SessionManager((event) => events.push(event));
   try {
     await manager.handle({ type: 'sessions.list', workspaceCwds: [workspace] });
-
-    const bounded = events.filter((event) => event.type === 'sessions.list').at(-1);
-    assert.ok(bounded?.type === 'sessions.list');
-    const preexisting = bounded.sessions.filter((session) =>
-      session.appSessionId.startsWith('cli-'),
-    );
-    assert.deepEqual(
-      preexisting.map((session) => session.appSessionId),
-      ['cli-0', 'cli-1', 'cli-2', 'cli-3', 'cli-4'],
-    );
-    assert.equal(preexisting.length, 5);
-    assert.deepEqual(bounded.earlierSessionsByCwd, {
-      [workspace]: 7,
-    });
-    // The oldest file in the folder stays listed because DROIDEX ran it.
-    assert.ok(bounded.sessions.some((session) => session.appSessionId === 'ours-oldest'));
-    assert.equal(bounded.sessions.length, 6);
-
-    await manager.handle({
-      type: 'sessions.list',
-      workspaceCwds: [workspace],
-      revealEarlierCwds: [workspace],
-    });
-    // cli-11 is the oldest pre-existing session, withheld until revealed.
-    await manager.handle({ type: 'session.loadHistory', appSessionId: 'cli-11' });
+    await manager.handle({ type: 'session.loadHistory', appSessionId: 'ours-6' });
   } finally {
     await manager.shutdown();
   }
 
   const list = events.filter((event) => event.type === 'sessions.list').at(-1);
   assert.ok(list?.type === 'sessions.list');
-  assert.equal(list.sessions.length, PREEXISTING_COUNT + 1);
-  assert.deepEqual(list.earlierSessionsByCwd, {});
+  assert.deepEqual(
+    list.sessions.map((session) => session.appSessionId),
+    ownedSummaries.map((session) => session.appSessionId),
+  );
+  assert.equal(
+    list.sessions.some((session) => session.appSessionId.startsWith('cli-')),
+    false,
+  );
 
   const history = events.filter((event) => event.type === 'session.history').at(-1);
   assert.ok(history?.type === 'session.history');
-  assert.equal(history.appSessionId, 'cli-11');
+  assert.equal(history.appSessionId, 'ours-6');
   assert.deepEqual(
     history.transcripts.map((entry) => [entry.kind, entry.author, entry.text]),
     [
@@ -120,20 +109,33 @@ test('opening and revealing a folder scopes its sessions and opens their complet
   );
 });
 
-test('a workspace realpath lists sessions recorded through its symlink, even after deletion', async () => {
+test('a workspace realpath lists owned sessions recorded through its symlink, even after deletion', async () => {
   const checkout = join(home, 'symlinked-checkout');
   const alias = join(home, 'symlinked-alias');
   mkdirSync(checkout, { recursive: true });
   symlinkSync(checkout, alias, 'junction');
-  writePreexistingSession('cli-symlinked-root', alias, 30);
+  writeDroidSession('owned-symlinked-root', alias, 30);
 
   const deletedCheckout = join(home, 'deleted-checkout');
   const deletedAlias = join(home, 'deleted-alias');
   mkdirSync(deletedCheckout, { recursive: true });
   symlinkSync(deletedCheckout, deletedAlias, 'junction');
   const canonicalDeletedCheckout = realpathSync(deletedCheckout);
-  writePreexistingSession('cli-symlinked-deleted', deletedAlias, 31);
+  writeDroidSession('owned-symlinked-deleted', deletedAlias, 31);
   rmSync(deletedCheckout, { recursive: true, force: true });
+
+  persistTestSummaries([
+    sessionSummary({
+      appSessionId: 'owned-symlinked-root',
+      cwd: realpathSync(checkout),
+      workspaceKind: 'folder',
+    }),
+    sessionSummary({
+      appSessionId: 'owned-symlinked-deleted',
+      cwd: canonicalDeletedCheckout,
+      workspaceKind: 'folder',
+    }),
+  ]);
 
   const events: Protocol.ServerEvent[] = [];
   const manager = new SessionManager((event) => events.push(event));
@@ -150,12 +152,12 @@ test('a workspace realpath lists sessions recorded through its symlink, even aft
 
   assert.deepEqual(
     list.sessions
-      .filter((session) => session.appSessionId.startsWith('cli-symlinked-'))
+      .filter((session) => session.appSessionId.startsWith('owned-symlinked-'))
       .map((session) => [session.appSessionId, session.cwd])
       .sort(),
     [
-      ['cli-symlinked-deleted', canonicalDeletedCheckout],
-      ['cli-symlinked-root', realpathSync(checkout)],
+      ['owned-symlinked-deleted', canonicalDeletedCheckout],
+      ['owned-symlinked-root', realpathSync(checkout)],
     ],
   );
 });

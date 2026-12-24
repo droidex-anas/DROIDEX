@@ -246,7 +246,9 @@ test(
   async (t) => {
     const { database, slices } = indexDatabase(t, (sessionsDirectory, now, dbPath) => {
       writeSession(sessionsDirectory, 'recent-provider', 'recent narwhal', now - DAY_MS);
+      recordOwnedSession(dbPath, 'recent-provider', now - DAY_MS);
       writeOldSession(sessionsDirectory, 'old-provider', 'old albatross', now, dbPath);
+      writeSession(sessionsDirectory, 'unowned-recent-cli', 'recent unowned ibis', now - DAY_MS);
       writeOldSession(sessionsDirectory, 'unowned-old-cli', 'ancient unowned pelican', now);
     });
     const reconciliation = database.reconcileSessionFiles();
@@ -427,8 +429,9 @@ test('a corrupt search file keeps owned chats whose transcripts are missing', as
 
 test('a transient file read failure stays queued for a later slice', needsFts5, async (t) => {
   let path = '';
-  const { database, slices, clock } = indexDatabase(t, (sessionsDirectory, now) => {
+  const { database, slices, clock } = indexDatabase(t, (sessionsDirectory, now, dbPath) => {
     path = writeSession(sessionsDirectory, 'retry-provider', 'retry capybara', now);
+    recordOwnedSession(dbPath, 'retry-provider', now);
   });
   const unavailablePath = `${path}.unavailable`;
   database.reconcileSessionFiles();
@@ -448,9 +451,11 @@ test(
   needsFts5,
   async (t) => {
     let unreadablePath = '';
-    const { database, slices } = indexDatabase(t, (sessionsDirectory, now) => {
+    const { database, slices } = indexDatabase(t, (sessionsDirectory, now, dbPath) => {
       unreadablePath = writeSession(sessionsDirectory, 'a-unreadable', 'blocked kiwi', now);
+      recordOwnedSession(dbPath, 'a-unreadable', now);
       writeSession(sessionsDirectory, 'b-healthy', 'healthy kiwi', now - 1);
+      recordOwnedSession(dbPath, 'b-healthy', now - 1);
     });
     database.reconcileSessionFiles();
     renameSync(unreadablePath, `${unreadablePath}.unavailable`);
@@ -463,15 +468,17 @@ test(
   },
 );
 
-test('boot reconciliation skips unowned Droid sessions older than 7 days', (t) => {
+test('boot reconciliation skips all unowned Droid sessions regardless of age', (t) => {
   const { database } = indexDatabase(t, (sessionsDirectory, now, dbPath) => {
+    writeSession(sessionsDirectory, 'owned-recent', 'owned recent work', now - DAY_MS);
+    recordOwnedSession(dbPath, 'owned-recent', now - DAY_MS);
     writeSession(sessionsDirectory, 'recent-cli', 'recent work', now - 2 * DAY_MS);
     writeOldSession(sessionsDirectory, 'owned-old', 'owned archive', now, dbPath);
     writeOldSession(sessionsDirectory, 'unowned-old', 'stale cli work', now);
   });
   const reconciliation = database.reconcileSessionFiles();
   const ids = reconciliation.upserts.map((entry) => entry.providerSessionId).sort();
-  assert.deepEqual(ids, ['owned-old', 'recent-cli']);
+  assert.deepEqual(ids, ['owned-old', 'owned-recent']);
 });
 
 test('a newly changed recent chat preempts a pending archive timer', needsFts5, (t) => {
@@ -497,8 +504,9 @@ test('a newly changed recent chat preempts a pending archive timer', needsFts5, 
 
 test('an in-flight old slice cannot overwrite a newer watcher entry', needsFts5, async (t) => {
   let path = '';
-  const { database, slices, clock } = indexDatabase(t, (sessionsDirectory, now) => {
+  const { database, slices, clock } = indexDatabase(t, (sessionsDirectory, now, dbPath) => {
     path = writeMultiSliceSession(sessionsDirectory, 'racing-provider', 'old searchable row', now);
+    recordOwnedSession(dbPath, 'racing-provider', now);
   });
   database.reconcileSessionFiles();
   const activeSlice = slices.runNext();
@@ -524,9 +532,10 @@ test('an in-flight old slice cannot overwrite a newer watcher entry', needsFts5,
 
 test('a stable truncated tail parks until a watcher reports new bytes', needsFts5, async (t) => {
   let path = '';
-  const { database, slices } = indexDatabase(t, (sessionsDirectory, now) => {
+  const { database, slices } = indexDatabase(t, (sessionsDirectory, now, dbPath) => {
     path = writeSession(sessionsDirectory, 'truncated-provider', 'stable dolphin', now);
     appendFileSync(path, '{"id":"unfinished"');
+    recordOwnedSession(dbPath, 'truncated-provider', now);
   });
   database.reconcileSessionFiles();
   await slices.runNext();
@@ -549,13 +558,14 @@ test(
   needsFts5,
   async (t) => {
     let path = '';
-    const { database, slices } = indexDatabase(t, (sessionsDirectory, now) => {
+    const { database, slices } = indexDatabase(t, (sessionsDirectory, now, dbPath) => {
       path = writeMultiSliceSession(
         sessionsDirectory,
         'deleted-provider',
         'deleted narwhal marker',
         now,
       );
+      recordOwnedSession(dbPath, 'deleted-provider', now);
     });
     database.reconcileSessionFiles();
     const activeSlice = slices.runNext();

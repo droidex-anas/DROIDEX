@@ -35,7 +35,7 @@ function session(appSessionId: string, cwd = '/workspace'): SessionSummary {
 function withChats(...ids: string[]): AppState {
   return reduce(
     { ...initialState, mainView: 'session', activeAppSessionId: null },
-    { type: 'SESSION_LIST', sessions: ids.map((id) => session(id)), earlierSessionsByCwd: {} },
+    { type: 'SESSION_LIST', sessions: ids.map((id) => session(id)) },
     { type: 'SET_ACTIVE_SESSION', id: ids[0] },
   );
 }
@@ -247,7 +247,6 @@ test('a restored tab closes once neither the snapshot nor the session list knows
   const listed = reduce(restored, {
     type: 'SESSION_LIST',
     sessions: [session('a'), session('old')],
-    earlierSessionsByCwd: {},
   });
   assert.deepEqual(strip(listed), ['[a]', 'old']);
 });
@@ -566,7 +565,6 @@ test('a focused tile closes when the session list no longer has its chat', () =>
   const listWithout = (gone: string): Action => ({
     type: 'SESSION_LIST',
     sessions: ['a', 'b', 'c'].filter((id) => id !== gone).map((id) => session(id)),
-    earlierSessionsByCwd: {},
   });
   const besideDraft = reduce(withChats('a', 'b', 'c'), splitWith(null));
   const focusedA = reduce(besideDraft, {

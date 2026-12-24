@@ -177,14 +177,12 @@ test('session lists accept either catalog completion boolean', () => {
     assertAccepted({
       type: 'sessions.list',
       sessions: [session],
-      earlierSessionsByCwd: {},
       ...(catalogComplete === undefined ? {} : { catalogComplete }),
     });
   }
   assertRejected({
     type: 'sessions.list',
     sessions: [session],
-    earlierSessionsByCwd: {},
     catalogComplete: 'true',
   });
 });

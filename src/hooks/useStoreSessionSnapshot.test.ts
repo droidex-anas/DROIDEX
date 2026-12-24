@@ -97,8 +97,7 @@ async function relaunchStore(storage: Map<string, string>): Promise<typeof impor
 
 test('a restart reopens the chat and tab that were open, including ones the first list omits', async () => {
   const outside = { ...summary('thread', 3), cwd: '/outside-the-workspaces' };
-  let state = reducer(initialState, { type: 'REVEAL_EARLIER_SESSIONS', executionCwds: ['/repo'] });
-  state = reducer(state, { type: 'SESSION_LIST', sessions: [summary('kept', 2)] });
+  let state = reducer(initialState, { type: 'SESSION_LIST', sessions: [summary('kept', 2)] });
   state = reducer(state, { type: 'SESSION_UPDATED', session: outside });
   state = reducer(state, { type: 'SESSION_LIST', sessions: [summary('kept', 2)] });
   state = reducer(state, { type: 'SET_ACTIVE_SESSION', id: 'thread' });
@@ -111,12 +110,9 @@ test('a restart reopens the chat and tab that were open, including ones the firs
   });
 
   const relaunched = await relaunchStore(storage);
-  // The first request reveals the same folders, so it covers what the last list confirmed.
-  assert.deepEqual(relaunched.initialState.revealEarlierCwds, ['/repo']);
   const next = relaunched.reducer(relaunched.initialState, {
     type: 'SESSION_LIST',
     sessions: [summary('kept', 4)],
-    earlierSessionsByCwd: {},
   });
   assert.equal(next.activeAppSessionId, 'thread');
   assert.deepEqual(
@@ -143,7 +139,6 @@ test('a complete catalog still applies watcher-driven session list updates', () 
   const next = reducer(hydratedState(), {
     type: 'SESSION_LIST',
     sessions: [summary('kept', 6), summary('external', 7)],
-    earlierSessionsByCwd: {},
     catalogComplete: true,
   });
 
