@@ -15,9 +15,10 @@ export function isVisualizeCommand(text: string): boolean {
 export const VISUALIZE_SKILL = { name: VISUALIZE_COMMAND.cmd.slice(1) };
 
 /** Whether the typed words ask for a visualization, at their start or mid-sentence. */
-export function asksToVisualize(text: string): boolean {
-  const words = promptContents(text).text;
-  return isVisualizeCommand(words) || skillsNamedInline(words, [VISUALIZE_SKILL]).length > 0;
+function asksToVisualize(text: string): boolean {
+  return (
+    isVisualizeCommand(promptContents(text).text) || namesSkillInline(text, VISUALIZE_SKILL.name)
+  );
 }
 
 /** A returned prompt's opening /visualize as the chip the draft can draw in its text. */
@@ -147,18 +148,12 @@ export function canNameSkillAfter(before: string): boolean {
   return `${before}\u0000`.replace(FENCED_CODE, '').endsWith('\u0000');
 }
 
-/** `text` with every inline mention of the skill taken out; fenced code is left alone. */
-export function withoutInlineSkill(text: string, name: string): string {
-  const token = inlineSkillToken(name);
-  let kept = '';
-  let from = 0;
-  const prose = (end: number) =>
-    text.slice(from, end).replaceAll(`${token} `, '').replaceAll(token, '');
-  for (const fence of text.matchAll(FENCED_CODE)) {
-    kept += prose(fence.index) + fence[0];
-    from = fence.index + fence[0].length;
-  }
-  return kept + prose(text.length);
+/** `text` with every inline mention of Visualize taken out; fenced code is left alone. */
+export function withoutInlineVisualize(text: string): string {
+  return text.replace(
+    new RegExp(`${FENCED_CODE.source}|${INLINE_SKILL.source} ?`, 'gm'),
+    (match, _fence, name) => (name === VISUALIZE_SKILL.name ? '' : match),
+  );
 }
 
 /** The skills a text names inline, in the order it first names them. */
@@ -174,7 +169,8 @@ export function skillsNamedInline<T extends { name: string }>(
   return named;
 }
 
-function namesSkillInline(text: string, name: string): boolean {
+/** Whether the typed words name the skill mid-sentence. */
+export function namesSkillInline(text: string, name: string): boolean {
   return (
     text.includes(inlineSkillToken(name)) &&
     skillsNamedInline(promptContents(text).text, [{ name }]).length > 0
@@ -211,11 +207,14 @@ export function promptDisplayParts(
   let visualize = false;
   let names = skills?.length ? [...skills] : [];
 
-  const vis = afterSlash(body, 'visualize');
-  if (vis !== null) {
+  // It leads the prompt, or follows the skill that does.
+  const takeVisualize = () => {
+    const rest = visualize ? null : afterSlash(body, VISUALIZE_SKILL.name);
+    if (rest === null) return;
     visualize = true;
-    body = vis;
-  }
+    body = rest;
+  };
+  takeVisualize();
 
   // Only the quoted list composePrompt emits. "Use these skills: documentation."
   // is ordinary user text and must stay in the bubble.
@@ -245,13 +244,7 @@ export function promptDisplayParts(
     }
   }
 
-  if (!visualize) {
-    const rest = afterSlash(body, 'visualize');
-    if (rest !== null) {
-      visualize = true;
-      body = rest;
-    }
-  }
+  takeVisualize();
 
   // A skill named in the sentence shows there, where it was written, and not
   // again as a chip above it.

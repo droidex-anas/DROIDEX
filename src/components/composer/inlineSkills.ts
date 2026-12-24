@@ -2,21 +2,32 @@
 // code, so the agent reads which part of the prompt it is for. The editor draws
 // that code as the skill's chip, one atomic piece that Backspace takes off
 // whole, while the text underneath is what is sent. The composer tells the
-// editor which names are skills and what each one's chip reads.
+// editor which skills there are.
 
 import { syntaxTree } from '@codemirror/language';
 import { StateEffect, StateField, type EditorState } from '@codemirror/state';
 import { keymap, WidgetType, type EditorView } from '@codemirror/view';
-import { inlineSkillName } from '../../lib/composePrompt';
+import type { SkillInfo } from '@droidex/protocol';
+import { inlineSkillLabel, inlineSkillName, VISUALIZE_SKILL } from '../../lib/composePrompt';
+import { catalogLabel } from './menuItems';
 
-export type SkillLabels = ReadonlyMap<string, string>;
+type SkillLabels = ReadonlyMap<string, string>;
 
-export const setSkillLabels = StateEffect.define<SkillLabels>();
+function labelsFor(skills: readonly SkillInfo[]): SkillLabels {
+  return new Map([
+    ...skills.map((skill) => [skill.name, catalogLabel(skill)] as const),
+    [VISUALIZE_SKILL.name, inlineSkillLabel(VISUALIZE_SKILL.name)] as const,
+  ]);
+}
+
+/** Tells the editor which skills there are from now on. */
+export const setKnownSkills = StateEffect.define<readonly SkillInfo[]>();
 
 const skillLabelsField = StateField.define<SkillLabels>({
   create: () => new Map(),
   update(labels, transaction) {
-    for (const effect of transaction.effects) if (effect.is(setSkillLabels)) return effect.value;
+    for (const effect of transaction.effects)
+      if (effect.is(setKnownSkills)) return labelsFor(effect.value);
     return labels;
   },
 });
@@ -83,10 +94,10 @@ function deleteSkillBackward(view: EditorView): boolean {
   return false;
 }
 
-/** The editor's side of inline skills, knowing `labels` as skills from the start. */
-export function inlineSkills(labels: SkillLabels) {
+/** The editor's side of inline skills, knowing `skills` from the start. */
+export function inlineSkills(skills: readonly SkillInfo[]) {
   return [
-    skillLabelsField.init(() => labels),
+    skillLabelsField.init(() => labelsFor(skills)),
     keymap.of([{ key: 'Backspace', run: deleteSkillBackward }]),
   ];
 }

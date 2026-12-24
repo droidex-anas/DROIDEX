@@ -14,7 +14,8 @@ import {
   liveMarkdown,
 } from './liveMarkdown';
 import { diffEdit } from './composerEditorSync';
-import { inlineSkills, setSkillLabels, type SkillLabels } from './inlineSkills';
+import type { SkillInfo } from '@droidex/protocol';
+import { inlineSkills, setKnownSkills } from './inlineSkills';
 import { isLongPaste } from '../../lib/pastedText';
 import { noteComposerInteractive } from '../../lib/rendererPerf';
 
@@ -38,9 +39,8 @@ interface ComposerEditorProps {
   trailPx: number;
   indentPx: number;
   ariaLabel: string;
-  // What a chip reads for each skill the prompt can name: inline code naming one
-  // draws as its chip.
-  skillLabels: SkillLabels;
+  // The skills the prompt can name: inline code naming one draws as its chip.
+  skills: readonly SkillInfo[];
   onChange: (text: string) => void;
   onCaret: (caret: number) => void;
   // Text pasted or dropped into the draft, which now reads `text`.
@@ -65,7 +65,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
     trailPx,
     indentPx,
     ariaLabel,
-    skillLabels,
+    skills,
     onChange,
     onCaret,
     onPasted,
@@ -107,7 +107,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
         doc: value,
         extensions: [
           liveMarkdown(),
-          inlineSkills(skillLabels),
+          inlineSkills(skills),
           caretFollowsInsets(insetTargetsRef.current),
           EditorView.lineWrapping,
           placeholderCompartment.current.of(cmPlaceholder(placeholder)),
@@ -183,8 +183,8 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
   }, [placeholder]);
 
   useEffect(() => {
-    viewRef.current?.dispatch({ effects: setSkillLabels.of(skillLabels) });
-  }, [skillLabels]);
+    viewRef.current?.dispatch({ effects: setKnownSkills.of(skills) });
+  }, [skills]);
 
   // External text (seeds, history recall, formatting) edits the document.
   // Typing never comes through here: the editor already holds that text.

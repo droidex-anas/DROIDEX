@@ -4,7 +4,7 @@ import test from 'node:test';
 import { APP_TOOLS, promptTextWithTools } from './appTools';
 import {
   canNameSkillAfter,
-  withoutInlineSkill,
+  withoutInlineVisualize,
   composePrompt,
   isVisualizeCommand,
   parseSlashSkillInvocation,
@@ -201,7 +201,7 @@ test('a skill has no place inside a code block, and taking one out leaves the bl
   assert.equal(canNameSkillAfter('fix this: '), true);
   assert.equal(canNameSkillAfter('fix this:\n```\nconst a = 1;\n'), false);
   assert.equal(
-    withoutInlineSkill('chart `/visualize` it\n```\n`/visualize`\n```', 'visualize'),
+    withoutInlineVisualize('chart `/visualize` it\n```\n`/visualize`\n```'),
     'chart it\n```\n`/visualize`\n```',
   );
   // A paste that happens to mention a skill does not take the staged one's place.

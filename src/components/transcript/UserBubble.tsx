@@ -225,7 +225,7 @@ export function UserBubble({
           {hasPrompt && (
             <div className="min-w-0 max-w-full rounded-lg bg-prompt-bubble px-4 py-2.5 text-prose text-primary">
               {display.text ? (
-                <InvokedSkills names={invoked}>
+                <InvokedSkills value={invoked}>
                   <ClampedPrompt source={display.text} chips={chips} />
                 </InvokedSkills>
               ) : (

@@ -41,7 +41,7 @@ export function KnownSkills({
         : null,
     [catalog, invocableSkills],
   );
-  return <KnownSkillsContext.Provider value={names}>{children}</KnownSkillsContext.Provider>;
+  return <KnownSkillsContext value={names}>{children}</KnownSkillsContext>;
 }
 
 /** The names the harness offers, or null until its catalog has landed. */
@@ -49,21 +49,11 @@ export function useKnownSkills(): KnownNames | null {
   return useContext(KnownSkillsContext);
 }
 
-const InvokedSkillsContext = createContext<ReadonlySet<string> | null>(null);
-
-/** Inside, inline code naming one of `names` is drawn as that skill's chip. */
-export function InvokedSkills({
-  names,
-  children,
-}: {
-  names: ReadonlySet<string>;
-  children: ReactNode;
-}) {
-  return <InvokedSkillsContext.Provider value={names}>{children}</InvokedSkillsContext.Provider>;
-}
+/** Inside, inline code naming one of these is drawn as that skill's chip. */
+export const InvokedSkills = createContext<ReadonlySet<string> | null>(null);
 
 /** `name` when it is a skill the prompt around it invokes, else null. */
 export function useInvokedSkill(name: string | null): string | null {
-  const names = useContext(InvokedSkillsContext);
+  const names = useContext(InvokedSkills);
   return name !== null && names?.has(name) ? name : null;
 }

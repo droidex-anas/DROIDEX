@@ -81,15 +81,14 @@ import { chipRemovedByBackspace } from '../lib/composerChips';
 import { APP_TOOLS, isAppTool, promptTools } from '../lib/appTools';
 import {
   canNameSkillAfter,
-  inlineSkillLabel,
   inlineSkillToken,
+  namesSkillInline,
   skillsNamedInline,
   visualizeAsChip,
   VISUALIZE_SKILL,
-  withoutInlineSkill,
+  withoutInlineVisualize,
 } from '../lib/composePrompt';
 import {
-  catalogLabel,
   chipNamedBy,
   composerMenu,
   composerTrigger,
@@ -939,18 +938,7 @@ export default function PromptInput({
     );
     return inline.length > 0 ? [...activeSkills, ...inline] : activeSkills;
   }, [activeSkills, input, invocableSkills]);
-  const skillLabels = useMemo(
-    () =>
-      new Map([
-        ...invocableSkills.map((skill) => [skill.name, catalogLabel(skill)] as const),
-        [VISUALIZE_SKILL.name, inlineSkillLabel(VISUALIZE_SKILL.name)] as const,
-      ]),
-    [invocableSkills],
-  );
-  const visualizeInline = useMemo(
-    () => skillsNamedInline(input, [VISUALIZE_SKILL]).length > 0,
-    [input],
-  );
+  const visualizeInline = namesSkillInline(input, VISUALIZE_SKILL.name);
 
   // Droid publishes its skills only when asked, so `/` and the plus menu ask.
   // The CLI harnesses publish theirs with their probe status and with their
@@ -1255,7 +1243,7 @@ export default function PromptInput({
 
   const toggleVisualize = () => {
     if (visualizeSelected) setVisualizeSelected(false);
-    else if (visualizeInline) setInput(withoutInlineSkill(input, VISUALIZE_SKILL.name));
+    else if (visualizeInline) setInput(withoutInlineVisualize(input));
     else pickVisualize(caretRange());
   };
 
@@ -1558,19 +1546,24 @@ export default function PromptInput({
       .catch(() => toast.error('The Library files on that prompt could not be attached again.'));
   };
 
+  // A sent prompt's text with everything the draft shows as chips taken out of it.
+  const promptForDraft = (sent: string) => {
+    const { pastedTexts, artifacts, text: words } = promptContents(sent);
+    const { text, tools } = promptTools(words);
+    return { pastedTexts, artifacts, tools, text: visualizeAsChip(text) };
+  };
+
   const restorePromptToComposer = (p: QueuedPrompt) => {
     if (!activeSession) return;
     // The queued prompt carries its own files; drop anything pasted after it
     // was queued so it doesn't ride along on the edited prompt, and delete
     // those temp files — no prompt ever referenced them.
     composerDraft.clearAndDiscardAttachments();
-    const contents = promptContents(p.text);
-    const { text: words, tools } = promptTools(contents.text);
-    const text = visualizeAsChip(words);
+    const { text, tools, pastedTexts, artifacts } = promptForDraft(p.text);
     setInput(text);
-    replacePastedTexts(contents.pastedTexts);
+    replacePastedTexts(pastedTexts);
     clearStagedLibraryArtifacts(draftKey);
-    returnLibraryArtifacts(p, contents.artifacts);
+    returnLibraryArtifacts(p, artifacts);
     // Its own attachments come back as chips: images among them render as
     // thumbnails again, so the restored draft looks like the one that was queued.
     replaceAttachedPaths(p.files);
@@ -1598,12 +1591,10 @@ export default function PromptInput({
   // instead of replacing it, so two take-backs in a row both come back.
   const appendPromptToComposer = (p: QueuedPrompt) => {
     if (!activeSession) return;
-    const contents = promptContents(p.text);
-    const { text: words, tools } = promptTools(contents.text);
-    const text = visualizeAsChip(words);
+    const { text, tools, pastedTexts, artifacts } = promptForDraft(p.text);
     addToDraft(text);
-    composerDraft.addPastedTexts(contents.pastedTexts);
-    returnLibraryArtifacts(p, contents.artifacts);
+    composerDraft.addPastedTexts(pastedTexts);
+    returnLibraryArtifacts(p, artifacts);
     appendAttachedPaths(p.files);
     // Without saved rows, a returned prompt's skills and catalog mentions still
     // bring their chips back, a mention by its full identity.
@@ -2440,7 +2431,7 @@ export default function PromptInput({
                 leadPx={fieldInsets.leadPx}
                 trailPx={fieldInsets.trailPx}
                 indentPx={selectionsIndent}
-                skillLabels={skillLabels}
+                skills={invocableSkills}
                 onChange={editDraft}
                 onCaret={setCaret}
                 onPasted={keepPastedSlash}
