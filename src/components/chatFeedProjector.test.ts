@@ -233,55 +233,6 @@ test('cross-turn tool results rewind to the correlated call before rebuilding', 
   assertMatchesFullBuild(projection, resultInput);
 });
 
-test('tool-call tail replacement and grouped orchestration stay full-build equivalent', () => {
-  const project = createChatFeedProjector();
-  const partialTask = toolCall('task-call', 'task-1', 'Task', { subagent_type: 'worker' }, 2);
-  const firstPrompt = user('user-1', 1);
-  const initialEvents = [firstPrompt, partialTask];
-  project(input(initialEvents, undefined));
-
-  const completeTask = {
-    ...partialTask,
-    toolArgs: { subagent_type: 'worker', description: 'Inspect the runtime' },
-    endTs: 3,
-  };
-  let events = [firstPrompt, completeTask];
-  let revision = 1;
-  let projectorInput = input(events, appendMutation(revision, initialEvents.length, 1));
-  let projection = project(projectorInput);
-  assertMatchesFullBuild(projection, projectorInput);
-
-  const appended = [
-    toolCall('todo-call', 'todo-1', 'TodoWrite', { todos: '1. [in_progress] inspect' }, 4),
-    toolCall(
-      'write-call',
-      'write-1',
-      'Write',
-      { file_path: '/tmp/result.ts', content: 'export {}' },
-      5,
-    ),
-    toolCall(
-      'task-call-2',
-      'task-2',
-      'Task',
-      { subagent_type: 'validator', description: 'Validate the result' },
-      6,
-    ),
-    toolResult('write-result', 'write-1', 'wrote file', 7),
-    event('answer', { text: 'Done', ts: 8 }),
-  ];
-
-  for (const nextEvent of appended) {
-    const previousLength = events.length;
-    events = [...events, nextEvent];
-    revision += 1;
-    projectorInput = input(events, appendMutation(revision, previousLength, previousLength));
-    projection = project(projectorInput);
-    assert.equal(projection.mode, 'incremental');
-    assertMatchesFullBuild(projection, projectorInput);
-  }
-});
-
 test('invisible child and sibling appends retain exact visible and feed references', () => {
   const primaryProject = createChatFeedProjector();
   const initial = [

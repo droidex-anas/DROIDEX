@@ -177,11 +177,9 @@ export function SettingsPanelSkeleton({ navWidth }: { navWidth: number }) {
 
 export function CommandPaletteSkeleton({
   label = 'Loading command palette',
-  hasToolbar = false,
   onBackdropClick,
 }: {
   label?: string;
-  hasToolbar?: boolean;
   onBackdropClick?: () => void;
 } = {}) {
   return (
@@ -196,7 +194,7 @@ export function CommandPaletteSkeleton({
       <div className="flex max-h-full w-full max-w-palette">
         <PaletteFrame
           field={<SkeletonLine width="40%" height="h-4" />}
-          toolbar={hasToolbar && <SkeletonLine width="60%" height="h-4" />}
+          toolbar={<SkeletonLine width="40%" height="h-4" />}
           footer={<Kbd className="invisible">↵</Kbd>}
         >
           <div className="space-y-4 px-2.5 pt-2">

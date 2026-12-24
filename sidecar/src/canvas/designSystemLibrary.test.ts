@@ -19,6 +19,9 @@ import { LIBRARY_CATALOG_NOTICE } from './libraryCatalog.js';
 pinScratchProfile();
 after(() => stopCanvasRuntime());
 
+const previews = new KitPreviews();
+after(() => previews.close());
+
 const KIT = { id: 'acme', name: 'Acme' };
 const SHADCN = [{ path: 'components.json', kind: 'shadcn' as const }];
 
@@ -87,8 +90,6 @@ test('a shadcn/ui library becomes a kit of its own components, tokens and theme 
   assert.match(diagnostics[1].message, /theme\.extend\.keyframes, theme\.extend\.animation/);
   assert.match(diagnostics[2].message, /imports next-themes/);
 
-  const previews = new KitPreviews();
-  t.after(() => previews.close());
   assert.deepEqual(await previews.check(system), []);
   assert.equal(startCanvasRuntime(ownedCanvasRuntimeDir), null);
   const built = await buildDesignStylesheet({}, system);
@@ -164,8 +165,6 @@ const label = "import x from 'elsewhere'"
   );
   assert.match(system.files['components/ui/toggle.tsx'], /from "\.\/alert-dialog"/);
   assert.ok(!diagnostics.some((diagnostic) => diagnostic.file === 'components/ui/badge.tsx'));
-  const previews = new KitPreviews();
-  t.after(() => previews.close());
   assert.deepEqual(await previews.check(system), []);
 
   const unnamed = { ...base };
@@ -210,7 +209,7 @@ test('a library past the component bound keeps the first by name and lists the r
   });
 });
 
-test('a library import records each file it leaves out or keeps in part, once, the ones it never parses included', async (t) => {
+test('a library import records each file it leaves out or keeps in part, once and without a host path', async (t) => {
   const files = {
     ...LIBRARY,
     'components/ui/1-up.tsx': 'export default function () {\n  return <div />\n}\n',
@@ -224,6 +223,17 @@ test('a library import records each file it leaves out or keeps in part, once, t
     'components/ui/hidden.tsx': 'const Hidden = () => <div />\n',
     'components/ui/big-button.tsx':
       'export function Button() {\n  return <button />\n}\n\nexport const buttonVariants = () => ""\n',
+    'components/ui/host.tsx':
+      "import { Host } from '/Users/example-person/private-customer/src/Host'\nexport { Host }\n",
+    'components/ui/drive.tsx':
+      "import { Drive } from 'C:\\\\Users\\\\example-person\\\\Drive'\nexport { Drive }\n",
+    'components/ui/url.tsx':
+      "import { Url } from 'file:///Users/example-person/Url.tsx'\nexport { Url }\n",
+    'components/ui/encoded.tsx':
+      "import { Encoded } from 'file:%2FUsers%2Fexample-person%2Fprivate-customer%2FHost'\nexport { Encoded }\n",
+    'components/ui/garbled.tsx':
+      "import { Garbled } from 'file:%2FUsers%2Fexample-person%ZZ'\nexport { Garbled }\n",
+    'components/ui/long.tsx': `import { Long } from '${'x'.repeat(1025)}'\nexport { Long }\n`,
   };
   const imported = await importProjectDesignSystem(await project(t, files), SHADCN, KIT);
   assert.equal(imported.status, 'imported');
@@ -241,56 +251,26 @@ test('a library import records each file it leaves out or keeps in part, once, t
     skip('button.tsx', 'duplicate_export', 'Button, buttonVariants'),
     skip('charts', 'not_a_component'),
     skip('date_picker.tsx', 'not_a_component'),
+    skip('drive.tsx', 'unsupported_import', '…/Drive'),
+    skip('encoded.tsx', 'unsupported_import', '…/Host'),
+    skip('garbled.tsx', 'unsupported_import', 'a local file'),
     skip('ghost.tsx', 'unsupported_import', 'components/ui/missing'),
     skip('hidden.tsx', 'no_exports'),
+    skip('host.tsx', 'unsupported_import', '…/Host'),
     skip('huge.tsx', 'unreadable'),
+    skip('long.tsx', 'unsupported_import', `${'x'.repeat(199)}…`),
     skip('notice.tsx', 'needs_left_out', 'components/ui/sonner.tsx'),
     skip('sonner.tsx', 'unsupported_import', 'next-themes'),
+    skip('url.tsx', 'unsupported_import', '…/Url.tsx'),
     skip('use-toast.ts', 'not_a_component'),
   ]);
-  assert.equal(source.library?.skippedCount, 7);
+  assert.equal(source.library?.skippedCount, 13);
   assert.equal(source.library?.partialCount, 3);
   assert.equal(source.library?.components.Button, 'components/ui/big-button.tsx');
   for (const kept of ['1-up', 'button', 'hidden'])
     assert.ok(Object.hasOwn(imported.system.files, `components/ui/${kept}.tsx`), kept);
-});
 
-test('a left-out import is recorded short and without a host path, and the kit exports without it', async (t) => {
-  const files = {
-    ...LIBRARY,
-    'components/ui/host.tsx':
-      "import { Host } from '/Users/example-person/private-customer/src/Host'\nexport { Host }\n",
-    'components/ui/drive.tsx':
-      "import { Drive } from 'C:\\\\Users\\\\example-person\\\\Drive'\nexport { Drive }\n",
-    'components/ui/url.tsx':
-      "import { Url } from 'file:///Users/example-person/Url.tsx'\nexport { Url }\n",
-    'components/ui/encoded.tsx':
-      "import { Encoded } from 'file:%2FUsers%2Fexample-person%2Fprivate-customer%2FHost'\nexport { Encoded }\n",
-    'components/ui/garbled.tsx':
-      "import { Garbled } from 'file:%2FUsers%2Fexample-person%ZZ'\nexport { Garbled }\n",
-    'components/ui/long.tsx': `import { Long } from '${'x'.repeat(1025)}'\nexport { Long }\n`,
-  };
-  const imported = await importProjectDesignSystem(await project(t, files), SHADCN, KIT);
-  assert.equal(imported.status, 'imported');
-  assert.ok(kitPrimitives(imported.system).includes('Card'));
-  const { project: source } = imported.system.provenance as Extract<
-    typeof imported.system.provenance,
-    { project: unknown }
-  >;
-  const details = Object.fromEntries(
-    (source.library?.skipped ?? []).map(({ file, detail }) => [file.split('/').at(-1), detail]),
-  );
-  assert.deepEqual(details, {
-    'drive.tsx': '…/Drive',
-    'encoded.tsx': '…/Host',
-    'garbled.tsx': 'a local file',
-    'host.tsx': '…/Host',
-    'long.tsx': `${'x'.repeat(199)}…`,
-    'notice.tsx': 'components/ui/sonner.tsx',
-    'sonner.tsx': 'next-themes',
-    'url.tsx': '…/Url.tsx',
-  });
-
+  // The kit exports without the files left out, and names no host path.
   await saveDesignSystem(imported.system, {
     mutationId: 'library-export',
     baseVersion: null,

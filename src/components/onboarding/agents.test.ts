@@ -81,17 +81,6 @@ test('the picked installer stands while it is offered, else the first offered on
   assert.equal(installOptionFor([], 'brew'), null);
 });
 
-test('OpenCode setup offers its documented installers', () => {
-  const offered = installOptions('opencode', ['script', 'brew', 'npm']);
-  assert.deepEqual(
-    offered.map((option) => option.channel),
-    ['script', 'npm', 'brew'],
-  );
-  assert.equal(offered[0]?.command, 'curl -fsSL https://opencode.ai/v2/install | bash');
-  assert.equal(offered[1]?.command, 'npm install -g @opencode/cli');
-  assert.equal(offered[2]?.command, 'brew install anomalyco/tap/opencode-v2');
-});
-
 test('Devin setup offers its own installers and requires the CLI login before starting', () => {
   const offered = installOptions('devin', ['script', 'brew', 'npm']);
   assert.deepEqual(

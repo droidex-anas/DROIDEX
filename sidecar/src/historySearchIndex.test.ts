@@ -641,3 +641,73 @@ test(
     }
   },
 );
+
+test(
+  'minTs filters by message timestamp in SQL before the result cap without reindexing',
+  needsFts5,
+  async (t) => {
+    const { directory, db } = searchDatabase(t);
+    const cutoff = 10_000_000;
+    const entries: SearchableSessionFileEntry[] = [];
+
+    // 26 sessions updated after cutoff, but their only matching messages are
+    // older than cutoff. If filtering ran after MAX_RESULTS (25), these would
+    // crowd out the recent match below.
+    for (let i = 0; i < 26; i += 1) {
+      entries.push(
+        writeSession(
+          directory,
+          `stale-match-${String(i).padStart(2, '0')}`,
+          [
+            messageLine(`old-${String(i)}`, 'user', 'shared needle payload', cutoff - 50_000 - i),
+            messageLine(`new-${String(i)}`, 'assistant', 'unrelated reply', cutoff + 100_000 + i),
+          ],
+          cutoff + 100_000 + i,
+        ),
+      );
+    }
+
+    // One session with both old and recent matching messages, older updatedAt
+    // than the 26 sessions above so it sits past position 25 in unfiltered order.
+    entries.push(
+      writeSession(
+        directory,
+        'recent-match',
+        [
+          messageLine('m-old', 'user', 'older shared needle payload', cutoff - 10_000),
+          messageLine('m-new', 'assistant', 'fresh shared needle payload', cutoff + 5_000),
+        ],
+        cutoff + 5_000,
+      ),
+    );
+
+    const index = new HistorySearchIndex(db);
+    await reconcileAll(index, entries);
+
+    const rowCountBefore = Number(
+      (db.prepare('SELECT COUNT(*) AS count FROM history_search_rows').get() as { count: number })
+        .count,
+    );
+
+    const filtered = index.search('shared needle', undefined, cutoff);
+    assert.deepEqual(
+      filtered.map((r) => r.appSessionId),
+      ['recent-match'],
+    );
+    assert.equal(filtered[0]?.matches.length, 1);
+    assert.match(filtered[0]?.matches[0]?.snippet ?? '', /fresh shared needle/);
+    assert.equal(filtered[0]?.matches[0]?.ts, cutoff + 5_000);
+
+    // Switching back to unfiltered All time returns the 25 newest sessions
+    // without touching or reindexing any rows.
+    const unfiltered = index.search('shared needle');
+    assert.equal(unfiltered.length, 25);
+    assert.ok(!unfiltered.some((r) => r.appSessionId === 'recent-match'));
+
+    const rowCountAfter = Number(
+      (db.prepare('SELECT COUNT(*) AS count FROM history_search_rows').get() as { count: number })
+        .count,
+    );
+    assert.equal(rowCountAfter, rowCountBefore);
+  },
+);

@@ -102,7 +102,6 @@ import {
 import { OnboardingLazyHost } from './components/onboarding/OnboardingLazyHost';
 import { SettingsLazyHost } from './components/SettingsLazyHost';
 import {
-  CommandPaletteSkeleton,
   MissionControlSkeleton,
   PanelSkeleton,
   PullRequestsSkeleton,
@@ -118,7 +117,7 @@ import {
   LazyCanvasHeader,
   LazyCanvasWorkspace,
   LazyCommandPalette,
-  ModalPaletteLazySurface,
+  ImportSessionLazySurface,
   LazyAgentsWorkspace,
   LazyBackgroundWorkspace,
   LazyFilesWorkspace,
@@ -186,11 +185,6 @@ function childAccessForSelection(
   return childAccess[parentAppSessionId][childSessionId];
 }
 
-function selectModalPalette(current: AppState): 'sidebarSearch' | 'importSession' | null {
-  if (current.sidebarSearchOpen) return 'sidebarSearch';
-  return current.importSessionOpen ? 'importSession' : null;
-}
-
 function selectShellState(current: AppState) {
   const activeSession = current.activeAppSessionId
     ? current.sessions[current.activeAppSessionId]
@@ -208,7 +202,7 @@ function selectShellState(current: AppState) {
     rightPanelOpen: current.rightPanelOpen,
     selectedChild: current.selectedChild,
     settingsOpen: current.settingsOpen,
-    modalPalette: selectModalPalette(current),
+    importSessionOpen: current.importSessionOpen,
     specWikiOpen: current.specWikiAppSessionId !== null,
     sideChatPlacement: activeSession
       ? sideChatPanel(current.sideChats, activeSession.appSessionId).placement
@@ -244,18 +238,13 @@ export default function App() {
   const dispatch = useStoreDispatch();
   const store = useStoreApi();
   const state = useStoreSelector(selectShellState, equalShellState);
-  const activeModalPalette = state.modalPalette;
-  const closeModalPalette = useCallback(() => {
-    dispatch({
-      type:
-        activeModalPalette === 'importSession' ? 'CLOSE_IMPORT_SESSION' : 'CLOSE_SIDEBAR_SEARCH',
-    });
-  }, [activeModalPalette, dispatch]);
-  const recoverModalPalette = useCallback(() => {
-    closeModalPalette();
-    const surface = activeModalPalette === 'importSession' ? 'Session importer' : 'Search';
-    toast.error(`${surface} could not be loaded. Reload the window to retry.`);
-  }, [activeModalPalette, closeModalPalette]);
+  const closeImportSession = useCallback(() => {
+    dispatch({ type: 'CLOSE_IMPORT_SESSION' });
+  }, [dispatch]);
+  const recoverImportSession = useCallback(() => {
+    closeImportSession();
+    toast.error('Session importer could not be loaded. Reload the window to retry.');
+  }, [closeImportSession]);
   const recoverSpecWiki = useCallback(() => {
     dispatch({ type: 'SPEC_CLOSE_WIKI' });
     toast.error('The specification could not be loaded. Reload the window to retry.');
@@ -331,10 +320,7 @@ export default function App() {
     !embedded && documentVisible,
     setCanonicalWorkspaceCwds,
   );
-  const showEarlierSessions = useWorkspaceSessionList(
-    workspaceScopes,
-    !embedded && workspaceScopesReady,
-  );
+  useWorkspaceSessionList(workspaceScopes, !embedded && workspaceScopesReady);
   // Mission Control is active only for a session explicitly created for it,
   // not merely because the compose preview is open.
   const isMissionControlView = activeSession?.sessionPurpose === 'mission-control';
@@ -817,10 +803,7 @@ export default function App() {
         <div className="flex-1 flex min-h-0 relative">
           <ResizableSidebar>
             <div className="relative h-full">
-              <Sidebar
-                workspaceScopes={workspaceScopes}
-                onShowEarlierSessions={showEarlierSessions}
-              />
+              <Sidebar workspaceScopes={workspaceScopes} />
               <AnimatePresence initial={false}>
                 {showShellSkeleton && (
                   <motion.div
@@ -1273,20 +1256,11 @@ export default function App() {
           </div>
         )}
 
-        {state.commandPaletteOpen && (
-          <Suspense fallback={<CommandPaletteSkeleton />}>
-            <LazyCommandPalette onOpenTool={openUtilityTool} />
-          </Suspense>
-        )}
+        {state.commandPaletteOpen && <LazyCommandPalette onOpenTool={openUtilityTool} />}
         {/* Here rather than in the sidebar, so its shortcut works while the sidebar is collapsed. */}
         <AnimatePresence>
-          {activeModalPalette && (
-            <ModalPaletteLazySurface
-              key={activeModalPalette}
-              kind={activeModalPalette}
-              onClose={closeModalPalette}
-              onError={recoverModalPalette}
-            />
+          {state.importSessionOpen && (
+            <ImportSessionLazySurface onClose={closeImportSession} onError={recoverImportSession} />
           )}
         </AnimatePresence>
         <SpecWikiLazySurface open={state.specWikiOpen} onError={recoverSpecWiki} />

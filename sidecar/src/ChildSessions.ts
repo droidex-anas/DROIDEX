@@ -329,6 +329,13 @@ export class ChildSessions {
       // Harness-owned feeds do not have Droid launch files to discover.
       if (!observed.modelId) {
         rememberPendingChildObservation(parent, pending, observed);
+        if (
+          providerSessionId &&
+          !providerManaged &&
+          (firstProviderObservation || firstTerminalObservation)
+        ) {
+          this.d.onPendingChildFileNeeded?.(providerSessionId, parent.lease.summary.droidProfile);
+        }
         return undefined;
       }
     }
@@ -407,6 +414,25 @@ export class ChildSessions {
       void update.finally(() => this.clearMutation(child, update)).catch(ignoreError);
     } else apply();
     return isObservedSettled(observed) ? undefined : child.identity;
+  }
+
+  ownsProviderSession(providerSessionId: string): boolean {
+    for (const parent of this.parents.values()) {
+      if (!this.isCurrentParent(parent)) continue;
+      for (const child of parent.children.values()) {
+        if (
+          child.providerSessionId === providerSessionId ||
+          child.runtime?.session.sessionId === providerSessionId ||
+          child.retiredProviderSessionIds.has(providerSessionId)
+        ) {
+          return true;
+        }
+      }
+      for (const pending of parent.pendingSpawns.values()) {
+        if (pending.providerSessionId === providerSessionId) return true;
+      }
+    }
+    return false;
   }
 
   retryPendingLaunchSettings(providerSessionIds?: readonly string[]): void {

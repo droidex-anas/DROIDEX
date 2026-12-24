@@ -8,23 +8,23 @@ import { cn } from './cn';
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
-/** A choice's key, as the row shows it. */
+/** A choice's key, as the row shows it. A check takes its place once picked. */
 export function ChoiceLetter({ index, picked = false }: { index: number; picked?: boolean }) {
   return (
     <kbd
       className={cn(
         'flex size-5 shrink-0 items-center justify-center rounded-md font-sans text-caption font-medium transition-colors duration-150',
         picked
-          ? 'bg-active text-primary'
-          : 'bg-elevated text-secondary group-hover:bg-active group-focus-visible:bg-active',
+          ? 'text-primary'
+          : 'bg-raised-hover text-muted group-hover:text-primary group-focus-visible:text-primary',
       )}
     >
-      {LETTERS[index]}
+      {picked ? <Check className="size-icon-md" /> : LETTERS[index]}
     </kbd>
   );
 }
 
-/** One lettered answer. `picked` marks it chosen where several can be held. */
+/** One lettered answer. */
 export function ChoiceRow({
   index,
   label,
@@ -44,25 +44,18 @@ export function ChoiceRow({
       data-choice
       aria-pressed={picked}
       className={cn(
-        'group flex w-full min-w-0 items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-raised-hover focus-visible:bg-raised-hover focus-visible:outline-none active:bg-active aria-pressed:bg-active aria-disabled:opacity-50 aria-disabled:hover:bg-transparent',
+        'group flex w-full min-w-0 items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-raised-hover focus-visible:bg-raised-hover focus-visible:outline-none active:bg-raised-pressed aria-pressed:bg-raised-pressed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent',
         className,
       )}
       {...button}
     >
-      <ChoiceLetter index={index} picked={picked} />
-      <span className="min-w-0 flex-1 pt-px">
+      <span className="min-w-0 flex-1">
         <span className="block break-words text-body text-primary">{label}</span>
         {description && (
           <span className="mt-0.5 block break-words text-body text-muted">{description}</span>
         )}
       </span>
-      {/* Laid out always, so picking never shifts the label. */}
-      {picked !== undefined && (
-        <Check
-          aria-hidden="true"
-          className={cn('mt-0.5 size-icon-sm shrink-0 text-primary', !picked && 'invisible')}
-        />
-      )}
+      <ChoiceLetter index={index} picked={picked} />
     </button>
   );
 }

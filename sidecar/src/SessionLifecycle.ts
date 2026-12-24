@@ -180,6 +180,9 @@ export interface SessionPrompt {
   // the chat has not shown it and the turn draws it.
   announce?: true;
   autoFix?: boolean;
+  // The chat already shows it, on the row of the question it answers, which has
+  // to say so when Stop takes the answer back.
+  onQuestionRow?: { unsent: () => void };
   // The sender's guard on a message from another chat. Once it turns false the
   // prompt is dropped wherever it waits, as a Stop drops it.
   isCurrent?: () => boolean;
@@ -1477,13 +1480,33 @@ export class SessionLifecycle {
     });
   }
 
+  /**
+   * The answer to a question the agent did not stop for: steers the running
+   * turn, or starts the next one. Another chat's answer is not the user typing.
+   */
+  async sendAnswer(
+    appSessionId: string,
+    text: string,
+    fromUser: boolean,
+    onUnsent: () => void,
+  ): Promise<void> {
+    await this.sendPrompt(appSessionId, {
+      ...sessionPrompt(text, undefined, randomUUID()),
+      onQuestionRow: { unsent: onUnsent },
+      ...(fromUser ? { onUserAdmission: this.dependencies.onUserPrompt } : {}),
+    });
+  }
+
   // A redelivered prompt keeps what it was sent with, so one nobody typed is
   // still drawn when it finally runs.
   private async sendPrompt(requestedAppSessionId: string, prompt: SessionPrompt): Promise<void> {
     const admitted = await this.admitPrompt(requestedAppSessionId, prompt);
-    if (!admitted || admitted === 'held') return;
+    if (admitted === 'held') return;
     // A Stop can land between admission and this line.
-    if (this.stopCount(requestedAppSessionId) !== admitted.stops) return;
+    if (this.stopCount(requestedAppSessionId) !== admitted?.stops) {
+      prompt.onQuestionRow?.unsent();
+      return;
+    }
     prompt.onUserAdmission?.(admitted.liveSession.summary.appSessionId);
     delete prompt.onUserAdmission;
     await this.handOver(requestedAppSessionId, admitted, prompt);
@@ -1571,7 +1594,7 @@ export class SessionLifecycle {
     ) {
       canvasTurn?.addSteer(prompt.canvasContext);
     }
-    if (outcome !== 'withdrawn') {
+    if (outcome !== 'withdrawn' && !prompt.onQuestionRow) {
       await this.dependencies.appendSteer(appSessionId, prompt.text, steerId);
     }
     if (
@@ -1796,8 +1819,10 @@ export class SessionLifecycle {
 
   async interrupt(requestedAppSessionId: string): Promise<void> {
     this.noteStop(requestedAppSessionId);
-    this.relaunches.get(this.chatKey(requestedAppSessionId))?.waiting.splice(0);
+    const waiting = this.relaunches.get(this.chatKey(requestedAppSessionId))?.waiting.splice(0);
     const liveSession = this.dependencies.registry.getLive(requestedAppSessionId);
+    for (const { onQuestionRow } of [...(waiting ?? []), ...(liveSession?.turn.untaken ?? [])])
+      onQuestionRow?.unsent();
     if (!liveSession) return;
     const appSessionId = liveSession.summary.appSessionId;
     // The harness drops the steers it holds when the turn stops.
@@ -2810,6 +2835,7 @@ export class SessionLifecycle {
       ...(prompt.attachments?.length ? { attachments: prompt.attachments } : {}),
       ...(delivery ? { delivery } : {}),
       ...(prompt.appStarted ? { appStarted: prompt.appStarted } : {}),
+      ...(prompt.onQuestionRow ? { appStarted: {} } : {}),
       ...(prompt.steerId || prompt.announce ? { announce: true as const } : {}),
       ...(prompt.steerId ? { steerId: prompt.steerId } : {}),
       ...(prompt.isCurrent ? { stillAllowed: prompt.isCurrent } : {}),

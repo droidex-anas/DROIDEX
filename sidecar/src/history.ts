@@ -280,6 +280,23 @@ export class HistoryIndex {
     return this.summaryPatchesAndHidden().patches;
   }
 
+  childProviderSessionIds(): Set<string> {
+    const ids = new Set<string>();
+    const rows = rowsOf(
+      this.db
+        .prepare('SELECT provider_session_id, previous_provider_session_ids FROM child_sessions')
+        .all(),
+    );
+    for (const row of rows) {
+      const providerId = stringValue(row.provider_session_id);
+      if (providerId) ids.add(providerId);
+      for (const alias of decodeProviderSessionIdList(row.previous_provider_session_ids)) {
+        ids.add(alias);
+      }
+    }
+    return ids;
+  }
+
   childSessions(parentAppSessionId: string): PersistedChildSession[] {
     return readChildSessionRows(this.db, parentAppSessionId);
   }
@@ -413,7 +430,7 @@ function summaryPatchesFromRows(
       ),
       sessionPurpose: sessionPurpose(stringValue(row.session_purpose)),
       interactionMode: sessionInteractionModeValue(stringValue(row.interaction_mode)),
-      title: stringValue(row.title),
+      title: nonEmptyStringValue(row.title),
       cwd: stringValue(row.cwd),
       workspaceKind: workspaceKind(stringValue(row.workspace_kind)),
       modelId: stringValue(row.model_id),
@@ -528,6 +545,11 @@ export function applyCachedSummary(
 function withoutUltraLevel(summary: SessionSummary): SessionSummary {
   if (summary.provider !== 'claude' || summary.reasoningEffort !== 'ultra') return summary;
   return { ...summary, reasoningEffort: 'xhigh', ultracode: summary.ultracode ?? true };
+}
+
+function nonEmptyStringValue(value: unknown): string | undefined {
+  const text = stringValue(value);
+  return text && text.length > 0 ? text : undefined;
 }
 
 function definedPatch(patch: Partial<SessionSummary>): Partial<SessionSummary> {

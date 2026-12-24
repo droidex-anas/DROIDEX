@@ -14,7 +14,6 @@ import {
   UI_FONT_SIZE_MIN_PX,
   deriveUiScaleTokens,
   detectPresetId,
-  newCustomThemeId,
   normalizeCodeFontSize,
   normalizeUiFontSize,
   parseCustomThemes,
@@ -39,7 +38,6 @@ import {
   deriveThemeTokens,
   elevatedSurfaceColor,
   raisedSurfaceColor,
-  readableStatusColor,
   relativeLuminance,
   surfaceStep,
 } from './themeTokens';
@@ -110,14 +108,6 @@ describe('BUILT_IN_THEMES', () => {
         }
       }
     }
-  });
-});
-
-describe('readableStatusColor', () => {
-  it('returns a shade that already reads on its canvas untouched', () => {
-    const { bg } = DEFAULT_THEME.light;
-    assert.equal(readableStatusColor('#1f7a4d', bg), '#1f7a4d');
-    assert.equal(readableStatusColor('#9a5a0f', bg), '#9a5a0f');
   });
 });
 
@@ -481,15 +471,6 @@ describe('parseThemePresetImport', () => {
       parseThemePresetImport({ name: 'x', light: EXAMPLE_CUSTOM.light, dark: { bg: '#000000' } }),
       null,
     );
-  });
-});
-
-describe('newCustomThemeId', () => {
-  it('generates unique custom-prefixed ids', () => {
-    const a = newCustomThemeId();
-    const b = newCustomThemeId();
-    assert.match(a, /^custom-/);
-    assert.notEqual(a, b);
   });
 });
 

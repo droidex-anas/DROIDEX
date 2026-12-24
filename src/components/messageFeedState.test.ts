@@ -92,32 +92,19 @@ test('final response projection retains settled turns while the live turn change
   const nextTurn = projectFinalResponseKeys(
     streamed,
     'm:primary',
-    [...initial, message('answer-3', 'assistant'), message('user-3', 'user')],
+    [
+      ...initial,
+      message('answer-3', 'assistant'),
+      message('user-3', 'user'),
+      message('answer-4', 'assistant'),
+      message('user-4', 'user'),
+    ],
     'append',
   );
   assert.equal(nextTurn.settledKeys.has('answer-1'), true);
   assert.equal(nextTurn.settledKeys.has('answer-3'), true);
+  assert.equal(nextTurn.settledKeys.has('answer-4'), true, 'a turn skipped inside one append');
   assert.deepEqual([...nextTurn.liveKeys], []);
-});
-
-test('appending two prompts in one batch still settles the skipped turn response', () => {
-  const initial = [message('user-1', 'user'), message('answer-1', 'assistant')];
-  const first = projectFinalResponseKeys(null, 'm:primary', initial, 'full');
-  const batched = projectFinalResponseKeys(
-    first,
-    'm:primary',
-    [
-      ...initial,
-      message('user-2', 'user'),
-      message('answer-2', 'assistant'),
-      message('user-3', 'user'),
-    ],
-    'append',
-  );
-
-  assert.equal(batched.settledKeys.has('answer-1'), true);
-  assert.equal(batched.settledKeys.has('answer-2'), true);
-  assert.deepEqual([...batched.liveKeys], []);
 });
 
 test('live final-response keys keep their reference while the live key is unchanged', () => {

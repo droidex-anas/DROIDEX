@@ -1,6 +1,13 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import type { SessionSearchMatch, SessionSummary } from '@droidex/protocol';
+import type {
+  NativeSessionCandidate,
+  ParsedNativeSessionLookup,
+  SessionSearchMatch,
+  SessionSummary,
+} from '@droidex/protocol';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../features/providers/providerIdentity';
+import { useNativeSessionImport } from '../hooks/useNativeSessionImport';
+import { useNativeSessionLookup } from '../hooks/useNativeSessionLookup';
 import { useSidebarContentSearch } from '../hooks/useSidebarContentSearch';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import {
@@ -11,29 +18,52 @@ import {
   type ChatMetadataMap,
 } from '../lib/chatMetadata';
 import { isListedChat } from '../lib/listedChats';
+import { nativeSessionKey } from '../lib/nativeSessionImport';
 import { sidebarSearchNotice } from '../lib/sidebarSearchStatus';
+import {
+  nextWiderSearchTimeRange,
+  readSidebarSearchTimeRange,
+  SIDEBAR_SEARCH_TIME_RANGES,
+  sidebarSearchEmptyMessage,
+  sidebarSearchMinTs,
+  writeSidebarSearchTimeRange,
+  type SidebarSearchTimeRange,
+} from '../lib/sidebarSearchTimeRange';
 import { formatRelativeTime } from '../lib/time';
 import type { UtilityTool } from '../lib/utilityPanel';
+import { ImportSessionRow } from './ImportSessionRow';
 import { ModelIcon } from './ModelIcon';
 import { matchCommands, usePaletteCommands, type PaletteCommand } from './paletteCommands';
 import PaletteRow, { PaletteRowDetail } from './PaletteRow';
 import PaletteShell from './PaletteShell';
 import SidebarSearchNotice from './SidebarSearchNotice';
 import { Kbd } from './ui/Kbd';
+import { SegmentedControl } from './ui/SegmentedControl';
 import { usePaletteNavigation } from './usePaletteNavigation';
 
 interface ChatEntry {
   session: SessionSummary;
   matches: SessionSearchMatch[];
+  /** The pasted session ID is this chat's own. */
+  isNamed?: boolean;
 }
 
-type Entry = ChatEntry | PaletteCommand;
+type Entry = ChatEntry | NativeSessionCandidate | PaletteCommand;
 
 const MAX_CHATS = 12;
 const RECENT_CHATS = 5;
 const SNIPPETS_PER_ROW = 2;
 
-const entryKey = (entry: Entry) => ('run' in entry ? entry.label : entry.session.appSessionId);
+function entryKey(entry: Entry): string {
+  if ('run' in entry) return entry.label;
+  return 'session' in entry ? entry.session.appSessionId : nativeSessionKey(entry);
+}
+
+const isNamedBy = (session: SessionSummary, lookup: ParsedNativeSessionLookup) =>
+  (!lookup.provider || session.provider === lookup.provider) &&
+  [session.appSessionId, session.providerSessionId, session.resumeId].includes(
+    lookup.nativeSessionId,
+  );
 
 function PaletteGroup({ name, children }: { name: string; children: ReactNode }) {
   return (
@@ -44,8 +74,9 @@ function PaletteGroup({ name, children }: { name: string; children: ReactNode })
   );
 }
 
-// The one palette: chats, their messages and pull requests, and commands. The
-// sidebar's Search row, its shortcut and the command palette's all open it.
+// The one palette: chats, their messages and pull requests, a session of
+// another app by its pasted ID, and commands. The sidebar's Search row, its
+// shortcut and the command palette's all open it.
 export default function CommandPalette({
   onOpenTool,
 }: {
@@ -55,6 +86,7 @@ export default function CommandPalette({
   const state = useStoreSelector(
     (current) => ({
       chatMetadata: current.chatMetadata,
+      isOpen: current.commandPaletteOpen,
       sessionOrder: current.sessionOrder,
       sessions: current.sessions,
     }),
@@ -63,8 +95,17 @@ export default function CommandPalette({
   const metadata: Partial<ChatMetadataMap> = state.chatMetadata;
   const [query, setQuery] = useState('');
   const trimmed = query.trim();
+  const [timeRange, setTimeRange] = useState(readSidebarSearchTimeRange);
+  // Held until the range changes, so that a hover does not search again.
+  const minTs = useMemo(() => sidebarSearchMinTs(timeRange, Date.now()), [timeRange]);
+  const {
+    lookup,
+    pending: isLookingUp,
+    candidates,
+    message: lookupMessage,
+  } = useNativeSessionLookup(trimmed);
   const { pending, contentResults, searchUnavailable, indexingIncomplete } =
-    useSidebarContentSearch(query);
+    useSidebarContentSearch(lookup?.nativeSessionId ?? query, lookup ? undefined : minTs);
   const commands = usePaletteCommands(onOpenTool);
 
   const chats = useMemo<ChatEntry[]>(() => {
@@ -81,50 +122,124 @@ export default function CommandPalette({
     if (!needle) {
       return sessions.slice(0, RECENT_CHATS).map((session) => ({ session, matches: [] }));
     }
+    const named: ChatEntry[] = [];
     const found: ChatEntry[] = [];
     for (const session of sessions) {
-      const titleHit = session.title.toLowerCase().includes(needle);
-      const contentMatches = contentResults.get(session.appSessionId);
-      const prHit = chatMatchesPullRequest(state.chatMetadata[session.appSessionId], needle);
-      if (!titleHit && !contentMatches && !prHit) continue;
-      found.push({ session, matches: contentMatches ?? [] });
+      const matches = contentResults.get(session.appSessionId) ?? [];
+      if (lookup && isNamedBy(session, lookup)) {
+        named.push({ session, matches, isNamed: true });
+        continue;
+      }
+      const isInRange = minTs === undefined || session.updatedAt >= minTs;
+      const isHit =
+        matches.length > 0 ||
+        (isInRange &&
+          (session.title.toLowerCase().includes(needle) ||
+            chatMatchesPullRequest(state.chatMetadata[session.appSessionId], needle)));
+      if (isHit) found.push({ session, matches });
     }
-    return found.slice(0, MAX_CHATS);
-  }, [trimmed, state.sessionOrder, state.sessions, state.chatMetadata, contentResults]);
+    return [...named, ...found].slice(0, MAX_CHATS);
+  }, [
+    trimmed,
+    lookup,
+    minTs,
+    state.sessionOrder,
+    state.sessions,
+    state.chatMetadata,
+    contentResults,
+  ]);
+  const isChatNamed = chats.some((chat) => chat.isNamed);
+  const imports = useMemo(
+    () =>
+      candidates.filter(
+        ({ existingAppSessionId: id }) =>
+          !id || !chats.some(({ session }) => session.appSessionId === id),
+      ),
+    [candidates, chats],
+  );
 
   // Typing a command's name puts it on top, where Enter runs it. Otherwise
   // chats lead, so Enter opens the best match.
   const { found, named } = useMemo(() => matchCommands(commands, trimmed), [commands, trimmed]);
   const entries = useMemo<Entry[]>(
-    () => (named ? [...found, ...chats] : [...chats, ...found]),
-    [named, found, chats],
+    () => [
+      ...(named ? found : []),
+      ...(isChatNamed ? [...chats, ...imports] : [...imports, ...chats]),
+      ...(named ? [] : found),
+    ],
+    [named, found, isChatNamed, chats, imports],
   );
 
   const close = () => {
     dispatch({ type: 'CLOSE_COMMAND_PALETTE' });
   };
 
-  const choose = (entry: Entry) => {
+  const { importingKey, startImport } = useNativeSessionImport(state.isOpen, close);
+
+  const openChat = (appSessionId: string) => {
     close();
-    if ('run' in entry) {
-      entry.run();
-      return;
-    }
-    dispatch({ type: 'SET_ACTIVE_SESSION', id: entry.session.appSessionId });
+    dispatch({ type: 'SET_ACTIVE_SESSION', id: appSessionId });
     dispatch({ type: 'SELECT_CHILD', selection: null });
   };
 
+  const choose = (entry: Entry) => {
+    if ('run' in entry) {
+      close();
+      entry.run();
+    } else if ('session' in entry) {
+      openChat(entry.session.appSessionId);
+    } else if (entry.existingAppSessionId && entry.existingAppSessionId in state.sessions) {
+      openChat(entry.existingAppSessionId);
+    } else {
+      startImport(entry);
+    }
+  };
+
+  const changeTimeRange = (range: SidebarSearchTimeRange) => {
+    setTimeRange(range);
+    writeSidebarSearchTimeRange(range);
+  };
+
   const { selected, selectedRowRef, setSelected, handleKeyDown, handleWheel } =
-    usePaletteNavigation({ query, entries, keyOf: entryKey, onEnter: choose, onClose: close });
+    usePaletteNavigation({
+      query: `${timeRange}:${query}`,
+      entries,
+      keyOf: entryKey,
+      onEnter: choose,
+      onClose: close,
+    });
 
   const now = Date.now();
   const notice = sidebarSearchNotice({
     queryLength: trimmed.length,
-    pending,
-    searchUnavailable,
-    indexingIncomplete,
-    entryCount: chats.length,
+    pending: pending || isLookingUp,
+    // Neither has a bearing on finding a session by its ID.
+    searchUnavailable: searchUnavailable && !lookup,
+    indexingIncomplete: indexingIncomplete && !lookup,
+    entryCount: chats.length + imports.length,
   });
+  const wider =
+    trimmed && !lookup && !pending && chats.length === 0
+      ? nextWiderSearchTimeRange(timeRange)
+      : null;
+  const noticeRow = (layout: 'empty' | 'inline') =>
+    notice && (
+      <SidebarSearchNotice
+        kind={notice}
+        layout={layout}
+        emptyMessage={lookupMessage ?? sidebarSearchEmptyMessage(timeRange, trimmed.length > 0)}
+        action={
+          wider
+            ? {
+                label: wider.label,
+                onClick: () => {
+                  changeTimeRange(wider.range);
+                },
+              }
+            : undefined
+        }
+      />
+    );
 
   const row = (entry: Entry) => {
     const index = entries.indexOf(entry);
@@ -147,6 +262,19 @@ export default function CommandPalette({
           icon={<Icon className="size-icon-md" />}
           label={entry.label}
           trailing={entry.shortcut && <Kbd>{entry.shortcut}</Kbd>}
+        />
+      );
+    }
+    if (!('session' in entry)) {
+      const key = entryKey(entry);
+      return (
+        <ImportSessionRow
+          key={key}
+          {...shared}
+          candidate={entry}
+          now={now}
+          busy={importingKey === key}
+          disabled={importingKey !== null && importingKey !== key}
         />
       );
     }
@@ -189,6 +317,12 @@ export default function CommandPalette({
   const commandGroup = found.length > 0 && (
     <PaletteGroup name="Commands">{found.map(row)}</PaletteGroup>
   );
+  const importGroup = imports.length > 0 && (
+    <PaletteGroup name="On this computer">{imports.map(row)}</PaletteGroup>
+  );
+  const selectedEntry = entries.at(selected);
+  const isImport =
+    selectedEntry && 'nativeSessionId' in selectedEntry && !selectedEntry.existingAppSessionId;
 
   return (
     <PaletteShell
@@ -197,23 +331,42 @@ export default function CommandPalette({
       onQueryChange={setQuery}
       onKeyDown={handleKeyDown}
       onResultsWheel={handleWheel}
-      placeholder="Search chats, messages, or PRs, or run a command…"
-      inputAriaLabel="Command palette: Search chats, messages, and PRs"
-      enterHint="Select"
-      footerRight={trimmed ? 'Titles, messages, and linked PRs' : 'Try a PR number or URL'}
+      placeholder="Search chats, paste a session ID, or run a command…"
+      inputAriaLabel="Command palette: Search chats, messages, PRs, or paste a session ID"
+      enterHint={isImport ? 'Import' : 'Select'}
+      footerRight={
+        lookup
+          ? 'Session ID'
+          : trimmed
+            ? 'Titles, messages, and linked PRs'
+            : 'Try a PR number, URL, or session ID'
+      }
+      toolbar={
+        <SegmentedControl
+          label="Search time range"
+          size="sm"
+          options={SIDEBAR_SEARCH_TIME_RANGES}
+          value={lookup ? 'all' : timeRange}
+          onChange={changeTimeRange}
+          // A session ID finds its session whatever its age.
+          disabled={lookup !== null}
+        />
+      }
     >
       {entries.length === 0 && notice ? (
-        <SidebarSearchNotice kind={notice.kind} layout="empty" />
+        noticeRow('empty')
       ) : (
         <>
           {named && commandGroup}
-          {(trimmed || chats.length > 0) && (
+          {!isChatNamed && importGroup}
+          {(chats.length > 0 || (trimmed && imports.length === 0)) && (
             <PaletteGroup name={trimmed ? 'Chats' : 'Recent chats'}>
               {/* It stands where the chats will, so the rows below stay put. */}
-              {notice && <SidebarSearchNotice kind={notice.kind} layout="inline" />}
+              {noticeRow('inline')}
               {chats.map(row)}
             </PaletteGroup>
           )}
+          {isChatNamed && importGroup}
           {!named && commandGroup}
         </>
       )}

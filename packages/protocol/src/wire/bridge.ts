@@ -213,6 +213,7 @@ const sessionQuestionSchema = z.object({
       options: z.array(z.object({ label: z.string(), description: z.string().optional() })),
     }),
   ),
+  whileWorking: z.literal(true).optional(),
 });
 
 const runtimeSnapshotSchema = z.object({
@@ -785,8 +786,8 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   }),
   'sessions.list': z.object({
     sessions: z.array(sessionSummarySchema),
-    earlierSessionsByCwd: z.record(z.string(), nonNegInt),
     catalogComplete: z.boolean().optional(),
+    outsideDroidSessionsPruned: posInt.optional(),
   }),
   'session.history': z
     .object({
@@ -832,6 +833,12 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
         existingAppSessionId: nonEmptyStr.optional(),
       }),
     ),
+    exactLookup: z
+      .object({
+        nativeSessionId: nonEmptyStr,
+        checkedProviders: z.array(z.enum(NATIVE_IMPORT_PROVIDERS)),
+      })
+      .optional(),
   }),
   'sessions.nativeImported': z.discriminatedUnion('ok', [
     z.object({

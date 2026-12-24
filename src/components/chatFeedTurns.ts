@@ -14,7 +14,12 @@ import {
 } from './chatFeed';
 import { liveStep } from './chatFeedLiveStep';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
-import { isProjectUpdateCall, isSpawnCall, postedProjectUpdates } from '../lib/tools';
+import {
+  isProjectUpdateCall,
+  isQuestionTool,
+  isSpawnCall,
+  postedProjectUpdates,
+} from '../lib/tools';
 import { chatNotices } from './transcript/chatNoticeText';
 import type { ProjectSteps } from './transcript/projectTranscript';
 import type { PullRequestTurn } from './pullRequestTurn';
@@ -193,6 +198,8 @@ function spanOf(items: FeedItem[]): { start: number; end: number } {
   for (const it of items) {
     if (it.type === 'tools')
       it.events.forEach((e) => {
+        // A question can be answered long after the work around it ended.
+        if (e.kind === 'tool_result' && isQuestionTool(e.toolName)) return;
         consider(e.ts, e.endTs);
       });
     else if (it.type === 'diffs')

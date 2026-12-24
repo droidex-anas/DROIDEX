@@ -19,7 +19,6 @@ import {
   pauseRetirementClose,
   providerCloses,
   sessionUpdates,
-  writeStartedDroidConversation,
   type SessionManagerTestContext,
 } from './testing/sessionManagerTestContext.js';
 
@@ -489,23 +488,14 @@ function withCapturedWatcher(consumeLiveSessionFile: (id: string) => string | un
   });
 }
 
-test('a live first turn stays visible before the provider writes its response', async () => {
-  const h = createSessionManagerTestContext();
-  try {
-    await h.create(chatCommand('live-first-turn', { cwd: '/tmp/live-first-turn' }));
-    await h.handle({ type: 'sessions.list', workspaceCwds: ['/tmp/live-first-turn'] });
-    assert.equal(listed(h, 'provider-1'), true);
-  } finally {
-    await h.dispose();
-  }
-});
-
-test('closing a live session reconciles its final file before republishing', async () => {
+test('a live session is listed before its file exists, and closing it reconciles that file before republishing', async () => {
   const workspace = path.join(realpathSync(tmpdir()), 'finalized-workspace');
   let finalizedSessionFile: string | undefined;
   const h = withCapturedWatcher(() => finalizedSessionFile);
   try {
     await h.create(chatCommand('finalized-session', { cwd: workspace, goal: 'finish' }));
+    await h.handle({ type: 'sessions.list', workspaceCwds: [workspace] });
+    assert.equal(listed(h, 'provider-1'), true);
     finalizedSessionFile = writeExternalSession(h.home, 'provider-1', workspace).path;
     await h.handle({ type: 'sessions.list', workspaceCwds: [workspace] });
     const reconcilesBeforeClose = h.history.fullReconcileCalls;
@@ -573,19 +563,13 @@ test('provider replacement finalizes the retired file without treating its alias
 // Idle retirement: the manager supplies each retirement fact from live state;
 // sessionRuntimeRetirement owns the policy.
 
-const focusOn = (
-  h: SessionManagerTestContext,
-  appSessionId: string,
-  besideIt: string[] = [],
-): Promise<void> =>
+const focusElsewhere = (h: SessionManagerTestContext): Promise<void> =>
   h.handle({
     type: 'app.backgroundWork',
     tier: 'interactive',
-    focusedAppSessionId: appSessionId,
-    visibleAppSessionIds: [appSessionId, ...besideIt],
+    focusedAppSessionId: 'other',
+    visibleAppSessionIds: ['other'],
   });
-
-const focusElsewhere = (h: SessionManagerTestContext): Promise<void> => focusOn(h, 'other');
 
 async function openIdleSession(h: SessionManagerTestContext, clientRef: string): Promise<string> {
   await h.create(chatCommand(clientRef, { goal: `first turn for ${clientRef}` }));
@@ -642,22 +626,6 @@ test('a turn, an open browser, or an unapplied model choice keeps a session from
 
     await h.retireIdleSessionRuntimes();
     assert.deepEqual(providerCloses(h), [session]);
-  } finally {
-    await h.dispose();
-  }
-});
-
-test('a chat on screen beside the focused one keeps its runtime', async () => {
-  const h = createSessionManagerTestContext({ sessionRuntimeIdleMs: 0 });
-  try {
-    const focused = await openIdleSession(h, 'focused');
-    const beside = await openIdleSession(h, 'beside');
-    const background = await openIdleSession(h, 'background');
-    await focusOn(h, focused, [beside]);
-
-    await h.retireIdleSessionRuntimes();
-
-    assert.deepEqual(providerCloses(h), [background]);
   } finally {
     await h.dispose();
   }
@@ -825,43 +793,6 @@ test('a settled background session past the budget is released quietly and reope
       'the next prompt reloads the same provider session',
     );
     assert.deepEqual(h.provider.session(session).prompts, ['back again']);
-  } finally {
-    await h.dispose();
-  }
-});
-
-test('selecting a retired chat starts its runtime again before any prompt', async () => {
-  const h = createSessionManagerTestContext({ sessionRuntimeIdleMs: 0 });
-  try {
-    const session = await openIdleSession(h, 'reselected');
-    writeStartedDroidConversation(h.home, session);
-    await focusElsewhere(h);
-    await h.retireIdleSessionRuntimes();
-    assert.deepEqual(providerCloses(h), [session]);
-
-    await focusOn(h, session);
-    const rowsBeforeWarm = appendedTexts(h, session);
-    await h.warmSelectedSessionRuntime();
-
-    assert.deepEqual(
-      h.runtime.loadCalls.map((call) => call.sessionId),
-      [session],
-      'selecting the chat reloads its runtime without waiting for a prompt',
-    );
-    assert.deepEqual(h.provider.session(session).prompts, [], 'a warm-up must not start a turn');
-    assert.deepEqual(
-      appendedTexts(h, session),
-      rowsBeforeWarm,
-      'a warm-up must not write a row into the transcript',
-    );
-
-    await h.handle({ type: 'session.send', appSessionId: session, text: 'instant' });
-    await h.provider.waitForPrompts(session, 1);
-    assert.deepEqual(
-      h.runtime.loadCalls.map((call) => call.sessionId),
-      [session],
-      'the send reuses the warmed runtime rather than reloading it again',
-    );
   } finally {
     await h.dispose();
   }

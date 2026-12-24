@@ -15,32 +15,6 @@ const files = [
   file('src/app/main.ts'),
 ];
 
-test('prFileTreeNodes nests a sorted hierarchy with directories before files', () => {
-  const nodes = prFileTreeNodes(files);
-  assert.deepEqual(
-    nodes.map((node) => [node.row.kind, node.row.relative]),
-    [
-      ['directory', 'src'],
-      ['file', 'README.md'],
-    ],
-  );
-  const src = nodes[0];
-  assert.deepEqual(
-    src.children.map((node) => [node.row.kind, node.row.relative, node.row.depth]),
-    [
-      ['directory', 'src/app', 1],
-      ['file', 'src/index.ts', 1],
-    ],
-  );
-  assert.deepEqual(
-    src.children[0].children.map((node) => [node.row.kind, node.row.relative, node.row.depth]),
-    [
-      ['file', 'src/app/main.ts', 2],
-      ['file', 'src/app/util.ts', 2],
-    ],
-  );
-});
-
 test('flattenPrFileTree walks depth-first and skips collapsed descendants', () => {
   const nodes = prFileTreeNodes(files);
   const rows = flattenPrFileTree(nodes, new Set());

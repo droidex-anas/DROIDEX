@@ -49,6 +49,7 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
   assertValidChildHistoryWatch(command);
   assertValidWorktreeCleanup(command);
   assertValidProcessStop(command);
+  assertValidSearchCommand(command);
   assertValidNativeImportCommand(command);
   assertValidLibraryAttachments(command);
 }
@@ -179,6 +180,19 @@ function assertValidProcessStop(command: object): void {
 function assertValidRequestId(requestId: unknown, commandName: string): void {
   if (typeof requestId !== 'string' || !requestId || requestId.length > 128) {
     throw new Error(`${commandName} needs a request ID.`);
+  }
+}
+
+function assertValidSearchCommand(command: object): void {
+  if (!('type' in command) || command.type !== 'sessions.search') return;
+  const cmd = command as Record<string, unknown>;
+  assertValidRequestId(cmd.requestId, 'sessions.search');
+  if (typeof cmd.query !== 'string') {
+    throw new Error('sessions.search query must be a string.');
+  }
+  if (cmd.minTs === undefined) return;
+  if (typeof cmd.minTs !== 'number' || !Number.isSafeInteger(cmd.minTs) || cmd.minTs < 0) {
+    throw new Error('sessions.search minTs must be a non-negative integer timestamp.');
   }
 }
 
