@@ -26,8 +26,6 @@ export interface ChatNotice {
   body: string;
   /** Why the chat needs the user. Such a card stays; one without it says the chat finished. */
   status?: 'approval' | 'input' | 'plan' | 'failed';
-  /** What it waits for, so that settling it elsewhere ends the card. */
-  requestId?: string;
   open: () => void;
 }
 
@@ -130,12 +128,14 @@ export function pushToast(
   return id;
 }
 
-/** One card per chat, newest last. To make room, a finished chat's card leaves first. */
+/** One card per chat, newest last. A finished chat's card never takes the place of one that needs the user. */
 export function pushChatCard(title: string, chat: ChatNotice): void {
   dismissChatCards((shown) => shown.appSessionId === chat.appSessionId);
   const cards = toasts.filter((t) => t.chat);
   if (cards.length >= MAX_CHAT_CARDS) {
-    dismissToast((cards.find((t) => !t.chat?.status) ?? cards[0]).id);
+    const finished = cards.find((t) => !t.chat?.status);
+    if (!finished && !chat.status) return;
+    dismissToast((finished ?? cards[0]).id);
   }
   const id = nextId++;
   const ttl = chat.status ? 0 : CHAT_CARD_TTL_MS;

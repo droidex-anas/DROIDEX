@@ -171,7 +171,10 @@ export function useFinishNotifications(enabled: boolean): void {
             appSessionId,
             provider: session.provider,
             body: decision.body,
-            ...(session.phase === 'failed' ? { status: 'failed' as const } : {}),
+            // A usage limit is a wait for its reset, not something that broke.
+            ...(session.phase === 'failed' && !session.usageLimit
+              ? { status: 'failed' as const }
+              : {}),
             open: () => {
               openChat(store.getState(), dispatch, appSessionId);
             },
@@ -202,7 +205,7 @@ export function useFinishNotifications(enabled: boolean): void {
     if (!enabled || !isDesktop()) return;
     // The ones already waiting when the window opens show in the sidebar.
     let seen = store.getState();
-    let pending = new Set(waitingRequests(seen).map((request) => request.requestId));
+    let waiting = waitingRequests(seen);
 
     return store.subscribe(() => {
       const state = store.getState();
@@ -212,29 +215,34 @@ export function useFinishNotifications(enabled: boolean): void {
         state.pendingQuestions !== seen.pendingQuestions ||
         state.pendingSecrets !== seen.pendingSecrets
       ) {
-        const requests = waitingRequests(state);
-        arrived = requests.filter((request) => !pending.has(request.requestId));
-        pending = new Set(requests.map((request) => request.requestId));
+        const known = new Set(waiting.map((request) => request.requestId));
+        waiting = waitingRequests(state);
+        arrived = waiting.filter((request) => !known.has(request.requestId));
       }
       seen = state;
       dismissChatCards(
-        ({ appSessionId, requestId }) =>
+        ({ appSessionId, status }) =>
           isChatSeen(state, appSessionId) ||
           !Object.hasOwn(state.sessions, appSessionId) ||
-          (requestId !== undefined && !pending.has(requestId)),
+          (status === 'failed'
+            ? state.sessions[appSessionId].phase !== 'failed'
+            : status !== undefined &&
+              !waiting.some((request) => request.appSessionId === appSessionId)),
       );
 
       for (const { appSessionId, requestId, status, body } of arrived) {
         if (!Object.hasOwn(state.sessions, appSessionId)) continue;
         const session = state.sessions[appSessionId];
         if (!isListedChat(session) && !isProjectChat(session)) continue;
+        // A worker's question goes to its lead, who answers it.
+        const asked = state.pendingQuestions[appSessionId]?.some((q) => q.requestId === requestId);
+        if (asked && isProjectWorker(session)) continue;
         const settings = loadFinishNotificationSettings();
         const place = noticePlace(settings, isChatSeen(state, appSessionId), isAppInForeground());
         const title = session.title.trim() || 'Chat';
         if (place === 'card') {
           pushChatCard(title, {
             appSessionId,
-            requestId,
             status,
             body,
             provider: session.provider,
