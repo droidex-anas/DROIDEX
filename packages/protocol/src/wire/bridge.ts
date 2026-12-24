@@ -153,6 +153,7 @@ const sessionSummarySchema = z
       ])
       .optional(),
     projectThread: z.literal(true).optional(),
+    ultracode: z.boolean().optional(),
     fastMode: z.boolean().optional(),
     contextWindowTokens: contextWindowTokensSchema.optional(),
     pendingSteers: z
@@ -857,7 +858,9 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     others: z.enum(COMPUTER_USE_LEVELS),
     cursor: z.enum(AGENT_CURSORS),
     proposed: z.array(computerUseAppSchema.extend({ agent: z.string(), reason: z.string() })),
-    running: z.array(computerUseAppSchema.omit({ level: true })),
+  }),
+  'computerUse.installed': z.object({
+    apps: z.array(computerUseAppSchema.omit({ level: true })),
   }),
   'computerUse.picture': computerUsePictureSchema,
   'needsYou.items': z.object({ items: z.array(needsYouItemSchema) }),
