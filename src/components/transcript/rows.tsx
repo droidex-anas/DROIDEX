@@ -29,7 +29,7 @@ import {
 } from '../../lib/tools';
 import { computerUseApp } from '../../lib/computerUseTool';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
-import { classifyEvent } from '../../lib/transcript';
+import { classifyEvent, needsItsCall } from '../../lib/transcript';
 import { compactPath } from '../../lib/pathDisplay';
 import { StreamingCaret } from '../StreamingCaret';
 import { Caret, ChatSkeleton, Expand, linkify, useElapsed } from './primitives';
@@ -46,7 +46,7 @@ import { WebFetchCard, WebSearchCard } from './webCards';
 import { ScriptLine, splitScriptSteps } from './scriptCard';
 import { toolCallIndexKey } from '../../lib/transcriptIngestion';
 
-// A structured result whose call is out of view, as labelled fields.
+// A structured result that no call row holds, as labelled fields.
 const ResultFields = lazy(() =>
   import('./toolDetail').then((detail) => ({ default: detail.ResultFields })),
 );
@@ -728,6 +728,7 @@ export function renderToolEvents(
     if (e.kind === 'tool_result' && consumed.has(e)) continue;
     // A result whose call is out of view still shows the pictures it carried.
     if (e.images?.length) pushRow(<RunImages key={`${e.id}-images`} images={e.images} />);
+    if (needsItsCall(e)) continue;
     const body = stripAnsi(e.text ?? safeJson(e.toolArgs)).trimEnd();
     if (!body) continue;
     // A failed result with no call to fold into (e.g. a failed edit that broke

@@ -344,7 +344,7 @@ function errorWords(value: unknown): string | undefined {
   return undefined;
 }
 
-// A failure whose call is out of view, named by its words rather than its syntax.
+// A failure that no call row holds, named by its words rather than its syntax.
 function FailedResult({ answer }: { answer: Answer }) {
   if (answer.kind !== 'value')
     return (
@@ -360,7 +360,7 @@ function FailedResult({ answer }: { answer: Answer }) {
   );
 }
 
-/** A result whose call is out of view: its answer in words, never raw JSON. */
+/** A result that no call row holds: its answer in words, never raw JSON. */
 export function ResultFields({ output, isError = false }: { output: string; isError?: boolean }) {
   const answer = readAnswer(output);
   if (isError) return <FailedResult answer={answer} />;

@@ -942,3 +942,18 @@ test('a settled turn keeps a report note out of the fold and folds short narrati
     'narration folds',
   );
 });
+
+test('output that lands after a new prompt waits for its call instead of showing alone', () => {
+  const read = call('Read', 'r1', { file_path: '/repo/a.ts' });
+  const later = [userMsg('one more thing'), result('r1', 'Read /repo/a.ts: lines 1-9')];
+
+  // The chat opened at the new prompt, so the call's turn is not loaded.
+  assert.deepEqual(toolEvents(buildFeed(later)), []);
+  assert.equal(toolEvents(buildFeed([...later, failure('r2', 'No such file')])).length, 1);
+
+  const loaded = buildFeed([userMsg('look'), read, ...later]);
+  assert.deepEqual(
+    toolEvents(loaded).map((e) => e.toolUseId),
+    ['r1', 'r1'],
+  );
+});
