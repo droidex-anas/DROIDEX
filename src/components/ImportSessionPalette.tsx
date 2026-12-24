@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { Check, Folder, Spinner } from '@droidex/icons';
+import { Folder, Spinner } from '@droidex/icons';
 import type { NativeImportProvider, NativeSessionCandidate } from '@droidex/protocol';
 import {
   DROID_PROFILE_LOGINS,
@@ -79,11 +79,7 @@ function ImportSessionRow({
       label={candidate.title}
       trailing={
         <>
-          {candidate.existingAppSessionId && (
-            <Badge tone="neutral" icon={Check}>
-              In DROIDEX
-            </Badge>
-          )}
+          {candidate.existingAppSessionId && <Badge>In DROIDEX</Badge>}
           <span className="shrink-0 text-caption tabular-nums text-muted">
             {formatRelativeTime(candidate.updatedAt, now)}
           </span>

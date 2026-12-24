@@ -3,7 +3,6 @@
 // listing every agent. The section's height never depends on how many agents
 // exist, so spawning a wave never reflows the Context panel.
 import { useRef, useState } from 'react';
-import { Check } from '@droidex/icons';
 import {
   AGENT_STATUS_LABEL,
   childSessionMeta,
@@ -23,11 +22,8 @@ const STACK_LIMIT = 4;
 function RowStatus({ status }: { status: AgentStatus }) {
   return (
     <span
-      className={`flex shrink-0 items-center gap-1 text-caption ${
-        status === 'running' ? 'text-secondary' : 'text-muted'
-      }`}
+      className={`shrink-0 text-caption ${status === 'running' ? 'text-secondary' : 'text-muted'}`}
     >
-      {status === 'completed' && <Check className="h-3 w-3" strokeWidth={3} />}
       {AGENT_STATUS_LABEL[status]}
     </span>
   );

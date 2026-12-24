@@ -939,7 +939,7 @@ export function DocStudioView({
                     >
                       <span>{DOC_FONT_LABEL[style]}</span>
                       {prefs.fontStyle === style && (
-                        <Check className="size-3.5 text-accent" aria-hidden="true" />
+                        <Check className="size-icon-sm text-accent" aria-hidden="true" />
                       )}
                     </button>
                   ))}
