@@ -78,7 +78,7 @@ export function MessageField({
         event.preventDefault();
         void send();
       }}
-      className="rounded-lg bg-elevated p-1.5"
+      className="bot-field bg-elevated p-1.5"
     >
       {above}
       <DraftFiles draftId={draftId} files={files} library={library} />

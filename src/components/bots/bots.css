@@ -546,6 +546,30 @@
   --line-height-prose: var(--line-height-body);
 }
 
+/* The shapes of Messages, which the bot's chat keeps over the app's own corners
+   (docs/design-system/rules.md, "Settled exceptions"): round texts and cards,
+   tight on the sender's side where one joins the next, and a field with round
+   ends. */
+.bot-bubble-shape,
+.bot-thread .bot-card {
+  border-radius: theme('borderRadius.xl');
+}
+.bot-bubble-shape[data-from='bot'] {
+  border-bottom-left-radius: theme('borderRadius.sm');
+}
+.bot-bubble-shape[data-from='bot'][data-joined] {
+  border-top-left-radius: theme('borderRadius.sm');
+}
+.bot-bubble-shape[data-from='you'] {
+  border-bottom-right-radius: theme('borderRadius.sm');
+}
+.bot-bubble-shape[data-from='you'][data-joined] {
+  border-top-right-radius: theme('borderRadius.sm');
+}
+.bot-field {
+  border-radius: theme('borderRadius.2xl');
+}
+
 /* The chat fits its own pane, not the window: the sidebar and the side panel
    both change how much room it really has. */
 .bot-pane {

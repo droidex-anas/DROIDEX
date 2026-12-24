@@ -88,7 +88,7 @@ export function WelcomeSpeech({ line, top }: { line: string; top: number }) {
         initial={{ opacity: 0, y: 8, scale: 0.94 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={SPRING.press}
-        className="relative rounded-lg bg-elevated px-4 py-2 text-prose text-primary"
+        className="bot-bubble-shape relative bg-elevated px-4 py-2 text-prose text-primary"
       >
         {line}
         <SpeechTail className="bot-welcome-tail fill-elevated" />

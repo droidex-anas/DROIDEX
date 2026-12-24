@@ -237,7 +237,7 @@ function WaitsHere() {
       exit={{ opacity: 0, transition: TRANSITION.close }}
       transition={SPRING.press}
       style={{ left: at.right + 14, top: at.top + at.height / 2 }}
-      className="bot-welcome-waits pointer-events-none fixed z-50 rounded-lg bg-elevated px-4 py-2 text-prose text-primary shadow-lg"
+      className="bot-welcome-waits bot-bubble-shape pointer-events-none fixed z-50 bg-elevated px-4 py-2 text-prose text-primary shadow-lg"
     >
       I’ll be right here when you’re ready.
       <SpeechTail className="fill-elevated" />

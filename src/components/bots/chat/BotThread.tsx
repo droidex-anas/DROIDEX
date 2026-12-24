@@ -484,7 +484,7 @@ function Card({ arriving, children }: { arriving: boolean; children: ReactNode }
 /** What a text replies to, quoted small and faded above it. */
 function Quote({ text }: { text: string }) {
   return (
-    <p className="mb-0.5 mt-1 line-clamp-2 max-w-bubble rounded-lg bg-elevated px-3 py-1.5 text-body text-secondary opacity-70">
+    <p className="mb-0.5 mt-1 bot-bubble-shape line-clamp-2 max-w-bubble bg-elevated px-3 py-1.5 text-body text-secondary opacity-70">
       {text}
     </p>
   );

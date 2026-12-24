@@ -146,7 +146,7 @@ function Notice({
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0, transition: SPRING.panel }}
       exit={{ opacity: 0, transition: TRANSITION.close }}
-      className="mb-2.5 flex items-center gap-3 rounded-lg bg-elevated py-2.5 pl-4 pr-3"
+      className="bot-field mb-2.5 flex items-center gap-3 bg-elevated py-2.5 pl-4 pr-3"
     >
       {icon}
       <div className="min-w-0 flex-1 text-pretty">
