@@ -8,7 +8,7 @@ import { cn } from './cn';
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
-/** A choice's key, as the row shows it. */
+/** A choice's key, as the row shows it. A check takes its place once picked. */
 export function ChoiceLetter({ index, picked = false }: { index: number; picked?: boolean }) {
   return (
     <kbd
@@ -19,34 +19,17 @@ export function ChoiceLetter({ index, picked = false }: { index: number; picked?
           : 'bg-raised-hover text-muted group-hover:text-primary group-focus-visible:text-primary',
       )}
     >
-      {LETTERS[index]}
+      {picked ? <Check className="size-icon-md" /> : LETTERS[index]}
     </kbd>
   );
 }
 
-// Round where one answer replaces another, square where several are held.
-function ChoiceMark({ picked, multiple }: { picked: boolean; multiple: boolean }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        'mt-px flex size-4 shrink-0 items-center justify-center transition-colors duration-150',
-        multiple ? 'rounded-xs' : 'rounded-full',
-        picked ? 'bg-text text-bg' : 'bg-raised-pressed text-transparent',
-      )}
-    >
-      <Check className="size-3" />
-    </span>
-  );
-}
-
-/** One lettered answer. `picked` gives it a mark, where the choice is held before it is sent. */
+/** One lettered answer. */
 export function ChoiceRow({
   index,
   label,
   description,
   picked,
-  multiple = false,
   className,
   ...button
 }: {
@@ -54,7 +37,6 @@ export function ChoiceRow({
   label: ReactNode;
   description?: ReactNode;
   picked?: boolean;
-  multiple?: boolean;
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>) {
   return (
     <button
@@ -67,7 +49,6 @@ export function ChoiceRow({
       )}
       {...button}
     >
-      {picked !== undefined && <ChoiceMark picked={picked} multiple={multiple} />}
       <span className="min-w-0 flex-1">
         <span className="block break-words text-body text-primary">{label}</span>
         {description && (

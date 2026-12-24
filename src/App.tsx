@@ -102,7 +102,6 @@ import {
 import { OnboardingLazyHost } from './components/onboarding/OnboardingLazyHost';
 import { SettingsLazyHost } from './components/SettingsLazyHost';
 import {
-  CommandPaletteSkeleton,
   MissionControlSkeleton,
   PanelSkeleton,
   PullRequestsSkeleton,
@@ -1257,11 +1256,7 @@ export default function App() {
           </div>
         )}
 
-        {state.commandPaletteOpen && (
-          <Suspense fallback={<CommandPaletteSkeleton />}>
-            <LazyCommandPalette onOpenTool={openUtilityTool} />
-          </Suspense>
-        )}
+        {state.commandPaletteOpen && <LazyCommandPalette onOpenTool={openUtilityTool} />}
         {/* Here rather than in the sidebar, so its shortcut works while the sidebar is collapsed. */}
         <AnimatePresence>
           {state.importSessionOpen && (

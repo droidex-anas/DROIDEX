@@ -213,16 +213,19 @@ export default function CommandPalette({
   const notice = sidebarSearchNotice({
     queryLength: trimmed.length,
     pending: pending || isLookingUp,
-    searchUnavailable,
+    // Neither has a bearing on finding a session by its ID.
+    searchUnavailable: searchUnavailable && !lookup,
     indexingIncomplete: indexingIncomplete && !lookup,
     entryCount: chats.length + imports.length,
   });
   const wider =
-    trimmed && !lookup && notice?.kind === 'empty' ? nextWiderSearchTimeRange(timeRange) : null;
+    trimmed && !lookup && !pending && chats.length === 0
+      ? nextWiderSearchTimeRange(timeRange)
+      : null;
   const noticeRow = (layout: 'empty' | 'inline') =>
     notice && (
       <SidebarSearchNotice
-        kind={notice.kind}
+        kind={notice}
         layout={layout}
         emptyMessage={lookupMessage ?? sidebarSearchEmptyMessage(timeRange, trimmed.length > 0)}
         action={
