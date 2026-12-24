@@ -16,10 +16,6 @@ export const WINDOW_CONTROLS_END_PX = WINDOW_CONTROLS_INSET_PX + SIDEBAR_TOGGLE_
 // Gutter the top rows keep between that chrome and their own first element.
 const TOP_ROW_GUTTER_PX = 16;
 
-// The height of `.window-strip` (index.css): every view's top row, and the tab
-// strip that stacks above them.
-export const TOP_ROW_HEIGHT_PX = 44;
-
 // Where a view's top row may start once the collapsed sidebar puts the
 // floating controls inside it.
 export const WINDOW_CONTROLS_LEAD_PX = WINDOW_CONTROLS_END_PX + TOP_ROW_GUTTER_PX;

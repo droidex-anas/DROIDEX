@@ -54,7 +54,7 @@ import { useOnboarding, shouldShowOnboarding, hasSetupBlocker } from './hooks/us
 import { useHarnessCliAutoUpdate } from './hooks/useHarnessClis';
 import SetupBanner from './components/onboarding/SetupBanner';
 import { useMeasuredHeight } from './hooks/useMeasuredHeight';
-import { TOP_ROW_HEIGHT_PX, WINDOW_CONTROLS_INSET_PX } from './lib/windowChrome';
+import { WINDOW_CONTROLS_INSET_PX } from './lib/windowChrome';
 import { HeaderTabs } from './features/tabs/HeaderTabs';
 import { ChatTiles } from './features/tabs/ChatTiles';
 import { DesignDropTarget } from './features/tabs/DesignDropTarget';
@@ -839,8 +839,8 @@ export default function App() {
             never shifts when the sidebar collapses. Collapsing only moves the
             window controls and the floating sidebar toggle into that row; the
             chat header reads the collapsed state and leaves them room. With a
-            second tab open, the tab strip stacks above that column and takes
-            the role, level with the side panel's own tabs. */}
+            second tab open, the tab strip is that row instead, level with the
+            side panel's own tabs. */}
           <MainPanel besideSidebar={!state.sidebarCollapsed}>
             <div
               ref={contentRowRef}
@@ -1225,8 +1225,7 @@ export default function App() {
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: 12 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="pointer-events-none absolute bottom-0 right-0 z-30 w-context-panel"
-                style={{ top: state.tabStripShown ? TOP_ROW_HEIGHT_PX : 0 }}
+                className="pointer-events-none absolute inset-y-0 right-0 z-30 w-context-panel"
               >
                 <RightPanelLazySurface onError={recoverRightPanel} />
               </motion.div>
