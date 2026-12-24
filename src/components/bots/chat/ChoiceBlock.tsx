@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 're
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, CornerDownLeft } from '@droidex/icons';
 import type { BotDecisionView } from '@droidex/protocol';
+import { useStoreSelector } from '../../../hooks/useStore';
 import { Kbd } from '../../ui/Kbd';
 import { cn } from '../../ui/cn';
 import { settle } from './act';
 import { BubbleShell } from './BotBubble';
 import { setBotUi } from './botUi';
+import { takesAnswer } from './thread';
 
 type Question = Extract<BotDecisionView['subject'], { kind: 'user-choice' }>;
 
@@ -50,7 +52,7 @@ export function ChoiceBlock({
   const choice = decision.settlement?.choice;
   const picked = choice?.kind === 'option' ? choice.option : null;
   const said = choice?.kind === 'answer' ? choice.text : null;
-  const waiting = decision.awaitsUser && !choice;
+  const waiting = takesAnswer(decision);
   const open = waiting && blinking === null;
 
   const choose = useCallback(
@@ -64,8 +66,9 @@ export function ChoiceBlock({
     [decision],
   );
 
+  const settingsOpen = useStoreSelector((state) => state.settingsOpen);
   useEffect(() => {
-    if (!open || !answering) return;
+    if (!open || !answering || settingsOpen) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       const index = Number(event.key) - 1;
       if (!(index >= 0 && index < options.length) || !answersKey(event)) return;
@@ -76,7 +79,7 @@ export function ChoiceBlock({
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, answering, options, choose]);
+  }, [open, answering, settingsOpen, options, choose]);
 
   const onArrows = (event: KeyboardEvent) => {
     const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];

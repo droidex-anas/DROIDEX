@@ -17,7 +17,7 @@ import { EmptyState } from '../../ui/EmptyState';
 import { cn } from '../../ui/cn';
 import { readBotStatus, useBotStatus } from '../botStatus';
 import { OpensMark } from '../kit/BotCard';
-import { attempt, whyNot } from './act';
+import { attempt, run, whyNot } from './act';
 import { openFromLibrary } from './openFromLibrary';
 import { formatTime, groupByDay } from './chatTime';
 
@@ -61,8 +61,8 @@ function useFiles() {
   const [failure, setFailure] = useState<string | null>(null);
   const load = () => {
     setFailure(null);
-    bot.listFiles().catch((error: unknown) => {
-      setFailure(whyNot(error));
+    void run(bot.listFiles()).then((done) => {
+      if (!done.ok) setFailure(done.message);
     });
   };
   useEffect(load, []);

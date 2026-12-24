@@ -293,6 +293,11 @@ const HOME_TOOLS = [
         .describe(
           'A time watch to change instead of setting another. What you pass replaces all of it.',
         ),
+      title: text(60)
+        .optional()
+        .describe(
+          'Give every time watch one: the few words the user sees it by, such as "Wind down for the night".',
+        ),
       reason: text(500).describe(
         'What to do when it is due, in full: you may remember little else.',
       ),

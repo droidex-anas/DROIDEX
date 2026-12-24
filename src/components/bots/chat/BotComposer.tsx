@@ -13,16 +13,15 @@ import { Held, isHeld } from './Held';
 import { useHoldsPage } from './pageControl';
 import { MessageField } from './MessageField';
 import { suggestionsFor } from './suggestions';
-import { excerpt, writeMessage, type ThreadEntry } from './thread';
+import { excerpt, takesAnswer, writeMessage, type ThreadEntry } from './thread';
 import { useBotEscape } from './useBotEscape';
 
 type Answerable = Extract<ThreadEntry, { kind: 'yours' | 'bots' | 'decision' }>;
 
 function find(entries: readonly ThreadEntry[], id: string | null): Answerable | undefined {
   const entry = entries.find((candidate) => candidate.id === id);
-  return entry?.kind === 'yours' || entry?.kind === 'bots' || entry?.kind === 'decision'
-    ? entry
-    : undefined;
+  if (entry?.kind === 'decision') return takesAnswer(entry.decision) ? entry : undefined;
+  return entry?.kind === 'yours' || entry?.kind === 'bots' ? entry : undefined;
 }
 
 function quoted(entry: Answerable): string {
@@ -62,7 +61,7 @@ export function BotComposer({
   useEffect(() => {
     if (met) field.current?.focus();
   }, [met]);
-  useBotEscape(cancelReply, replyTo !== null);
+  useBotEscape(cancelReply, answering !== undefined);
   useEffect(() => {
     if (replyTo) field.current?.focus();
   }, [replyTo]);

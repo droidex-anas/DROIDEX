@@ -10,7 +10,7 @@ import { Button } from '../../ui/Button';
 import { Row } from '../../ui/Row';
 import { OpensMark } from '../kit/BotCard';
 import { AgentRow } from '../kit/WorkCards';
-import { whyNot } from './act';
+import { attempt, whyNot } from './act';
 import { AgentSettings, canChange } from './AgentSettings';
 import { showPage } from './botUi';
 import { agentOf, stopOf, useJobDetail } from './jobs';
@@ -103,9 +103,7 @@ export function AgentPage({
               variant="ghost"
               size="sm"
               onClick={() => {
-                bot.readChat(chat, { before: older }).catch((error: unknown) => {
-                  setFailure(whyNot(error));
-                });
+                void attempt(bot.readChat(chat, { before: older }));
               }}
             >
               Show earlier

@@ -112,11 +112,9 @@ export function BubbleRow({
     <div
       data-item-id={id}
       className={cn(
-        'group flex w-full items-center gap-1',
+        'bot-row group flex w-full items-center gap-1',
         from === 'you' && 'flex-row-reverse',
         reaction && 'pt-3',
-        // A card gets air on both sides, but stays level with the face at the end of a run.
-        wide && 'my-1.5 last:mb-0',
       )}
     >
       <div

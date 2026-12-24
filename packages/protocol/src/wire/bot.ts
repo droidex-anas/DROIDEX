@@ -150,6 +150,9 @@ export const botReminderSchema = z.object({
   repeat: z.union([z.enum(BOT_REMINDER_REPEATS), z.number().int().positive()]).optional(),
   /** When a repeating one stops by itself. */
   until: at.optional(),
+  /** What the user sees it by. Absent when Bot gave none. */
+  title: z.string().optional(),
+  /** What Bot told itself to do when it is due, in full. */
   text: z.string(),
   commitmentId: commitmentIdSchema.optional(),
 });

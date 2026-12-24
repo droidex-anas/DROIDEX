@@ -1,5 +1,5 @@
 // What the cards draw, where that is less than, or not yet, what the bot's
-// contract holds (packages/protocol/src/bot.ts).
+// contract holds (packages/protocol/src/wire/bot.ts).
 
 import type {
   Autonomy,

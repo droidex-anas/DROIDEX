@@ -527,6 +527,10 @@
   margin-inline: auto;
   padding-inline: 1rem;
 }
+/* A reaction makes itself room above its bubble. */
+.bot-row {
+  transition: padding-top 150ms ease-out;
+}
 .bot-bubble {
   max-width: 86%;
 }
@@ -916,6 +920,35 @@
   }
   to {
     transform: rotate(360deg) translateX(2px) rotate(-360deg);
+  }
+}
+
+/* A reminder's clock, and the bell in its place once it is due. */
+.bot-reminder-pin {
+  fill: var(--bot-accent, var(--bg));
+}
+.bot-reminder-bell {
+  transform-origin: 50% 10%;
+  animation: bot-reminder-ring 2.4s ease-in-out infinite;
+}
+@keyframes bot-reminder-ring {
+  0%,
+  40%,
+  100% {
+    transform: rotate(0deg);
+  }
+  8%,
+  24% {
+    transform: rotate(14deg);
+  }
+  16%,
+  32% {
+    transform: rotate(-14deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bot-reminder-bell {
+    animation: none;
   }
 }
 

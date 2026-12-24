@@ -72,11 +72,12 @@ export function reminderRows({ watches }: Pick<BotRecord, 'watches'>): BotRemind
   return watches
     .flatMap((watch) => {
       if (watch.kind !== 'time') return [];
-      const { watchId: id, at, repeat, until, reason: text, commitmentId } = watch;
+      const { watchId: id, at, repeat, until, title, reason: text, commitmentId } = watch;
       return [
         {
           id,
           at,
+          ...(title && { title }),
           text,
           ...(repeat && { repeat: repeatOf(repeat) }),
           ...(until !== undefined && { until }),
