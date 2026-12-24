@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import type { BotLook } from '@droidex/protocol';
-import { SPRING } from '../../../lib/motion';
+import { SPRING, prefersReducedMotion } from '../../../lib/motion';
 import { BotAvatar } from '../BotAvatar';
 import { FACE_FLIGHT, FACE_LAYOUT_ID } from '../chat/BotHeader';
+import { flyHome, flyOut } from './flight';
 import type { WelcomeLayout } from './welcomeLayout';
 
 /** Reactions in the welcome go to this face alone, not to the one in the sidebar. */
@@ -18,6 +19,8 @@ export function WelcomeFace({
   line,
   lean,
   layout,
+  arrives,
+  onHome,
 }: {
   look: BotLook;
   /** What it says; null while it still sleeps. */
@@ -25,11 +28,36 @@ export function WelcomeFace({
   /** How far it leans over to someone: -1 all the way left, 1 all the way right. */
   lean: number;
   layout: WelcomeLayout;
+  /** It comes out of its row in the sidebar. */
+  arrives: boolean;
+  /** Set once it is to fly home to its row, and called when it is there. */
+  onHome?: () => void;
 }) {
   const talking = useSpeaking(line);
   const { size, top } = layout.face;
+  const face = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!arrives || !face.current || prefersReducedMotion()) return;
+    const flight = flyOut(face.current);
+    return () => {
+      flight?.cancel();
+    };
+  }, [arrives]);
+  const leaving = onHome !== undefined;
+  const arrived = useRef(onHome);
+  arrived.current = onHome;
+  useEffect(() => {
+    if (!leaving || !face.current) return;
+    const there = () => arrived.current?.();
+    if (prefersReducedMotion()) there();
+    else flyHome(face.current).then(there, there);
+  }, [leaving]);
   return (
-    <div className="bot-welcome-face" style={{ top, width: size, height: size }}>
+    <div
+      ref={face}
+      className="bot-welcome-face"
+      style={{ top, left: `calc(50% - ${String(size / 2)}px)`, width: size, height: size }}
+    >
       <motion.div layoutId={FACE_LAYOUT_ID} transition={FACE_FLIGHT}>
         <motion.div
           animate={{ rotate: lean * 7, x: lean * size * 0.05 }}

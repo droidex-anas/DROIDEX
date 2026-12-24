@@ -41,6 +41,7 @@ export function SidebarBotRow() {
 
   return (
     <Row
+      data-bot-row
       icon={<BotGlyph look={chat.look} mood={chat.mood} />}
       label={chat.name}
       labelClassName={cn(unread && 'text-body-strong')}

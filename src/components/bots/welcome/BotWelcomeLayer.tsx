@@ -1,12 +1,14 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { getLocalStorage } from '../../../lib/localStorage';
-import { prefersReducedMotion } from '../../../lib/motion';
 import { bot, useBot } from '../../../features/bot/bot';
+import { getLocalStorage } from '../../../lib/localStorage';
+import { SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import { closeBotChat, openBotChat, useBotChatOpen } from '../botChatOpen';
 import { readBotStatus, useBotStatus } from '../botStatus';
+import { cn } from '../../ui/cn';
 import { setBotUi, useBotUi } from '../chat/botUi';
+import { sidebarRow } from './flight';
 
 const loadSteps = () => import('./BotWelcome');
 const BotWelcome = lazy(loadSteps);
@@ -14,6 +16,7 @@ const WelcomeFilm = lazy(() => import('./film/WelcomeFilm'));
 
 const SEEN_KEY = 'droidex-bot-welcome-seen';
 const FILM_SEEN_KEY = 'droidex-bot-film-seen';
+const NOTE_MS = 4200;
 
 function rememberSeen(key: string) {
   try {
@@ -23,53 +26,71 @@ function rememberSeen(key: string) {
   }
 }
 
-function skip() {
-  rememberSeen(SEEN_KEY);
-  setBotUi({ meetAgain: false });
-  if (!readBotStatus().met) closeBotChat();
-}
-
-function finish() {
-  rememberSeen(SEEN_KEY);
-  setBotUi({ meetAgain: false });
-}
-
 /**
- * The welcome, with the film before its first step the one time it plays. The
- * film plays above the steps rather than inside them, so its last picture stays
- * until the bot beneath it has been drawn.
+ * The welcome, with the film before its first step. The film plays above the
+ * steps rather than inside them, so its last picture stays until the bot
+ * beneath it has been drawn.
  */
-function FirstMeeting() {
-  const [film, setFilm] = useState<'playing' | 'landed' | 'over'>(() =>
-    prefersReducedMotion() || getLocalStorage()?.getItem(FILM_SEEN_KEY) ? 'over' : 'playing',
-  );
-  const [filmed] = useState(film === 'playing');
+function FirstMeeting({
+  film,
+  leaving,
+  onLeave,
+  onLeft,
+}: {
+  film: boolean;
+  leaving: boolean;
+  onLeave: () => void;
+  onLeft: () => void;
+}) {
+  const [landed, setLanded] = useState(false);
+  const [begun, setBegun] = useState(!film);
+  const [filmed] = useState(film);
   const snapshot = useBot((state) => state.snapshot);
   // The first time, this has Bot pick what it runs on, for you to agree with or change.
   useEffect(() => {
     bot.open().catch(() => undefined);
   }, []);
   useEffect(() => {
-    if (!filmed) return;
+    if (!film) return;
     rememberSeen(FILM_SEEN_KEY);
     void loadSteps();
-  }, [filmed]);
+  }, [film]);
+  // The step mounts under the film, where nothing can take the focus yet.
+  useEffect(() => {
+    if (!film) document.getElementById('bot-welcome-title')?.focus({ preventScroll: true });
+  }, [film]);
   return (
     <>
+      <div inert={film}>
+        <Suspense fallback={null}>
+          {begun && snapshot && (
+            <BotWelcome
+              snapshot={snapshot}
+              place="window"
+              awakeAlready={filmed}
+              leaving={leaving}
+              onLeave={onLeave}
+              onLeft={onLeft}
+              onMet={() => {
+                rememberSeen(SEEN_KEY);
+                setBotUi({ welcome: null, meetAgain: false });
+              }}
+            />
+          )}
+        </Suspense>
+      </div>
       <Suspense fallback={null}>
-        {film !== 'playing' && snapshot && (
-          <BotWelcome snapshot={snapshot} awakeAlready={filmed} onSkip={skip} onMet={finish} />
-        )}
-      </Suspense>
-      <Suspense fallback={null}>
-        {film !== 'over' && (
+        {film && (
           <WelcomeFilm
-            landed={film === 'landed'}
+            landed={landed}
             onLanded={() => {
-              setFilm('landed');
+              setLanded(true);
+              setBegun(true);
             }}
             onOver={() => {
-              setFilm('over');
+              setLanded(false);
+              setBegun(true);
+              setBotUi({ welcome: 'steps' });
             }}
           />
         )}
@@ -79,46 +100,117 @@ function FirstMeeting() {
 }
 
 /**
- * Meeting the bot, over the whole app: whenever its chat is open and you have
- * not met it yet, and by itself on the first launch.
+ * Meeting the bot over the whole app: by itself on the first launch, and
+ * whenever you watch its film. Otherwise you meet it in its own pane.
  */
 export function BotWelcomeLayer() {
   const open = useBotChatOpen();
   const { met } = useBotStatus();
-  const { meetAgain } = useBotUi();
-  const shown = open && (!met || meetAgain);
+  const { welcome, meetAgain } = useBotUi();
+  const [leaving, setLeaving] = useState(false);
+  const [waits, setWaits] = useState(false);
+  const covers = open && welcome !== null && (!met || meetAgain);
 
   useEffect(() => {
-    if (!readBotStatus().met && !getLocalStorage()?.getItem(SEEN_KEY)) openBotChat();
+    if (readBotStatus().met || getLocalStorage()?.getItem(SEEN_KEY)) return;
+    const film = !prefersReducedMotion() && !getLocalStorage()?.getItem(FILM_SEEN_KEY);
+    setBotUi({ welcome: film ? 'film' : 'steps' });
+    openBotChat();
   }, []);
 
   // The app behind it is out of reach until it closes, and then gets its focus back.
   useEffect(() => {
     const app = document.getElementById('root');
-    if (!shown || !app) return;
+    if (!covers || !app) return;
     const opener = document.activeElement;
     app.inert = true;
     return () => {
       app.inert = false;
       if (opener instanceof HTMLElement) opener.focus();
     };
-  }, [shown]);
+  }, [covers]);
+
+  // What it says from its row goes by itself, or once you call it out again.
+  useEffect(() => {
+    if (!waits) return;
+    const timer = setTimeout(
+      () => {
+        setWaits(false);
+      },
+      open ? 0 : NOTE_MS,
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [waits, open]);
+
+  const onLeave = () => {
+    rememberSeen(SEEN_KEY);
+    if (met) setBotUi({ welcome: null, meetAgain: false });
+    else {
+      // What you were doing comes back first, and the bot flies to its row over it.
+      setLeaving(true);
+      closeBotChat();
+    }
+  };
+  const onLeft = () => {
+    setLeaving(false);
+    setBotUi({ welcome: null });
+    setWaits(true);
+  };
 
   return createPortal(
-    <AnimatePresence>
-      {shown && (
-        <motion.div
-          key="welcome"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0, pointerEvents: 'none' }}
-          transition={{ duration: 0.35 }}
-          className="fixed inset-0 z-50 bg-bg text-primary"
-        >
-          <FirstMeeting />
-        </motion.div>
-      )}
-    </AnimatePresence>,
+    <>
+      <AnimatePresence>
+        {(covers || leaving) && (
+          <motion.div
+            key="welcome"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0, pointerEvents: 'none' }}
+            transition={{ duration: 0.35 }}
+            inert={leaving}
+            className={cn('fixed inset-0 z-50 text-primary', leaving && 'pointer-events-none')}
+          >
+            <motion.div
+              initial={false}
+              animate={{ opacity: leaving ? 0 : 1 }}
+              transition={{ duration: 0.35 }}
+              className="absolute inset-0 bg-bg"
+            />
+            <FirstMeeting
+              film={welcome === 'film'}
+              leaving={leaving}
+              onLeave={onLeave}
+              onLeft={onLeft}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence>{waits && !open && <WaitsHere key="waits" />}</AnimatePresence>
+    </>,
     document.body,
+  );
+}
+
+/** What it says from its row once you leave it for later. */
+function WaitsHere() {
+  const [at] = useState(() => sidebarRow()?.row.getBoundingClientRect());
+  if (!at) return null;
+  return (
+    <motion.p
+      role="status"
+      initial={{ opacity: 0, x: -8, scale: 0.94 }}
+      animate={{ opacity: 1, x: 0, scale: 1 }}
+      exit={{ opacity: 0, transition: TRANSITION.close }}
+      transition={SPRING.press}
+      style={{ left: at.right + 14, top: at.top + at.height / 2 }}
+      className="bot-welcome-waits pointer-events-none fixed z-50 rounded-xl bg-elevated px-4 py-2 text-body-lg text-primary shadow-lg"
+    >
+      I’ll be right here when you’re ready.
+      <svg viewBox="0 0 22 9" aria-hidden="true" className="fill-elevated">
+        <path d="M0 0H22C16.5 0 14.8 2.6 13.2 6.2C12.2 8.5 9.8 8.5 8.8 6.2C7.2 2.6 5.5 0 0 0Z" />
+      </svg>
+    </motion.p>
   );
 }

@@ -90,7 +90,7 @@ export default function WelcomeFilm({
       role="dialog"
       aria-modal="true"
       aria-label="Meet your bot"
-      className="absolute inset-0 overflow-hidden"
+      className="absolute inset-0 overflow-hidden bg-bg"
       inert={landed}
       initial={false}
       animate={{ opacity: givesWay ? 0 : 1 }}

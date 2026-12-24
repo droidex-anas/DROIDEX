@@ -3,7 +3,7 @@ import { bot } from '../../../features/bot/bot';
 import type { BotClientState, BotCommandOutcome } from '../../../features/bot/client';
 import { allow, isOn, loginKey, type HomeSettings } from '../accounts';
 import { accentOf, appearanceOf, nameOf } from '../botView';
-import { run, saveDelegation, saveHome, type HomeChanges } from '../chat/act';
+import { attempt, run, saveDelegation, saveHome, type HomeChanges } from '../chat/act';
 
 export interface WelcomeChoices {
   name: string;
@@ -11,6 +11,8 @@ export interface WelcomeChoices {
   delegation: Pick<BotDelegation, 'logins' | 'quotaShare'>;
   /** Null when nothing can do its thinking yet. */
   home: HomeSettings | null;
+  /** Says hello for you, so the first thing it does is introduce itself. */
+  hello: boolean;
 }
 
 const PATIENCE_MS = 60_000;
@@ -69,8 +71,7 @@ async function moveHome(settings: HomeSettings): Promise<void> {
 }
 
 /**
- * Makes your choices real, one after another, and then says hello for you, so
- * the first thing it does is introduce itself. Saving its look comes last: that
+ * Makes your choices real, one after another. Saving its look comes last: that
  * is what tells every window you have met.
  */
 export async function finishWelcome(choices: WelcomeChoices): Promise<void> {
@@ -96,7 +97,7 @@ export async function finishWelcome(choices: WelcomeChoices): Promise<void> {
       },
     }),
   );
-  if (homeMessages.some(({ kind }) => kind === 'user')) return;
-  const hello = await run(bot.sendHomeMessage(`Hi ${choices.name}!`));
-  if (!hello.ok) throw new Error(hello.message);
+  if (!choices.hello || homeMessages.some(({ kind }) => kind === 'user')) return;
+  // You have met by now, so a hello that does not go out must not hold you here.
+  await attempt(bot.sendHomeMessage(`Hi ${choices.name}!`));
 }

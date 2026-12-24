@@ -29,6 +29,10 @@ export interface BotUi {
   gallery: boolean;
   /** Showing the welcome again, for reviewing it. */
   meetAgain: boolean;
+  /** What of the welcome covers the whole window. Without it, you meet in the bot's pane. */
+  welcome: 'film' | 'steps' | null;
+  /** The name and face you picked in the welcome, kept until you finish it. */
+  picked: { name: string; look: BotLook } | null;
 }
 
 let ui: BotUi = {
@@ -39,6 +43,8 @@ let ui: BotUi = {
   yours: [],
   gallery: false,
   meetAgain: false,
+  welcome: null,
+  picked: null,
 };
 const listeners = new Set<() => void>();
 
@@ -85,6 +91,10 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+export function readBotUi(): BotUi {
+  return ui;
+}
+
 export function useBotUi(): BotUi {
-  return useSyncExternalStore(subscribe, () => ui);
+  return useSyncExternalStore(subscribe, readBotUi);
 }

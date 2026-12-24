@@ -9,7 +9,7 @@ import { ScrollEdgeFade } from '../../ui/ScrollEdgeFade';
 import { useScrolling } from '../../ui/useScrolling';
 import { BotAvatar } from '../BotAvatar';
 import { useBotStatus } from '../botStatus';
-import { modelNameOf } from '../botView';
+import { modelNameOf, nameOf } from '../botView';
 import { attempt } from './act';
 import { BotTextBubble, BubbleRow, TextBubble } from './BotBubble';
 import type { BubbleTools } from './BubbleActions';
@@ -82,6 +82,8 @@ export function BotThread({
   // Whatever is already here when the chat opens stays still; only new messages rise in.
   const [openedAt] = useState(() => Date.now());
   useScrolling(scrollRef);
+  const loaded = useBot((state) => state.homeLoaded);
+  const { met } = useBotStatus();
   const loadOlder = useOlder(scrollRef, entries.at(0)?.id);
 
   const runs = toRuns(entries);
@@ -182,6 +184,9 @@ export function BotThread({
       </div>
       <ScrollEdgeFade scrollRef={scrollRef} color="var(--bg)" size="0.75rem" />
       <AnimatePresence>
+        {met && loaded && entries.length === 0 && <NothingYet name={nameOf(snapshot)} />}
+      </AnimatePresence>
+      <AnimatePresence>
         {farFromBottom && (
           <motion.div
             initial={{ opacity: 0, y: 4 }}
@@ -201,6 +206,24 @@ export function BotThread({
         )}
       </AnimatePresence>
     </div>
+  );
+}
+
+/** Before the first message, which a chat you skipped the setup of starts without. */
+function NothingYet({ name }: { name: string }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      // Late enough that the hello the welcome sends for you comes first.
+      animate={{ opacity: 1, transition: { ...TRANSITION.move, delay: 0.6 } }}
+      exit={{ opacity: 0, transition: TRANSITION.close }}
+      className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 px-6 pt-28 text-center"
+    >
+      <p className="text-heading text-primary">What should we start with?</p>
+      <p className="max-w-sm text-pretty text-body-lg text-muted">
+        Text {name} like you would a teammate. It gets agents on the work and tells you how it went.
+      </p>
+    </motion.div>
   );
 }
 
