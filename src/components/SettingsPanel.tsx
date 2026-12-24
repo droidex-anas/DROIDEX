@@ -410,7 +410,19 @@ export default function SettingsPanel() {
 function ProfileSection() {
   const { state, error } = useRemoteAccess();
   if (!state) {
-    return <p className="text-body text-muted">{error || 'Loading profile…'}</p>;
+    if (error) {
+      return (
+        <p role="alert" className="text-body text-muted">
+          {error}
+        </p>
+      );
+    }
+    return (
+      <Card role="status" aria-label="Loading profile" className="skeleton-delayed">
+        <div className="skeleton-block h-28" aria-hidden="true" />
+        <div className="h-44" aria-hidden="true" />
+      </Card>
+    );
   }
   return (
     <ProfileSettings

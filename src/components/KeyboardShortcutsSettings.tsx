@@ -60,7 +60,7 @@ export function KeyboardShortcutsSettings() {
   return (
     <div>
       <PageHeader
-        title="Keyboard"
+        title="Keyboard shortcuts"
         description={`Press a new chord after choosing Change. Escape cancels, Delete restores the default. Every shortcut needs ${PRIMARY_MODIFIER_LABEL}.`}
       />
       <Card>
