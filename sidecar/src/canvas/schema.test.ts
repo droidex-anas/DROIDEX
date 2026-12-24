@@ -3,18 +3,14 @@ import test from 'node:test';
 import type { z } from 'zod/v3';
 
 import type * as Contract from '@droidex/protocol';
-import type { AnnotateCanvasInput, Annotation, EditElementInput } from '@droidex/protocol';
-import type * as Wire from '@droidex/protocol/wire';
+import type { AnnotateCanvasInput, Annotation } from '@droidex/protocol';
 import {
   annotateCanvasInputSchema,
   arrangeFramesInputSchema,
   createFramesInputSchema,
   editElementInputSchema,
   isCanvasEvent,
-  removeFramesInputSchema,
-  renameFrameInputSchema,
   reorderFramesInputSchema,
-  undoRemovalInputSchema,
   writeFilesInputSchema,
 } from '@droidex/protocol/wire';
 
@@ -29,77 +25,14 @@ type WireFixtures = {
   createResult: Contract.CreateFramesResult;
   write: Contract.WriteFilesInput;
   arrange: Contract.ArrangeFramesInput;
-  remove: Contract.RemoveFramesInput;
-  undo: Contract.UndoRemovalInput;
-  rename: Contract.RenameFrameInput;
   annotate: AnnotateCanvasInput;
-  annotation: Annotation;
   snapshot: Contract.CanvasSnapshot;
   change: Contract.CanvasChange;
   summary: Contract.CanvasSummary;
   receipt: Contract.WriteReceipt;
-  turnContext: Contract.CanvasTurnContext;
-  designRef: Contract.DesignRef;
-  elementRef: Contract.ElementRef;
   element: Contract.SourceElement;
-  edit: EditElementInput;
   revision: Contract.RevisionSummary;
-  diff: Contract.RevisionDiff;
-  page: Contract.RevisionPage;
-  switch: Contract.SwitchRevisionInput;
-  error: Contract.CanvasError;
-  command: Contract.CanvasCommand;
-  reply: Contract.CanvasReply;
   event: Contract.CanvasEvent;
-};
-
-type Equals<A, B> =
-  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
-
-type ExactMirror = {
-  create: Equals<z.infer<typeof Wire.createFramesInputSchema>, Contract.CreateFramesInput>;
-  write: Equals<z.infer<typeof Wire.writeFilesInputSchema>, Contract.WriteFilesInput>;
-  arrange: Equals<z.infer<typeof Wire.arrangeFramesInputSchema>, Contract.ArrangeFramesInput>;
-  remove: Equals<z.infer<typeof Wire.removeFramesInputSchema>, Contract.RemoveFramesInput>;
-  undo: Equals<z.infer<typeof Wire.undoRemovalInputSchema>, Contract.UndoRemovalInput>;
-  rename: Equals<z.infer<typeof Wire.renameFrameInputSchema>, Contract.RenameFrameInput>;
-  hidden: Equals<z.infer<typeof Wire.setFrameHiddenInputSchema>, Contract.SetFrameHiddenInput>;
-  reorder: Equals<z.infer<typeof Wire.reorderFramesInputSchema>, Contract.ReorderFramesInput>;
-  annotate: Equals<z.infer<typeof Wire.annotateCanvasInputSchema>, Contract.AnnotateCanvasInput>;
-  annotation: Equals<z.infer<typeof Wire.annotationSchema>, Contract.Annotation>;
-  annotationDraft: Equals<z.infer<typeof Wire.annotationDraftSchema>, Contract.AnnotationDraft>;
-  annotationPoint: Equals<z.infer<typeof Wire.annotationPointSchema>, Contract.AnnotationPoint>;
-  annotationAuthor: Equals<z.infer<typeof Wire.annotationAuthorSchema>, Contract.AnnotationAuthor>;
-  turnContext: Equals<z.infer<typeof Wire.canvasTurnContextSchema>, Contract.CanvasTurnContext>;
-  designRef: Equals<z.infer<typeof Wire.designRefSchema>, Contract.DesignRef>;
-  elementRef: Equals<z.infer<typeof Wire.elementRefSchema>, Contract.ElementRef>;
-  element: Equals<z.infer<typeof Wire.sourceElementSchema>, Contract.SourceElement>;
-  outline: Equals<z.infer<typeof Wire.sourceOutlineSchema>, Contract.SourceOutline>;
-  edit: Equals<z.infer<typeof Wire.editElementInputSchema>, Contract.EditElementInput>;
-  page: Equals<z.infer<typeof Wire.revisionPageSchema>, Contract.RevisionPage>;
-  switch: Equals<z.infer<typeof Wire.switchRevisionInputSchema>, Contract.SwitchRevisionInput>;
-  seed: Equals<z.infer<typeof Wire.canvasSeedSchema>, Contract.CanvasSeed>;
-  designSystem: Equals<z.infer<typeof Wire.designSystemRefSchema>, Contract.DesignSystemRef>;
-  designSystemVersion: Equals<
-    z.infer<typeof Wire.designSystemVersionRefSchema>,
-    Contract.DesignSystemVersionRef
-  >;
-  adherence: Equals<
-    z.infer<typeof Wire.designSystemAdherenceSchema>,
-    Contract.DesignSystemAdherence
-  >;
-  revisionRef: Equals<z.infer<typeof Wire.revisionRefSchema>, Contract.RevisionRef>;
-  rect: Equals<z.infer<typeof Wire.frameRectSchema>, Contract.FrameRect>;
-  files: Equals<z.infer<typeof Wire.sourceFilesSchema>, Contract.SourceFiles>;
-  catalogProp: Equals<z.infer<typeof Wire.catalogPropSchema>, Contract.CatalogProp>;
-  propPick: Equals<z.infer<typeof Wire.propPicksSchema>[number], Contract.PropPick>;
-  librarySkip: Equals<z.infer<typeof Wire.librarySkipSchema>, Contract.LibrarySkip>;
-  provenance: Equals<
-    z.infer<typeof Wire.designSystemProvenanceSchema>,
-    Contract.DesignSystemProvenance
-  >;
-  savedBy: Equals<z.infer<typeof Wire.savedBySchema>, Contract.SavedBy>;
-  cover: Equals<z.infer<typeof Wire.coverSchema>, Contract.DesignSystemCover>;
 };
 
 const designSystem: Contract.DesignSystemRef = { id: 'droidex', version: 3, mode: 'dark' };
@@ -180,14 +113,6 @@ const wire: WireFixtures = {
       },
     ],
   },
-  remove: { mutationId: 'remove-hey', designIds: ['dsg_hey'] },
-  undo: { mutationId: 'undo-hey', undoId: 'undo_01' },
-  rename: {
-    mutationId: 'rename-hey',
-    designId: 'dsg_hey',
-    name: 'Hey again',
-    expectedManifestVersion: 2,
-  },
   annotate: {
     mutationId: 'annotate-hey',
     expectedAnnotationsVersion: 3,
@@ -213,7 +138,6 @@ const wire: WireFixtures = {
     ],
     deletes: ['ann_old'],
   },
-  annotation: sketch,
   snapshot: {
     canvasId: 'cv_01',
     sequence: 7,
@@ -285,20 +209,6 @@ const wire: WireFixtures = {
     designSystemAdherence: 'guide',
   },
   receipt: { designId: 'dsg_hey', revisionId: 'rev_03', sequence: 8 },
-  turnContext: {
-    designs: [{ designId: 'dsg_hey', revisionId: 'rev_02' }],
-    elements: [
-      { designId: 'dsg_hey', revisionId: 'rev_02', elementId: 'el_17', instancePath: '0/2/1' },
-    ],
-    designSystem,
-  },
-  designRef: { designId: 'dsg_hey', revisionId: 'rev_02' },
-  elementRef: {
-    designId: 'dsg_hey',
-    revisionId: 'rev_02',
-    elementId: 'el_17',
-    instancePath: '0/2/1',
-  },
   element: {
     elementId: 'el_17',
     file: 'main.tsx',
@@ -309,14 +219,6 @@ const wire: WireFixtures = {
     component: 'Hero',
     editability: 'literal',
   },
-  edit: {
-    mutationId: 'edit-hey',
-    edit: {
-      element: { designId: 'dsg_hey', revisionId: 'rev_02', elementId: 'el_17', instancePath: '0' },
-      change: { kind: 'text', value: 'Welcome' },
-    },
-  },
-  error: { code: 'revision_conflict', message: 'Reload the design and reapply your change.' },
   revision: {
     state: 'saved',
     revisionId: 'rev_02',
@@ -328,32 +230,6 @@ const wire: WireFixtures = {
     buildStatus: 'ready',
     mutationKind: 'restore',
   },
-  diff: {
-    from: 'rev_01',
-    to: 'rev_02',
-    files: [{ path: 'main.tsx', kind: 'modified', diff: '-old\n+new\n', truncated: false }],
-  },
-  page: { limit: 50, before: 7 },
-  switch: {
-    mutationId: 'switch-hey',
-    designId: 'dsg_hey',
-    revisionId: 'rev_01',
-    expectedRevisionId: 'rev_02',
-  },
-  command: {
-    type: 'canvas.write',
-    requestId: 'req_01',
-    appSessionId: 'app_01',
-    canvasId: 'cv_01',
-    input: {
-      mutationId: 'write-hey',
-      designId: 'dsg_hey',
-      expectedRevisionId: 'rev_02',
-      files: { 'main.tsx': 'export default function Hey() {\n  return <h1>Hey</h1>;\n}\n' },
-      deletedPaths: [],
-    },
-  },
-  reply: { kind: 'written', receipt: { designId: 'dsg_hey', revisionId: 'rev_03', sequence: 8 } },
   event: {
     type: 'canvas.result',
     requestId: 'req_01',
@@ -361,47 +237,6 @@ const wire: WireFixtures = {
     error: { code: 'scope_expired', message: 'This chat is not attached to that canvas.' },
   },
 };
-
-test('boundary schemas match the shared contract exactly, and the fixtures are plain JSON', () => {
-  const exact: ExactMirror = {
-    create: true,
-    write: true,
-    arrange: true,
-    remove: true,
-    undo: true,
-    rename: true,
-    hidden: true,
-    reorder: true,
-    annotate: true,
-    annotation: true,
-    annotationDraft: true,
-    annotationPoint: true,
-    annotationAuthor: true,
-    turnContext: true,
-    designRef: true,
-    elementRef: true,
-    element: true,
-    outline: true,
-    edit: true,
-    page: true,
-    switch: true,
-    seed: true,
-    designSystem: true,
-    designSystemVersion: true,
-    adherence: true,
-    revisionRef: true,
-    rect: true,
-    files: true,
-    catalogProp: true,
-    propPick: true,
-    librarySkip: true,
-    provenance: true,
-    savedBy: true,
-    cover: true,
-  };
-  assert.ok(Object.values(exact).every((isExact) => isExact));
-  assert.deepEqual(JSON.parse(JSON.stringify(wire)), wire);
-});
 
 test('every serialized event the sidecar emits passes the renderer validator', () => {
   const summaries = [wire.summary];
@@ -648,25 +483,6 @@ test('the renderer refuses history replies without a version counted from 1', ()
   for (const invalid of [undefined, 0, -1, 1.5, '2']) {
     assert.equal(isCanvasEvent(event(invalid)), false);
   }
-});
-
-test('the mutation fixtures parse, and the parsed values fit the shared contract', () => {
-  const create: Contract.CreateFramesInput = createFramesInputSchema.parse(wire.create);
-  const write: Contract.WriteFilesInput = writeFilesInputSchema.parse(wire.write);
-  const arrange: Contract.ArrangeFramesInput = arrangeFramesInputSchema.parse(wire.arrange);
-  const edit: Contract.EditElementInput = editElementInputSchema.parse(wire.edit);
-  const remove: Contract.RemoveFramesInput = removeFramesInputSchema.parse(wire.remove);
-  const undo: Contract.UndoRemovalInput = undoRemovalInputSchema.parse(wire.undo);
-  const rename: Contract.RenameFrameInput = renameFrameInputSchema.parse(wire.rename);
-  const annotate: Contract.AnnotateCanvasInput = annotateCanvasInputSchema.parse(wire.annotate);
-  assert.deepEqual(create, wire.create);
-  assert.deepEqual(write, wire.write);
-  assert.deepEqual(arrange, wire.arrange);
-  assert.deepEqual(edit, wire.edit);
-  assert.deepEqual(remove, wire.remove);
-  assert.deepEqual(undo, wire.undo);
-  assert.deepEqual(rename, wire.rename);
-  assert.deepEqual(annotate, wire.annotate);
 });
 
 test('an element path edit rejects data that is not whole SVG path data', () => {

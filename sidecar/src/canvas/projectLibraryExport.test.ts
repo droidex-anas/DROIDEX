@@ -47,11 +47,16 @@ const SOURCE = new Map([
     'note.tsx',
     `import { CardTitle } from '@droidex/design-system';\nexport const Note = () => <CardTitle>Hi</CardTitle>;\n`,
   ],
-  ['note.css', '.note { color: var(--ds-fg, black); border-color: var(--ds-border); }\n'],
+  [
+    'note.css',
+    '.note { color: var(--ds-fg, black); border-color: var(--ds-border); background: hsl(var(--ds-primary) / 50%); }\n',
+  ],
 ]);
 
 test("an export to the library's project imports its components and reads its tokens", async (t) => {
   const { root, kit } = await libraryKit(t);
+  // Only the ui folder has to be as the kit found it, not the cn() helper.
+  await rename(join(root, 'lib/utils.ts'), join(root, 'lib/utils.tsx'));
   const exported = await libraryExport(root, kit, SOURCE);
   assert.equal(exported?.status, 'rewritten');
   const files = new Map(exported.files.map(({ path, content }) => [path, String(content)]));
@@ -87,10 +92,11 @@ export default function Hey() {
     files.get('src/note.tsx') ?? '',
     /^import \{ CardTitle \} from '@\/components\/ui\/card';$/m,
   );
-  // Bare channels behind a fallback cannot read as a colour, so that one keeps the kit's token.
+  // Bare channels behind a fallback cannot read as a colour, so that one keeps the kit's token,
+  // and the source's own hsl() is not doubled.
   assert.equal(
     files.get('src/note.css'),
-    '.note { color: var(--ds-fg, black); border-color: hsl(var(--border)); }\n',
+    '.note { color: var(--ds-fg, black); border-color: hsl(var(--border)); background: hsl(var(--primary) / 50%); }\n',
   );
 
   // The tokens the project lacks keep the kit's values.
@@ -155,44 +161,61 @@ test('the export copies the kit and says why when the library is not as the kit 
     /src\/main\.tsx uses @droidex\/design-system other than in an import\./,
   );
 
-  // A default export in place of the named ones is not the kit's Card or CardTitle.
+  // Another project with the same component names has its own Card.
   const card = LIBRARY['components/ui/card.tsx'];
-  await writeFile(
-    join(root, 'components/ui/card.tsx'),
-    'export default function Unrelated() {\n  return null;\n}\n',
+  await writeFile(join(root, 'components/ui/card.tsx'), card.replace('rounded-xl', 'rounded-lg'));
+  assert.match(
+    await reason(),
+    /components\/ui\/card\.tsx is not the component the kit copied: it changed since the kit was made, or this is another project\./,
   );
-  assert.match(await reason(), /components\/ui\/card\.tsx is not the component the kit copied/);
   await rm(join(root, 'components/ui/card.tsx'));
   assert.match(await reason(), /components\/ui\/card\.tsx/);
   await writeFile(join(root, 'components/ui/card.tsx'), card);
 
   await writeFile(join(root, 'app/globals.css'), ':root {\n  --primary: 0 0% 9%;\n');
   assert.match(await reason(), /app\/globals\.css: /);
+  await writeFile(join(root, 'app/globals.css'), LIBRARY['app/globals.css']);
+
+  // The ui alias does not lead to each component.
+  const aliases = { ...COMPONENTS_JSON.aliases, ui: '@ui' };
+  await writeFile(join(root, 'components.json'), JSON.stringify({ ...COMPONENTS_JSON, aliases }));
+  await writeFile(
+    join(root, 'tsconfig.json'),
+    '{ "compilerOptions": { "paths": { "@/*": ["./*"], "@ui": ["./components/ui"] } } }',
+  );
+  assert.match(await reason(), /@ui\/button does not lead to components\/ui\/button\.tsx/);
   await rm(join(root, 'components.json'));
   assert.match(await reason(), /components\.json/);
 
   assert.equal(await libraryExport(root, SAMPLE_KIT, SOURCE), null);
 });
 
-test("an export reads a project token by the stylesheet's own spelling, as both modes set it", async (t) => {
+test("an export keeps the project's own token spelling and default exports, with every local name", async (t) => {
   const css = LIBRARY['app/globals.css'];
   const { root, kit } = await libraryKit(t, {
     'app/globals.css': css.replace(
       '--radius: 0.5rem;',
       '--radius: 0.5rem;\n    --Brand_500: #123456;',
     ),
+    'components/ui/card.tsx': 'export default function Card() {\n  return null;\n}\n',
   });
-  const note = new Map([
+  const source = new Map([
     ['note.css', '.note { color: var(--ds-brand-500); background: var(--ds-primary); }\n'],
+    [
+      'main.tsx',
+      `import { Card as A, Card as B } from '@droidex/design-system';\nexport default () => <A><B /></A>;\n`,
+    ],
   ]);
   const read = async () => {
-    const exported = await libraryExport(root, kit, note);
+    const exported = await libraryExport(root, kit, source);
     assert.equal(exported?.status, 'rewritten');
-    return String(exported.files[0].content);
+    return exported.files.map(({ content }) => String(content));
   };
+  const [note, main] = await read();
+  assert.equal(note, '.note { color: var(--Brand_500); background: hsl(var(--primary)); }\n');
   assert.equal(
-    await read(),
-    '.note { color: var(--Brand_500); background: hsl(var(--primary)); }\n',
+    main,
+    `import { default as A, default as B } from '@/components/ui/card';\nexport default () => <A><B /></A>;\n`,
   );
 
   // A full colour in light and channels in dark have no single reference, and
@@ -204,72 +227,7 @@ test("an export reads a project token by the stylesheet's own spelling, as both 
       .replace('.dark {', '.dark {\n    --brand-500: #654321;'),
   );
   assert.equal(
-    await read(),
+    (await read())[0],
     '.note { color: var(--ds-brand-500); background: var(--ds-primary); }\n',
-  );
-});
-
-test("an export keeps the source's own hsl() around a project's channels", async (t) => {
-  const { root, kit } = await libraryKit(t);
-  const note = new Map([
-    [
-      'note.css',
-      '.note { color: hsl(var(--ds-primary) / 50%); border-color: hsl(var(--ds-border)); }\n',
-    ],
-  ]);
-  const exported = await libraryExport(root, kit, note);
-  assert.equal(exported?.status, 'rewritten');
-  assert.equal(
-    String(exported.files[0].content),
-    '.note { color: hsl(var(--primary) / 50%); border-color: hsl(var(--border)); }\n',
-  );
-});
-
-test("the export reads the library's ui folder, not the cn() helper the kit copied", async (t) => {
-  const { root, kit } = await libraryKit(t);
-  await rename(join(root, 'lib/utils.ts'), join(root, 'lib/utils.tsx'));
-  assert.equal((await libraryExport(root, kit, SOURCE))?.status, 'rewritten');
-});
-
-test('the export copies the kit when the ui alias does not lead to each component', async (t) => {
-  const { root, kit } = await libraryKit(t, {
-    'components.json': JSON.stringify({
-      ...COMPONENTS_JSON,
-      aliases: { ...COMPONENTS_JSON.aliases, ui: '@ui' },
-    }),
-    'tsconfig.json':
-      '{ "compilerOptions": { "paths": { "@/*": ["./*"], "@ui": ["./components/ui"] } } }',
-  });
-  const exported = await libraryExport(root, kit, SOURCE);
-  assert.equal(exported?.status, 'copied');
-  assert.match(exported.readme, /@ui\/button does not lead to components\/ui\/button\.tsx/);
-});
-
-test('the export copies the kit into another project whose components differ from its copies', async (t) => {
-  const { kit } = await libraryKit(t);
-  const card = LIBRARY['components/ui/card.tsx'].replace('rounded-xl', 'rounded-lg');
-  const other = await project(t, { ...LIBRARY, 'components/ui/card.tsx': card });
-  const exported = await libraryExport(other, kit, SOURCE);
-  assert.equal(exported?.status, 'copied');
-  assert.match(
-    exported.readme,
-    /components\/ui\/card\.tsx is not the component the kit copied: it changed since the kit was made, or this is another project\./,
-  );
-});
-
-test('an export keeps every local name a source gives a default export', async (t) => {
-  const { root, kit } = await libraryKit(t, {
-    'components/ui/card.tsx': 'export default function Card() {\n  return null;\n}\n',
-  });
-  const main = `import { Card as A, Card as B } from '@droidex/design-system';
-export default () => <A><B /></A>;
-`;
-  const exported = await libraryExport(root, kit, new Map([['main.tsx', main]]));
-  assert.equal(exported?.status, 'rewritten');
-  assert.equal(
-    String(exported.files[0].content),
-    `import { default as A, default as B } from '@/components/ui/card';
-export default () => <A><B /></A>;
-`,
   );
 });

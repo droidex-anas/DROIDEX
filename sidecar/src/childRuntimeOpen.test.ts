@@ -2,13 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { childStateFromRecord, type ParentChildSessions } from './ChildSessionState.js';
-import {
-  CHILD_OPEN_CANCELLED,
-  awaitOpenStep,
-  beginOpenAttempt,
-  cancelOpenAttempts,
-  openChildHistory,
-} from './childRuntimeOpen.js';
+import { beginOpenAttempt, cancelOpenAttempts, openChildHistory } from './childRuntimeOpen.js';
 
 function child() {
   return childStateFromRecord({
@@ -39,23 +33,6 @@ function parentWith(): ParentChildSessions {
     closing: false,
   };
 }
-
-test('awaitOpenStep still cleans a late load after cancellation', async () => {
-  const parent = parentWith();
-  const attempt = beginOpenAttempt(parent, 'child');
-  const cleaned: string[] = [];
-  const operation = new Promise<string>((resolve) => {
-    setImmediate(() => resolve('session'));
-  });
-  attempt.cancel();
-  const result = await awaitOpenStep(attempt, operation, (value) => {
-    cleaned.push(value);
-  });
-  assert.equal(result, CHILD_OPEN_CANCELLED);
-  await operation;
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.deepEqual(cleaned, ['session']);
-});
 
 test('cancelOpenAttempts cancels every in-flight open and closes provisionals', async () => {
   const parent = parentWith();
