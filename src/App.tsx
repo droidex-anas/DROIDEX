@@ -120,6 +120,7 @@ import {
   ModalPaletteLazySurface,
   LazyAgentsWorkspace,
   LazyBackgroundWorkspace,
+  LazyBotChat,
   LazyFilesWorkspace,
   LazyMissionControl,
   LazyPullRequestsView,
@@ -140,7 +141,6 @@ const LazyRemoteApprovalPanel = lazy(() =>
     default: module.RemoteApprovalPanel,
   })),
 );
-const LazyBotChat = lazy(() => import('./components/bots/chat/BotChat'));
 const LazyBotHost = lazy(() => import('./components/bots/BotHost'));
 
 function ContextListIcon({ className }: { className?: string }) {

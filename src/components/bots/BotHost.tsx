@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import type { BotSnapshot } from '@droidex/protocol';
 import { bot, useBot } from '../../features/bot/bot';
 import { useStoreSelector } from '../../hooks/useStore';
+import { preloadLazySurface } from '../../lib/chunkPreloader';
 import { notify } from '../../lib/desktop';
 import {
   isAppInForeground,
@@ -30,6 +31,10 @@ export default function BotHost({ welcome }: { welcome: boolean }) {
   useEffect(followStatus, []);
   useEffect(tellWhenAway, []);
   useEffect(keepUsageFresh, []);
+  // Its chat is at hand before you first press its row.
+  useEffect(() => {
+    if (on) preloadLazySurface('botChat');
+  }, [on]);
   return on && welcome ? <BotWelcomeLayer /> : null;
 }
 
