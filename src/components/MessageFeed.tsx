@@ -22,7 +22,7 @@ import { useToolMarkCatalog } from './transcript/toolSourceMark';
 import { DEFAULT_TOOL_ACTIVITY, type ToolActivityDensity } from '../lib/toolActivity';
 import type { ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
 import { useStreamingActivity } from '../hooks/streamingText';
-import { hasAppBlock } from './appBlockRuntime';
+import { hasAppBlock } from '../lib/appBlocks';
 import { asChunkedSequence } from '../lib/chunkedSequence';
 import { ConversationList, type ConversationListHandle } from './ConversationList';
 import { shouldAnimateFeedRow } from './conversationListState';

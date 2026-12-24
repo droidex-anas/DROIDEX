@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
-import { createAppDocument } from './appBlockDocument';
+import { createAppDocument, createDrawingDocument } from './appBlockDocument';
 import { DEFAULT_APP_THEME, type AppBlockTheme } from './appBlockRuntime';
 
 interface DrawFrame {
@@ -394,4 +394,11 @@ test('the first height report waits until built-in math has settled', async () =
   await new Promise<void>((resolve) => setImmediate(resolve));
   runtime.flush();
   assert.deepEqual(runtime.heights(), [600]);
+});
+
+test('an App being drawn runs no script of its own', () => {
+  const drawing = createDrawingDocument('app', DEFAULT_APP_THEME, 'token');
+  const scripts = /script-src ([^;]+)/.exec(drawing)?.[1];
+  assert.equal(scripts, "'nonce-token'");
+  assert.match(drawing, /connect-src 'none'/);
 });

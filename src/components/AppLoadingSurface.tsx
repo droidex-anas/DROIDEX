@@ -1,15 +1,17 @@
-import { VisualizeTile } from './icons/VisualizeIcon';
+import { VisualizeIcon } from './icons/VisualizeIcon';
 
+// What a visualization is doing before it can be used. It stands where the
+// finished one keeps its full screen button, so one takes the other's place.
 export function AppLoadingSurface({ title }: { title: string }) {
   return (
     <div
       role="status"
       aria-live="polite"
       aria-label={title}
-      className="flex min-h-16 items-center gap-3 py-3 text-secondary"
+      className="mt-1 flex h-control-sm items-center gap-2 text-secondary"
     >
-      <VisualizeTile />
-      <span className="shimmer-text text-body-strong text-balance">{title}</span>
+      <VisualizeIcon className="size-icon-md shrink-0" />
+      <span className="shimmer-text text-body">{title}</span>
     </div>
   );
 }

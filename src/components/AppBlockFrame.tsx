@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AppBlockDrawing } from './AppBlockDrawing';
 import { AppBlockErrorFallback } from './AppBlockErrorFallback';
 import { AppLoadingSurface } from './AppLoadingSurface';
 import {
@@ -18,7 +19,55 @@ import {
 import { createAppDocument } from './appBlockDocument';
 import { ExpandableAppSurface, type AppExpansion } from './AppBlockExpandableSurface';
 
-export function RunningAppFrame({ source, instanceId }: { source: string; instanceId: string }) {
+// The source up to a script the model is still writing: nothing in one can be
+// drawn, so the drawing rests until it closes.
+function drawableMarkup(source: string): string {
+  const script = source.lastIndexOf('<script');
+  return script > source.lastIndexOf('</script') ? source.slice(0, script) : source;
+}
+
+/**
+ * An App in the chat. One that is being written is drawn as it arrives, and its
+ * drawing stays up until the finished App is ready to take its place.
+ */
+export function AppFrame({
+  source,
+  isBuilding,
+  instanceId,
+}: {
+  source: string;
+  isBuilding: boolean;
+  instanceId: string;
+}) {
+  const [isDrawn, setIsDrawn] = useState(isBuilding);
+  const takeOver = useCallback(() => {
+    setIsDrawn(false);
+  }, []);
+  return (
+    <>
+      {isDrawn && <AppBlockDrawing markup={drawableMarkup(source)} instanceId={instanceId} />}
+      {!isBuilding && (
+        <RunningAppFrame
+          key={source}
+          source={source}
+          instanceId={instanceId}
+          onSettled={takeOver}
+        />
+      )}
+    </>
+  );
+}
+
+export function RunningAppFrame({
+  source,
+  instanceId,
+  onSettled,
+}: {
+  source: string;
+  instanceId: string;
+  /** The App is on screen, or its error is. */
+  onSettled?: () => void;
+}) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState<number | null>(null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
@@ -38,6 +87,10 @@ export function RunningAppFrame({ source, instanceId }: { source: string; instan
   // A failed App shows its error instead of a frame, so it never reveals.
   const hasFailed = runtimeError !== null;
   const isVisible = height !== null || expired;
+  const isSettled = isVisible || hasFailed;
+  useLayoutEffect(() => {
+    if (isSettled) onSettled?.();
+  }, [isSettled, onSettled]);
   const syncTheme = useCallback(() => {
     const frame = iframeRef.current;
     if (!frame) return;
@@ -145,9 +198,6 @@ export function RunningAppFrame({ source, instanceId }: { source: string; instan
             },
             '*',
           );
-        })
-        .finally(() => {
-          bridge.guard.finishMath();
         });
     };
     window.addEventListener('message', onMessage);

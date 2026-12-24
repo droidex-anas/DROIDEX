@@ -4,40 +4,29 @@
 // appBlockRuntime.
 import { DEFAULT_APP_THEME, MAX_APP_ERROR_CHARS, type AppBlockTheme } from './appBlockRuntime';
 
-export function createAppDocument(
-  source: string,
-  instanceId: string,
-  theme: AppBlockTheme = DEFAULT_APP_THEME,
-  bridgeToken = instanceId,
-): string {
-  const serializedId = JSON.stringify(instanceId).replaceAll('<', '\\u003c');
-  const serializedBridgeToken = JSON.stringify(bridgeToken).replaceAll('<', '\\u003c');
-  const componentCdns = 'https://cdn.jsdelivr.net https://cdnjs.cloudflare.com';
-  const contentSecurityPolicy = [
+const COMPONENT_CDNS = 'https://cdn.jsdelivr.net https://cdnjs.cloudflare.com';
+
+function contentPolicy(scripts: string, connect: string): string {
+  return [
     "default-src 'none'",
-    `script-src 'unsafe-inline' ${componentCdns}`,
-    `style-src 'unsafe-inline' https://fonts.googleapis.com ${componentCdns}`,
-    `font-src data: https://fonts.gstatic.com ${componentCdns}`,
-    `img-src data: blob: ${componentCdns}`,
+    `script-src ${scripts}`,
+    `style-src 'unsafe-inline' https://fonts.googleapis.com ${COMPONENT_CDNS}`,
+    `font-src data: https://fonts.gstatic.com ${COMPONENT_CDNS}`,
+    `img-src data: blob: ${COMPONENT_CDNS}`,
     'media-src data: blob:',
     // Some components fetch icons or other assets from their own CDN.
-    `connect-src ${componentCdns}`,
+    `connect-src ${connect}`,
     "worker-src 'none'",
     "frame-src 'none'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
   ].join('; ');
+}
 
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy}">
-<style>
-:root {
+// What an App inherits before its own styles.
+function appStyles(theme: AppBlockTheme): string {
+  return `:root {
   color-scheme: ${theme.colorScheme};
   --app-background: ${theme.background};
   --app-surface: ${theme.surface};
@@ -65,7 +54,42 @@ button, input, select, textarea {
   font: inherit;
 }
 ::selection { background: color-mix(in srgb, var(--app-accent) 24%, transparent); }
-</style>
+`;
+}
+
+// The frame's own rules, which an App's styles cannot undo.
+const HOST_STYLES = `html, body {
+  overflow: hidden !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+body { min-height: 0 !important; }
+html[data-droidex-scroll-x] body { overflow-x: auto !important; }
+[data-droidex-app-root] {
+  width: 100% !important;
+  max-width: none !important;
+}
+`;
+
+export function createAppDocument(
+  source: string,
+  instanceId: string,
+  theme: AppBlockTheme = DEFAULT_APP_THEME,
+  bridgeToken = instanceId,
+): string {
+  const serializedId = JSON.stringify(instanceId).replaceAll('<', '\\u003c');
+  const serializedBridgeToken = JSON.stringify(bridgeToken).replaceAll('<', '\\u003c');
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="${contentPolicy(`'unsafe-inline' ${COMPONENT_CDNS}`, COMPONENT_CDNS)}">
+<style>
+${appStyles(theme)}</style>
 <script>
 (() => {
   const instanceId = ${serializedId};
@@ -332,20 +356,79 @@ button, input, select, textarea {
 <body>
 ${source}
 <style data-droidex-app-host>
-html, body {
-  overflow: hidden !important;
-  height: auto !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  background: transparent !important;
+${HOST_STYLES}</style>
+</body>
+</html>`;
 }
-body { min-height: 0 !important; }
-html[data-droidex-scroll-x] body { overflow-x: auto !important; }
-[data-droidex-app-root] {
-  width: 100% !important;
-  max-width: none !important;
+
+/**
+ * The document an App is drawn in while it is still being written. The host
+ * sends the markup so far, and only what changed is touched, so what is already
+ * drawn stays still and new parts fade in. The policy runs this one script by
+ * its nonce and none of the App's.
+ */
+export function createDrawingDocument(
+  instanceId: string,
+  theme: AppBlockTheme,
+  bridgeToken: string,
+): string {
+  const ids = JSON.stringify({ instanceId, bridgeToken }).replaceAll('<', '\\u003c');
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${contentPolicy(`'nonce-${bridgeToken}'`, "'none'")}">
+<style>
+${appStyles(theme)}${HOST_STYLES}
+@media (prefers-reduced-motion: no-preference) {
+  [data-droidex-drawn] { animation: droidex-drawn 320ms ease-out; }
+  @keyframes droidex-drawn { from { opacity: 0; } }
 }
 </style>
-</body>
+<script nonce="${bridgeToken}">
+(() => {
+  const ids = ${ids};
+  const add = (node) => {
+    const added = document.importNode(node, true);
+    if (added instanceof Element) added.setAttribute('data-droidex-drawn', '');
+    return added;
+  };
+  const sync = (into, nodes) => {
+    nodes.forEach((node, index) => {
+      const drawn = into.childNodes[index];
+      if (!drawn) into.append(add(node));
+      else if (drawn.nodeName !== node.nodeName) drawn.replaceWith(add(node));
+      else if (!(node instanceof Element)) {
+        if (drawn.nodeValue !== node.nodeValue) drawn.nodeValue = node.nodeValue;
+      } else {
+        for (const { name, value } of node.attributes)
+          if (drawn.getAttribute(name) !== value) drawn.setAttribute(name, value);
+        sync(drawn, [...node.childNodes]);
+      }
+    });
+    while (into.childNodes.length > nodes.length) into.lastChild.remove();
+  };
+  addEventListener('message', (event) => {
+    const data = event.data;
+    if (
+      event.source !== parent ||
+      data?.type !== 'droidex:draw' ||
+      data.instanceId !== ids.instanceId ||
+      data.bridgeToken !== ids.bridgeToken
+    ) return;
+    const page = new DOMParser().parseFromString(data.markup, 'text/html');
+    page.querySelectorAll('script, meta, base').forEach((node) => node.remove());
+    sync(document.body, [...page.head.childNodes, ...page.body.childNodes]);
+  });
+  addEventListener('DOMContentLoaded', () => {
+    new ResizeObserver(() => {
+      const height = document.body.scrollHeight;
+      parent.postMessage({ type: 'droidex:app-height', ...ids, height }, '*');
+    }).observe(document.body);
+  });
+})();
+</script>
+</head>
+<body></body>
 </html>`;
 }
