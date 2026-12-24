@@ -1,8 +1,9 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CirclePause } from '@droidex/icons';
+import { CirclePause, Globe } from '@droidex/icons';
 import type { BotSnapshot } from '@droidex/protocol';
 import { bot } from '../../../features/bot/bot';
+import { setBrowserControl } from '../../../lib/commands';
 import { SPRING, TRANSITION } from '../../../lib/motion';
 import { resetsWhen } from '../../../lib/usageLimit';
 import { Button } from '../../ui/Button';
@@ -18,8 +19,11 @@ export const isHeld = (snapshot: BotSnapshot) =>
   shareReached(snapshot) !== undefined ||
   snapshot.home.waiting?.what === 'updates';
 
-/** Over the field for as long as the bot does nothing by itself: why, and the way on. */
-export function Held({ snapshot }: { snapshot: BotSnapshot }) {
+/**
+ * Over the field for as long as something holds the bot up: why, and the way
+ * on. `holdsPage` while you have its browser, which a closed panel would hide.
+ */
+export function Held({ snapshot, holdsPage }: { snapshot: BotSnapshot; holdsPage: boolean }) {
   const { paused, home, customize, delegation } = snapshot;
   const name = nameOf(snapshot);
   const reached = shareReached(snapshot);
@@ -29,6 +33,7 @@ export function Held({ snapshot }: { snapshot: BotSnapshot }) {
     notice = (
       <Notice key="paused" title={`${name} is paused`} detail="It still answers you.">
         <Button
+          variant="raised"
           shape="round"
           onClick={() => {
             void attempt(bot.resume());
@@ -52,10 +57,30 @@ export function Held({ snapshot }: { snapshot: BotSnapshot }) {
         <ChangeLimit quotaShare={delegation.quotaShare} />
       </Notice>
     );
-  } else if (news)
+  } else if (holdsPage)
+    notice = (
+      <Notice
+        key="page"
+        icon={<Globe className="size-icon-lg shrink-0 text-secondary" aria-hidden="true" />}
+        title={`You have ${name}’s browser`}
+        detail={`${name} can’t see or use it until you give it back.`}
+      >
+        <Button
+          variant="raised"
+          shape="round"
+          onClick={() => {
+            if (home.activeAppSessionId) setBrowserControl(home.activeAppSessionId, false);
+          }}
+        >
+          Give back
+        </Button>
+      </Notice>
+    );
+  else if (news)
     notice = (
       <Notice key="news" title={`${name} has news for you`} detail={news.reason}>
         <Button
+          variant="raised"
           shape="round"
           onClick={() => {
             void attempt(bot.sendHomeMessage('What’s new?'));
@@ -75,6 +100,7 @@ function ChangeLimit({ quotaShare }: { quotaShare: number }) {
     <>
       <Button
         ref={anchor}
+        variant="raised"
         shape="round"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -103,10 +129,12 @@ function ChangeLimit({ quotaShare }: { quotaShare: number }) {
 }
 
 function Notice({
+  icon = <CirclePause className="size-icon-lg shrink-0 text-warning" aria-hidden="true" />,
   title,
   detail,
   children,
 }: {
+  icon?: ReactNode;
   title: string;
   detail: string;
   /** The way on. */
@@ -120,7 +148,7 @@ function Notice({
       exit={{ opacity: 0, transition: TRANSITION.close }}
       className="mb-2.5 flex items-center gap-3 rounded-2xl bg-elevated py-2.5 pl-4 pr-3"
     >
-      <CirclePause className="size-icon-lg shrink-0 text-warning" aria-hidden="true" />
+      {icon}
       <div className="min-w-0 flex-1 text-pretty">
         <p className="text-body-lg text-primary">{title}</p>
         <p className="text-body text-secondary">{detail}</p>

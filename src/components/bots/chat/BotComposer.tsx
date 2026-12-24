@@ -10,6 +10,7 @@ import { attempt, settle } from './act';
 import { cancelReply, setBotUi, useBotUi } from './botUi';
 import { CHAT_DRAFT, useDraft, type Said } from './draft';
 import { Held, isHeld } from './Held';
+import { useHoldsPage } from './pageControl';
 import { MessageField } from './MessageField';
 import { suggestionsFor } from './suggestions';
 import { excerpt, writeMessage, type ThreadEntry } from './thread';
@@ -44,9 +45,13 @@ export function BotComposer({
 }) {
   const draft = useDraft(CHAT_DRAFT);
   const field = useRef<HTMLTextAreaElement>(null);
-  const { replyTo } = useBotUi();
+  const { replyTo, panel } = useBotUi();
   const answering = find(entries, replyTo);
   const name = nameOf(snapshot);
+  const ownChat = snapshot.home.activeAppSessionId;
+  // The page itself says so while it is open.
+  const pageShown = panel.open && panel.page.kind === 'browser' && panel.page.chat === ownChat;
+  const holdsPage = useHoldsPage(ownChat) && !pageShown;
   const asked = answering?.kind === 'decision';
   const suggestions =
     met && draft.text === '' && draft.files.length + draft.library.length === 0 && !answering
@@ -80,7 +85,11 @@ export function BotComposer({
       transition={SPRING.panel}
       className="bot-measure shrink-0 pb-4"
     >
-      {isHeld(snapshot) ? <Held snapshot={snapshot} /> : <Suggestions suggestions={suggestions} />}
+      {isHeld(snapshot) || holdsPage ? (
+        <Held snapshot={snapshot} holdsPage={holdsPage} />
+      ) : (
+        <Suggestions suggestions={suggestions} />
+      )}
       <MessageField
         draftId={CHAT_DRAFT}
         label={`Message ${name}`}

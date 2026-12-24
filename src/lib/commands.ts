@@ -524,6 +524,11 @@ export const reloadBrowser = (appSessionId: string) => {
   bridge.send({ type: 'browser.reload', appSessionId });
 };
 
+/** Takes a chat's page to yourself, or gives it back. Only ever from the user's own press. */
+export const setBrowserControl = (appSessionId: string, userControl: boolean) => {
+  bridge.send({ type: 'browser.setUserControl', appSessionId, userControl });
+};
+
 export const resizeBrowserViewport = (input: CommandInput<'browser.resizeViewport'>) => {
   bridge.send({ type: 'browser.resizeViewport', ...input });
 };

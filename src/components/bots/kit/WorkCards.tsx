@@ -83,17 +83,22 @@ export function TeamCard({
 /** One agent: what it works on, what it runs on, and how it is doing. */
 export function AgentRow({
   agent,
+  runsOn = true,
   onOpen,
   onStop,
 }: {
   agent: BotChild;
+  /** Says what it runs on, unless something beside it does. */
+  runsOn?: boolean;
   /** Shows what it is doing. */
   onOpen?: () => void;
   /** Left out for one that cannot be stopped. */
   onStop?: () => void;
 }) {
   const effort = agent.reasoningEffort && effortName(agent.reasoningEffort, agent.provider);
-  const about = [agent.modelName, effort, ROLE_LABEL[agent.role]].filter(Boolean).join(' · ');
+  const about = [runsOn && agent.modelName, runsOn && effort, ROLE_LABEL[agent.role]]
+    .filter(Boolean)
+    .join(' · ');
   const now = agent.state === 'running' && agent.now;
   return (
     <BotCardRow

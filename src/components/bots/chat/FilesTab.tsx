@@ -15,7 +15,7 @@ import { openWorkspaceFile } from '../../../lib/workspaceFileActions';
 import { Button } from '../../ui/Button';
 import { EmptyState } from '../../ui/EmptyState';
 import { cn } from '../../ui/cn';
-import { useBotStatus } from '../botStatus';
+import { readBotStatus, useBotStatus } from '../botStatus';
 import { OpensMark } from '../kit/BotCard';
 import { attempt, whyNot } from './act';
 import { openFromLibrary } from './openFromLibrary';
@@ -40,14 +40,18 @@ async function open(ref: BotFileRef): Promise<void> {
     toast.error(
       file.availability === 'missing'
         ? 'That file is gone.'
-        : 'That file is in a folder Bot may no longer use.',
+        : `That file is in a folder ${readBotStatus().name} may no longer use.`,
     );
     return;
   }
   try {
     if (file.ref.kind === 'library') {
       await openFromLibrary(file.ref.artifactId, file.ref.version);
-    } else if (file.root && file.path) await openWorkspaceFile(file.root, file.path);
+    } else if (file.root && file.path) {
+      await openWorkspaceFile(file.root, file.path);
+      if (file.changedSince)
+        toast.info(`This file has changed since ${readBotStatus().name} made it.`);
+    }
   } catch (error) {
     toast.error(whyNot(error));
   }

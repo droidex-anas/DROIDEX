@@ -11,6 +11,7 @@ import { Row } from '../../ui/Row';
 import { OpensMark } from '../kit/BotCard';
 import { AgentRow } from '../kit/WorkCards';
 import { whyNot } from './act';
+import { AgentSettings, canChange } from './AgentSettings';
 import { showPage } from './botUi';
 import { agentOf, stopOf, useJobDetail } from './jobs';
 
@@ -55,11 +56,17 @@ export function AgentPage({
   }, [chat, reads]);
 
   const older = view?.nextCursor;
+  const changeable = child !== undefined && job !== undefined && canChange(child, job, snapshot);
   return (
     <>
       {child && (
         <div className="shrink-0 pb-1">
-          <AgentRow agent={agentOf(child, job, snapshot)} onStop={job && stopOf(job, child)} />
+          <AgentRow
+            agent={agentOf(child, job, snapshot)}
+            runsOn={!changeable}
+            onStop={job && stopOf(job, child)}
+          />
+          {changeable && <AgentSettings child={child} snapshot={snapshot} />}
           {browsing && (
             <Row
               icon={<Globe />}

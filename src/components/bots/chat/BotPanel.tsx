@@ -138,7 +138,7 @@ function Page({ page, snapshot }: { page: PanelPage; snapshot: BotSnapshot }) {
     case 'agent':
       return <AgentPage key={page.chat} id={page.id} chat={page.chat} snapshot={snapshot} />;
     case 'browser':
-      return <BrowserPage key={page.chat} chat={page.chat} />;
+      return <BrowserPage chat={page.chat} snapshot={snapshot} />;
   }
 }
 
