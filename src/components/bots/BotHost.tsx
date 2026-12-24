@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { BotSnapshot } from '@droidex/protocol';
 import { bot, useBot } from '../../features/bot/bot';
+import { BotClientError } from '../../features/bot/client';
 import { useStoreSelector } from '../../hooks/useStore';
 import { preloadLazySurface } from '../../lib/chunkPreloader';
 import { notify } from '../../lib/desktop';
@@ -44,7 +45,18 @@ function useFindBot() {
   const connected = useStoreSelector((state) => state.connection === 'connected');
   const found = useBot((state) => state.snapshot !== null);
   useEffect(() => {
-    if (connected && !found) bot.refresh().catch(() => undefined);
+    if (!connected || found) return;
+    let looking = true;
+    // It answers once every harness has been checked, which can outlast a request.
+    const look = () => {
+      bot.refresh().catch((error: unknown) => {
+        if (looking && error instanceof BotClientError && error.code === 'timeout') look();
+      });
+    };
+    look();
+    return () => {
+      looking = false;
+    };
   }, [connected, found]);
   useEffect(() => {
     if (found) bot.readHome().catch(() => undefined);
