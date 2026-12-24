@@ -1,6 +1,15 @@
 import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CirclePause, Ellipsis, Layers, PanelRight, Play, Square, Sun } from '@droidex/icons';
+import {
+  CirclePause,
+  Ellipsis,
+  Layers,
+  PanelRight,
+  Picture,
+  Play,
+  Square,
+  Sun,
+} from '@droidex/icons';
 import { bot, useBot } from '../../../features/bot/bot';
 import { EASE_SMOOTH_OUT, SPRING } from '../../../lib/motion';
 import { Button } from '../../ui/Button';
@@ -183,6 +192,14 @@ function ChatMenu() {
           }}
         >
           Show the welcome
+        </Menu.Item>
+        <Menu.Item
+          icon={Picture}
+          onSelect={() => {
+            setBotUi({ launch: true });
+          }}
+        >
+          Show the banner
         </Menu.Item>
         <Menu.Item
           icon={Layers}

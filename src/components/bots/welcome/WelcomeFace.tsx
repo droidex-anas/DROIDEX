@@ -5,6 +5,7 @@ import { SPRING, prefersReducedMotion } from '../../../lib/motion';
 import { BotAvatar } from '../BotAvatar';
 import { FACE_FLIGHT, FACE_LAYOUT_ID } from '../chat/BotHeader';
 import { flyHome, flyOut } from './flight';
+import { SpeechTail } from './SpeechTail';
 import type { WelcomeLayout } from './welcomeLayout';
 
 /** Reactions in the welcome go to this face alone, not to the one in the sidebar. */
@@ -90,16 +91,14 @@ export function WelcomeSpeech({ line, top }: { line: string; top: number }) {
         className="relative rounded-xl bg-elevated px-4 py-2 text-prose text-primary"
       >
         {line}
-        <svg viewBox="0 0 22 9" aria-hidden="true" className="bot-welcome-tail fill-elevated">
-          <path d="M0 0H22C16.5 0 14.8 2.6 13.2 6.2C12.2 8.5 9.8 8.5 8.8 6.2C7.2 2.6 5.5 0 0 0Z" />
-        </svg>
+        <SpeechTail className="bot-welcome-tail fill-elevated" />
       </motion.p>
     </div>
   );
 }
 
 /** Its mouth moves for a moment each time it says something new. */
-function useSpeaking(line: string | null): boolean {
+export function useSpeaking(line: string | null): boolean {
   const [talking, setTalking] = useState(false);
   useEffect(() => {
     if (line === null) return;

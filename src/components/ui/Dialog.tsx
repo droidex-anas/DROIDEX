@@ -196,10 +196,25 @@ function placeExitCopy(layer: HTMLElement): HTMLElement {
   return copy;
 }
 
-export function DialogTitle({ className, ...rest }: HTMLAttributes<HTMLHeadingElement>) {
+export function DialogTitle({
+  large = false,
+  className,
+  ...rest
+}: HTMLAttributes<HTMLHeadingElement> & {
+  /** For a dialog that introduces something rather than asks. */
+  large?: boolean;
+}) {
   const id = useContext(TitleIdContext);
   return (
-    <h2 id={id} {...rest} className={cn('text-balance text-heading text-primary', className)} />
+    <h2
+      id={id}
+      {...rest}
+      className={cn(
+        'text-balance text-primary',
+        large ? 'text-display' : 'text-heading',
+        className,
+      )}
+    />
   );
 }
 
