@@ -124,7 +124,7 @@ export function SidebarNavigation() {
   const present = (item: NavItem) => item !== 'outside-secrets' || outside.name !== undefined;
   const label = (item: NavItem) =>
     item === 'outside-secrets' && outside.name ? `${outside.name} is waiting` : NAV[item].label;
-  const waitingBadge = <CountBadge tone="warning">{outside.waiting}</CountBadge>;
+  const waitingBadge = <CountBadge tone="new">{outside.waiting}</CountBadge>;
   const shown = layout.order.filter((item) => present(item) && !layout.hidden.includes(item));
   const tucked = layout.order.filter((item) => present(item) && layout.hidden.includes(item));
 

@@ -1,5 +1,5 @@
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { AlertTriangle, CircleAlertFilled, CircleCheckFilled, X } from '@droidex/icons';
 import {
   closeToast,
@@ -7,9 +7,13 @@ import {
   pauseToast,
   resumeToast,
   subscribeToasts,
+  type ChatNotice,
   type ToastItem,
   type ToastVariant,
 } from '../../lib/toast';
+import { PROVIDER_MARKS } from '../../features/providers/providerIdentity';
+import { ActivityStatusGlyph } from '../ActivityStatusGlyph';
+import { ModelIcon } from '../ModelIcon';
 import { cn } from './cn';
 import { Spinner } from './Spinner';
 import { pushEscapeLayer } from './escapeStack';
@@ -46,12 +50,62 @@ function resumeAll(toasts: ToastItem[]) {
 // window, pauses every countdown. Each toast is its own live region:
 // role="status" on the container would imply aria-atomic and re-announce the
 // whole stack whenever one arrives.
+// Notices rest at the bottom right; cards about other chats arrive at the top
+// right, newest first.
 const Toaster = memo(function Toaster() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const [focusedId, setFocusedId] = useState<number | null>(null);
-  const regionRef = useRef<HTMLElement>(null);
 
   useEffect(() => subscribeToasts(setToasts), []);
+
+  // ⌥T moves focus to the newest toast, so its buttons are reachable.
+  const newestId = toasts.at(-1)?.id;
+  useEffect(() => {
+    if (newestId === undefined) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.altKey || event.code !== 'KeyT') return;
+      event.preventDefault();
+      document.querySelector<HTMLElement>(`[data-toast='${String(newestId)}']`)?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [newestId]);
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <ToastStack
+        label="Other chats"
+        toasts={toasts.filter((t) => t.chat).reverse()}
+        className="right-4 top-12"
+        enterFrom={{ x: 24 }}
+      />
+      <ToastStack
+        label="Notifications"
+        toasts={toasts.filter((t) => !t.chat)}
+        className="toast-stack"
+        style={{ bottom: BOTTOM }}
+        enterFrom={{ y: 16 }}
+      />
+    </MotionConfig>
+  );
+});
+
+function ToastStack({
+  label,
+  toasts,
+  className,
+  style,
+  enterFrom,
+}: {
+  label: string;
+  toasts: ToastItem[];
+  className: string;
+  style?: CSSProperties;
+  enterFrom: { x?: number; y?: number };
+}) {
+  const [focusedId, setFocusedId] = useState<number | null>(null);
+  const regionRef = useRef<HTMLElement>(null);
 
   // A focused toast is the topmost Escape layer, so Escape dismisses it and
   // nothing beneath it (an open popover, Settings).
@@ -66,8 +120,10 @@ const Toaster = memo(function Toaster() {
   useEffect(() => {
     // A toast raised while the window is in the background, or while the
     // stack is hovered or focused, waits like the ones already there.
-    const occupied = regionRef.current?.matches(':hover, :focus-within') === true;
+    // One that is leaving still holds focus, but no longer holds the others.
+    const occupied = escapeTargetId !== null || regionRef.current?.matches(':hover') === true;
     if (!document.hasFocus() || occupied) pauseAll(toasts);
+    else resumeAll(toasts);
     const onBlur = () => {
       pauseAll(toasts);
     };
@@ -80,31 +136,16 @@ const Toaster = memo(function Toaster() {
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('focus', onFocus);
     };
-  }, [toasts]);
-
-  // ⌥T moves focus to the newest toast, so its close button is reachable.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (!event.altKey || event.code !== 'KeyT') return;
-      const newest = regionRef.current?.querySelector<HTMLElement>('[data-toast]:last-of-type');
-      if (!newest) return;
-      event.preventDefault();
-      newest.focus();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-    };
-  }, []);
+  }, [toasts, escapeTargetId]);
 
   const toastOrder = toasts.map((item) => item.id).join(',');
 
   return (
     <section
       ref={regionRef}
-      aria-label="Notifications"
-      style={{ bottom: BOTTOM }}
-      className="toast-stack pointer-events-none fixed z-toast flex flex-col items-end gap-2"
+      aria-label={label}
+      style={style}
+      className={cn('pointer-events-none fixed z-toast flex flex-col items-end gap-2', className)}
       onMouseEnter={() => {
         pauseAll(toasts);
       }}
@@ -124,13 +165,13 @@ const Toaster = memo(function Toaster() {
             key={t.id}
             layout="position"
             layoutDependency={toastOrder}
-            data-toast
+            data-toast={t.id}
             tabIndex={-1}
             role={t.variant === 'error' ? 'alert' : 'status'}
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={{ opacity: 0, ...enterFrom }}
+            animate={{ opacity: 1, x: 0, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.12, ease: 'easeIn' } }}
-            transition={SPRING.press}
+            transition={t.chat ? SPRING.panel : SPRING.press}
             onFocus={() => {
               setFocusedId(t.id);
             }}
@@ -138,43 +179,97 @@ const Toaster = memo(function Toaster() {
               if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(null);
             }}
             style={{ width: TOAST_WIDTH_PX }}
-            className="group pointer-events-auto flex select-none items-start gap-2.5 rounded-lg bg-raised py-3 pl-3.5 pr-2.5 shadow-lg"
+            className={cn(
+              'group pointer-events-auto select-none rounded-lg shadow-lg',
+              t.chat
+                ? 'relative bg-raised/80 frosted-md'
+                : 'flex items-start gap-2 bg-raised py-3 pl-3.5 pr-2.5',
+            )}
           >
-            {GLYPH[t.variant] && (
-              <span className="mt-px flex size-icon-md shrink-0">{GLYPH[t.variant]}</span>
-            )}
-            <p className="min-w-0 flex-1 break-words text-body-strong text-primary">{t.message}</p>
-            {t.action && (
-              <button
-                type="button"
-                onClick={() => {
-                  t.action?.run();
-                  dismissToast(t.id);
-                }}
-                className="-my-1 h-control-sm shrink-0 rounded-md bg-text/[0.06] px-2 text-label text-primary transition-colors hover:bg-text/[0.11] active:scale-97"
-              >
-                {t.action.label}
-              </button>
-            )}
-            <button
-              type="button"
-              aria-label="Dismiss"
-              onClick={() => {
-                closeToast(t.id);
-              }}
-              className={cn(
-                '-my-1 grid size-control-sm shrink-0 place-items-center rounded-md text-muted transition duration-150 ease-out hover:bg-text/5 hover:text-primary focus-visible:opacity-100',
-                // Timed toasts stay clean until hovered; persistent ones always offer the X.
-                t.ttl > 0 && 'opacity-0 group-hover:opacity-100',
-              )}
-            >
-              <X className="size-icon-sm" aria-hidden="true" />
-            </button>
+            {t.chat ? <ChatCard toast={t} chat={t.chat} /> : <Notice toast={t} />}
           </motion.div>
         ))}
       </AnimatePresence>
     </section>
   );
-});
+}
+
+function Notice({ toast: t }: { toast: ToastItem }) {
+  return (
+    <>
+      {GLYPH[t.variant] && (
+        <span className="mt-px flex size-icon-md shrink-0">{GLYPH[t.variant]}</span>
+      )}
+      <p className="min-w-0 flex-1 break-words text-body-strong text-primary">{t.message}</p>
+      {t.action && (
+        <button
+          type="button"
+          onClick={() => {
+            t.action?.run();
+            dismissToast(t.id);
+          }}
+          className="-my-1 h-control-sm shrink-0 rounded-md bg-text/[0.06] px-2 text-label text-primary transition-colors hover:bg-text/[0.11] active:scale-97"
+        >
+          {t.action.label}
+        </button>
+      )}
+      {/* Timed toasts stay clean until hovered; persistent ones always offer the X. */}
+      <DismissButton id={t.id} className={cn('-my-1', t.ttl > 0 && REVEALED_ON_HOVER)} />
+    </>
+  );
+}
+
+function ChatCard({ toast: t, chat }: { toast: ToastItem; chat: ChatNotice }) {
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          dismissToast(t.id);
+          chat.open();
+        }}
+        className="flex w-full items-start gap-2 rounded-lg py-3 pl-3.5 pr-11 text-left transition-colors hover:bg-text/5"
+      >
+        <span className="mt-px flex size-icon-md shrink-0 items-center justify-center">
+          {chat.status ? (
+            <ActivityStatusGlyph status={chat.status} />
+          ) : (
+            <ModelIcon provider={PROVIDER_MARKS[chat.provider]} size={16} />
+          )}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-body-strong text-primary">{t.message}</span>
+          <span className="mt-0.5 line-clamp-2 break-words text-label text-secondary">
+            {chat.body}
+          </span>
+        </span>
+      </button>
+      <DismissButton
+        id={t.id}
+        className={cn('absolute right-2 top-2', t.ttl > 0 && REVEALED_ON_HOVER)}
+      />
+    </>
+  );
+}
+
+const REVEALED_ON_HOVER = 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100';
+
+function DismissButton({ id, className }: { id: number; className: string }) {
+  return (
+    <button
+      type="button"
+      aria-label="Dismiss"
+      onClick={() => {
+        closeToast(id);
+      }}
+      className={cn(
+        'grid size-control-sm shrink-0 place-items-center rounded-md text-muted transition duration-150 ease-out hover:bg-text/5 hover:text-primary',
+        className,
+      )}
+    >
+      <X className="size-icon-sm" aria-hidden="true" />
+    </button>
+  );
+}
 
 export default Toaster;

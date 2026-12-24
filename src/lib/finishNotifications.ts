@@ -1,5 +1,6 @@
-// Desktop turn-finished notifications: when a session stops generating, show a
-// short OS banner (snippet + optional sound). Settings persist in localStorage.
+// Turn-finished notifications: when a session stops generating, show a card in
+// the window, or an OS banner (snippet + optional sound) while the window is in
+// the background. Settings persist in localStorage.
 
 import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
 import { classifyEvent } from './transcript';
@@ -9,17 +10,18 @@ import { getLocalStorage } from './localStorage';
 import { isListedChat, isProjectLead } from './listedChats';
 
 export interface FinishNotificationSettings {
+  /** An OS banner while DROIDEX is in the background. */
   enabled: boolean;
-  /** Skip the banner while DROIDEX is in the foreground. */
-  suppressWhenFocused: boolean;
+  /** A card in the window while DROIDEX is in the foreground. */
+  inApp: boolean;
   playSound: boolean;
-  /** Also notify for the chat the user is currently viewing. */
+  /** Also raise the banner for the chat left open. */
   notifyActiveSession: boolean;
 }
 
 export const DEFAULT_FINISH_NOTIFICATION_SETTINGS: FinishNotificationSettings = {
   enabled: true,
-  suppressWhenFocused: true,
+  inApp: true,
   playSound: true,
   notifyActiveSession: true,
 };
@@ -33,10 +35,8 @@ export function normalizeFinishNotificationSettings(value: unknown): FinishNotif
   const raw = value as Record<string, unknown>;
   return {
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : base.enabled,
-    suppressWhenFocused:
-      typeof raw.suppressWhenFocused === 'boolean'
-        ? raw.suppressWhenFocused
-        : base.suppressWhenFocused,
+    // Someone who had turned notifications off before cards existed gets none.
+    inApp: typeof raw.inApp === 'boolean' ? raw.inApp : raw.enabled !== false,
     playSound: typeof raw.playSound === 'boolean' ? raw.playSound : base.playSound,
     notifyActiveSession:
       typeof raw.notifyActiveSession === 'boolean'
@@ -67,9 +67,15 @@ export function saveFinishNotificationSettings(
   return next;
 }
 
-/** Collapse whitespace and cap length for the OS notification body. */
+/** A reply's opening as plain text: no Markdown marks, one line, capped. */
 export function notificationSnippet(text: string, max = NOTIFICATION_SNIPPET_MAX): string {
-  const cleaned = text.replace(/\s+/g, ' ').trim();
+  const cleaned = text
+    .slice(0, max * 10)
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^[ \t]*(?:#{1,6}|[-*>])\s+/gm, '')
+    .replace(/\*\*|`+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!cleaned) return '';
   if (cleaned.length <= max) return cleaned;
   const slice = cleaned.slice(0, max - 1);
@@ -108,14 +114,23 @@ export function isAppInForeground(
   return true;
 }
 
+/** Where a chat's news goes, or null where it is not wanted or already on screen. */
+export function noticePlace(
+  settings: FinishNotificationSettings,
+  isActiveSession: boolean,
+  appInForeground: boolean,
+): 'card' | 'banner' | null {
+  if (appInForeground) return settings.inApp && !isActiveSession ? 'card' : null;
+  return settings.enabled && (settings.notifyActiveSession || !isActiveSession) ? 'banner' : null;
+}
+
 export type FinishNotifyDecision =
   | { kind: 'skip' }
-  | { kind: 'notify'; title: string; body: string; silent: boolean };
+  | { kind: 'card' | 'banner'; title: string; body: string; silent: boolean };
 
 /**
- * Decide whether a finished session should raise a desktop banner.
- * Call with `assistantSnippet` only after cheap gates pass, or pass '' and
- * fill the body later — snippet is only needed when kind is notify.
+ * Decide how a finished session is announced: a card while the window has focus
+ * and the chat is not on screen, a desktop banner while it does not.
  */
 export function decideFinishNotification(input: {
   settings: FinishNotificationSettings;
@@ -125,31 +140,30 @@ export function decideFinishNotification(input: {
   appInForeground: boolean;
 }): FinishNotifyDecision {
   const { settings, session, isActiveSession, assistantSnippet, appInForeground } = input;
-  if (!settings.enabled) return { kind: 'skip' };
-  if (!settings.notifyActiveSession && isActiveSession) return { kind: 'skip' };
-  if (settings.suppressWhenFocused && appInForeground) return { kind: 'skip' };
+  const kind = noticePlace(settings, isActiveSession, appInForeground);
+  if (!kind) return { kind: 'skip' };
 
   const sessionTitle = session.title.trim() || 'Chat';
   const silent = !settings.playSound;
   if (session.phase !== 'failed')
     return {
-      kind: 'notify',
+      kind,
       title: sessionTitle,
       body: assistantSnippet || 'The model finished its response.',
       silent,
     };
-  // A refused turn wrote no answer; the snippet would be an earlier turn's.
+  // The latest reply can be an earlier turn's, so a failure never quotes it.
   if (session.usageLimit)
     return {
-      kind: 'notify',
-      title: `Usage limit reached · ${sessionTitle}`,
-      body: resetLabel(session.usageLimit.resetsAt, Date.now()),
+      kind,
+      title: sessionTitle,
+      body: `Usage limit reached. ${resetLabel(session.usageLimit.resetsAt, Date.now())}`,
       silent,
     };
   return {
-    kind: 'notify',
-    title: `Failed · ${sessionTitle}`,
-    body: assistantSnippet || 'The model hit an error before finishing.',
+    kind,
+    title: sessionTitle,
+    body: 'Failed before finishing its reply.',
     silent,
   };
 }
@@ -169,6 +183,10 @@ export function collectFinishedSessions(input: {
     // Same generating rule as the rest of the app (streaming + phase).
     if (sessionIsLive(session)) {
       stillWorking.add(session.appSessionId);
+      continue;
+    }
+    // A plan that waits for the user has not finished; its request says so.
+    if (session.phase === 'awaiting_plan_approval' || session.phase === 'awaiting_run_start') {
       continue;
     }
     if (input.previouslyWorking.has(session.appSessionId)) {

@@ -257,7 +257,7 @@ export const SessionRow = memo(function SessionRow({
   const needsYouBadge = needsYouCount > 0 && (
     <CountBadge
       size="sm"
-      tone="warning"
+      tone="new"
       role="img"
       aria-label={`${String(needsYouCount)} waiting on you`}
       data-testid="session-row-needs-you"
@@ -357,6 +357,15 @@ export const SessionRow = memo(function SessionRow({
     />
   );
 
+  const restingMark = () => {
+    if (prIcon) return prIcon;
+    if (design) return <DesignCanvas className="size-icon-sm" role="img" aria-label="Design" />;
+    if (session.lineage?.kind === 'fork') {
+      return <GitFork className="size-icon-sm" role="img" aria-label="Forked chat" />;
+    }
+    return null;
+  };
+
   const leadingMark = () => {
     if (inbox) {
       if (working) return spinner;
@@ -368,8 +377,8 @@ export const SessionRow = memo(function SessionRow({
         />
       );
     }
-    // List rows keep the slot for live state and the linked PR: a working
-    // chat spins and reveals its PR on hover; an idle one shows the PR.
+    // List rows keep the slot for what is new: a working chat spins and an unread
+    // one shows a dot, each giving way to the row's own mark on hover.
     if (working && prIcon) {
       return (
         <span className="relative flex">
@@ -382,12 +391,18 @@ export const SessionRow = memo(function SessionRow({
     }
     if (working) return spinner;
     if (WAITING_ON_USER.has(activityStatus)) return <ActivityStatusGlyph status={activityStatus} />;
-    if (prIcon) return prIcon;
-    if (design) return <DesignCanvas className="size-icon-sm" role="img" aria-label="Design" />;
-    if (session.lineage?.kind === 'fork') {
-      return <GitFork className="size-icon-sm" role="img" aria-label="Forked chat" />;
-    }
-    return null;
+    const mark = restingMark();
+    if (!unread) return mark;
+    return (
+      <span className="relative flex size-icon-sm items-center justify-center">
+        <span
+          className={`size-2 rounded-full bg-link ${mark ? 'transition-opacity group-hover:opacity-0' : ''}`}
+        />
+        <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100">
+          {mark}
+        </span>
+      </span>
+    );
   };
 
   const titleLine = (

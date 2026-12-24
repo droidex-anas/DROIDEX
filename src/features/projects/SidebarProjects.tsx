@@ -245,7 +245,7 @@ export function SidebarProjects() {
                 </Tooltip>
               )}
               {count > 0 && (
-                <CountBadge size="sm" aria-hidden="true">
+                <CountBadge size="sm" tone="new" aria-hidden="true">
                   {count}
                 </CountBadge>
               )}
