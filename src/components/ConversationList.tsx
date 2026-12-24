@@ -325,10 +325,14 @@ export function ConversationList({
       const candidate = virtualizer.getVirtualItemForOffset(scrollTop + 1);
       if (!candidate) return undefined;
       const measurements = virtualizer.measurementsCache;
-      const index =
-        candidate.end <= scrollTop + 1 && candidate.index + 1 < measurements.length
-          ? candidate.index + 1
-          : candidate.index;
+      const viewportEnd = scrollTop + (virtualizer.scrollRect?.height ?? 0);
+      const nextIsInView = (index: number) =>
+        (measurements.at(index + 1)?.start ?? viewportEnd) < viewportEnd;
+      let index = candidate.index;
+      // The reader's place is the first row that starts in view: one cut off
+      // above it can still change height, and a placeholder always does.
+      if (candidate.start < scrollTop && nextIsInView(index)) index += 1;
+      while (currentItems.at(index)?.type === 'turn_skeleton' && nextIsInView(index)) index += 1;
       const item = currentItems.at(index);
       const measurement = measurements.at(index);
       if (!item || !measurement) return undefined;
@@ -344,11 +348,19 @@ export function ConversationList({
       viewportTopRow,
       visibleItemRange,
       syncScrollMargin,
+      scrollOffset: () => virtualizer.scrollOffset,
     };
     return () => {
       viewportLayoutRef.current = null;
     };
-  }, [rowContentOffset, syncScrollMargin, viewportLayoutRef, viewportTopRow, visibleItemRange]);
+  }, [
+    rowContentOffset,
+    syncScrollMargin,
+    viewportLayoutRef,
+    viewportTopRow,
+    virtualizer,
+    visibleItemRange,
+  ]);
 
   useImperativeHandle(
     listRef,

@@ -47,26 +47,34 @@ function history(count: number): FeedItem[] {
   );
 }
 
-test('size-change compensation is off while the user is scrolling', () => {
-  const aboveFold = { start: 0, size: 96, key: 'row-0' };
-  const scrolling = {
-    isScrolling: true,
-    scrollDirection: 'backward' as const,
+test('a row above the fold never moves what is in view when its height settles', () => {
+  const sizes = new Map<string | number | bigint, number>();
+  const host = {
+    scrollDirection: null,
     scrollAdjustments: 0,
-    itemSizeCache: new Map<string | number | bigint, number>(),
+    itemSizeCache: sizes,
     scrollOffset: 2_000,
+    scrollRect: { height: 600 },
+    options: { count: 50 },
   };
-  assert.equal(shouldAdjustConversationRowOnSizeChange(aboveFold, -77, scrolling), false);
+  const scrollingUp = { ...host, scrollDirection: 'backward' as const };
+  const above = { index: 3, start: 0, size: 96, key: 'above' };
+  assert.equal(shouldAdjustConversationRowOnSizeChange(above, -77, host), true);
+  assert.equal(shouldAdjustConversationRowOnSizeChange(above, -77, scrollingUp), true);
 
-  const idle = { ...scrolling, isScrolling: false, scrollDirection: null };
-  assert.equal(shouldAdjustConversationRowOnSizeChange(aboveFold, -77, idle), true);
+  // A fast wheel can reach a row before it was ever measured.
+  const reached = { index: 12, start: 2_100, size: 96, key: 'reached' };
+  assert.equal(shouldAdjustConversationRowOnSizeChange(reached, 30, host), false);
+  assert.equal(shouldAdjustConversationRowOnSizeChange(reached, 30, scrollingUp), true);
 
-  const growingInView = { start: 1_920, size: 96, key: 'live' };
-  const idleMeasured = {
-    ...idle,
-    itemSizeCache: new Map<string | number | bigint, number>([['live', 96]]),
-  };
-  assert.equal(shouldAdjustConversationRowOnSizeChange(growingInView, 24, idleMeasured), false);
+  // A measured row across the fold grows down, or up while the reader goes up,
+  // unless it is the last one, which streams.
+  sizes.set('across', 200);
+  const across = { index: 10, start: 1_920, size: 200, key: 'across' };
+  assert.equal(shouldAdjustConversationRowOnSizeChange(across, 24, host), false);
+  assert.equal(shouldAdjustConversationRowOnSizeChange(across, 24, scrollingUp), true);
+  const streaming = { ...across, index: 49 };
+  assert.equal(shouldAdjustConversationRowOnSizeChange(streaming, 24, scrollingUp), false);
 });
 
 test('row measurement is owned by resize observer entries, never commit-time layout reads', () => {

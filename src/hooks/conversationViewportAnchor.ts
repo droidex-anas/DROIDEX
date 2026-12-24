@@ -17,6 +17,8 @@ export interface ConversationViewportLayout {
   viewportTopRow?(scrollTop: number): { rowId: string; contentOffset: number } | undefined;
   visibleItemRange?(): { startIndex: number; endIndex: number } | null;
   syncScrollMargin?(): void;
+  /** Where the list last knew the scroller to be, its own corrections included. */
+  scrollOffset?(): number | null;
 }
 
 export function feedItemTailId(item: FeedItem): string {

@@ -168,6 +168,26 @@ export function useConversationScrollWindow({
       Math.abs(element.scrollTop - previousScrollTop) > 0.5 ? element.scrollTop : null;
   }, [scrollRef, viewportLayoutRef]);
 
+  // History can arrive mid-gesture, ahead of the event for the reader's last
+  // bit of scrolling. That distance is theirs: putting the anchor back where it
+  // was captured would undo it.
+  const restoreAnchorUnderReader = useCallback(() => {
+    const element = scrollRef.current;
+    const anchor = viewportAnchor.current;
+    if (!element || anchor === null) return;
+    const seenScrollTop =
+      programmaticRestoreScrollTop.current ??
+      viewportLayoutRef?.current?.scrollOffset?.() ??
+      element.scrollTop;
+    const scrolled = element.scrollTop - seenScrollTop;
+    viewportAnchor.current = { ...anchor, rowOffsetTop: anchor.rowOffsetTop - scrolled };
+    viewportRestoreGeneration.current++;
+    isRestoringViewport.current = false;
+    expectedRestoredScrollTop.current = null;
+    ownsPrependAnchor.current = true;
+    restoreRetainedAnchor();
+  }, [restoreRetainedAnchor, scrollRef, viewportLayoutRef]);
+
   useEffect(
     () => () => {
       cancelSettledTopLoad();
@@ -536,15 +556,11 @@ export function useConversationScrollWindow({
     lastPrependCommitAt.current = Date.now();
     pendingHistoryPrepend.current = null;
     if (isLoadingOlder || viewportAnchor.current === null || isPinned.current) return;
-    viewportRestoreGeneration.current++;
-    isRestoringViewport.current = false;
-    expectedRestoredScrollTop.current = null;
-    ownsPrependAnchor.current = true;
-    restoreRetainedAnchor();
+    restoreAnchorUnderReader();
   }, [
     isLoadingOlder,
     olderCursor,
-    restoreRetainedAnchor,
+    restoreAnchorUnderReader,
     scrollRef,
     transcriptLength,
     viewportLayoutRef,
@@ -673,9 +689,9 @@ export function useConversationScrollWindow({
   useEffect(() => disposeContentResizeBinding, [disposeContentResizeBinding]);
 
   // Keep a pinned viewport aligned with virtualizer height growth in the same
-  // frame before paint. When the content ResizeObserver is bound, it fires
-  // after Blink's natural layout pass and before paint, avoiding forced
-  // synchronous layout reads inside React layout effects.
+  // frame before paint. The content ResizeObserver cannot do it: rows measure
+  // inside it, and a resize it hears of from its own descendants' observers
+  // arrives one painted frame late.
   const onListResize = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
@@ -687,8 +703,7 @@ export function useConversationScrollWindow({
       updateAway(element);
       return;
     }
-    if (disclosureAnchor.current || isUserScrolling.current) return;
-    if (contentResizeBindingRef.current !== null) return;
+    if (disclosureAnchor.current) return;
     followTail(element);
   }, [followTail, restoreRetainedAnchor, scrollRef, updateAway]);
 
@@ -705,13 +720,8 @@ export function useConversationScrollWindow({
       programmaticRestoreScrollTop.current = element.scrollTop;
       return;
     }
-    if (viewportAnchor.current === null) return;
-    viewportRestoreGeneration.current++;
-    isRestoringViewport.current = false;
-    expectedRestoredScrollTop.current = null;
-    ownsPrependAnchor.current = true;
-    restoreRetainedAnchor();
-  }, [followTail, restoreRetainedAnchor, scrollRef, turnHydrationVersion]);
+    restoreAnchorUnderReader();
+  }, [followTail, restoreAnchorUnderReader, scrollRef, turnHydrationVersion]);
 
   // Pin cold history restores straight to the tail before paint; once the
   // content ResizeObserver is bound, live row growth follows the tail inside

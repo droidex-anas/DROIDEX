@@ -1,9 +1,26 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { ImageOff } from '@droidex/icons';
+import { createRecentValues } from '../../lib/recentValues';
 import { imageSrc, imageThumbSrc, pathBaseName } from '../../lib/localImage';
 import { useProseWorkspaceRoot } from '../transcript/ProseFileLink';
 import { CopyImageButton } from './CopyImageButton';
 import { ImageLightbox } from './ImageLightbox';
+
+// The transcript unmounts rows out of sight, so a picture that was on screen
+// comes back at its own size instead of growing from nothing under the reader.
+const pictureSizes = createRecentValues<{ width: number; height: number }>(200);
+
+// The box the picture had last time: its own width, or what its height cap in
+// rem (max-h-16 or max-h-64) leaves of it.
+function heldSize(src: string, capRem: number): CSSProperties | undefined {
+  const size = pictureSizes.get(src);
+  if (!size) return undefined;
+  const ratio = size.width / size.height;
+  return {
+    width: `min(${String(size.width)}px, ${String(capRem * ratio)}rem)`,
+    aspectRatio: ratio,
+  };
+}
 
 /**
  * An image inside a message body. Rendered as a bounded preview so a retina
@@ -70,6 +87,10 @@ export function TranscriptImage({
             loading="lazy"
             decoding="async"
             className={`block max-w-full object-contain ${small ? 'max-h-16' : 'max-h-64'}`}
+            style={heldSize(displaySrc, small ? 4 : 16)}
+            onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => {
+              if (width > 0 && height > 0) pictureSizes.set(displaySrc, { width, height });
+            }}
             onError={() => {
               setFailedSrc(displaySrc);
             }}

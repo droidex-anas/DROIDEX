@@ -27,7 +27,12 @@ import {
 } from './appBlockRuntime';
 import { createAppDocument } from './appBlockDocument';
 import { ChatDraftContext } from '../features/composer-drafts/chatDraft';
+import { createRecentValues } from '../lib/recentValues';
 import { ExpandableAppSurface, type AppExpansion } from './AppBlockExpandableSurface';
+
+// The transcript unmounts rows out of sight, so an App that ran before takes its
+// last height at once and boots inside it.
+const appHeights = createRecentValues<number>(100);
 
 // The source up to a script the model is still writing: nothing in one can be
 // drawn, so the drawing rests until it closes.
@@ -79,7 +84,7 @@ export function RunningAppFrame({
   onSettled?: () => void;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const [height, setHeight] = useState<number | null>(null);
+  const [height, setHeight] = useState<number | null>(() => appHeights.get(source) ?? null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [theme] = useState(currentAppBlockTheme);
   const [bridge] = useState(createAppBridgeSession);
@@ -87,8 +92,8 @@ export function RunningAppFrame({
     () => createAppDocument(source, instanceId, theme, bridge.token),
     [bridge.token, instanceId, source, theme],
   );
-  // The frame stays hidden while the App boots so the reveal lands at its real
-  // measured height instead of jumping from the default one.
+  // The frame of an App that never ran stays hidden while it boots, so the reveal
+  // lands at its real measured height instead of jumping from the default one.
   const [expired, setExpired] = useState(false);
   const [expansion, setExpansion] = useState<AppExpansion | null>(null);
   const collapse = useCallback(() => {
@@ -159,7 +164,10 @@ export function RunningAppFrame({
   useLayoutEffect(() => {
     let disposed = false;
     let startupState: AppBlockStartupState = 'waiting';
-    const heights = createAppHeightScheduler(setHeight);
+    const heights = createAppHeightScheduler((next) => {
+      appHeights.set(source, next);
+      setHeight(next);
+    });
     const onMessage = (event: MessageEvent) => {
       const frameWindow = iframeRef.current?.contentWindow;
       if (!frameWindow || event.source !== frameWindow) return;
@@ -236,7 +244,7 @@ export function RunningAppFrame({
       heights.cancel();
       window.removeEventListener('message', onMessage);
     };
-  }, [bridge, instanceId, pick]);
+  }, [bridge, instanceId, pick, source]);
 
   if (hasFailed) {
     return <AppBlockErrorFallback message={runtimeError} source={source} />;

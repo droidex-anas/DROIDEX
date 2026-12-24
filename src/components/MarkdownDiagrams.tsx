@@ -13,9 +13,11 @@ import type { Mermaid } from 'mermaid';
 
 import { useVisibleOnce } from '../hooks/useVisibleOnce';
 import { svgImageAlternative, svgImageSrc } from '../lib/svgMarkup';
+import { createRecentValues } from '../lib/recentValues';
 import { appColorScheme } from '../lib/colorScheme';
 import { CardHeader, CodeCard, CodeCopyButton } from './MarkdownCode';
 import { Button } from './ui/Button';
+import { cn } from './ui/cn';
 import { ImageLightbox } from './media/ImageLightbox';
 
 /* Renderers for the fenced languages that draw a diagram instead of code. */
@@ -65,6 +67,14 @@ function subscribeToThemeChanges(onChange: () => void): () => void {
 }
 
 let mermaidSeq = 0;
+
+// The transcript unmounts rows out of sight, so a diagram drawn before is back
+// in full on its first frame instead of being drawn and faded in again.
+const drawnDiagrams = createRecentValues<string>(100);
+
+function diagramKey(code: string, scheme: ColorScheme): string {
+  return `${scheme}\n${code}`;
+}
 
 // Models frequently emit flowchart syntax mermaid rejects (unquoted special
 // characters in subgraph titles, and `[/text]` which mermaid reads as a
@@ -154,9 +164,6 @@ function DiagramCard({
 }
 
 export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string }) {
-  // Tagged with its source: a changed fence keeps showing the last drawing while
-  // the new one renders, but Expand must never open a diagram of other code.
-  const [rendered, setRendered] = useState<{ code: string; svg: string } | null>(null);
   const [error, setError] = useState<string>('');
   const idRef = useRef(`mmd-${String(++mermaidSeq)}`);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -167,9 +174,22 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
     // A static render draws no diagram, so its scheme is never used.
     () => 'dark',
   );
+  // Tagged with its source: a changed fence keeps showing the last drawing while
+  // the new one renders, but Expand must never open a diagram of other code.
+  const [rendered, setRendered] = useState<{ code: string; svg: string } | null>(() => {
+    const svg = drawnDiagrams.get(diagramKey(code, scheme));
+    return svg === undefined ? null : { code, svg };
+  });
+  const [wasDrawn] = useState(rendered !== null);
 
   useEffect(() => {
     if (!visible) return;
+    const drawn = drawnDiagrams.get(diagramKey(code, scheme));
+    if (drawn !== undefined) {
+      setRendered({ code, svg: drawn });
+      setError('');
+      return;
+    }
     let cancelled = false;
     const raw = code.trim();
     loadMermaid(scheme)
@@ -182,6 +202,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
         }
       })
       .then(({ svg }) => {
+        drawnDiagrams.set(diagramKey(code, scheme), svg);
         if (!cancelled) {
           setRendered({ code, svg });
           setError('');
@@ -208,7 +229,10 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
     >
       {rendered ? (
         <div
-          className="flex w-full animate-fade-in justify-center [&_svg]:h-auto [&_svg]:max-w-full"
+          className={cn(
+            'flex w-full justify-center [&_svg]:h-auto [&_svg]:max-w-full',
+            !wasDrawn && 'animate-fade-in',
+          )}
           dangerouslySetInnerHTML={{ __html: rendered.svg }}
         />
       ) : (

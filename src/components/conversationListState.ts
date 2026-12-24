@@ -174,9 +174,10 @@ function estimateWrappedLines(text: string, charsPerLine: number): number {
   return text.length > scanLen ? lines + Math.ceil((text.length - scanLen) / charsPerLine) : lines;
 }
 
+// A prompt's bubble plus the air FeedRow gives a row that opens a turn.
 function estimateMessageHeight(author: string | undefined, text: string): number {
   if (author === 'user') {
-    return Math.max(56, Math.min(640, 36 + estimateWrappedLines(text, 68) * 22));
+    return Math.max(90, Math.min(674, 70 + estimateWrappedLines(text, 68) * 22));
   }
   const scanText =
     text.length > MAX_ESTIMATE_SCAN_CHARS ? text.slice(0, MAX_ESTIMATE_SCAN_CHARS) : text;
@@ -186,6 +187,10 @@ function estimateMessageHeight(author: string | undefined, text: string): number
 
 // A clamped report's five-line preview and its Show more (ReportClamp).
 const CLAMPED_REPORT_HEIGHT = 160;
+
+// The outline's estimate allows a turn 8px of air above it; a turn that follows
+// another gets 40 (FeedRow).
+const TURN_GAP_PX = 32;
 
 const FIXED_ITEM_HEIGHT: Partial<Record<FeedItem['type'], number>> = {
   worked: 36,
@@ -216,7 +221,7 @@ export function estimateConversationItemHeight(item: FeedItem): number {
     case 'generated_images':
       return item.images.length > 1 ? 172 : 280;
     case 'turn_skeleton':
-      return item.outline.estimatedHeightPx;
+      return item.outline.estimatedHeightPx + TURN_GAP_PX;
     default:
       return 44;
   }
@@ -343,31 +348,42 @@ export function scrollMarginBetween(list: HTMLElement, scroll: HTMLElement): num
 }
 
 export interface ConversationRowSizeChange {
+  index: number;
   start: number;
   size: number;
   key: string | number | bigint;
 }
 
 export interface ConversationRowSizeChangeHost {
-  isScrolling: boolean;
-  scrollDirection: 'forward' | 'backward' | null;
   scrollAdjustments: number;
   itemSizeCache: { has: (key: string | number | bigint) => boolean };
   scrollOffset: number | null;
+  scrollRect: { height: number } | null;
+  scrollDirection: 'forward' | 'backward' | null;
+  options: { count: number };
 }
 
-// Mirrors TanStack's default, except user-driven scroll: estimate→actual must
-// not write scrollTop while the wheel already owns it.
+// A row above the fold takes its real height in the frame it mounts, so the
+// scroll offset takes the difference in that same frame and what the reader sees
+// stays put. That holds mid-scroll too: a wheel moves the view by its own
+// distance, and nothing else may move it.
+//
+// A measured row that spans the fold grows below the reader and never shifts the
+// view, except on the way up: the reader has seen what lies under it, so a
+// picture or App settling there grows upward, and so does a row a fast wheel
+// reached before it was measured. The last row still grows down, as it streams.
 export function shouldAdjustConversationRowOnSizeChange(
   item: ConversationRowSizeChange,
   _delta: number,
   instance: ConversationRowSizeChangeHost,
 ): boolean {
-  if (instance.isScrolling) return false;
-  const scrollOffsetWithAdj = (instance.scrollOffset ?? 0) + instance.scrollAdjustments;
-  const isFirstMeasure = !instance.itemSizeCache.has(item.key);
-  if (isFirstMeasure) return item.start < scrollOffsetWithAdj;
-  return item.start + item.size <= scrollOffsetWithAdj && instance.scrollDirection !== 'backward';
+  const scrollOffset = (instance.scrollOffset ?? 0) + instance.scrollAdjustments;
+  const isMeasured = instance.itemSizeCache.has(item.key);
+  if (instance.scrollDirection === 'backward' && item.index < instance.options.count - 1) {
+    const viewportHeight = instance.scrollRect?.height ?? 0;
+    return item.start < scrollOffset + (isMeasured ? 0 : viewportHeight);
+  }
+  return isMeasured ? item.start + item.size <= scrollOffset : item.start < scrollOffset;
 }
 
 // Ref attachment must not force a row-by-row layout pass. The initial
