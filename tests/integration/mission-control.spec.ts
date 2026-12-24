@@ -36,7 +36,7 @@ async function mockMissionBridge(page: Page, mission: SessionSummary, history: T
         const command = JSON.parse(message) as ClientCommand;
         if (command.type === 'connect') emit({ type: 'connection', status: 'connected' });
         if (command.type === 'sessions.list') {
-          emit({ type: 'sessions.list', sessions: [mission], earlierSessionsByCwd: {} });
+          emit({ type: 'sessions.list', sessions: [mission] });
         }
         if (
           command.type === 'session.loadHistory' &&

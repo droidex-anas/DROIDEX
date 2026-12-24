@@ -1,6 +1,6 @@
-import { useEffect, useReducer, useRef, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { PenLine } from '@droidex/icons';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from '@droidex/icons';
 import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { respondQuestion } from '../lib/commands';
 import type { QuestionAnswer, SessionQuestion } from '@droidex/protocol';
@@ -9,36 +9,46 @@ import { inlineCardMotion, type InlineCardMotion } from './inlineCardMotion';
 import { Button } from './ui/Button';
 import { ChoiceRow, handleChoiceKeys } from './ui/Choice';
 import { cn } from './ui/cn';
+import { Collapse } from './ui/Collapse';
+import { Input } from './ui/Field';
 import {
   answerFor,
   canAdvance,
   createStepper,
-  isLastStep,
   stepperReducer,
   submissionAnswers,
+  type StepperAction,
+  type StepperState,
 } from './askUserStepper';
 import { EASE_SMOOTH_OUT } from '../lib/motion';
 
 // The question a chat is waiting on, drawn in the composer's slot: the main
 // composer owns its surface there, and the other hosts draw it as their own
-// docked card. Questions are session-scoped and queue per session: the oldest
-// is the one on screen for the chat given, and other sessions signal via the
-// sidebar.
+// docked card. One the agent asked while working is always a docked card, so
+// the composer stays free. Questions are session-scoped: the oldest comes first,
+// the pager reaches the others, and other sessions signal via the sidebar.
 export type QuestionSurface = 'card' | 'composer';
 
 export default function AskUserInline({
   appSessionId,
   className,
   surface = 'card',
+  whileWorking = false,
 }: {
   appSessionId: string;
   /** Layout only: the gap a host leaves under the card. */
   className?: string;
   /** Whether the card draws its own docked surface or renders inside the composer's. */
   surface?: QuestionSurface;
+  /** Show the questions the agent asked while working instead of those it stopped for. */
+  whileWorking?: boolean;
 }) {
   const dispatch = useStoreDispatch();
-  const question = useStoreSelector((current) => current.pendingQuestions[appSessionId]?.[0]);
+  const all = useStoreSelector((current) => current.pendingQuestions[appSessionId]);
+  const questions = all?.filter((asked) => Boolean(asked.whileWorking) === whileWorking);
+  const [shownId, setShownId] = useState<string>();
+  const at = Math.max(0, questions?.findIndex((asked) => asked.requestId === shownId) ?? 0);
+  const question = questions?.[at];
 
   // A request without questions cannot be answered; cancel it so the pending
   // interaction settles instead of wedging the composer. A refused send (full
@@ -66,7 +76,7 @@ export default function AskUserInline({
     };
   }, [question, dispatch]);
 
-  if (!question || question.questions.length === 0) return null;
+  if (!questions || !question || question.questions.length === 0) return null;
 
   const settle = (cancelled: boolean, answers: QuestionAnswer[]) => {
     if (!respondQuestion(question.appSessionId, question.requestId, cancelled, answers)) return;
@@ -75,17 +85,27 @@ export default function AskUserInline({
       appSessionId: question.appSessionId,
       requestId: question.requestId,
     });
+    setShownId((questions.at(at + 1) ?? questions.at(at - 1))?.requestId);
   };
 
-  // Keyed by request so a new request mounts a fresh card instead of carrying
-  // the previous step and answers into its first render. It leaves without an
-  // exit, because the composer's field takes its place in the same frame.
+  const count = (asked: SessionQuestion[]) =>
+    asked.reduce((sum, { questions: steps }) => sum + steps.length, 0);
+  // It leaves without an exit: in the composer, the field takes its place in the
+  // same frame.
   return (
     <QuestionCard
-      key={question.requestId}
       question={question}
       className={className}
       surface={surface}
+      others={{
+        before: count(questions.slice(0, at)),
+        after: count(questions.slice(at + 1)),
+        onMove: (by) => {
+          const entered = questions[at + by];
+          setShownId(entered.requestId);
+          return entered;
+        },
+      }}
       onAnswer={(answers) => {
         settle(false, answers);
       }}
@@ -95,10 +115,6 @@ export default function AskUserInline({
     />
   );
 }
-
-// The own-words row lines up with the lettered rows above it.
-const OWN_WORDS_ROW =
-  'flex w-full cursor-text items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors duration-150';
 
 // Inside the composer the surrounding field is already in place; only the
 // question's content fades in. Other hosts use the shared card entry motion.
@@ -112,35 +128,15 @@ function composerFieldMotion(reduceMotion: boolean | null): InlineCardMotion {
   };
 }
 
-function StepDots({
-  total,
-  current,
-  answered,
-}: {
-  total: number;
-  current: number;
-  answered: boolean[];
-}) {
-  return (
-    <div className="ml-auto flex shrink-0 items-center gap-2">
-      <span className="text-caption tabular-nums text-muted">
-        {current + 1} of {total}
-      </span>
-      <div className="flex items-center gap-1" aria-hidden="true">
-        {answered.map((isAnswered, step) => (
-          <span
-            key={step}
-            className={cn(
-              'h-1.5 rounded-full transition-all duration-200 motion-reduce:transition-none',
-              step === current ? 'w-4 bg-text' : 'w-1.5',
-              step !== current && (isAnswered ? 'bg-muted' : 'bg-muted/40'),
-            )}
-          />
-        ))}
-      </div>
-    </div>
-  );
+/** The questions other requests hold on either side of the one shown. */
+interface OtherQuestions {
+  before: number;
+  after: number;
+  /** Shows the neighbouring request and says which it is. */
+  onMove: (by: 1 | -1) => SessionQuestion | undefined;
 }
+
+const NO_OTHERS: OtherQuestions = { before: 0, after: 0, onMove: () => undefined };
 
 // The spinner hides Submit's label while the answer sends, so the button names
 // itself and reads as unavailable. It keeps focus; next() ignores repeat clicks.
@@ -148,13 +144,15 @@ function sendingProps(busy: boolean | undefined) {
   return busy === true ? { 'aria-label': 'Sending answer', 'aria-disabled': true } : {};
 }
 
-// One ask-user request as a stepper: a row per option plus a type-your-own row,
-// Back/Next across questions, Submit on the last one. Answers are held per
-// question, so stepping back and forward never loses one.
+// One question at a time: its options, then the person's own words. The pager
+// walks every open question, whichever request asked it, and Submit sends a
+// request once all its questions have an answer. Answers are held per question,
+// so moving around never loses one.
 export function QuestionCard({
   question,
   className,
   surface = 'card',
+  others = NO_OTHERS,
   busy,
   onAnswer,
   onCancel,
@@ -162,6 +160,7 @@ export function QuestionCard({
   question: SessionQuestion;
   className?: string;
   surface?: QuestionSurface;
+  others?: OtherQuestions;
   /** The answer is on its way: Submit shows it and sends nothing more. */
   busy?: boolean;
   onAnswer: (answers: QuestionAnswer[]) => void;
@@ -170,31 +169,44 @@ export function QuestionCard({
 }) {
   const reduceMotion = useReducedMotion();
   const total = question.questions.length;
-  const [stepper, dispatchStep] = useReducer(stepperReducer, total, createStepper);
+  const { requestId, whileWorking } = question;
+  const [steppers, setSteppers] = useState<Partial<Record<string, StepperState>>>({});
+  const stepper = steppers[requestId] ?? createStepper();
+  const dispatchStep = (action: StepperAction, id = requestId) => {
+    setSteppers((all) => ({
+      ...all,
+      [id]: stepperReducer(all[id] ?? createStepper(), action),
+    }));
+  };
+  const [folded, setFolded] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
 
   const step = stepper.current;
   const q = question.questions[step];
   const multiSelect = q.multiSelect ?? false;
-  const isLast = isLastStep(stepper);
+  const unanswered = question.questions.findIndex(
+    (each, index) => index !== step && !canAdvance(stepper, each.index),
+  );
   const held = answerFor(stepper, q.index);
   const advanceEnabled = canAdvance(stepper, q.index);
   const inComposer = surface === 'composer';
   const textInset = inComposer ? 'px-3' : 'px-4';
   const optionsInset = inComposer ? 'px-1' : 'px-2';
-  const actionsInset = inComposer ? 'px-2.5' : 'px-3';
+  const position = others.before + step + 1;
+  const count = others.before + total + others.after;
 
   // The letter keys answer once the card holds focus. It takes focus only from
   // nothing or from its own host (the composer it replaced), never from
-  // something else the user is typing in.
+  // something else the user is typing in. A question the agent did not stop for
+  // never takes it.
   useEffect(() => {
     const card = cardRef.current;
     const focused = document.activeElement;
-    if (!card) return;
+    if (!card || whileWorking || card.contains(focused)) return;
     if (!focused || focused === document.body || card.parentElement?.contains(focused)) {
       card.focus({ preventScroll: true });
     }
-  }, []);
+  }, [requestId, whileWorking]);
 
   const pick = (option: string) => {
     dispatchStep({ type: 'pickOption', questionIndex: q.index, option, multiSelect });
@@ -202,8 +214,27 @@ export function QuestionCard({
 
   const next = () => {
     if (!advanceEnabled || busy) return;
-    if (isLast) onAnswer(submissionAnswers(question.questions, stepper));
-    else dispatchStep({ type: 'forward' });
+    if (unanswered < 0) onAnswer(submissionAnswers(question.questions, stepper));
+    else dispatchStep({ type: 'show', step: unanswered });
+    // The next question starts on its options, where the letter keys pick.
+    cardRef.current?.focus({ preventScroll: true });
+  };
+
+  const move = (by: 1 | -1) => {
+    const to = step + by;
+    if (to >= 0 && to < total) dispatchStep({ type: 'show', step: to });
+    else {
+      // Coming back enters a request at its last question, going on at its first.
+      const entered = others.onMove(by);
+      if (entered)
+        dispatchStep(
+          { type: 'show', step: by < 0 ? entered.questions.length - 1 : 0 },
+          entered.requestId,
+        );
+    }
+    // The arrow turns off at either end, and a disabled button would swallow the keys.
+    if (position + by === 1 || position + by === count)
+      cardRef.current?.focus({ preventScroll: true });
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -217,12 +248,10 @@ export function QuestionCard({
       if (!event.shiftKey && !event.nativeEvent.isComposing) {
         event.preventDefault();
         next();
-        // The next question starts on its options, where the letter keys pick.
-        cardRef.current?.focus({ preventScroll: true });
       }
       return;
     }
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (folded || event.metaKey || event.ctrlKey || event.altKey) return;
     // A focused row or button takes Enter as its own click.
     if (event.key === 'Enter' && event.target === event.currentTarget) {
       event.preventDefault();
@@ -240,59 +269,99 @@ export function QuestionCard({
       {...(inComposer ? composerFieldMotion(reduceMotion) : inlineCardMotion(reduceMotion))}
       className={cn('outline-none', inComposer ? '' : 'rounded-lg bg-surface shadow-sm', className)}
     >
-      <div className={cn('flex items-center gap-2 pt-3', textInset)}>
-        <ActivityStatusGlyph status="input" decorative />
-        <span className="min-w-0 truncate text-label text-secondary">
-          {q.header ?? 'Waiting for your answer'}
-        </span>
-        {total > 1 && (
-          <StepDots
-            total={total}
-            current={step}
-            answered={question.questions.map((each) => canAdvance(stepper, each.index))}
-          />
-        )}
-      </div>
-
       <div
-        className={cn('pt-1.5 text-body-strong text-pretty text-primary break-words', textInset)}
+        className={cn('flex items-center gap-2 py-1.5', inComposer ? 'pl-3 pr-1.5' : 'pl-4 pr-2')}
       >
-        {q.question}
-      </div>
-      {multiSelect && (
-        <div className={cn('pt-0.5 text-caption text-muted', textInset)}>Choose any that apply</div>
-      )}
-
-      <div className={cn('pt-1.5', optionsInset)}>
-        {q.options.map((opt, i) => (
-          <ChoiceRow
-            key={`${opt.label}-${String(i)}`}
-            index={i}
-            label={opt.label}
-            description={opt.description}
-            picked={held.selected.includes(opt.label)}
-            onClick={() => {
-              pick(opt.label);
-            }}
-          />
-        ))}
-
-        <label
-          className={cn(
-            OWN_WORDS_ROW,
-            held.typing ? 'bg-elevated' : 'hover:bg-elevated focus-within:bg-elevated',
+        <ActivityStatusGlyph status="input" decorative />
+        <span className="min-w-0 flex-1 truncate text-label text-secondary">
+          {folded
+            ? q.question
+            : (q.header ?? (whileWorking ? 'Question for you' : 'Waiting for your answer'))}
+        </span>
+        {count > 1 && (
+          <div className="flex shrink-0 items-center">
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={ChevronLeft}
+              aria-label="Previous question"
+              disabled={position === 1}
+              onClick={() => {
+                move(-1);
+              }}
+            />
+            <span className="text-caption tabular-nums text-muted">
+              {position} of {count}
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={ChevronRight}
+              aria-label="Next question"
+              disabled={position === count}
+              onClick={() => {
+                move(1);
+              }}
+            />
+          </div>
+        )}
+        <div className="flex shrink-0 items-center">
+          {whileWorking && (
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={folded ? ChevronUp : ChevronDown}
+              aria-label="Question"
+              aria-expanded={!folded}
+              onClick={() => {
+                setFolded(!folded);
+              }}
+            />
           )}
-        >
-          <span className="flex size-icon-md shrink-0 items-center justify-center text-muted">
-            <PenLine className="size-icon-sm" />
-          </span>
-          <input
+          {onCancel && (
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={X}
+              aria-label="Dismiss question"
+              onClick={onCancel}
+            />
+          )}
+        </div>
+      </div>
+
+      <Collapse open={!folded}>
+        <div className={cn('text-body-strong text-pretty text-primary break-words', textInset)}>
+          {q.question}
+        </div>
+        {multiSelect && (
+          <div className={cn('pt-0.5 text-caption text-muted', textInset)}>
+            Choose any that apply
+          </div>
+        )}
+
+        <div className={cn('pt-1.5', optionsInset)}>
+          {q.options.map((opt, i) => (
+            <ChoiceRow
+              key={`${opt.label}-${String(i)}`}
+              index={i}
+              label={opt.label}
+              description={opt.description}
+              picked={held.selected.includes(opt.label)}
+              multiple={multiSelect}
+              onClick={() => {
+                pick(opt.label);
+              }}
+            />
+          ))}
+        </div>
+
+        <div className={cn('flex items-center gap-2 pb-3 pt-1.5', textInset)}>
+          <Input
             data-choice-custom
+            variant="compact"
             type="text"
             value={held.custom}
-            onFocus={() => {
-              dispatchStep({ type: 'openCustomAnswer', questionIndex: q.index });
-            }}
             onChange={(e) => {
               dispatchStep({
                 type: 'typeAnswer',
@@ -301,43 +370,20 @@ export function QuestionCard({
                 multiSelect,
               });
             }}
-            placeholder="Something else"
-            aria-label="Something else"
-            className="min-w-0 flex-1 bg-transparent text-body text-primary placeholder:text-muted outline-none"
+            placeholder={q.options.length > 0 ? 'Or type your own answer' : 'Type your answer'}
+            aria-label="Your own answer"
           />
-        </label>
-      </div>
-
-      <div className={cn('flex items-center gap-1 pb-2.5 pt-1.5', actionsInset)}>
-        {step > 0 && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              dispatchStep({ type: 'back' });
-            }}
-          >
-            Back
-          </Button>
-        )}
-        <div className="ml-auto flex items-center gap-1">
-          {onCancel && (
-            <Button variant="ghost" size="sm" onClick={onCancel}>
-              Dismiss
-            </Button>
-          )}
           <Button
             variant="primary"
-            size="sm"
             onClick={next}
             disabled={!advanceEnabled}
             loading={busy === true}
             {...sendingProps(busy)}
           >
-            {isLast ? 'Submit' : 'Next'}
+            {unanswered < 0 ? 'Submit' : 'Next'}
           </Button>
         </div>
-      </div>
+      </Collapse>
     </motion.div>
   );
 }

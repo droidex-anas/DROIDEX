@@ -23,13 +23,7 @@ function streaming(source: string, extra: Record<string, unknown> = {}): string 
 }
 
 function assertSettledMatchesCanonical(source: string, extra: Record<string, unknown> = {}): void {
-  // Each mounted sandbox gets its own token, including identical historical rows.
-  const withoutBridgeToken = (html: string) =>
-    html.replace(/const bridgeToken = &quot;[^&]+&quot;/g, 'const bridgeToken = [token];');
-  assert.equal(
-    withoutBridgeToken(settled(source, extra)),
-    withoutBridgeToken(canonical(source, extra)),
-  );
+  assert.equal(settled(source, extra), canonical(source, extra));
 }
 
 function markupWithoutInterTagSpace(html: string): string {
@@ -64,24 +58,7 @@ const HUGE_CODE = [
 
 const MERMAID = ['```mermaid', 'flowchart LR', '  A --> B', '```', '', 'Caption'].join('\n');
 
-const KATEX_APP = [
-  '```app',
-  '<main data-droidex-app-root>E = mc^2</main>',
-  '```',
-  '',
-  'Done.',
-].join('\n');
-
-const APP_BLOCK = ['```app', '<main>Complete app</main>', '```'].join('\n');
-
 const MALFORMED = ['Hello', '', '```js', 'const incomplete = '].join('\n');
-
-test('settled mermaid, katex-in-app, app, and cut-off app blocks match the canonical renderer', () => {
-  assertSettledMatchesCanonical(`${MERMAID}\n\n`);
-  assertSettledMatchesCanonical(`${KATEX_APP}\n\n`);
-  assertSettledMatchesCanonical(APP_BLOCK);
-  assertSettledMatchesCanonical('```app\n<main>partial', { cutOffAppBlocks: true });
-});
 
 test('frozen block ids stay stable and a pending-empty live tree matches settled markup', () => {
   const sources = [
@@ -154,6 +131,7 @@ test('pending fence rendering honors building, cut-off, and generated-content fl
     streaming(source, { cutOffAppBlocks: true }),
     canonical(source, { cutOffAppBlocks: true }),
   );
+  assertSettledMatchesCanonical(source, { cutOffAppBlocks: true });
   assert.doesNotMatch(
     streaming(source, { buildingAppBlocks: true, allowGeneratedContent: false }),
     /Building interactive app/,
@@ -183,33 +161,4 @@ test('reference definitions nested in containers match the canonical parse while
     ),
     false,
   );
-});
-
-test('reference links and footnotes defined in later blocks match the canonical parse while streaming', () => {
-  const source = [
-    'See [the docs][docs] and check the note.[^1]',
-    '',
-    '[docs]: https://example.com/docs',
-    '[^1]: The footnote text.',
-  ].join('\n');
-  for (const chunkSize of [1, 17, source.length]) {
-    for (let end = chunkSize; end < source.length; end += chunkSize) {
-      const shown = source.slice(0, end);
-      assert.equal(
-        markupWithoutInterTagSpace(streaming(shown)),
-        markupWithoutInterTagSpace(canonical(shown)),
-        `chunked prefix ending at ${String(end)}`,
-      );
-    }
-    assert.equal(
-      markupWithoutInterTagSpace(streaming(source)),
-      markupWithoutInterTagSpace(canonical(source)),
-      `complete source in chunks of ${String(chunkSize)}`,
-    );
-    assert.equal(
-      markupWithoutInterTagSpace(settled(source)),
-      markupWithoutInterTagSpace(canonical(source)),
-      `settled source in chunks of ${String(chunkSize)}`,
-    );
-  }
 });

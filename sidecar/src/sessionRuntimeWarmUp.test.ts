@@ -116,12 +116,14 @@ test('selecting a discovered Droid chat never opens it, even after sending to it
   try {
     writeProviderConversation(h.home, appSessionId, 'External conversation');
     await h.handle({ type: 'sessions.list' });
-    assert.ok(
+    assert.equal(
       h.events.some(
         (event) =>
           event.type === 'sessions.list' &&
           event.sessions.some((session) => session.appSessionId === appSessionId),
       ),
+      false,
+      'unowned external Droid chats are not listed',
     );
     const focus = {
       focusedAppSessionId: appSessionId,
@@ -133,10 +135,18 @@ test('selecting a discovered Droid chat never opens it, even after sending to it
     assert.equal(h.runtime.loadCalls.length, 0, 'selection must not load a foreign chat');
     assert.equal(h.manager.canOpenInBackground(appSessionId), false);
 
-    // Past warm-ups and closed-chat settings edits could write this row without sending.
+    // Past warm-ups, upgrade claims, and closed-chat settings edits can write this row without creation.
     h.fixture.seedHistorySummaries([
       sessionSummary({ appSessionId, providerSessionId: appSessionId }),
     ]);
+    await h.handle({ type: 'sessions.list' });
+    assert.ok(
+      h.events.some(
+        (event) =>
+          event.type === 'sessions.list' &&
+          event.sessions.some((session) => session.appSessionId === appSessionId),
+      ),
+    );
     await h.handle({ type: 'session.loadHistory', appSessionId });
     assert.ok(
       h.events.some(
@@ -262,7 +272,7 @@ test('startup leaves a discovered Droid chat in history and recovers a chat DROI
   }
 });
 
-test('hiding the window pauses warm-up, retires idle visible runtimes, and unhiding re-warms focus', async () => {
+test('hiding the window pauses warm-up, retires idle visible runtimes, and unhiding quietly re-warms focus', async () => {
   const h = createSessionManagerTestContext({ sessionRuntimeIdleMs: 0 });
   try {
     await h.create(chatCommand('focused', { goal: 'first' }));
@@ -311,11 +321,14 @@ test('hiding the window pauses warm-up, retires idle visible runtimes, and unhid
       focusedAppSessionId: beside,
       visibleAppSessionIds: [focused, beside],
     });
+    const rows = () => h.events.filter((event) => event.type === 'event.appended').length;
+    const rowsBeforeWarm = rows();
     await h.warmSelectedSessionRuntime();
     assert.deepEqual(
       h.runtime.loadCalls.map((call) => call.sessionId),
       [beside],
     );
+    assert.equal(rows(), rowsBeforeWarm, 'a warm-up must not write a row into the transcript');
   } finally {
     await h.dispose();
   }

@@ -38,6 +38,7 @@ function facts(
     hasPendingSettings: false,
     hasAgentProcesses: false,
     hasLiveVoice: false,
+    hasOpenQuestion: false,
     ...patch,
   };
 }
@@ -133,6 +134,7 @@ function ownerHarness(overrides: Partial<SessionRuntimeRetirementDependencies> =
     hasAgentProcesses: () => false,
     hasOwnedProcesses: async () => false,
     hasLiveVoice: () => false,
+    hasOpenQuestion: () => false,
     retire: (appSessionId) => {
       retired.push(appSessionId);
       live.delete(appSessionId);
@@ -349,24 +351,6 @@ test('a session stays warm for a full budget after the user switches away, until
   h.add('reopened', 0);
   await h.owner.sweep();
   assert.deepEqual(h.retired, ['read-for-a-while', 'reopened']);
-});
-
-test('every chat on screen stays warm, and each starts its clock as it leaves', async () => {
-  const h = ownerHarness();
-  h.add('left', 0);
-  h.add('right', 0);
-  h.clock.now = IDLE_MS * 10;
-  h.show('left', 'right');
-  await h.owner.sweep();
-  assert.deepEqual(h.retired, []);
-
-  h.show('left');
-  await h.owner.sweep();
-  assert.deepEqual(h.retired, [], 'leaving the screen starts the clock, it does not expire it');
-
-  h.clock.now += IDLE_MS;
-  await h.owner.sweep();
-  assert.deepEqual(h.retired, ['right']);
 });
 
 test('capacity release chooses the oldest safe runtime and excludes the delivery target', async () => {

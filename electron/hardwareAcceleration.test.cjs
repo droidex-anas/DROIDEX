@@ -12,7 +12,7 @@ const {
   saveHardwareAccelerationPreference,
 } = require('./hardwareAcceleration.cjs');
 
-test('a missing, empty, or malformed preference file starts with hardware acceleration enabled', () => {
+test('a missing, empty, or malformed preference file starts with hardware acceleration enabled, and Settings refuses it', async () => {
   assert.deepEqual(
     readHardwareAccelerationPreferenceSync({
       filePath: '/tmp/missing-hardware-acceleration.json',
@@ -37,6 +37,14 @@ test('a missing, empty, or malformed preference file starts with hardware accele
       { enabled: true },
     );
   }
+  await assert.rejects(
+    () =>
+      loadHardwareAccelerationPreference({
+        filePath: '/tmp/invalid-hardware-acceleration.json',
+        fs: { readFile: async () => '{broken' },
+      }),
+    /Hardware acceleration preference is invalid\. Toggle it again in Settings\./,
+  );
   assert.equal(
     parseHardwareAccelerationPreference('{"version":1,"enabled":false}')?.enabled,
     false,
@@ -56,24 +64,4 @@ test('settings writes round-trip through the same reader main uses at startup', 
   const raw = await readFile(filePath, 'utf8');
   assert.deepEqual(JSON.parse(raw), { version: 1, enabled: true });
   assert.deepEqual(readHardwareAccelerationPreferenceSync({ filePath }), { enabled: true });
-});
-
-test('startup falls back and settings fail closed on the same corrupt file', async () => {
-  const raw = '{broken';
-  const filePath = '/tmp/corrupt-hardware-acceleration.json';
-  assert.deepEqual(
-    readHardwareAccelerationPreferenceSync({
-      filePath,
-      fs: { readFileSync: () => raw },
-    }),
-    { enabled: HARDWARE_ACCELERATION_DEFAULT },
-  );
-  await assert.rejects(
-    () =>
-      loadHardwareAccelerationPreference({
-        filePath,
-        fs: { readFile: async () => raw },
-      }),
-    /Hardware acceleration preference is invalid\. Toggle it again in Settings\./,
-  );
 });

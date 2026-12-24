@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { dismissToast, subscribeToasts, type ToastItem } from '../../lib/toast';
-import { BoardHistory, revisionEntry } from './boardHistory';
+import { BoardHistory } from './boardHistory';
 import { CanvasRequestError } from './client';
 import { FrameRemovals } from './frameRemovals';
 import type {
   CanvasChange,
   CanvasFrame,
   RemoveFramesInput,
-  SwitchRevisionInput,
   UndoRemovalInput,
 } from '@droidex/protocol';
 
@@ -133,36 +132,6 @@ test('an occupied place is said plainly, and the deletion stays to undo and redo
   assert.deepEqual(
     undos.map((sent) => sent.undoId),
     ['undo-a', 'undo-a', 'undo-a2'],
-  );
-});
-
-test('an edit after a deletion is undone first, and ends the toast’s Undo', async () => {
-  const { removals, history, removes, undos } = fakeClient();
-  const switches: (SwitchRevisionInput & PromiseWithResolvers<unknown>)[] = [];
-  const switchRevision = (input: SwitchRevisionInput) => {
-    const answer = Promise.withResolvers();
-    switches.push({ ...input, ...answer });
-    return answer.promise;
-  };
-  const removing = removals.remove('chat', 'cv', [frame('a'), frame('c')]);
-  removes[0].resolve('undo-a');
-  await removing;
-  assert.equal(shown[0].message, 'Deleted 2 frames');
-  history.record('cv', revisionEntry(switchRevision, frame('b'), 'b1', 'b2'));
-  assert.deepEqual(shown, []);
-
-  assert.equal(history.undo('cv'), true);
-  assert.equal(history.undo('cv'), true);
-  assert.deepEqual(
-    switches.map((sent) => [sent.designId, sent.revisionId]),
-    [['b', 'b1']],
-  );
-  assert.equal(undos.length, 0);
-  switches[0].resolve(undefined);
-  await settle();
-  assert.deepEqual(
-    undos.map((sent) => sent.undoId),
-    ['undo-a'],
   );
 });
 

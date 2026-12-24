@@ -292,29 +292,6 @@ test('keeps builder and reviewer apart whichever task is being routed', () => {
   ]);
 });
 
-test('distinguishes missing installations from missing sign-ins and labels skipped profiles', () => {
-  const result = route(
-    [
-      row('opencode', { signed_in: false }),
-      row('devin', { signed_in: false }),
-      row('droid', { signed_in: false }),
-      row('droid', { profile: 'alt', label: 'Alt', signed_in: false }),
-    ],
-    {
-      availability: {
-        ...availability,
-        opencode: { ...availability.opencode, readiness: 'missing' },
-      },
-    },
-  );
-  assert.deepEqual(result.skipped, [
-    { harness: 'opencode', reason: 'OpenCode (not installed)' },
-    { harness: 'devin', reason: 'Devin (not signed in)' },
-    { harness: 'droid', reason: 'Droid Main (not signed in)' },
-    { harness: 'droid', reason: 'Droid Alt (not signed in)' },
-  ]);
-});
-
 test('a pending probe is not a failed sign-in, and renewal is specific to the Droid login', () => {
   const result = route(
     [

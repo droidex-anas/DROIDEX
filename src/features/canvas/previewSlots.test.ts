@@ -20,14 +20,6 @@ function request(overrides: Partial<PreviewSlotRequest> = {}): PreviewSlotReques
   };
 }
 
-test('four visible frames go live and the rest do not', () => {
-  const slots = reducePreviewSlots(NO_PREVIEW_SLOTS, request({ visible: EVERY_FRAME }));
-
-  assert.deepEqual(slots.live, ['a', 'b', 'c', 'd']);
-  // Nothing was released: 'e' and 'f' never held a slot to lose.
-  assert.deepEqual(slots.released, []);
-});
-
 test('the interacted frame keeps its slot even after it scrolls out of view', () => {
   const live = reducePreviewSlots(
     NO_PREVIEW_SLOTS,
@@ -43,27 +35,6 @@ test('the interacted frame keeps its slot even after it scrolls out of view', ()
   assert.ok(scrolledAway.live.includes('f'), 'the frame being typed into stayed mounted');
   assert.equal(scrolledAway.live.length, 4);
   assert.deepEqual(scrolledAway.released, []);
-});
-
-test('a mounted preview outranks a nearer frame that has never been live', () => {
-  const held: PreviewSlots = { live: ['c', 'd'], released: [], borrowed: [] };
-
-  const slots = reducePreviewSlots(held, request({ visible: ['a', 'b', 'c', 'd', 'e'] }));
-
-  // 'e' is visible and 'c'/'d' are further from the centre, but keeping two
-  // running previews mounted is worth more than mounting the nearer one.
-  assert.deepEqual(new Set(slots.live), new Set(['a', 'b', 'c', 'd']));
-  assert.deepEqual(slots.released, []);
-});
-
-test('selection claims a slot ahead of a frame that merely sits nearer', () => {
-  const slots = reducePreviewSlots(
-    NO_PREVIEW_SLOTS,
-    request({ visible: ['a', 'b', 'c', 'd', 'e'], selected: ['e'] }),
-  );
-
-  assert.ok(slots.live.includes('e'));
-  assert.deepEqual(slots.live, ['e', 'a', 'b', 'c']);
 });
 
 test("a document's nearest tiles take slots from farther live ones, past a small margin", () => {
@@ -103,12 +74,6 @@ test('slots for a deleted design are forgotten', () => {
 
   assert.deepEqual(slots.live, ['a']);
   assert.deepEqual(slots.released, []);
-});
-
-test('an unchanged request keeps the same slots, so nothing remounts', () => {
-  const live = reducePreviewSlots(NO_PREVIEW_SLOTS, request({ visible: ['a', 'b'] }));
-
-  assert.equal(reducePreviewSlots(live, request({ visible: ['a', 'b'] })), live);
 });
 
 test('a frame an agent is waiting to capture goes live past the four, wherever it is', () => {

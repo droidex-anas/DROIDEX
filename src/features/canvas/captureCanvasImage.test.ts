@@ -71,27 +71,6 @@ function mount(guestId: number, vector: PreviewVector | null = null) {
   });
 }
 
-test('an abort settles before the compositor answers and releases the request', async () => {
-  const desktop = desktopCapture();
-  const release = mount(41);
-  try {
-    const controller = new AbortController();
-    const capture = captureCanvasImage('cv_01', ref, controller.signal);
-    assert.equal(desktop.pending.length, 1);
-    controller.abort();
-    await assert.rejects(capture, (error: unknown) => error instanceof CanvasImageError);
-    assert.deepEqual(desktop.cancelled, [desktop.pending[0].request.requestId]);
-    desktop.pending[0].answer({
-      ok: true,
-      mediaType: 'image/png',
-      bytes: new Uint8Array([1, 2, 3]),
-    });
-  } finally {
-    release();
-    desktop.close();
-  }
-});
-
 test('a replacement generation cancels the old capture and serves only the new guest', async () => {
   const desktop = desktopCapture();
   const releaseOld = mount(41);
@@ -113,14 +92,24 @@ test('a replacement generation cancels the old capture and serves only the new g
   }
 });
 
-test('releasing the preview slot cancels a pending capture', async () => {
+test("the caller's abort and a released preview slot each cancel a pending capture", async () => {
   const desktop = desktopCapture();
   const release = mount(41);
   try {
+    const controller = new AbortController();
+    const aborted = captureCanvasImage('cv_01', ref, controller.signal);
+    controller.abort();
+    await assert.rejects(aborted, (error: unknown) => error instanceof CanvasImageError);
+    assert.deepEqual(desktop.cancelled, [desktop.pending[0].request.requestId]);
+
     const capture = captureCanvasImage('cv_01', ref, new AbortController().signal);
     release();
     await assert.rejects(capture, (error: unknown) => error instanceof CanvasImageError);
-    assert.deepEqual(desktop.cancelled, [desktop.pending[0].request.requestId]);
+    assert.deepEqual(
+      desktop.cancelled,
+      desktop.pending.map(({ request }) => request.requestId),
+    );
+    assert.equal(desktop.cancelled.length, 2);
   } finally {
     desktop.close();
   }
@@ -251,31 +240,6 @@ test('an agent screenshot is answered only from a live preview of that exact rev
       release();
     }
   } finally {
-    desktop.close();
-  }
-});
-
-test('a frame the board was not showing is mounted for the capture and released after it', async () => {
-  const desktop = desktopCapture();
-  const request = {
-    type: 'canvas.captureRequest',
-    captureId: 'capture-3',
-    canvasId: 'cv_01',
-    ...ref,
-    image: { format: 'png', scale: null },
-  } as const;
-  let release = () => {};
-  try {
-    const answering = answerCaptureRequest(request);
-    assert.deepEqual(demandedPreviews('cv_01'), [ref.designId]);
-    // The board answers the demand by mounting the frame's preview.
-    release = mount(41);
-    await new Promise((resolve) => setImmediate(resolve));
-    desktop.pending[0].answer({ ok: true, mediaType: 'image/png', bytes: new Uint8Array([1]) });
-    assert.equal((await answering).capture.ok, true);
-    assert.deepEqual(demandedPreviews('cv_01'), []);
-  } finally {
-    release();
     desktop.close();
   }
 });

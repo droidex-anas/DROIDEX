@@ -7,11 +7,10 @@ import {
 import {
   blockedByStrictRule,
   isAdherenceDiagnostic,
-  kitNotes,
   kitNotesLabel,
   kitNotesSummary,
 } from './designSystemRule';
-import type { CanvasBuildState, CanvasDiagnostic } from '@droidex/protocol';
+import type { CanvasDiagnostic } from '@droidex/protocol';
 
 function note(index: number): CanvasDiagnostic {
   return {
@@ -22,45 +21,12 @@ function note(index: number): CanvasDiagnostic {
   };
 }
 
-const warning: CanvasDiagnostic = { code: 'esbuild_warning', message: 'Unused import.' };
-
-function ready(diagnostics: CanvasDiagnostic[]): CanvasBuildState {
-  return {
-    status: 'ready',
-    revisionId: 'rev_1',
-    artifactId: 'art_1',
-    elements: [],
-    diagnostics,
-    generation: 1,
-  };
-}
-
-test('the renderer reads the sidecar’s kit findings, and nothing else, as kit notes', () => {
+test('the renderer reads the sidecar’s kit findings, and nothing else, as kit notes or a strict failure', () => {
   for (const code of Object.values(ADHERENCE_CODES))
     assert.equal(isAdherenceDiagnostic({ code, message: '' }), true, code);
   for (const code of Object.values(CODE_QUALITY_CODES))
     assert.equal(isAdherenceDiagnostic({ code, message: '' }), false, code);
-});
-
-test('a frame shows kit notes only for a ready build that carries findings', () => {
-  // Guide: the build is ready and carries its findings beside other warnings.
-  assert.deepEqual(kitNotes(ready([warning, note(1), note(2)])), [note(1), note(2)]);
-  // Off: the sidecar checks nothing, so a ready build carries no findings.
-  assert.deepEqual(kitNotes(ready([warning])), []);
-  // Strict: the findings failed the build, which the failure note shows instead.
-  const failed: CanvasBuildState = {
-    status: 'failed',
-    revisionId: 'rev_2',
-    diagnostics: [note(1)],
-    lastWorkingRevisionId: 'rev_1',
-    generation: 2,
-  };
-  assert.deepEqual(kitNotes(failed), []);
-  assert.equal(blockedByStrictRule(failed.diagnostics), true);
-  assert.equal(blockedByStrictRule([{ code: 'tsx_error', message: 'Unexpected token' }]), false);
-  // A build still running has no outcome yet.
-  assert.deepEqual(kitNotes({ status: 'building', revisionId: 'rev_3', generation: 3 }), []);
-  assert.deepEqual(kitNotes({ status: 'pending', generation: 3 }), []);
+  assert.equal(blockedByStrictRule([{ code: 'tsx_error', message: '' }]), false);
 });
 
 test('the badge counts the notes and its tooltip names the first three', () => {

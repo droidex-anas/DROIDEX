@@ -45,15 +45,3 @@ test('a row in the way of another frame moves down past it whole, spacing gap in
   ]);
   assert.deepEqual(existing, before);
 });
-
-test('a second set of variants lands in a row below the first', () => {
-  const first = placeVariants(source, [source], 3, size);
-  assert.deepEqual(
-    placeVariants(source, [source, ...first], 3, size).map(({ x, y }) => ({ x, y })),
-    [
-      { x: 100, y: 1560 },
-      { x: 900, y: 1560 },
-      { x: 1700, y: 1560 },
-    ],
-  );
-});

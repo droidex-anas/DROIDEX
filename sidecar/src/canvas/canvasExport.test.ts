@@ -120,6 +120,34 @@ function embeddedFontIds(css: string): string[] {
   );
 }
 
+/** Runs `act` just before each staged file is written, with its content and its place in the order. */
+async function onEachWrite(
+  t: TestContext,
+  scratch: string,
+  act: (content: unknown, write: number) => Promise<void> | void,
+) {
+  const probe = await open(join(scratch, '.probe'), 'w');
+  const fileHandle = Object.getPrototypeOf(probe) as { writeFile: typeof probe.writeFile };
+  const originalWrite = fileHandle.writeFile;
+  await probe.close();
+  await rm(join(scratch, '.probe'));
+  let writes = 0;
+  const { mock } = t.mock.method(
+    fileHandle,
+    'writeFile',
+    async function (
+      this: typeof probe,
+      content: Parameters<typeof probe.writeFile>[0],
+      options?: Parameters<typeof probe.writeFile>[1],
+    ) {
+      writes += 1;
+      await act(content, writes);
+      return originalWrite.call(this, content, options);
+    },
+  );
+  return mock;
+}
+
 test('exports the exact revision, referenced image, and complete pinned kit', async (t) => {
   const { root, destination } = await profile(t);
   const font = Buffer.from('wOF2test-font');
@@ -186,91 +214,39 @@ test('exports the exact revision, referenced image, and complete pinned kit', as
   }
 });
 
-test('a collision leaves the existing file byte-identical', async (t) => {
+test('a failed or aborted later write leaves no partial export, and the export can be retried', async (t) => {
   const { root, destination } = await profile(t);
   await saveRevision(root, { 'main.tsx': 'export default () => null;' }, await saveTinyKit());
-  const existing = Buffer.from([0, 255, 1, 2]);
-  await writeFile(join(destination, 'README.md'), existing);
+  const leavesNothing = async () => {
+    assert.deepEqual(await fileSet(destination), []);
+    assert.deepEqual(
+      (await readdir(root)).filter((name) => name.startsWith('.export-')),
+      [],
+    );
+  };
 
-  await assert.rejects(exportCanvasSource(canvasId, ref, destination), (error) => {
-    assert.ok(error instanceof CanvasCommandError);
-    assert.equal(error.code, 'invalid_input');
-    return true;
+  const failing = await onEachWrite(t, root, (content) => {
+    if (typeof content === 'string' && content.includes('Canvas preview:'))
+      throw new Error('later write failed');
   });
-  assert.deepEqual(await readFile(join(destination, 'README.md')), existing);
-  assert.deepEqual(await fileSet(destination), ['README.md']);
-});
-
-test('a failed later write leaves no partial export and can be retried', async (t) => {
-  const { root, destination } = await profile(t);
-  await saveRevision(root, { 'main.tsx': 'export default () => null;' }, await saveTinyKit());
-  const probe = await open(join(destination, 'probe'), 'w');
-  const fileHandle = Object.getPrototypeOf(probe) as { writeFile: typeof probe.writeFile };
-  const originalWrite = fileHandle.writeFile;
-  await probe.close();
-  await rm(join(destination, 'probe'));
-  let writes = 0;
-  const failure = t.mock.method(
-    fileHandle,
-    'writeFile',
-    async function (
-      this: typeof probe,
-      content: Parameters<typeof probe.writeFile>[0],
-      options?: Parameters<typeof probe.writeFile>[1],
-    ) {
-      writes += 1;
-      if (typeof content === 'string' && content.includes('Canvas preview:'))
-        throw new Error('later write failed');
-      return originalWrite.call(this, content, options);
-    },
-  );
-
   await assert.rejects(exportCanvasSource(canvasId, ref, destination), CanvasCommandError);
-  assert.ok(writes > 1);
-  assert.deepEqual(await fileSet(destination), []);
-  assert.deepEqual(
-    (await readdir(root)).filter((name) => name.startsWith('.export-')),
-    [],
-  );
+  assert.ok(failing.callCount() > 1);
+  await leavesNothing();
+  failing.restore();
 
-  failure.mock.restore();
-  await exportCanvasSource(canvasId, ref, destination);
-  assert.ok((await fileSet(destination)).includes('build.mjs'));
-});
-
-test('an aborted export removes its staging directory', async (t) => {
-  const { root, destination } = await profile(t);
-  await saveRevision(root, { 'main.tsx': 'export default () => null;' }, await saveTinyKit());
-  const probe = await open(join(destination, 'probe'), 'w');
-  const fileHandle = Object.getPrototypeOf(probe) as { writeFile: typeof probe.writeFile };
-  const originalWrite = fileHandle.writeFile;
-  await probe.close();
-  await rm(join(destination, 'probe'));
   const abort = new AbortController();
-  let writes = 0;
-  t.mock.method(
-    fileHandle,
-    'writeFile',
-    async function (
-      this: typeof probe,
-      content: Parameters<typeof probe.writeFile>[0],
-      options?: Parameters<typeof probe.writeFile>[1],
-    ) {
-      writes += 1;
-      if (writes === 2) abort.abort();
-      return originalWrite.call(this, content, options);
-    },
-  );
-
+  const aborting = await onEachWrite(t, root, (_content, write) => {
+    if (write === 2) abort.abort();
+  });
   await assert.rejects(exportCanvasSource(canvasId, ref, destination, abort.signal), {
     name: 'AbortError',
   });
-  assert.ok(writes >= 2);
-  assert.deepEqual(await fileSet(destination), []);
-  assert.deepEqual(
-    (await readdir(root)).filter((name) => name.startsWith('.export-')),
-    [],
-  );
+  assert.ok(aborting.callCount() >= 2);
+  await leavesNothing();
+  aborting.restore();
+
+  await exportCanvasSource(canvasId, ref, destination);
+  assert.ok((await fileSet(destination)).includes('build.mjs'));
 });
 
 test('the renderer bridge token cannot invoke host-only export', async (t) => {
@@ -329,32 +305,6 @@ async function projectRoute(
   };
 }
 
-/** Runs `act` once, just before the export's first staged file is written. */
-async function beforeFirstWrite(t: TestContext, scratch: string, act: () => Promise<void> | void) {
-  const probe = await open(join(scratch, '.probe'), 'w');
-  const fileHandle = Object.getPrototypeOf(probe) as { writeFile: typeof probe.writeFile };
-  const originalWrite = fileHandle.writeFile;
-  await probe.close();
-  await rm(join(scratch, '.probe'));
-  let acted = false;
-  t.mock.method(
-    fileHandle,
-    'writeFile',
-    async function (
-      this: typeof probe,
-      content: Parameters<typeof probe.writeFile>[0],
-      options?: Parameters<typeof probe.writeFile>[1],
-    ) {
-      if (!acted) {
-        acted = true;
-        await act();
-      }
-      return originalWrite.call(this, content, options);
-    },
-  );
-  return () => acted;
-}
-
 test('an export to project writes a new folder inside the chat project and never leaves it', async (t) => {
   const { root } = await profile(t);
   const project = join(root, 'project');
@@ -373,6 +323,9 @@ test('an export to project writes a new folder inside the chat project and never
   const written = await exportTo('project-chat', 'design/hey');
   assert.equal(written.status, 200);
   assert.ok((await fileSet(join(project, 'design/hey'))).includes('src/main.tsx'));
+  const readme = join(project, 'design/hey/README.md');
+  const existing = Buffer.from([0, 255, 1, 2]);
+  await writeFile(readme, existing);
   assert.deepEqual(await exportTo('project-chat', 'design/hey'), {
     status: 400,
     body: {
@@ -380,6 +333,7 @@ test('an export to project writes a new folder inside the chat project and never
       message: 'The chosen folder is not empty. Choose an empty folder.',
     },
   });
+  assert.deepEqual(await readFile(readme), existing);
 
   await symlink(outside, join(project, 'linked'));
   for (const folder of ['../outside', 'linked/hey', '/tmp/hey']) {
@@ -407,7 +361,8 @@ test('a project folder whose parent becomes a link mid-export writes nothing out
   const exports = new ProjectExports();
   const exportTo = await projectRoute(t, (appSessionId) => exports.admit(appSessionId, project));
   const design = join(project, 'design');
-  const swapped = await beforeFirstWrite(t, root, async () => {
+  const writes = await onEachWrite(t, root, async (_content, write) => {
+    if (write > 1) return;
     await rename(design, `${design}-moved`);
     await symlink(outside, design);
   });
@@ -419,7 +374,7 @@ test('a project folder whose parent becomes a link mid-export writes nothing out
       message: 'The export folder moved while it was written. Nothing was published there.',
     },
   });
-  assert.ok(swapped());
+  assert.ok(writes.callCount() > 0);
   assert.deepEqual(await readdir(outside), ['hey']);
   assert.deepEqual(await readdir(join(outside, 'hey')), []);
   assert.deepEqual(await readdir(join(`${design}-moved`, 'hey')), []);
@@ -434,8 +389,8 @@ test('closing the chat for good stops its export to project before anything is p
   const chats = createHarness([], undefined, { projectExports: exports });
   const exportTo = await projectRoute(t, (appSessionId) => exports.admit(appSessionId, project));
   let closing: Promise<void> | undefined;
-  const closed = await beforeFirstWrite(t, root, () => {
-    closing = chats.lifecycle.close('project-chat');
+  const writes = await onEachWrite(t, root, () => {
+    closing ??= chats.lifecycle.close('project-chat');
   });
 
   assert.deepEqual(await exportTo('project-chat', 'design/hey'), {
@@ -445,7 +400,7 @@ test('closing the chat for good stops its export to project before anything is p
       message: 'The chat closed before the export finished. Nothing was published.',
     },
   });
-  assert.ok(closed());
+  assert.ok(writes.callCount() > 0);
   await closing;
   assert.deepEqual(await readdir(join(project, 'design')), ['hey']);
   assert.deepEqual(await readdir(join(project, 'design', 'hey')), []);
@@ -622,7 +577,7 @@ test('kit images travel with canvas and kit exports, one file per image', async 
   assert.doesNotMatch(tokens + example, /kit-asset:/);
 });
 
-test('package.json lists a library package only when the source or kit imports it', async (t) => {
+test('package.json lists a library package only when the source or kit imports it, however it is named', async (t) => {
   const { root, destination } = await profile(t);
   const kit = await saveDesignSystem(
     {
@@ -632,7 +587,7 @@ test('package.json lists a library package only when the source or kit imports i
       files: {
         ...SAMPLE_KIT.files,
         'ui/dialog.tsx': `import { Dialog } from 'radix-ui';
-import { cva } from 'class-variance-authority';
+import { cva } from /* variants */ 'class-variance-authority';
 export const Root = Dialog.Root;
 export const variants = cva('rounded-md');
 `,
@@ -640,9 +595,11 @@ export const variants = cva('rounded-md');
     },
     { mutationId: 'library-kit', baseVersion: null, savedBy: { actor: 'user' } },
   );
-  const source = `import { clsx } from 'clsx';
-import { Slot } from '@radix-ui/react-slot';
-export default function Hey() { return <Slot className={clsx('p-2')}><p>Hey</p></Slot>; }`;
+  const source = `// import { PlusIcon } from '@radix-ui/react-icons';
+import { clsx } from 'cl\\u0073x';
+const { Slot } = require('@radix-ui/react-slot');
+const merge = import('tailwind-merge');
+export default function Hey() { return <Slot className={clsx('p-2')}>{String(merge)}</Slot>; }`;
   await saveRevision(root, { 'main.tsx': source }, kit);
 
   await exportCanvasSource(canvasId, ref, destination);
@@ -655,8 +612,14 @@ export default function Hey() { return <Slot className={clsx('p-2')}><p>Hey</p><
     const installedManifest = await readFile(join(sidecarModules, name, 'package.json'), 'utf8');
     return (JSON.parse(installedManifest) as { version: string }).version;
   };
-  // Imported, and only these: tailwind-merge and @radix-ui/react-icons are not.
-  const imported = ['@radix-ui/react-slot', 'class-variance-authority', 'clsx', 'radix-ui'];
+  // Imported, and only these: @radix-ui/react-icons is only in a comment.
+  const imported = [
+    '@radix-ui/react-slot',
+    'class-variance-authority',
+    'clsx',
+    'radix-ui',
+    'tailwind-merge',
+  ];
   assert.deepEqual(Object.keys(manifest.dependencies), [
     ...['react', 'react-dom', 'lucide-react', 'recharts', 'react-is', 'simple-icons'],
     ...imported,
@@ -666,23 +629,6 @@ export default function Hey() { return <Slot className={clsx('p-2')}><p>Hey</p><
     manifest.devDependencies['tailwindcss-animate'],
     await installed('tailwindcss-animate'),
   );
-});
-
-test('package.json lists a library package however the source names it', async (t) => {
-  const { root, destination } = await profile(t);
-  const source = `import { twMerge } from /* merge */ 'tailwind-merge';
-import { clsx } from 'cl\\u0073x';
-const { Slot } = require('@radix-ui/react-slot');
-const icons = import('@radix-ui/react-icons');
-export default function Hey() { return <Slot className={twMerge(clsx('p-2'))}>{String(icons)}</Slot>; }`;
-  await saveRevision(root, { 'main.tsx': source }, await saveTinyKit());
-
-  await exportCanvasSource(canvasId, ref, destination);
-  const manifest = JSON.parse(await readFile(join(destination, 'package.json'), 'utf8')) as {
-    dependencies: Record<string, string>;
-  };
-  for (const name of ['tailwind-merge', 'clsx', '@radix-ui/react-slot', '@radix-ui/react-icons'])
-    assert.ok(name in manifest.dependencies, name);
 });
 
 test('the exported Hey starter builds and serves outside the checkout without a download', async (t) => {

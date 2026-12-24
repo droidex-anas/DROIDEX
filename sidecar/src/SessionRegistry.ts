@@ -146,6 +146,15 @@ export class SessionRegistry<TLive extends RegisteredSession> {
     return this.getLive(providerSessionId)?.summary.providerSessionId === providerSessionId;
   }
 
+  isOwnedProviderSession(providerSessionId: string): boolean {
+    if (this.getLive(providerSessionId)) return true;
+    this.ensureHistoricalSummaries();
+    return (
+      this.historicalPatches.has(providerSessionId) ||
+      this.hiddenHistoricalProviderSessionIds.has(providerSessionId)
+    );
+  }
+
   getCanonicalSummary(id: string): SessionSummary | undefined {
     const summary = this.resolveCanonicalSummary(id);
     return summary ? copySummary(summary) : undefined;
@@ -166,7 +175,7 @@ export class SessionRegistry<TLive extends RegisteredSession> {
       .map((summary) => this.project(summary))
       .sort((left, right) => right.updatedAt - left.updatedAt);
 
-    return filterSessionListSummaries(projected, options, (summary) => this.isAppOwned(summary));
+    return filterSessionListSummaries(projected, options);
   }
 
   nativeSessionLookup(options?: NativeSessionLookupOptions): NativeSessionLookup {

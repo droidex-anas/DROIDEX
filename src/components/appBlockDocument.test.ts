@@ -278,6 +278,7 @@ test('a failed first Canvas draw restores the context and releases its resources
 test('hidden document reports content height on a timer, shrinks with it, and stops on pagehide', async () => {
   const runtime = documentRuntime();
   runtime.events.dispatchEvent(new Event('DOMContentLoaded'));
+  assert.equal(runtime.observers[0].targets[0], runtime.body);
   await Promise.resolve();
   await Promise.resolve();
   runtime.flush();

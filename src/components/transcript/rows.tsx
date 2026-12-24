@@ -26,6 +26,7 @@ import {
   isWebSearchTool,
   isWebFetchTool,
   shellCommandOf,
+  isQuestionTool,
 } from '../../lib/tools';
 import { computerUseApp } from '../../lib/computerUseTool';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
@@ -41,7 +42,7 @@ import { ToolLine } from './toolLine';
 import { imageRead, ToolFilesCard, type ExplorationCall } from './toolFilesCard';
 import { SkillCard } from './skillCard';
 import { LazyBoundary } from '../ui/LazyBoundary';
-import { isQuestionTool, QuestionLine } from './questionLine';
+import { QuestionLine } from './questionLine';
 import { WebFetchCard, WebSearchCard } from './webCards';
 import { ScriptLine, splitScriptSteps } from './scriptCard';
 import { toolCallIndexKey } from '../../lib/transcriptIngestion';
@@ -279,7 +280,8 @@ export function correlateResults(events: TranscriptEvent[]): {
     // attaches to its call so a failure folds into the tool card as an "error".
     if (result.isError && classifyEvent(call) === 'plan_update') return;
     const previous = resultByCall.get(call);
-    if (previous) consumed.delete(previous);
+    // Stop can take back an answer already on its question's row; the last word stands.
+    if (previous && !isQuestionTool(call.toolName)) consumed.delete(previous);
     if (classifyEvent(call) !== 'plan_update') resultByCall.set(call, result);
     consumed.add(result);
   };
@@ -728,6 +730,19 @@ export function renderToolEvents(
     // A result already shown as its call's inline output (or a silently consumed
     // plan result) must not also render as raw activity.
     if (e.kind === 'tool_result' && consumed.has(e)) continue;
+    // An answer given turns later, whose question is out of view, still reads as one.
+    if (isQuestionTool(e.toolName)) {
+      pushRow(
+        <QuestionLine
+          key={e.id}
+          event={e}
+          output={e.text}
+          error={e.isError}
+          interrupted={e.interrupted}
+        />,
+      );
+      continue;
+    }
     // A result whose call is out of view still shows the pictures it carried.
     if (e.images?.length) pushRow(<RunImages key={`${e.id}-images`} images={e.images} />);
     if (needsItsCall(e)) continue;

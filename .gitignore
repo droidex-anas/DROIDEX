@@ -10,6 +10,8 @@ benchmark-runs/
 reports/
 playwright-report/
 test-results/
+# Compiled by tools/run-tests.mjs
+.test-build/
 .playwright-cli/
 
 .DS_Store
