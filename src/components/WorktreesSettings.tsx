@@ -387,14 +387,14 @@ export function WorktreesSettings() {
               }}
               className="mb-7"
             >
-              <div className="mb-2.5 flex min-w-0 items-end justify-between gap-4">
+              <div className="mb-2.5 flex min-w-0 items-end justify-between gap-4 px-0.5">
                 <div className="min-w-0">
                   <h3 className="truncate text-body-strong text-primary">
                     {workspaceName(repository.root)}
                   </h3>
                   <p className="mt-0.5 truncate text-caption text-muted">{repository.root}</p>
                 </div>
-                <span className="shrink-0 text-caption tabular-nums text-muted">
+                <span className="shrink-0 pb-0.5 text-caption tabular-nums text-muted">
                   {String(linkedWorktrees.length)}{' '}
                   {linkedWorktrees.length === 1 ? 'worktree' : 'worktrees'}
                 </span>
