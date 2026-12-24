@@ -219,7 +219,7 @@ test('user-action, domain error, session-list and turn-settling events bypass th
     { type: 'mcp.error', requestId: 'mcp-error', message: 'authentication failed' },
     { type: 'browser.error', appSessionId: 'app', message: 'navigation failed' },
     { type: 'browser.closed', appSessionId: 'app' },
-    { type: 'sessions.list', sessions: [], earlierSessionsByCwd: {} },
+    { type: 'sessions.list', sessions: [] },
   ];
 
   for (const event of events) {

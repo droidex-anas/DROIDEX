@@ -69,7 +69,6 @@ function selectSidebarState(current: AppState) {
     prWatches: current.prWatches,
     needsYou: current.needsYou,
     draftChat: current.draftChat,
-    earlierSessionsByCwd: current.earlierSessionsByCwd,
     mainView: current.mainView,
     models: current.models,
     providerStatuses: current.providerStatuses,
@@ -97,7 +96,6 @@ function equalSidebarState(previous: SidebarState, next: SidebarState): boolean 
     previous.prWatches === next.prWatches &&
     previous.needsYou === next.needsYou &&
     Object.is(previous.draftChat, next.draftChat) &&
-    Object.is(previous.earlierSessionsByCwd, next.earlierSessionsByCwd) &&
     previous.mainView === next.mainView &&
     Object.is(previous.models, next.models) &&
     Object.is(previous.providerStatuses, next.providerStatuses) &&
@@ -110,13 +108,7 @@ function equalSidebarState(previous: SidebarState, next: SidebarState): boolean 
   );
 }
 
-export default function Sidebar({
-  workspaceScopes,
-  onShowEarlierSessions,
-}: {
-  workspaceScopes: WorkspaceScope[];
-  onShowEarlierSessions: (executionCwds: readonly string[]) => void;
-}) {
+export default function Sidebar({ workspaceScopes }: { workspaceScopes: WorkspaceScope[] }) {
   const dispatch = useStoreDispatch();
   const state = useStoreSelector(selectSidebarState, equalSidebarState);
   const activeSession = state.activeAppSessionId ? state.sessions[state.activeAppSessionId] : null;
@@ -249,22 +241,12 @@ export default function Sidebar({
         ordinarySessions,
         {
           executionCwds: new Map(workspaceScopes.map((scope) => [scope.cwd, scope.executionCwds])),
-          earlierSessionsByCwd: state.earlierSessionsByCwd,
         },
       )
         .map((ws) => ({ ...ws, sessions: ws.sessions.sort(compareRows) }))
         .filter((ws) => (!unreadOnly && filter === 'all') || ws.sessions.length > 0),
     };
-  }, [
-    view,
-    visibleSessions,
-    chatMetadata,
-    workspaceScopes,
-    state.earlierSessionsByCwd,
-    compareRows,
-    unreadOnly,
-    filter,
-  ]);
+  }, [view, visibleSessions, chatMetadata, workspaceScopes, compareRows, unreadOnly, filter]);
 
   const handleSelectSession = useCallback(
     (appSessionId: string) => {
@@ -534,7 +516,6 @@ export default function Sidebar({
                 onReorderWorkspaces={(cwds) => {
                   dispatch({ type: 'REORDER_WORKSPACES', cwds });
                 }}
-                onShowEarlierSessions={onShowEarlierSessions}
               />
             )}
           </div>

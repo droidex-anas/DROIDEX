@@ -282,11 +282,11 @@ export type ServerEvent =
   | {
       type: 'sessions.list';
       sessions: SessionSummary[];
-      // Pre-existing sessions withheld per requested cwd; a missing key means
-      // the folder has nothing more to reveal.
-      earlierSessionsByCwd: Record<string, number>;
       // True only for an unfiltered catalog of every session the sidecar knows.
       catalogComplete?: boolean;
+      // Set once on upgrade when outside Droid CLI sessions were removed from
+      // the sidebar, cache, and index so the UI can show one short notice.
+      outsideDroidSessionsPruned?: number;
     }
   | {
       type: 'session.history';

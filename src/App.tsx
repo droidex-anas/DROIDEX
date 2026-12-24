@@ -330,10 +330,7 @@ export default function App() {
     !embedded && documentVisible,
     setCanonicalWorkspaceCwds,
   );
-  const showEarlierSessions = useWorkspaceSessionList(
-    workspaceScopes,
-    !embedded && workspaceScopesReady,
-  );
+  useWorkspaceSessionList(workspaceScopes, !embedded && workspaceScopesReady);
   // Mission Control is active only for a session explicitly created for it,
   // not merely because the compose preview is open.
   const isMissionControlView = activeSession?.sessionPurpose === 'mission-control';
@@ -815,10 +812,7 @@ export default function App() {
         <div className="flex-1 flex min-h-0 relative">
           <ResizableSidebar>
             <div className="relative h-full">
-              <Sidebar
-                workspaceScopes={workspaceScopes}
-                onShowEarlierSessions={showEarlierSessions}
-              />
+              <Sidebar workspaceScopes={workspaceScopes} />
               <AnimatePresence initial={false}>
                 {showShellSkeleton && (
                   <motion.div

@@ -308,7 +308,7 @@ test('composer drafts stay with their chats across switching and reload', async 
         const command = JSON.parse(message) as ClientCommand;
         if (command.type === 'connect') emit({ type: 'connection', status: 'connected' });
         if (command.type === 'sessions.list') {
-          emit({ type: 'sessions.list', sessions, earlierSessionsByCwd: {} });
+          emit({ type: 'sessions.list', sessions });
         }
       });
     },

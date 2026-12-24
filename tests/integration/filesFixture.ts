@@ -145,7 +145,6 @@ export async function openFiles(page: Page, disk: Disk) {
             sessions: Object.keys(disk).map((root) =>
               sessionSummary(`${root.slice(1)}-chat`, { cwd: root, updatedAt: root.length }),
             ),
-            earlierSessionsByCwd: {},
           });
         }
       });

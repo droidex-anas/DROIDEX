@@ -11,6 +11,7 @@ import type {
 import type { LiveSession, SessionBranch, SessionCreateCommand } from './SessionLifecycle.js';
 import type { SessionFileChange } from './sessionFileCache.js';
 import { errMsg } from './errors.js';
+import { locateNativeDroidSessionFile } from './nativeSessionImport.js';
 import type { SessionLineageStore } from './sessionLineage.js';
 import { formatSideChatPrompt } from './sideChatPrompt.js';
 import { MAX_SESSION_BYTES, parseTranscriptLines } from './sessionTranscript.js';
@@ -195,16 +196,22 @@ export class SessionForks {
         }
       }
       const appSessionId = handle.providerSessionId;
-      const change = transcript && {
-        providerSessionId: appSessionId,
-        path: await writeForkedTranscript(transcript, {
-          appSessionId,
-          title: command.title,
-          ...(handle.resumeId ? { resumeId: handle.resumeId } : {}),
-          ...(handle.forkPointRenames ? { forkPointRenames: handle.forkPointRenames } : {}),
-          dropContextWindow: changesModel(command, source),
-        }),
-      };
+      let change: SessionFileChange | null = null;
+      if (transcript) {
+        change = {
+          providerSessionId: appSessionId,
+          path: await writeForkedTranscript(transcript, {
+            appSessionId,
+            title: command.title,
+            ...(handle.resumeId ? { resumeId: handle.resumeId } : {}),
+            ...(handle.forkPointRenames ? { forkPointRenames: handle.forkPointRenames } : {}),
+            dropContextWindow: changesModel(command, source),
+          }),
+        };
+      } else if (source.provider === 'droid') {
+        const located = locateNativeDroidSessionFile(appSessionId, source.droidProfile);
+        if (located) change = { providerSessionId: appSessionId, path: located.path };
+      }
       // Recorded before the copy is indexed, so the list that indexing publishes
       // already keeps a side chat out of the sidebar.
       this.d.lineage.record(appSessionId, lineage);

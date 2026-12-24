@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { altSessionRoots } from './droidProfiles.js';
+import { providerSessionsDir } from './droidexPaths.js';
 import type { SessionFileChange } from './sessionFileCache.js';
 import { SessionFileServing } from './SessionFileServing.js';
 import type { SessionFileWatcherOptions } from './sessionFileWatcher.js';
@@ -65,9 +67,34 @@ function createServing() {
     onFilesReconciled: (changes) => reconciled.push(changes),
     listSummaries: (options) => {
       listedWith = options;
-      const earlierSessionsByCwd: Record<string, number> = {};
-      if (state.listVersion !== 0) earlierSessionsByCwd['/tmp'] = state.listVersion;
-      return { sessions: [], earlierSessionsByCwd };
+      return {
+        sessions:
+          state.listVersion === 0
+            ? []
+            : [
+                {
+                  appSessionId: `s-${String(state.listVersion)}`,
+                  provider: 'droid',
+                  sessionPurpose: 'chat',
+                  interactionMode: 'auto',
+                  role: 'primary',
+                  title: 'T',
+                  goal: 'T',
+                  cwd: '/tmp',
+                  workspaceKind: 'folder',
+                  autonomy: 'low',
+                  phase: 'paused',
+                  streaming: false,
+                  queuedSends: 0,
+                  features: [],
+                  tokensIn: 0,
+                  tokensOut: 0,
+                  contextTokens: 0,
+                  createdAt: 1,
+                  updatedAt: state.listVersion,
+                },
+              ],
+      };
     },
     emitList: () => {
       emitted.push(listedWith);
@@ -105,9 +132,10 @@ test('the first list waits for the one boot reconcile, and watchers start once p
 
   assert.equal(h.state.fullReconciles, 1, 'only the boot reconcile walks the tree');
   assert.equal(h.emitted.length, 3, 'lists after the boot reconcile are served immediately');
-  // One per scanned session-file root: Droid's tree and the provider transcripts.
-  assert.equal(h.watchers.length, 2);
-  assert.equal(new Set(h.watchers.map((watcher) => watcher.root)).size, 2);
+  // One per scanned session-file root: Droid's main tree, provider transcripts, and enabled Alt profiles.
+  const expectedWatchers = 2 + altSessionRoots().length;
+  assert.equal(h.watchers.length, expectedWatchers);
+  assert.equal(new Set(h.watchers.map((watcher) => watcher.root)).size, expectedWatchers);
 });
 
 test('lists queued during the boot reconcile emit once, with the latest filter', async () => {
@@ -210,9 +238,43 @@ test('close waits for an active watcher reconcile and shutdown suppresses its re
   });
   await h.settle();
   assert.equal(closed, false, 'history stays open until the active reconcile settles');
-  assert.equal(h.state.watchersClosed, 2);
+  assert.equal(h.state.watchersClosed, 2 + altSessionRoots().length);
 
   reconcile.open();
   await closing;
   assert.equal(h.emitted.length, 1, 'a reconcile finishing during shutdown publishes nothing');
+});
+
+test('isWatchedSession filters Droid roots but never filters DROIDEX provider-sessions', async () => {
+  const watchers: SessionFileWatcherOptions[] = [];
+  const isWatchedSession = (id: string) => id === 'owned-droid';
+  const serving = new SessionFileServing({
+    history: {
+      reconcileSessionFiles: async () => 0,
+      reconcileSessionFilePaths: async () => 0,
+    },
+    startWatcher: (options) => {
+      watchers.push(options);
+      return {
+        liveSessionFile: () => undefined,
+        consumeLiveSessionFile: () => undefined,
+        close: () => undefined,
+      };
+    },
+    isLiveSession: () => false,
+    isWatchedSession,
+    isShutdownStarted: () => false,
+    retryPendingLaunchSettings: () => undefined,
+    listSummaries: () => ({ sessions: [] }),
+    emitList: () => undefined,
+  });
+  await serving.whenBootReconciled();
+  const providerWatcher = watchers.find((w) => w.root === providerSessionsDir());
+  const droidWatchers = watchers.filter((w) => w.root !== providerSessionsDir());
+  assert.ok(providerWatcher, 'watches provider-sessions root');
+  assert.equal(providerWatcher.isWatchedSession, undefined, 'provider-sessions is always owned');
+  assert.ok(droidWatchers.length >= 1, 'watches Droid session roots');
+  for (const w of droidWatchers) {
+    assert.equal(w.isWatchedSession, isWatchedSession, 'Droid roots drop unowned files at watcher');
+  }
 });

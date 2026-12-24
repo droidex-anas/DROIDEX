@@ -785,8 +785,8 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   }),
   'sessions.list': z.object({
     sessions: z.array(sessionSummarySchema),
-    earlierSessionsByCwd: z.record(z.string(), nonNegInt),
     catalogComplete: z.boolean().optional(),
+    outsideDroidSessionsPruned: posInt.optional(),
   }),
   'session.history': z
     .object({

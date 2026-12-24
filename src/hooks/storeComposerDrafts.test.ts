@@ -217,7 +217,6 @@ test('scoped session lists never prune drafts; complete catalogs prune confirmed
   const scoped = reducer(withDraft, {
     type: 'SESSION_LIST',
     sessions: [sessionSummary('kept')],
-    earlierSessionsByCwd: {},
   });
   assert.equal(scoped.composerDrafts['chat:gone']?.text, 'keep until catalog');
 
@@ -227,7 +226,6 @@ test('scoped session lists never prune drafts; complete catalogs prune confirmed
   const catalog = reducer(scoped, {
     type: 'SESSION_LIST',
     sessions: [sessionSummary('kept')],
-    earlierSessionsByCwd: {},
     catalogComplete: true,
   });
   assert.equal(catalog.composerDrafts['chat:gone'], undefined);
@@ -245,7 +243,6 @@ test('a locally created chat survives a complete catalog that raced its creation
   const staleCatalog = reducer(state, {
     type: 'SESSION_LIST',
     sessions: [sessionSummary('kept')],
-    earlierSessionsByCwd: {},
     catalogComplete: true,
   });
   assert.equal(staleCatalog.composerDrafts['chat:racing']?.text, 'post-submit draft');
@@ -254,13 +251,11 @@ test('a locally created chat survives a complete catalog that raced its creation
   const seenCatalog = reducer(staleCatalog, {
     type: 'SESSION_LIST',
     sessions: [sessionSummary('kept'), sessionSummary('racing')],
-    earlierSessionsByCwd: {},
     catalogComplete: true,
   });
   const goneCatalog = reducer(seenCatalog, {
     type: 'SESSION_LIST',
     sessions: [sessionSummary('kept')],
-    earlierSessionsByCwd: {},
     catalogComplete: true,
   });
   assert.equal(goneCatalog.composerDrafts['chat:racing'], undefined);

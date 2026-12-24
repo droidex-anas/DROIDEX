@@ -231,6 +231,7 @@ test('a worker reconciliation delta removes a deleted path from the memo', async
   invalidateSessionIndex();
   const id = nextId('memo-removed');
   writeSession(id, 'about to be removed');
+  persistTestSummaries([sessionSummary({ appSessionId: id, title: '' })]);
   const index = new HistoryIndex();
   try {
     // Populate the file cache so a later deletion is detected as a change...

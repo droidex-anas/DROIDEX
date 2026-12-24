@@ -20,6 +20,7 @@ import { providerSessionJsonl } from './testing/providerSessionFixtures.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 import { createSessionTimelineHarness } from './testing/sessionTimelineHarness.js';
 import { reconciledHistorySessions } from './testing/historyCharacterizationSupport.js';
+import { markOwnedTestSession } from './testing/historyPersistenceFixture.js';
 
 const originalHome = process.env.HOME;
 const originalUserDataDir = process.env.DROIDEX_USER_DATA_DIR;
@@ -53,15 +54,12 @@ let seq = 0;
 function writeSession(id: string, title: string): void {
   const dir = join(home, '.factory', 'sessions');
   mkdirSync(dir, { recursive: true });
+  const start = { type: 'session_start' as const, cwd: '', sessionTitle: title };
   writeFileSync(
     join(dir, `${id}.jsonl`),
-    providerSessionJsonl({
-      type: 'session_start',
-      cwd: '',
-      sessionTitle: title,
-      settings: { interactionMode: 'auto' },
-    }),
+    providerSessionJsonl({ ...start, settings: { interactionMode: 'auto' } }),
   );
+  markOwnedTestSession(id, { sessionPurpose: 'design' });
 }
 
 // Changes written between reconciles must appear in the next cached list.
@@ -162,6 +160,7 @@ test('a deleted Alt copy is removed even when its Main copy cannot be inspected'
     altPath,
     providerSessionJsonl({ type: 'session_start', cwd: '', sessionTitle: 'Alt copy' }),
   );
+  markOwnedTestSession(id, { sessionPurpose: 'design' });
   process.env.DROIDEX_ALT_HOME = altHome;
   t.after(() => {
     if (previousAltHome === undefined) delete process.env.DROIDEX_ALT_HOME;
