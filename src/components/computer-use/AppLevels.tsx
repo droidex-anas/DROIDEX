@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type {
   ComputerUseAppsEvent,
   ComputerUseLevel,
   ComputerUseProposal,
 } from '@droidex/protocol';
-import { AppWindow, Plus } from '@droidex/icons';
+import { AppWindow } from '@droidex/icons';
 import { bridge } from '../../lib/bridge';
 import {
   dismissComputerUseProposal,
@@ -17,12 +17,10 @@ import { MacAppIcon } from '../MacAppIcon';
 import { SettingRow } from '../settingsKit';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
-import { Menu } from '../ui/Menu';
 import { SectionHeader } from '../ui/SectionHeader';
 import { Select } from '../ui/Select';
+import { AddApp } from './AddApp';
 import { CursorLook } from './CursorLook';
-
-type OpenApp = ComputerUseAppsEvent['running'][number];
 
 /** What agents may do in each app without asking. The sidecar keeps and enforces it. */
 export function AppLevels() {
@@ -59,7 +57,7 @@ export function AppLevels() {
           description="What agents may do in each app on their own. Anything more waits for your OK in the chat, unless you say there that they can always use the app."
           action={
             <AddApp
-              apps={listing.running}
+              listed={listing.apps}
               onAdd={(app) => {
                 setComputerUseLevel({ ...app, level: 'read' });
               }}
@@ -143,50 +141,5 @@ function LevelRow({
         onChange={onChange}
       />
     </SettingRow>
-  );
-}
-
-/** Offers the apps that are open now and not in the list yet. */
-function AddApp({ apps, onAdd }: { apps: OpenApp[]; onAdd: (app: OpenApp) => void }) {
-  const anchor = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  if (apps.length === 0) return null;
-  return (
-    <>
-      <Button
-        ref={anchor}
-        size="sm"
-        variant="ghost"
-        icon={Plus}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => {
-          setOpen((was) => !was);
-        }}
-      >
-        Add app
-      </Button>
-      <Menu
-        open={open}
-        onClose={() => {
-          setOpen(false);
-        }}
-        anchorRef={anchor}
-        label="Open apps"
-        placement="bottom-end"
-      >
-        {apps.map((app) => (
-          <Menu.Item
-            key={app.bundleId}
-            onSelect={() => {
-              onAdd(app);
-            }}
-          >
-            <MacAppIcon app={app} />
-            <span className="flex-1 truncate">{app.name}</span>
-          </Menu.Item>
-        ))}
-      </Menu>
-    </>
   );
 }

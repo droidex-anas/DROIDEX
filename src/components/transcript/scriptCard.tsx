@@ -163,10 +163,10 @@ export function ScriptLine({
         )}
       </RowToggle>
       <Expand open={steps.length > 0 && (running || expanded)}>
-        <div className="space-y-2.5 pl-5 pt-2.5">{children}</div>
+        <div className="space-y-2 pl-5 pt-2">{children}</div>
       </Expand>
       <Expand open={expanded}>
-        <div className="space-y-2.5 pl-5 pt-2.5">
+        <div className="space-y-2 pl-5 pt-2">
           {(out !== '' || Boolean(images?.length) || failed) && (
             <ScriptDetail label="Output" text={out} initiallyOpen={steps.length === 0 || failed}>
               <ToolCallCard output={out} images={images} error={failed} interrupted={interrupted} />
