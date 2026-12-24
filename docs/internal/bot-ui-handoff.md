@@ -4,18 +4,14 @@ What a frontend needs for Bot's screens. The backend is done. Where this file an
 
 Read first: `packages/protocol/src/bot.ts` and `packages/protocol/src/wire/bot.ts` (the contract), `src/features/bot/client.ts` and `chats.ts` (the only client you use, except for its browser page), `docs/design-system/rules.md`, `docs/design-system/engineering.md`.
 
-## Start here: what the screens still lack
+## Start here: what the screens leave out
 
-Compared on 24 December 2026 with the UI branch, which has the four screens on the real client and uses nearly all of this contract. Most useful first; everything after this list is reference.
+Compared field by field on 24 December 2026. The screens show everything below except these, and each is left out on purpose:
 
-1. **Take control and Give back control** on the browser page (`BrowserPage.tsx`), for Bot's page and a child's. Section 3, "Its browser page".
-2. **"You have Bot's browser", with Give back,** where a held Bot says why (`Held.tsx`), while `state.browsers[home.activeAppSessionId].userControl` is true. Bot stays locked out until the user gives the page back, and a closed panel hides that.
-3. **A child's model, effort and autonomy** on its own page (`AgentPage.tsx`), with `updateChatSettings`. When to offer it: section 2.2. How it answers: section 3, "A child's settings".
-4. **Folders** in Customize: list `delegation.workspaces`, each with a way to remove it. The list grows by itself and through "Let Bot work there", and the user cannot see or take back that yes yet. Section 5.
-5. **A changed file:** `openFile` answers `changedSince` when a workspace file differs from what Bot recorded. The Files list opens it without saying so.
-6. Optional: pins and depth models (section 5). Bot chooses by itself without them.
-
-**Merging this branch into the UI branch** gives one conflict, in the imports of `sidecar/src/bot/BotRuntime.test.ts`. Take this branch's import from `watchesTestSupport.js`, which adds `homeHostOf`, and leave out `heldUntil`, which that branch no longer uses. Restart the app afterwards: the sidecar and the desktop part changed too.
+- **Depth models** (section 5). Customize lets the user give a kind of work to one agent ("Who does what"), and Bot still picks the model.
+- **A commitment's `scope`.** It is the model's own note; its `goal` and criteria say the same to the user.
+- **Standing rules and connectors.** Nothing applies the first and nothing is on the wire for the second.
+- **Virtualized lists** (section 2.5). Home pages by 50 and the rest is short today.
 
 ## 1. What Bot is
 
@@ -199,7 +195,7 @@ bridge.send({ type: 'browser.setUserControl', appSessionId: chat, userControl: t
 
 - `state.browsers[chat].userControl` says who has it. Show Take control while it is not true and Give back control while it is, and say in the panel that Bot can neither use nor see the page meanwhile.
 - Bot stays off the page until it is given back, so the user can sign in unseen. Giving it back, or closing it, has Bot go on with what waited for it. Send `false` only on the user's own click, never when the panel closes.
-- The page takes the user's clicks and keys with or without control. Taking it only keeps Bot out.
+- The page takes the user's clicks and keys with or without control. Taking it keeps Bot out: a read or step of Bot's that was under way answers that the page changed hands and brings nothing back, and what the page logs or loads meanwhile is never Bot's to read. A sidecar restart leaves the page with the user.
 - The page sleeps by itself while nobody uses or shows it, and wakes when the panel shows it or Bot uses it, so there is no command to wake it. `isBrowserPageAwake(useBrowserHost(), browserSessionId)` in `src/lib/browserHost.ts` says which it is.
 
 **The turn under way.** `homeLive` holds rows of the running turn: text as it streams, thinking, and tool calls with their results. When Home finishes a message, that message enters `homeMessages` and its rows leave `homeLive`, so render `homeLive` below the messages and nothing shows twice. One turn can say several things. Bot also takes turns on its own (a child's report, pull request news, a reminder), and those stream the same way. If `busy` is true and `homeLive` is empty, show that Bot is working. When an update needs no word to the user, Bot streams `BOT_QUIET_REPLY` (`NO_MESSAGE`) and no message follows, so hide a live text row for as long as it could still become that.
@@ -286,7 +282,7 @@ For a permission, `result` does not prove the action ran. Refusals carry display
 |---|---|
 | Accounts | `customize[]` lists each harness with its `logins`, `roles` and `models`. The switch is `delegation.logins[] { login, enabled }`; no entry means on, for Home and children alike. The account Home runs on cannot be turned off: `refused`, with the reason. For Droid, `models` is the main account's list. An Alt account's own list is checked on save, which can take 10 s and be refused. |
 | Roles | `home`, `reader`, `writer`. `scope` is a technical note, not display text. When `available` is false, show `reason`. Every harness runs readers and writers. Bot itself runs on Codex, Claude Code and Droid. |
-| Pins | One per kind of work (`implement`, `review`, `investigate`, `write`): `{ kind, login?, modelId?, reasoningEffort? }`. Without one, Bot chooses. |
+| Pins | One per kind of work (`implement`, `review`, `investigate`, `write`): `{ kind, login?, modelId?, reasoningEffort? }`. Without one, Bot chooses. With one, that work waits for that account, so take its pins along when the user turns an account off. |
 | Depth models | `{ login, depth: 'deep' or 'standard' or 'light', modelId }` |
 | Folders | `workspaces`: absolute paths, each the root of a Git checkout or a folder outside Git. Pick with `pickDirectory()` (`src/lib/desktop.ts`). Bot adds the folders of the sidebar, temporary ones and its own when it first works there, so the list grows by itself. Do not present it as something to set up. One the user removes comes back only when they say so. |
 | Switches | `unmetered` (harnesses without usage meters may work unattended), `extraUsage` (paid usage past the plan may be spent). Both off by default. |
@@ -305,6 +301,8 @@ The client applies every change, recovers from gaps, reconnects and sidecar rest
 - forget to call the release function of `trackActivityDetail` or `trackChat`.
 
 Not pushed: sign-in and usage changes outside Bot, and a file deleted on disk. `refresh()`, `listFiles()` and `openFile()` cover these.
+
+**Quitting** with reminders ahead asks first, in `electron/appQuit.cjs`: nothing reminds the user while DROIDEX is closed. The sidecar's `/health` says how many there are and when the next one is due; a paused Bot has none.
 
 **Notifications and unread** are the renderer's work: a new `bot` message, a decision that arrives, and a row that turns `verified` are the moments worth telling the user about.
 
