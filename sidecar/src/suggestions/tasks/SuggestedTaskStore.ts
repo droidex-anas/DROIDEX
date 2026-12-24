@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { HiddenTask } from '@droidex/protocol';
 import { droidexUserDataDir } from '../../droidexPaths.js';
 import { taskKey, type OpenTask, type WrittenTask } from './reconcileTasks.js';
-import { sameTask } from './taskWords.js';
+import { sameTask, wordsOf } from './taskWords.js';
 
 // Each entry takes the file one version further. Only ever add to the end:
 // what the user hid and what agents wrote cannot be worked out again.
@@ -42,8 +42,7 @@ const MIGRATIONS = [
 ];
 
 // Every word counts: "Add tests for pairing" and "Fix tests for pairing" are two briefs.
-const briefKey = (title: string): string =>
-  taskKey([(title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')]);
+const briefKey = (title: string): string => taskKey([wordsOf(title).join(' ')]);
 
 /**
  * The suggested tasks agents wrote and those the user hid, kept apart from the

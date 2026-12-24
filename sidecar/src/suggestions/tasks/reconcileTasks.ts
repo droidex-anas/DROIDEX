@@ -316,10 +316,10 @@ function calledOff(
     const said =
       item.text.split(/(?<=[.!?;])\s+/).find((sentence) => CALLED_OFF.test(sentence)) ?? '';
     const about = termsOf(said.replace(CALLED_OFF, ''));
-    // A brief cannot be found again, so only words that name it drop it.
+    // A brief cannot be found again, so one word in common does not drop it.
     const isNamed =
       signal.author === 'agent'
-        ? coverage(terms, new Set(about)) >= ABOUT_IT
+        ? about.length > 1 && coverage(about, new Set(terms)) >= ABOUT_IT
         : coverage(about, new Set(terms)) >= 0.5;
     if (about.length === 0 ? next : isNamed) return true;
   }

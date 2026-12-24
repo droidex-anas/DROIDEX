@@ -28,10 +28,18 @@ export const startsWithVerb = (text: string): boolean =>
 const stem = (word: string): string =>
   word.length > 4 ? word.replace(/(?:ies|ing|ed|es|s|y|e)$/, '') : word.replace(/s$/, '');
 
+export const wordsOf = (text: string): string[] =>
+  text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
 /** The words that tell one task from another, shortened to their stem. */
 export function termsOf(text: string): string[] {
-  const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-  return [...new Set(words.filter((word) => word.length > 1 && !STOP.has(word)).map(stem))];
+  return [
+    ...new Set(
+      wordsOf(text)
+        .filter((word) => word.length > 1 && !STOP.has(word))
+        .map(stem),
+    ),
+  ];
 }
 
 /** How much of `terms` the text covers, from 0 to 1. */

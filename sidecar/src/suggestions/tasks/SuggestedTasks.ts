@@ -18,7 +18,7 @@ import { holdsKey } from './taskSignals.js';
 import { confidenceInBrief, taskKey, type OpenTask, type WrittenTask } from './reconcileTasks.js';
 import { SuggestedTaskStore } from './SuggestedTaskStore.js';
 import type { TaskSuggester, WrittenBrief } from './taskTools.js';
-import { coverage, sameTask, termsOf } from './taskWords.js';
+import { coverage, sameTask, termsOf, wordsOf } from './taskWords.js';
 
 type TaskHistory = Partial<
   Pick<HistoryPersistence, 'revision' | 'openTasks' | 'forgetTasks' | 'reconcileSessionFilePaths'>
@@ -122,16 +122,16 @@ export class SuggestedTasks implements TaskSuggester {
     const cwd = this.host.chat(appSessionId)?.cwd;
     if (!cwd) return false;
     const workspace = workspaceOf(cwd);
-    const said = termsOf(prompt);
+    const saidTerms = new Set(termsOf(prompt));
+    const said = wordsOf(prompt);
     const alike = this.store
       .writtenTasks(workspace)
-      .flatMap(({ key, prompt: brief }) => {
-        const terms = termsOf(brief);
-        const kept = coverage(terms, new Set(said));
-        // Briefs from one chat share much of their wording, so what was sent also has to be in the brief.
-        return kept < SENT_AS_WRITTEN
-          ? []
-          : [{ key, likeness: kept * coverage(said, new Set(terms)) }];
+      .filter((task) => coverage(termsOf(task.prompt), saidTerms) >= SENT_AS_WRITTEN)
+      // Two briefs can differ in one small word, so the closest is told by all of them, both ways.
+      .map((task) => {
+        const words = wordsOf(task.prompt);
+        const likeness = coverage(words, new Set(said)) * coverage(said, new Set(words));
+        return { key: task.key, likeness };
       })
       .sort((left, right) => right.likeness - left.likeness);
     const sent = alike.at(0);

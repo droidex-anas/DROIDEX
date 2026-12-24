@@ -128,10 +128,12 @@ test('a brief stays until it is sent, withdrawn or finished in another chat', as
   const sent = `${brief.prompt}\nGoal: totals match.\nLimits: the pairing retry button is added.`;
   tasks.suggest(author, retry);
   tasks.suggest(author, { title: brief.title, prompt: sent });
-  const opened = writeChat(home, 'shop', sent, Date.now() + 1_000);
-  chats.push(opened);
+  const sentAt = Date.now() + 1_000;
+  const opened = writeChat(home, 'shop', sent, sentAt);
+  const fork = writeChat(home, 'shop', sent, sentAt);
+  chats.push(opened, fork);
   assert.equal(tasks.started(opened.appSessionId, sent), true);
-  index([opened]);
+  index([opened, fork]);
   tasks.forget();
   await read(join(home, 'shop'));
   assert.deepEqual(
@@ -152,7 +154,7 @@ test('a brief stays until it is sent, withdrawn or finished in another chat', as
   assert.equal(later('agent', 'Done: round invoice totals per order.', other), 1);
   assert.equal(later('commit', 'Round invoice totals per order'), 1);
   assert.equal(later('user', "Don't bother with invoice tests.", other), 0);
-  assert.equal(later('user', 'Never mind the invoice totals per order round.', other), 1);
+  assert.equal(later('user', 'Never mind the invoice totals.', other), 1);
 });
 
 /** A home folder of the test's own, where the index finds only the chats written there. */

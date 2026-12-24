@@ -117,8 +117,9 @@ export class TaskLedger {
     outOfTime: () => boolean,
   ): Promise<TaskLedgerReply> {
     const { now, commits, written } = request;
+    const briefTimes = this.briefTimes(request.chats, transcripts);
     if (this.gathered?.now !== now) {
-      const signals = await this.signalsOf(request, transcripts, outOfTime);
+      const signals = await this.signalsOf(request, transcripts, briefTimes, outOfTime);
       if (!signals) return { tasks: [], settled: [], pending: true };
       // Not before: it also drops chats the index has yet to reach, which the next call goes on from.
       this.dropRemovedChats.run();
@@ -126,11 +127,8 @@ export class TaskLedger {
       this.gathered = { now, signals, evidence, chatsRead: new Set() };
     }
     const { signals, evidence } = this.gathered;
-    const briefed = new Set(
-      request.chats.flatMap((chat) => (chat.openedWithBrief ? chat.appSessionId : [])),
-    );
     const briefs = written.map(signalFor);
-    if (!this.gatherEvidence(this.gathered, briefs, transcripts, briefed, outOfTime))
+    if (!this.gatherEvidence(this.gathered, briefs, transcripts, briefTimes, outOfTime))
       return { tasks: [], settled: [], pending: true };
     this.gathered = undefined;
     const own = new Set(request.chats.flatMap((chat) => (chat.isOwn ? chat.appSessionId : [])));
@@ -146,10 +144,30 @@ export class TaskLedger {
     };
   }
 
+  /**
+   * When each brief was sent. A compacted chat has it only in its first transcript,
+   * and a fork repeats it, so it is known by its time rather than its place.
+   */
+  private briefTimes(
+    chats: readonly LedgerChat[],
+    transcripts: readonly ChatTranscript[],
+  ): Set<number> {
+    const briefed = new Set(
+      chats.flatMap((chat) => (chat.openedWithBrief ? chat.appSessionId : [])),
+    );
+    const times = new Map<string, number>();
+    for (const { appSessionId: chat, entry } of transcripts) {
+      const first = briefed.has(chat) && this.messages.first(entry.providerSessionId);
+      if (first) times.set(chat, Math.min(first.ts, times.get(chat) ?? first.ts));
+    }
+    return new Set(times.values());
+  }
+
   /** What the chats leave open, or undefined when time ran out first. */
   private async signalsOf(
     { chats }: TaskLedgerRequest,
     transcripts: readonly ChatTranscript[],
+    briefTimes: ReadonlySet<number>,
     outOfTime: () => boolean,
   ): Promise<TaskSignal[] | undefined> {
     const sources = new Map(
@@ -179,7 +197,7 @@ export class TaskLedger {
         continue;
       }
       if (outOfTime()) return undefined;
-      const found = await this.readChat(chat, entry);
+      const found = await this.readChat(chat, entry, briefTimes);
       this.saveSignals.run(entry.providerSessionId, stamp, JSON.stringify(found));
       signals.push(...found.filter(holds));
     }
@@ -191,7 +209,7 @@ export class TaskLedger {
     { signals, evidence, chatsRead }: NonNullable<TaskLedger['gathered']>,
     written: readonly TaskSignal[],
     transcripts: readonly ChatTranscript[],
-    briefed: ReadonlySet<string>,
+    briefTimes: ReadonlySet<number>,
     outOfTime: () => boolean,
   ): boolean {
     const open = [...signals, ...written];
@@ -200,11 +218,8 @@ export class TaskLedger {
     for (const { appSessionId: chat, entry } of transcripts) {
       if (entry.summary.updatedAt <= since || chatsRead.has(entry.providerSessionId)) continue;
       if (outOfTime()) return false;
-      const briefAt = briefed.has(chat)
-        ? this.messages.first(entry.providerSessionId)?.ts
-        : undefined;
       for (const message of this.messages.of(entry.providerSessionId, since)) {
-        if (message.ts === briefAt) continue;
+        if (briefTimes.has(message.ts)) continue;
         const by = appWrote(message) ? 'agent' : message.author;
         const item: TaskEvidence = { ts: message.ts, text: message.text, by, chat };
         if (matters(item)) evidence.push(item);
@@ -219,16 +234,16 @@ export class TaskLedger {
   }
 
   private async readChat(
-    { appSessionId, title, openedWithBrief }: LedgerChat,
+    { appSessionId, title }: LedgerChat,
     { providerSessionId, path, sizeBytes }: SearchableSessionFileEntry,
+    briefTimes: ReadonlySet<number>,
   ): Promise<TaskSignal[]> {
     const messages = [...this.messages.of(providerSessionId, 0)];
     // A chat DROIDEX opened with its own prompt does someone else's task.
     if (messages.length > 0 && appWrote(messages[0])) return [];
     try {
-      const briefAt = openedWithBrief ? messages.at(0)?.ts : undefined;
       return await readChatTasks(
-        { appSessionId, providerSessionId, path, sizeBytes, title, briefAt },
+        { appSessionId, providerSessionId, path, sizeBytes, title, briefTimes },
         messages,
       );
     } catch (error) {
