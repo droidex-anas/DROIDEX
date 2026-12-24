@@ -94,6 +94,7 @@ export const meanings = {
   MousePointerSquareDashed: 'Pick an element on the page',
   ThumbsUp: 'Good response',
   ThumbsDown: 'Bad response',
+  SmilePlus: 'React to a message',
   Zap: 'Fast mode',
 
   // Actions
