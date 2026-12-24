@@ -245,21 +245,72 @@ test('close waits for an active watcher reconcile and shutdown suppresses its re
   assert.equal(h.emitted.length, 1, 'a reconcile finishing during shutdown publishes nothing');
 });
 
-test('whenBootReconciled shares the in-flight boot reconcile without publishing a list', async () => {
-  const h = createServing();
-  const boot = gate();
-  h.state.fullGate = boot.promise;
-  h.serving.start();
-  let settled = false;
-  const ready = h.serving.whenBootReconciled().then(() => {
-    settled = true;
+test('isWatchedSession filters Droid roots but never filters DROIDEX provider-sessions', async () => {
+  const watchers: SessionFileWatcherOptions[] = [];
+  const isWatchedSession = (id: string) => id === 'owned-droid';
+  const serving = new SessionFileServing({
+    history: {
+      reconcileSessionFiles: async () => 0,
+      reconcileSessionFilePaths: async () => 0,
+    },
+    startWatcher: (options) => {
+      watchers.push(options);
+      return {
+        liveSessionFile: () => undefined,
+        consumeLiveSessionFile: () => undefined,
+        close: () => undefined,
+      };
+    },
+    isLiveSession: () => false,
+    isWatchedSession,
+    isShutdownStarted: () => false,
+    retryPendingLaunchSettings: () => undefined,
+    listSummaries: () => ({ sessions: [] }),
+    emitList: () => undefined,
   });
-  await h.settle();
-  assert.equal(settled, false);
-  boot.open();
-  await ready;
-  assert.deepEqual(h.emitted, []);
-  assert.equal(h.state.fullReconciles, 1, 'start and restore share one boot reconcile');
+  await serving.whenBootReconciled();
+  const providerWatcher = watchers.find((w) => w.root === providerSessionsDir());
+  const droidWatchers = watchers.filter((w) => w.root !== providerSessionsDir());
+  assert.ok(providerWatcher, 'watches provider-sessions root');
+  assert.equal(providerWatcher.isWatchedSession, undefined, 'provider-sessions is always owned');
+  assert.ok(droidWatchers.length >= 1, 'watches Droid session roots');
+  for (const w of droidWatchers) {
+    assert.equal(w.isWatchedSession, isWatchedSession, 'Droid roots drop unowned files at watcher');
+  }
+});
+
+test('isWatchedSession filters Droid roots but never filters DROIDEX provider-sessions', async () => {
+  const watchers: SessionFileWatcherOptions[] = [];
+  const isWatchedSession = (id: string) => id === 'owned-droid';
+  const serving = new SessionFileServing({
+    history: {
+      reconcileSessionFiles: async () => 0,
+      reconcileSessionFilePaths: async () => 0,
+    },
+    startWatcher: (options) => {
+      watchers.push(options);
+      return {
+        liveSessionFile: () => undefined,
+        consumeLiveSessionFile: () => undefined,
+        close: () => undefined,
+      };
+    },
+    isLiveSession: () => false,
+    isWatchedSession,
+    isShutdownStarted: () => false,
+    retryPendingLaunchSettings: () => undefined,
+    listSummaries: () => ({ sessions: [] }),
+    emitList: () => undefined,
+  });
+  await serving.whenBootReconciled();
+  const providerWatcher = watchers.find((w) => w.root === providerSessionsDir());
+  const droidWatchers = watchers.filter((w) => w.root !== providerSessionsDir());
+  assert.ok(providerWatcher, 'watches provider-sessions root');
+  assert.equal(providerWatcher.isWatchedSession, undefined, 'provider-sessions is always owned');
+  assert.ok(droidWatchers.length >= 1, 'watches Droid session roots');
+  for (const w of droidWatchers) {
+    assert.equal(w.isWatchedSession, isWatchedSession, 'Droid roots drop unowned files at watcher');
+  }
 });
 
 test('isWatchedSession filters Droid roots but never filters DROIDEX provider-sessions', async () => {

@@ -63,9 +63,9 @@ test('default leases are shared by processes with different temporary directorie
   const otherTmp = join(home, 'other-tmp');
   await mkdir(otherTmp);
   const script = `
-    import { PortRanges } from ${JSON.stringify(import.meta.resolve('./portRanges.ts'))};
+    import { PortRanges } from ${JSON.stringify(new URL('./portRanges.ts', import.meta.url).href)};
     const ranges = new PortRanges();
-    const held = await ranges.reserve('worker', { start: 52180, end: 52189 });
+    const held = await ranges.reserve('worker', { start: 21800, end: 21809 });
     if (held !== (process.argv[1] === 'hold')) process.exit(1);
     if (held) {
       console.log('ready');

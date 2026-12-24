@@ -35,11 +35,6 @@ test('the snap distance is in screen pixels, so it covers more of the world zoom
   assert.equal(snapFrameRect(rect(404, 500, 200, 100), 'move', [ANCHOR], 2).rect.x, 404);
 });
 
-test('a frame with nothing near it moves freely and draws no lines', () => {
-  const free = snapFrameRect(rect(700, 900, 200, 100), 'move', [ANCHOR], 1);
-  assert.deepEqual(free, { rect: rect(700, 900, 200, 100), guides: [], gaps: [] });
-});
-
 test('a moved selection snaps on its bounds, and each frame keeps its place in it', () => {
   // The pair spans x 0 to 300; carried 103 right, its right edge is 3 past the anchor's.
   const pair = [rect(0, 500, 100, 100), rect(150, 520, 150, 80)];

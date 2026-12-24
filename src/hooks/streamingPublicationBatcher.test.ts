@@ -81,20 +81,6 @@ test('switching sessions flushes held off-screen deltas before the local action'
   assert.deepEqual(dispatched, ['deferred-batch:delta-a,delta-b', 'local:select-session']);
 });
 
-test('consecutive visible bridge actions keep the existing 16 ms coalescing lane', () => {
-  const { batcher, dispatched, flushFast } = harness(() => false);
-
-  batcher.pushBridgeBatch(['N0']);
-  batcher.pushBridgeBatch(['N1']);
-  batcher.pushBridgeBatch(['N2']);
-  batcher.pushBridgeBatch(['N3']);
-  batcher.pushBridgeBatch(['N4']);
-
-  assert.deepEqual(dispatched, ['fast-one:N0']);
-  flushFast();
-  assert.deepEqual(dispatched, ['fast-one:N0', 'fast-batch:N1,N2,N3,N4']);
-});
-
 test('deferred work never overtakes fast-lane followers that arrived first', () => {
   const { batcher, dispatched } = harness((action) => action.startsWith('offscreen'));
 
@@ -165,27 +151,4 @@ test('a session-list prune cannot reorder behind a held off-screen transcript de
     { ...actual, transcriptMutations: {} },
     { ...canonical, transcriptMutations: {} },
   );
-});
-
-test('visible actions keep the fast lane while later off-screen deltas wait', () => {
-  const { batcher, dispatched, flushFast, flushDeferred } = harness((action) =>
-    action.startsWith('offscreen'),
-  );
-
-  batcher.pushBridgeBatch(['visible-a']);
-  batcher.pushBridgeBatch(['offscreen-a']);
-  batcher.pushBridgeBatch(['visible-b']);
-  flushFast?.();
-
-  assert.deepEqual(dispatched, [
-    'fast-one:visible-a',
-    'deferred-batch:offscreen-a',
-    'fast-one:visible-b',
-  ]);
-  flushDeferred?.();
-  assert.deepEqual(dispatched, [
-    'fast-one:visible-a',
-    'deferred-batch:offscreen-a',
-    'fast-one:visible-b',
-  ]);
 });

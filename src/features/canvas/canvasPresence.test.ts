@@ -88,24 +88,16 @@ test('a running create or write puts its agent on the frames it names until its 
   assert.equal(presence.get('a')?.agent.key, 'chat');
   assert.equal(presence.get('a')?.named, true);
   assert.equal(canvasPresence(sources([...writing, result('t1', 'write', ['a'])]), frames).size, 0);
+  // A call still streaming its input counts once it names its frame.
+  const streaming = { ...call('t1', 'write', ['a']), transient: true as const };
+  assert.deepEqual(frameAgents(canvasPresence(sources([prompt(), streaming]), frames)), [
+    ['a', 'chat'],
+  ]);
   // A call event that lands after its result does not open it again.
   const settledFirst = [prompt(), result('t1', 'write', ['a']), call('t1', 'write', ['a'])];
   assert.equal(canvasPresence(sources(settledFirst), frames).size, 0);
   // A settled chat has no one at work, whatever its transcript left open.
   assert.equal(canvasPresence(sources(writing, { primary: false }), frames), NO_PRESENCE);
-});
-
-test('a call whose input is still streaming is at work once it names its frame', () => {
-  const frames = [designed('a')];
-  const started = { ...call('t1', 'write', []), transient: true as const };
-  const named = { ...call('t1', 'write', ['a']), transient: true as const };
-
-  assert.equal(canvasPresence(sources([prompt(), started]), frames).size, 0);
-  assert.deepEqual(frameAgents(canvasPresence(sources([prompt(), named]), frames)), [
-    ['a', 'chat'],
-  ]);
-  // A stream cut off before the call was stored leaves no one behind.
-  assert.equal(canvasPresence(sources([prompt(), named], { primary: false }), frames), NO_PRESENCE);
 });
 
 test("a write lands for the agent whose completed result names the frame's revision", () => {

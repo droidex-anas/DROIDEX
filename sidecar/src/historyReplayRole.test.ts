@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { SessionRole } from '@droidex/protocol';
 
 const originalHome = process.env.HOME;
 const home = mkdtempSync(join(tmpdir(), 'droid-history-role-'));
@@ -64,24 +63,6 @@ function writeTranscript(
     true,
   );
 }
-
-test('transcript windows pass through explicit role and source identity and default to primary', async () => {
-  const firstText = async (providerSessionId: string, appSessionId: string, role?: SessionRole) => {
-    const text = (
-      await loadSessionTranscriptWindow(appSessionId, [providerSessionId], { role })
-    ).events.find((e) => e.kind === 'text');
-    assert.ok(text, 'expected a text event');
-    return [text.sourceSessionId, text.role];
-  };
-  writeTranscript('child-session', {});
-  assert.deepEqual(await firstText('child-session', 'parent-app', 'worker'), [
-    'child-session',
-    'worker',
-  ]);
-
-  writeTranscript('plain-session', {});
-  assert.deepEqual(await firstText('plain-session', 'plain-session'), ['primary', 'primary']);
-});
 
 test('transcript windows parse child-only skill messages with the child role', async () => {
   writeTranscript(

@@ -123,7 +123,7 @@ test('Claude normalizes cache subsets without retaining content and deduplicates
   assert.equal(withoutCache.events[0]?.cacheReadTokens, 0);
 });
 
-test('Codex preserves model state, uses per-call usage, and derives cumulative resets safely', () => {
+test('Codex preserves model state, uses per-call usage, and derives cumulative gaps and resets safely', () => {
   let state = createCodexUsageParserState();
   state = parseCodexUsageRecord(
     {
@@ -144,7 +144,7 @@ test('Codex preserves model state, uses per-call usage, and derives cumulative r
   ).state;
 
   const perCallRow = tokenCountRow('2026-10-14T10:01:00Z', {
-    total_token_usage: codexCounts(900, 90, 300, 30),
+    total_token_usage: codexCounts(900, 90, 300, 30, 5),
     last_token_usage: codexCounts(300, 50, 120, 20),
   });
   const perCall = parseCodexUsageRecord(perCallRow, state, position);
@@ -161,7 +161,7 @@ test('Codex preserves model state, uses per-call usage, and derives cumulative r
 
   const delta = parseCodexUsageRecord(
     tokenCountRow('2026-10-14T10:02:00Z', {
-      total_token_usage: codexCounts(950, 105, 330, 35),
+      total_token_usage: codexCounts(950, 105, 330, 35, 7),
     }),
     perCall.state,
     position,
@@ -172,7 +172,7 @@ test('Codex preserves model state, uses per-call usage, and derives cumulative r
       inputTokens: 50,
       outputTokens: 15,
       cacheReadTokens: 30,
-      cacheWriteTokens: 0,
+      cacheWriteTokens: 2,
       reasoningTokens: 5,
     }),
   );
@@ -187,15 +187,22 @@ test('Codex preserves model state, uses per-call usage, and derives cumulative r
   assert.deepEqual(reset.events, []);
   assert.deepEqual(restoreUsageParserState('codex', JSON.stringify(reset.state)), reset.state);
 
-  const afterReset = parseCodexUsageRecord(
-    tokenCountRow('2026-10-14T10:04:00Z', {
-      total_token_usage: codexCounts(30, 8, 5, 3),
-    }),
+  const gap = parseCodexUsageRecord(
+    tokenCountRow('2026-10-14T10:03:30Z', { total_token_usage: {} }),
     reset.state,
     position,
   );
+  assert.deepEqual(gap.events, []);
+
+  const afterReset = parseCodexUsageRecord(
+    tokenCountRow('2026-10-14T10:04:00Z', {
+      total_token_usage: codexCounts(30, 3, 5, 3),
+    }),
+    gap.state,
+    position,
+  );
   assert.equal(afterReset.events[0]?.inputTokens, 20);
-  assert.equal(afterReset.events[0]?.outputTokens, 4);
+  assert.equal(afterReset.events[0]?.outputTokens, 0);
 });
 
 test('Codex reads provider usage records and suppresses their legacy notification', () => {
@@ -271,47 +278,6 @@ test('Codex reads provider usage records and suppresses their legacy notificatio
     position,
   );
   assert.deepEqual(overlappingIdentity.events, []);
-});
-
-test('Codex preserves per-field cumulative baselines across unknown gaps and resets', () => {
-  let state = createCodexUsageParserState();
-  state = parseCodexUsageRecord(
-    {
-      type: 'session_meta',
-      timestamp: '2026-10-14T12:00:00Z',
-      payload: { id: 'gap-session', model: 'gpt-gap' },
-    },
-    state,
-    position,
-  ).state;
-  const first = parseCodexUsageRecord(
-    tokenCountRow('2026-10-14T12:01:00Z', {
-      total_token_usage: codexCounts(100, 50, 20, 10, 5),
-    }),
-    state,
-    position,
-  );
-  const gap = parseCodexUsageRecord(
-    tokenCountRow('2026-10-14T12:02:00Z', { total_token_usage: {} }),
-    first.state,
-    position,
-  );
-  assert.deepEqual(gap.events, []);
-
-  const resumed = parseCodexUsageRecord(
-    tokenCountRow('2026-10-14T12:03:00Z', {
-      total_token_usage: codexCounts(120, 10, 25, 12, 7),
-    }),
-    gap.state,
-    position,
-  );
-  assert.deepEqual(pickCounts(resumed.events[0]), {
-    inputTokens: 20,
-    outputTokens: 0,
-    cacheWriteTokens: 2,
-    cacheReadTokens: 5,
-    reasoningTokens: 2,
-  });
 });
 
 function tokenCountRow(timestamp: string, info: Record<string, unknown>) {

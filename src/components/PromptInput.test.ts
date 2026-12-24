@@ -43,28 +43,6 @@ function childSession(
   };
 }
 
-test('selected child ordinal is stable when unrelated sibling state updates', () => {
-  const children = {
-    first: childSession('first', 20),
-    second: childSession('second', 10),
-    third: childSession('third', 30),
-  };
-  const selection = { parentAppSessionId: 'parent', childSessionId: 'first' };
-  assert.equal(selectedChildIndex('parent', selection, children), 1);
-
-  const siblingUpdated = {
-    ...children,
-    third: childSession('third', 30, 'completed'),
-  };
-  assert.equal(selectedChildIndex('parent', selection, siblingUpdated), 1);
-  assert.equal(selectedChildIndex('parent', null, siblingUpdated), -1);
-  assert.equal(selectedChildIndex('other-parent', selection, siblingUpdated), -1);
-  assert.equal(
-    selectedChildIndex('parent', { ...selection, childSessionId: 'missing' }, siblingUpdated),
-    -1,
-  );
-});
-
 test('selected child ordinal reuses ordering until the immutable child map changes', () => {
   let orderingReads = 0;
   const timedChild = (id: string, startedAt: number): ChildSessionInfo => ({

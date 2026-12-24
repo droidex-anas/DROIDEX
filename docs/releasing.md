@@ -78,11 +78,13 @@ Pushing the tag starts `.github/workflows/release-macos.yml`. The protected
 `macos-release` environment must contain `SENTRY_DSN`, `SPARKLE_PRIVATE_KEY`,
 and `DROIDEX_RELEASE_TOKEN`.
 
-The workflow reruns the release gates, builds Intel and Apple silicon packages,
-signs the Sparkle feeds, verifies the packages and checksums, creates a public
-draft, compares every uploaded SHA-256 digest, publishes the immutable release,
-and verifies GitHub's asset attestations. A normal merge to `main` runs CI but
-does not publish a release.
+The workflow runs two things side by side: the CI checks on the tagged commit,
+and one Mac that runs the test suites, builds the Intel and Apple silicon
+packages, signs the Sparkle feeds and verifies the packages. When both pass, the
+last job rechecks the package checksums, creates a public draft, compares every
+uploaded SHA-256 digest, publishes the immutable release, and verifies GitHub's
+asset attestations. A normal merge to `main` runs CI but does not publish a
+release.
 
 ## 3. What the pipeline publishes
 
@@ -188,6 +190,10 @@ npm run release:preflight:unsigned
 Every command must pass. The preflight verifies both repository identities and
 visibility, app versions, architecture-specific Sparkle feeds, EdDSA signatures,
 checksums, packaged native modules, and SQLite runtime.
+
+A failed CI check blocks publishing. If GitHub has no Mac free, the packaging job
+ends as cancelled after about 15 minutes. Use **Re-run failed jobs** to recover:
+finished checks and packages are kept.
 
 It uploads these seven files to `droidex-anas/droidex-releases`, plus one
 Sparkle delta per architecture for each of the last three releases:

@@ -68,14 +68,24 @@ test('answer_agent preserves exact choices and rejects unmatched blank form line
     content: { color: ' red ', spacing: '   ', name: 'Sample' },
   });
   await flush();
-  const blank = await elicit({
-    type: 'object',
-    properties: { spacing: { type: 'string', enum: ['   ', 'none'] }, note: { type: 'string' } },
-    required: ['spacing'],
-  });
-  await call('answer_agent', { task: 'T1', request_id: blank.formId, text: '   \n' });
-  assert.deepEqual(await blank.form, { action: 'accept', content: { spacing: '   ' } });
-  await flush();
+  // An omitted choice stays out; an explicit empty label is kept.
+  for (const [text, content] of [
+    ['   \n', { spacing: '   ' }],
+    ['   \n\n', { spacing: '   ', token: '' }],
+  ] as const) {
+    const blank = await elicit({
+      type: 'object',
+      properties: {
+        spacing: { type: 'string', enum: ['   ', 'none'] },
+        note: { type: 'string' },
+        token: { type: 'string', enum: ['', 'abc'] },
+      },
+      required: ['spacing'],
+    });
+    await call('answer_agent', { task: 'T1', request_id: blank.formId, text });
+    assert.deepEqual(await blank.form, { action: 'accept', content });
+    await flush();
+  }
 });
 
 test('answer_agent trims typed fields but not choice labels', async (t) => {
@@ -91,26 +101,6 @@ test('answer_agent trims typed fields but not choice labels', async (t) => {
     });
     await call('answer_agent', { task: 'T1', request_id: formId, text: `${color}\n true ` });
     assert.deepEqual(await form, { action: 'accept', content: { color, ok: true } });
-    await flush();
-  }
-});
-
-test('answer_agent distinguishes an omitted optional choice from an explicit empty label', async (t) => {
-  const { call, elicit, flush } = await formWorker(t);
-  for (const [text, content] of [
-    ['Alice', { name: 'Alice' }],
-    ['Alice\n', { name: 'Alice', token: '' }],
-  ] as const) {
-    const { form, formId } = await elicit({
-      type: 'object',
-      properties: {
-        name: { type: 'string' },
-        token: { type: 'string', enum: ['', 'abc'] },
-      },
-      required: ['name'],
-    });
-    await call('answer_agent', { task: 'T1', request_id: formId, text });
-    assert.deepEqual(await form, { action: 'accept', content });
     await flush();
   }
 });
