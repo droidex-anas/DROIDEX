@@ -1,0 +1,142 @@
+openapi: 3.1.0
+info:
+  title: DROIDEX Relay API
+  version: 1.0.0
+  description: >
+    Cloudflare Worker and Durable Object relay for DROIDEX Remote sessions and
+    signed public profiles. All session payloads are end-to-end encrypted; the
+    relay never inspects or logs private application frames.
+paths:
+  /health:
+    get:
+      summary: Relay liveness probe
+      operationId: getHealth
+      responses:
+        '200':
+          description: Relay worker is healthy
+          headers:
+            X-Request-ID:
+              description: Request correlation identifier
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, service]
+                properties:
+                  ok:
+                    type: boolean
+                    const: true
+                  service:
+                    type: string
+                    const: droidex-relay
+  /v1/handles/{handle}/challenge:
+    post:
+      summary: Request a one-use ownership claim challenge (60s TTL)
+      operationId: createClaimChallenge
+      parameters:
+        - $ref: '#/components/parameters/Handle'
+      responses:
+        '200':
+          description: Fresh claim challenge issued
+        '403':
+          description: Origin rejected
+        '429':
+          description: Rate limit exceeded
+  /v1/handles/{handle}/claim:
+    post:
+      summary: Claim or re-verify handle ownership with signed challenge proof
+      operationId: claimHandle
+      parameters:
+        - $ref: '#/components/parameters/Handle'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [publicKey, challenge, signature]
+              properties:
+                publicKey:
+                  type: string
+                challenge:
+                  type: string
+                signature:
+                  type: string
+      responses:
+        '200':
+          description: Handle claimed
+        '403':
+          description: Invalid proof or already owned by another key
+        '429':
+          description: Rate limit exceeded
+  /v1/handles/{handle}/profile-challenge:
+    post:
+      summary: Request a one-use challenge for publishing or revoking a public profile
+      operationId: createProfileChallenge
+      parameters:
+        - $ref: '#/components/parameters/Handle'
+      responses:
+        '200':
+          description: Fresh profile mutation challenge issued
+        '403':
+          description: Unauthorized or invalid nonce signature
+        '429':
+          description: Rate limit exceeded
+  /v1/handles/{handle}/profile:
+    get:
+      summary: Fetch the signed public profile bundle for a handle
+      operationId: getPublicProfile
+      parameters:
+        - $ref: '#/components/parameters/Handle'
+      responses:
+        '200':
+          description: Signed public profile payload and signature
+        '404':
+          description: No published profile for this handle
+        '429':
+          description: Profile read rate limit exceeded
+    post:
+      summary: Publish or update a signed public profile snapshot
+      operationId: publishPublicProfile
+      parameters:
+        - $ref: '#/components/parameters/Handle'
+      responses:
+        '200':
+          description: Profile published
+        '403':
+          description: Invalid signature or stale currentPayload
+    delete:
+      summary: Revoke the current signed public profile
+      operationId: revokePublicProfile
+      parameters:
+        - $ref: '#/components/parameters/Handle'
+      responses:
+        '200':
+          description: Profile revoked
+        '403':
+          description: Invalid signature or stale currentPayload
+  /v1/handles/{handle}/socket:
+    get:
+      summary: Upgrade to an encrypted relay WebSocket session
+      operationId: connectRelaySocket
+      parameters:
+        - $ref: '#/components/parameters/Handle'
+      responses:
+        '101':
+          description: Switching Protocols (WebSocket established)
+        '404':
+          description: Invalid handle
+        '429':
+          description: Connection rate limit exceeded
+components:
+  parameters:
+    Handle:
+      name: handle
+      in: path
+      required: true
+      description: Lowercase handle matching HANDLE_PATTERN
+      schema:
+        type: string
+        pattern: '^[a-z0-9](?:[a-z0-9-]{1,30}[a-z0-9])?$'
