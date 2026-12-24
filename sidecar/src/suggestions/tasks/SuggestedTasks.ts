@@ -18,7 +18,7 @@ import { holdsKey } from './taskSignals.js';
 import { confidenceInBrief, taskKey, type OpenTask, type WrittenTask } from './reconcileTasks.js';
 import { SuggestedTaskStore } from './SuggestedTaskStore.js';
 import type { TaskSuggester, WrittenBrief } from './taskTools.js';
-import { coverage, termsOf } from './taskWords.js';
+import { coverage, sameTask, termsOf } from './taskWords.js';
 
 type TaskHistory = Partial<
   Pick<HistoryPersistence, 'revision' | 'openTasks' | 'forgetTasks' | 'reconcileSessionFilePaths'>
@@ -237,7 +237,11 @@ export class SuggestedTasks implements TaskSuggester {
       .writtenTasks(workspace)
       .filter(({ ts }) => now - ts < LOOK_BACK)
       .map((task) => openBrief(task, now));
-    return [...failing, ...written, ...this.store.openTasks(workspace)].sort(
+    // The brief says all the user's own words do, and more.
+    const others = this.store
+      .openTasks(workspace)
+      .filter((task) => !written.some((brief) => sameTask(brief.terms, task.terms)));
+    return [...failing, ...written, ...others].sort(
       (left, right) => right.confidence - left.confidence,
     );
   }
@@ -322,7 +326,7 @@ export class SuggestedTasks implements TaskSuggester {
       if (reply?.pending) continue;
       if (!reply || !isWanted()) return;
       this.store.saveOpenTasks(workspace, reply.tasks);
-      this.store.settle(workspace, reply.settled);
+      this.store.settle(workspace, reply.settled, now);
       this.lastRead.set(workspace, { revision, at: now });
       this.publish(workspace);
       return;

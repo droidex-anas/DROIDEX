@@ -58,7 +58,7 @@ export function SuggestionsSettings() {
         </SettingRow>
         <SettingRow
           label="Suggested tasks"
-          description="A new chat shows what earlier chats left open in that repository. Found on this computer, without a model."
+          description="A new chat shows work earlier chats left open in that repository. Agents write each one up as they find it, which adds a little to their replies. Applies to agents started after you change it."
         >
           <Switch
             label="Suggested tasks"
@@ -76,7 +76,7 @@ export function SuggestionsSettings() {
         <HiddenTasks />
         <SettingRow
           label="Clear suggestion data"
-          description="Forgets what was found and what you hid. Your chats stay."
+          description="Forgets the tasks agents wrote, what was found and what you hid. Your chats stay."
         >
           <ClearButton disabled={!settings} />
         </SettingRow>

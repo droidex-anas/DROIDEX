@@ -132,6 +132,13 @@ test('a brief stays until it is sent, withdrawn or finished in another chat', as
   assert.equal(tasks.started(other, `${brief.prompt}\nKeep it small.`), true);
   assert.deepEqual(shown(), []);
 
+  // Work that only sounds alike keeps its own brief.
+  tasks.suggest(author, { ...brief, title: 'Load the sidecar archive on Windows' });
+  tasks.suggest(author, { ...brief, title: 'Load the sidecar archive on Linux' });
+  assert.equal(shown().length, 2);
+  tasks.withdraw(other, 'Load the sidecar archive on Windows');
+  tasks.withdraw(other, 'Load the sidecar archive on Linux');
+
   tasks.suggest(author, brief);
   tasks.hide(join(home, 'shop'), shown()[0].key);
   assert.throws(() => tasks.suggest(other, brief), /chose not to be suggested/);

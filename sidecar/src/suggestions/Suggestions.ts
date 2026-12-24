@@ -146,10 +146,11 @@ export class Suggestions {
     if (typed) this.learning.typed(appSessionId, typed, Date.now());
   }
 
-  /** The user opened this chat with a prompt they typed. */
-  opened(appSessionId: string, typed: string): void {
+  /** The user opened this chat with this prompt. */
+  opened(appSessionId: string, prompt: string, isTyped = false): void {
     // An agent's brief is not the user's own words.
-    if (!this.tasks.started(appSessionId, typed)) this.learning.typed(appSessionId, typed, 0);
+    if (!this.tasks.started(appSessionId, prompt) && isTyped)
+      this.learning.typed(appSessionId, prompt, 0);
   }
 
   turnEnded(

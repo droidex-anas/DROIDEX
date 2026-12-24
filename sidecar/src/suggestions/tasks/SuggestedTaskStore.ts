@@ -85,7 +85,7 @@ export class SuggestedTaskStore {
       .all(workspace) as unknown as WrittenTask[];
   }
 
-  /** In place of any brief for the same work. */
+  /** In place of a brief of the same name. */
   write(workspace: string, task: Omit<WrittenTask, 'key'>): void {
     this.withdraw(workspace, task.title);
     this.db
@@ -95,11 +95,9 @@ export class SuggestedTaskStore {
       .run(workspace, taskKey(termsOf(task.title)), task.title, task.prompt, task.chat, task.ts);
   }
 
-  /** Whether there was one by that name, or close to it. */
+  /** Whether there was one by that name, whatever its small words. */
   withdraw(workspace: string, title: string): boolean {
-    const same = this.writtenTasks(workspace).filter(
-      (task) => task.title === title || sameTask(termsOf(task.title), termsOf(title)),
-    );
+    const same = this.writtenTasks(workspace).filter(({ key }) => key === taskKey(termsOf(title)));
     this.settle(
       workspace,
       same.map(({ key }) => key),
@@ -107,9 +105,12 @@ export class SuggestedTaskStore {
     return same.length > 0;
   }
 
-  settle(workspace: string, keys: readonly string[]): void {
-    const remove = this.db.prepare('DELETE FROM written_tasks WHERE workspace = ? AND key = ?');
-    for (const key of keys) remove.run(workspace, key);
+  /** Leaves a brief written after `asOf`, which takes the place of the one that was judged. */
+  settle(workspace: string, keys: readonly string[], asOf = Date.now()): void {
+    const remove = this.db.prepare(
+      'DELETE FROM written_tasks WHERE workspace = ? AND key = ? AND ts <= ?',
+    );
+    for (const key of keys) remove.run(workspace, key, asOf);
   }
 
   forgetWritten(): void {

@@ -35,8 +35,14 @@ export async function askOpenCode(
     const { agentCapabilities } = await client.initialize(signal);
     if (!agentCapabilities?.sessionCapabilities?.delete)
       throw new Error('This OpenCode cannot delete the session a question leaves. Update it.');
-    const created = await agent.request('session/new', { cwd, mcpServers: [] }, waiting);
+    // Not given up halfway: only a session whose id arrived can be deleted.
+    const created = await agent.request(
+      'session/new',
+      { cwd, mcpServers: [] },
+      { cancellationSignal: AbortSignal.timeout(10_000), stopWaitingOnCancel: true },
+    );
     sessionId = created.sessionId;
+    signal.throwIfAborted();
     const configure = (configId: string, value: string) =>
       agent.request(
         'session/set_config_option',

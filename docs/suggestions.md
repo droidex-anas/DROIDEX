@@ -34,7 +34,7 @@ A model the user picks in Settings predicts in every chat instead, whichever har
 | Droid | A session in an empty folder, deleted afterwards. A guess with MiniMax costs about 1,100 tokens | Droid's introduction of itself and the user's own `~/.factory/AGENTS.md` |
 | OpenCode | A session in an empty folder with an agent of its own, deleted afterwards | The user's plugins, because some of them sign in to a provider |
 
-Devin is not offered. Its agent always has its tools and starts to use them, and adds about 22,000 tokens of its own to a question. Its one agent without tools, the summarizer, ignores the model it is given.
+OpenCode 1 is not offered, because it cannot delete the session. Devin is not either. Its agent always has its tools and starts to use them, and adds about 22,000 tokens of its own to a question. Its one agent without tools, the summarizer, ignores the model it is given.
 
 An empty composer after a reply is often the right answer: after small talk, or a reply that asks what only the user knows, the model is told to say nothing.
 
@@ -94,4 +94,4 @@ Run it before and after changing what counts as open, and prefer the change that
 
 Everything in the search index can be rebuilt. What agents wrote and what the user hid cannot, so `suggested-tasks.sqlite` in the user data folder holds both. A hidden task is matched by its words, so it stays hidden after the index is rebuilt. New versions of that file only add to its list of migrations.
 
-Skipping a repository, or turning the feature off, stops the reading. A skipped repository is not read by [memory's learning pass](library-memory.md) either. Clearing the data forgets every task found and every one hidden. The chats stay, so work still open in them is found again the next time they are read. Each of these also moves `tasksForgottenAt` in the settings, and a window drops a copy from before it, also when it was closed at the time.
+Skipping a repository, or turning the feature off, stops the reading. A skipped repository is not read by [memory's learning pass](library-memory.md) either. Clearing the data forgets every task found, written or hidden. The chats stay, so work the user left open in them is found again the next time they are read, but the briefs agents wrote do not come back. Each of these also moves `tasksForgottenAt` in the settings, and a window drops a copy from before it, also when it was closed at the time.

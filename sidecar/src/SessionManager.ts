@@ -1759,7 +1759,7 @@ export class SessionManager {
           attachments: resolved.attachments,
           onUserDelivery: (appSessionId) => {
             this.followAppPermissions(appSessionId, cmd.goal);
-            if (cmd.typed) this.suggestions.opened(appSessionId, cmd.goal);
+            this.suggestions.opened(appSessionId, cmd.goal, cmd.typed);
           },
         });
       },

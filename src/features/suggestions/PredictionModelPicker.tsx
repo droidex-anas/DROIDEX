@@ -5,6 +5,7 @@ import {
   type AnsweringProvider,
   type PredictionModel,
   type ProviderKind,
+  type ProviderStatus,
 } from '@droidex/protocol';
 import { ChevronDown } from '@droidex/icons';
 import { ModelIcon, shortModelName } from '../../components/ModelIcon';
@@ -21,6 +22,14 @@ import {
 
 const canAnswer = (provider: ProviderKind): provider is AnsweringProvider =>
   ANSWERING_PROVIDERS.some((able) => able === provider);
+
+/** Why a harness cannot be asked for predictions, if it cannot. */
+function whyNot({ provider, version }: ProviderStatus): string | undefined {
+  if (!canAnswer(provider)) return 'Cannot answer without tools';
+  // It has no way to delete the session a question leaves behind.
+  if (provider === 'opencode' && version?.startsWith('1.')) return 'Predictions need OpenCode 2';
+  return undefined;
+}
 
 /** Which harness and model predicts, in the picker a chat's model chip opens. */
 export function PredictionModelPicker({
@@ -103,11 +112,10 @@ export function PredictionModelPicker({
       >
         <ModelPicker
           provider={provider}
-          statuses={statuses.map((status) =>
-            canAnswer(status.provider)
-              ? status
-              : { ...status, readiness: 'unsupported', message: 'Cannot answer without tools' },
-          )}
+          statuses={statuses.map((status) => {
+            const message = whyNot(status);
+            return message ? { ...status, readiness: 'unsupported', message } : status;
+          })}
           catalog={listed}
           selectedModelId={highlighted ?? (isShown ? picked.model.id : undefined)}
           onHighlightModel={setHighlighted}
