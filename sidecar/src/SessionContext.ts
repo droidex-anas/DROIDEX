@@ -55,8 +55,6 @@ interface SessionContextDependencies {
   // Reports the context window the provider itself measured for a model, so
   // compaction limits can be clamped even for models missing from the catalog.
   noteContextWindow: (modelId: string, contextWindowTokens: number) => void;
-  setIntervalFn?: typeof setInterval;
-  clearIntervalFn?: typeof clearInterval;
 }
 
 export class SessionContext {
@@ -92,8 +90,6 @@ export class SessionContext {
 
   constructor(private readonly dependencies: SessionContextDependencies) {
     this.pollers = new ContextPollHost({
-      setIntervalFn: dependencies.setIntervalFn,
-      clearIntervalFn: dependencies.clearIntervalFn,
       cadenceFor: (target) => this.pollIntervalMs(target),
       poll: (target) => {
         if (!target.isCurrent()) return;

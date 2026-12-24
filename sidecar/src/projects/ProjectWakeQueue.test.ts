@@ -402,6 +402,7 @@ test('wakes left in the inbox by a restart are delivered when the queue starts',
 
 test('a pull request wake records its state first, then fires once when the checks pass, and the poll stops', async (t) => {
   const p = await wakeQueue(t);
+  p.gh.next = reading('failed');
   await p.service.setWake(p.id, { id: 'pr', kind: 'pull-request', url: PR, note: 'step 2' });
   await p.until(() => pollRecorded(p));
   assert.equal(p.service.find(p.id)?.inbox.length, 0);
@@ -543,17 +544,6 @@ test('a due wake that cannot be saved is tried again after a wait, not in a loop
   p.advance(20_000);
   await p.until(() => p.service.find(p.id)?.wakes.length === 0);
   assert.equal(p.service.find(p.id)?.inbox.length, 1);
-});
-
-test('a pull request first seen with failing checks wakes the lead when they pass', async (t) => {
-  const p = await wakeQueue(t);
-  p.gh.next = reading('failed');
-  await p.service.setWake(p.id, { id: 'pr', kind: 'pull-request', url: PR, note: 'n' });
-  await p.until(() => pollRecorded(p));
-  p.gh.next = reading('passed');
-  p.advance(POLL_MS);
-  await p.until(() => p.service.find(p.id)?.inbox.length === 1);
-  assert.match(p.service.find(p.id)?.inbox[0]?.text ?? '', /checks passed/);
 });
 
 test('a second pull request is read as soon as it is watched, not at the next poll', async (t) => {

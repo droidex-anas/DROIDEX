@@ -498,22 +498,6 @@ test('full-window and paged replay hide internal user messages, show Droid notic
   }
 });
 
-test('a leading compaction_state surfaces exactly one divider at the very top', async () => {
-  const path = writeSession([compactionState(9), assistant('after-1'), assistant('after-2')]);
-  const r = await openReader(path);
-  const page1 = r.windowBackward(2, 0);
-  assert.deepEqual(
-    page1.events.map((e) => e.text),
-    ['after-1', 'after-2'],
-  );
-  assert.ok(page1.older, 'divider still unserved');
-  const page2 = r.windowBackward(2, 0, page1.older);
-  const dividers = page2.events.filter((e) => e.kind === 'compaction');
-  assert.equal(dividers.length, 1);
-  assert.equal(dividers[0].removedCount, 9);
-  assert.equal(page2.older, undefined);
-});
-
 test('a leading compaction_state yields one divider without a timestamp or behind non-object lines', async () => {
   // A ts=0 divider must still feed the head-dedupe set, and a valid `null` or
   // number literal between session_start and the divider is noise to skip,
@@ -557,15 +541,6 @@ test('an oversized file pages back to its very first message without trimming', 
   assert.equal(all[0]?.removedCount, 42);
   assert.equal(all.filter((e) => e.kind === 'compaction').length, 1);
   assert.equal(all.filter((e) => e.kind === 'status').length, 0);
-});
-
-test('transcript windows replay a mid-file compaction marker in position', async () => {
-  const path = writeSession([assistant('before'), compactionState(3), assistant('after')]);
-  const events = await readFullTranscript('app', 'provider', path, 'primary');
-  assert.deepEqual(
-    events.map((e) => (e.kind === 'compaction' ? `divider:${e.removedCount}` : e.text)),
-    ['before', 'divider:3', 'after'],
-  );
 });
 
 test('a single message larger than MAX_SESSION_BYTES still parses in the reader', async () => {

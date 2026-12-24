@@ -130,22 +130,6 @@ test('append-to-receive measures the bridge event age at socket read', () => {
   );
 });
 
-test('without requestAnimationFrame the paint leg stays unmeasured', () => {
-  resetRendererPerfForTest();
-  assert.equal(
-    (globalThis as { requestAnimationFrame?: unknown }).requestAnimationFrame,
-    undefined,
-    'node test env has no rAF',
-  );
-
-  noteBridgeEventReceived({ type: 'history.list', sessions: [] });
-  noteStoreCommitted();
-
-  const snapshot = getRendererPerfSnapshot();
-  assert.equal(snapshot.receiveToCommitMs.count, 1);
-  assert.equal(snapshot.receiveToPaintMs.count, 0);
-});
-
 test('mounted feed rows track current and peak values', () => {
   resetRendererPerfForTest();
   setMountedFeedRows(120);
@@ -262,4 +246,5 @@ test('the pre-commit telemetry queue drops oldest samples once it hits capacity'
   const snapshot = getRendererPerfSnapshot();
   assert.equal(snapshot.eventsReceived, capacity + overflow);
   assert.equal(snapshot.receiveToCommitMs.count, capacity);
+  assert.equal(snapshot.receiveToPaintMs.count, 0, 'no frame API leaves paint unmeasured');
 });

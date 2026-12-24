@@ -8,8 +8,15 @@ test('the OpenCode control plane is hidden without hiding or sparing its user-wo
   const rows: ProcessRecord[] = [
     { pid: 600, ppid: 1, startedAt: 0, command: 'opencode acp' },
     { pid: 700, ppid: 600, startedAt: 0, command: 'opencode serve --stdio --port 0' },
+    {
+      pid: 705,
+      ppid: 600,
+      startedAt: 0,
+      command: '/opt/Open Code/bin/opencode serve --stdio --port 0',
+    },
     { pid: 710, ppid: 700, startedAt: 0, command: 'opencode-pty daemon --run' },
-    { pid: 720, ppid: 710, startedAt: 0, command: 'node dev-server.js' },
+    // A serve without --stdio is the user's own.
+    { pid: 720, ppid: 710, startedAt: 0, command: '/opt/Open Code/bin/opencode serve --port 0' },
   ];
   const killed: number[] = [];
   const monitor = new AgentProcessMonitor({
@@ -34,12 +41,4 @@ test('the OpenCode control plane is hidden without hiding or sparing its user-wo
   assert.equal(await monitor.hasOwnedProcesses('s1'), true);
   await monitor.killSession('s1');
   assert.deepEqual(killed, [720, 710]);
-});
-
-test('the control plane is recognized when its executable path contains spaces', () => {
-  assert.equal(
-    isOpenCodeHarnessProcess('/opt/Open Code/bin/opencode serve --stdio --port 0'),
-    'self',
-  );
-  assert.equal(isOpenCodeHarnessProcess('/opt/Open Code/bin/opencode serve --port 0'), false);
 });

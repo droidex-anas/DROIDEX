@@ -217,24 +217,12 @@ test('tail following writes only when the bottom is beyond the pixel tolerance',
   assert.equal(writes, 1);
   scrollConversationToTail(element);
   assert.equal(writes, 1);
-});
 
-test('tail following does not rewrite a short transcript clamped at zero', () => {
-  let writes = 0;
-  const element = {
-    get scrollTop() {
-      return 0;
-    },
-    set scrollTop(_value: number) {
-      writes += 1;
-    },
-    scrollHeight: 320,
-    clientHeight: 700,
-  } as HTMLDivElement;
-
+  // A transcript shorter than its viewport is already at its tail.
+  scrollTop = 0;
+  Object.assign(element, { scrollHeight: 320 });
   scrollConversationToTail(element);
-  scrollConversationToTail(element);
-  assert.equal(writes, 0);
+  assert.equal(writes, 1);
 });
 
 test('content resize follows a pinned tail and preserves an unpinned row anchor', () => {

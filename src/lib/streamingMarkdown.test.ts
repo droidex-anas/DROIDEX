@@ -94,15 +94,6 @@ test('nested longer outer fences do not close on a shorter inner run', () => {
   assert.equal(document.completedBlocks[1]?.kind, 'paragraph');
 });
 
-test('an unclosed fence remains pending and preserves prior blocks', () => {
-  const source = ['Done paragraph.', '', '```js', 'const growing = 1'].join('\n');
-  const document = parse(`${source}\n`);
-  assert.deepEqual(kinds(document), ['paragraph']);
-  assert.equal(document.pendingKind, 'fence');
-  assert.equal(document.pendingFenceInfo, 'js');
-  assert.equal(document.pendingSource.startsWith('```js\n'), true);
-});
-
 test('a table stays pending through an incomplete row and freezes once a heading interrupts it', () => {
   const incomplete = parse(['| a | b |', '| --- | --- |', '| 1 |', ''].join('\n'));
   assert.deepEqual(incomplete.completedBlocks, []);
@@ -121,7 +112,7 @@ test('CRLF line endings freeze at the same boundaries as LF', () => {
   assert.equal(sources(crlf).join(''), 'Hello\r\n\r\n```js\r\nconst x = 1\r\n```\r\n\r\n');
 });
 
-test('append-only ingest scans only the pending suffix', () => {
+test('append-only ingest scans only the pending suffix and matches a full parse', () => {
   const closed = 'Intro paragraph.\n\n';
   const first = ingestStreamingMarkdown(null, closed);
   const growing = `${closed}\`\`\`js\n${'const x = 1;\n'.repeat(20)}`;
@@ -129,7 +120,9 @@ test('append-only ingest scans only the pending suffix', () => {
   assert.equal(second.stats.usedIncremental, true);
   assert.equal(second.stats.scannedChars, growing.length - closed.length);
   assert.equal(second.document.pendingKind, 'fence');
-  assert.equal(second.document.completedBlocks.length, 1);
+  assert.equal(second.document.pendingFenceInfo, 'js');
+  assert.deepEqual(kinds(second.document), ['paragraph']);
+  assert.deepEqual(second.document, parse(growing));
 });
 
 test('an open fence rescans only its unfinished line and appended suffix', () => {

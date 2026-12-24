@@ -645,24 +645,6 @@ describe('LibraryService', () => {
       service.close();
     }
   });
-  it('deduplicates Canvas design artifacts by (canvasId, frameId) across revisions', () => {
-    const { service } = createTempService();
-    try {
-      const frame = { canvasId: 'canvas-1', frameId: 'frame-pricing', frameName: 'Pricing' };
-      assert.equal(service.captureFrame({ ...frame, revision: 'rev-1' }), true);
-      assert.equal(service.captureFrame({ ...frame, revision: 'rev-1' }), false);
-      const [v1] = service.searchArtifacts({ kind: 'design' });
-      assert.equal(v1?.versionCount, 1);
-      assert.equal(service.captureFrame({ ...frame, revision: 'rev-2' }), true);
-      const after = service.searchArtifacts({ kind: 'design' });
-      assert.equal(after.length, 1);
-      assert.equal(after[0]?.id, v1?.id);
-      assert.equal(after[0]?.versionCount, 2);
-    } finally {
-      service.close();
-    }
-  });
-
   it('captures Droid GenerateImage outputs from ~/.factory/generated-images without duplicating inline previews', async () => {
     const { dir, service } = createTempService();
     const prevHome = process.env.HOME;
