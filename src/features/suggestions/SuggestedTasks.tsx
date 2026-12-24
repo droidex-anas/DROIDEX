@@ -6,9 +6,11 @@ import { HoverCard } from '../../components/ui/HoverCard';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { useStoreDispatch } from '../../hooks/useStore';
 import { hideSuggestedTask, restoreSuggestedTask } from '../../lib/commands';
-import { taskPrompt, whyOpen } from './taskWords';
+import { openSince, taskPrompt, whyOpen } from './taskWords';
 
-/** The heading above matters more, so a second and third line need the height for both. */
+// The heading above matters more, so each line needs the height for both, and
+// a split too small for any shows none.
+const ROOM_FOR_LIST = '[@container(max-height:8rem)_or_(max-width:20rem)]:hidden';
 const ROOM_FOR_LINE = [
   '',
   '[@container(max-height:14rem)]:hidden',
@@ -34,7 +36,7 @@ export function SuggestedTasks({
     // Inset like the strip on the composer below, so both start on one edge.
     <ul
       aria-label="Suggested tasks"
-      className="mx-auto w-full max-w-composer animate-fade-in px-14"
+      className={`mx-auto w-full max-w-composer animate-fade-in px-14 ${ROOM_FOR_LIST}`}
       {...still}
     >
       {tasks.map((task, index) => (
@@ -55,7 +57,8 @@ function TaskLine({
 }) {
   const dispatch = useStoreDispatch();
   // A hidden line keeps its place, so the next one never slides under the pointer.
-  const [isHidden, setIsHidden] = useState(false);
+  // It holds for this list only: one that brings the task back shows it again.
+  const [hidden, setHidden] = useState<SuggestedTask | null>(null);
   // Hiding and undoing each take their own button away, and the keyboard goes on from the next.
   const [byKeyboard, setByKeyboard] = useState(false);
   const answer = (hide: boolean) => (event: MouseEvent) => {
@@ -63,10 +66,10 @@ function TaskLine({
     if (event.detail > 1) return;
     if (hide) hideSuggestedTask(cwd, task.key);
     else restoreSuggestedTask(cwd, task.key);
-    setIsHidden(hide);
+    setHidden(hide ? task : null);
     setByKeyboard(event.detail === 0);
   };
-  if (isHidden) {
+  if (hidden === task) {
     return (
       <li className={`flex h-control-md items-center justify-between pl-2.5 ${roomClass}`}>
         <span role="status" className="truncate text-body text-muted">
@@ -75,6 +78,7 @@ function TaskLine({
         <Button
           variant="ghost"
           size="sm"
+          aria-label={`Undo: suggest ${task.title} again`}
           autoFocus={byKeyboard}
           onMouseDown={keepFocus}
           onClick={answer(false)}
@@ -98,13 +102,16 @@ function TaskLine({
             context={whyOpen(task)}
             title={task.title}
             {...(task.quote ? { description: `“${task.quote}”` } : {})}
+            notes={[{ label: 'Open since', text: openSince(task) }]}
           />
         }
       >
         <button
           type="button"
           autoFocus={byKeyboard}
-          onClick={() => {
+          onClick={(event) => {
+            // The lines may have moved up by the second click of a double click.
+            if (event.detail > 1) return;
             dispatch({ type: 'SEED_COMPOSER', text: taskPrompt(task) });
           }}
           className="flex h-full w-full items-center gap-2.5 rounded-md pl-2.5 text-left text-body text-secondary transition-colors duration-150 ease-out group-focus-within:text-primary group-hover:text-primary"

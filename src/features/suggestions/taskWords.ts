@@ -17,10 +17,13 @@ function day(ts: number): string {
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-/** Why the task is there and since when, such as "Deferred in Pairing fixes, Dec 18". */
+/** Why the task is there, such as "Deferred in Pairing fixes". */
 export function whyOpen({ kind, saidBy, sources: [source] }: SuggestedTask): string {
-  return `${whyKept(kind, saidBy)} ${source.title}, ${day(source.ts)}`;
+  return `${whyKept(kind, saidBy)} ${source.title}`;
 }
+
+/** Since when it is open, such as "yesterday" or "Dec 18". */
+export const openSince = ({ sources: [source] }: SuggestedTask): string => day(source.ts);
 
 function whyKept(kind: SuggestedTaskKind, saidBy: SuggestedTask['saidBy']): string {
   // A pull request's own checks say so, and nobody in the chat that follows it did.

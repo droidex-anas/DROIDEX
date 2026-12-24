@@ -17,7 +17,7 @@ import {
   listHiddenTasks,
   restoreSuggestedTask,
 } from '../../lib/commands';
-import { workspaceName } from '../../lib/workspaces';
+import { pathWithin, uniqueRepositoryWorkspaceCwds, workspaceName } from '../../lib/workspaces';
 
 export function SuggestionsSettings() {
   const settings = useStoreSelector((state) => state.suggestionSettings);
@@ -113,8 +113,9 @@ function SkippedRepositories() {
         label="Skipped repositories"
         placement="bottom-end"
       >
-        {[...new Set([...chosen, ...workspaces])].map((repository) => {
-          const isSkipped = chosen.includes(repository);
+        {uniqueRepositoryWorkspaceCwds([...chosen, ...workspaces]).map((repository) => {
+          // A folder inside a skipped repository is skipped with it.
+          const isSkipped = chosen.some((home) => pathWithin(repository, home));
           return (
             <Menu.Item
               key={repository}
@@ -138,6 +139,7 @@ function HiddenTasks() {
   const hidden = useStoreSelector((state) => state.hiddenTasks);
   const isConnected = useStoreSelector((state) => state.connection === 'connected');
   const [isOpen, setIsOpen] = useState(false);
+  const foldRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (isConnected) listHiddenTasks();
   }, [isConnected]);
@@ -146,6 +148,7 @@ function HiddenTasks() {
     <>
       <SettingRow label="Hidden tasks" description="Not suggested again until you restore them.">
         <Button
+          ref={foldRef}
           aria-expanded={isOpen}
           aria-label={`Hidden tasks: ${String(hidden.length)}`}
           className="group"
@@ -172,6 +175,8 @@ function HiddenTasks() {
               aria-label={`Restore ${title}`}
               onClick={() => {
                 restoreSuggestedTask(workspace, key);
+                // This row goes away, and the keyboard goes on from the list's own button.
+                foldRef.current?.focus();
               }}
             >
               Restore

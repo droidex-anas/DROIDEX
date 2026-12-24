@@ -179,7 +179,7 @@ function nestedWorktreeCwd(cwd: string): string | null {
   return match?.[1] ?? null;
 }
 
-function pathWithin(path: string, root: string): boolean {
+export function pathWithin(path: string, root: string): boolean {
   return path === root || path.startsWith(`${root}/`);
 }
 

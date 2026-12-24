@@ -170,7 +170,7 @@ export function NewChatHeading({
   return (
     <div className="flex h-full flex-col [container-type:size]">
       {/* A short tile scrolls the heading instead of clipping its top. */}
-      <div className="scrollbar-gutter-auto min-h-0 flex-1 overflow-y-auto">
+      <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
         <div className="flex min-h-full flex-col justify-end">
           <motion.div
             // The composer stays put, so the heading makes room for the tasks.
