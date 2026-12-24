@@ -54,6 +54,7 @@ async function openMcpSettings(page: Page) {
           interrupted: [],
           approvals: [],
           questions: [],
+          secrets: [],
         },
       }),
     );

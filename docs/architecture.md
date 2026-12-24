@@ -565,6 +565,9 @@ reconnects replay the retained buffer. A new
 process generation or a replay gap delivers a compact `bridge.snapshot` of
 live sessions, runtime state, and the authoritative agent-process map instead
 of a hard resync; `bridge.reset` is reserved for an invalid resume cursor.
+A page that connects without a cursor, such as a reloaded window, gets a
+snapshot too, but takes only the approvals, questions, and secret requests that
+are still waiting from it and asks for the rest itself.
 Each renderer page also sends a stable page ID across socket reconnects. Voice
 sessions owned by a disconnected page stop after a ten-second reclaim window;
 a reload creates a new ID because its WebRTC peer is gone.

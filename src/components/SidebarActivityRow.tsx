@@ -138,7 +138,7 @@ export function ActivityRowActions({
               answerPermission('proceed_once');
             }}
           >
-            Approve
+            Allow once
           </Button>
           <Button
             size="sm"

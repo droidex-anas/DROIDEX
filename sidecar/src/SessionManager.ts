@@ -35,6 +35,7 @@ import type {
   ProjectCommand,
   Autonomy,
   BridgeRuntimeSnapshot,
+  BridgeSnapshotMessage,
   ClientCommand,
   DroidProfile,
   FactoryDefaultSettings,
@@ -1388,7 +1389,6 @@ export class SessionManager {
       channel: options.secretsChannel ?? { request: noSecrets, waitForDecision: noSecrets },
       interactions: this.interactions,
       projectFolder: (appSessionId) => this.projectFolder(appSessionId),
-      emit,
     };
     if (options.agentDesktop)
       this.computerUse = new ComputerUse(options.agentDesktop, {
@@ -1508,13 +1508,14 @@ export class SessionManager {
     return this.sidebarSessions.reports.wakesDue();
   }
 
-  async runtimeSnapshot(): Promise<BridgeRuntimeSnapshot> {
+  async runtimeSnapshot(reason: BridgeSnapshotMessage['reason']): Promise<BridgeRuntimeSnapshot> {
     let persistence = this.history.persistenceRecovery?.() ?? {
       durable: true,
       hadUnflushedWork: false,
     };
     // Adoption needs canonical history; its failure must not hide storage health.
-    if (persistence.unavailableReason === undefined) {
+    // The first page of a run must not wait while the last run's chats reopen.
+    if (reason !== 'no_cursor' && persistence.unavailableReason === undefined) {
       await this.adoption.adopt();
       persistence = this.history.persistenceRecovery?.() ?? persistence;
     }

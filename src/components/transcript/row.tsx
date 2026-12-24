@@ -296,6 +296,7 @@ export function ToolPanel({
 
 // `text-code` also names the code fill colour, so the output always sets its own.
 const OUTPUT_TONE = {
+  strong: 'text-primary',
   muted: 'text-muted',
   faint: 'text-muted/80',
 } as const;
@@ -309,7 +310,7 @@ export function ToolOutput({
   ...rest
 }: {
   tone?: keyof typeof OUTPUT_TONE;
-  /** A command asked to run, kept on its own lines: it scrolls sideways and stops at about six lines. */
+  /** A command asked to run: it wraps, so no part of it is off screen sideways, and scrolls past about six lines. */
   command?: boolean;
   className?: string;
   children: ReactNode;
@@ -318,8 +319,8 @@ export function ToolOutput({
     <pre
       {...rest}
       className={cn(
-        'font-mono text-code',
-        command ? 'max-h-32 overflow-auto whitespace-pre' : 'whitespace-pre-wrap break-words',
+        'font-mono text-code whitespace-pre-wrap break-words',
+        command && 'max-h-32 overflow-y-auto',
         OUTPUT_TONE[tone],
         className,
       )}

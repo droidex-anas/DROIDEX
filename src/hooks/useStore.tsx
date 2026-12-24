@@ -2035,7 +2035,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const unsubReplaced = bridge.subscribeRuntimeReplaced((liveAppSessionIds, resentRequestIds) => {
       batcher.pushBridgeBatch([
         { type: 'SETTINGS_UPDATES_UNANSWERED', liveAppSessionIds, resentRequestIds },
-        { type: 'CLEAR_SECRETS' },
       ]);
     });
     return () => {

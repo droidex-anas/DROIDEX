@@ -9,6 +9,7 @@ import { emptyRuntimeSnapshot } from './runtimeSnapshot.js';
 import {
   BRIDGE_PROTOCOL_VERSION,
   type BridgeRuntimeSnapshot,
+  type BridgeSnapshotMessage,
   type ClientCommand,
   type ServerEvent,
   type ServerEventBatch,
@@ -26,7 +27,7 @@ interface Harness {
 async function bridgeServer(
   t: TestContext,
   onCommand: (command: ClientCommand) => Promise<void> = async () => undefined,
-  getSnapshot?: () => Promise<BridgeRuntimeSnapshot> | BridgeRuntimeSnapshot,
+  getSnapshot?: Parameters<typeof startBridgeServer>[0]['getSnapshot'],
   getProfileUsage?: () => Promise<unknown> | unknown,
   childHistory?: Pick<
     Parameters<typeof startBridgeServer>[0],
@@ -494,6 +495,32 @@ test('a generation change sends a snapshot, delivered before later broadcasts an
   assert.equal(batch.firstSeq, 1);
   await waitFor(() => commands.length > 0);
   assert.deepEqual(commands, ['voice.stop']);
+});
+
+test('a page that just loaded is told what still waits on the user, ahead of later events', async (t) => {
+  const waiting: BridgeRuntimeSnapshot = {
+    ...emptyRuntimeSnapshot(),
+    questions: [{ appSessionId: 'chat-one', requestId: 'question-1', questions: [] }],
+  };
+  const reasons: string[] = [];
+  const harness = await bridgeServer(t, undefined, (reason) => {
+    reasons.push(reason);
+    return waiting;
+  });
+  // Asked before this page existed, so it is outside what the page is sent.
+  harness.broadcast({ type: 'connection', status: 'connected' });
+
+  const { received } = await connect(t, harness, '&pageId=page-one');
+  await waitFor(() => received.length === 1);
+  harness.broadcast({ type: 'connection', status: 'connected' });
+  await waitFor(() => received.length === 2);
+
+  assert.deepEqual(reasons, ['no_cursor']);
+  const first = JSON.parse(received[0] ?? '') as BridgeSnapshotMessage;
+  assert.equal(first.type, 'bridge.snapshot');
+  assert.deepEqual(first.snapshot.questions, waiting.questions);
+  const next = JSON.parse(received[1] ?? '') as ServerEventBatch;
+  assert.equal(next.firstSeq, first.lastSeq + 1);
 });
 
 test('health and perf metrics require the bridge token, and event-loop sampling arms only on demand', async (t) => {

@@ -29,7 +29,12 @@ import {
 } from './appBlockRuntime';
 import { createAppDocument } from './appBlockDocument';
 import { ChatDraftContext } from '../features/composer-drafts/chatDraft';
+import { setRecent } from '../lib/recentValues';
 import { ExpandableAppSurface, type AppExpansion } from './AppBlockExpandableSurface';
+
+// The transcript unmounts rows out of sight, so an App that ran before takes its
+// last height at once and boots inside it.
+const appHeights = new Map<string, number>();
 
 // The source up to what the model is in the middle of: a tag, a script or a table
 // row. Half a tag would show as text, and half a row has the wrong number. The
@@ -76,7 +81,7 @@ export function AppFrame({
           key={source}
           source={source}
           instanceId={instanceId}
-          onSettled={takeOver}
+          onSettled={isDrawn ? takeOver : undefined}
         />
       )}
     </>
@@ -90,11 +95,14 @@ export function RunningAppFrame({
 }: {
   source: string;
   instanceId: string;
-  /** The App is on screen, or its error is. */
+  /** Given while a drawing stands in; called once the App or its error can replace it. */
   onSettled?: () => void;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const [height, setHeight] = useState<number | null>(null);
+  const [height, setHeight] = useState<number | null>(() =>
+    // A drawing stays up until this very frame has something to show.
+    onSettled ? null : (appHeights.get(source) ?? null),
+  );
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [theme] = useState(currentAppBlockTheme);
   const [bridge] = useState(createAppBridgeSession);
@@ -102,13 +110,17 @@ export function RunningAppFrame({
     () => createAppDocument(source, instanceId, theme, bridge.token),
     [bridge.token, instanceId, source, theme],
   );
-  // The frame stays hidden while the App boots so the reveal lands at its real
-  // measured height instead of jumping from the default one.
+  // The frame of an App that never ran stays hidden while it boots, so the reveal
+  // lands at its real measured height instead of jumping from the default one.
   const [expired, setExpired] = useState(false);
   const [expansion, setExpansion] = useState<AppExpansion | null>(null);
   const collapse = useCallback(() => {
     setExpansion(null);
   }, []);
+  useEffect(() => {
+    // Full screen gives an App another width, and with it another height.
+    if (height !== null && !expansion) setRecent(appHeights, source, height);
+  }, [expansion, height, source]);
   const editDraft = useContext(ChatDraftContext);
   const lastPick = useRef<string | null>(null);
   const pick = useCallback(
