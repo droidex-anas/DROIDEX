@@ -1876,6 +1876,7 @@ export class BotService {
         throw new BotMutationError('stale', 'That Home segment is no longer active.');
       }
       if (homeChanging(draft.home)) return false;
+      if (claim.steered && !draft.home.busy) return false;
       const queued = new Set(draft.home.queued.map(({ messageId }) => messageId));
       const items = new Set(draft.inbox.map(({ id }) => id));
       const background = claim.messageIds.length === 0;
@@ -1887,7 +1888,7 @@ export class BotService {
         return false;
       draft.delivery = claim;
       draft.home.busy = true;
-      if (!background) draft.home.answering = claim.messageIds;
+      if (!background && !claim.steered) draft.home.answering = claim.messageIds;
       releaseHome(draft, 'all');
       if (background) releaseHome(draft, 'updates');
       return true;
@@ -1908,7 +1909,8 @@ export class BotService {
   }
 
   /**
-   * Settles the in-flight Home delivery. Delivered input leaves the queues and
+   * Settles the in-flight Home delivery. One steered into the turn under way
+   * never ends that turn. Delivered input leaves the queues and
    * Home stays busy until its turn ends; held input stays queued until `retry`,
    * and its reason is shown. Input that may or may not have arrived is never
    * sent again: the user can check its messages, which show as unknown, and its
@@ -1924,6 +1926,7 @@ export class BotService {
       if (delivery?.deliveryId !== deliveryId) return;
       delete draft.delivery;
       if (outcome === 'held') {
+        if (delivery.steered) return;
         endTurn(draft.home);
         if (retry) holdHome(draft, 'all', retry);
         return;
@@ -1940,9 +1943,10 @@ export class BotService {
       markDelivery(draft, messages, outcome);
       if (outcome === 'unknown') {
         draft.unconfirmedItems.push(...sentItems);
-        endTurn(draft.home);
+        if (!delivery.steered) endTurn(draft.home);
         return;
       }
+      if (delivery.steered && draft.home.busy) draft.home.answering = delivery.messageIds;
       if (draft.handoffTo === delivery.segment) delete draft.handoffTo;
       const lastMessage = delivery.messageIds.at(-1);
       if (lastMessage !== undefined) {

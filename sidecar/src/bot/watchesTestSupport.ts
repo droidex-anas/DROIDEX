@@ -132,6 +132,7 @@ export function fakeHost(
       deliveryId: string,
     ) => Promise<'delivered' | 'not-delivered' | 'unknown'>;
     deliverSettle?: () => Promise<void>;
+    steer?: BotHomeHost['steer'];
   } = {},
 ) {
   const delivered: { id: string; prompt: string; deliveryId: string }[] = [];
@@ -200,6 +201,7 @@ export function fakeHost(
       progressed();
       return { status: 'accepted', settled: options.deliverSettle?.() ?? Promise.resolve() };
     },
+    steer: options.steer ?? (() => Promise.resolve('declined')),
     reconcile: options.reconcile ?? (() => Promise.resolve('not-delivered')),
   };
   return { host, delivered, exists, live };
