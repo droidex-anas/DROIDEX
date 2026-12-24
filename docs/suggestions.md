@@ -50,10 +50,10 @@ Only chats DROIDEX ran for the user name tasks. Project workers, chats opened by
 
 ### On the new chat screen
 
-A new chat in a folder shows the tasks of its repository as quiet lines resting on the composer, lined up with the folder strip below them. The composer and the starter tiles stay where they are; the heading makes room. A window too short for the heading and three lines shows two or one.
+A new chat shows three lines under its composer, headed Suggested. The open tasks of its repository come first and starting prompts fill the rest, so there are always three and a late task moves nothing. `docs/design-system/components/SuggestionLines.md` has how they look.
 
-- A line is the task's title. Hovering or focusing it opens a card that says why it is open and since when, with the words it rests on.
-- Pressing it fills the composer with a prompt to edit: the goal, those words, what is done and left, and the chats behind it. Nothing is sent.
+- A line is the task's title. Its dot is blue for open work, amber for stuck work (blocked, broken or failed checks) and grey for a starting prompt. Hovering or focusing it says why it is open.
+- Pressing it fills the composer with a prompt to edit: the goal, the words it rests on, what is done and left, and the chats behind it. Nothing is sent. Pressing another line replaces that prompt, unless the user has edited it.
 - The cross at its end, shown on hover and focus, hides the task for good. The line keeps its place with an Undo until the pointer and the keyboard have left the list, and Settings can restore it later.
 - Lines never change while the pointer or the keyboard is on them (`useStill`). What was found last is kept in the window's storage (`taskStorage.ts`), so a launch shows it in its first frame.
 
