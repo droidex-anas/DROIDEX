@@ -1,6 +1,6 @@
 import { tmpdir } from 'node:os';
 import {
-  ANSWERING_PROVIDERS,
+  SMALL_MODEL_PROVIDERS,
   type ServerEvent,
   type SessionSummary,
   type SuggestionsCommand,
@@ -176,7 +176,7 @@ export class Suggestions {
     if (!this.settings.current.predictions || chat.projectTools) return undefined;
     if (this.drafting.has(chat.appSessionId)) return undefined;
     const { provider, modelId } = this.settings.current.predictionModel ?? {
-      provider: ANSWERING_PROVIDERS.find((able) => able === chat.provider),
+      provider: SMALL_MODEL_PROVIDERS.find((able) => able === chat.provider),
     };
     // Not a worktree's own folder: Claude Code tells the model more about one, and Haiku guesses worse.
     const workspace = workspaceOf(chat.cwd);

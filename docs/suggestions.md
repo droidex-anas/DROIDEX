@@ -18,7 +18,7 @@ After a reply, the empty composer shows what the user might send next as its pla
 
 Only a turn whose prompt the user sent from a composer gets a guess. One that another chat, a schedule or Auto-fix started gets none, nor does a Project, a chat whose composer already holds a draft, or a reply from before the app started. There is at most one request per reply: a guess that was asked for stays for a user who leaves meanwhile. It goes for good as soon as a new turn starts, a draft begins, the user dismisses it or the settings for predictions change. Nothing is asked per keystroke; the composer only reports when a draft begins and ends.
 
-A small model makes the guess, asked once, without tools, hooks or `CLAUDE.md` and without leaving a chat behind (`Provider.ask`). It is sent the start of the turn's prompt and the end of the reply to it, never the rest of the chat. No memories are added and no writing style is stored. Nothing is sent from a skipped repository, or when either text looks like it holds a credential.
+A small model makes the guess, asked once, without tools, hooks or project instructions and without leaving a chat behind (`Provider.ask`). It is sent the start of the turn's prompt and the end of the reply to it, never the rest of the chat. No memories are added and no writing style is stored. Nothing is sent from a skipped repository, or when either text looks like it holds a credential.
 
 | Chat | Automatic | Cost of a guess |
 | --- | --- | --- |
@@ -26,9 +26,19 @@ A small model makes the guess, asked once, without tools, hooks or `CLAUDE.md` a
 | Codex | The newest Luna | About 7,600 tokens on the user's Codex account, most of them Codex's own |
 | Droid, Devin, OpenCode | None | |
 
-A Claude Code or Codex model the user picks in Settings predicts in every chat instead, whichever harness runs it. Automatic never sends a chat to a company other than the one it already runs on. The question runs in the repository's main folder with the settings a chat there has, so a project that sends its harness through a gateway of its own gets its guesses through that gateway too. Settings that only a worktree or a subfolder has are not used. A picked model of another harness runs outside the repository instead, because the repository's settings for that harness can name commands to run and the user may never have opened it there.
+A model the user picks in Settings predicts in every chat instead, whichever harness runs it. They pick the harness and then any of its models, the user's own Droid models included. Automatic never sends a chat to a company other than the one it already runs on. The question runs in the repository's main folder with the settings a chat there has, so a project that sends its harness through a gateway of its own gets its guesses through that gateway too. Settings that only a worktree or a subfolder has are not used. A picked model of another harness runs outside the repository instead, because the repository's settings for that harness can name commands to run and the user may never have opened it there. Droid and OpenCode always run outside it.
 
-Claude Code and Codex can also predict by themselves. DROIDEX does not use that: they ask the chat's own model with the whole chat, and Claude Code stops near a plan's limit. Droid's MiniMax models are not offered. Asked through Droid they follow its agent instructions, and claim on the user's behalf that something was tested or approved.
+| Picked harness | How it is asked | What still comes along |
+| --- | --- | --- |
+| Claude Code, Codex | As for Automatic | |
+| Droid | A session in an empty folder, deleted afterwards. A guess with MiniMax costs about 1,100 tokens | Droid's introduction of itself and the user's own `~/.factory/AGENTS.md` |
+| OpenCode | A session in an empty folder with an agent of its own, deleted afterwards | The user's plugins, because some of them sign in to a provider |
+
+Devin is not offered. Its agent always has its tools and starts to use them, and adds about 22,000 tokens of its own to a question. Its one agent without tools, the summarizer, ignores the model it is given.
+
+An empty composer after a reply is often the right answer: after small talk, or a reply that asks what only the user knows, the model is told to say nothing.
+
+Claude Code and Codex can also predict by themselves. DROIDEX does not use that: they ask the chat's own model with the whole chat, and Claude Code stops near a plan's limit. MiniMax once claimed on the user's behalf that something was tested, when Droid's agent instructions came along with the question. Droid is now asked with DROIDEX's instruction in their place.
 
 The instruction in `predictionPrompt.ts` asks for an order to the agent, or nothing. Asked for "the user's next message", small models also answer questions only the user can, such as whether something was tested. For Claude the rule is repeated after the reply, because Claude Code adds lines of its own to every question and Haiku forgets it otherwise. There is no reasoning setting: a larger budget did not score better, and Haiku on low effort stayed quiet even when the reply offered a step. Try any change to the instruction on made-up replies that ask such questions, and prefer the wording that stays quiet.
 

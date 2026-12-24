@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ANSWERING_PROVIDERS, type PredictionModel } from '@droidex/protocol';
 import { ChevronDown } from '@droidex/icons';
-import { ModelIcon } from '../../components/ModelIcon';
 import { SettingRow } from '../../components/settingsKit';
 import { Switch } from '../../components/Switch';
 import { Badge } from '../../components/ui/Badge';
@@ -11,7 +9,6 @@ import { Collapse, FoldChevron } from '../../components/ui/Collapse';
 import { Menu } from '../../components/ui/Menu';
 import { PageHeader } from '../../components/ui/Page';
 import { SectionHeader } from '../../components/ui/SectionHeader';
-import { Select } from '../../components/ui/Select';
 import { useEscapeLayer } from '../../components/ui/useEscapeLayer';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import {
@@ -22,7 +19,7 @@ import {
   restoreSuggestedTask,
 } from '../../lib/commands';
 import { pathWithin, uniqueRepositoryWorkspaceCwds, workspaceName } from '../../lib/workspaces';
-import { PROVIDER_MARKS, providerModelCatalog } from '../providers/providerIdentity';
+import { PredictionModelPicker } from './PredictionModelPicker';
 
 export function SuggestionsSettings() {
   const settings = useStoreSelector((state) => state.suggestionSettings);
@@ -50,7 +47,15 @@ export function SuggestionsSettings() {
             }}
           />
         </SettingRow>
-        <PredictionModelRow />
+        <SettingRow
+          label="Prediction model"
+          description="It is sent your last prompt and the reply, and stays quiet when only you know what comes next. Automatic is Haiku in Claude Code chats and Luna in Codex chats, and predicts nowhere else. One you pick predicts in every chat."
+        >
+          <PredictionModelPicker
+            chosen={settings?.predictionModel ?? null}
+            disabled={!settings?.predictions}
+          />
+        </SettingRow>
         <SettingRow
           label="Suggested tasks"
           description="A new chat shows what earlier chats left open in that repository. Found on this computer, without a model."
@@ -77,55 +82,6 @@ export function SuggestionsSettings() {
         </SettingRow>
       </Card>
     </>
-  );
-}
-
-const AUTOMATIC = 'automatic';
-const modelKey = ({ provider, modelId }: PredictionModel) => `${provider}:${modelId}`;
-
-function PredictionModelRow() {
-  const { settings, models, statuses } = useStoreSelector(
-    (state) => ({
-      settings: state.suggestionSettings,
-      models: state.models,
-      statuses: state.providerStatuses,
-    }),
-    shallowEqual,
-  );
-  const chosen = settings?.predictionModel;
-  const choices = ANSWERING_PROVIDERS.flatMap((provider) =>
-    providerModelCatalog(provider, models, statuses).map(({ id, displayName }) => ({
-      model: { provider, modelId: id },
-      label: displayName,
-    })),
-  );
-  // A model its harness no longer lists is still the one being asked.
-  if (chosen && !choices.some(({ model }) => modelKey(model) === modelKey(chosen)))
-    choices.push({ model: chosen, label: chosen.modelId });
-  return (
-    <SettingRow
-      label="Prediction model"
-      description="It is sent your last prompt and the reply. Automatic is Haiku in Claude Code chats and Luna in Codex chats, and predicts nowhere else. One you pick predicts in every chat."
-    >
-      <Select
-        label="Prediction model"
-        value={chosen ? modelKey(chosen) : AUTOMATIC}
-        className="w-44"
-        disabled={!settings?.predictions}
-        options={[
-          { value: AUTOMATIC, label: 'Automatic' },
-          ...choices.map(({ model, label }) => ({
-            value: modelKey(model),
-            label,
-            icon: <ModelIcon provider={PROVIDER_MARKS[model.provider]} size={14} />,
-          })),
-        ]}
-        onChange={(key) => {
-          const picked = choices.find(({ model }) => modelKey(model) === key);
-          configureSuggestions({ predictionModel: picked?.model ?? null });
-        }}
-      />
-    </SettingRow>
   );
 }
 

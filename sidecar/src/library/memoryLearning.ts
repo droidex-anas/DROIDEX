@@ -1,5 +1,5 @@
 import {
-  ANSWERING_PROVIDERS,
+  SMALL_MODEL_PROVIDERS,
   type MemoryEntry,
   type MemoryLearningRun,
   type MemoryLearningState,
@@ -327,7 +327,7 @@ export class MemoryLearning {
   private needs(): MemoryLearningState['needs'] {
     const { provider, modelId } = this.model();
     if (!provider || !modelId) return 'model';
-    return ANSWERING_PROVIDERS.some((able) => able === provider) ? undefined : 'harness';
+    return SMALL_MODEL_PROVIDERS.some((able) => able === provider) ? undefined : 'harness';
   }
 
   private read(): StoredLearning {

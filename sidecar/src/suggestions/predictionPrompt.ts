@@ -29,6 +29,6 @@ export function predictionQuestion(
   };
 }
 
-/** What the answer to that question predicts, if anything. Small models may explain themselves around it. */
+/** What the answer to that question predicts, if anything. Small models may explain themselves around it, or put the refusal in the tag. */
 export const predictionIn = (answer: string): string | undefined =>
-  /<message>([^\n]+)<\/message>/.exec(answer)?.[1];
+  /<message>(?!\s*NO_PREDICTION)([^\n]+)<\/message>/.exec(answer)?.[1];

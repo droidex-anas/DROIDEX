@@ -33,6 +33,7 @@ const policies = {
   session,
   projectLead: [rule('*', 'deny'), projectTools],
   projectRescue: [rule('*', 'deny'), ...readOnly, projectTools],
+  question: [rule('*', 'deny')],
 };
 
 function effect(value: unknown): value is Effect {
@@ -113,6 +114,8 @@ export function openCodeEnvironment(
   policy: OpenCodePolicy = 'session',
   extraEnv?: Readonly<Record<string, string>>,
   version?: string,
+  /** Takes the place of OpenCode's own instructions. */
+  instructions?: string,
 ): Record<string, string> {
   const inherited = childEnv(base);
   const existingContent = parseJsonObject(inherited.OPENCODE_CONFIG_CONTENT);
@@ -155,12 +158,15 @@ export function openCodeEnvironment(
       delete agent.disable;
       agent.permissions = [...inheritedRules(agent.permissions), ...permissions];
     }
+    if (instructions) agent[v1 ? 'prompt' : 'system'] = instructions;
     if (name !== 'general') {
       agent[v1 ? 'disable' : 'disabled'] = false;
       agent.hidden = false;
     }
     agents[name] = agent;
   }
+  // A question's session is deleted, so naming it would be a second request for nothing.
+  if (policy === 'question') agents.title = { [v1 ? 'disable' : 'disabled']: true };
   config[agentKey] = agents;
   env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
   return env;
