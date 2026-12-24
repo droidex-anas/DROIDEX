@@ -14,7 +14,7 @@ import { BotFace, BotTopRow } from './BotHeader';
 import { BotLinks } from './BotLinks';
 import { BotPanel } from './BotPanel';
 import { BotThread } from './BotThread';
-import { closePanel, setBotUi, useBotUi, type PanelPage } from './botUi';
+import { closePanel, useBotUi, type PanelPage } from './botUi';
 import { CharacterDialog } from './CharacterDialog';
 import { InstructionsDialog } from './InstructionsDialog';
 import { CHAT_DRAFT, useAddFiles } from './draft';
@@ -22,10 +22,6 @@ import { doingOf, threadEntries } from './thread';
 import BotWelcome from '../welcome/BotWelcome';
 
 const BotGallery = lazy(() => import('../kit/BotGallery'));
-
-function stopMeeting() {
-  setBotUi({ meetAgain: false });
-}
 
 /** The bot's chat, filling the main pane: you text it like a person. */
 export default function BotChat() {
@@ -50,8 +46,8 @@ export default function BotChat() {
 }
 
 function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
-  const { panel, dialog, settled, meetAgain, welcome } = useBotUi();
-  const met = useBotStatus().met && !meetAgain;
+  const { panel, dialog, settled, welcome } = useBotUi();
+  const met = useBotStatus().met;
   const meetsHere = !met && welcome === null;
   const messages = useBot((state) => state.homeMessages);
   const doing = useBot(doingOf);
@@ -117,13 +113,7 @@ function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
               transition={{ duration: 0.35 }}
               className="absolute inset-0 z-30 bg-bg"
             >
-              <BotWelcome
-                snapshot={snapshot}
-                place="pane"
-                awakeAlready
-                onLeave={stopMeeting}
-                onMet={stopMeeting}
-              />
+              <BotWelcome snapshot={snapshot} place="pane" awakeAlready />
             </motion.div>
           )}
         </AnimatePresence>

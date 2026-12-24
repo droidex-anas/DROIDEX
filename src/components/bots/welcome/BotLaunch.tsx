@@ -3,7 +3,6 @@ import { prefersReducedMotion } from '../../../lib/motion';
 import { Announcement } from '../../ui/Announcement';
 import { Button } from '../../ui/Button';
 import { openBotChat } from '../botChatOpen';
-import { readBotStatus } from '../botStatus';
 import { setBotUi } from '../chat/botUi';
 import { BotPortraits } from './BotPortraits';
 
@@ -14,7 +13,7 @@ const POINTS = [
 ];
 
 function meet(welcome: 'film' | null) {
-  setBotUi({ launch: false, welcome, meetAgain: readBotStatus().met });
+  setBotUi({ launch: false, welcome });
   openBotChat();
 }
 

@@ -1,15 +1,6 @@
 import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import {
-  CirclePause,
-  Ellipsis,
-  Layers,
-  PanelRight,
-  Picture,
-  Play,
-  Square,
-  Sun,
-} from '@droidex/icons';
+import { CirclePause, Ellipsis, PanelRight, Play, Square } from '@droidex/icons';
 import { bot, useBot } from '../../../features/bot/bot';
 import { EASE_SMOOTH_OUT, SPRING } from '../../../lib/motion';
 import { Button } from '../../ui/Button';
@@ -20,7 +11,7 @@ import { OpensMark } from '../kit/BotCard';
 import { MoodMark } from '../kit/MoodMark';
 import { useBotStatus } from '../botStatus';
 import { attempt } from './act';
-import { BOT_ID, closePanel, setBotUi, showPage, useBotUi } from './botUi';
+import { BOT_ID, closePanel, showPage, useBotUi } from './botUi';
 
 /** The one face you follow: from the welcome, to the chat, to the panel. */
 export const FACE_LAYOUT_ID = 'bot-face';
@@ -187,31 +178,6 @@ function ChatMenu() {
           }}
         >
           {paused ? 'Resume its work' : 'Pause its work'}
-        </Menu.Item>
-        <Menu.Divider />
-        <Menu.Item
-          icon={Sun}
-          onSelect={() => {
-            setBotUi({ meetAgain: true });
-          }}
-        >
-          Show the welcome
-        </Menu.Item>
-        <Menu.Item
-          icon={Picture}
-          onSelect={() => {
-            setBotUi({ launch: true });
-          }}
-        >
-          Show the banner
-        </Menu.Item>
-        <Menu.Item
-          icon={Layers}
-          onSelect={() => {
-            setBotUi({ gallery: true });
-          }}
-        >
-          Show all components
         </Menu.Item>
       </Menu>
     </>

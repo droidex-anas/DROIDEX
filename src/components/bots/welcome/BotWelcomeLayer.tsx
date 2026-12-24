@@ -81,7 +81,7 @@ function FirstMeeting({
               onLeft={onLeft}
               onMet={() => {
                 rememberSeen(SEEN_KEY);
-                setBotUi({ welcome: null, meetAgain: false });
+                setBotUi({ welcome: null });
               }}
             />
           )}
@@ -133,10 +133,10 @@ function tellOfLaunch() {
 export function BotWelcomeLayer() {
   const open = useBotChatOpen();
   const { met } = useBotStatus();
-  const { welcome, meetAgain, launch } = useBotUi();
+  const { welcome, launch } = useBotUi();
   const [leaving, setLeaving] = useState(false);
   const [waits, setWaits] = useState(false);
-  const covers = open && welcome !== null && (!met || meetAgain);
+  const covers = open && welcome !== null && !met;
 
   useEffect(() => {
     if (readBotStatus().met) return;
@@ -177,12 +177,9 @@ export function BotWelcomeLayer() {
 
   const onLeave = () => {
     rememberSeen(SEEN_KEY);
-    if (met) setBotUi({ welcome: null, meetAgain: false });
-    else {
-      // What you were doing comes back first, and the bot flies to its row over it.
-      setLeaving(true);
-      closeBotChat();
-    }
+    // What you were doing comes back first, and the bot flies to its row over it.
+    setLeaving(true);
+    closeBotChat();
   };
   const onLeft = () => {
     setLeaving(false);

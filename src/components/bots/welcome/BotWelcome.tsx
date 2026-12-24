@@ -25,7 +25,7 @@ import { useAgentSetup } from '../../onboarding/useAgentSetup';
 import { Button } from '../../ui/Button';
 import { onTheTeam } from '../accounts';
 import { reactBot } from '../botReactions';
-import { hasMet, lookOf, nameOf } from '../botView';
+import { lookOf, nameOf } from '../botView';
 import { whyNot } from '../chat/act';
 import { setBotUi, useBotUi } from '../chat/botUi';
 import { useBotEscape } from '../chat/useBotEscape';
@@ -79,18 +79,16 @@ export default function BotWelcome({
   awakeAlready: boolean;
   /** You left it for later, and the bot is on its way to the sidebar. */
   leaving?: boolean;
-  onLeave: () => void;
+  /** Over the window you can leave it for later. */
+  onLeave?: () => void;
   /** The bot is in its row. */
   onLeft?: () => void;
-  onMet: () => void;
+  onMet?: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const layout = useWelcomeLayout(root);
   const inPane = place === 'pane';
   const leadPx = useStoreSelector(mainRowLeadPx);
-  const met = hasMet(snapshot);
-  /** You opened it from its row, so that is where it comes from. */
-  const [arrives] = useState(inPane && !met);
   const controller = useOnboarding();
   const { statuses } = useAgentSetup(controller);
   const awake = useWaking(awakeAlready);
@@ -134,7 +132,7 @@ export default function BotWelcome({
         hello,
       });
       setBotUi({ picked: null, finishing: false });
-      onMet();
+      onMet?.();
     } catch (error) {
       setBotUi({ finishing: false });
       say(whyNot(error), { kind: 'wince' });
@@ -259,16 +257,12 @@ export default function BotWelcome({
             <span />
           )}
           <WayOut
-            met={met}
             inPane={inPane}
             finishing={finishing}
             onSkip={() => {
               void finish(false);
             }}
-            onLeave={() => {
-              if (met) setBotUi({ picked: null });
-              onLeave();
-            }}
+            onLeave={onLeave}
           />
         </header>
         <Progress at={at} />
@@ -278,7 +272,7 @@ export default function BotWelcome({
           line={awake ? (answer ?? line) : null}
           lean={step === 'thinks' && home ? LEAN_ON_CHOSEN : lean}
           layout={layout}
-          arrives={arrives}
+          arrives={inPane}
           onHome={leaving ? onLeft : undefined}
         />
 
@@ -287,8 +281,8 @@ export default function BotWelcome({
             className="bot-welcome-stage"
             style={{ zoom: layout.scale }}
             // The words wait for the bot to be there to say them.
-            initial={{ opacity: arrives ? 0 : 1 }}
-            animate={{ opacity: 1, transition: { duration: 0.3, delay: arrives ? 0.45 : 0 } }}
+            initial={{ opacity: inPane ? 0 : 1 }}
+            animate={{ opacity: 1, transition: { duration: 0.3, delay: inPane ? 0.45 : 0 } }}
             exit={{ opacity: 0, transition: TRANSITION.close }}
           >
             <div className="bot-welcome-title" style={{ top: layout.titleTop }}>
@@ -362,29 +356,19 @@ export default function BotWelcome({
  * the chat from its own pane, where you came to talk to it.
  */
 function WayOut({
-  met,
   inPane,
   finishing,
   onSkip,
   onLeave,
 }: {
-  met: boolean;
   inPane: boolean;
   finishing: boolean;
   onSkip: () => void;
-  onLeave: () => void;
+  onLeave?: () => void;
 }) {
-  let label = 'Not now';
-  if (met) label = 'Close';
-  else if (inPane) label = 'Skip setup';
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      disabled={finishing}
-      onClick={inPane && !met ? onSkip : onLeave}
-    >
-      {label}
+    <Button variant="ghost" size="sm" disabled={finishing} onClick={inPane ? onSkip : onLeave}>
+      {inPane ? 'Skip setup' : 'Not now'}
     </Button>
   );
 }
