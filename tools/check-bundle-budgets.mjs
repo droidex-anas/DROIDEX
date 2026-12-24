@@ -294,9 +294,19 @@ import { join } from 'node:path';
 // menu rows, the words a tag travels as and its chip in a sent message add
 // ~2.2KB that the composer and the transcript paint at first frame. The build
 // measures 1_562_145, leaving ~3.9KB of headroom.
+//
+// Raised from 1_566_000 to 1_571_000 and from 122_000 to 128_000 on 2026-12-25
+// for Bot's screens. Main at ddeacd434 measures 1_562_324 and 121_841. The
+// chat, the welcome, the sidebar's row and usage rings and bots.css all load on
+// their own (1_573_000 and 145_123 before the last three did). What stays on the
+// entry is ~5.8KB of wiring spread over some twenty files: whether Bot's chat
+// fills the main pane, links to things in the app, Library tags in a message
+// and the dialog frame. The CSS is the Tailwind utilities of those screens,
+// which go into the one stylesheet however lazily their code loads. The build
+// measures 1_568_140 and 126_571, leaving ~2.9KB and ~1.4KB of headroom.
 const BUDGETS = {
-  initialRendererJsBytes: 1_566_000,
-  initialCssBytes: 122_000,
+  initialRendererJsBytes: 1_571_000,
+  initialCssBytes: 128_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,
 };

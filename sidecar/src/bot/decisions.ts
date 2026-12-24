@@ -545,6 +545,10 @@ export function recoverDecisions(draft: BotRecord, now: number, runId: number): 
 export interface BotInteractionPort {
   pendingApprovals(appSessionId: string): ProviderApprovalRequest[];
   respondToApproval(appSessionId: string, requestId: string, outcome: string): Promise<boolean>;
+  /** An open chat of the user's own, and nothing for any other chat. */
+  userChat(appSessionId: string): { cwd: string; isPlanning: boolean } | undefined;
+  /** Leaves a line in a chat, for the user to see there. */
+  note(appSessionId: string, text: string): void;
   isQuestionPending(appSessionId: string, requestId: string): boolean;
   /** Records the answer in the chat's history as Bot's `deliveryId`, then hands it over if still current. */
   answerQuestion(

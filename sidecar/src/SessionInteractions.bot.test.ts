@@ -131,3 +131,23 @@ test("a Bot session's native steps are reviewed unless listed, and allowed once 
   const ordinary = harness.interactions.interactionsFor({ id: 'chat' });
   assert.equal(ordinary.requiresApprovalReview?.('exec', permissionInput('ls', 'ls')), false);
 });
+
+test("a step in the user's own chat runs without a card once Bot allows it for them, and a Project worker's never does", async () => {
+  const harness = createInteractionsHarness();
+  harness.addLiveSession('chat');
+  harness.addLiveSession('worker').summary.projectTools = 'worker-1';
+  harness.interactions.allowBotStep = () => true;
+  const ask = (id: string) =>
+    harness.interactions.interactionsFor({ id }).requestApproval({
+      request: {
+        ...{ appSessionId: id, requestId: id, title: 'Run tests', detail: 'npm test' },
+        ...{ kind: 'exec', canAlwaysAllow: true, raw: {} },
+      },
+      confirmationType: 'exec',
+    });
+  assert.equal(await ask('chat'), 'proceed_once');
+  const held = ask('worker');
+  assert.equal(latestApprovalRequest(harness.emitted).requestId, 'worker');
+  await harness.interactions.respondToApproval('worker', 'worker', 'refuse');
+  assert.equal(await held, 'refuse');
+});

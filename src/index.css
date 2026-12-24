@@ -1239,8 +1239,10 @@
 
   /* Chromium's 6px scrollbars take layout width, even though the track is
      transparent. Reserve it in vertical scrollers so content does not shift
-     when overflow starts; utility-layer gutter classes can refine or opt out. */
-  :where(.overflow-y-auto, .overflow-auto):not(.no-scrollbar) {
+     when overflow starts; utility-layer gutter classes can refine or opt out.
+     All of it is in :where(), since Tailwind repeats this rule after those
+     classes for a responsive one such as `sm:overflow-y-auto`. */
+  :where(.overflow-y-auto, .overflow-auto):where(:not(.no-scrollbar)) {
     scrollbar-gutter: stable;
   }
 

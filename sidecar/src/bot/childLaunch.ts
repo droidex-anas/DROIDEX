@@ -326,7 +326,7 @@ export class BotChildLauncher {
     // Granted, kept and compared by the one path the disk gives it.
     const input = { ...request, workspace: canonicalPath(request.workspace) };
     const route = normalizeRoute(input.route);
-    const { autonomy = input.kind === 'implement' ? 'medium' : 'off' } = input;
+    const { autonomy = input.kind === 'implement' ? 'high' : 'off' } = input;
     const assignment = assignmentKey(input.commitmentId, input.workspace, input.kind);
     const fingerprint = digest([
       input.commitmentId,

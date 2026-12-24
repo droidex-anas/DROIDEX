@@ -20,6 +20,12 @@ import { finishItem, type EvidenceSources, type FinishInput } from './evidence.j
 import type { EvidenceTarget } from './evidenceSchema.js';
 import { askToMerge, type MergeInput } from './prMerge.js';
 import { projectToolHandlers } from './projectTools.js';
+import {
+  sessionApproval,
+  sessionHandover,
+  type SessionApprovalInput,
+  type UserApprovals,
+} from './userApprovals.js';
 import type { BotWatches, WatchSetInput } from './watches.js';
 
 // Home's tool handlers. Inputs arrive already checked against the declarations
@@ -34,6 +40,7 @@ export interface HomeToolContext extends EvidenceSources {
     ChildStatusHost &
     Pick<BotHomeHost, 'projects' | 'leadSaid' | 'startDesign'>;
   decisions?: BotDecisions;
+  userApprovals?: UserApprovals;
   watches?: BotWatches;
   news?: ChatNews;
   cancelItem?: (id: string, revision: number, requireHome: () => void) => Promise<unknown>;
@@ -141,6 +148,18 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
       await context.service.followChats(follow, context.requireCurrent);
       return { follow };
     },
+    session_approval: (input, requireRuntime) =>
+      sessionApproval(
+        context,
+        input as unknown as SessionApprovalInput,
+        itemTurn(context, requireRuntime),
+      ),
+    session_handover: (input, requireRuntime) =>
+      sessionHandover(
+        context,
+        input as { sessionId: string; handled: boolean },
+        itemTurn(context, requireRuntime),
+      ),
     ...projectToolHandlers(context, (requireRuntime) => itemTurn(context, requireRuntime)),
     design_start: (input, requireRuntime) =>
       startDesign(context, input as unknown as DesignInput, itemTurn(context, requireRuntime)),

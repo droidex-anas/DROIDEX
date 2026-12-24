@@ -55,7 +55,7 @@ confirms them with the user before the release slice.
 
 | Specification | Beta | Why |
 | --- | --- | --- |
-| Home and children at maximum autonomy | Home works in a folder of its own at `medium` (4.3). Review, investigate and write children change no files and run no commands that do. All but Devin's readers can use the browser, and apps the user allows (4.3). An `implement` child writes code on any harness, at the autonomy Bot picks for it, `medium` when it names none (4.3) | The user sees what a child may do and can hold it lower. Merges, deploys and other gated steps wait for the user at every level. |
+| Home and children at maximum autonomy | Home works in a folder of its own at `high` (4.3). Review, investigate and write children change no files and run no commands that do. All but Devin's readers can use the browser, and apps the user allows (4.3). An `implement` child writes code on any harness, at the autonomy Bot picks for it, `high` when it names none (4.3) | The user sees what a child may do and can hold it lower. Merges, deploys and other gated steps wait for the user at every level. |
 | Budget | A quota stop line (4.10); daily spend caps and reservations deferred | A reading is an aggregate per account; no harness reports per-turn cost in advance. |
 | Rename from Home or Customize | Customize only; in Home, Bot points to Customize | Settings change only through authenticated bridge commands (4.4). |
 | Taking over a chat the user started | Deferred; a child starts from its branch or pull request with `from` | A chat's owner decides who may message, stop and answer for it, and that must never change under the user. |
@@ -217,7 +217,7 @@ running commands, and DROIDEX decides each step before it runs.
 
 | Role | Claude Code | Codex | Effects it can cause |
 | --- | --- | --- | --- |
-| Home | Read, edit, shell and web tools (`BOT_HOME_TOOLS`), `strictMcpConfig`, no settings files; every step asks DROIDEX | `workspace-write` in its own folder, no network, `on-request`, live web search; `outsideServersOff(config, true)`; Home declarations | Bot tools, each checked by the sidecar before its effect, at `medium` below in its own folder, the browser, and apps the user allows |
+| Home | Read, edit, shell and web tools (`BOT_HOME_TOOLS`), `strictMcpConfig`, no settings files; every step asks DROIDEX | `workspace-write` in its own folder, no network, `on-request`, live web search; `outsideServersOff(config, true)`; Home declarations | Bot tools, each checked by the sidecar before its effect, at `high` below in its own folder, the browser, and apps the user allows |
 | Read-only child (`review`, `investigate`, `write`) | `tools: ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'ToolSearch']`, `strictMcpConfig`, no settings files | `rescue` scope: `read-only`, `never`, live web search; `outsideServersOff(config, true)` | Child tools and scoped Library save, the browser, and apps the user allows |
 | Writer child (`implement`) | Read, edit, shell and web tools, `strictMcpConfig`, no settings files; every step asks DROIDEX | `workspace-write` where it works, no network, `on-request`; `outsideServersOff(config, true)` | By its autonomy, below, plus the browser and apps the user allows |
 
@@ -282,10 +282,18 @@ past what the user set on that child:
 | --- | --- |
 | `off` | Nothing that writes or runs. Not on Devin, which edits without asking |
 | `low` | Edits in its worktree and the folder made for that, or in the plain folder it works in, and in the temporary folders |
-| `medium` | Also every command, Git and pull requests included, and what leaves Codex's sandbox. The default |
-| `high` | Also edits elsewhere |
+| `medium` | Also every command, Git and pull requests included, and what leaves Codex's sandbox |
+| `high` | Also edits elsewhere. The default |
 
-Home is always at `medium`.
+Home is always at `high`.
+
+**The user's own chats.** Bot answers one waiting approval with `session_approval` in a turn
+that answers a message of the user's, and `session_handover` records in `handledChats` that
+they handed it a chat, whose ordinary steps then run by the rules of `high`
+(`userApprovals.ts`). In both the gates below, a plan, a change to an automation and the use
+of an app stay the user's tap in that chat. A handed chat also still asks for each call to
+an MCP server, whose arguments the gates do not read, and a Project's approvals are never Bot's. Each answer and each handover
+leaves a line in the chat.
 
 DROIDEX judges a child's steps by a new level at once, also while its harness has yet
 to take it, and a raised one lets through what already waits on the user. A Codex child
@@ -782,12 +790,14 @@ user" settings block on the next delivered turn when the revision changed.
   not transcripts.
 - **Ordinary news waits 5 to 10 minutes and comes together**, one Home turn for all of it. By
   then most of it is settled: what the user has seen, answered or set going again is left
-  out, and so is a chat whose own agents still work or that reports to another chat.
-- **What Bot started, messaged or watches it hears at once.** A `chat` watch ends with the
-  next word of the chat; one on a Project stays until Bot cancels it. `watch_chats` keeps
+  out, and so is a chat that reports to another chat. One whose own agents still work is
+  told too, since it may have stopped to ask something.
+- **What Bot started, messaged, watches or was handed it hears at once.** A `chat` watch
+  ends when the chat stops with none of its own agents at work; one on a Project stays until
+  Bot cancels it, and a handed chat is heard until it is taken back. `watch_chats` keeps
   Home to those alone when the user wants less. Paused, Home hears of these only when it
   resumes, and ordinary news that falls due meanwhile is dropped.
-- **Nothing here is durable but the watches.** After a restart a watched chat is looked at
+- **Only the watches and the handed chats are durable.** After a restart each is looked at
   again; other news from before it is old.
 - **A Project is run through its lead** (`B/projectTools.ts`). Bot starts one where it may
   start a child, on a harness the user lets it use, and its goal wakes the lead as Bot's

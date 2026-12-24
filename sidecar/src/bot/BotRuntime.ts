@@ -107,6 +107,7 @@ import { designStarter, type StartDesign } from './designTool.js';
 import type { OpenProjects } from './projectTools.js';
 import { localTime, remindersAhead, type RemindersAhead } from './reminders.js';
 import { activityDetail, activityRows, fileRows, openFile } from './views.js';
+import { UserApprovals } from './userApprovals.js';
 import { BotWatches, type BotPrWatchService, type BotWatchOptions } from './watches.js';
 
 /** Home runs on the first of these that is signed in, in this order. */
@@ -409,6 +410,15 @@ export function sessionManagerInteractions(manager: SessionManager): BotInteract
     pendingApprovals: (id) => interactions.pendingApprovals(id),
     respondToApproval: (id, requestId, outcome) =>
       interactions.respondToApproval(id, requestId, outcome, true),
+    userChat: (id) => {
+      const chat = manager.registry.getLive(id)?.summary;
+      if (!chat || chat.projectTools || manager.isBotSession(id) || manager.isChatHidden(id))
+        return undefined;
+      return { cwd: chat.cwd, isPlanning: chat.interactionMode === 'spec' };
+    },
+    note: (id, text) => {
+      manager.timeline.appendStatus(id, text);
+    },
     isQuestionPending: (id, requestId) => interactions.isQuestionPending(id, requestId),
     answerQuestion: (id, requestId, answers, deliveryId, isCurrent) =>
       manager.timeline.recordAnswer(
@@ -534,6 +544,7 @@ export class BotRuntime {
   private stopped = false;
   private readonly children: BotChildLauncher;
   private readonly decisions?: BotDecisions;
+  private readonly userApprovals?: UserApprovals;
   private readonly watches: BotWatches;
   private readonly homeSwitch: BotHomeSwitch;
   /** The user's own chats and Projects, as far as Bot hears of them. */
@@ -574,10 +585,12 @@ export class BotRuntime {
     service.projections.projectFiles = (bot) => fileRows(bot, library);
     service.projections.projectHarnesses = (delegation) =>
       this.harnesses && harnessView(this.harnesses, delegation);
-    if (interactions)
+    if (interactions) {
       this.decisions = new BotDecisions(service, interactions, this.runId, (subject, isCurrent) =>
         this.watches.mergePr(subject, isCurrent),
       );
+      this.userApprovals = new UserApprovals(service, interactions);
+    }
     this.homeSwitch = new BotHomeSwitch(service, host, {
       handedOver: async () => {
         await this.draining;
@@ -833,9 +846,12 @@ export class BotRuntime {
     return seq;
   }
 
-  /** Whether a step of Home or a writer child runs without the user, by its autonomy (Section 4.3). */
+  /** Whether a step of Home or a writer child runs without the user, by its autonomy (Section 4.3), or one of a chat they handed to Bot. */
   allowStep(chat: string, approval: ProviderApprovalRequest): boolean {
-    return this.decisions?.allowStep(chat, approval) ?? false;
+    return (
+      this.decisions?.allowStep(chat, approval) === true ||
+      this.userApprovals?.allowStep(chat, approval) === true
+    );
   }
 
   /** Before a writer child's step waits on the user, a grant the user issued may let it run once. */
@@ -1023,6 +1039,7 @@ export class BotRuntime {
         children: this.children,
         host: this.host,
         decisions: this.decisions,
+        userApprovals: this.userApprovals,
         watches: this.watches,
         news: this.news,
         library: this.library,

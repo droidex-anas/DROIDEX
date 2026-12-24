@@ -101,7 +101,8 @@ export class AutomationCatalog {
           'Direct automation creation requires High autonomy. Use automation_propose so the user can review and confirm the DROIDEX card.',
         );
       }
-      const autonomy = input.autonomy ?? context.autonomy;
+      // Bot itself runs at High, which only the user may give an automation.
+      const autonomy = input.autonomy ?? (byBot ? 'medium' : context.autonomy);
       if (byBot) assertBotMayRun({ ...input, autonomy });
       return this.createRecord({
         ...input,
