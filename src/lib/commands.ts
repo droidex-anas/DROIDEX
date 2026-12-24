@@ -624,7 +624,7 @@ export const settleNeedsYou = (itemId: number, answer: NeedsYouAnswer): Promise<
 };
 
 export const configureSuggestions = (
-  change: Partial<Pick<SuggestionSettings, 'predictions' | 'tasks'>>,
+  change: Partial<Pick<SuggestionSettings, 'predictions' | 'predictionModel' | 'tasks'>>,
 ) => {
   bridge.send({ type: 'suggestions.configure', change });
 };

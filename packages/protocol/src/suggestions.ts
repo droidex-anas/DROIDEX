@@ -1,18 +1,28 @@
+import type { AnsweringProvider } from './providers.js';
+
 /** What the user is likely to send next, guessed from the turn that just ended. */
 export interface PromptPrediction {
-  turnId: string;
+  /** Absent when the chat's harness made no guess and another model did. */
+  turnId?: string;
   text: string;
 }
 
 export interface SuggestionSettings {
   /** Shows a predicted next prompt in an open chat's empty composer. */
   predictions: boolean;
+  /** Guesses for a harness that cannot. Null leaves those chats without. */
+  predictionModel: PredictionModel | null;
   /** Shows work left open in a workspace's chats on its new chat screen. */
   tasks: boolean;
-  /** Repository folders whose chats are never read for tasks. */
+  /** Repository folders whose chats are never read, nor sent to the prediction model. */
   leftOut: string[];
   /** When all found tasks were last forgotten. A window's copy from before then no longer holds. */
   tasksForgottenAt: number;
+}
+
+export interface PredictionModel {
+  provider: AnsweringProvider;
+  modelId: string;
 }
 
 /** Why a task counts as open: put off, an unfinished plan, a promise, something in its way, or broken. */
@@ -53,7 +63,7 @@ export interface HiddenTask {
 export type SuggestionsCommand =
   | {
       type: 'suggestions.configure';
-      change: Partial<Pick<SuggestionSettings, 'predictions' | 'tasks'>>;
+      change: Partial<Pick<SuggestionSettings, 'predictions' | 'predictionModel' | 'tasks'>>;
     }
   /** Stops reading the chats of this folder's repository, or reads them again. */
   | { type: 'suggestions.leaveOut'; cwd: string; leftOut: boolean }

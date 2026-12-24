@@ -15,6 +15,7 @@ import {
   posInt,
 } from './primitives.js';
 import { PROJECT_TOOL_SETS } from '../projects.js';
+import { ANSWERING_PROVIDERS } from '../providers.js';
 import {
   projectFileResultSchema,
   projectFilesResultSchema,
@@ -864,6 +865,9 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'suggestions.settings': z.object({
     settings: z.object({
       predictions: z.boolean(),
+      predictionModel: z
+        .object({ provider: z.enum(ANSWERING_PROVIDERS), modelId: z.string() })
+        .nullable(),
       tasks: z.boolean(),
       leftOut: z.array(z.string()),
       tasksForgottenAt: z.number(),
@@ -871,7 +875,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   }),
   'suggestions.prediction': z.object({
     appSessionId: z.string(),
-    prediction: z.object({ turnId: z.string(), text: z.string() }).nullable(),
+    prediction: z.object({ turnId: z.string().optional(), text: z.string() }).nullable(),
   }),
   'suggestions.tasks': z.object({
     cwd: z.string(),

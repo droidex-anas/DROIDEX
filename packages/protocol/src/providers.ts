@@ -4,6 +4,11 @@ export const PROVIDER_KINDS = ['droid', 'claude', 'codex', 'devin', 'opencode'] 
 
 export type ProviderKind = (typeof PROVIDER_KINDS)[number];
 
+// The harnesses that can answer one question without opening a chat and saving it.
+export const ANSWERING_PROVIDERS = ['claude', 'codex'] as const;
+
+export type AnsweringProvider = (typeof ANSWERING_PROVIDERS)[number];
+
 // An extra Factory login a Droid chat runs on. Main, the default, has no profile.
 // Each Alt profile uses its own wrapper command and HOME directory.
 export const DROID_PROFILES = ['alt', 'alt2'] as const;

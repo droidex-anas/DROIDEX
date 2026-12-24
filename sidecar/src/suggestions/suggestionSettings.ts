@@ -4,9 +4,11 @@ import { z } from 'zod';
 import type { SuggestionSettings } from '@droidex/protocol';
 import { droidexUserDataDir } from '../droidexPaths.js';
 import { writeFileAtomically } from '../projects/atomicWrite.js';
+import { predictionModelSchema } from './suggestionsCommandSchema.js';
 
 const settingsSchema = z.object({
   predictions: z.boolean(),
+  predictionModel: predictionModelSchema.default(null),
   tasks: z.boolean().default(true),
   leftOut: z.array(z.string()).default([]),
   tasksForgottenAt: z.number().default(0),
@@ -40,7 +42,13 @@ export class SuggestionSettingsFile {
       return settingsSchema.parse(JSON.parse(readFileSync(this.file, 'utf8')));
     } catch (error) {
       const isNew = (error as NodeJS.ErrnoException).code === 'ENOENT';
-      return { predictions: isNew, tasks: isNew, leftOut: [], tasksForgottenAt: 0 };
+      return {
+        predictions: isNew,
+        predictionModel: null,
+        tasks: isNew,
+        leftOut: [],
+        tasksForgottenAt: 0,
+      };
     }
   }
 }

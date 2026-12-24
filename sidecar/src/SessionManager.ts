@@ -1108,7 +1108,11 @@ export class SessionManager {
       },
       onTurnEnded: (liveSession, turn, error) => {
         const { summary } = liveSession;
-        this.suggestions.turnEnded(liveSession, !error && summary.phase !== 'failed');
+        this.suggestions.turnEnded(
+          liveSession,
+          !error && summary.phase !== 'failed',
+          turn?.reportReply ?? '',
+        );
         this.sidebarSessions.reports.turnEnded(
           summary,
           turn?.reportReply ?? '',

@@ -16,6 +16,7 @@ import type {
 
 import { errMsg } from '../../errors.js';
 import type { ProviderInteractions } from '../interactions.js';
+import { PREDICTION_PROMPT, predictionIn } from '../predictionPrompt.js';
 import type {
   DelegatedTurnEnd,
   ProviderModelSettings,
@@ -87,9 +88,6 @@ interface ThreadResponse {
   // The model the thread actually resolved to, which is what a reset goes back to.
   model: string;
 }
-
-// Tools are named because a sample that calls one comes back empty.
-const PREDICTION_PROMPT = `Write the message this user is most likely to send next, as if you were them: their language, tone and length, at most 12 words, ready to send. If your last reply found a problem, offered something, asked something or left a step undone, that is what they answer. Reply with the message alone. Call no tools. If nothing in the conversation points to a next message, reply with exactly NO_PREDICTION.`;
 
 const STALE_TOOLS_NOTE =
   'This thread may have been started by an earlier DROIDEX. If a DROIDEX tool named above cannot be found, or answers that it is unknown, tell the user a new chat has the current DROIDEX tools.';
@@ -821,7 +819,8 @@ export class CodexSession implements ProviderSession {
         },
         { method: 'thread/sample/cancel', signal },
       );
-      return text && !text.includes('NO_PREDICTION') ? { turnId, text } : undefined;
+      const prediction = predictionIn(text);
+      return prediction ? { turnId, text: prediction } : undefined;
     } catch (error) {
       // Codex words it this way when it does not know a call. Any other failure
       // is about this one guess.

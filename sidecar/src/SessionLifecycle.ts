@@ -2299,8 +2299,7 @@ export class SessionLifecycle {
       this.dependencies.registry.getLive(appSessionId) === liveSession;
     const events = session.onBackgroundEvent?.((normalized) => {
       if (!isCurrent()) return;
-      const starter = liveSession.summary.startedBy;
-      if (liveSession.turn.delegatedTurnOpen && starter?.by === 'chat' && starter.reportBack)
+      if (liveSession.turn.delegatedTurnOpen)
         liveSession.turn.recordReportEvent(delegatedTurn, normalized);
       this.dependencies.eventFlow.apply(appSessionId, appSessionId, 'primary', normalized);
     });

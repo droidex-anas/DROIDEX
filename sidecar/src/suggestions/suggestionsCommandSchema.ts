@@ -1,13 +1,25 @@
+import { ANSWERING_PROVIDERS } from '@droidex/protocol';
 import { z } from 'zod';
 
 const appSessionId = z.string().min(1).max(256);
 const folder = z.string().min(1).max(4_096);
 const key = z.string().min(1).max(64);
 
+export const predictionModelSchema = z
+  .object({ provider: z.enum(ANSWERING_PROVIDERS), modelId: z.string().min(1).max(256) })
+  .nullable();
+
 export const suggestionsCommandSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('suggestions.configure'),
-    change: z.object({ predictions: z.boolean(), tasks: z.boolean() }).partial().strict(),
+    change: z
+      .object({
+        predictions: z.boolean(),
+        predictionModel: predictionModelSchema,
+        tasks: z.boolean(),
+      })
+      .partial()
+      .strict(),
   }),
   z.object({ type: z.literal('suggestions.leaveOut'), cwd: folder, leftOut: z.boolean() }),
   z.object({ type: z.literal('suggestions.drafting'), appSessionId, drafting: z.boolean() }),

@@ -4,11 +4,17 @@ import type {
   SuggestionsCommand,
   SuggestionSettings,
 } from '@droidex/protocol';
+import { errMsg } from '../errors.js';
+import { PREDICTION_PROMPT, predictionIn } from '../providers/predictionPrompt.js';
 import type { ProviderSession } from '../providers/session.js';
 import { LearningPass, type LearningPassHost } from './LearningPass.js';
-import { PromptPredictions } from './promptPredictions.js';
+import { PromptPredictions, type Guess } from './promptPredictions.js';
 import { SuggestionSettingsFile } from './suggestionSettings.js';
 import { SuggestedTasks, workspaceOf, type SuggestedTasksHost } from './tasks/SuggestedTasks.js';
+import { mayHoldSecret } from './tasks/taskSignals.js';
+
+/** Enough of a long prompt to know what it asks. */
+const PROMPT_READ = 1_000;
 
 interface OpenChat {
   summary: SessionSummary;
@@ -27,6 +33,8 @@ export class Suggestions {
   private readonly settings = new SuggestionSettingsFile();
   // Chats whose composer already holds something.
   private readonly drafting = new Set<string>();
+  /** By chat, what the user typed last. */
+  private readonly lastTyped = new Map<string, string>();
   private readonly predictions = new PromptPredictions({
     wanted: (appSessionId) => this.wantsPrediction(appSessionId),
     publish: (appSessionId, prediction) => {
@@ -59,10 +67,10 @@ export class Suggestions {
         this.predictionsWantedChanged();
         return;
       case 'suggestions.configure': {
-        const { predictions, tasks } = command.change;
+        const { tasks, ...predictions } = command.change;
         if (tasks !== undefined) await this.changeAndForget({ tasks });
-        if (predictions === undefined) return;
-        const saved = this.settings.change({ predictions });
+        if (Object.keys(predictions).length === 0) return;
+        const saved = this.settings.change(predictions);
         this.predictionsWantedChanged();
         this.announce();
         await saved;
@@ -123,17 +131,20 @@ export class Suggestions {
     if (event.type === 'session.closed') {
       this.predictions.drop(event.appSessionId);
       this.drafting.delete(event.appSessionId);
+      this.lastTyped.delete(event.appSessionId);
     }
   }
 
   /** The user's prompt is on its way, and the turn may take a while to start. */
   sent(appSessionId: string, typed: string | undefined): void {
     this.predictions.drop(appSessionId);
+    this.lastTyped.set(appSessionId, typed ?? '');
     if (typed) this.learning.typed(appSessionId, typed, Date.now());
   }
 
   /** The user opened this chat with a prompt they typed. */
   opened(appSessionId: string, typed: string): void {
+    this.lastTyped.set(appSessionId, typed);
     this.learning.typed(appSessionId, typed, 0);
   }
 
@@ -141,8 +152,11 @@ export class Suggestions {
     this.allowPrediction(chat);
   }
 
-  turnEnded({ summary, session }: OpenChat, isAnswered: boolean): void {
-    if (isAnswered) void this.predictions.turnAnswered(summary.appSessionId, session);
+  /** `reply` is what the agent said last in the turn, after its last tool call. */
+  turnEnded(chat: OpenChat, isAnswered: boolean, reply: string): void {
+    const { summary, session } = chat;
+    if (isAnswered)
+      void this.predictions.turnAnswered(summary.appSessionId, this.guessFor(chat, reply));
     this.tasks.turnEnded(summary, session.providerSessionId);
   }
 
@@ -155,6 +169,31 @@ export class Suggestions {
   predictionsWantedChanged(): void {
     this.predictions.dropUnwanted();
     for (const chat of this.host.openChats()) this.allowPrediction(chat);
+  }
+
+  /** The harness's own guess, or one by the model the user chose for a harness that makes none. */
+  private guessFor({ summary, session }: OpenChat, reply: string): Guess | undefined {
+    if (session.predictNext) return session.predictNext.bind(session);
+    const model = this.settings.current.predictionModel;
+    if (!model || !reply || this.isLeftOut(workspaceOf(summary.cwd))) return undefined;
+    const typed = this.lastTyped.get(summary.appSessionId) ?? '';
+    // That model may belong to another company than the chat's own.
+    if (mayHoldSecret(typed) || mayHoldSecret(reply)) return undefined;
+    const question = {
+      modelId: model.modelId,
+      instructions: PREDICTION_PROMPT,
+      prompt: `<user>\n${typed.slice(0, PROMPT_READ)}\n</user>\n<reply>\n${reply}\n</reply>`,
+    };
+    return async (signal) => {
+      try {
+        const { text } = await this.host.ask(model.provider, question, signal);
+        const prediction = predictionIn(text);
+        return prediction ? { text: prediction } : undefined;
+      } catch (error) {
+        if (!signal.aborted) console.error(`Could not predict a prompt: ${errMsg(error)}`);
+        return undefined;
+      }
+    };
   }
 
   private allowPrediction({ summary, session }: OpenChat): void {

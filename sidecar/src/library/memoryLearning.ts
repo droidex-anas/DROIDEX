@@ -1,8 +1,9 @@
-import type {
-  MemoryEntry,
-  MemoryLearningRun,
-  MemoryLearningState,
-  ProviderKind,
+import {
+  ANSWERING_PROVIDERS,
+  type MemoryEntry,
+  type MemoryLearningRun,
+  type MemoryLearningState,
+  type ProviderKind,
 } from '@droidex/protocol';
 import { basename } from 'node:path';
 import type { LearnedChange, LearningMaterial } from './learnedMemories.js';
@@ -16,8 +17,6 @@ const META_KEY = 'memory_learning';
 const RUNS_PER_DAY = 20;
 /** Of a chat that could not be read yet, only the last prompts are kept. */
 const MOST_WAITING = 50;
-/** The harnesses that can answer without opening a chat and saving it. */
-const CAN_ANSWER: readonly ProviderKind[] = ['claude', 'codex'];
 
 interface StoredLearning {
   enabled: boolean;
@@ -321,7 +320,7 @@ export class MemoryLearning {
   private needs(): MemoryLearningState['needs'] {
     const { provider, modelId } = this.model();
     if (!provider || !modelId) return 'model';
-    return CAN_ANSWER.includes(provider) ? undefined : 'harness';
+    return ANSWERING_PROVIDERS.some((able) => able === provider) ? undefined : 'harness';
   }
 
   private read(): StoredLearning {
