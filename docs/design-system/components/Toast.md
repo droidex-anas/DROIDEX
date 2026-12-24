@@ -31,6 +31,11 @@ A quiet, raised card for results, errors and updates. Colour lives only in its 1
 - **Motion:** enter rising 16px on the stack spring (520 / 38), exit in 120ms with a fade and a slight shrink. Swipe right to dismiss.
 - **Keyboard:** ⌥T focuses the newest toast and Escape dismisses it. Errors use `role="alert"` and everything else `role="status"`.
 
+**Finished chats**
+- While DROIDEX is in front, a chat that finishes off screen shows a card at the top right, 12px under the window bar: the harness mark, the title and up to two lines of the reply. In the background it is a desktop banner instead. Settings turns either off.
+- `raised` at 80% over a 12px blur, so the page stays in sight behind it. It slides in 24px from the right on the panel spring (400 / 40), and older cards move down for it.
+- The whole card opens the chat. It leaves after 7s, or as soon as that chat is on screen. A chat has one card, and at most three show.
+
 **Copy**
 - The title is the result, in a few words: "Pushed to remote", "Push failed", "Update ready".
 - The description says why or what next. Never a stack trace, never "Error:", no exclamation marks.

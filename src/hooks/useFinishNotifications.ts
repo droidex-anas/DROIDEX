@@ -14,14 +14,15 @@ import {
   latestAssistantSnippet,
   loadFinishNotificationSettings,
 } from '../lib/finishNotifications';
-import { useStoreApi, useStoreDispatch, type AppState } from './useStore';
+import { dismissChatCards, pushChatCard } from '../lib/toast';
+import { useStoreApi, useStoreDispatch, type Action, type AppState } from './useStore';
 import { isChatInView } from '../features/tabs/tabStrip';
 import { isProjectLead } from '../lib/listedChats';
 import { OUTSIDE_SECRETS_NOTIFICATION } from '../lib/secrets';
 import { readProjects, subscribeProjects } from '../features/projects/client';
 
-// Desktop finish banners: working→idle sessions raise a short OS notification.
-// Clicks open that chat via a main-process pending queue (push + focus pull);
+// Finish notifications: working→idle sessions raise a card in the window, or an
+// OS banner while it is in the background. A banner's click opens that chat via a main-process pending queue (push + focus pull);
 // a click for a chat the store has not loaded yet waits for that chat. A click
 // on a banner from an agent outside DROIDEX opens the oldest card waiting outside DROIDEX.
 
@@ -29,6 +30,20 @@ import { readProjects, subscribeProjects } from '../features/projects/client';
 function canOpen(state: AppState, appSessionId: string): boolean {
   if (!Object.hasOwn(state.sessions, appSessionId)) return false;
   return !isProjectLead(state.sessions[appSessionId]) || readProjects().loaded;
+}
+
+function openChat(state: AppState, dispatch: (action: Action) => void, appSessionId: string): void {
+  if (isProjectLead(state.sessions[appSessionId])) {
+    // A lead replaced or deleted since it finished has no Project to open.
+    const project = readProjects().projects.find(
+      (entry) => entry.lead.appSessionId === appSessionId,
+    );
+    if (project) dispatch({ type: 'OPEN_PROJECT', projectId: project.id });
+  } else {
+    dispatch({ type: 'SET_ACTIVE_SESSION', id: appSessionId });
+    dispatch({ type: 'SELECT_CHILD', selection: null });
+  }
+  if (state.settingsOpen) dispatch({ type: 'TOGGLE_SETTINGS' });
 }
 
 export function useFinishNotifications(enabled: boolean): void {
@@ -66,17 +81,7 @@ export function useFinishNotifications(enabled: boolean): void {
         return;
       }
       lastOpenedRef.current = { id: appSessionId, at: now };
-      if (isProjectLead(state.sessions[appSessionId])) {
-        // A lead replaced or deleted since the banner has no Project to open.
-        const project = readProjects().projects.find(
-          (entry) => entry.lead.appSessionId === appSessionId,
-        );
-        if (project) dispatch({ type: 'OPEN_PROJECT', projectId: project.id });
-      } else {
-        dispatch({ type: 'SET_ACTIVE_SESSION', id: appSessionId });
-        dispatch({ type: 'SELECT_CHILD', selection: null });
-      }
-      if (state.settingsOpen) dispatch({ type: 'TOGGLE_SETTINGS' });
+      openChat(state, dispatch, appSessionId);
       void ackNotificationActivate(appSessionId);
     };
 
@@ -135,29 +140,33 @@ export function useFinishNotifications(enabled: boolean): void {
       if (finished.length === 0) return;
 
       const settings = loadFinishNotificationSettings();
-      if (!settings.enabled) return;
       const appInForeground = isAppInForeground();
-      if (settings.suppressWhenFocused && appInForeground) return;
 
       for (const session of finished) {
-        // Build snippet only when we may actually notify this session.
-        const isActive = isChatInView(store.getState(), session.appSessionId);
-        if (!settings.notifyActiveSession && isActive) continue;
-
+        const { appSessionId } = session;
         const decision = decideFinishNotification({
           settings,
           session,
-          isActiveSession: isActive,
-          assistantSnippet: latestAssistantSnippet(
-            store.getState().transcripts[session.appSessionId],
-          ),
+          isActiveSession: isChatInView(store.getState(), appSessionId),
+          assistantSnippet: latestAssistantSnippet(store.getState().transcripts[appSessionId]),
           appInForeground,
         });
-        if (decision.kind !== 'notify') continue;
+        if (decision.kind === 'skip') continue;
+        if (decision.kind === 'card') {
+          pushChatCard(decision.title, {
+            appSessionId,
+            provider: session.provider,
+            body: decision.body,
+            open: () => {
+              openChat(store.getState(), dispatch, appSessionId);
+            },
+          });
+          continue;
+        }
 
         void notify(decision.title, decision.body, {
           silent: decision.silent,
-          appSessionId: session.appSessionId,
+          appSessionId,
         }).catch(() => {
           /* permission denied or non-desktop — stay quiet */
         });
@@ -167,10 +176,11 @@ export function useFinishNotifications(enabled: boolean): void {
     let sessions = store.getState().sessions;
     review(sessions);
     return store.subscribe(() => {
+      dismissChatCards((appSessionId) => isChatInView(store.getState(), appSessionId));
       const nextSessions = store.getState().sessions;
       if (nextSessions === sessions) return;
       sessions = nextSessions;
       review(sessions);
     });
-  }, [enabled, store]);
+  }, [enabled, dispatch, store]);
 }

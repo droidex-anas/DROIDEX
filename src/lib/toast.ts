@@ -1,3 +1,5 @@
+import type { ProviderKind } from '@droidex/protocol';
+
 export type ToastVariant = 'success' | 'error' | 'warning' | 'loading' | 'info';
 
 /** One button beside the message; running it also dismisses the toast. */
@@ -14,6 +16,15 @@ export interface ToastItem {
   action?: ToastAction;
   /** Runs when the person closes it, not when its time or its state ends. */
   onClose?: () => void;
+  /** Set on a card saying that a chat finished; `message` is its title. */
+  chat?: FinishedChat;
+}
+
+export interface FinishedChat {
+  appSessionId: string;
+  provider: ProviderKind;
+  body: string;
+  open: () => void;
 }
 
 /** What is wrong for as long as it is wrong, as a toast that waits for it to end. */
@@ -27,6 +38,8 @@ export interface StandingToast {
 type Listener = (toasts: ToastItem[]) => void;
 
 const DEFAULT_TTL_MS = 3200;
+const CHAT_CARD_TTL_MS = 7000;
+const MAX_CHAT_CARDS = 3;
 
 let toasts: ToastItem[] = [];
 let nextId = 1;
@@ -111,6 +124,21 @@ export function pushToast(
   emit();
   if (ttl > 0) scheduleDismiss(id, ttl);
   return id;
+}
+
+/** One card per chat, newest last; an older card leaves to make room. */
+export function pushChatCard(title: string, chat: FinishedChat): void {
+  dismissChatCards((appSessionId) => appSessionId === chat.appSessionId);
+  const cards = toasts.filter((t) => t.chat);
+  if (cards.length >= MAX_CHAT_CARDS) dismissToast(cards[0].id);
+  const id = nextId++;
+  toasts = [...toasts, { id, message: title, variant: 'info', ttl: CHAT_CARD_TTL_MS, chat }];
+  emit();
+  scheduleDismiss(id, CHAT_CARD_TTL_MS);
+}
+
+export function dismissChatCards(matches: (appSessionId: string) => boolean): void {
+  for (const t of toasts) if (t.chat && matches(t.chat.appSessionId)) dismissToast(t.id);
 }
 
 /**
