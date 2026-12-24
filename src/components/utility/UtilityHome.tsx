@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Globe, Search } from '@droidex/icons';
+import { ArrowUp, Globe, Search } from '@droidex/icons';
 import type { AgentProcess, SessionSummary } from '@droidex/protocol';
 import { processKey } from '../../features/background/backgroundActivity';
 import { ProcessRow } from '../../features/background/ProcessRow';
@@ -26,8 +26,9 @@ const MAX_ROWS = 5;
 const NO_PROCESSES: AgentProcess[] = [];
 
 /* What the pane opens with before any tool: a field that goes to a page or a
-   file, the tools, then what this chat has running and what it has changed.
-   Whatever loads late stands last, so nothing above it moves. */
+   file, the tools above it, and under it what this chat has running and what it
+   has changed. The pane's height alone places the field, so nothing moves when
+   the lists below it load. */
 export function UtilityHome({
   tools,
   onOpenTool,
@@ -68,8 +69,11 @@ function SessionHome({
     openBrowser({ appSessionId, url });
   };
   return (
-    <div className="h-full overflow-y-auto px-2 py-4">
-      <div className="mx-auto max-w-md">
+    <div className="h-full overflow-y-auto px-2">
+      <div className="mx-auto flex h-full max-w-md flex-col">
+        <div className="flex min-h-fit flex-2 flex-col justify-end px-3 pb-2 pt-4">
+          <UtilityToolGrid tools={tools} onSelect={onOpenTool} />
+        </div>
         <GoTo
           cwd={cwd}
           query={query}
@@ -79,21 +83,20 @@ function SessionHome({
             dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'files', appSessionId, filePath });
           }}
         />
-        {query.trim() === '' && (
-          <>
-            <div className="px-3 pt-2">
-              <UtilityToolGrid tools={tools} onSelect={onOpenTool} />
+        <div className="min-h-0 flex-3">
+          {query.trim() === '' && (
+            <div className="pb-4 pt-2">
+              <Running
+                appSessionId={appSessionId}
+                onOpenPage={openPage}
+                onOpenAll={() => {
+                  onOpenTool('background');
+                }}
+              />
+              <Changes appSessionId={appSessionId} cwd={cwd} />
             </div>
-            <Running
-              appSessionId={appSessionId}
-              onOpenPage={openPage}
-              onOpenAll={() => {
-                onOpenTool('background');
-              }}
-            />
-            <Changes appSessionId={appSessionId} cwd={cwd} />
-          </>
-        )}
+          )}
+        </div>
       </div>
     </div>
   );
@@ -151,20 +154,34 @@ function GoTo({
     <>
       <div className="px-3">
         <Input
+          variant="composer"
           value={query}
           onChange={(event) => {
             onQueryChange(event.target.value);
           }}
           onFocus={list}
           onKeyDown={handleKeyDown}
-          leading={<Search className="mr-2 size-icon-sm" />}
+          leading={<Search className="mr-3 size-icon-md" />}
+          actions={
+            <Button
+              variant="primary"
+              shape="round"
+              motion="opacity"
+              icon={ArrowUp}
+              aria-label="Open"
+              disabled={destinations.length === 0}
+              onClick={() => {
+                open(destinations[selected]);
+              }}
+            />
+          }
           placeholder="Enter an address or a file name"
           aria-label="Open an address or a file"
           spellCheck={false}
         />
       </div>
       {destinations.length > 0 && (
-        <div className="px-1 pt-2">
+        <div className="px-1 pb-4 pt-2">
           {destinations.map((to, index) => (
             <PaletteRow
               key={destinationKey(to)}

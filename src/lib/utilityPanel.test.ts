@@ -69,6 +69,22 @@ test('terminal tabs are independent and closing the active tab chooses its neigh
   assert.equal(closeUtilityTab(closed, 'tab-1').open, false);
 });
 
+test('a second terminal in the same folder is numbered', () => {
+  const both = openUtilityTool(
+    openUtilityTool(undefined, 'terminal', () => 'a'),
+    'terminal',
+    () => 'b',
+  );
+  const named = ['a', 'b'].reduce(
+    (panel, id) => updateUtilityTab(panel, id, { label: 'api' }),
+    both,
+  );
+  assert.deepEqual(
+    named.tabs.map((tab) => tab.label),
+    ['api', 'api 2'],
+  );
+});
+
 test('persisted utility panels are bounded, sanitized, never keep terminal tabs, and drop a removed session', () => {
   assert.deepEqual(
     sanitizeUtilityPanels({
