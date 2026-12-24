@@ -707,7 +707,7 @@ test('Devin forks stay idle and persist their seed until the first prompt, never
         VISUALS_NOTE,
       ],
       [{ type: 'text', text: 'Second request' }],
-      [{ type: 'text', text: 'Third request' }, VISUALS_NOTE],
+      [{ type: 'text', text: 'Third request' }],
     ],
   );
   assert.deepEqual(requests.find(({ method }) => method === 'session/new')?.params?._meta, {
@@ -740,7 +740,7 @@ test('Devin prefers an advertised native whole-session fork without seeding it',
     mcpServers: [],
   });
   const sent = requests.find(({ method }) => method === 'session/prompt')?.params?.prompt;
-  assert.deepEqual(sent, [{ type: 'text', text: 'First native request' }, VISUALS_NOTE]);
+  assert.deepEqual(sent, [{ type: 'text', text: 'First native request' }]);
 });
 
 test('copying a Devin fork before its first prompt seeds the copy instead of cloning', async (t) => {

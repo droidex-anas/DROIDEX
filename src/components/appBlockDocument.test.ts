@@ -64,7 +64,11 @@ function documentRuntime() {
   const mathElements: MathElement[] = [];
   const canvas = new Canvas();
   const body = { children: [], scrollHeight: 200 };
-  const parent = { postMessage: (message: unknown) => messages.push(message) };
+  const parent = {
+    postMessage: (message: { type: string }) => {
+      if (message.type !== 'droidex:prompt-port') messages.push(message);
+    },
+  };
   const style = {
     colorScheme: '',
     setProperty: (key: string, value: string) => variables.set(key, value),
@@ -101,6 +105,11 @@ function documentRuntime() {
     Element: MathElement,
     HTMLCanvasElement: Canvas,
     CustomEvent,
+    MessageChannel,
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
     CSS: { supports: (_property: string, value: string) => /^#[\da-f]{6}$/i.test(value) },
     getComputedStyle: () => ({
       aspectRatio: canvas.style.aspectRatio || 'auto ' + canvas.width + ' / ' + canvas.height,

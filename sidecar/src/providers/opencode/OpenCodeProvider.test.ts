@@ -780,7 +780,7 @@ test('checkpoint forks stay idle and seed their first non-command prompt', async
         },
         { type: 'text', text: 'First request' },
       ],
-      [VISUALS_NOTE, { type: 'text', text: 'Second request' }],
+      [{ type: 'text', text: 'Second request' }],
     ],
   );
   assert.ok(!(await requests(cwd)).some((request) => request.method === 'session/fork'));

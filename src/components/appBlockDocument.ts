@@ -316,19 +316,39 @@ ${appStyles(theme)}</style>
   };
   addEventListener('message', onHostMessage);
 ${KIT_SCRIPT}
-  // The host puts the words in the composer; only a real click may ask it to.
+  // The host puts the words in the composer. It takes them only over this port,
+  // which none of the App's own scripts can reach, and only a real click uses it.
+  const prompts = new MessageChannel();
+  const sendPrompt = prompts.port1.postMessage.bind(prompts.port1);
+  parent.postMessage({ type: 'droidex:prompt-port', instanceId, bridgeToken }, '*', [prompts.port2]);
   addEventListener('click', (event) => {
     const button = event.isTrusted && event.target.closest?.('[data-prompt]');
-    if (!button) return;
-    const text = button.getAttribute('data-prompt');
-    parent.postMessage({ type: 'droidex:app-prompt', instanceId, bridgeToken, text }, '*');
+    if (button) sendPrompt(button.getAttribute('data-prompt'));
   });
   window.droidex = Object.freeze({
     renderMath, renderAllMath, createCanvas,
     get theme() { return currentTheme; },
   });
+  // Scripts can add a chart or change its numbers after the page is drawn.
+  const chartOf = (node) =>
+    (node instanceof Element ? node : node.parentElement)?.closest('table[data-chart]');
+  const hasChart = (node) => chartOf(node) || node.querySelector?.('table[data-chart]');
+  const chartObserver = new MutationObserver((changes) => {
+    const isChartChange = changes.some(
+      ({ target, addedNodes }) => chartOf(target) || [...addedNodes].some(hasChart),
+    );
+    if (!isChartChange) return;
+    applyKit(document);
+    chartObserver.takeRecords();
+  });
   addEventListener('DOMContentLoaded', () => {
     applyKit(document);
+    chartObserver.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributeFilter: ['data-chart'],
+    });
     const root = document.querySelector('[data-droidex-app-root]') ??
       [...document.body.children].find((element) => !['SCRIPT', 'STYLE'].includes(element.tagName));
     root?.setAttribute('data-droidex-app-root', '');
@@ -352,6 +372,7 @@ ${KIT_SCRIPT}
       disposed = true;
       if (heightTimer) clearTimeout(heightTimer);
       observer.disconnect();
+      chartObserver.disconnect();
       removeEventListener('keydown', onKeyDown);
       removeEventListener('message', onHostMessage);
       removeEventListener('error', onRuntimeError);

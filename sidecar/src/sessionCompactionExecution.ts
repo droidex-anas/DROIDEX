@@ -15,6 +15,7 @@ import type { LiveSession } from './SessionLifecycle.js';
 import type { SessionRegistry } from './SessionRegistry.js';
 import { errMsg } from './errors.js';
 import { projectToolRole } from './projects/projectSessionTools.js';
+import { sessionGuidance } from './sessionGuidance.js';
 import type { SessionTimeline } from './SessionTimeline.js';
 
 export type CompactionExecutionResult =
@@ -183,9 +184,11 @@ export class SessionCompactionExecution {
       cwd: liveSession.summary.cwd,
       mcpServers: liveSession.mcpConfigs,
       extraEnv: liveSession.extraEnv,
-      ...(liveSession.summary.sessionPurpose === 'design'
-        ? { systemPromptAppend: DESIGN_SESSION_GUIDANCE }
-        : {}),
+      systemPromptAppend: sessionGuidance(
+        liveSession.summary.sessionPurpose,
+        undefined,
+        projectToolRole(liveSession.summary),
+      ),
       droidProfile: liveSession.summary.droidProfile,
     });
     const replacementPid = this.dependencies.runtime.processIdOf(replacement);

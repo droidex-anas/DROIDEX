@@ -6,7 +6,7 @@ import type {
 import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
 import { MCP_SERVER_DESCRIPTIONS, toolGuidance } from '../../deferredTools.js';
 import { errMsg } from '../../errors.js';
-import { PROJECT_GUIDES, VISUALS_GUIDANCE } from '../../sessionGuidance.js';
+import { PROJECT_GUIDES } from '../../sessionGuidance.js';
 import { childEnv } from '../../childEnv.js';
 import type { ProviderChildSession, ProviderProcess } from '../session.js';
 import { isAutonomyHigher, SessionAutonomy } from '../sessionAutonomy.js';
@@ -99,11 +99,7 @@ export class DevinSession extends AcpSession {
       return description ? [{ name, description }] : [];
     });
     const guidance =
-      [
-        input.projectRole || input.sessionPurpose === 'design' ? '' : VISUALS_GUIDANCE,
-        input.systemPromptAppend?.trim(),
-        described.length ? toolGuidance(described) : '',
-      ]
+      [input.systemPromptAppend?.trim(), described.length ? toolGuidance(described) : '']
         .filter(Boolean)
         .join('\n\n') || undefined;
     let terminals: DevinTerminals | undefined;

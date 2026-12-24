@@ -16,6 +16,7 @@ import { basename, join } from 'node:path';
 import test from 'node:test';
 import { ReasoningEffort } from '@factory/droid-sdk';
 
+import { VISUALS_GUIDANCE } from './sessionGuidance.js';
 import { SessionModelSettings } from './SessionModelSettings.js';
 import type {
   DelegatedTurnEnd,
@@ -256,7 +257,7 @@ test('a session in a folder whose design-system.json names a kit opens told to b
   assert.match(chat?.systemPrompt ?? '', /version 2 of the DROIDEX design system acme/);
   assert.match(chat?.systemPrompt ?? '', /read AGENTS\.md and DESIGN\.md/);
   assert.equal(design?.systemPrompt, undefined);
-  assert.equal(invalid?.systemPrompt, undefined);
+  assert.equal(invalid?.systemPrompt, VISUALS_GUIDANCE);
 
   const resumed = createHarness([summary('kit-chat', 'provider-kit', { cwd: app })]);
   let resumedWith: ProviderResumeInput['appDesignSystem'];

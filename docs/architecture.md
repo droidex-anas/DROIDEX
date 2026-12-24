@@ -650,10 +650,10 @@ shown as a table. The class names are a contract with `VISUALS_GUIDANCE`, so cha
 both together.
 
 A `<button data-prompt="...">` puts its words in the message box of its own chat and
-never sends them (`droidex:app-prompt`). The frame reports only trusted clicks. An
-App's scripts could still post the message themselves, so the host also requires a
-recent click or key press with the focus in that frame, checks the bridge token and
-cuts the words at 2,000 characters. The words follow what is already in the draft,
+never sends them. They arrive over a private port that the frame hands to the host
+before any of the App's scripts run (`droidex:prompt-port`), and only a real click
+uses it, so a script cannot fill the message box. The host cuts the words at 2,000
+characters. The words follow what is already in the draft,
 and a second pick from the same App replaces the first unless the user edited it.
 Completed fences render directly in the conversation, including restored history;
 incomplete source never executes. The conversation virtualizer owns their lifetime, so controls

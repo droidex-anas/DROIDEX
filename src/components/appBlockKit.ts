@@ -100,7 +100,7 @@ export const KIT_SCRIPT = String.raw`
   const applyKit = (page) => {
     const scales = [
       { ns: 1e-9, 'µs': 1e-6, ms: 1e-3, s: 1, min: 60, h: 3600 },
-      { KB: 1, MB: 1e3, GB: 1e6, TB: 1e9 },
+      { kB: 1, KB: 1, MB: 1e3, GB: 1e6, TB: 1e9 },
     ];
     const maxSharedSeries = 3;
     const make = (parent, tag, className, text, style) => {
@@ -111,7 +111,10 @@ export const KIT_SCRIPT = String.raw`
       parent.append(element);
       return element;
     };
+    // "1.234,56" and "12,5" would be read as other numbers than they are.
+    const hasDecimalComma = /\.\d+,\d|\d,\d{1,2}(?!\d)/;
     const read = (text) => {
+      if (hasDecimalComma.test(text)) return undefined;
       const number =
         /([-−]?)\s*\p{Sc}?\s*(\d{1,3}(?:[,\u00a0\u202f ]\d{3})+(?:\.\d+)?|\d*\.?\d+)\s*([kKMBT](?!\p{L}))?([^(,;]*)/u.exec(text);
       if (!number) return undefined;
@@ -249,6 +252,7 @@ export const KIT_SCRIPT = String.raw`
       page.body.classList.add('ui');
 
     for (const table of page.querySelectorAll('.ui table[data-chart]')) {
+      const drawn = table.closest('.droidex-chart');
       const rows = [...table.rows].map((row) => [...row.cells]);
       const isOpen = !rows.at(-1)?.length;
       const isHeading = (row) => row.every((cell) => cell.tagName === 'TH');
@@ -274,14 +278,20 @@ export const KIT_SCRIPT = String.raw`
       const column = (index) => points.map(({ name, texts }) => ({ name, texts: [texts[index]] }));
       const hasScales = series.every((index) => measure(points.map((point) => point.texts[index])));
       if (count === 0 || !hasScales) {
-        if (!isOpen) delete table.dataset.chart;
+        if (!isOpen) {
+          delete table.dataset.chart;
+          drawn?.replaceWith(table);
+        }
         continue;
       }
 
-      const figure = document.createElement('figure');
-      figure.className = 'droidex-chart';
-      table.replaceWith(figure);
-      make(figure, 'div', 'data').append(table);
+      const figure = drawn ?? document.createElement('figure');
+      if (drawn) drawn.lastElementChild.remove();
+      else {
+        figure.className = 'droidex-chart';
+        table.replaceWith(figure);
+        make(figure, 'div', 'data').append(table);
+      }
       const drawing = make(figure, 'div', 'drawing');
       drawing.setAttribute('aria-hidden', 'true');
       if (table.caption) make(drawing, 'span', 'title', table.caption.textContent.trim());

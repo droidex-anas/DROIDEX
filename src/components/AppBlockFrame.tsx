@@ -20,7 +20,8 @@ import {
   appBlockEscapeFromMessage,
   appBlockHeightFromMessage,
   appBlockMathRequestFromMessage,
-  appBlockPromptFromMessage,
+  appBlockPrompt,
+  appBlockPromptPort,
   createAppBridgeSession,
   currentAppBlockTheme,
   renderAppBlockMath,
@@ -112,11 +113,8 @@ export function RunningAppFrame({
   const lastPick = useRef<string | null>(null);
   const pick = useCallback(
     (words: string) => {
-      // The App's own scripts can send this too, so it takes a real click or key
-      // press inside the frame, which the App cannot fake.
       const frame = iframeRef.current;
-      if (!editDraft || document.activeElement !== frame || !navigator.userActivation.isActive)
-        return;
+      if (!editDraft) return;
       const replaced = lastPick.current;
       lastPick.current = words;
       // Leaving full screen gives its own button the focus, so it goes first.
@@ -135,6 +133,14 @@ export function RunningAppFrame({
     },
     [editDraft],
   );
+  const [promptPort, setPromptPort] = useState<MessagePort | null>(null);
+  useEffect(() => {
+    if (!promptPort) return;
+    promptPort.onmessage = (event: MessageEvent) => {
+      const words = appBlockPrompt(event.data);
+      if (words) pick(words);
+    };
+  }, [pick, promptPort]);
   // A failed App shows its error instead of a frame, so it never reveals.
   const hasFailed = runtimeError !== null;
   const isVisible = height !== null || expired;
@@ -189,6 +195,12 @@ export function RunningAppFrame({
     const onMessage = (event: MessageEvent) => {
       const frameWindow = iframeRef.current?.contentWindow;
       if (!frameWindow || event.source !== frameWindow) return;
+      const port = appBlockPromptPort(event, instanceId, bridge.token);
+      if (port) {
+        // The first one is the frame's own. A later one would come from the App.
+        setPromptPort((current) => current ?? port);
+        return;
+      }
       const startup = appBlockStartupTransition(startupState, event.data, instanceId, bridge.token);
       startupState = startup.state;
       if (startup.error) {
@@ -202,11 +214,6 @@ export function RunningAppFrame({
       if (startupState !== 'ready') return;
       if (appBlockEscapeFromMessage(event.data, instanceId, bridge.token)) {
         setExpansion(null);
-        return;
-      }
-      const words = appBlockPromptFromMessage(event.data, instanceId, bridge.token);
-      if (words) {
-        pick(words);
         return;
       }
       const nextHeight = appBlockHeightFromMessage(event.data, instanceId, bridge.token);
@@ -262,7 +269,7 @@ export function RunningAppFrame({
       heights.cancel();
       window.removeEventListener('message', onMessage);
     };
-  }, [bridge, instanceId, pick]);
+  }, [bridge, instanceId]);
 
   if (hasFailed) {
     return <AppBlockErrorFallback message={runtimeError} source={source} />;
