@@ -94,6 +94,7 @@ import { useComposerCatalog } from './composer/useComposerCatalog';
 import { useDraftSelections } from './composer/useDraftSelections';
 import { draftSessionAutonomy } from './composer/draftSessionAutonomy';
 import { useComposerReferences } from './composer/useComposerReferences';
+import { noteTabUsed } from './composer/ghostText';
 import { usePromptPrediction } from './composer/usePromptPrediction';
 import { useComponentMentions } from './composer/useComponentMentions';
 import { useFrameMentions } from './composer/useFrameMentions';
@@ -1679,6 +1680,7 @@ export default function PromptInput({
     else if (e.key === 'Tab') {
       editDraft(prediction);
       pendingCaret.current = prediction.length;
+      noteTabUsed();
     } else return false;
     consumeKeyEvent(e);
     return true;
