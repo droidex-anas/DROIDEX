@@ -68,7 +68,7 @@ function FileRowContent({
             viewed ? 'bg-accent text-bg' : 'bg-elevated group-hover:bg-active'
           }`}
         >
-          {viewed ? <Check size={11} strokeWidth={3} /> : null}
+          {viewed ? <Check className="size-3" /> : null}
         </span>
       </button>
       <span

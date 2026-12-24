@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Check, ExternalLink } from '@droidex/icons';
+import { ExternalLink } from '@droidex/icons';
 
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
@@ -34,9 +34,7 @@ export function PrInlineComment({ comment }: { comment: PrComment }) {
           ) : null}
         </span>
         {comment.resolved === true ? (
-          <Badge title="This thread is resolved on GitHub" icon={Check}>
-            Resolved
-          </Badge>
+          <Badge title="This thread is resolved on GitHub">Resolved</Badge>
         ) : null}
         {comment.url ? (
           <Tooltip label="Open on GitHub">
