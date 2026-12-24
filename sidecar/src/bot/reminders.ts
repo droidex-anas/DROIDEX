@@ -1,5 +1,5 @@
 import type { BotReminder, BotReminderRepeat } from '@droidex/protocol';
-import type { BotRecord, BotWatch } from './botStore.js';
+import { botName, type BotRecord, type BotWatch } from './botStore.js';
 
 type TimeWatch = Extract<BotWatch, { kind: 'time' }>;
 type Routine = NonNullable<TimeWatch['repeat']>;
@@ -86,6 +86,20 @@ export function reminderRows({ watches }: Pick<BotRecord, 'watches'>): BotRemind
       ];
     })
     .sort((left, right) => left.at - right.at);
+}
+
+/** Whose reminders are still to come, how many, and when the next one is. */
+export interface RemindersAhead {
+  from: string;
+  count: number;
+  next: number;
+}
+
+/** The reminders still to come. A paused Bot gives none. */
+export function remindersAhead(bot: Readonly<BotRecord>): RemindersAhead | undefined {
+  const rows = reminderRows(bot);
+  if (bot.paused || rows.length === 0) return undefined;
+  return { from: botName(bot), count: rows.length, next: rows[0].at };
 }
 
 /** A time as the user's clock shows it, with its zone. */

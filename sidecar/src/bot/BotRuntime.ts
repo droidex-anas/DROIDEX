@@ -104,7 +104,7 @@ import {
 } from './homeSwitch.js';
 import { designStarter, type StartDesign } from './designTool.js';
 import type { OpenProjects } from './projectTools.js';
-import { localTime } from './reminders.js';
+import { localTime, remindersAhead, type RemindersAhead } from './reminders.js';
 import { activityDetail, activityRows, fileRows, openFile } from './views.js';
 import { BotWatches, type BotPrWatchService, type BotWatchOptions } from './watches.js';
 
@@ -960,6 +960,11 @@ export class BotRuntime {
   /** Whether Bot still has something to do by itself, which a sidecar without windows stays for. */
   wakesDue(): number {
     return this.service.peek(nextBotDeadline) === undefined ? 0 : 1;
+  }
+
+  /** What the user would miss with DROIDEX closed. */
+  remindersAhead(): RemindersAhead | undefined {
+    return this.service.peek(remindersAhead);
   }
 
   /** What a Bot session opens with. Only Home's active segment or its candidate replacement opens. */

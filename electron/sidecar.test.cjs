@@ -290,24 +290,24 @@ test('stopping a replacement run still waits for the run stopping before it', as
   assert.equal(supervisor.isStopping(), false);
 });
 
-test('the working-agent count comes from /health of the run still active', async () => {
+test('the work left comes from /health of the run still active', async () => {
   const child = fakeChild();
-  let health = async () => ({ ok: true, workingSessions: 3 });
+  let health = async () => ({ ok: true, workingSessions: 3, reportWakesDue: 0 });
   const { supervisor } = harness([child], { requestHealth: () => health() });
-  assert.equal(await supervisor.workingSessionCount(), 0);
+  assert.equal((await supervisor.workLeft()).working, 0);
   const started = supervisor.start();
-  await assert.rejects(supervisor.workingSessionCount(), /cannot report its work yet/);
+  await assert.rejects(supervisor.workLeft(), /cannot report its work yet/);
   child.stdout.write('SIDECAR_READY 43001\n');
   await started;
-  assert.equal(await supervisor.workingSessionCount(), 3);
+  assert.equal((await supervisor.workLeft()).working, 3);
 
   const answer = Promise.withResolvers();
   health = () => answer.promise;
-  const counting = supervisor.workingSessionCount();
+  const counting = supervisor.workLeft();
   const stopping = supervisor.stop();
   child.emit('exit', 0, null);
   await stopping;
-  answer.resolve({ ok: true, workingSessions: 3 });
+  answer.resolve({ ok: true, workingSessions: 3, reportWakesDue: 0 });
   await assert.rejects(counting, /stopped before reporting/);
 });
 
