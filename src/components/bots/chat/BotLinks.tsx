@@ -3,17 +3,22 @@ import { openBrowser } from '../../../lib/commands';
 import { isDesktop } from '../../../lib/desktop';
 import { openExternal } from '../../../lib/onboarding';
 import {
+  AppLinkContext,
   ChatGitHubRepoContext,
   LinkActionsContext,
   LinkMenu,
   type LinkActions,
   type LinkMenuState,
 } from '../../linkActions';
+import { BotTag } from './BotTag';
 import { showPage } from './botUi';
 
 const isWebPage = (url: string) => /^https?:\/\//i.test(url);
 
-/** What the bot links to opens in its own browser, beside the chat. ⌘-click still opens yours. */
+/**
+ * What the bot links to: a page opens in its own browser beside the chat, where
+ * ⌘-click still opens yours, and a job, file, chat or Project where it lives.
+ */
 export function BotLinks({
   chat,
   children,
@@ -47,7 +52,9 @@ export function BotLinks({
   return (
     <LinkActionsContext.Provider value={actions}>
       {/* It works in many repositories, so a bare "#826" names no one pull request. */}
-      <ChatGitHubRepoContext.Provider value={null}>{children}</ChatGitHubRepoContext.Provider>
+      <ChatGitHubRepoContext.Provider value={null}>
+        <AppLinkContext.Provider value={BotTag}>{children}</AppLinkContext.Provider>
+      </ChatGitHubRepoContext.Provider>
       <LinkMenu
         menu={menu}
         anchorRef={link}
