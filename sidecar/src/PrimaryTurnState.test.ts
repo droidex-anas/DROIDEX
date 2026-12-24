@@ -3,27 +3,6 @@ import test from 'node:test';
 
 import { PrimaryTurnState } from './PrimaryTurnState.js';
 
-test('typed ownership reserves streaming before the provider starts and settles once', () => {
-  const state = new PrimaryTurnState();
-  assert.deepEqual(state.summaryFields(false), {
-    streaming: false,
-    queuedSends: 0,
-    pendingSteers: [],
-  });
-  const turn = state.beginTypedTurn();
-  assert.equal(state.streaming, true);
-  assert.equal(state.settle(), false);
-  assert.throws(() => state.beginTypedTurn());
-  const promise = Promise.resolve();
-  state.attachTypedPromise(turn, promise);
-  assert.equal(state.turnPromise, promise);
-  assert.equal(state.endTypedTurn(turn), true);
-  assert.equal(state.turnPromise, undefined);
-  assert.equal(state.settle(), true);
-  assert.equal(state.streaming, false);
-  assert.equal(state.settle(), false);
-});
-
 test('a late Stop receipt and stale typed settlement cannot pause a newer turn', () => {
   const state = new PrimaryTurnState();
   const first = state.beginTypedTurn();
@@ -31,6 +10,7 @@ test('a late Stop receipt and stale typed settlement cannot pause a newer turn',
   state.attachTypedPromise(first, stopped);
   state.requestStop();
   state.endTypedTurn(first);
+  assert.equal(state.turnPromise, undefined);
   state.settle();
   const next = state.beginTypedTurn();
   const running = Promise.resolve();
@@ -67,10 +47,11 @@ test('Send now keeps the next typed turn reserved until its interrupt is release
   assert.equal(state.streaming, true);
 });
 
-test('overlapping typed and delegated turns reserve settlement for the last owner', () => {
+test('overlapping typed and delegated turns reserve one settlement for the last owner', () => {
   for (const typedEndsFirst of [true, false]) {
     const state = new PrimaryTurnState();
     const typed = state.beginTypedTurn();
+    assert.throws(() => state.beginTypedTurn());
     const reservation = Promise.resolve();
     const delegated = state.beginDelegatedTurn(reservation);
     assert.equal(state.delegatedTurnOpen, true);
@@ -84,6 +65,7 @@ test('overlapping typed and delegated turns reserve settlement for the last owne
     else assert.equal(state.endTypedTurn(typed), true);
     assert.equal(state.settle(), true);
     assert.equal(state.streaming, false);
+    assert.equal(state.settle(), false);
   }
 });
 

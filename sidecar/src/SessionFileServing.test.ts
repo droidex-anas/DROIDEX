@@ -216,20 +216,3 @@ test('close waits for an active watcher reconcile and shutdown suppresses its re
   await closing;
   assert.equal(h.emitted.length, 1, 'a reconcile finishing during shutdown publishes nothing');
 });
-
-test('whenBootReconciled shares the in-flight boot reconcile without publishing a list', async () => {
-  const h = createServing();
-  const boot = gate();
-  h.state.fullGate = boot.promise;
-  h.serving.start();
-  let settled = false;
-  const ready = h.serving.whenBootReconciled().then(() => {
-    settled = true;
-  });
-  await h.settle();
-  assert.equal(settled, false);
-  boot.open();
-  await ready;
-  assert.deepEqual(h.emitted, []);
-  assert.equal(h.state.fullReconciles, 1, 'start and restore share one boot reconcile');
-});

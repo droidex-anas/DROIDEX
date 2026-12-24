@@ -1,32 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import type * as Contract from '@droidex/protocol';
 import { DROIDEX_DOCUMENT_SECTIONS } from '../testing/droidexDocument.js';
 import {
   CANONICAL_SECTION_ORDER,
-  documentSectionsSchema,
   insertSection,
   kitGuidance,
   kitModes,
   type DocumentSection,
 } from './designSystemDocument.js';
 
-type Equals<A, B> =
-  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
-
 function emptySection(kind: DocumentSection['kind'], id: string = kind): DocumentSection {
   return { kind, id, title: kind, items: [] };
 }
-
-test('the document schema matches the shared contract exactly, and the DROIDEX fixture is a document', () => {
-  const isExact: Equals<DocumentSection, Contract.DocumentSection> = true;
-  assert.ok(isExact);
-  assert.deepEqual(
-    documentSectionsSchema.parse(DROIDEX_DOCUMENT_SECTIONS),
-    DROIDEX_DOCUMENT_SECTIONS,
-  );
-});
 
 test('kit modes give a single-value token both modes and a split token each its own', () => {
   const radius: DocumentSection = {

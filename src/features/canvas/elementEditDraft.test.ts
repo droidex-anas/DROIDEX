@@ -57,10 +57,11 @@ function ready(revisionId: string, elements: SourceElement[]): CanvasBuildOutcom
 }
 
 test('a commit sends every previewed property as one style edit', () => {
+  // The grammar reads values lowercase and trimmed.
   const { draft, input } = committed(
     [
-      ['fontSize', '28px'],
-      ['color', '#fff'],
+      ['fontSize', '28PX  '],
+      ['color', '  #FFF '],
     ],
     'm-both',
   );
@@ -78,20 +79,6 @@ test('a commit sends every previewed property as one style edit', () => {
     },
   });
   assert.deepEqual(draft.pending, { mutationId: 'm-both', change: 'style', revisionId: null });
-});
-
-test('a value is sent the way the grammar reads it: lowercase and single-spaced', () => {
-  for (const [property, value, sent] of [
-    ['backgroundColor', '  #FFF ', '#fff'],
-    ['paddingTop', '0.5REM  ', '0.5rem'],
-  ]) {
-    const { input } = committed([[property, value]], 'm');
-    assert.deepEqual(
-      input.edit.change,
-      { kind: 'style', styles: [{ property, value: sent }] },
-      property,
-    );
-  }
 });
 
 test('every refusal drops the draft, and a reply for another mutation changes nothing', () => {

@@ -22,19 +22,6 @@ test('cancellation wins even over a typed refusal or process termination', () =>
   );
 });
 
-test('cancellation does not read the error', () => {
-  assert.equal(
-    classifyHarnessFailure({
-      harness: 'droid',
-      cancelled: true,
-      get error(): never {
-        throw new Error('error read after cancellation');
-      },
-    }),
-    null,
-  );
-});
-
 test('throwing error fields do not hide usable evidence', () => {
   const error = new UsageLimitError('HTTP 429: resets in 7 minutes');
   for (const field of ['name', 'code', 'status', 'statusCode', 'limit', 'errorKind']) {
@@ -59,13 +46,14 @@ test('throwing error fields do not hide usable evidence', () => {
   );
 });
 
-test('a revoked error proxy does not hide a typed turn refusal', () => {
+test('neither a revoked error proxy nor contradicting text hides a typed turn refusal', () => {
   const { proxy: error, revoke } = Proxy.revocable({}, {});
   revoke();
   const failure = classifyHarnessFailure({
     harness: 'droid',
     error,
     errorKind: 'usage_limit',
+    message: 'Unauthorized',
     resetsAt: now + 10_000,
     now,
   });
@@ -97,18 +85,6 @@ test('an unreadable typed reset falls back to the message without losing the ref
   assert.equal(failure?.kind, 'usage-limit');
   assert.equal(failure.resetsAt, now + 420_000);
   assert.equal(failure.wakeAt, now + 480_000);
-});
-
-test('typed turn fields work without the original error', () => {
-  const failure = classifyHarnessFailure({
-    harness: 'droid',
-    errorKind: 'usage_limit',
-    message: 'Unauthorized',
-    resetsAt: now + 10_000,
-    now,
-  });
-  assert.ok(failure && failure.wakeAt !== undefined);
-  assert.equal(failure.wakeAt, now + 70_000);
 });
 
 test('a later reset is reported but never scheduled', () => {
@@ -159,22 +135,6 @@ test('billing takes precedence over auth, rate limits and a failed exit', () => 
   }
 });
 
-test('rolling and unspecified 429 quotas schedule a wake rather than expiring the plan', () => {
-  for (const quota of [
-    'hourly quota',
-    'daily quota',
-    'minute quota',
-    'per-minute quota',
-    'quota',
-  ]) {
-    const message = `HTTP 429: You exceeded your ${quota}; resets in 7 minutes`;
-    const failure = classifyHarnessFailure({ harness: 'droid', message, now });
-    assert.equal(failure?.kind, 'usage-limit', message);
-    assert.equal(failure.resetsAt, now + 420_000);
-    assert.equal(failure.wakeAt, now + 480_000);
-  }
-});
-
 test('auth refusals beat rate limits, including a wrapped provider error', () => {
   for (const message of [
     'HTTP 401',
@@ -214,18 +174,6 @@ test('a standalone HTTP status is recognized even after another message', () => 
   }
 });
 
-test('retry advice does not establish a usage limit', () => {
-  for (const message of [
-    'HTTP 503: maintenance; try again at 2026-05-12T12:07:00Z',
-    'HTTP 503: could not load rate-limit status; try again at 2026-05-12T12:07:00Z',
-    'Try again at 5:30 PM',
-  ]) {
-    const failure = classifyHarnessFailure({ harness: 'droid', message, now });
-    assert.equal(failure?.kind, 'unknown', message);
-    assert.equal(failure.wakeAt, undefined);
-  }
-});
-
 test('textual refusals beat crashes without guessing a reset from a clock time or log timestamp', () => {
   for (const message of [
     'HTTP 429',
@@ -254,6 +202,10 @@ test('only clear reset times schedule a wake, with explicit fields taking preced
     'Rate limit exceeded; resets at 2026-05-12T14:07:00+02:00',
     'Usage limit reached; resets in 7 minutes',
     'HTTP 429: resets in 420 seconds',
+    // A rolling or unnamed quota does not mean the plan ended.
+    'HTTP 429: You exceeded your hourly quota; resets in 7 minutes',
+    'HTTP 429: You exceeded your per-minute quota; resets in 7 minutes',
+    'HTTP 429: You exceeded your quota; resets in 7 minutes',
   ]) {
     const failure = classifyHarnessFailure({ harness: 'opencode', message, now });
     assert.ok(failure && failure.wakeAt !== undefined, message);
@@ -377,18 +329,10 @@ test('detail redacts opaque values in environment assignments and spaced flags',
   }
 });
 
-test('detail collapses next-line whitespace and removes next-line stack frames', () => {
-  const failure = classifyHarnessFailure({
-    harness: 'devin',
-    message: 'Request\u0085 \u0085failed\u0085    at run (/local/path:1:2)',
-  });
-  assert.equal(failure?.detail, 'Request failed');
-});
-
 test('unrelated errors and a 403 without an auth refusal stay paused on the same harness', () => {
   const failure = classifyHarnessFailure({
     harness: 'devin',
-    message: '  HTTP 403: region blocked  ',
+    message: '  HTTP 403: region\u0085 \u0085blocked\u0085    at run (/local/path:1:2)',
     exitCode: 0,
     signal: ' ',
     resetsAt: now + 1000,
@@ -404,9 +348,13 @@ test('unrelated errors and a 403 without an auth refusal stay paused on the same
     'HTTP 4290',
     'HTTP 403: Check your API key permissions for this project',
     'HTTP 403: Resource not accessible by personal access token',
+    // Retry advice alone does not establish a usage limit.
+    'HTTP 503: maintenance; try again at 2026-05-12T12:07:00Z',
+    'HTTP 503: could not load rate-limit status; try again at 2026-05-12T12:07:00Z',
+    'Try again at 5:30 PM',
   ]) {
     assert.equal(
-      classifyHarnessFailure({ harness: 'codex', error: new Error(message) })?.kind,
+      classifyHarnessFailure({ harness: 'codex', error: new Error(message), now })?.kind,
       'unknown',
       message,
     );

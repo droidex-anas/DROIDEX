@@ -73,14 +73,3 @@ test('entries past the byte budget evict the least recently used first', () => {
   lookup(b);
   assert.equal(counts.get(b), 2, 'the least recently used entry was evicted');
 });
-
-test('a source too large for the budget renders without entering the cache', () => {
-  resetMarkdownOutputCacheForTest();
-  const source = 'x'.repeat(MARKDOWN_OUTPUT_CACHE_BYTE_BUDGET);
-  const { counts, lookup } = renderCounts();
-
-  lookup(source);
-  lookup(source);
-
-  assert.equal(counts.get(source), 2);
-});

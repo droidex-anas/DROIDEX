@@ -396,21 +396,32 @@ test('failed provider replacement preserves the live summary and aliases', async
   assert.deepEqual(published, []);
 });
 
-test('historical provider replacement is applied before hidden-provider filtering', async () => {
+test('historical provider replacement precedes hidden-provider filtering and never retains a removed row', async () => {
   const mission = summary('historical-mission', {
     providerSessionId: 'mission-provider-old',
     sessionPurpose: 'mission-control',
     interactionMode: 'agi',
   });
-  const { history, registry } = createHarness({ missionControl: [mission] });
+  let missions = [mission];
+  const { history, registry } = createHarness({
+    loadMissionControlSessions: () => historicalRows(missions),
+  });
+  history.revision = 1;
 
   await registry.replaceProvider('mission-provider-old', 'mission-provider-current');
   history.hiddenProviderIds.add('mission-provider-old');
+  history.revision = 2;
 
   const listed = registry.listSummaries().sessions;
   assert.equal(listed.length, 1);
   assert.equal(listed[0]?.appSessionId, 'historical-mission');
   assert.equal(listed[0]?.providerSessionId, 'mission-provider-current');
+
+  // Nothing reads between the replacement and the removal, so the replaced row is still cached.
+  await registry.replaceProvider('historical-mission', 'mission-provider-last');
+  missions = [];
+  history.revision = 3;
+  assert.deepEqual(registry.listSummaries().sessions, []);
 });
 
 test("a project thread is listed only once this profile's history has its row", () => {
@@ -780,26 +791,6 @@ test('direct historical mutations survive reads at a stable history revision', a
   for (const alias of ['provider-next', 'provider-current', 'provider-old']) {
     assert.equal(registry.resolveSummary(alias)?.providerSessionId, 'provider-next', alias);
   }
-});
-
-test('a removed Mission row is not retained by a direct historical mutation', async () => {
-  let missions = [
-    summary('mission-one', {
-      providerSessionId: 'mission-provider-current',
-      sessionPurpose: 'mission-control',
-      compactedFromProviderSessionIds: ['mission-provider-old'],
-    }),
-  ];
-  const { history, registry } = createHarness({
-    loadMissionControlSessions: () => historicalRows(missions),
-  });
-  history.revision = 1;
-
-  await registry.replaceProvider('mission-provider-old', 'mission-provider-next');
-  missions = [];
-  history.revision = 2;
-
-  assert.deepEqual(registry.listSummaries().sessions, []);
 });
 
 test('unregister flushes persistence before exposing the session as closed', async () => {

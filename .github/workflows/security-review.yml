@@ -32,12 +32,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            sidecar/package-lock.json
-      - run: npm ci
-      - run: npm ci --prefix sidecar
       - run: npm run security:audit-report
       - run: cat reports/security/npm-audit-summary.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -56,6 +50,13 @@ jobs:
         with:
           languages: javascript-typescript
           queries: security-extended,security-and-quality
+          # Tests never ship, and they are more than half of the code to extract.
+          config: |
+            paths-ignore:
+              - '**/*.test.ts'
+              - '**/*.test.cjs'
+              - sidecar/src/testing
+              - tests
       - uses: github/codeql-action/analyze@e60ea984bd3baa95954f2856bcf24f9eaba46637 # v3.37.5
         with:
           category: '/language:javascript-typescript'

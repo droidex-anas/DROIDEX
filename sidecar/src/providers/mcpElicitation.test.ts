@@ -130,15 +130,6 @@ test('invalid MCP patterns fail closed without settling a typed reply', async ()
   assert.deepEqual(await pending, { action: 'cancel' });
 });
 
-test('an exact MCP choice takes precedence over a JSON selection list', async () => {
-  const literal = '["red","blue"]';
-  const { answer, pending } = form({
-    value: { type: 'array', items: { type: 'string', enum: [literal, 'red', 'blue'] } },
-  });
-  assert.ok(answer(literal, false));
-  assert.deepEqual(await pending, { action: 'accept', content: { value: [literal] } });
-});
-
 test('a lead can select multiple MCP choices containing commas and spaces with JSON', async () => {
   const choices = [' read, write ', 'audit'];
   const { answer, pending } = form({
@@ -148,9 +139,9 @@ test('a lead can select multiple MCP choices containing commas and spaces with J
   assert.deepEqual(await pending, { action: 'accept', content: { value: choices } });
 });
 
-test('MCP preserves exact comma labels and renderer selections', async () => {
-  const options = ['red, blue', 'red', 'blue'];
-  for (const input of ['red, blue', ' red, ,blue, red ', ['red', 'blue']]) {
+test('MCP preserves exact comma or JSON-looking labels and renderer selections', async () => {
+  const options = ['red, blue', '["red","blue"]', 'red', 'blue'];
+  for (const input of ['red, blue', '["red","blue"]', ' red, ,blue, red ', ['red', 'blue']]) {
     const { answer, pending } = form({
       value: { type: 'array', items: { type: 'string', enum: options } },
     });
@@ -158,7 +149,7 @@ test('MCP preserves exact comma labels and renderer selections', async () => {
     assert.deepEqual(await pending, {
       action: 'accept',
       content: {
-        value: input === 'red, blue' ? [input] : ['red', 'blue'],
+        value: typeof input === 'string' && options.includes(input) ? [input] : ['red', 'blue'],
       },
     });
   }

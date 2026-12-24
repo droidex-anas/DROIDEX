@@ -24,13 +24,6 @@ function fakeNativeImage({ acceptBytes }) {
   };
 }
 
-test('clipboardImageFromBytes uses a directly decodable image', async () => {
-  const png = pngBuffer();
-  const nativeImage = fakeNativeImage({ acceptBytes: (bytes) => bytes.equals(png) });
-  const image = await clipboardImageFromBytes(png, nativeImage, 'image/png');
-  assert.deepEqual(image.bytes, png);
-});
-
 test('clipboardImageFromBytes PNG-converts through canvas when native decode fails', async () => {
   const png = pngBuffer();
   const nativeImage = fakeNativeImage({

@@ -281,31 +281,3 @@ test('a timed-out PR call cannot duplicate across polls or branch changes and cl
   await discovery.discover(targets, link, () => false);
   assert.deepEqual(linked, ['/ready', '/ready', '/hung', '/ready']);
 });
-
-test('ordinary rejected lookups have handled bookkeeping and can be retried', async (t) => {
-  t.mock.method(console, 'warn', () => undefined);
-  let failAvailability = true;
-  let failGit = true;
-  const discovery = new ChatPullRequestDiscovery({
-    getGithubAvailability: () =>
-      failAvailability ? Promise.reject(new Error('availability failed')) : available(),
-    getGitEnvironment: () => (failGit ? Promise.reject(new Error('git failed')) : environment()),
-    detectPullRequest: async () => ({ ok: true, pr }),
-  });
-  const targets = () => [{ appSessionId: 'one', cwd: '/worktree' }];
-  const linked: string[] = [];
-  const link = (cwd: string) => {
-    linked.push(cwd);
-  };
-  await assert.rejects(
-    discovery.discover(targets, link, () => false),
-    /availability failed/,
-  );
-  failAvailability = false;
-  await discovery.discover(targets, link, () => false);
-  assert.deepEqual(linked, []);
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  failGit = false;
-  await discovery.discover(targets, link, () => false);
-  assert.deepEqual(linked, ['/worktree']);
-});

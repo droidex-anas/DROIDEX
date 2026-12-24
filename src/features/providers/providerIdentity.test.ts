@@ -65,22 +65,6 @@ test('Devin is selectable only when its provider probe is ready', () => {
   });
 });
 
-test('an unprobed provider keeps a saved model pin until its catalog is judged', () => {
-  const pin = 'openai/gpt-5.4';
-  assert.equal(providerModelSelection('opencode', pin, [], []), pin);
-
-  const readyWithoutCatalog: ProviderStatus = {
-    provider: 'opencode',
-    readiness: 'ready',
-    models: [],
-  };
-  assert.equal(providerModelSelection('opencode', pin, [], [readyWithoutCatalog]), undefined);
-  assert.equal(
-    providerModelSelection('opencode', pin, [], [{ ...readyWithoutCatalog, readiness: 'missing' }]),
-    undefined,
-  );
-});
-
 test('a Claude model saved before exact versions selects the version it runs', () => {
   const models = [
     { id: 'claude-opus-4-6', displayName: 'Opus 4.6', isCustom: false },
@@ -95,7 +79,7 @@ test('a Claude model saved before exact versions selects the version it runs', (
   assert.equal(selected('sonnet'), undefined);
 });
 
-test('a settled missing Droid drops a saved pin that unprobed or ready Droid keeps', () => {
+test('an empty catalog drops a saved pin once its provider has answered, except for ready Droid', () => {
   const pin = 'factory/custom-model';
   assert.equal(providerModelSelection('droid', pin, [], []), pin);
 
@@ -103,6 +87,13 @@ test('a settled missing Droid drops a saved pin that unprobed or ready Droid kee
   assert.equal(providerModelSelection('droid', pin, [], [status]), pin);
   assert.equal(
     providerModelSelection('droid', pin, [], [{ ...status, readiness: 'missing' }]),
+    undefined,
+  );
+
+  assert.equal(providerModelSelection('opencode', pin, [], []), pin);
+  // Other providers publish their models together with their readiness.
+  assert.equal(
+    providerModelSelection('opencode', pin, [], [{ ...status, provider: 'opencode' }]),
     undefined,
   );
 });

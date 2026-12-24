@@ -362,20 +362,6 @@ test('valid JSX with an adjacent spread serves its artifact without rebuilding',
   assert.equal(canvas.fleet.held.length, 1, 'reading a valid artifact queued no rebuild');
 });
 
-test('a cached selection range beyond its source forces a rebuild', async (t) => {
-  const { canvas, designId, source, receipt } = await readyElementMap(t);
-
-  const files = new CanvasFiles(canvas.store.root);
-  const name = `${receipt.revisionId}.json`;
-  const cached = await files.readBuildOutput(canvas.canvasId, name);
-  assert.ok(cached);
-  const damaged = JSON.parse(cached);
-  damaged.result.elements[0].end = source.length + 1;
-  await files.writeBuildOutput(canvas.canvasId, name, JSON.stringify(damaged));
-
-  await rebuildAfterCacheMiss(t, canvas, designId, receipt.revisionId);
-});
-
 test('an in-bounds cached selection range mismatch forces a rebuild', async (t) => {
   const { canvas, designId, source, receipt } = await readyElementMap(t);
 

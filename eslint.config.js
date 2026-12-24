@@ -67,6 +67,7 @@ export default tseslint.config(
       'reports/',
       'playwright-report/',
       'test-results/',
+      '**/.test-build/',
       'tools/**/*',
       '!tools/**/',
       ...TEST_FILES.map((pattern) => `!tools/${pattern}`),
