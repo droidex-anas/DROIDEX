@@ -183,7 +183,7 @@ function ToastStack({
               'group pointer-events-auto select-none rounded-lg shadow-lg',
               t.chat
                 ? 'relative bg-raised/80 frosted-md'
-                : 'flex items-start gap-2.5 bg-raised py-3 pl-3.5 pr-2.5',
+                : 'flex items-start gap-2 bg-raised py-3 pl-3.5 pr-2.5',
             )}
           >
             {t.chat ? <ChatCard toast={t} chat={t.chat} /> : <Notice toast={t} />}
@@ -228,7 +228,7 @@ function ChatCard({ toast: t, chat }: { toast: ToastItem; chat: ChatNotice }) {
           dismissToast(t.id);
           chat.open();
         }}
-        className="flex w-full items-start gap-2.5 rounded-lg py-3 pl-3.5 pr-11 text-left transition-colors hover:bg-text/5"
+        className="flex w-full items-start gap-2 rounded-lg py-3 pl-3.5 pr-11 text-left transition-colors hover:bg-text/5"
       >
         <span className="mt-px flex size-icon-md shrink-0 items-center justify-center">
           {chat.status ? (
