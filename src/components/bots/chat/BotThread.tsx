@@ -19,7 +19,7 @@ import { DecisionItem } from './DecisionItem';
 import { JobCard } from './JobCard';
 import { SentFiles } from './MessageFiles';
 import { NotDelivered, Receipt } from './Receipt';
-import { readMessage, type AsideMessage, type ThreadEntry } from './thread';
+import { readMessage, takesAnswer, type AsideMessage, type ThreadEntry } from './thread';
 import { DoingBubble } from './DoingBubble';
 
 /** A gap this long between two messages gets a time header, as in Messages. */
@@ -94,7 +94,7 @@ export function BotThread({
   const receipts = [lastYou?.id, lastRead?.id];
   // Only the newest open question takes the number keys, so one press answers one question.
   const answering = entries.findLast(
-    (entry) => entry.kind === 'decision' && entry.decision.awaitsUser,
+    (entry) => entry.kind === 'decision' && takesAnswer(entry.decision),
   );
 
   const lastYouId = useRef(lastYou?.id);

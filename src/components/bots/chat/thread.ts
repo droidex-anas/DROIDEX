@@ -47,6 +47,10 @@ function messageEntry(message: BotHomeMessage): ThreadEntry {
   return { kind: 'aside', id, at, message };
 }
 
+/** A question of the bot's that still takes an answer. */
+export const takesAnswer = ({ subject, awaitsUser, settlement }: BotDecisionView) =>
+  subject.kind === 'user-choice' && awaitsUser && !settlement;
+
 /** Waits on you now, rather than for whenever you get to it. */
 export const isOpen = (decision: BotDecisionView) =>
   decision.awaitsUser && decision.state !== 'deferred';
