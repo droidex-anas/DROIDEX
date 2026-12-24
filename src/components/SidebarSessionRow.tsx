@@ -257,7 +257,7 @@ export const SessionRow = memo(function SessionRow({
   const needsYouBadge = needsYouCount > 0 && (
     <CountBadge
       size="sm"
-      tone="warning"
+      tone="new"
       role="img"
       aria-label={`${String(needsYouCount)} waiting on you`}
       data-testid="session-row-needs-you"

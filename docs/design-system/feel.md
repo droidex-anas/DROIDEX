@@ -19,7 +19,7 @@ How DROIDEX should feel: calm, quick and certain. The UI stays quiet so the agen
 Small cues tell people what's happening. Use words, weight and icons, not coloured dots (unread is the one exception): green and red dots scattered across rows read as noise.
 
 - **Live work.** Anything working shows one shimmer, `shimmer-text`: a highlight sweeps through its words, the same on the turn's status line ("Working…", "Running a command 12s"), a running row, a sidebar chat, a title or a canvas frame. It stops the moment the work does. The agent avatar keeps its own sheen, and loading skeletons pulse their blocks.
-- **Needs you.** The row's trailing text says "Waiting" in `warning`. No dot, no toast, no bouncing.
+- **Needs you.** The row's trailing text says "Waiting" in `warning`. No dot, no bouncing. While the chat is off screen, a card at the top right says so too.
 - **Done.** The trailing text says "Ready" in `text-muted`. Once you've opened it, it settles back to its timestamp.
 - **Unread.** The title is `body-strong` (500), read titles `body` (400), and an 8px dot in `link` blue takes the row's mark, giving way to that mark on hover. Blue means something new to read and nothing else; `warning` still means a chat is waiting on you.
 - **Selected.** An `active` fill. That's all.

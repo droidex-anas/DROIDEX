@@ -46,16 +46,15 @@ export function Badge({
   );
 }
 
-type CountBadgeTone = 'subtle' | 'recessed' | 'active' | 'warning';
+type CountBadgeTone = 'subtle' | 'recessed' | 'active' | 'new';
 type CountBadgeSize = 'sm' | 'md';
 
 const COUNT_TONE: Record<CountBadgeTone, string> = {
   subtle: 'bg-elevated text-secondary',
   recessed: 'bg-surface text-muted',
   active: 'bg-surface text-primary',
-  // Things that wait on the user. An amber number on the recessed chip, which
-  // keeps it readable on a hovered or selected row too.
-  warning: 'bg-surface text-warning',
+  // Something new for the user: the unread dot, with a number in it.
+  new: 'bg-link text-bg',
 };
 
 const COUNT_SIZE: Record<CountBadgeSize, string> = {

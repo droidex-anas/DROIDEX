@@ -111,7 +111,7 @@ export function NotificationsSettings({ highlightQuery = '' }: { highlightQuery?
     <div>
       <PageHeader title="Notifications" description="Click a notification to open its chat." />
 
-      <SectionHeader title="When a chat finishes" />
+      <SectionHeader title="When a chat has news" />
       <Card className="mb-6">
         {FINISH_NOTIFICATION_TOGGLES.map(({ key, label, description, needsMaster }) => {
           const highlighted = rowMatches(label, description, highlightQuery);

@@ -16,14 +16,18 @@ export interface ToastItem {
   action?: ToastAction;
   /** Runs when the person closes it, not when its time or its state ends. */
   onClose?: () => void;
-  /** Set on a card saying that a chat finished; `message` is its title. */
-  chat?: FinishedChat;
+  /** Set on a card about a chat; `message` is the chat's title. */
+  chat?: ChatNotice;
 }
 
-export interface FinishedChat {
+export interface ChatNotice {
   appSessionId: string;
   provider: ProviderKind;
   body: string;
+  /** Why the chat needs the user. Such a card stays; one without it says the chat finished. */
+  status?: 'approval' | 'input' | 'plan' | 'failed';
+  /** What it waits for, so that settling it elsewhere ends the card. */
+  requestId?: string;
   open: () => void;
 }
 
@@ -126,19 +130,22 @@ export function pushToast(
   return id;
 }
 
-/** One card per chat, newest last; an older card leaves to make room. */
-export function pushChatCard(title: string, chat: FinishedChat): void {
-  dismissChatCards((appSessionId) => appSessionId === chat.appSessionId);
+/** One card per chat, newest last. To make room, a finished chat's card leaves first. */
+export function pushChatCard(title: string, chat: ChatNotice): void {
+  dismissChatCards((shown) => shown.appSessionId === chat.appSessionId);
   const cards = toasts.filter((t) => t.chat);
-  if (cards.length >= MAX_CHAT_CARDS) dismissToast(cards[0].id);
+  if (cards.length >= MAX_CHAT_CARDS) {
+    dismissToast((cards.find((t) => !t.chat?.status) ?? cards[0]).id);
+  }
   const id = nextId++;
-  toasts = [...toasts, { id, message: title, variant: 'info', ttl: CHAT_CARD_TTL_MS, chat }];
+  const ttl = chat.status ? 0 : CHAT_CARD_TTL_MS;
+  toasts = [...toasts, { id, message: title, variant: 'info', ttl, chat }];
   emit();
-  scheduleDismiss(id, CHAT_CARD_TTL_MS);
+  if (ttl > 0) scheduleDismiss(id, ttl);
 }
 
-export function dismissChatCards(matches: (appSessionId: string) => boolean): void {
-  for (const t of toasts) if (t.chat && matches(t.chat.appSessionId)) dismissToast(t.id);
+export function dismissChatCards(matches: (chat: ChatNotice) => boolean): void {
+  for (const t of toasts) if (t.chat && matches(t.chat)) dismissToast(t.id);
 }
 
 /**

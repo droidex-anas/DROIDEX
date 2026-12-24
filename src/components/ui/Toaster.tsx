@@ -7,11 +7,12 @@ import {
   pauseToast,
   resumeToast,
   subscribeToasts,
-  type FinishedChat,
+  type ChatNotice,
   type ToastItem,
   type ToastVariant,
 } from '../../lib/toast';
 import { PROVIDER_MARKS } from '../../features/providers/providerIdentity';
+import { ActivityStatusGlyph } from '../ActivityStatusGlyph';
 import { ModelIcon } from '../ModelIcon';
 import { cn } from './cn';
 import { Spinner } from './Spinner';
@@ -49,7 +50,7 @@ function resumeAll(toasts: ToastItem[]) {
 // window, pauses every countdown. Each toast is its own live region:
 // role="status" on the container would imply aria-atomic and re-announce the
 // whole stack whenever one arrives.
-// Notices rest at the bottom right; cards for finished chats arrive at the top
+// Notices rest at the bottom right; cards about other chats arrive at the top
 // right, newest first.
 const Toaster = memo(function Toaster() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -74,7 +75,7 @@ const Toaster = memo(function Toaster() {
   return (
     <MotionConfig reducedMotion="user">
       <ToastStack
-        label="Finished chats"
+        label="Other chats"
         toasts={toasts.filter((t) => t.chat).reverse()}
         className="right-4 top-12"
         enterFrom={{ x: 24 }}
@@ -218,7 +219,7 @@ function Notice({ toast: t }: { toast: ToastItem }) {
   );
 }
 
-function ChatCard({ toast: t, chat }: { toast: ToastItem; chat: FinishedChat }) {
+function ChatCard({ toast: t, chat }: { toast: ToastItem; chat: ChatNotice }) {
   return (
     <>
       <button
@@ -230,7 +231,11 @@ function ChatCard({ toast: t, chat }: { toast: ToastItem; chat: FinishedChat }) 
         className="flex w-full items-start gap-2.5 rounded-lg py-3 pl-3.5 pr-11 text-left transition-colors hover:bg-text/5"
       >
         <span className="mt-px flex size-icon-md shrink-0 items-center justify-center">
-          <ModelIcon provider={PROVIDER_MARKS[chat.provider]} size={16} />
+          {chat.status ? (
+            <ActivityStatusGlyph status={chat.status} />
+          ) : (
+            <ModelIcon provider={PROVIDER_MARKS[chat.provider]} size={16} />
+          )}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body-strong text-primary">{t.message}</span>
@@ -239,7 +244,10 @@ function ChatCard({ toast: t, chat }: { toast: ToastItem; chat: FinishedChat }) 
           </span>
         </span>
       </button>
-      <DismissButton id={t.id} className={cn('absolute right-2 top-2', REVEALED_ON_HOVER)} />
+      <DismissButton
+        id={t.id}
+        className={cn('absolute right-2 top-2', t.ttl > 0 && REVEALED_ON_HOVER)}
+      />
     </>
   );
 }

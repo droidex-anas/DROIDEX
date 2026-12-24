@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import type { SessionSummary } from '@droidex/protocol';
 import {
   ackNotificationActivate,
   isDesktop,
@@ -13,23 +14,31 @@ import {
   isAppInForeground,
   latestAssistantSnippet,
   loadFinishNotificationSettings,
+  noticePlace,
 } from '../lib/finishNotifications';
 import { dismissChatCards, pushChatCard } from '../lib/toast';
 import { useStoreApi, useStoreDispatch, type Action, type AppState } from './useStore';
 import { isChatInView } from '../features/tabs/tabStrip';
-import { isProjectLead } from '../lib/listedChats';
+import { isListedChat, isProjectLead, isProjectWorker } from '../lib/listedChats';
+import { waitingRequests, type WaitingRequest } from '../lib/waitingRequests';
 import { OUTSIDE_SECRETS_NOTIFICATION } from '../lib/secrets';
 import { readProjects, subscribeProjects } from '../features/projects/client';
+import { projectChatIds } from '../features/projects/projectActivity';
 
-// Finish notifications: working→idle sessions raise a card in the window, or an
-// OS banner while it is in the background. A banner's click opens that chat via a main-process pending queue (push + focus pull);
-// a click for a chat the store has not loaded yet waits for that chat. A click
-// on a banner from an agent outside DROIDEX opens the oldest card waiting outside DROIDEX.
+// A chat that finishes, fails or starts to wait on the user raises a card in the
+// window, or an OS banner while the window is in the background. A banner's click
+// opens that chat via a main-process pending queue (push + focus pull); a click
+// for a chat the store has not loaded yet waits for that chat. A click on a banner
+// from an agent outside DROIDEX opens the oldest card waiting outside DROIDEX.
 
-// A lead's banner opens its Project, which needs the Projects list.
+function isProjectChat(session: SessionSummary): boolean {
+  return isProjectLead(session) || isProjectWorker(session);
+}
+
+// A Project chat's banner opens its Project, which needs the Projects list.
 function canOpen(state: AppState, appSessionId: string): boolean {
   if (!Object.hasOwn(state.sessions, appSessionId)) return false;
-  return !isProjectLead(state.sessions[appSessionId]) || readProjects().loaded;
+  return !isProjectChat(state.sessions[appSessionId]) || readProjects().loaded;
 }
 
 // Settings covers the chat without changing which one is open.
@@ -38,10 +47,10 @@ function isChatSeen(state: AppState, appSessionId: string): boolean {
 }
 
 function openChat(state: AppState, dispatch: (action: Action) => void, appSessionId: string): void {
-  if (isProjectLead(state.sessions[appSessionId])) {
-    // A lead replaced or deleted since it finished has no Project to open.
-    const project = readProjects().projects.find(
-      (entry) => entry.lead.appSessionId === appSessionId,
+  if (isProjectChat(state.sessions[appSessionId])) {
+    // A chat replaced or deleted since has no Project to open.
+    const project = readProjects().projects.find((entry) =>
+      projectChatIds(entry).includes(appSessionId),
     );
     if (project) dispatch({ type: 'OPEN_PROJECT', projectId: project.id });
   } else {
@@ -162,6 +171,7 @@ export function useFinishNotifications(enabled: boolean): void {
             appSessionId,
             provider: session.provider,
             body: decision.body,
+            ...(session.phase === 'failed' ? { status: 'failed' as const } : {}),
             open: () => {
               openChat(store.getState(), dispatch, appSessionId);
             },
@@ -181,12 +191,63 @@ export function useFinishNotifications(enabled: boolean): void {
     let sessions = store.getState().sessions;
     review(sessions);
     return store.subscribe(() => {
-      const state = store.getState();
-      const nextSessions = state.sessions;
-      dismissChatCards((id) => isChatSeen(state, id) || !Object.hasOwn(nextSessions, id));
+      const nextSessions = store.getState().sessions;
       if (nextSessions === sessions) return;
       sessions = nextSessions;
       review(sessions);
+    });
+  }, [enabled, dispatch, store]);
+
+  useEffect(() => {
+    if (!enabled || !isDesktop()) return;
+    // The ones already waiting when the window opens show in the sidebar.
+    let seen = store.getState();
+    let pending = new Set(waitingRequests(seen).map((request) => request.requestId));
+
+    return store.subscribe(() => {
+      const state = store.getState();
+      let arrived: WaitingRequest[] = [];
+      if (
+        state.pendingPermissions !== seen.pendingPermissions ||
+        state.pendingQuestions !== seen.pendingQuestions ||
+        state.pendingSecrets !== seen.pendingSecrets
+      ) {
+        const requests = waitingRequests(state);
+        arrived = requests.filter((request) => !pending.has(request.requestId));
+        pending = new Set(requests.map((request) => request.requestId));
+      }
+      seen = state;
+      dismissChatCards(
+        ({ appSessionId, requestId }) =>
+          isChatSeen(state, appSessionId) ||
+          !Object.hasOwn(state.sessions, appSessionId) ||
+          (requestId !== undefined && !pending.has(requestId)),
+      );
+
+      for (const { appSessionId, requestId, status, body } of arrived) {
+        if (!Object.hasOwn(state.sessions, appSessionId)) continue;
+        const session = state.sessions[appSessionId];
+        if (!isListedChat(session) && !isProjectChat(session)) continue;
+        const settings = loadFinishNotificationSettings();
+        const place = noticePlace(settings, isChatSeen(state, appSessionId), isAppInForeground());
+        const title = session.title.trim() || 'Chat';
+        if (place === 'card') {
+          pushChatCard(title, {
+            appSessionId,
+            requestId,
+            status,
+            body,
+            provider: session.provider,
+            open: () => {
+              openChat(store.getState(), dispatch, appSessionId);
+            },
+          });
+        } else if (place === 'banner') {
+          void notify(title, body, { silent: !settings.playSound, appSessionId }).catch(() => {
+            /* permission denied or non-desktop — stay quiet */
+          });
+        }
+      }
     });
   }, [enabled, dispatch, store]);
 }

@@ -114,6 +114,16 @@ export function isAppInForeground(
   return true;
 }
 
+/** Where a chat's news goes, or null where it is not wanted or already on screen. */
+export function noticePlace(
+  settings: FinishNotificationSettings,
+  isActiveSession: boolean,
+  appInForeground: boolean,
+): 'card' | 'banner' | null {
+  if (appInForeground) return settings.inApp && !isActiveSession ? 'card' : null;
+  return settings.enabled && (settings.notifyActiveSession || !isActiveSession) ? 'banner' : null;
+}
+
 export type FinishNotifyDecision =
   | { kind: 'skip' }
   | { kind: 'card' | 'banner'; title: string; body: string; silent: boolean };
@@ -130,10 +140,8 @@ export function decideFinishNotification(input: {
   appInForeground: boolean;
 }): FinishNotifyDecision {
   const { settings, session, isActiveSession, assistantSnippet, appInForeground } = input;
-  if (appInForeground ? !settings.inApp : !settings.enabled) return { kind: 'skip' };
-  if (isActiveSession && (appInForeground || !settings.notifyActiveSession))
-    return { kind: 'skip' };
-  const kind = appInForeground ? 'card' : 'banner';
+  const kind = noticePlace(settings, isActiveSession, appInForeground);
+  if (!kind) return { kind: 'skip' };
 
   const sessionTitle = session.title.trim() || 'Chat';
   const silent = !settings.playSound;
@@ -148,14 +156,14 @@ export function decideFinishNotification(input: {
   if (session.usageLimit)
     return {
       kind,
-      title: `Usage limit reached · ${sessionTitle}`,
-      body: resetLabel(session.usageLimit.resetsAt, Date.now()),
+      title: sessionTitle,
+      body: `Usage limit reached. ${resetLabel(session.usageLimit.resetsAt, Date.now())}`,
       silent,
     };
   return {
     kind,
-    title: `Failed · ${sessionTitle}`,
-    body: assistantSnippet || 'The model hit an error before finishing.',
+    title: sessionTitle,
+    body: assistantSnippet ? `Failed. ${assistantSnippet}` : 'Failed before finishing its reply.',
     silent,
   };
 }

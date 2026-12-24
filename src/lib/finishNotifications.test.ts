@@ -116,8 +116,8 @@ test('decideFinishNotification respects settings and foreground gates and titles
   });
   assert.equal(failed.kind, 'banner');
   if (failed.kind === 'banner') {
-    assert.match(failed.title, /Failed/);
-    assert.match(failed.body, /error/i);
+    assert.equal(failed.title, 'Broken turn');
+    assert.match(failed.body, /Failed/);
   }
 });
 
