@@ -626,10 +626,33 @@ and no harness catalog marks one.
 
 ### Inline visualizations
 
-`/visualize` generates complete `app` fences. While the model writes one, its
-markup is drawn as it arrives, in a sandboxed frame whose policy runs none of the
-App's scripts. The drawing stays up until the finished App reports its height,
-then gives way to it.
+An agent shows a visual by writing HTML in an `app` fence. `VISUALS_GUIDANCE`
+(`sidecar/src/sessionGuidance.ts`) tells it so once per chat, in the system prompt
+or, for a harness without one, beside the first request. Project agents and Design
+chats have briefs of their own and do not get it. `/visualize` asks for a larger
+App and adds the longer guidance in `sidecar/src/appPrompt.ts` to that one prompt.
+
+While the model writes a fence, its markup is drawn as it arrives, in a sandboxed
+frame whose policy runs none of the App's scripts. A half-written tag, script or
+table row waits until it is whole. The drawing stays up until the finished App
+reports its height, then gives way to it.
+
+A block that starts with `<div class="ui">` needs little CSS of its own.
+`src/components/appBlockKit.ts` styles its rows, cards, stats, badges, tables and
+controls from the theme colours, and draws each `<table data-chart="bar">` or
+`<table data-chart="line">` as a chart, in the drawing and in the finished App
+alike. The table stays in the page for screen readers. Columns that share a unit
+share a scale, up to three; others get a chart each. Milliseconds and seconds, or
+kilobytes and megabytes, are converted. A table whose cells cannot be compared is
+shown as a table. The class names are a contract with `VISUALS_GUIDANCE`, so change
+both together.
+
+A `<button data-prompt="...">` puts its words in the message box of its own chat and
+never sends them (`droidex:app-prompt`). The frame reports only trusted clicks. An
+App's scripts could still post the message themselves, so the host also requires a
+recent click or key press with the focus in that frame, checks the bridge token and
+cuts the words at 2,000 characters. The words follow what is already in the draft,
+and a second pick from the same App replaces the first unless the user edited it.
 Completed fences render directly in the conversation, including restored history;
 incomplete source never executes. The conversation virtualizer owns their lifetime, so controls
 reset when a visualization is unmounted and later revisited.
@@ -676,7 +699,6 @@ and Mermaid entry points, their sizing and cleanup requirements, and CSP
 constraints. Apps load these libraries on demand from the approved CDNs rather
 than accessing the renderer's modules. Library-owned canvases must not also
 use `createCanvas`.
-Generation guidance and examples live in `sidecar/src/appPrompt.ts`.
 
 ### Canvas storage and bridge
 

@@ -328,7 +328,7 @@ ${KIT_SCRIPT}
     get theme() { return currentTheme; },
   });
   addEventListener('DOMContentLoaded', () => {
-    drawCharts(document, true);
+    applyKit(document);
     const root = document.querySelector('[data-droidex-app-root]') ??
       [...document.body.children].find((element) => !['SCRIPT', 'STYLE'].includes(element.tagName));
     root?.setAttribute('data-droidex-app-root', '');
@@ -393,6 +393,9 @@ ${appStyles(theme)}${HOST_STYLES}
 @media (prefers-reduced-motion: no-preference) {
   [data-droidex-drawn] { animation: droidex-drawn 320ms ease-out; }
   @keyframes droidex-drawn { from { opacity: 0; } }
+  .droidex-chart :is(.bar, .plot, .tick, .name, .point, path) { transition: 240ms ease-out; transition-property: width, margin, left, bottom, d; }
+  .droidex-chart [data-droidex-drawn] .bar { animation: droidex-grow 240ms ease-out; }
+  @keyframes droidex-grow { from { width: 0; } }
 }
 </style>
 <script nonce="${bridgeToken}">
@@ -419,6 +422,27 @@ ${KIT_SCRIPT}
     });
     while (into.childNodes.length > nodes.length) into.lastChild.remove();
   };
+  // A new column makes the ones beside it narrower, so they glide to their place.
+  const glideColumns = (draw) => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return draw();
+    const id = 'glide';
+    const columns = [...document.querySelectorAll('.ui .row > *')];
+    const places = columns.map((column) => column.getBoundingClientRect());
+    draw();
+    columns.forEach((column, index) => {
+      column.getAnimations().find((animation) => animation.id === id)?.cancel();
+      const was = places[index];
+      const now = column.getBoundingClientRect();
+      if (Math.abs(was.width - now.width) < 1) return;
+      column.animate(
+        [
+          { width: was.width + 'px', marginLeft: was.left - now.left + 'px' },
+          { width: now.width + 'px', marginLeft: '0px' },
+        ],
+        { id, duration: 240, easing: 'ease-out' },
+      );
+    });
+  };
   addEventListener('message', (event) => {
     const data = event.data;
     if (
@@ -429,8 +453,9 @@ ${KIT_SCRIPT}
     ) return;
     const page = new DOMParser().parseFromString(data.markup, 'text/html');
     page.querySelectorAll('script, meta, base').forEach((node) => node.remove());
-    drawCharts(page);
-    sync(document.body, [...page.head.childNodes, ...page.body.childNodes]);
+    applyKit(page);
+    document.body.className = page.body.className;
+    glideColumns(() => sync(document.body, [...page.head.childNodes, ...page.body.childNodes]));
   });
   addEventListener('DOMContentLoaded', () => {
     new ResizeObserver(() => {

@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { AppBlockDrawing } from './AppBlockDrawing';
 import { AppBlockErrorFallback } from './AppBlockErrorFallback';
 import { AppLoadingSurface } from './AppLoadingSurface';
@@ -29,11 +30,24 @@ import { createAppDocument } from './appBlockDocument';
 import { ChatDraftContext } from '../features/composer-drafts/chatDraft';
 import { ExpandableAppSurface, type AppExpansion } from './AppBlockExpandableSurface';
 
-// The source up to a script the model is still writing: nothing in one can be
-// drawn, so the drawing rests until it closes.
+// The source up to what the model is in the middle of: a tag, a script or a table
+// row. Half a tag would show as text, and half a row has the wrong number. The
+// empty row left in an open table says that more is coming.
 function drawableMarkup(source: string): string {
-  const script = source.lastIndexOf('<script');
-  return script > source.lastIndexOf('</script') ? source.slice(0, script) : source;
+  const whole = source.replace(/<(?:[/a-z!][^<>]*)?$/i, '');
+  const script = whole.lastIndexOf('<script');
+  if (script > whole.lastIndexOf('</script')) return whole.slice(0, script);
+  const table = whole.lastIndexOf('<table');
+  const row = whole.lastIndexOf('<tr');
+  const isRowOpen = row > table && table > whole.lastIndexOf('</table');
+  return isRowOpen ? `${whole.slice(0, row)}<tr>` : whole;
+}
+
+// Another pick from the same App takes the place of an untouched earlier one.
+function draftWithPick(draft: string, words: string, replaced: string | null): string {
+  const isRepeat = replaced !== null && (draft === replaced || draft.endsWith(`\n\n${replaced}`));
+  const kept = (isRepeat ? draft.slice(0, -replaced.length) : draft).trimEnd();
+  return kept ? `${kept}\n\n${words}` : words;
 }
 
 /**
@@ -96,16 +110,20 @@ export function RunningAppFrame({
   }, []);
   const editDraft = useContext(ChatDraftContext);
   const lastPick = useRef<string | null>(null);
-  // Another pick from the same App takes the place of an untouched earlier one.
   const pick = useCallback(
     (words: string) => {
-      if (!editDraft) return;
+      // The App's own scripts can send this too, so it takes a real click or key
+      // press inside the frame, which the App cannot fake.
+      const frame = iframeRef.current;
+      if (!editDraft || document.activeElement !== frame || !navigator.userActivation.isActive)
+        return;
       const replaced = lastPick.current;
       lastPick.current = words;
-      setExpansion(null);
-      editDraft(iframeRef.current, ({ text }) => ({
-        text: !text.trim() || text === replaced ? words : `${text.trimEnd()}\n\n${words}`,
-      }));
+      // Leaving full screen gives its own button the focus, so it goes first.
+      flushSync(() => {
+        setExpansion(null);
+      });
+      editDraft(frame, ({ text }) => ({ text: draftWithPick(text, words, replaced) }));
     },
     [editDraft],
   );
