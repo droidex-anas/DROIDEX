@@ -3,7 +3,7 @@ import { bot } from '../../../features/bot/bot';
 import type { BotClientState, BotCommandOutcome } from '../../../features/bot/client';
 import { allow, isOn, loginKey, type HomeSettings } from '../accounts';
 import { accentOf, appearanceOf, nameOf } from '../botView';
-import { run, saveDelegation, saveHome, type HomeChanges } from '../chat/act';
+import { attempt, run, saveDelegation, saveHome, type HomeChanges } from '../chat/act';
 
 export interface WelcomeChoices {
   name: string;
@@ -98,6 +98,6 @@ export async function finishWelcome(choices: WelcomeChoices): Promise<void> {
     }),
   );
   if (!choices.hello || homeMessages.some(({ kind }) => kind === 'user')) return;
-  const hello = await run(bot.sendHomeMessage(`Hi ${choices.name}!`));
-  if (!hello.ok) throw new Error(hello.message);
+  // You have met by now, so a hello that does not go out must not hold you here.
+  await attempt(bot.sendHomeMessage(`Hi ${choices.name}!`));
 }
