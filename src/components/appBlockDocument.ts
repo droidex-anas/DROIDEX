@@ -2,6 +2,7 @@
 // content policy, the host-facing style reset, and the bootstrap script that
 // speaks the bridge protocol. The host side of that protocol lives in
 // appBlockRuntime.
+import { KIT_SCRIPT, KIT_STYLES } from './appBlockKit';
 import { DEFAULT_APP_THEME, MAX_APP_ERROR_CHARS, type AppBlockTheme } from './appBlockRuntime';
 
 const COMPONENT_CDNS = 'https://cdn.jsdelivr.net https://cdnjs.cloudflare.com';
@@ -54,7 +55,7 @@ button, input, select, textarea {
   font: inherit;
 }
 ::selection { background: color-mix(in srgb, var(--app-accent) 24%, transparent); }
-`;
+${KIT_STYLES}`;
 }
 
 // The frame's own rules, which an App's styles cannot undo.
@@ -314,11 +315,40 @@ ${appStyles(theme)}</style>
     reportHeight();
   };
   addEventListener('message', onHostMessage);
+${KIT_SCRIPT}
+  // The host puts the words in the composer. It takes them only over this port,
+  // which none of the App's own scripts can reach, and only a real click uses it.
+  const prompts = new MessageChannel();
+  const sendPrompt = prompts.port1.postMessage.bind(prompts.port1);
+  parent.postMessage({ type: 'droidex:prompt-port', instanceId, bridgeToken }, '*', [prompts.port2]);
+  addEventListener('click', (event) => {
+    const button = event.isTrusted && event.target.closest?.('[data-prompt]');
+    if (button) sendPrompt(button.getAttribute('data-prompt'));
+  });
   window.droidex = Object.freeze({
     renderMath, renderAllMath, createCanvas,
     get theme() { return currentTheme; },
   });
+  // Scripts can add a chart or change its numbers after the page is drawn.
+  const chartOf = (node) =>
+    (node instanceof Element ? node : node.parentElement)?.closest('table[data-chart]');
+  const hasChart = (node) => chartOf(node) || node.querySelector?.('table[data-chart]');
+  const chartObserver = new MutationObserver((changes) => {
+    const isChartChange = changes.some(
+      ({ target, addedNodes }) => chartOf(target) || [...addedNodes].some(hasChart),
+    );
+    if (!isChartChange) return;
+    applyKit(document);
+    chartObserver.takeRecords();
+  });
   addEventListener('DOMContentLoaded', () => {
+    applyKit(document);
+    chartObserver.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributeFilter: ['data-chart'],
+    });
     const root = document.querySelector('[data-droidex-app-root]') ??
       [...document.body.children].find((element) => !['SCRIPT', 'STYLE'].includes(element.tagName));
     root?.setAttribute('data-droidex-app-root', '');
@@ -342,6 +372,7 @@ ${appStyles(theme)}</style>
       disposed = true;
       if (heightTimer) clearTimeout(heightTimer);
       observer.disconnect();
+      chartObserver.disconnect();
       removeEventListener('keydown', onKeyDown);
       removeEventListener('message', onHostMessage);
       removeEventListener('error', onRuntimeError);
@@ -383,11 +414,15 @@ ${appStyles(theme)}${HOST_STYLES}
 @media (prefers-reduced-motion: no-preference) {
   [data-droidex-drawn] { animation: droidex-drawn 320ms ease-out; }
   @keyframes droidex-drawn { from { opacity: 0; } }
+  .droidex-chart :is(.bar, .plot, .tick, .name, .point, path) { transition: 240ms ease-out; transition-property: width, margin, left, bottom, d; }
+  .droidex-chart [data-droidex-drawn] .bar { animation: droidex-grow 240ms ease-out; }
+  @keyframes droidex-grow { from { width: 0; } }
 }
 </style>
 <script nonce="${bridgeToken}">
 (() => {
   const ids = ${ids};
+${KIT_SCRIPT}
   const add = (node) => {
     const added = document.importNode(node, true);
     if (added instanceof Element) added.setAttribute('data-droidex-drawn', '');
@@ -408,6 +443,27 @@ ${appStyles(theme)}${HOST_STYLES}
     });
     while (into.childNodes.length > nodes.length) into.lastChild.remove();
   };
+  // A new column makes the ones beside it narrower, so they glide to their place.
+  const glideColumns = (draw) => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return draw();
+    const id = 'glide';
+    const columns = [...document.querySelectorAll('.ui .row > *')];
+    const places = columns.map((column) => column.getBoundingClientRect());
+    draw();
+    columns.forEach((column, index) => {
+      column.getAnimations().find((animation) => animation.id === id)?.cancel();
+      const was = places[index];
+      const now = column.getBoundingClientRect();
+      if (Math.abs(was.width - now.width) < 1) return;
+      column.animate(
+        [
+          { width: was.width + 'px', marginLeft: was.left - now.left + 'px' },
+          { width: now.width + 'px', marginLeft: '0px' },
+        ],
+        { id, duration: 240, easing: 'ease-out' },
+      );
+    });
+  };
   addEventListener('message', (event) => {
     const data = event.data;
     if (
@@ -418,7 +474,9 @@ ${appStyles(theme)}${HOST_STYLES}
     ) return;
     const page = new DOMParser().parseFromString(data.markup, 'text/html');
     page.querySelectorAll('script, meta, base').forEach((node) => node.remove());
-    sync(document.body, [...page.head.childNodes, ...page.body.childNodes]);
+    applyKit(page);
+    document.body.className = page.body.className;
+    glideColumns(() => sync(document.body, [...page.head.childNodes, ...page.body.childNodes]));
   });
   addEventListener('DOMContentLoaded', () => {
     new ResizeObserver(() => {

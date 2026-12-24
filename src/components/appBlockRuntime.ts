@@ -44,6 +44,7 @@ const MIN_APP_HEIGHT = 1;
 const MAX_APP_HEIGHT = 12_000;
 const MAX_APP_MATH_CHARS = 20_000;
 const MAX_APP_MATH_REQUESTS = 64;
+const MAX_APP_PROMPT_CHARS = 2_000;
 export const MAX_APP_ERROR_CHARS = 500;
 
 export interface AppBlockMathRequest {
@@ -209,6 +210,23 @@ export function appBlockEscapeFromMessage(
     'type' in data &&
     data.type === 'droidex:escape'
   );
+}
+
+/** Where the clicks on an App's buttons arrive. The frame sends it before any App script runs. */
+export function appBlockPromptPort(
+  event: MessageEvent,
+  instanceId: string,
+  bridgeToken: string,
+): MessagePort | undefined {
+  const data: unknown = event.data;
+  if (!appBridgeMessageMatches(data, instanceId, bridgeToken)) return undefined;
+  return 'type' in data && data.type === 'droidex:prompt-port' ? event.ports[0] : undefined;
+}
+
+/** The words a button in the App puts in the composer. */
+export function appBlockPrompt(words: unknown): string | undefined {
+  if (typeof words !== 'string') return undefined;
+  return words.trim().slice(0, MAX_APP_PROMPT_CHARS) || undefined;
 }
 
 export function appBlockHeightFromMessage(

@@ -1,17 +1,10 @@
 import type { AppState } from '../../hooks/useStore';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { promptTools } from '../../lib/appTools';
-import { isAppContextEvent } from '../../lib/composePrompt';
 import { createIncrementalTranscriptFilter } from '../../lib/incrementalTranscriptFilter';
 import { promptContents } from '../../lib/promptContents';
 
 const EMPTY_EVENTS: TranscriptEvent[] = [];
-
-interface ComposerTranscript {
-  // What this user typed, oldest to newest, for ArrowUp recall.
-  promptHistory: string[];
-  hasAppContext: boolean;
-}
 
 // A prompt that was only tagged tools and Library files has nothing to recall.
 function hasTypedOrPastedText(prompt: string): boolean {
@@ -43,16 +36,14 @@ function sameStrings(left: readonly string[], right: readonly string[]): boolean
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
-// One per composer, so a store update only inspects the rows it changed.
-export function createComposerTranscriptSelector(
+// What this user typed, oldest to newest, for ArrowUp recall. One per composer,
+// so a store update only inspects the rows it changed.
+export function createPromptHistorySelector(
   appSessionId: string | null,
-  childSessionId: string | null,
-): (state: Pick<AppState, 'transcripts' | 'transcriptMutations'>) => ComposerTranscript {
+): (state: Pick<AppState, 'transcripts' | 'transcriptMutations'>) => string[] {
   const filterPrompts = createIncrementalTranscriptFilter();
-  const filterAppContext = createIncrementalTranscriptFilter();
-  const isTargetAppContext = (event: TranscriptEvent) => isAppContextEvent(event, childSessionId);
   let prompts: TranscriptEvent[] | undefined;
-  let selection: ComposerTranscript = { promptHistory: [], hasAppContext: false };
+  let promptHistory: string[] = [];
 
   return (state) => {
     const input = {
@@ -61,16 +52,11 @@ export function createComposerTranscriptSelector(
       mutation: appSessionId ? state.transcriptMutations[appSessionId] : undefined,
     };
     const nextPrompts = filterPrompts({ ...input, includes: isTypedPrompt });
-    const hasAppContext = filterAppContext({ ...input, includes: isTargetAppContext }).length > 0;
-    let promptHistory = selection.promptHistory;
     if (nextPrompts !== prompts) {
       prompts = nextPrompts;
       const texts = withoutRepeats(nextPrompts);
       if (!sameStrings(texts, promptHistory)) promptHistory = texts;
     }
-    if (promptHistory !== selection.promptHistory || hasAppContext !== selection.hasAppContext) {
-      selection = { promptHistory, hasAppContext };
-    }
-    return selection;
+    return promptHistory;
   };
 }

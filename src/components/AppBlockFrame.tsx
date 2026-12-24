@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { flushSync } from 'react-dom';
 import { AppBlockDrawing } from './AppBlockDrawing';
 import { AppBlockErrorFallback } from './AppBlockErrorFallback';
 import { AppLoadingSurface } from './AppLoadingSurface';
@@ -11,19 +20,35 @@ import {
   appBlockEscapeFromMessage,
   appBlockHeightFromMessage,
   appBlockMathRequestFromMessage,
+  appBlockPrompt,
+  appBlockPromptPort,
   createAppBridgeSession,
   currentAppBlockTheme,
   renderAppBlockMath,
   type AppBlockStartupState,
 } from './appBlockRuntime';
 import { createAppDocument } from './appBlockDocument';
+import { ChatDraftContext } from '../features/composer-drafts/chatDraft';
 import { ExpandableAppSurface, type AppExpansion } from './AppBlockExpandableSurface';
 
-// The source up to a script the model is still writing: nothing in one can be
-// drawn, so the drawing rests until it closes.
+// The source up to what the model is in the middle of: a tag, a script or a table
+// row. Half a tag would show as text, and half a row has the wrong number. The
+// empty row left in an open table says that more is coming.
 function drawableMarkup(source: string): string {
-  const script = source.lastIndexOf('<script');
-  return script > source.lastIndexOf('</script') ? source.slice(0, script) : source;
+  const whole = source.replace(/<(?:[/a-z!][^<>]*)?$/i, '');
+  const script = whole.lastIndexOf('<script');
+  if (script > whole.lastIndexOf('</script')) return whole.slice(0, script);
+  const table = whole.lastIndexOf('<table');
+  const row = whole.lastIndexOf('<tr');
+  const isRowOpen = row > table && table > whole.lastIndexOf('</table');
+  return isRowOpen ? `${whole.slice(0, row)}<tr>` : whole;
+}
+
+// Another pick from the same App takes the place of an untouched earlier one.
+function draftWithPick(draft: string, words: string, replaced: string | null): string {
+  const isRepeat = replaced !== null && (draft === replaced || draft.endsWith(`\n\n${replaced}`));
+  const kept = (isRepeat ? draft.slice(0, -replaced.length) : draft).trimEnd();
+  return kept ? `${kept}\n\n${words}` : words;
 }
 
 /**
@@ -84,6 +109,38 @@ export function RunningAppFrame({
   const collapse = useCallback(() => {
     setExpansion(null);
   }, []);
+  const editDraft = useContext(ChatDraftContext);
+  const lastPick = useRef<string | null>(null);
+  const pick = useCallback(
+    (words: string) => {
+      const frame = iframeRef.current;
+      if (!editDraft) return;
+      const replaced = lastPick.current;
+      lastPick.current = words;
+      // Leaving full screen gives its own button the focus, so it goes first.
+      flushSync(() => {
+        setExpansion(null);
+      });
+      flushSync(() => {
+        editDraft(frame, ({ text }) => ({ text: draftWithPick(text, words, replaced) }));
+      });
+      // The composer has the focus now, and typing goes on after the new words.
+      const composer = document.activeElement;
+      if (!composer || composer === frame) return;
+      const selection = getSelection();
+      selection?.selectAllChildren(composer);
+      selection?.collapseToEnd();
+    },
+    [editDraft],
+  );
+  const [promptPort, setPromptPort] = useState<MessagePort | null>(null);
+  useEffect(() => {
+    if (!promptPort) return;
+    promptPort.onmessage = (event: MessageEvent) => {
+      const words = appBlockPrompt(event.data);
+      if (words) pick(words);
+    };
+  }, [pick, promptPort]);
   // A failed App shows its error instead of a frame, so it never reveals.
   const hasFailed = runtimeError !== null;
   const isVisible = height !== null || expired;
@@ -138,6 +195,12 @@ export function RunningAppFrame({
     const onMessage = (event: MessageEvent) => {
       const frameWindow = iframeRef.current?.contentWindow;
       if (!frameWindow || event.source !== frameWindow) return;
+      const port = appBlockPromptPort(event, instanceId, bridge.token);
+      if (port) {
+        // The first one is the frame's own. A later one would come from the App.
+        setPromptPort((current) => current ?? port);
+        return;
+      }
       const startup = appBlockStartupTransition(startupState, event.data, instanceId, bridge.token);
       startupState = startup.state;
       if (startup.error) {

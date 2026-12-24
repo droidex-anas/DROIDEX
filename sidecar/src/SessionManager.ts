@@ -212,7 +212,7 @@ type Emit = (event: ServerEvent) => void;
 function formatResponsePrompt(text: string, responseFormat?: ResponseFormat): string {
   assertValidResponseFormat(responseFormat);
   if (!responseFormat) return text;
-  return formatAppPrompt(text, responseFormat === 'app-create' ? 'create' : 'followup');
+  return formatAppPrompt(text);
 }
 
 type SessionHistoryBase = Pick<

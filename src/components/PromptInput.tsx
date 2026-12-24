@@ -107,7 +107,7 @@ import { useFrameMentions } from './composer/useFrameMentions';
 import { useCanvasImageReferences } from './composer/useCanvasImageReferences';
 import { NEW_CANVAS_KEY, oweCreatedCanvasChoice } from '../features/canvas/designSystemChoices';
 import { oweCreatedCanvasSeed } from '../features/canvas/librarySeed';
-import { createComposerTranscriptSelector } from './composer/composerTranscript';
+import { createPromptHistorySelector } from './composer/promptHistory';
 import {
   childSessionLabel,
   orderedChildSessions,
@@ -741,12 +741,11 @@ export default function PromptInput({
   const { sideChatReplies } = references;
   const composerSelections: DraftSelection[] =
     references.chips.length > 0 ? [...draftSelections, ...references.chips] : draftSelections;
-  const selectTranscript = useMemo(
-    () =>
-      createComposerTranscriptSelector(activeSession?.appSessionId ?? null, targetChildSessionId),
-    [activeSession?.appSessionId, targetChildSessionId],
+  const selectPromptHistory = useMemo(
+    () => createPromptHistorySelector(activeSession?.appSessionId ?? null),
+    [activeSession?.appSessionId],
   );
-  const { promptHistory, hasAppContext } = useStoreSelector(selectTranscript);
+  const promptHistory = useStoreSelector(selectPromptHistory);
   const primaryWorkingDirectory = useSessionWorkingDirectory(activeSession);
   const childWorkingDirectory = useSessionWorkingDirectory(
     targetChild ? activeSession : null,
@@ -1343,7 +1342,6 @@ export default function PromptInput({
       await submitComposerPrompt({
         mode,
         runtimeReady,
-        hasAppContext,
         provider: composerProvider,
         harnessCommands,
         draft: {
@@ -1517,7 +1515,6 @@ export default function PromptInput({
     usageLimited: usageLimit !== undefined,
     appUpdateInstalling,
     appUpdateInstallResult,
-    harnessCommands,
   });
 
   // A skill a returned prompt names mid-sentence comes back there, in its text,
