@@ -56,6 +56,9 @@ const PROBE_TIMEOUT_MS = 25_000;
 const PROBE_CANCELLED = 'Claude Code was not checked.';
 const INSTALL_HINT = 'Claude Code CLI not found. Install it, then refresh.';
 
+// The CLI's name for its newest Haiku.
+const SMALL_MODEL = 'haiku';
+
 export class ClaudeProvider implements Provider {
   readonly kind = 'claude' as const;
   private models = LISTED_VERSIONS;
@@ -225,12 +228,9 @@ export class ClaudeProvider implements Provider {
   }
 
   async ask(question: ProviderQuestion, signal: AbortSignal): Promise<ProviderAnswer> {
-    const modelId = claudeLaunchModel(question.modelId, undefined, this.models, this.defaultModel);
-    return askClaude(
-      { ...question, modelId: modelId ?? question.modelId },
-      this.requireExecutable(),
-      signal,
-    );
+    const wanted = question.modelId ?? SMALL_MODEL;
+    const modelId = claudeLaunchModel(wanted, undefined, this.models, this.defaultModel) ?? wanted;
+    return askClaude({ ...question, modelId }, this.requireExecutable(), signal);
   }
 
   private requireExecutable(): string {

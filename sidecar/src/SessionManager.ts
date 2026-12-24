@@ -440,7 +440,6 @@ export class SessionManager {
         !this.sessionVoice.isLive(appSessionId)
       );
     },
-    openChats: () => this.registry.liveSessionsSnapshot(),
     history: () => this.history,
     whenHistoryKnown: () => this.sessionFiles.whenBootReconciled(),
     chats: () => this.registry.listSummaries().sessions,
@@ -2711,7 +2710,6 @@ export class SessionManager {
     request: PrimaryTurnRequest,
   ): Promise<void> {
     const turnStarted = Date.now();
-    this.suggestions.turnStarting(liveSession);
     if (this.library) this.turnFiles.set(liveSession, new SessionFiles());
     await runPrimaryTurn(
       {

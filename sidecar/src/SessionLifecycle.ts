@@ -2842,7 +2842,7 @@ export class SessionLifecycle {
       liveSession.summary.appSessionId,
       prompt.canvasContext,
     );
-    const ownership = liveSession.turn.beginTypedTurn(prompt.text);
+    const ownership = liveSession.turn.beginTypedTurn(isUserTyped(prompt) ? prompt.text : '');
     return this.runReservedTurn(liveSession, prompt, delivery, canvasTurn, ownership);
   }
 
@@ -3145,6 +3145,11 @@ function sessionPrompt(
     ...(attachments?.length ? { attachments } : {}),
     order: ++promptOrder,
   };
+}
+
+// Not a delivery, a message or a first prompt from another chat, nor a turn the app owes.
+function isUserTyped({ announce, appStarted, isCurrent }: SessionPrompt): boolean {
+  return !announce && !appStarted && !isCurrent;
 }
 
 function isWithdrawn(prompt: SessionPrompt): boolean {

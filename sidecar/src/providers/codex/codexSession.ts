@@ -11,12 +11,9 @@ import type {
   SessionSummary,
   ProviderMention,
   SkillInfo,
-  PromptPrediction,
 } from '@droidex/protocol';
 
-import { errMsg } from '../../errors.js';
 import type { ProviderInteractions } from '../interactions.js';
-import { PREDICTION_PROMPT, predictionIn } from '../predictionPrompt.js';
 import type {
   DelegatedTurnEnd,
   ProviderModelSettings,
@@ -130,8 +127,6 @@ export class CodexSession implements ProviderSession {
   private interruption?: { turnId: string; interrupts: number };
   private failedTurnId?: string;
   private stoppedTurnId?: string;
-  private lastTurnId?: string;
-  private predictionsUnsupported = false;
   private readonly turnContainment = new Map<string, Promise<void>>();
   // A turn Codex started by itself, for a request spoken to a voice
   // conversation. It has no stream of its own, so its id is kept here: Stop has
@@ -801,34 +796,6 @@ export class CodexSession implements ProviderSession {
     for (const listener of this.delegatedListeners) listener(running, end);
   }
 
-  // Codex answers from the thread as it stands and adds nothing to it. The
-  // call is missing before Codex 0.164.
-  async predictNext(signal: AbortSignal): Promise<PromptPrediction | undefined> {
-    const turnId = this.lastTurnId;
-    if (!turnId || this.predictionsUnsupported) return undefined;
-    try {
-      const { text } = await this.client.request<{ text: string | null }>(
-        'thread/sample',
-        {
-          threadId: this.threadId,
-          expectedTurnId: turnId,
-          prompt: PREDICTION_PROMPT,
-          effort: 'low',
-          // Without this a cancelled guess still runs, and spends, to its end.
-          interruptOnCancel: true,
-        },
-        { method: 'thread/sample/cancel', signal },
-      );
-      const prediction = predictionIn(text);
-      return prediction ? { turnId, text: prediction } : undefined;
-    } catch (error) {
-      // Codex words it this way when it does not know a call. Any other failure
-      // is about this one guess.
-      if (errMsg(error).includes('unknown variant')) this.predictionsUnsupported = true;
-      return undefined;
-    }
-  }
-
   onBackgroundEvent(listener: (event: NormalizedEvent) => void): () => void {
     this.backgroundListeners.add(listener);
     for (const event of this.heldBackgroundEvents.splice(0)) listener(event);
@@ -906,7 +873,6 @@ export class CodexSession implements ProviderSession {
     this.onThreadNotification('turn/completed', (params) => {
       const turn = turnOf(params, this.usage);
       if (!turn) return;
-      this.lastTurnId = turn.id;
       if (turn.id === this.delegatedTurnId) {
         // An active typed stream owns steering even when a delegated turn ends.
         if (!this.turn) this.dropSteers();

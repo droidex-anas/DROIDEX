@@ -9,7 +9,6 @@ import type {
   DesignSystemRef,
   ChildRole,
   ChildStatus,
-  PromptPrediction,
   ProviderUsage,
   ReasoningEffort,
   SessionInteractionMode,
@@ -285,15 +284,6 @@ export interface ProviderSession {
     mentions: ProviderMention[] | undefined,
     steerId: string,
   ): Promise<SteerOutcome>;
-  /**
-   * Guesses the user's next prompt from the turn that just ended, or answers
-   * undefined when there is nothing clear to suggest. Absent on a harness that
-   * cannot. Never rejects: a guess nobody gets is not a failure to report.
-   */
-  predictNext?(signal: AbortSignal): Promise<PromptPrediction | undefined>;
-  // For a harness that guesses by itself after every turn: whether this chat's
-  // guesses are wanted, so none is made for a chat nobody is looking at.
-  allowPredictions?(allowed: boolean): void;
   // True only after the harness confirms the model can no longer take it in.
   withdrawSteer?(steerId: string): Promise<boolean>;
   // Provider-native command/skill/app/plugin rows, cached for this live runtime.
@@ -318,7 +308,8 @@ export interface ProviderSession {
 
 /** One question to one model, with no chat around it. */
 export interface ProviderQuestion {
-  modelId: string;
+  /** Absent for the newest small model the harness has. */
+  modelId?: string;
   instructions: string;
   prompt: string;
 }

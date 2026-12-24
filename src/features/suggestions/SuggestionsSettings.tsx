@@ -34,7 +34,7 @@ export function SuggestionsSettings() {
       <Card className="mb-8">
         <SettingRow
           label="Prompt predictions"
-          description="After a reply, the empty composer shows what you might send next. Press Tab to use it. Claude Code and Codex each make their own, as a small request on your plan."
+          description="After a reply, the empty composer shows what you might send next. Press Tab to use it. Each one is a small request on your plan."
         >
           <Switch
             label="Prompt predictions"
@@ -75,7 +75,7 @@ export function SuggestionsSettings() {
   );
 }
 
-const OFF = 'off';
+const AUTOMATIC = 'automatic';
 const modelKey = ({ provider, modelId }: PredictionModel) => `${provider}:${modelId}`;
 
 function PredictionModelRow() {
@@ -99,16 +99,16 @@ function PredictionModelRow() {
     choices.push({ model: chosen, label: chosen.modelId });
   return (
     <SettingRow
-      label="Predictions in other chats"
-      description="Droid, Devin and OpenCode cannot predict. A model you pick can do it for them: it is sent your last prompt and the reply to it, on that model's plan. A small one is enough."
+      label="Prediction model"
+      description="It is sent your last prompt and the reply. Automatic is Haiku in Claude Code chats and Luna in Codex chats, and predicts nowhere else. One you pick predicts in every chat."
     >
       <Select
-        label="Model for predictions in other chats"
-        value={chosen ? modelKey(chosen) : OFF}
+        label="Prediction model"
+        value={chosen ? modelKey(chosen) : AUTOMATIC}
         className="w-44"
         disabled={!settings?.predictions}
         options={[
-          { value: OFF, label: 'Off' },
+          { value: AUTOMATIC, label: 'Automatic' },
           ...choices.map(({ model, label }) => ({
             value: modelKey(model),
             label,
@@ -141,7 +141,7 @@ function SkippedRepositories() {
   return (
     <SettingRow
       label="Skipped repositories"
-      description="Their chats are not read for tasks or memory, nor sent to the model picked above."
+      description="Their chats are not read for tasks or memory, nor sent for predictions."
     >
       <Button
         ref={fieldRef}

@@ -5,7 +5,7 @@ import type { ProviderAnswer, ProviderQuestion } from '../session.js';
 
 /** Asks once in a Claude Code that has no tools, loads no project and saves nothing. */
 export async function askClaude(
-  { modelId, instructions, prompt }: ProviderQuestion,
+  { modelId, instructions, prompt }: ProviderQuestion & { modelId: string },
   executable: string,
   signal: AbortSignal,
 ): Promise<ProviderAnswer> {

@@ -1,16 +1,9 @@
 import type { AnsweringProvider } from './providers.js';
 
-/** What the user is likely to send next, guessed from the turn that just ended. */
-export interface PromptPrediction {
-  /** Absent when the chat's harness made no guess and another model did. */
-  turnId?: string;
-  text: string;
-}
-
 export interface SuggestionSettings {
   /** Shows a predicted next prompt in an open chat's empty composer. */
   predictions: boolean;
-  /** Guesses for a harness that cannot. Null leaves those chats without. */
+  /** Guesses in every chat. Null uses a small model of the chat's own harness, where it has one. */
   predictionModel: PredictionModel | null;
   /** Shows work left open in a workspace's chats on its new chat screen. */
   tasks: boolean;
@@ -85,7 +78,8 @@ export type SuggestionsEvent =
   | {
       type: 'suggestions.prediction';
       appSessionId: string;
-      prediction: PromptPrediction | null;
+      /** What the user is likely to send next. Null takes back what the chat shows. */
+      prediction: string | null;
     }
   /** At most three, best first. */
   | { type: 'suggestions.tasks'; cwd: string; tasks: SuggestedTask[] }

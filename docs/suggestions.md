@@ -12,19 +12,21 @@ After a reply, the empty composer shows what the user might send next as its pla
 - It is announced to screen readers as the field's placeholder.
 - It is never part of the transcript, chat history or search.
 
-`sidecar/src/suggestions/Suggestions.ts` decides when to ask. A harness makes one guess per answered turn, and only while the chat is on screen in the laptop's window, its composer is empty, it is not a Project and no voice conversation covers it. A guess is dropped as soon as a new turn starts, a draft begins, the chat leaves the screen or the switch goes off, even when it is still on its way. Nothing is asked per keystroke; the composer only reports when a draft begins and ends.
+`sidecar/src/suggestions/Suggestions.ts` decides when to ask. There is one guess per answered turn, and only when the user typed that turn's prompt, the chat is on screen in the laptop's window, its composer is empty, it is not a Project and no voice conversation covers it. A turn that another chat, a schedule or Auto-fix started gets none, and opening a finished chat asks for nothing. A guess is dropped as soon as a new turn starts, a draft begins, the chat leaves the screen or the switch goes off, even when it is still on its way. Nothing is asked per keystroke; the composer only reports when a draft begins and ends.
 
-Each guess is made from the open chat alone. No memories are added, no writing style is stored, and a guess that would need a fact the user has not given is not made.
+A small model makes the guess, asked once, without tools and without leaving a chat behind (`Provider.ask`). It is sent the start of the turn's prompt and the end of the reply to it, never the rest of the chat. No memories are added and no writing style is stored. Nothing is sent from a skipped repository, or when either text looks like it holds a credential.
 
-| Harness | How | Cost |
+| Chat | Automatic | Cost of a guess |
 | --- | --- | --- |
-| Claude Code | The Agent SDK's `promptSuggestions`, which sends `prompt_suggestion` after a turn's result. DROIDEX switches it for each open chat through `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION`, the only part Claude Code reads again after launch. | A request on the user's Claude account. Claude Code skips it on a chat's first turn, in plan mode, after an API error and near the plan's limit. |
-| Codex | app-server `thread/sample` on the turn that just ended, at low effort, cancelled with `thread/sample/cancel`. | A request on the user's Codex account, mostly cached input. |
-| Droid, Devin, OpenCode | No support in the harness. A Claude Code or Codex model the user picks in Settings can guess for them; it is off until then. | A request on that model's account for each answered turn: about 1,200 tokens with Haiku 5.5, about 7,500 with GPT-6 Luna, most of them Codex's own. |
+| Claude Code | The newest Haiku | About 1,300 tokens on the user's Claude account |
+| Codex | The newest Luna | About 7,600 tokens on the user's Codex account, most of them Codex's own |
+| Droid, Devin, OpenCode | None | |
 
-`thread/sample` is undocumented and needs Codex 0.164 or newer. DROIDEX does not raise its own minimum for it: an older Codex says it does not know the call, and that chat is not asked again until it is reopened.
+A Claude Code or Codex model the user picks in Settings predicts in every chat instead, whichever harness runs it. Automatic never sends a chat to a company other than the one it already runs on.
 
-The picked model is asked once, without tools and without leaving a chat behind (`Suggestions.guessFor`). It is sent the start of the turn's prompt and the end of the reply to it, never the rest of the chat. Nothing is sent from a skipped repository, or when either text looks like it holds a credential.
+Claude Code and Codex can also predict by themselves. DROIDEX does not use that: they ask the chat's own model with the whole chat, and Claude Code stops near a plan's limit. Droid's MiniMax models are not offered. Asked through Droid they follow its agent instructions, and claim on the user's behalf that something was tested or approved.
+
+The instruction in `predictionPrompt.ts` asks for an order to the agent, or nothing. Asked for "the user's next message", small models also answer questions only the user can, such as whether something was tested. There is no reasoning setting: a larger budget did not score better, and Haiku on low effort stayed quiet even when the reply offered a step. Try any change to the instruction on made-up replies that ask such questions, and prefer the wording that stays quiet.
 
 ## Suggested tasks
 

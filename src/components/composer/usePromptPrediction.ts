@@ -15,7 +15,7 @@ export function usePromptPrediction(
   const { drafting, free } = composer;
   const settings = useStoreSelector((state) => state.suggestionSettings);
   const prediction = useStoreSelector((state) =>
-    appSessionId ? state.promptPredictions[appSessionId]?.text : undefined,
+    appSessionId ? state.promptPredictions[appSessionId] : undefined,
   );
   useEffect(() => {
     if (!settings?.predictions || !appSessionId || !drafting) return;

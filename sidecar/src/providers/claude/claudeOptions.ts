@@ -24,15 +24,6 @@ import {
 } from '../../processes/subprocessPriority.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
 
-/**
- * Claude Code guesses the next prompt after every turn, and this is the one
- * thing it reads again each time. On is empty rather than `true`, which would
- * also lift the pause Claude Code makes near a usage limit.
- */
-export function predictionSwitch(on: boolean): Record<string, string> {
-  return { CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: on ? '' : 'false' };
-}
-
 export function sessionOptions(
   input: ClaudeSessionInput,
   abortController: AbortController,
@@ -60,11 +51,7 @@ export function sessionOptions(
     settings: {
       ...(effort ? { ultracode: effort.ultracode } : {}),
       fastMode: input.fastMode ?? false,
-      // Read once, at launch. After that a chat's guesses are switched through
-      // the environment: see predictionSwitch.
-      promptSuggestionEnabled: true,
     },
-    promptSuggestions: true,
     ...(input.resumeId && !input.resumeUnsaved
       ? { resume: input.resumeId }
       : { sessionId: input.resumeId ?? input.appSessionId }),
@@ -133,7 +120,6 @@ export function sessionOptions(
       ...childEnv(),
       CLAUDE_CODE_ENABLE_TODO_TOOLS: '1',
       CLAUDE_CODE_ENABLE_TASKS: '0',
-      ...predictionSwitch(true),
       ...input.extraEnv,
     },
     // `env` below is the one set above; a 200k chat adds its own disable flag.

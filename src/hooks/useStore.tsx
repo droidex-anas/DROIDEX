@@ -84,7 +84,6 @@ import type {
   PermissionRequest,
   SessionQuestion,
   NeedsYouItem,
-  PromptPrediction,
   HiddenTask,
   SuggestionSettings,
   SuggestionsEvent,
@@ -251,7 +250,7 @@ export interface AppState {
   suggestedTasks: FoundTasks;
   hiddenTasks: HiddenTask[];
   // The next prompt guessed for a chat, by app session id.
-  promptPredictions: Partial<Record<string, PromptPrediction>>;
+  promptPredictions: Partial<Record<string, string>>;
   pullRequestUpdates: Partial<Record<string, ReadonlyMap<string, TimedPullRequestUpdate>>>;
   // Connection
   connection: 'idle' | 'connecting' | 'connected' | 'error';

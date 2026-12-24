@@ -5,7 +5,7 @@ import { userPromptDisplay } from './sessionTranscriptParser.js';
 
 export type SessionCloseMode = 'discard-pending' | 'preserve-pending';
 interface TurnReport {
-  /** What it was sent. Empty for a turn the harness started by itself. */
+  /** What the user typed to start it. Empty when nobody did. */
   prompt: string;
   reportReply: string;
   reportError?: string;

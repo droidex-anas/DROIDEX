@@ -875,7 +875,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   }),
   'suggestions.prediction': z.object({
     appSessionId: z.string(),
-    prediction: z.object({ turnId: z.string().optional(), text: z.string() }).nullable(),
+    prediction: z.string().nullable(),
   }),
   'suggestions.tasks': z.object({
     cwd: z.string(),

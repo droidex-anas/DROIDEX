@@ -1,15 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { PromptPrediction } from '@droidex/protocol';
 import { PromptPredictions, type Guess } from './promptPredictions.js';
 
 function chat() {
   const published: (string | null)[] = [];
-  const asked: { signal: AbortSignal; answer: (prediction?: PromptPrediction) => void }[] = [];
+  const asked: { signal: AbortSignal; answer: (prediction?: string) => void }[] = [];
   const state = { wanted: true };
   const predictions = new PromptPredictions({
     wanted: () => state.wanted,
-    publish: (_chat, prediction) => published.push(prediction?.text ?? null),
+    publish: (_chat, prediction) => published.push(prediction),
   });
   const guess: Guess = (signal) =>
     new Promise((answer) => {
@@ -24,12 +23,12 @@ test('a prediction reaches the chat only while its turn is still the last one', 
   const late = predictions.turnAnswered('chat', guess);
   predictions.drop('chat');
   assert.equal(asked[0].signal.aborted, true);
-  asked[0].answer({ turnId: 'turn-1', text: 'Fix it.' });
+  asked[0].answer('Fix it.');
   await late;
   assert.deepEqual(published, [], 'a guess about an earlier turn never shows');
 
   const shown = predictions.turnAnswered('chat', guess);
-  asked[1].answer({ turnId: 'turn-2', text: ' Run the tests. ' });
+  asked[1].answer(' Run the tests. ');
   await shown;
   predictions.dropUnwanted();
   assert.deepEqual(published, ['Run the tests.']);
