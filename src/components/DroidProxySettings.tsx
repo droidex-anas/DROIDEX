@@ -22,6 +22,7 @@ import type {
 import { ModelIcon, type Provider } from './ModelIcon';
 import { SettingRow } from './settingsKit';
 import { Badge } from './ui/Badge';
+import { StatusText } from './ui/StatusText';
 import { Button } from './ui/Button';
 import { PageHeader } from './ui/Page';
 import { Card } from './ui/Card';
@@ -201,7 +202,7 @@ export function DroidProxySettings() {
                 }}
                 className="text-label text-muted transition-colors hover:text-primary"
               >
-                manual download
+                Manual download
               </button>
               <Button
                 size="sm"
@@ -216,9 +217,7 @@ export function DroidProxySettings() {
         </SettingRow>
         <SettingRow label="Local proxy" description={proxyDescription(status)}>
           <div className="flex shrink-0 items-center gap-2">
-            <span className={`text-body ${status.proxyRunning ? 'text-success' : 'text-muted'}`}>
-              {status.proxyRunning ? 'running' : 'stopped'}
-            </span>
+            <StatusText>{status.proxyRunning ? 'Running' : 'Stopped'}</StatusText>
             <Button
               size="sm"
               onClick={() => {
@@ -314,8 +313,10 @@ function DroidProxyProviderRow({
           </span>
         )}
       </div>
-      {!row.enabled && (
-        <p className="mt-0.5 text-caption text-muted">Disabled in the DroidProxy app</p>
+      {(!row.enabled || row.accounts.length === 0) && (
+        <p className="mt-0.5 text-caption text-muted">
+          {row.enabled ? 'Not connected' : 'Disabled in the DroidProxy app'}
+        </p>
       )}
     </div>
   );
@@ -349,9 +350,7 @@ function DroidProxyProviderRow({
           appInstalled={appInstalled}
         />
       </div>
-      {row.accounts.length === 0 ? (
-        <p className="mt-1 text-caption text-muted">Not connected</p>
-      ) : (
+      {row.accounts.length > 0 && (
         <div
           id={accountListId}
           aria-hidden={!expanded}

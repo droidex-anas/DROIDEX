@@ -140,14 +140,14 @@ export function PrInboxRow({
             {pr.title}
           </span>
           {showRepo && pr.repoName ? (
-            <span className="hidden max-w-32 shrink-0 truncate rounded-md bg-elevated px-1.5 py-0.5 text-caption text-secondary sm:inline-block">
+            <span className="hidden max-w-32 shrink-0 truncate rounded-md bg-elevated px-1.5 py-0.5 text-caption text-secondary [@container(min-width:480px)]:inline-block">
               {pr.repoName}
             </span>
           ) : null}
           {branchText ? (
             <span
               title={branchText}
-              className="hidden max-w-44 shrink-0 truncate rounded-md bg-elevated/70 px-1.5 py-0.5 text-caption text-muted lg:inline-block"
+              className="hidden max-w-44 shrink-0 truncate rounded-md bg-elevated/70 px-1.5 py-0.5 text-caption text-muted [@container(min-width:800px)]:inline-block"
             >
               {branchText}
             </span>
@@ -157,16 +157,16 @@ export function PrInboxRow({
           ) : null}
         </span>
 
-        <span className="hidden w-24 shrink-0 text-right text-caption tabular-nums sm:inline">
+        <span className="hidden w-24 shrink-0 text-right text-caption tabular-nums [@container(min-width:640px)]:inline">
           <span style={{ color: 'var(--diff-add-fg)' }}>+{compactCount.format(pr.additions)}</span>{' '}
           <span style={{ color: 'var(--diff-del-fg)' }}>−{compactCount.format(pr.deletions)}</span>
         </span>
 
-        <span className="hidden md:flex">
+        <span className="hidden [@container(min-width:480px)]:flex">
           <CheckCell checks={pr.checks} />
         </span>
 
-        <span className="hidden w-28 shrink-0 items-center gap-2 md:flex">
+        <span className="hidden w-28 shrink-0 items-center gap-2 [@container(min-width:720px)]:flex">
           <GithubAvatar login={pr.author} size={18} />
           <span className="min-w-0 truncate text-caption text-secondary">
             {displayLogin(pr.author)}

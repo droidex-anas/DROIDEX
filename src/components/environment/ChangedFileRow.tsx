@@ -40,7 +40,7 @@ export const ChangedFileRow = memo(function ChangedFileRow({
             <span style={{ color: 'var(--diff-add-fg)' }}>+{file.additions}</span>
           )}{' '}
           {file.deletions > 0 && (
-            <span style={{ color: 'var(--diff-del-fg)' }}>-{file.deletions}</span>
+            <span style={{ color: 'var(--diff-del-fg)' }}>−{file.deletions}</span>
           )}
         </span>
       }

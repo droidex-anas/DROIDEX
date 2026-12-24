@@ -80,7 +80,6 @@ export function AutomationRow({
         className={`flex size-control-md shrink-0 items-center justify-center rounded-lg ${statusTileClass(
           run,
           needsSetup,
-          automation.enabled,
         )}`}
       >
         <RunStatusIcon run={run} large enabled={automation.enabled} needsSetup={needsSetup} />
@@ -121,7 +120,7 @@ export function AutomationRow({
           ) : (
             statusContent
           )}
-          <span className="truncate tabular-nums text-muted/75">
+          <span className="truncate tabular-nums text-muted">
             {rowHint(automation, run, active, needsSetup)}
           </span>
         </div>
@@ -229,6 +228,7 @@ function rowHint(
       : 'The run chat is receiving live model activity';
   }
   if (needsSetup) return 'Open this automation and choose an available model and reasoning level';
+  if (!automation.enabled && automation.completedAt === null) return 'Paused';
   return formatNextRun(automation.nextRunAt, automation.completedAt, automation.timezone);
 }
 
@@ -294,17 +294,9 @@ function RunStatusIcon({
   }
 }
 
-function statusTileClass(
-  run: AutomationRun | undefined,
-  needsSetup: boolean,
-  enabled: boolean,
-): string {
+function statusTileClass(run: AutomationRun | undefined, needsSetup: boolean): string {
   if (needsSetup && !isAutomationRunActive(run)) return 'bg-warning-soft';
-  if (run?.status === 'failed') return 'bg-danger-soft';
-  if (run?.status === 'completed') return 'bg-surface';
-  if (run?.status === 'running' || run?.status === 'starting') return 'bg-elevated';
-  if (!enabled) return 'bg-surface/30';
-  return 'bg-surface/65';
+  return run?.status === 'failed' ? 'bg-danger-soft' : 'bg-elevated';
 }
 
 function statusClass(run: AutomationRun | undefined, needsSetup = false): string {

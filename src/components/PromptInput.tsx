@@ -2202,22 +2202,16 @@ export default function PromptInput({
       <div ref={scheduleAnchorRef}>{actionSlotContent}</div>
     </div>
   );
-  const modeBadge = (() => {
+  const modeLabel = (() => {
     if (missionPreview) {
       return (
-        <div
-          className="absolute -top-5 left-1 flex items-center gap-2 text-caption font-medium"
-          style={{ color: ACCENT }}
-        >
-          <span className="w-1.5 h-1.5 rounded-full" style={{ background: ACCENT }} />
+        <div className="mb-2 px-1 text-label" style={{ color: ACCENT }}>
           Mission preview
         </div>
       );
     }
     if (!isSpecMode) return null;
-    return (
-      <div className="absolute -top-5 left-1 text-caption font-medium text-warning">SPEC MODE</div>
-    );
+    return <div className="mb-2 px-1 text-label text-warning">Spec mode</div>;
   })();
 
   return (
@@ -2259,7 +2253,7 @@ export default function PromptInput({
           questionsWhileWorking={!voiceCoversComposer}
         />
 
-        {modeBadge}
+        {modeLabel}
 
         <QueuedPrompts
           queue={queue}

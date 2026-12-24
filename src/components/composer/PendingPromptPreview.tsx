@@ -45,8 +45,11 @@ export function PendingPromptPreview({
   const { pastedTexts, artifacts } = promptContents(text);
   return (
     <span className="flex-1 min-w-0">
-      <span className="line-clamp-2 block break-words text-body text-secondary">
-        {queuedPromptPreview(promptDisplayText(text, skills)) || '(empty)'}
+      {/* As tall as the controls beside it, so one line of text is level with them. */}
+      <span className="flex min-h-control-sm items-center py-1">
+        <span className="line-clamp-2 min-w-0 break-words text-body text-secondary">
+          {queuedPromptPreview(promptDisplayText(text, skills)) || '(empty)'}
+        </span>
       </span>
       <span className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">
         {attachmentGroups(files).map((group, index) =>

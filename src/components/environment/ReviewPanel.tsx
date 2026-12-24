@@ -666,7 +666,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
                 </span>
                 <span className="tabular-nums">
                   <span style={{ color: 'var(--diff-add-fg)' }}>+{totalAdd}</span>{' '}
-                  <span style={{ color: 'var(--diff-del-fg)' }}>-{totalDel}</span>
+                  <span style={{ color: 'var(--diff-del-fg)' }}>−{totalDel}</span>
                 </span>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">

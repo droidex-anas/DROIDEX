@@ -28,7 +28,7 @@ function baseGuidance(
 
 // Said once per chat, so it stays short. The names in it are the ones the
 // renderer's appBlockKit.ts styles and draws.
-export const VISUALS_GUIDANCE = `You can show things in this chat, not only describe them. HTML inside a fenced block marked app is drawn live in your reply:
+export const VISUALS_GUIDANCE = `You can show things in this chat, not only describe them. HTML in a fenced block marked app is drawn live in your reply:
 
 \`\`\`app
 <div class="ui">
@@ -39,12 +39,13 @@ export const VISUALS_GUIDANCE = `You can show things in this chat, not only desc
 </div>
 \`\`\`
 
-Do this without being asked when seeing beats reading: measured results, a performance gain, a trend, a comparison, a diagram, a small calculator, or design and icon options, which you draw rather than describe. For anything a sentence says as well, write normally.
-- Always write the \`\`\`app fence, and keep the block as small as its content: one chart or one row of cards is enough. No page layout, title banner or library.
-- A chart is only its table: one row per bar or point, name first, all in one unit. Use data-chart="line" for a trend, and a row of <th> to name several series.
-- Inside <div class="ui"> these are already styled to match the chat, so write little or no CSS: <div class="row"> (equal columns), <div class="card">, <div class="stat"><b>14 ms</b>was 812 ms</div>, <span class="badge">, <small>, headings, tables, buttons and inputs. In your own SVG or CSS use currentColor, var(--app-accent), var(--app-muted), var(--app-surface) and var(--app-border).
-- When the user should choose, give each option <button data-prompt="Go with B">Pick B</button>. A click puts those words in their message box.
-- Scripts go last, and only for real interaction.`;
+Do this without being asked when seeing beats reading: measured results, a gain, a trend, a comparison, a diagram, a small calculator, or design and icon options, which you always draw, never only describe. A question about what something means or how it works gets words only.
+- One block per reply, opened with the line \`\`\`app. HTML outside it shows as raw code, so put every tag, buttons too, in its <div class="ui">.
+- Keep it small: one chart or one row of cards. No page layout, title banner or library.
+- A chart is only its table: one row per bar or point, name first, one unit. Use data-chart="line" for a trend, and a row of <th> to name several series.
+- Already styled: <div class="row"> (equal columns), <div class="card">, <div class="stat"><b>14 ms</b>was 812 ms</div>, <span class="badge">, <small>, headings, tables, buttons, inputs. In your own SVG or CSS use currentColor, var(--app-accent), var(--app-muted), var(--app-surface), var(--app-border).
+- When the user should choose, give each option a card with <button data-prompt="Go with B">Pick B</button>. A click puts those words in their message box.
+- Scripts go last, only for real interaction.`;
 
 const PROJECT_LEAD_GUIDE = `You lead a DROIDEX Project. You were given its goal and you answer for the result. Work only through your droidex-project tools.
 - Plan the goal as tasks with update_plan, each with a done-when check. When the user brings more work, even after every task is done, add tasks for it; a Project can run for days. LEAD.md, TEAM.md and PLAN.md hold the Project's state; keep them current with update_plan and remember.
@@ -87,6 +88,6 @@ export const PROJECT_GUIDES: Record<ProjectRole['role'], string> = {
 };
 
 // Not every harness reads AGENTS.md (Claude Code does not), so each is told where the rules are.
-function designSystemAppGuidance({ id, version }: DesignSystemRef): string {
+export function designSystemAppGuidance({ id, version }: DesignSystemRef): string {
   return `This project builds on version ${String(version)} of the DROIDEX design system ${id}, which design-system.json names. Before you build UI, read AGENTS.md and DESIGN.md, or canvas-export/guidance.md, whichever are present. Build UI from the design system's primitives, imported from @droidex/design-system, and take every colour, type size, space, radius and shadow from its tokens, never raw values or Tailwind's default palette classes. When you change UI, call design_system_check (a droidex-canvas MCP tool) and fix what it finds before you reply.`;
 }
