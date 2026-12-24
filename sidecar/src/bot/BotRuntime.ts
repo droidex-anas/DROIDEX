@@ -88,6 +88,7 @@ import {
   checkDelegation,
   harnessView,
   readHarnessState,
+  withKnownUsage,
   type HarnessReading,
 } from './customize.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
@@ -652,7 +653,8 @@ export class BotRuntime {
 
   /** `bot.snapshot`: the record, with the harnesses and quota as their owners report them now. */
   async snapshot(catalog = this.host.catalog()): Promise<BotSnapshot> {
-    this.harnesses = await readHarnessState(this.host, this.service, await catalog);
+    const reading = await readHarnessState(this.host, this.service, await catalog);
+    this.harnesses = withKnownUsage(reading, this.harnesses);
     return this.service.snapshot();
   }
 
