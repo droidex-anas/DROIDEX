@@ -369,6 +369,7 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
           state.pendingPermissions,
           state.pendingQuestions,
           state.pendingSecrets,
+          sessionIsLive(m),
         )}
         renaming={renamingId === m.appSessionId}
         now={now}

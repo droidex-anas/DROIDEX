@@ -5,12 +5,6 @@ import { Tooltip } from '../ui/Tooltip';
 import { InterruptedTag } from './primitives';
 import { FailedRow, RowLine, RowObject, RowVerb } from './row';
 
-// Droid asks through `AskUser`, Claude through `AskUserQuestion`. Codex asks
-// outside its transcript, so it never reaches this row.
-export function isQuestionTool(name?: string): boolean {
-  return name === 'AskUser' || name === 'AskUserQuestion';
-}
-
 interface AnsweredQuestion {
   question: string;
   answer: string;
@@ -47,6 +41,17 @@ function oneLineVerb(state: { running: boolean; dismissed: boolean }): string {
   if (state.running) return 'Asking';
   if (state.dismissed) return 'Dismissed';
   return 'Asked';
+}
+
+// What was asked, when the call lists its questions, so one nobody answered
+// can still be read.
+function askedText(args: unknown): string {
+  const questions = (args as { questions?: unknown } | undefined)?.questions;
+  if (!Array.isArray(questions)) return '';
+  return questions
+    .map((asked: { question?: unknown } | null) => asked?.question)
+    .filter((question) => typeof question === 'string')
+    .join(' · ');
 }
 
 function countLabel(count: number): string {
@@ -117,10 +122,13 @@ export function QuestionLine({
     return <FailedRow verb={`Couldn't ask ${count || 'a question'}`.trim()} message={out} />;
   }
   const verb = oneLineVerb({ running, dismissed });
+  const asked = askedText(event.toolArgs);
   return (
     <RowLine>
       <RowVerb live={running}>{verb}</RowVerb>
-      <RowObject className="tabular-nums">{count}</RowObject>
+      <RowObject className="tabular-nums" title={asked}>
+        {asked || count}
+      </RowObject>
       {interrupted && <InterruptedTag />}
     </RowLine>
   );

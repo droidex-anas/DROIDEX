@@ -10,6 +10,7 @@ import {
   resolveSessionChain,
 } from './history.js';
 import type {
+  QuestionAnswer,
   ChildSessionSummary,
   ProgressEntry,
   ProviderKind,
@@ -23,6 +24,7 @@ import type {
 } from '@droidex/protocol';
 import type { CompactType } from './compaction.js';
 import { errMsg } from './errors.js';
+import { answerText, type QuestionOutcome } from './providers/interactions.js';
 import type { ProviderAgentTranscriptSource } from './providers/session.js';
 import { StreamingDeltaCoalescer, streamingEventOwner } from './streamingDeltaCoalescer.js';
 import { DEFAULT_HISTORY_WINDOW, type TranscriptWindow } from './historyTranscriptWindow.js';
@@ -156,6 +158,25 @@ export function isReportedStreamingTranscriptError(
 
 function streamingSourceKey(appSessionId: string, sourceSessionId: string): string {
   return `${appSessionId}\u0000${sourceSessionId}`;
+}
+
+// The shape an answered `AskUser` call has on every harness that writes one.
+function answeredQuestionsText(answers: QuestionAnswer[]): string {
+  return answers
+    .map(
+      (answer, index) =>
+        `${String(index + 1)}. [question] ${answer.question}\n[answer] ${answerText(answer)}`,
+    )
+    .join('\n\n');
+}
+
+function questionResult(
+  outcome: QuestionOutcome,
+): Pick<TranscriptEvent, 'text' | 'isError' | 'interrupted'> {
+  if (outcome === 'dismissed') return { text: 'The user dismissed the question.', isError: true };
+  if (outcome === 'unsent')
+    return { text: 'Stopped before the answer was read.', interrupted: true };
+  return { text: answeredQuestionsText(outcome) };
 }
 
 export class SessionTimeline {
@@ -687,6 +708,22 @@ export class SessionTimeline {
     return this.recordPrompt(appSessionId, prompt, steered);
   }
 
+  // How a question asked while working ended, on that question's own row.
+  appendQuestionOutcome(appSessionId: string, toolUseId: string, outcome: QuestionOutcome): void {
+    const ts = this.clock();
+    this.append({
+      id: this.noticeId('answer', ts),
+      appSessionId,
+      sourceSessionId: appSessionId,
+      role: 'primary',
+      ts,
+      kind: 'tool_result',
+      toolName: 'AskUser',
+      toolUseId,
+      ...questionResult(outcome),
+    });
+  }
+
   // A status row that is only true right now — a CLI booting, a turn stopping
   // to send now. Shown live, never stored.
   appendProgress(appSessionId: string, text: string): void {
@@ -728,7 +765,7 @@ export class SessionTimeline {
     return (this.dependencies.now ?? Date.now)();
   }
 
-  private noticeId(kind: 'status' | 'error' | 'prompt', ts: number): string {
+  private noticeId(kind: 'status' | 'error' | 'prompt' | 'answer', ts: number): string {
     return `${kind}-${ts.toString(36)}-${(this.statusSeq++).toString(36)}`;
   }
 

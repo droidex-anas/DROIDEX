@@ -29,7 +29,13 @@ import {
   type AppServerClient,
   type CodexConfig,
 } from './appServer.js';
-import { codexAutonomy, codexSandboxPolicy, OpenPrompts } from './codexApprovals.js';
+import {
+  answerWhileWorking,
+  codexAutonomy,
+  codexSandboxPolicy,
+  OpenPrompts,
+  askedWhileWorking,
+} from './codexApprovals.js';
 import { CodexCatalog } from './codexCatalog.js';
 import { isCodexHarnessProcess } from './codexHarnessProcesses.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
@@ -227,16 +233,7 @@ export class CodexSession implements ProviderSession {
       appSessionId: input.appSessionId,
       interactions: input.interactions,
       threadId: () => this.threadId,
-      turnId: () => {
-        const turnId = this.turnId ?? this.delegatedTurnId;
-        if (
-          this.pendingInterrupt ||
-          turnId === this.interruption?.turnId ||
-          turnId === this.failedTurnId
-        )
-          return undefined;
-        return turnId;
-      },
+      turnId: () => this.askingTurnId(),
       isLive: () => !this.hasClosed && input.interactions.isActive(),
       prompts: this.prompts,
     });
@@ -246,7 +243,7 @@ export class CodexSession implements ProviderSession {
     // `serverRequest/resolved` is not one of them: Codex sends it for the
     // requests this client itself just answered, so acting on it would cancel
     // live cards. It only matters when a second client shares the thread.
-    this.registerHandlers();
+    this.registerHandlers(input.interactions);
   }
 
   // Codex owns its thread ids, so this is the handle a restart resumes from.
@@ -827,7 +824,19 @@ export class CodexSession implements ProviderSession {
     }
   }
 
-  private registerHandlers(): void {
+  /** The turn that may still ask the user something: not one stopped or failed. */
+  private askingTurnId(): string | undefined {
+    const turnId = this.turnId ?? this.delegatedTurnId;
+    if (
+      this.pendingInterrupt ||
+      turnId === this.interruption?.turnId ||
+      turnId === this.failedTurnId
+    )
+      return undefined;
+    return turnId;
+  }
+
+  private registerHandlers(interactions: ProviderInteractions): void {
     this.client.onRequest('item/tool/call', (params, id) => this.tools.call(id, params));
     this.client.onNotification('thread/started', (params) => {
       if (this.hasClosed) return;
@@ -848,6 +857,13 @@ export class CodexSession implements ProviderSession {
           return;
         const activeTurnId = this.turn ? this.turnId : this.delegatedTurnId;
         this.deliver(this.mapper.map(method, params, activeTurnId));
+        if (method !== 'item/completed' || !this.askingTurnId()) return;
+        const asked = askedWhileWorking(threadItem(params));
+        if (asked)
+          interactions.askWhileWorking?.(asked.questions, {
+            toolUseId: asked.id,
+            answerMessage: answerWhileWorking,
+          });
       });
     }
     this.client.onNotification('skills/changed', () => {

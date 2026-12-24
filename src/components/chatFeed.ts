@@ -8,6 +8,7 @@ import {
   isChildSessionTool,
   isImageGenerationTool,
   isScriptTool,
+  isQuestionTool,
 } from '../lib/tools';
 import type { TranscriptEvent, TranscriptTurnOutline } from '@droidex/protocol';
 import { canvasArtifactRows, type CanvasArtifactItem } from './chatFeedArtifacts';
@@ -652,7 +653,9 @@ function reclaimSplitResults(state: FeedBuildState, group: TranscriptEvent[]): v
   // Reclaim any successful result whose call is in this group but was separated
   // from it (e.g. a child session spawn broke the group before the result landed).
   for (const call of group) {
-    const result = state.relations.resultOfCall.get(call);
+    // A question can be dismissed turns after it was asked, which is no failure.
+    const { resultOfCall, answerOfCall } = state.relations;
+    const result = (isQuestionTool(call.toolName) ? answerOfCall : resultOfCall).get(call);
     if (!result || group.includes(result) || state.claimed.has(result)) continue;
     if (state.relations.isCardResult(result)) continue;
     group.push(result);
