@@ -3,6 +3,7 @@ import {
   catalogModel,
   type LibrarySnapshot,
   type MemoryEntry,
+  type MemoryLearningState,
   type MemoryTidyState,
   type ProviderKind,
 } from '@droidex/protocol';
@@ -18,6 +19,7 @@ import { toast } from '../../lib/toast';
 import { PROVIDER_LABELS, providerModelCatalog } from '../providers/providerIdentity';
 import { configureMemoryTidy, runMemoryTidy } from './libraryClient';
 import { formatRelativeTime } from './libraryFormat';
+import { MemoryLearningRow } from './MemoryLearningRow';
 
 const PROVIDERS = Object.keys(PROVIDER_LABELS) as ProviderKind[];
 
@@ -72,12 +74,14 @@ export function MemoryTidyButton({
   );
 }
 
-export function MemoryTidySettings({
+export function MemoryUpkeepSettings({
   tidy,
+  learning,
   memories,
   onSnapshot,
 }: {
   tidy: MemoryTidyState;
+  learning: MemoryLearningState;
   memories: readonly MemoryEntry[];
   onSnapshot: (snapshot: LibrarySnapshot) => void;
 }) {
@@ -115,13 +119,14 @@ export function MemoryTidySettings({
   return (
     <section>
       <SectionHeader
-        title="Memory tidy-up"
-        description="A model you choose merges duplicates, rewrites vague entries and retires stale ones among the memories agents wrote. It never changes what you wrote, and every change can be undone."
+        title="Memory upkeep"
+        description="One model you choose keeps memory current. It never changes what you wrote without asking, and every change can be undone."
       />
       <Card>
+        <MemoryLearningRow learning={learning} onSnapshot={onSnapshot} />
         <SettingRow
           label="Tidy automatically"
-          description={`Starts a tidy-up chat once agents have added ${String(tidy.threshold)} new memories (${String(tidy.pendingCount)} so far).`}
+          description={`Merges duplicates and retires stale entries among the memories agents wrote, in a chat of its own. Starts once they have added ${String(tidy.threshold)} (${String(tidy.pendingCount)} so far).`}
         >
           <Switch
             label="Tidy memory automatically"

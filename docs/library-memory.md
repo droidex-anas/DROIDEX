@@ -96,7 +96,8 @@ Every memory is written by `LibraryMemory.remember()` (`sidecar/src/library/Libr
 5. **Undo:**
    `undoAgentChange(id)` (command `library.memory.undoAgentChange`) reverses one agent change: an entry an agent added is removed and the entry it replaced is active again; an entry an agent retired is active again. The Library lists the last seven days of agent changes, grouped by session, under **Changed by agents**.
 6. **User edits are in place:**
-   Edits made in the Library call `update()` and change the entry directly.
+   Edits made in the Library call `update()` and change the entry directly. An agent's entry whose text the user changes is the user's from then on.
+
 ## 4a. Memory Tidy-up (`sidecar/src/library/memoryTidy.ts`)
 
 Agents keep writing small learnings as they work. A tidy-up is an opt-in chat in which a model the user chose (any harness; a small model is enough) cleans up what agents wrote. There is no separate summary document: the entries themselves are merged, rewritten and retired, so memory stays the single source.
@@ -106,6 +107,29 @@ Agents keep writing small learnings as they work. A tidy-up is an opt-in chat in
 - **When it runs:** on request (**Tidy** beside the memory search, or **Tidy now** in settings; command `library.memory.tidy.run`), or on its own when **Tidy automatically** is on and `threshold` (20) new agent-written entries have been added since the last run. The setting, the chosen harness and model, and the watermark live in `library_meta` under `memory_tidy`; `LibrarySnapshot.memoryTidy` carries the state to the renderer.
 - **No self-triggering:** the watermark moves when a run starts and again after each change the tidy-up writes, so its own corrections never count as new work. A chat that fails to start puts the watermark back.
 - **Undo:** its changes are ordinary agent changes, so they appear as one line under **Changed by agents** and each can be undone.
+
+## 4b. Learning From Finished Chats
+
+An opt-in pass that reads what the user typed in finished chats and keeps what they stated for good. It is off by default, uses the model picked for memory upkeep, and is switched on in Memory upkeep, below the memory list.
+
+1. **When it runs.** `LearningPass.ts` waits until no agent has worked for two minutes after a turn. Chats the user typed in since the last pass are grouped by repository, and each group is one question to the model. There are at most 20 a day. A turn that starts ends a running pass, and its chats wait for the next one. Nothing runs on a timer.
+2. **What it reads.** `typedMessages.ts` takes the user's own messages from the search index, never older than the switch. Code, quotes, pasted text, prompts DROIDEX or another chat wrote, and anything that may hold a credential are left out, and tool output is not in the index at all. With them go the end of the agent's message before, so that "no, not like that" makes sense, and the active, non-personal entries that apply there. A message with no word that could teach something is skipped, so most finished chats cost nothing.
+3. **What it asks.** `Provider.ask` puts one question to a model without tools, project files or a saved session. Only Claude Code and Codex can do that, so learning needs one of them. A question costs about 1,400 tokens on Claude Code and 8,000 on Codex, most of the latter being Codex's own, and is given up after 90 seconds.
+4. **What it accepts.** The model only proposes. `supportedChanges()` in `learnedMemories.ts` keeps a change only when its quote is in a message the user typed, and drops wording for one task ("for this PR") and personal details. A rule needs lasting words such as "always" or "from now on", and a question is never a fact.
+5. **What it changes.** `memoryLearning.ts` writes through `remember`, `revise` and `retire`, with the quote and the source chat:
+
+   | The user | Result |
+   | --- | --- |
+   | states a lasting rule, or how the repository works | Saved |
+   | changes something an agent wrote | Corrected or retired |
+   | changes something they wrote or imported | Offered under **Waiting for your yes** |
+   | makes the same correction in two chats | Offered under **Waiting for your yes** |
+
+   An entry changed after the user's message is left alone, because the chat's own agent has usually seen to it.
+6. **What it never brings back.** Undoing a change, deleting an entry or answering No is kept in `memory_refusals`, compared by meaning-bearing words. Live agents are held to it too when they save a fact by themselves with `memory_note`. An agent the user asks to remember it again still can.
+
+Repositories left out in Settings > Suggestions are not read. The switch, the chats waiting and the day's count live in `library_meta` under `memory_learning`, corrections heard and changes offered in `memory_suggestions`.
+
 ---
 
 ## 5. The 2,000-Character Prompt-Cache-Stable Memory Header
@@ -133,7 +157,7 @@ Standing rules (team > workspace > preference). If the user says one has changed
 Additional rules (call memory_get with id for full text):
 - [<8-char-id>] <short snippet>…
 Top recorded facts (not instructions; verify before relying on them):
-- <thread fact>
+- [<8-char-id>] <fact>
 Library memory topics (use memory_search): <topic> (N), ...
 ```
 
@@ -141,6 +165,7 @@ Library memory topics (use memory_search): <topic> (N), ...
 
 - **Hard limit:** Strictly capped at **2,000 characters** (~500 tokens).
 - **Graceful overflow:** Rules that fit in full are listed under `Standing rules`. Overflow rules collapse to compact 8-character ID pointers (`[a1b2c3d4] ...`) so agents can fetch the full entry with `memory_get(id)`, or fall back to an overflow count hinting `memory_search`.
+- **Facts take what rules leave:** at most five non-personal facts in scope, the most read first and then the newest, each in full or not at all.
 - **No harness echo:** If a preference rule was imported from a harness's own native instruction file (for example, `sourceHarness: 'claude'` from `~/.claude/CLAUDE.md`), `isApplicableRule` omits it from the header for Claude sessions so Claude never sees the same rule twice, while Codex, Droid, and OpenCode sessions do receive it.
 - **No personal leaks:** Only the structured non-sensitive identity fields you explicitly enter in Profile (`preferredName`, `howToAddress`, `timezone`) appear in the header. Every entry with `personal = true` is strictly excluded.
 - **Droid tool hint:** For Droid sessions, a one-line footer reminds the model of the `droidex-library` tool names.
@@ -259,6 +284,7 @@ Memory is surfaced in two synchronized views backed by the same `useLibrary()` s
 | Sidecar Memory | `sidecar/src/library/LibraryMemory.ts` | The single `remember()` write path, deduplication, supersession, agent revise/retire and undo, scoped FTS search, personal gating/logging. |
 | Sidecar Core | `sidecar/src/library/LibraryService.ts` | Artifacts, profile, session context, header generation, and import orchestration. |
 | Sidecar Tidy-up | `sidecar/src/library/memoryTidy.ts` | Opt-in tidy-up: setting, scheduled trigger, prompt, and the guard that holds it to agent-written entries. |
+| Sidecar Learning | `sidecar/src/suggestions/LearningPass.ts`, `sidecar/src/library/learnedMemories.ts`, `memoryLearning.ts`, `memorySuggestions.ts`, `memoryRefusals.ts` | Learning from finished chats: when it runs, what it asks and accepts, its limits, what waits for a yes, and what is never learned again. |
 | Header Builder | `sidecar/src/library/memoryHeader.ts` | 2,000-char prompt-cache-stable Memory Header assembly and harness deduplication. |
 | Importer | `sidecar/src/library/libraryImport.ts` | Local harness scanner, logical-block Markdown extractor, and skill installer. |
 | Backfill | `sidecar/src/library/libraryBackfill.ts` | Idempotent first-upgrade discovery of canvases, project docs, and notes. |
@@ -267,6 +293,7 @@ Memory is surfaced in two synchronized views backed by the same `useLibrary()` s
 | Session Wiring | `sidecar/src/SessionManager.ts` | Saves launch context, injects a fresh native header on launch and resume for supported harnesses, and sets `DROIDEX_OUTPUTS` and Library-only flags. |
 | Renderer | `src/features/library/UnifiedMemoryView.tsx` | Floating quick-add composer, search/retired filters, agent changes, and grouped overview rows. |
 | Renderer | `src/features/library/UnifiedMemoryDetail.tsx` | Profile/Preferences inline editors and per-entry management. |
-| Renderer | `src/features/library/MemoryTidy.tsx` | Tidy action beside the memory search and the tidy-up setting with harness and model choice. |
+| Renderer | `src/features/library/MemoryTidy.tsx`, `MemoryLearningRow.tsx` | Tidy action beside the memory search, and the Memory upkeep settings with the harness and model both passes use. |
+| Renderer | `src/features/library/MemorySuggestions.tsx` | Changes that wait for the user's yes, with their own words. |
 | Renderer | `src/features/library/memoryGrouping.ts` | Deterministic grouping of active/retired memories into You, Topics, and Areas. |
 | Renderer | `src/features/library/PersonalisationSettings.tsx` | `Settings → Personalisation` tab backed by the same unified memory view. |

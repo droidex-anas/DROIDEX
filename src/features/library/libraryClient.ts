@@ -521,6 +521,28 @@ export function undoAgentMemoryChange(id: string): Promise<LibrarySnapshot> {
   );
 }
 
+export function configureMemoryLearning(enabled: boolean): Promise<LibrarySnapshot> {
+  return requestLibrary(
+    (requestId) => ({ type: 'library.memory.learning.configure', requestId, enabled }),
+    (event, requestId) =>
+      event.type === 'library.snapshot' && event.requestId === requestId
+        ? { matched: true, value: event.snapshot }
+        : null,
+    'Timed out saving the setting.',
+  );
+}
+
+export function answerMemorySuggestion(id: string, accept: boolean): Promise<LibrarySnapshot> {
+  return requestLibrary(
+    (requestId) => ({ type: 'library.memory.suggestion.answer', requestId, id, accept }),
+    (event, requestId) =>
+      event.type === 'library.snapshot' && event.requestId === requestId
+        ? { matched: true, value: event.snapshot }
+        : null,
+    'Timed out saving your answer.',
+  );
+}
+
 export function configureMemoryTidy(input: {
   enabled: boolean;
   provider?: ProviderKind;

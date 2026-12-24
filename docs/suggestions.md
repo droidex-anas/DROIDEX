@@ -52,4 +52,4 @@ History can take days to index, so an early result may miss older chats.
 
 Everything in the search index can be rebuilt. The user's own choices cannot, so `suggested-tasks.sqlite` in the user data folder holds them: Done and Don't suggest hide a task for good, Not now hides it for three days. They match a task by its words, so they still apply after the index is rebuilt. New versions of that file only add to its list of migrations.
 
-Leaving a repository out, or turning the feature off, stops the reading. Clearing the data forgets every task found and every choice, and leaves the chats alone.
+Leaving a repository out, or turning the feature off, stops the reading. A repository left out is not read by [memory's learning pass](library-memory.md) either. Clearing the data forgets every task found and every choice, and leaves the chats alone.

@@ -6,6 +6,7 @@ import type {
   LibraryUserProfile,
   MemoryEntry,
   MemoryHeaderPreview,
+  MemoryLearningState,
   MemoryTidyState,
   PersonalAccessEntry,
   ProjectView,
@@ -25,7 +26,7 @@ import { toast } from '../../lib/toast';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
 import { fetchMemoryHeaderPreview, installDroidexMemorySkill } from './libraryClient';
 import { formatRelativeTime, HARNESS_SWITCH_INFO } from './libraryFormat';
-import { MemoryTidySettings } from './MemoryTidy';
+import { MemoryUpkeepSettings } from './MemoryTidy';
 
 export function PersonalReadLog({ reads }: { reads: readonly PersonalAccessEntry[] }) {
   if (reads.length === 0) {
@@ -86,6 +87,7 @@ export function HeaderAndHarnessesPanel({
   projects,
   memories,
   memoryTidy,
+  memoryLearning,
   onSnapshot,
   onToggleHarnessOnly,
   showHeaderPreview = true,
@@ -95,6 +97,7 @@ export function HeaderAndHarnessesPanel({
   projects: readonly ProjectView[];
   memories: readonly MemoryEntry[];
   memoryTidy: MemoryTidyState;
+  memoryLearning: MemoryLearningState;
   onSnapshot: (snapshot: LibrarySnapshot) => void;
   onToggleHarnessOnly: (harness: LibraryHarnessKey, enabled: boolean) => Promise<void>;
   showHeaderPreview?: boolean;
@@ -226,7 +229,12 @@ export function HeaderAndHarnessesPanel({
         </Card>
       </section>
 
-      <MemoryTidySettings tidy={memoryTidy} memories={memories} onSnapshot={onSnapshot} />
+      <MemoryUpkeepSettings
+        tidy={memoryTidy}
+        learning={memoryLearning}
+        memories={memories}
+        onSnapshot={onSnapshot}
+      />
 
       <section>
         <SectionHeader
