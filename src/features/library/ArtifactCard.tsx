@@ -176,7 +176,9 @@ export function ArtifactCard({
           <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-caption text-muted">
             {provider && <ModelIcon provider={PROVIDER_MARKS[provider]} size={13} />}
             {/* The mark already names the agent, so the chat gets the room. */}
-            {!(provider && context) && <span className="shrink-0 text-secondary">{author}</span>}
+            <span className={provider && context ? 'sr-only' : 'shrink-0 text-secondary'}>
+              {author}
+            </span>
             {context && <span className="truncate">{provider ? context : `· ${context}`}</span>}
             <span className="ml-auto shrink-0 tabular-nums">
               {artifact.archived ? 'Archived' : time}

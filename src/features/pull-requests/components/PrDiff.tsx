@@ -415,7 +415,7 @@ export function PrDiff({
   }
 
   return (
-    <div className="pr-diff flex h-full min-h-0 flex-col">
+    <div className="pr-diff flex h-full min-h-0 flex-col bg-bg">
       <PrDiffToolbar
         fileCount={files.length}
         viewedCount={viewedCount}
