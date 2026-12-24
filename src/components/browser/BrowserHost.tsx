@@ -174,8 +174,27 @@ function BrowserPageFrame({
   scale?: number;
   size: PageSize;
 }) {
+  const dispatch = useStoreDispatch();
   const webviewRef = useRef<HTMLWebViewElement>(null);
   const shown = placement === 'shown';
+
+  useEffect(() => {
+    const webview = webviewRef.current;
+    if (!webview) return;
+    // A page with no title of its own is announced under its address.
+    const onTitle = (event: Event) => {
+      const { title, explicitSet } = event as Event & { title: string; explicitSet: boolean };
+      dispatch({
+        type: 'BROWSER_TITLED',
+        browserSessionId: page.browserSessionId,
+        title: explicitSet ? title : undefined,
+      });
+    };
+    webview.addEventListener('page-title-updated', onTitle);
+    return () => {
+      webview.removeEventListener('page-title-updated', onTitle);
+    };
+  }, [dispatch, page.browserSessionId]);
 
   useEffect(() => {
     // A page leaving the pane must not keep the keyboard.

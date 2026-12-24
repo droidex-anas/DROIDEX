@@ -1177,6 +1177,8 @@ export default function App() {
                                     tabId: tab.id,
                                     appSessionId: activeSession.appSessionId,
                                     terminalId,
+                                    // It stays there when the chat's folder changes.
+                                    cwd: tab.cwd ?? workingDirectory,
                                     label,
                                   });
                                 }}

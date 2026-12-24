@@ -71,7 +71,7 @@ function SessionHome({
   return (
     <div className="h-full overflow-y-auto px-2">
       <div className="mx-auto flex h-full max-w-md flex-col">
-        <div className="flex min-h-fit flex-2 flex-col justify-end px-3 pb-2 pt-4">
+        <div className="flex min-h-fit shrink-0 basis-2/5 flex-col justify-end px-3 pb-2 pt-4">
           <UtilityToolGrid tools={tools} onSelect={onOpenTool} />
         </div>
         <GoTo
@@ -83,7 +83,7 @@ function SessionHome({
             dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'files', appSessionId, filePath });
           }}
         />
-        <div className="min-h-0 flex-3">
+        <div className="min-h-0 flex-1">
           {query.trim() === '' && (
             <div className="pb-4 pt-2">
               <Running
