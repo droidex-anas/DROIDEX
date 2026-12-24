@@ -241,22 +241,9 @@ export class SuggestedTasks {
     await this.indexOpenChats(workspace);
     const now = Date.now();
     const { revision } = history;
-    const chats = this.chatsOf(workspace, now);
     const request = {
       now,
-      // Any chat can show that work was finished. Only the user's own, still in
-      // the sidebar and not running now, can say what is open.
-      chats: chats.map((chat) => ({
-        appSessionId: chat.appSessionId,
-        title: chat.title,
-        mayNameTasks:
-          !chat.streaming &&
-          !isHidden(this.host.organization(chat.appSessionId)) &&
-          this.host.isOwnChat(chat),
-      })),
-      chatsOpened: chats
-        .filter((chat) => this.host.isOwnChat(chat))
-        .map(({ createdAt }) => createdAt),
+      chats: this.chatsOf(workspace, now),
       commits: await recentCommits(workspace, now - LOOK_BACK),
     };
     for (;;) {
@@ -284,7 +271,9 @@ export class SuggestedTasks {
     return [...this.unindexed.values()].filter((chat) => chat.workspace === workspace);
   }
 
-  private chatsOf(workspace: string, now: number): SessionSummary[] {
+  // Any chat can show that work was finished. Only the user's own, still in
+  // the sidebar and not running now, can say what is open.
+  private chatsOf(workspace: string, now: number) {
     const homes = new Map<string, string>();
     const homeOf = (cwd: string): string => {
       const home = homes.get(cwd) ?? workspaceOf(cwd);
@@ -295,6 +284,12 @@ export class SuggestedTasks {
       .chats()
       .filter(
         (chat) => chat.cwd && now - chat.updatedAt < LOOK_BACK && homeOf(chat.cwd) === workspace,
-      );
+      )
+      .map((chat) => {
+        const { appSessionId, title, streaming } = chat;
+        const isOwn = this.host.isOwnChat(chat);
+        const mayNameTasks = isOwn && !streaming && !isHidden(this.host.organization(appSessionId));
+        return { appSessionId, title, isOwn, mayNameTasks };
+      });
   }
 }

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { SuggestedTaskKind } from '@droidex/protocol';
+import { sentencesOf } from './taskSignals.js';
 import {
   coverage,
   partsOf,
@@ -135,6 +136,8 @@ function openTask(
 ): OpenTask | undefined {
   const after = later.filter((item) => item.ts > signal.ts);
   if (calledOff(signal, terms, after)) return undefined;
+  if (signal.kind === 'broken' && after.some((item) => goesOnElsewhere(signal, item)))
+    return undefined;
   const parts = partsNamedBy(signal);
   const standings = parts.map((part) => standingOf(part, signal, after));
   if (standings.some(({ state }) => state === 'unsure')) return undefined;
@@ -162,6 +165,21 @@ function openTask(
     confidence: confidenceIn(signal.kind, signal.author, updatedAt, now),
   };
 }
+
+/** The user went on with a chat that broke off by naming it, or asking the same, in another. */
+export const goesOnElsewhere = (
+  { chat, quote }: Pick<TaskSignal, 'chat' | 'quote'>,
+  item: Pick<TaskEvidence, 'by' | 'chat' | 'text'>,
+): boolean =>
+  item.by === 'user' &&
+  item.chat !== chat &&
+  (item.text.includes(chat) ||
+    // "continue" is asked everywhere.
+    (quote.includes(' ') && shortened(sentencesOf(item.text).at(0) ?? '') === quote));
+
+const LONGEST_QUOTE = 200;
+export const shortened = (quote: string): string =>
+  quote.length > LONGEST_QUOTE ? `${quote.slice(0, LONGEST_QUOTE)}…` : quote;
 
 export const confidenceIn = (
   kind: SuggestedTaskKind,

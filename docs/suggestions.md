@@ -36,7 +36,7 @@ What counts as open:
 | Unfinished plan | The last todo snapshot of a chat, when some steps are done and the agent did not say it finished. |
 | Broken | A chat whose last turn failed, and an open pull request a chat follows whose checks failed while Auto-fix is off. A turn the user stopped does not count. |
 
-Later messages in any chat of the repository, and its commits and merge titles, then settle each piece. A piece is finished only on words that say so. When someone came back to it and did not say how it went, the task is hidden. "Never mind" drops it. The user's words count for more than an agent's, and a task fades as it gets older and with each new chat the user opens on something else.
+Later messages in any chat of the repository, and its commits and merge titles, then settle each piece. A piece is finished only on words that say so. When someone came back to it and did not say how it went, the task is hidden. "Never mind" drops it, and a chat that broke off is dropped once the user goes on with it in another chat. The user's words count for more than an agent's, and a task fades as it gets older and with each new chat the user opens on something else.
 
 Only chats DROIDEX ran for the user name tasks. Project workers, chats opened by other chats and chats hidden from the sidebar do not, but what they say can still show that something was finished.
 
@@ -59,11 +59,11 @@ History can take days to index, so an early result may miss older chats.
 
 ### How good it is
 
-`npm run suggestions:replay` goes back to each time the user opened a new chat in the last 45 days (`-- --days 30` for another span) and asks the real ledger what it would have shown then. Every message and commit from later on is withheld, and used only to see what became of the suggestions. It reads the history without being able to change it, runs on this computer, and prints counts only.
+`npm run suggestions:replay` goes back to each time the user opened a new chat in the last 45 days (`-- --days 30` for another span) and asks the real ledger what it would have shown then. Every message, plan, error and commit from later on is withheld, and used only to see what became of the suggestions. It reads the history without being able to change it, runs on this computer, and prints counts only.
 
-- **Asked for next** and **asked for within a week** look for the task's own words in the user's prompts, or for a prompt in the chat that broke off. The same wish in other words is missed, so the real figure may be higher.
+- **Asked for next** looks at the prompt that opened the new chat, and **asked for within a week** at every prompt in the week after, once that week is over. Both look for the task's own words, or for the user going on with a chat that broke off. The same wish in other words is missed, so the real figure may be higher.
 - **May have been finished** uses looser words than the ledger does. It is there to be checked by hand, not a verdict.
-- Failing pull request checks are left out, because how they stood then is not recorded. Titles, and which chats belong to a Project or another chat, are as they are now, and an archived chat counts as if it were still in the sidebar.
+- Failing pull request checks are left out, because how they stood then is not recorded. Titles, and which chats belong to a Project or another chat, are as they are now, and an archived chat counts as if it were still in the sidebar. A message counts from when it began, and an automation's first run counts as a chat the user opened.
 
 Run it before and after changing what counts as open, and prefer the change that suggests less.
 

@@ -7,7 +7,7 @@ import {
 } from '../../sessionTranscriptParser.js';
 import { withTodoSnapshot } from '../../todoSnapshot.js';
 import type { IndexedMessage } from './indexedMessages.js';
-import type { TaskSignal } from './reconcileTasks.js';
+import { shortened, type TaskSignal } from './reconcileTasks.js';
 import { mayHoldSecret, saidTasks, sentencesOf } from './taskSignals.js';
 import { startsWithVerb } from './taskWords.js';
 
@@ -26,7 +26,6 @@ interface StoredChat {
 
 const MAY_SAY_SO =
   /\b(?:later|next|afterwards|eventually|some ?day|at some point|still|forget|remind|leave|left|skip\w*|park\w*|defer\w*|postpone\w*|blocked|to-?do|undone|follow-?ups?|not (?:yet )?(?:covered|done|built|implemented|included|wired|started|finished)|after (?:this|that)|in (?:a|another|the next) )/i;
-const LONGEST_QUOTE = 200;
 const LONGEST_TITLE = 60;
 const LINE_BYTES = 256 * 1024;
 const TAIL_BYTES = 512 * 1024;
@@ -82,7 +81,7 @@ export const appWrote = ({ author, text }: Pick<IndexedMessage, 'author' | 'text
 
 // A plan's own housekeeping is no reason to go back to a chat.
 const CHORE =
-  /^(?:re-?run|run|verify|test|check|commit|push|ship|release|add(?:\/update)? tests|open|report|summari[sz]e|clean ?up|review|document|deliver|finali[sz]e|wait|monitor|validate|confirm|typecheck|lint|rebase|merge|read|inspect|explore|investigate|publish|write (?:a |the )?(?:note|report|summary)|understand|gather|wrap|record|capture|final|full|self-review|draft|prepare|send|tell|ask|update (?:the )?(?:docs?|pr|description|plan))\b/i;
+  /^(?:re-?run|run|verify|test|check|commit|push|(?:ship|release|tag) v?\d|add(?:\/update)? tests|open|report|summari[sz]e|clean ?up|review|document|deliver|finali[sz]e|wait|monitor|validate|confirm|typecheck|lint|rebase|merge|read|inspect|explore|investigate|publish|write (?:a |the )?(?:note|report|summary)|understand|gather|wrap|record|capture|final|full|self-review|draft|prepare|send|tell|ask|update (?:the )?(?:docs?|pr|description|plan))\b/i;
 // Turns the user ended, or that ended well. Anything else stopped the work.
 const EXPECTED_ENDINGS = new Set(['completed', 'cancelled', 'permission_rejected']);
 const ALL_DONE =
@@ -154,8 +153,7 @@ function signalOf(
 ): TaskSignal {
   return {
     ...said,
-    quote:
-      said.quote.length > LONGEST_QUOTE ? `${said.quote.slice(0, LONGEST_QUOTE)}…` : said.quote,
+    quote: shortened(said.quote),
     author,
     ts: event.ts,
     chat: chat.appSessionId,

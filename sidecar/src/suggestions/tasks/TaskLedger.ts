@@ -1,6 +1,6 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import type { SearchableSessionFileEntry } from '../../sessionFileCache.js';
-import type { IndexedMessages } from './indexedMessages.js';
+import type { IndexedMessage, IndexedMessages } from './indexedMessages.js';
 import { appWrote, readChatTasks } from './readChatTasks.js';
 import {
   couldSettle,
@@ -11,10 +11,8 @@ import {
 } from './reconcileTasks.js';
 
 export interface TaskLedgerRequest {
-  /** Every chat of one workspace. Only the open ones the user would go back to can name a task. */
-  chats: { appSessionId: string; title: string; mayNameTasks: boolean }[];
-  /** When the user opened each new chat there. */
-  chatsOpened: number[];
+  /** Every chat of one workspace. Only the user's own that they would go back to can name a task. */
+  chats: { appSessionId: string; title: string; isOwn: boolean; mayNameTasks: boolean }[];
   commits: { ts: number; text: string }[];
   now: number;
 }
@@ -31,8 +29,26 @@ export interface ChatTranscript {
   entry: SearchableSessionFileEntry;
 }
 
+/**
+ * Of the messages that open each transcript, those with which the user opened a
+ * new chat. A chat goes on after compaction, and one that opens with the same
+ * words is an automation's next run or a fork.
+ */
+export function openings<First extends IndexedMessage & { chat: string }>(
+  firsts: readonly First[],
+): First[] {
+  const seen = new Set<string>();
+  return [...firsts]
+    .sort((left, right) => left.ts - right.ts)
+    .filter((first) => {
+      const isNew = !seen.has(first.chat) && !seen.has(first.text);
+      seen.add(first.chat).add(first.text);
+      return isNew && first.author === 'user' && !appWrote(first);
+    });
+}
+
 // Bump it when the rules change, so every chat is read again.
-const RULES_VERSION = 1;
+const RULES_VERSION = 2;
 
 /**
  * The work each workspace leaves open, built in the search worker from the
@@ -84,7 +100,7 @@ export class TaskLedger {
     transcripts: readonly ChatTranscript[],
     outOfTime: () => boolean,
   ): Promise<TaskLedgerReply> {
-    const { now, commits, chatsOpened } = request;
+    const { now, commits } = request;
     if (this.gathered?.now !== now) {
       const signals = await this.signalsOf(request, transcripts, outOfTime);
       this.dropRemovedChats.run();
@@ -96,12 +112,18 @@ export class TaskLedger {
     if (!this.gatherEvidence(this.gathered, transcripts, outOfTime))
       return { tasks: [], pending: true };
     this.gathered = undefined;
+    const own = new Set(request.chats.flatMap((chat) => (chat.isOwn ? chat.appSessionId : [])));
+    const firsts = transcripts.flatMap(({ appSessionId: chat, entry }) => {
+      const first = own.has(chat) && this.messages.first(entry.providerSessionId);
+      return first ? { ...first, chat } : [];
+    });
+    const chatsOpened = openings(firsts).map(({ ts }) => ts);
     return { tasks: openTasks(signals, evidence, now, chatsOpened), pending: false };
   }
 
   /** What the chats leave open, or undefined when time ran out first. */
   private async signalsOf(
-    { chats, now }: TaskLedgerRequest,
+    { chats }: TaskLedgerRequest,
     transcripts: readonly ChatTranscript[],
     outOfTime: () => boolean,
   ): Promise<TaskSignal[] | undefined> {
@@ -120,7 +142,7 @@ export class TaskLedger {
         continue;
       }
       if (outOfTime()) return undefined;
-      const found = await this.readChat(chat, entry, now);
+      const found = await this.readChat(chat, entry);
       this.saveSignals.run(entry.providerSessionId, stamp, JSON.stringify(found));
       signals.push(...found);
     }
@@ -129,7 +151,7 @@ export class TaskLedger {
 
   /** Adds what was said since that could settle them. False when time ran out first. */
   private gatherEvidence(
-    { now, signals, evidence, chatsRead }: NonNullable<TaskLedger['gathered']>,
+    { signals, evidence, chatsRead }: NonNullable<TaskLedger['gathered']>,
     transcripts: readonly ChatTranscript[],
     outOfTime: () => boolean,
   ): boolean {
@@ -139,7 +161,6 @@ export class TaskLedger {
       if (entry.summary.updatedAt <= since || chatsRead.has(entry.providerSessionId)) continue;
       if (outOfTime()) return false;
       for (const message of this.messages.of(entry.providerSessionId, since)) {
-        if (message.ts >= now) continue;
         const by = appWrote(message) ? 'agent' : message.author;
         const item: TaskEvidence = { ts: message.ts, text: message.text, by, chat };
         if (matters(item)) evidence.push(item);
@@ -156,9 +177,8 @@ export class TaskLedger {
   private async readChat(
     { appSessionId, title }: { appSessionId: string; title: string },
     { providerSessionId, path, sizeBytes }: SearchableSessionFileEntry,
-    now: number,
   ): Promise<TaskSignal[]> {
-    const messages = [...this.messages.of(providerSessionId, 0)].filter(({ ts }) => ts < now);
+    const messages = [...this.messages.of(providerSessionId, 0)];
     // A chat DROIDEX opened with its own prompt does someone else's task.
     if (messages.length > 0 && appWrote(messages[0])) return [];
     try {

@@ -3,12 +3,13 @@ import { join } from 'node:path';
 import { git } from '../../gitWorktrees.js';
 
 /**
- * What landed in a repository since then, on any branch, newest first. A merge
+ * What landed in a repository between then and `until`, on any branch, newest first. A merge
  * goes by its message's body, where GitHub puts the pull request's title.
  */
 export async function recentCommits(
   repository: string,
   since: number,
+  until = Date.now(),
 ): Promise<{ ts: number; text: string }[]> {
   if (!existsSync(join(repository, '.git'))) return [];
   const log = (...format: string[]) =>
@@ -19,6 +20,7 @@ export async function recentCommits(
       '-n',
       '5000',
       `--since=${String(Math.floor(since / 1_000))}`,
+      `--until=${String(Math.floor(until / 1_000))}`,
       ...format,
     ]);
   const [commits, merges] = await Promise.all([

@@ -9,7 +9,7 @@ import { build } from 'esbuild';
 // previously dragged the SDK, ws, ajv, zod, hono, and the MCP SDK into both,
 // costing ~83 MiB of sidecar RSS for code the workers never call. The byte
 // budget backs that up with headroom for the worker's own parsing code.
-const MAX_BUNDLE_BYTES = 205_000;
+const MAX_BUNDLE_BYTES = 210_000;
 
 test('the history worker bundle pulls in no third-party runtime and stays within its size budget', async () => {
   const result = await build({

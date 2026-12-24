@@ -23,6 +23,8 @@ interface MadeUpChat {
   says: string[];
   /** The same chat, gone on with after others were opened. */
   goesOn?: { daysAgo: number; says: string[] };
+  /** When its last turn stopped on an error. */
+  failedDaysAgo?: number;
   /** What the new chat screen should have shown just before. */
   expected: string[];
 }
@@ -97,6 +99,36 @@ const CHATS: MadeUpChat[] = [
     says: ['Rename the pier page', 'Renamed.'],
     expected: [],
   },
+  {
+    daysAgo: 11,
+    folder: 'harbour',
+    provider: 'codex',
+    says: ['Draw the anchor chart'],
+    failedDaysAgo: 9,
+    expected: [],
+  },
+  {
+    daysAgo: 10,
+    folder: 'harbour',
+    provider: 'droid',
+    says: ['Look up the buoy colours', 'Red and green.'],
+    // The anchor chart was still being drawn.
+    expected: [],
+  },
+  {
+    daysAgo: 8,
+    folder: 'harbour',
+    provider: 'claude',
+    says: ['Read app-chat-9 and finish it', 'The chart is there.'],
+    expected: ['Continue “Draw the anchor chart”'],
+  },
+  {
+    daysAgo: 7,
+    folder: 'harbour',
+    provider: 'claude',
+    says: ['Check the lighthouse', 'It is lit.'],
+    expected: [],
+  },
 ];
 const COMMITS = [
   { daysAgo: 13, text: 'Recover from a cancelled pairing: pairing cancel recovery' },
@@ -115,11 +147,11 @@ test(
     });
     assert.throws(() => history.db.exec('DELETE FROM search.history_search_state'), /readonly/);
 
-    const opened = await replayTasks(history, now - 30 * DAY, (workspace) =>
+    const opened = await replayTasks(history, now - 30 * DAY, (workspace, moment) =>
       Promise.resolve(
-        workspace.endsWith('harbour')
-          ? COMMITS.map(({ daysAgo, text }) => ({ ts: now - daysAgo * DAY, text }))
-          : [],
+        COMMITS.map(({ daysAgo, text }) => ({ ts: now - daysAgo * DAY, text })).filter(
+          ({ ts }) => workspace.endsWith('harbour') && ts < moment,
+        ),
       ),
     );
 
@@ -130,7 +162,7 @@ test(
     );
     assert.deepEqual(
       opened.map(({ askedNext }) => askedNext.length),
-      CHATS.map(({ says }) => (says[0].includes('pairing retry') ? 1 : 0)),
+      CHATS.map(({ says }) => (/pairing retry|app-chat-9/.test(says[0]) ? 1 : 0)),
     );
     assert.deepEqual(
       opened.flatMap(({ maybeFinished }) => titles(maybeFinished)),
@@ -157,7 +189,7 @@ async function writeHistory(home: string, now: number): Promise<void> {
   mkdirSync(sessions, { recursive: true });
   mkdirSync(directory, { recursive: true });
   const summaries = CHATS.map(
-    ({ daysAgo, folder, provider, says, goesOn }, index): SessionSummary => {
+    ({ daysAgo, folder, provider, says, goesOn, failedDaysAgo }, index): SessionSummary => {
       const id = `chat-${String(index + 1)}`;
       const cwd = join(home, folder);
       const startedAt = now - daysAgo * DAY;
@@ -174,8 +206,23 @@ async function writeHistory(home: string, now: number): Promise<void> {
         })),
       );
       const lines = [
-        { type: 'session_start', cwd, sessionTitle: id, settings: { interactionMode: 'auto' } },
+        {
+          type: 'session_start',
+          cwd,
+          sessionTitle: says[0],
+          settings: { interactionMode: 'auto' },
+        },
         ...messages,
+        ...(failedDaysAgo === undefined
+          ? []
+          : [
+              {
+                type: 'error',
+                id: `${id}-error`,
+                timestamp: new Date(now - failedDaysAgo * DAY).toISOString(),
+                text: 'Connection lost',
+              },
+            ]),
       ];
       writeFileSync(
         join(sessions, `${id}.jsonl`),
@@ -188,7 +235,7 @@ async function writeHistory(home: string, now: number): Promise<void> {
         sessionPurpose: 'chat',
         interactionMode: 'auto',
         role: 'primary',
-        title: id,
+        title: says[0],
         goal: says[0],
         cwd,
         autonomy: 'low',
@@ -213,8 +260,9 @@ async function writeHistory(home: string, now: number): Promise<void> {
   const chats = summaries.map(({ appSessionId, title }) => ({
     appSessionId,
     title,
+    isOwn: true,
     mayNameTasks: false,
   }));
-  while ((await index.openTasks({ now, chats, chatsOpened: [], commits: [] })).pending);
+  while ((await index.openTasks({ now, chats, commits: [] })).pending);
   await index.close();
 }

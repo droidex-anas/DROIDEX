@@ -1,12 +1,22 @@
 import { IndexedMessages, type IndexedMessage } from '../tasks/indexedMessages.js';
 import { appWrote } from '../tasks/readChatTasks.js';
-import { clausesOf, saysFinished, type OpenTask } from '../tasks/reconcileTasks.js';
+import {
+  clausesOf,
+  goesOnElsewhere,
+  saysFinished,
+  type OpenTask,
+} from '../tasks/reconcileTasks.js';
 import { LOOK_BACK, topTasks } from '../tasks/SuggestedTasks.js';
-import { TaskLedger, type TaskLedgerRequest } from '../tasks/TaskLedger.js';
+import { openings, TaskLedger, type TaskLedgerRequest } from '../tasks/TaskLedger.js';
 import { coverage, termsOf } from '../tasks/taskWords.js';
-import type { PastChat, PastHistory } from './pastChats.js';
+import {
+  firstLineSince,
+  type PastChat,
+  type PastHistory,
+  type PastTranscript,
+} from './pastChats.js';
 
-const WEEK = 7 * 24 * 60 * 60 * 1_000;
+export const WEEK = 7 * 24 * 60 * 60 * 1_000;
 
 type Commits = TaskLedgerRequest['commits'];
 type Said = IndexedMessage & { chat: string };
@@ -17,7 +27,7 @@ export interface OpenedChat {
   openedAt: number;
   /** Best first, as shown. */
   tasks: OpenTask[];
-  /** Those the user then asked for in that chat. */
+  /** Those the user opened that chat with. */
   askedNext: OpenTask[];
   /** Those the user asked for or went back to anywhere in the week after. */
   askedWithinWeek: OpenTask[];
@@ -33,31 +43,39 @@ export interface OpenedChat {
 export async function replayTasks(
   { db, chats }: PastHistory,
   since: number,
-  commitsOf: (workspace: string) => Promise<Commits>,
+  commitsBefore: (workspace: string, moment: number) => Promise<Commits>,
 ): Promise<OpenedChat[]> {
-  const ledger = new TaskLedger(db, new IndexedMessages(db));
+  const past = new PastMessages(db);
+  const ledger = new TaskLedger(db, past);
   const opened: OpenedChat[] = [];
   for (const workspace of new Set(chats.map((chat) => chat.workspace))) {
     const neighbours = chats.filter((chat) => chat.workspace === workspace);
-    const starts = neighbours.flatMap((chat) => openedByUser(chat) ?? []);
-    const chatsOpened = starts.map(({ openedAt }) => openedAt);
-    if (!chatsOpened.some((openedAt) => openedAt >= since)) continue;
     const said = neighbours.flatMap(messagesOf);
-    const commits = await commitsOf(workspace);
-    for (const { chat, openedAt } of starts) {
+    const firsts = neighbours.flatMap(({ isOwn, appSessionId: chat, transcripts }) =>
+      isOwn
+        ? transcripts.flatMap(({ messages }) => messages.slice(0, 1).map((m) => ({ ...m, chat })))
+        : [],
+    );
+    for (const opening of openings(firsts)) {
+      const openedAt = opening.ts;
       if (openedAt < since) continue;
       const startedAt = performance.now();
-      const tasks = await tasksAsOf(openedAt, ledger, neighbours, chatsOpened, commits);
+      const commits = await commitsBefore(workspace, openedAt);
+      past.moment = openedAt;
+      const tasks = await tasksAsOf(openedAt, ledger, neighbours, commits);
       const readMs = performance.now() - startedAt;
       const next = said.filter(
-        ({ author, ts }) => author === 'user' && ts >= openedAt && ts < openedAt + WEEK,
+        (message) =>
+          message.author === 'user' &&
+          !appWrote(message) &&
+          message.ts >= openedAt &&
+          message.ts < openedAt + WEEK,
       );
-      const inThisChat = next.filter((message) => message.chat === chat.appSessionId);
       opened.push({
         workspace,
         openedAt,
         tasks,
-        askedNext: tasks.filter((task) => inThisChat.some(({ text }) => asksFor(task, text))),
+        askedNext: tasks.filter((task) => tookUp(task, opening)),
         askedWithinWeek: tasks.filter((task) => next.some((message) => tookUp(task, message))),
         maybeFinished: tasks.filter((task) => mayBeFinished(task, openedAt, said, commits)),
         readMs,
@@ -67,34 +85,30 @@ export async function replayTasks(
   return opened.sort((left, right) => left.openedAt - right.openedAt);
 }
 
+/** The index as it stood at a moment. */
+class PastMessages extends IndexedMessages {
+  moment = 0;
+
+  override *of(providerSessionId: string, after: number): Generator<IndexedMessage> {
+    for (const message of super.of(providerSessionId, after))
+      if (message.ts < this.moment) yield message;
+  }
+}
+
 const messagesOf = (chat: PastChat): Said[] =>
   chat.transcripts.flatMap(({ messages }) =>
     messages.map((message) => ({ ...message, chat: chat.appSessionId })),
   );
 
-function openedByUser(chat: PastChat) {
-  const first = messagesOf(chat)
-    .sort((left, right) => left.ts - right.ts)
-    .at(0);
-  if (!chat.isOwn || first?.author !== 'user' || appWrote(first)) return undefined;
-  return { chat, openedAt: first.ts };
-}
-
 async function tasksAsOf(
   now: number,
   ledger: TaskLedger,
   chats: readonly PastChat[],
-  chatsOpened: readonly number[],
   commits: Commits,
 ): Promise<OpenTask[]> {
   const known = chats.flatMap((chat) => chatAsOf(chat, now) ?? []);
   const { tasks } = await ledger.read(
-    {
-      now,
-      chats: known.map(({ request }) => request),
-      chatsOpened: chatsOpened.filter((openedAt) => openedAt < now),
-      commits: commits.filter(({ ts }) => ts < now && now - ts < LOOK_BACK),
-    },
+    { now, chats: known.map(({ request }) => request), commits },
     known.flatMap(({ transcripts }) => transcripts),
     () => false,
   );
@@ -103,28 +117,32 @@ async function tasksAsOf(
 
 /** A chat as it stood then, or undefined when it had not begun or was too old. */
 function chatAsOf(chat: PastChat, now: number) {
-  const { appSessionId, title } = chat;
+  const { appSessionId, title, isOwn } = chat;
   const stored = chat.transcripts.flatMap((transcript) => transcriptAsOf(transcript, now) ?? []);
   if (!stored.some(({ entry }) => now - entry.summary.updatedAt < LOOK_BACK)) return undefined;
-  const mayNameTasks = chat.isOwn && !stored.some(({ isRunning }) => isRunning);
+  const mayNameTasks = isOwn && !stored.some(({ isRunning }) => isRunning);
   return {
-    request: { appSessionId, title, mayNameTasks },
+    request: { appSessionId, title, isOwn, mayNameTasks },
     transcripts: stored.map(({ entry }) => ({ appSessionId, entry })),
   };
 }
 
 // A transcript only ever grows, so an earlier one is the same file cut short.
-function transcriptAsOf({ entry, messages }: PastChat['transcripts'][number], now: number) {
-  const next = messages.find(({ ts }) => ts >= now);
+function transcriptAsOf(transcript: PastTranscript, now: number) {
+  const { entry, messages, beganAt } = transcript;
   const last = messages.findLast(({ ts }) => ts < now);
-  if (!last) return undefined;
+  if (!last || beganAt >= now) return undefined;
+  const cut = firstLineSince(transcript, now);
   return {
     entry: {
       ...entry,
-      sizeBytes: next?.offset ?? entry.sizeBytes,
+      sizeBytes: cut ?? entry.sizeBytes,
       summary: { ...entry.summary, updatedAt: last.ts },
     },
-    isRunning: next?.author === 'agent',
+    // An idle chat goes on with the user's next prompt, a running one with anything else.
+    isRunning:
+      cut !== undefined &&
+      !messages.some(({ offset, author }) => offset === cut && author === 'user'),
   };
 }
 
@@ -141,9 +159,16 @@ function sharedWith(task: OpenTask, clause: string): number {
 const asksFor = (task: OpenTask, text: string): boolean =>
   clausesOf(text).some((clause) => sharedWith(task, clause) >= MOST);
 
-// A chat that broke off is taken up again by any prompt in it.
-const tookUp = (task: OpenTask, { chat, text }: Said): boolean =>
-  asksFor(task, text) || (task.kind === 'broken' && chat === task.sources[0].chat);
+// A chat that broke off is taken up again by any prompt in it, or by going on with it in another.
+function tookUp(task: OpenTask, { chat, text }: Said): boolean {
+  if (asksFor(task, text)) return true;
+  if (task.kind !== 'broken') return false;
+  const source = task.sources[0].chat;
+  return (
+    chat === source ||
+    goesOnElsewhere({ chat: source, quote: task.quote }, { by: 'user', chat, text })
+  );
+}
 
 // Looser than the ledger, which already hides what it can tell is finished. So
 // this errs towards calling a suggestion wrong, and is worth a look by hand.

@@ -1,3 +1,4 @@
+import { closeSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
@@ -15,8 +16,15 @@ export interface PastChat {
   workspace: string;
   /** DROIDEX ran it for the user themselves, not for a Project or another chat. */
   isOwn: boolean;
-  /** Its stored files, each with its messages in the order they were written. */
-  transcripts: { entry: SearchableSessionFileEntry; messages: IndexedMessage[] }[];
+  transcripts: PastTranscript[];
+}
+
+export interface PastTranscript {
+  entry: SearchableSessionFileEntry;
+  /** In the order they were written. */
+  messages: IndexedMessage[];
+  /** When it began. A fork opens with copies of messages from before it did. */
+  beganAt: number;
 }
 
 export interface PastHistory {
@@ -33,7 +41,8 @@ export function openPastHistory(directory: string): PastHistory {
   };
   attach(SESSION_SEARCH_INDEX_FILENAME, 'search');
   attach(SESSION_INDEX_FILENAME, 'sessions');
-  const messages = new IndexedMessages(db);
+  const index = new IndexedMessages(db);
+  const seen = new Set<string>();
   const chats = new Map<string, PastChat>();
   const rows = db
     .prepare(
@@ -46,6 +55,7 @@ export function openPastHistory(directory: string): PastHistory {
       LEFT JOIN sessions.app_sessions AS a ON a.provider_session_id = f.provider_session_id
         OR f.provider_session_id IN (SELECT value FROM json_each(a.compacted_from_provider_session_ids))
       WHERE f.summary_json IS NOT NULL
+      ORDER BY f.birthtime_ms
     `,
     )
     .all(SESSION_SETTINGS.projectTools, SESSION_SETTINGS.startedBy);
@@ -75,7 +85,38 @@ export function openPastHistory(directory: string): PastHistory {
       sizeBytes: numberValue(row.size_bytes) ?? 0,
       summary,
     };
-    chat.transcripts.push({ entry, messages: [...messages.of(providerSessionId, 0)] });
+    const messages = [...index.of(providerSessionId, 0)];
+    const isNew = ({ ts, text }: IndexedMessage) => !seen.has(`${String(ts)} ${text}`);
+    const beganAt = messages.find(isNew)?.ts ?? Infinity;
+    for (const { ts, text } of messages) seen.add(`${String(ts)} ${text}`);
+    chat.transcripts.push({ entry, messages, beganAt });
   }
   return { db, chats: [...chats.values()] };
+}
+
+/**
+ * Where the first line written at that moment or later starts. Plans and errors
+ * are not in the index, so only the file says when they came.
+ */
+export function firstLineSince(
+  { entry, messages }: PastTranscript,
+  moment: number,
+): number | undefined {
+  if (entry.mtimeMs < moment) return undefined;
+  const start = messages.findLast(({ ts }) => ts < moment)?.offset ?? 0;
+  const next = messages.find(({ ts }) => ts >= moment)?.offset;
+  const bytes = Buffer.alloc((next ?? entry.sizeBytes) - start);
+  const file = openSync(entry.path, 'r');
+  try {
+    readSync(file, bytes, 0, bytes.length, start);
+  } finally {
+    closeSync(file);
+  }
+  let offset = start;
+  for (const line of bytes.toString('utf8').split('\n').filter(Boolean)) {
+    const { timestamp } = JSON.parse(line) as { timestamp?: string };
+    if (timestamp && Date.parse(timestamp) >= moment) return offset;
+    offset += Buffer.byteLength(line) + 1;
+  }
+  return next;
 }
