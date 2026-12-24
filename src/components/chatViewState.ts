@@ -28,11 +28,13 @@ function shownDraft(current: AppState, tileId: string | null): AppState['draftCh
 }
 
 /** What a new chat starts, which its home shows around the composer. */
-export type NewChatStart = { kind: 'chat' } | { kind: 'design'; canvasId: string | null };
+export type NewChatStart =
+  | { kind: 'chat'; cwd: string | null }
+  | { kind: 'design'; canvasId: string | null };
 
 export function newChatStart(draft: AppState['draftChat']): NewChatStart {
   if (draft?.canvas) return { kind: 'design', canvasId: draft.canvas.canvasId };
-  return { kind: 'chat' };
+  return { kind: 'chat', cwd: draft?.cwd ?? null };
 }
 
 /**
@@ -51,8 +53,8 @@ export function selectNewChatHome(
 
 export function equalNewChatHome(left: NewChatStart | null, right: NewChatStart | null): boolean {
   if (left === null || right === null) return left === right;
-  if (left.kind === 'design' && right.kind === 'design') return left.canvasId === right.canvasId;
-  return left.kind === right.kind;
+  if (left.kind === 'design') return right.kind === 'design' && left.canvasId === right.canvasId;
+  return right.kind === 'chat' && left.cwd === right.cwd;
 }
 
 export function selectChatViewState(

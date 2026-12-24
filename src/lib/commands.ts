@@ -2,6 +2,7 @@ import { bridge } from './bridge';
 import { getRuntimeHealth, subscribeRuntimeHealth } from './runtimeHealth';
 import { isAppUpdateInstalling } from './appUpdate';
 import type {
+  SuggestedTaskChoice,
   SuggestionSettings,
   CanvasTurnContext,
   BrowserState,
@@ -634,6 +635,27 @@ export const reportDrafting = (appSessionId: string, drafting: boolean) => {
 
 export const dismissPrediction = (appSessionId: string) => {
   bridge.sendIfConnected({ type: 'suggestions.dismissPrediction', appSessionId });
+};
+
+/** What the new chat screen shows now, so this too is not kept for later. */
+export const showSuggestedTasks = (cwd: string | null) => {
+  bridge.sendIfConnected({ type: 'suggestions.showTasks', cwd });
+};
+
+export const hideSuggestedTask = (cwd: string, key: string, choice: SuggestedTaskChoice) => {
+  bridge.send({ type: 'suggestions.hideTask', cwd, key, choice });
+};
+
+export const restoreSuggestedTask = (workspace: string, key: string) => {
+  bridge.send({ type: 'suggestions.restoreTask', workspace, key });
+};
+
+export const listHiddenTasks = () => {
+  bridge.sendIfConnected({ type: 'suggestions.listHidden' });
+};
+
+export const clearSuggestedTasks = () => {
+  bridge.send({ type: 'suggestions.clear' });
 };
 
 export const importChatOrganization = (chats: ChatOrganizationMap) => {

@@ -13,6 +13,8 @@ import { preloadLazySurface } from '../lib/chunkPreloader';
 import { LazyCanvasTabName, LazyRecentCanvases } from '../lib/lazySurfaces';
 import { DESIGN_STARTERS, StarterSketch } from '../features/canvas/designStarters';
 import { NewChatMark } from '../features/new-chat/NewChatMark';
+import { SuggestedTasks } from '../features/suggestions/SuggestedTasks';
+import { useStill, useSuggestedTasks } from '../features/suggestions/useSuggestedTasks';
 
 // Each entry seeds the beginning of a prompt (it never sends), so the user
 // just continues typing the specifics.
@@ -120,11 +122,11 @@ function swapKey(start: NewChatStart): string {
  * both sit in one grid cell while it plays, so nothing around them moves.
  */
 function Swap({
-  start,
+  of,
   align,
   children,
 }: {
-  start: NewChatStart;
+  of: string;
   align: 'items-end' | 'items-start';
   children: ReactNode;
 }) {
@@ -132,7 +134,7 @@ function Swap({
     <div className={`grid w-full ${align}`}>
       <AnimatePresence initial={false}>
         <motion.div
-          key={swapKey(start)}
+          key={of}
           className="col-start-1 row-start-1 flex min-w-0 flex-col items-center"
           initial={{ opacity: 0, filter: 'blur(2px)' }}
           animate={{
@@ -159,7 +161,7 @@ export function NewChatHeading({ start, folder }: { start: NewChatStart; folder?
         <NewChatMark />
       </div>
       <div className="droid-rise mt-6 w-full short:mt-3" style={{ animationDelay: '90ms' }}>
-        <Swap start={start} align="items-end">
+        <Swap of={swapKey(start)} align="items-end">
           <h1 className="max-w-lg text-center text-title text-primary">
             {start.kind === 'chat' && greeting(folder)}
             {start.kind === 'design' &&
@@ -195,6 +197,9 @@ export function NewChatStarters({
 }) {
   const dispatch = useStoreDispatch();
   const product = start.kind === 'design' ? 'design' : 'chat';
+  const cwd = start.kind === 'chat' ? start.cwd : null;
+  const [tasks, still] = useStill(useSuggestedTasks(cwd), cwd);
+  const hasTasks = cwd !== null && tasks.length > 0;
   useEffect(() => {
     if (product === 'design') warmDesign();
   }, [product]);
@@ -221,16 +226,20 @@ export function NewChatStarters({
             />
           </div>
         )}
-        <Swap start={start} align="items-start">
+        <Swap of={hasTasks ? `tasks:${cwd}` : swapKey(start)} align="items-start">
           {start.kind === 'chat' && (
-            <div className="w-full">
-              <StarterTiles
-                starters={CHAT_STARTERS}
-                onPick={(prompt) => {
-                  dispatch({ type: 'SEED_COMPOSER', text: prompt });
-                }}
-                onPreview={onPreview}
-              />
+            <div className="w-full" {...still}>
+              {hasTasks ? (
+                <SuggestedTasks cwd={cwd} tasks={tasks} onPreview={onPreview} />
+              ) : (
+                <StarterTiles
+                  starters={CHAT_STARTERS}
+                  onPick={(prompt) => {
+                    dispatch({ type: 'SEED_COMPOSER', text: prompt });
+                  }}
+                  onPreview={onPreview}
+                />
+              )}
             </div>
           )}
           {start.kind === 'design' && start.canvasId === null && (

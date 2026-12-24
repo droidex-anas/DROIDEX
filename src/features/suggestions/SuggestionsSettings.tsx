@@ -5,6 +5,7 @@ import { PageHeader } from '../../components/ui/Page';
 import { SectionHeader } from '../../components/ui/SectionHeader';
 import { useStoreSelector } from '../../hooks/useStore';
 import { configureSuggestions } from '../../lib/commands';
+import { SuggestedTaskSettings } from './SuggestedTaskSettings';
 
 const PREDICTION_SUPPORT: readonly { harnesses: string; support: string }[] = [
   {
@@ -40,13 +41,14 @@ export function SuggestionsSettings() {
         </SettingRow>
       </Card>
       <SectionHeader title="Predictions by harness" />
-      <Card>
+      <Card className="mb-8">
         {PREDICTION_SUPPORT.map(({ harnesses, support }) => (
           <SettingRow key={harnesses} label={harnesses} description={support}>
             {null}
           </SettingRow>
         ))}
       </Card>
+      <SuggestedTaskSettings />
     </>
   );
 }

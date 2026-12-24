@@ -23,6 +23,8 @@ export interface SuggestedTask {
   title: string;
   /** The words that say it is open. */
   quote: string;
+  /** Whose words they are. Absent when nobody's: a pull request's checks. */
+  saidBy?: 'user' | 'agent';
   /** Its pieces, when some are finished already. */
   done: string[];
   left: string[];

@@ -60,10 +60,10 @@ export class Suggestions {
           ...(leftOut ? { leftOut: [...new Set(leftOut.map(workspaceOf))] } : {}),
         });
         this.predictionsWantedChanged();
+        this.announce();
         if (leftOut) this.learning.interrupt();
         if (command.change.tasks !== undefined || leftOut)
           this.tasks.settingsChanged(this.settings.current.leftOut);
-        this.announce();
         await saved;
         return;
       }

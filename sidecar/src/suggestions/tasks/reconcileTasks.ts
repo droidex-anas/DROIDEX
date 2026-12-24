@@ -38,6 +38,7 @@ export interface OpenTask {
   kind: SuggestedTaskKind;
   title: string;
   quote: string;
+  saidBy?: TaskSignal['author'];
   done: string[];
   left: string[];
   sources: { chat: string; turnId?: string; ts: number }[];
@@ -145,6 +146,7 @@ function openTask(
     kind: signal.kind,
     title: signal.title ?? titleOf(signal.subject, parts, left),
     quote: signal.quote,
+    saidBy: signal.author,
     done: parts.filter((part) => !left.includes(part)).map(({ text }) => text),
     left: left.map(({ text }) => text),
     sources,

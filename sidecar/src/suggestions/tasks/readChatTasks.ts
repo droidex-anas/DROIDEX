@@ -162,9 +162,15 @@ function signalOf(
   };
 }
 
-// A chat nobody named is called by its first prompt, which may open with an id.
+// A chat nobody named is called by its first prompt, which may open with an id
+// or a tag, cut short or not.
 export function shortTitle(title: string): string {
-  const words = title.replace(/^[\da-f-]{16,}\s+/i, '');
+  const words =
+    title
+      .replace(/^[\da-f-]{16,}\s+/i, '')
+      .replace(/<\/?[a-z][^>]*(?:>|$)/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim() || 'an untitled chat';
   return words.length > LONGEST_TITLE
     ? `${words.slice(0, LONGEST_TITLE).replace(/\s+\S*$/, '')}…`
     : words;

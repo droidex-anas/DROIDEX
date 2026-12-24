@@ -15,6 +15,7 @@ import type { SessionFileChange } from '../../sessionFileCache.js';
 import { isHidden } from '../../sidebar/chatOrganization.js';
 import { failingPullRequestTasks } from './pullRequestTasks.js';
 import { recentCommits } from './recentCommits.js';
+import { shortTitle } from './readChatTasks.js';
 import type { OpenTask } from './reconcileTasks.js';
 import { SuggestedTaskStore } from './SuggestedTaskStore.js';
 
@@ -113,8 +114,9 @@ export class SuggestedTasks {
     this.choicesChanged();
   }
 
+  /** Any folder of the repository will do. */
   restore(workspace: string, key: string): void {
-    this.store.restore(workspace, key);
+    this.store.restore(workspaceOf(workspace), key);
     this.choicesChanged();
   }
 
@@ -164,8 +166,8 @@ export class SuggestedTasks {
       const sources = [first, ...others.filter((source) => source !== undefined)];
       // A chat that lists ten leftovers does not take every place.
       if (best.some((other) => other.sources[0].appSessionId === first.appSessionId)) continue;
-      const { key, kind, title, quote, done, left, updatedAt } = task;
-      best.push({ key, kind, title, quote, done, left, sources, updatedAt });
+      const { key, kind, title, quote, saidBy, done, left, updatedAt } = task;
+      best.push({ key, kind, title, quote, saidBy, done, left, sources, updatedAt });
       if (best.length === SHOWN) break;
     }
     return best;
@@ -192,7 +194,12 @@ export class SuggestedTasks {
     // A chat can move to another repository after it was read.
     if (!chat?.cwd || workspaceOf(chat.cwd) !== workspace || isHidden(organization))
       return undefined;
-    return { appSessionId, title: organization?.displayTitle ?? chat.title, turnId, ts };
+    return {
+      appSessionId,
+      title: shortTitle(organization?.displayTitle ?? chat.title),
+      turnId,
+      ts,
+    };
   }
 
   private isFresh(workspace: string): boolean {
