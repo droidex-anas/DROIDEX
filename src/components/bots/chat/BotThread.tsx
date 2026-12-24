@@ -84,7 +84,7 @@ export function BotThread({
   useScrolling(scrollRef);
   const loaded = useBot((state) => state.homeLoaded);
   const { met } = useBotStatus();
-  const loadOlder = useOlder(scrollRef, entries.at(0)?.id);
+  const loadOlder = useOlder(scrollRef);
 
   const runs = toRuns(entries);
   const yours = entries.filter((entry) => entry.kind === 'yours');
@@ -228,7 +228,8 @@ function NothingYet({ name }: { name: string }) {
 }
 
 /** Fetches the messages before these, and keeps the ones you were reading in place as they land. */
-function useOlder(scrollRef: { current: HTMLElement | null }, firstId: string | undefined) {
+function useOlder(scrollRef: { current: HTMLElement | null }) {
+  const firstId = useBot((state) => state.homeMessages.at(0)?.id);
   const cursor = useBot((state) => state.homeNextCursor);
   const loading = useRef(false);
   const height = useRef(0);
