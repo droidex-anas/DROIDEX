@@ -6,10 +6,11 @@ import { bot } from '../../../features/bot/bot';
 import { Button } from '../../ui/Button';
 import { cn } from '../../ui/cn';
 import { Dialog, DialogTitle } from '../../ui/Dialog';
+import { Tooltip } from '../../ui/Tooltip';
 import { accentStyle } from '../accents';
 import { accentOf, nameOf } from '../botView';
 import { attempt } from './act';
-import { closePanel } from './botUi';
+import { cancelReply, closePanel } from './botUi';
 import { dayTitle, formatTime, WEEKDAY } from './chatTime';
 import { appendToDraft, CHAT_DRAFT } from './draft';
 import { addDays, comingOn, monthDays, startOfDay, weekDays, type Coming } from './reminderDays';
@@ -58,6 +59,8 @@ export function ReminderCalendar({
     month.getMonth() === today.getMonth() && month.getFullYear() === today.getFullYear();
   const ask = () => {
     const when = day.getTime() === today.getTime() ? 'today' : `on ${LONG_DAY.format(day)}`;
+    // It is a message of its own, not your answer to a question.
+    cancelReply();
     appendToDraft(CHAT_DRAFT, `Remind me ${when} to `);
     onClose();
     closePanel();
@@ -272,19 +275,22 @@ function Day({
 }
 
 function ComingItem({ coming: { reminder, at } }: { coming: Coming }) {
+  const remove = reminder.repeat === undefined ? 'Remove' : 'Remove every one';
   return (
     <li className="group flex gap-3 rounded-lg p-3">
       <ReminderFace reminder={{ ...reminder, at }} when={formatTime(at)} whole />
       <span className="opacity-0 transition-opacity duration-quick focus-within:opacity-100 group-hover:opacity-100">
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={X}
-          aria-label={`Remove: ${headingOf(reminder).title}`}
-          onClick={() => {
-            void attempt(bot.cancelReminder(reminder.id));
-          }}
-        />
+        <Tooltip label={remove}>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={X}
+            aria-label={`${remove}: ${headingOf(reminder).title}`}
+            onClick={() => {
+              void attempt(bot.cancelReminder(reminder.id));
+            }}
+          />
+        </Tooltip>
       </span>
     </li>
   );

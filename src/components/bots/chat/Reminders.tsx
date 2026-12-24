@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { BotReminder, BotSnapshot } from '@droidex/protocol';
+import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { OpensMark } from '../kit/BotCard';
 import { comingTime } from './chatTime';
@@ -41,16 +42,17 @@ export function Reminders({ snapshot }: { snapshot: BotSnapshot }) {
         ))}
       </ul>
       {more > 0 && (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="sm"
           aria-haspopup="dialog"
           onClick={() => {
             setOpened(reminders[SHOWN]);
           }}
-          className="mt-1 self-start rounded-md px-3 py-1 text-caption text-muted transition-colors duration-quick hover:text-primary"
+          className="mt-1 self-start"
         >
           {more} more
-        </button>
+        </Button>
       )}
       {opened && (
         <ReminderCalendar
