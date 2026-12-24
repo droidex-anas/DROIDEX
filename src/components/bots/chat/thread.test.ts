@@ -113,12 +113,15 @@ test('a message carries what it answers and what came along, and reads back apar
     previewText: '',
   } as ArtifactRecord;
   const everything = { text: 'Ship it', files, library: [{ artifact, path: '/lib/objects/4f' }] };
-  assert.deepEqual(readMessage(writeMessage(everything, 'Two builds\nare green.')), {
-    quote: 'Two builds are green.',
-    text: 'Ship it',
-    files,
-    library: [{ id: 'a1', kind: 'doc', title: "The 'auth' ‹plan›", version: 'v2' }],
-  });
+  assert.deepEqual(
+    readMessage(writeMessage(everything, 'Two builds\nare [green](droidex:job/c_1).')),
+    {
+      quote: 'Two builds are green.',
+      text: 'Ship it',
+      files,
+      library: [{ id: 'a1', kind: 'doc', title: "The 'auth' ‹plan›", version: 'v2' }],
+    },
+  );
   assert.match(writeMessage(everything), /path="\/lib\/objects\/4f"/);
   const cutShort = writeMessage({ ...everything, files: [] }).slice(0, -9);
   assert.equal(wordsOf(cutShort), 'Ship it');

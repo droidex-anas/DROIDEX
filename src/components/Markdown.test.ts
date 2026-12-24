@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { prerenderToNodeStream } from 'react-dom/static';
 import { Markdown, MarkdownTree, markdownFenceOptions } from './Markdown';
 import { SpecRenderer } from './SpecRenderer';
-import { ChatGitHubRepoContext } from './linkActions';
+import { AppLinkContext, ChatGitHubRepoContext } from './linkActions';
 import { resetMarkdownOutputCacheForTest } from '../lib/markdownOutputCache';
 
 test('disabled generated content renders svg and app fences as escaped code', () => {
@@ -367,4 +367,24 @@ test('pull request numbers link to the chat repository and stay text without one
   const plain = render(null);
   assert.deepEqual(hrefs(plain), ['https://github.com/owner/repo/pull/838']);
   assert.match(plain, /<code class="inline-code">#826<\/code> and #837 after/);
+});
+
+test('a link to something in DROIDEX is drawn by who can open it, and is only its words elsewhere', () => {
+  const markdown = createElement(
+    Markdown,
+    null,
+    '[Fix the login](droidex:job/c_1), [not this](droidex:other/1)',
+  );
+  assert.doesNotMatch(renderToStaticMarkup(markdown), /droidex:|<a[^>]*>Fix the login/);
+  const drawn = renderToStaticMarkup(
+    createElement(
+      AppLinkContext.Provider,
+      {
+        value: ({ link, children }) =>
+          createElement('b', null, link.kind, ' ', link.id, ' ', children),
+      },
+      markdown,
+    ),
+  );
+  assert.match(drawn, /<b>job c_1 Fix the login<\/b>/);
 });

@@ -23,7 +23,13 @@ import { markdownTableComponents } from './MarkdownTable';
 import { LinkBadge } from './transcript/LinkBadge';
 import { LinkPreviewCard } from './transcript/LinkPreviewCard';
 import { Tooltip } from './ui/Tooltip';
-import { ChatGitHubRepoContext, interceptLinkClick, LinkActionsContext } from './linkActions';
+import {
+  AppLinkContext,
+  ChatGitHubRepoContext,
+  interceptLinkClick,
+  LinkActionsContext,
+} from './linkActions';
+import { parseAppLink } from '../lib/appLinks';
 import { describeLink, linkTextIsUrl } from '../lib/linkPresentation';
 import { remarkGfmParse } from '../lib/remarkGfmParse';
 import { remarkImageRuns } from '../lib/remarkImageRuns';
@@ -246,6 +252,7 @@ function MarkdownAnchor({
   const href =
     destination === undefined ? undefined : (schemelessSiteUrl(destination) ?? destination);
   const linkActions = useContext(LinkActionsContext);
+  const AppLinkTag = useContext(AppLinkContext);
   const onOpenReviewFile = useProseFileOpen();
   const workspaceRoot = useProseWorkspaceRoot();
   // Agent file citations are links whose target is a local path or file URL.
@@ -260,6 +267,8 @@ function MarkdownAnchor({
     (child) => child.type === 'element' && child.tagName === 'img',
   );
   if (linkedImage) return <>{children}</>;
+  const appLink = destination === undefined ? null : parseAppLink(destination);
+  if (appLink) return AppLinkTag ? <AppLinkTag link={appLink}>{children}</AppLinkTag> : children;
   // The site's mark leads the link so a list of sources can be scanned by
   // where they point. A bare URL that names its own page — a pull request,
   // an issue — shows that name instead, with its page in the hover card; a
@@ -485,9 +494,11 @@ function createMarkdownComponents(specMode: boolean): Components {
 
 // react-markdown strips unknown URL schemes before the anchor component sees
 // them. Keep URLs that unambiguously name a local file so transcript citations
-// can open in Review; every other URL keeps the default safe-scheme filtering.
+// can open in Review, and links to things in DROIDEX; every other URL keeps the
+// default safe-scheme filtering.
 const urlTransform: UrlTransform = (url, key) => {
   if ((key === 'href' || key === 'src') && localImageFilePath(url)) return url;
+  if (key === 'href' && parseAppLink(url)) return url;
   return defaultUrlTransform(url);
 };
 

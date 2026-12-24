@@ -15,6 +15,7 @@ import {
 } from '../../../features/library/libraryArtifactTags';
 import { composePrompt } from '../../../lib/composePrompt';
 import { isImagePath } from '../../../lib/localImage';
+import { markdownToPlainText } from '../../../lib/markdownText';
 import { userMessageAttachments } from '../../../lib/promptMentions';
 import { browserToolOf } from '../../../lib/browserTools';
 import { toolMeta, type ToolCat } from '../../../lib/tools';
@@ -120,7 +121,7 @@ export function doingOf({
 const EXCERPT_CHARS = 140;
 
 export function excerpt(message: string): string {
-  const line = wordsOf(message).replace(/\s+/g, ' ').trim();
+  const line = markdownToPlainText(wordsOf(message)).replace(/\s+/g, ' ').trim();
   return line.length > EXCERPT_CHARS ? `${line.slice(0, EXCERPT_CHARS - 1)}…` : line;
 }
 
