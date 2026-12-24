@@ -13,6 +13,8 @@ import {
 export interface TaskLedgerRequest {
   /** Every chat of one workspace. Only the open ones the user would go back to can name a task. */
   chats: { appSessionId: string; title: string; mayNameTasks: boolean }[];
+  /** When the user opened each new chat there. */
+  chatsOpened: number[];
   commits: { ts: number; text: string }[];
   now: number;
 }
@@ -82,7 +84,7 @@ export class TaskLedger {
     transcripts: readonly ChatTranscript[],
     outOfTime: () => boolean,
   ): Promise<TaskLedgerReply> {
-    const { now, commits } = request;
+    const { now, commits, chatsOpened } = request;
     if (this.gathered?.now !== now) {
       const signals = await this.signalsOf(request, transcripts, outOfTime);
       this.dropRemovedChats.run();
@@ -94,12 +96,12 @@ export class TaskLedger {
     if (!this.gatherEvidence(this.gathered, transcripts, outOfTime))
       return { tasks: [], pending: true };
     this.gathered = undefined;
-    return { tasks: openTasks(signals, evidence, now), pending: false };
+    return { tasks: openTasks(signals, evidence, now, chatsOpened), pending: false };
   }
 
   /** What the chats leave open, or undefined when time ran out first. */
   private async signalsOf(
-    { chats }: TaskLedgerRequest,
+    { chats, now }: TaskLedgerRequest,
     transcripts: readonly ChatTranscript[],
     outOfTime: () => boolean,
   ): Promise<TaskSignal[] | undefined> {
@@ -118,7 +120,7 @@ export class TaskLedger {
         continue;
       }
       if (outOfTime()) return undefined;
-      const found = await this.readChat(chat, entry);
+      const found = await this.readChat(chat, entry, now);
       this.saveSignals.run(entry.providerSessionId, stamp, JSON.stringify(found));
       signals.push(...found);
     }
@@ -127,7 +129,7 @@ export class TaskLedger {
 
   /** Adds what was said since that could settle them. False when time ran out first. */
   private gatherEvidence(
-    { signals, evidence, chatsRead }: NonNullable<TaskLedger['gathered']>,
+    { now, signals, evidence, chatsRead }: NonNullable<TaskLedger['gathered']>,
     transcripts: readonly ChatTranscript[],
     outOfTime: () => boolean,
   ): boolean {
@@ -137,6 +139,7 @@ export class TaskLedger {
       if (entry.summary.updatedAt <= since || chatsRead.has(entry.providerSessionId)) continue;
       if (outOfTime()) return false;
       for (const message of this.messages.of(entry.providerSessionId, since)) {
+        if (message.ts >= now) continue;
         const by = appWrote(message) ? 'agent' : message.author;
         const item: TaskEvidence = { ts: message.ts, text: message.text, by, chat };
         if (matters(item)) evidence.push(item);
@@ -152,13 +155,17 @@ export class TaskLedger {
 
   private async readChat(
     { appSessionId, title }: { appSessionId: string; title: string },
-    { providerSessionId, path }: SearchableSessionFileEntry,
+    { providerSessionId, path, sizeBytes }: SearchableSessionFileEntry,
+    now: number,
   ): Promise<TaskSignal[]> {
-    const messages = [...this.messages.of(providerSessionId, 0)];
+    const messages = [...this.messages.of(providerSessionId, 0)].filter(({ ts }) => ts < now);
     // A chat DROIDEX opened with its own prompt does someone else's task.
     if (messages.length > 0 && appWrote(messages[0])) return [];
     try {
-      return await readChatTasks({ appSessionId, providerSessionId, path, title }, messages);
+      return await readChatTasks(
+        { appSessionId, providerSessionId, path, sizeBytes, title },
+        messages,
+      );
     } catch (error) {
       // The chat's file went away after the index last looked.
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];

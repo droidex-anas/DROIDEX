@@ -30,7 +30,7 @@ function openAfter(...said: Said[]) {
       ? []
       : saidTasks(by, text).map((task) => ({ ...task, author: by, chat, ts })),
   );
-  return openTasks(signals, evidence, now);
+  return openTasks(signals, evidence, now, []);
 }
 
 test('work one harness put off and another finished is suggested only for what is left', () => {

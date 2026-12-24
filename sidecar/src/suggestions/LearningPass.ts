@@ -99,7 +99,7 @@ export class LearningPass {
     for (const appSessionId of Object.keys(learning.waiting)) {
       const chat = this.host.chat(appSessionId);
       // A chat an agent started is that agent's work, not the user's.
-      if (!chat || chat.startedBy || !this.host.isOwnChat(chat) || !this.host.mayRead(chat.cwd)) {
+      if (!chat || !this.host.isOwnChat(chat) || !this.host.mayRead(chat.cwd)) {
         unreadable.push(appSessionId);
         continue;
       }

@@ -444,6 +444,7 @@ export class SessionManager {
     isOwnChat: (chat) =>
       chat.role === 'primary' &&
       this.registry.isAppOwned(chat) &&
+      !chat.startedBy &&
       !this.isProjectSession(chat.appSessionId),
     pullRequests: () => this.prWatch?.snapshot() ?? [],
     liveSessionFile: (id) => this.sessionFiles.liveSessionFile(id),

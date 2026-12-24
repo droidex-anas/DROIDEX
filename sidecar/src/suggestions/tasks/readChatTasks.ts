@@ -19,6 +19,8 @@ interface StoredChat {
   appSessionId: string;
   providerSessionId: string;
   path: string;
+  /** Where its last indexed message ends; nothing past it is read. */
+  sizeBytes: number;
   title: string;
 }
 
@@ -35,7 +37,6 @@ export async function readChatTasks(
 ): Promise<TaskSignal[]> {
   const file = await open(chat.path, 'r');
   try {
-    const { size } = await file.stat();
     const signals: TaskSignal[] = [];
     for (const [index, message] of messages.entries()) {
       // Of an agent's messages, only the one that closed its turn says where things stand.
@@ -46,8 +47,8 @@ export async function readChatTasks(
       for (const { kind, subject, quote } of saidTasks(message.author, event.text))
         signals.push(signalOf(chat, event, message.author, { kind, subject, quote }));
     }
-    const start = Math.max(0, size - TAIL_BYTES);
-    const lines = (await read(file, start, TAIL_BYTES)).split('\n');
+    const start = Math.max(0, chat.sizeBytes - TAIL_BYTES);
+    const lines = (await read(file, start, chat.sizeBytes - start)).split('\n');
     // The first line of a tail starts midway.
     return [...signals, ...tailTasks(chat, start > 0 ? lines.slice(1) : lines)];
   } finally {
@@ -81,7 +82,7 @@ export const appWrote = ({ author, text }: Pick<IndexedMessage, 'author' | 'text
 
 // A plan's own housekeeping is no reason to go back to a chat.
 const CHORE =
-  /^(?:re-?run|run|verify|test|check|commit|push|open|report|summari[sz]e|clean ?up|review|document|deliver|finali[sz]e|wait|monitor|validate|confirm|typecheck|lint|rebase|merge|read|inspect|explore|investigate|publish|write (?:a |the )?(?:note|report|summary)|understand|gather|wrap|record|capture|final|full|self-review|draft|prepare|send|tell|ask|update (?:the )?(?:docs?|pr|description|plan))\b/i;
+  /^(?:re-?run|run|verify|test|check|commit|push|ship|release|add(?:\/update)? tests|open|report|summari[sz]e|clean ?up|review|document|deliver|finali[sz]e|wait|monitor|validate|confirm|typecheck|lint|rebase|merge|read|inspect|explore|investigate|publish|write (?:a |the )?(?:note|report|summary)|understand|gather|wrap|record|capture|final|full|self-review|draft|prepare|send|tell|ask|update (?:the )?(?:docs?|pr|description|plan))\b/i;
 // Turns the user ended, or that ended well. Anything else stopped the work.
 const EXPECTED_ENDINGS = new Set(['completed', 'cancelled', 'permission_rejected']);
 const ALL_DONE =

@@ -31,7 +31,7 @@ export interface SuggestedTasksHost {
   chats: () => SessionSummary[];
   chat: (appSessionId: string) => SessionSummary | undefined;
   organization: (appSessionId: string) => ChatOrganization | undefined;
-  /** DROIDEX ran the chat for the user themselves, not for a Project. */
+  /** DROIDEX ran the chat for the user themselves, not for a Project or another chat. */
   isOwnChat: (chat: SessionSummary) => boolean;
   pullRequests: () => PrWatch[];
   liveSessionFile: (providerSessionId: string) => string | undefined;
@@ -40,7 +40,7 @@ export interface SuggestedTasksHost {
 const SHOWN = 3;
 const DAY = 24 * 60 * 60 * 1_000;
 /** Work nobody went back to for this long is no longer the next thing to do. */
-const LOOK_BACK = 45 * DAY;
+export const LOOK_BACK = 45 * DAY;
 const NOT_NOW = 3 * DAY;
 /** A commit made in a terminal changes nothing here, so a reading goes stale by itself too. */
 const FRESH_FOR = 60 * 1_000;
@@ -53,6 +53,14 @@ export function workspaceOf(cwd: string): string {
     // The folder went away while it was looked at.
     return cwd;
   }
+}
+
+/** The first three, each from another chat: one that lists ten leftovers does not take every place. */
+export function topTasks<Task>(tasks: readonly Task[], chatOf: (task: Task) => string): Task[] {
+  const firstOfEachChat = new Map<string, Task>();
+  for (const task of tasks)
+    if (!firstOfEachChat.has(chatOf(task))) firstOfEachChat.set(chatOf(task), task);
+  return [...firstOfEachChat.values()].slice(0, SHOWN);
 }
 
 /**
@@ -152,21 +160,17 @@ export class SuggestedTasks {
 
   private best(workspace: string): SuggestedTask[] {
     const isPutAway = this.store.hiddenIn(workspace, Date.now());
-    const best: SuggestedTask[] = [];
-    for (const task of this.found(workspace)) {
+    const visible = this.found(workspace).flatMap((task): SuggestedTask[] => {
       const [first, ...others] = task.sources.map((source) =>
         this.visibleSource(workspace, source),
       );
       // The first chat names the task, so nothing is left of it once that chat is gone.
-      if (!first || isPutAway(task)) continue;
+      if (!first || isPutAway(task)) return [];
       const sources = [first, ...others.filter((source) => source !== undefined)];
-      // A chat that lists ten leftovers does not take every place.
-      if (best.some((other) => other.sources[0].appSessionId === first.appSessionId)) continue;
       const { key, kind, title, quote, saidBy, done, left, updatedAt } = task;
-      best.push({ key, kind, title, quote, saidBy, done, left, sources, updatedAt });
-      if (best.length === SHOWN) break;
-    }
-    return best;
+      return [{ key, kind, title, quote, saidBy, done, left, sources, updatedAt }];
+    });
+    return topTasks(visible, ({ sources }) => sources[0].appSessionId);
   }
 
   /** Everything open in the repository, best first. */
@@ -237,9 +241,22 @@ export class SuggestedTasks {
     await this.indexOpenChats(workspace);
     const now = Date.now();
     const { revision } = history;
+    const chats = this.chatsOf(workspace, now);
     const request = {
       now,
-      chats: this.chatsOf(workspace, now),
+      // Any chat can show that work was finished. Only the user's own, still in
+      // the sidebar and not running now, can say what is open.
+      chats: chats.map((chat) => ({
+        appSessionId: chat.appSessionId,
+        title: chat.title,
+        mayNameTasks:
+          !chat.streaming &&
+          !isHidden(this.host.organization(chat.appSessionId)) &&
+          this.host.isOwnChat(chat),
+      })),
+      chatsOpened: chats
+        .filter((chat) => this.host.isOwnChat(chat))
+        .map(({ createdAt }) => createdAt),
       commits: await recentCommits(workspace, now - LOOK_BACK),
     };
     for (;;) {
@@ -267,9 +284,7 @@ export class SuggestedTasks {
     return [...this.unindexed.values()].filter((chat) => chat.workspace === workspace);
   }
 
-  // Any chat can show that work was finished. Only the user's own, still in
-  // the sidebar and not running now, can say what is open.
-  private chatsOf(workspace: string, now: number) {
+  private chatsOf(workspace: string, now: number): SessionSummary[] {
     const homes = new Map<string, string>();
     const homeOf = (cwd: string): string => {
       const home = homes.get(cwd) ?? workspaceOf(cwd);
@@ -280,14 +295,6 @@ export class SuggestedTasks {
       .chats()
       .filter(
         (chat) => chat.cwd && now - chat.updatedAt < LOOK_BACK && homeOf(chat.cwd) === workspace,
-      )
-      .map((chat) => ({
-        appSessionId: chat.appSessionId,
-        title: chat.title,
-        mayNameTasks:
-          !chat.streaming &&
-          !isHidden(this.host.organization(chat.appSessionId)) &&
-          this.host.isOwnChat(chat),
-      }));
+      );
   }
 }

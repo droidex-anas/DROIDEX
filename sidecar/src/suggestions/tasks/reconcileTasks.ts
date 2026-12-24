@@ -63,6 +63,8 @@ const LOST_PER_DAY: Record<SuggestedTaskKind, number> = {
   blocker: 0.01,
   promise: 0.01,
 };
+// The user went on to something else, so it is less likely to be what comes next.
+const LOST_PER_CHAT_OPENED = 0.03;
 const WORTH_SHOWING = 0.45;
 const DAY = 24 * 60 * 60 * 1_000;
 
@@ -90,6 +92,8 @@ export function openTasks(
   signals: readonly TaskSignal[],
   evidence: readonly TaskEvidence[],
   now: number,
+  /** When the user opened each new chat. */
+  chatsOpened: readonly number[],
 ): OpenTask[] {
   const later = evidence
     .map((item) => ({
@@ -113,6 +117,10 @@ export function openTasks(
     }
     const task = openTask(signal, terms, later, now);
     if (task) tasks.push(task);
+  }
+  for (const task of tasks) {
+    const passedOver = chatsOpened.filter((openedAt) => openedAt > task.updatedAt).length;
+    task.confidence -= passedOver * LOST_PER_CHAT_OPENED;
   }
   return tasks
     .filter((task) => task.confidence >= WORTH_SHOWING)
@@ -204,10 +212,9 @@ function standingOf(
     if (item.by === 'commit' && samePullRequest(part.text, item.text))
       return { state: 'done', by: item };
     if (!mayMention(part, item.searchable)) continue;
-    for (const sentence of item.text.split(CLAUSES)) {
+    for (const sentence of clausesOf(item.text)) {
       if (coverage(part.terms, new Set(termsOf(sentence))) < ABOUT_IT) continue;
-      if (item.by === 'commit' || (FINISHED.test(sentence) && !NOT_FINISHED.test(sentence)))
-        return { state: 'done', by: item };
+      if (item.by === 'commit' || saysFinished(sentence)) return { state: 'done', by: item };
       // The user took it up again, or it came up elsewhere with no word on how it went.
       if (NOT_FINISHED.test(sentence)) standing = { state: 'open' };
       else if (item.by === 'user' || item.chat !== signal.chat) standing = { state: 'unsure' };
@@ -224,6 +231,11 @@ const samePullRequest = (task: string, commit: string): boolean => {
 const ABOUT_IT = 0.75;
 // "The limit is in, but the dashboard still needs work" says two things.
 const CLAUSES = /(?<=[.!?;])\s+|\n+|\s[-•*]\s|,?\s(?:but|while|whereas|although|though|however)\s/i;
+
+export const clausesOf = (text: string): string[] => text.split(CLAUSES);
+
+export const saysFinished = (clause: string): boolean =>
+  FINISHED.test(clause) && !NOT_FINISHED.test(clause);
 
 // "Never mind" answers what was just said; with a subject it can come at any time.
 function calledOff(
