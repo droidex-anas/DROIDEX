@@ -15,10 +15,13 @@ export function TranscriptImage({
   reference,
   alt,
   title,
+  small = false,
 }: {
   reference: string;
   alt?: string;
   title?: string;
+  // A picture among words, kept to a thumbnail so the sentence stays readable.
+  small?: boolean;
 }) {
   const workspaceRoot = useProseWorkspaceRoot();
   const src = imageSrc(reference, workspaceRoot);
@@ -50,7 +53,9 @@ export function TranscriptImage({
 
   return (
     <>
-      <span className="group relative my-1.5 inline-block max-w-full">
+      <span
+        className={`group relative inline-block max-w-full ${small ? 'my-1 align-middle' : 'my-1.5'}`}
+      >
         <button
           onClick={() => {
             setOpen(true);
@@ -64,15 +69,17 @@ export function TranscriptImage({
             draggable={false}
             loading="lazy"
             decoding="async"
-            className="block max-h-64 max-w-full object-contain"
+            className={`block max-w-full object-contain ${small ? 'max-h-16' : 'max-h-64'}`}
             onError={() => {
               setFailedSrc(displaySrc);
             }}
           />
         </button>
-        <span className="absolute right-2 top-2 opacity-0 transition-opacity duration-150 ease-out group-focus-within:opacity-100 group-hover:opacity-100">
-          <CopyImageButton src={src} label={label} />
-        </span>
+        {!small && (
+          <span className="absolute right-2 top-2 opacity-0 transition-opacity duration-150 ease-out group-focus-within:opacity-100 group-hover:opacity-100">
+            <CopyImageButton src={src} label={label} />
+          </span>
+        )}
       </span>
       {open && (
         <ImageLightbox

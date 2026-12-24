@@ -17,8 +17,6 @@ test('A/B probes emit every required metric label even when a tree is unreadable
     'feed.eventsRebuiltPerDelta',
     'feed.rowVisitsPerTailDeltaAt10k',
     'terminal.deliveriesPerFlood',
-    'childPreview.unchangedProjectionMs',
-    'childPreview.unchangedOneLineProjectionMs',
     'markdown.perDeltaRenderMs',
     'sidecar.readyMs',
     'sidecar.firstSessionsListMs',

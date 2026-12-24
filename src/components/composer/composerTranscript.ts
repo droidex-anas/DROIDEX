@@ -3,6 +3,7 @@ import type { TranscriptEvent } from '@droidex/protocol';
 import { promptTools } from '../../lib/appTools';
 import { isAppContextEvent } from '../../lib/composePrompt';
 import { createIncrementalTranscriptFilter } from '../../lib/incrementalTranscriptFilter';
+import { promptContents } from '../../lib/promptContents';
 
 const EMPTY_EVENTS: TranscriptEvent[] = [];
 
@@ -12,6 +13,12 @@ interface ComposerTranscript {
   hasAppContext: boolean;
 }
 
+// A prompt that was only tagged tools and Library files has nothing to recall.
+function hasTypedOrPastedText(prompt: string): boolean {
+  const { text, pastedTexts } = promptContents(prompt);
+  return promptTools(text).text.trim() !== '' || pastedTexts.length > 0;
+}
+
 // An agent's brief is a user-authored row too, but the composer recalls what
 // the user typed, not what the chat sent to a subagent.
 function isTypedPrompt(event: TranscriptEvent): boolean {
@@ -19,16 +26,15 @@ function isTypedPrompt(event: TranscriptEvent): boolean {
     event.author === 'user' &&
     event.kind === 'text' &&
     event.role === 'primary' &&
-    Boolean(event.text?.trim())
+    hasTypedOrPastedText(event.text ?? '')
   );
 }
 
 function withoutRepeats(prompts: readonly TranscriptEvent[]): string[] {
   const texts: string[] = [];
   for (const prompt of prompts) {
-    // A prompt that was only tags has no words to recall.
     const { text } = promptTools(prompt.text ?? '');
-    if (text && texts.at(-1) !== text) texts.push(text);
+    if (texts.at(-1) !== text) texts.push(text);
   }
   return texts;
 }

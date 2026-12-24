@@ -76,18 +76,18 @@ test('only a terminal background-task notification completes its child', () => {
     userMessage({ id: 'background-1', content: [{ type: 'text', text }] });
   assert.deepEqual(
     background('Background task completed.\ntask_id: child-background-1\noutput: done'),
-    [
-      {
-        childSession: { providerSessionId: 'child-background-1', done: true, status: 'completed' },
-      },
-    ],
+    [{ childSession: { providerSessionId: 'child-background-1', status: 'completed' } }],
   );
-  assert.deepEqual(
-    background('Background task failed.\ntask_id: child-background-2\nerror: limit'),
-    [{ childSession: { providerSessionId: 'child-background-2', done: true, status: 'failed' } }],
-  );
+  // Droid's own word for a crashed agent is 'error', in the notice and in a poll.
+  for (const word of ['error', 'failed'])
+    assert.deepEqual(
+      background(
+        `Background task ${word}.\ntask_id: child-background-2\nreason: model_rate_limited`,
+      ),
+      [{ childSession: { providerSessionId: 'child-background-2', status: 'failed' } }],
+    );
   assert.deepEqual(background('Background task stopped.\ntask_id: child-background-3'), [
-    { childSession: { providerSessionId: 'child-background-3', done: true, status: 'paused' } },
+    { childSession: { providerSessionId: 'child-background-3', status: 'paused' } },
   ]);
   assert.deepEqual(background('Background task launched.\ntask_id: child-1'), []);
 });
@@ -109,8 +109,9 @@ test('a started Task subagent is announced with its session before it finishes',
       {
         childSession: {
           providerSessionId: 'child-provider-1',
+          status: 'running',
           toolUseId: 'task-call-1',
-          label: 'worker',
+          label: 'Write a story',
         },
       },
     ],
@@ -214,7 +215,7 @@ test('captures Task prompt metadata before the subagent session id exists', () =
     },
   });
 
-  assert.equal(normalized?.childSession?.label, 'code-reviewer');
+  assert.equal(normalized?.childSession?.label, 'Review the patch');
   assert.equal(
     normalized?.childSession?.prompt,
     'Inspect the current diff and report correctness risks.',
@@ -263,11 +264,18 @@ test('Task progress forwards the subagent id, linking it only from a spawn', () 
   const spawn = stream({
     type: 'tool_progress',
     toolUseId: 'tool-1',
-    update: { subagentSessionId: 'worker-1', parameters: { subagent_type: 'code-reviewer' } },
+    update: {
+      subagentSessionId: 'worker-1',
+      parameters: { subagent_type: 'code-reviewer', description: 'Review the diff' },
+    },
   });
   assert.equal(spawn?.childSession?.providerSessionId, 'worker-1');
-  assert.equal(spawn?.childSession?.label, 'code-reviewer');
+  // Its type names every agent of the kind, never this one.
+  assert.equal(spawn?.childSession?.label, undefined);
+  // The Task call gave the whole brief, which its short description must not replace.
+  assert.equal(spawn?.childSession?.prompt, undefined);
   assert.equal(spawn?.childSession?.toolUseId, 'tool-1');
+  assert.equal(spawn?.childSession?.status, 'running');
 
   // A TaskOutput poll's progress lacks spawn params: its call id must not
   // become the child's spawn link.
@@ -278,6 +286,7 @@ test('Task progress forwards the subagent id, linking it only from a spawn', () 
   });
   assert.equal(poll?.childSession?.providerSessionId, 'worker-1');
   assert.equal(poll?.childSession?.toolUseId, undefined);
+  assert.equal(poll?.childSession?.status, undefined);
 });
 
 test('registers a background subagent at launch instead of completion', () => {
@@ -287,7 +296,7 @@ test('registers a background subagent at launch instead of completion', () => {
     'Task launched in background.\ntask_id: 7d32cc8f-77d5\nsession_id: 7d32cc8f-77d5\n\nUse TaskOutput to read output.',
   );
   assert.equal(normalized?.childSession?.providerSessionId, '7d32cc8f-77d5');
-  assert.equal(normalized?.childSession?.done, false);
+  assert.equal(normalized?.childSession?.status, 'running');
   // The launch acknowledgement is keyed by the spawning tool_use id.
   assert.equal(normalized?.childSession?.toolUseId, 'spawn-1');
   assert.equal(normalized?.transcript, undefined);
@@ -302,13 +311,11 @@ test('a TaskOutput poll completes a child only on a terminal status, without ste
     'Task ID: 7d32cc8f-77d5\nSubagent Type: Worker\nStatus: running\nDuration: 12.0s',
   );
   assert.equal(completed?.childSession?.providerSessionId, '7d32cc8f-77d5');
-  assert.equal(completed?.childSession?.done, true);
   assert.equal(completed?.childSession?.status, 'completed');
-  assert.equal(running?.childSession?.done, false);
+  assert.equal(running?.childSession?.status, 'running');
   const failedPoll = poll(
-    'Task ID: 7d32cc8f-77d5\nSubagent Type: Worker\nStatus: failed\nDuration: 4.0s',
+    'Task ID: 7d32cc8f-77d5\nSubagent Type: Worker\nStatus: error\nDuration: 4.0s',
   );
-  assert.equal(failedPoll?.childSession?.done, true);
   assert.equal(failedPoll?.childSession?.status, 'failed');
   // The polling call's tool_use id is not the spawn; forwarding it would rekey
   // the child session away from its true spawn link.
@@ -321,19 +328,19 @@ test('a TaskOutput poll completes a child only on a terminal status, without ste
   const long = poll(
     `Task ID: 7d32cc8f-77d5\nSubagent Type: Worker\nDescription: ${'survey the sidecar '.repeat(40)}\nStatus: running\nDuration: 12.0s\n\nstill reading`,
   );
-  assert.equal(long?.childSession?.done, false);
+  assert.equal(long?.childSession?.status, 'running');
   // Without a status the poll says nothing about completion, so the child keeps
   // running instead of having its clock stopped on a guess.
   assert.equal(
-    poll('Task ID: 7d32cc8f-77d5\nSubagent Type: Worker\n\nstill reading')?.childSession?.done,
-    false,
+    poll('Task ID: 7d32cc8f-77d5\nSubagent Type: Worker\n\nstill reading')?.childSession?.status,
+    undefined,
   );
   // The header ends at the blank line, CRLF or not; the body's own
   // "Status: completed" line belongs to the subagent's report.
   const crlf = poll(
     'Task ID: 7d32cc8f-77d5\r\nSubagent Type: Worker\r\nDuration: 12.0s\r\n\r\nStatus: completed\r\nstill reading',
   );
-  assert.equal(crlf?.childSession?.done, false);
+  assert.equal(crlf?.childSession?.status, undefined);
   assert.equal(crlf?.childSession?.activity?.preview, 'still reading');
 });
 
@@ -344,23 +351,20 @@ test('a poll result carries the subagent activity it observed', () => {
   );
   // An autonomous child streams nothing to the parent, so this poll is the only
   // place the UI can learn what it is doing.
-  assert.equal(running?.childSession?.activity?.phase, 'Running');
   assert.equal(
     running?.childSession?.activity?.preview,
     'Searching the sidecar for the admit path',
   );
 
-  // Header-only polls still report the phase, and never invent a preview from
-  // their own header lines.
+  // A poll never invents an activity from its own header lines.
   const headerOnly = poll('Task ID: 7d32cc8f-77d5\nStatus: running\n');
-  assert.equal(headerOnly?.childSession?.activity?.phase, 'Running');
-  assert.equal(headerOnly?.childSession?.activity?.preview, undefined);
+  assert.equal(headerOnly?.childSession?.activity, undefined);
 
   // Every report field is header, including the ones that trail the status.
   const emptyBody = poll(
     'Task ID: 7d32cc8f-77d5\nSubagent Type: Worker\nDescription: survey the sidecar\nStatus: running\nDuration: 12.0s\n\n',
   );
-  assert.equal(emptyBody?.childSession?.activity?.preview, undefined);
+  assert.equal(emptyBody?.childSession?.activity, undefined);
 
   // A spawn result is the child's report, not an activity observation.
   assert.equal(
@@ -377,7 +381,7 @@ test('Task result text is never misparsed as a session id or a status', () => {
     'session_id: real-child\n\nFindings:\nStatus: running\nTask ID: unrelated',
   );
   assert.equal(report?.childSession?.providerSessionId, 'real-child');
-  assert.equal(report?.childSession?.done, true);
+  assert.equal(report?.childSession?.status, 'completed');
   assert.equal(report?.childSession?.toolUseId, 'tool-1');
 
   // Child output and a failed spawn's text are not the provider session id.
@@ -385,7 +389,6 @@ test('Task result text is never misparsed as a session id or a status', () => {
   const failed = result('Task', 'tool-failed', 'session_id: fake-provider\nspawn failed', true);
   assert.equal(laterOutput?.childSession?.providerSessionId, undefined);
   assert.equal(failed?.childSession?.providerSessionId, undefined);
-  assert.equal(failed?.childSession?.done, true);
   assert.equal(failed?.childSession?.status, 'failed');
   assert.equal(failed?.childSession?.toolUseId, 'tool-failed');
   assert.equal(failed?.childSession?.transcriptAvailable, false);
@@ -402,5 +405,5 @@ test('only Task-family results can describe a subagent', () => {
   // would lose real subagent completions.
   const unnamed = result(undefined, 'poll-1', 'Task ID: 7d32cc8f-77d5\nStatus: completed\n');
   assert.equal(unnamed?.childSession?.providerSessionId, '7d32cc8f-77d5');
-  assert.equal(unnamed?.childSession?.done, true);
+  assert.equal(unnamed?.childSession?.status, 'completed');
 });

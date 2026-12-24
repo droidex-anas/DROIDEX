@@ -4,7 +4,7 @@ import type {
   ChildSessionStore,
   SessionRestore,
 } from '../hooks/storeChildSession';
-import { lookupChild, lookupRecord } from '../hooks/storeLookup';
+import { lookupRecord } from '../hooks/storeLookup';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { sessionIsLive } from './sessions';
 import { ingestTranscriptEvents, normalizeTranscriptUpdate } from './transcriptIngestion';
@@ -219,7 +219,6 @@ export function releaseSessionChildTranscriptWindow<S extends TranscriptMemorySt
   if (!shouldReleaseTranscriptWindow(transcript, estimatedCost, policy)) return state;
   const window = releaseChildTranscriptWindow(transcript, childSessionId, policy);
   if (!window.released) return state;
-  const previousHistory = lookupChild(state.childHistory, parentAppSessionId, childSessionId);
   const childEventCount = window.events.filter(
     (event) => event.sourceSessionId === childSessionId,
   ).length;
@@ -242,7 +241,6 @@ export function releaseSessionChildTranscriptWindow<S extends TranscriptMemorySt
           hasMore: true,
           isLoaded: false,
           isLoadingOlder: false,
-          isViewportPinned: previousHistory?.isViewportPinned ?? true,
         },
       },
     },
@@ -324,7 +322,6 @@ function releaseAggregateChildTranscriptWindows<S extends TranscriptMemoryState>
     if (!window.released) continue;
     released = true;
     events = window.events;
-    const previousHistory = lookupRecord(childHistory, childSessionId);
     const loadedCount = events.filter((event) => event.sourceSessionId === childSessionId).length;
     childHistory[childSessionId] = {
       status: 'paged',
@@ -332,7 +329,6 @@ function releaseAggregateChildTranscriptWindows<S extends TranscriptMemoryState>
       hasMore: true,
       isLoaded: false,
       isLoadingOlder: false,
-      isViewportPinned: previousHistory?.isViewportPinned ?? true,
     };
   }
   if (!released) return state;

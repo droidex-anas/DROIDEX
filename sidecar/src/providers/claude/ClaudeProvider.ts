@@ -3,7 +3,6 @@ import {
   getSessionMessages,
   query,
   type McpServerConfig as SdkMcpServerConfig,
-  type Query,
   type SDKUserMessage,
   type SessionMessage,
 } from '@anthropic-ai/claude-agent-sdk';
@@ -18,9 +17,10 @@ import { errMsg } from '../../errors.js';
 import { unavailableStatus } from '../providerStatus.js';
 import { reasoningValue } from '../../modelCatalog.js';
 import { objectValue } from '../../values.js';
-import type { ProviderStatus, ReasoningEffort } from '@droidex/protocol';
+import type { ProviderStatus, ReasoningEffort, TranscriptEvent } from '@droidex/protocol';
 import type {
   Provider,
+  ProviderAgentTranscriptSource,
   ProviderForkHandle,
   ProviderForkSource,
   ProviderOpenInput,
@@ -31,6 +31,7 @@ import type {
   UsageReading,
 } from '../session.js';
 import { resolveClaudePath } from './claudeExecutable.js';
+import { readClaudeAgentTranscript } from './claudeAgentTranscript.js';
 import { claudeCatalogItems } from './claudeCatalog.js';
 import { childEnv } from '../../childEnv.js';
 import { claudeContextEnv } from './claudeContextWindow.js';
@@ -40,9 +41,11 @@ import {
   claudeDefaultModel,
   claudeLaunchModel,
   claudeModelRows,
+  cliRunsUltracode,
   LISTED_VERSIONS,
   type ClaudeDefaultModel,
 } from './claudeModels.js';
+import type { SettingsQuery } from './claudeMessages.js';
 import { readClaudeUsage } from './claudeRateLimits.js';
 import { ClaudeSession, type ClaudeSessionInput } from './claudeSession.js';
 import { hasClaudeTranscript } from './claudeTranscriptReanchor.js';
@@ -86,16 +89,18 @@ export class ClaudeProvider implements Provider {
   }
 
   // Claude Code keeps a session under the project directory it ran in, which is
-  // where resume looks for it too. A fork point is the uuid of the prompt that
-  // opened the answer's turn, so the copy runs through that turn's last message.
-  // The copy gives every message a fresh uuid, so its prompts are renamed.
+  // where resume looks for it too, and a copy is written beside its source. A
+  // chat with no folder on record is found by its id alone. One with a folder
+  // must name it: a reanchored chat left another transcript under its old one.
+  // A fork point is the uuid of the prompt that opened the answer's turn, so the
+  // copy runs through that turn's last message. The copy gives every message a
+  // fresh uuid, so its prompts are renamed.
   async fork({
     providerSessionId,
-    cwd,
+    cwd: dir,
     title,
     forkPointId,
   }: ProviderForkSource): Promise<ProviderForkHandle> {
-    const dir = sessionCwd(cwd);
     const messages = await getSessionMessages(providerSessionId, { dir });
     const copied = forkPointId ? messagesThroughTurn(messages, forkPointId) : messages;
     const { sessionId } = await forkSession(providerSessionId, {
@@ -107,6 +112,12 @@ export class ClaudeProvider implements Provider {
       providerSessionId: sessionId,
       forkPointRenames: await renamedPrompts(copied, sessionId, dir),
     };
+  }
+
+  readAgentTranscript(
+    source: ProviderAgentTranscriptSource,
+  ): Promise<TranscriptEvent[] | undefined> {
+    return readClaudeAgentTranscript(source);
   }
 
   private async open(
@@ -163,6 +174,7 @@ export class ClaudeProvider implements Provider {
       const catalog = claudeCatalog(models, init.account.apiProvider);
       const settings = claudeSettings();
       const defaultModel = claudeDefaultModel(models, catalog, settings.model);
+      const runsUltracode = await cliRunsUltracode(probe, catalog);
       this.models = catalog;
       this.defaultModel = defaultModel;
       return {
@@ -173,7 +185,7 @@ export class ClaudeProvider implements Provider {
         ...(defaultModel?.contextWindowTokens !== undefined
           ? { defaultContextWindowTokens: defaultModel.contextWindowTokens }
           : {}),
-        models: claudeModelRows(catalog, settings.effortLevel),
+        models: claudeModelRows(catalog, settings.effortLevel, runsUltracode),
         items: claudeCatalogItems(commands),
       };
     } catch (error) {
@@ -273,7 +285,7 @@ function isPrompt(message: SessionMessage): boolean {
 async function renamedPrompts(
   source: SessionMessage[],
   copySessionId: string,
-  dir: string,
+  dir: string | undefined,
 ): Promise<Map<string, string>> {
   const copy = await getSessionMessages(copySessionId, { dir });
   const renames = new Map<string, string>();
@@ -282,12 +294,6 @@ async function renamedPrompts(
     if (isPrompt(message)) renames.set(message.uuid, copy[index].uuid);
   });
   return renames;
-}
-
-// Claude Code runs in the directory the chat is anchored to; a folderless chat
-// gets a real directory rather than an empty string the CLI would reject.
-function sessionCwd(cwd: string | undefined): string {
-  return cwd?.trim() ? cwd : tmpdir();
 }
 
 // The servers the lifecycle started for this session, in the SDK's own shape.
@@ -322,7 +328,7 @@ function claudeSessionInput(
 ): Omit<ClaudeSessionInput, 'executable' | 'models' | 'onUsage'> {
   return {
     appSessionId,
-    cwd: sessionCwd(input.cwd),
+    cwd: input.cwd,
     autonomy: input.autonomy ?? 'off',
     interactionMode: input.interactionMode ?? 'auto',
     sessionPurpose: input.sessionPurpose,
@@ -332,6 +338,7 @@ function claudeSessionInput(
     ...(input.extraEnv ? { extraEnv: input.extraEnv } : {}),
     ...(input.modelId ? { modelId: input.modelId } : {}),
     ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
+    ultracode: input.ultracode ?? false,
     fastMode: input.fastMode ?? false,
     ...(input.contextWindowTokens !== undefined
       ? { contextWindowTokens: input.contextWindowTokens }
@@ -352,7 +359,11 @@ function claudeProbeFailure(error: unknown): ProviderStatus {
 
 // A CLI that starts, answers control requests and is torn down without a turn
 // ever reaching the API: no hooks, no MCP servers, no tools, no session file.
-function idleQuery(executable: string, abort: AbortController, env: NodeJS.ProcessEnv): Query {
+function idleQuery(
+  executable: string,
+  abort: AbortController,
+  env: NodeJS.ProcessEnv,
+): SettingsQuery {
   return query({
     prompt: idlePrompt(abort.signal),
     options: {
@@ -367,7 +378,7 @@ function idleQuery(executable: string, abort: AbortController, env: NodeJS.Proce
       settingSources: ['user'],
       settings: { disableAllHooks: true, modelPicker: CLAUDE_MODEL_PICKER },
     },
-  });
+  }) as SettingsQuery;
 }
 
 // A prompt that never yields: the CLI initializes and then waits, so the probe

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { SkillInfo } from '@droidex/protocol';
-import { Paperclip, type IconComponent } from '@droidex/icons';
+import { Books, Paperclip, type IconComponent } from '@droidex/icons';
 import { catalogRowText } from '../../lib/catalogRowText';
 import { VISUALIZE_COMMAND } from '../../lib/composePrompt';
 import { rankMenuCandidates } from '../../lib/composerMenuRanking';
@@ -24,6 +24,8 @@ interface AddRow {
   search?: string;
   /** A mode or selection the row turns on and off, checked while it is on. */
   checked?: boolean;
+  /** Keeps the popover open so a nested picker can take over seamlessly. */
+  keepOpen?: boolean;
   run: () => void;
 }
 
@@ -60,6 +62,7 @@ export default function AddPicker({
   visualizeSelected,
   specMode,
   onAttachFiles,
+  onOpenLibrary,
   onToggleVisualize,
   commands,
   catalog,
@@ -70,6 +73,7 @@ export default function AddPicker({
   visualizeSelected: boolean;
   specMode: boolean;
   onAttachFiles: () => void;
+  onOpenLibrary: () => void;
   onToggleVisualize: () => void;
   commands: ProviderAppCommands;
   catalog: SkillInfo[];
@@ -89,6 +93,15 @@ export default function AddPicker({
         description: 'Attach files or images',
         icon: Paperclip,
         run: onAttachFiles,
+      },
+      {
+        key: 'library',
+        name: 'Library files',
+        description: 'Attach saved docs, images or files',
+        icon: Books,
+        search: 'library artifacts docs images files',
+        keepOpen: true,
+        run: onOpenLibrary,
       },
       {
         key: 'visualize',
@@ -113,7 +126,16 @@ export default function AddPicker({
         : []),
     ];
     return [{ label: 'Add', rows: actions }, ...catalogGroups(commands, catalog, onPickRow)];
-  }, [commands, catalog, onPickRow, visualizeSelected, specMode, onAttachFiles, onToggleVisualize]);
+  }, [
+    commands,
+    catalog,
+    onPickRow,
+    visualizeSelected,
+    specMode,
+    onAttachFiles,
+    onOpenLibrary,
+    onToggleVisualize,
+  ]);
   const { groups, count, keys } = useMemo(() => {
     const ranked = all
       .map(({ label, rows }) => {
@@ -160,7 +182,7 @@ export default function AddPicker({
                 icon={row.icon}
                 checked={row.checked}
                 onSelect={() => {
-                  close();
+                  if (!row.keepOpen) close();
                   row.run();
                 }}
               >

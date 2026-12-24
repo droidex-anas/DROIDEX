@@ -76,12 +76,24 @@ export function createLibraryCommandHandler(deps: LibraryBridgeDeps) {
             // Browsing shows the work; only words typed in search look through the rest.
             teamFiles: Boolean(command.query?.trim()),
             projectId: command.projectId,
+            tag: command.tag,
+            sortBy: command.sortBy,
+            limit: command.limit,
             includeArchived: command.includeArchived,
           });
           emit({
             type: 'library.artifact.search.result',
             requestId: command.requestId,
             artifacts,
+          });
+          return true;
+        }
+        case 'library.artifact.resolve': {
+          const results = library.checkAttachments(command.attachments);
+          emit({
+            type: 'library.artifact.resolve.result',
+            requestId: command.requestId,
+            results,
           });
           return true;
         }

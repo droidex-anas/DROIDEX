@@ -28,6 +28,7 @@ export interface ChatLaunch {
   provider: ProviderKind;
   modelId?: string;
   reasoningEffort?: ReasoningEffort;
+  ultracode?: boolean;
   fastMode?: boolean;
   contextWindowTokens?: ContextWindowTokens;
   autonomy: Autonomy;

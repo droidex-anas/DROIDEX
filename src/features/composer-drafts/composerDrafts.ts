@@ -15,8 +15,15 @@ export interface ComposerDraftPastedFile extends ComposerDraftImage {
   name: string;
 }
 
+/** A long paste, kept whole beside the draft instead of in it. */
+export interface ComposerDraftPastedText {
+  id: string;
+  text: string;
+}
+
 export interface ComposerDraft {
   text: string;
+  pastedTexts: ComposerDraftPastedText[];
   attachedFiles: ComposerDraftPath[];
   images: ComposerDraftImage[];
   pastedFiles: ComposerDraftPastedFile[];
@@ -59,6 +66,7 @@ export type ComposerDraftPatch = Partial<
   Pick<
     ComposerDraft,
     | 'text'
+    | 'pastedTexts'
     | 'attachedFiles'
     | 'images'
     | 'pastedFiles'
@@ -78,6 +86,7 @@ export const MAX_PERSISTED_DRAFT_ITEMS = 200;
 
 export const EMPTY_COMPOSER_DRAFT: ComposerDraft = {
   text: '',
+  pastedTexts: [],
   attachedFiles: [],
   images: [],
   pastedFiles: [],
@@ -86,9 +95,15 @@ export const EMPTY_COMPOSER_DRAFT: ComposerDraft = {
   nextSequence: 0,
 };
 
+/** Every character the draft holds as text, typed or pasted. */
+export function composerDraftTextChars(draft: Pick<ComposerDraft, 'text' | 'pastedTexts'>): number {
+  return draft.pastedTexts.reduce((total, pasted) => total + pasted.text.length, draft.text.length);
+}
+
 export function composerDraftIsEmpty(draft: ComposerDraft): boolean {
   return (
     !draft.text &&
+    draft.pastedTexts.length === 0 &&
     draft.attachedFiles.length === 0 &&
     draft.images.length === 0 &&
     draft.pastedFiles.length === 0 &&

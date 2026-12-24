@@ -1,6 +1,7 @@
 import type { SessionNotification, ToolCallUpdate } from '@agentclientprotocol/sdk/unstable';
 import type { NormalizedEvent } from '../../normalize.js';
-import type { ChildSessionSignal } from '../../subagentSignals.js';
+import { isSettledChildStatus } from '../../childWaveWake.js';
+import type { ChildSessionSignal } from '../childSessionSignal.js';
 import { objectValue, trimmedString } from '../../values.js';
 import type { ProviderChildSession } from '../session.js';
 import { AcpEvents, DEVIN_EVENTS_CONFIG } from '../acp/acpEvents.js';
@@ -69,7 +70,8 @@ export class DevinSubagents {
     const events: NormalizedEvent[] = [];
     for (const id of this.replayedChildren) {
       const child = this.children.get(id);
-      if (child && !settled(child.signal)) events.push({ childSession: child.signal });
+      if (child && !isSettledChildStatus(child.signal.status))
+        events.push({ childSession: child.signal });
     }
     this.replayedChildren.clear();
     return events;
@@ -77,9 +79,7 @@ export class DevinSubagents {
 
   permissionSignal(id: string): AbortSignal | undefined {
     const child = this.children.get(id);
-    return child && !child.signal.done && child.signal.status === 'running'
-      ? child.permissions.signal
-      : undefined;
+    return child?.signal.status === 'running' ? child.permissions.signal : undefined;
   }
 
   toolCall(childId: string, toolCallId: string): ToolCallUpdate | undefined {
@@ -108,7 +108,7 @@ export class DevinSubagents {
     const id = devinChildId(update);
     if (!id) return undefined;
     const child = this.children.get(id);
-    if (!child || settled(child.signal)) return [];
+    if (!child || isSettledChildStatus(child.signal.status)) return [];
     // Child context updates have no verified independent spend accounting.
     if (update.sessionUpdate === 'usage_update') return [];
     return this.owned(id, child.mapper.map(notification));
@@ -120,7 +120,7 @@ export class DevinSubagents {
     const id = trimmedString((completed ?? started)?.agentId);
     if (!id || id === 'root' || id === this.parentSessionId) return [];
     const known = this.children.get(id);
-    if (known && settled(known.signal)) return [];
+    if (known && isSettledChildStatus(known.signal.status)) return [];
     let status: ChildSessionSignal['status'] = 'running';
     if (completed) status = completed.success === false ? 'failed' : 'completed';
     const summary = trimmedString(completed?.summary);
@@ -135,10 +135,7 @@ export class DevinSubagents {
           }
         : {}),
       status,
-      done: Boolean(completed),
-      ...(completed
-        ? { activity: { phase: status, ...(summary ? { preview: summary } : {}) } }
-        : {}),
+      ...(summary ? { activity: { preview: summary } } : {}),
       transcriptAvailable: true,
       streamFidelity: 'token',
     });
@@ -178,8 +175,4 @@ export class DevinSubagents {
   private owned(id: string, events: NormalizedEvent[]): NormalizedEvent[] {
     return events.map((event) => ({ ...event, childOwner: { kind: 'provider-session', id } }));
   }
-}
-
-function settled(signal: ChildSessionSignal): boolean {
-  return signal.done === true || signal.status === 'completed' || signal.status === 'failed';
 }

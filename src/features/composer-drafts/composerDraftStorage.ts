@@ -3,6 +3,7 @@ import { isDurableAttachmentPath } from '../../lib/fileKind';
 import { getLocalStorage } from '../../lib/localStorage';
 import {
   composerDraftIsEmpty,
+  composerDraftTextChars,
   MAX_PERSISTED_DRAFT_ITEMS,
   MAX_PERSISTED_DRAFT_TEXT_CHARS,
   type ComposerDraft,
@@ -60,6 +61,13 @@ function cleanPastedFile(value: unknown): ComposerDraft['pastedFiles'][number] |
   // resolve the object's stored original name.
   if (value.name.length === 0 && !isDurableAttachmentPath(image.path)) return null;
   return { ...image, name: value.name };
+}
+
+function cleanPastedText(value: unknown): ComposerDraft['pastedTexts'][number] | null {
+  if (!isRecord(value) || typeof value.id !== 'string' || typeof value.text !== 'string') {
+    return null;
+  }
+  return value.id.length > 0 ? { id: value.id, text: value.text } : null;
 }
 
 function cleanIcon(value: unknown): SkillInfo['icon'] | null {
@@ -128,23 +136,27 @@ function cleanSkill(value: unknown): SkillInfo | null {
 }
 
 function cleanDraft(key: string, value: unknown): ComposerDraft | null {
-  if (
-    !isRecord(value) ||
-    typeof value.text !== 'string' ||
-    value.text.length > MAX_PERSISTED_DRAFT_TEXT_CHARS
-  ) {
-    return null;
-  }
+  if (!isRecord(value) || typeof value.text !== 'string') return null;
+  // Drafts written before pasted texts were kept apart have no list of them.
+  const pastedTexts = cleanArray(value.pastedTexts ?? [], cleanPastedText);
   const attachedFiles = cleanArray(value.attachedFiles, cleanPathItem);
   const images = cleanArray(value.images, cleanImage);
   const pastedFiles = cleanArray(value.pastedFiles, cleanPastedFile);
   const activeSkills = cleanArray(value.activeSkills, cleanSkill);
   const nextSequence = sequence(value.nextSequence);
-  if (!attachedFiles || !images || !pastedFiles || !activeSkills || nextSequence === null) {
+  if (
+    !pastedTexts ||
+    !attachedFiles ||
+    !images ||
+    !pastedFiles ||
+    !activeSkills ||
+    nextSequence === null
+  ) {
     return null;
   }
   const draft: ComposerDraft = {
     text: value.text,
+    pastedTexts,
     attachedFiles,
     images,
     pastedFiles,
@@ -152,6 +164,7 @@ function cleanDraft(key: string, value: unknown): ComposerDraft | null {
     visualizeSelected: value.visualizeSelected === true,
     nextSequence,
   };
+  if (composerDraftTextChars(draft) > MAX_PERSISTED_DRAFT_TEXT_CHARS) return null;
   return composerDraftIsEmpty(draft) || key.length <= 5 ? null : draft;
 }
 

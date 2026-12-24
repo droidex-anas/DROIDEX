@@ -27,7 +27,7 @@ const source = sessionSummary('source', {
 
 const harnessModels: HarnessModels = {
   droid: { modelId: 'droid-default', reasoning: 'low' },
-  claude: { modelId: 'claude-default', reasoning: 'medium' },
+  claude: { modelId: 'claude-default', reasoning: 'medium', ultracode: true },
   codex: { modelId: 'gpt-default', reasoning: 'medium' },
   devin: {},
   opencode: {},
@@ -45,8 +45,21 @@ test('a side chat runs on its source harness and model unless another is picked'
     modelId: 'gpt-default',
     reasoningEffort: 'medium',
   });
-  const picked = { provider: 'codex' as const, modelId: 'gpt-mini' };
+  assert.deepEqual(
+    sideChatSettings({ ...source, provider: 'codex' }, { provider: 'claude' }, harnessModels),
+    {
+      provider: 'claude',
+      modelId: 'claude-default',
+      reasoningEffort: 'medium',
+      ultracode: true,
+    },
+  );
+  const picked = { provider: 'claude' as const, modelId: 'claude-haiku' };
   assert.deepEqual(sideChatSettings(source, picked, harnessModels), picked);
+  assert.deepEqual(sideChatSettings({ ...source, provider: 'codex' }, picked, harnessModels), {
+    ...picked,
+    ultracode: true,
+  });
 });
 
 test('side-chat answers ride after the prompt in a block the sidecar strips on replay', () => {

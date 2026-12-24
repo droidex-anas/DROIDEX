@@ -1,116 +1,91 @@
-import { useState } from 'react';
-import { ChevronRight } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
-import { childSessionInfo, formatDuration } from '../../lib/tools';
+import { lookupRecord } from '../../hooks/storeLookup';
+import { useSessionLive } from '../../hooks/useSessionLive';
+import { useStoreSelector } from '../../hooks/useStore';
 import {
-  childSessionLatest,
-  childSessionTargetFromEvent,
-  type ChildSessionActivity,
-  type ChildSessionTarget,
+  AGENT_STATUS_LABEL,
+  agentsOfSpawn,
+  agentStatus,
+  childSessionLabel,
+  orderedChildSessions,
+  pendingChildSession,
 } from '../../lib/childSessions';
-import { Caret, useElapsed } from './primitives';
-import { RowBody, RowLine } from './row';
+import { AgentAvatar } from '../AgentAvatar';
+import { AgentElapsed } from '../agents/AgentElapsed';
+import { agentTally } from '../agents/agentMonitorModel';
+import { RowButton, RowLine } from './row';
 
-/* ── Per-agent name color: deterministic pick so each droid keeps one hue ── */
-const CHILD_SESSION_COLORS = [
-  '#e0a458',
-  '#6ea8fe',
-  '#5cc8a8',
-  '#c58af9',
-  '#e8728f',
-  '#7bd88f',
-  '#f0a06a',
-  '#9d8cff',
-] as const;
-function childSessionColor(label: string): string {
-  let h = 0;
-  for (let i = 0; i < label.length; i++) h = (h * 31 + label.charCodeAt(i)) >>> 0;
-  return CHILD_SESSION_COLORS[h % CHILD_SESSION_COLORS.length];
-}
+// Enough of a workflow's agents to read as a group, and no more.
+const AVATAR_LIMIT = 3;
 
-/* ── In-chat spawned child session: inline thinking-style line + click to navigate ── */
+/* The record of an agent the turn started: who it is and how it stands, and a
+   way to read it. A workflow starts all of its agents in one call, so its line
+   speaks for the group. The live view of running agents is the card above the
+   composer. */
 export function ChildSessionLine({
   event,
   onOpen,
-  activity,
 }: {
   event: TranscriptEvent;
-  onOpen?: (target: ChildSessionTarget) => void;
-  activity?: ChildSessionActivity;
+  // Null when the line stands for several agents.
+  onOpen?: (childSessionId: string | null) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const { label, description } = childSessionInfo(event.toolArgs);
-  const name = label ?? 'child session';
-  const color = childSessionColor(name);
-  const running = childSessionLineIsRunning(activity);
-  const startTs = activity?.startedAt;
-  const elapsed = useElapsed(startTs, running);
-  const timer = running && startTs != null && elapsed >= 1000 ? formatDuration(elapsed) : '';
-  const verb = running ? 'Running' : 'Spawned';
-  // Append the literal "child session" only when the name is a real droid label, so a
-  // nameless spawn reads "Spawned child session" instead of "Spawned child session child session".
-  const tail = [label ? 'child session' : '', timer].filter(Boolean).join(' ');
-  const muted = running ? 'shimmer-text font-medium' : 'text-muted';
-  const latest = childSessionLatest(activity?.latest);
-  const navigate = () => onOpen?.(childSessionTargetFromEvent(event));
-  const toggle = () => {
-    setOpen((o) => !o);
-  };
+  const reported = useStoreSelector(
+    (state) =>
+      agentsOfSpawn(
+        event,
+        Object.values(lookupRecord(state.childSessions, event.appSessionId) ?? {}),
+      ),
+    (left, right) =>
+      left.length === right.length && left.every((agent, index) => agent === right[index]),
+  );
+  const turnLive = useSessionLive(event.appSessionId);
+  const agents =
+    reported.length > 0 ? orderedChildSessions(reported) : [pendingChildSession(event)];
+  const first = agents[0];
+  const alone = agents.length === 1;
+  const statuses = agents.map((agent) => agentStatus(agent, turnLive));
+
+  const line = (
+    <>
+      <span className="flex shrink-0 items-center gap-0.5">
+        {agents.slice(0, AVATAR_LIMIT).map((agent) => (
+          <AgentAvatar key={agent.childSessionId} seed={agent.childSessionId} size={16} />
+        ))}
+      </span>
+      <LineName>
+        {alone ? childSessionLabel(first, 0) : (first.group ?? `${String(agents.length)} agents`)}
+      </LineName>
+      <span className="shrink-0 tabular-nums text-muted">
+        {alone ? (
+          <>
+            {AGENT_STATUS_LABEL[statuses[0]]} <AgentElapsed agent={first} />
+          </>
+        ) : (
+          agentTally(statuses)
+        )}
+      </span>
+    </>
+  );
+  if (!onOpen || reported.length === 0) return <RowLine>{line}</RowLine>;
   return (
-    <div>
-      <RowLine>
-        <button type="button" onClick={toggle} aria-expanded={open} className={muted}>
-          {verb}
-        </button>
-        <button
-          type="button"
-          onClick={navigate}
-          className="inline-link font-semibold"
-          style={{ color }}
-          title="Open child session"
-        >
-          {name}
-        </button>
-        {tail && <span className={`${muted} tabular-nums`}>{tail}</span>}
-        {/* The verb is the accessible toggle; the chevron repeats it for the pointer. */}
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-hidden="true"
-          onClick={toggle}
-          className="-m-0.5 flex items-center rounded-xs p-0.5"
-        >
-          <Caret open={open} />
-        </button>
-      </RowLine>
-      <RowBody open={open}>
-        {description && (
-          <div className="text-body text-pretty text-muted break-words">{description}</div>
-        )}
-        {latest && (
-          <div className="mt-1.5 text-body text-pretty break-words">
-            <span className={running ? 'shimmer-text font-medium' : 'text-secondary font-medium'}>
-              {latest.head}
-            </span>
-            {latest.body && <span className="ml-1.5 text-muted">{latest.body}</span>}
-          </div>
-        )}
-        {!latest && (
-          <div className="mt-1.5 text-body text-pretty text-muted">No activity captured yet.</div>
-        )}
-        <button
-          type="button"
-          onClick={navigate}
-          className="mt-2 inline-flex items-center gap-1 text-label text-muted transition-colors hover:text-primary"
-        >
-          Open session
-          <ChevronRight className="size-icon-sm" />
-        </button>
-      </RowBody>
-    </div>
+    <RowButton
+      onClick={() => {
+        onOpen(alone ? first.childSessionId : null);
+      }}
+    >
+      {line}
+    </RowButton>
   );
 }
 
-export function childSessionLineIsRunning(activity?: ChildSessionActivity): boolean {
-  return activity?.status === 'running';
+function LineName({ children }: { children: string }) {
+  return (
+    <span
+      title={children}
+      className="min-w-0 truncate text-secondary transition-colors group-hover:text-primary"
+    >
+      {children}
+    </span>
+  );
 }

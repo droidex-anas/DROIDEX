@@ -1,146 +1,88 @@
 import { memo } from 'react';
 import { motion } from 'framer-motion';
-import type { ChildSessionSummary, ProviderKind, ReasoningEffort } from '@droidex/protocol';
 import { isPendingChildPlaceholder } from '../../lib/childSessions';
-import { reasoningEffortLabel } from '../../lib/reasoningEffort';
-import { formatDuration } from '../../lib/tools';
 import { ModelIcon } from '../ModelIcon';
+import { AgentElapsed } from './AgentElapsed';
 import { AgentStatusPill } from './AgentStatusPill';
+import { useAgentStep } from './useAgentStep';
 import type { AgentRow as AgentRowModel } from './agentMonitorModel';
 
-export function agentRowTitle(name: string, childSessionId: string): string {
-  if (isPendingChildPlaceholder({ childSessionId })) return `Open ${name}`;
-  return `Open ${name}\nChild ID: ${childSessionId}`;
-}
-
-export interface AgentRowProps {
-  row: AgentRowModel;
-  provider?: ProviderKind;
-  durationMs?: number;
-  // The context pane is a third of the card's width: the same row, wrapped.
-  dense?: boolean;
-  // The pill that glides out of the summary line when the card expands; only
-  // the first row of each status carries one.
-  pillLayoutId?: string;
-  // The child itself, not its spawn link: a workflow phase and a delegated
-  // role can share one tool-use id, so only the child identifies the agent.
-  onOpen?: (child: ChildSessionSummary) => void;
-}
-
-export function areAgentRowPropsEqual(previous: AgentRowProps, next: AgentRowProps): boolean {
-  return (
-    previous.row.child === next.row.child &&
-    previous.row.snapshot === next.row.snapshot &&
-    previous.row.status === next.row.status &&
-    previous.row.name === next.row.name &&
-    previous.row.description === next.row.description &&
-    previous.row.provider === next.row.provider &&
-    previous.row.target?.toolUseId === next.row.target?.toolUseId &&
-    previous.provider === next.provider &&
-    previous.durationMs === next.durationMs &&
-    previous.dense === next.dense &&
-    previous.pillLayoutId === next.pillLayoutId &&
-    previous.onOpen === next.onOpen
-  );
-}
-
-// The top rung gets the reasoning colour the model picker already uses for it;
+// The ultra level gets the reasoning colour the model picker already uses for it;
 // every other level stays the neutral chip.
-export function AgentEffortChip({
-  effort,
-  provider,
-}: {
-  effort: ReasoningEffort;
-  provider?: ProviderKind;
-}) {
-  const ultra = effort === 'ultra';
+export function AgentEffortChip({ name, ultra }: { name: string; ultra: boolean }) {
   return (
     <span
-      data-testid="agent-effort"
-      data-effort={effort}
       className={`shrink-0 rounded-sm px-1.5 py-0.5 text-caption font-medium capitalize ${
         ultra ? 'bg-ultra/15 text-ultra' : 'bg-active/60 text-secondary'
       }`}
     >
-      {reasoningEffortLabel(effort, provider)}
+      {name}
     </span>
   );
 }
 
+// Props are the row's own fields, not the row: the list is rebuilt whenever any
+// agent reports, and memo must see that this one did not.
+type AgentRowProps = AgentRowModel & {
+  // The pill that glides out of the summary line when the card expands; only
+  // the first row of each status carries one.
+  pillLayoutId?: string;
+  onOpen: (childSessionId: string) => void;
+};
+
+/* One agent on the card: what runs it, who it is and the step it is on, then its
+   model, its state and its time in columns that line up down the card. */
 export const AgentRow = memo(function AgentRow({
-  row,
-  provider,
-  durationMs,
-  dense = false,
+  child,
+  status,
+  name,
+  modelName,
+  effortName,
+  mark,
   pillLayoutId,
   onOpen,
 }: AgentRowProps) {
-  const { child } = row;
-  const canOpen = Boolean(onOpen && !isPendingChildPlaceholder(child));
-  const elapsed = durationMs != null ? formatDuration(durationMs) : '';
-  const pill = (
-    <AgentStatusPill
-      status={row.queued ? 'queued' : row.status}
-      {...(pillLayoutId !== undefined ? { layoutId: pillLayoutId } : {})}
-    />
-  );
-  const identity = (
-    <>
-      <ModelIcon provider={row.provider} size={16} />
-      <span className="truncate text-body-strong text-primary">{row.name}</span>
-      {child.reasoningEffort ? (
-        <AgentEffortChip effort={child.reasoningEffort} {...(provider ? { provider } : {})} />
-      ) : null}
-    </>
-  );
-  const rowClass = `flex w-full flex-col gap-1 rounded-lg px-2.5 py-2 text-left transition-colors ${
-    canOpen ? 'hover:bg-active/40' : ''
-  }`;
-
-  const body = dense ? (
-    <>
-      <span className="flex items-center gap-2">
-        {identity}
-        <span className="ml-auto flex shrink-0 items-center gap-2">{pill}</span>
-      </span>
-      <span className="flex items-center gap-2 pl-6">
-        <span className="min-w-0 flex-1 truncate text-body text-secondary">{row.description}</span>
-        <span className="shrink-0 text-caption tabular-nums text-muted">{elapsed}</span>
-      </span>
-    </>
-  ) : (
-    <span className="flex w-full items-center gap-3">
-      <span className="flex w-48 shrink-0 items-center gap-2.5">{identity}</span>
-      <span className="min-w-0 flex-1 truncate text-body text-secondary">{row.description}</span>
-      {pill}
-      <span className="w-14 shrink-0 text-right text-caption tabular-nums text-muted">
-        {elapsed}
-      </span>
-    </span>
-  );
-
+  const step = useAgentStep(child);
+  const unopened = isPendingChildPlaceholder(child);
   return (
     <motion.li
       data-testid="agent-row"
-      data-child-key={row.key}
       data-child-session-id={child.childSessionId}
-      data-stream-fidelity={row.snapshot.fidelity}
+      data-stream-fidelity={child.streamFidelity}
       variants={{ hidden: { opacity: 0, y: 6 }, show: { opacity: 1, y: 0 } }}
     >
-      {canOpen ? (
-        <button
-          type="button"
-          onClick={() => {
-            onOpen?.(child);
-          }}
-          title={agentRowTitle(row.agentName, child.childSessionId)}
-          className={rowClass}
+      <button
+        type="button"
+        disabled={unopened}
+        onClick={() => {
+          onOpen(child.childSessionId);
+        }}
+        title={unopened ? name : `Open ${name}\nChild ID: ${child.childSessionId}`}
+        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors enabled:hover:bg-active/40 disabled:cursor-default"
+      >
+        <ModelIcon provider={mark} size={16} />
+        {/* The name takes the width it needs, and gives way only to keep a step in view. */}
+        <span className="min-w-0 truncate text-body-strong text-primary">{name}</span>
+        <span
+          title={step}
+          className={`flex-1 truncate text-body text-muted ${step ? 'min-w-24' : 'min-w-0'}`}
         >
-          {body}
-        </button>
-      ) : (
-        <div className={rowClass}>{body}</div>
-      )}
+          {step}
+        </span>
+        <span className="hidden shrink-0 items-center gap-1.5 text-caption text-muted [@container(min-width:600px)]:flex">
+          {modelName}
+          {effortName ? (
+            <AgentEffortChip name={effortName} ultra={child.reasoningEffort === 'ultra'} />
+          ) : null}
+        </span>
+        <AgentStatusPill
+          status={status}
+          {...(pillLayoutId !== undefined ? { layoutId: pillLayoutId } : {})}
+        />
+        <span className="w-14 shrink-0 text-right text-caption tabular-nums text-muted">
+          <AgentElapsed agent={child} />
+        </span>
+      </button>
     </motion.li>
   );
-}, areAgentRowPropsEqual);
+});

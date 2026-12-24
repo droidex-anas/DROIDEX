@@ -153,6 +153,7 @@ const sessionSummarySchema = z
       ])
       .optional(),
     projectThread: z.literal(true).optional(),
+    ultracode: z.boolean().optional(),
     fastMode: z.boolean().optional(),
     contextWindowTokens: contextWindowTokensSchema.optional(),
     pendingSteers: z
@@ -179,6 +180,7 @@ const childSessionSummarySchema = z.object({
   streamFidelity: z.enum(['token', 'tool', 'state']),
   group: z.string().optional(),
   phase: z.string().optional(),
+  groupRunning: z.boolean().optional(),
   startedAt: nonNegInt.optional(),
   settledAt: nonNegInt.optional(),
   tokensUsed: nonNegInt.optional(),
@@ -277,6 +279,11 @@ const libraryEventTable = {
     type: z.literal('library.artifact.search.result'),
     requestId: z.string(),
     artifacts: z.array(z.unknown()),
+  }),
+  'library.artifact.resolve.result': z.object({
+    type: z.literal('library.artifact.resolve.result'),
+    requestId: z.string(),
+    results: z.array(z.unknown()),
   }),
   'library.artifact.content': z.object({
     type: z.literal('library.artifact.content'),
@@ -851,7 +858,9 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     others: z.enum(COMPUTER_USE_LEVELS),
     cursor: z.enum(AGENT_CURSORS),
     proposed: z.array(computerUseAppSchema.extend({ agent: z.string(), reason: z.string() })),
-    running: z.array(computerUseAppSchema.omit({ level: true })),
+  }),
+  'computerUse.installed': z.object({
+    apps: z.array(computerUseAppSchema.omit({ level: true })),
   }),
   'computerUse.picture': computerUsePictureSchema,
   'needsYou.items': z.object({ items: z.array(needsYouItemSchema) }),

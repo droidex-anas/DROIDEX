@@ -46,6 +46,8 @@ test('a target switch while attachments settle aborts before pinning', async (t)
       beginSave: () => ({
         draft: {
           input: 'continue this',
+          pastedTexts: [],
+          libraryFileCount: 0,
           visualizeSelected: false,
           activeSkills: [],
           provider: 'droid',
@@ -87,6 +89,8 @@ test('an unchanged target pins owned attachments before creating the automation'
       beginSave: () => ({
         draft: {
           input: 'continue this',
+          pastedTexts: [],
+          libraryFileCount: 0,
           visualizeSelected: false,
           activeSkills: [],
           provider: 'droid',
@@ -125,6 +129,8 @@ test('a target switch while attachments pin aborts before creating the automatio
       beginSave: () => ({
         draft: {
           input: 'continue this',
+          pastedTexts: [],
+          libraryFileCount: 0,
           visualizeSelected: false,
           activeSkills: [],
           provider: 'droid',

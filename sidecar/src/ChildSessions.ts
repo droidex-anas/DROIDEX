@@ -1,10 +1,11 @@
 import type { PersistedChildSession, PersistedChildSpawnLink } from './history.js';
-import type {
-  ChildActivity,
-  ChildRole,
-  ChildSessionSummary,
-  ChildStatus,
-  ClientCommand,
+import {
+  childSessionName,
+  type ChildActivity,
+  type ChildRole,
+  type ChildSessionSummary,
+  type ChildStatus,
+  type ClientCommand,
 } from '@droidex/protocol';
 import type { ChildOperationTarget } from './SessionContext.js';
 import type { NormalizedTokenUsage } from './SessionEventFlow.js';
@@ -33,6 +34,8 @@ import {
   findChildBySpawn,
   findPendingChildObservation,
   forgetPendingChildObservation,
+  isObservedSettled,
+  isActiveStatus,
   mergeChildObservations,
   newChildState,
   parentDroidSession,
@@ -74,7 +77,7 @@ import {
 } from './childRuntimeOpen.js';
 import { RuntimeRetirementTimer } from './runtimeRetirementTimer.js';
 import { ChildProviderCleanup } from './childProviderCleanup.js';
-import { childTokenStream } from './childStreamFidelity.js';
+import { childTokenStream, publishedStreamFidelity } from './childStreamFidelity.js';
 import { isSettledChildStatus, type SettledAgent } from './childWaveWake.js';
 import { dequeueQueuedChild, prepareChildInterrupt } from './childTurnCancellation.js';
 import { ChildSettingsTransactions } from './childSettingsTransactions.js';
@@ -270,18 +273,11 @@ export class ChildSessions {
     const observed = mergeChildObservations(pending, observation);
     const spawnLink = observed.spawnLink;
     const providerlessFailedSpawn =
-      !observed.providerSessionId &&
-      observed.done === true &&
-      observed.status === 'failed' &&
-      spawnLink !== undefined;
+      !observed.providerSessionId && observed.status === 'failed' && spawnLink !== undefined;
     if (!observed.providerSessionId && !providerlessFailedSpawn) {
       const child = spawnLink ? findChildBySpawn(parent, spawnLink) : undefined;
-      if (observed.done && child)
-        this.complete(
-          child,
-          observed.status === 'failed' ? 'failed' : 'completed',
-          observed.activity,
-        );
+      if (child && isObservedSettled(observed))
+        this.complete(child, observed.status, observed.activity);
       else if (spawnLink) rememberPendingChildObservation(parent, pending, observed);
       return undefined;
     }
@@ -300,14 +296,10 @@ export class ChildSessions {
       ? findChildByProvider(parent, providerSessionId)
       : undefined;
     if (spawnChild && providerChild && spawnChild !== providerChild) return undefined;
-    if (observed.done && providerChild && !providerManaged) {
+    if (isObservedSettled(observed) && providerChild && !providerManaged) {
       if (spawnLink && spawnChild !== providerChild) return undefined;
       forgetPendingChildObservation(parent, pending);
-      this.complete(
-        providerChild,
-        observed.status === 'failed' ? 'failed' : 'completed',
-        observed.activity,
-      );
+      this.complete(providerChild, observed.status, observed.activity);
       return undefined;
     }
 
@@ -322,7 +314,7 @@ export class ChildSessions {
       (!existingChild || existingProviderSessionId !== providerSessionId);
     if (needsExactSettings && !observed.modelId) {
       const firstProviderObservation = !pending?.providerSessionId;
-      const firstTerminalObservation = observed.done === true && pending?.done !== true;
+      const firstTerminalObservation = isObservedSettled(observed) && !isObservedSettled(pending);
       if (
         providerSessionId &&
         !providerManaged &&
@@ -378,6 +370,7 @@ export class ChildSessions {
       if (providerSessionId && child.retiredProviderSessionIds.has(providerSessionId)) return;
       if (child.role !== observed.role && child.turn.autoCompacting)
         this.d.compaction.cancel(this.automaticTarget(parent, child));
+      const groupWasRunning = child.groupRunning === true;
       const { previousPrompt, previousStatus } = applyObservedChild({
         parent,
         child,
@@ -386,23 +379,21 @@ export class ChildSessions {
         providerSessionId,
         now: this.d.now(),
       });
-      if (observed.done)
-        this.complete(
-          child,
-          observed.status === 'failed' ? 'failed' : 'completed',
-          observed.activity,
-        );
+      if (isObservedSettled(observed)) this.complete(child, observed.status, observed.activity);
       else {
         this.commit(child);
         this.noteWaveSettlement(child, previousStatus);
       }
+      if (groupWasRunning && !child.groupRunning) {
+        // An agent that had already settled publishes nothing more by itself, so
+        // the client would go on believing its workflow runs.
+        if (isSettledChildStatus(previousStatus)) this.commit(child);
+        this.retryAgentWave(parent.parentAppSessionId);
+      }
+      if (providerSessionId) this.d.onAgentReported?.(providerSessionId);
       // The parent agent is the sender, so the brief reads as a prompt in the
-      // agent's pane rather than as a status line. Codex threads and Droid's own
-      // Task transcripts already open with it.
-      const provider = parent.lease.summary.provider;
-      const transcriptOpensWithBrief =
-        provider === 'codex' || (provider === 'droid' && child.transcriptAvailable);
-      if (child.prompt && child.prompt !== previousPrompt && !transcriptOpensWithBrief)
+      // agent's pane rather than as a status line.
+      if (child.prompt && child.prompt !== previousPrompt && !observed.transcriptHasPrompt)
         this.d.timeline.appendPrompt(
           child.identity.parentAppSessionId,
           child.prompt,
@@ -415,7 +406,7 @@ export class ChildSessions {
       child.mutationTail = update;
       void update.finally(() => this.clearMutation(child, update)).catch(ignoreError);
     } else apply();
-    return observed.done ? undefined : child.identity;
+    return isObservedSettled(observed) ? undefined : child.identity;
   }
 
   retryPendingLaunchSettings(providerSessionIds?: readonly string[]): void {
@@ -495,9 +486,13 @@ export class ChildSessions {
     const parent = this.parents.get(identity.parentAppSessionId);
     const child = parent?.children.get(identity.childSessionId);
     if (!parent || !child || !this.isCurrentParent(parent)) return undefined;
-    if (parent.lease.summary.provider !== 'droid') return undefined;
     const isCurrent = () => this.isCurrentChild(parent, child);
-    const canRead = () => isCurrent() && !child.runtime && child.transcriptAvailable;
+    // An agent whose steps stream needs no reading; a second copy would race them.
+    const canRead = () =>
+      isCurrent() &&
+      !child.runtime &&
+      child.transcriptAvailable &&
+      publishedStreamFidelity(child.streamFidelity) === 'state';
     return {
       isCurrent,
       containsProvider: (providerSessionId) =>
@@ -673,7 +668,17 @@ export class ChildSessions {
     parent.closing = true;
     for (const child of parent.children.values()) child.closeGeneration += 1;
     await cancelOpenAttempts(parent);
-    for (const child of parent.children.values()) await this.closeRuntime(parent, child, false);
+    for (const child of parent.children.values()) {
+      await this.closeRuntime(parent, child, false);
+      // Nothing drives an agent whose chat has closed. Left unsaid, it would show
+      // as working until that chat is opened again.
+      const status = restoredChildStatus(child.status);
+      if (status === child.status && !child.queued && !child.groupRunning) continue;
+      setChildStatus(child, status, this.d.now());
+      child.queued = false;
+      child.groupRunning = false;
+      this.commit(child);
+    }
     parent.pendingSpawns.clear();
     parent.reservedOpenSlots.clear();
     parent.runtimeQueue = [];
@@ -749,11 +754,7 @@ export class ChildSessions {
       return;
     }
     const parent = this.parents.get(parentAppSessionId);
-    if (
-      parent?.lease.summary.provider !== 'droid' ||
-      record.status === 'completed' ||
-      record.status === 'failed'
-    ) {
+    if (parent?.lease.summary.provider !== 'droid' || isSettledChildStatus(record.status)) {
       openChildHistory(record, operation, requestId, {
         emitError: (identity, op, id, code, message) => {
           this.emitError(identity, op, id, code, message);
@@ -1031,16 +1032,16 @@ export class ChildSessions {
   }
 
   private complete(
-    child?: ChildSessionState,
-    status: 'completed' | 'failed' = 'completed',
-    activity = child?.activity,
+    child: ChildSessionState,
+    status: SettledAgent['status'],
+    activity = child.activity,
   ): void {
-    if (!child || child.status === 'completed' || child.status === 'failed') return;
+    if (isSettledChildStatus(child.status)) return;
     const previousStatus = child.status;
     setChildStatus(child, status, this.d.now());
-    // Activity describes a moment that has passed; keeping the last poll's line
-    // would leave a finished subagent reading as still working.
-    child.activity = undefined;
+    // The last step describes a moment that has passed, and would leave a
+    // finished agent reading as still working. A failure's last word is why.
+    child.activity = status === 'failed' ? activity : undefined;
     if (this.commit(child)) void this.closeWhenIdle(child.identity);
     else {
       const pending = this.childrenAwaitingDurability.get(childDurabilityKey(child.identity));
@@ -1049,16 +1050,19 @@ export class ChildSessions {
     this.noteWaveSettlement(child, previousStatus, activity);
   }
 
-  // Repeated terminal observations must not create another completion wave.
+  // Repeated terminal observations must not create another completion wave. A
+  // stopped agent has no result to add, but it may be the last one that the
+  // others' results were waiting for.
   private noteWaveSettlement(
     child: ChildSessionState,
     previousStatus: ChildStatus,
     activity: ChildActivity | undefined = child.activity,
   ): void {
-    if (previousStatus === child.status || !isSettledChildStatus(child.status)) return;
+    if (previousStatus === child.status || isActiveStatus(child.status)) return;
     const parent = this.parents.get(child.identity.parentAppSessionId);
     if (!parent || !this.isCurrentParent(parent)) return;
-    parent.settledSinceWake.set(child.identity.childSessionId, activity);
+    if (isSettledChildStatus(child.status))
+      parent.settledSinceWake.set(child.identity.childSessionId, activity);
     this.retryAgentWave(parent.parentAppSessionId);
   }
 
@@ -1066,16 +1070,16 @@ export class ChildSessions {
     const parent = this.parents.get(parentAppSessionId);
     if (!parent || !this.isCurrentParent(parent) || parent.settledSinceWake.size === 0) return;
     for (const candidate of parent.children.values())
-      if (candidate.status === 'pending' || candidate.status === 'running' || candidate.queued)
-        return;
+      if (isActiveStatus(candidate.status) || candidate.queued || candidate.groupRunning) return;
     const agents: SettledAgent[] = [];
     let index = 0;
     for (const candidate of parent.children.values()) {
       if (parent.settledSinceWake.has(candidate.identity.childSessionId)) {
-        const role = candidate.role === 'validator' ? 'Validator' : 'Worker';
         const preview = parent.settledSinceWake.get(candidate.identity.childSessionId)?.preview;
         agents.push({
-          name: candidate.label ?? `${role} ${String(index + 1)}`,
+          name:
+            childSessionName(candidate) ??
+            `${candidate.role === 'validator' ? 'Validator' : 'Worker'} ${String(index + 1)}`,
           status: candidate.status === 'failed' ? 'failed' : 'completed',
           ...(preview ? { step: preview } : {}),
         });
@@ -1240,6 +1244,7 @@ export class ChildSessions {
     this.d.compaction.forgetChild(child.identity);
     const wasStreaming = child.turn.phase === 'streaming';
     child.runtime = undefined;
+    child.streamFidelity = undefined;
     // The confirmed autonomy belonged to the closed runtime; a later open
     // re-reads it from the new provider session's init result.
     child.autonomy = undefined;
@@ -1425,11 +1430,15 @@ export class ChildSessions {
     });
   }
 
+  // Most reports only move live-only fields (a step, a token count), which must
+  // reach the screen without a database write each.
   private persist(child: ChildSessionState): boolean | undefined {
-    return this.d.history.upsertChildSession({
-      ...persistedChild(child),
-      updatedAt: this.d.now(),
-    });
+    const stored = persistedChild(child);
+    const record = JSON.stringify(stored);
+    if (record === child.savedRecord) return true;
+    const durable = this.d.history.upsertChildSession({ ...stored, updatedAt: this.d.now() });
+    child.savedRecord = durable === false ? undefined : record;
+    return durable;
   }
 
   private commit(child: ChildSessionState): boolean {

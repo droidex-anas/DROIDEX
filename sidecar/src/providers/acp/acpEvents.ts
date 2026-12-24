@@ -69,6 +69,10 @@ export class AcpEvents {
     return this.tools.get(toolCallId);
   }
 
+  status(text: string): NormalizedEvent {
+    return this.transcript({ kind: 'status', text });
+  }
+
   interrupt(): NormalizedEvent[] {
     const events: NormalizedEvent[] = [];
     for (const tool of this.tools.values()) {

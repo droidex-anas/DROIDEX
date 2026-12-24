@@ -48,6 +48,7 @@ test('an interruption while first-turn attachments pin prevents the pending turn
       responseFormat: undefined,
       canvasContext: undefined,
       canvasKey: null,
+      canvas: undefined,
     },
     ownedAttachmentPaths: ['/objects/pasted.png'],
     target: {
@@ -70,7 +71,6 @@ test('an interruption while first-turn attachments pin prevents the pending turn
     dispatch: (action) => {
       dispatched.push(action.type);
     },
-    getDraftState: () => ({ draftChat: null, activeAppSessionId: null }),
     updateInterruptedSubmit: () => interrupted,
     clearAfterSubmit: () => effects.push('clear'),
   });

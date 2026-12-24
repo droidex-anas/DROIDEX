@@ -14,6 +14,7 @@ import type { UsageLimit } from '@droidex/protocol';
 import { Button } from '../ui/Button';
 import { Tooltip } from '../ui/Tooltip';
 import { PendingPromptPreview } from './PendingPromptPreview';
+import { RowChip } from './RowChip';
 
 function deliveryHint(usageLimit: UsageLimit | undefined): string {
   if (!usageLimit) return 'sends after the current turn';
@@ -95,27 +96,24 @@ export function QueuedPrompts({
               workspaceRoot={workspaceRoot}
             >
               {p.design && p.design.references.length > 0 && (
-                <span className="mt-1 inline-flex items-center gap-1 rounded-sm bg-active px-1.5 py-0.5 text-caption tabular-nums text-muted">
-                  <MousePointerSquareDashed className="size-3" />
+                <RowChip icon={MousePointerSquareDashed}>
                   {p.design.references.length} reference
                   {p.design.references.length === 1 ? '' : 's'}
-                </span>
+                </RowChip>
               )}
               {p.framePins && p.framePins.length > 0 && (
-                <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-active px-1.5 py-0.5 text-caption tabular-nums text-muted">
-                  <Frame className="w-3 h-3" />
+                <RowChip icon={Frame}>
                   {p.framePins.length === 1
                     ? p.framePins[0].name
                     : `${String(p.framePins.length)} frames`}
-                </span>
+                </RowChip>
               )}
               {p.componentPins && p.componentPins.length > 0 && (
-                <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-active px-1.5 py-0.5 text-caption tabular-nums text-muted">
-                  <Component className="size-3" />
+                <RowChip icon={Component}>
                   {p.componentPins.length === 1
                     ? p.componentPins[0].name
                     : `${String(p.componentPins.length)} components`}
-                </span>
+                </RowChip>
               )}
             </PendingPromptPreview>
             <div className="flex shrink-0 items-center gap-1">

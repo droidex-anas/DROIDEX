@@ -175,6 +175,10 @@ export function tailTimestamp(item?: FeedItem): number | undefined {
     const e = item.events.at(-1);
     return e?.endTs ?? e?.ts;
   }
+  if (item.type === 'generated_images') {
+    const e = item.images.at(-1)?.event;
+    return e?.endTs ?? e?.ts;
+  }
   if (item.type === 'turn_skeleton') return undefined;
   return item.event.endTs ?? item.event.ts;
 }
@@ -200,6 +204,10 @@ function spanOf(items: FeedItem[]): { start: number; end: number } {
     else if (it.type === 'child_sessions' || it.type === 'screen')
       it.events.forEach((e) => {
         consider(e.ts, e.endTs);
+      });
+    else if (it.type === 'generated_images')
+      it.images.forEach(({ event }) => {
+        consider(event.ts, event.endTs);
       });
     else if (
       it.type !== 'worked' &&
@@ -450,7 +458,7 @@ function staysTopLevel(
   if (isSpokenLine(it)) return true;
   // The image or design is what the turn produced, not a step along the way:
   // folding it would hide the thing that was asked for.
-  if (it.type === 'generated_image' || it.type === 'canvas_artifact') return true;
+  if (it.type === 'generated_images' || it.type === 'canvas_artifact') return true;
   // A running turn's subagent can still be running behind a later note. A wave
   // of them is the composer dock's to show, so its record folds with the turn.
   if (it.type === 'child_session') return turnIsLive;
@@ -634,6 +642,21 @@ function pullRequestCard(
   };
 }
 
+// Images made one after another share a row once the steps between them have
+// folded away.
+function joinGeneratedImages(items: FeedItem[]): FeedItem[] {
+  const out: FeedItem[] = [];
+  for (const item of items) {
+    const last = out.at(-1);
+    if (item.type === 'generated_images' && last?.type === 'generated_images') {
+      out[out.length - 1] = { ...last, images: [...last.images, ...item.images] };
+    } else {
+      out.push(item);
+    }
+  }
+  return out;
+}
+
 // Fold completed assistant turns into "Worked for …" groups. The in-flight turn
 // (while pending) is left expanded so live thinking/tools/status keep streaming,
 // unless `foldLiveTurn` asks for one running fold above its latest note.
@@ -683,5 +706,5 @@ export function groupTurns(
       out.push(...(project?.splitSteps(run) ?? run));
     }
   }
-  return out;
+  return joinGeneratedImages(out);
 }

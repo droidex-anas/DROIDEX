@@ -72,12 +72,13 @@ export {
 
 const SUMMARY_ROWS_SQL = `
   SELECT app_sessions.*, p.value_json AS droid_profile_json, t.value_json AS project_tools_json,
-         s.value_json AS started_by, w.value_json AS report_wakes
+         s.value_json AS started_by, w.value_json AS report_wakes, u.value_json AS ultracode
   FROM app_sessions
   LEFT JOIN settings p ON p.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings t ON t.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings s ON s.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings w ON w.scope = ? || app_sessions.app_session_id
+  LEFT JOIN settings u ON u.scope = ? || app_sessions.app_session_id
 `;
 const SESSION_SETTING_SCOPES = Object.values(SESSION_SETTINGS);
 
@@ -405,6 +406,7 @@ function summaryPatchesFromRows(
       projectTools: PROJECT_TOOL_SETS.find((set) => JSON.stringify(set) === row.project_tools_json),
       ...storedStarter(row.started_by),
       ...storedReportWakes(row.report_wakes),
+      ...(row.ultracode === null ? {} : { ultracode: row.ultracode === 'true' }),
       compactedFromProviderSessionIds: decodeProviderSessionIdList(
         row.compacted_from_provider_session_ids,
         historySchemaRecovery(),
@@ -503,7 +505,7 @@ export function applyCachedSummary(
   const patch =
     cached.get(summary.providerSessionId ?? summary.appSessionId) ??
     cached.get(summary.appSessionId);
-  if (!patch) return summary;
+  if (!patch) return withoutUltraLevel(summary);
   const defined = definedPatch(patch);
   const merged: SessionSummary = {
     ...summary,
@@ -517,7 +519,15 @@ export function applyCachedSummary(
     role: defined.role ?? summary.role,
   };
   if ('droidProfile' in patch && patch.droidProfile === undefined) delete merged.droidProfile;
-  return merged;
+  return withoutUltraLevel(merged);
+}
+
+// Claude Code chats saved Ultracode as a level of its own, `ultra`, which ran
+// xhigh. Codex still has a level by that name. Remove this when upgrades from
+// 1.7.18 and earlier are no longer supported.
+function withoutUltraLevel(summary: SessionSummary): SessionSummary {
+  if (summary.provider !== 'claude' || summary.reasoningEffort !== 'ultra') return summary;
+  return { ...summary, reasoningEffort: 'xhigh', ultracode: summary.ultracode ?? true };
 }
 
 function definedPatch(patch: Partial<SessionSummary>): Partial<SessionSummary> {
