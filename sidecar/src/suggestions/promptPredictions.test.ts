@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PromptPredictions, type Guess } from './promptPredictions.js';
 
-function chat() {
+function chat({ isInFront }: { isInFront: boolean }) {
   const published: (string | null)[] = [];
   const asked: { signal: AbortSignal; answer: (prediction?: string) => void }[] = [];
-  const state = { wanted: true };
+  const state = { isInFront };
   const predictions = new PromptPredictions({
-    wanted: () => state.wanted,
+    isInFront: () => state.isInFront,
     publish: (_chat, prediction) => published.push(prediction),
   });
   const guess: Guess = (signal) =>
@@ -18,7 +18,7 @@ function chat() {
 }
 
 test('a prediction reaches the chat only while its turn is still the last one', async () => {
-  const { published, asked, state, predictions, guess } = chat();
+  const { published, asked, predictions, guess } = chat({ isInFront: true });
 
   const late = predictions.turnAnswered('chat', guess);
   predictions.drop('chat');
@@ -30,13 +30,33 @@ test('a prediction reaches the chat only while its turn is still the last one', 
   const shown = predictions.turnAnswered('chat', guess);
   asked[1].answer(' Run the tests. ');
   await shown;
-  predictions.dropUnwanted();
-  assert.deepEqual(published, ['Run the tests.']);
+  predictions.drop('chat');
+  assert.deepEqual(published, ['Run the tests.', null]);
+});
 
-  state.wanted = false;
-  predictions.dropUnwanted();
-  assert.deepEqual(published, ['Run the tests.', null], 'leaving the chat takes it back');
-
+test('a reply nobody saw is asked about once, when the user comes to its chat', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { published, asked, state, predictions, guess } = chat({ isInFront: false });
   await predictions.turnAnswered('chat', guess);
-  assert.equal(asked.length, 2, 'no request is made for a chat that wants none');
+  assert.equal(asked.length, 0, 'a reply in the background costs nothing');
+
+  const goTo = (isInFront: boolean) => {
+    state.isInFront = isInFront;
+    predictions.inFrontChanged();
+  };
+  goTo(true);
+  t.mock.timers.tick(100);
+  goTo(false);
+  t.mock.timers.tick(1_000);
+  assert.equal(asked.length, 0, 'nor does passing over the chat');
+
+  goTo(true);
+  t.mock.timers.tick(1_000);
+  goTo(false);
+  asked[0].answer('Run the tests.');
+  await new Promise(setImmediate);
+  goTo(true);
+  t.mock.timers.tick(1_000);
+  assert.equal(asked.length, 1, 'leaving before the guess arrives does not ask twice');
+  assert.deepEqual(published, ['Run the tests.']);
 });

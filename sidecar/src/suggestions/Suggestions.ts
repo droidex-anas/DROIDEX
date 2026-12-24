@@ -27,8 +27,8 @@ type AnsweredTurn = Pick<TypedTurn, 'prompt' | 'reportReply'>;
 
 export type SuggestionsHost = Omit<SuggestedTasksHost, 'wants'> &
   Omit<LearningPassHost, 'mayRead'> & {
-    /** The user has this chat in front of them and types into it. */
-    canType: (appSessionId: string) => boolean;
+    /** The user has this chat, and its composer, in front of them. */
+    isInFront: (appSessionId: string) => boolean;
   };
 
 /** Everything DROIDEX takes from the user's chats to suggest or remember, and the switches for it. */
@@ -37,7 +37,7 @@ export class Suggestions {
   // Chats whose composer already holds something.
   private readonly drafting = new Set<string>();
   private readonly predictions = new PromptPredictions({
-    wanted: (appSessionId) => this.wantsPrediction(appSessionId),
+    isInFront: (appSessionId) => this.host.isInFront(appSessionId),
     publish: (appSessionId, prediction) => {
       this.host.emit({ type: 'suggestions.prediction', appSessionId, prediction });
     },
@@ -63,18 +63,18 @@ export class Suggestions {
         this.predictions.drop(command.appSessionId);
         return;
       case 'suggestions.drafting':
-        if (command.drafting) this.drafting.add(command.appSessionId);
-        else this.drafting.delete(command.appSessionId);
-        this.predictionsWantedChanged();
+        if (command.drafting) {
+          this.drafting.add(command.appSessionId);
+          this.predictions.drop(command.appSessionId);
+        } else this.drafting.delete(command.appSessionId);
         return;
       case 'suggestions.configure': {
         const { tasks, ...predictions } = command.change;
         if (tasks !== undefined) await this.changeAndForget({ tasks });
         if (Object.keys(predictions).length === 0) return;
         const saved = this.settings.change(predictions);
-        // One on its way may come from the model that was just switched off.
-        if (predictions.predictionModel !== undefined) this.predictions.dropAll();
-        this.predictionsWantedChanged();
+        // Those on their way or still to come would ask the model that was just switched off.
+        this.predictions.dropAll();
         this.announce();
         await saved;
         return;
@@ -132,10 +132,6 @@ export class Suggestions {
       } else this.learning.chatSettled();
     }
     if (event.type === 'pr_watch.updated') this.tasks.pullRequestsChanged();
-    if (event.type === 'session.closed') {
-      this.predictions.drop(event.appSessionId);
-      this.drafting.delete(event.appSessionId);
-    }
   }
 
   /** The user's prompt is on its way, and the turn may take a while to start. */
@@ -154,8 +150,8 @@ export class Suggestions {
     isAnswered: boolean,
     turn: AnsweredTurn | undefined,
   ): void {
-    if (isAnswered)
-      void this.predictions.turnAnswered(summary.appSessionId, this.guessFor(summary, turn));
+    const guess = isAnswered ? this.guessFor(summary, turn) : undefined;
+    if (guess) void this.predictions.turnAnswered(summary.appSessionId, guess);
     this.tasks.turnEnded(summary, session.providerSessionId);
   }
 
@@ -164,13 +160,16 @@ export class Suggestions {
     this.tasks.close();
   }
 
-  /** What is on screen changed, a draft began or ended, or the switch moved. */
-  predictionsWantedChanged(): void {
-    this.predictions.dropUnwanted();
+  /** The user came to a chat or left one. */
+  inFrontChanged(): void {
+    this.predictions.inFrontChanged();
   }
 
   /** By the model the user chose, or else a small one of the chat's own harness. */
   private guessFor(chat: SessionSummary, turn: AnsweredTurn | undefined): Guess | undefined {
+    // A Project works through its own chats, and who is typing knows what to say.
+    if (!this.settings.current.predictions || chat.projectTools) return undefined;
+    if (this.drafting.has(chat.appSessionId)) return undefined;
     const { provider, modelId } = this.settings.current.predictionModel ?? {
       provider: ANSWERING_PROVIDERS.find((able) => able === chat.provider),
     };
@@ -200,13 +199,5 @@ export class Suggestions {
   /** A repository inside a skipped folder is skipped with it. */
   private isLeftOut(workspace: string): boolean {
     return this.settings.current.leftOut.some((skipped) => pathWithin(skipped, workspace));
-  }
-
-  private wantsPrediction(appSessionId: string): boolean {
-    return (
-      this.settings.current.predictions &&
-      !this.drafting.has(appSessionId) &&
-      this.host.canType(appSessionId)
-    );
   }
 }

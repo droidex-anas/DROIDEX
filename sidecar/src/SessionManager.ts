@@ -427,19 +427,12 @@ export class SessionManager {
     emit: (event) => {
       this.emit(event);
     },
-    // A Project works through its own chats, and a voice conversation covers
-    // the composer.
-    canType: (appSessionId) => {
-      const live = this.registry.getLive(appSessionId);
-      return (
-        live !== undefined &&
-        live.turn.closeMode === undefined &&
-        !live.summary.projectTools &&
-        this.context.backgroundTier() === 'interactive' &&
-        this.isOnScreen(appSessionId) &&
-        !this.sessionVoice.isLive(appSessionId)
-      );
-    },
+    // Whether or not its runtime was released meanwhile. A voice conversation
+    // covers the composer.
+    isInFront: (appSessionId) =>
+      this.context.backgroundTier() === 'interactive' &&
+      this.isOnScreen(appSessionId) &&
+      !this.sessionVoice.isLive(appSessionId),
     history: () => this.history,
     whenHistoryKnown: () => this.sessionFiles.whenBootReconciled(),
     chats: () => this.registry.listSummaries().sessions,
@@ -1970,7 +1963,7 @@ export class SessionManager {
     const previouslyInteractive = this.context.backgroundTier() === 'interactive';
     this.context.setBackgroundWork(cmd.tier, cmd.focusedAppSessionId, cmd.visibleAppSessionIds);
     this.runtimeRetirement.noteOnScreen(previouslyOnScreen);
-    this.suggestions.predictionsWantedChanged();
+    this.suggestions.inFrontChanged();
     if (cmd.tier === 'interactive' && !previouslyInteractive) this.prWatch?.resume();
     if (cmd.tier !== 'interactive') {
       this.runtimeWarmUp.selected(null);
