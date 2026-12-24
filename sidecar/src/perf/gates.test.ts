@@ -64,58 +64,15 @@ test('replay gates fail on marker loss and pass a clean smoke-shaped snapshot', 
   assert.equal(pass.results.find((result) => result.id === 'sidecar.rssBytes')?.mode, 'warn');
 });
 
-test('probe gates fail unbounded mounted rows and pass the measured 10k window', () => {
-  const fail = evaluateProbeGates({
-    mountedRowsAt10k: 10_000,
-    rowVisitsPerTailDeltaAt10k: 10_000,
-    eventsRebuiltPerDelta: 200,
-    terminalDeliveriesPerFlood: 1_000,
-    livePrimarySessionsAfterSoak: 3,
-    reactCommitsPerPanFrame: 2,
-    reactCommitsPerZoomFrame: 2,
-    reactCommitsPerDragFrame: 1,
-    reactCommitsPerMarqueeFrame: 1,
-    reactCommitsPerEditHoverFrame: 1.3,
-    reactCommitsPerLayersSweepFrame: 1,
-    layoutReadsPerPanFrame: 40,
-    longTasksDuringGestures: 1,
-    panBusyP95Ms: 30,
-    panOverBudgetShare: 0.5,
-    panRafP95Ms: 50,
-  });
-  assert.equal(fail.hardPassed, false);
-
-  const pass = evaluateProbeGates({
-    mountedRowsAt10k: 26,
-    rowVisitsPerTailDeltaAt10k: 26,
-    eventsRebuiltPerDelta: 2,
-    terminalDeliveriesPerFlood: 4,
-    livePrimarySessionsAfterSoak: 0,
-    reactCommitsPerPanFrame: 0.03,
-    reactCommitsPerZoomFrame: 1,
-    reactCommitsPerDragFrame: 0.05,
-    reactCommitsPerMarqueeFrame: 0.06,
-    reactCommitsPerEditHoverFrame: 0.49,
-    reactCommitsPerLayersSweepFrame: 0,
-    layoutReadsPerPanFrame: 6,
-    longTasksDuringGestures: 0,
-    panBusyP95Ms: 3,
-    panOverBudgetShare: 0,
-    panRafP95Ms: 17,
-  });
-  assert.equal(pass.hardPassed, true);
-  for (const result of pass.results) {
-    assert.ok(result.justification.length > 0);
-  }
-});
-
-test('canvas gates hold pan and zoom commits and long tasks, and a run without Chromium leaves them unmeasured', () => {
+test('probe gates pass the measured numbers, fail each regression or lost measurement, and leave the canvas unmeasured without Chromium', () => {
   const measured = {
     mountedRowsAt10k: 26,
     rowVisitsPerTailDeltaAt10k: 26,
     eventsRebuiltPerDelta: 2,
     terminalDeliveriesPerFlood: 4,
     livePrimarySessionsAfterSoak: 0,
+  };
+  const canvas = {
     reactCommitsPerPanFrame: 0.03,
     reactCommitsPerZoomFrame: 1,
     reactCommitsPerDragFrame: 0.05,
@@ -128,26 +85,40 @@ test('canvas gates hold pan and zoom commits and long tasks, and a run without C
     panOverBudgetShare: 0,
     panRafP95Ms: 17,
   };
-  assert.equal(evaluateProbeGates({ ...measured, reactCommitsPerPanFrame: 1 }).hardPassed, false);
-  assert.equal(evaluateProbeGates({ ...measured, reactCommitsPerZoomFrame: 2 }).hardPassed, false);
-  // One commit a frame is a drag drawn through React.
-  assert.equal(evaluateProbeGates({ ...measured, reactCommitsPerDragFrame: 1 }).hardPassed, false);
-  // So is a marquee band, an Edit outline or a Layers row that renders the board.
-  assert.equal(
-    evaluateProbeGates({ ...measured, reactCommitsPerMarqueeFrame: 1 }).hardPassed,
-    false,
-  );
-  assert.equal(
-    evaluateProbeGates({ ...measured, reactCommitsPerEditHoverFrame: 1 }).hardPassed,
-    false,
-  );
-  assert.equal(
-    evaluateProbeGates({ ...measured, reactCommitsPerLayersSweepFrame: 1 }).hardPassed,
-    false,
-  );
-  assert.equal(evaluateProbeGates({ ...measured, longTasksDuringGestures: 1 }).hardPassed, false);
+  assert.equal(evaluateProbeGates({ ...measured, ...canvas }).hardPassed, true);
+  for (const regression of [
+    {
+      mountedRowsAt10k: 10_000,
+      rowVisitsPerTailDeltaAt10k: 10_000,
+      eventsRebuiltPerDelta: 200,
+      terminalDeliveriesPerFlood: 1_000,
+      livePrimarySessionsAfterSoak: 3,
+    },
+    { reactCommitsPerPanFrame: 1 },
+    { reactCommitsPerZoomFrame: 2 },
+    // One commit a frame is a drag drawn through React.
+    { reactCommitsPerDragFrame: 1 },
+    // So is a marquee band, an Edit outline or a Layers row that renders the board.
+    { reactCommitsPerMarqueeFrame: 1 },
+    { reactCommitsPerEditHoverFrame: 1 },
+    { reactCommitsPerLayersSweepFrame: 1 },
+    { longTasksDuringGestures: 1 },
+  ])
+    assert.equal(
+      evaluateProbeGates({ ...measured, ...canvas, ...regression }).hardPassed,
+      false,
+      JSON.stringify(regression),
+    );
   // Slow frames warn and never fail.
-  assert.equal(evaluateProbeGates({ ...measured, panBusyP95Ms: 30 }).hardPassed, true);
+  assert.equal(evaluateProbeGates({ ...measured, ...canvas, panBusyP95Ms: 30 }).hardPassed, true);
+
+  // A run that measured its pan but lost its drags fails the drag gate.
+  const lostDrags = evaluateProbeGates({ ...measured, ...canvas, reactCommitsPerDragFrame: null });
+  assert.equal(lostDrags.hardPassed, false);
+  assert.equal(
+    lostDrags.results.find((result) => result.id === 'canvas.reactCommitsPerDragFrame')?.status,
+    'fail',
+  );
 
   const withoutChromium = evaluateProbeGates({
     ...measured,
@@ -164,35 +135,9 @@ test('canvas gates hold pan and zoom commits and long tasks, and a run without C
     panRafP95Ms: null,
   });
   assert.equal(withoutChromium.hardPassed, true);
-  const canvas = withoutChromium.results.filter((result) => result.id.startsWith('canvas.'));
-  assert.equal(canvas.length, 11);
-  assert.ok(canvas.every((result) => result.status === 'unmeasured'));
-});
-
-test('a canvas run that measured its pan but lost its drags fails the drag gate', () => {
-  const lostDrags = evaluateProbeGates({
-    mountedRowsAt10k: 26,
-    rowVisitsPerTailDeltaAt10k: 26,
-    eventsRebuiltPerDelta: 2,
-    terminalDeliveriesPerFlood: 4,
-    livePrimarySessionsAfterSoak: 0,
-    reactCommitsPerPanFrame: 0.03,
-    reactCommitsPerZoomFrame: 1,
-    reactCommitsPerDragFrame: null,
-    reactCommitsPerMarqueeFrame: 0.06,
-    reactCommitsPerEditHoverFrame: 0.49,
-    reactCommitsPerLayersSweepFrame: 0,
-    layoutReadsPerPanFrame: 6,
-    longTasksDuringGestures: 0,
-    panBusyP95Ms: 3,
-    panOverBudgetShare: 0,
-    panRafP95Ms: 17,
-  });
-  assert.equal(lostDrags.hardPassed, false);
-  assert.equal(
-    lostDrags.results.find((result) => result.id === 'canvas.reactCommitsPerDragFrame')?.status,
-    'fail',
-  );
+  const unmeasured = withoutChromium.results.filter((result) => result.id.startsWith('canvas.'));
+  assert.equal(unmeasured.length, 11);
+  assert.ok(unmeasured.every((result) => result.status === 'unmeasured'));
 });
 
 function emptySidecar(resources: { livePrimarySessions: number }) {

@@ -23,7 +23,7 @@ import {
 } from './ChildSessionState.js';
 import type { ChildOperation, ChildSessionsDependencies } from './ChildSessionsTypes.js';
 
-export const CHILD_OPEN_CANCELLED = Symbol('child-open-cancelled');
+const CHILD_OPEN_CANCELLED = Symbol('child-open-cancelled');
 const ignoreError = (): undefined => undefined;
 
 export interface ChildRuntimeInstallHost {
@@ -146,7 +146,7 @@ function closeProvisional(attempt: ChildOpenAttempt): Promise<void> {
   return attempt.provisionalClose;
 }
 
-export async function awaitOpenStep<T>(
+async function awaitOpenStep<T>(
   attempt: ChildOpenAttempt,
   operation: Promise<T>,
   cleanupLate?: (value: T) => void | Promise<void>,

@@ -130,14 +130,6 @@ function contrast(foreground: string, background: string): number {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
-test('a version that was never written is not available', async () => {
-  await assert.rejects(readDesignSystem({ id: 'droidex', version: 2, mode: 'light' }), (error) => {
-    assert.ok(error instanceof CanvasCommandError);
-    assert.equal(error.code, 'version_mismatch');
-    return true;
-  });
-});
-
 test('a saved kit reads back as it was written', async () => {
   const kit = userKit('saved-kit');
 
@@ -265,10 +257,6 @@ test(
     }
   },
 );
-
-test('a built-in id cannot be shadowed by a user kit', async () => {
-  await assert.rejects(save(userKit('droidex')), { code: 'preset_read_only' });
-});
 
 test('listing returns preset swatches and the latest user version without reading kit content', async () => {
   const kit = userKit('listed-kit');

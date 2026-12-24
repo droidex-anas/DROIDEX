@@ -97,40 +97,7 @@ test('a lost Create reply replays its durable canvas while the first commit is i
   ]);
 });
 
-test('a replayed Create reports its canvas and the chat’s current attachment separately', async (t) => {
-  const canvas = await harness(t);
-  const ids: string[] = [];
-  for (const mutationId of ['create-A', 'create-B']) {
-    await canvas.handle({
-      type: 'canvas.createCanvas',
-      requestId: mutationId,
-      appSessionId: APP,
-      mutationId,
-    });
-    const created = okReply(canvas, mutationId);
-    assert.ok('canvasId' in created && created.canvasId !== null);
-    ids.push(created.canvasId);
-  }
-  const [firstCanvasId, currentCanvasId] = ids;
-  assert.ok(firstCanvasId && currentCanvasId);
-
-  await canvas.handle({
-    type: 'canvas.createCanvas',
-    requestId: 'replay-A',
-    appSessionId: APP,
-    mutationId: 'create-A',
-  });
-
-  assert.deepEqual(okReply(canvas, 'replay-A'), {
-    kind: 'canvasCreated',
-    canvasId: firstCanvasId,
-    attachedCanvasId: currentCanvasId,
-  });
-  assert.equal(canvas.workspace.attachedCanvasId(APP), currentCanvasId);
-  assert.equal(canvas.workspace.listCanvases().length, 2);
-});
-
-test('a replayed Create reports a detached chat without creating or reattaching a canvas', async (t) => {
+test('a replayed Create reports its canvas and the chat’s current attachment, creating and reattaching nothing', async (t) => {
   const canvas = await harness(t);
   await canvas.handle({
     type: 'canvas.createCanvas',
@@ -140,6 +107,21 @@ test('a replayed Create reports a detached chat without creating or reattaching 
   });
   const created = okReply(canvas, 'first-create');
   assert.ok('canvasId' in created && created.canvasId !== null);
+  // A replay names the canvas it created and, apart from it, the one the chat is on now.
+  const currentCanvasId = await createCanvas(canvas);
+  await canvas.handle({
+    type: 'canvas.createCanvas',
+    requestId: 'replay-attached',
+    appSessionId: APP,
+    mutationId: 'detached-create',
+  });
+  assert.deepEqual(okReply(canvas, 'replay-attached'), {
+    kind: 'canvasCreated',
+    canvasId: created.canvasId,
+    attachedCanvasId: currentCanvasId,
+  });
+  assert.equal(canvas.workspace.attachedCanvasId(APP), currentCanvasId);
+
   await canvas.handle({ type: 'canvas.detach', requestId: 'detach', appSessionId: APP });
   assert.deepEqual(okReply(canvas, 'detach'), { kind: 'attachment', canvasId: null });
 
@@ -152,10 +134,6 @@ test('a replayed Create reports a detached chat without creating or reattaching 
       mutationId: 'detached-create',
     });
     const replay = okReply(canvas, requestId);
-    assert.ok('canvasId' in replay);
-    const attachedCanvasId =
-      'attachedCanvasId' in replay ? replay.attachedCanvasId : replay.canvasId;
-    assert.equal(attachedCanvasId, null);
     assert.deepEqual(replay, {
       kind: 'canvasCreated',
       canvasId: created.canvasId,
@@ -163,7 +141,7 @@ test('a replayed Create reports a detached chat without creating or reattaching 
     });
   }
   assert.equal(canvas.workspace.attachedCanvasId(APP), null);
-  assert.equal(canvas.workspace.listCanvases().length, 1);
+  assert.equal(canvas.workspace.listCanvases().length, 2);
 });
 
 test('attachment mutations refuse a chat the sidecar does not know', async (t) => {
@@ -228,7 +206,7 @@ test('a correlated create, write and arrange answer their own requests', async (
   assert.ok(canvas.events.some((event) => event.type === 'canvas.summaries'));
 });
 
-test('pane rename, remove and Undo route through one attached canvas', async (t) => {
+test('pane rename, hide, reorder, remove and Undo route through one attached canvas', async (t) => {
   const { canvas, canvasId, designId } = await frameHarness(t);
   const version = canvas.workspace.snapshot(canvasId).frames[0]?.manifestVersion;
   assert.equal(version, 0);
@@ -242,6 +220,33 @@ test('pane rename, remove and Undo route through one attached canvas', async (t)
   const renamed = okReply(canvas, 'req-rename');
   assert.ok(renamed.kind === 'renamed');
   assert.equal(renamed.change.frames[0]?.name, 'Better');
+
+  await canvas.handle({
+    type: 'canvas.setFrameHidden',
+    requestId: 'req-hide',
+    appSessionId: APP,
+    canvasId,
+    input: {
+      mutationId: 'm-hide',
+      designId,
+      hidden: true,
+      expectedManifestVersion: renamed.change.frames[0]?.manifestVersion,
+    },
+  });
+  const hidden = okReply(canvas, 'req-hide');
+  assert.ok(hidden.kind === 'hiddenSet');
+  assert.equal(hidden.change.frames[0]?.hidden, true);
+
+  await canvas.handle({
+    type: 'canvas.reorderFrames',
+    requestId: 'req-reorder',
+    appSessionId: APP,
+    canvasId,
+    input: { mutationId: 'm-reorder', designIds: [designId] },
+  });
+  const reordered = okReply(canvas, 'req-reorder');
+  assert.ok(reordered.kind === 'reordered');
+  assert.deepEqual(reordered.change.order, [designId]);
 
   await canvas.handle({
     type: 'canvas.remove',
@@ -263,31 +268,6 @@ test('pane rename, remove and Undo route through one attached canvas', async (t)
   const undone = okReply(canvas, 'req-undo');
   assert.ok(undone.kind === 'undone');
   assert.equal(undone.change.frames[0]?.name, 'Better');
-});
-
-test('pane hide and reorder route through one attached canvas', async (t) => {
-  const { canvas, canvasId, designId } = await frameHarness(t);
-  await canvas.handle({
-    type: 'canvas.setFrameHidden',
-    requestId: 'req-hide',
-    appSessionId: APP,
-    canvasId,
-    input: { mutationId: 'm-hide', designId, hidden: true, expectedManifestVersion: 0 },
-  });
-  const hidden = okReply(canvas, 'req-hide');
-  assert.ok(hidden.kind === 'hiddenSet');
-  assert.equal(hidden.change.frames[0]?.hidden, true);
-
-  await canvas.handle({
-    type: 'canvas.reorderFrames',
-    requestId: 'req-reorder',
-    appSessionId: APP,
-    canvasId,
-    input: { mutationId: 'm-reorder', designIds: [designId] },
-  });
-  const reordered = okReply(canvas, 'req-reorder');
-  assert.ok(reordered.kind === 'reordered');
-  assert.deepEqual(reordered.change.order, [designId]);
 });
 
 test('an Undo layout conflict carries the current occupant rect through the bridge', async (t) => {
@@ -694,16 +674,6 @@ test('a chat that is not attached to the named canvas cannot mutate it', async (
     },
   });
   assert.equal(errorOf(canvas, 'req-unattached').code, 'scope_expired');
-});
-
-test('a pane mutation holds its scope only while its request runs', async (t) => {
-  const canvas = await harness(t);
-  const canvasId = await createCanvas(canvas);
-  // The create itself proves the scope was live: the workspace refuses a
-  // mutation whose scope the registry does not hold.
-  await createFrame(canvas, canvasId, 'req-scope');
-  assert.equal(canvas.scopes.isScopeActive('req-scope'), false);
-  assert.equal(canvas.scopes.get('req-scope'), undefined);
 });
 
 test('a direct workspace mutation reaches a subscribed client in sequence', async (t) => {

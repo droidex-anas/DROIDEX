@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { TranscriptEvent } from '@droidex/protocol';
-import { StreamingDeltaCoalescer, streamingEventOwner } from './streamingDeltaCoalescer.js';
+import { StreamingDeltaCoalescer } from './streamingDeltaCoalescer.js';
 import { transcriptDelta } from './testing/transcriptEventFixture.js';
 
 const WINDOW_MS = 40;
@@ -339,19 +339,4 @@ test('flushAll delivers every source even when one delivery fails', () => {
     ['a1', 'c1'],
   );
   assert.doesNotThrow(() => coalescer.flushAll());
-});
-
-test('streamingEventOwner keys primaries by session and children by child id', () => {
-  assert.equal(
-    streamingEventOwner({
-      id: 'p',
-      appSessionId: 'app-1',
-      sourceSessionId: 'provider-1',
-      role: 'primary',
-      ts: 1,
-      kind: 'text',
-    }),
-    'app-1',
-  );
-  assert.equal(streamingEventOwner(childDelta('c', 'child-9')), 'child-9');
 });

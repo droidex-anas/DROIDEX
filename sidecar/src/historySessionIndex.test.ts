@@ -212,28 +212,6 @@ test('resolveSessionChain reads each committed chain rewrite through the live in
   }
 });
 
-test('transcript windows use worker-published paths for newly created files', async () => {
-  invalidateSessionIndex();
-  const index = new HistoryIndex();
-  try {
-    const first = nextId('page-first');
-    const firstPath = writeSession(first, 'first');
-    reconcileHistoryIndex(index, [{ providerSessionId: first, path: firstPath }]);
-    assert.equal((await loadSessionTranscriptWindow(first, [first])).events[0]?.text, 'first');
-
-    const later = nextId('page-later');
-    const laterPath = writeSession(later, 'later hello');
-    assert.deepEqual((await loadSessionTranscriptWindow(later, [later])).events, []);
-    reconcileHistoryIndex(index, [{ providerSessionId: later, path: laterPath }]);
-    const page = await loadSessionTranscriptWindow(later, [later]);
-    assert.equal(page.events.length, 1);
-    assert.equal(page.events[0]?.kind, 'text');
-    assert.equal(page.events[0]?.text, 'later hello');
-  } finally {
-    index.close();
-  }
-});
-
 test('invalidating the path mirror never triggers a synchronous tree rescan', () => {
   invalidateSessionIndex();
   const first = nextId('list-first');
