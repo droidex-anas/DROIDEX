@@ -832,6 +832,12 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
         existingAppSessionId: nonEmptyStr.optional(),
       }),
     ),
+    exactLookup: z
+      .object({
+        nativeSessionId: nonEmptyStr,
+        checkedProviders: z.array(z.enum(NATIVE_IMPORT_PROVIDERS)),
+      })
+      .optional(),
   }),
   'sessions.nativeImported': z.discriminatedUnion('ok', [
     z.object({

@@ -12,7 +12,7 @@ import { isHistorySearchUnavailableError } from './historySearchSchema.js';
 import { errMsg } from './errors.js';
 import {
   buildImportedProviderTranscript,
-  listNativeSessions,
+  listNativeSessionsDetailed,
   locateNativeDroidSessionFile,
   writeImportedProviderTranscriptFile,
   type NativeSessionLookup,
@@ -81,7 +81,7 @@ export class SessionHistoryQueries {
       await this.d.whenBootReconciled();
 
       const findExistingAppSessionId = this.d.nativeSessionLookup();
-      const sessions = await listNativeSessions(
+      const { sessions, exactLookup } = await listNativeSessionsDetailed(
         {
           ...(cmd.provider ? { provider: cmd.provider } : {}),
           ...(cmd.cwd ? { cwd: cmd.cwd } : {}),
@@ -96,6 +96,7 @@ export class SessionHistoryQueries {
         type: 'sessions.nativeList',
         requestId: cmd.requestId,
         sessions,
+        ...(exactLookup ? { exactLookup } : {}),
       });
     } catch (error) {
       console.error(`Native session listing failed: ${errMsg(error)}`);
