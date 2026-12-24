@@ -21,7 +21,7 @@ import { Popover } from '../ui/Popover';
 import { Menu } from '../ui/Menu';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { ChangedFileRow } from './ChangedFileRow';
-import { DiffFileSection } from './DiffFileSection';
+import { DiffFileSection, DiffListSkeleton } from './DiffFileSection';
 import { DetachedFocusPane } from './DetachedFocusPane';
 import { CommitSheet } from './CommitSheet';
 import { CreatePrSheet } from './CreatePrSheet';
@@ -475,7 +475,8 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
           variant="ghost"
           size="sm"
           icon={GitCommit}
-          labelClassName="review-toolbar-label"
+          labelClassName="[@container(max-width:700px)]:hidden"
+          className="[@container(max-width:700px)]:min-w-0"
           title="Commit changes"
           aria-pressed={commitOpen}
           onClick={() => {
@@ -490,7 +491,8 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
             variant="ghost"
             size="sm"
             icon={GitPullRequest}
-            labelClassName="review-toolbar-label"
+            labelClassName="[@container(max-width:700px)]:hidden"
+            className="[@container(max-width:700px)]:min-w-0"
             title="Open a pull request"
             aria-pressed={prOpen}
             onClick={() => {
@@ -734,27 +736,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
             />
           ) : review.files.length === 0 ? (
             review.loadingList ? (
-              <div
-                role="status"
-                aria-label="Loading changes"
-                className="skeleton-delayed flex h-full flex-col"
-              >
-                <div className="flex h-9 shrink-0 items-center gap-2 bg-surface px-3">
-                  <div className="skeleton-block size-4 shrink-0" aria-hidden="true" />
-                  <div className="skeleton-block h-3 w-40" aria-hidden="true" />
-                </div>
-                <div className="space-y-2 p-4">
-                  {(['62%', '84%', '74%', '46%', '78%', '58%'] as const).map((width, index) => (
-                    <div key={index} className="flex items-center gap-3">
-                      <div className="skeleton-block h-3 w-8 shrink-0" aria-hidden="true" />
-                      <div className="skeleton-block h-3" style={{ width }} aria-hidden="true" />
-                    </div>
-                  ))}
-                  <p className="skeleton-slow-note pt-3 text-caption text-muted">
-                    Loading changes…
-                  </p>
-                </div>
-              </div>
+              <DiffListSkeleton />
             ) : (
               <div className="flex h-full items-center justify-center text-body text-muted">
                 No changes in this scope

@@ -176,7 +176,9 @@ function ReadyLine({ text, meta }: { text: string; meta?: string | undefined }) 
       <Check className="ob-pop size-icon-sm shrink-0 text-success" aria-hidden="true" />
       <span className="shrink-0 text-body text-primary">{text}</span>
       {meta !== undefined && (
-        <span className="min-w-0 truncate font-mono text-code-sm text-muted">{meta}</span>
+        <span title={meta} className="min-w-0 truncate font-mono text-code-sm text-muted">
+          {meta}
+        </span>
       )}
     </div>
   );
