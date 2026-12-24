@@ -134,9 +134,9 @@ function Page({ page, snapshot }: { page: PanelPage; snapshot: BotSnapshot }) {
     case 'about':
       return <About snapshot={snapshot} />;
     case 'job':
-      return <JobPage key={page.id} id={page.id} snapshot={snapshot} />;
+      return <JobPage id={page.id} snapshot={snapshot} />;
     case 'agent':
-      return <AgentPage key={page.chat} id={page.id} chat={page.chat} snapshot={snapshot} />;
+      return <AgentPage id={page.id} chat={page.chat} snapshot={snapshot} />;
     case 'browser':
       return <BrowserPage chat={page.chat} snapshot={snapshot} />;
   }
