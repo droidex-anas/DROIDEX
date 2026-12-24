@@ -68,7 +68,7 @@ test('nothing is suggested once it is called off, finished, unclear or was never
 });
 
 test(
-  'what the user put away stays away after the index is rebuilt, and workspaces never mix',
+  'what the user hid stays hidden after the index is rebuilt, and workspaces never mix',
   { skip: sqliteFts5UnavailableSkipReason() },
   async (t) => {
     const home = mkdtempSync(join(tmpdir(), 'droidex-tasks-'));
@@ -94,7 +94,7 @@ test(
       'Export the invoices as CSV',
       'Rate limit the login endpoint',
     ]);
-    first.tasks.hide(join(home, 'shop'), found[0].key, 'dismissed');
+    first.tasks.hide(join(home, 'shop'), found[0].key);
     await first.close();
 
     const rebuilt = await openSuggestions(home, 'rebuilt-index', chats);

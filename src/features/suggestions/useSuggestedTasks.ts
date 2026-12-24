@@ -9,16 +9,18 @@ const NONE: readonly SuggestedTask[] = [];
  * The work left open in the folder a new chat starts in, and what the element
  * around its rows needs so none of them moves while in use.
  */
-export function useSuggestedTasks(
-  cwd: string | null,
-): [readonly SuggestedTask[], DOMAttributes<HTMLElement>] {
+export function useSuggestedTasks(cwd: string | null): {
+  tasks: readonly SuggestedTask[];
+  still: DOMAttributes<HTMLElement>;
+} {
   const isConnected = useStoreSelector((state) => state.connection === 'connected');
   const tasks = useStoreSelector((state) => (cwd ? state.suggestedTasks.byFolder[cwd] : undefined));
   const forgottenAt = useStoreSelector((state) => state.suggestedTasks.forgottenAt);
   useEffect(() => {
     if (cwd && isConnected) showSuggestedTasks(cwd);
   }, [cwd, isConnected, forgottenAt]);
-  return useStill(tasks ?? NONE, `${String(forgottenAt)}:${cwd ?? ''}`);
+  const [shown, still] = useStill(tasks ?? NONE, `${String(forgottenAt)}:${cwd ?? ''}`);
+  return { tasks: shown, still };
 }
 
 /**

@@ -4,7 +4,8 @@
 // send carries the composer to the foot of its column.
 
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
-import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
+import { SPRING } from '../lib/motion';
 import { ProductSwitch } from './composer/ProductSwitch';
 import { SKETCH_INK as INK, SKETCH_MARK as MARK, StarterTiles, type Starter } from './StarterTile';
 import type { NewChatStart } from './chatViewState';
@@ -122,71 +123,91 @@ function swapKey(start: NewChatStart): string {
  * both sit in one grid cell while it plays, so nothing around them moves.
  */
 function Swap({
-  of,
+  start,
   align,
   children,
 }: {
-  of: string;
+  start: NewChatStart;
   align: 'items-end' | 'items-start';
   children: ReactNode;
 }) {
   return (
     <div className={`grid w-full ${align}`}>
       <AnimatePresence initial={false}>
-        <SwapItem key={of}>{children}</SwapItem>
+        <motion.div
+          key={swapKey(start)}
+          className="col-start-1 row-start-1 flex min-w-0 flex-col items-center"
+          initial={{ opacity: 0, filter: 'blur(2px)' }}
+          animate={{
+            opacity: 1,
+            filter: 'blur(0px)',
+            transition: { duration: 0.2, ease: 'easeOut', delay: 0.04 },
+          }}
+          exit={{ opacity: 0, filter: 'blur(2px)', transition: { duration: 0.12, ease: 'easeIn' } }}
+        >
+          {children}
+        </motion.div>
       </AnimatePresence>
     </div>
   );
 }
 
-function SwapItem({ children }: { children: ReactNode }) {
-  const isPresent = useIsPresent();
-  const away = { opacity: 0, filter: useReducedMotion() ? 'blur(0px)' : 'blur(2px)' };
-  return (
-    <motion.div
-      // What is fading out belongs to the last screen, so it takes no more presses.
-      inert={!isPresent}
-      className="col-start-1 row-start-1 flex min-w-0 flex-col items-center"
-      initial={away}
-      animate={{
-        opacity: 1,
-        filter: 'blur(0px)',
-        transition: { duration: 0.2, ease: 'easeOut', delay: 0.04 },
-      }}
-      exit={{ ...away, transition: { duration: 0.12, ease: 'easeIn' } }}
-    >
-      {children}
-    </motion.div>
-  );
-}
-
-/** Above the composer: what this new chat is for, resting on the composer. */
-export function NewChatHeading({ start, folder }: { start: NewChatStart; folder?: string }) {
+/**
+ * Above the composer: what this new chat is for, then the work left open in its
+ * folder, resting on the composer.
+ */
+export function NewChatHeading({
+  start,
+  cwd,
+  folder,
+}: {
+  start: NewChatStart;
+  cwd: string | null;
+  folder?: string;
+}) {
   const [greeting] = useState(() => GREETINGS[Math.floor(Math.random() * GREETINGS.length)]);
+  const { tasks, still } = useSuggestedTasks(start.kind === 'chat' ? cwd : null);
   return (
-    // A short tile scrolls the heading instead of clipping its top.
-    <div className="flex min-h-full flex-col items-center justify-end px-8 pb-8 pt-6 short:pb-4 short:pt-2">
-      <div className="droid-rise">
-        <NewChatMark />
+    <div className="flex h-full flex-col [container-type:size]">
+      {/* A short tile scrolls the heading instead of clipping its top. */}
+      <div className="scrollbar-gutter-auto min-h-0 flex-1 overflow-y-auto">
+        <div className="flex min-h-full flex-col justify-end">
+          <motion.div
+            // The composer stays put, so the heading makes room for the tasks.
+            layout="position"
+            layoutDependency={tasks.length}
+            transition={SPRING.panel}
+            className="flex flex-col items-center px-8 pb-8 pt-6 short:pb-4 short:pt-2"
+          >
+            <div className="droid-rise">
+              <NewChatMark />
+            </div>
+            <div className="droid-rise mt-6 w-full short:mt-3" style={{ animationDelay: '90ms' }}>
+              <Swap start={start} align="items-end">
+                <h1 className="max-w-lg text-center text-title text-primary">
+                  {start.kind === 'chat' && greeting(folder)}
+                  {start.kind === 'design' &&
+                    (start.canvasId === null ? (
+                      'What should we design?'
+                    ) : (
+                      <>
+                        New chat on{' '}
+                        <Suspense fallback="this canvas">
+                          <LazyCanvasTabName canvasId={start.canvasId} fallback="this canvas" />
+                        </Suspense>
+                      </>
+                    ))}
+                </h1>
+              </Swap>
+            </div>
+          </motion.div>
+        </div>
       </div>
-      <div className="droid-rise mt-6 w-full short:mt-3" style={{ animationDelay: '90ms' }}>
-        <Swap of={swapKey(start)} align="items-end">
-          <h1 className="max-w-lg text-center text-title text-primary">
-            {start.kind === 'chat' && greeting(folder)}
-            {start.kind === 'design' &&
-              (start.canvasId === null ? (
-                'What should we design?'
-              ) : (
-                <>
-                  New chat on{' '}
-                  <Suspense fallback="this canvas">
-                    <LazyCanvasTabName canvasId={start.canvasId} fallback="this canvas" />
-                  </Suspense>
-                </>
-              ))}
-          </h1>
-        </Swap>
-      </div>
+      {cwd && tasks.length > 0 && (
+        <div className="px-6">
+          <SuggestedTasks cwd={cwd} tasks={tasks} still={still} />
+        </div>
+      )}
     </div>
   );
 }
@@ -206,9 +227,6 @@ export function NewChatStarters({
 }) {
   const dispatch = useStoreDispatch();
   const product = start.kind === 'design' ? 'design' : 'chat';
-  const cwd = start.kind === 'chat' ? start.cwd : null;
-  const [tasks, still] = useSuggestedTasks(cwd);
-  const hasTasks = cwd !== null && tasks.length > 0;
   useEffect(() => {
     if (product === 'design') warmDesign();
   }, [product]);
@@ -235,20 +253,16 @@ export function NewChatStarters({
             />
           </div>
         )}
-        <Swap of={hasTasks ? `tasks:${cwd}` : swapKey(start)} align="items-start">
+        <Swap start={start} align="items-start">
           {start.kind === 'chat' && (
-            <div className="w-full" {...still}>
-              {hasTasks ? (
-                <SuggestedTasks cwd={cwd} tasks={tasks} onPreview={onPreview} />
-              ) : (
-                <StarterTiles
-                  starters={CHAT_STARTERS}
-                  onPick={(prompt) => {
-                    dispatch({ type: 'SEED_COMPOSER', text: prompt });
-                  }}
-                  onPreview={onPreview}
-                />
-              )}
+            <div className="w-full">
+              <StarterTiles
+                starters={CHAT_STARTERS}
+                onPick={(prompt) => {
+                  dispatch({ type: 'SEED_COMPOSER', text: prompt });
+                }}
+                onPreview={onPreview}
+              />
             </div>
           )}
           {start.kind === 'design' && start.canvasId === null && (

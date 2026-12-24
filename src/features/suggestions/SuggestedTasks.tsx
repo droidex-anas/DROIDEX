@@ -1,159 +1,134 @@
-import { useEffect, useState, type SyntheticEvent } from 'react';
-import type { SuggestedTask, SuggestedTaskChoice } from '@droidex/protocol';
-import { Chat, Check, Clock, EyeOff, type IconComponent } from '@droidex/icons';
+import { useState, type DOMAttributes, type MouseEvent } from 'react';
+import type { SuggestedTask } from '@droidex/protocol';
+import { Chat, CircleDashed, X } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
-import { Card } from '../../components/ui/Card';
+import { HoverCard } from '../../components/ui/HoverCard';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { useStoreDispatch } from '../../hooks/useStore';
 import { hideSuggestedTask, restoreSuggestedTask } from '../../lib/commands';
 import { taskPrompt, whyOpen } from './taskWords';
 
-const CHOICES: readonly {
-  choice: SuggestedTaskChoice;
-  label: string;
-  icon: IconComponent;
-  outcome: string;
-}[] = [
-  { choice: 'snoozed', label: 'Not now', icon: Clock, outcome: 'Hidden for three days' },
-  { choice: 'done', label: 'Done', icon: Check, outcome: 'Marked as done' },
-  {
-    choice: 'dismissed',
-    label: 'Don’t suggest',
-    icon: EyeOff,
-    outcome: 'Won’t be suggested again',
-  },
+/** The heading above matters more, so a second and third line need the height for both. */
+const ROOM_FOR_LINE = [
+  '',
+  '[@container(max-height:14rem)]:hidden',
+  '[@container(max-height:16rem)]:hidden',
 ];
 
 /**
- * Work the repository's chats left open. Pressing one fills the composer with
- * a prompt to edit; hovering or focusing it shows how that prompt starts.
+ * Work the repository's chats left open, one quiet line each, resting on the
+ * composer. Pressing one fills the composer with a prompt to edit, and its
+ * card says where the work comes from.
  */
 export function SuggestedTasks({
   cwd,
   tasks,
-  onPreview,
+  still,
 }: {
   cwd: string;
   tasks: readonly SuggestedTask[];
-  onPreview: (prompt: string | null) => void;
+  /** From `useSuggestedTasks`: keeps the lines in place while in use. */
+  still: DOMAttributes<HTMLElement>;
 }) {
-  // A preview must not outlive its rows, or the composer keeps showing it.
-  useEffect(
-    () => () => {
-      onPreview(null);
-    },
-    [onPreview],
-  );
   return (
-    <Card>
-      <ul aria-label="Suggested tasks" className="flex flex-col p-1">
-        {tasks.map((task) => (
-          <TaskRow key={task.key} cwd={cwd} task={task} onPreview={onPreview} />
-        ))}
-      </ul>
-    </Card>
+    // Inset like the strip on the composer below, so both start on one edge.
+    <ul
+      aria-label="Suggested tasks"
+      className="mx-auto w-full max-w-composer animate-fade-in px-14"
+      {...still}
+    >
+      {tasks.map((task, index) => (
+        <TaskLine key={task.key} cwd={cwd} task={task} roomClass={ROOM_FOR_LINE[index]} />
+      ))}
+    </ul>
   );
 }
 
-function TaskRow({
+function TaskLine({
   cwd,
   task,
-  onPreview,
+  roomClass = '',
 }: {
   cwd: string;
   task: SuggestedTask;
-  onPreview: (prompt: string | null) => void;
+  roomClass?: string;
 }) {
   const dispatch = useStoreDispatch();
-  // An answered row keeps its place, so the next one never slides under the pointer.
-  const [outcome, setOutcome] = useState<string | null>(null);
-  const [isBack, setIsBack] = useState(false);
-  const [isCutShort, setIsCutShort] = useState(false);
-  if (outcome) {
+  // A hidden line keeps its place, so the next one never slides under the pointer.
+  const [isHidden, setIsHidden] = useState(false);
+  // Hiding and undoing each take their own button away, and the keyboard goes on from the next.
+  const [byKeyboard, setByKeyboard] = useState(false);
+  const answer = (hide: boolean) => (event: MouseEvent) => {
+    // The second click of a double click would land on the button that took this one's place.
+    if (event.detail > 1) return;
+    if (hide) hideSuggestedTask(cwd, task.key);
+    else restoreSuggestedTask(cwd, task.key);
+    setIsHidden(hide);
+    setByKeyboard(event.detail === 0);
+  };
+  if (isHidden) {
     return (
-      <li className="flex h-14 items-center gap-3 rounded-lg pl-3 pr-2">
-        <span role="status" className="min-w-0 flex-1 truncate text-caption text-muted">
-          {outcome}: {task.title}
+      <li className={`flex h-control-md items-center justify-between pl-2.5 ${roomClass}`}>
+        <span role="status" className="truncate text-body text-muted">
+          Won’t be suggested again
         </span>
         <Button
-          autoFocus
           variant="ghost"
           size="sm"
-          onClick={() => {
-            restoreSuggestedTask(cwd, task.key);
-            setOutcome(null);
-            setIsBack(true);
-          }}
+          autoFocus={byKeyboard}
+          onMouseDown={keepFocus}
+          onClick={answer(false)}
         >
           Undo
         </Button>
       </li>
     );
   }
-  const preview = ({ currentTarget }: SyntheticEvent<HTMLElement>) => {
-    onPreview(task.title);
-    setIsCutShort(
-      [...currentTarget.children].some(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth),
-    );
-  };
-  const endPreview = () => {
-    onPreview(null);
-  };
   return (
-    <li className="group flex h-14 items-center gap-2 rounded-lg pr-2 transition-colors duration-150 ease-out focus-within:bg-elevated hover:bg-elevated">
+    <li
+      className={`group flex h-control-md items-center rounded-md pr-0.5 transition-colors duration-150 ease-out focus-within:bg-elevated hover:bg-elevated ${roomClass}`}
+    >
       <Tooltip
-        label={`${task.title}\n${whyOpen(task)}`}
-        disabled={!isCutShort}
+        variant="card"
+        placement="top-start"
         className="h-full min-w-0 flex-1"
+        label={
+          <HoverCard
+            icon={<Chat aria-hidden="true" className="size-icon-sm shrink-0" />}
+            context={whyOpen(task)}
+            title={task.title}
+            {...(task.quote ? { description: `“${task.quote}”` } : {})}
+          />
+        }
       >
         <button
           type="button"
-          // Undo is gone once it is pressed, and the keyboard goes on from here.
-          autoFocus={isBack}
-          onClick={(event) => {
-            // The first click moves the rows, so the second of a double click could land on another.
-            if (event.detail > 1) return;
-            endPreview();
+          autoFocus={byKeyboard}
+          onClick={() => {
             dispatch({ type: 'SEED_COMPOSER', text: taskPrompt(task) });
           }}
-          onMouseEnter={preview}
-          onMouseLeave={endPreview}
-          onFocus={preview}
-          onBlur={endPreview}
-          className="flex h-full w-full flex-col justify-center rounded-lg pl-3 text-left"
+          className="flex h-full w-full items-center gap-2.5 rounded-md pl-2.5 text-left text-body text-secondary transition-colors duration-150 ease-out group-focus-within:text-primary group-hover:text-primary"
         >
-          <span className="w-full truncate text-body text-primary">{task.title}</span>
-          <span className="w-full truncate text-caption text-muted">{whyOpen(task)}</span>
+          <CircleDashed aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
+          <span className="truncate">{task.title}</span>
         </button>
       </Tooltip>
-      {/* Without a hover or focus the words have the whole row. */}
-      <div className="flex w-0 shrink-0 items-center overflow-hidden opacity-0 transition-opacity duration-150 ease-out group-focus-within:w-auto group-focus-within:overflow-visible group-focus-within:opacity-100 group-hover:w-auto group-hover:overflow-visible group-hover:opacity-100">
-        <Tooltip label={`Open “${task.sources[0].title}”`}>
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={Chat}
-            aria-label={`Open the chat “${task.sources[0].title}”`}
-            onClick={() => {
-              dispatch({ type: 'SET_ACTIVE_SESSION', id: task.sources[0].appSessionId });
-            }}
-          />
-        </Tooltip>
-        {CHOICES.map(({ choice, label, icon, outcome: chosen }) => (
-          <Tooltip key={choice} label={label}>
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={icon}
-              aria-label={`${label}: ${task.title}`}
-              onClick={() => {
-                hideSuggestedTask(cwd, task.key, choice);
-                setOutcome(chosen);
-              }}
-            />
-          </Tooltip>
-        ))}
-      </div>
+      <Tooltip label="Don’t suggest again">
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={X}
+          aria-label={`Don’t suggest again: ${task.title}`}
+          onMouseDown={keepFocus}
+          onClick={answer(true)}
+          className="opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+        />
+      </Tooltip>
     </li>
   );
+}
+
+/** A press leaves the caret in the composer. */
+function keepFocus(event: MouseEvent) {
+  event.preventDefault();
 }

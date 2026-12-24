@@ -3,7 +3,6 @@ import type {
   PrWatch,
   SessionSummary,
   SuggestedTask,
-  SuggestedTaskChoice,
   SuggestedTaskSource,
   SuggestionsEvent,
 } from '@droidex/protocol';
@@ -41,7 +40,6 @@ const SHOWN = 3;
 const DAY = 24 * 60 * 60 * 1_000;
 /** Work nobody went back to for this long is no longer the next thing to do. */
 export const LOOK_BACK = 45 * DAY;
-const NOT_NOW = 3 * DAY;
 /** A commit made in a terminal changes nothing here, so a reading goes stale by itself too. */
 const FRESH_FOR = 60 * 1_000;
 
@@ -113,11 +111,12 @@ export class SuggestedTasks {
     this.store.forgetOpenTasks();
   }
 
-  hide(cwd: string, key: string, choice: SuggestedTaskChoice): void {
+  /** For good, until the user restores it. */
+  hide(cwd: string, key: string): void {
     const workspace = workspaceOf(cwd);
     const task = this.found(workspace).find((candidate) => candidate.key === key);
     if (!task) return;
-    this.store.hide(workspace, task, choice, choice === 'snoozed' ? Date.now() + NOT_NOW : null);
+    this.store.hide(workspace, task);
     this.publish(workspace);
     this.listHidden();
   }
@@ -131,12 +130,12 @@ export class SuggestedTasks {
   }
 
   listHidden(): void {
-    this.host.emit({ type: 'suggestions.hidden', tasks: this.store.hiddenTasks(Date.now()) });
+    this.host.emit({ type: 'suggestions.hidden', tasks: this.store.hiddenTasks() });
   }
 
-  /** Forgets the user's choices, and what each chat was found to say. */
+  /** Forgets what the user hid, and what each chat was found to say. */
   async clearRecords(): Promise<void> {
-    this.store.forgetChoices();
+    this.store.forgetHidden();
     this.listHidden();
     await this.host.history().forgetTasks?.();
   }
@@ -159,13 +158,13 @@ export class SuggestedTasks {
   }
 
   private best(workspace: string): SuggestedTask[] {
-    const isPutAway = this.store.hiddenIn(workspace, Date.now());
+    const isHiddenTask = this.store.hiddenIn(workspace);
     const visible = this.found(workspace).flatMap((task): SuggestedTask[] => {
       const [first, ...others] = task.sources.map((source) =>
         this.visibleSource(workspace, source),
       );
       // The first chat names the task, so nothing is left of it once that chat is gone.
-      if (!first || isPutAway(task)) return [];
+      if (!first || isHiddenTask(task)) return [];
       const sources = [first, ...others.filter((source) => source !== undefined)];
       const { key, kind, title, quote, saidBy, done, left, updatedAt } = task;
       return [{ key, kind, title, quote, saidBy, done, left, sources, updatedAt }];

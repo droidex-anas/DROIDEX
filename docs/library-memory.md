@@ -128,7 +128,7 @@ An opt-in pass that reads what the user typed by hand in finished chats and keep
    An entry changed after the user's message is left alone, because the chat's own agent has usually seen to it.
 6. **What it never brings back.** Undoing a change, deleting an entry or answering No is kept in `memory_refusals`, compared by meaning-bearing words. Live agents are held to it too when they save a fact by themselves with `memory_note`. An agent the user asks to remember it again still can.
 
-Repositories left out in Settings > Suggestions are not read. The switch, the chats waiting and the day's count live in `library_meta` under `memory_learning`, corrections heard and changes offered in `memory_suggestions`.
+Repositories skipped in Settings > Suggestions are not read. The switch, the chats waiting and the day's count live in `library_meta` under `memory_learning`, corrections heard and changes offered in `memory_suggestions`.
 
 ---
 

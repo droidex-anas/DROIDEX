@@ -2,7 +2,6 @@ import { bridge } from './bridge';
 import { getRuntimeHealth, subscribeRuntimeHealth } from './runtimeHealth';
 import { isAppUpdateInstalling } from './appUpdate';
 import type {
-  SuggestedTaskChoice,
   SuggestionSettings,
   CanvasTurnContext,
   BrowserState,
@@ -648,8 +647,8 @@ export const showSuggestedTasks = (cwd: string) => {
   bridge.sendIfConnected({ type: 'suggestions.showTasks', cwd });
 };
 
-export const hideSuggestedTask = (cwd: string, key: string, choice: SuggestedTaskChoice) => {
-  bridge.send({ type: 'suggestions.hideTask', cwd, key, choice });
+export const hideSuggestedTask = (cwd: string, key: string) => {
+  bridge.send({ type: 'suggestions.hideTask', cwd, key });
 };
 
 export const restoreSuggestedTask = (workspace: string, key: string) => {

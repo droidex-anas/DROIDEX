@@ -902,7 +902,6 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
         workspace: z.string(),
         key: z.string(),
         title: z.string(),
-        choice: z.enum(['snoozed', 'done', 'dismissed']),
       }),
     ),
   }),

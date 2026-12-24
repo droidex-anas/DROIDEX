@@ -6,7 +6,7 @@ The user's choices live in Settings > Suggestions and are kept by the sidecar in
 
 ## Prompt predictions
 
-After a reply, the empty composer shows what the user might send next as its placeholder, with a "Tab" hint.
+After a reply, the empty composer shows what the user might send next as its placeholder. A small "Tab" hint follows it until Tab has been used once in that window.
 
 - **Tab** puts it in the draft. **Escape** dismisses it. Every other key does what it always does, Shift+Tab and arrow-key history included, and an open menu keeps Tab for itself.
 - It is announced to screen readers as the field's placeholder.
@@ -42,12 +42,12 @@ Only chats DROIDEX ran for the user name tasks. Project workers, chats opened by
 
 ### On the new chat screen
 
-A new chat in a folder shows the tasks of its repository in place of the starter tiles. With none to show, or without a folder, the tiles stay.
+A new chat in a folder shows the tasks of its repository as quiet lines resting on the composer, lined up with the folder strip below them. The composer and the starter tiles stay where they are; the heading makes room. A window too short for the heading and three lines shows two or one.
 
-- A row says what is open, then why and since when. Hovering or focusing it shows the task in the composer's placeholder, as the tiles do.
-- Pressing it fills the composer with a prompt to edit: the goal, the words it rests on, what is done and left, and the chats behind it. Nothing is sent.
-- Its buttons, shown on hover and focus, open the source chat or put the task away as Not now, Done or Don't suggest. The row keeps its place with an Undo until the pointer and the keyboard have left the list.
-- Rows never change while the pointer or the keyboard is on them (`useStill`). What was found last is kept in the window's storage (`taskStorage.ts`), so a launch shows it in its first frame.
+- A line is the task's title. Hovering or focusing it opens a card that says why it is open and since when, with the words it rests on.
+- Pressing it fills the composer with a prompt to edit: the goal, those words, what is done and left, and the chats behind it. Nothing is sent.
+- The cross at its end, shown on hover and focus, hides the task for good. The line keeps its place with an Undo until the pointer and the keyboard have left the list, and Settings can restore it later.
+- Lines never change while the pointer or the keyboard is on them (`useStill`). What was found last is kept in the window's storage (`taskStorage.ts`), so a launch shows it in its first frame.
 
 ### Where it runs
 
@@ -69,6 +69,6 @@ Run it before and after changing what counts as open, and prefer the change that
 
 ### What is kept
 
-Everything in the search index can be rebuilt. The user's own choices cannot, so `suggested-tasks.sqlite` in the user data folder holds them: Done and Don't suggest hide a task for good, Not now hides it for three days. They match a task by its words, so they still apply after the index is rebuilt. New versions of that file only add to its list of migrations.
+Everything in the search index can be rebuilt. What the user hid cannot, so `suggested-tasks.sqlite` in the user data folder holds it. A hidden task is matched by its words, so it stays hidden after the index is rebuilt. New versions of that file only add to its list of migrations.
 
-Leaving a repository out, or turning the feature off, stops the reading. A repository left out is not read by [memory's learning pass](library-memory.md) either. Clearing the data forgets every task found and every choice. The chats stay, so work still open in them is found again the next time they are read. Each of these also moves `tasksForgottenAt` in the settings, and a window drops a copy from before it, also when it was closed at the time.
+Skipping a repository, or turning the feature off, stops the reading. A skipped repository is not read by [memory's learning pass](library-memory.md) either. Clearing the data forgets every task found and every one hidden. The chats stay, so work still open in them is found again the next time they are read. Each of these also moves `tasksForgottenAt` in the settings, and a window drops a copy from before it, also when it was closed at the time.

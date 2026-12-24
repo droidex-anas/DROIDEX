@@ -43,14 +43,11 @@ export interface SuggestedTaskSource {
   ts: number;
 }
 
-/** How the user put a task away: for now, because it is done, or for good. */
-export type SuggestedTaskChoice = 'snoozed' | 'done' | 'dismissed';
-
+/** A task the user does not want suggested again. */
 export interface HiddenTask {
   workspace: string;
   key: string;
   title: string;
-  choice: SuggestedTaskChoice;
 }
 
 export type SuggestionsCommand =
@@ -65,10 +62,10 @@ export type SuggestionsCommand =
   | { type: 'suggestions.dismissPrediction'; appSessionId: string }
   /** A new chat screen shows this folder. Its tasks follow, and again each time they change. */
   | { type: 'suggestions.showTasks'; cwd: string }
-  | { type: 'suggestions.hideTask'; cwd: string; key: string; choice: SuggestedTaskChoice }
+  | { type: 'suggestions.hideTask'; cwd: string; key: string }
   | { type: 'suggestions.restoreTask'; workspace: string; key: string }
   | { type: 'suggestions.listHidden' }
-  /** Forgets every task found and every choice made about one. Chats stay as they are. */
+  /** Forgets every task found and every task hidden. Chats stay as they are. */
   | { type: 'suggestions.clear' };
 
 export type SuggestionsEvent =

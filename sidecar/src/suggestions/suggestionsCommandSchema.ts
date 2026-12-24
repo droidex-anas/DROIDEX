@@ -13,12 +13,7 @@ export const suggestionsCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('suggestions.drafting'), appSessionId, drafting: z.boolean() }),
   z.object({ type: z.literal('suggestions.dismissPrediction'), appSessionId }),
   z.object({ type: z.literal('suggestions.showTasks'), cwd: folder }),
-  z.object({
-    type: z.literal('suggestions.hideTask'),
-    cwd: folder,
-    key,
-    choice: z.enum(['snoozed', 'done', 'dismissed']),
-  }),
+  z.object({ type: z.literal('suggestions.hideTask'), cwd: folder, key }),
   z.object({ type: z.literal('suggestions.restoreTask'), workspace: folder, key }),
   z.object({ type: z.literal('suggestions.listHidden') }),
   z.object({ type: z.literal('suggestions.clear') }),

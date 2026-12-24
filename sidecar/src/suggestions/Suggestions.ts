@@ -79,7 +79,7 @@ export class Suggestions {
         this.tasks.show(command.cwd);
         return;
       case 'suggestions.hideTask':
-        this.tasks.hide(command.cwd, command.key, command.choice);
+        this.tasks.hide(command.cwd, command.key);
         return;
       case 'suggestions.restoreTask':
         this.tasks.restore(command.workspace, command.key);

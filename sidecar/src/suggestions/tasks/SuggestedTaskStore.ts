@@ -1,23 +1,21 @@
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import type { HiddenTask, SuggestedTaskChoice } from '@droidex/protocol';
+import type { HiddenTask } from '@droidex/protocol';
 import { droidexUserDataDir } from '../../droidexPaths.js';
 import type { OpenTask } from './reconcileTasks.js';
 import { sameTask } from './taskWords.js';
 
 // Each entry takes the file one version further. Only ever add to the end:
-// the choices in it are the user's and cannot be worked out again.
+// what the user hid is theirs and cannot be worked out again.
 const MIGRATIONS = [
   `
-  CREATE TABLE task_choices (
+  CREATE TABLE hidden_tasks (
     workspace TEXT NOT NULL,
     key TEXT NOT NULL,
     terms TEXT NOT NULL,
     title TEXT NOT NULL,
-    choice TEXT NOT NULL,
-    until INTEGER,
-    made_at INTEGER NOT NULL,
+    hidden_at INTEGER NOT NULL,
     PRIMARY KEY (workspace, key)
   );
   CREATE TABLE open_tasks (
@@ -28,8 +26,8 @@ const MIGRATIONS = [
 ];
 
 /**
- * What the user chose about suggested tasks, kept apart from the search index
- * so rebuilding that one loses none of it, and the tasks each workspace had
+ * The suggested tasks the user hid, kept apart from the search index so
+ * rebuilding that one loses none of them, and the tasks each workspace had
  * when it was last read, so a new chat shows them at once.
  */
 export class SuggestedTaskStore {
@@ -65,53 +63,42 @@ export class SuggestedTaskStore {
     this.db.exec('DELETE FROM open_tasks');
   }
 
-  hide(
-    workspace: string,
-    task: Pick<OpenTask, 'key' | 'terms' | 'title'>,
-    choice: SuggestedTaskChoice,
-    until: number | null,
-  ): void {
+  hide(workspace: string, { key, terms, title }: Pick<OpenTask, 'key' | 'terms' | 'title'>): void {
     this.db
       .prepare(
-        `INSERT OR REPLACE INTO task_choices (workspace, key, terms, title, choice, until, made_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT OR REPLACE INTO hidden_tasks (workspace, key, terms, title, hidden_at)
+         VALUES (?, ?, ?, ?, ?)`,
       )
-      .run(workspace, task.key, JSON.stringify(task.terms), task.title, choice, until, Date.now());
+      .run(workspace, key, JSON.stringify(terms), title, Date.now());
   }
 
   restore(workspace: string, key: string): void {
-    this.db.prepare('DELETE FROM task_choices WHERE workspace = ? AND key = ?').run(workspace, key);
+    this.db.prepare('DELETE FROM hidden_tasks WHERE workspace = ? AND key = ?').run(workspace, key);
   }
 
-  /** Whether the user put this away, in these words or close to them. */
-  hiddenIn(workspace: string, now: number): (task: OpenTask) => boolean {
-    const choices = this.db
-      .prepare(
-        'SELECT key, terms FROM task_choices WHERE workspace = ? AND (until IS NULL OR until > ?)',
-      )
-      .all(workspace, now)
+  /** Whether the user hid this, in these words or close to them. */
+  hiddenIn(workspace: string): (task: OpenTask) => boolean {
+    const hidden = this.db
+      .prepare('SELECT key, terms FROM hidden_tasks WHERE workspace = ?')
+      .all(workspace)
       .map((row) => ({ key: row.key, terms: JSON.parse(String(row.terms)) as string[] }));
     return (task) =>
-      choices.some(({ key, terms }) => key === task.key || sameTask(terms, task.terms));
+      hidden.some(({ key, terms }) => key === task.key || sameTask(terms, task.terms));
   }
 
-  hiddenTasks(now: number): HiddenTask[] {
+  hiddenTasks(): HiddenTask[] {
     return this.db
-      .prepare(
-        `SELECT workspace, key, title, choice FROM task_choices
-         WHERE until IS NULL OR until > ? ORDER BY made_at DESC`,
-      )
-      .all(now)
+      .prepare('SELECT workspace, key, title FROM hidden_tasks ORDER BY hidden_at DESC')
+      .all()
       .map((row) => ({
         workspace: String(row.workspace),
         key: String(row.key),
         title: String(row.title),
-        choice: row.choice as SuggestedTaskChoice,
       }));
   }
 
-  forgetChoices(): void {
-    this.db.exec('DELETE FROM task_choices');
+  forgetHidden(): void {
+    this.db.exec('DELETE FROM hidden_tasks');
   }
 
   close(): void {
