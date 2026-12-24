@@ -43,19 +43,17 @@ function connectionDetail(state: RemoteState) {
 
 export function RemoteSettings({ claimUsername = false }: { claimUsername?: boolean }) {
   const { state, error, busy, run, setError } = useRemoteAccess();
-  if (!state)
-    return (
-      <p className="text-body text-muted" role={error ? 'alert' : 'status'}>
-        {error || 'Loading Remote…'}
-      </p>
-    );
   return (
     <div>
       <PageHeader
         title="Remote"
         description="Use DROIDEX on this laptop from your phone, tablet or another computer."
       />
-      {state.devices.length === 0 && state.temporaryDevices.length === 0 ? (
+      {!state ? (
+        <p className="text-body text-muted" role={error ? 'alert' : 'status'}>
+          {error || 'Loading Remote…'}
+        </p>
+      ) : state.devices.length === 0 && state.temporaryDevices.length === 0 ? (
         <RemoteOnboarding
           state={state}
           busy={busy}

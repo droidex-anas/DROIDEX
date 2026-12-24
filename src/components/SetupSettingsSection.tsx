@@ -64,7 +64,7 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
         >
           <div className="flex items-center gap-2">
             <span className="text-body tabular-nums text-muted">
-              {env?.cli.present ? (env.cli.version ?? 'installed') : 'missing'}
+              {env?.cli.present ? (env.cli.version ?? 'Installed') : 'Missing'}
             </span>
             <Button
               size="sm"

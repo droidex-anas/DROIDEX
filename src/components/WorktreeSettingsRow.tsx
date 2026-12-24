@@ -1,5 +1,4 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronRight } from '@droidex/icons';
 import { Spinner } from './ui/Spinner';
 import { worktreeName } from '../lib/git';
 import { worktreeChatStatus } from '../lib/worktreeSettings';
@@ -7,6 +6,7 @@ import type { SessionSummary } from '@droidex/protocol';
 import type { GitWorktree, PullRequest } from '../types/vcs';
 import { PrStateIcon } from './environment/GithubIcons';
 import { Badge } from './ui/Badge';
+import { FoldChevron } from './ui/Collapse';
 import { StatusText } from './ui/StatusText';
 
 function ChatStatus({
@@ -43,7 +43,7 @@ function WorktreeAction({
       onClick={onRequestRemoval}
       disabled={removing !== null || checking !== null}
       title="Remove worktree"
-      className="h-control-sm shrink-0 rounded-md px-2 text-label text-muted transition duration-150 hover:bg-danger-soft hover:text-danger enabled:active:scale-97 disabled:opacity-40"
+      className="-mr-2 h-control-sm shrink-0 rounded-md px-2 text-label text-muted transition duration-150 hover:bg-danger-soft hover:text-danger enabled:active:scale-97 disabled:opacity-40"
     >
       {checking === worktree.path || removing === worktree.path ? (
         <Spinner className="size-icon-sm motion-safe:animate-spin-slow" />
@@ -74,32 +74,24 @@ function WorktreeSummary({
       onClick={onToggle}
       disabled={linkedSessionCount === 0}
       aria-expanded={linkedSessionCount > 0 ? isExpanded : undefined}
-      className="flex min-w-0 flex-1 items-start gap-2.5 text-left transition-opacity duration-150 active:opacity-70 disabled:cursor-default"
+      className="min-w-0 flex-1 text-left transition-opacity duration-150 active:opacity-70 disabled:cursor-default"
     >
-      <ChevronRight
-        className={`mt-0.5 size-icon-sm shrink-0 text-muted transition-transform duration-200 ${
-          isExpanded ? 'rotate-90' : ''
-        } ${linkedSessionCount === 0 ? 'invisible' : ''}`}
-      />
-      <span className="min-w-0 flex-1">
-        <span className="flex flex-wrap items-center gap-2">
-          <span className="truncate text-body-strong text-primary">{worktreeName(worktree)}</span>
-          {isMerged && <PrStateIcon kind="merged" size={14} />}
-          {pullRequest && (
-            <Badge className="tabular-nums">
-              #{pullRequest.number}{' '}
-              {pullRequest.isDraft ? 'draft' : pullRequest.state.toLowerCase()}
-            </Badge>
-          )}
-        </span>
-        <span className="mt-0.5 block truncate text-caption text-muted">{worktree.path}</span>
-        {linkedSessionCount > 0 && (
-          <span className="mt-1 block text-caption tabular-nums text-muted">
-            {String(linkedSessionCount)}{' '}
-            {linkedSessionCount === 1 ? 'conversation' : 'conversations'}
-          </span>
+      <span className="flex flex-wrap items-center gap-2">
+        <span className="truncate text-body-strong text-primary">{worktreeName(worktree)}</span>
+        {isMerged && <PrStateIcon kind="merged" size={14} />}
+        {pullRequest && (
+          <Badge className="tabular-nums">
+            #{pullRequest.number} {pullRequest.isDraft ? 'draft' : pullRequest.state.toLowerCase()}
+          </Badge>
         )}
       </span>
+      <span className="mt-0.5 block truncate text-caption text-muted">{worktree.path}</span>
+      {linkedSessionCount > 0 && (
+        <span className="mt-1 flex items-center gap-1 text-caption tabular-nums text-muted">
+          {String(linkedSessionCount)} {linkedSessionCount === 1 ? 'conversation' : 'conversations'}
+          <FoldChevron open={isExpanded} />
+        </span>
+      )}
     </button>
   );
 }
@@ -114,7 +106,7 @@ function ConversationList({
   onOpenChat: (appSessionId: string) => void;
 }) {
   return (
-    <div className="ml-6 mt-2 pl-2.5">
+    <div className="mt-2">
       {linkedSessions.map((session) => (
         <motion.button
           key={session.appSessionId}
@@ -165,7 +157,7 @@ export function WorktreeSettingsRow({
     <motion.div
       layout="position"
       transition={{ layout: { duration: 0.16, ease: [0.16, 1, 0.3, 1] } }}
-      className="group px-3.5 py-3"
+      className="group px-4 py-3"
     >
       <div className="flex items-start gap-2">
         <WorktreeSummary
@@ -192,7 +184,7 @@ export function WorktreeSettingsRow({
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            className="overflow-hidden"
+            className="-mx-2 overflow-hidden"
           >
             <ConversationList
               linkedSessions={linkedSessions}

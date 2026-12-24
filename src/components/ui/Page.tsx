@@ -55,11 +55,12 @@ interface PageHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> 
 }
 
 // The title block every page opens with. It carries the `space-6` gap to the
-// page body below it (rules.md "Spacing between things").
+// page body below it (rules.md "Spacing between things"). In a narrow window the
+// actions drop under a description they would otherwise squeeze into a column.
 export function PageHeader({ title, description, actions, className, ...rest }: PageHeaderProps) {
   return (
-    <div {...rest} className={cn('flex items-start gap-6 pb-6', className)}>
-      <div className="min-w-0 flex-1">
+    <div {...rest} className={cn('flex flex-wrap items-start gap-x-6 gap-y-4 pb-6', className)}>
+      <div className={cn('min-w-0 flex-1', description ? 'basis-64' : undefined)}>
         <h1 className="flex items-baseline gap-2.5 text-balance text-heading text-primary">
           {title}
         </h1>

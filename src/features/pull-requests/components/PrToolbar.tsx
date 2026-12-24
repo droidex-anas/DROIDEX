@@ -38,7 +38,10 @@ const compactCount = new Intl.NumberFormat('en', {
 
 function ChangeCounts({ pr }: { pr: PullRequest }) {
   return (
-    <span aria-hidden="true" className="text-caption tabular-nums">
+    <span
+      aria-hidden="true"
+      className="hidden text-caption tabular-nums [@container(min-width:800px)]:inline"
+    >
       <span style={{ color: 'var(--diff-add-fg)' }}>+{compactCount.format(pr.additions)}</span>{' '}
       <span style={{ color: 'var(--diff-del-fg)' }}>−{compactCount.format(pr.deletions)}</span>
     </span>
@@ -96,8 +99,8 @@ function useCopied(): [boolean, (text: string) => void] {
   return [copied, copy];
 }
 
-// The narrow pane folds everything but review and merge into one menu, so the
-// strip keeps a single row at the pane's width.
+// The narrow pane and a narrow window fold everything but review and merge into
+// one menu, so the strip keeps a single row at their width.
 function OverflowActions({
   pr,
   onRefresh,
@@ -285,7 +288,7 @@ export function PrToolbar({
   onMerge: (method: PrMergeMethod) => Promise<boolean>;
 }) {
   return (
-    <WindowBar lead={windowLead}>
+    <WindowBar lead={windowLead} className="[container-type:inline-size]">
       {onBack && !compact ? (
         <BackButton to="Pull requests" named keys="Esc" onClick={onBack} />
       ) : null}
@@ -325,7 +328,19 @@ export function PrToolbar({
         {compact ? (
           <OverflowActions pr={pr} onRefresh={onRefresh} onOpenChat={onOpenChat} />
         ) : (
-          <InlineActions pr={pr} loading={loading} onRefresh={onRefresh} onOpenChat={onOpenChat} />
+          <>
+            <div className="[@container(min-width:800px)]:hidden">
+              <OverflowActions pr={pr} onRefresh={onRefresh} onOpenChat={onOpenChat} />
+            </div>
+            <div className="hidden items-center gap-2 [@container(min-width:800px)]:flex">
+              <InlineActions
+                pr={pr}
+                loading={loading}
+                onRefresh={onRefresh}
+                onOpenChat={onOpenChat}
+              />
+            </div>
+          </>
         )}
         {autoFix}
         <PrReviewButton

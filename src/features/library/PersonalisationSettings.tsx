@@ -59,7 +59,8 @@ export function PersonalisationSettings() {
     });
 
   return (
-    <div className="space-y-8">
+    // Room below for the quick memory button that floats over the page.
+    <div className="pb-16">
       {!detailOpen && (
         <PageHeader
           title="Personalisation"
@@ -96,7 +97,7 @@ export function PersonalisationSettings() {
       )}
 
       {error && (
-        <div className="flex items-center justify-between gap-3 rounded-xl bg-danger-soft px-4 py-3 text-body text-danger">
+        <div className="mb-6 flex items-center justify-between gap-3 rounded-xl bg-danger-soft px-4 py-3 text-body text-danger">
           <span>{error}</span>
           <Button
             variant="ghost"
@@ -118,7 +119,7 @@ export function PersonalisationSettings() {
           <div className="h-12 animate-pulse rounded-xl bg-surface" />
         </div>
       ) : snapshot ? (
-        <>
+        <div className="space-y-8">
           <UnifiedMemoryView
             memories={snapshot.memories}
             totalActiveCount={snapshot.counts?.activeMemories}
@@ -146,7 +147,7 @@ export function PersonalisationSettings() {
           />
 
           {!detailOpen && (
-            <div className="space-y-6 pt-2">
+            <div className="space-y-6">
               <HeaderAndHarnessesPanel
                 profile={snapshot.profile}
                 initialPreview={snapshot.headerPreview}
@@ -198,7 +199,7 @@ export function PersonalisationSettings() {
               )}
             </div>
           )}
-        </>
+        </div>
       ) : null}
 
       {editorEntry !== null && (

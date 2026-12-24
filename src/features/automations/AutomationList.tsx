@@ -1,10 +1,13 @@
-import { useMemo, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { ModelInfo, SessionSummary, Automation, AutomationRun } from '@droidex/protocol';
+import { Card } from '../../components/ui/Card';
 import { AutomationRow } from './AutomationRow';
 import { automationModelSelectionIssue } from './modelSelection';
 
+/** The automations as rows that scroll with the page, mounting only what is near the window. */
 export function AutomationList({
+  scrollRef,
   automations,
   latestRuns,
   models,
@@ -17,6 +20,8 @@ export function AutomationList({
   onDelete,
   onOpenSession,
 }: {
+  /** The page's scroller. */
+  scrollRef: RefObject<HTMLDivElement | null>;
   automations: Automation[];
   latestRuns: Map<string, AutomationRun>;
   models: ModelInfo[];
@@ -29,7 +34,25 @@ export function AutomationList({
   onDelete: (automation: Automation) => void;
   onOpenSession: (appSessionId: string) => void;
 }) {
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const [scrollMargin, setScrollMargin] = useState(0);
+  // What sits above the list can wrap or grow, which moves the list down the page.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const scroll = scrollRef.current;
+    if (!list || !scroll?.firstElementChild) return;
+    const measure = () => {
+      setScrollMargin(
+        list.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop,
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroll.firstElementChild);
+    return () => {
+      observer.disconnect();
+    };
+  }, [scrollRef]);
   const modelsById = useMemo(() => new Map(models.map((model) => [model.id, model])), [models]);
   const virtualizer = useVirtualizer({
     count: automations.length,
@@ -39,19 +62,14 @@ export function AutomationList({
       if (!automation) throw new Error('Automation row index is out of bounds.');
       return automation.id;
     },
+    scrollMargin,
     estimateSize: () => 108,
     overscan: 3,
   });
 
   return (
-    <div
-      ref={scrollRef}
-      role="list"
-      aria-label="Automations"
-      tabIndex={0}
-      className="mt-4 max-h-96 overflow-y-auto rounded-lg bg-surface/20 outline-none [container-type:inline-size]"
-    >
-      <div className="relative" style={{ height: virtualizer.getTotalSize() }}>
+    <Card role="list" aria-label="Automations" className="mt-4 [container-type:inline-size]">
+      <div ref={listRef} className="relative" style={{ height: virtualizer.getTotalSize() }}>
         {virtualizer.getVirtualItems().map((item) => {
           const automation = automations.at(item.index);
           if (!automation) return null;
@@ -66,7 +84,7 @@ export function AutomationList({
               aria-posinset={item.index + 1}
               aria-setsize={automations.length}
               className="absolute inset-x-0 top-0"
-              style={{ transform: `translateY(${String(item.start)}px)` }}
+              style={{ transform: `translateY(${String(item.start - scrollMargin)}px)` }}
             >
               <AutomationRow
                 automation={automation}
@@ -106,6 +124,6 @@ export function AutomationList({
           );
         })}
       </div>
-    </div>
+    </Card>
   );
 }
