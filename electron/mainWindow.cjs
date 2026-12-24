@@ -91,8 +91,8 @@ function createMainWindowController({
       vibrancy,
       visualEffectState: 'followWindow',
       titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-      // Centres the 14px buttons on the renderer's 36px top row.
-      trafficLightPosition: { x: 14, y: 11 },
+      // Centres the 14px buttons on the renderer's 44px top row.
+      trafficLightPosition: { x: 16, y: 15 },
       show: false,
       webPreferences: {
         preload: path.join(__dirname, 'preload.cjs'),

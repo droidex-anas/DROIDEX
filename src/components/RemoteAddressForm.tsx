@@ -134,14 +134,13 @@ export function RemoteAddressForm({
 
       <div className="flex justify-end gap-2">
         {cancel && (
-          <Button variant="ghost" size="lg" disabled={busy} onClick={cancel}>
+          <Button variant="ghost" disabled={busy} onClick={cancel}>
             Cancel
           </Button>
         )}
         <Button
           type="submit"
           variant="primary"
-          size="lg"
           loading={busy}
           disabled={busy || !name.trim() || !usernameValid}
         >

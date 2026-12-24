@@ -19,7 +19,6 @@ import {
   ArchiveRestore,
   Bold,
   ChatPlus,
-  Check,
   Download,
   Ellipsis,
   Italic,
@@ -34,9 +33,10 @@ import { Button } from '../../components/ui/Button';
 import { Menu } from '../../components/ui/Menu';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { useEscapeLayer } from '../../components/ui/useEscapeLayer';
-import { useStoreSelector } from '../../hooks/useStore';
 import { toast } from '../../lib/toast';
-import { WINDOW_CONTROLS_LEAD_PX } from '../../lib/windowChrome';
+import { WindowBar } from '../../components/ui/WindowBar';
+import { useStoreSelector } from '../../hooks/useStore';
+import { viewRowLeadPx } from '../tabs/tabStrip';
 import { cn } from '../../components/ui/cn';
 import { SpreadsheetGrid } from '../../components/documents/SpreadsheetGrid';
 import { parseCsvToGrid, serializeGridToCsv, type CellAlign, type CellFormat } from './sheetEngine';
@@ -70,7 +70,7 @@ export function SheetStudioView({
   onAddToChat,
   downloadUrl,
 }: SheetStudioViewProps) {
-  const sidebarCollapsed = useStoreSelector((s) => s.sidebarCollapsed);
+  const windowLead = useStoreSelector(viewRowLeadPx);
   const moreBtnRef = useRef<HTMLButtonElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -350,12 +350,7 @@ export function SheetStudioView({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg">
-      {/* Slim header bar — aligned across all Library studios */}
-      <header
-        data-electron-drag-region
-        style={sidebarCollapsed && !closeRef ? { paddingLeft: WINDOW_CONTROLS_LEAD_PX } : undefined}
-        className="flex h-12 shrink-0 items-center justify-between gap-3 bg-bg px-4"
-      >
+      <WindowBar lead={closeRef ? null : windowLead} className="justify-between">
         <div className="flex min-w-0 items-center gap-2">
           <ArtifactWayOut overView={closeRef !== undefined} onBack={handleBack} />
           <input
@@ -385,7 +380,6 @@ export function SheetStudioView({
               <Button
                 variant="primary"
                 size="sm"
-                icon={Check}
                 loading={saving}
                 onClick={() => {
                   void commitSave();
@@ -489,7 +483,7 @@ export function SheetStudioView({
             </Menu.Item>
           </Menu>
         </div>
-      </header>
+      </WindowBar>
 
       <input
         ref={fileInputRef}

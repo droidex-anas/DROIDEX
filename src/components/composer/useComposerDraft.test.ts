@@ -160,7 +160,7 @@ test('a paste that settles after a chat switch lands in its originating chat onl
   assert.deepEqual(discarded, []);
 });
 
-test('durable paths restored for a queued edit become owned and discardable attachments', async (t) => {
+test('a queued prompt taken back to edit joins the draft, its durable files owned and discardable', async (t) => {
   const discarded: string[] = [];
   const document = installDom(t, async () => '/objects/unused.txt', discarded);
   const harness = mountDraftHarness(t, 'chat:a', chatState(), document);
@@ -169,7 +169,8 @@ test('durable paths restored for a queued edit become owned and discardable atta
   const file = `/home/u/chat-attachments/objects/${'b'.repeat(64)}.pdf`;
 
   await act(async () => {
-    harness.draft().replaceAttachedPaths(['/workspace/notes.txt', file, image]);
+    harness.draft().appendAttachedPaths(['/workspace/notes.txt']);
+    harness.draft().appendAttachedPaths([file, image]);
   });
 
   const draft = harness.state().composerDrafts['chat:a'];

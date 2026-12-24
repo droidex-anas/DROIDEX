@@ -5,7 +5,7 @@ import { useFollowLatest } from '../hooks/useFollowLatest';
 import { interruptVisibleSession } from '../lib/commands';
 import { utilityPanelForSession } from '../lib/utilityPanel';
 import { motion, AnimatePresence } from 'framer-motion';
-import { PanelLeft, Maximize, X, Check } from '@droidex/icons';
+import { CircleCheckFilled, Maximize, PanelLeft, X } from '@droidex/icons';
 
 import type {
   TranscriptEvent,
@@ -191,7 +191,10 @@ function FeaturesColumn({
                       working
                     </span>
                   ) : completed ? (
-                    <Check className="w-3 h-3 shrink-0 text-muted/60" strokeWidth={2.5} />
+                    <CircleCheckFilled
+                      className="w-3 h-3 shrink-0 text-muted/60"
+                      strokeWidth={2.5}
+                    />
                   ) : null}
                 </button>
               );
@@ -440,7 +443,7 @@ export default function MissionControl() {
       {/* Mission Control starts with its own drag row instead of leading its
           headers past the window controls: the rail below is a fixed-width
           column, and the collapsed rail is narrower than that lead. */}
-      <div data-electron-drag-region className="h-9 shrink-0" />
+      <div data-electron-drag-region className="window-strip" />
       <div className="flex-1 flex min-h-0 min-w-0">
         {/* ─── Features rail ─── */}
         {railCollapsed ? (

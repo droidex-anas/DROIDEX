@@ -1,5 +1,5 @@
 export const HISTORY_PERSISTENCE_DEGRADED_MESSAGE =
-  'History durability is degraded. Live work continues; settlement will retry.';
+  'New messages can’t be saved to history right now. Work continues, and DROIDEX keeps trying.';
 
 export const HISTORY_UNAVAILABLE_MESSAGE =
   'History reads and writes are unavailable. Quit DROIDEX, repair storage or restore a backup, then restart.';

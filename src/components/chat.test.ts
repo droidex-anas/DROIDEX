@@ -55,17 +55,14 @@ function topLevelAnswers(items: FeedItem[]): string[] {
     .map((it) => it.event.text ?? '');
 }
 
-test('a sent prompt shows Visualize and skill chips instead of slash text', () => {
+test('a sent prompt shows Visualize as its chip and a skill as its slash name', () => {
   const html = renderToStaticMarkup(
     createElement(UserBubble, {
       event: { text: '/visualize /review PR #100', skills: ['review'] },
     }),
   );
-  assert.equal(html.includes('/visualize') || html.includes('/review'), false);
-  assert.ok(html.includes('Visualize'));
-  assert.ok(html.includes('review'));
-  assert.ok(html.includes('PR #100'));
-  assert.ok(html.indexOf('review') < html.indexOf('PR #100'));
+  assert.equal(html.includes('/visualize'), false);
+  assert.match(html, /Visualize<[\s\S]*text-skill[^>]*>\/review<[\s\S]*PR #100/);
 });
 
 test('a pending steer that is only a Library file can still be sent now or taken back', () => {

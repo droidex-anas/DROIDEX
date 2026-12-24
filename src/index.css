@@ -101,7 +101,6 @@
     --focus-ring: rgba(242, 242, 242, 0.4);
     --link: #7cb2ff;
     --skill: #93c5fd;
-    --skill-mark: #ed4772;
     --visualize-mark: #f472b6;
     --ultra: #bba6ff;
     --success: #4fae82;
@@ -270,8 +269,10 @@
     outline: 1.5px solid var(--focus-ring);
   }
 
-  /* An input with leading text (ui/Field) rings its whole filled box. */
-  .field-affix:has(input:focus-visible) {
+  /* An input with leading text (ui/Field) rings its whole filled box, and a
+     frame that would clip its button's ring wears that ring itself. */
+  .field-affix:has(input:focus-visible),
+  .focus-frame:has(> button:focus-visible) {
     outline: 1.5px solid var(--focus-ring);
   }
 
@@ -379,10 +380,11 @@
   /* The same fade down a column, such as the new-chat home's starting points,
      which scroll under its composer. Each edge reaches its full depth within
      the first or last stretch of scroll, so a long column never shows a
-     half-drawn fade. */
+     half-drawn fade. A reversed column scrolls from its end, so it sets
+     `--fade-to` to `to top`. */
   .scroll-fade-y {
     mask-image: linear-gradient(
-      to bottom,
+      var(--fade-to, to bottom),
       transparent,
       #000 var(--fade-start),
       #000 calc(100% - var(--fade-end)),
@@ -415,7 +417,8 @@
     mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent);
   }
 
-  ::selection {
+  ::selection,
+  ::highlight(quoted) {
     background: color-mix(in srgb, var(--accent) 22%, transparent);
   }
 
@@ -1056,6 +1059,21 @@
     animation: text-swap-enter 0.18s ease-in-out backwards;
   }
 
+  /* In a narrow tile the reasoning control is its level alone, purple while
+     Ultracode is on, so the model keeps room for its name. */
+  .composer-model-controls {
+    container-type: inline-size;
+  }
+  @container (max-width: 14rem) {
+    .composer-level + .composer-ultracode,
+    svg:has(+ .composer-level) {
+      display: none;
+    }
+    .composer-level:has(+ .composer-ultracode) {
+      color: var(--ultra);
+    }
+  }
+
   /* A prompt the user just sent rises a little out of the composer beneath it
      and settles: short travel, expo ease, no scaling, so the send reads as a
      gesture without the row visibly resizing. */
@@ -1235,6 +1253,16 @@
     scrollbar-gutter: stable;
   }
 
+  /* The window's top row in every view (docs/design-system/rules.md "Sizes").
+     Its buttons grow with the UI size until they fill the row, which is as tall
+     as the space macOS keeps for the traffic lights (electron/mainWindow.cjs). */
+  .window-strip {
+    --size-control-md: calc(var(--size-control-sm) + 4px);
+
+    flex-shrink: 0;
+    height: 44px;
+  }
+
   /* Frosted sidebar / utility surface: backdrop-filter lives on ::before so
      content repaints never re-run the blur (design-system/engineering.md). */
   .sidebar-frost {
@@ -1368,25 +1396,23 @@
     color: inherit;
   }
 
-  /* A skill named mid-sentence in the draft, drawn as its chip where the
-     inline code naming it sits: the Skill mark and the name in the colours of
-     the chips above the draft. The mark is the icon set's own file, masked so
-     it takes the skill-mark colour. */
+  /* A skill named mid-sentence, in the blue of the chips above the draft. */
   .skill-mention {
     font-weight: theme('fontWeight.medium');
     color: var(--skill);
     white-space: nowrap;
   }
 
-  .skill-mention::before {
+  /* Visualize wears its mark too, masked from the icon set's own file. */
+  .skill-mention[data-skill='visualize']::before {
     content: '';
     display: inline-block;
     width: var(--size-icon-md);
     height: var(--size-icon-md);
     margin-right: theme('spacing[1.5]');
     vertical-align: text-bottom;
-    background-color: var(--skill-mark);
-    mask: url('../packages/icons/svg/skill.svg') center / contain no-repeat;
+    background-color: var(--visualize-mark);
+    mask: url('../packages/icons/svg/visualize.svg') center / contain no-repeat;
   }
 
   /* A mention that opens in Review: a hairline underline in a faint mix of the
@@ -1637,11 +1663,11 @@
   }
 
   .review-diff-scroll {
-    overflow: auto;
+    overflow: hidden auto;
     scrollbar-gutter: stable;
   }
 
-  /* Diff rows are blocks sized to the scroll container, so their add/del tone
+  /* Diff rows are blocks sized to their file's scroller, so their add/del tone
      and focused left border stop at the viewport edge while the
      `white-space: pre` code keeps going. Giving the scrolled content an
      intrinsic width — the widest line, never narrower than the viewport —
@@ -1656,13 +1682,15 @@
   .review-diff-add {
     --diff-sign: var(--diff-add-fg);
     --diff-gutter: var(--diff-add-gutter);
-    background: var(--diff-add-bg);
+    --diff-row: var(--diff-add-bg);
+    background: var(--diff-row);
   }
 
   .review-diff-del {
     --diff-sign: var(--diff-del-fg);
     --diff-gutter: var(--diff-del-gutter);
-    background: var(--diff-del-bg);
+    --diff-row: var(--diff-del-bg);
+    background: var(--diff-row);
   }
 
   html[data-diff-style='focused'] .review-diff-add {
@@ -1671,51 +1699,6 @@
 
   html[data-diff-style='focused'] .review-diff-del {
     border-left-color: var(--diff-del-fg);
-  }
-
-  /* Plain diffs generate their unselectable line numbers and signs instead of
-     mounting three extra spans per row; reviewable diffs keep real elements
-     because the annotate control overlays the gutter. Both forms share one
-     width rule: compact for ordinary files, uniformly wider when the diff's
-     largest line number needs more digits. */
-  .review-diff-gutter,
-  .review-diff-row[data-old-line]::before,
-  .review-diff-row[data-old-line]::after,
-  .review-split-cell[data-line-number]::before {
-    flex-grow: 0;
-    flex-shrink: 0;
-    flex-basis: max(40px, calc(var(--review-diff-gutter-content, 0ch) + 12px));
-    min-width: 0;
-    padding: 0 6px;
-    background: var(--diff-gutter);
-    color: color-mix(in srgb, var(--text-muted) 60%, transparent);
-    text-align: right;
-  }
-
-  .review-diff-row[data-old-line]::before {
-    content: attr(data-old-line);
-  }
-
-  .review-diff-row[data-old-line]::after {
-    content: attr(data-new-line);
-  }
-
-  .review-split-cell[data-line-number]::before {
-    content: attr(data-line-number);
-  }
-
-  .review-diff-row [data-sign] {
-    order: 1;
-  }
-
-  :is(.review-diff-row, .review-split-cell) [data-sign]::before {
-    content: attr(data-sign);
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 1rem;
-    color: var(--diff-sign);
-    text-align: center;
   }
 
   .review-diff-code {
@@ -1732,21 +1715,13 @@
     color: var(--diff-hunk-fg);
   }
 
-  /* Line-review affordance: the annotate button overlays the gutter, revealed
-     by the row's hover or focus-within with a soft rise. The hover tint rides
-     as a background-image so it layers over the add/del background-color
-     instead of replacing it. */
+  /* The hover tint rides as a background-image so it layers over the add/del
+     background-color instead of replacing it. */
   @media (hover: hover) {
     :is(.review-diff-row, .review-split-cell):hover {
-      background-image: linear-gradient(color-mix(in srgb, var(--text) 4%, transparent) 0 100%);
+      --diff-hover: color-mix(in srgb, var(--text) 4%, transparent);
+      background-image: linear-gradient(var(--diff-hover) 0 100%);
     }
-  }
-
-  /* Centred on the old-line gutter, a square on the 4px grid like every other
-     control, so the plus reads as part of the line numbers it sits over. */
-  .review-diff-annotate {
-    left: 10px;
-    transform: translateY(-50%) scale(0.85);
   }
 
   .review-diff-row,
@@ -1754,31 +1729,9 @@
     border-left: 2px solid transparent;
   }
 
-  :is(.review-diff-row, .review-split-cell):is(:hover, :focus-within) .review-diff-annotate,
-  .review-diff-annotate:focus-visible {
-    opacity: 1;
-    transform: translateY(-50%) scale(1);
-    pointer-events: auto;
-  }
-
-  .review-diff-annotate:hover {
-    background: color-mix(in srgb, var(--text) 88%, var(--bg));
-  }
-
-  .review-diff-annotate:focus-visible {
-    outline-offset: 1px;
-  }
-
   /* Anchored note editors and cards rise into place with opacity and
      transform only; insertion never starts a layout animation. */
   @media (prefers-reduced-motion: no-preference) {
-    .review-diff-annotate {
-      transition:
-        opacity 140ms var(--ease-smooth-out),
-        transform 140ms var(--ease-smooth-out),
-        background-color 120ms ease;
-    }
-
     .pr-note-enter {
       animation: pr-note-in 180ms var(--ease-smooth-out) backwards;
     }
@@ -1828,10 +1781,6 @@
   }
 
   @container (max-width: 700px) {
-    .review-toolbar-label {
-      display: none;
-    }
-
     .review-file-sidebar {
       position: absolute;
       inset: 0 auto 0 0;
@@ -1841,10 +1790,6 @@
       max-width: none;
       background: var(--surface);
       box-shadow: 18px 0 44px color-mix(in srgb, var(--text) 22%, transparent);
-    }
-
-    .review-diff-scroll {
-      overflow-x: hidden;
     }
 
     /* Narrow panes wrap instead of scrolling, so the rows are viewport-width
@@ -1857,18 +1802,6 @@
     .review-diff-code {
       overflow-wrap: anywhere;
       white-space: pre-wrap;
-    }
-
-    .review-diff-gutter,
-    .review-diff-row[data-old-line]::before,
-    .review-diff-row[data-old-line]::after,
-    .review-split-cell[data-line-number]::before {
-      flex-basis: max(2rem, calc(var(--review-diff-gutter-content, 0ch) + 8px));
-      padding: 0 4px;
-    }
-
-    .review-diff-annotate {
-      left: 6px;
     }
 
     .review-diff-meta-gutter {

@@ -19,7 +19,7 @@ import type { ModelInfo, ProviderKind, ProviderStatus } from '@droidex/protocol'
 import { UltracodeSwitch } from './UltracodeSwitch';
 import { ultracodeBlockedReason } from '../lib/ultracode';
 import { ModelIcon, resolveModelProvider } from './ModelIcon';
-import { Dropdown } from './settingsKit';
+import { Dropdown, SettingRow } from './settingsKit';
 import { Card } from './ui/Card';
 
 const HARNESSES = Object.keys(PROVIDER_LABELS) as ProviderKind[];
@@ -132,17 +132,12 @@ function HarnessModelRow({
   };
 
   return (
-    <div className="px-4 py-3.5">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <ModelIcon provider={PROVIDER_MARKS[provider]} size={16} />
-          <div className="min-w-0">
-            <div className="text-body text-primary">{label}</div>
-            <div className="mt-0.5 truncate text-caption text-muted">
-              {unavailable ?? `New ${label} chats start here.`}
-            </div>
-          </div>
-        </div>
+    <div>
+      <SettingRow
+        icon={<ModelIcon provider={PROVIDER_MARKS[provider]} size={16} />}
+        label={label}
+        description={unavailable ?? `New ${label} chats start here.`}
+      >
         {unavailable === null && (
           <div className="flex shrink-0 items-center gap-2">
             <Dropdown
@@ -167,9 +162,9 @@ function HarnessModelRow({
             )}
           </div>
         )}
-      </div>
+      </SettingRow>
       {unavailable === null && model?.supportsUltracode !== undefined && (
-        <div className="flex gap-2.5 pt-3">
+        <div className="flex gap-3 px-4 pb-3.5">
           {/* Lines the switch up with the harness name, past its mark. */}
           <div className="w-4 shrink-0" aria-hidden />
           <div className="min-w-0 flex-1">

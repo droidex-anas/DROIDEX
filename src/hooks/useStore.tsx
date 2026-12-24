@@ -142,7 +142,7 @@ import { createComposerSeed, type ComposerSeed } from '../lib/composerReset';
 import { pushToast, toast } from '../lib/toast';
 import { type DiffScope } from '../types/vcs';
 import { removeSessionPanel, type UtilityPanelState } from '../lib/utilityPanel';
-import { settleSideChatStart, type SideChatPanel } from '../lib/sideChats';
+import type { SideChatPanel } from '../lib/sideChats';
 import type { FileChange } from '../lib/diff';
 import type { ImagePasteQuality } from '../lib/images';
 import { estimateTranscriptCost, VIEWPORT_TRANSCRIPT_POLICY } from '../lib/transcriptWindow';
@@ -172,7 +172,7 @@ import {
   type SessionInteractionsAction,
 } from './storeSessionInteractions';
 import { reduceOutsideSecrets, type OutsideSecretsAction } from './storeOutsideSecrets';
-import { reduceSideChats, type SideChatAction } from './storeSideChats';
+import { reduceSideChats, withFailedSideChatStart, type SideChatAction } from './storeSideChats';
 import { reduceQueue, type QueueAction } from './storeQueue';
 import { reduceUtilityPanels, type UtilityPanelsAction } from './storeUtilityPanels';
 import { persistStoreChanges } from './storePersistence';
@@ -400,7 +400,6 @@ export interface AppState {
   /** Where Settings opens when something outside it asks for a specific place. */
   settingsRequest: SettingsRequest | null;
   commandPaletteOpen: boolean;
-  sidebarSearchOpen: boolean;
   importSessionOpen: boolean;
   theme: ThemeConfig;
   // User-saved theme presets (built-ins live in lib/theme). Persisted to
@@ -652,7 +651,6 @@ export type Action =
   | { type: 'TOGGLE_COMMAND_PALETTE' }
   | { type: 'CLOSE_COMMAND_PALETTE' }
   | { type: 'OPEN_SIDEBAR_SEARCH' }
-  | { type: 'CLOSE_SIDEBAR_SEARCH' }
   | { type: 'OPEN_IMPORT_SESSION' }
   | { type: 'CLOSE_IMPORT_SESSION' }
   | { type: 'TOGGLE_SIDEBAR' }
@@ -694,6 +692,8 @@ export type Action =
       type: 'SEED_COMPOSER';
       text: string;
       replace?: boolean;
+      /** Replaces the draft only if it is still exactly this text. */
+      inPlaceOf?: string;
       appSessionId?: string;
       send?: boolean;
       focus?: boolean;
@@ -820,7 +820,6 @@ export const initialState: AppState = {
   settingsOpen: false,
   settingsRequest: null,
   commandPaletteOpen: false,
-  sidebarSearchOpen: false,
   importSessionOpen: false,
   theme: loadTheme(initialCustomThemes),
   customThemes: initialCustomThemes,
@@ -990,8 +989,10 @@ const UTILITY_PANEL_ACTIONS = [
   'SET_BROWSER_OPEN',
   'BROWSER_UPDATED',
   'BROWSER_NAVIGATED',
+  'BROWSER_TITLED',
   'BROWSER_CLOSED',
   'BROWSER_ERROR',
+  'BROWSER_ERROR_DISMISSED',
   'TOGGLE_DESIGN_MODE',
   'SET_DESIGN_MODE',
 ] as const satisfies readonly UtilityPanelsAction['type'][];
@@ -1093,7 +1094,6 @@ type InlineReducerAction = ActionOf<
   | 'TOGGLE_COMMAND_PALETTE'
   | 'CLOSE_COMMAND_PALETTE'
   | 'OPEN_SIDEBAR_SEARCH'
-  | 'CLOSE_SIDEBAR_SEARCH'
   | 'OPEN_IMPORT_SESSION'
   | 'CLOSE_IMPORT_SESSION'
   | 'TOGGLE_SIDEBAR'
@@ -1151,6 +1151,7 @@ function retireChat(state: AppState, appSessionId: string, deleted: boolean): Ap
   if (!deleted) return closed;
   localSessionsAwaitingCatalog.delete(appSessionId);
   markComposerDraftRemoved(`chat:${appSessionId}`);
+  markComposerDraftRemoved(`side:${appSessionId}`);
   const composerDrafts = withoutChatComposerDrafts(
     closed.composerDrafts,
     (id) => id === appSessionId,
@@ -1219,17 +1220,14 @@ function reduceSetConnection(state: AppState, action: ActionOf<'SET_CONNECTION'>
       connectionError: action.message,
     };
   }
-  const next = invalidateSelectedChildOpening(state);
-  // A lost bridge never answers a fork either; a side chat still starting
-  // hands its question back to the composer.
-  let sideChats = next.sideChats;
-  for (const [clientRef, fork] of Object.entries(next.pendingForks)) {
-    if (fork?.kind === 'side') sideChats = settleSideChatStart(sideChats, clientRef, null);
-  }
+  // A lost bridge never answers a fork either.
+  const next = Object.keys(state.pendingForks).reduce(
+    withFailedSideChatStart,
+    invalidateSelectedChildOpening(state),
+  );
   return {
     ...next,
     pendingForks: {},
-    sideChats,
     suggestionSettings: null,
     promptPredictions: {},
     connection: action.status,
@@ -1255,6 +1253,7 @@ function reduceSeedComposer(state: AppState, action: ActionOf<'SEED_COMPOSER'>):
     draftTileId,
     send: action.send,
     focus: action.focus,
+    inPlaceOf: action.inPlaceOf,
     prompt: action.prompt,
   });
   return { ...state, composerSeeds: [...state.composerSeeds, seed] };
@@ -1299,7 +1298,7 @@ function reduceSessionCreateFailed(
   action: ActionOf<'SESSION_CREATE_FAILED'>,
 ): AppState {
   return {
-    ...state,
+    ...withFailedSideChatStart(state, action.clientRef),
     // No chat was made, so the canvas this prompt asked for is cancelled.
     canvasChatRequests: withoutCanvasRequests(
       state.canvasChatRequests,
@@ -1307,7 +1306,6 @@ function reduceSessionCreateFailed(
     ),
     pendingCompose: withoutKey(state.pendingCompose, action.clientRef),
     pendingForks: withoutKey(state.pendingForks, action.clientRef),
-    sideChats: settleSideChatStart(state.sideChats, action.clientRef, null),
     lastCreatedSessionRequest:
       state.lastCreatedSessionRequest?.clientRef === action.clientRef
         ? null
@@ -1779,12 +1777,11 @@ function reduceChrome(state: AppState, action: Action): AppState | undefined {
       return state.expandedUtilityPaneAppSessionId === action.appSessionId
         ? state
         : { ...state, expandedUtilityPaneAppSessionId: action.appSessionId };
-    // The command palette, chat search, and session importer are modal; one replaces the others.
+    // The command palette and the session importer are modal; one replaces the other.
     case 'TOGGLE_COMMAND_PALETTE':
       return {
         ...state,
         commandPaletteOpen: !state.commandPaletteOpen,
-        sidebarSearchOpen: false,
         importSessionOpen: false,
       };
     case 'CLOSE_COMMAND_PALETTE':
@@ -1792,18 +1789,14 @@ function reduceChrome(state: AppState, action: Action): AppState | undefined {
     case 'OPEN_SIDEBAR_SEARCH':
       return {
         ...state,
-        sidebarSearchOpen: true,
-        commandPaletteOpen: false,
+        commandPaletteOpen: true,
         importSessionOpen: false,
       };
-    case 'CLOSE_SIDEBAR_SEARCH':
-      return { ...state, sidebarSearchOpen: false };
     case 'OPEN_IMPORT_SESSION':
       return {
         ...state,
         importSessionOpen: true,
         commandPaletteOpen: false,
-        sidebarSearchOpen: false,
       };
     case 'CLOSE_IMPORT_SESSION':
       return { ...state, importSessionOpen: false };
@@ -2095,7 +2088,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const unsubReplaced = bridge.subscribeRuntimeReplaced((liveAppSessionIds, resentRequestIds) => {
       batcher.pushBridgeBatch([
         { type: 'SETTINGS_UPDATES_UNANSWERED', liveAppSessionIds, resentRequestIds },
-        { type: 'CLEAR_SECRETS' },
       ]);
     });
     return () => {

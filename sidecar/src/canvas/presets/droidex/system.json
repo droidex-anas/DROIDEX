@@ -295,12 +295,6 @@
               "dark": "#93c5fd"
             },
             {
-              "name": "--ds-skill-mark",
-              "note": "The rosette beside a skill label.",
-              "light": "#b82950",
-              "dark": "#ed4772"
-            },
-            {
               "name": "--ds-ultra",
               "note": "The top reasoning-effort level.",
               "light": "#6d28d9",

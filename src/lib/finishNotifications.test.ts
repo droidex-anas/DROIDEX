@@ -32,6 +32,10 @@ const textEvent = (text: string, over: Partial<TranscriptEvent> = {}): Transcrip
 
 test('the notification body is the newest primary assistant text, trimmed and capped with an ellipsis', () => {
   assert.equal(notificationSnippet('  hello   world  '), 'hello world');
+  assert.equal(
+    notificationSnippet('## Done\n- **One** query in [`lines.ts`](src/lines.ts)'),
+    'Done One query in lines.ts',
+  );
   const long = 'word '.repeat(80);
   const snip = notificationSnippet(long, 40);
   assert.ok(snip.endsWith('…'));
@@ -72,30 +76,25 @@ test('decideFinishNotification respects settings and foreground gates and titles
     }).kind,
     'skip',
   );
+  // In front, a card stands in for the banner, and never for a chat on screen.
+  const inFront = { ...base, appInForeground: true };
+  const settings = { ...DEFAULT_FINISH_NOTIFICATION_SETTINGS, enabled: false };
+  assert.equal(decideFinishNotification({ ...inFront, settings }).kind, 'card');
   assert.equal(
-    decideFinishNotification({
-      ...base,
-      appInForeground: true,
-      settings: { ...DEFAULT_FINISH_NOTIFICATION_SETTINGS, suppressWhenFocused: true },
-    }).kind,
+    decideFinishNotification({ ...inFront, settings, isActiveSession: true }).kind,
     'skip',
   );
-  // Foreground is fine when the user disabled that gate.
   assert.equal(
-    decideFinishNotification({
-      ...base,
-      appInForeground: true,
-      settings: { ...DEFAULT_FINISH_NOTIFICATION_SETTINGS, suppressWhenFocused: false },
-    }).kind,
-    'notify',
+    decideFinishNotification({ ...inFront, settings: { ...settings, inApp: false } }).kind,
+    'skip',
   );
 
   const ok = decideFinishNotification({
     ...base,
     settings: DEFAULT_FINISH_NOTIFICATION_SETTINGS,
   });
-  assert.equal(ok.kind, 'notify');
-  if (ok.kind === 'notify') {
+  assert.equal(ok.kind, 'banner');
+  if (ok.kind === 'banner') {
     assert.equal(ok.title, 'Refactor notifications');
     assert.equal(ok.body, 'Ship it.');
     assert.equal(ok.silent, false);
@@ -105,8 +104,8 @@ test('decideFinishNotification respects settings and foreground gates and titles
     ...base,
     settings: { ...DEFAULT_FINISH_NOTIFICATION_SETTINGS, playSound: false },
   });
-  assert.equal(quiet.kind, 'notify');
-  if (quiet.kind === 'notify') assert.equal(quiet.silent, true);
+  assert.equal(quiet.kind, 'banner');
+  if (quiet.kind === 'banner') assert.equal(quiet.silent, true);
 
   const failed = decideFinishNotification({
     settings: DEFAULT_FINISH_NOTIFICATION_SETTINGS,
@@ -115,10 +114,10 @@ test('decideFinishNotification respects settings and foreground gates and titles
     assistantSnippet: '',
     appInForeground: false,
   });
-  assert.equal(failed.kind, 'notify');
-  if (failed.kind === 'notify') {
-    assert.match(failed.title, /Failed/);
-    assert.match(failed.body, /error/i);
+  assert.equal(failed.kind, 'banner');
+  if (failed.kind === 'banner') {
+    assert.equal(failed.title, 'Broken turn');
+    assert.match(failed.body, /Failed/);
   }
 });
 
@@ -186,7 +185,7 @@ test('finish notification settings round-trip through localStorage', () => {
     assert.deepEqual(loadFinishNotificationSettings(), DEFAULT_FINISH_NOTIFICATION_SETTINGS);
     const saved = saveFinishNotificationSettings({
       enabled: true,
-      suppressWhenFocused: false,
+      inApp: false,
       playSound: false,
       notifyActiveSession: false,
     });

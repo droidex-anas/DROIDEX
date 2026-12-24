@@ -29,7 +29,7 @@ An icon takes the colour of the text beside it: `text-secondary` at rest, `text`
 | Case | Colour | Where |
 | --- | --- | --- |
 | Status | `success`, `warning`, `danger`, `accent` | A check, an alert, a session's activity glyph, a pull request's state. Always beside a word. |
-| Identity mark | `skill-mark`, `visualize-mark` | The Skill and Visualize icons keep their hue wherever they sit. Adding a mark to this list is a design decision. |
+| Identity mark | `visualize-mark` | The Visualize icon keeps its hue wherever it sits. A skill has no icon: it reads as its slash name in `skill` blue. Adding a mark to this list is a design decision. |
 | Language mark | `accent`, `warning`, `success`, `danger` | A file's language or kind in a file tree, a diff or a file card. One tone per kind, set in `FileTypeIcon`. |
 
 A subagent's pixel creature is an avatar, not an icon, and keeps its own colour.

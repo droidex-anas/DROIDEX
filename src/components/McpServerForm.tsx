@@ -111,7 +111,7 @@ export function AddMcpServerDialog({
                 }}
               />
             </Field>
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-2">
               <span className="select-none text-label text-secondary">Type</span>
               <Select
                 label="Type"
@@ -190,7 +190,7 @@ function TextAreaField({
   const textAreaId = useId();
   const hintId = useId();
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <label htmlFor={textAreaId} className="select-none text-label text-secondary">
         {label}
       </label>
@@ -204,7 +204,7 @@ function TextAreaField({
         onChange={(event) => {
           onChange(event.target.value);
         }}
-        className="w-full resize-none rounded-md bg-field px-3 py-2 text-body-lg text-primary transition-colors duration-150 ease-out placeholder:text-muted hover:bg-active"
+        className="w-full resize-none rounded-md bg-field px-3 py-2 text-body text-primary transition-colors duration-150 ease-out placeholder:text-muted hover:bg-active"
       />
       <p id={hintId} className="text-caption text-muted">
         {hint}

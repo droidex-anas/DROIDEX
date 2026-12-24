@@ -138,7 +138,7 @@ export function SpecModal({
             onClick={(e) => {
               e.stopPropagation();
             }}
-            className="flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-surface shadow-lg"
+            className="flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-lg bg-surface shadow-lg"
           >
             {/* Header */}
             <div className="flex h-12 shrink-0 items-center justify-between gap-3 px-6">

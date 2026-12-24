@@ -128,7 +128,7 @@ test('designPromptDisplayFromText takes side-chat replies out of a framed instru
     '</side_chat_replies>',
   ].join('\n');
   const shown = designPromptDisplayFromText(
-    `Design Mode reference pack:\n\nUser instruction:\n${formatAppPrompt(instruction, 'create')}`,
+    `Design Mode reference pack:\n\nUser instruction:\n${formatAppPrompt(instruction)}`,
   );
   assert.equal(shown?.text, 'Match @1');
   assert.deepEqual(shown?.sideChatReplies, ['Use the brand blue']);

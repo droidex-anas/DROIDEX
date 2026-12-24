@@ -26,7 +26,7 @@ import {
   type MarkdownDecorations,
 } from './liveMarkdownDecorations';
 import { liveMarkdownTheme } from './liveMarkdownTheme';
-import { setSkillNames } from './inlineSkills';
+import { setKnownSkills } from './inlineSkills';
 
 // `##text` is not a heading in markdown — the space is required — so typing it
 // used to leave the hashes sitting there as literal text while `## text` folded
@@ -77,7 +77,7 @@ const markdownDecorations = StateField.define<MarkdownDecorations>({
   update(current, transaction) {
     const caretMoved = caretOf(transaction.startState) !== caretOf(transaction.state);
     const reparsed = syntaxTree(transaction.startState) !== syntaxTree(transaction.state);
-    const skillsChanged = transaction.effects.some((effect) => effect.is(setSkillNames));
+    const skillsChanged = transaction.effects.some((effect) => effect.is(setKnownSkills));
     if (!transaction.docChanged && !caretMoved && !reparsed && !skillsChanged) return current;
     return buildMarkdownDecorations(transaction.state);
   },

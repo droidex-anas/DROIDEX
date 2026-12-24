@@ -35,7 +35,7 @@ export function TerminalCloseConfirm({
       onKeyDown={onKeyDown}
       className="absolute inset-0 z-10 flex animate-fade-in items-center justify-center bg-bg/70 p-4"
     >
-      <div className="w-72 rounded-xl bg-raised p-4 shadow-lg">
+      <div className="w-72 rounded-lg bg-raised p-4 shadow-lg">
         <p className="text-body text-primary">A process is still running in this terminal.</p>
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" size="sm" autoFocus onClick={onKeepOpen}>

@@ -43,7 +43,7 @@ export function DesignMarkChip({
               <img src={crop} alt="" draggable={false} className="h-full w-full object-cover" />
             )}
             <span
-              className="absolute left-0.5 top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-overline tabular-nums text-bg"
+              className="absolute left-0.5 top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-1 text-caption tabular-nums text-bg"
               style={{ backgroundColor: color }}
             >
               {number}

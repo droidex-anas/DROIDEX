@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { Lock, AlertTriangle } from '@droidex/icons';
 import type { SecretRun } from '@droidex/protocol';
 import { quoted, secretVault } from '../../lib/secrets';
-import { Button } from '../ui/Button';
+import { Approval, ApprovalAnswers, CommandBlock } from '../Approval';
 import { useVaultAction } from './useVaultAction';
 
 function listed(names: string[]): string {
@@ -41,79 +40,61 @@ export function SecretRunCard({
   };
 
   return (
-    <div className="px-4 pt-3.5 pb-3.5">
-      <div className="flex items-start gap-2">
-        <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-warning" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <div className="text-body-strong text-primary">Run with {listed(names)}?</div>
-          <div className="mt-0.5 text-body text-muted">
-            {agent} wants to run this in{' '}
-            <span className="break-all font-mono text-code-sm text-secondary">
-              {quoted(run.cwd)}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className="mt-3 rounded-lg bg-bg/50 px-3.5 py-2.5">
-        <code className="font-mono text-code break-words whitespace-pre-wrap text-primary">
-          {run.argv.map(quoted).join(' ')}
-        </code>
-        {run.resolvedPath !== run.argv[0] && (
-          <div className="mt-1 font-mono text-code-sm break-all text-muted">
-            {quoted(run.resolvedPath)}
-          </div>
-        )}
-      </div>
-
-      <ul className="mt-3 flex flex-col gap-1.5 text-caption text-muted">
-        {run.stdin && (
-          <li className="flex items-start gap-1.5">
-            <Lock className="mt-0.5 size-3 shrink-0" aria-hidden />
-            {run.stdin} is piped into the command, not added to its environment.
-          </li>
-        )}
-        {run.warnings.map((warning) => (
-          <li key={warning} className="flex items-start gap-1.5 text-warning">
-            <AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden />
-            {warning}
-          </li>
-        ))}
-        <li className="flex items-start gap-1.5">
-          <Lock className="mt-0.5 size-3 shrink-0" aria-hidden />
-          The agent gets the output with each secret blanked out, as written or in common encodings.
-          A program that disguises a secret some other way can still show it.
-        </li>
-      </ul>
+    <Approval
+      asks={`${agent} wants to run a command with`}
+      secret={listed(names)}
+      why={
+        <>
+          In <Path>{run.cwd}</Path>
+          {run.resolvedPath !== run.argv[0] && (
+            <>
+              , using <Path>{run.resolvedPath}</Path>
+            </>
+          )}
+          {run.stdin && `. ${run.stdin} is piped into the command, not added to its environment`}.
+        </>
+      }
+    >
+      <CommandBlock label="Command">{run.argv.map(quoted).join(' ')}</CommandBlock>
+      {run.warnings.map((warning) => (
+        <p key={warning} className="text-pretty text-body text-warning">
+          {warning}
+        </p>
+      ))}
+      <p className="text-pretty text-body text-muted">
+        {agent} sees the output with each secret blanked out, as written or in common encodings. A
+        program that disguises a secret some other way can still show it.
+      </p>
 
       {error && (
-        <p className="mt-3 text-caption text-danger" role="alert">
+        <p className="text-body text-danger" role="alert">
           {error}
         </p>
       )}
 
       {vault ? (
-        <div className="mt-4 flex items-center justify-end gap-2">
-          <Button
-            variant="ghost"
-            loading={busy === 'decline'}
-            busy={busy !== null || answered}
-            onClick={() => void settle('decline')}
-          >
-            Decline
-          </Button>
-          <Button
-            variant="primary"
-            loading={busy === 'run'}
-            busy={busy !== null || answered}
-            onClick={() => void settle('run')}
-          >
-            Run once
-          </Button>
-        </div>
+        <ApprovalAnswers
+          busy={busy !== null || answered}
+          answers={[
+            {
+              label: 'Allow once',
+              means: 'Only this request.',
+              onPick: () => void settle('run'),
+            },
+            {
+              label: 'Deny',
+              means: `${agent} won't do this.`,
+              onPick: () => void settle('decline'),
+            },
+          ]}
+        />
       ) : (
-        <p className="mt-3 text-caption text-muted">Approve this in DROIDEX on your Mac.</p>
+        <p className="pb-1.5 text-body text-secondary">Answer this in DROIDEX on your Mac.</p>
       )}
-    </div>
+    </Approval>
   );
+}
+
+function Path({ children }: { children: string }) {
+  return <span className="break-all text-secondary">{quoted(children)}</span>;
 }

@@ -270,7 +270,8 @@ test('the agent pane preserves scrollback and follows output when pinned', async
     .click();
   await page
     .getByTestId('agent-row')
-    .getByTitle('Open Scroll worker\nChild ID: worker', { exact: true })
+    .filter({ hasText: 'Scroll worker' })
+    .getByRole('button')
     .click();
   const surface = page.getByTestId('agent-pane-detail');
   await checkFollowing(

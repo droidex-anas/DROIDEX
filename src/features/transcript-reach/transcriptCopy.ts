@@ -2,6 +2,7 @@ import type { FeedItem } from '../../components/chatFeed';
 import { browserPageOf } from '../../lib/browserTools';
 import type { FileChange } from '../../lib/diff';
 import { generatedImagePaths } from '../../lib/localImage';
+import { promptContents, promptCopyText } from '../../lib/promptContents';
 import { childSessionInfo } from '../../lib/childSessionEvents';
 import { stripAnsi, toolMeta } from '../../lib/tools';
 import type { TranscriptEvent } from '@droidex/protocol';
@@ -20,7 +21,9 @@ function copyTextForFileChange(change: FileChange): string {
 export function copyTextForFeedItem(item: FeedItem): string {
   switch (item.type) {
     case 'message':
-      return copyTextForMessage(item.event.text ?? '');
+      return item.event.author === 'user'
+        ? promptCopyText(promptContents(item.event.text ?? ''))
+        : copyTextForMessage(item.event.text ?? '');
     case 'thinking':
     case 'status':
     case 'error':

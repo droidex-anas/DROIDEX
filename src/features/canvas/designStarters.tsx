@@ -1,9 +1,7 @@
 // The starting points Design offers wherever nothing has been designed yet.
 // Each one seeds the composer without sending, so the user keeps typing.
 
-import { SKETCH_INK as INK, SKETCH_MARK as MARK } from '../../components/StarterTile';
-
-export const DESIGN_PLACEHOLDER = 'Describe a screen, a flow, or a component…';
+import { SKETCH_INK as INK, SKETCH_MARK as MARK } from './StarterTiles';
 
 type SketchKind = 'system' | 'page' | 'component' | 'dashboard' | 'form';
 

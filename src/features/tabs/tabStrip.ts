@@ -6,6 +6,7 @@
 // owns the layout and the other tiles. A chat or a view is open in at most one
 // place: opening it again focuses the tab or tile showing it.
 
+import type { WheelEvent } from 'react';
 import type { AppState } from '../../hooks/useStore';
 import { isDesignChat } from '../../lib/chatMetadata';
 import { shownSideChat, sideChatPanel } from '../../lib/sideChats';
@@ -217,6 +218,28 @@ export function tabPage(strip: TabStrip, tab: Tab, live: TabPage): TabPage {
 // A lone tab leaves the window as it was; the strip appears with the second.
 export function showsTabStrip(state: Pick<AppState, 'tabStrip'>): boolean {
   return state.tabStrip.tabs.length > 1 && !isEmbedded();
+}
+
+// The width .scroll-fade-x fades at an edge the strip continues past.
+const EDGE_FADE_PX = 28;
+
+// Only the strip scrolls: scrollIntoView would also move the window's own scrollers.
+export function revealActiveTab(strip: HTMLElement, behavior: ScrollBehavior) {
+  const tab = strip.querySelector<HTMLElement>('[aria-selected="true"]');
+  if (!tab) return;
+  const stripRect = strip.getBoundingClientRect();
+  const tabRect = tab.getBoundingClientRect();
+  if (tabRect.left < stripRect.left + EDGE_FADE_PX) {
+    strip.scrollBy({ left: tabRect.left - stripRect.left - EDGE_FADE_PX, behavior });
+  } else if (tabRect.right > stripRect.right - EDGE_FADE_PX) {
+    strip.scrollBy({ left: tabRect.right - stripRect.right + EDGE_FADE_PX, behavior });
+  }
+}
+
+/** Turns a mouse wheel over a strip of tabs that runs past its room into a sideways scroll. */
+export function scrollTabsSideways(event: WheelEvent<HTMLElement>) {
+  if (Math.abs(event.deltaY) > Math.abs(event.deltaX))
+    event.currentTarget.scrollLeft += event.deltaY;
 }
 
 /** Where main's top row starts when the window controls sit in it, or null while the sidebar holds them. */

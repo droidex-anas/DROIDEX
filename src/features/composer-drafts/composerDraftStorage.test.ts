@@ -27,7 +27,10 @@ const skill: SkillInfo = {
 function draft(text: string): ComposerDraft {
   return {
     text,
-    pastedTexts: [{ id: 'paste', text: 'a long paste' }],
+    pastedTexts: [
+      { id: 'paste', text: 'a long paste' },
+      { id: 'quote', text: 'one query', quoted: true },
+    ],
     attachedFiles: [{ path: '/objects/document.pdf', sequence: 0 }],
     images: [{ id: 'image', path: '/objects/image.png', sequence: 1 }],
     pastedFiles: [{ id: 'file', path: '/objects/file.txt', name: 'file.txt', sequence: 2 }],
@@ -55,7 +58,10 @@ test('composer draft persistence round-trips metadata only, never image bytes', 
     ]);
     assert.deepEqual(loaded['chat:a']?.activeSkills, [skill]);
     assert.equal(loaded['chat:a']?.nextSequence, 3);
-    assert.deepEqual(loaded['chat:a']?.pastedTexts, [{ id: 'paste', text: 'a long paste' }]);
+    assert.deepEqual(loaded['chat:a']?.pastedTexts, [
+      { id: 'paste', text: 'a long paste' },
+      { id: 'quote', text: 'one query', quoted: true },
+    ]);
   });
 });
 

@@ -1,5 +1,12 @@
+import { WINDOW_CONTROLS_END_PX } from '../../lib/windowChrome';
+import { PaletteFrame } from '../PaletteFrame';
 import { Card } from '../ui/Card';
+import { Kbd } from '../ui/Kbd';
+import { PageHeader } from '../ui/Page';
 import { PanelHeader } from '../ui/PanelHeader';
+import { Row } from '../ui/Row';
+import { WindowBar } from '../ui/WindowBar';
+
 function SkeletonLine({ width, height = 'h-3' }: { width: string; height?: string }) {
   return <div className={`skeleton-block ${height}`} style={{ width }} aria-hidden="true" />;
 }
@@ -14,14 +21,17 @@ function SkeletonLines({ widths, height }: { widths: readonly string[]; height?:
   );
 }
 
+// The sidebar's own rows, so what loads lands on what stood in for it.
 function SkeletonSidebarRows({ widths }: { widths: readonly string[] }) {
   return (
     <>
       {widths.map((width, index) => (
-        <div key={index} className="flex items-center gap-2.5 px-3 py-2">
-          <div className="skeleton-block size-4 shrink-0" aria-hidden="true" />
-          <SkeletonLine width={width} />
-        </div>
+        <Row
+          key={index}
+          aria-hidden
+          icon={<span className="skeleton-block size-icon-md" />}
+          label={<span className="skeleton-block inline-block h-3" style={{ width }} />}
+        />
       ))}
     </>
   );
@@ -35,11 +45,15 @@ export function SidebarShellSkeleton() {
       className="sidebar-frost flex h-full flex-col"
     >
       <div className="skeleton-delayed flex min-h-0 flex-1 flex-col">
-        <div data-electron-drag-region className="flex h-9 shrink-0 items-center justify-center">
+        <div
+          data-electron-drag-region
+          className="window-strip flex items-center justify-center pr-11"
+          style={{ paddingLeft: WINDOW_CONTROLS_END_PX }}
+        >
           <SkeletonLine width="4.5rem" height="h-3.5" />
         </div>
         <div className="px-2 pb-4 pt-2">
-          <SkeletonSidebarRows widths={['42%', '36%', '48%']} />
+          <SkeletonSidebarRows widths={['42%', '32%', '58%', '52%', '34%', '28%']} />
         </div>
         <div className="px-5 pb-2 pt-1">
           <SkeletonLine width="34%" height="h-2.5" />
@@ -60,12 +74,12 @@ export function WorkspaceShellSkeleton() {
       className="flex h-full min-h-0 flex-col overflow-hidden bg-bg"
     >
       <div className="skeleton-delayed flex min-h-0 flex-1 flex-col">
-        <div data-electron-drag-region className="flex h-9 shrink-0 items-center justify-center">
+        <div data-electron-drag-region className="window-strip flex items-center justify-center">
           <SkeletonLine width="9rem" height="h-3.5" />
         </div>
         <div className="flex min-h-0 flex-1 flex-col justify-center px-6 py-3">
           <div className="mx-auto w-full min-w-0 max-w-composer">
-            <div className="rounded-xl bg-elevated p-3 shadow-sm">
+            <div className="rounded-lg bg-elevated p-3 shadow-sm">
               <SkeletonLine width="46%" height="h-4" />
               <div className="mt-4 flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -73,7 +87,7 @@ export function WorkspaceShellSkeleton() {
                   <div className="skeleton-block size-6" aria-hidden="true" />
                   <SkeletonLine width="5rem" />
                 </div>
-                <div className="skeleton-block size-7 rounded-lg" aria-hidden="true" />
+                <div className="skeleton-block size-control-sm rounded-lg" aria-hidden="true" />
               </div>
             </div>
           </div>
@@ -105,7 +119,7 @@ export function ContextPanelSkeleton() {
     <div
       role="status"
       aria-label="Loading context"
-      className="pointer-events-none flex h-full w-full shrink-0 items-start px-3 pb-3 pt-11"
+      className="pointer-events-none flex h-full w-full shrink-0 items-start px-3 pb-3 pt-14"
     >
       <Card
         elevation="floating"
@@ -130,8 +144,8 @@ export function UtilityPaneSkeleton() {
       aria-label="Loading utility workspace"
       className="skeleton-delayed flex h-full min-h-0 flex-col overflow-hidden bg-bg"
     >
-      <div className="flex h-9 shrink-0 items-center gap-2 px-2">
-        <SkeletonLines widths={['18%', '18%']} height="h-7" />
+      <div className="window-strip flex items-center gap-2 px-2">
+        <SkeletonLines widths={['18%', '18%']} height="h-8" />
       </div>
       <div className="flex-1 space-y-3 overflow-hidden p-4">
         <SkeletonLines widths={['72%', '88%', '64%']} />
@@ -177,11 +191,16 @@ export function CommandPaletteSkeleton({
         if (event.target === event.currentTarget) onBackdropClick?.();
       }}
     >
-      <div className="w-full max-w-palette rounded-2xl bg-raised p-4 shadow-lg">
-        <SkeletonLine width="100%" height="h-10" />
-        <div className="mt-3 space-y-2">
-          <SkeletonLines widths={['88%', '76%', '82%']} height="h-8" />
-        </div>
+      <div className="flex max-h-full w-full max-w-palette">
+        <PaletteFrame
+          field={<SkeletonLine width="40%" height="h-4" />}
+          toolbar={<SkeletonLine width="40%" height="h-4" />}
+          footer={<Kbd className="invisible">↵</Kbd>}
+        >
+          <div className="space-y-4 px-2.5 pt-2">
+            <SkeletonLines widths={['88%', '76%', '82%', '64%', '72%']} height="h-4" />
+          </div>
+        </PaletteFrame>
       </div>
     </div>
   );
@@ -233,16 +252,15 @@ export function PullRequestsSkeleton() {
       aria-label="Loading pull requests"
       className="skeleton-delayed flex h-full flex-col"
     >
-      <div className="flex h-12 shrink-0 items-center gap-3 px-4">
-        <SkeletonLine width="20%" height="h-4" />
+      <WindowBar />
+      <div className="scrollbar-gutter-both overflow-hidden px-8 pt-3">
+        <PageHeader title="Pull requests" />
+        <div className="-mt-3 flex h-control-md items-center">
+          <SkeletonLine width="18rem" height="h-control-sm" />
+        </div>
       </div>
-      <div className="flex-1 space-y-1.5 px-3 pt-2">
-        {(['52%', '44%', '60%', '38%'] as const).map((width, index) => (
-          <div key={index} className="flex h-11 items-center gap-3 px-3">
-            <div className="skeleton-block size-4 shrink-0 rounded-full" aria-hidden="true" />
-            <SkeletonLine width={width} />
-          </div>
-        ))}
+      <div className="scrollbar-gutter-both overflow-hidden px-5 pt-3">
+        <SkeletonSidebarRows widths={['12%', '52%', '44%', '60%', '38%']} />
       </div>
     </div>
   );

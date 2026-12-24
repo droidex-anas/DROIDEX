@@ -1,4 +1,5 @@
-import { lazy, useCallback, useRef, useState } from 'react';
+import { lazy, useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ListFilter } from '@droidex/icons';
 import { Button } from './ui/Button';
 import { Popover } from './ui/Popover';
@@ -17,11 +18,14 @@ interface Props {
   unreadCount: number;
   onChange: (preferences: SidebarActivityPreferences) => void;
   onMarkAllRead: () => void;
+  /** The button sits beside the list's own heading, in `headingSlot`; otherwise it keeps a row. */
+  inHeading: boolean;
+  headingSlot: HTMLElement | null;
 }
 
 // Trigger-bar copy of the menu's view labels; kept exhaustive by the type so a
 // new view fails to compile here. The menu itself owns the canonical table.
-// The Workspaces list names itself in its heading just below, so it needs none.
+// The Workspaces list names itself in its own heading, so it needs none.
 const VIEW_LABELS: Record<SidebarActivityPreferences['view'], string | null> = {
   workspaces: null,
   activity: 'Activity',
@@ -37,9 +41,23 @@ export function SidebarCustomize({
   unreadCount,
   onChange,
   onMarkAllRead,
+  inHeading,
+  headingSlot,
 }: Props) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  // One button for the whole life of the sidebar, moved between the two places,
+  // so its open menu stays attached when a choice in it rebuilds the list.
+  const [host] = useState(() => {
+    const element = document.createElement('span');
+    element.className = 'contents';
+    return element;
+  });
+  const [rowSlot, setRowSlot] = useState<HTMLElement | null>(null);
+  const place = inHeading ? headingSlot : rowSlot;
+  useLayoutEffect(() => {
+    place?.append(host);
+  }, [place, host]);
   // Stable so the popover keeps its place in the Escape stack across
   // rerenders; a new identity would re-push it above an open flyout.
   const close = useCallback(() => {
@@ -52,36 +70,44 @@ export function SidebarCustomize({
       (preferences.filter !== DEFAULT_SIDEBAR_PREFERENCES.filter ||
         preferences.order !== DEFAULT_SIDEBAR_PREFERENCES.order));
 
+  const button = (
+    <Tooltip label="View options">
+      <Button
+        ref={trigger}
+        variant="ghost"
+        size="sm"
+        icon={ListFilter}
+        onClick={() => {
+          if (open) close();
+          else setOpen(true);
+        }}
+        aria-label="View options"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-selected={customized || undefined}
+      />
+    </Tooltip>
+  );
   return (
-    <div className="mb-1 ml-5 mr-3.5 flex items-center gap-2">
-      <span className="flex-1 text-label text-muted">
-        {unreadOnly ? 'Unread' : VIEW_LABELS[preferences.view]}
-      </span>
-      {unreadOnly && unreadCount > 0 && (
-        <button
-          type="button"
-          onClick={onMarkAllRead}
-          className="rounded-sm text-label text-muted transition-colors hover:text-primary"
-        >
-          Mark all as read
-        </button>
+    <>
+      {createPortal(button, host)}
+      {!inHeading && (
+        <div className="mb-1 ml-5 mr-3.5 flex items-center gap-2">
+          <span className="flex-1 text-body text-muted">
+            {unreadOnly ? 'Unread' : VIEW_LABELS[preferences.view]}
+          </span>
+          {unreadOnly && unreadCount > 0 && (
+            <button
+              type="button"
+              onClick={onMarkAllRead}
+              className="rounded-md text-label text-muted transition-colors hover:text-primary"
+            >
+              Mark all as read
+            </button>
+          )}
+          <span ref={setRowSlot} className="contents" />
+        </div>
       )}
-      <Tooltip label="View options">
-        <Button
-          ref={trigger}
-          variant="ghost"
-          size="sm"
-          icon={ListFilter}
-          onClick={() => {
-            if (open) close();
-            else setOpen(true);
-          }}
-          aria-label="View options"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          data-selected={customized || undefined}
-        />
-      </Tooltip>
       <Popover
         open={open}
         onClose={close}
@@ -108,6 +134,6 @@ export function SidebarCustomize({
           />
         </LazyBoundary>
       </Popover>
-    </div>
+    </>
   );
 }

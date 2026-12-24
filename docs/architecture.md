@@ -565,6 +565,9 @@ reconnects replay the retained buffer. A new
 process generation or a replay gap delivers a compact `bridge.snapshot` of
 live sessions, runtime state, and the authoritative agent-process map instead
 of a hard resync; `bridge.reset` is reserved for an invalid resume cursor.
+A page that connects without a cursor, such as a reloaded window, gets a
+snapshot too, but takes only the approvals, questions, and secret requests that
+are still waiting from it and asks for the rest itself.
 Each renderer page also sends a stable page ID across socket reconnects. Voice
 sessions owned by a disconnected page stop after a ten-second reclaim window;
 a reload creates a new ID because its WebRTC peer is gone.
@@ -605,7 +608,11 @@ A draft holds its words, attached files, long pasted texts and Library files apa
 sending joins them. Files travel as `@path` mentions. A paste of 100 lines or 10,000
 characters is kept beside the draft (`pastedTexts` in the draft store) and sent whole
 after the words as a `<pasted-content>` block (`src/lib/pastedText.ts`), numbered when the
-text itself holds the closing tag. Library files travel as `<library-artifact>` tags in the
+text itself holds the closing tag. A quote, a part of the chat the prompt replies to, is
+kept the same way with `quoted` set and travels as a `<quoted-text>` block, followed by a
+`<reply-to-quote>` block when the user answered that quote in particular. Any transcript
+under a `ChatDraftContext` can be quoted from (`QuoteSelection.tsx`, `ResponseActions.tsx`),
+and the quote lands in that chat's own draft. Library files travel as `<library-artifact>` tags in the
 visible prompt plus `libraryAttachments`, the exact versions, on the command.
 
 The sidecar resolves those versions and appends their paths for the harness in an
@@ -614,11 +621,49 @@ without that block. The renderer reads the other blocks back in one place,
 `src/lib/promptContents.ts`, so sent, queued and scheduled prompts show the same cards and
 "Edit in composer" returns each part to where it came from.
 
+### Skills in a prompt
+
+Text is a skill only when it names one. A skill or `/visualize` picked before any
+words is staged as a chip and leads the prompt. Picked after words, it stays where it
+was written, as its name in inline code (`` `/review` ``): the draft and the sent
+message draw that as the skill's chip, and the harness reads the sentence as it was
+written. A path, a pasted slash and a word the menu was closed on stay plain text.
+`src/lib/composePrompt.ts` owns the format in both directions. A skill its author
+closed to the model (`disable-model-invocation`) runs only when it leads the prompt,
+and no harness catalog marks one.
+
 ### Inline visualizations
 
-`/visualize` generates complete `app` fences. Completed fences render
-directly in the conversation, including restored history; incomplete source
-never executes. The conversation virtualizer owns their lifetime, so controls
+An agent shows a visual by writing HTML in an `app` fence. `VISUALS_GUIDANCE`
+(`sidecar/src/sessionGuidance.ts`) tells it so once per chat, in the system prompt
+or, for a harness without one, beside the first request. Project agents and Design
+chats have briefs of their own and do not get it. `/visualize` asks for a larger
+App and adds the longer guidance in `sidecar/src/appPrompt.ts` to that one prompt.
+
+While the model writes a fence, its markup is drawn as it arrives, in a sandboxed
+frame whose policy runs none of the App's scripts. A half-written tag, script or
+table row waits until it is whole. The drawing stays up until the finished App
+reports its height, then gives way to it.
+
+A block in `<div class="ui">` needs little CSS of its own. When an agent leaves that
+wrapper out but uses its names, the page itself stands in for it.
+`src/components/appBlockKit.ts` styles its rows, cards, stats, badges, tables and
+controls from the theme colours, and draws each `<table data-chart="bar">` or
+`<table data-chart="line">` as a chart, in the drawing and in the finished App
+alike. The table stays in the page for screen readers. Columns that share a unit
+share a scale, up to three; others get a chart each. Milliseconds and seconds, or
+kilobytes and megabytes, are converted. A table whose cells cannot be compared is
+shown as a table. The class names are a contract with `VISUALS_GUIDANCE`, so change
+both together.
+
+A `<button data-prompt="...">` puts its words in the message box of its own chat and
+never sends them. They arrive over a private port that the frame hands to the host
+before any of the App's scripts run (`droidex:prompt-port`), and only a real click
+uses it, so a script cannot fill the message box. The host cuts the words at 2,000
+characters. The words follow what is already in the draft,
+and a second pick from the same App replaces the first unless the user edited it.
+Completed fences render directly in the conversation, including restored history;
+incomplete source never executes. The conversation virtualizer owns their lifetime, so controls
 reset when a visualization is unmounted and later revisited.
 Failed Apps in the primary chat offer Auto-fix. A click sends
 `session.repairApp` with the exact source and runtime error, without changing
@@ -663,7 +708,6 @@ and Mermaid entry points, their sizing and cleanup requirements, and CSP
 constraints. Apps load these libraries on demand from the approved CDNs rather
 than accessing the renderer's modules. Library-owned canvases must not also
 use `createCanvas`.
-Generation guidance and examples live in `sidecar/src/appPrompt.ts`.
 
 ### Canvas storage and bridge
 

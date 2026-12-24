@@ -20,7 +20,7 @@ export function ViewerCloseButton({ onClose }: { onClose: () => void }) {
       }}
       aria-label="Close"
       title="Close (Esc)"
-      className="no-drag fixed right-4 top-4 flex h-9 w-9 items-center justify-center rounded-lg bg-raised/90 text-secondary shadow-sm frosted-md transition-colors duration-150 hover:bg-active hover:text-primary focus-visible:bg-active focus-visible:text-primary focus-visible:outline-none"
+      className="no-drag fixed right-4 top-4 flex size-control-md items-center justify-center rounded-lg bg-raised/90 text-secondary shadow-sm frosted-md transition-colors duration-150 hover:bg-active hover:text-primary focus-visible:bg-active focus-visible:text-primary focus-visible:outline-none"
     >
       <X className="size-icon-md" />
     </button>
@@ -34,7 +34,7 @@ export function ViewerToolbar({ label, children }: { label: string; children: Re
       aria-label={label}
       onClick={stopBackdropClose}
       onDoubleClick={stopBackdropClose}
-      className="no-drag fixed bottom-6 left-1/2 flex h-11 -translate-x-1/2 items-center gap-0.5 rounded-xl bg-raised/90 px-1.5 shadow-lg frosted-md"
+      className="no-drag fixed bottom-6 left-1/2 flex h-11 -translate-x-1/2 items-center gap-1 rounded-lg bg-raised/90 px-1.5 shadow-lg frosted-md"
     >
       {children}
     </div>
@@ -61,7 +61,7 @@ export function ViewerToolbarButton({
       disabled={disabled}
       title={label}
       aria-label={label}
-      className={`flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-md px-2 text-label transition-colors duration-150 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 ${
+      className={`flex h-control-md min-w-control-md items-center justify-center gap-2 rounded-md px-2 text-label transition-colors duration-150 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 ${
         primary
           ? 'bg-accent text-bg hover:opacity-90 focus-visible:opacity-90'
           : 'text-secondary hover:bg-active hover:text-primary focus-visible:bg-active focus-visible:text-primary'

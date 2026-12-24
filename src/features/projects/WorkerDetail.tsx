@@ -13,6 +13,7 @@ import {
   handoffText,
   parseHandoff,
 } from './handoffFile';
+import { ChatDraftContext, useEditChatDraft } from '../composer-drafts/chatDraft';
 import { PanelSection, PanelText } from './PanelSection';
 import { workerIsRunning } from './projectActivity';
 import { readProjectFile } from './projectCommands';
@@ -57,6 +58,7 @@ export function WorkerDetail({
   const running = !archived && (worker.state === 'working' || worker.state === 'waiting on you');
   // Auto-fix follows the sidecar's own targets: a running or done worker's PR.
   const watchable = running || (!archived && worker.state === 'done');
+  const editDraft = useEditChatDraft(appSessionId ?? null);
   const parts = useMemo(() => (appSessionId ? [{ appSessionId }] : []), [appSessionId]);
   const harness = session?.provider ?? worker.harness;
   // The generic card allows a request that says nothing; the lead's chat offers only Deny for one.
@@ -90,16 +92,18 @@ export function WorkerDetail({
         />
       </div>
       {session ? (
-        <SessionFeed
-          parts={parts}
-          // Only a running worker shows a live cue, even while a last turn winds down.
-          live={running && sessionIsLive(session)}
-          cwd={session.cwd}
-          compact
-          className="min-w-0 px-5 pb-3"
-          empty="This worker hasn't started yet."
-          head={head}
-        />
+        <ChatDraftContext.Provider value={running ? editDraft : null}>
+          <SessionFeed
+            parts={parts}
+            // Only a running worker shows a live cue, even while a last turn winds down.
+            live={running && sessionIsLive(session)}
+            cwd={session.cwd}
+            compact
+            className="min-w-0 px-5 pb-3"
+            empty="This worker hasn't started yet."
+            head={head}
+          />
+        </ChatDraftContext.Provider>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">
           {head}
@@ -150,7 +154,7 @@ function HandoffSummary({
         <button
           type="button"
           onClick={onOpen}
-          className="-my-1.5 inline-flex h-control-sm items-center rounded-sm text-label text-secondary underline-offset-2 transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="-my-1.5 inline-flex h-control-sm items-center rounded-md text-label text-secondary underline-offset-2 transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           Open full
         </button>

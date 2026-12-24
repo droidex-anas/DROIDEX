@@ -15,7 +15,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Chat, Check, Code, Ellipsis, Pencil, Play } from '@droidex/icons';
+import { Chat, CircleCheckFilled, Code, Ellipsis, Pencil, Play } from '@droidex/icons';
 import { Menu } from '../../components/ui/Menu';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { nextTool, TAG_KEY_LABEL } from './boardKeys';
@@ -237,7 +237,7 @@ function SelectToolbar({
             }}
           >
             {tagged ? (
-              <Check className="size-icon-md" aria-hidden />
+              <CircleCheckFilled className="size-icon-md" aria-hidden />
             ) : (
               <Chat className="size-icon-md" aria-hidden />
             )}

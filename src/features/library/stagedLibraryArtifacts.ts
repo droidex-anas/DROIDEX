@@ -145,14 +145,6 @@ export function removeStagedLibraryArtifact(targetKey: string, artifactId: strin
   notify();
 }
 
-export function clearStagedLibraryArtifacts(targetKey: string): void {
-  if (!byTarget[targetKey]) return;
-  const next = { ...byTarget };
-  Reflect.deleteProperty(next, targetKey);
-  byTarget = next;
-  notify();
-}
-
 /** Takes the files a prompt carried off the draft; one staged while it was being sent stays. */
 export function clearSentLibraryArtifacts(
   targetKey: string,

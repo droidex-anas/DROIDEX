@@ -129,7 +129,7 @@ export function ImageStrip({
           onClick={() => {
             setViewing(true);
           }}
-          className="absolute bottom-1.5 right-1.5 flex h-6 items-center rounded-full bg-bg/70 px-2 text-caption tabular-nums text-primary shadow-sm frosted transition-colors duration-150 ease-out hover:bg-bg/90"
+          className="absolute bottom-1.5 right-1.5 flex h-control-sm items-center rounded-full bg-bg/70 px-2 text-caption tabular-nums text-primary shadow-sm frosted transition-colors duration-150 ease-out hover:bg-bg/90"
         >
           {viewable.length} images
         </button>
@@ -181,7 +181,7 @@ function StripImage({
     return (
       <span
         title={label}
-        className={`block shrink-0 overflow-hidden rounded-xl bg-elevated ${SQUARE_TILE[size]}`}
+        className={`block shrink-0 overflow-hidden rounded-lg bg-elevated ${SQUARE_TILE[size]}`}
       >
         {picture.placeholder}
       </span>
@@ -195,7 +195,7 @@ function StripImage({
       title={title ?? action}
       aria-label={`${action}${position}`}
       onClick={onOpen}
-      className={`block shrink-0 cursor-zoom-in overflow-hidden rounded-xl bg-text/5 shadow-sm transition-opacity duration-150 ease-out hover:opacity-90 ${TILE_HEIGHT[size]}`}
+      className={`block shrink-0 cursor-zoom-in overflow-hidden rounded-lg bg-text/5 shadow-sm transition-opacity duration-150 ease-out hover:opacity-90 ${TILE_HEIGHT[size]}`}
     >
       {failedSrc === thumbSrc ? (
         <MissingImage label={label} size={size} />
@@ -220,9 +220,9 @@ function MissingImage({ label, size }: { label: string; size: StripSize }) {
   return (
     <span
       title={`${label} is no longer available`}
-      className={`flex shrink-0 flex-col items-center justify-center gap-1 rounded-xl bg-text/5 px-2 text-muted ${SQUARE_TILE[size]}`}
+      className={`flex shrink-0 flex-col items-center justify-center gap-1 rounded-lg bg-text/5 px-2 text-muted ${SQUARE_TILE[size]}`}
     >
-      <ImageOff className="size-icon-lg shrink-0" />
+      <ImageOff className="size-icon-md shrink-0" />
       <span className="max-w-full truncate text-caption">{label}</span>
     </span>
   );

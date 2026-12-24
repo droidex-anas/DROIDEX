@@ -27,14 +27,14 @@ export function MiniAppFrame({ colors }: { colors: ThemeColors }) {
     >
       {/* Sidebar */}
       <div
-        className="flex w-1/4 shrink-0 flex-col gap-1.5 p-2"
+        className="flex w-1/4 shrink-0 flex-col gap-2 p-2"
         style={{ backgroundColor: colors.surface, borderRight: `1px solid ${colors.border}` }}
       >
         <div
           className="h-1.5 w-3/5 rounded-full"
           style={{ backgroundColor: colors.fg, opacity: 0.5 }}
         />
-        <div className="mt-0.5 flex flex-col gap-1.5">
+        <div className="mt-0.5 flex flex-col gap-2">
           <Line colors={colors} w="85%" />
           <Line colors={colors} w="70%" />
           <Line colors={colors} w="78%" />
@@ -43,14 +43,14 @@ export function MiniAppFrame({ colors }: { colors: ThemeColors }) {
 
       {/* Main column */}
       <div className="relative flex min-w-0 flex-1 flex-col p-2">
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-2">
           <Line colors={colors} w="55%" strong />
           <Line colors={colors} w="80%" />
           <Line colors={colors} w="64%" />
         </div>
         {/* Reply card */}
         <div
-          className="mt-2 flex flex-col gap-1.5 rounded-sm p-2"
+          className="mt-2 flex flex-col gap-2 rounded-md p-2"
           style={{ backgroundColor: colors.surface, border: `1px solid ${colors.border}` }}
         >
           <Line colors={colors} w="48%" strong />
@@ -59,7 +59,7 @@ export function MiniAppFrame({ colors }: { colors: ThemeColors }) {
         </div>
         {/* Input bar */}
         <div
-          className="mt-auto flex items-center rounded-sm px-2 py-1.5"
+          className="mt-auto flex items-center rounded-md px-2 py-1.5"
           style={{ backgroundColor: colors.surface, border: `1px solid ${colors.border}` }}
         >
           <Line colors={colors} w="45%" />

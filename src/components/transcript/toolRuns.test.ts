@@ -136,13 +136,12 @@ function orphanResult(text: string, isError = false): TranscriptEvent {
     role: 'primary',
     ts: 0,
     kind: 'tool_result',
-    toolUseId: 'gone',
     text,
     isError,
   } as TranscriptEvent;
 }
 
-test('a structured result whose call is out of view reads as labelled fields', async () => {
+test('a structured result that names no call reads as labelled fields', async () => {
   const { prelude } = await prerender(tree([orphanResult('{"task":"T1","status":"done"}')]));
   const out = await new Response(prelude).text();
   assert.match(out, />Task</);

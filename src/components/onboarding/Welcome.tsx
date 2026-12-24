@@ -26,12 +26,11 @@ export function Welcome({
         One desktop for your coding agents. Run them side by side, each in its own chats.
       </p>
       <div className="droid-rise mt-9 flex w-80 flex-col gap-2" style={{ animationDelay: '160ms' }}>
-        <Button variant="primary" size="lg" data-primary className="w-full" onClick={onStart}>
+        <Button variant="primary" data-primary className="w-full" onClick={onStart}>
           Get started
         </Button>
         <Button
           variant="secondary"
-          size="lg"
           className="w-full"
           loading={finishing}
           disabled={finishing}

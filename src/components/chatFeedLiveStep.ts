@@ -8,7 +8,7 @@ import {
   isListingTool,
   isScriptTool,
   isTodoTool,
-  isWaitForScriptTool,
+  waitToolTarget,
   isWebSearchTool,
   toolArgString,
   toolMeta,
@@ -56,11 +56,13 @@ export function liveStep(item: FeedItem): string | undefined {
   if (isWebSearchTool(name)) return 'Searching the web';
   if (isImageGenerationTool(name)) return 'Making an image';
   if (isScriptTool(name)) return 'Running a script';
-  if (isWaitForScriptTool(name)) {
+  const target = waitToolTarget(name);
+  if (target) {
+    const work = target === 'script' ? 'a script' : target;
     const action = toolArgString(event.toolArgs, 'action');
-    if (action === 'kill') return 'Stopping a script';
-    if (action === 'status') return 'Checking a script';
-    return 'Waiting for a script';
+    if (action === 'kill') return `Stopping ${work}`;
+    if (action === 'status') return `Checking ${work}`;
+    return `Waiting for ${work}`;
   }
   if (browserToolOf(name)) return 'Using the browser';
   if (isComputerUseTool(name)) return 'Using an app on your Mac';

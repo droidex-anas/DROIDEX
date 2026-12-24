@@ -42,6 +42,11 @@ export interface StreamingBlock {
   fenceInfo?: string;
 }
 
+/** A block is known by where it starts, which holds while the rest of it arrives. */
+export function streamingBlockId(start: number): string {
+  return `b:${String(start)}`;
+}
+
 export interface StreamingDocument {
   completedBlocks: readonly StreamingBlock[];
   pendingSource: string;
@@ -242,7 +247,7 @@ function freezeCompletedPrefix(source: string, idOffset = 0): StreamingDocument 
     if (!startLine) break;
     const blockSource = source.slice(startLine.start, taken.end);
     const block: StreamingBlock = {
-      id: `b:${String(idOffset + startLine.start)}`,
+      id: streamingBlockId(idOffset + startLine.start),
       kind: taken.kind,
       source: blockSource,
     };

@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
-import { Sleep } from '@droidex/icons';
-import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
+import { Background, Sleep, SquareTerminal } from '@droidex/icons';
 import ChatPullRequestCard from '../../components/ChatPullRequestCard';
 import { Button } from '../../components/ui/Button';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { Row } from '../../components/ui/Row';
+import { SectionHeader } from '../../components/ui/SectionHeader';
 import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
 import { useSecondClock } from '../../hooks/useSecondClock';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
@@ -16,13 +18,14 @@ import {
   backgroundWatches,
   droidWatches,
   finishedCommands,
+  processKey,
   type FinishedCommand,
 } from './backgroundActivity';
-import { ProcessCard } from './ProcessCard';
+import { ProcessRow } from './ProcessRow';
 
 /* The Background tab of the utility panel: what a chat left running after its
    turn, and the commands it has already finished. While the chat sleeps on
-   agents it started, a card says so, so a quiet chat never reads as a stopped
+   agents it started, a row says so, so a quiet chat never reads as a stopped
    one. The pull requests Auto-fix or Droid's own watch is on for show their
    cards here as well as in the chat. */
 
@@ -78,16 +81,30 @@ export function BackgroundWorkspace({ appSessionId }: { appSessionId: string }) 
     dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'browser', appSessionId });
     openBrowser({ appSessionId, url: `http://localhost:${String(port)}` });
   };
+  const isEmpty =
+    processes.length === 0 && earlier.length === 0 && sleepingOnAgents === 0 && !watched;
 
   return (
-    <div data-testid="background-workspace" className="h-full min-h-0 overflow-y-auto pb-4">
-      {sleepingOnAgents > 0 && (
-        <SleepingCard
-          agents={sleepingOnAgents}
-          onOpenAgents={() => {
-            dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'agents', appSessionId, agentId: null });
-          }}
+    <div data-testid="background-workspace" className="h-full min-h-0 overflow-y-auto px-2 pb-4">
+      {isEmpty && (
+        <EmptyState
+          icon={Background}
+          title="Nothing in the background"
+          description="Commands the agent runs in this chat show up here."
         />
+      )}
+      {sleepingOnAgents > 0 && (
+        <section aria-label="Agent status" className="pt-2">
+          <Row
+            icon={<Sleep className="size-icon-md" />}
+            label={`Waiting on ${String(sleepingOnAgents)} ${sleepingOnAgents === 1 ? 'agent' : 'agents'}`}
+            value={sleepingOnAgents === 1 ? 'Wakes when it finishes' : 'Wakes when they finish'}
+            title="This chat wakes itself. Open Subagents"
+            onClick={() => {
+              dispatch({ type: 'OPEN_UTILITY_TOOL', tool: 'agents', appSessionId, agentId: null });
+            }}
+          />
+        </section>
       )}
       {prUrls.length > 0 && (
         <div className="space-y-2 px-3 pt-3">
@@ -96,103 +113,51 @@ export function BackgroundWorkspace({ appSessionId }: { appSessionId: string }) 
           ))}
         </div>
       )}
-      {/* A watcher is what runs when no process does, so the tab is not empty. */}
-      {(processes.length > 0 || !watched) && (
-        <SectionHeading
-          label="Running"
-          count={processes.length}
-          action={
-            processes.length > 1 ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="min-w-0"
-                onClick={() => {
-                  for (const process of processes) stop(process);
-                }}
-              >
-                Stop all
-              </Button>
-            ) : null
-          }
-        />
-      )}
-      <div className="space-y-2 px-3">
-        {processes.map((process) => (
-          <ProcessCard
-            key={processKey(process)}
-            process={process}
-            now={now}
-            stopping={isStopping(process)}
-            onStop={() => {
-              stop(process);
-            }}
-            onOpenPort={openPort}
+      {processes.length > 0 && (
+        <section aria-label="Running">
+          <SectionHeader
+            inset
+            title="Running"
+            action={
+              processes.length > 1 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="-mr-2.5"
+                  onClick={() => {
+                    for (const process of processes) stop(process);
+                  }}
+                >
+                  Stop all
+                </Button>
+              )
+            }
           />
-        ))}
-        {processes.length === 0 && !watched && (
-          <p className="rounded-lg bg-surface px-3 py-2.5 text-caption text-muted">
-            Nothing is running. Servers and watchers the agent starts show up here.
-          </p>
-        )}
-      </div>
-      <EarlierCommands commands={earlier} />
-    </div>
-  );
-}
-
-// A pid can be recycled, so a process is its pid, start time, and managed identity.
-function processKey(process: AgentProcess): string {
-  return process.managedId
-    ? `${String(process.pid)}:${String(process.startedAt)}:${process.managedId}`
-    : `${String(process.pid)}:${String(process.startedAt)}`;
-}
-
-function SleepingCard({ agents, onOpenAgents }: { agents: number; onOpenAgents: () => void }) {
-  return (
-    <section
-      aria-label="Agent status"
-      className="mx-3 mt-3 flex items-center gap-2.5 rounded-lg bg-surface p-3"
-    >
-      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-elevated text-secondary">
-        <Sleep className="size-icon-md" aria-hidden="true" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-body-strong text-primary">Asleep, not stopped</p>
-        <p className="text-caption tabular-nums text-muted">
-          Wakes on its own when{' '}
-          {agents === 1 ? 'its agent finishes' : `its ${String(agents)} agents finish`}.
-        </p>
-      </div>
-      <Button size="sm" variant="secondary" onClick={onOpenAgents}>
-        View
-      </Button>
-    </section>
-  );
-}
-
-function SectionHeading({
-  label,
-  count,
-  action,
-}: {
-  label: string;
-  count: number;
-  action?: React.ReactNode;
-}) {
-  return (
-    <div className="flex h-8 items-center gap-1.5 pl-5 pr-3 pt-4 pb-1">
-      <h3 className="text-label text-muted">{label}</h3>
-      <span className="text-caption tabular-nums text-muted">{count}</span>
-      <span className="ml-auto">{action}</span>
+          {processes.map((process) => (
+            <ProcessRow
+              key={processKey(process)}
+              process={process}
+              onOpenPort={openPort}
+              controls={{
+                elapsedMs: now - process.startedAt,
+                stopping: isStopping(process),
+                onStop: () => {
+                  stop(process);
+                },
+              }}
+            />
+          ))}
+        </section>
+      )}
+      {earlier.length > 0 && <EarlierCommands commands={earlier} />}
     </div>
   );
 }
 
 const OUTCOME = {
-  succeeded: { status: 'settled', label: 'Finished' },
-  failed: { status: 'failed', label: 'Failed' },
-  interrupted: { status: 'interrupted', label: 'Interrupted' },
+  succeeded: { ran: 'Finished in', word: undefined },
+  failed: { ran: 'Failed after', word: <span className="text-danger">Failed</span> },
+  interrupted: { ran: 'Interrupted after', word: 'Interrupted' },
 } as const;
 
 function EarlierCommands({ commands }: { commands: FinishedCommand[] }) {
@@ -200,55 +165,37 @@ function EarlierCommands({ commands }: { commands: FinishedCommand[] }) {
   const [showAll, setShowAll] = useState(false);
   const shown = showAll ? commands : commands.slice(0, EARLIER_FOLD);
   return (
-    <>
-      <SectionHeading label="Earlier" count={commands.length} />
-      <div className="px-3">
-        {shown.map((command) => {
-          const outcome = OUTCOME[command.outcome];
-          return (
-            <div
-              key={command.id}
-              data-testid="background-earlier"
-              className="flex items-center gap-2.5 rounded-md px-2 py-1.5"
-            >
-              <span className="flex w-3.5 shrink-0 justify-center">
-                <ActivityStatusGlyph status={outcome.status} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-body text-secondary" title={command.command}>
-                  {command.command}
-                </span>
-                <span
-                  className={`block truncate text-caption tabular-nums ${command.outcome === 'failed' ? 'text-danger' : 'text-muted'}`}
-                >
-                  {outcome.label} · {formatDuration(command.durationMs)}
-                </span>
-              </span>
-              <span className="w-7 shrink-0 text-right text-caption tabular-nums text-muted">
+    <section aria-label="Earlier">
+      <SectionHeader inset title="Earlier" />
+      {shown.map((command) => {
+        const { ran, word } = OUTCOME[command.outcome];
+        return (
+          <Row
+            key={command.id}
+            data-testid="background-earlier"
+            icon={<SquareTerminal className="size-icon-md" />}
+            label={command.command}
+            title={`${command.command} · ${ran} ${formatDuration(command.durationMs)}`}
+            meta={word}
+            trailing={
+              <span className="w-8 shrink-0 text-right text-caption tabular-nums text-muted">
                 {formatRelativeTime(command.endedAt, now)}
               </span>
-            </div>
-          );
-        })}
-        {commands.length === 0 && (
-          <p className="px-2 py-1.5 text-caption text-muted">
-            Commands the agent runs in this chat show up here.
-          </p>
-        )}
-        {commands.length > EARLIER_FOLD && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ml-1 mt-1 min-w-0 tabular-nums"
-            aria-expanded={showAll}
-            onClick={() => {
-              setShowAll((current) => !current);
-            }}
-          >
-            {showAll ? 'Show less' : `Show ${String(commands.length - EARLIER_FOLD)} more`}
-          </Button>
-        )}
-      </div>
-    </>
+            }
+          />
+        );
+      })}
+      {commands.length > EARLIER_FOLD && (
+        <Row
+          icon={null}
+          label={showAll ? 'Show less' : `Show ${String(commands.length - EARLIER_FOLD)} more`}
+          labelClassName="tabular-nums"
+          aria-expanded={showAll}
+          onClick={() => {
+            setShowAll((current) => !current);
+          }}
+        />
+      )}
+    </section>
   );
 }

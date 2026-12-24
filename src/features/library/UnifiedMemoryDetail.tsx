@@ -2,8 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   Archive,
   ArchiveRestore,
-  ArrowLeft,
-  Check,
+  CircleCheckFilled,
   Globe,
   Lock,
   Pencil,
@@ -24,6 +23,7 @@ import {
   type MemoryAreaGroup,
   type MemoryTopicGroup,
 } from './memoryGrouping';
+import { BackButton } from '../../components/ui/BackButton';
 
 export type MemoryDetailSelection =
   | { kind: 'profile' }
@@ -143,24 +143,12 @@ export function UnifiedMemoryDetail({
 
   return (
     <div className="space-y-6">
-      {/* Breadcrumb back link */}
-      <div>
-        <Tooltip label={`Back to ${backLabel}`} placement="bottom">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 text-body text-secondary transition-colors hover:bg-elevated hover:text-primary"
-          >
-            <ArrowLeft className="size-icon-sm" aria-hidden="true" />
-            <span>{backLabel}</span>
-          </button>
-        </Tooltip>
-      </div>
+      <BackButton to={backLabel} named onClick={onBack} />
 
       {/* Title + actions */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
-          <h2 className="text-title text-primary">{title}</h2>
+          <h2 className="text-heading text-primary">{title}</h2>
           <div className="text-caption text-muted">
             <span className="font-medium text-secondary">Last updated</span>{' '}
             <span className="tabular-nums">{formatMemoryFullDate(updatedAt)}</span>
@@ -410,7 +398,7 @@ function ProfileInlineEditor({
           <Button
             variant="primary"
             size="sm"
-            icon={savedFlag && !dirty ? Check : undefined}
+            icon={savedFlag && !dirty ? CircleCheckFilled : undefined}
             loading={saving}
             disabled={saving || !dirty}
             onClick={() => {
@@ -470,7 +458,7 @@ function PreferencesInlineEditor({
           <Button
             variant="primary"
             size="sm"
-            icon={savedFlag && !dirty ? Check : undefined}
+            icon={savedFlag && !dirty ? CircleCheckFilled : undefined}
             loading={saving}
             disabled={saving || !dirty}
             onClick={() => {

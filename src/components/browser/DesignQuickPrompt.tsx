@@ -272,7 +272,7 @@ function QuickPromptBox({
         sendLabel="Send prompt"
         maxHeight={96}
         // Over the page it floats, so it takes a deeper shadow.
-        className="shadow-lg"
+        className="bg-elevated shadow-lg"
       />
     </motion.div>
   );

@@ -1,10 +1,12 @@
 import { useContext, useState, type KeyboardEvent, type Ref } from 'react';
-import { Check, PenLine, X } from '@droidex/icons';
+import { X } from '@droidex/icons';
 import type { PermissionRequest, ProjectView } from '@droidex/protocol';
+import { cn } from '../../components/ui/cn';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { ChoiceRow, handleChoiceKeys } from '../../components/ui/Choice';
 import { Input } from '../../components/ui/Field';
+import { PickedMark } from '../../components/ui/PickedMark';
 import { Caret } from '../../components/transcript/primitives';
 import {
   RowBody,
@@ -179,7 +181,7 @@ function PromptCard({
       data-testid="project-prompt"
       className="flex w-full min-w-0 max-w-chat-card flex-col gap-2"
     >
-      <PromptHeading from={from} onOpenWorker={onOpenWorker} />
+      <PromptHeading from={from} approval={ask.approval} onOpenWorker={onOpenWorker} />
       {/* The Needs you row and the bell put focus here; its label says who asks what. */}
       <Card
         id={waitingCardId(entry.key)}
@@ -194,6 +196,7 @@ function PromptCard({
             {...approvalWords(entry, ask.text)}
             request={ask.request}
             note={ask.note}
+            allowLabel={approve}
             busy={busy}
             archived={archived}
             onAnswer={answerApproval}
@@ -211,13 +214,14 @@ function PromptCard({
   );
 }
 
-/* One line: an amber dot, who asks, and what it wants, in words that finish
-   the sentence. The avatar and name open that worker, as they do everywhere. */
+/* One line: who asks and what it wants, in words that finish the sentence. The avatar and name open that worker, as they do everywhere. */
 function PromptHeading({
   from,
+  approval,
   onOpenWorker,
 }: {
   from: PromptFrom;
+  approval: boolean;
   onOpenWorker: (workerId: string) => void;
 }) {
   const { agent, workerId, phrase } = from;
@@ -228,8 +232,7 @@ function PromptHeading({
     </>
   );
   return (
-    <div className="flex h-6 min-w-0 items-center gap-2 px-1 text-body">
-      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
+    <div className="flex h-control-sm min-w-0 items-center gap-2 px-1 text-body">
       {workerId ? (
         <button
           type="button"
@@ -237,15 +240,15 @@ function PromptHeading({
           onClick={() => {
             onOpenWorker(workerId);
           }}
-          className="-my-0.5 flex h-control-sm min-w-0 items-center gap-1.5 rounded-sm transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+          className="-my-0.5 flex h-control-sm min-w-0 items-center gap-2 rounded-md transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
           {face}
         </button>
       ) : (
-        <span className="flex min-w-0 items-center gap-1.5">{face}</span>
+        <span className="flex min-w-0 items-center gap-2">{face}</span>
       )}
       {/* Laid out by the gap; the space keeps the words apart when read as text. */}{' '}
-      <span className="shrink-0 text-muted">{phrase}</span>
+      <span className={cn('shrink-0', approval ? 'text-warning' : 'text-muted')}>{phrase}</span>
     </div>
   );
 }
@@ -292,11 +295,10 @@ function Choices({
   else
     answers = (
       <>
-        {ask.choices.map((choice, index) => (
+        {ask.choices.map((choice) => (
           // Busy rows stay focusable, so focus is still on the answer if it fails.
           <ChoiceRow
             key={choice}
-            index={index}
             label={choice}
             aria-disabled={busy}
             onClick={() => void onAnswer(ask.text, choice)}
@@ -344,7 +346,7 @@ function ReplyForm({
     >
       <Input
         variant="embedded"
-        className="h-8 rounded-lg pl-2 pr-0.5 focus-within:bg-elevated hover:bg-elevated"
+        className="h-control-md rounded-lg pl-2 pr-0.5 focus-within:bg-elevated hover:bg-elevated"
         value={words}
         disabled={busy}
         aria-label={placeholder}
@@ -352,11 +354,6 @@ function ReplyForm({
         onChange={(event) => {
           setWords(event.target.value);
         }}
-        leading={
-          <span className="mr-2.5 flex size-5 items-center justify-center">
-            <PenLine className="size-icon-sm" />
-          </span>
-        }
         actions={
           <Button
             type="submit"
@@ -380,10 +377,13 @@ export function AnsweredPrompt({ prompt, answer }: { prompt: string; answer: str
   const [open, setOpen] = useState(false);
   const agent = project ? askedBy(project, prompt, answer) : undefined;
   const asked = gateWords(prompt);
-  const Mark = answer === 'Deny' ? X : Check;
   const line = (
     <>
-      <Mark aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
+      {answer === 'Deny' ? (
+        <X aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
+      ) : (
+        <PickedMark />
+      )}
       {agent && <ProjectAgentAvatar agent={agent} />}
       {/* A worker's own request names no worker; its words say what it was. */}
       <span className="min-w-0 truncate text-secondary">{agent?.name ?? asked.sentence}</span>

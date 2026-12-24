@@ -89,3 +89,19 @@ test('planReviewFocus advances Git scopes for a path-only request', () => {
   if (plan.kind !== 'advance') return;
   assert.equal(plan.scope, 'uncommitted');
 });
+
+test('planReviewFocus opens a picture from disk without searching Git scopes', () => {
+  const plan = planReviewFocus({
+    focusPath: '/tmp/chart.png',
+    focusChange: null,
+    files: [],
+    loadingList: true,
+    currentScope: 'last_turn',
+    requestId: 5,
+    alreadyTriedKey: null,
+  });
+  assert.deepEqual(plan, {
+    kind: 'detached',
+    focus: { kind: 'preview', path: '/tmp/chart.png', content: null },
+  });
+});

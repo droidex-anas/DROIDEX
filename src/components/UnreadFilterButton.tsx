@@ -16,14 +16,14 @@ export function UnreadFilterButton({
     <Tooltip label={label} placement="bottom" className="relative shrink-0">
       <Button
         variant="ghost"
-        size="sm"
+        size="md"
         icon={unreadOnly ? BellFilled : Bell}
         aria-label={unreadCount > 0 ? `${label}, ${String(unreadCount)} unread` : label}
         aria-pressed={unreadOnly}
         onClick={onToggle}
       />
       {unreadCount > 0 && (
-        <span className="pointer-events-none absolute right-1.5 top-1.5 size-1.5 rounded-full bg-accent" />
+        <span className="pointer-events-none absolute right-2 top-2 size-1.5 rounded-full bg-link" />
       )}
     </Tooltip>
   );

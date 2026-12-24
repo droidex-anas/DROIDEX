@@ -65,8 +65,8 @@ export function JourneyStep({
   return (
     <section className="droid-rise flex flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <Heading className="text-title text-primary">{title}</Heading>
-        <p className="text-body-lg text-secondary">{line}</p>
+        <Heading className="text-heading text-primary">{title}</Heading>
+        <p className="text-body text-secondary">{line}</p>
       </div>
       {children}
     </section>

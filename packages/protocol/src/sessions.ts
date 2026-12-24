@@ -34,7 +34,7 @@ export type SessionPurpose = 'chat' | 'design' | 'mission-control';
 
 export type SessionInteractionMode = 'auto' | 'spec' | 'agi';
 
-export type ResponseFormat = 'app-create' | 'app-followup';
+export type ResponseFormat = 'app-create';
 
 // Product permissions, independent of interactionMode: off = Supervised,
 // low = Auto-accept edits, medium = Auto, high = Full access. Provider safety

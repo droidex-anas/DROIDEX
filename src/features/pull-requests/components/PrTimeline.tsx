@@ -12,7 +12,7 @@ import { PrCommentCard } from './PrCommentCard';
 function TimelineRow({ marker, children }: { marker: ReactNode; children: ReactNode }) {
   return (
     <div className="relative flex items-start gap-3 pb-3 last:pb-0">
-      <div className="relative z-10 flex w-8 shrink-0 justify-center bg-bg">{marker}</div>
+      <div className="relative z-10 flex w-control-md shrink-0 justify-center bg-bg">{marker}</div>
       <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
@@ -21,7 +21,7 @@ function TimelineRow({ marker, children }: { marker: ReactNode; children: ReactN
 function IconMarker({ icon }: { icon: IconComponent }) {
   const Icon = icon;
   return (
-    <span className="flex size-8 items-center justify-center rounded-full bg-elevated text-secondary">
+    <span className="flex size-control-md items-center justify-center rounded-full bg-elevated text-secondary">
       <Icon className="size-icon-md" aria-hidden="true" />
     </span>
   );
@@ -86,7 +86,7 @@ function CommitsEntry({ commits }: { commits: PrCommit[] }) {
             onClick={() => {
               setOpen((value) => !value);
             }}
-            className="group flex h-control-sm w-full items-center gap-1.5 rounded-md px-2 text-left transition-colors duration-quick hover:bg-elevated"
+            className="group flex h-control-sm w-full items-center gap-2 rounded-md px-2 text-left transition-colors duration-quick hover:bg-elevated"
           >
             <span className="text-body tabular-nums text-secondary">
               {commits.length} {commits.length === 1 ? 'commit' : 'commits'}
@@ -134,7 +134,8 @@ export function PrTimeline({
       <div className="relative">
         <span
           aria-hidden="true"
-          className="absolute top-2 bottom-2 left-4 w-px -translate-x-1/2 bg-divider"
+          className="absolute top-2 bottom-2 w-px -translate-x-1/2 bg-divider"
+          style={{ left: 'calc(var(--size-control-md) / 2)' }}
         />
         {pr ? <EventRow pr={pr} /> : null}
         {items.map((item) =>

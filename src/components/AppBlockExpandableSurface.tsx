@@ -91,7 +91,7 @@ export function ExpandableAppSurface({
           <div
             className={
               isExpanded
-                ? 'flex h-full w-full max-w-screen-2xl flex-col overflow-hidden rounded-xl bg-bg shadow-lg'
+                ? 'flex h-full w-full max-w-screen-2xl flex-col overflow-hidden rounded-lg bg-bg shadow-lg'
                 : 'min-w-0'
             }
           >

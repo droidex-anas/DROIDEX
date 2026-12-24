@@ -5,7 +5,7 @@
 // from anywhere in it add, and ⌘L tags.
 
 import { useEffect, useId, useMemo, useRef, type KeyboardEvent } from 'react';
-import { ArrowLeft, Chat, Check } from '@droidex/icons';
+import { Chat, CircleCheckFilled } from '@droidex/icons';
 import { Button } from '../../../components/ui/Button';
 import { SegmentedControl, type Segment } from '../../../components/ui/SegmentedControl';
 import { Tooltip } from '../../../components/ui/Tooltip';
@@ -25,6 +25,7 @@ import { useFitScale } from '../systemDocument/useFitScale';
 import type { RowTagging } from './ComponentsPanel';
 import type { ChosenProps } from './paletteRows';
 import { addHint, type BoardAdd } from './useAddToBoard';
+import { BackButton } from '../../../components/ui/BackButton';
 
 // The entry's page, scaled down to the tab's width.
 const STAGE = { width: 400, height: 250 };
@@ -92,15 +93,7 @@ export function ComponentDetail({
       onKeyDown={onKeyDown}
     >
       <div className="flex items-center gap-1">
-        <Tooltip label="Back  Esc" className="flex shrink-0">
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={ArrowLeft}
-            aria-label="Back to components"
-            onClick={onBack}
-          />
-        </Tooltip>
+        <BackButton to="components" keys="Esc" onClick={onBack} />
         <h3 id={titleId} className="min-w-0 truncate text-body-strong text-primary">
           {entry.name}
         </h3>
@@ -242,7 +235,7 @@ function TagToggle({ chatId, pin }: { chatId: string; pin: ComponentPin }) {
   return (
     <Tooltip label={`${TAG_TOOLTIPS[tag]}  ${TAG_KEY_LABEL}`} className="flex shrink-0">
       <Button
-        icon={tag === 'tagged' ? Check : Chat}
+        icon={tag === 'tagged' ? CircleCheckFilled : Chat}
         aria-pressed={tag === 'tagged'}
         onClick={() => {
           toggleComponentPin(chatId, pin);

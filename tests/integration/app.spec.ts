@@ -141,7 +141,7 @@ test('command palette rows create shell and terminal tabs', async ({ page }) => 
   await page.getByTestId('session-row').click();
 
   await page.keyboard.press(`${primary}+k`);
-  await expect(palette.getByRole('button').filter({ hasText: /./ })).toHaveText([
+  await expect(palette.getByRole('group', { name: 'Commands' }).getByRole('button')).toHaveText([
     /^New Tab/,
     /^New Terminal/,
     /^Import Session/,

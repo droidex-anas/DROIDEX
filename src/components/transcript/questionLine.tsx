@@ -1,6 +1,7 @@
 import type { TranscriptEvent } from '@droidex/protocol';
+import { PickedMark } from '../ui/PickedMark';
 import { stripAnsi } from '../../lib/tools';
-import { Check } from '@droidex/icons';
+
 import { Tooltip } from '../ui/Tooltip';
 import { InterruptedTag } from './primitives';
 import { FailedRow, RowLine, RowObject, RowVerb } from './row';
@@ -73,7 +74,7 @@ function AnsweredLine({ question, answer }: AnsweredQuestion) {
           its box the height of one line of text. */}
       <span aria-hidden="true" className="flex shrink-0 items-center self-start">
         {'\u200b'}
-        <Check className="size-icon-sm text-muted" />
+        <PickedMark />
       </span>
       {/* The question starts from no width, so the answer keeps its own up to the row's
           and only the question is cut. */}

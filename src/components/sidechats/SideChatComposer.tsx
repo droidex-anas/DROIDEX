@@ -1,14 +1,17 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Square } from '@droidex/icons';
 import { CompactComposer } from '../composer/CompactComposer';
+import ComposerQuotes from '../composer/ComposerQuotes';
+import { withPastedTexts } from '../../lib/pastedText';
 import { Button } from '../ui/Button';
+import type { SideChatDraft } from './useSideChatDraft';
 
 /* The side chat's own small composer: a question, send, and stop while the
    side chat answers. A side question is short,
    so there are no attachments, skills, or modes here; the main composer has them. */
 
 export function SideChatComposer({
-  initialText = '',
+  draft: { draft, edit, fieldRef },
   placeholder,
   live,
   blockedReason,
@@ -16,7 +19,7 @@ export function SideChatComposer({
   onSend,
   onStop,
 }: {
-  initialText?: string;
+  draft: SideChatDraft;
   placeholder: string;
   live: boolean;
   // Why nothing can be sent right now, shown in place of the send hint.
@@ -27,17 +30,47 @@ export function SideChatComposer({
   onSend: (text: string) => boolean;
   onStop?: () => void;
 }) {
-  const [text, setText] = useState(initialText);
-  const canSend = !live && !blockedReason && text.trim().length > 0;
+  const { text, pastedTexts } = draft;
+  const prompt = withPastedTexts(text.trim(), pastedTexts);
+  const canSend = !live && !blockedReason && prompt.length > 0;
 
   return (
     <div className="shrink-0 px-3 pb-3 pt-1">
       <CompactComposer
         value={text}
-        onChange={setText}
-        onSend={() => {
-          if (canSend && onSend(text)) setText('');
+        onChange={(value) => {
+          edit(null, () => ({ text: value }));
         }}
+        // The last quote, as an empty prompt gives up its last attachment.
+        onBackspaceEmpty={() => {
+          edit(null, (current) => {
+            const last = current.pastedTexts.findLast((pasted) => pasted.quoted);
+            return last
+              ? { pastedTexts: current.pastedTexts.filter((pasted) => pasted !== last) }
+              : {};
+          });
+        }}
+        onSend={() => {
+          if (canSend && onSend(prompt)) edit(null, () => ({ text: '', pastedTexts: [] }));
+        }}
+        textareaRef={fieldRef}
+        above={
+          <ComposerQuotes
+            pastedTexts={pastedTexts}
+            onReply={(id, reply) => {
+              edit(null, (current) => ({
+                pastedTexts: current.pastedTexts.map((pasted) =>
+                  pasted.id === id ? { ...pasted, reply } : pasted,
+                ),
+              }));
+            }}
+            onRemove={(id) => {
+              edit(null, (current) => ({
+                pastedTexts: current.pastedTexts.filter((pasted) => pasted.id !== id),
+              }));
+            }}
+          />
+        }
         canSend={canSend}
         autoFocus
         placeholder={placeholder}
@@ -59,7 +92,7 @@ export function SideChatComposer({
               onClick={onStop}
               aria-label="Stop side chat"
               title="Stop"
-              icon={<Square className="h-3 w-3" fill="currentColor" strokeWidth={0} />}
+              icon={<Square className="size-icon-sm" fill="currentColor" strokeWidth={0} />}
             />
           ) : undefined
         }

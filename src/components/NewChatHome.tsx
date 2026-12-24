@@ -5,85 +5,14 @@
 
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { SPRING } from '../lib/motion';
 import { ProductSwitch } from './composer/ProductSwitch';
-import { SKETCH_INK as INK, SKETCH_MARK as MARK, StarterTiles, type Starter } from './StarterTile';
 import type { NewChatStart } from './chatViewState';
 import { useStoreDispatch } from '../hooks/useStore';
 import { preloadLazySurface } from '../lib/chunkPreloader';
-import { LazyCanvasTabName, LazyRecentCanvases } from '../lib/lazySurfaces';
-import { DESIGN_STARTERS, StarterSketch } from '../features/canvas/designStarters';
+import { LazyCanvasTabName, LazyDesignStart } from '../lib/lazySurfaces';
 import { NewChatMark } from '../features/new-chat/NewChatMark';
-import { SuggestedTasks } from '../features/suggestions/SuggestedTasks';
-import { useSuggestedTasks } from '../features/suggestions/useSuggestedTasks';
-
-// Each entry seeds the beginning of a prompt (it never sends), so the user
-// just continues typing the specifics.
-const CHAT_STARTERS: readonly Starter[] = [
-  {
-    label: 'Explore',
-    hint: 'understand this codebase',
-    prompt: 'Explore and understand this codebase: ',
-    sketch: (
-      <span className="flex w-24 flex-col gap-2">
-        {[
-          { indent: '', tone: INK, width: 'w-12' },
-          { indent: 'pl-3', tone: INK, width: 'w-9' },
-          { indent: 'pl-3', tone: MARK, width: 'w-14' },
-        ].map(({ indent, tone, width }) => (
-          <span key={width} className={`flex items-center gap-1.5 ${indent}`}>
-            <span className={`size-2 rounded-xs ${tone}`} />
-            <span className={`h-1.5 rounded-full ${width} ${tone}`} />
-          </span>
-        ))}
-      </span>
-    ),
-  },
-  {
-    label: 'Build',
-    hint: 'a new feature, app, or tool',
-    prompt: 'Build a new feature: ',
-    sketch: (
-      <span className="grid grid-cols-3 gap-1">
-        {[INK, INK, INK, INK, INK, MARK].map((tone, index) => (
-          <span key={index} className={`size-4 rounded-xs ${tone}`} />
-        ))}
-      </span>
-    ),
-  },
-  {
-    label: 'Review',
-    hint: 'code and suggest changes',
-    prompt: 'Review this code and suggest changes: ',
-    sketch: (
-      <span className="flex w-24 flex-col gap-1.5">
-        <span className={`h-1.5 w-20 rounded-full ${INK}`} />
-        <span className={`h-1.5 w-14 rounded-full ${INK}`} />
-        <span className={`ml-5 mt-0.5 h-4 w-16 rounded-md ${MARK}`} />
-      </span>
-    ),
-  },
-  {
-    label: 'Fix',
-    hint: 'issues and failing tests',
-    prompt: 'Fix issues and failures: ',
-    sketch: (
-      <span className="flex w-20 flex-col gap-2">
-        {[INK, INK, MARK].map((tone, index) => (
-          <span key={index} className="flex items-center gap-1.5">
-            <span className={`size-2 shrink-0 rounded-full ${tone}`} />
-            <span className={`h-1.5 flex-1 rounded-full ${INK}`} />
-          </span>
-        ))}
-      </span>
-    ),
-  },
-];
-
-const DESIGN_STARTER_TILES: readonly Starter[] = DESIGN_STARTERS.map((starter) => ({
-  ...starter,
-  sketch: <StarterSketch kind={starter.sketch} />,
-}));
+import { useSeasonTime } from '../features/new-chat/winter/season';
+import { SuggestionLines } from '../features/suggestions/SuggestionLines';
 
 function daypart(): string {
   const hour = new Date().getHours();
@@ -92,20 +21,25 @@ function daypart(): string {
   return 'evening';
 }
 
+type Greeting = (folder?: string) => string;
+
+const build = (folder?: string) => `What should we build${folder ? ` in ${folder}` : ''}?`;
+
 // A fresh chat picks one of these at random so the home doesn't feel static.
 // Only the brand mark uses the pixel font; the greeting stays in the normal UI
 // font, large and readable.
-const GREETINGS: ((folder?: string) => string)[] = [
-  (folder) => `Good ${daypart()}. What should we build${folder ? ` in ${folder}` : ''}?`,
+const GREETINGS: Greeting[] = [
+  (folder) => `Good ${daypart()}. ${build(folder)}`,
   () => 'What do you want to build today?',
   () => 'Ready when you are. Pick a starting point, or just type.',
 ];
+const NEW_YEAR_GREETING: Greeting = (folder) => `Happy New Year. ${build(folder)}`;
 
 // What a design's first send opens, fetched while its home is up so the
 // board and its column arrive whole instead of in pieces.
 function warmDesign() {
   for (const surface of [
-    'recentCanvases',
+    'designStart',
     'canvas',
     'canvasChatBootstrap',
     'designColumnHeader',
@@ -152,62 +86,36 @@ function Swap({
   );
 }
 
-/**
- * Above the composer: what this new chat is for, then the work left open in its
- * folder, resting on the composer.
- */
-export function NewChatHeading({
-  start,
-  cwd,
-  folder,
-}: {
-  start: NewChatStart;
-  cwd: string | null;
-  folder?: string;
-}) {
-  const [greeting] = useState(() => GREETINGS[Math.floor(Math.random() * GREETINGS.length)]);
-  const { tasks, still } = useSuggestedTasks(start.kind === 'chat' ? cwd : null);
+/** Above the composer: what this new chat is for, resting on the composer. */
+export function NewChatHeading({ start, folder }: { start: NewChatStart; folder?: string }) {
+  const [usual] = useState(() => GREETINGS[Math.floor(Math.random() * GREETINGS.length)]);
+  const today = useSeasonTime();
+  const newYearsDay = today.getMonth() === 0 && today.getDate() === 1;
+  const greeting = newYearsDay ? NEW_YEAR_GREETING : usual;
   return (
-    <div className="flex h-full flex-col [container-type:size]">
-      {/* A short tile scrolls the heading instead of clipping its top. */}
-      <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
-        <div className="flex min-h-full flex-col justify-end">
-          <motion.div
-            // The composer stays put, so the heading makes room for the tasks.
-            layout="position"
-            layoutDependency={tasks.length}
-            transition={SPRING.panel}
-            className="flex flex-col items-center px-8 pb-8 pt-6 short:pb-4 short:pt-2"
-          >
-            <div className="droid-rise">
-              <NewChatMark />
-            </div>
-            <div className="droid-rise mt-6 w-full short:mt-3" style={{ animationDelay: '90ms' }}>
-              <Swap start={start} align="items-end">
-                <h1 className="max-w-lg text-center text-title text-primary">
-                  {start.kind === 'chat' && greeting(folder)}
-                  {start.kind === 'design' &&
-                    (start.canvasId === null ? (
-                      'What should we design?'
-                    ) : (
-                      <>
-                        New chat on{' '}
-                        <Suspense fallback="this canvas">
-                          <LazyCanvasTabName canvasId={start.canvasId} fallback="this canvas" />
-                        </Suspense>
-                      </>
-                    ))}
-                </h1>
-              </Swap>
-            </div>
-          </motion.div>
-        </div>
+    // A short tile scrolls the heading instead of clipping its top.
+    <div className="flex min-h-full flex-col items-center justify-end px-8 pb-8 pt-6 short:pb-4 short:pt-2">
+      <div className="droid-rise">
+        <NewChatMark />
       </div>
-      {cwd && tasks.length > 0 && (
-        <div className="px-6">
-          <SuggestedTasks cwd={cwd} tasks={tasks} still={still} />
-        </div>
-      )}
+      <div className="droid-rise mt-6 w-full short:mt-3" style={{ animationDelay: '90ms' }}>
+        <Swap start={start} align="items-end">
+          <h1 className="max-w-lg text-center text-heading text-primary">
+            {start.kind === 'chat' && greeting(folder)}
+            {start.kind === 'design' &&
+              (start.canvasId === null ? (
+                'What should we design?'
+              ) : (
+                <>
+                  New chat on{' '}
+                  <Suspense fallback="this canvas">
+                    <LazyCanvasTabName canvasId={start.canvasId} fallback="this canvas" />
+                  </Suspense>
+                </>
+              ))}
+          </h1>
+        </Swap>
+      </div>
     </div>
   );
 }
@@ -233,13 +141,14 @@ export function NewChatStarters({
 
   return (
     // Grows a little more than the view above it, which lifts the composer
-    // just above the middle of the page, where the eye expects it.
+    // just above the middle of the page, where the eye expects it. Its scrollbar
+    // gutters hang outside, so it keeps the composer's edges in a narrow tile.
     <div
-      className="scrollbar-gutter-both scroll-fade-y min-h-0 overflow-y-auto px-6"
+      className="scrollbar-gutter-both scroll-fade-y -mx-1.5 min-h-0 overflow-y-auto px-6"
       style={{ flex: '1.25 1 0%' }}
     >
       <div
-        className="droid-rise mx-auto flex w-full max-w-composer flex-col items-center gap-6 pb-10 pt-2"
+        className="droid-rise mx-auto flex w-full max-w-composer flex-col items-center gap-6 pb-10 pt-2 short:gap-2 short:pt-1"
         style={{ animationDelay: '160ms' }}
       >
         {switchable && (
@@ -254,30 +163,11 @@ export function NewChatStarters({
           </div>
         )}
         <Swap start={start} align="items-start">
-          {start.kind === 'chat' && (
-            <div className="w-full">
-              <StarterTiles
-                starters={CHAT_STARTERS}
-                onPick={(prompt) => {
-                  dispatch({ type: 'SEED_COMPOSER', text: prompt });
-                }}
-                onPreview={onPreview}
-              />
-            </div>
-          )}
+          {start.kind === 'chat' && <SuggestionLines cwd={start.cwd} />}
           {start.kind === 'design' && start.canvasId === null && (
-            <div className="flex w-full flex-col gap-10">
-              <StarterTiles
-                starters={DESIGN_STARTER_TILES}
-                onPick={(prompt) => {
-                  dispatch({ type: 'SEED_COMPOSER', text: prompt, replace: true });
-                }}
-                onPreview={onPreview}
-              />
-              <Suspense fallback={null}>
-                <LazyRecentCanvases />
-              </Suspense>
-            </div>
+            <Suspense fallback={null}>
+              <LazyDesignStart onPreview={onPreview} />
+            </Suspense>
           )}
         </Swap>
       </div>

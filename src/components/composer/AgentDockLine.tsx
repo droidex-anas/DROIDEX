@@ -43,7 +43,7 @@ export function AgentDockLine({
         if (event.key === 'Escape') onExpandedChange(false);
       }}
       data-testid="agent-dock-line"
-      className="relative z-0 mx-5 -mb-3 min-w-0 overflow-hidden rounded-t-xl bg-surface pb-4 shadow-sm [container-type:inline-size]"
+      className="relative z-0 mx-5 -mb-3 min-w-0 overflow-hidden rounded-t-lg bg-surface pb-4 shadow-sm [container-type:inline-size]"
     >
       <button
         type="button"

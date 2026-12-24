@@ -88,7 +88,7 @@ export function DocumentViewControls({
             {headings.length === 0 ? (
               <p className="px-2 py-2 text-caption text-muted">No headings in this document.</p>
             ) : (
-              <div className="max-h-72 space-y-0.5 overflow-y-auto">
+              <div className="max-h-72 overflow-y-auto">
                 {headings.map((item) => (
                   <button
                     key={`${String(item.line)}-${item.text}`}
@@ -121,7 +121,7 @@ export function DocumentViewControls({
             aria-label="Decrease text size"
             disabled={!canZoomOut}
             onClick={onZoomOut}
-            className="h-6 w-6 px-0"
+            className="size-control-sm px-0"
           />
         </Tooltip>
         <Tooltip label="Reset text size to 100%" placement={tooltipPlacement}>
@@ -129,7 +129,7 @@ export function DocumentViewControls({
             type="button"
             onClick={onResetZoom}
             aria-label={`Text size ${scalePercent}, click to reset`}
-            className="h-6 cursor-pointer rounded-sm px-1.5 text-caption tabular-nums text-secondary transition-colors hover:bg-elevated hover:text-primary"
+            className="h-control-sm cursor-pointer rounded-md px-1.5 text-caption tabular-nums text-secondary transition-colors hover:bg-elevated hover:text-primary"
           >
             {scalePercent}
           </button>
@@ -142,7 +142,7 @@ export function DocumentViewControls({
             aria-label="Increase text size"
             disabled={!canZoomIn}
             onClick={onZoomIn}
-            className="h-6 w-6 px-0"
+            className="size-control-sm px-0"
           />
         </Tooltip>
       </div>
@@ -157,9 +157,11 @@ export function DocumentViewControls({
             size="sm"
             icon={Columns}
             aria-label={`Page width: ${DOC_WIDTH_LABEL[width]}`}
+            className="[@container(max-width:419px)]:min-w-0"
+            labelClassName="[@container(max-width:419px)]:hidden"
             onClick={onCycleWidth}
           >
-            <span className="hidden md:inline">{DOC_WIDTH_LABEL[width]}</span>
+            {DOC_WIDTH_LABEL[width]}
           </Button>
         </Tooltip>
       )}
@@ -174,9 +176,11 @@ export function DocumentViewControls({
             size="sm"
             icon={Type}
             aria-label={`Font: ${DOC_FONT_LABEL[fontStyle]}`}
+            className="[@container(max-width:419px)]:min-w-0"
+            labelClassName="[@container(max-width:419px)]:hidden"
             onClick={onCycleFontStyle}
           >
-            <span className="hidden sm:inline">{DOC_FONT_LABEL[fontStyle]}</span>
+            {DOC_FONT_LABEL[fontStyle]}
           </Button>
         </Tooltip>
       )}

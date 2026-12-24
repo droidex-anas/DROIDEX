@@ -147,7 +147,8 @@ function fileChangeApproval(
     title: params.reason ?? '',
     detail: files ?? '',
     ...(change?.diff !== undefined ? { diff: change.diff } : {}),
-    ...(files ? { signature: `edit::${files}` } : {}),
+    // One that also asks for a whole folder is not a grant for these files alone.
+    ...(files && !params.grantRoot ? { signature: `edit::${files}` } : {}),
     raw: change?.changes ? { ...params, changes: change.changes } : params,
   };
 }

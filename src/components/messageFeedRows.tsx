@@ -5,7 +5,7 @@ import {
   feedRowReachClassName,
   useTranscriptReachChrome,
 } from '../features/transcript-reach/transcriptReachContext';
-import { hasAppBlock } from './appBlockRuntime';
+import { hasAppBlock } from '../lib/appBlocks';
 import { FeedItemView, feedItemPropsEqual, type FeedItemViewProps } from './chat';
 import { Button } from './ui/Button';
 import { ProjectUserWords } from '../features/projects/projectUserWords';

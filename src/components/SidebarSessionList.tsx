@@ -15,7 +15,7 @@ export interface SidebarSessionListProps {
   onShowLess: () => void;
 }
 
-const CONTROL_CLASS = 'text-label text-muted hover:text-primary transition-colors';
+const CONTROL_CLASS = 'text-body text-muted hover:text-primary transition-colors';
 
 // The order of the chats across a view's lists. Rows glide only when it
 // changes: selecting a chat or paging a list shifts rows without changing it,
@@ -80,10 +80,10 @@ export function SidebarSessionList({
   const isExpanded = count > defaultVisibleCount;
 
   return (
-    <div className="mt-0.5 space-y-0.5">
+    <div>
       {visible.map(renderRow)}
       {(remaining > 0 || isExpanded) && (
-        <div className="flex items-center gap-3 pl-3 pr-2 pt-0.5">
+        <div className="flex items-center gap-3 px-3 py-2">
           {remaining > 0 && (
             <button onClick={onShowMore} className={CONTROL_CLASS}>
               Show more

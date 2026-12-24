@@ -65,7 +65,7 @@ export function RemoteOnboarding({
 
   return (
     <Card as="section" className="p-8">
-      <div className="mx-auto flex max-w-md flex-col gap-8">
+      <div className="mx-auto flex max-w-md flex-col gap-6">
         <RemoteArt scene={scene} className="mx-auto max-w-72" />
         <JourneySteps label="Set up Remote" steps={STEPS} current={STEP_INDEX[step]} />
         <div key={step === 'live' ? scene : step}>
@@ -78,12 +78,11 @@ export function RemoteOnboarding({
               <div>
                 <Button
                   variant="primary"
-                  size="lg"
                   onClick={() => {
                     setStarted(true);
                   }}
                 >
-                  <span className="flex items-center gap-1.5">
+                  <span className="flex items-center gap-2">
                     Get started
                     <ArrowRight className="size-icon-md" aria-hidden="true" />
                   </span>
@@ -213,7 +212,6 @@ function LiveStep({
         <div>
           <Button
             variant="primary"
-            size="lg"
             loading={busy}
             disabled={busy}
             onClick={() => {

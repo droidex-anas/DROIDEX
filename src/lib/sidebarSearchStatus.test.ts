@@ -11,14 +11,14 @@ test('the search notice explains unavailable or incomplete content search beside
   > = [
     // An unavailable index explains itself instead of a bare empty state, and
     // still labels title hits instead of looking complete.
-    ['unavailable, no hits', content, true, false, 0, { kind: 'unavailable', layout: 'empty' }],
-    ['unavailable, title hits', content, true, false, 2, { kind: 'unavailable', layout: 'inline' }],
-    ['partially indexed, results', content, false, true, 1, { kind: 'indexing', layout: 'inline' }],
-    ['partially indexed, empty', content, false, true, 0, { kind: 'indexing', layout: 'empty' }],
-    ['complete and empty', content, false, false, 0, { kind: 'empty', layout: 'empty' }],
+    ['unavailable, no hits', content, true, false, 0, 'unavailable'],
+    ['unavailable, title hits', content, true, false, 2, 'unavailable'],
+    ['partially indexed, results', content, false, true, 1, 'indexing'],
+    ['partially indexed, empty', content, false, true, 0, 'indexing'],
+    ['complete and empty', content, false, false, 0, 'empty'],
     ['complete with results', content, false, false, 3, null],
     // Title-only queries do not claim content search is unavailable or incomplete.
-    ['title-only query', 1, true, true, 0, { kind: 'empty', layout: 'empty' }],
+    ['title-only query', 1, true, true, 0, 'empty'],
   ];
   for (const [
     why,

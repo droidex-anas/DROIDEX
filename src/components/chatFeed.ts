@@ -1,7 +1,7 @@
 import { extractFileChange, type FileChange } from '../lib/diff';
 import { agentScreenOf, type AgentScreen } from '../lib/agentScreen';
 import { mergeChildSessionSpawn } from '../lib/childSessionEvents';
-import { classifyEvent } from '../lib/transcript';
+import { classifyEvent, needsItsCall } from '../lib/transcript';
 import { mergeToolCall, toolCallIndexKey } from '../lib/transcriptIngestion';
 import {
   hasTodoPayload,
@@ -628,7 +628,8 @@ function classifyToolResultStep(
   if (state.relations.isCardResult(event)) return event.isError ? 'break' : 'skip';
   if (state.claimed.has(event)) return 'skip';
   const owner = state.relations.callOfResult.get(event);
-  return owner && !group.includes(owner) ? 'skip' : 'push';
+  if (owner) return group.includes(owner) ? 'push' : 'skip';
+  return needsItsCall(event) && !event.images?.length ? 'skip' : 'push';
 }
 
 function classifyToolCallStep(state: FeedBuildState, event: TranscriptEvent): ToolGroupStep {

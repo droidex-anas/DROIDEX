@@ -42,3 +42,10 @@ export function classifyEvent(ev: TranscriptEvent): ContentType {
       return 'status';
   }
 }
+
+// A chat opens from a prompt on. A call still running when that prompt came in
+// answers after it, while the call itself sits in an earlier turn that is not
+// loaded. Its output says nothing on its own, and joins it once that turn loads.
+export function needsItsCall(event: TranscriptEvent): boolean {
+  return event.kind === 'tool_result' && Boolean(event.toolUseId) && !event.isError;
+}

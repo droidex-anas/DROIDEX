@@ -6,7 +6,7 @@ import type {
 import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
 import { MCP_SERVER_DESCRIPTIONS, toolGuidance } from '../../deferredTools.js';
 import { errMsg } from '../../errors.js';
-import { sessionGuidance } from '../../sessionGuidance.js';
+import { PROJECT_GUIDES } from '../../sessionGuidance.js';
 import { childEnv } from '../../childEnv.js';
 import type { ProviderChildSession, ProviderProcess } from '../session.js';
 import { isAutonomyHigher, SessionAutonomy } from '../sessionAutonomy.js';
@@ -103,7 +103,7 @@ export class DevinSession extends AcpSession {
         .filter(Boolean)
         .join('\n\n') || undefined;
     let terminals: DevinTerminals | undefined;
-    const projectGuidance = sessionGuidance(undefined, undefined, input.projectRole);
+    const projectGuidance = input.projectRole && PROJECT_GUIDES[input.projectRole];
     super({ ...DEVIN_SESSION_CONFIG, guidance, projectGuidance }, input, (handlers) => {
       terminals = new DevinTerminals(
         cwd,

@@ -1,4 +1,6 @@
-import { lazy, useEffect, useState } from 'react';
+import { lazy, useCallback, useEffect, useState } from 'react';
+import { useStoreDispatch } from '../hooks/useStore';
+import { toast } from './toast';
 import type { UtilityTool } from './utilityPanel';
 import {
   CommandPaletteSkeleton,
@@ -9,14 +11,29 @@ import {
 import { LazyBoundary } from '../components/ui/LazyBoundary';
 import { pushEscapeLayer } from '../components/ui/escapeStack';
 
-const named =
-  <M, K extends keyof M>(load: () => Promise<M>, key: K) =>
-  async () => ({ default: (await load())[key] });
+// A promise settles a step late, so React would show the fallback, and hold it,
+// for code that is already here. One that answers at once skips the fallback.
+function settled<T>(value: T): Promise<T> {
+  const promise = Promise.resolve(value);
+  promise.then = ((onValue?: (value: T) => unknown) =>
+    onValue ? Promise.resolve(onValue(value)) : promise) as typeof promise.then;
+  return promise;
+}
+
+const named = <M, K extends keyof M>(load: () => Promise<M>, key: K) => {
+  let loaded: { default: M[K] } | undefined;
+  return () =>
+    loaded
+      ? settled(loaded)
+      : load().then((module) => {
+          loaded = { default: module[key] };
+          return loaded;
+        });
+};
 
 export const LAZY_SURFACE_LOADERS = {
   settings: () => import('../components/SettingsPanel'),
   commandPalette: () => import('../components/CommandPalette'),
-  sidebarSearch: () => import('../components/SidebarSearch'),
   importSession: () => import('../components/ImportSessionPalette'),
   specWiki: () => import('../components/SpecWikiModal'),
   onboarding: () => import('../components/onboarding/OnboardingWizard'),
@@ -46,7 +63,7 @@ export const LAZY_SURFACE_LOADERS = {
   files: named(() => import('../components/files/FilesWorkspace'), 'FilesWorkspace'),
   agents: named(() => import('../components/agents/AgentsWorkspace'), 'AgentsWorkspace'),
   canvas: named(() => import('../features/canvas/CanvasWorkspace'), 'CanvasWorkspace'),
-  recentCanvases: named(() => import('../features/canvas/DesignHome'), 'RecentCanvases'),
+  designStart: named(() => import('../features/canvas/DesignHome'), 'DesignStart'),
   librarySeedChip: named(() => import('../features/canvas/DesignHome'), 'LibrarySeedChip'),
   canvasHeader: named(() => import('../features/canvas/CanvasHeader'), 'CanvasHeader'),
   attachedChatsMenu: named(
@@ -76,7 +93,6 @@ export const LAZY_SURFACE_LOADERS = {
 export type LazySurface = keyof typeof LAZY_SURFACE_LOADERS;
 
 export const LazySettingsPanel = lazy(LAZY_SURFACE_LOADERS.settings);
-export const LazyCommandPalette = lazy(LAZY_SURFACE_LOADERS.commandPalette);
 export const LazyOnboardingWizard = lazy(LAZY_SURFACE_LOADERS.onboarding);
 export const LazyMissionControl = lazy(LAZY_SURFACE_LOADERS.missionControl);
 export const LazyPullRequestsView = lazy(LAZY_SURFACE_LOADERS.pullRequests);
@@ -90,7 +106,7 @@ const LazyRightPanel = lazy(LAZY_SURFACE_LOADERS.rightPanel);
 // Declared once at module scope: Chromium caches a rejected dynamic-import URL
 // for the document's lifetime, so a recreated lazy component would replay the
 // cached rejection, and a memoized one can be discarded mid-suspension.
-const LazySidebarSearch = lazy(LAZY_SURFACE_LOADERS.sidebarSearch);
+const CommandPalette = lazy(LAZY_SURFACE_LOADERS.commandPalette);
 const LazyImportSessionPalette = lazy(LAZY_SURFACE_LOADERS.importSession);
 const LazySpecWikiModal = lazy(LAZY_SURFACE_LOADERS.specWiki);
 export const LazyBrowserFocusWorkspace = lazy(LAZY_SURFACE_LOADERS.browser);
@@ -98,7 +114,7 @@ export const LazyTerminalWorkspace = lazy(LAZY_SURFACE_LOADERS.terminal);
 export const LazyFilesWorkspace = lazy(LAZY_SURFACE_LOADERS.files);
 export const LazyAgentsWorkspace = lazy(LAZY_SURFACE_LOADERS.agents);
 export const LazyCanvasWorkspace = lazy(LAZY_SURFACE_LOADERS.canvas);
-export const LazyRecentCanvases = lazy(LAZY_SURFACE_LOADERS.recentCanvases);
+export const LazyDesignStart = lazy(LAZY_SURFACE_LOADERS.designStart);
 export const LazyLibrarySeedChip = lazy(LAZY_SURFACE_LOADERS.librarySeedChip);
 export const LazyCanvasHeader = lazy(LAZY_SURFACE_LOADERS.canvasHeader);
 export const LazyAttachedChatsMenu = lazy(LAZY_SURFACE_LOADERS.attachedChatsMenu);
@@ -117,31 +133,42 @@ export function RightPanelLazySurface({ onError }: { onError: () => void }) {
   );
 }
 
-function PaletteModalLoading({ label, onClose }: { label: string; onClose: () => void }) {
+function PaletteModalLoading({ onClose, ...skeleton }: { label: string; onClose: () => void }) {
   useEffect(() => pushEscapeLayer(onClose), [onClose]);
-  return <CommandPaletteSkeleton label={label} onBackdropClick={onClose} />;
+  return <CommandPaletteSkeleton {...skeleton} onBackdropClick={onClose} />;
 }
 
-export function ModalPaletteLazySurface({
-  kind,
+export function LazyCommandPalette({ onOpenTool }: { onOpenTool: (tool: UtilityTool) => void }) {
+  const dispatch = useStoreDispatch();
+  const close = useCallback(() => {
+    dispatch({ type: 'CLOSE_COMMAND_PALETTE' });
+  }, [dispatch]);
+  return (
+    <LazyBoundary
+      onError={() => {
+        close();
+        toast.error('Search could not be loaded. Reload the window to retry.');
+      }}
+      loading={<PaletteModalLoading label="Loading command palette" onClose={close} />}
+    >
+      <CommandPalette onOpenTool={onOpenTool} />
+    </LazyBoundary>
+  );
+}
+
+export function ImportSessionLazySurface({
   onClose,
   onError,
 }: {
-  kind: 'sidebarSearch' | 'importSession';
   onClose: () => void;
   onError: () => void;
 }) {
   return (
     <LazyBoundary
       onError={onError}
-      loading={
-        <PaletteModalLoading
-          label={`Loading ${kind === 'sidebarSearch' ? 'search' : 'session importer'}`}
-          onClose={onClose}
-        />
-      }
+      loading={<PaletteModalLoading label="Loading session importer" onClose={onClose} />}
     >
-      {kind === 'sidebarSearch' ? <LazySidebarSearch /> : <LazyImportSessionPalette />}
+      <LazyImportSessionPalette />
     </LazyBoundary>
   );
 }

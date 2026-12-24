@@ -2,29 +2,36 @@
 // code, so the agent reads which part of the prompt it is for. The editor draws
 // that code as the skill's chip, one atomic piece that Backspace takes off
 // whole, while the text underneath is what is sent. The composer tells the
-// editor which names are skills.
+// editor which skills there are.
 
 import { syntaxTree } from '@codemirror/language';
 import { StateEffect, StateField, type EditorState } from '@codemirror/state';
 import { keymap, WidgetType, type EditorView } from '@codemirror/view';
-import { inlineSkillName } from '../../lib/composePrompt';
+import type { SkillInfo } from '@droidex/protocol';
+import { inlineSkillName, skillLabel, VISUALIZE_SKILL } from '../../lib/composePrompt';
 
-export const setSkillNames = StateEffect.define<ReadonlySet<string>>();
+type SkillNames = ReadonlySet<string>;
 
-const skillNamesField = StateField.define<ReadonlySet<string>>({
-  create: () => new Set(),
+function namesOf(skills: readonly SkillInfo[]): SkillNames {
+  return new Set([VISUALIZE_SKILL.name, ...skills.map((skill) => skill.name)]);
+}
+
+/** Tells the editor which skills there are from now on. */
+export const setKnownSkills = StateEffect.define<readonly SkillInfo[]>();
+
+const knownSkillsField = StateField.define<SkillNames>({
+  create: () => namesOf([]),
   update(names, transaction) {
-    for (const effect of transaction.effects) if (effect.is(setSkillNames)) return effect.value;
+    for (const effect of transaction.effects)
+      if (effect.is(setKnownSkills)) return namesOf(effect.value);
     return names;
   },
 });
 
 /** The skill the inline code between `from` and `to` names, when it is one. */
 export function skillNamedAt(state: EditorState, from: number, to: number): string | null {
-  const names = state.field(skillNamesField, false);
-  if (!names?.size) return null;
   const name = inlineSkillName(state.doc.sliceString(from, to));
-  return name !== null && names.has(name) ? name : null;
+  return name !== null && state.field(knownSkillsField, false)?.has(name) ? name : null;
 }
 
 export class SkillChip extends WidgetType {
@@ -39,7 +46,8 @@ export class SkillChip extends WidgetType {
   toDOM() {
     const chip = document.createElement('span');
     chip.className = 'skill-mention';
-    chip.textContent = this.name;
+    chip.dataset.skill = this.name;
+    chip.textContent = skillLabel(this.name);
     return chip;
   }
 
@@ -72,10 +80,10 @@ function deleteSkillBackward(view: EditorView): boolean {
   return false;
 }
 
-/** The editor's side of inline skills, knowing `names` as skills from the start. */
-export function inlineSkills(names: readonly string[]) {
+/** The editor's side of inline skills, knowing `skills` from the start. */
+export function inlineSkills(skills: readonly SkillInfo[]) {
   return [
-    skillNamesField.init(() => new Set(names)),
+    knownSkillsField.init(() => namesOf(skills)),
     keymap.of([{ key: 'Backspace', run: deleteSkillBackward }]),
   ];
 }

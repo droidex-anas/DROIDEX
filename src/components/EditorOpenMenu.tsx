@@ -81,7 +81,7 @@ export default function EditorOpenMenu({
   return (
     <>
       {variant === 'toolbar' ? (
-        <div className="flex items-center rounded-sm overflow-hidden">
+        <div className="flex items-center rounded-md overflow-hidden">
           <button
             onClick={() => {
               if (hasCwd) openCodebase(cwd);
@@ -90,7 +90,7 @@ export default function EditorOpenMenu({
             title={
               hasCwd ? `Open codebase with ${editorLabel(selected)}` : 'No folder for this session'
             }
-            className="flex items-center pl-1.5 pr-1 py-1.5 text-muted/80 hover:text-primary hover:bg-elevated/60 transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
+            className="flex h-control-md items-center pl-1.5 pr-1 text-muted/80 hover:text-primary hover:bg-elevated/60 transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
           >
             <EditorIcon editor={selected} size={15} />
           </button>
@@ -102,7 +102,7 @@ export default function EditorOpenMenu({
             aria-haspopup="menu"
             aria-expanded={open}
             title="Editor actions"
-            className={`flex items-center pr-1.5 pl-0.5 py-1.5 transition-colors ${
+            className={`flex h-control-md items-center pr-1.5 pl-0.5 transition-colors ${
               open
                 ? 'text-primary bg-elevated'
                 : 'text-muted/80 hover:text-primary hover:bg-elevated/60'
@@ -122,7 +122,7 @@ export default function EditorOpenMenu({
           aria-haspopup="menu"
           aria-expanded={open}
           title={`Open with ${editorLabel(selected)}`}
-          className={`flex items-center gap-1.5 rounded-sm px-1.5 py-1 text-label transition-colors ${
+          className={`flex items-center gap-2 rounded-md px-1.5 py-1 text-label transition-colors ${
             open ? 'text-primary bg-elevated' : 'text-muted hover:text-primary hover:bg-elevated/60'
           }`}
         >

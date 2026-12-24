@@ -6,6 +6,7 @@ import { open } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 
 import {
+  CARRIED_TEXT_TAGS,
   parseSessionLineEvents,
   type StoredMessageLine,
   type StoredSessionStart,
@@ -239,12 +240,14 @@ function appendSearchRecords(
   }
   events.forEach((event, eventIndex) => {
     if (event.kind !== 'text' || !event.text) return;
+    const author = event.author === 'user' ? 'user' : 'assistant';
+    const words = author === 'user' ? event.text.replace(CARRIED_TEXT_TAGS, '') : event.text;
     records.push({
       sourceByteOffset,
       eventIndex,
       ts: event.ts,
-      author: event.author === 'user' ? 'user' : 'assistant',
-      text: event.text.replace(/\s+/g, ' '),
+      author,
+      text: words.replace(/\s+/g, ' '),
     });
   });
   return true;

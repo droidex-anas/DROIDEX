@@ -20,12 +20,17 @@ const DISPLAY_PROVIDER_ORDER: readonly NativeImportProvider[] = [
   'droid',
 ];
 
+/** What a native session's app is called. */
+export const nativeSourceLabel = (provider: NativeImportProvider): string =>
+  provider === 'droid' ? 'Droid CLI' : PROVIDER_LABELS[provider];
+
+export const nativeSessionKey = (candidate: NativeSessionCandidate): string =>
+  `${candidate.provider}:${candidate.droidProfile ?? 'main'}:${candidate.nativeSessionId}`;
+
 export function formatCheckedHarnesses(providers: readonly NativeImportProvider[]): string {
   const ordered = DISPLAY_PROVIDER_ORDER.filter((provider) => providers.includes(provider));
   const list = ordered.length > 0 ? ordered : [...providers];
-  const labels = list.map((provider) =>
-    provider === 'droid' ? 'Droid CLI' : PROVIDER_LABELS[provider],
-  );
+  const labels = list.map(nativeSourceLabel);
   const [first, second] = labels;
   if (!first) return 'any local harness';
   if (labels.length === 1) return first;

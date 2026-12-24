@@ -24,10 +24,10 @@ export function FastModeToggle({
         onClick={() => {
           onToggle(!on);
         }}
-        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-sm transition-colors disabled:opacity-40 ${
+        className={`flex size-control-sm shrink-0 items-center justify-center rounded-md transition-colors disabled:opacity-40 ${
           on
-            ? 'bg-active text-accent dark:bg-surface'
-            : 'text-muted enabled:hover:bg-elevated dark:enabled:hover:bg-surface/60 enabled:hover:text-primary'
+            ? 'bg-raised-pressed text-accent'
+            : 'text-muted enabled:hover:bg-raised-hover enabled:hover:text-primary'
         }`}
       >
         <Zap

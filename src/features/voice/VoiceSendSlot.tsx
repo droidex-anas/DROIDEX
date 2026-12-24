@@ -26,7 +26,7 @@ export default function VoiceSendSlot({
   const transition = reducedMotion ? { duration: 0 } : SWAP;
 
   return (
-    <div className="relative h-8 w-8 shrink-0">
+    <div className="relative size-control-md shrink-0">
       <motion.div
         className="absolute inset-0"
         initial={false}

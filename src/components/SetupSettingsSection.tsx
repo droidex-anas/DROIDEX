@@ -7,7 +7,6 @@ import { hasActiveSessionWork } from '../lib/sessions';
 import { Switch } from './Switch';
 import { HarnessCliSettings } from './HarnessCliSettings';
 import { SettingRow } from './settingsKit';
-import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { PageHeader } from './ui/Page';
 import { Card } from './ui/Card';
@@ -65,7 +64,7 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
         >
           <div className="flex items-center gap-2">
             <span className="text-body tabular-nums text-muted">
-              {env?.cli.present ? (env.cli.version ?? 'installed') : 'missing'}
+              {env?.cli.present ? (env.cli.version ?? 'Installed') : 'Missing'}
             </span>
             <Button
               size="sm"
@@ -95,9 +94,7 @@ export function SetupSettingsSection({ onClose }: { onClose: () => void }) {
                 : 'Install the Droid CLI before signing in.'
           }
         >
-          {signedIn ? (
-            <Badge tone="success">Signed in</Badge>
-          ) : (
+          {!signedIn && (
             <Button
               size="sm"
               onClick={onboard.refreshEnv}

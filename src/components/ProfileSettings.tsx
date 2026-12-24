@@ -260,7 +260,7 @@ export function ProfileSettings({
                     transition={{ duration: 0.2, ease: EASE }}
                     className="mt-3"
                   >
-                    <h1 className="truncate text-title text-primary">
+                    <h1 className="truncate text-heading text-primary">
                       {profile.displayName || 'Your profile'}
                     </h1>
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 text-body text-muted">
@@ -269,7 +269,7 @@ export function ProfileSettings({
                       ) : (
                         <button
                           type="button"
-                          className="rounded-xs text-secondary underline decoration-muted/50 underline-offset-2 transition-colors hover:text-primary"
+                          className="rounded-md text-secondary underline decoration-muted/50 underline-offset-2 transition-colors hover:text-primary"
                           onClick={startEditing}
                         >
                           Choose a name and username
@@ -376,7 +376,7 @@ export function ProfileSettings({
 
         {readyUsage && (
           <Rise index={5} className="flex items-start justify-between gap-4 px-1 pt-2">
-            <p className="flex max-w-xl gap-1.5 text-caption text-muted">
+            <p className="flex max-w-xl gap-2 text-caption text-muted">
               <Lock className="mt-0.5 size-icon-sm shrink-0" aria-hidden="true" />
               Counted on this computer from Claude Code, Codex, Droid and OpenCode history. Prompts
               and responses never enter the ledger. Values a provider did not report stay unknown.

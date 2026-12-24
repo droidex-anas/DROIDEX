@@ -1,15 +1,17 @@
 // What the Design home adds to the new-chat home (spec §4), loaded with the
-// canvas chunk: the canvases already made, under its starting points, and the
-// library item its next canvas starts from, in the composer's row.
+// canvas chunk: its starting points, the canvases already made under them, and
+// the library item its next canvas starts from, in the composer's row.
 
 import { useEffect, useId, useState } from 'react';
 import { Search, X, Books } from '@droidex/icons';
-import { SKETCH_INK } from '../../components/StarterTile';
+import { useStoreDispatch } from '../../hooks/useStore';
 import { formatRelativeTime } from '../../lib/time';
 import { searchCanvases } from './canvasChats';
 import { useCanvasCover } from './canvasCovers';
+import { DESIGN_STARTERS, StarterSketch } from './designStarters';
 import { LibraryPicker } from './LibraryPicker';
 import { armLibrarySeed, useArmedLibrarySeed } from './librarySeed';
+import { SKETCH_INK, StarterTiles, type Starter } from './StarterTiles';
 import { useCanvases } from './useCanvases';
 import { useOpenCanvas } from './useOpenCanvas';
 import type { CanvasSummary } from '@droidex/protocol';
@@ -17,11 +19,33 @@ import type { CanvasSummary } from '@droidex/protocol';
 // The search field earns its place once the grid is longer than a glance.
 const SEARCH_THRESHOLD = 6;
 
+const STARTERS: readonly Starter[] = DESIGN_STARTERS.map((starter) => ({
+  ...starter,
+  sketch: <StarterSketch kind={starter.sketch} />,
+}));
+
+/** Under a new design's composer: its starting points, then the canvases already made. */
+export function DesignStart({ onPreview }: { onPreview: (prompt: string | null) => void }) {
+  const dispatch = useStoreDispatch();
+  return (
+    <div className="flex w-full animate-fade-in flex-col gap-6">
+      <StarterTiles
+        starters={STARTERS}
+        onPick={(prompt) => {
+          dispatch({ type: 'SEED_COMPOSER', text: prompt, replace: true });
+        }}
+        onPreview={onPreview}
+      />
+      <RecentCanvases />
+    </div>
+  );
+}
+
 /**
  * The canvases already made, under the composer. A first run has none, so the
  * section stays out of the way until there is something to reopen.
  */
-export function RecentCanvases() {
+function RecentCanvases() {
   const { canvases } = useCanvases();
   const { openCanvas } = useOpenCanvas();
   const [query, setQuery] = useState('');

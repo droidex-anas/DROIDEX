@@ -177,6 +177,10 @@ export function updateUtilityTab(
   if (index < 0) return current;
   const tabs = [...current.tabs];
   const { agentId, ...rest } = details;
+  if (rest.label !== undefined) {
+    const others = tabs.filter((tab) => tab.id !== tabId);
+    rest.label = numberedLabel(rest.label, others);
+  }
   const nextDetails = Object.fromEntries(
     Object.entries(rest as Record<string, unknown>).filter(([, value]) => value !== undefined),
   ) as Partial<UtilityTab>;
@@ -340,6 +344,14 @@ function utilityToolLabel(tool: UtilityTool, tabs: UtilityTab[]): string {
   if (tool !== 'terminal') return tool[0].toUpperCase() + tool.slice(1);
   const count = tabs.filter((tab) => tab.tool === 'terminal').length;
   return count === 0 ? 'Terminal' : `Terminal ${String(count + 1)}`;
+}
+
+// Two terminals in one folder share its name, so the later one is numbered.
+function numberedLabel(label: string, others: UtilityTab[]): string {
+  const taken = new Set(others.map((tab) => tab.label));
+  let numbered = label;
+  for (let count = 2; taken.has(numbered); count += 1) numbered = `${label} ${String(count)}`;
+  return numbered;
 }
 
 function isUtilityTool(value: unknown): value is UtilityTool {

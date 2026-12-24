@@ -220,7 +220,7 @@ function createVariantTheme(
       },
       '.cm-line': { padding: '2px 0' },
       '.cm-md-h1': {
-        fontSize: 'calc(var(--font-size-display) * var(--doc-scale, 1))',
+        fontSize: 'calc(var(--font-size-heading) * var(--doc-scale, 1))',
         fontWeight: '600',
         lineHeight: '1.25',
         letterSpacing: '-0.02em',
@@ -228,7 +228,7 @@ function createVariantTheme(
         paddingBottom: '4px',
       },
       '.cm-md-h2': {
-        fontSize: 'calc(var(--font-size-heading) * var(--doc-scale, 1))',
+        fontSize: 'calc(var(--font-size-prose) * var(--doc-scale, 1))',
         fontWeight: '600',
         lineHeight: '1.3',
         letterSpacing: '-0.015em',
@@ -236,14 +236,14 @@ function createVariantTheme(
         paddingBottom: '2px',
       },
       '.cm-md-h3': {
-        fontSize: 'calc(var(--font-size-subheading) * var(--doc-scale, 1))',
+        fontSize: 'calc(var(--font-size-prose) * var(--doc-scale, 1))',
         fontWeight: '600',
         lineHeight: '1.38',
         paddingTop: '10px',
         paddingBottom: '2px',
       },
       '.cm-md-h4': {
-        fontSize: 'calc(var(--font-size-subheading) * var(--doc-scale, 1))',
+        fontSize: 'calc(var(--font-size-prose) * var(--doc-scale, 1))',
         fontWeight: '600',
         lineHeight: '1.4',
         paddingTop: '8px',
@@ -263,7 +263,7 @@ function createVariantTheme(
   if (variant === 'document') {
     return EditorView.theme({
       '&': {
-        fontSize: 'var(--font-size-body-lg)',
+        fontSize: 'var(--font-size-prose)',
         minHeight: `${String(minHeightPx ?? 320)}px`,
         ...(maxHeightPx ? { maxHeight: `${String(maxHeightPx)}px` } : {}),
       },
@@ -628,7 +628,7 @@ export function MarkdownEditor({
       ? cn('relative flex flex-col', className)
       : cn(
           'relative flex flex-col overflow-clip transition-colors duration-150 ease-out',
-          variant === 'document' ? 'rounded-xl bg-surface' : 'rounded-lg bg-field',
+          variant === 'document' ? 'rounded-lg bg-surface' : 'rounded-lg bg-field',
           disabled && 'cursor-not-allowed opacity-50',
           focused && variant === 'field' && 'bg-active/60',
           className,
@@ -695,10 +695,10 @@ function FloatingEditorialToolbar({
       <div
         role="toolbar"
         aria-label={`${label} formatting`}
-        className="pointer-events-auto inline-flex flex-wrap items-center gap-0.5 rounded-full bg-raised/90 px-2 py-1 shadow-lg frosted-sm"
+        className="pointer-events-auto inline-flex flex-wrap items-center gap-1 rounded-full bg-raised/90 px-2 py-1 shadow-lg frosted-sm"
       >
         {FULL_GROUPS.map((group, groupIndex) => (
-          <div key={groupIndex} className="flex items-center gap-0.5">
+          <div key={groupIndex} className="flex items-center gap-1">
             {groupIndex > 0 && <span className="mx-1 h-4 w-px bg-divider" aria-hidden="true" />}
             {group.map((item) => {
               const Icon = item.icon;
@@ -717,20 +717,20 @@ function FloatingEditorialToolbar({
                       onFormat(item.action);
                     }}
                     className={cn(
-                      'flex size-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 ease-out',
+                      'flex size-control-sm cursor-pointer items-center justify-center rounded-full transition-colors duration-150 ease-out',
                       active
                         ? 'bg-active text-primary'
                         : 'text-secondary hover:bg-active/70 hover:text-primary',
                     )}
                   >
-                    <Icon className="size-3.5" aria-hidden="true" />
+                    <Icon className="size-icon-sm" aria-hidden="true" />
                   </button>
                 </Tooltip>
               );
             })}
           </div>
         ))}
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-1">
           <span className="mx-1 h-4 w-px bg-divider" aria-hidden="true" />
           <Tooltip label="Undo (⌘Z)" placement="top">
             <button
@@ -740,9 +740,9 @@ function FloatingEditorialToolbar({
                 event.preventDefault();
               }}
               onClick={onUndo}
-              className="flex size-7 cursor-pointer items-center justify-center rounded-full text-secondary transition-colors duration-150 ease-out hover:bg-active/70 hover:text-primary"
+              className="flex size-control-sm cursor-pointer items-center justify-center rounded-full text-secondary transition-colors duration-150 ease-out hover:bg-active/70 hover:text-primary"
             >
-              <Undo className="size-3.5" aria-hidden="true" />
+              <Undo className="size-icon-sm" aria-hidden="true" />
             </button>
           </Tooltip>
           <Tooltip label="Redo (⇧⌘Z)" placement="top">
@@ -753,9 +753,9 @@ function FloatingEditorialToolbar({
                 event.preventDefault();
               }}
               onClick={onRedo}
-              className="flex size-7 cursor-pointer items-center justify-center rounded-full text-secondary transition-colors duration-150 ease-out hover:bg-active/70 hover:text-primary"
+              className="flex size-control-sm cursor-pointer items-center justify-center rounded-full text-secondary transition-colors duration-150 ease-out hover:bg-active/70 hover:text-primary"
             >
-              <RotateCcw className="size-3.5 -scale-x-100" aria-hidden="true" />
+              <RotateCcw className="size-icon-sm -scale-x-100" aria-hidden="true" />
             </button>
           </Tooltip>
         </div>
@@ -797,7 +797,7 @@ function MarkdownTopToolbar({
         {groups.map((group, groupIndex) => (
           <div
             key={groupIndex}
-            className={cn('flex items-center gap-0.5', groupIndex > 0 && 'pl-1.5')}
+            className={cn('flex items-center gap-1', groupIndex > 0 && 'pl-1.5')}
           >
             {group.map((item) => {
               const Icon = item.icon;
@@ -830,7 +830,7 @@ function MarkdownTopToolbar({
           </div>
         ))}
         {toolbar === 'full' && (
-          <div className="flex items-center gap-0.5 pl-1.5">
+          <div className="flex items-center gap-1 pl-1.5">
             <Tooltip label="Undo (⌘Z)" placement="bottom">
               <button
                 type="button"
@@ -860,7 +860,7 @@ function MarkdownTopToolbar({
           </div>
         )}
       </div>
-      {trailing && <div className="flex shrink-0 items-center gap-1.5">{trailing}</div>}
+      {trailing && <div className="flex shrink-0 items-center gap-2">{trailing}</div>}
     </div>
   );
 }

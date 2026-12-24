@@ -145,7 +145,7 @@ export function WorkedGroup({
       </button>
       <ImageFold images={images}>
         <Expand open={open}>
-          <div className="mt-3 space-y-2.5 pl-5">{children}</div>
+          <div className="mt-3 space-y-2.5 pb-1.5 pl-5">{children}</div>
         </Expand>
       </ImageFold>
     </div>

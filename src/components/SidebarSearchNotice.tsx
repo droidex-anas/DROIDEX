@@ -24,14 +24,21 @@ export default function SidebarSearchNotice({
   const message = noticeMessage(kind, emptyMessage);
   const testId = noticeTestId(kind);
 
+  const button = action && (
+    <Button variant="raised" size="sm" onClick={action.onClick} data-testid="sidebar-search-widen">
+      {action.label}
+    </Button>
+  );
+
   if (layout === 'inline') {
     return (
       <div
         role="status"
         data-testid={testId}
-        className="px-2.5 py-2 text-caption text-pretty text-muted"
+        className="flex min-h-control-md items-center justify-between gap-3 px-2.5 text-body text-pretty text-muted"
       >
-        {message}
+        <span>{message}</span>
+        {button}
       </div>
     );
   }
@@ -40,20 +47,10 @@ export default function SidebarSearchNotice({
     <div
       role="status"
       data-testid={testId}
-      className="flex flex-col items-center px-4 py-8 text-center text-body text-pretty text-muted"
+      className="flex flex-col items-center gap-3 px-4 py-8 text-center text-body text-pretty text-muted"
     >
       <div>{message}</div>
-      {action ? (
-        <Button
-          variant="raised"
-          size="sm"
-          onClick={action.onClick}
-          data-testid="sidebar-search-widen"
-          className="mt-3"
-        >
-          {action.label}
-        </Button>
-      ) : null}
+      {button}
     </div>
   );
 }

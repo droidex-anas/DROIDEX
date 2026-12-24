@@ -57,10 +57,10 @@ export const BUILT_IN_THEMES: [ThemePreset, ...ThemePreset[]] = [
     id: DEFAULT_THEME_ID,
     name: 'Default',
     dark: {
-      bg: '#0a0a0a',
+      bg: '#121212',
       fg: '#ededed',
-      surface: '#111111',
-      border: '#1f1f1f',
+      surface: '#1b1b1b',
+      border: '#2a2a2a',
       accent: '#f2f2f2',
     },
     light: {
@@ -69,6 +69,64 @@ export const BUILT_IN_THEMES: [ThemePreset, ...ThemePreset[]] = [
       surface: '#fdfcfa',
       border: '#e2ded6',
       accent: '#2d2a26',
+    },
+  },
+  // A true black page with neutral greys above it, and a neutral white paper to
+  // match, for people who want no tint at all.
+  {
+    id: 'pitch-black',
+    name: 'Pitch black',
+    dark: {
+      bg: '#000000',
+      fg: '#ededed',
+      surface: '#111111',
+      border: '#1f1f1f',
+      accent: '#f2f2f2',
+    },
+    light: {
+      bg: '#f6f6f6',
+      fg: '#1f1f1f',
+      surface: '#fcfcfc',
+      border: '#e0e0e0',
+      accent: '#1f1f1f',
+    },
+  },
+  // Two untinted greys. Neutral keeps the page deep and steps the sidebar and
+  // cards well clear of it; Graphite lifts the whole window to a soft mid-grey.
+  {
+    id: 'neutral',
+    name: 'Neutral',
+    dark: {
+      bg: '#111111',
+      fg: '#f0f0f0',
+      surface: '#202020',
+      border: '#303030',
+      accent: '#f0f0f0',
+    },
+    light: {
+      bg: '#f9f9f9',
+      fg: '#1a1a1a',
+      surface: '#fefefe',
+      border: '#e3e3e3',
+      accent: '#1a1a1a',
+    },
+  },
+  {
+    id: 'graphite',
+    name: 'Graphite',
+    dark: {
+      bg: '#1a1a1a',
+      fg: '#e8e8e8',
+      surface: '#242424',
+      border: '#343434',
+      accent: '#e8e8e8',
+    },
+    light: {
+      bg: '#f1f1f1',
+      fg: '#262626',
+      surface: '#fafafa',
+      border: '#dadada',
+      accent: '#262626',
     },
   },
   {
@@ -376,9 +434,10 @@ function uiFontStack(id: string): string {
   return UI_FONTS.find((f) => f.id === id)?.stack ?? SYSTEM_FONT_STACK;
 }
 
-// The size the type scale below is drawn at; every other size scales from it.
-export const UI_FONT_SIZE_BASE_PX = 14;
-export const UI_FONT_SIZE_DEFAULT_PX = 13;
+// The Appearance text size is the size of `body`, so 13 there is 13px in a row.
+// The type scale below is drawn at it and every other size scales from it.
+export const UI_FONT_SIZE_BASE_PX = 13;
+export const UI_FONT_SIZE_DEFAULT_PX = UI_FONT_SIZE_BASE_PX;
 export const UI_FONT_SIZE_MIN_PX = 12;
 export const UI_FONT_SIZE_MAX_PX = 18;
 export const CODE_FONT_SIZE_BASE_PX = 12;
@@ -427,7 +486,7 @@ interface TypeScaleSpec {
   tight?: boolean;
 }
 
-// Baseline 14px design-system type scale (docs/design-system/tokens.json).
+// The type scale at the base UI size (docs/design-system/tokens.json).
 const UI_TYPE_SCALE = {
   hero: { size: 48, line: 52, minSize: 24 },
   wordmark: { size: 32, line: 32, minSize: 20, tight: true },
@@ -439,14 +498,14 @@ const UI_TYPE_SCALE = {
   prose: { size: 15, line: 24, minSize: 12 },
   'body-lg': { size: 14, line: 20, minSize: 11 },
   body: { size: 13, line: 18, minSize: 10 },
-  label: { size: 12, line: 16, minSize: 10 },
-  caption: { size: 11, line: 16, minSize: 10 },
-  overline: { size: 10, line: 12, minSize: 9 },
+  label: { size: 12, line: 16, minSize: 11 },
+  caption: { size: 12, line: 16, minSize: 11 },
+  overline: { size: 11, line: 14, minSize: 10 },
 } as const satisfies Record<string, TypeScaleSpec>;
 
-// Baseline 14px control and icon sizes (docs/design-system/tokens.json).
-// control-sm caps at 32px so titlebar icon buttons always center inside the
-// fixed 36px macOS window header row.
+// Control and icon sizes at the base UI size (docs/design-system/tokens.json).
+// control-sm caps at 32px so icon buttons always center inside a fixed 36px pane
+// header, and `.window-strip` (index.css) sizes its own from it.
 const UI_SIZE_SCALE = {
   'control-sm': { base: 28, min: 24, max: 32 },
   'control-md': { base: 32, min: 28, max: 56 },
@@ -455,6 +514,12 @@ const UI_SIZE_SCALE = {
   'icon-md': { base: 16, min: 14, max: 24 },
   'icon-lg': { base: 20, min: 16, max: 32 },
 } as const;
+
+/** A control or icon size in pixels, for a list that places rows it has not drawn. */
+export function uiSizePx(name: keyof typeof UI_SIZE_SCALE, uiFontSize: number): number {
+  const { base, min, max } = UI_SIZE_SCALE[name];
+  return roundEven((base * normalizeUiFontSize(uiFontSize)) / UI_FONT_SIZE_BASE_PX, min, max);
+}
 
 function roundEven(value: number, min: number, max?: number): number {
   const even = Math.round(value / 2) * 2;
@@ -501,8 +566,8 @@ export function deriveUiScaleTokens(
   tokens['--font-size-code-sm'] = `${String(codeSmSize)}px`;
   tokens['--line-height-code-sm'] = `${String(codeSmLine)}px`;
 
-  for (const [name, spec] of Object.entries(UI_SIZE_SCALE)) {
-    tokens[`--size-${name}`] = `${String(roundEven(spec.base * uiScale, spec.min, spec.max))}px`;
+  for (const name of Object.keys(UI_SIZE_SCALE) as (keyof typeof UI_SIZE_SCALE)[]) {
+    tokens[`--size-${name}`] = `${String(uiSizePx(name, uiFontSize))}px`;
   }
 
   return tokens;

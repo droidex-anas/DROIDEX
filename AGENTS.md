@@ -52,9 +52,10 @@ review and modify without reconstructing your reasoning.
 ## Interface work
 
 `docs/design-system/` is the interface specification. Read `rules.md` before
-building UI and `engineering.md` before building a component. Build from
-`src/components/ui/` primitives before ad-hoc UI, use design tokens rather than
-raw values, and check both light and dark in the running app for visual work.
+building UI and `engineering.md` before building a component; its first section
+is the order to work in. Build from `src/components/ui/` primitives before
+ad-hoc UI, use design tokens and the sizes in `rules.md` rather than raw values,
+and check both light and dark in the running app for visual work.
 
 Controls must work, be keyboard-accessible, and represent loading, empty, and
 error states. Large lists mount only what is visible; measure real render cost

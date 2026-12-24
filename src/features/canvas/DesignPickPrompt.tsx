@@ -142,7 +142,7 @@ export function DesignPickPrompt({
         sendLabel="Send prompt"
         maxHeight={96}
         // Over the board it floats, so it takes a deeper shadow.
-        className="shadow-lg"
+        className="bg-elevated shadow-lg"
       />
     </div>
   );

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ArrowLeft, type IconComponent } from '@droidex/icons';
+import type { IconComponent } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Tooltip } from '../ui/Tooltip';
 
@@ -18,23 +18,11 @@ export function SideChatHeader({
   return (
     <div
       {...{ [SIDE_CHAT_DRAG_HANDLE]: '' }}
-      className="flex shrink-0 items-center gap-1.5 px-3 py-2.5"
+      className="flex h-9 shrink-0 items-center gap-2 pl-3 pr-2.5"
     >
       {children}
       {controls}
     </div>
-  );
-}
-
-export function SideChatBackButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      icon={ArrowLeft}
-      onClick={onClick}
-      aria-label="Back to side chat"
-    />
   );
 }
 

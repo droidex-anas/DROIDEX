@@ -1,13 +1,11 @@
 import { ChevronDown } from '@droidex/icons';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useStoreSelector } from '../../hooks/useStore';
+import { uiSizePx } from '../../lib/theme';
 import { Menu } from '../../components/ui/Menu';
 import { Picker, usePicker } from '../../components/ui/Picker';
 import { Popover } from '../../components/ui/Popover';
-import {
-  LARGE_LIST_THRESHOLD,
-  VIRTUAL_ROW_HEIGHT,
-  virtualOptionWindow,
-} from './selectVirtualization';
+import { LARGE_LIST_THRESHOLD, virtualOptionWindow } from './selectVirtualization';
 
 export interface SelectOption<Value extends string = string> {
   value: Value;
@@ -69,7 +67,7 @@ export function SelectMenu<Value extends string>({
             setOpen(true);
           }
         }}
-        className={`inline-flex min-w-0 max-w-64 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-right text-body transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+        className={`inline-flex min-w-0 max-w-64 items-center gap-2 rounded-md px-2.5 py-1.5 text-right text-body transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
           open
             ? 'bg-elevated text-primary'
             : 'text-secondary hover:bg-elevated/70 hover:text-primary'
@@ -132,6 +130,8 @@ function OptionPicker<Value extends string>({
     );
   }, [options, query]);
   const virtualized = visible.length > LARGE_LIST_THRESHOLD;
+  // Lists this long carry one line per option.
+  const rowHeight = useStoreSelector((state) => uiSizePx('control-md', state.theme.uiFontSize));
   const picker = usePicker(
     visible.length,
     query ? 0 : visible.findIndex((option) => option.value === value),
@@ -144,7 +144,7 @@ function OptionPicker<Value extends string>({
     if (!list || !virtualized) return;
     const centered = Math.max(
       0,
-      picker.active * VIRTUAL_ROW_HEIGHT - Math.floor((list.clientHeight - VIRTUAL_ROW_HEIGHT) / 2),
+      picker.active * rowHeight - Math.floor((list.clientHeight - rowHeight) / 2),
     );
     // Set both the DOM scroll position and the virtual window before paint.
     list.scrollTop = centered;
@@ -157,17 +157,17 @@ function OptionPicker<Value extends string>({
   useEffect(() => {
     const list = listRef.current;
     if (!list || !virtualized || picker.active < 0) return;
-    const top = picker.active * VIRTUAL_ROW_HEIGHT;
-    const bottom = top + VIRTUAL_ROW_HEIGHT;
+    const top = picker.active * rowHeight;
+    const bottom = top + rowHeight;
     if (top < list.scrollTop) list.scrollTop = top;
     else if (bottom > list.scrollTop + list.clientHeight) {
       list.scrollTop = bottom - list.clientHeight;
     }
     setScrollTop(list.scrollTop);
-  }, [picker.active, virtualized]);
+  }, [picker.active, virtualized, rowHeight]);
 
   const optionWindow = virtualized
-    ? virtualOptionWindow(visible.length, scrollTop)
+    ? virtualOptionWindow(visible.length, scrollTop, rowHeight)
     : { start: 0, end: visible.length, offset: 0, totalHeight: undefined };
   const rows = visible.slice(optionWindow.start, optionWindow.end).map((option, localIndex) => (
     <Picker.Option

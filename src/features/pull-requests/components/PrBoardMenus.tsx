@@ -48,11 +48,11 @@ export function RepoScopeMenu({
         onClick={() => {
           setOpen((value) => !value);
         }}
-        className="inline-flex h-control-sm select-none items-center gap-1.5 rounded-full bg-surface px-2.5 text-label text-secondary transition-colors duration-quick hover:bg-elevated hover:text-primary"
+        className="inline-flex h-control-sm select-none items-center gap-2 rounded-full bg-surface px-2.5 text-label text-secondary transition-colors duration-quick hover:bg-elevated hover:text-primary"
       >
         <Repository size={13} className="shrink-0 text-muted" />
         <span className="max-w-44 truncate">{label}</span>
-        <ChevronDown className="size-3 shrink-0 text-muted" aria-hidden="true" />
+        <ChevronDown className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />
       </button>
       <Menu
         open={open}
@@ -115,7 +115,7 @@ export function PrFilterMenu({
       : null;
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex items-center gap-2">
       <Button
         ref={triggerRef}
         variant={activeCount > 0 ? 'secondary' : 'ghost'}
@@ -144,7 +144,7 @@ export function PrFilterMenu({
           className="inline-flex h-control-sm select-none items-center gap-1 rounded-md bg-elevated px-2 text-caption text-secondary transition-colors duration-quick hover:bg-active hover:text-primary"
         >
           <span>{activeFilterLabel}</span>
-          <X className="size-3 shrink-0 text-muted" aria-hidden="true" />
+          <X className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />
         </button>
       ) : null}
       <Menu

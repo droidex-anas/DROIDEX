@@ -79,11 +79,8 @@ test('a failed or abandoned start hands the question back to the side-chat compo
   for (const [label, ending] of endings) {
     const state = reducer(startSideChat(withSource(), 'ref-3', 'Keep this question'), ending);
     assert.deepEqual(state.pendingForks, {}, label);
-    assert.deepEqual(
-      state.sideChats['source']?.view,
-      { kind: 'new', prompt: 'Keep this question' },
-      label,
-    );
+    assert.deepEqual(state.sideChats['source']?.view, { kind: 'current' }, label);
+    assert.equal(state.composerDrafts['side:source']?.text, 'Keep this question', label);
   }
 });
 
@@ -92,7 +89,7 @@ test('a start that lands after the user moved on leaves their view alone', () =>
   state = reducer(state, {
     type: 'SHOW_SIDE_CHAT',
     sourceAppSessionId: 'source',
-    view: { kind: 'new', prompt: '' },
+    view: { kind: 'chat', appSessionId: 'side-0' },
   });
   state = reducer(state, {
     type: 'SESSION_FORKED',
@@ -100,7 +97,7 @@ test('a start that lands after the user moved on leaves their view alone', () =>
     session: chat('side-4', { lineage: sideLineage }),
   });
 
-  assert.deepEqual(state.sideChats['source']?.view, { kind: 'new', prompt: '' });
+  assert.deepEqual(state.sideChats['source']?.view, { kind: 'chat', appSessionId: 'side-0' });
   assert.ok(state.sessions['side-4']);
 });
 

@@ -1,6 +1,13 @@
 import { useRef } from 'react';
 import type { IconComponent } from '@droidex/icons';
-import { Check, CircleUser, Copy, Download, ExternalLink, GitPullRequest } from '@droidex/icons';
+import {
+  CircleCheckFilled,
+  CircleUser,
+  Copy,
+  Download,
+  ExternalLink,
+  GitPullRequest,
+} from '@droidex/icons';
 
 import type { GithubAvailability } from '../../types/vcs';
 import type { GithubSetupAction } from '../../hooks/useGithubSetup';
@@ -110,13 +117,13 @@ export function GithubAuthPromptContent({
         Paste this code into GitHub’s device activation page. The browser is already open.
       </p>
       <div className="mt-3 flex items-center gap-2 rounded-md bg-elevated p-2">
-        <code className="min-w-0 flex-1 select-all text-center font-mono text-subheading tracking-wider text-primary">
+        <code className="min-w-0 flex-1 select-all text-center font-mono text-prose font-semibold tracking-wider text-primary">
           {code}
         </code>
         <Button
           variant="secondary"
           size="sm"
-          icon={copied ? Check : Copy}
+          icon={copied ? CircleCheckFilled : Copy}
           onClick={onCopy}
           className="shrink-0"
         >

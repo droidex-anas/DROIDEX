@@ -120,7 +120,7 @@ export function withoutChatComposerDrafts(
   isGone: (appSessionId: string) => boolean,
 ): ComposerDrafts {
   return pruneComposerDrafts(drafts, (key) => {
-    if (!key.startsWith('chat:')) return false;
-    return isGone(key.slice('chat:'.length));
+    const appSessionId = /^(?:chat|side):(.+)/.exec(key)?.[1];
+    return appSessionId !== undefined && isGone(appSessionId);
   });
 }

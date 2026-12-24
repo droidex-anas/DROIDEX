@@ -14,21 +14,29 @@ A quiet, raised card for results, errors and updates. Colour lives only in its 1
   
   Info toasts have no icon.
 - Title in `body-strong`. Optional description in 12/16 `text-secondary`, one line saying what happened or what to do next.
-- One text action at most (Undo, Retry, Restart, View): a 24px chip in `text` at 6%. The close button is a 24px ghost X.
+- One text action at most (Undo, Retry, Restart, View): a `control-sm` (28px) chip with `radius-md` in `text` at 6%. The close button is a `control-sm` ghost X.
 
 **Behaviour** (target specification; `src/components/ui/Toaster.tsx` currently ships a subset of this behaviour)
 - **How long each stays:**
   - Success and info: 4s, or 6s when the toast has an action.
   - Warning: 6s.
   - Error, update and loading: stay until dismissed or replaced.
+- **Standing notices:** something wrong with the app itself (the agent runtime, history, unfinished setup) is a toast that stays for as long as it is true (`useStandingToast`). It changes in place when the state does and goes when the state ends. A state that usually passes, such as a reconnect, waits 1.5s before it shows. Never put one in the page's layout: a row that comes and goes at the top moves everything under it.
 - **Pausing:** hovering the stack, focusing it, or leaving the window pauses every countdown. When it resumes, each picks up where it stopped.
 - **Close button:** on persistent toasts it's always visible. On timed toasts it appears only on hover, so a passing "Pushed to remote" stays clean.
 - **Repeats:** raising the same toast again counts up (×2) instead of stacking a duplicate.
 - **In-place updates:** loading → success or error, and progress ticks, change the toast where it is (the icon cross-fades with a 2px blur), so it never pops out and back in.
-- **Position:** bottom-right, 16px from the edge, above the status bar. Newest at the front. Up to 3 peek out behind, 10px apart and each 5% smaller, with only their edges showing. Hovering fans the stack out 8px apart.
+- **Position:** bottom-right, 16px from the edge, above the composer when one is docked there. Newest at the front. Up to 3 peek out behind, 10px apart and each 5% smaller, with only their edges showing. Hovering fans the stack out 8px apart.
   - While a design board is on screen, the stack sits in the board's own bottom-right corner instead: clear of a panel docked over it, and above the board's zoom bar or toolbar where either would meet the stack.
 - **Motion:** enter rising 16px on the stack spring (520 / 38), exit in 120ms with a fade and a slight shrink. Swipe right to dismiss.
 - **Keyboard:** ⌥T focuses the newest toast and Escape dismisses it. Errors use `role="alert"` and everything else `role="status"`.
+
+**Other chats**
+- While DROIDEX is in front, a chat off screen that finishes, fails or needs you shows a card at the top right, 12px under the window bar: a mark, the title and up to two lines. In the background it is a desktop banner instead. Settings turns either off.
+- A finished chat carries its harness mark and the start of its reply, and leaves after 7s. One that failed or waits on you carries its status mark, says why, and stays until you open it, close it or answer it elsewhere.
+- `raised` at 80% over a 12px blur, so the page stays in sight behind it. It slides in 24px from the right on the panel spring (400 / 40), and older cards move down for it.
+- The whole card opens the chat. A chat has one card, and at most three show; a finished chat's card is the first to make room.
+- The text names the kind of step, never the command or path: a banner can show on a lock screen.
 
 **Copy**
 - The title is the result, in a few words: "Pushed to remote", "Push failed", "Update ready".

@@ -76,7 +76,7 @@ export function PrReviewButton({
             }}
           >
             <span className="min-w-0">
-              <span className="flex items-center gap-1.5">
+              <span className="flex items-center gap-2">
                 {option.title}
                 {option.action === 'enable-cubic' ? (
                   <ExternalLink className="size-icon-sm text-muted" aria-hidden="true" />

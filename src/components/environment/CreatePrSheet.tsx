@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Check, ChevronDown } from '@droidex/icons';
+import { ChevronDown } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
 import { Menu } from '../ui/Menu';
@@ -8,6 +8,7 @@ import { baseDescriptor, gitPush, stripRemotePrefix } from '../../lib/git';
 import { openExternal } from '../../lib/onboarding';
 import { toast } from '../../lib/toast';
 import { useBusyAction } from '../../hooks/useBusyAction';
+import { PickedMark } from '../ui/PickedMark';
 import type { GitBranchList, GitEnvironment } from '../../types/vcs';
 
 // Inline "open pull request" form. Pushes the branch (setting upstream when
@@ -105,7 +106,7 @@ export function CreatePrSheet({
   };
 
   return (
-    <div className="mx-2 mb-1.5 space-y-2 rounded-lg bg-elevated px-2.5 py-2.5">
+    <div className="space-y-2 p-3">
       <Input
         variant="compact"
         autoFocus
@@ -125,7 +126,7 @@ export function CreatePrSheet({
         onKeyDown={submitOnMetaEnter}
         rows={3}
         placeholder="Description (optional)"
-        className="w-full resize-none rounded-md bg-field px-2.5 py-2 text-body text-primary placeholder:text-muted"
+        className="block w-full resize-none rounded-md bg-field px-2.5 py-2 text-body text-primary placeholder:text-muted"
       />
       <div>
         <button
@@ -134,7 +135,7 @@ export function CreatePrSheet({
             setBaseMinWidth(baseRef.current?.offsetWidth);
             setPickingBase((v) => !v);
           }}
-          className="flex w-full items-center gap-1.5 rounded-md bg-field px-2.5 py-1.5 text-label text-secondary hover:bg-active"
+          className="flex h-control-md w-full items-center gap-2 rounded-md bg-field px-2.5 text-label text-secondary hover:bg-active"
         >
           <span className="text-muted">Base</span>
           <span className="flex-1 truncate text-left text-primary">
@@ -163,13 +164,13 @@ export function CreatePrSheet({
               }}
             >
               <span className="flex-1 truncate">{option}</span>
-              {option === base && <Check aria-hidden="true" className="size-icon-sm text-accent" />}
+              {option === base && <PickedMark />}
             </Menu.Item>
           ))}
         </Menu>
       </div>
       <div className="flex items-center justify-between">
-        <label className="flex cursor-pointer items-center gap-1.5 text-label text-secondary">
+        <label className="flex cursor-pointer items-center gap-2 text-label text-secondary">
           <input
             type="checkbox"
             checked={draft}

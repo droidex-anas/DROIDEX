@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useContext } from 'react';
-import { hasAppBlock } from './appBlockRuntime';
+import { hasAppBlock } from '../lib/appBlocks';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
 import { ProjectTranscript } from './transcript/projectTranscript';
 import { isProjectUpdateCall, isSpawnCall, spawnedChat } from '../lib/tools';

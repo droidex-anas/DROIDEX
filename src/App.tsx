@@ -54,8 +54,9 @@ import { useOnboarding, shouldShowOnboarding, hasSetupBlocker } from './hooks/us
 import { useHarnessCliAutoUpdate } from './hooks/useHarnessClis';
 import SetupBanner from './components/onboarding/SetupBanner';
 import { useMeasuredHeight } from './hooks/useMeasuredHeight';
-import { TOP_ROW_HEIGHT_PX, WINDOW_CONTROLS_INSET_PX } from './lib/windowChrome';
+import { WINDOW_CONTROLS_INSET_PX } from './lib/windowChrome';
 import { HeaderTabs } from './features/tabs/HeaderTabs';
+import { SnowToggle } from './features/new-chat/winter/SnowToggle';
 import { ChatTiles } from './features/tabs/ChatTiles';
 import { DesignDropTarget } from './features/tabs/DesignDropTarget';
 import { activeGrid, activeProduct, mainRowLeadPx, showsTabStrip } from './features/tabs/tabStrip';
@@ -101,7 +102,6 @@ import {
 import { OnboardingLazyHost } from './components/onboarding/OnboardingLazyHost';
 import { SettingsLazyHost } from './components/SettingsLazyHost';
 import {
-  CommandPaletteSkeleton,
   MissionControlSkeleton,
   PanelSkeleton,
   PullRequestsSkeleton,
@@ -117,7 +117,7 @@ import {
   LazyCanvasHeader,
   LazyCanvasWorkspace,
   LazyCommandPalette,
-  ModalPaletteLazySurface,
+  ImportSessionLazySurface,
   LazyAgentsWorkspace,
   LazyBackgroundWorkspace,
   LazyFilesWorkspace,
@@ -185,11 +185,6 @@ function childAccessForSelection(
   return childAccess[parentAppSessionId][childSessionId];
 }
 
-function selectModalPalette(current: AppState): 'sidebarSearch' | 'importSession' | null {
-  if (current.sidebarSearchOpen) return 'sidebarSearch';
-  return current.importSessionOpen ? 'importSession' : null;
-}
-
 function selectShellState(current: AppState) {
   const activeSession = current.activeAppSessionId
     ? current.sessions[current.activeAppSessionId]
@@ -207,7 +202,7 @@ function selectShellState(current: AppState) {
     rightPanelOpen: current.rightPanelOpen,
     selectedChild: current.selectedChild,
     settingsOpen: current.settingsOpen,
-    modalPalette: selectModalPalette(current),
+    importSessionOpen: current.importSessionOpen,
     specWikiOpen: current.specWikiAppSessionId !== null,
     sideChatPlacement: activeSession
       ? sideChatPanel(current.sideChats, activeSession.appSessionId).placement
@@ -243,18 +238,13 @@ export default function App() {
   const dispatch = useStoreDispatch();
   const store = useStoreApi();
   const state = useStoreSelector(selectShellState, equalShellState);
-  const activeModalPalette = state.modalPalette;
-  const closeModalPalette = useCallback(() => {
-    dispatch({
-      type:
-        activeModalPalette === 'importSession' ? 'CLOSE_IMPORT_SESSION' : 'CLOSE_SIDEBAR_SEARCH',
-    });
-  }, [activeModalPalette, dispatch]);
-  const recoverModalPalette = useCallback(() => {
-    closeModalPalette();
-    const surface = activeModalPalette === 'importSession' ? 'Session importer' : 'Search';
-    toast.error(`${surface} could not be loaded. Reload the window to retry.`);
-  }, [activeModalPalette, closeModalPalette]);
+  const closeImportSession = useCallback(() => {
+    dispatch({ type: 'CLOSE_IMPORT_SESSION' });
+  }, [dispatch]);
+  const recoverImportSession = useCallback(() => {
+    closeImportSession();
+    toast.error('Session importer could not be loaded. Reload the window to retry.');
+  }, [closeImportSession]);
   const recoverSpecWiki = useCallback(() => {
     dispatch({ type: 'SPEC_CLOSE_WIKI' });
     toast.error('The specification could not be loaded. Reload the window to retry.');
@@ -721,6 +711,7 @@ export default function App() {
   }, [activeSession, embedded, state.selectedChild, state.childAccess, dispatch]);
 
   useAppKeyboardShortcuts({
+    enabled: !showWizard,
     embedded,
     shortcutBindings: state.shortcutBindings,
     openUtilityTool,
@@ -741,6 +732,7 @@ export default function App() {
 
   const sessionControls = fullContentRoute ? null : (
     <>
+      <SnowToggle />
       {!showUtilityPane && (
         <>
           {workingDirectory && (
@@ -750,7 +742,7 @@ export default function App() {
             <Tooltip label="Toggle context" placement="bottom">
               <Button
                 variant="ghost"
-                size="sm"
+                size="md"
                 icon={ContextListIcon}
                 onPointerEnter={() => {
                   preloadLazySurface('rightPanel');
@@ -775,7 +767,7 @@ export default function App() {
               <Button
                 ref={bindUtilityToggleIntent}
                 variant="ghost"
-                size="sm"
+                size="md"
                 icon={PanelRight}
                 onClick={toggleUtilityPane}
                 aria-label="Toggle utility pane"
@@ -791,6 +783,7 @@ export default function App() {
     <LinkActionsProvider>
       <div
         id="app-root"
+        inert={showWizard}
         className="h-full w-full flex flex-col bg-bg text-primary overflow-hidden relative"
       >
         <div ref={bannerStackRef} className="shrink-0">
@@ -833,112 +826,116 @@ export default function App() {
             never shifts when the sidebar collapses. Collapsing only moves the
             window controls and the floating sidebar toggle into that row; the
             chat header reads the collapsed state and leaves them room. With a
-            second tab open, the tab strip stacks above and takes that role. */}
+            second tab open, the tab strip is that row instead, level with the
+            side panel's own tabs. */}
           <MainPanel besideSidebar={!state.sidebarCollapsed}>
-            {state.tabStripShown && (
-              <HeaderTabs leadPx={mainRowLeadPx(state) ?? 16} controls={sessionControls} />
-            )}
             <div
               ref={contentRowRef}
               className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
             >
-              <section
-                aria-hidden={chatObscured && !browserExpanded}
-                // Behind an expanded side chat or agent the column is hidden, and
-                // a few composer controls turn pointer events back on; inert
-                // keeps the whole column out of reach.
-                inert={chatObscured && !browserExpanded}
-                data-pause-animations={(chatObscured && !browserExpanded) || undefined}
-                style={chatColumnStyle}
-                className={`flex min-w-0 flex-col overflow-hidden ${
-                  browserExpanded
-                    ? 'pointer-events-none absolute inset-0 z-20'
-                    : `relative flex-1 ${chatObscured ? 'pointer-events-none' : ''}`
-                }`}
-              >
-                {!embedded && state.mainView === 'pull-requests' ? (
-                  <Suspense fallback={<PullRequestsSkeleton />}>
-                    <LazyPullRequestsView />
-                  </Suspense>
-                ) : !embedded && state.mainView === 'automations' ? (
-                  <Suspense fallback={<PanelSkeleton title="automations" />}>
-                    <LazyAutomationsRoute
-                      workspaceScopes={workspaceScopes}
-                      workspaceScopesReady={workspaceScopesReady}
-                    />
-                  </Suspense>
-                ) : !embedded && state.mainView === 'project' && state.activeProjectId ? (
-                  <Suspense fallback={<PanelSkeleton title="project" />}>
-                    <LazyProjectRoute
-                      key={state.activeProjectId}
-                      projectId={state.activeProjectId}
-                    />
-                  </Suspense>
-                ) : !embedded && state.mainView === 'library' ? (
-                  <Suspense fallback={<PanelSkeleton title="library" />}>
-                    <LazyLibraryRoute workspaceScopes={workspaceScopes} />
-                  </Suspense>
-                ) : isMissionControlView ? (
-                  <motion.div
-                    key="mission-control"
-                    className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden"
-                    initial={{ clipPath: 'inset(0 100% 0 0)', opacity: 0.4 }}
-                    animate={{ clipPath: 'inset(0 0% 0 0)', opacity: 1 }}
-                    transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-                  >
-                    <Suspense fallback={<MissionControlSkeleton />}>
-                      <LazyMissionControl />
+              {/* An expanded browser floats the section over the row; its column
+                stays, so the pane keeps its place. */}
+              <div className="flex min-w-0 flex-1 flex-col overflow-hidden" style={chatColumnStyle}>
+                {state.tabStripShown && (
+                  <div inert={chatObscured}>
+                    <HeaderTabs leadPx={mainRowLeadPx(state) ?? 16} controls={sessionControls} />
+                  </div>
+                )}
+                <section
+                  aria-hidden={chatObscured && !browserExpanded}
+                  // Behind an expanded side chat or agent the column is hidden, and
+                  // a few composer controls turn pointer events back on; inert
+                  // keeps the whole column out of reach.
+                  inert={chatObscured && !browserExpanded}
+                  data-pause-animations={(chatObscured && !browserExpanded) || undefined}
+                  className={`flex min-w-0 flex-col overflow-hidden ${
+                    browserExpanded
+                      ? 'pointer-events-none absolute inset-0 z-20'
+                      : `relative min-h-0 flex-1 ${chatObscured ? 'pointer-events-none' : ''}`
+                  }`}
+                >
+                  {!embedded && state.mainView === 'pull-requests' ? (
+                    <Suspense fallback={<PullRequestsSkeleton />}>
+                      <LazyPullRequestsView />
                     </Suspense>
-                  </motion.div>
-                ) : (
-                  <>
-                    <ChatTiles
-                      rightInset={rightPanelVisible}
-                      isObscured={chatObscured}
-                      besidePane={showUtilityPane}
-                      underBrowser={browserExpanded}
-                      composerHost={contentRowRef}
-                    />
-                    {activeSession && state.sideChatPlacement === 'floating' ? (
-                      <div
-                        aria-hidden={browserExpanded || undefined}
-                        data-pause-animations={browserExpanded || undefined}
-                        className={browserExpanded ? 'invisible' : 'contents'}
-                      >
-                        <Suspense fallback={null}>
-                          <LazySideChatWindow sourceAppSessionId={activeSession.appSessionId} />
-                        </Suspense>
-                      </div>
-                    ) : null}
-                  </>
-                )}
-                {canvasExpanded && (
-                  <PaneResizeHandle
-                    label="Resize chat"
-                    edge="right"
-                    width={chatBesideBoard.width}
-                    min={chatBesideBoard.min}
-                    max={chatBesideBoard.max}
-                    onResize={chatBesideBoard.resize}
-                    onResizeEnd={chatBesideBoard.commit}
-                  />
-                )}
-                <AnimatePresence initial={false}>
-                  {showShellSkeleton && (
+                  ) : !embedded && state.mainView === 'automations' ? (
+                    <Suspense fallback={<PanelSkeleton title="automations" />}>
+                      <LazyAutomationsRoute
+                        workspaceScopes={workspaceScopes}
+                        workspaceScopesReady={workspaceScopesReady}
+                      />
+                    </Suspense>
+                  ) : !embedded && state.mainView === 'project' && state.activeProjectId ? (
+                    <Suspense fallback={<PanelSkeleton title="project" />}>
+                      <LazyProjectRoute
+                        key={state.activeProjectId}
+                        projectId={state.activeProjectId}
+                      />
+                    </Suspense>
+                  ) : !embedded && state.mainView === 'library' ? (
+                    <Suspense fallback={<PanelSkeleton title="library" />}>
+                      <LazyLibraryRoute workspaceScopes={workspaceScopes} />
+                    </Suspense>
+                  ) : isMissionControlView ? (
                     <motion.div
-                      key="workspace-shell-skeleton"
-                      className="pointer-events-none absolute inset-0 z-30 bg-bg"
-                      initial={false}
-                      animate={{ opacity: 1 }}
-                      exit={shellSkeletonExit}
+                      key="mission-control"
+                      className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden"
+                      initial={{ clipPath: 'inset(0 100% 0 0)', opacity: 0.4 }}
+                      animate={{ clipPath: 'inset(0 0% 0 0)', opacity: 1 }}
+                      transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
                     >
-                      <WorkspaceShellSkeleton />
+                      <Suspense fallback={<MissionControlSkeleton />}>
+                        <LazyMissionControl />
+                      </Suspense>
                     </motion.div>
+                  ) : (
+                    <>
+                      <ChatTiles
+                        rightInset={rightPanelVisible}
+                        isObscured={chatObscured}
+                        besidePane={showUtilityPane}
+                        underBrowser={browserExpanded}
+                        composerHost={contentRowRef}
+                      />
+                      {activeSession && state.sideChatPlacement === 'floating' ? (
+                        <div
+                          aria-hidden={browserExpanded || undefined}
+                          data-pause-animations={browserExpanded || undefined}
+                          className={browserExpanded ? 'invisible' : 'contents'}
+                        >
+                          <Suspense fallback={null}>
+                            <LazySideChatWindow sourceAppSessionId={activeSession.appSessionId} />
+                          </Suspense>
+                        </div>
+                      ) : null}
+                    </>
                   )}
-                </AnimatePresence>
-              </section>
-              {/* Holds the chat column's place while it floats, so the pane stays
-              {browserExpanded && <div className="min-w-0 flex-1" />}
+                  {canvasExpanded && (
+                    <PaneResizeHandle
+                      label="Resize chat"
+                      edge="right"
+                      width={chatBesideBoard.width}
+                      min={chatBesideBoard.min}
+                      max={chatBesideBoard.max}
+                      onResize={chatBesideBoard.resize}
+                      onResizeEnd={chatBesideBoard.commit}
+                    />
+                  )}
+                  <AnimatePresence initial={false}>
+                    {showShellSkeleton && (
+                      <motion.div
+                        key="workspace-shell-skeleton"
+                        className="pointer-events-none absolute inset-0 z-30 bg-bg"
+                        initial={false}
+                        animate={{ opacity: 1 }}
+                        exit={shellSkeletonExit}
+                      >
+                        <WorkspaceShellSkeleton />
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </section>
+              </div>
               {sideChatClose.dialog}
 
               {/* Keyed once, so switching chats swaps the board in place instead
@@ -1171,6 +1168,8 @@ export default function App() {
                                     tabId: tab.id,
                                     appSessionId: activeSession.appSessionId,
                                     terminalId,
+                                    // It stays there when the chat's folder changes.
+                                    cwd: tab.cwd ?? workingDirectory,
                                     label,
                                   });
                                 }}
@@ -1213,8 +1212,7 @@ export default function App() {
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: 12 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="pointer-events-none absolute bottom-0 right-0 z-30 w-context-panel"
-                style={{ top: state.tabStripShown ? TOP_ROW_HEIGHT_PX : 0 }}
+                className="pointer-events-none absolute inset-y-0 right-0 z-30 w-context-panel"
               >
                 <RightPanelLazySurface onError={recoverRightPanel} />
               </motion.div>
@@ -1230,7 +1228,7 @@ export default function App() {
           layout are unchanged. */}
         <div
           data-electron-drag-region
-          className="absolute h-9 z-40 flex items-center"
+          className="window-strip absolute z-40 flex items-center"
           style={{ top: bannerStackHeight, left: WINDOW_CONTROLS_INSET_PX }}
         >
           <Tooltip
@@ -1239,7 +1237,7 @@ export default function App() {
           >
             <Button
               variant="ghost"
-              size="sm"
+              size="md"
               icon={PanelLeft}
               onClick={() => {
                 dispatch({ type: 'TOGGLE_SIDEBAR' });
@@ -1253,27 +1251,18 @@ export default function App() {
         {!state.tabStripShown && !showUtilityPane && !fullContentRoute && (
           <div
             data-electron-drag-region
-            className="absolute right-0 h-9 z-40 flex items-center gap-1 pr-3"
+            className="window-strip absolute right-0 z-40 flex items-center gap-1 pr-2"
             style={{ top: bannerStackHeight }}
           >
             {sessionControls}
           </div>
         )}
 
-        {state.commandPaletteOpen && (
-          <Suspense fallback={<CommandPaletteSkeleton />}>
-            <LazyCommandPalette onOpenTool={openUtilityTool} />
-          </Suspense>
-        )}
+        {state.commandPaletteOpen && <LazyCommandPalette onOpenTool={openUtilityTool} />}
         {/* Here rather than in the sidebar, so its shortcut works while the sidebar is collapsed. */}
         <AnimatePresence>
-          {activeModalPalette && (
-            <ModalPaletteLazySurface
-              key={activeModalPalette}
-              kind={activeModalPalette}
-              onClose={closeModalPalette}
-              onError={recoverModalPalette}
-            />
+          {state.importSessionOpen && (
+            <ImportSessionLazySurface onClose={closeImportSession} onError={recoverImportSession} />
           )}
         </AnimatePresence>
         <SpecWikiLazySurface open={state.specWikiOpen} onError={recoverSpecWiki} />
@@ -1288,31 +1277,32 @@ export default function App() {
           ))}
         {!embedded && <OutsideSecrets />}
         <ArtifactViewer />
-        <Toaster />
-
-        {!isRemoteClient() && (
-          <Suspense fallback={null}>
-            <LazyRemoteApprovalPanel />
-          </Suspense>
-        )}
 
         <AnimatePresence>{state.settingsOpen && <SettingsLazyHost />}</AnimatePresence>
 
-        <AnimatePresence>
-          {showWizard && onboard.ready && (
-            <OnboardingLazyHost
-              controller={onboard}
-              onComplete={() => {
-                setForceWizard(false);
-                setBannerDismissed(false);
-              }}
-            />
-          )}
-        </AnimatePresence>
         {/* Every chat's browser page. Last, so the pane's slot is laid out before
           the pages anchored to it. */}
         {!embedded && hasNativeBrowser() && <BrowserHost />}
       </div>
+      {/* Setup makes the app behind it inert, so it and what can show over it
+          stand beside the app rather than in it. */}
+      <Toaster />
+      {!isRemoteClient() && (
+        <Suspense fallback={null}>
+          <LazyRemoteApprovalPanel />
+        </Suspense>
+      )}
+      <AnimatePresence>
+        {showWizard && (
+          <OnboardingLazyHost
+            controller={onboard}
+            onComplete={() => {
+              setForceWizard(false);
+              setBannerDismissed(false);
+            }}
+          />
+        )}
+      </AnimatePresence>
     </LinkActionsProvider>
   );
 }

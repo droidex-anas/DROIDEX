@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { Check, KeyRound } from '@droidex/icons';
+import { CircleCheckFilled, KeyRound } from '@droidex/icons';
 import {
   PROVIDER_LABELS,
   PROVIDER_SIGN_IN_COMMANDS,
@@ -77,13 +77,7 @@ function ApiKeyForm({
             if (event.key === 'Escape') onClose();
           }}
         />
-        <Button
-          type="submit"
-          variant="secondary"
-          size="lg"
-          loading={saving}
-          disabled={saving || !key.trim()}
-        >
+        <Button type="submit" variant="secondary" loading={saving} disabled={saving || !key.trim()}>
           Save key
         </Button>
       </div>
@@ -179,10 +173,12 @@ export function SignIn({
 function ReadyLine({ text, meta }: { text: string; meta?: string | undefined }) {
   return (
     <div className="flex min-w-0 items-center gap-2.5">
-      <Check className="ob-pop size-icon-sm shrink-0 text-success" aria-hidden="true" />
+      <CircleCheckFilled className="ob-pop size-icon-sm shrink-0 text-success" aria-hidden="true" />
       <span className="shrink-0 text-body text-primary">{text}</span>
       {meta !== undefined && (
-        <span className="min-w-0 truncate font-mono text-code-sm text-muted">{meta}</span>
+        <span title={meta} className="min-w-0 truncate font-mono text-code-sm text-muted">
+          {meta}
+        </span>
       )}
     </div>
   );

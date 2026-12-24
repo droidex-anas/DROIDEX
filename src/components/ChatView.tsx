@@ -1,3 +1,4 @@
+import { WindowBar } from './ui/WindowBar';
 import { lazy, useRef, useEffect, useCallback, useState, Suspense, type ReactNode } from 'react';
 import { Button } from './ui/Button';
 import { ScrollEdgeFade } from './ui/ScrollEdgeFade';
@@ -17,10 +18,12 @@ import { useSessionLive } from '../hooks/useSessionLive';
 import { primaryStreamingTextEvent } from '../lib/transcriptMutation';
 import { sessionAttention } from '../lib/sessionAttention';
 import { MessageFeed } from './MessageFeed';
+import { ChatDraftContext, useEditChatDraft } from '../features/composer-drafts/chatDraft';
 import { AppBlockRepairSessionContext } from './appBlockRepairContext';
 import { LiveProcessesContext } from './transcript/liveProcessesContext';
 import type { AgentProcess } from '@droidex/protocol';
 import { ChatSkeleton, EarlierHistorySkeleton, TranscriptSkeleton } from './transcript/primitives';
+import { KnownSkills } from './transcript/KnownSkills';
 import { UserBubble } from './transcript/UserBubble';
 import { PendingSteers } from './transcript/PendingSteers';
 import { JumpToLatest } from './transcript/JumpToLatest';
@@ -104,7 +107,7 @@ function RestoringState() {
 function RestoreFailedState({ message, onRetry }: { message?: string; onRetry: () => void }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
-      <span className="text-balance text-subheading text-primary">
+      <span className="text-balance text-prose font-semibold text-primary">
         Couldn&apos;t restore this conversation
       </span>
       {message && <span className="max-w-md text-pretty text-body text-muted">{message}</span>}
@@ -236,6 +239,7 @@ export default function ChatView({
   const visibleConversationKey = activeSession ? `${activeSession.appSessionId}:primary` : null;
 
   const activeAppSessionId = activeSession?.appSessionId;
+  const editDraft = useEditChatDraft(activeAppSessionId ?? null);
   const openAgent = useOpenAgent();
 
   const cwd = activeSession?.cwd;
@@ -604,7 +608,6 @@ export default function ChatView({
     conversationContent = (
       <NewChatHeading
         start={newChatStart(state.draftChat)}
-        cwd={state.draftChat?.cwd ?? null}
         {...(draftFolder !== undefined ? { folder: draftFolder } : {})}
       />
     );
@@ -622,7 +625,7 @@ export default function ChatView({
   let header: ReactNode = null;
   if (activeSession && inDesign && boardCanvasId !== null && !tile) {
     header = (
-      <Suspense fallback={<div data-electron-drag-region className="h-9 shrink-0" />}>
+      <Suspense fallback={<WindowBar />}>
         <LazyDesignColumnHeader
           appSessionId={activeSession.appSessionId}
           canvasId={boardCanvasId}
@@ -653,7 +656,7 @@ export default function ChatView({
   } else if (!tabStripShown) {
     // The welcome screen has no header of its own, but the top row still
     // belongs to the window chrome.
-    header = <div data-electron-drag-region className="h-9 shrink-0" />;
+    header = <WindowBar />;
   }
 
   return (
@@ -696,13 +699,7 @@ export default function ChatView({
             <div
               ref={scrollRef}
               onScroll={onScroll}
-              // A new chat's heading scrolls by itself, so this one keeps no gutters
-              // and what rests on the composer shares its edges.
-              className={`${
-                (activeSession ?? startingCompose)
-                  ? 'scrollbar-gutter-both'
-                  : 'scrollbar-gutter-auto'
-              } flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden ${
+              className={`scrollbar-gutter-both flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden ${
                 besidePane ? 'scrollbar-while-scrolling' : ''
               }`}
               style={{
@@ -712,7 +709,9 @@ export default function ChatView({
               }}
             >
               <AppBlockRepairSessionContext.Provider value={activeAppSessionId ?? null}>
-                {conversationContent}
+                <ChatDraftContext.Provider value={editDraft}>
+                  <KnownSkills session={activeSession}>{conversationContent}</KnownSkills>
+                </ChatDraftContext.Provider>
               </AppBlockRepairSessionContext.Provider>
             </div>
             {Boolean(activeSession ?? startingCompose) && (

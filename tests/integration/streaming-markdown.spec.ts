@@ -3,7 +3,9 @@ import type { TranscriptEvent } from '@droidex/protocol';
 import { sessionSummary } from '../../src/test/sessionSummary';
 import { openFiles } from './filesFixture';
 
-test('an embedded app keeps its frame identity when streaming settles', async ({ page }) => {
+test('an app is drawn while it is written, then keeps its frame when streaming settles', async ({
+  page,
+}) => {
   const emit = await openFiles(page, {
     '/repo': { '': { src: 'directory' }, src: { 'index.ts': 'file' } },
   });
@@ -33,10 +35,16 @@ test('an embedded app keeps its frame identity when streaming settles', async ({
     ].join('\n'),
     ts: 2,
   };
-  emit({ type: 'event.appended', event: message });
+  const chat = page.getByTestId('chat-view');
+  const drawing = chat.getByTitle('App being drawn');
+  const writing = '```app\n<main data-droidex-app-root>Identity<script>document.body.textContent';
+  emit({ type: 'event.appended', event: { ...message, text: `Intro.\n\n${writing}` } });
+  await expect(drawing.contentFrame().getByText('Identity', { exact: true })).toBeVisible();
 
-  const frame = page.getByTestId('chat-view').getByTitle('Interactive App block');
-  await expect(frame).toBeAttached();
+  emit({ type: 'event.appended', event: message });
+  const frame = chat.getByTitle('Interactive App block');
+  await expect(frame).toBeVisible();
+  await expect(drawing).toHaveCount(0);
   await frame.evaluate((element) => {
     Object.defineProperty(element, 'streamedSettlementIdentity', { value: 'kept' });
   });

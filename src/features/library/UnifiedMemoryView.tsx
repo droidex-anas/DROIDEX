@@ -19,6 +19,7 @@ import type {
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Input } from '../../components/ui/Field';
+import { SectionHeader } from '../../components/ui/SectionHeader';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { AgentMemoryChanges } from './AgentMemoryChanges';
 import { searchLibraryMemories } from './libraryClient';
@@ -346,7 +347,7 @@ export function UnifiedMemoryView({
     !showRetired;
 
   return (
-    <div className="space-y-6 pb-16">
+    <div className="space-y-6">
       {selection ? (
         <UnifiedMemoryDetail
           selection={selection}
@@ -723,9 +724,10 @@ export function UnifiedMemoryView({
 
 function MemoryGroupSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="space-y-1">
-      <h3 className="px-3 pb-1 text-caption font-medium text-muted">{title}</h3>
-      <div className="space-y-0.5">{children}</div>
+    <section>
+      <SectionHeader title={title} />
+      {/* The rows' inset hangs, so their text starts on the edge the page shares. */}
+      <div className="-mx-3 space-y-0.5">{children}</div>
     </section>
   );
 }

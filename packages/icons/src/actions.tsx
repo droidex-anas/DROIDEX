@@ -10,7 +10,7 @@ export const X = createIcon(
 );
 
 // Two short strokes read as a hairline at 14px, so the check carries 2 like the spinner.
-export const Check = createIcon('check', <path d="M5 12.25 9.75 17 19 7" />, 2);
+export const Check = createIcon('check', <path d="m4.75 13 4.6 4.6L19.25 6.4" />, 2.25);
 
 export const Plus = createIcon(
   'plus',

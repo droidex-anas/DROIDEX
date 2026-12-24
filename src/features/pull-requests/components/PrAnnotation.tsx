@@ -84,7 +84,7 @@ function PrAnnotationCard({
   onRemove: () => void;
 }) {
   return (
-    <div className="group flex items-start gap-2 rounded-xl bg-elevated py-1.5 pr-1.5 pl-3.5">
+    <div className="group flex items-start gap-2 rounded-lg bg-elevated py-1.5 pr-1.5 pl-3.5">
       <p className="min-w-0 flex-1 py-1 text-body whitespace-pre-wrap text-primary">
         {annotation.body}
       </p>
@@ -199,5 +199,5 @@ export function PrAnchoredContent({
     );
   }
   if (pieces.length === 0) return null;
-  return <div className="space-y-1.5">{pieces}</div>;
+  return <div className="space-y-2">{pieces}</div>;
 }

@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { sessionSummary } from '../../src/test/sessionSummary';
+import { textEvent } from '../../src/test/textEvent';
 import type { ClientCommand, ServerEvent } from '@droidex/protocol';
 import { pasteAttachment } from './pasteAttachment';
 
@@ -53,11 +54,20 @@ test('the plus button offers plugins and Visualize joins the prompt as a selecti
   await expect(removeChip).toHaveCount(0);
   await expect.poll(indent).toBe(BASE_PADDING_PX);
 
+  // Added after words, it joins the sentence there, and the same row takes it out.
+  await page.getByRole('button', { name: 'Add files or a plugin' }).click();
+  await menu.getByText('Visualize', { exact: true }).click();
+  await expect(composer.locator('[data-skill="visualize"]')).toBeVisible();
+  await expect(removeChip).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add files or a plugin' }).click();
+  await menu.getByRole('option', { name: /Visualize/, checked: true }).click();
+  await expect(composer).toHaveText('a chart of the last week');
+
   // One Backspace at the start of an empty draft takes the whole selection off.
+  await composer.fill('');
   await page.getByRole('button', { name: 'Add files or a plugin' }).click();
   await menu.getByText('Visualize', { exact: true }).click();
   await expect(removeChip).toBeVisible();
-  await composer.fill('');
   await composer.click();
   await composer.press('Backspace');
   await expect(removeChip).toHaveCount(0);
@@ -284,6 +294,8 @@ test('composer drafts stay with their chats across switching and reload', async 
     sessionSummary('draft-chat-a', { title: 'Draft chat A', cwd: '/repo' }),
     sessionSummary('draft-chat-b', { title: 'Draft chat B', cwd: '/repo' }),
   ];
+  let send: (event: ServerEvent) => void = () => undefined;
+  let withdrawal: ClientCommand | undefined;
   await page.addInitScript(() => {
     window.localStorage.setItem('droid-workspaces', JSON.stringify(['/repo']));
   });
@@ -291,7 +303,7 @@ test('composer drafts stay with their chats across switching and reload', async 
     (url) => url.searchParams.has('bridgeProtocol'),
     (socket) => {
       let sequence = 0;
-      const emit = (event: ServerEvent) => {
+      const emit = (send = (event: ServerEvent) => {
         sequence += 1;
         socket.send(
           JSON.stringify({
@@ -302,7 +314,7 @@ test('composer drafts stay with their chats across switching and reload', async 
             events: [{ seq: sequence, event }],
           }),
         );
-      };
+      });
       socket.onMessage((message) => {
         if (typeof message !== 'string') return;
         const command = JSON.parse(message) as ClientCommand;
@@ -310,6 +322,7 @@ test('composer drafts stay with their chats across switching and reload', async 
         if (command.type === 'sessions.list') {
           emit({ type: 'sessions.list', sessions });
         }
+        if (command.type === 'session.withdrawSteer') withdrawal = command;
       });
     },
   );
@@ -323,13 +336,13 @@ test('composer drafts stay with their chats across switching and reload', async 
   await expect(rowB).toBeVisible();
 
   await rowA.click();
-  await composer.fill('alpha draft');
+  // Picked first, Visualize leads the draft; the words follow it.
   await page.getByRole('button', { name: 'Add files or a plugin' }).click();
   await page
     .getByRole('dialog', { name: 'Add to this prompt' })
     .getByText('Visualize', { exact: true })
     .click();
-  await expect(visualizeChip).toBeVisible();
+  await composer.fill('alpha draft');
 
   await rowB.click();
   await expect(composer).not.toContainText('alpha draft');
@@ -349,6 +362,53 @@ test('composer drafts stay with their chats across switching and reload', async 
   await rowB.click();
   await expect(composer).toHaveText('beta draft');
   await expect(visualizeChip).toHaveCount(0);
+
+  // A steer taken back in B while A shows an old prompt joins B's draft, and
+  // neither draft replaces the other.
+  for (const appSessionId of ['draft-chat-a', 'draft-chat-b']) {
+    send({
+      type: 'event.appended',
+      event: textEvent(`${appSessionId}-prompt`, {
+        appSessionId,
+        sourceSessionId: 'user',
+        author: 'user',
+        text: 'already sent',
+      }),
+    });
+  }
+  send({
+    type: 'session.updated',
+    session: {
+      ...sessions[1],
+      phase: 'running',
+      streaming: true,
+      pendingSteers: [{ id: 'steer-b', text: 'beta steer', sentAt: 1, canWithdraw: true }],
+    },
+  });
+  await page.getByText('beta steer').hover();
+  await page.getByRole('button', { name: 'Take back to edit' }).click();
+  await rowA.click();
+  await expect(composer).toHaveText('alpha draft');
+  await expect(page.getByTestId('chat-view')).toContainText('already sent');
+  await composer.press('ControlOrMeta+Home');
+  await composer.press('ArrowUp');
+  await expect(composer).toHaveText('already sent');
+  if (withdrawal?.type !== 'session.withdrawSteer') throw new Error('The steer was not withdrawn');
+  send({
+    type: 'session.steerWithdrawn',
+    appSessionId: 'draft-chat-b',
+    steerId: 'steer-b',
+    requestId: withdrawal.requestId,
+    withdrawn: true,
+    text: 'beta steer',
+  });
+  await rowB.click();
+  await expect(composer).toHaveText(/^beta draft\s*beta steer$/);
+  await composer.press('ControlOrMeta+End');
+  await composer.pressSequentially('!');
+  await rowA.click();
+  await composer.press('ArrowDown');
+  await expect(composer).toHaveText('alpha draft');
 });
 
 test('/spec, /fast and /side stay app-owned and target the current chat', async ({ page }) => {
@@ -362,7 +422,7 @@ test('/spec, /fast and /side stay app-owned and target the current chat', async 
 
   await composer.fill('/spec');
   await page.getByText('spec', { exact: true }).click();
-  await expect(page.getByText('SPEC MODE', { exact: true })).toBeVisible();
+  await expect(page.getByText('Spec mode', { exact: true })).toBeVisible();
   await expect
     .poll(() => commands)
     .toContainEqual({
@@ -372,7 +432,7 @@ test('/spec, /fast and /side stay app-owned and target the current chat', async 
     });
   await composer.fill('/spec');
   await page.getByText('spec', { exact: true }).click();
-  await expect(page.getByText('SPEC MODE', { exact: true })).not.toBeVisible();
+  await expect(page.getByText('Spec mode', { exact: true })).not.toBeVisible();
   await expect
     .poll(() => commands)
     .toContainEqual({

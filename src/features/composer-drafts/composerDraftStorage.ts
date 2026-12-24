@@ -67,7 +67,10 @@ function cleanPastedText(value: unknown): ComposerDraft['pastedTexts'][number] |
   if (!isRecord(value) || typeof value.id !== 'string' || typeof value.text !== 'string') {
     return null;
   }
-  return value.id.length > 0 ? { id: value.id, text: value.text } : null;
+  if (value.id.length === 0) return null;
+  if (value.quoted !== true) return { id: value.id, text: value.text };
+  const reply = typeof value.reply === 'string' ? { reply: value.reply } : {};
+  return { id: value.id, text: value.text, quoted: true, ...reply };
 }
 
 function cleanIcon(value: unknown): SkillInfo['icon'] | null {
@@ -169,10 +172,7 @@ function cleanDraft(key: string, value: unknown): ComposerDraft | null {
 }
 
 function validKey(key: string): boolean {
-  let prefix: string | null = null;
-  if (key.startsWith('chat:')) prefix = 'chat:';
-  else if (key.startsWith('draft:')) prefix = 'draft:';
-  return prefix !== null && key.length > prefix.length && key.length < 512;
+  return /^(?:chat|draft|side):./.test(key) && key.length < 512;
 }
 
 function readComposerDrafts(): ComposerDrafts {

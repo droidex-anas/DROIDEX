@@ -27,7 +27,14 @@ const BAYER_8 = [
   39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21,
 ].map((value) => (value + 0.5) / 64);
 
-function hash(x: number, y: number, seed: number): number {
+// Which of `levels` tones a cell shows: 0 for none, `levels` for the brightest.
+export function ditherLevel(light: number, levels: number, col: number, row: number): number {
+  const scaled = Math.min(1, Math.max(0, light)) * levels;
+  const base = Math.floor(scaled);
+  return Math.min(levels, base + (scaled - base > BAYER_8[(row & 7) * 8 + (col & 7)] ? 1 : 0));
+}
+
+export function hash(x: number, y: number, seed: number): number {
   let h =
     Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(seed | 0, 1442695041);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
@@ -46,7 +53,7 @@ function valueNoise(x: number, y: number, seed: number): number {
   return top * (1 - sy) + bottom * sy;
 }
 
-function fbm(x: number, y: number, seed: number): number {
+export function fbm(x: number, y: number, seed: number): number {
   let sum = 0;
   let amplitude = 0.5;
   let frequency = 1;
@@ -58,7 +65,7 @@ function fbm(x: number, y: number, seed: number): number {
   return sum / 0.9375;
 }
 
-function smoothstep(edge0: number, edge1: number, x: number): number {
+export function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
 }
@@ -68,12 +75,12 @@ function dist(dx: number, dy: number): number {
 }
 
 // 1 at the center of a light, fading to 0 at `radius` (in screen-height units).
-function falloff(distance: number, radius: number, power = 1.6): number {
+export function falloff(distance: number, radius: number, power = 1.6): number {
   return distance >= radius ? 0 : Math.pow(1 - distance / radius, power);
 }
 
 // Keeps the middle of the screen, where the greeting and composer sit, quiet.
-function calm(u: number, v: number, aspect: number, floor: number): number {
+export function calm(u: number, v: number, aspect: number, floor: number): number {
   const distance = dist((u - 0.5) * aspect * 0.62, v - 0.48);
   return floor + (1 - floor) * smoothstep(0.1, 0.52, distance);
 }
@@ -245,15 +252,9 @@ export function ditherField(
   const levels = palette.length;
   for (let row = 0; row < grid.rows; row++) {
     const rowBase = row * grid.cols;
-    const bayerRow = (row & 7) * 8;
     const yBase = row * stride;
     for (let col = 0; col < grid.cols; col++) {
-      const scaled = Math.min(1, Math.max(0, field[rowBase + col])) * levels;
-      const base = Math.floor(scaled);
-      const level = Math.min(
-        levels,
-        base + (scaled - base > BAYER_8[bayerRow + (col & 7)] ? 1 : 0),
-      );
+      const level = ditherLevel(field[rowBase + col], levels, col, row);
       if (level === 0) continue;
       const rgb = palette[level - 1];
       if (stride === 1) {

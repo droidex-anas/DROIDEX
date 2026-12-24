@@ -94,10 +94,10 @@ function SvgVisualCard({ svgContent, index }: { svgContent: string; index: numbe
       initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
       animate={reduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
       transition={{ duration: 0.2, ease: EASE_SMOOTH_OUT, delay: Math.min(index * 0.03, 0.3) }}
-      className="rounded-xl bg-elevated p-4"
+      className="rounded-lg bg-elevated p-4"
     >
       <div className="flex items-center justify-between">
-        <span className="flex items-center gap-1.5 text-label text-muted">
+        <span className="flex items-center gap-2 text-label text-muted">
           <Diagram aria-hidden="true" className="size-icon-sm" />
           Diagram
         </span>
@@ -114,7 +114,7 @@ export function SpecRenderer({ content }: { content: string }) {
   const segments = useMemo(() => parseSpecSegments(content), [content]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {segments.map((seg, i) =>
         seg.type === 'text' ? (
           <div key={i} className="spec-text">

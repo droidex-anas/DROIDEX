@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
-import { Check, Changes } from '@droidex/icons';
+import { Changes } from '@droidex/icons';
 import { Menu } from '../ui/Menu';
 import { RowCaret } from '../ui/Row';
 import { DIFF_MODES, diffModeLabel } from '../../lib/git';
+import { PickedMark } from '../ui/PickedMark';
 import type { DiffStatMode, GitDiffStat } from '../../types/vcs';
 
 const ADD_COLOR = 'var(--diff-add-fg)';
@@ -51,14 +52,14 @@ export function DiffStat({
     <>
       <div
         className={`group flex items-center rounded-md transition-colors ${
-          open ? 'bg-active' : 'hover:bg-elevated'
+          open ? 'bg-active' : 'hover:bg-raised-hover'
         }`}
       >
         <button
           type="button"
           onClick={onOpenReview}
           title="Open the full diff review"
-          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-l-md px-3 py-2 text-left"
+          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-l-md py-2 pl-3 text-left"
         >
           <span className="flex size-icon-md shrink-0 items-center justify-center text-muted transition-colors group-hover:text-secondary">
             <Changes className="size-icon-md" />
@@ -69,7 +70,7 @@ export function DiffStat({
               <span className="text-caption text-muted"> {modeQualifier(mode, baseRef)}</span>
             )}
           </span>
-          <span className="shrink-0 text-caption tabular-nums">
+          <span className="shrink-0 text-body tabular-nums">
             {!ready ? (
               <span className="text-muted/60">…</span>
             ) : clean ? (
@@ -81,7 +82,7 @@ export function DiffStat({
             ) : (
               <>
                 <span style={{ color: ADD_COLOR }}>+{additions.toLocaleString()}</span>{' '}
-                <span style={{ color: DEL_COLOR }}>-{deletions.toLocaleString()}</span>
+                <span style={{ color: DEL_COLOR }}>−{deletions.toLocaleString()}</span>
               </>
             )}
           </span>
@@ -95,7 +96,7 @@ export function DiffStat({
           title="Choose which changes are counted"
           aria-haspopup="menu"
           aria-expanded={open}
-          className="shrink-0 rounded-r-md px-1.5 py-2 text-muted/60 hover:text-primary"
+          className="shrink-0 rounded-r-md py-2 pl-2.5 pr-3 text-muted/60 hover:text-primary"
         >
           <RowCaret open={open} />
         </button>
@@ -119,7 +120,7 @@ export function DiffStat({
             }}
           >
             <span className="flex-1 truncate">{diffModeLabel(option, baseRef)}</span>
-            {option === mode && <Check aria-hidden="true" className="size-icon-sm text-accent" />}
+            {option === mode && <PickedMark />}
           </Menu.Item>
         ))}
       </Menu>

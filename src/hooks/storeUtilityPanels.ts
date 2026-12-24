@@ -63,8 +63,11 @@ export type UtilityPanelsAction =
       canGoBack?: boolean;
       canGoForward?: boolean;
     }
+  // The page named itself; without a title it goes by its address.
+  | { type: 'BROWSER_TITLED'; browserSessionId: string; title: string | undefined }
   | { type: 'BROWSER_CLOSED'; appSessionId: string; keepPane?: boolean }
   | { type: 'BROWSER_ERROR'; appSessionId?: string; message: string }
+  | { type: 'BROWSER_ERROR_DISMISSED'; appSessionId?: string }
   | { type: 'TOGGLE_DESIGN_MODE'; appSessionId: string }
   | { type: 'SET_DESIGN_MODE'; appSessionId: string; open: boolean };
 
@@ -295,10 +298,23 @@ export function reduceUtilityPanels(state: AppState, action: UtilityPanelsAction
     case 'BROWSER_UPDATED': {
       if (!action.browser.appSessionId) return state;
       const appSessionId = action.browser.appSessionId;
+      const browsers: Partial<AppState['browsers']> = state.browsers;
+      const shown = browsers[appSessionId];
+      // The page's own title is newer than the one the last command read.
+      const samePage =
+        shown?.title !== undefined &&
+        shown.browserSessionId === action.browser.browserSessionId &&
+        shown.url === action.browser.url;
       // Only records the page: agent work never opens or switches the pane.
       return {
         ...state,
-        browsers: { ...state.browsers, [appSessionId]: action.browser },
+        browsers: {
+          ...state.browsers,
+          [appSessionId]: {
+            ...action.browser,
+            title: samePage ? shown.title : action.browser.title,
+          },
+        },
         browserErrors: Object.fromEntries(
           Object.entries(state.browserErrors).filter(([id]) => id !== appSessionId),
         ),
@@ -321,6 +337,18 @@ export function reduceUtilityPanels(state: AppState, action: UtilityPanelsAction
             canGoForward: action.canGoForward ?? browser.canGoForward,
           },
         },
+      };
+    }
+
+    case 'BROWSER_TITLED': {
+      const titled = Object.entries(state.browsers).find(
+        ([, browser]) => browser.browserSessionId === action.browserSessionId,
+      );
+      if (!titled) return state;
+      const [appSessionId, browser] = titled;
+      return {
+        ...state,
+        browsers: { ...state.browsers, [appSessionId]: { ...browser, title: action.title } },
       };
     }
 
@@ -353,6 +381,15 @@ export function reduceUtilityPanels(state: AppState, action: UtilityPanelsAction
       return {
         ...state,
         browserErrors: { ...state.browserErrors, [action.appSessionId]: action.message },
+      };
+
+    case 'BROWSER_ERROR_DISMISSED':
+      if (!action.appSessionId) return { ...state, browserGlobalError: undefined };
+      return {
+        ...state,
+        browserErrors: Object.fromEntries(
+          Object.entries(state.browserErrors).filter(([id]) => id !== action.appSessionId),
+        ),
       };
 
     case 'TOGGLE_DESIGN_MODE':

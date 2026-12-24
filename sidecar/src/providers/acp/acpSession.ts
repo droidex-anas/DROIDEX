@@ -19,6 +19,8 @@ import type {
   ProviderResumeInput,
   ProviderSession,
 } from '../session.js';
+import { VISUALS_GUIDANCE } from '../../sessionGuidance.js';
+import { isSlashCommand } from '../catalog.js';
 import { MessageQueue } from '../messageQueue.js';
 import { AcpCatalog, type AcpCatalogOptions } from './acpCatalog.js';
 import type { AcpClient } from './acpClient.js';
@@ -191,6 +193,12 @@ export abstract class AcpSession implements ProviderSession {
       const pendingSeed = await readAcpForkSeed(this.provider, this.providerSessionId);
       this.requireOpen();
       this.pendingSeed = pendingSeed;
+      // The conversation carries this note, so only a new one, or a copy of another, needs it.
+      const isUntold = !resumeId || pendingSeed !== undefined;
+      if (isUntold && !this.input.projectRole && this.input.sessionPurpose !== 'design')
+        this.pendingGuidance = [VISUALS_GUIDANCE, this.pendingGuidance]
+          .filter(Boolean)
+          .join('\n\n');
       this.hooks?.afterSessionOpened?.();
       await this.setInteractionMode(this.interactionMode);
       this.requireOpen();
@@ -486,7 +494,7 @@ export abstract class AcpSession implements ProviderSession {
     queue?: MessageQueue<NormalizedEvent>,
   ) {
     const defer = Boolean(this.config.deferSeedUntilAck);
-    const isCommand = prompt.trimStart().startsWith('/');
+    const isCommand = isSlashCommand(prompt);
     const slashCommand = defer && isCommand;
     const seed = slashCommand ? undefined : this.pendingSeed;
     const guidance = isCommand ? undefined : this.pendingGuidance;

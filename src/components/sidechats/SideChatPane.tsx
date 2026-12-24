@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { X } from '@droidex/icons';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { currentSideChat, shownSideChat, sideChatPanel } from '../../lib/sideChats';
+import { UserBubble } from '../transcript/UserBubble';
 import { SideChatDetail } from './SideChatDetail';
 import { SideChatHeader, SideChatHeaderButton } from './SideChatHeader';
 import { SideChatHome } from './SideChatHome';
@@ -79,9 +80,7 @@ export function SideChatPane({
           </span>
         </SideChatHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-          <p className="ml-auto w-fit max-w-bubble whitespace-pre-wrap break-words rounded-xl bg-elevated px-3.5 py-2 text-prose text-primary">
-            {view.prompt}
-          </p>
+          <UserBubble event={{ text: view.prompt }} />
         </div>
       </div>
     );
@@ -95,7 +94,7 @@ export function SideChatPane({
         </span>
       </SideChatHeader>
       <div className={`flex min-h-0 flex-1 flex-col ${wide ? 'mx-auto w-full max-w-3xl' : ''}`}>
-        <SideChatHome source={source} draft={view.kind === 'new' ? view.prompt : ''} />
+        <SideChatHome source={source} />
       </div>
     </div>
   );

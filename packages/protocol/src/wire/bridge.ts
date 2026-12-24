@@ -217,6 +217,51 @@ const sessionQuestionSchema = z.object({
   whileWorking: z.literal(true).optional(),
 });
 
+const secretServiceSchema = z.enum(SECRET_SERVICES);
+const secretStatusSchema = z.enum(SECRET_STATUSES);
+
+const savedSecretSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  label: z.string(),
+  service: secretServiceSchema,
+  status: secretStatusSchema,
+});
+
+const secretRequestBase = {
+  requestId: z.string(),
+  name: z.string(),
+  label: z.string(),
+  service: secretServiceSchema,
+  reason: z.string(),
+  saved: z.array(savedSecretSchema),
+};
+
+const secretRequestSchema = z.object({
+  appSessionId: z.string(),
+  ...secretRequestBase,
+});
+
+const secretRunBase = {
+  requestId: z.string(),
+  resolvedPath: z.string(),
+  cwd: z.string(),
+  argv: z.array(z.string()),
+  secrets: z.array(z.string()),
+  warnings: z.array(z.string()),
+  stdin: z.string().optional(),
+};
+
+const secretRunSchema = z.object({
+  appSessionId: z.string(),
+  ...secretRunBase,
+});
+
+const secretCardEventSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('secret.requested'), request: secretRequestSchema }),
+  z.object({ type: z.literal('secret.run_requested'), run: secretRunSchema }),
+]);
+
 const runtimeSnapshotSchema = z.object({
   runtime: runtimeStatusSchema,
   sessions: z.array(sessionSummarySchema),
@@ -227,6 +272,7 @@ const runtimeSnapshotSchema = z.object({
   interrupted: z.array(interruptedRecordSchema),
   approvals: z.array(permissionRequestSchema),
   questions: z.array(sessionQuestionSchema),
+  secrets: z.array(secretCardEventSchema),
 });
 
 function hasOrderedBatchEntries(
@@ -264,7 +310,7 @@ const serverWireMessageSchema = z.union([
     type: z.literal('bridge.snapshot'),
     generation: nonEmptyStr,
     lastSeq: nonNegInt,
-    reason: z.enum(['generation_changed', 'replay_unavailable']),
+    reason: z.enum(['generation_changed', 'replay_unavailable', 'no_cursor']),
     snapshot: runtimeSnapshotSchema,
   }),
   z.object({ type: z.literal('error'), message: z.string() }),
@@ -454,46 +500,6 @@ const needsYouItemSchema = z.object({
     }),
     z.object({ kind: z.literal('question'), questions: sessionQuestionSchema.shape.questions }),
   ]),
-});
-
-const secretServiceSchema = z.enum(SECRET_SERVICES);
-const secretStatusSchema = z.enum(SECRET_STATUSES);
-
-const savedSecretSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  label: z.string(),
-  service: secretServiceSchema,
-  status: secretStatusSchema,
-});
-
-const secretRequestBase = {
-  requestId: z.string(),
-  name: z.string(),
-  label: z.string(),
-  service: secretServiceSchema,
-  reason: z.string(),
-  saved: z.array(savedSecretSchema),
-};
-
-const secretRequestSchema = z.object({
-  appSessionId: z.string(),
-  ...secretRequestBase,
-});
-
-const secretRunBase = {
-  requestId: z.string(),
-  resolvedPath: z.string(),
-  cwd: z.string(),
-  argv: z.array(z.string()),
-  secrets: z.array(z.string()),
-  warnings: z.array(z.string()),
-  stdin: z.string().optional(),
-};
-
-const secretRunSchema = z.object({
-  appSessionId: z.string(),
-  ...secretRunBase,
 });
 
 const outsideAgentSchema = z.object({ id: z.string(), name: z.string() });

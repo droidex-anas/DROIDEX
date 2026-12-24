@@ -84,7 +84,6 @@ type PromptDestination =
 interface ComposerPromptSubmission {
   mode: SubmitMode;
   runtimeReady: boolean;
-  hasAppContext: boolean;
   provider: ProviderKind;
   harnessCommands: readonly Pick<SkillInfo, 'name' | 'aliases'>[];
   draft: {
@@ -144,7 +143,6 @@ interface ComposerPromptSubmission {
 export async function submitComposerPrompt({
   mode,
   runtimeReady,
-  hasAppContext,
   provider,
   harnessCommands,
   draft,
@@ -251,8 +249,11 @@ export async function submitComposerPrompt({
     });
   };
 
-  // A typed app command takes a pasted text as more of its own words.
-  const words = text && [text, ...pastedTexts.map((pasted) => pasted.text)].join('\n\n');
+  // A typed app command takes a pasted text as more of its own words; a quote
+  // stays marked as one.
+  const pastedWords = pastedTexts.filter((pasted) => !pasted.quoted).map((pasted) => pasted.text);
+  const quotes = pastedTexts.filter((pasted) => pasted.quoted);
+  const words = text && withPastedTexts([text, ...pastedWords].join('\n\n'), quotes);
   const feedbackDraft = feedbackDraftFromCommand(words);
   if (feedbackDraft !== null) {
     commands.openFeedback(feedbackDraft);
@@ -335,10 +336,10 @@ export async function submitComposerPrompt({
     stagedArtifacts,
     withPastedTexts(
       promptTextWithTools(slashSkill?.prompt ?? promptText, activeSkills),
-      pastedTexts.map((pasted) => pasted.text),
+      pastedTexts,
     ),
   );
-  const responseFormat = responseFormatForPrompt(displayText, hasAppContext, harnessCommands);
+  const responseFormat = responseFormatForPrompt(displayText);
   const skillNames = slashSkill ? [slashSkill.skillName] : harnessRows.map((skill) => skill.name);
   // What the harness takes as structured items travels beside the prompt, so
   // it must not also be written into the prompt's words.

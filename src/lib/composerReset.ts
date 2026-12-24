@@ -18,19 +18,31 @@ export function createComposerSeed(
     draftTileId = null,
     send = false,
     focus = true,
+    inPlaceOf,
     prompt,
   }: {
     appSessionId?: string | null;
     draftTileId?: string | null;
     send?: boolean;
     focus?: boolean;
-    // A whole prompt to restore with its chips and replies, e.g. a steer the
-    // user took back.
+    inPlaceOf?: string | undefined;
+    // A whole prompt to restore with its chips and replies, one the user
+    // took back.
     prompt?: QueuedPrompt | undefined;
   } = {},
 ) {
   seedSequence += 1;
-  return { text, id: seedSequence, replace, appSessionId, draftTileId, send, focus, prompt };
+  return {
+    text,
+    id: seedSequence,
+    replace,
+    appSessionId,
+    draftTileId,
+    send,
+    focus,
+    inPlaceOf,
+    prompt,
+  };
 }
 
 /**

@@ -2,8 +2,9 @@
 // first, with what it changed and when it was saved. The latest is checked and
 // the one on screen highlighted; choosing an older one shows it read-only.
 
+import { PickedMark } from '../../../components/ui/PickedMark';
 import { useRef } from 'react';
-import { Check } from '@droidex/icons';
+
 import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../components/ui/cn';
 import { Menu } from '../../../components/ui/Menu';
@@ -105,10 +106,7 @@ function VersionRow({
         {/* The line keeps its height while the summary is read, so rows do not jump. */}
         <Menu.Description className="truncate">{summary ?? '\u00a0'}</Menu.Description>
       </span>
-      <Check
-        className={cn('size-icon-sm shrink-0 text-accent', !isLatest && 'invisible')}
-        aria-hidden="true"
-      />
+      <PickedMark className={isLatest ? undefined : 'invisible'} />
     </Menu.Item>
   );
 }

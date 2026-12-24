@@ -1,14 +1,14 @@
+import { WindowBar } from '../../../components/ui/WindowBar';
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft,
-  Check,
+  Chat,
   ChevronDown,
   ChevronUp,
+  CircleCheckFilled,
   Copy,
   Ellipsis,
   ExternalLink,
-  Chat,
   RefreshCw,
 } from '@droidex/icons';
 
@@ -21,6 +21,7 @@ import type { PrMergeMethod, PullRequest } from '../../../types/vcs';
 import { PR_DETAIL_TABS, prDetailTabId, prDetailTabPanelId, type PrDetailTab } from '../lib/prTabs';
 import { PrMergeButton } from './PrMergeButton';
 import { PrReviewButton } from './PrReviewButton';
+import { BackButton } from '../../../components/ui/BackButton';
 
 export interface PrToolbarQueueNav {
   index: number;
@@ -37,7 +38,10 @@ const compactCount = new Intl.NumberFormat('en', {
 
 function ChangeCounts({ pr }: { pr: PullRequest }) {
   return (
-    <span aria-hidden="true" className="text-caption tabular-nums">
+    <span
+      aria-hidden="true"
+      className="hidden text-caption tabular-nums [@container(min-width:800px)]:inline"
+    >
       <span style={{ color: 'var(--diff-add-fg)' }}>+{compactCount.format(pr.additions)}</span>{' '}
       <span style={{ color: 'var(--diff-del-fg)' }}>−{compactCount.format(pr.deletions)}</span>
     </span>
@@ -95,14 +99,16 @@ function useCopied(): [boolean, (text: string) => void] {
   return [copied, copy];
 }
 
-// The narrow pane folds everything but review and merge into one menu, so the
-// strip keeps a single row at the pane's width.
+// The narrow pane and a narrow window fold everything but review and merge into
+// one menu, so the strip keeps a single row at their width.
 function OverflowActions({
   pr,
+  loading,
   onRefresh,
   onOpenChat,
 }: {
   pr: PullRequest | null;
+  loading: boolean;
   onRefresh: () => void;
   onOpenChat: (pr: PullRequest) => void;
 }) {
@@ -118,6 +124,7 @@ function OverflowActions({
           variant="ghost"
           size="sm"
           icon={Ellipsis}
+          loading={loading}
           aria-label="More actions"
           aria-haspopup="menu"
           aria-expanded={open}
@@ -204,7 +211,7 @@ function InlineActions({
           <Button
             variant="ghost"
             size="sm"
-            icon={copied ? Check : Copy}
+            icon={copied ? CircleCheckFilled : Copy}
             aria-label="Copy link"
             disabled={!url}
             onClick={() => {
@@ -254,6 +261,7 @@ export function PrToolbar({
   cubicInstalled,
   requestingReview,
   merging,
+  windowLead = null,
   onBack,
   queueNav,
   onTabChange,
@@ -272,6 +280,7 @@ export function PrToolbar({
   cubicInstalled: boolean;
   requestingReview: boolean;
   merging: boolean;
+  windowLead?: number | null;
   onBack?: () => void;
   queueNav?: PrToolbarQueueNav | null;
   onTabChange: (tab: PrDetailTab) => void;
@@ -282,21 +291,12 @@ export function PrToolbar({
   onMerge: (method: PrMergeMethod) => Promise<boolean>;
 }) {
   return (
-    // This strip sits where the window's title bar would be, so it carries
-    // the drag region the session view gets from its floating controls.
-    <div
-      data-electron-drag-region
-      className={`flex h-12 shrink-0 items-center gap-2 ${compact ? 'px-3' : 'px-6'}`}
-    >
+    <WindowBar lead={windowLead} className="[container-type:inline-size]">
       {onBack && !compact ? (
-        <Tooltip label="Back to pull requests (Esc)" placement="bottom">
-          <Button variant="ghost" size="sm" icon={ArrowLeft} className="-ml-2.5" onClick={onBack}>
-            Pull Requests
-          </Button>
-        </Tooltip>
+        <BackButton to="Pull requests" named keys="Esc" onClick={onBack} />
       ) : null}
       {queueNav && queueNav.total > 1 && !compact ? (
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-1">
           <Tooltip label="Previous pull request ([)" placement="bottom">
             <Button
               variant="ghost"
@@ -329,9 +329,31 @@ export function PrToolbar({
       <PrTabs tab={tab} pr={pr} showCounts={!compact} onTabChange={onTabChange} />
       <div className="ml-auto flex min-w-0 items-center gap-2">
         {compact ? (
-          <OverflowActions pr={pr} onRefresh={onRefresh} onOpenChat={onOpenChat} />
+          <OverflowActions
+            pr={pr}
+            loading={loading}
+            onRefresh={onRefresh}
+            onOpenChat={onOpenChat}
+          />
         ) : (
-          <InlineActions pr={pr} loading={loading} onRefresh={onRefresh} onOpenChat={onOpenChat} />
+          <>
+            <div className="[@container(min-width:800px)]:hidden">
+              <OverflowActions
+                pr={pr}
+                loading={loading}
+                onRefresh={onRefresh}
+                onOpenChat={onOpenChat}
+              />
+            </div>
+            <div className="hidden items-center gap-2 [@container(min-width:800px)]:flex">
+              <InlineActions
+                pr={pr}
+                loading={loading}
+                onRefresh={onRefresh}
+                onOpenChat={onOpenChat}
+              />
+            </div>
+          </>
         )}
         {autoFix}
         <PrReviewButton
@@ -345,6 +367,6 @@ export function PrToolbar({
         />
         <PrMergeButton pr={pr} repositoryKey={repositoryKey} merging={merging} onMerge={onMerge} />
       </div>
-    </div>
+    </WindowBar>
   );
 }

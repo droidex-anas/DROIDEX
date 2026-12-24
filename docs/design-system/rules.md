@@ -5,12 +5,12 @@ The checkable rulebook. Anyone building DROIDEX UI, person or agent, follows the
 ## The ten rules
 
 1. **Only tokens.** Every colour, size, space, radius and shadow comes from this system. No hex, no `[13.5px]`, no `rounded-[5px]`.
-2. **Thirteen type styles, nothing else.** See the table below. If text needs to look different, it is a different style, not a tweak.
+2. **Four text sizes.** 12, 13, 15 and 18px. See the table below. If text needs to look different, change its weight or colour, not its size.
 3. **Three weights.** 400 for reading, 500 for anything you click or label, 600 for headings. The first-run setup's `hero` and `headline` titles are the one exception and run lighter, at 400 and 500. Never 300 or 700.
-4. **Space and tone, not lines.** Separate things with space and a subtle tone step, never with a line. No outline or stroke around cards, panels, the composer, chips, menus, popovers, sheets, dialogs or inputs, and no divider between rows, under headers, above footers or around groups. Surfaces step in tone (`bg` → `surface` → `elevated` → `raised`), with shadow when they float. Hover, selected and focused things change fill, never add a stroke or ring. A line is allowed only for data tables and the few cases below where it carries meaning tone cannot.
-5. **Colour is a signal.** Neutral by default. Colour appears only for links, status, destructive or confirming actions, and the brand mark.
+4. **Space and tone, not lines.** Separate things with space and a subtle tone step, never with a line. No outline or stroke around cards, panels, the composer, chips, menus, popovers, sheets, dialogs or inputs, and no divider between rows, under headers, above footers or around groups. Surfaces step in tone (`bg` → `surface` → `elevated` → `raised`), with shadow when they float. Hover, selected and focused things change fill, never add a stroke or ring. Hover is `raised-hover`, a tint that shows on every layer. Selected is `active` on the window and on cards, and `raised-pressed` on a layer that floats. A line is allowed only for data tables and the few cases below where it carries meaning tone cannot.
+5. **Colour is a signal.** Neutral by default. A state is a word ([StatusText](components/StatusText.md)), coloured only when someone must act on it; never a pill, a tick or a dot, except the marks on [suggestions](components/SuggestionLines.md), unread chats and projects that need you. Colour appears only for links, status, what is picked, destructive or confirming actions, and the brand mark. What is picked carries `PickedMark`, a tick in a small `link` disc; a bare tick never stands alone.
 6. **One primary action per surface.** Everything else is secondary or ghost.
-7. **Radius grows with size.** 8px controls inside 12px menus inside 16px cards inside 24px dialogs.
+7. **Two radii and full.** 8px for controls inside 12px cards, menus and dialogs. See [Sizes](#sizes).
 8. **Every state, every time.** Rest, hover, pressed, keyboard focus, disabled, plus loading, empty and error where they can happen.
 9. **Nothing jumps.** Content that changes size animates or reserves its space. Numbers use tabular figures.
 10. **Keyboard first.** Everything reachable, focus visible only for the keyboard, Escape always backs out.
@@ -32,7 +32,7 @@ Lines are rare. These are the only places one belongs:
 
 Everything else separates by space and tone:
 
-- **Grouped rows in a card** (settings groups, automation fields) sit on one `surface` card with no divider between them. Each row carries the same vertical padding, so the rhythm alone separates them; an interactive row also takes a soft `elevated` fill on hover. Never swap a divider for a bordered box or a card nested in the card.
+- **Grouped rows in a card** (settings groups, automation fields) sit on one `surface` card with no divider between them. Each row carries the same vertical padding, so the rhythm alone separates them; an interactive row also takes the hover fill. Never swap a divider for a bordered box or a card nested in the card.
 - **Lists and menus** separate items by their padding and highlight the hovered or selected one with a fill.
 - **Headers, footers and groups** have no hairline. A sidebar or panel footer uses a soft blur/fade where content scrolls under it.
 - **Open layers** (menus, popovers, dropdowns) lift off what's beneath by tone and shadow, which is enough to read as on top in both themes.
@@ -43,43 +43,49 @@ Leave surfaces that already work without lines alone.
 
 | Element | Style | Size / line | Weight | Colour |
 | --- | --- | --- | --- | --- |
-| First-run welcome and closing titles | `hero` | 48 / 52 | 400 | `text` |
-| First-run step titles | `headline` | 30 / 36 | 500 | `text` |
-| Page title (settings, welcome) | `title` | 22 / 28 | 600 | `text` |
-| Markdown h1 | `display` | 24 / 30 | 600 | `text` |
-| Dialog and sheet title, markdown h2–h3 | `heading` | 18 / 22 | 600 | `text` |
-| Card title, empty-state headline, markdown h4 | `subheading` | 16 / 20 | 600 | `text` |
-| Chat messages, markdown body | `prose` | 15 / 24 | 400 | `text` |
-| Inputs, sheet body copy | `body-lg` | 14 / 20 | 400 | `text` |
-| Rows, menu items, list labels | `body` | 13 / 18 | 400 | `text` |
+| First-run welcome and closing titles (setup only) | `hero` | 48 / 52 | 400 | `text` |
+| First-run step titles (setup only) | `headline` | 30 / 36 | 500 | `text` |
+| Page title, dialog and sheet title, markdown h1 | `heading` | 18 / 22 | 600 | `text` |
+| Card title, empty-state headline, markdown h2 | `prose` semibold | 15 / 24 | 600 | `text` |
+| Markdown h3 | `prose` semibold | 15 / 24 | 600 | `text-secondary` |
+| Markdown h4 to h6 | `prose` medium | 15 / 24 | 500 | `text-secondary` |
+| Chat messages, markdown body, composer and palette search text | `prose` | 15 / 24 | 400 | `text` |
+| Rows, menu items, list labels, form inputs, sheet body copy | `body` | 13 / 18 | 400 | `text` |
+| Sidebar section headings | `body` | 13 / 18 | 400 | `text-muted` |
 | Buttons, row titles, selected items | `body-strong` | 13 / 18 | 500 | `text` or `text-secondary` |
-| Section headers, tooltips, compact buttons | `label` | 12 / 16 | 500 | `text-muted` (headers), `text` (tooltips) |
-| Timestamps, counts, hints, field help | `caption` | 11 / 16 | 400 | `text-muted` |
-| Badges | `overline` or `caption` 500 | 10–11 | 500 | status colour |
+| Panel and page section headers, tooltips, compact buttons | `label` | 12 / 16 | 500 | `text-muted` (headers), `text` (tooltips) |
+| Descriptions under a title or row | `body` | 13 / 18 | 400 | `text-muted` |
+| A state in words (Working, Not installed) | `body` | 13 / 18 | 400 | `text-secondary`, or a status colour when someone must act |
+| Timestamps, counts, hints, field help | `caption` | 12 / 16 | 400 | `text-muted` |
+| Badges, count bubbles | `caption` | 12 / 16 | 500 | status colour |
 | Code, terminal | `code` | 12 / 18 mono | 400 | `text` or `text-secondary` |
 | Diff gutters, line numbers | `code-sm` | 11 / 16 mono | 400 | `text-muted` |
 
-Temporary exception: the five size-only `mission-*` aliases preserve legacy Mission Control chrome pixel-for-pixel where its markup relied on browser-normal line height. They are not additional type styles and must not be used outside that existing chrome. They are folded into the thirteen styles during the Mission Control redesign, when the aliases and this exception are removed.
+`code` and `code-sm` follow the separate code size setting. `title`, `display`, `subheading`, `body-lg` and `overline` are not for new work. They remain only on screens not yet moved (Library, Design, Mission Control).
+
+The Appearance text size is the size of `body`, and every other size follows it. Check a screen at 13, 14 and 18. macOS already tracks its own face for each size, so the reading styles add no letter spacing.
+
+Temporary exception: the five size-only `mission-*` aliases preserve legacy Mission Control chrome pixel-for-pixel where its markup relied on browser-normal line height. They are not additional type styles and must not be used outside that existing chrome. They are folded into the sizes above during the Mission Control redesign, when the aliases and this exception are removed.
 
 **Never use:**
 
-- sizes 9, 10 (except badges), 11.5, 12.5, 15, 17, 19 or 20px;
+- text under 12px, except `code-sm`;
 - bold (700), light (300), or italic in UI chrome;
-- uppercase for anything but `overline` badges;
-- `prose` in menus or rows, or `caption` for anything people read for more than a glance;
+- uppercase for anything but the `overline` badges on screens not yet moved;
+- `prose` in menus or rows, or `caption` for anything people read for more than a glance, such as a description;
 - mono anywhere but code, terminal output and diffs: labels, file names, IDs, token names and values, and numbers that aren't code are sans (with tabular figures for numbers);
 - centred text in lists, menus or forms (centre only empty states and the welcome screen);
-- more than three text styles in one component.
+- more than two text sizes on a screen besides its title, or more than three text styles in one component.
 
 ## Spacing between things
 
-Spacing is how DROIDEX groups things, instead of lines. The closer two things are, the more they belong together.
+Spacing is how DROIDEX groups things, instead of lines. The closer two things are, the more they belong together. The space between two groups is three to four times the space inside them; anything less and the groups blur.
 
 | Between | Space |
 | --- | --- |
-| Icon and its label | `space-1.5` (buttons, chips), `space-2` (menu items), `space-2.5` (rows) |
-| Label and its field | `space-1.5` |
-| Field and its hint | `space-1.5` |
+| Icon and its label | `space-2` (buttons, chips, menu items), `space-2.5` (rows) |
+| Label and its field | `space-2` |
+| Field and its hint | `space-2` |
 | Items in a menu | 0, so hit areas touch |
 | Rows in a list | 0, since rows carry their own padding |
 | Rows in a grouped card | 0, each row `space-3.5` top and bottom (`space-3` in a dense card such as theme colours); no divider |
@@ -104,14 +110,16 @@ Spacing is how DROIDEX groups things, instead of lines. The closer two things ar
 | Tool panels | `space-3` |
 | The composer | `space-3` |
 
+Gaps are `space-1` (4), `space-2` (8), `space-3` (12), `space-4` (16) and `space-6` (24). The one exception is the `space-2.5` (10px) gap between a row's icon and label, shared by every row. Padding may still use the half steps.
+
 ## Frame
 
 The screens that fill the main area on their own (Automations, Projects, Pull requests and Settings) share one frame, so moving between them nothing jumps.
 
 - **Sidebar.** The app sidebar is 288 wide by default, and people can drag it between 288 and 480. The width belongs to the person, never to a screen: no screen changes it, and the Settings nav takes the same width, so with the sidebar open the content edge stays put when Settings opens.
 - **Two measures.** A page centres one column in the main area: `reading`, 672 (`max-w-page-reading`), for screens read top to bottom, and `wide`, 960 (`max-w-page-wide`), for lists people scan. When the window is narrower the column keeps `space-8` from the edges.
-- **Title line.** The top of the page title's box sits 48 below the top of the main area: the 36 drag strip, then `space-3`. The title is `title`, with a short description, a line or two of `body` in `text-muted`, under it and its actions level with it on the right. The page body starts `space-6` below.
-- **Which screen uses which.** Automations and the empty Pull requests screen are wide. Projects and every Settings page are reading. The pull request inbox and diff fill the main area edge to edge and keep only the title line.
+- **Title line.** The top of the page title's box sits 56 below the top of the main area: the 44 window strip, then `space-3`. The title is `heading`, with a short description, a line or two of `body` in `text-muted`, under it and its actions level with it on the right. The page body starts `space-6` below.
+- **Which screen uses which.** Automations and the empty Pull requests screen are wide. Projects and every Settings page are reading. The pull request inbox fills the main area edge to edge and keeps only the title line. An open pull request or document has no title line: it opens with a [window bar](components/Page.md).
 - **Empty screens keep their title.** A screen with nothing in it still shows its page title, with an [empty state](components/EmptyState.md) in the column.
 
 Build it with `Page` and `PageHeader` ([components/Page.md](components/Page.md)). Pass layout to the element that uses it, as a class or a prop, never as a CSS variable set on the main area or a page container.
@@ -149,7 +157,7 @@ panel edge
   - Mixed sizes on one line, such as a header and its trailing caption, align on the baseline, not the centre.
   - In multi-line rows, the icon centres on the first line, not on the whole row.
 - **Numbers align right** in columns, in tabular figures, so the digits line up. A Markdown table follows the alignment its author gave each column.
-- **One rhythm.** Every component height is even and on the 4px grid (20, 28, 32, 36), and every line height is even (12, 16, 18, 20, 22). Odd sizes are what make things look a pixel off.
+- **One rhythm.** Every component height is even and on the 4px grid (20, 28, 32, 36 for pane headers and 44 for the window strip), and every line height is even (16, 18, 22, 24). Odd sizes are what make things look a pixel off.
 
 ## Text alignment
 
@@ -190,18 +198,44 @@ panel edge
 
 ## Sizes
 
+This is the authoritative list. Every surface uses the same sizes. A narrow surface adapts by truncating, wrapping or hiding meta, never by picking smaller sizes.
+
+| Kind | Sizes |
+| --- | --- |
+| Rows | A sidebar row and any `Row` are `space-3` x `space-2` around one `body` line (34px at the default text size). Sidebar section headings are the same row, in `body` and `text-muted` |
+| Controls | `control-sm` 28 (icon buttons, chips, compact), `control-md` 32 (buttons, inputs, menu and picker rows) |
+| Text | `caption` and `label` 12, `body` and `body-strong` 13, `prose` 15, `heading` 18 |
+| Icons | `icon-sm` 14, `icon-md` 16 (controls and empty states) |
+| Radii | `md` 8 (controls, rows, chips, menu items, kbd, tooltips), `lg` 12 (cards, popovers, dialogs, composer, bubbles), `full` |
+| Gaps | `space-1` 4, `space-2` 8, `space-3` 12, `space-4` 16, `space-6` 24, plus the 10px `space-2.5` between a row's icon and label |
+
+- **Settled exceptions.** Marks under 20px (checkbox, favicon, activity cell, inline code) keep `xs` 4, because 8 would make them circles. The switch is 24px tall, and the DROIDEX wordmark keeps its own size. A new exception needs the owner's yes.
+- **The window strip.** Every view's top row, the tab strip and the side panel's tabs are one 44px row (`window-strip`). The chat tabs stand over the chat and the side panel's tabs beside them, never one under the other. Its icon buttons and tabs are `control-md`, `space-1` apart, and the last one ends `space-2` from the edge, so a button that shows and hides a panel stays under the pointer. A pane's own header under it is the 36px [PanelHeader](components/PanelHeader.md). Both keep their height at every UI size.
+- **Setup only.** `hero` and `headline` are for first-run setup.
+- **The check.** `npm run quality:ui-sizes` fails when a change adds a size outside this list ([engineering.md](engineering.md#enforcement)).
+
 | Thing | Size |
 | --- | --- |
-| Controls | `control-sm` 28 (icon buttons, compact), `control-md` 32 (buttons, triggers, tabs), `control-lg` 36 (inputs, sheet actions) |
-| Icons | `icon-sm` 14 in 12–13px text, `icon-md` 16 in controls, `icon-lg` 20 in empty states |
-| Menus | 200–320 wide, items 30 tall |
+| Menus | 200–320 wide, items 32 tall |
 | Tooltips | up to 240 wide |
-| Dialogs | 440 (confirm), 560 (form), 720 (content), 768 wide × 82vh tall (expanded), 1152 wide × the window's height (full, a document over the view it opened from), `radius-2xl` |
-| Command palette | 576 (`max-w-palette`), `radius-2xl` |
+| Dialogs | 440 (confirm), 560 (form), 720 (content), 768 wide × 82vh tall (expanded), 1152 wide × the window's height (full, a document over the view it opened from), `radius-lg` |
+| Command palette | 576 (`max-w-palette`), `radius-lg`; results 384 tall, so the field stays put while they change |
 | Sidebar | 288 by default, resizable to 480; the Settings nav matches it ([Frame](#frame)) |
 | Page column | 672 reading (`max-w-page-reading`), 960 wide (`max-w-page-wide`) |
 | Reading column | transcript rows 736 (`max-w-transcript`); replies fill the row, edge to edge with cards and the composer |
 | Chat card | 560 (`max-w-chat-card`) for a card that reads as meters, not a table (usage limits); full width in a narrower panel |
+
+## Keeping still
+
+Rule 9 in practice. Moving between views, opening a panel or finishing a load changes the content, never the place of what was already there.
+
+- **Views share their frame.** The window strip, the page title and the content edge hold the same position in every view, so switching views moves nothing that both have.
+- **One item or several, same place.** What sits under a tab strip starts at the same height with one tab as with ten. A strip that runs out of room scrolls sideways behind a fade. It never wraps or adds a second row.
+- **Notices float.** An error or an update is a [Toast](components/Toast.md) or floats over its pane. It never pushes the content under it.
+- **Loading takes the final shape.** A skeleton has the size of what replaces it. A pane whose code is already loaded opens at once, with no skeleton.
+- **No flash of another colour.** A surface that paints late, such as a web page, stays covered in its pane's own tone until it has something to show.
+- **A button stays under the pointer.** A control that shows and hides something is in the same spot in both states.
+- **Counts and actions keep their room.** Badges, diff totals and hover actions have their space before they appear.
 
 ## Colour budget
 
@@ -230,6 +264,7 @@ The Library's project folders are the exception. A folder's colour says which pr
 
 - **A kit cover is a brand poster.** It is the picture of the kit's feel, not a screen: the brand colours at full strength, one graphic idea from the brand's geometry or mark, a large headline in the kit's own faces and the mark small, with layered blocks or a sticker for depth. It has no app chrome, window, device, buttons or inputs, since the demos show the product. It works in light and dark, fills its 1200 × 480 box and still reads as a thumbnail.
 - **Illustrations are real product screens.** A picker tile, an empty-state picture or a demo inside a document shows the product's own screen as it would ship, cropped hard to what it is about: real words and honest data on the subject, placeholder bars for the rest, no lorem, no plate behind it, no device frame or browser window unless that chrome is the product, and no stock AI decoration. It fills its box exactly, sized in pixels, never to the window.
+- **Seasonal art is a guest.** It sits behind a chat that has not started and only over the plain background, in the app's halftone and the harness's own colour. It is on by default in its season, one button turns it off and the choice is remembered. It takes no focus and no click meant for a control, holds still with reduced motion, rests when the window is not in use, and loads only in its season.
 - **Agent frames look like a serious product.** What the agent draws on the canvas uses real icons and brand marks, the product's own chrome and final copy. No lorem ipsum, placeholder logos, a letter in a coloured square, or "Button" as a label.
 - **Token names read as the standard ones.** A design system shows `accent`, `radius-card`, `shadow-md`, never the `--ds-` prefix it is stored under, and a value that refers to another token reads `{accent}`. The full `var(--ds-…)` is only what Copy reference puts on the clipboard; tooltips and toasts name the token bare too.
 - **A design system is whole.** Every colour has light and dark values, type sizes come with weights and line heights in fonts that load, the key tokens and each primitive carry a usage note, a cover poster carries its feel and a few demos show it applied. Every scale reads in order, smallest first, and the kit has one rules note.
@@ -237,7 +272,7 @@ The Library's project folders are the exception. A folder's colour says which pr
 
 ## Before shipping a screen
 
-- [ ] Only tokens, and only the type styles above.
+- [ ] Only tokens, and only the sizes under [Sizes](#sizes).
 - [ ] Things separate by space and tone, with shadow when floating. No outlines and no row, header, footer or group dividers; lines only for data tables and the meaningful cases in rule 4.
 - [ ] Hover, pressed, keyboard focus and disabled all checked, with no ring on mouse click.
 - [ ] Loading, empty and error states designed, not left blank.
@@ -245,6 +280,7 @@ The Library's project folders are the exception. A folder's colour says which pr
 - [ ] Ruler test: text, icons and headers start on the content edge, and trailing items end on it.
 - [ ] Every hover shape matches its hit area, with no dead gaps between list or menu items.
 - [ ] No visible scrollbars at rest, and nothing shifts when one appears.
+- [ ] Nothing jumps between loading, empty, full and failed, or between one tab and several ([Keeping still](#keeping-still)).
 - [ ] Both themes checked, and every text pair reads (4.5:1).
 - [ ] Works at the smallest window size, with long names truncated rather than wrapping.
 - [ ] Works with reduced motion on.

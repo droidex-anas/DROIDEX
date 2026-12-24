@@ -49,7 +49,7 @@ export function SideChatRestoreButton({ sourceAppSessionId }: { sourceAppSession
               placement: placement === 'minimized' ? 'floating' : 'docked',
             });
           }}
-          className="flex items-center gap-1.5 rounded-full bg-raised px-2.5 py-1 text-label text-secondary shadow-sm transition-colors hover:bg-elevated hover:text-primary"
+          className="flex items-center h-control-sm gap-2 rounded-full bg-raised px-2.5 text-label text-secondary shadow-sm transition-colors hover:bg-elevated hover:text-primary"
         >
           <SideChat className={`size-icon-sm ${starting || working ? 'animate-pulse' : ''}`} />
           Side chat

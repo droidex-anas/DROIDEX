@@ -40,12 +40,8 @@ export const UPDATE_COLORS = {
   label: '#ffffff',
 } as const;
 
-// Prompt chip marks keep their own hue beside the blue skill label: rose for a
-// Skill mark, pink for the Visualize plugin.
-const MARK_COLORS = {
-  skill: { dark: '#ed4772', light: '#b82950' },
-  visualize: { dark: '#f472b6', light: '#b8307a' },
-} as const;
+// The Visualize plugin's mark keeps its own pink beside the blue label.
+const VISUALIZE_MARK_COLORS = { dark: '#f472b6', light: '#b8307a' } as const;
 
 // The ultra level and Ultracode read by hue on every theme, the way skills and links
 // do: the neutral accent cannot say "this one is different" when it is the same
@@ -259,8 +255,7 @@ export function deriveThemeTokens(theme: ThemeTokenSource): ThemeTokens {
     '--focus-ring': focusRingColor(theme.accent, theme.fg, ground, FOCUS_RING_ALPHA[scheme]),
     '--link': LINK_COLORS[scheme],
     '--skill': SKILL_COLORS[scheme],
-    '--skill-mark': MARK_COLORS.skill[scheme],
-    '--visualize-mark': MARK_COLORS.visualize[scheme],
+    '--visualize-mark': VISUALIZE_MARK_COLORS[scheme],
     '--ultra': ULTRA_COLORS[scheme],
     '--success': success,
     '--success-soft': withAlpha(success, SOFT_FILL_ALPHA[scheme]),

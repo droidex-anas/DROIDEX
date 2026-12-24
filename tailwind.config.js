@@ -105,6 +105,8 @@ export default {
       // one class sets size, line height, tracking and weight. All sizes and
       // line heights come from deriveUiScaleTokens() so the Appearance UI size
       // scales typography cleanly without CSS zoom subpixel distortion.
+      // The macOS system face already tracks itself for its size, so text people
+      // read (16px and below) adds none: tightening it again crowds the letters.
       // Families stay separate: `wordmark` pairs with `font-pixel`, `code` and
       // `code-sm` with `font-mono`, and `overline` with `uppercase`.
       fontSize: {
@@ -151,19 +153,19 @@ export default {
         ],
         prose: [
           'var(--font-size-prose)',
-          { lineHeight: 'var(--line-height-prose)', letterSpacing: '-0.15px', fontWeight: '400' },
+          { lineHeight: 'var(--line-height-prose)', letterSpacing: '0px', fontWeight: '400' },
         ],
         'body-lg': [
           'var(--font-size-body-lg)',
-          { lineHeight: 'var(--line-height-body-lg)', letterSpacing: '-0.15px', fontWeight: '400' },
+          { lineHeight: 'var(--line-height-body-lg)', letterSpacing: '0px', fontWeight: '400' },
         ],
         body: [
           'var(--font-size-body)',
-          { lineHeight: 'var(--line-height-body)', letterSpacing: '-0.08px', fontWeight: '400' },
+          { lineHeight: 'var(--line-height-body)', letterSpacing: '0px', fontWeight: '400' },
         ],
         'body-strong': [
           'var(--font-size-body)',
-          { lineHeight: 'var(--line-height-body)', letterSpacing: '-0.08px', fontWeight: '500' },
+          { lineHeight: 'var(--line-height-body)', letterSpacing: '0px', fontWeight: '500' },
         ],
         label: [
           'var(--font-size-label)',
@@ -171,7 +173,7 @@ export default {
         ],
         caption: [
           'var(--font-size-caption)',
-          { lineHeight: 'var(--line-height-caption)', letterSpacing: '0.06px', fontWeight: '400' },
+          { lineHeight: 'var(--line-height-caption)', letterSpacing: '0px', fontWeight: '400' },
         ],
         overline: [
           'var(--font-size-overline)',

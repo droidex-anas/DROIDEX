@@ -4,7 +4,6 @@ import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, X } from '@droidex/i
 import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { respondQuestion } from '../lib/commands';
 import type { QuestionAnswer, SessionQuestion } from '@droidex/protocol';
-import { ActivityStatusGlyph } from './ActivityStatusGlyph';
 import { inlineCardMotion, type InlineCardMotion } from './inlineCardMotion';
 import { Button } from './ui/Button';
 import { ChoiceRow, handleChoiceKeys } from './ui/Choice';
@@ -190,8 +189,7 @@ export function QuestionCard({
   const held = answerFor(stepper, q.index);
   const advanceEnabled = canAdvance(stepper, q.index);
   const inComposer = surface === 'composer';
-  const textInset = inComposer ? 'px-3' : 'px-4';
-  const optionsInset = inComposer ? 'px-1' : 'px-2';
+  const note = [q.header, multiSelect && 'Choose any that apply'].filter(Boolean).join(' · ');
   const position = others.before + step + 1;
   const count = others.before + total + others.after;
 
@@ -267,17 +265,17 @@ export function QuestionCard({
       tabIndex={-1}
       onKeyDown={onKeyDown}
       {...(inComposer ? composerFieldMotion(reduceMotion) : inlineCardMotion(reduceMotion))}
-      className={cn('outline-none', inComposer ? '' : 'rounded-xl bg-surface shadow-sm', className)}
+      className={cn('outline-none', inComposer ? '' : 'rounded-lg bg-surface shadow-sm', className)}
     >
-      <div
-        className={cn('flex items-center gap-2 py-1.5', inComposer ? 'pl-3 pr-1.5' : 'pl-4 pr-2')}
-      >
-        <ActivityStatusGlyph status="input" decorative />
-        <span className="min-w-0 flex-1 truncate text-label text-secondary">
-          {folded
-            ? q.question
-            : (q.header ?? (whileWorking ? 'Question for you' : 'Waiting for your answer'))}
-        </span>
+      <div className="flex items-start gap-2 pl-4 pr-2 pt-2.5">
+        <p
+          className={cn(
+            'min-w-0 flex-1 py-1 text-body-strong text-primary',
+            folded ? 'truncate' : 'break-words text-pretty',
+          )}
+        >
+          {q.question}
+        </p>
         {count > 1 && (
           <div className="flex shrink-0 items-center">
             <Button
@@ -331,24 +329,15 @@ export function QuestionCard({
       </div>
 
       <Collapse open={!folded}>
-        <div className={cn('text-body-strong text-pretty text-primary break-words', textInset)}>
-          {q.question}
-        </div>
-        {multiSelect && (
-          <div className={cn('pt-0.5 text-caption text-muted', textInset)}>
-            Choose any that apply
-          </div>
-        )}
+        {note && <p className="break-words px-4 text-body text-muted">{note}</p>}
 
-        <div className={cn('pt-1.5', optionsInset)}>
+        <div className="flex flex-col px-2 pt-2">
           {q.options.map((opt, i) => (
             <ChoiceRow
               key={`${opt.label}-${String(i)}`}
-              index={i}
               label={opt.label}
               description={opt.description}
               picked={held.selected.includes(opt.label)}
-              multiple={multiSelect}
               onClick={() => {
                 pick(opt.label);
               }}
@@ -356,7 +345,7 @@ export function QuestionCard({
           ))}
         </div>
 
-        <div className={cn('flex items-center gap-2 pb-3 pt-1.5', textInset)}>
+        <div className="flex items-center gap-2 px-4 pb-3 pt-2">
           <Input
             data-choice-custom
             variant="compact"

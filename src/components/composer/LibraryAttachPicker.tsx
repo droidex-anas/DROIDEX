@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { ArrowLeft, Books, Chat, Check, Search } from '@droidex/icons';
+import { Books, Chat, Search } from '@droidex/icons';
 import type { ArtifactRecord } from '@droidex/protocol';
 import { ArtifactRowsSkeleton } from '../../features/library/ArtifactRowsSkeleton';
 import { ArtifactThumb } from '../../features/library/ArtifactThumb';
@@ -16,10 +16,11 @@ import { toast } from '../../lib/toast';
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
 import { Kbd } from '../ui/Kbd';
+import { PickedMark } from '../ui/PickedMark';
 import { Picker, usePicker } from '../ui/Picker';
 import { SegmentedControl } from '../ui/SegmentedControl';
-import { cn } from '../ui/cn';
 import { useAttachableArtifacts, type LibraryScope } from './useAttachableArtifacts';
+import { BackButton } from '../ui/BackButton';
 
 interface LibraryAttachPickerProps {
   /** The draft the files join. The picker is remounted when another chat takes the composer. */
@@ -46,14 +47,8 @@ async function findMissing(
 
 function PickMark({ picked }: { picked: boolean }) {
   return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        'flex size-icon-md shrink-0 items-center justify-center rounded-full transition-colors duration-quick',
-        picked ? 'bg-accent text-bg' : 'bg-text/10',
-      )}
-    >
-      {picked && <Check className="size-3" />}
+    <span aria-hidden="true" className="flex size-icon-md shrink-0 items-center justify-center">
+      {picked ? <PickedMark /> : <span className="size-icon-sm rounded-full bg-text/10" />}
     </span>
   );
 }
@@ -256,13 +251,7 @@ export default function LibraryAttachPicker({
         leading={
           // The width of a row's picture, so the search lines up with the names.
           <span className="mr-1 flex w-8 shrink-0 justify-center">
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={ArrowLeft}
-              aria-label="Back to the add menu"
-              onClick={onBack}
-            />
+            <BackButton to="the add menu" onClick={onBack} />
           </span>
         }
         onChange={(event) => {

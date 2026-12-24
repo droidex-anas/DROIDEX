@@ -83,7 +83,7 @@ export function BrowserScreen({ browser }: { browser: BrowserState }) {
   return (
     <div ref={boxRef} className="absolute inset-0">
       {!shown && (
-        <ScreenNotice icon={<Browser className="size-icon-lg" aria-hidden="true" />}>
+        <ScreenNotice icon={<Browser className="size-icon-md" aria-hidden="true" />}>
           {crashed ? 'Open the browser to reload it.' : 'Waiting for the browser…'}
         </ScreenNotice>
       )}

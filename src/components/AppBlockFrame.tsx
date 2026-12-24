@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { flushSync } from 'react-dom';
+import { AppBlockDrawing } from './AppBlockDrawing';
 import { AppBlockErrorFallback } from './AppBlockErrorFallback';
 import { AppLoadingSurface } from './AppLoadingSurface';
 import {
@@ -10,17 +20,89 @@ import {
   appBlockEscapeFromMessage,
   appBlockHeightFromMessage,
   appBlockMathRequestFromMessage,
+  appBlockPrompt,
+  appBlockPromptPort,
   createAppBridgeSession,
   currentAppBlockTheme,
   renderAppBlockMath,
   type AppBlockStartupState,
 } from './appBlockRuntime';
 import { createAppDocument } from './appBlockDocument';
+import { ChatDraftContext } from '../features/composer-drafts/chatDraft';
+import { setRecent } from '../lib/recentValues';
 import { ExpandableAppSurface, type AppExpansion } from './AppBlockExpandableSurface';
 
-export function RunningAppFrame({ source, instanceId }: { source: string; instanceId: string }) {
+// The transcript unmounts rows out of sight, so an App that ran before takes its
+// last height at once and boots inside it.
+const appHeights = new Map<string, number>();
+
+// The source up to what the model is in the middle of: a tag, a script or a table
+// row. Half a tag would show as text, and half a row has the wrong number. The
+// empty row left in an open table says that more is coming.
+function drawableMarkup(source: string): string {
+  const whole = source.replace(/<(?:[/a-z!][^<>]*)?$/i, '');
+  const script = whole.lastIndexOf('<script');
+  if (script > whole.lastIndexOf('</script')) return whole.slice(0, script);
+  const table = whole.lastIndexOf('<table');
+  const row = whole.lastIndexOf('<tr');
+  const isRowOpen = row > table && table > whole.lastIndexOf('</table');
+  return isRowOpen ? `${whole.slice(0, row)}<tr>` : whole;
+}
+
+// Another pick from the same App takes the place of an untouched earlier one.
+function draftWithPick(draft: string, words: string, replaced: string | null): string {
+  const isRepeat = replaced !== null && (draft === replaced || draft.endsWith(`\n\n${replaced}`));
+  const kept = (isRepeat ? draft.slice(0, -replaced.length) : draft).trimEnd();
+  return kept ? `${kept}\n\n${words}` : words;
+}
+
+/**
+ * An App in the chat. One that is being written is drawn as it arrives, and its
+ * drawing stays up until the finished App is ready to take its place.
+ */
+export function AppFrame({
+  source,
+  isBuilding,
+  instanceId,
+}: {
+  source: string;
+  isBuilding: boolean;
+  instanceId: string;
+}) {
+  const [isDrawn, setIsDrawn] = useState(isBuilding);
+  const takeOver = useCallback(() => {
+    setIsDrawn(false);
+  }, []);
+  return (
+    <>
+      {isDrawn && <AppBlockDrawing markup={drawableMarkup(source)} instanceId={instanceId} />}
+      {!isBuilding && (
+        <RunningAppFrame
+          key={source}
+          source={source}
+          instanceId={instanceId}
+          onSettled={isDrawn ? takeOver : undefined}
+        />
+      )}
+    </>
+  );
+}
+
+export function RunningAppFrame({
+  source,
+  instanceId,
+  onSettled,
+}: {
+  source: string;
+  instanceId: string;
+  /** Given while a drawing stands in; called once the App or its error can replace it. */
+  onSettled?: () => void;
+}) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const [height, setHeight] = useState<number | null>(null);
+  const [height, setHeight] = useState<number | null>(() =>
+    // A drawing stays up until this very frame has something to show.
+    onSettled ? null : (appHeights.get(source) ?? null),
+  );
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [theme] = useState(currentAppBlockTheme);
   const [bridge] = useState(createAppBridgeSession);
@@ -28,16 +110,56 @@ export function RunningAppFrame({ source, instanceId }: { source: string; instan
     () => createAppDocument(source, instanceId, theme, bridge.token),
     [bridge.token, instanceId, source, theme],
   );
-  // The frame stays hidden while the App boots so the reveal lands at its real
-  // measured height instead of jumping from the default one.
+  // The frame of an App that never ran stays hidden while it boots, so the reveal
+  // lands at its real measured height instead of jumping from the default one.
   const [expired, setExpired] = useState(false);
   const [expansion, setExpansion] = useState<AppExpansion | null>(null);
   const collapse = useCallback(() => {
     setExpansion(null);
   }, []);
+  useEffect(() => {
+    // Full screen gives an App another width, and with it another height.
+    if (height !== null && !expansion) setRecent(appHeights, source, height);
+  }, [expansion, height, source]);
+  const editDraft = useContext(ChatDraftContext);
+  const lastPick = useRef<string | null>(null);
+  const pick = useCallback(
+    (words: string) => {
+      const frame = iframeRef.current;
+      if (!editDraft) return;
+      const replaced = lastPick.current;
+      lastPick.current = words;
+      // Leaving full screen gives its own button the focus, so it goes first.
+      flushSync(() => {
+        setExpansion(null);
+      });
+      flushSync(() => {
+        editDraft(frame, ({ text }) => ({ text: draftWithPick(text, words, replaced) }));
+      });
+      // The composer has the focus now, and typing goes on after the new words.
+      const composer = document.activeElement;
+      if (!composer || composer === frame) return;
+      const selection = getSelection();
+      selection?.selectAllChildren(composer);
+      selection?.collapseToEnd();
+    },
+    [editDraft],
+  );
+  const [promptPort, setPromptPort] = useState<MessagePort | null>(null);
+  useEffect(() => {
+    if (!promptPort) return;
+    promptPort.onmessage = (event: MessageEvent) => {
+      const words = appBlockPrompt(event.data);
+      if (words) pick(words);
+    };
+  }, [pick, promptPort]);
   // A failed App shows its error instead of a frame, so it never reveals.
   const hasFailed = runtimeError !== null;
   const isVisible = height !== null || expired;
+  const isSettled = isVisible || hasFailed;
+  useLayoutEffect(() => {
+    if (isSettled) onSettled?.();
+  }, [isSettled, onSettled]);
   const syncTheme = useCallback(() => {
     const frame = iframeRef.current;
     if (!frame) return;
@@ -85,6 +207,12 @@ export function RunningAppFrame({ source, instanceId }: { source: string; instan
     const onMessage = (event: MessageEvent) => {
       const frameWindow = iframeRef.current?.contentWindow;
       if (!frameWindow || event.source !== frameWindow) return;
+      const port = appBlockPromptPort(event, instanceId, bridge.token);
+      if (port) {
+        // The first one is the frame's own. A later one would come from the App.
+        setPromptPort((current) => current ?? port);
+        return;
+      }
       const startup = appBlockStartupTransition(startupState, event.data, instanceId, bridge.token);
       startupState = startup.state;
       if (startup.error) {
@@ -145,9 +273,6 @@ export function RunningAppFrame({ source, instanceId }: { source: string; instan
             },
             '*',
           );
-        })
-        .finally(() => {
-          bridge.guard.finishMath();
         });
     };
     window.addEventListener('message', onMessage);
