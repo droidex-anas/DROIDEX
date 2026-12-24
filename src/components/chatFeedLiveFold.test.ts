@@ -249,7 +249,7 @@ test('a script row folds in the steps it ran and keeps its source behind a toggl
     toolUseId: 's1-step-1',
     parentToolUseId: 's1',
     toolName: 'Execute',
-    toolArgs: { summary: 'Read the lockfile', command: 'cat package-lock.json' },
+    toolArgs: { command: 'cat package-lock.json' },
   });
   const stepResult = ev({ kind: 'tool_result', toolUseId: 's1-step-1', text: '{}' });
   const scriptResult = ev({
@@ -268,10 +268,9 @@ test('a script row folds in the steps it ran and keeps its source behind a toggl
   );
   assert.match(detailed, /Ran script/);
   assert.match(detailed, /Check package versions/);
-  assert.match(detailed, /Read the lockfile/);
+  assert.match(detailed, /cat package-lock\.json/, 'a step shows as the row its call always has');
   assert.match(detailed, />1 step</);
   assert.match(detailed, />Script</);
-  assert.doesNotMatch(detailed, /cat package-lock\.json/, 'a step is not a command row of its own');
   assert.doesNotMatch(detailed, /\{&quot;script&quot;/);
   assert.equal(summarizeTools([scriptCall, stepCall, stepResult], false).label, 'Ran 1 script');
   assert.equal(summarizeTools([scriptCall], true).label, 'Running 1 script');

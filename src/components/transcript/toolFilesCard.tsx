@@ -23,7 +23,7 @@ import { searchResultFiles } from '../../lib/searchResultFiles';
 import { useAttachmentDisplayName } from '../composer/useAttachmentDisplayName';
 import { ImageLightbox } from '../media/ImageLightbox';
 import { Expand } from './primitives';
-import { useReviewRoots } from './ProseFileLink';
+import { useProseWorkspaceRoot, useReviewRoots } from './ProseFileLink';
 import { ToolLine } from './toolLine';
 
 // The brand icons are ~30KB of SVG paths; the transcript paints at first frame,
@@ -292,12 +292,19 @@ export function ToolFilesCard({
   onOpenReviewFile?: OpenReviewFileHandler;
 }) {
   const metas = calls.map(describeFilesCall);
+  const root = useProseWorkspaceRoot();
+  // A search names files from the workspace down and a read in full, so one
+  // file is one chip however it was named.
+  const named = new Set<string>();
   const files = [
-    ...new Set([
-      ...metas.flatMap((m) => (m.targetFile ? [m.targetFile] : [])),
-      ...metas.flatMap((m) => m.parsed),
-    ]),
-  ];
+    ...metas.flatMap((m) => (m.targetFile ? [m.targetFile] : [])),
+    ...metas.flatMap((m) => m.parsed),
+  ].filter((path) => {
+    const file = resolveFilePath(path, root);
+    if (named.has(file)) return false;
+    named.add(file);
+    return true;
+  });
   const reading = new Set(
     metas.flatMap((m) => (live && !m.result && m.targetFile ? [m.targetFile] : [])),
   );
