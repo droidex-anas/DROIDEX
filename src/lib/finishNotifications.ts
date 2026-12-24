@@ -35,7 +35,8 @@ export function normalizeFinishNotificationSettings(value: unknown): FinishNotif
   const raw = value as Record<string, unknown>;
   return {
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : base.enabled,
-    inApp: typeof raw.inApp === 'boolean' ? raw.inApp : base.inApp,
+    // Someone who had turned notifications off before cards existed gets none.
+    inApp: typeof raw.inApp === 'boolean' ? raw.inApp : raw.enabled !== false,
     playSound: typeof raw.playSound === 'boolean' ? raw.playSound : base.playSound,
     notifyActiveSession:
       typeof raw.notifyActiveSession === 'boolean'
@@ -69,8 +70,9 @@ export function saveFinishNotificationSettings(
 /** A reply's opening as plain text: no Markdown marks, one line, capped. */
 export function notificationSnippet(text: string, max = NOTIFICATION_SNIPPET_MAX): string {
   const cleaned = text
+    .slice(0, max * 10)
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/^\s*(?:#{1,6}|[-*>])\s+/gm, '')
+    .replace(/^[ \t]*(?:#{1,6}|[-*>])\s+/gm, '')
     .replace(/\*\*|`+/g, '')
     .replace(/\s+/g, ' ')
     .trim();

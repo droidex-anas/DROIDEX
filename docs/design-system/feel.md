@@ -21,7 +21,7 @@ Small cues tell people what's happening. Use words, weight and icons, not colour
 - **Live work.** Anything working shows one shimmer, `shimmer-text`: a highlight sweeps through its words, the same on the turn's status line ("Working…", "Running a command 12s"), a running row, a sidebar chat, a title or a canvas frame. It stops the moment the work does. The agent avatar keeps its own sheen, and loading skeletons pulse their blocks.
 - **Needs you.** The row's trailing text says "Waiting" in `warning`. No dot, no toast, no bouncing.
 - **Done.** The trailing text says "Ready" in `text-muted`. Once you've opened it, it settles back to its timestamp.
-- **Unread.** The title is `body-strong` (500), read titles `body` (400), and an 8px dot in `link` blue takes the row's mark, giving way to its pull request on hover. Blue means something new to read and nothing else; `warning` still means a chat is waiting on you.
+- **Unread.** The title is `body-strong` (500), read titles `body` (400), and an 8px dot in `link` blue takes the row's mark, giving way to that mark on hover. Blue means something new to read and nothing else; `warning` still means a chat is waiting on you.
 - **Selected.** An `active` fill. That's all.
 - **Results and errors.** A toast whose colour lives only in its 16px status icon (see [components/Toast.md](components/Toast.md)).
 - **Drop target.** An `elevated` fill and a dashed `divider-strong` outline while something is dragged over it. This is the one place a dashed line is allowed.

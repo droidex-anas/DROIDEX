@@ -119,8 +119,10 @@ function ToastStack({
   useEffect(() => {
     // A toast raised while the window is in the background, or while the
     // stack is hovered or focused, waits like the ones already there.
-    const occupied = regionRef.current?.matches(':hover, :focus-within') === true;
+    // One that is leaving still holds focus, but no longer holds the others.
+    const occupied = escapeTargetId !== null || regionRef.current?.matches(':hover') === true;
     if (!document.hasFocus() || occupied) pauseAll(toasts);
+    else resumeAll(toasts);
     const onBlur = () => {
       pauseAll(toasts);
     };
@@ -133,7 +135,7 @@ function ToastStack({
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('focus', onFocus);
     };
-  }, [toasts]);
+  }, [toasts, escapeTargetId]);
 
   const toastOrder = toasts.map((item) => item.id).join(',');
 

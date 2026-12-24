@@ -32,6 +32,11 @@ function canOpen(state: AppState, appSessionId: string): boolean {
   return !isProjectLead(state.sessions[appSessionId]) || readProjects().loaded;
 }
 
+// Settings covers the chat without changing which one is open.
+function isChatSeen(state: AppState, appSessionId: string): boolean {
+  return !state.settingsOpen && isChatInView(state, appSessionId);
+}
+
 function openChat(state: AppState, dispatch: (action: Action) => void, appSessionId: string): void {
   if (isProjectLead(state.sessions[appSessionId])) {
     // A lead replaced or deleted since it finished has no Project to open.
@@ -147,7 +152,7 @@ export function useFinishNotifications(enabled: boolean): void {
         const decision = decideFinishNotification({
           settings,
           session,
-          isActiveSession: isChatInView(store.getState(), appSessionId),
+          isActiveSession: isChatSeen(store.getState(), appSessionId),
           assistantSnippet: latestAssistantSnippet(store.getState().transcripts[appSessionId]),
           appInForeground,
         });
@@ -176,8 +181,9 @@ export function useFinishNotifications(enabled: boolean): void {
     let sessions = store.getState().sessions;
     review(sessions);
     return store.subscribe(() => {
-      dismissChatCards((appSessionId) => isChatInView(store.getState(), appSessionId));
-      const nextSessions = store.getState().sessions;
+      const state = store.getState();
+      const nextSessions = state.sessions;
+      dismissChatCards((id) => isChatSeen(state, id) || !Object.hasOwn(nextSessions, id));
       if (nextSessions === sessions) return;
       sessions = nextSessions;
       review(sessions);
