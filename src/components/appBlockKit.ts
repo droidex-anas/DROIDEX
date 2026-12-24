@@ -12,20 +12,23 @@ export const KIT_STYLES = `
 .ui :where(small, .muted, label) { color: var(--app-muted); font-size: 13px; }
 .ui .row { --least: 150px; display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(var(--least), 100%), 1fr)); }
 .ui .row:has(.stat) { --least: 112px; }
-.ui .card { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 16px; border-radius: 12px; background: var(--app-surface); }
-.ui .card[style*="center"] { justify-items: center; }
+.ui .card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 16px; border-radius: 12px; background: var(--app-surface); }
+.ui .card[style*="center"] { align-items: center; }
+.ui .card > br { display: none; }
 .ui .stat { color: var(--app-muted); font-size: 13px; }
 .ui .stat b { display: block; color: var(--app-foreground); font-size: 28px; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .ui .stat b + br { display: none; }
 .ui .card.stat { gap: 4px; }
-.ui .badge { justify-self: start; padding: 2px 8px; border-radius: 99px; background: color-mix(in srgb, var(--app-foreground) 9%, transparent); font-size: 12px; }
-.ui .card[style*="center"] > * { justify-self: auto; }
+.ui .badge { align-self: start; justify-self: start; padding: 2px 8px; border-radius: 99px; background: color-mix(in srgb, var(--app-foreground) 9%, transparent); font-size: 12px; }
 .ui :where(label) { display: grid; gap: 8px; }
 .ui :where(label:has(> [type="checkbox"], > [type="radio"])) { display: flex; align-items: center; }
 .ui :where(button, input, select, textarea) { border-color: transparent; padding: 6px 12px; background: color-mix(in srgb, var(--app-foreground) 7%, transparent); font-size: 13px; line-height: 18px; }
 .ui :where(input[type="range"], input[type="checkbox"], input[type="radio"]) { padding: 0; accent-color: var(--app-accent); }
 .ui :where(input[type="range"]) { background: none; }
-.ui :where(button) { justify-self: start; min-width: 64px; font-weight: 500; transition: background-color 150ms ease-out; }
+.ui :where(button) { align-self: start; justify-self: start; min-width: 64px; font-weight: 500; transition: background-color 150ms ease-out; }
+/* Cards side by side keep their buttons on one line. */
+.ui .card > :is(button, :has(> button)):last-child { margin-top: auto; }
+.ui .card[style*="center"] > * { align-self: auto; }
 .ui :where(button:enabled) { cursor: pointer; }
 .ui :where(button:enabled:hover) { background: color-mix(in srgb, var(--app-foreground) 12%, transparent); }
 .ui :where(button:enabled:active) { background: color-mix(in srgb, var(--app-foreground) 17%, transparent); }

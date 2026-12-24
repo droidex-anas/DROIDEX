@@ -638,7 +638,8 @@ frame whose policy runs none of the App's scripts. A half-written tag, script or
 table row waits until it is whole. The drawing stays up until the finished App
 reports its height, then gives way to it.
 
-A block that starts with `<div class="ui">` needs little CSS of its own.
+A block in `<div class="ui">` needs little CSS of its own. When an agent leaves that
+wrapper out but uses its names, the page itself stands in for it.
 `src/components/appBlockKit.ts` styles its rows, cards, stats, badges, tables and
 controls from the theme colours, and draws each `<table data-chart="bar">` or
 `<table data-chart="line">` as a chart, in the drawing and in the finished App

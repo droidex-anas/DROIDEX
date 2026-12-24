@@ -123,7 +123,15 @@ export function RunningAppFrame({
       flushSync(() => {
         setExpansion(null);
       });
-      editDraft(frame, ({ text }) => ({ text: draftWithPick(text, words, replaced) }));
+      flushSync(() => {
+        editDraft(frame, ({ text }) => ({ text: draftWithPick(text, words, replaced) }));
+      });
+      // The composer has the focus now, and typing goes on after the new words.
+      const composer = document.activeElement;
+      if (!composer || composer === frame) return;
+      const selection = getSelection();
+      selection?.selectAllChildren(composer);
+      selection?.collapseToEnd();
     },
     [editDraft],
   );
