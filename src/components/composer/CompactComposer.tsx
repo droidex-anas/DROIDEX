@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { ArrowUp } from '@droidex/icons';
 import { Button } from '../ui/Button';
-import { cn } from '../ui/cn';
 
 function fitToContent(el: HTMLTextAreaElement, maxHeight: number) {
   el.style.height = 'auto';
@@ -33,7 +32,7 @@ export function CompactComposer({
   onEscape,
   onBackspaceEmpty,
   maxHeight = 160,
-  className = 'shadow-sm',
+  className = 'bg-elevated shadow-sm',
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -56,7 +55,7 @@ export function CompactComposer({
   onBackspaceEmpty?: () => void;
   /** How tall the text grows before it scrolls. */
   maxHeight?: number;
-  // The box's elevation, which differs between a docked and a floating box.
+  // The box's tone and elevation, which differ between a docked and a floating box.
   className?: string;
 }) {
   const ownRef = useRef<HTMLTextAreaElement>(null);
@@ -134,7 +133,7 @@ export function CompactComposer({
   );
 
   return leading ? (
-    <div className={cn('min-w-0 max-w-full rounded-lg bg-elevated', className)}>
+    <div className={`min-w-0 max-w-full rounded-lg ${className}`}>
       {above}
       {textarea}
       <div className="flex items-center gap-2 px-2 pb-2">
@@ -143,7 +142,7 @@ export function CompactComposer({
       </div>
     </div>
   ) : (
-    <div className={cn('min-w-0 max-w-full rounded-lg bg-elevated', className)}>
+    <div className={`min-w-0 max-w-full rounded-lg ${className}`}>
       {above}
       <div className="flex items-end gap-2 py-1.5 pl-3.5 pr-1.5">
         {textarea}
