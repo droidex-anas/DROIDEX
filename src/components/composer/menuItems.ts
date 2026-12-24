@@ -429,6 +429,11 @@ function compareFileScores(
 }
 
 function fileRows(query: string, files: string[]): MenuItem[] {
+  return matchFiles(query, files).map((path) => ({ type: 'file', path }));
+}
+
+/** The paths that best match what was typed, a file's own name before its folders. */
+export function matchFiles(query: string, files: readonly string[]): string[] {
   const filterQuery = query.toLowerCase();
   const rankQuery = query.trim().toLowerCase();
   const top: { path: string; rank: number; length: number; index: number }[] = [];
@@ -450,5 +455,5 @@ function fileRows(query: string, files: string[]): MenuItem[] {
     top.splice(at, 0, scored);
     if (top.length > FILE_LIMIT) top.pop();
   }
-  return top.map(({ path }) => ({ type: 'file', path }));
+  return top.map(({ path }) => path);
 }

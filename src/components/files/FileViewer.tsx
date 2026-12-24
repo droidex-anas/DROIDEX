@@ -2,9 +2,8 @@ import { useEffect, useState } from 'react';
 import { FolderOpen } from '@droidex/icons';
 import { readAttachmentPreview, revealAttachment } from '../../lib/desktop';
 import type { FilePreviewPayload } from '../../lib/desktopContract';
-import { fileKindInfo } from '../../lib/fileKind';
+import { fileKindInfo, fileSummary } from '../../lib/fileKind';
 import { previewErrorMessage } from '../../lib/filePreview';
-import { formatFileSize } from '../../lib/fileSize';
 import { toast } from '../../lib/toast';
 import { Button } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
@@ -50,11 +49,10 @@ export function FileViewer({
     };
   }, [path]);
 
-  const { kind, label } = fileKindInfo(fileName);
   // A recording is one player, so its dialog is only as tall as that.
-  const compact = kind === 'audio';
+  const compact = fileKindInfo(fileName).kind === 'audio';
   const size = loaded && 'payload' in loaded ? loaded.payload.totalSize : 0;
-  const meta = size > 0 ? `${label} · ${formatFileSize(size)}` : label;
+  const meta = fileSummary(fileName, size);
 
   return (
     <Dialog onClose={onClose} size={compact ? 'content' : 'expanded'}>

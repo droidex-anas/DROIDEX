@@ -3,6 +3,7 @@
 // Pure mapping from the file name (extension first, MIME as fallback) so the
 // same logic serves pasted blobs, picker paths, and queued-prompt restores.
 
+import { formatFileSize } from './fileSize';
 import { pathFileName } from './pathDisplay';
 
 export type FileKind =
@@ -133,6 +134,12 @@ export function fileKindInfo(name: string, mime?: string): FileKindInfo {
     (mime !== undefined ? (kindFromMime(mime) ?? undefined) : undefined) ??
     'file';
   return { kind, label: KIND_LABELS[kind] };
+}
+
+/** What a viewed file is, and how big: "Image · 48 KB". */
+export function fileSummary(name: string, size: number): string {
+  const { label } = fileKindInfo(name);
+  return size > 0 ? `${label} · ${formatFileSize(size)}` : label;
 }
 
 // Legacy temp saves are named file-<ts>-<rand>-<original name>, and a scheduled

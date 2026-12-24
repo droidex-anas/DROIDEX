@@ -25,8 +25,6 @@ test('a local file citation link opens the file in Review', async ({ page }) => 
   await expect(citation).toBeVisible();
   await citation.click();
 
-  await expect(
-    page.getByText('Snapshot of the file on disk when opened', { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'index.ts', exact: true })).toBeVisible();
   await expect(page.getByText('Preview of src/index.ts', { exact: true })).toBeVisible();
 });

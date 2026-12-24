@@ -75,6 +75,13 @@ function commandOutcome(result: TranscriptEvent): FinishedCommand['outcome'] {
   return result.isError ? 'failed' : 'succeeded';
 }
 
+// A pid can be recycled, so a process is its pid, start time, and managed identity.
+export function processKey(process: AgentProcess): string {
+  return process.managedId
+    ? `${String(process.pid)}:${String(process.startedAt)}:${process.managedId}`
+    : `${String(process.pid)}:${String(process.startedAt)}`;
+}
+
 // `ps` joins a shell's arguments with spaces, so what the agent typed is
 // everything after the shell's command flag: `/bin/zsh -lc npm run dev` ran
 // `npm run dev`. A shell that exec'd its command leaves only the process.

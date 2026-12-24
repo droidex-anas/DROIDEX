@@ -152,7 +152,7 @@ test('authorization failures do not fall through to another workspace prompt', a
   assert.deepEqual(results, [{ error: 'Files access was not authorized.' }]);
 });
 
-test('preview failures surface and external paths never request Files access', async () => {
+test('a file outside the workspace is read on its own and never requests Files access', async () => {
   let authorizations = 0;
   const results: unknown[] = [];
   const request = createReviewPreviewRequest({
@@ -163,12 +163,13 @@ test('preview failures surface and external paths never request Files access', a
     readPreview: async () => {
       throw new Error('symlink escapes root');
     },
+    readOutside: async (path) => textPreview(path),
   });
   await request.load('/repo', '/outside/file.ts', (result) => results.push(result));
   assert.equal(authorizations, 0);
   await request.load('/repo', 'file.ts', (result) => results.push(result));
   assert.deepEqual(results, [
-    { error: 'file.ts is outside this workspace, so Files cannot open it.' },
+    { preview: textPreview('/outside/file.ts'), root: null },
     { error: 'symlink escapes root' },
   ]);
 });
@@ -191,5 +192,5 @@ test('a bare file name opens the workspace file that ends with it', async () => 
   assert.ok(!('error' in (results[0] as object)));
 
   await request.load('/repo', 'Missing.tsx', (result) => results.push(result));
-  assert.deepEqual(results[1], { error: 'Could not find Missing.tsx in this workspace.' });
+  assert.deepEqual(results[1], { error: 'Could not find Missing.tsx.' });
 });

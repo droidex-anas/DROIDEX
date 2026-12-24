@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   UnifiedDiff,
@@ -19,10 +19,10 @@ import { Copy, PanelLeft } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Popover } from '../ui/Popover';
 import { Menu } from '../ui/Menu';
-import { Row } from '../ui/Row';
 import { SegmentedControl } from '../ui/SegmentedControl';
+import { ChangedFileRow } from './ChangedFileRow';
 import { DiffFileSection } from './DiffFileSection';
-import { DetachedFocusPane, type DetachedFocus } from './DetachedFocusPane';
+import { DetachedFocusPane } from './DetachedFocusPane';
 import { CommitSheet } from './CommitSheet';
 import { CreatePrSheet } from './CreatePrSheet';
 import { useReviewDiff } from '../../hooks/useReviewDiff';
@@ -32,11 +32,8 @@ import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/us
 import { toast } from '../../lib/toast';
 import { detectPullRequest } from '../../lib/github';
 import { REVIEW_SCOPE_OPTIONS, reviewScopeLabel } from '../../lib/reviewScopes';
-import { displayPath } from '../../lib/pathDisplay';
-import { openReviewAt, planReviewFocus } from '../../lib/reviewFocus';
+import { openReviewAt, planReviewFocus, type DetachedFocus } from '../../lib/reviewFocus';
 import { createReviewPreviewRequest } from '../../lib/reviewPreview';
-import type { DiffFile } from '../../types/vcs';
-import { FileTypeIcon } from '../FileTypeIcon';
 import { TRANSITION } from '../../lib/motion';
 import { PanelHeader } from '../ui/PanelHeader';
 
@@ -118,49 +115,6 @@ function ViewToggle() {
   );
 }
 
-const FileRow = memo(function FileRow({
-  file,
-  cwd,
-  selected,
-  onSelect,
-}: {
-  file: DiffFile;
-  cwd?: string;
-  selected: boolean;
-  onSelect: (path: string) => void;
-}) {
-  const display = displayPath(file.path, cwd);
-  const slash = display.lastIndexOf('/');
-  const dir = slash >= 0 ? display.slice(0, slash + 1) : '';
-  const name = slash >= 0 ? display.slice(slash + 1) : display;
-  return (
-    <Row
-      onClick={() => {
-        onSelect(file.path);
-      }}
-      active={selected}
-      title={file.path}
-      icon={<FileTypeIcon filename={file.path} className="size-icon-sm" />}
-      label={
-        <>
-          {dir && <span className="text-muted/70">{dir}</span>}
-          <span className="text-primary">{name}</span>
-        </>
-      }
-      trailing={
-        <span className="shrink-0 text-caption tabular-nums">
-          {file.additions > 0 && (
-            <span style={{ color: 'var(--diff-add-fg)' }}>+{file.additions}</span>
-          )}{' '}
-          {file.deletions > 0 && (
-            <span style={{ color: 'var(--diff-del-fg)' }}>-{file.deletions}</span>
-          )}
-        </span>
-      }
-    />
-  );
-});
-
 // Below this many files a scope loads fully expanded (GitHub-style); larger
 // changesets start collapsed so the view stays snappy and the user expands what
 // they want to read.
@@ -235,10 +189,10 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
   useEffect(() => {
     if (detachedFocus?.kind !== 'preview' || detachedFocus.content !== null) return;
     const path = detachedFocus.path;
-    const root = detachedFocus.root ?? cwd;
-    const fallbackRoot = detachedFocus.root ? undefined : detachedFocus.fallbackRoot;
+    const root = detachedFocus.root;
+    if (!root && git.loading) return;
     void previewRequest.load(
-      root,
+      root ?? cwd,
       path,
       (result) => {
         if ('error' in result) {
@@ -248,18 +202,21 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
           // The file found may sit elsewhere than the path asked for.
           setDetachedFocus({
             kind: 'preview',
-            path: result.preview.path.relative,
+            path:
+              result.root === null
+                ? `${result.preview.path.root}/${result.preview.path.relative}`
+                : result.preview.path.relative,
             root: result.root,
             content: result.preview,
           });
         }
       },
-      fallbackRoot,
+      root ? undefined : (reviewFileRoot ?? undefined),
     );
     return () => {
       previewRequest.cancel();
     };
-  }, [cwd, detachedFocus, previewRequest, setDetachedFocus]);
+  }, [cwd, detachedFocus, git.loading, previewRequest, reviewFileRoot, setDetachedFocus]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -462,11 +419,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
         return;
       case 'detached': {
         focusFallbackRef.current = null;
-        const focus =
-          plan.focus.kind === 'preview' && !plan.focus.root && reviewFileRoot
-            ? { ...plan.focus, fallbackRoot: reviewFileRoot }
-            : plan.focus;
-        setDetachedFocus(focus);
+        setDetachedFocus(plan.focus);
         dispatch({ type: 'CLEAR_REVIEW_FOCUS' });
         return;
       }
@@ -498,6 +451,21 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
       .then(() => toast.success('Diff copied'))
       .catch(() => toast.error('Could not copy'));
   };
+
+  // A file being looked at has no diff, so Review's own tools step aside for it.
+  if (detachedFocus?.kind === 'preview') {
+    return (
+      <div ref={rootRef} className="review-pane h-full bg-bg">
+        <DetachedFocusPane
+          focus={detachedFocus}
+          cwd={cwd}
+          onClose={() => {
+            setDetachedFocus(null);
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div ref={rootRef} className="review-pane flex h-full flex-col bg-bg">
@@ -729,7 +697,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
                 ) : (
                   <>
                     {review.files.slice(0, renderLimit).map((file) => (
-                      <FileRow
+                      <ChangedFileRow
                         key={file.path}
                         file={file}
                         cwd={cwd}

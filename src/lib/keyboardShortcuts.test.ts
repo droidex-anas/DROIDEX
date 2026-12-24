@@ -25,7 +25,8 @@ const existingAppBindings: Array<{
   { ctrlKey: true, shiftKey: false, key: 'j', name: 'utility pane' },
   { ctrlKey: true, shiftKey: false, key: ',', name: 'settings' },
   { ctrlKey: true, shiftKey: true, key: 'b', name: 'browser pane' },
-  { ctrlKey: true, shiftKey: true, key: 'f', name: 'files pane' },
+  { ctrlKey: true, shiftKey: true, key: 'f', name: 'chat search' },
+  { ctrlKey: true, shiftKey: true, key: 'e', name: 'files pane' },
   { ctrlKey: true, shiftKey: true, key: 'r', name: 'review pane' },
 ];
 
