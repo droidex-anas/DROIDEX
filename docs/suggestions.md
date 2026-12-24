@@ -1,6 +1,6 @@
 # Suggestions
 
-DROIDEX can suggest what to type next in an open chat, and which unfinished work to go back to on the new chat screen. A suggestion only fills the composer. Nothing is sent until the user sends it, and no suggestion answers an approval, a merge, a deploy or a Needs you card.
+In beta. DROIDEX can suggest what to type next in an open chat, and which unfinished work to go back to on the new chat screen. A suggestion only fills the composer. Nothing is sent until the user sends it, and no suggestion answers an approval, a merge, a deploy or a Needs you card.
 
 The user's choices live in Settings > Suggestions and are kept by the sidecar in `suggestions.json` in the user data folder, because turning one off stops its work and not only its display. A file that cannot be read turns suggestions off.
 

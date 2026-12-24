@@ -13,12 +13,13 @@ export function useSuggestedTasks(cwd: string | null): {
   tasks: readonly SuggestedTask[];
   still: DOMAttributes<HTMLElement>;
 } {
-  const isConnected = useStoreSelector((state) => state.connection === 'connected');
+  // Null until the sidecar announces it, which an older laptop never does.
+  const isOn = useStoreSelector((state) => state.suggestionSettings?.tasks === true);
   const tasks = useStoreSelector((state) => (cwd ? state.suggestedTasks.byFolder[cwd] : undefined));
   const forgottenAt = useStoreSelector((state) => state.suggestedTasks.forgottenAt);
   useEffect(() => {
-    if (cwd && isConnected) showSuggestedTasks(cwd);
-  }, [cwd, isConnected, forgottenAt]);
+    if (cwd && isOn) showSuggestedTasks(cwd);
+  }, [cwd, isOn, forgottenAt]);
   const [shown, still] = useStill(tasks ?? NONE, `${String(forgottenAt)}:${cwd ?? ''}`);
   return { tasks: shown, still };
 }

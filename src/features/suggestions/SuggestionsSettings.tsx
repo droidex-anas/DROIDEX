@@ -4,6 +4,7 @@ import { ChevronDown } from '@droidex/icons';
 import { ModelIcon } from '../../components/ModelIcon';
 import { SettingRow } from '../../components/settingsKit';
 import { Switch } from '../../components/Switch';
+import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { Collapse, FoldChevron } from '../../components/ui/Collapse';
@@ -28,7 +29,11 @@ export function SuggestionsSettings() {
   return (
     <>
       <PageHeader
-        title="Suggestions"
+        title={
+          <>
+            Suggestions <Badge>Beta</Badge>
+          </>
+        }
         description="They only fill the composer. Nothing is sent until you send it."
       />
       <Card className="mb-8">
