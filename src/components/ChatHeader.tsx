@@ -71,7 +71,7 @@ export function ChatHeader({
     <div
       // Only the top row of tiles is the window's drag row.
       data-electron-drag-region={tile && !tile.atTop ? undefined : true}
-      className="shrink-0 flex items-center gap-2 h-9"
+      className="window-strip flex items-center gap-2"
       style={{ paddingLeft: leadPx, paddingRight: trailPx }}
     >
       {/* The title's text starts on the content edge and its padding hangs into
@@ -79,7 +79,7 @@ export function ChatHeader({
           after its whole first prompt still reads as a name, not a line of text. */}
       <div
         {...(tile ? tileHandleProps(tile.id) : {})}
-        className={`-ml-1 flex h-control-sm min-w-0 max-w-sm items-center gap-1.5 rounded-md px-2 ${
+        className={`-ml-1 flex h-control-md min-w-0 max-w-sm items-center gap-1.5 rounded-md px-2 ${
           tile
             ? 'no-drag cursor-grab transition-colors hover:bg-elevated active:cursor-grabbing'
             : ''

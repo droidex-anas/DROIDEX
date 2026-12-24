@@ -13,8 +13,8 @@ interface PanelHeaderProps extends Omit<HTMLAttributes<HTMLElement>, 'title'> {
 }
 
 // The title row every tool pane and the context panel open with
-// (components/PanelHeader.md): one 36px row, the height of the tab strip
-// above it, so the panes line up wherever they sit.
+// (components/PanelHeader.md): one 36px row whose last button stands under
+// the window strip's, so the panes line up wherever they sit.
 export function PanelHeader({
   title,
   field,
@@ -26,7 +26,7 @@ export function PanelHeader({
   return (
     <header
       {...rest}
-      className={cn('flex h-9 shrink-0 select-none items-center gap-2 pl-3 pr-1.5', className)}
+      className={cn('flex h-9 shrink-0 select-none items-center gap-2 pl-3 pr-2.5', className)}
     >
       {leading}
       {title == null ? (

@@ -51,7 +51,7 @@ export function DesignColumnHeader({
   return (
     <div
       data-electron-drag-region
-      className="flex h-9 shrink-0 items-center gap-1 pr-2"
+      className="window-strip flex items-center gap-1 pr-2"
       style={{ paddingLeft: leadPx }}
     >
       <CanvasNameMenu appSessionId={appSessionId} canvasId={canvasId} />
@@ -334,7 +334,7 @@ function NewMenu({ canvasId }: { canvasId: string }) {
         <Button
           ref={triggerRef}
           variant="ghost"
-          size="sm"
+          size="md"
           icon={Plus}
           aria-label="New chat or canvas"
           aria-haspopup="menu"

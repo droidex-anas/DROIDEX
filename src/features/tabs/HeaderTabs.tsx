@@ -215,7 +215,7 @@ export function HeaderTabs({ leadPx, controls }: { leadPx: number; controls: Rea
   return (
     <div
       data-electron-drag-region
-      className="flex h-9 shrink-0 items-center gap-1 pr-3"
+      className="window-strip flex items-center gap-1 pr-2"
       style={{ paddingLeft: leadPx }}
     >
       <TabList />
@@ -314,7 +314,7 @@ const TabList = memo(function TabList() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={TRANSITION.quick}
-              className={`group relative flex h-control-sm w-52 min-w-32 items-center rounded-md transition-colors ${
+              className={`group relative flex h-control-md w-52 min-w-32 items-center rounded-md transition-colors ${
                 active
                   ? 'bg-active text-primary'
                   : 'text-muted hover:bg-elevated hover:text-primary'

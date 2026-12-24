@@ -1235,6 +1235,16 @@
     scrollbar-gutter: stable;
   }
 
+  /* The window's top row in every view (docs/design-system/rules.md "Sizes").
+     Its buttons grow with the UI size until they fill the row, which is as tall
+     as the space macOS keeps for the traffic lights (electron/mainWindow.cjs). */
+  .window-strip {
+    --size-control-md: calc(var(--size-control-sm) + 4px);
+
+    flex-shrink: 0;
+    height: 44px;
+  }
+
   /* Frosted sidebar / utility surface: backdrop-filter lives on ::before so
      content repaints never re-run the blur (design-system/engineering.md). */
   .sidebar-frost {

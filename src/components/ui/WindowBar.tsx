@@ -17,7 +17,7 @@ export function WindowBar({
     <div
       data-electron-drag-region
       style={lead === null ? undefined : { paddingLeft: lead }}
-      className={cn('flex h-9 shrink-0 select-none items-center gap-2 px-4', className)}
+      className={cn('window-strip flex select-none items-center gap-2 px-4', className)}
     >
       {children}
     </div>

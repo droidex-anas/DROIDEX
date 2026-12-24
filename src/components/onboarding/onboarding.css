@@ -11,7 +11,7 @@
    keeps its width at every window size; the stage takes what is left. */
 .ob-column {
   position: absolute;
-  top: 36px;
+  top: 44px;
   bottom: 0;
   left: 88px;
   display: flex;

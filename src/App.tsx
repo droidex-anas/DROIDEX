@@ -753,7 +753,7 @@ export default function App() {
             <Tooltip label="Toggle context" placement="bottom">
               <Button
                 variant="ghost"
-                size="sm"
+                size="md"
                 icon={ContextListIcon}
                 onPointerEnter={() => {
                   preloadLazySurface('rightPanel');
@@ -778,7 +778,7 @@ export default function App() {
               <Button
                 ref={bindUtilityToggleIntent}
                 variant="ghost"
-                size="sm"
+                size="md"
                 icon={PanelRight}
                 onClick={toggleUtilityPane}
                 aria-label="Toggle utility pane"
@@ -1236,7 +1236,7 @@ export default function App() {
           layout are unchanged. */}
         <div
           data-electron-drag-region
-          className="absolute h-9 z-40 flex items-center"
+          className="window-strip absolute z-40 flex items-center"
           style={{ top: bannerStackHeight, left: WINDOW_CONTROLS_INSET_PX }}
         >
           <Tooltip
@@ -1245,7 +1245,7 @@ export default function App() {
           >
             <Button
               variant="ghost"
-              size="sm"
+              size="md"
               icon={PanelLeft}
               onClick={() => {
                 dispatch({ type: 'TOGGLE_SIDEBAR' });
@@ -1259,7 +1259,7 @@ export default function App() {
         {!state.tabStripShown && !showUtilityPane && !fullContentRoute && (
           <div
             data-electron-drag-region
-            className="absolute right-0 h-9 z-40 flex items-center gap-1 pr-3"
+            className="window-strip absolute right-0 z-40 flex items-center gap-1 pr-2"
             style={{ top: bannerStackHeight }}
           >
             {sessionControls}

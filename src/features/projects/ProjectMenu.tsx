@@ -31,7 +31,7 @@ export function ProjectMenu({ project }: { project: ProjectView }) {
         <Button
           ref={anchor}
           variant="ghost"
-          size="sm"
+          size="md"
           icon={Ellipsis}
           aria-label="Project options"
           aria-haspopup="menu"

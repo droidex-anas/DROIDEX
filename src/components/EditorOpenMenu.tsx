@@ -90,7 +90,7 @@ export default function EditorOpenMenu({
             title={
               hasCwd ? `Open codebase with ${editorLabel(selected)}` : 'No folder for this session'
             }
-            className="flex h-control-sm items-center pl-1.5 pr-1 text-muted/80 hover:text-primary hover:bg-elevated/60 transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
+            className="flex h-control-md items-center pl-1.5 pr-1 text-muted/80 hover:text-primary hover:bg-elevated/60 transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
           >
             <EditorIcon editor={selected} size={15} />
           </button>
@@ -102,7 +102,7 @@ export default function EditorOpenMenu({
             aria-haspopup="menu"
             aria-expanded={open}
             title="Editor actions"
-            className={`flex h-control-sm items-center pr-1.5 pl-0.5 transition-colors ${
+            className={`flex h-control-md items-center pr-1.5 pl-0.5 transition-colors ${
               open
                 ? 'text-primary bg-elevated'
                 : 'text-muted/80 hover:text-primary hover:bg-elevated/60'

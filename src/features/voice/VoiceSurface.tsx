@@ -109,7 +109,7 @@ function VoiceSurfaceDialog({ voice, appSessionId }: { voice: Voice; appSessionI
           window can be dragged and so the macOS controls have their space. */}
       <header
         data-electron-drag-region
-        className="h-10 shrink-0"
+        className="window-strip"
         style={{ paddingLeft: WINDOW_CONTROLS_INSET_PX }}
       />
 

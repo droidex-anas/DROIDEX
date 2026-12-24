@@ -118,7 +118,7 @@ The screens that fill the main area on their own (Automations, Projects, Pull re
 
 - **Sidebar.** The app sidebar is 288 wide by default, and people can drag it between 288 and 480. The width belongs to the person, never to a screen: no screen changes it, and the Settings nav takes the same width, so with the sidebar open the content edge stays put when Settings opens.
 - **Two measures.** A page centres one column in the main area: `reading`, 672 (`max-w-page-reading`), for screens read top to bottom, and `wide`, 960 (`max-w-page-wide`), for lists people scan. When the window is narrower the column keeps `space-8` from the edges.
-- **Title line.** The top of the page title's box sits 48 below the top of the main area: the 36 drag strip, then `space-3`. The title is `heading`, with a short description, a line or two of `body` in `text-muted`, under it and its actions level with it on the right. The page body starts `space-6` below.
+- **Title line.** The top of the page title's box sits 56 below the top of the main area: the 44 window strip, then `space-3`. The title is `heading`, with a short description, a line or two of `body` in `text-muted`, under it and its actions level with it on the right. The page body starts `space-6` below.
 - **Which screen uses which.** Automations and the empty Pull requests screen are wide. Projects and every Settings page are reading. The pull request inbox fills the main area edge to edge and keeps only the title line. An open pull request or document has no title line: it opens with a [window bar](components/Page.md).
 - **Empty screens keep their title.** A screen with nothing in it still shows its page title, with an [empty state](components/EmptyState.md) in the column.
 
@@ -157,7 +157,7 @@ panel edge
   - Mixed sizes on one line, such as a header and its trailing caption, align on the baseline, not the centre.
   - In multi-line rows, the icon centres on the first line, not on the whole row.
 - **Numbers align right** in columns, in tabular figures, so the digits line up. A Markdown table follows the alignment its author gave each column.
-- **One rhythm.** Every component height is even and on the 4px grid (20, 28, 32, and 36 for window bars), and every line height is even (16, 18, 22, 24). Odd sizes are what make things look a pixel off.
+- **One rhythm.** Every component height is even and on the 4px grid (20, 28, 32, 36 for pane headers and 44 for the window strip), and every line height is even (16, 18, 22, 24). Odd sizes are what make things look a pixel off.
 
 ## Text alignment
 
@@ -210,7 +210,7 @@ This is the authoritative list. Every surface uses the same sizes. A narrow surf
 | Gaps | `space-1` 4, `space-2` 8, `space-3` 12, `space-4` 16, `space-6` 24, plus the 10px `space-2.5` between a row's icon and label |
 
 - **Settled exceptions.** Marks under 20px (checkbox, favicon, activity cell, inline code) keep `xs` 4, because 8 would make them circles. The switch is 24px tall, and the DROIDEX wordmark keeps its own size. A new exception needs the owner's yes.
-- **Window bars are chrome, not controls.** The 36, 40 and 48px bars keep their text and height, such as the 36px [PanelHeader](components/PanelHeader.md).
+- **The window strip.** Every view's top row, the tab strip and the side panel's tabs are one 44px row (`window-strip`). Its icon buttons and tabs are `control-md`, `space-1` apart, and the last one ends `space-2` from the edge, so a button that shows and hides a panel stays under the pointer. A pane's own header under it is the 36px [PanelHeader](components/PanelHeader.md). Both keep their height at every UI size.
 - **Setup only.** `hero` and `headline` are for first-run setup.
 - **The check.** `npm run quality:ui-sizes` fails when a change adds a size outside this list ([engineering.md](engineering.md#enforcement)).
 

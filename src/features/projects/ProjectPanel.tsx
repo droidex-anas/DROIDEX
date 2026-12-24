@@ -187,7 +187,7 @@ export function ProjectPanel({
       <Tooltip label="Open full size">
         <Button
           variant="ghost"
-          size="sm"
+          size="md"
           icon={Maximize}
           aria-label="Open full size"
           onClick={() => {
@@ -219,7 +219,7 @@ export function ProjectPanel({
       />
       <header
         data-electron-drag-region
-        className={`flex h-9 shrink-0 items-center gap-1 pr-2 ${view ? 'pl-2' : 'pl-5'}`}
+        className={`window-strip flex items-center gap-1 pr-2 ${view ? 'pl-2' : 'pl-5'}`}
       >
         {view && <BackButton ref={backRef} onClick={onBack} />}
         {face}
@@ -234,7 +234,7 @@ export function ProjectPanel({
         <Tooltip label="Hide tasks">
           <Button
             variant="ghost"
-            size="sm"
+            size="md"
             icon={PanelRight}
             aria-label="Hide tasks"
             aria-pressed

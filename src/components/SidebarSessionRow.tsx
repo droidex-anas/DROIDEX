@@ -396,7 +396,7 @@ export const SessionRow = memo(function SessionRow({
     return (
       <span className="relative flex size-icon-sm items-center justify-center">
         <span
-          className={`size-2 rounded-full bg-link ${mark ? 'transition-opacity group-hover:opacity-0' : ''}`}
+          className={`size-1.5 rounded-full bg-link ${mark ? 'transition-opacity group-hover:opacity-0' : ''}`}
         />
         <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100">
           {mark}

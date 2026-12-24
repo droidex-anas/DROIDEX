@@ -77,7 +77,7 @@ const Toaster = memo(function Toaster() {
       <ToastStack
         label="Other chats"
         toasts={toasts.filter((t) => t.chat).reverse()}
-        className="right-4 top-12"
+        className="right-4 top-14"
         enterFrom={{ x: 24 }}
       />
       <ToastStack

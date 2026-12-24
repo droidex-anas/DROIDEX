@@ -328,7 +328,7 @@ export default function OnboardingWizard({
       </div>
       <header
         data-electron-drag-region
-        className="absolute inset-x-0 top-0 z-10 flex h-9 items-center justify-end pr-3"
+        className="window-strip absolute inset-x-0 top-0 z-10 flex items-center justify-end pr-3"
       >
         {isSetupStep(step) && (
           <Button variant="ghost" size="sm" disabled={saving} onClick={() => void putOff()}>

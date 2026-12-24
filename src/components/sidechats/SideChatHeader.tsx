@@ -18,7 +18,7 @@ export function SideChatHeader({
   return (
     <div
       {...{ [SIDE_CHAT_DRAG_HANDLE]: '' }}
-      className="flex h-9 shrink-0 items-center gap-2 pl-3 pr-1.5"
+      className="flex h-9 shrink-0 items-center gap-2 pl-3 pr-2.5"
     >
       {children}
       {controls}

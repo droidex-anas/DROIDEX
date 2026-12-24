@@ -116,7 +116,7 @@ export default function RightPanel() {
   return (
     <div
       data-testid="right-context-panel"
-      className="pointer-events-none shrink-0 w-full pt-11 pb-3 px-3 h-full flex items-start"
+      className="pointer-events-none shrink-0 w-full pt-14 pb-3 px-3 h-full flex items-start"
     >
       {/* The card hugs its content (capped at the available height). The rows
           that used to arrive late and grow it — PR detection,
