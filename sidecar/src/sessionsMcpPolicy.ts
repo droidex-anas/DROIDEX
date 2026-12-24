@@ -84,8 +84,11 @@ export function sessionsToolDisplay(
     ];
     return { title: verb ? `${verb} a DROIDEX chat` : title, detail: firstLine('sessionId') };
   }
-  const detail = firstLine('text') || firstLine('sessionId') || firstLine('id');
-  return { title, detail };
+  const images = Array.isArray(input.images)
+    ? input.images.map((path) => `Image: ${String(path)}`)
+    : [];
+  const detail = [firstLine('text') || firstLine('sessionId') || firstLine('id'), ...images];
+  return { title, detail: detail.join('\n') };
 }
 
 export function shouldAutoApproveSessionsTool(

@@ -10,7 +10,7 @@ import { providerSessionsDir } from './droidexPaths.js';
 import { imageExtension } from './imageSignature.js';
 
 // The most the app's local image scheme serves (electron/localImages.cjs).
-const MAX_IMAGE_BYTES = 40 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 40 * 1024 * 1024;
 const UNSHOWN = 'An image this build cannot show.';
 // Claude Code names a picture it saved as a text line beside the picture itself.
 const SAVED_IMAGE_LINE = /^\[Image: source: [^\n]*\]$/;

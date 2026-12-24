@@ -3,6 +3,7 @@ import { ArrowUp, CircleCheckFilled, Copy, GitFork, Quote, X } from '@droidex/ic
 import { ChatDraftContext, withQuote } from '../../features/composer-drafts/chatDraft';
 import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
 import { Button } from '../ui/Button';
+import { cn } from '../ui/cn';
 import { Tooltip } from '../ui/Tooltip';
 import type { AnchorPoint } from '../ui/usePopoverPosition';
 import { useCopiedFlash } from './primitives';
@@ -112,18 +113,26 @@ function QuoteButton({ text }: { text: string }) {
 export function PromptActions({
   text,
   ts,
+  received = false,
   onSendNow,
   onWithdraw,
 }: {
   /** What Copy copies; empty for a prompt that is only files. */
   text: string;
+  /** The bubble above is one you received, so they start under it, past the sender's face. */
+  received?: boolean;
   ts?: number | undefined;
   onSendNow?: (() => void) | undefined;
   /** Takes a steer back into the composer, where the harness can still drop it. */
   onWithdraw?: (() => void) | undefined;
 }) {
   return (
-    <div className="absolute right-0 top-full mt-0.5 flex h-control-sm items-center">
+    <div
+      className={cn(
+        'absolute top-full mt-0.5 flex h-control-sm items-center',
+        received ? 'left-10 flex-row-reverse' : 'right-0',
+      )}
+    >
       <div className="pointer-events-none flex items-center opacity-0 transition-opacity duration-150 delay-300 focus-within:pointer-events-auto focus-within:opacity-100 focus-within:delay-0 group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 group-hover/msg:delay-0">
         {ts !== undefined ? <PromptTime ts={ts} /> : null}
         {text ? <CopyButton text={text} label="Copy prompt" /> : null}

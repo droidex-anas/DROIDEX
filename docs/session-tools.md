@@ -13,7 +13,7 @@ its tools, and nothing in it runs until a tool is called.
 | `session_start` | Starts a sidebar chat for one task, optionally reporting back to the caller | asks | the whole tool |
 | `session_list` | Lists the sidebar's chats and workspace folders, and what the chats the caller started wait on the user for. `show` and `limit` narrow the chat list (30 chats by default, at most 100). | runs | never asks |
 | `session_read` | Reads one chat: its status, the approval or questions it waits on word for word with the question's id, its settings, the last 4,000 characters of its latest reply | runs | never asks |
-| `session_send` | Sends one chat a message, or `answers` to the question `questionId` names | asks | that one chat |
+| `session_send` | Sends one chat a message, with `images` by absolute path if any, or `answers` to the question `questionId` names | asks | that one chat |
 | `session_stop` | Stops the turn one chat is running and drops its queued messages | asks | that one chat |
 | `session_mark` | Pins, unpins, archives or renames one chat | asks | that one mark on that one chat |
 | `check_limits` | Checks sign-in, usage windows and reset times for one harness or all of them, including each signed-in Droid login | runs | never asks |
@@ -183,7 +183,12 @@ now. Otherwise it starts a turn, loading a released chat only while fewer than
 eight are loaded. The tool never waits for the turn and reports `started`,
 `steered`, `answered` or `already-answered`. The chat reads the message as from
 another chat, never the user, and once taken in the window shows it as a notice
-led by "Message from" and that chat's name.
+led by "Message from" and that chat's name. A message from the user's Bot says
+so in its first line, and the window shows it as a text from the Bot.
+
+`images` are PNG, JPEG, GIF or WebP files of at most 40 MB. The chat opens each
+where it is, so one moved or deleted later no longer shows. An agent outside
+DROIDEX cannot send any.
 
 ## Codex
 

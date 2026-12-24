@@ -41,7 +41,9 @@ const sendInput = z.object({
     .string()
     .max(8_192)
     .trim()
-    .describe('The message, written for that chat. May be empty when you only send answers.'),
+    .describe(
+      'The message, written for that chat. May be empty when you only send images or answers.',
+    ),
   answers: z
     .array(z.string().max(2_000))
     .max(16)
@@ -53,6 +55,13 @@ const sendInput = z.object({
     .max(200)
     .optional()
     .describe('Required with answers: the questionId session_read gave.'),
+  images: z
+    .array(z.string().max(1_000))
+    .max(16)
+    .optional()
+    .describe(
+      'PNG, JPEG, GIF or WebP files to send along, by absolute path. The chat opens each where it is, so leave it there. Not for agents outside DROIDEX.',
+    ),
 });
 
 const targetInput = z.object({ sessionId });
@@ -119,6 +128,7 @@ export function sidebarTools(
           input.text,
           input.answers,
           input.questionId,
+          input.images,
         );
         await sent?.(input.sessionId);
         return { ok: true, ...delivery };
