@@ -63,7 +63,7 @@ export const LAZY_SURFACE_LOADERS = {
   files: named(() => import('../components/files/FilesWorkspace'), 'FilesWorkspace'),
   agents: named(() => import('../components/agents/AgentsWorkspace'), 'AgentsWorkspace'),
   canvas: named(() => import('../features/canvas/CanvasWorkspace'), 'CanvasWorkspace'),
-  recentCanvases: named(() => import('../features/canvas/DesignHome'), 'RecentCanvases'),
+  designStart: named(() => import('../features/canvas/DesignHome'), 'DesignStart'),
   librarySeedChip: named(() => import('../features/canvas/DesignHome'), 'LibrarySeedChip'),
   canvasHeader: named(() => import('../features/canvas/CanvasHeader'), 'CanvasHeader'),
   attachedChatsMenu: named(
@@ -114,7 +114,7 @@ export const LazyTerminalWorkspace = lazy(LAZY_SURFACE_LOADERS.terminal);
 export const LazyFilesWorkspace = lazy(LAZY_SURFACE_LOADERS.files);
 export const LazyAgentsWorkspace = lazy(LAZY_SURFACE_LOADERS.agents);
 export const LazyCanvasWorkspace = lazy(LAZY_SURFACE_LOADERS.canvas);
-export const LazyRecentCanvases = lazy(LAZY_SURFACE_LOADERS.recentCanvases);
+export const LazyDesignStart = lazy(LAZY_SURFACE_LOADERS.designStart);
 export const LazyLibrarySeedChip = lazy(LAZY_SURFACE_LOADERS.librarySeedChip);
 export const LazyCanvasHeader = lazy(LAZY_SURFACE_LOADERS.canvasHeader);
 export const LazyAttachedChatsMenu = lazy(LAZY_SURFACE_LOADERS.attachedChatsMenu);

@@ -155,6 +155,10 @@ export class HistorySearchIndex {
     return !state || !matchesCompleteState(state, entry);
   }
 
+  unindexedBytes(entry: SearchableSessionFileEntry): number {
+    return entry.sizeBytes - (this.stateByProvider.get(entry.providerSessionId)?.indexedBytes ?? 0);
+  }
+
   async indexSlice(
     entry: SearchableSessionFileEntry,
     isStale?: () => boolean,
@@ -270,6 +274,10 @@ export class HistorySearchIndex {
 
   search(query: string, isStale?: () => boolean, minTs?: number): SessionSearchResult[] {
     return this.reader.search(query, isStale, minTs);
+  }
+
+  appSessionId(providerSessionId: string): string | undefined {
+    return this.reader.appSessionId(providerSessionId);
   }
 
   private refreshProviderState(providerSessionId: string): SearchIndexState | undefined {

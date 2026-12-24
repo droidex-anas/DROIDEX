@@ -3,13 +3,14 @@ import type { ResponseFormat } from '@droidex/protocol';
 const APP_PROMPT_HEADER = 'DROIDEX App request:';
 const APP_GUIDANCE_HEADER = 'Private generation guidance:';
 
-const APP_CREATION_GUIDANCE = [
+// Marked pure so that the history worker, which only reads prompts, does not carry the guidance.
+const APP_CREATION_GUIDANCE = /* @__PURE__ */ [
   'Build the most useful interactive in-chat App for this request. Choose the interface that best explains or operates on the subject; it may be a chart, diagram, timeline, calculator, simulator, comparison, explorable explanation, dashboard, or another focused interactive tool.',
   '',
   'Return a concise explanation followed by one complete fenced `app` block. Put the App HTML, CSS, and JavaScript inside that fence; approved external fonts and component libraries are optional. Use SVG or Canvas when useful and add meaningful native interaction where it improves understanding.',
 ].join('\n');
 
-const APP_GUIDANCE = [
+const APP_GUIDANCE = /* @__PURE__ */ [
   '',
   'The DROIDEX host supplies a transparent chat canvas, not a boxed preview. Completed Apps appear directly in the chat, including restored history, with no Play/Stop card or toolbar. Begin with one `<main data-droidex-app-root>` at full width with no outer max-width or page padding. This root is an invisible layout container, not a card. Keep the root and primary content transparent by default so the chat background shows through the gaps. A single App can contain multiple independent sections: an open diagram, a row of controls, separate cards, a grid, or supporting text. Use grid/flex layouts and deliberate spacing to coordinate these regions instead of enclosing everything in one background. Do not add a whole-App background or enclosing card unless the user explicitly asks for one.',
   '',

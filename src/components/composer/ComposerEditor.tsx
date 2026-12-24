@@ -5,7 +5,7 @@
 // editor is the only writer while the user types.
 
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
-import { Compartment, EditorState, type Transaction } from '@codemirror/state';
+import { Compartment, EditorState, Transaction, type Extension } from '@codemirror/state';
 import { EditorView, placeholder as cmPlaceholder } from '@codemirror/view';
 import {
   caretFollowsInsets,
@@ -15,6 +15,7 @@ import {
 } from './liveMarkdown';
 import { diffEdit } from './composerEditorSync';
 import type { SkillInfo } from '@droidex/protocol';
+import { ghostText } from './ghostText';
 import { inlineSkills, setKnownSkills } from './inlineSkills';
 import { isLongPaste } from '../../lib/pastedText';
 import { noteComposerInteractive } from '../../lib/rendererPerf';
@@ -23,6 +24,8 @@ export interface ComposerHandle {
   focus(): void;
   select(start: number, end?: number): void;
   selection(): { start: number; end: number };
+  /** Every character in the draft was typed: none pasted, dropped, dictated or filled in. */
+  isTyped(): boolean;
   // Types text over the selection, as if the user had typed it.
   insert(text: string): void;
   // The address of the link under a screen point, so a right-click on a link in
@@ -30,9 +33,18 @@ export interface ComposerHandle {
   linkAt(x: number, y: number): string | null;
 }
 
+// A line break carries plain 'input'; a paste, a drop and a completion carry their own.
+const isTyping = (change: Transaction): boolean =>
+  !change.docChanged ||
+  change.annotation(Transaction.userEvent) === 'input' ||
+  change.isUserEvent('input.type') ||
+  change.isUserEvent('delete');
+
 interface ComposerEditorProps {
   value: string;
   placeholder: string;
+  /** What the user may send next, shown in place of the placeholder. */
+  prediction?: string;
   // Owned horizontal padding: the field's lead and trail, plus the width of
   // the skill/plugin chips sharing the draft's first line.
   leadPx: number;
@@ -57,10 +69,15 @@ interface ComposerEditorProps {
   onReady: () => void;
 }
 
+function emptyFieldText(placeholder: string, prediction: string | undefined): Extension {
+  return prediction ? ghostText(prediction) : cmPlaceholder(placeholder);
+}
+
 const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function ComposerEditor(
   {
     value,
     placeholder,
+    prediction,
     leadPx,
     trailPx,
     indentPx,
@@ -86,6 +103,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
   // them as value changes, not as user typing (which would reset history
   // recall mode in the composer).
   const applyingExternal = useRef(false);
+  const isTyped = useRef(value === '');
   const callbacks = {
     onChange,
     onCaret,
@@ -110,7 +128,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
           inlineSkills(skills),
           caretFollowsInsets(insetTargetsRef.current),
           EditorView.lineWrapping,
-          placeholderCompartment.current.of(cmPlaceholder(placeholder)),
+          placeholderCompartment.current.of(emptyFieldText(placeholder, prediction)),
           EditorView.contentAttributes.of({
             'aria-label': ariaLabel,
             'aria-multiline': 'true',
@@ -119,6 +137,11 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
             autocapitalize: 'off',
           }),
           EditorView.updateListener.of((update) => {
+            if (update.docChanged) {
+              isTyped.current =
+                update.state.doc.length === 0 ||
+                (isTyped.current && update.transactions.every(isTyping));
+            }
             if (update.docChanged && !applyingExternal.current) {
               propsRef.current.onChange(update.state.doc.toString());
             }
@@ -178,9 +201,9 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
     const view = viewRef.current;
     if (!view) return;
     view.dispatch({
-      effects: placeholderCompartment.current.reconfigure(cmPlaceholder(placeholder)),
+      effects: placeholderCompartment.current.reconfigure(emptyFieldText(placeholder, prediction)),
     });
-  }, [placeholder]);
+  }, [placeholder, prediction]);
 
   useEffect(() => {
     viewRef.current?.dispatch({ effects: setKnownSkills.of(skills) });
@@ -232,6 +255,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
         const selection = viewRef.current?.state.selection.main;
         return selection ? { start: selection.from, end: selection.to } : { start: 0, end: 0 };
       },
+      isTyped: () => isTyped.current,
       linkAt: (x: number, y: number) => {
         const view = viewRef.current;
         const pos = view?.posAtCoords({ x, y });

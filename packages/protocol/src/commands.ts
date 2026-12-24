@@ -1,6 +1,7 @@
 import type { PrWatchSet } from './pullRequests.js';
 import type { CanvasCommand } from './canvas.js';
 import type { ComputerUseCommand } from './computerUse.js';
+import type { SuggestionsCommand } from './suggestions.js';
 import type { ProjectCommand } from './projects.js';
 import type { AutomationBridgeCommand } from './automations.js';
 import type { LibraryAttachmentRef, LibraryCommand } from './library.js';
@@ -85,6 +86,8 @@ export type ClientCommand =
       mentions?: ProviderMention[];
       // What the first prompt pinned, as `session.send` carries it.
       canvasContext?: CanvasTurnContext;
+      // The user typed every word of the goal, as on a send.
+      typed?: true;
       // Exact versioned Library files attached to this first turn only.
       libraryAttachments?: LibraryAttachmentRef[];
       sessionPurpose: SessionPurpose;
@@ -113,6 +116,9 @@ export type ClientCommand =
       text: string;
       mentions?: ProviderMention[];
       responseFormat?: ResponseFormat;
+      // The user typed every word: nothing pasted, dictated or filled in for
+      // them. Memory upkeep learns from no other prompt.
+      typed?: true;
       // Hands the prompt to the running turn as a steer under this id, which
       // the renderer chose for its own row. Absent, a send while a turn runs
       // waits for the turn to end.
@@ -349,6 +355,7 @@ export type ClientCommand =
     }
   | { type: 'chats.organize'; appSessionId: string; change: ChatOrganizationChange }
   | ComputerUseCommand
+  | SuggestionsCommand
   /** The window's own saved organization, from before the sidecar kept it. Applied once. */
   | { type: 'chats.import'; chats: ChatOrganizationMap }
   /** The user's answer to a Needs You item; it goes straight to the asking chat. */

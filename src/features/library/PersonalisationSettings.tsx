@@ -40,6 +40,7 @@ export function PersonalisationSettings() {
     handleSaveMemory: saveMemory,
     handleToggleRetire,
     handleUndoAgentChange,
+    handleAnswerSuggestion,
     handleDeleteMemory,
     handleDeleteGroup,
     handleToggleHarnessOnly,
@@ -122,6 +123,7 @@ export function PersonalisationSettings() {
         <div className="space-y-8">
           <UnifiedMemoryView
             memories={snapshot.memories}
+            suggestions={snapshot.memorySuggestions ?? []}
             totalActiveCount={snapshot.counts?.activeMemories}
             totalRetiredCount={snapshot.counts?.retiredMemories}
             profile={snapshot.profile}
@@ -139,6 +141,7 @@ export function PersonalisationSettings() {
             }}
             onToggleRetire={handleToggleRetire}
             onUndoAgentChange={handleUndoAgentChange}
+            onAnswerSuggestion={handleAnswerSuggestion}
             onDeleteMemory={handleDeleteMemory}
             onDeleteGroup={handleDeleteGroup}
             onOpenImport={() => {
@@ -154,6 +157,7 @@ export function PersonalisationSettings() {
                 projects={projects}
                 memories={snapshot.memories}
                 memoryTidy={snapshot.memoryTidy}
+                memoryLearning={snapshot.memoryLearning}
                 onSnapshot={setSnapshot}
                 onToggleHarnessOnly={handleToggleHarnessOnly}
                 showHeaderPreview={showAdvanced}

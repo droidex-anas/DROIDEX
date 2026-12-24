@@ -2,6 +2,8 @@ import { CELL, createDrift, type Drift } from './drift';
 import { addPiece, type Pieces } from './pieces';
 
 const LEDGE = '[data-snow-ledge]';
+// Words with no card behind them: they hold no snow, but the scene keeps under them.
+const CLEAR = '[data-snow-clear]';
 // Keeps the snow off the rounded corners.
 const CORNER = 11;
 
@@ -16,8 +18,10 @@ function isScrolled(element: Element, page: Element): boolean {
 /** The top edges of the page's cards, bare until a snowball lands on one. */
 export class Ledges {
   private readonly drifts = new Map<Element, Drift>();
+  // Observing an element again would report it again, without end.
+  private readonly words = new WeakSet<Element>();
   private readonly observer: ResizeObserver;
-  /** The bottom of the lowest card when last measured. */
+  /** The bottom of the lowest card or words when last measured. */
   end = 0;
 
   constructor(
@@ -40,6 +44,12 @@ export class Ledges {
     }
     const shown: Drift[] = [];
     this.end = 0;
+    for (const element of this.page.querySelectorAll(CLEAR)) {
+      this.end = Math.max(this.end, Math.round(element.getBoundingClientRect().bottom - page.top));
+      if (this.words.has(element)) continue;
+      this.words.add(element);
+      this.observer.observe(element);
+    }
     for (const element of found) {
       const box = element.getBoundingClientRect();
       this.end = Math.max(this.end, Math.round(box.bottom - page.top));

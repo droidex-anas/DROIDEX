@@ -109,6 +109,22 @@ async function handle(envelope: HistoryWorkerEnvelope, searchEpoch: number): Pro
         });
         return;
       }
+      case 'open-tasks':
+        reply(replyPort, {
+          ok: true,
+          value: await getIndexDatabase().openTasks(request.request),
+        });
+        return;
+      case 'typed-messages':
+        reply(replyPort, {
+          ok: true,
+          value: await getIndexDatabase().typedMessages(request.chats),
+        });
+        return;
+      case 'forget-tasks':
+        getIndexDatabase().forgetTasks();
+        reply(replyPort, { ok: true, value: { accepted: true } });
+        return;
       case 'close':
         if (!closed) {
           closed = true;

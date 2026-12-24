@@ -167,6 +167,7 @@ export interface ScheduledTurnOptions {
 export interface SessionPrompt {
   text: string;
   onUserAdmission?: (id: string) => void;
+  // Set only on what the user sends from a composer.
   onUserDelivery?: (id: string) => void;
   mentions?: ProviderMention[];
   // See PrimaryTurnRequest.appStarted: set for a turn the app owes the chat.
@@ -2328,8 +2329,7 @@ export class SessionLifecycle {
       this.dependencies.registry.getLive(appSessionId) === liveSession;
     const events = session.onBackgroundEvent?.((normalized) => {
       if (!isCurrent()) return;
-      const starter = liveSession.summary.startedBy;
-      if (liveSession.turn.delegatedTurnOpen && starter?.by === 'chat' && starter.reportBack)
+      if (liveSession.turn.delegatedTurnOpen)
         liveSession.turn.recordReportEvent(delegatedTurn, normalized);
       this.dependencies.eventFlow.apply(appSessionId, appSessionId, 'primary', normalized);
     });
@@ -2873,7 +2873,7 @@ export class SessionLifecycle {
       liveSession.summary.appSessionId,
       prompt.canvasContext,
     );
-    const ownership = liveSession.turn.beginTypedTurn();
+    const ownership = liveSession.turn.beginTypedTurn(prompt.onUserDelivery ? prompt.text : '');
     return this.runReservedTurn(liveSession, prompt, delivery, canvasTurn, ownership);
   }
 

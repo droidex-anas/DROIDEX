@@ -498,6 +498,7 @@ test('the first prompt opens a chat and a queued follow-up waits for its turn', 
       type: 'session.send',
       appSessionId: 'composer-test-chat',
       text: 'Keep going',
+      typed: true,
     });
   await expect(queue).not.toBeVisible();
 });

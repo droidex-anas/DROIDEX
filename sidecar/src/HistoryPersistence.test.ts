@@ -60,6 +60,9 @@ function stubSearchClient(overrides: Partial<HistorySearchClient> = {}): History
     sessionFileSnapshot: async () => ({ revision: 0, changed: 0, entries: [] }),
     setIndexingIdle: async () => undefined,
     search: async () => ({ results: [], indexingIncomplete: false }),
+    openTasks: async () => ({ tasks: [], pending: false }),
+    forgetTasks: async () => undefined,
+    typedMessages: async () => ({ messages: [], pending: false }),
     close: () => Promise.resolve(),
     ...overrides,
   };

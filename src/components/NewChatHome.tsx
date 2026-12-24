@@ -6,82 +6,13 @@
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ProductSwitch } from './composer/ProductSwitch';
-import { SKETCH_INK as INK, SKETCH_MARK as MARK, StarterTiles, type Starter } from './StarterTile';
 import type { NewChatStart } from './chatViewState';
 import { useStoreDispatch } from '../hooks/useStore';
 import { preloadLazySurface } from '../lib/chunkPreloader';
-import { LazyCanvasTabName, LazyRecentCanvases } from '../lib/lazySurfaces';
-import { DESIGN_STARTERS, StarterSketch } from '../features/canvas/designStarters';
+import { LazyCanvasTabName, LazyDesignStart } from '../lib/lazySurfaces';
 import { NewChatMark } from '../features/new-chat/NewChatMark';
 import { useSeasonTime } from '../features/new-chat/winter/season';
-
-// Each entry seeds the beginning of a prompt (it never sends), so the user
-// just continues typing the specifics.
-const CHAT_STARTERS: readonly Starter[] = [
-  {
-    label: 'Explore',
-    hint: 'understand this codebase',
-    prompt: 'Explore and understand this codebase: ',
-    sketch: (
-      <span className="flex w-24 flex-col gap-2">
-        {[
-          { indent: '', tone: INK, width: 'w-12' },
-          { indent: 'pl-3', tone: INK, width: 'w-9' },
-          { indent: 'pl-3', tone: MARK, width: 'w-14' },
-        ].map(({ indent, tone, width }) => (
-          <span key={width} className={`flex items-center gap-2 ${indent}`}>
-            <span className={`size-2 rounded-xs ${tone}`} />
-            <span className={`h-1.5 rounded-full ${width} ${tone}`} />
-          </span>
-        ))}
-      </span>
-    ),
-  },
-  {
-    label: 'Build',
-    hint: 'a new feature, app, or tool',
-    prompt: 'Build a new feature: ',
-    sketch: (
-      <span className="grid grid-cols-3 gap-1">
-        {[INK, INK, INK, INK, INK, MARK].map((tone, index) => (
-          <span key={index} className={`size-4 rounded-xs ${tone}`} />
-        ))}
-      </span>
-    ),
-  },
-  {
-    label: 'Review',
-    hint: 'code and suggest changes',
-    prompt: 'Review this code and suggest changes: ',
-    sketch: (
-      <span className="flex w-24 flex-col gap-2">
-        <span className={`h-1.5 w-20 rounded-full ${INK}`} />
-        <span className={`h-1.5 w-14 rounded-full ${INK}`} />
-        <span className={`ml-5 mt-0.5 h-4 w-16 rounded-md ${MARK}`} />
-      </span>
-    ),
-  },
-  {
-    label: 'Fix',
-    hint: 'issues and failing tests',
-    prompt: 'Fix issues and failures: ',
-    sketch: (
-      <span className="flex w-20 flex-col gap-2">
-        {[INK, INK, MARK].map((tone, index) => (
-          <span key={index} className="flex items-center gap-2">
-            <span className={`size-2 shrink-0 rounded-full ${tone}`} />
-            <span className={`h-1.5 flex-1 rounded-full ${INK}`} />
-          </span>
-        ))}
-      </span>
-    ),
-  },
-];
-
-const DESIGN_STARTER_TILES: readonly Starter[] = DESIGN_STARTERS.map((starter) => ({
-  ...starter,
-  sketch: <StarterSketch kind={starter.sketch} />,
-}));
+import { SuggestionLines } from '../features/suggestions/SuggestionLines';
 
 function daypart(): string {
   const hour = new Date().getHours();
@@ -108,7 +39,7 @@ const NEW_YEAR_GREETING: Greeting = (folder) => `Happy New Year. ${build(folder)
 // board and its column arrive whole instead of in pieces.
 function warmDesign() {
   for (const surface of [
-    'recentCanvases',
+    'designStart',
     'canvas',
     'canvasChatBootstrap',
     'designColumnHeader',
@@ -210,9 +141,10 @@ export function NewChatStarters({
 
   return (
     // Grows a little more than the view above it, which lifts the composer
-    // just above the middle of the page, where the eye expects it.
+    // just above the middle of the page, where the eye expects it. Its scrollbar
+    // gutters hang outside, so it keeps the composer's edges in a narrow tile.
     <div
-      className="scrollbar-gutter-both scroll-fade-y min-h-0 overflow-y-auto px-6"
+      className="scrollbar-gutter-both scroll-fade-y -mx-1.5 min-h-0 overflow-y-auto px-6"
       style={{ flex: '1.25 1 0%' }}
     >
       <div
@@ -231,30 +163,11 @@ export function NewChatStarters({
           </div>
         )}
         <Swap start={start} align="items-start">
-          {start.kind === 'chat' && (
-            <div className="w-full">
-              <StarterTiles
-                starters={CHAT_STARTERS}
-                onPick={(prompt) => {
-                  dispatch({ type: 'SEED_COMPOSER', text: prompt });
-                }}
-                onPreview={onPreview}
-              />
-            </div>
-          )}
+          {start.kind === 'chat' && <SuggestionLines cwd={start.cwd} />}
           {start.kind === 'design' && start.canvasId === null && (
-            <div className="flex w-full flex-col gap-6">
-              <StarterTiles
-                starters={DESIGN_STARTER_TILES}
-                onPick={(prompt) => {
-                  dispatch({ type: 'SEED_COMPOSER', text: prompt, replace: true });
-                }}
-                onPreview={onPreview}
-              />
-              <Suspense fallback={null}>
-                <LazyRecentCanvases />
-              </Suspense>
-            </div>
+            <Suspense fallback={null}>
+              <LazyDesignStart onPreview={onPreview} />
+            </Suspense>
           )}
         </Swap>
       </div>
