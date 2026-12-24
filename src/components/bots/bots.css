@@ -497,6 +497,11 @@
   --md-block-gap: 0.5rem;
   color: inherit;
 }
+/* A web link in a bubble is underlined at rest, as faintly as the bot's tags (BotTag.tsx). */
+.bot-prose a:not(:hover) .underline {
+  text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent);
+}
+
 /* Your side of the chat, in the accent you picked for it (accents.ts). Named
    twice to outweigh the send button's own fill, whichever stylesheet loads last. */
 .bot-accent-fill.bot-accent-fill {
