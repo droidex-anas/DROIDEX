@@ -495,10 +495,11 @@ test('a worker that crashes twice is rescued, moved by one tap, and the Project 
       '',
     ].join('\n'),
   );
-  const check = await execFileAsync(process.execPath, ['--test', 'test/changelog.test.mjs'], {
-    cwd: t2.worktree,
-    env: { ...process.env, NODE_TEST_CONTEXT: undefined },
-  });
+  const check = await execFileAsync(
+    process.execPath,
+    ['--test', '--test-reporter=tap', 'test/changelog.test.mjs'],
+    { cwd: t2.worktree, env: { ...process.env, NODE_TEST_CONTEXT: undefined } },
+  );
   const counts = check.stdout.match(/^# (?:pass|fail) \d+$/gm);
   assert.deepEqual(counts, ['# pass 1', '# fail 0']);
   await (
