@@ -89,6 +89,7 @@ export const meanings = {
   Lock: 'Locked or private',
   Moon: 'Dark theme',
   Sun: 'Light theme',
+  Snowflake: 'The winter scene',
   MousePointer: 'A pointer',
   MousePointerSquareDashed: 'Pick an element on the page',
   ThumbsUp: 'Good response',

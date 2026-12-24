@@ -23,6 +23,8 @@ export interface NewChatLook {
   logo: LogoChoice;
   // Redraw saved images in the harness-lit dither instead of as they are.
   ditherImage: boolean;
+  // Whether the winter scene shows, in its season and over the plain background.
+  snow: boolean;
   savedBackgrounds: readonly SavedBackground[];
 }
 
@@ -36,6 +38,7 @@ const DEFAULT_LOOK: NewChatLook = {
   backdrop: 'none',
   logo: 'harness',
   ditherImage: true,
+  snow: true,
   savedBackgrounds: [],
 };
 
@@ -45,6 +48,7 @@ interface StoredPreferences {
   backdrop: Backdrop;
   logo: LogoChoice;
   ditherImage: boolean;
+  snow: boolean;
   savedBackgroundIds: SavedBackgroundId[];
 }
 
@@ -82,6 +86,7 @@ export function loadNewChatLook(): NewChatLook {
       logo: LOGOS.find((value) => value === stored.logo) ?? DEFAULT_LOOK.logo,
       ditherImage:
         typeof stored.ditherImage === 'boolean' ? stored.ditherImage : DEFAULT_LOOK.ditherImage,
+      snow: typeof stored.snow === 'boolean' ? stored.snow : DEFAULT_LOOK.snow,
       savedBackgrounds,
     };
   } catch {
@@ -113,6 +118,7 @@ function writePreferences(storage: Storage | undefined, look: NewChatLook): void
     backdrop: look.backdrop,
     logo: look.logo,
     ditherImage: look.ditherImage,
+    snow: look.snow,
     savedBackgroundIds: look.savedBackgrounds.map((background) => background.id),
   };
   storage?.setItem(PREFERENCES_KEY, JSON.stringify(preferences));
@@ -124,7 +130,7 @@ function publish(next: NewChatLook): void {
 }
 
 export function updateNewChatLook(
-  patch: Partial<Pick<NewChatLook, 'backdrop' | 'logo' | 'ditherImage'>>,
+  patch: Partial<Pick<NewChatLook, 'backdrop' | 'logo' | 'ditherImage' | 'snow'>>,
 ): void {
   const next = { ...snapshot(), ...patch };
   writePreferences(getLocalStorage(), next);
