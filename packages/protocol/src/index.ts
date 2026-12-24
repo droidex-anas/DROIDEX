@@ -29,3 +29,4 @@ export * from './design-system-document.js';
 export * from './library.js';
 export * from './record.js';
 export * from './constants.js';
+export * from './logger.js';
