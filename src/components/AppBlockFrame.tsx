@@ -81,7 +81,7 @@ export function AppFrame({
           key={source}
           source={source}
           instanceId={instanceId}
-          onSettled={takeOver}
+          onSettled={isDrawn ? takeOver : undefined}
         />
       )}
     </>
@@ -95,11 +95,14 @@ export function RunningAppFrame({
 }: {
   source: string;
   instanceId: string;
-  /** The App is on screen, or its error is. */
+  /** Given while a drawing stands in; called once the App or its error can replace it. */
   onSettled?: () => void;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const [height, setHeight] = useState<number | null>(() => appHeights.get(source) ?? null);
+  const [height, setHeight] = useState<number | null>(() =>
+    // A drawing stays up until this very frame has something to show.
+    onSettled ? null : (appHeights.get(source) ?? null),
+  );
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [theme] = useState(currentAppBlockTheme);
   const [bridge] = useState(createAppBridgeSession);
@@ -114,6 +117,10 @@ export function RunningAppFrame({
   const collapse = useCallback(() => {
     setExpansion(null);
   }, []);
+  useEffect(() => {
+    // Full screen gives an App another width, and with it another height.
+    if (height !== null && !expansion) setRecent(appHeights, source, height);
+  }, [expansion, height, source]);
   const editDraft = useContext(ChatDraftContext);
   const lastPick = useRef<string | null>(null);
   const pick = useCallback(
@@ -196,10 +203,7 @@ export function RunningAppFrame({
   useLayoutEffect(() => {
     let disposed = false;
     let startupState: AppBlockStartupState = 'waiting';
-    const heights = createAppHeightScheduler((next) => {
-      setRecent(appHeights, source, next);
-      setHeight(next);
-    });
+    const heights = createAppHeightScheduler(setHeight);
     const onMessage = (event: MessageEvent) => {
       const frameWindow = iframeRef.current?.contentWindow;
       if (!frameWindow || event.source !== frameWindow) return;
@@ -277,7 +281,7 @@ export function RunningAppFrame({
       heights.cancel();
       window.removeEventListener('message', onMessage);
     };
-  }, [bridge, instanceId, source]);
+  }, [bridge, instanceId]);
 
   if (hasFailed) {
     return <AppBlockErrorFallback message={runtimeError} source={source} />;

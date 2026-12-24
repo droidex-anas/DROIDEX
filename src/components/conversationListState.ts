@@ -59,8 +59,7 @@ export function readConversationRowSizes(
   const entry = conversationSizeSnapshots.get(conversationKey);
   if (!entry) return undefined;
   if (width > 0 && entry.width > 0 && Math.abs(entry.width - width) >= 2) return undefined;
-  conversationSizeSnapshots.delete(conversationKey);
-  conversationSizeSnapshots.set(conversationKey, entry);
+  setRecent(conversationSizeSnapshots, conversationKey, entry, MAX_CACHED_CONVERSATION_SIZES);
   return entry.sizes;
 }
 
@@ -354,10 +353,24 @@ export interface ConversationRowSizeChange {
 export interface ConversationRowSizeChangeHost {
   scrollAdjustments: number;
   itemSizeCache: { has: (key: string | number | bigint) => boolean };
+  measurementsCache: readonly { start: number; key: string | number | bigint }[];
   scrollOffset: number | null;
   scrollRect: { height: number } | null;
   scrollDirection: 'forward' | 'backward' | null;
-  options: { count: number };
+}
+
+// Whether something the reader already saw is still in view under a row.
+function isSeenRowBelow(
+  index: number,
+  { itemSizeCache, measurementsCache, scrollOffset, scrollRect }: ConversationRowSizeChangeHost,
+): boolean {
+  const viewportEnd = (scrollOffset ?? 0) + (scrollRect?.height ?? 0);
+  for (let next = index + 1; next < measurementsCache.length; next += 1) {
+    const { key, start } = measurementsCache[next];
+    if (start >= viewportEnd) return false;
+    if (itemSizeCache.has(key)) return true;
+  }
+  return false;
 }
 
 // A row above the fold takes its real height in the frame it mounts, so the
@@ -368,19 +381,20 @@ export interface ConversationRowSizeChangeHost {
 // A measured row that spans the fold grows below the reader and never shifts the
 // view, except on the way up: the reader has seen what lies under it, so a
 // picture or App settling there grows upward, and so does a row a fast wheel
-// reached before it was measured. The last row still grows down, as it streams.
+// reached before it was measured. The last row still grows down, as it streams,
+// and so do the rows of a place the reader jumped to, where nothing was seen yet.
 export function shouldAdjustConversationRowOnSizeChange(
   item: ConversationRowSizeChange,
   _delta: number,
   instance: ConversationRowSizeChangeHost,
 ): boolean {
   const scrollOffset = (instance.scrollOffset ?? 0) + instance.scrollAdjustments;
-  const isMeasured = instance.itemSizeCache.has(item.key);
-  if (instance.scrollDirection === 'backward' && item.index < instance.options.count - 1) {
-    const viewportHeight = instance.scrollRect?.height ?? 0;
-    return item.start < scrollOffset + (isMeasured ? 0 : viewportHeight);
-  }
-  return isMeasured ? item.start + item.size <= scrollOffset : item.start < scrollOffset;
+  const startsAbove = item.start < scrollOffset;
+  const isGoingUp = instance.scrollDirection === 'backward';
+  if (!instance.itemSizeCache.has(item.key))
+    return startsAbove || (isGoingUp && isSeenRowBelow(item.index, instance));
+  const isLast = item.index === instance.measurementsCache.length - 1;
+  return startsAbove && (item.start + item.size <= scrollOffset || (isGoingUp && !isLast));
 }
 
 // Ref attachment must not force a row-by-row layout pass. The initial

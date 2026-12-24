@@ -49,21 +49,28 @@ function history(count: number): FeedItem[] {
 
 test('a row above the fold never moves what is in view when its height settles', () => {
   const sizes = new Map<string | number | bigint, number>();
+  const rows = Array.from({ length: 50 }, (_, index) => ({
+    start: index * 200,
+    key: `row-${String(index)}`,
+  }));
   const host = {
     scrollDirection: null,
     scrollAdjustments: 0,
     itemSizeCache: sizes,
+    measurementsCache: rows,
     scrollOffset: 2_000,
     scrollRect: { height: 600 },
-    options: { count: 50 },
   };
   const scrollingUp = { ...host, scrollDirection: 'backward' as const };
   const above = { index: 3, start: 0, size: 96, key: 'above' };
   assert.equal(shouldAdjustConversationRowOnSizeChange(above, -77, host), true);
   assert.equal(shouldAdjustConversationRowOnSizeChange(above, -77, scrollingUp), true);
 
-  // A fast wheel can reach a row before it was ever measured.
-  const reached = { index: 12, start: 2_100, size: 96, key: 'reached' };
+  // A fast wheel can reach a row before it was ever measured. It grows up only
+  // over a row the reader already saw; after a jump, nothing in view is one.
+  const reached = { index: 11, start: 2_200, size: 200, key: 'row-11' };
+  assert.equal(shouldAdjustConversationRowOnSizeChange(reached, 30, scrollingUp), false);
+  sizes.set('row-12', 200);
   assert.equal(shouldAdjustConversationRowOnSizeChange(reached, 30, host), false);
   assert.equal(shouldAdjustConversationRowOnSizeChange(reached, 30, scrollingUp), true);
 

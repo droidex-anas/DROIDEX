@@ -48,6 +48,9 @@ export function TranscriptImage({
   // perfectly loadable replacement.
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const failed = failedSrc !== null && failedSrc === displaySrc;
+  // A file overwritten since it was last shown loads at another size than the one
+  // held for it. A new size renders again, so its box follows.
+  const [, setLoadedSize] = useState('');
   const [open, setOpen] = useState(false);
   // Markdown images frequently carry an empty alt, so fall back to the file name.
   const altLabel = alt?.trim() ?? '';
@@ -89,7 +92,9 @@ export function TranscriptImage({
             className={`block max-w-full object-contain ${small ? 'max-h-16' : 'max-h-64'}`}
             style={heldSize(displaySrc, small ? 4 : 16)}
             onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => {
-              if (width > 0 && height > 0) setRecent(pictureSizes, displaySrc, { width, height });
+              if (width === 0 || height === 0) return;
+              setRecent(pictureSizes, displaySrc, { width, height });
+              setLoadedSize(`${displaySrc} ${String(width)}x${String(height)}`);
             }}
             onError={() => {
               setFailedSrc(displaySrc);

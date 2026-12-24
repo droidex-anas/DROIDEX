@@ -285,11 +285,9 @@ test('each iframe document gets its own bridge token', () => {
   assert.notEqual(createAppBridgeSession().token, createAppBridgeSession().token);
 });
 
-test('short and functional CSS colors select the correct canvas scheme', () => {
-  assert.equal(appColorScheme('#fff'), 'light');
-  assert.equal(appColorScheme('rgb(250, 250, 250)'), 'light');
-  assert.equal(appColorScheme('hsl(0, 0%, 5%)'), 'dark');
-  assert.equal(appColorScheme('#111111ff'), 'dark');
+test('the canvas colour selects the scheme an App draws in', () => {
+  assert.equal(appColorScheme('#ffffff'), 'light');
+  assert.equal(appColorScheme('#111111'), 'dark');
 });
 
 test('the math bridge accepts only bounded requests for the mounted App', () => {

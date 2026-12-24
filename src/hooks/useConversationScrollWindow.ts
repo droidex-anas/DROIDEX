@@ -9,7 +9,6 @@ import {
   type ViewportAnchor,
 } from './conversationViewportAnchor';
 import {
-  applyConversationContentResize,
   captureDisclosureAnchor,
   isProgrammaticViewportRestoreScroll,
   didCommitRequestedHistoryPrepend,
@@ -101,6 +100,7 @@ export function useConversationScrollWindow({
   const reportedPinned = useRef<{ conversationKey: string; pinned: boolean } | null>(null);
   const isOlderRequestPending = useRef(false);
   const isUserScrolling = useRef(false);
+  const isScrollbarHeld = useRef(false);
   const ownsPrependAnchor = useRef(false);
   const programmaticRestoreScrollTop = useRef<number | null>(null);
   const programmaticTailScrollTop = useRef<number | null>(null);
@@ -184,7 +184,9 @@ export function useConversationScrollWindow({
     viewportRestoreGeneration.current++;
     isRestoringViewport.current = false;
     expectedRestoredScrollTop.current = null;
-    ownsPrependAnchor.current = true;
+    // A gesture under way has already released ownership and will not do it
+    // again, so it must not be taken back.
+    ownsPrependAnchor.current ||= !isUserScrolling.current && !isScrollbarHeld.current;
     restoreRetainedAnchor();
   }, [restoreRetainedAnchor, scrollRef, viewportLayoutRef]);
 
@@ -341,6 +343,10 @@ export function useConversationScrollWindow({
       if (event.target !== element) return;
       noteUserInput();
       markUserScrolling();
+      isScrollbarHeld.current = true;
+    };
+    const releaseScrollbar = () => {
+      isScrollbarHeld.current = false;
     };
     // An upward wheel is the earliest sign the reader wants to look back. Leave
     // the tail before the scroll lands, or streamed output can snap the view
@@ -359,6 +365,8 @@ export function useConversationScrollWindow({
     element.addEventListener('keydown', noteUserInput);
     const inputWindow = element.ownerDocument.defaultView;
     inputWindow?.addEventListener('pointerdown', yieldPrependAnchorFromPointer, true);
+    inputWindow?.addEventListener('pointerup', releaseScrollbar, true);
+    inputWindow?.addEventListener('pointercancel', releaseScrollbar, true);
     inputWindow?.addEventListener('wheel', yieldPrependAnchor, { capture: true, passive: true });
     inputWindow?.addEventListener('touchstart', yieldPrependAnchor, {
       capture: true,
@@ -372,6 +380,8 @@ export function useConversationScrollWindow({
       element.removeEventListener('touchstart', noteUserInput);
       element.removeEventListener('keydown', noteUserInput);
       inputWindow?.removeEventListener('pointerdown', yieldPrependAnchorFromPointer, true);
+      inputWindow?.removeEventListener('pointerup', releaseScrollbar, true);
+      inputWindow?.removeEventListener('pointercancel', releaseScrollbar, true);
       inputWindow?.removeEventListener('wheel', yieldPrependAnchor, true);
       inputWindow?.removeEventListener('touchstart', yieldPrependAnchor, true);
       inputWindow?.removeEventListener('keydown', yieldPrependAnchor, true);
@@ -617,6 +627,14 @@ export function useConversationScrollWindow({
               element.scrollTop += action.delta;
               touchDisclosureAnchor(disclosure, Date.now());
             }
+            // What it opened moved the rows after it, so the reader's place is new.
+            if (!isPinned.current) {
+              viewportAnchor.current = captureViewportAnchor(
+                element,
+                true,
+                viewportLayoutRef?.current,
+              );
+            }
             return;
           }
         }
@@ -642,14 +660,12 @@ export function useConversationScrollWindow({
           ? ++viewportRestoreGeneration.current
           : viewportRestoreGeneration.current;
         isRestoringViewport.current = true;
-        const restored = applyConversationContentResize(
+        const restored = restoreViewportAnchor(
           element,
           viewportAnchor.current,
           false,
-          false,
           viewportLayoutRef?.current,
         );
-        if (restored.mode !== 'preserve-anchor') return;
         viewportAnchor.current = restored.anchor;
         expectedRestoredScrollTop.current = element.scrollTop;
         if (ownsRestore) {
