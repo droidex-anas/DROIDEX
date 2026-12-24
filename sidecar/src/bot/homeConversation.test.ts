@@ -211,6 +211,44 @@ test('Home says which messages its turn is for, until its first words in it', as
   h.endTurn();
 });
 
+test('a message sent while Home works goes into that turn, and is read once the model has it', async (t) => {
+  const h = await talking(t);
+  const steers: { text: string; settle: (outcome: 'taken' | 'declined') => void }[] = [];
+  h.host.steer = (_id, text) =>
+    new Promise((settle) => {
+      steers.push({ text, settle });
+    });
+  const handedOver = async (count: number) => {
+    await h.waitFor(() => h.service.readRecord().delivery?.steered === true);
+    while (steers.length < count) await new Promise(setImmediate);
+  };
+  const readState = (id: string) => {
+    const message = h.runtime.homeMessages().messages.find((one) => one.id === id);
+    return message?.kind === 'user' && message.delivery;
+  };
+  await h.runtime.send('Is the build green?');
+  await h.waitFor(() => h.delivered.length === 2);
+  h.say({ text: 'Looking.' });
+  const second = await h.runtime.send('Also check the open PRs.');
+  await handedOver(1);
+  assert.deepEqual([steers[0].text, readState(second)], ['Also check the open PRs.', 'queued']);
+  steers[0].settle('taken');
+  await h.waitFor(() => readState(second) === 'delivered');
+  assert.deepEqual(h.service.snapshot().home.answering, [second]);
+  assert.equal(h.service.snapshot().home.busy, true);
+
+  const third = await h.runtime.send('/review');
+  await handedOver(2);
+  steers[1].settle('declined');
+  await h.waitFor(() => h.service.readRecord().delivery === undefined);
+  assert.equal(readState(third), 'queued');
+  h.endTurn();
+  await h.waitFor(() => h.delivered.length === 3 && readState(third) === 'delivered');
+  assert.equal(h.delivered[2].prompt, '/review');
+  assert.equal(steers.length, 2);
+  h.endTurn();
+});
+
 test('a message is taken back only while Home has not been given it', async (t) => {
   const h = await talking(t);
   const given = await h.runtime.send('Fix the auth test');

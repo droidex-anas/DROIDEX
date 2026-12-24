@@ -395,6 +395,8 @@ const homeDeliverySchema = z
     segment: z.string().min(1),
     messageIds: z.array(z.string()),
     itemIds: z.array(z.string()),
+    /** Goes into the turn under way, not a turn of its own. */
+    steered: z.literal(true).optional(),
   })
   .strict();
 

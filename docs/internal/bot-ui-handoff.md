@@ -185,7 +185,7 @@ Virtualize Home (up to 1,000 messages), child transcripts, Activity and Files.
 
 ## 3. How Home behaves
 
-**Delivery** (`user.delivery`): `queued` is saved and not yet given to Bot; it goes by itself and can still be withdrawn. `delivered` means Bot has it. `unknown` means it may or may not have arrived: it is never sent again, so the user checks and sends it anew. A withdrawn one is `cancelled`. Show `not-delivered`, `refused` and `failed` as not delivered.
+**Delivery** (`user.delivery`): `queued` is saved and not yet given to Bot; it goes by itself and can still be withdrawn. While Bot works, it goes into the running turn, which takes it between two steps; until then it stays `queued`, though it can no longer be withdrawn. `delivered` means the model has it. `unknown` means it may or may not have arrived: it is never sent again, so the user checks and sends it anew. A withdrawn one is `cancelled`. Show `not-delivered`, `refused` and `failed` as not delivered.
 
 **Its browser page.** The user can take the page to themselves and give it back:
 
