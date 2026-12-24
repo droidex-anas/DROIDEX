@@ -60,7 +60,7 @@ function Folders({ folders, name }: { folders: string[]; name: string }) {
     <FoldedList
       icon={<Folder />}
       label="Folders"
-      count={folders.length}
+      meta={folders.length}
       note={`Where ${name} works. Remove one and it stays out until you ask for it there.`}
     >
       {folders.map((folder) => (

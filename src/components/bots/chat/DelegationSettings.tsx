@@ -4,12 +4,13 @@ import { PROVIDER_MARKS } from '../../../features/providers/providerIdentity';
 import { ModelIcon } from '../../ModelIcon';
 import { Switch } from '../../Switch';
 import { Row } from '../../ui/Row';
-import { allow, harnessOf, isOn, loginKey } from '../accounts';
+import { allow, harnessOf, isFor, isOn, loginKey } from '../accounts';
 import { nameOf } from '../botView';
 import { BOT_AGENTS } from '../kit/botAgents';
 import { keptText, ShareSlider } from '../kit/ShareSlider';
 import { attempt, saveDelegation } from './act';
 import { SettingsGroup } from './SettingsGroup';
+import { WhoDoesWhat } from './WhoDoesWhat';
 
 /** Who the bot may hand work to, and how much of your plans it may use. */
 export function DelegationSettings({ snapshot }: { snapshot: BotSnapshot }) {
@@ -31,17 +32,24 @@ function Team({ snapshot }: { snapshot: BotSnapshot }) {
         const key = loginKey(login);
         // It has to think with something, so that one stays until you pick another.
         const thinking = key === thinksOn;
-        let meta: string | undefined;
-        if (!connected) meta = 'Not ready';
-        else if (thinking) meta = `${nameOf(snapshot)} thinks with it`;
         return (
           <Row
             key={key}
             icon={<ModelIcon provider={PROVIDER_MARKS[login.provider]} size={16} />}
-            label={label}
-            labelClassName={connected ? undefined : 'text-muted'}
+            label={
+              connected ? (
+                label
+              ) : (
+                <>
+                  <span className="block truncate text-muted">{label}</span>
+                  <span className="block truncate text-caption text-muted">
+                    {reason ?? 'Not ready.'}
+                  </span>
+                </>
+              )
+            }
             title={reason}
-            meta={meta}
+            meta={connected && thinking ? `${nameOf(snapshot)} thinks with it` : undefined}
             trailing={
               connected && (
                 <Switch
@@ -50,7 +58,13 @@ function Team({ snapshot }: { snapshot: BotSnapshot }) {
                   disabled={thinking}
                   onChange={(enabled) => {
                     void attempt(
-                      saveDelegation({ logins: allow(delegation.logins, [login], enabled) }),
+                      saveDelegation({
+                        logins: allow(delegation.logins, [login], enabled),
+                        // Work set aside for one you turn off would wait for it forever.
+                        ...(!enabled && {
+                          pins: delegation.pins.filter((pin) => !isFor(pin, login)),
+                        }),
+                      }),
                     );
                   }}
                 />
@@ -59,6 +73,7 @@ function Team({ snapshot }: { snapshot: BotSnapshot }) {
           />
         );
       })}
+      <WhoDoesWhat snapshot={snapshot} />
     </SettingsGroup>
   );
 }
