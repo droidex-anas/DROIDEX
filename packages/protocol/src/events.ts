@@ -23,6 +23,7 @@ import type {
   HarnessCliProvider,
   HarnessCliState,
   NativeSessionCandidate,
+  NativeSessionExactLookup,
   ProviderStatus,
   SessionHistoryEntry,
   SessionSearchResult,
@@ -325,6 +326,7 @@ export type ServerEvent =
       type: 'sessions.nativeList';
       requestId: string;
       sessions: NativeSessionCandidate[];
+      exactLookup?: NativeSessionExactLookup;
     }
   | {
       type: 'sessions.nativeImported';
