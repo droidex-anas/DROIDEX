@@ -41,6 +41,7 @@ export const modelInfoSchema = z.object({
   isCustom: z.boolean(),
   supportedReasoningEfforts: z.array(z.string()).optional(),
   supportsFastMode: z.boolean().optional(),
+  supportsUltracode: z.boolean().optional(),
   costTier: nonEmptyStr.optional(),
   costSummary: nonEmptyStr.optional(),
 });

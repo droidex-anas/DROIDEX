@@ -96,6 +96,20 @@ Codex receives `serviceTier: priority | default` on thread start, resume and eve
 turn start; changes affect the next turn. This records requested routing, not a
 promise of delivered speed. Codex 0.157.1 accepts and echoes both tier values.
 
+`ultracode` is Claude Code's standing order to plan big work as workflows of
+agents. It runs at any reasoning level and is stored in the history database's
+settings under `session.ultracode:`, and beside the transcript like fast mode.
+The summary records what the user asked for; `supportsUltracode` on a catalog row
+says whether that model can run it, and is absent on harnesses that have no
+Ultracode. A chat moved to a model that cannot run it keeps the request.
+
+The CLI reports availability through `getSettings`. One that reports none is too
+old to run Ultracode below `xhigh`, so no row offers it. Claude Code turns
+Ultracode off when a level arrives without it, so `ClaudeSession` always sends the
+two together. Codex's `ultra` is a real reasoning level. On Claude it is only read
+from records saved, or Project leads started, by 1.7.18 or earlier, as `xhigh` with
+Ultracode on.
+
 ### Local Projects
 
 `projects/ProjectService` owns the Project records (`projects/records.json` in

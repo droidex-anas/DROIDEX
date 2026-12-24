@@ -33,6 +33,7 @@ declare module 'react' {
 export default function EffortSlider({
   levels,
   value,
+  ultracode,
   autoFocus = false,
   onCommit,
   style,
@@ -42,6 +43,8 @@ export default function EffortSlider({
   levels: EffortSliderLevel[];
   /** Must be one of `levels`' values; the caller picks the fallback. */
   value: string;
+  /** Runs the ultra shimmer whatever the level. */
+  ultracode: boolean;
   autoFocus?: boolean;
   /** Fires on a settled pick: pointer release, keyboard step, or `setValue(emit)`. */
   onCommit: (value: string) => void;
@@ -72,6 +75,14 @@ export default function EffortSlider({
     const el = inner.current;
     if (el && el.value !== value) el.setValue(value, { animate: false });
   }, [value]);
+
+  // Opening on a chat that already runs it shows the shimmer settled; only
+  // switching it on plays the reveal.
+  const shown = useRef(false);
+  useEffect(() => {
+    inner.current?.setUltracode(ultracode, { animate: shown.current });
+    shown.current = true;
+  }, [ultracode]);
 
   useEffect(() => {
     if (autoFocus) inner.current?.focusControl();

@@ -5,7 +5,6 @@ import { useGitEnvironment } from '../hooks/useGitEnvironment';
 import { useSessionWorkingDirectory } from '../hooks/useSessionWorkingDirectory';
 import { usePullRequest } from '../hooks/usePullRequest';
 import { useGithubSetup } from '../hooks/useGithubSetup';
-import { reasoningEffortLabel } from '../lib/reasoningEffort';
 import { sessionModelDisplay } from '../features/providers/sessionModelDisplay';
 import { PROVIDER_MARKS } from '../features/providers/providerIdentity';
 import { ChevronRight, FileText } from '@droidex/icons';
@@ -65,7 +64,10 @@ export default function RightPanel() {
   const agentRows = useAgentRows(activeAppSessionId);
   const agentsWorking = agentRows.some((row) => row.status === 'running');
 
-  const { modelInfo, modelLabel, reasoningEffort } = sessionModelDisplay(activeSession, state);
+  const { modelInfo, modelLabel, reasoningEffort, ultracode } = sessionModelDisplay(
+    activeSession,
+    state,
+  );
 
   // Folderless chats have no git environment to load — the panel skips the
   // Environment section so nothing spins forever. Subagents and spec
@@ -100,13 +102,14 @@ export default function RightPanel() {
       }
       title={modelLabel}
       trailing={
-        reasoningEffort ? (
-          <span
-            className={`shrink-0 text-caption capitalize leading-none ${
-              reasoningEffort === 'ultra' ? 'text-ultra' : 'text-muted'
-            }`}
-          >
-            {reasoningEffortLabel(reasoningEffort, activeSession.provider)}
+        reasoningEffort || ultracode ? (
+          <span className="flex shrink-0 gap-1.5 text-caption leading-none text-muted">
+            {reasoningEffort && (
+              <span className={`capitalize ${reasoningEffort === 'ultra' ? 'text-ultra' : ''}`}>
+                {reasoningEffort}
+              </span>
+            )}
+            {ultracode && <span className="text-ultra">Ultracode</span>}
           </span>
         ) : undefined
       }

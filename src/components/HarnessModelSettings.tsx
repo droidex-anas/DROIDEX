@@ -6,7 +6,6 @@ import {
   draftEffortFor,
   isReasoningEffort,
   reasoningAfterModelSwitch,
-  reasoningEffortLabel,
 } from '../lib/reasoningEffort';
 import {
   PROVIDER_LABELS,
@@ -17,6 +16,8 @@ import {
   providerUnavailableReason,
 } from '../features/providers/providerIdentity';
 import type { ModelInfo, ProviderKind, ProviderStatus } from '@droidex/protocol';
+import { UltracodeSwitch } from './UltracodeSwitch';
+import { ultracodeBlockedReason } from '../lib/ultracode';
 import { ModelIcon, resolveModelProvider } from './ModelIcon';
 import { Dropdown, SettingRow } from './settingsKit';
 import { Card } from './ui/Card';
@@ -112,13 +113,11 @@ function HarnessModelRow({
   const effortOptions = [
     {
       value: DEFAULT_VALUE,
-      label: defaultEffort
-        ? `Default (${capitalize(reasoningEffortLabel(defaultEffort, provider))})`
-        : 'Default',
+      label: defaultEffort ? `Default (${capitalize(defaultEffort)})` : 'Default',
     },
     ...efforts.map((effort) => ({
       value: effort,
-      label: capitalize(reasoningEffortLabel(effort, provider)),
+      label: capitalize(effort),
     })),
   ];
 
@@ -133,35 +132,52 @@ function HarnessModelRow({
   };
 
   return (
-    <SettingRow
-      icon={<ModelIcon provider={PROVIDER_MARKS[provider]} size={16} />}
-      label={label}
-      description={unavailable ?? `New ${label} chats start here.`}
-    >
-      {unavailable === null && (
-        <div className="flex shrink-0 items-center gap-2">
-          <Dropdown
-            ariaLabel={`${label} default model`}
-            value={modelId ?? DEFAULT_VALUE}
-            options={modelOptions}
-            placeholder={saved.modelId ?? 'Default'}
-            width="w-56"
-            onChange={selectModel}
-          />
-          {efforts.length > 0 ? (
+    <div>
+      <SettingRow
+        icon={<ModelIcon provider={PROVIDER_MARKS[provider]} size={16} />}
+        label={label}
+        description={unavailable ?? `New ${label} chats start here.`}
+      >
+        {unavailable === null && (
+          <div className="flex shrink-0 items-center gap-2">
             <Dropdown
-              ariaLabel={`${label} default reasoning effort`}
-              value={reasoning ?? DEFAULT_VALUE}
-              options={effortOptions}
-              width="w-36"
-              onChange={selectEffort}
+              ariaLabel={`${label} default model`}
+              value={modelId ?? DEFAULT_VALUE}
+              options={modelOptions}
+              placeholder={saved.modelId ?? 'Default'}
+              width="w-56"
+              onChange={selectModel}
             />
-          ) : (
-            // Keeps the model column aligned across harnesses.
-            <div className="w-36" aria-hidden />
-          )}
+            {efforts.length > 0 ? (
+              <Dropdown
+                ariaLabel={`${label} default reasoning effort`}
+                value={reasoning ?? DEFAULT_VALUE}
+                options={effortOptions}
+                width="w-36"
+                onChange={selectEffort}
+              />
+            ) : (
+              // Keeps the model column aligned across harnesses.
+              <div className="w-36" aria-hidden />
+            )}
+          </div>
+        )}
+      </SettingRow>
+      {unavailable === null && model?.supportsUltracode !== undefined && (
+        <div className="flex gap-3 px-4 pb-3.5">
+          {/* Lines the switch up with the harness name, past its mark. */}
+          <div className="w-4 shrink-0" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <UltracodeSwitch
+              on={saved.ultracode ?? false}
+              blockedReason={ultracodeBlockedReason(model, catalog)}
+              onChange={(ultracode) => {
+                onChange({ ultracode });
+              }}
+            />
+          </div>
         </div>
       )}
-    </SettingRow>
+    </div>
   );
 }

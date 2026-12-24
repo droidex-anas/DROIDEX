@@ -528,7 +528,7 @@ export class SessionLifecycle {
     defaults: FactoryDefaultSettings;
     compactionModel: string;
     compactionTokenLimit: number;
-  }): Pick<Parameters<Provider['create']>[0], 'droidLaunch' | 'fastMode'> {
+  }): Pick<Parameters<Provider['create']>[0], 'droidLaunch' | 'ultracode' | 'fastMode'> {
     if (input.kind === 'droid') {
       return {
         droidLaunch: droidLaunchSettings({
@@ -543,7 +543,10 @@ export class SessionLifecycle {
       };
     }
     if (input.kind === 'claude' || input.kind === 'codex') {
-      return { fastMode: input.command.fastMode ?? false };
+      return {
+        ultracode: input.command.ultracode,
+        fastMode: input.command.fastMode ?? false,
+      };
     }
     return {};
   }
@@ -1056,6 +1059,7 @@ export class SessionLifecycle {
           sessionPurpose: historical.sessionPurpose,
           ...(historical.droidProfile ? { droidProfile: historical.droidProfile } : {}),
           reasoningEffort: historical.reasoningEffort,
+          ultracode: historical.ultracode,
           fastMode: historical.fastMode,
           contextWindowTokens: historical.contextWindowTokens,
           autonomy: historical.autonomy,
@@ -3180,6 +3184,10 @@ function validateCreateCommand(command: SessionCreateCommand): {
     throw new Error('Droid does not support fast mode.');
   if (kind !== 'droid' && kind !== 'claude' && kind !== 'codex' && command.fastMode !== undefined)
     throw new Error('Fast mode is supported only for Claude Code and Codex chats.');
+  if (command.ultracode !== undefined && kind !== 'claude')
+    throw new Error('Ultracode is only supported for Claude Code chats.');
+  if (command.reasoningEffort === 'ultra' && kind === 'claude')
+    throw new Error('Claude Code has no reasoning level ultra. Turn on ultracode instead.');
   if (command.contextWindowTokens !== undefined && kind !== 'claude')
     throw new Error('Context window selection is only supported for Claude Code chats.');
   return { autonomy, kind };

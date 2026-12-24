@@ -197,6 +197,9 @@ export interface SessionSummary {
   workspaceKind?: 'folder' | 'none';
   modelId?: string;
   reasoningEffort?: ReasoningEffort;
+  // Claude Code's Ultracode, on top of whatever level `reasoningEffort` says.
+  // What the chat asked for: a model that cannot run it leaves it paused.
+  ultracode?: boolean;
   // The fast mode the chat asked for, never a claim about delivered speed.
   fastMode?: boolean;
   // The window the user picked for this chat. Absent means the provider's own,

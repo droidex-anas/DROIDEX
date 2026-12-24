@@ -369,6 +369,7 @@ export default function Sidebar({
         activityStatus={status}
         modelLabel={model.modelLabel}
         modelReasoningEffort={model.reasoningEffort}
+        modelUltracode={model.ultracode}
         workspace={workspaceContextForCwd(m.cwd)}
         inbox={inbox}
         detail={twoLine ? reasonFor(m, status) || ACTIVITY_LABELS[status] : undefined}
