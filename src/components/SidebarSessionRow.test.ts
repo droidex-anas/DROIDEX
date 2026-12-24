@@ -158,11 +158,7 @@ test('SessionRow counts what the chats it started wait on the user for', () => {
 test('SessionRow: the leading mark names in words what is working, and keeps the time', () => {
   const cases: [string, Partial<SessionRowProps>, string][] = [
     ['a running chat', { running: true }, 'working'],
-    [
-      'an ultracode chat',
-      { running: true, session: makeSession({ provider: 'claude', reasoningEffort: 'ultra' }) },
-      'working on ultracode',
-    ],
+    ['an ultracode chat', { running: true, modelUltracode: true }, 'working on ultracode'],
     [
       'a high-effort chat',
       { running: true, session: makeSession({ reasoningEffort: 'high' }) },

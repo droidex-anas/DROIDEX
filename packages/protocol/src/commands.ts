@@ -93,6 +93,7 @@ export type ClientCommand =
       interactionMode?: SessionInteractionMode;
       modelId?: string;
       reasoningEffort?: ReasoningEffort;
+      ultracode?: boolean;
       fastMode?: boolean;
       contextWindowTokens?: ContextWindowTokens;
       compactionModel?: string;
@@ -147,6 +148,8 @@ export type ClientCommand =
       modelId?: string | null;
       // null clears the effort: the model chosen offers none.
       reasoningEffort?: ReasoningEffort | null;
+      // Omitted leaves the chat's Ultracode as it is.
+      ultracode?: boolean;
       // Omitted leaves the chat's fast mode as it is.
       fastMode?: boolean;
       // Omitted leaves the chat's context window as it is.
@@ -176,6 +179,7 @@ export type ClientCommand =
       provider?: ProviderKind;
       modelId?: string;
       reasoningEffort?: ReasoningEffort;
+      ultracode?: boolean;
     }
   | { type: 'session.rename'; appSessionId: string; title: string }
   | {
