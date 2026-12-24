@@ -1,17 +1,22 @@
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Check, Copy, Download, ImageOff, Minus, Plus } from '@droidex/icons';
+import { Check, Copy, Crop, Download, ImageOff, Minus, Plus } from '@droidex/icons';
 import { wrapTabFocus } from '../../lib/focusTrap';
+import type { CropRect } from '../../lib/images';
 import { pushEscapeLayer } from '../ui/escapeStack';
 import { useCopyImage } from './copyImage';
+import { CropOverlay } from './CropOverlay';
 import { downloadImage } from './downloadImage';
+import { CropControls, useImageCrop } from './ImageCrop';
 import { IMAGE_VIEWER_TRANSITION, imageViewerContentMotion } from './imageViewerMotion';
 import { useZoomPan, ZOOM_STEP } from './useZoomPan';
 import {
   ViewerCloseButton,
+  ViewerPager,
   ViewerToolbar,
   ViewerToolbarButton,
   ViewerToolbarDivider,
+  type ViewerPages,
 } from './viewerChrome';
 
 export interface ImageLightboxProps {
@@ -24,6 +29,10 @@ export interface ImageLightboxProps {
   // Object URLs cannot be fetched by the shell, so byte-backed previews supply
   // their own download path.
   onDownload?: () => Promise<void>;
+  // Set when the image may be cropped, with the selection in its own pixels.
+  onCrop?: (rect: CropRect) => Promise<void>;
+  // Set when the image is one of several opened together.
+  pages?: ViewerPages;
 }
 
 // Zoom tops out at eight screen pixels per image pixel.
@@ -31,7 +40,11 @@ const MAX_PIXEL_ZOOM = 8;
 
 // The fitted image's drawn width over its pixel width, so the zoom readout says
 // 100% at actual size rather than at fit. Re-measured as the window resizes.
-function useFitRatio(imageRef: RefObject<HTMLImageElement | null>, enabled: boolean): number {
+function useFitRatio(
+  imageRef: RefObject<HTMLImageElement | null>,
+  src: string,
+  enabled: boolean,
+): number {
   const [ratio, setRatio] = useState(1);
   useEffect(() => {
     const image = imageRef.current;
@@ -43,7 +56,7 @@ function useFitRatio(imageRef: RefObject<HTMLImageElement | null>, enabled: bool
     return () => {
       observer.disconnect();
     };
-  }, [enabled, imageRef]);
+  }, [enabled, imageRef, src]);
   return enabled ? ratio : 1;
 }
 
@@ -53,6 +66,8 @@ export function ImageLightboxContent({
   vector = false,
   onClose,
   onDownload,
+  onCrop,
+  pages,
 }: ImageLightboxProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -61,15 +76,27 @@ export function ImageLightboxContent({
   const [failed, setFailed] = useState(false);
   const reduceMotion = useReducedMotion();
   // A diagram has no pixel size, so its readout stays relative to the fit.
-  const fitRatio = useFitRatio(imageRef, !vector && !failed);
+  const fitRatio = useFitRatio(imageRef, src, !vector && !failed);
+  const crop = useImageCrop(imageRef, onCrop);
+  const canZoom = !failed && !crop.active;
   const zoom = useZoomPan({
     stageRef,
     contentRef,
-    enabled: !failed,
+    enabled: canZoom,
     maxScale: MAX_PIXEL_ZOOM / fitRatio,
   });
   const { zoomBy, reset } = zoom;
   const zoomPercent = String(Math.round(zoom.scale * fitRatio * 100));
+  // Another picture starts from a fresh view, not the last one's zoom, and
+  // takes its place at once: only opening the viewer is animated.
+  const [shownSrc, setShownSrc] = useState(src);
+  const [stepped, setStepped] = useState(false);
+  if (shownSrc !== src) {
+    setShownSrc(src);
+    setStepped(true);
+    setFailed(false);
+    reset();
+  }
   const canCopy = !/^blob:/i.test(src);
   const { copied, copy } = useCopyImage(src);
 
@@ -85,7 +112,10 @@ export function ImageLightboxContent({
   // open, and the viewer's unmount returns focus to the image inside it. The
   // layer is pushed once per mount so a caller's new `onClose` on a rerender
   // does not move it above a later layer such as a focused toast.
-  const close = useEffectEvent(onClose);
+  const close = useEffectEvent(() => {
+    if (crop.active) crop.end();
+    else onClose();
+  });
   useEffect(
     () =>
       pushEscapeLayer(() => {
@@ -97,17 +127,17 @@ export function ImageLightboxContent({
   // Capture keys before the page behind the dialog can handle them.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!failed && (e.key === '+' || e.key === '=')) {
+      if (canZoom && (e.key === '+' || e.key === '=')) {
         e.preventDefault();
         zoomBy(ZOOM_STEP);
         return;
       }
-      if (!failed && e.key === '-') {
+      if (canZoom && e.key === '-') {
         e.preventDefault();
         zoomBy(1 / ZOOM_STEP);
         return;
       }
-      if (!failed && e.key === '0') {
+      if (canZoom && e.key === '0') {
         e.preventDefault();
         reset();
         return;
@@ -123,7 +153,7 @@ export function ImageLightboxContent({
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [canCopy, copy, failed, reset, zoomBy]);
+  }, [canCopy, canZoom, copy, failed, reset, zoomBy]);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -144,7 +174,7 @@ export function ImageLightboxContent({
       animate={{ opacity: 1 }}
       transition={IMAGE_VIEWER_TRANSITION}
       className="fixed inset-0 z-dialog bg-bg/60 focus:outline-none"
-      onClick={onClose}
+      onClick={crop.active ? undefined : onClose}
     >
       <div
         ref={stageRef}
@@ -163,15 +193,16 @@ export function ImageLightboxContent({
           </div>
         ) : (
           <div
+            key={src}
             ref={contentRef}
-            {...zoom.contentHandlers}
-            className={`touch-none ${zoom.contentCursor}`}
+            {...(crop.active ? {} : zoom.contentHandlers)}
+            className={`relative touch-none ${zoom.contentCursor}`}
             style={zoom.contentStyle}
             onClick={(e) => {
               e.stopPropagation();
             }}
             onDoubleClick={(e) => {
-              zoom.toggleAt(e.clientX, e.clientY);
+              if (!crop.active) zoom.toggleAt(e.clientX, e.clientY);
             }}
           >
             <motion.img
@@ -180,6 +211,7 @@ export function ImageLightboxContent({
               alt={label}
               draggable={false}
               {...imageViewerContentMotion(reduceMotion)}
+              {...(stepped ? { initial: false } : {})}
               className={
                 vector
                   ? // eslint-disable-next-line design-policy/design-tokens -- lightbox fit: the window minus the stage's padding (pt-16 pb-24, px-8)
@@ -191,50 +223,73 @@ export function ImageLightboxContent({
                 setFailed(true);
               }}
             />
+            {crop.active && <CropOverlay rect={crop.rect} onChange={crop.setRect} />}
           </div>
         )}
       </div>
       <ViewerCloseButton onClose={onClose} />
-      {!failed && (
+      {(!failed || pages) && (
         <ViewerToolbar label="Image controls">
-          <ViewerToolbarButton
-            label="Zoom out (−)"
-            disabled={!zoom.canZoomOut}
-            onClick={() => {
-              zoomBy(1 / ZOOM_STEP);
-            }}
-          >
-            <Minus className="size-icon-md" />
-          </ViewerToolbarButton>
-          <ViewerToolbarButton label={`Zoom ${zoomPercent}%, fit to window (0)`} onClick={reset}>
-            <span className="min-w-12 text-center tabular-nums">{zoomPercent}%</span>
-          </ViewerToolbarButton>
-          <ViewerToolbarButton
-            label="Zoom in (+)"
-            disabled={!zoom.canZoomIn}
-            onClick={() => {
-              zoomBy(ZOOM_STEP);
-            }}
-          >
-            <Plus className="size-icon-md" />
-          </ViewerToolbarButton>
-          <ViewerToolbarDivider />
-          {canCopy && (
-            <ViewerToolbarButton
-              label={copied ? 'Copied' : 'Copy image'}
-              onClick={() => void copy()}
-            >
-              {copied ? <Check className="size-icon-md" /> : <Copy className="size-icon-md" />}
-            </ViewerToolbarButton>
+          {crop.active && <CropControls crop={crop} />}
+          {!crop.active && pages && <ViewerPager {...pages} />}
+          {canZoom && pages && <ViewerToolbarDivider />}
+          {canZoom && (
+            <>
+              <ViewerToolbarButton
+                label="Zoom out (−)"
+                disabled={!zoom.canZoomOut}
+                onClick={() => {
+                  zoomBy(1 / ZOOM_STEP);
+                }}
+              >
+                <Minus className="size-icon-md" />
+              </ViewerToolbarButton>
+              <ViewerToolbarButton
+                label={`Zoom ${zoomPercent}%, fit to window (0)`}
+                onClick={reset}
+              >
+                <span className="min-w-12 text-center tabular-nums">{zoomPercent}%</span>
+              </ViewerToolbarButton>
+              <ViewerToolbarButton
+                label="Zoom in (+)"
+                disabled={!zoom.canZoomIn}
+                onClick={() => {
+                  zoomBy(ZOOM_STEP);
+                }}
+              >
+                <Plus className="size-icon-md" />
+              </ViewerToolbarButton>
+              <ViewerToolbarDivider />
+              {onCrop && (
+                <ViewerToolbarButton
+                  label="Crop"
+                  onClick={() => {
+                    reset();
+                    crop.start();
+                  }}
+                >
+                  <Crop className="size-icon-md" />
+                  <span className="pr-1">Crop</span>
+                </ViewerToolbarButton>
+              )}
+              {canCopy && (
+                <ViewerToolbarButton
+                  label={copied ? 'Copied' : 'Copy image'}
+                  onClick={() => void copy()}
+                >
+                  {copied ? <Check className="size-icon-md" /> : <Copy className="size-icon-md" />}
+                </ViewerToolbarButton>
+              )}
+              <ViewerToolbarButton
+                label="Download"
+                onClick={() => {
+                  void (onDownload ? onDownload() : downloadImage(src, label));
+                }}
+              >
+                <Download className="size-icon-md" />
+              </ViewerToolbarButton>
+            </>
           )}
-          <ViewerToolbarButton
-            label="Download"
-            onClick={() => {
-              void (onDownload ? onDownload() : downloadImage(src, label));
-            }}
-          >
-            <Download className="size-icon-md" />
-          </ViewerToolbarButton>
         </ViewerToolbar>
       )}
     </motion.div>

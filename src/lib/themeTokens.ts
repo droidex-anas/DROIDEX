@@ -47,7 +47,7 @@ const MARK_COLORS = {
   visualize: { dark: '#f472b6', light: '#b8307a' },
 } as const;
 
-// The top reasoning level reads by hue on every theme, the way skills and links
+// The ultra level and Ultracode read by hue on every theme, the way skills and links
 // do: the neutral accent cannot say "this one is different" when it is the same
 // tone the rest of the chrome already uses. Each scheme carries the shade that
 // keeps AA for 12px label text on its composer surface (--elevated).

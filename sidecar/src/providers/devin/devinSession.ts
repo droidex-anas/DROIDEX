@@ -1,4 +1,3 @@
-import { homedir } from 'node:os';
 import type {
   InitializeResponse,
   RequestPermissionRequest,
@@ -93,7 +92,7 @@ export class DevinSession extends AcpSession {
   private autoFix = false;
 
   constructor(executable: string, input: AcpSessionInput, persistOnCreate = false) {
-    const cwd = input.cwd ?? homedir();
+    const { cwd } = input;
     // Devin tells its model a server's name, but not what the server is for.
     const described = (input.ownedMcpServerNames ?? []).flatMap((name) => {
       const description = MCP_SERVER_DESCRIPTIONS.get(name);

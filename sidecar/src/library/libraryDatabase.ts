@@ -1,10 +1,12 @@
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 export class LibraryDatabase {
   readonly db: DatabaseSync;
   readonly hasFts5: boolean;
+  private readonly statements = new Map<string, StatementSync>();
+  private txDepth = 0;
 
   constructor(dbPath: string) {
     mkdirSync(dirname(dbPath), { recursive: true, mode: 0o700 });
@@ -23,6 +25,16 @@ export class LibraryDatabase {
     this.db.exec('PRAGMA mmap_size = 67108864');
     this.initSchema();
     this.hasFts5 = this.initFts();
+  }
+
+  /** Returns a cached prepared statement for the lifetime of this database handle. */
+  stmt(sql: string): StatementSync {
+    let compiled = this.statements.get(sql);
+    if (!compiled) {
+      compiled = this.db.prepare(sql);
+      this.statements.set(sql, compiled);
+    }
+    return compiled;
   }
 
   private initSchema(): void {
@@ -51,16 +63,18 @@ export class LibraryDatabase {
         current_version INTEGER NOT NULL DEFAULT 1,
         pinned INTEGER NOT NULL DEFAULT 0,
         archived INTEGER NOT NULL DEFAULT 0,
+        is_upload INTEGER NOT NULL DEFAULT 0,
+        is_project_file INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       );
 
-      CREATE INDEX IF NOT EXISTS idx_artifacts_updated ON artifacts (archived, pinned DESC, updated_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_artifacts_snapshot ON artifacts (archived, kind, pinned DESC, updated_at DESC, id);
-      CREATE INDEX IF NOT EXISTS idx_artifacts_source_path ON artifacts (source_path) WHERE source_path IS NOT NULL;
-      CREATE INDEX IF NOT EXISTS idx_artifacts_project ON artifacts (project_id) WHERE project_id IS NOT NULL;
-      CREATE INDEX IF NOT EXISTS idx_artifacts_session ON artifacts (app_session_id) WHERE app_session_id IS NOT NULL;
-      CREATE INDEX IF NOT EXISTS idx_artifacts_frame ON artifacts (json_extract(design_link_json,'$.canvasId'),json_extract(design_link_json,'$.frameId')) WHERE kind='design';
+      CREATE TABLE IF NOT EXISTS artifact_tags (
+        artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+        tag TEXT NOT NULL,
+        tag_lower TEXT NOT NULL,
+        PRIMARY KEY (artifact_id, tag_lower)
+      );
 
       CREATE TABLE IF NOT EXISTS artifact_versions (
         id TEXT PRIMARY KEY,
@@ -81,8 +95,6 @@ export class LibraryDatabase {
         created_at INTEGER NOT NULL,
         UNIQUE(artifact_id, version)
       );
-
-      CREATE INDEX IF NOT EXISTS idx_artifact_versions_artifact ON artifact_versions (artifact_id, version DESC);
 
       CREATE TABLE IF NOT EXISTS memories (
         id TEXT PRIMARY KEY,
@@ -112,11 +124,6 @@ export class LibraryDatabase {
         updated_at INTEGER NOT NULL
       );
 
-      CREATE INDEX IF NOT EXISTS idx_memories_status_scope ON memories (status, scope, updated_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_memories_source_hash ON memories (source_hash) WHERE source_hash IS NOT NULL;
-      CREATE INDEX IF NOT EXISTS idx_memories_workspace ON memories (workspace_key) WHERE workspace_key IS NOT NULL;
-      CREATE INDEX IF NOT EXISTS idx_memories_project ON memories (project_id) WHERE project_id IS NOT NULL;
-
       CREATE TABLE IF NOT EXISTS personal_access_log (
         id TEXT PRIMARY KEY,
         memory_id TEXT NOT NULL,
@@ -127,8 +134,6 @@ export class LibraryDatabase {
         reason TEXT NOT NULL,
         accessed_at INTEGER NOT NULL
       );
-
-      CREATE INDEX IF NOT EXISTS idx_personal_access_recent ON personal_access_log (accessed_at DESC);
 
       CREATE TABLE IF NOT EXISTS user_profile (
         id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -155,8 +160,77 @@ export class LibraryDatabase {
         created_at INTEGER NOT NULL
       );
     `);
+
     this.addMissingColumns('memories', ['retired_by TEXT', 'retired_reason TEXT']);
     this.addMissingColumns('artifact_versions', ['ext TEXT']);
+    this.addMissingColumns('artifacts', [
+      'is_upload INTEGER NOT NULL DEFAULT 0',
+      'is_project_file INTEGER NOT NULL DEFAULT 0',
+    ]);
+
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_artifacts_updated ON artifacts (archived, pinned DESC, updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_artifacts_snapshot ON artifacts (archived, kind, pinned DESC, updated_at DESC, id);
+      CREATE INDEX IF NOT EXISTS idx_artifacts_source_path ON artifacts (source_path) WHERE source_path IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_artifacts_project ON artifacts (project_id) WHERE project_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_artifacts_project_active ON artifacts (archived, project_id, pinned DESC, updated_at DESC, id);
+      CREATE INDEX IF NOT EXISTS idx_artifacts_upload_active ON artifacts (archived, is_upload, kind, pinned DESC, updated_at DESC, id);
+      CREATE INDEX IF NOT EXISTS idx_artifacts_project_repeat ON artifacts (project_id, title, ext, kind, updated_at DESC) WHERE archived = 0 AND is_project_file = 1;
+      CREATE INDEX IF NOT EXISTS idx_artifacts_size ON artifacts (archived, size_bytes DESC, id);
+      CREATE INDEX IF NOT EXISTS idx_artifacts_title ON artifacts (archived, title COLLATE NOCASE, id);
+      CREATE INDEX IF NOT EXISTS idx_artifacts_created ON artifacts (archived, created_at DESC, id);
+      CREATE INDEX IF NOT EXISTS idx_artifacts_session ON artifacts (app_session_id) WHERE app_session_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_artifacts_frame ON artifacts (json_extract(design_link_json,'$.canvasId'),json_extract(design_link_json,'$.frameId')) WHERE kind='design';
+      CREATE INDEX IF NOT EXISTS idx_artifact_tags_lower ON artifact_tags (tag_lower, artifact_id);
+      CREATE INDEX IF NOT EXISTS idx_artifact_versions_artifact ON artifact_versions (artifact_id, version DESC);
+      CREATE INDEX IF NOT EXISTS idx_memories_status_scope ON memories (status, scope, updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_memories_source_hash ON memories (source_hash) WHERE source_hash IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_memories_workspace ON memories (workspace_key) WHERE workspace_key IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_memories_project ON memories (project_id) WHERE project_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_personal_access_recent ON personal_access_log (accessed_at DESC);
+    `);
+
+    this.backfillArtifactIndexes();
+  }
+
+  /**
+   * Fills the tag rows and the upload and project flags once, for a Library
+   * created by v1.7.18 or earlier, which kept them only in `tags_json`. Remove it
+   * when upgrading from those versions is no longer supported.
+   */
+  private backfillArtifactIndexes(): void {
+    const key = 'artifact_index_v2';
+    if (this.getMeta(key)) return;
+    this.transaction(() => {
+      const rows = this.stmt(
+        'SELECT id, author_kind, tags_json FROM artifacts',
+      ).all() as unknown as {
+        id: string;
+        author_kind: string;
+        tags_json: string;
+      }[];
+      const updateFlags = this.stmt(
+        'UPDATE artifacts SET is_upload = ?, is_project_file = ? WHERE id = ?',
+      );
+      const insertTag = this.stmt(
+        'INSERT OR IGNORE INTO artifact_tags (artifact_id, tag, tag_lower) VALUES (?, ?, ?)',
+      );
+      for (const row of rows) {
+        const tags = parseJson<string[]>(row.tags_json, []);
+        let isUpload = 0;
+        let isProjectFile = 0;
+        for (const tag of tags) {
+          const clean = tag.trim();
+          if (!clean) continue;
+          const lower = clean.toLowerCase();
+          if (lower === 'attachment' && row.author_kind === 'user') isUpload = 1;
+          if (lower === 'project') isProjectFile = 1;
+          insertTag.run(row.id, clean, lower);
+        }
+        updateFlags.run(isUpload, isProjectFile, row.id);
+      }
+      this.setMeta(key, String(Date.now()));
+    });
   }
 
   /** A library created before a column existed gains it here; CREATE TABLE alone skips an existing table. */
@@ -203,17 +277,36 @@ export class LibraryDatabase {
   }
 
   getMeta(key: string): string | undefined {
-    const value = this.db.prepare('SELECT value FROM library_meta WHERE key = ?').get(key)?.value;
+    const value = this.stmt('SELECT value FROM library_meta WHERE key = ?').get(key)?.value;
     return typeof value === 'string' ? value : undefined;
   }
 
   setMeta(key: string, value: string): void {
-    this.db
-      .prepare('INSERT OR REPLACE INTO library_meta (key, value) VALUES (?, ?)')
-      .run(key, value);
+    this.stmt('INSERT OR REPLACE INTO library_meta (key, value) VALUES (?, ?)').run(key, value);
   }
 
   transaction<T>(fn: () => T): T {
+    if (this.txDepth > 0) {
+      const savepoint = `sp_${String(this.txDepth)}`;
+      this.txDepth += 1;
+      this.db.exec(`SAVEPOINT ${savepoint}`);
+      try {
+        const value = fn();
+        this.db.exec(`RELEASE SAVEPOINT ${savepoint}`);
+        return value;
+      } catch (error) {
+        try {
+          this.db.exec(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+          this.db.exec(`RELEASE SAVEPOINT ${savepoint}`);
+        } catch {
+          // Already rolled back.
+        }
+        throw error;
+      } finally {
+        this.txDepth -= 1;
+      }
+    }
+    this.txDepth = 1;
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const value = fn();
@@ -226,10 +319,18 @@ export class LibraryDatabase {
         // Already rolled back.
       }
       throw error;
+    } finally {
+      this.txDepth = 0;
     }
   }
 
   close(): void {
+    try {
+      this.db.exec('PRAGMA optimize');
+    } catch {
+      // Ignore optimize failures on read-only or closing handles.
+    }
+    this.statements.clear();
     this.db.close();
   }
 }

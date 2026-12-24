@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   ingestStreamingMarkdown,
+  joinPictureRuns,
   type StreamingBlock,
   type StreamingDocument,
 } from './streamingMarkdown';
@@ -214,4 +215,23 @@ test('streaming tokens never remove or rewrite frozen blocks', () => {
     'Tail paragraph that is still growing',
   ].join('\n');
   assertFrozenPrefixStable(`${full}\n`);
+});
+
+test('pictures one after another stay one block while the reply is still arriving', () => {
+  const pictures = '![Dawn](/tmp/dawn.png)\n\n![Copy](/tmp/copy (1).png)\n\n';
+  const whole = joinPictureRuns(parse(`Two views:\n\n${pictures}Both are ready.\n\n`));
+  assert.deepEqual(sources(whole), ['Two views:\n\n', pictures, 'Both are ready.\n\n']);
+
+  const unfinished = joinPictureRuns(parse('![Dawn](/tmp/dawn.png)\n\n![Copy](/tmp/co'));
+  assert.deepEqual(sources(unfinished), ['![Dawn](/tmp/dawn.png)\n\n']);
+  assert.equal(unfinished.pendingSource, '![Copy](/tmp/co');
+
+  const complete = joinPictureRuns(parse('![Dawn](/tmp/dawn.png)\n\n![Copy](/tmp/copy.png)'));
+  assert.deepEqual(sources(complete), ['![Dawn](/tmp/dawn.png)\n\n![Copy](/tmp/copy.png)']);
+  assert.equal(complete.pendingSource, '');
+});
+
+test('pictures with words between them stay separate blocks', () => {
+  const document = parse('![Dawn](/tmp/dawn.png)\n\nThen dusk:\n\n![Dusk](/tmp/dusk.png)\n\n');
+  assert.equal(joinPictureRuns(document), document);
 });

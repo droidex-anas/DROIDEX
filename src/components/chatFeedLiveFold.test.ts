@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { initialState, StaticStoreProvider } from '../hooks/useStore';
 import { MessageFeed } from './MessageFeed';
 import { buildFeed, sameFeedEvents, type FeedItem } from './chatFeed';
 import { buildGroupedFeed, liveExecutionTurnStart, liveTurnStart } from './chatFeedTurns';
@@ -122,12 +123,16 @@ test('compact lets the running fold speak for a subagent poll', () => {
   ];
   const render = (density: 'compact' | 'balanced') =>
     renderToStaticMarkup(
-      createElement(MessageFeed, {
-        events,
-        pending: true,
-        density,
-        onOpenChildSession: () => {},
-        groupChildSessions: true,
+      createElement(StaticStoreProvider, {
+        state: initialState,
+        dispatch: () => undefined,
+        children: createElement(MessageFeed, {
+          events,
+          pending: true,
+          density,
+          onOpenChildSession: () => {},
+          groupChildSessions: true,
+        }),
       }),
     );
   assert.match(render('balanced'), /Checking subagents/);

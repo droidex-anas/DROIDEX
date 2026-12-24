@@ -1,12 +1,26 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, readdir, realpath, unlink, type FileHandle } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, normalize } from 'node:path';
+import {
+  lstat,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  realpath,
+  unlink,
+  type FileHandle,
+} from 'node:fs/promises';
+import { basename, dirname, extname, isAbsolute, join, normalize } from 'node:path';
+import { z } from 'zod';
 import type { AutomationStore } from './types.js';
 
 const MAX_BYTES = 100 * 1024 * 1024;
 const MAX_STORED_BYTES = 512 * 1024 * 1024;
 const OWNED_NAME = /^[0-9a-f-]{36}--[^/]+$/;
+
+const attachmentManifest = z.object({
+  objects: z.record(z.string(), z.object({ name: z.string().optional() }).optional()),
+});
 
 /** Only this directory's UUID-prefixed snapshots are owned; sources are never changed. */
 export class AutomationAttachments {
@@ -58,7 +72,7 @@ export class AutomationAttachments {
         }
         if (this.storedBytes + opened.size > MAX_STORED_BYTES)
           throw new Error('Stored automation attachments must total at most 512 MiB.');
-        const destination = join(directory, `${randomUUID()}--${basename(path)}`);
+        const destination = join(directory, `${randomUUID()}--${await this.nameFor(path)}`);
         this.stored.set(destination, opened.size);
         this.storedBytes += opened.size;
         await copySnapshot(source, destination, opened.size);
@@ -106,6 +120,22 @@ export class AutomationAttachments {
     }
   }
 
+  /**
+   * A file attached in a chat is stored under its hash, and the store's manifest
+   * keeps the name it came with. The name goes into an @mention, which not every
+   * harness reads past a space.
+   */
+  private async nameFor(path: string): Promise<string> {
+    const store = join(this.dataDir, 'chat-attachments');
+    if (dirname(path) !== join(store, 'objects')) return basename(path);
+    const manifest: unknown = JSON.parse(await readFile(join(store, 'attachments.json'), 'utf8'));
+    const name = attachmentManifest.parse(manifest).objects[basename(path)]?.name ?? 'attachment';
+    const stem = basename(name, extname(name))
+      .replace(/[^\p{L}\p{N}._()-]+/gu, '-')
+      .slice(0, 60);
+    return `${stem}${extname(path)}`;
+  }
+
   private async root(): Promise<string> {
     if (this.directory) {
       if (!(await lstat(this.directory)).isDirectory()) {
@@ -132,8 +162,9 @@ export class AutomationAttachments {
   }
 }
 
+/** Lists the files as the composer does, which is how the chat finds them again to show as cards. */
 export function automationExecutionPrompt(prompt: string, files: readonly string[]): string {
-  return files.length === 0 ? prompt : `${prompt}\n\n${files.map((path) => `@${path}`).join('\n')}`;
+  return files.length === 0 ? prompt : `${prompt}\n\n${files.map((path) => `@${path}`).join(' ')}`;
 }
 
 async function copySnapshot(

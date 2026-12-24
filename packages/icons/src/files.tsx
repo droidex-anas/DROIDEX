@@ -33,6 +33,27 @@ export const Files = createIcon(
   </>,
 );
 
+export const Video = createIcon(
+  'video',
+  <>
+    <rect x="3" y="4.75" width="18" height="14.5" rx="4.5" />
+    <path
+      d="M10 10.1q0-1.5 1.3-.75l3.35 1.95q1.2.7 0 1.4l-3.35 1.95q-1.3.75-1.3-.75Z"
+      fill="currentColor"
+      stroke="none"
+    />
+  </>,
+);
+
+export const Music = createIcon(
+  'music',
+  <>
+    <circle cx="6.75" cy="17" r="2.75" />
+    <circle cx="16.75" cy="15" r="2.75" />
+    <path d="M9.5 17V7.6c0-1.15.6-1.85 1.7-2.1l6.2-1.4c1.35-.3 2.1.3 2.1 1.65V15" />
+  </>,
+);
+
 // The folder shares the sheet's soft corners, and its tab eases into the body.
 // A folder holds things, so its body carries the soft tone.
 const FOLDER =

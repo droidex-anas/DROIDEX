@@ -18,7 +18,9 @@ export interface SettledAgent {
 // chat shows this instead of a prompt bubble.
 export const AGENT_WAKE_NOTICE = 'Agents finished; continuing';
 
-export function isSettledChildStatus(status: ChildStatus): status is 'completed' | 'failed' {
+export function isSettledChildStatus(
+  status: ChildStatus | undefined,
+): status is 'completed' | 'failed' {
   return status === 'completed' || status === 'failed';
 }
 

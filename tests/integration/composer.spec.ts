@@ -142,7 +142,11 @@ test('the plus menu is reachable by keyboard and on a narrow window', async ({ p
   const highlighted = menu.locator('[role="option"][aria-selected="true"]');
   await expect(highlighted).toContainText('Files');
   await page.keyboard.press('ArrowDown');
+  await expect(highlighted).toContainText('Library');
+  await page.keyboard.press('ArrowDown');
   await expect(highlighted).toContainText('Visualize');
+  await page.keyboard.press('ArrowUp');
+  await expect(highlighted).toContainText('Library');
   await page.keyboard.press('ArrowUp');
   await expect(highlighted).toContainText('Files');
 
@@ -484,4 +488,63 @@ test('a queued follow-up sends when its attachment finishes after the current tu
       },
     ]);
   await expect(page.getByText('Queued · sends after the current turn')).not.toBeVisible();
+});
+
+test('a long paste becomes a chip that can be edited, queued, taken back and sent whole', async ({
+  page,
+}) => {
+  const { composer, submissions, finishFirstTurn } = await startComposerTurn(page);
+  const lines = Array.from({ length: 120 }, (_, index) => `line ${String(index + 1)}`);
+  await composer.evaluate((editor, text) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', text);
+    editor.dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }),
+    );
+  }, lines.join('\n'));
+
+  const chip = page.getByRole('button', { name: 'Open pasted text: line 1' });
+  await expect(chip).toContainText('Pasted · 120 lines');
+  await expect(composer).not.toContainText('line 1');
+
+  await chip.click();
+  const pasted = page.getByRole('textbox', { name: 'Pasted text' });
+  await expect(pasted).toHaveValue(lines.join('\n'));
+  await pasted.fill(['edited first line', ...lines.slice(1)].join('\n'));
+  await page.keyboard.press('Escape');
+  await expect(pasted).toHaveCount(0);
+
+  const editedChip = page.getByRole('button', { name: 'Open pasted text: edited first line' });
+  await expect(editedChip).toBeVisible();
+  await composer.fill('Explain this log');
+  await composer.press('ControlOrMeta+Enter');
+
+  const waiting = page.getByText('Pasted · 120 lines');
+  await expect(editedChip).toHaveCount(0);
+  await expect(waiting).toBeVisible();
+  await waiting.hover();
+  await page.getByRole('button', { name: 'Edit in composer' }).click();
+  await expect(editedChip).toBeVisible();
+  await expect(composer).toHaveText('Explain this log');
+
+  await composer.press('ControlOrMeta+Enter');
+  await expect(editedChip).toHaveCount(0);
+  finishFirstTurn();
+  await expect
+    .poll(() => submissions.at(1))
+    .toEqual({
+      type: 'session.send',
+      appSessionId: 'composer-test-chat',
+      text: [
+        'Explain this log',
+        '',
+        '<pasted-content>',
+        'edited first line',
+        ...lines.slice(1),
+        '</pasted-content>',
+      ].join('\n'),
+    });
+  // The sent message shows the same card, never the block it travelled in.
+  await expect(editedChip).toBeVisible();
+  await expect(page.getByTestId('chat-view')).not.toContainText('pasted-content');
 });

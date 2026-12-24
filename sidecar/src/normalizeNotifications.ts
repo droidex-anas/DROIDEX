@@ -1,7 +1,7 @@
 // Extracts the semantic content of Droid SDK notifications before stream normalization.
 import { convertNotificationToStreamMessage } from '@factory/droid-sdk';
 import type { SessionRole } from '@droidex/protocol';
-import type { ChildSessionSignal } from './subagentSignals.js';
+import type { ChildSessionSignal } from './providers/childSessionSignal.js';
 import { backgroundTaskCompletion } from './subagentSignals.js';
 import { parseSkillActivation, type SkillActivation } from './skillSignals.js';
 import { objectValue, trimmedString as str } from './values.js';
@@ -62,16 +62,7 @@ export function classifyNotification(
   const startedChild = childSessionAvailableFrom(raw);
   if (startedChild) return { kind: 'childSession', childSession: startedChild };
   const backgroundTask = backgroundTaskCompletionFrom(raw);
-  if (backgroundTask) {
-    return {
-      kind: 'childSession',
-      childSession: {
-        providerSessionId: backgroundTask.providerSessionId,
-        done: true,
-        status: backgroundTask.status,
-      },
-    };
-  }
+  if (backgroundTask) return { kind: 'childSession', childSession: backgroundTask };
   const sessionTitle = sessionTitleFrom(raw);
   if (sessionTitle) return { kind: 'sessionTitle', sessionTitle };
   const skillActivation = skillActivationFromNotification(raw);
@@ -105,8 +96,8 @@ function childSessionAvailableFrom(raw: unknown): ChildSessionSignal | undefined
   const providerSessionId = str(notification.childSessionId);
   if (!providerSessionId) return undefined;
   const toolUseId = str(notification.toolUseId);
-  const label = str(notification.subagentType) ?? str(notification.description);
-  const signal: ChildSessionSignal = { providerSessionId };
+  const label = str(notification.description);
+  const signal: ChildSessionSignal = { providerSessionId, status: 'running' };
   if (toolUseId) signal.toolUseId = toolUseId;
   if (label) signal.label = label;
   return signal;

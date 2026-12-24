@@ -16,9 +16,14 @@ function kitStoreRoot(app) {
   return path.join(app.getPath('userData'), 'canvases', 'design-systems');
 }
 
-// A PDF attachment card shows its first page, drawn by Quick Look. Elsewhere
-// the card keeps its file icon: Linux has no thumbnailer, and Windows draws it
-// synchronously on the main thread, where a slow share would stall the app.
+// An attachment card shows its document's first page or its video's poster,
+// drawn by Quick Look. Elsewhere the card keeps its file icon: Linux has no
+// thumbnailer, and Windows draws it synchronously on the main thread, where a
+// slow share would stall the app. Only types Quick Look draws from the contents
+// are listed (it answers for any other with that type's icon). Mirrors
+// PREVIEWED_FILE in src/lib/localImage.ts.
+const PREVIEWED_FILE = /\.(?:pdf|docx?|rtf|pptx?|txt|md|markdown|log|mp4|mov|m4v)$/i;
+
 // Mutable workspace files stay no-store because their URL does not change when
 // their bytes do. Content-addressed attachments are immutable. The scheme is
 // fetchable and serves image/svg+xml, so the response denies every subresource
@@ -36,7 +41,7 @@ function imageResponse(mime, data, immutable) {
   });
 }
 
-async function pdfThumbnail(nativeImage, filePath, width) {
+async function fileThumbnail(nativeImage, filePath, width) {
   if (process.platform !== 'darwin' || width === null) return null;
   if (!(await fsp.stat(filePath)).isFile()) return null;
   const image = await nativeImage.createThumbnailFromPath(filePath, {
@@ -57,8 +62,8 @@ function createAppProtocols({ app, session, nativeImage, sidecarSupervisor, canv
     session.defaultSession.protocol.handle(localImages.LOCAL_IMAGE_SCHEME, async (request) => {
       try {
         const filePath = localImages.localImageRequestPath(request.url);
-        if (path.extname(filePath).toLowerCase() === '.pdf') {
-          const png = await pdfThumbnail(
+        if (PREVIEWED_FILE.test(filePath)) {
+          const png = await fileThumbnail(
             nativeImage,
             filePath,
             localImages.localImageRequestWidth(request.url),

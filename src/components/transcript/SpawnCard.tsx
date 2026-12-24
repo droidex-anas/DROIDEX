@@ -2,6 +2,7 @@ import { ChevronRight } from '@droidex/icons';
 import { DROID_PROFILES, type SessionSummary, type TranscriptEvent } from '@droidex/protocol';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { AccountMark } from '../../features/providers/AccountMark';
+import { firstLine } from '../../lib/firstLine';
 import { digestTranscriptMemo } from '../../lib/activityDigest';
 import {
   ACTIVITY_LABELS,
@@ -12,7 +13,6 @@ import {
 import { splitToolName } from '../../lib/toolNames';
 import { spawnedChat, toolArgString, type SpawnedChat } from '../../lib/tools';
 import { ActivityStatusGlyph, type GlyphStatus } from '../ActivityStatusGlyph';
-import { firstLine } from './primitives';
 
 /* The chats a chat started, shown where it started them: one card that names
    each chat, what it is doing now, and opens it. No tool rows: a spawn is the

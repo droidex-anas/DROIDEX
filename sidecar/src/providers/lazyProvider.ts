@@ -1,7 +1,14 @@
-import type { ModelInfo, ProviderKind, ProviderStatus, SkillInfo } from '@droidex/protocol';
+import type {
+  ModelInfo,
+  ProviderKind,
+  ProviderStatus,
+  SkillInfo,
+  TranscriptEvent,
+} from '@droidex/protocol';
 
 import type {
   ProbedProvider,
+  ProviderAgentTranscriptSource,
   ProviderForkHandle,
   ProviderForkSource,
   ProviderModelSettings,
@@ -37,6 +44,12 @@ export class LazyProvider implements ProbedProvider {
 
   async fork(source: ProviderForkSource): Promise<ProviderForkHandle> {
     return (await this.provider()).fork(source);
+  }
+
+  async readAgentTranscript(
+    source: ProviderAgentTranscriptSource,
+  ): Promise<TranscriptEvent[] | undefined> {
+    return (await this.provider()).readAgentTranscript?.(source);
   }
 
   async probe(

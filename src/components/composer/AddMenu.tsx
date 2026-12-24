@@ -1,4 +1,13 @@
-import { lazy, type RefObject, useRef, useState } from 'react';
+import {
+  lazy,
+  startTransition,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import type { Placement } from '@floating-ui/react';
 import type { SkillInfo } from '@droidex/protocol';
 import { Plus } from '@droidex/icons';
@@ -10,9 +19,11 @@ import type { ProviderAppCommands } from './menuItems';
 
 const loadAddPicker = () => import('./AddPicker');
 const AddPicker = lazy(loadAddPicker);
-// Reaching for the button fetches the list, so the menu opens already filled.
-const preloadAddPicker = () => {
+const loadLibraryAttachPicker = () => import('./LibraryAttachPicker');
+const LibraryAttachPicker = lazy(loadLibraryAttachPicker);
+const preloadPickers = () => {
   void loadAddPicker().catch(() => undefined);
+  void loadLibraryAttachPicker().catch(() => undefined);
 };
 
 // The plus button and what it opens: everything the next prompt can carry
@@ -21,6 +32,9 @@ const preloadAddPicker = () => {
 export default function AddMenu({
   open,
   onOpenChange,
+  draftKey,
+  appSessionId,
+  workspaceCwd,
   onReturnFocus,
   composerRef,
   placement,
@@ -28,6 +42,9 @@ export default function AddMenu({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  draftKey: string;
+  appSessionId: string | null;
+  workspaceCwd?: string | null;
   visualizeSelected: boolean;
   specMode: boolean;
   onAttachFiles: () => void;
@@ -45,10 +62,30 @@ export default function AddMenu({
 }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const openRef = useRef(open);
+  useLayoutEffect(() => {
+    openRef.current = open;
+  }, [open]);
   // Each opening starts with an empty search, even one that catches the last
   // opening still fading out.
   const [opening, setOpening] = useState(0);
+  const [view, setView] = useState<'add' | 'library'>('add');
   const [width, setWidth] = useState<number>();
+
+  // Another chat taking the composer closes the menu, so what is picked never
+  // lands in a draft the user has left.
+  useEffect(() => {
+    onOpenChange(false);
+  }, [draftKey, onOpenChange]);
+
+  // Both lists are code-split, so each shows in a transition: React has it ready
+  // first, instead of Suspense holding its content back for 300ms.
+  const show = (next: 'add' | 'library') => {
+    startTransition(() => {
+      setView(next);
+    });
+  };
+
   // Closing while focus is in the panel (Escape, a chosen row, a press that
   // has not moved it yet) hands it to the draft rather than the button.
   const close = () => {
@@ -56,20 +93,41 @@ export default function AddMenu({
     onOpenChange(false);
   };
 
+  const inPopover = (content: ReactNode) => (
+    <Popover
+      ref={panelRef}
+      open={open}
+      onClose={close}
+      anchorRef={triggerRef}
+      alignRef={composerRef}
+      label={view === 'library' ? 'Attach from Library' : 'Add to this prompt'}
+      placement={placement}
+      width={width}
+    >
+      {content}
+    </Popover>
+  );
+
   return (
     <>
       <Tooltip label="Add files or a plugin" disabled={open}>
         <button
           ref={triggerRef}
           type="button"
-          onPointerEnter={preloadAddPicker}
-          onFocus={preloadAddPicker}
+          onPointerEnter={preloadPickers}
+          onFocus={preloadPickers}
           onClick={() => {
-            if (!open) {
-              setOpening(opening + 1);
-              setWidth(composerRef.current?.offsetWidth);
+            if (open) {
+              onOpenChange(false);
+              return;
             }
-            onOpenChange(!open);
+            const composerWidth = composerRef.current?.offsetWidth;
+            startTransition(() => {
+              setOpening(opening + 1);
+              setView('add');
+              setWidth(composerWidth);
+              onOpenChange(true);
+            });
           }}
           className={`flex size-control-sm shrink-0 items-center justify-center rounded-md transition-colors ${
             open ? 'bg-active text-primary' : 'text-muted hover:bg-active/60 hover:text-primary'
@@ -81,23 +139,36 @@ export default function AddMenu({
           <Plus className="size-icon-md" aria-hidden="true" />
         </button>
       </Tooltip>
-      <Popover
-        ref={panelRef}
-        open={open}
-        onClose={close}
-        anchorRef={triggerRef}
-        alignRef={composerRef}
-        label="Add to this prompt"
-        placement={placement}
-        width={width}
+      <LazyBoundary
+        error={inPopover(
+          <Menu.Note>Prompt options unavailable. Reload the window to try again.</Menu.Note>,
+        )}
       >
-        <LazyBoundary
-          loading={<Menu.Note>Loading prompt options…</Menu.Note>}
-          error={<Menu.Note>Prompt options unavailable. Reload the window to try again.</Menu.Note>}
-        >
-          <AddPicker key={opening} {...pickerProps} close={close} />
-        </LazyBoundary>
-      </Popover>
+        {inPopover(
+          view === 'library' ? (
+            <LibraryAttachPicker
+              key={`${String(opening)}:${draftKey}`}
+              draftKey={draftKey}
+              appSessionId={appSessionId}
+              workspaceCwd={workspaceCwd}
+              onBack={() => {
+                show('add');
+              }}
+              close={close}
+              isOpen={() => openRef.current}
+            />
+          ) : (
+            <AddPicker
+              key={opening}
+              {...pickerProps}
+              onOpenLibrary={() => {
+                show('library');
+              }}
+              close={close}
+            />
+          ),
+        )}
+      </LazyBoundary>
     </>
   );
 }
