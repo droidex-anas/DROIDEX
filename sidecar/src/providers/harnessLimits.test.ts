@@ -7,6 +7,7 @@ import test, { type TestContext } from 'node:test';
 import { AccountUsage } from './accountUsage.js';
 import { sessionSummary } from '../testing/sessionSummaryFixture.js';
 import { HarnessLimits } from './harnessLimits.js';
+import { storedDroidLogin } from '../testing/storedDroidLogin.js';
 import { readFactoryUsage } from './droid/factoryUsage.js';
 
 const windowEnd = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
@@ -65,6 +66,7 @@ test('check_limits shares cached windows and reads each Droid login with its own
     usage,
     () => true,
     () => true,
+    storedDroidLogin,
   );
   const [{ harnesses }, droid] = await Promise.all([limits.read(), limits.read('droid')]);
   assert.deepEqual(
@@ -93,7 +95,8 @@ test('check_limits shares cached windows and reads each Droid login with its own
     ],
   );
   assert.match(alt.note ?? '', /Droid Core model/);
-  assert.equal(alt2.signed_in, false);
+  // Its token ran out and was not renewed, which does not sign it out.
+  assert.equal(alt2.signed_in, true);
   assert.equal(alt2.state, 'unknown');
   assert.deepEqual(
     harnesses.slice(3).map(({ harness, state }) => [harness, state]),
@@ -122,6 +125,7 @@ test('check_limits refreshes after one minute and names a harness switch at the 
     usage,
     () => true,
     () => false,
+    storedDroidLogin,
   );
   const read = async () => (await limits.read('codex')).harnesses[0];
   assert.equal((await read()).state, 'room');
@@ -170,6 +174,7 @@ test('HarnessLimits exposes observedAt, afterStandard, unmetered status and supp
     usage,
     (provider) => provider === 'codex' || provider === 'opencode',
     () => true,
+    storedDroidLogin,
   );
 
   const first = (await limits.read('codex')).harnesses[0];
@@ -230,6 +235,7 @@ test('HarnessLimits omits observedAt on cached Claude readings and preserves sha
     usage,
     (provider) => provider === 'claude',
     () => true,
+    storedDroidLogin,
   );
 
   const claude = (await limits.read('claude', { immediate: true })).harnesses[0];

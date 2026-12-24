@@ -437,7 +437,7 @@ export class BotChildLauncher {
   }
 
   /** What the folder is, once Bot may work there. Throws when that is still the user's to say. */
-  private async enterFolder(folder: string, requireCurrent: () => void) {
+  async enterFolder(folder: string, requireCurrent: () => void) {
     const isScratch = isScratchFolder(folder);
     // Home may name a new one, since none of the user's files are there.
     if (isScratch) await mkdir(folder, { recursive: true });

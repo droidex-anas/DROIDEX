@@ -17,7 +17,7 @@ import { noChatAccess, type OutsideCaller } from '../sidebar/sessionCaller.js';
 import { OutsideCards } from './outsideCards.js';
 import { outsideRunInput } from './secretRunner.js';
 import type { DesktopSecretsChannel } from './secretsChannel.js';
-import { secretToolsFor, type SecretScope } from './secretTools.js';
+import { secretToolsFor } from './secretTools.js';
 
 // The secret tools for agents outside DROIDEX: a Claude Code or Codex CLI in
 // the user's own terminal, connected in Settings → Secrets. It listens on
@@ -200,19 +200,7 @@ export function startOutsideEndpoint(
   }
 
   function toolServer(agent: OutsideAgent, callSignal: AbortSignal) {
-    const scope: SecretScope = {
-      owner: { clientId: agent.id },
-      openCard: (key) => cards.open(agent, key),
-      findCard: (key) => cards.find(agent, key),
-      runFolder: (input) => input.cwd ?? '',
-      showRequest: (request) => {
-        cards.show({ kind: 'request', agent, ...request });
-      },
-      showRun: (run) => {
-        cards.show({ kind: 'run', agent, ...run });
-      },
-      callSignal,
-    };
+    const scope = cards.scopeFor(agent, { clientId: agent.id }, callSignal);
     const mcp = new McpServer({ name: OUTSIDE_SECRETS_SERVER, version: '1.0.0' });
     for (const entry of secretToolsFor(() => scope, channel, outsideRunInput)) {
       mcp.registerTool(

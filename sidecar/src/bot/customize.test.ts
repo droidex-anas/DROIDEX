@@ -4,9 +4,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ProviderKind, ProviderStatus } from '@droidex/protocol';
 import type { SessionManager } from '../SessionManager.js';
-import { sessionManagerHomeHost } from './BotRuntime.js';
 import type { BotDelegationUpdate } from './BotService.js';
-import { setupWatchHarness, WRITER_CHAT } from './watchesTestSupport.js';
+import { setupWatchHarness, WRITER_CHAT, homeHostOf } from './watchesTestSupport.js';
 
 test('the snapshot shows what each harness can run for Bot and where its quota stands', async (t) => {
   const { runtime } = await setupWatchHarness(t);
@@ -175,7 +174,7 @@ test('what Bot may use is read without waiting for a harness that failed to answ
   const model = (id: string, isCustom: boolean) => ({ id, displayName: id, isCustom });
   const droid = { provider: 'droid', readiness: 'unauthenticated' } as const;
   const codex: ProviderStatus = { provider: 'codex', readiness: 'error', models: [] };
-  const host = sessionManagerHomeHost({
+  const host = homeHostOf({
     whenHarnessChecked: (provider: ProviderKind) => {
       asked.push(provider);
       return provider === 'codex' ? new Promise(() => undefined) : Promise.resolve();

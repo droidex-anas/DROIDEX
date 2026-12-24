@@ -77,8 +77,14 @@ test('a Bot chat is served its own tools, then the browser and computer use, and
     browsers: {},
     computerUse: {},
     create: {},
+    canvas: {},
     projectsKnown: () => Promise.resolve(true),
-    serveBot: () => () => ({ guidance: '', handlers: {} }),
+    secretTools: {},
+    serveBot: () => (_ref: unknown, role: BotToolRole) => ({
+      guidance: '',
+      handlers: {},
+      ...(role === 'home' && { home: { name: () => 'Bot', sent: () => Promise.resolve() } }),
+    }),
   } as unknown as SessionToolServersDependencies);
   const served = async (kind: ProviderKind, role: BotToolRole) => {
     const ref = { id: 'bot-chat', botTools: botToolSet(role), isCurrent: () => true };

@@ -102,8 +102,9 @@ function loadProjectRuntime(): Promise<{ projects: ProjectService; runtime: Proj
       await runtime.start();
       openProjects = projects;
       openProjectRuntime = runtime;
-      projects.onChange(() => {
+      projects.onChange((id) => {
         prWatch.reconcile();
+        openBot?.runtime.news.projectChanged(id);
       });
       prWatch.reconcile();
       return { projects, runtime };
@@ -693,6 +694,7 @@ async function createBot(): Promise<OpenBot> {
       import('./bot/BotRuntime.js'),
       // Bot has tools for them. A failure is logged where they load.
       loadAutomationManager().catch(() => undefined),
+      loadProjects().catch(() => undefined),
     ]);
   const service = await BotService.open(
     droidexHistoryDir(),
@@ -704,7 +706,14 @@ async function createBot(): Promise<OpenBot> {
   );
   const runtime = new BotRuntime(
     service,
-    sessionManagerHomeHost(manager),
+    sessionManagerHomeHost(
+      manager,
+      () =>
+        openProjects && openProjectRuntime
+          ? { projects: openProjects, runtime: openProjectRuntime }
+          : undefined,
+      loadCanvasWorkspace,
+    ),
     library,
     sessionManagerInteractions(manager),
     prWatch,
@@ -712,6 +721,9 @@ async function createBot(): Promise<OpenBot> {
   manager.serveBot = (appSessionId, role) => runtime.serve(appSessionId, role);
   manager.botTurnEnded = (appSessionId, reply, error) => {
     runtime.chatTurnEnded(appSessionId, reply, error);
+  };
+  manager.chatsSeen = (chats) => {
+    runtime.news.seen(chats);
   };
   manager.projectInteractions.allowBotStep = (chat, approval) => runtime.allowStep(chat, approval);
   manager.projectInteractions.consumeBotGrant = (chat, approval) =>

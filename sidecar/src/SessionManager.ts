@@ -415,6 +415,23 @@ export class SessionManager {
     return this.sidebarSessions.folders();
   }
 
+  sidebarRow(id: string) {
+    return this.sidebarSessions.row(id);
+  }
+
+  /** Whether the user has the chat before them, in a window that is not hidden. */
+  isSeen(id: string): boolean {
+    return this.seenChats().includes(id);
+  }
+
+  private seenChats(): string[] {
+    const isShown = this.windowOpen?.() ?? true;
+    return isShown && this.context.backgroundTier() === 'interactive'
+      ? [...(this.context.onScreenSessions() ?? [])]
+      : [];
+  }
+
+  chatsSeen?: (appSessionIds: readonly string[]) => void;
   serveBot?: ServeBotSession; // Set once Bot runs; without it no Bot chat opens.
   botTurnEnded?: (appSessionId: string, reply: string, error?: string) => void;
 
@@ -624,6 +641,7 @@ export class SessionManager {
     this.accountUsage,
     (provider) => this.providerProbes.status(provider)?.readiness === 'ready',
     () => !!this.runtime.factoryApiKey(),
+    (profile) => this.runtime.readLogin(profile),
   );
   private readonly providerProbes: ProviderProbes;
   private readonly harnessClis = new HarnessCliInstaller(
@@ -1183,6 +1201,7 @@ export class SessionManager {
       },
       cancelSecrets: (appSessionId) => {
         this.interactions.cancelSecrets(appSessionId);
+        this.toolServers.cancelBotSecrets(appSessionId);
       },
       cancelPending: this.interactions.cancelPending.bind(this.interactions),
       forgetEventFlow: (appSessionId) => {
@@ -1240,9 +1259,13 @@ export class SessionManager {
       onScreenAppSessionIds: () => this.context.onScreenSessions(),
       isWindowHidden: () => this.context.backgroundTier() !== 'interactive',
       hasUnsettledChildren: (id) => this.childSessions.hasUnsettledChildren(id),
-      // Nobody closes the page of an agent Bot started, so it goes with an idle one.
-      hasOpenBrowser: (id) =>
-        this.browsers.hasSession(id) && this.sessionSummary(id)?.startedBy?.by !== 'bot',
+      // Nobody closes the page of an agent Bot started, so it goes with an idle one,
+      // unless the user has it.
+      hasOpenBrowser: (id) => {
+        const page = this.browsers.state(id);
+        if (!page) return false;
+        return page.userControl === true || this.sessionSummary(id)?.startedBy?.by !== 'bot';
+      },
       hasPendingSettings: (id) =>
         this.modelSettings.hasPending(id) || this.autonomyMutationTails.has(id),
       hasAgentProcesses: (id) => this.agentProcesses.hasProcesses(id),
@@ -1386,7 +1409,6 @@ export class SessionManager {
       create: resolved.createMcpResource,
       loadConfiguredMcpServers: (cwd) => this.loadConfiguredMcpServers(cwd),
       projectsKnown: () => this.projectsKnown(),
-      projects: () => this.projects,
       worktrees: {
         managedFolders: () => {
           const owned = this.registry
@@ -1771,6 +1793,11 @@ export class SessionManager {
       },
       'browser.reload': browser,
       'browser.resizeViewport': browser,
+      'browser.setUserControl': async (cmd) => {
+        await browser(cmd);
+        // A page given back may have been all that kept its chat open.
+        this.runtimeRetirement.arm();
+      },
       'browser.design.addReference': browser,
       'browser.design.removeReferences': browser,
       'browser.design.sendPrompt': browser,
@@ -2023,7 +2050,9 @@ export class SessionManager {
     const previouslyFocused = this.context.focusedSession();
     const previouslyOnScreen = this.context.onScreenSessions();
     const previouslyInteractive = this.context.backgroundTier() === 'interactive';
+    const seenUntilNow = this.seenChats();
     this.context.setBackgroundWork(cmd.tier, cmd.focusedAppSessionId, cmd.visibleAppSessionIds);
+    this.chatsSeen?.([...seenUntilNow, ...this.seenChats()]);
     this.runtimeRetirement.noteOnScreen(previouslyOnScreen);
     if (cmd.tier === 'interactive' && !previouslyInteractive) this.prWatch?.resume();
     if (cmd.tier !== 'interactive') {
@@ -2048,8 +2077,11 @@ export class SessionManager {
     });
   }
 
-  /** A new window starts from the chats' current organization and Needs You. */
+  /** A new window starts from the chats' current organization and Needs You, and Bot's pages, which no window keeps. */
   windowConnected(): void {
+    for (const state of this.browsers.states())
+      if (state.appSessionId && this.isBotSession(state.appSessionId))
+        this.emit({ type: 'browser.updated', state });
     this.emitStored(() => this.chatOrganization.event());
     this.emitStored(() => ({
       type: 'needsYou.items',

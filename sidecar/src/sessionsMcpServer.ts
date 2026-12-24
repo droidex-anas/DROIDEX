@@ -4,9 +4,14 @@ import type { DroidTool } from '@factory/droid-sdk/node';
 import { PROVIDER_KINDS } from '@droidex/protocol';
 import { z } from 'zod';
 import { RawArgsMcpServer, sessionTool } from './mcpToolUtils.js';
-import { projectReadTool } from './projects/projectReadTool.js';
 import type { HarnessLimits } from './providers/harnessLimits.js';
-import { secretTools, type SecretToolsHost } from './secrets/secretTools.js';
+import { outsideRunInput } from './secrets/secretRunner.js';
+import {
+  secretTools,
+  secretToolsFor,
+  type SecretScope,
+  type SecretToolsHost,
+} from './secrets/secretTools.js';
 import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
 import type { OutsideCaller } from './sidebar/sessionCaller.js';
 import { outsideSessionStartTool, sessionStartTool } from './sidebar/sessionStartTool.js';
@@ -67,23 +72,26 @@ export function createSessionsMcpServer(
 }
 
 /**
- * What Bot itself gets of the user's chats and Projects: all of what they say,
- * with the sidebar and the Git worktrees to manage. It starts agents with its own chat_start, which
- * keeps to the accounts the user gave it, and no card of a secret would show.
+ * What Bot itself gets of the user's chats: all of what they say, with the
+ * sidebar and the Git worktrees to manage. It starts agents with its own
+ * chat_start, which keeps to the accounts the user gave it.
  */
 export function createBotSessionsMcpServer(
   appSessionId: () => string,
-  sidebar: SidebarSessions,
-  limits: HarnessLimits,
-  projects: Parameters<typeof projectReadTool>[0],
-  worktrees: WorktreeHost,
+  app: {
+    sidebar: SidebarSessions;
+    limits: HarnessLimits;
+    worktrees: WorktreeHost;
+    secrets: Pick<SecretToolsHost, 'channel'> & { scope: () => SecretScope };
+  },
+  sent: (id: string) => Promise<unknown>,
 ) {
   return sessionsServer([
-    checkLimitsTool(limits),
-    ...sidebarTools(appSessionId, sidebar),
-    ...sidebarHistoryTools(appSessionId, sidebar),
-    projectReadTool(projects),
-    ...worktreeTools(worktrees),
+    checkLimitsTool(app.limits),
+    ...sidebarTools(appSessionId, app.sidebar, sent),
+    ...sidebarHistoryTools(appSessionId, app.sidebar),
+    ...worktreeTools(app.worktrees),
+    ...secretToolsFor(app.secrets.scope, app.secrets.channel, outsideRunInput),
   ]);
 }
 

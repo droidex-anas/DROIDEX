@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  BOT_DEFAULT_NAME,
   BOT_COMMITMENT_ID,
   BOT_CHILD_KINDS,
   BOT_DEPTHS,
@@ -338,6 +339,18 @@ const timeWatchSchema = z
 
 const watchSchema = z.discriminatedUnion('kind', [prWatchSchema, timeWatchSchema]);
 
+/** A chat of the user's that Bot waits to hear of once, or a Project it follows. */
+const chatWatchSchema = z
+  .object({
+    watchId: z.string().min(1),
+    /** Its appSessionId, or the Project's id. */
+    chat: z.string().min(1),
+    reason: z.string().min(1),
+    /** When Bot last asked. */
+    since: counter,
+  })
+  .strict();
+
 export type BotPrFix = z.infer<typeof prFixSchema>;
 export type BotPrNotice = (typeof PR_NOTICES)[number];
 export type BotPrWatch = z.infer<typeof prWatchSchema>;
@@ -359,7 +372,7 @@ export type BotHomeSegment = z.infer<typeof segmentSchema>;
 const inboxItemSchema = z
   .object({
     id: z.string().min(1),
-    source: z.enum(['child', 'timer', 'pr', 'decision', 'home']),
+    source: z.enum(['child', 'timer', 'pr', 'decision', 'home', 'chat']),
     text: z.string().min(1),
     at: counter,
     commitmentId: z.string().regex(BOT_COMMITMENT_ID).optional(),
@@ -436,6 +449,9 @@ const recordSchema = botSnapshotSchema
     /** Folders the user took from Bot, which it gets back only when they say so. */
     removedWorkspaces: z.array(z.string()).default([]),
     watches: z.array(watchSchema),
+    chatWatches: z.array(chatWatchSchema).default([]),
+    /** Bot hears only of the chats it watches. Absent, it hears of every chat of the user's that stops or asks. */
+    watchedChatsOnly: z.literal(true).optional(),
     timeline: z.array(timelineEventSchema),
     outputs: z.array(outputSchema),
     /** When turns were admitted on each login, for as long as a reading may miss them. */
@@ -462,6 +478,10 @@ const documentSchema = z.object({ version: z.literal(VERSION), bot: recordSchema
 const versionSchema = z.object({ version: counter });
 
 export type BotRecord = z.infer<typeof recordSchema>;
+
+export function botName({ profile }: Pick<BotRecord, 'profile'>): string {
+  return profile.name ?? BOT_DEFAULT_NAME;
+}
 
 /** Whether a settings change is still being applied. Home takes no turn until it settles. */
 export function homeChanging({ request }: Pick<BotRecord['home'], 'request'>): boolean {
@@ -494,6 +514,7 @@ export function newBotRecord(): BotRecord {
     intents: [],
     grants: [],
     removedWorkspaces: [],
+    chatWatches: [],
     watches: [],
     timeline: [],
     outputs: [],

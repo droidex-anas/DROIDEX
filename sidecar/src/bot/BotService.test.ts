@@ -10,6 +10,7 @@ import { z } from 'zod/v3';
 import { AccountUsage, UsageReadError } from '../providers/accountUsage.js';
 import { readClaudeUsage } from '../providers/claude/claudeRateLimits.js';
 import { HarnessLimits } from '../providers/harnessLimits.js';
+import { storedDroidLogin } from '../testing/storedDroidLogin.js';
 import { BotMutationError, BotService, checkAdmission, SAMPLE_MAX_AGE_MS } from './BotService.js';
 import { BotStore, type BotCommitment, type BotRecord } from './botStore.js';
 
@@ -415,6 +416,7 @@ test('wired quota admission shares one reading only while there is room, across 
     usage,
     (provider) => provider === 'codex' || provider === 'opencode',
     () => true,
+    storedDroidLogin,
   );
 
   const bot = await BotService.open(directory, () => {}, limits);
@@ -504,6 +506,7 @@ test('Claude cached readings admit no more than they have room for across immedi
       usage,
       (provider) => provider === 'claude',
       () => false,
+      storedDroidLogin,
     );
     const bot = await BotService.open(directory, () => {}, limits);
     return { bot };
@@ -607,6 +610,7 @@ test('extra_usage still enforces unexhausted plan windows, shared Droid meters, 
     usage,
     (provider) => provider === 'claude',
     () => true,
+    storedDroidLogin,
   );
   const bot = await BotService.open(directory, () => {}, limits);
   const { revision, ...delegation } = bot.snapshot().delegation;

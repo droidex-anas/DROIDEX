@@ -14,6 +14,7 @@ import {
 import { AccountUsage } from '../providers/accountUsage.js';
 import { STANDARD_POOL, type AfterStandard } from '../providers/droid/factoryUsage.js';
 import { HarnessLimits, type HarnessLimitRow } from '../providers/harnessLimits.js';
+import { storedDroidLogin } from '../testing/storedDroidLogin.js';
 import { BotService, SAMPLE_MAX_AGE_MS, loginKey } from './BotService.js';
 import {
   admitRouteCandidate,
@@ -692,6 +693,7 @@ test('admitRouteCandidate integrates with BotService admission, rechecks policy,
     usage,
     (p) => p === 'codex' || p === 'claude',
     () => false,
+    storedDroidLogin,
   );
   const service = await BotService.open(directory, () => {}, limits);
   const avail = { codex: availability().codex, claude: availability().claude };
@@ -782,6 +784,7 @@ test('admitRouteCandidate integrates with BotService admission, rechecks policy,
   const atLine = await admit('review', initial.candidates[0]!);
   assert.equal(atLine.admitted, false);
   assert.equal(atLine.blockReason, 'at-line');
+  assert.match(atLine.reason, /^Codex has reached your \d+% usage line\.$/);
   assert.equal(atLine.resetsAt, resetWeekly);
 
   // If the blocking weekly window has no reset timestamp, at-line refusal omits resetsAt instead of returning the 5h reset.

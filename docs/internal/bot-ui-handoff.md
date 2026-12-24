@@ -1,8 +1,21 @@
 # DROIDEX Bot: frontend handoff
 
-What a frontend needs to build Bot's screens. The backend is done; no screen, route or hook exists yet. Where this file and the code differ, the code wins. The visual design comes from the owner.
+What a frontend needs for Bot's screens. The backend is done. Where this file and the code differ, the code wins. The visual design comes from the owner.
 
 Read first: `packages/protocol/src/bot.ts` and `packages/protocol/src/wire/bot.ts` (the contract), `src/features/bot/client.ts` and `chats.ts` (the only client you use, except for its browser page), `docs/design-system/rules.md`, `docs/design-system/engineering.md`.
+
+## Start here: what the screens still lack
+
+Compared on 24 December 2026 with the UI branch, which has the four screens on the real client and uses nearly all of this contract. Most useful first; everything after this list is reference.
+
+1. **Take control and Give back control** on the browser page (`BrowserPage.tsx`), for Bot's page and a child's. Section 3, "Its browser page".
+2. **"You have Bot's browser", with Give back,** where a held Bot says why (`Held.tsx`), while `state.browsers[home.activeAppSessionId].userControl` is true. Bot stays locked out until the user gives the page back, and a closed panel hides that.
+3. **A child's model, effort and autonomy** on its own page (`AgentPage.tsx`), with `updateChatSettings`. When to offer it: section 2.2. How it answers: section 3, "A child's settings".
+4. **Folders** in Customize: list `delegation.workspaces`, each with a way to remove it. The list grows by itself and through "Let Bot work there", and the user cannot see or take back that yes yet. Section 5.
+5. **A changed file:** `openFile` answers `changedSince` when a workspace file differs from what Bot recorded. The Files list opens it without saying so.
+6. Optional: pins and depth models (section 5). Bot chooses by itself without them.
+
+**Merging this branch into the UI branch** gives one conflict, in the imports of `sidecar/src/bot/BotRuntime.test.ts`. Take this branch's import from `watchesTestSupport.js`, which adds `homeHostOf`, and leave out `heldUntil`, which that branch no longer uses. Restart the app afterwards: the sidecar and the desktop part changed too.
 
 ## 1. What Bot is
 
@@ -169,7 +182,7 @@ On mount: `refresh()`. Harness sign-in and usage are read with a snapshot; signi
 | Empty, errors | `src/components/ui/EmptyState.tsx`, `toast` in `src/lib/toast.ts` |
 | Messages | `src/components/Markdown.tsx`, `src/components/transcript/UserBubble.tsx`, `TimeDivider.tsx`, `JumpToLatest.tsx`, `src/hooks/useFollowLatest.ts` |
 | Harness names and marks | `logins[].label`, `src/components/ModelIcon.tsx` with `PROVIDER_MARKS[provider]` (`src/features/providers/providerIdentity.ts`) |
-| Bot's browser page | The app's own browser: `state.browsers[chat]` in the store with `src/components/browser/NativeBrowserSurface.tsx`, as `BrowserWorkspace.tsx` does for the open chat. `chat` is `home.activeAppSessionId`, or a child's. `openBrowser`, `reloadBrowser` and `resizeBrowserViewport` in `src/lib/commands.ts` work on it, and the agent's cursor is drawn there already |
+| Bot's browser page | The app's own browser: `state.browsers[chat]` in the store with `src/components/browser/NativeBrowserSurface.tsx`, as `BrowserWorkspace.tsx` does for the open chat. `chat` is `home.activeAppSessionId`, or a child's. `openBrowser`, `reloadBrowser` and `resizeBrowserViewport` in `src/lib/commands.ts` work on it, and the agent's cursor is drawn there already. Who has the page and whether it sleeps: section 3 |
 | Long lists | `useVirtualizer`, as in `src/features/library/ArtifactsSection.tsx` |
 
 Virtualize Home (up to 1,000 messages), child transcripts, Activity and Files.
@@ -178,9 +191,20 @@ Virtualize Home (up to 1,000 messages), child transcripts, Activity and Files.
 
 **Delivery** (`user.delivery`): `queued` is saved and not yet given to Bot; it goes by itself and can still be withdrawn. `delivered` means Bot has it. `unknown` means it may or may not have arrived: it is never sent again, so the user checks and sends it anew. A withdrawn one is `cancelled`. Show `not-delivered`, `refused` and `failed` as not delivered.
 
+**Its browser page.** The user can take the page to themselves and give it back:
+
+```ts
+bridge.send({ type: 'browser.setUserControl', appSessionId: chat, userControl: true }); // or false
+```
+
+- `state.browsers[chat].userControl` says who has it. Show Take control while it is not true and Give back control while it is, and say in the panel that Bot can neither use nor see the page meanwhile.
+- Bot stays off the page until it is given back, so the user can sign in unseen. Giving it back, or closing it, has Bot go on with what waited for it. Send `false` only on the user's own click, never when the panel closes.
+- The page takes the user's clicks and keys with or without control. Taking it only keeps Bot out.
+- The page sleeps by itself while nobody uses or shows it, and wakes when the panel shows it or Bot uses it, so there is no command to wake it. `isBrowserPageAwake(useBrowserHost(), browserSessionId)` in `src/lib/browserHost.ts` says which it is.
+
 **The turn under way.** `homeLive` holds rows of the running turn: text as it streams, thinking, and tool calls with their results. When Home finishes a message, that message enters `homeMessages` and its rows leave `homeLive`, so render `homeLive` below the messages and nothing shows twice. One turn can say several things. Bot also takes turns on its own (a child's report, pull request news, a reminder), and those stream the same way. If `busy` is true and `homeLive` is empty, show that Bot is working. When an update needs no word to the user, Bot streams `BOT_QUIET_REPLY` (`NO_MESSAGE`) and no message follows, so hide a live text row for as long as it could still become that.
 
-**Why nothing happens.** `home.waiting.reason` is display text and `until` is when Bot tries again; once that time has passed, show it as about to continue. `what: 'all'` means the user's messages wait too, for example while its harness is signed out. `what: 'updates'` means only Bot's own turns wait; a message from the user still goes at once.
+**Why nothing happens.** `home.waiting.reason` is display text and `until` is when Bot tries again; once that time has passed, show it as about to continue. `what: 'all'` means the user's messages wait too, for example while its harness is signed out. `what: 'updates'` means only Bot's own turns wait, for example to tell the user of a finished job once its account has reached their usage line; a message from the user still goes at once. Show both kinds: one the user cannot see reads as Bot ignoring finished work. At the usage line, offer the way to `quotaShare` in Customize: any change to Delegation has Bot try again at once.
 
 **A turn that failed** leaves a `notice` with `text`. With `limit`, the account ran out: show it as a quiet notice with the reset time (`limit.resetsAt`), not as an error. Bot goes on by itself, so offer no retry button.
 
@@ -270,7 +294,7 @@ For a permission, `result` does not prove the action ran. Refusals carry display
 
 `snapshot.quota[]` is `{ login, pool?, state, usedPercent?, resetsAt?, observedAt? }`, with `state` `below`, `at-line`, `stale` (no current reading) or `unmetered`. Droid has two lines per account, `standard` and `core`.
 
-**Standing rules** (`snapshot.rules`, `updateRules`) are stored, and nothing applies them yet. Build no editor for them (question 2).
+**Standing rules** (`snapshot.rules`, `updateRules`) are stored, and nothing applies them yet. Build no editor for them.
 
 ## 6. Live updates
 
@@ -290,7 +314,7 @@ Customize keeps a place beside the harness accounts for connectors such as mail 
 
 ## 8. Acceptance checklist
 
-1. Without `DROIDEX_BOT=1`, the entry point follows question 4 and nothing crashes.
+1. Without `DROIDEX_BOT=1`, nothing of Bot shows and nothing crashes.
 2. First open shows the name Bot and an empty conversation on a signed-in harness.
 3. A sent message goes from queued to delivered; the answer streams, then stays, and shows once.
 4. Stop during a long turn ends it, and the next message still works.
@@ -312,12 +336,5 @@ Customize keeps a place beside the harness accounts for connectors such as mail 
 20. Save a folder outside Git: it is kept. Save one inside a repository, or the home folder: the error names it.
 21. Set the usage line below current use: the line reads as reached, and a message to Bot still goes.
 22. Restart the sidecar with the screens open: they recover without duplicates.
-23. Everything works by keyboard, in light and dark, and status is carried by words as well as color.
-
-## 9. Questions for the owner
-
-1. **Status words.** Section 2.2 suggests the app's own words (Working, Needs you, Done). Are those right, and what should `ready` say?
-2. **Standing rules.** They are stored but never applied. Leave them out until they work, as this file assumes?
-3. **Opening a workspace file.** In the system's default app, in Review, or only revealed in Finder?
-4. **Entry point.** Where does Bot live in the app, and is it hidden or explained when it is off?
-5. **Appearance.** `profile.appearance` is a free string of up to 200 characters. What should it hold?
+23. Take control of Bot's browser page: Bot says it cannot use it. Sign in, give it back: Bot goes on by itself. Close the panel in between: the app still says who has the page.
+24. Everything works by keyboard, in light and dark, and status is carried by words as well as color.

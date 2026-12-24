@@ -28,7 +28,7 @@ const DEFAULT_BROWSER_VIEWPORT: BrowserViewport = {
 export class FakeBrowserSessionManager implements SessionBrowserDependencies {
   readonly calls: BrowserRecordedCall[] = [];
   nextCloseAllError?: Error;
-  private readonly states = new Map<string, BrowserState>();
+  private readonly pages = new Map<string, BrowserState>();
 
   constructor(
     private readonly record: (call: BrowserRecordedCall) => void,
@@ -36,21 +36,36 @@ export class FakeBrowserSessionManager implements SessionBrowserDependencies {
   ) {}
 
   open(input: Parameters<SessionBrowserDependencies['open']>[0]): Promise<BrowserOutcome> {
-    const existing = this.states.get(input.appSessionId);
+    const existing = this.pages.get(input.appSessionId);
     const state = browserState(
       input.appSessionId,
       input.url,
       input.viewport ?? existing?.viewport ?? DEFAULT_BROWSER_VIEWPORT,
       input.viewportMode ?? existing?.viewportMode ?? 'fit',
     );
-    this.states.set(input.appSessionId, state);
+    this.pages.set(input.appSessionId, state);
     this.recordCall('browser', 'open', [input]);
     this.emit?.({ type: 'browser.updated', state });
     return Promise.resolve({ state, text: '' });
   }
 
   hasSession(appSessionId: string): boolean {
-    return this.states.has(appSessionId);
+    return this.pages.has(appSessionId);
+  }
+
+  state(appSessionId: string): BrowserState | undefined {
+    return this.pages.get(appSessionId);
+  }
+
+  states(): BrowserState[] {
+    return [...this.pages.values()];
+  }
+
+  setUserControl(appSessionId: string, userControl: boolean): Promise<void> {
+    const state = { ...this.requireOpenSession(appSessionId), userControl };
+    this.pages.set(appSessionId, state);
+    this.emit?.({ type: 'browser.updated', state });
+    return Promise.resolve();
   }
 
   reload(appSessionId: string): Promise<BrowserOutcome> {
@@ -74,13 +89,13 @@ export class FakeBrowserSessionManager implements SessionBrowserDependencies {
     unsupportedBrowserMethod('designPrompt');
 
   close(appSessionId: string): Promise<void> {
-    this.states.delete(appSessionId);
+    this.pages.delete(appSessionId);
     this.recordCall('cleanup', 'browser.close', [appSessionId]);
     return Promise.resolve();
   }
 
   closeAll(): Promise<void> {
-    this.states.clear();
+    this.pages.clear();
     this.recordCall('cleanup', 'browser.closeAll', []);
     const error = this.nextCloseAllError;
     delete this.nextCloseAllError;
@@ -89,7 +104,7 @@ export class FakeBrowserSessionManager implements SessionBrowserDependencies {
   }
 
   private requireOpenSession(appSessionId: string): BrowserState {
-    const state = this.states.get(appSessionId);
+    const state = this.pages.get(appSessionId);
     if (!state) throw new Error('No page is open in this chat yet; open one with browser_open.');
     return state;
   }

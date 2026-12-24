@@ -15,6 +15,7 @@ import { messageChild } from './childMessages.js';
 import { childToolHandlers } from './childTools.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
 import { chat, child, noMerge, seeded } from './decisionsTestSupport.js';
+import { fakeHost } from './watchesTestSupport.js';
 
 /** The settings side of a host whose child keeps the ones it started on. */
 const unchanged = {
@@ -803,25 +804,12 @@ test('boot recovery settles messages and children from the store, and Home hears
 
   const closed: string[] = [];
   const host: BotHomeHost = {
-    whenSessionsKnown: () => Promise.resolve(),
-    loginStatus: () => Promise.resolve(undefined),
-    updateSettings: () => Promise.resolve(true),
-    setAutonomy: () => Promise.resolve(true),
-    summary: () => undefined,
-    catalog: () => Promise.resolve([]),
-    canRunHome: () => Promise.resolve(false),
+    ...fakeHost(() => undefined).host,
     homeFolder: () => Promise.resolve(directory),
-    knownFolders: () => Promise.resolve([]),
-    readAltLogin: () => Promise.resolve({ readiness: 'unauthenticated', models: [] }),
-    reserve: () => () => undefined,
     exists: () => true,
     isResumable: () => true,
     isLive: (id) => id === stopped && !closed.includes(id),
-    isWorking: () => false,
-    readLatest: () => Promise.resolve({}),
-    readPage: () => Promise.resolve({ rows: [] }),
     create: () => assert.fail('Recovery never creates a chat'),
-    resume: () => Promise.resolve(),
     stop: (id) => {
       closed.push(id);
       return Promise.resolve();

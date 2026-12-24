@@ -238,6 +238,16 @@ debugging port. The page tree, secret masking, saved sign-ins, address checks,
 the limits on `browser_evaluate` and the agent's cursor all live on that path,
 so a driver attached to the page from outside would skip them.
 
+A page nobody uses or shows sleeps, and may be unloaded (`src/lib/browserHost.ts`).
+Its next use loads it again, and an agent that had read all of it or acted on it is
+told so once.
+
+The user can take a page to themselves (`browser.setUserControl`). Until they give
+it back `BrowserSessionManager` refuses its agent every action and look, so a
+sign-in stays unseen, and main drops the actions still queued on the page; one
+already running ends on its own. Bot hears when the user gives back or closes a
+page they had taken.
+
 ### Loading the agent tools on demand
 
 A chat carries no definitions for the browser or computer use until the agent
