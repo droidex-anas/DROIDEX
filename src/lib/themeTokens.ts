@@ -129,7 +129,6 @@ export type PresenceColor = keyof (typeof PRESENCE_COLORS)['light'];
 // mid-tones that carry dark eyes and read on both themes, so they stay the
 // same in light and dark.
 const BOT_COLORS = {
-  sky: '#1fa8ff',
   orange: '#ff8a4f',
   teal: '#57c2a6',
   blue: '#7397ff',
@@ -138,6 +137,14 @@ const BOT_COLORS = {
   amber: '#f2b544',
   ink: '#1f1b17',
   shine: '#ffffff',
+  // Your side of the bot's chat. Deep enough for white words; amber carries dark ones.
+  'accent-blue': '#0070eb',
+  'accent-orange': '#cc4a00',
+  'accent-teal': '#00806a',
+  'accent-indigo': '#5654d4',
+  'accent-violet': '#8a45d6',
+  'accent-rose': '#d42a63',
+  'accent-amber': '#ffc53d',
 } as const;
 
 // The seven colours a board annotation can be drawn in, by the token names the
