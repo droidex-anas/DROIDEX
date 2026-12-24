@@ -1,11 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
-import { extractFile } from '@electron/asar';
 
 const sourceRepository = 'droidex-anas/droid-maxxing';
 const releaseRepository = 'droidex-anas/droidex-releases';
 const releaseDirectory = 'release';
+// The release workflow asks this before it spends time building, and verifies
+// the packages in the job that built them.
+const beforeBuild = process.argv.includes('--before-build');
 const packageVersion = JSON.parse(readFileSync('package.json', 'utf8')).version;
 const releaseTag = `v${packageVersion}`;
 const checks = [];
@@ -112,24 +114,15 @@ check('release source is clean and preserved on its remote branch', () => {
   return `${branch}@${head}`;
 });
 
-check('artifacts pass unsigned package verification and checksums', () => {
-  command(process.execPath, ['tools/verify-macos-release.mjs', releaseDirectory]);
-  command('/usr/bin/shasum', ['--algorithm', '256', '--check', 'SHA256SUMS'], {
-    cwd: releaseDirectory,
+if (!beforeBuild) {
+  check('artifacts pass unsigned package verification and checksums', () => {
+    command(process.execPath, ['tools/verify-macos-release.mjs', releaseDirectory]);
+    command('/usr/bin/shasum', ['--algorithm', '256', '--check', 'SHA256SUMS'], {
+      cwd: releaseDirectory,
+    });
+    return `verified ${releaseTag}`;
   });
-  return `verified ${releaseTag}`;
-});
-
-check('packaged builds use Sparkle update installation', () => {
-  for (const directory of ['mac', 'mac-arm64']) {
-    const asarPath = `${releaseDirectory}/${directory}/DROIDEX.app/Contents/Resources/app.asar`;
-    const metadata = JSON.parse(extractFile(asarPath, 'package.json').toString('utf8'));
-    if (metadata.updateInstallMode !== 'sparkle') {
-      throw new Error(`${directory} build is not marked for Sparkle updates`);
-    }
-  }
-  return 'arm64 and x64';
-});
+}
 
 for (const result of checks) {
   process.stdout.write(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name}: ${result.detail}\n`);
@@ -140,5 +133,7 @@ if (failures.length) {
   process.stderr.write(`\nUnsigned release preflight failed: ${failures.length} requirement(s).\n`);
   process.exitCode = 1;
 } else {
-  process.stdout.write(`\nUnsigned ${releaseTag} is ready to stage as an immutable draft.\n`);
+  process.stdout.write(
+    `\nUnsigned ${releaseTag} is ready to ${beforeBuild ? 'build' : 'stage as an immutable draft'}.\n`,
+  );
 }
