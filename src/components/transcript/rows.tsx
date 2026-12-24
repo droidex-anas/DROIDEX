@@ -548,13 +548,10 @@ export function renderToolEvents(
     const result = resultByCall.get(call);
     return result ? [call, result] : [call];
   };
+  const stepEvents = (script: TranscriptEvent) =>
+    (stepsOf.get(script) ?? []).flatMap(({ call, result }) => (result ? [call, result] : [call]));
   // A call with its result and, for a script, the steps it ran, whose pictures are its own.
-  const withSteps = (call: TranscriptEvent) => [
-    ...withResult(call),
-    ...(stepsOf.get(call) ?? []).flatMap(({ call: step, result }) =>
-      result ? [step, result] : [step],
-    ),
-  ];
+  const withSteps = (call: TranscriptEvent) => [...withResult(call), ...stepEvents(call)];
   // A failed attempt its retry recovered has no row; its pictures go with the retry.
   let retried: TranscriptEvent[] = [];
   for (let i = 0; i < events.length; i++) {
@@ -599,7 +596,12 @@ export function renderToolEvents(
             interrupted={interrupted}
             running={running}
             forceOpen={detailed}
-          />,
+          >
+            {/* The script's row already shows its steps' pictures. */}
+            <ImageFold>
+              {renderToolEvents(stepEvents(e), running, false, onOpenReviewFile)}
+            </ImageFold>
+          </ScriptLine>,
           images,
           step,
         );
