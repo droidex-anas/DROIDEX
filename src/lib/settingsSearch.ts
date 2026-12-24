@@ -97,7 +97,7 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   e('Suggestions', 'Suggested tasks', [
     'open tasks',
     'hidden tasks',
-    'leave out',
+    'skipped',
     'repositories',
     'clear suggestion data',
   ]),

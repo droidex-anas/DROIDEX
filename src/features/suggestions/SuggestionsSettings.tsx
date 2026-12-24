@@ -1,35 +1,36 @@
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDown } from '@droidex/icons';
 import { SettingRow } from '../../components/settingsKit';
 import { Switch } from '../../components/Switch';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
+import { Collapse, FoldChevron } from '../../components/ui/Collapse';
+import { Menu } from '../../components/ui/Menu';
 import { PageHeader } from '../../components/ui/Page';
 import { SectionHeader } from '../../components/ui/SectionHeader';
-import { useStoreSelector } from '../../hooks/useStore';
-import { configureSuggestions } from '../../lib/commands';
-import { SuggestedTaskSettings } from './SuggestedTaskSettings';
+import { useEscapeLayer } from '../../components/ui/useEscapeLayer';
+import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
+import {
+  clearSuggestedTasks,
+  configureSuggestions,
+  leaveOutRepository,
+  listHiddenTasks,
+  restoreSuggestedTask,
+} from '../../lib/commands';
+import { workspaceName } from '../../lib/workspaces';
 
-const PREDICTION_SUPPORT: readonly { harnesses: string; support: string }[] = [
-  {
-    harnesses: 'Claude Code',
-    support:
-      'Makes them itself, on your Claude account. It skips the first reply in a chat and stops near your usage limit.',
-  },
-  { harnesses: 'Codex', support: 'One short request after each reply, on your Codex account.' },
-  { harnesses: 'Droid, Devin and OpenCode', support: 'Not available.' },
-];
-
-export function SuggestionsSettings({ onOpenMemory }: { onOpenMemory: () => void }) {
+export function SuggestionsSettings() {
   const settings = useStoreSelector((state) => state.suggestionSettings);
   return (
     <>
       <PageHeader
         title="Suggestions"
-        description="Suggestions only fill the composer. Nothing is sent until you send it."
+        description="They only fill the composer. Nothing is sent until you send it."
       />
       <Card className="mb-8">
         <SettingRow
           label="Prompt predictions"
-          description="After a reply, shows what you might type next in the empty composer. Press Tab to use it or Escape to dismiss it. Turning this off stops the requests too."
+          description="After a reply in Claude Code or Codex, the empty composer shows what you might send next. Press Tab to use it. Each one is a small request on your plan."
         >
           <Switch
             label="Prompt predictions"
@@ -40,27 +41,179 @@ export function SuggestionsSettings({ onOpenMemory }: { onOpenMemory: () => void
             }}
           />
         </SettingRow>
-      </Card>
-      <SectionHeader title="Predictions by harness" />
-      <Card className="mb-8">
-        {PREDICTION_SUPPORT.map(({ harnesses, support }) => (
-          <SettingRow key={harnesses} label={harnesses} description={support}>
-            {null}
-          </SettingRow>
-        ))}
-      </Card>
-      <SuggestedTaskSettings />
-      <SectionHeader title="Memory" />
-      <Card className="mb-8">
         <SettingRow
-          label="Memory upkeep"
-          description="Learning from finished chats and tidying use one small model that you choose. They have their own switches, in Personalisation."
+          label="Suggested tasks"
+          description="A new chat shows what earlier chats left open in that repository. Found on this computer, without a model."
         >
-          <Button size="sm" onClick={onOpenMemory}>
-            Choose model
-          </Button>
+          <Switch
+            label="Suggested tasks"
+            checked={settings?.tasks ?? false}
+            disabled={!settings}
+            onChange={(tasks) => {
+              configureSuggestions({ tasks });
+            }}
+          />
+        </SettingRow>
+      </Card>
+      <SectionHeader title="Your chats" />
+      <Card className="mb-8">
+        <SkippedRepositories />
+        <HiddenTasks />
+        <SettingRow
+          label="Clear suggestion data"
+          description="Forgets what was found and what you hid. Your chats stay."
+        >
+          <ClearButton />
         </SettingRow>
       </Card>
     </>
+  );
+}
+
+function SkippedRepositories() {
+  const { skipped, workspaces } = useStoreSelector(
+    (state) => ({
+      skipped: state.suggestionSettings?.leftOut,
+      workspaces: state.workspaceCwds,
+    }),
+    shallowEqual,
+  );
+  const [isOpen, setIsOpen] = useState(false);
+  const fieldRef = useRef<HTMLButtonElement>(null);
+  const chosen = skipped ?? [];
+  let summary = 'None';
+  if (chosen.length === 1) summary = workspaceName(chosen[0]);
+  else if (chosen.length > 1) summary = `${String(chosen.length)} skipped`;
+  return (
+    <SettingRow
+      label="Skipped repositories"
+      description="Their chats are not read for tasks, nor for memory."
+    >
+      <Button
+        ref={fieldRef}
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        aria-label={`Skipped repositories: ${summary}`}
+        disabled={!skipped}
+        onClick={() => {
+          setIsOpen(!isOpen);
+        }}
+      >
+        <span className="flex items-center gap-2">
+          <span className="max-w-36 truncate">{summary}</span>
+          <ChevronDown aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
+        </span>
+      </Button>
+      <Menu
+        open={isOpen}
+        onClose={() => {
+          setIsOpen(false);
+        }}
+        anchorRef={fieldRef}
+        label="Skipped repositories"
+        placement="bottom-end"
+      >
+        {[...new Set([...chosen, ...workspaces])].map((repository) => {
+          const isSkipped = chosen.includes(repository);
+          return (
+            <Menu.Item
+              key={repository}
+              role="menuitemcheckbox"
+              checked={isSkipped}
+              title={repository}
+              onSelect={() => {
+                leaveOutRepository(repository, !isSkipped);
+              }}
+            >
+              <span className="min-w-0 flex-1 truncate">{workspaceName(repository)}</span>
+            </Menu.Item>
+          );
+        })}
+      </Menu>
+    </SettingRow>
+  );
+}
+
+function HiddenTasks() {
+  const hidden = useStoreSelector((state) => state.hiddenTasks);
+  const isConnected = useStoreSelector((state) => state.connection === 'connected');
+  const [isOpen, setIsOpen] = useState(false);
+  useEffect(() => {
+    if (isConnected) listHiddenTasks();
+  }, [isConnected]);
+  if (hidden.length === 0) return null;
+  return (
+    <>
+      <SettingRow label="Hidden tasks" description="Not suggested again until you restore them.">
+        <Button
+          aria-expanded={isOpen}
+          aria-label={`Hidden tasks: ${String(hidden.length)}`}
+          className="group"
+          onClick={() => {
+            setIsOpen(!isOpen);
+          }}
+        >
+          <span className="flex items-center gap-2 tabular-nums">
+            {hidden.length}
+            <FoldChevron open={isOpen} />
+          </span>
+        </Button>
+      </SettingRow>
+      <Collapse open={isOpen}>
+        {hidden.map(({ workspace, key, title }) => (
+          <SettingRow
+            key={`${workspace}:${key}`}
+            label={title}
+            description={workspaceName(workspace)}
+          >
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`Restore ${title}`}
+              onClick={() => {
+                restoreSuggestedTask(workspace, key);
+              }}
+            >
+              Restore
+            </Button>
+          </SettingRow>
+        ))}
+      </Collapse>
+    </>
+  );
+}
+
+function ClearButton() {
+  const [step, setStep] = useState<'start' | 'asking' | 'answered'>('start');
+  useEscapeLayer(step === 'asking', () => {
+    setStep('answered');
+  });
+  if (step !== 'asking') {
+    return (
+      <Button
+        key="clear"
+        // The answered buttons are gone, and the keyboard goes on from here.
+        autoFocus={step === 'answered'}
+        onClick={() => {
+          setStep('asking');
+        }}
+      >
+        Clear
+      </Button>
+    );
+  }
+  const answer = (isSure: boolean) => () => {
+    if (isSure) clearSuggestedTasks();
+    setStep('answered');
+  };
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      <Button key="cancel" variant="ghost" autoFocus onClick={answer(false)}>
+        Cancel
+      </Button>
+      <Button variant="danger" onClick={answer(true)}>
+        Clear all
+      </Button>
+    </div>
   );
 }
