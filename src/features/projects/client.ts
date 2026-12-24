@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { ProjectCommand, ProjectEvent, ProjectView, ServerEvent } from '@droidex/protocol';
 import { bridge } from '../../lib/bridge';
+import { getLocalStorage } from '../../lib/localStorage';
 
 /** The Projects the sidecar last published; `loaded` stays false until its first list arrives. */
 export interface ProjectsSnapshot {
@@ -12,6 +13,10 @@ export interface ProjectsSnapshot {
 type Reply = Exclude<ProjectEvent, { type: 'projects.snapshot' }>;
 type Request = Exclude<ProjectCommand, { type: 'projects.list' }>;
 type Success<Type extends Reply['type']> = Extract<Reply, { type: Type; ok: true }>;
+
+// How many rows the sidebar's Projects took last time, so it can keep their
+// place until the list arrives instead of pushing the chats down with it.
+const SIDEBAR_ROWS_KEY = 'droid-sidebar-project-rows';
 
 let snapshot: ProjectsSnapshot = { projects: [], loaded: false, error: null };
 let initialized = false;
@@ -34,6 +39,23 @@ export function readProjects(): ProjectsSnapshot {
 
 export function useProject(projectId: string): ProjectView | undefined {
   return useProjects().projects.find((project) => project.id === projectId);
+}
+
+/** The rows Projects took in the sidebar at the last launch; read only until the list loads. */
+export function lastSidebarProjectRows(): number {
+  const rows = Number(getLocalStorage()?.getItem(SIDEBAR_ROWS_KEY));
+  return Number.isInteger(rows) && rows > 0 ? rows : 0;
+}
+
+function rememberSidebarRows(projects: ProjectView[]): void {
+  const live = projects.filter((project) => project.archivedAt === undefined).length;
+  // The archived ones fold into one row.
+  const rows = live + (live < projects.length ? 1 : 0);
+  try {
+    getLocalStorage()?.setItem(SIDEBAR_ROWS_KEY, String(rows));
+  } catch {
+    // Full storage only costs the placeholders, never the event being handled.
+  }
 }
 
 function initialize(): void {
@@ -62,6 +84,7 @@ function handleEvent(event: ServerEvent): void {
   switch (event.type) {
     case 'projects.snapshot':
       publish({ projects: event.projects, loaded: true, error: null });
+      rememberSidebarRows(event.projects);
       return;
     case 'connection':
       if (event.status === 'connected') bridge.send({ type: 'projects.list' });

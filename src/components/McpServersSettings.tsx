@@ -184,16 +184,6 @@ export function McpServersSection(props: McpServersSectionProps) {
     addStarted.current = false;
   }, [isAdding, props.error, props.isMutating]);
 
-  const addServer = (
-    <Button
-      icon={Plus}
-      onClick={() => {
-        setIsAdding(true);
-      }}
-    >
-      Add server
-    </Button>
-  );
   const empty = !props.isLoading && props.servers.length === 0;
   let serverList: React.ReactNode;
   if (empty) {
@@ -202,9 +192,7 @@ export function McpServersSection(props: McpServersSectionProps) {
         icon={Server}
         title="No MCP servers configured"
         description="Add a user server here or define a project server in .factory/mcp.json."
-      >
-        {addServer}
-      </EmptyState>
+      />
     );
   } else if (props.servers.length === 0) {
     serverList = (
@@ -246,14 +234,24 @@ export function McpServersSection(props: McpServersSectionProps) {
         title="MCP servers"
         description="Shows Droid's effective server catalog and authentication state. User and project servers are merged with DROIDEX browser tools when sessions start."
         actions={
-          <Button
-            variant="ghost"
-            icon={RefreshCw}
-            loading={props.isLoading}
-            onClick={props.onRefresh}
-            disabled={props.isLoading || props.isMutating}
-            aria-label="Refresh MCP servers"
-          />
+          <>
+            <Button
+              variant="ghost"
+              icon={RefreshCw}
+              loading={props.isLoading}
+              onClick={props.onRefresh}
+              disabled={props.isLoading || props.isMutating}
+              aria-label="Refresh MCP servers"
+            />
+            <Button
+              icon={Plus}
+              onClick={() => {
+                setIsAdding(true);
+              }}
+            >
+              Add server
+            </Button>
+          </>
         }
       />
 
@@ -277,8 +275,6 @@ export function McpServersSection(props: McpServersSectionProps) {
       )}
 
       {serverList}
-
-      {!empty && <div className="mt-5">{addServer}</div>}
 
       <AnimatePresence>
         {isAdding && (
