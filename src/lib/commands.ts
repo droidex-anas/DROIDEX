@@ -472,8 +472,13 @@ export const watchChildHistory = (
 
 // Transcript content search; the matching sessions.searchResults event
 // carries the same requestId so callers can drop stale responses.
-export const searchSessions = (requestId: string, query: string) => {
-  bridge.send({ type: 'sessions.search', requestId, query });
+export const searchSessions = (requestId: string, query: string, minTs?: number) => {
+  bridge.send({
+    type: 'sessions.search',
+    requestId,
+    query,
+    ...(minTs !== undefined ? { minTs } : {}),
+  });
 };
 
 export const setHistoryIndexingIdle = (isIdle: boolean) => {

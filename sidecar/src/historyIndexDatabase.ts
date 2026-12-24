@@ -152,25 +152,35 @@ export class HistoryIndexDatabase {
     return this.sessionFiles.snapshot();
   }
 
-  search(query: string, isStale?: () => boolean): SessionSearchResult[] {
+  search(query: string, isStale?: () => boolean, minTs?: number): SessionSearchResult[] {
     this.assertOpen();
     if (this.searchUnavailable) throw this.searchUnavailable;
     this.ensurePlannedAll();
     this.pauseActiveBackfill();
-    const results = isStale?.() ? [] : this.requireSearchIndex().search(query, isStale);
+    const results = isStale?.() ? [] : this.requireSearchIndex().search(query, isStale, minTs);
     this.scheduleNext();
     return results;
   }
 
-  isIndexingIncomplete(): boolean {
+  isIndexingIncomplete(minTs?: number): boolean {
     this.assertOpen();
     if (this.searchUnavailable) return false;
-    return (
-      !this.hasPlannedAll ||
-      this.recentQueue.size > 0 ||
-      this.backfillQueue.size > 0 ||
-      this.activeSlice !== null
-    );
+    if (!this.hasPlannedAll) return true;
+    if (minTs === undefined || !Number.isFinite(minTs) || minTs <= 0) {
+      return this.recentQueue.size > 0 || this.backfillQueue.size > 0 || this.activeSlice !== null;
+    }
+    if (this.activeSlice !== null) {
+      if (!this.activeQueueEntry || this.activeQueueEntry.entry.summary.updatedAt >= minTs) {
+        return true;
+      }
+    }
+    for (const entry of this.recentQueue.values()) {
+      if (entry.summary.updatedAt >= minTs) return true;
+    }
+    for (const entry of this.backfillQueue.values()) {
+      if (entry.summary.updatedAt >= minTs) return true;
+    }
+    return false;
   }
 
   setIdle(isIdle: boolean): void {

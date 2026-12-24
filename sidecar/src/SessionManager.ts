@@ -234,7 +234,11 @@ type SessionHistoryBase = Pick<
 };
 
 type SessionHistory = SessionHistoryBase & {
-  searchSessions(query: string, isStale?: () => boolean): Promise<HistorySearchReply>;
+  searchSessions(
+    query: string,
+    isStale?: () => boolean,
+    minTs?: number,
+  ): Promise<HistorySearchReply>;
   setIndexingIdle(isIdle: boolean): Promise<void>;
   reconcileSessionFiles(): Promise<number>;
   reconcileSessionFilePaths(changes: SessionFileChange[]): Promise<number>;
@@ -838,7 +842,7 @@ export class SessionManager {
       now: Date.now,
     });
     this.historyQueries = new SessionHistoryQueries({
-      searchSessions: (query, isStale) => this.history.searchSessions(query, isStale),
+      searchSessions: (query, isStale, minTs) => this.history.searchSessions(query, isStale, minTs),
       resolveSummary: (id) => this.registry.resolveSummary(id),
       whenBootReconciled: () => this.sessionFiles.whenBootReconciled(),
       nativeSessionLookup: (options) => this.registry.nativeSessionLookup(options),

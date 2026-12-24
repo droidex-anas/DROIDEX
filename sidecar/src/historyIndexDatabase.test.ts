@@ -588,3 +588,30 @@ test('indexing does not arm a slice timer when there is nothing to index', (t) =
   database.setIdle(false);
   assert.equal(slices.nextDelay(), undefined);
 });
+
+test(
+  'isIndexingIncomplete reports pending older backfill on All time but not on a complete 7-day window',
+  needsFts5,
+  async (t) => {
+    const { database, slices, clock } = indexDatabase(t, (sessionsDirectory, now, dbPath) => {
+      writeSession(sessionsDirectory, 'recent-chat', 'recent pelican note', now - DAY_MS);
+      recordOwnedSession(dbPath, 'recent-chat', now - DAY_MS);
+      writeOldSession(sessionsDirectory, 'old-chat', 'archived pelican note', now, dbPath);
+    });
+    database.reconcileSessionFiles();
+
+    const sevenDaysAgo = clock.now - 7 * DAY_MS;
+    assert.equal(database.isIndexingIncomplete(sevenDaysAgo), true);
+    assert.equal(database.isIndexingIncomplete(), true);
+
+    // Index the recent chat while staying non-idle so the 45-day chat stays in backfillQueue.
+    await slices.drain();
+
+    assert.equal(database.isIndexingIncomplete(sevenDaysAgo), false);
+    assert.equal(database.isIndexingIncomplete(), true);
+    assert.deepEqual(
+      database.search('pelican', undefined, sevenDaysAgo).map((r) => r.appSessionId),
+      ['recent-chat'],
+    );
+  },
+);
