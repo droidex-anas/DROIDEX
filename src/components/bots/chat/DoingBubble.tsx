@@ -28,7 +28,7 @@ export function DoingBubble({ doing, first }: { doing: Doing; first: boolean }) 
         role="status"
         aria-label={LABEL[shown]}
         title={LABEL[shown]}
-        className="flex h-8 w-11 items-center justify-center text-secondary"
+        className="flex h-control-md w-11 items-center justify-center text-secondary"
       >
         <AnimatePresence initial={false} mode="popLayout">
           <motion.span

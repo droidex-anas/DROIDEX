@@ -32,7 +32,7 @@ export function AccentPicker({ snapshot }: { snapshot: BotSnapshot }) {
         onPick={(accent) => {
           void pick(accent);
         }}
-        className="gap-1.5 px-3 pt-1"
+        className="gap-1 px-3 pt-1"
         round
       >
         {(accent, picked) => (

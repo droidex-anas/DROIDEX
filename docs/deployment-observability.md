@@ -18,6 +18,7 @@ Before cutting or promoting a desktop build, verify the latest default-branch CI
 - Production build
 - Format check
 - Documentation check
+- Coverage floors
 
 The CI workflow is defined in `.github/workflows/ci.yml`. Each job uses Node.js 22 and runs the same commands documented in `README.md` and `AGENTS.md`.
 

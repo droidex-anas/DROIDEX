@@ -5,8 +5,8 @@ import type { LiveOperationTarget, SessionContext } from '../SessionContext.js';
 import type { SessionEventFlow } from '../SessionEventFlow.js';
 import { errMsg, isUserCancellation } from '../errors.js';
 
-import { reportsTurns } from '../PrimaryTurnState.js';
 import type { LiveSession } from '../SessionLifecycle.js';
+import type { ResolvedTurnAttachment } from '../library/LibraryService.js';
 import type { ScheduledTurnDelivery } from '../sessionAutomationDelivery.js';
 import { isReportedStreamingTranscriptError, type SessionTimeline } from '../SessionTimeline.js';
 import { UsageLimitError, usageLimitDetails } from './usageLimit.js';
@@ -35,10 +35,11 @@ export interface PrimaryTurnRequest {
   onTurnStart?: (id: string) => void;
   autoFix?: boolean;
   mentions?: ProviderMention[];
+  attachments?: readonly ResolvedTurnAttachment[];
   delivery?: ScheduledTurnDelivery;
-  // Set when the app, not the user, started this turn. Nobody typed the prompt,
-  // so it is never drawn as a bubble; the notice, when given, is the quiet
-  // status row the transcript gets instead.
+  // Set when the app, not the user, started this turn, or an answer the chat
+  // shows on its question's row did. The prompt is never drawn as a bubble; the
+  // notice, when given, is the quiet status row the transcript gets instead.
   appStarted?: { notice?: string };
   // Set for a prompt the chat has not drawn as a row: one nobody typed (a
   // scheduled delivery, a message from another chat), or a steer that runs as
@@ -235,6 +236,7 @@ export async function runPrimaryTurn(
           }
           return false;
         },
+        request.attachments,
       )) {
         // Only provider-backed events prove the runtime accepted the prompt;
         // local adapter status notices before native output must not. Droid can
@@ -253,8 +255,7 @@ export async function runPrimaryTurn(
         // Once any turn has begun since this one, this turn's end is stale: the
         // source is that turn's, and whoever finishes last closes it.
         if (normalized.done && !liveSession.turn.isCurrentDelegated(delegatedTurn)) continue;
-        if (reportsTurns(liveSession.summary))
-          liveSession.turn.recordReportEvent(ownership, normalized);
+        liveSession.turn.recordReportEvent(ownership, normalized);
         d.eventFlow.apply(appSessionId, appSessionId, 'primary', normalized);
         if (normalized.transcript?.kind === 'error') {
           reportedError = true;

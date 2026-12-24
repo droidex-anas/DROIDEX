@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ExternalLink, Plus, Trash, X, Worktree } from '@droidex/icons';
+import { CircleCheckFilled, ExternalLink, Plus, Trash, Worktree, X } from '@droidex/icons';
 import { Spinner } from '../ui/Spinner';
 import { cn } from '../ui/cn';
 import { ITEM_HIGHLIGHT, ITEM_ROW, Menu } from '../ui/Menu';
@@ -14,6 +14,7 @@ import { toast } from '../../lib/toast';
 import { reanchorSessionsForWorktreeRemoval } from '../../lib/commands';
 import { FOCUSABLE_SELECTOR } from '../../lib/focusTrap';
 import { removeWorktreeAndReanchor } from '../../lib/worktreeRemoval';
+import { PickedMark } from '../ui/PickedMark';
 import type { GitBranchList, GitEnvironment, GitWorktree } from '../../types/vcs';
 
 function notifyWorktreeRemoved(reanchored: number, reanchorFailed: boolean): void {
@@ -150,7 +151,7 @@ export default function WorktreeMenuBody({
         <Menu.Label>This session</Menu.Label>
         {current && (
           <div className={ITEM_ROW}>
-            <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
+            <PickedMark />
             <span className="min-w-0 flex-1 truncate text-body text-primary">
               {worktreeName(current)}
             </span>
@@ -177,21 +178,21 @@ export default function WorktreeMenuBody({
             {w.isMain ? (
               <span
                 title="The repository's main worktree can't be removed"
-                className="shrink-0 rounded-xs bg-elevated px-1.5 py-0.5 text-caption text-muted"
+                className="shrink-0 text-caption text-muted"
               >
                 main
               </span>
             ) : w.path && isWorktreeInUse(w.path, sessionCwds) ? (
               <span
                 title="A chat is currently using this worktree"
-                className="shrink-0 rounded-xs bg-elevated px-1.5 py-0.5 text-caption text-muted"
+                className="shrink-0 text-caption text-muted"
               >
                 in use
               </span>
             ) : removing === w.path ? (
               <Spinner className="size-icon-sm shrink-0 motion-safe:animate-spin-slow text-muted" />
             ) : confirming === w.path ? (
-              <div className="flex shrink-0 items-center gap-0.5">
+              <div className="flex shrink-0 items-center gap-1">
                 <button
                   onClick={() => {
                     setConfirming(null);
@@ -199,16 +200,16 @@ export default function WorktreeMenuBody({
                   }}
                   disabled={busy}
                   title="Confirm removal"
-                  className="rounded-xs p-1 text-warning hover:bg-warning-soft disabled:opacity-40"
+                  className="flex size-control-sm items-center justify-center rounded-md text-warning hover:bg-warning-soft disabled:opacity-40"
                 >
-                  <Check className="size-icon-sm" />
+                  <CircleCheckFilled className="size-icon-sm" />
                 </button>
                 <button
                   onClick={() => {
                     setConfirming(null);
                   }}
                   title="Cancel"
-                  className="rounded-xs p-1 text-muted hover:bg-elevated"
+                  className="flex size-control-sm items-center justify-center rounded-md text-muted hover:bg-elevated"
                 >
                   <X className="size-icon-sm" />
                 </button>
@@ -220,7 +221,7 @@ export default function WorktreeMenuBody({
                 }}
                 disabled={busy}
                 title="Remove worktree"
-                className="shrink-0 rounded-xs p-1 text-muted/0 transition-colors group-hover:text-muted hover:!text-warning disabled:opacity-40"
+                className="flex size-control-sm shrink-0 items-center justify-center rounded-md text-muted/0 transition-colors group-hover:text-muted hover:!text-warning disabled:opacity-40"
               >
                 <Trash className="size-icon-sm" />
               </button>

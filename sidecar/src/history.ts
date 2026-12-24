@@ -85,13 +85,15 @@ export {
 
 const SUMMARY_ROWS_SQL = `
   SELECT app_sessions.*, p.value_json AS droid_profile_json, t.value_json AS project_tools_json,
-         s.value_json AS started_by, w.value_json AS report_wakes, b.value_json AS bot_tools
+         s.value_json AS started_by, w.value_json AS report_wakes, b.value_json AS bot_tools,
+         u.value_json AS ultracode
   FROM app_sessions
   LEFT JOIN settings p ON p.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings t ON t.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings s ON s.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings w ON w.scope = ? || app_sessions.app_session_id
   LEFT JOIN settings b ON b.scope = ? || app_sessions.app_session_id
+  LEFT JOIN settings u ON u.scope = ? || app_sessions.app_session_id
 `;
 const SESSION_SETTING_SCOPES = Object.values(SESSION_SETTINGS);
 
@@ -312,6 +314,23 @@ export class HistoryIndex {
     return this.summaryPatchesAndHidden().patches;
   }
 
+  childProviderSessionIds(): Set<string> {
+    const ids = new Set<string>();
+    const rows = rowsOf(
+      this.db
+        .prepare('SELECT provider_session_id, previous_provider_session_ids FROM child_sessions')
+        .all(),
+    );
+    for (const row of rows) {
+      const providerId = stringValue(row.provider_session_id);
+      if (providerId) ids.add(providerId);
+      for (const alias of decodeProviderSessionIdList(row.previous_provider_session_ids)) {
+        ids.add(alias);
+      }
+    }
+    return ids;
+  }
+
   childSessions(parentAppSessionId: string): PersistedChildSession[] {
     return readChildSessionRows(this.db, parentAppSessionId);
   }
@@ -438,12 +457,13 @@ function summaryPatchesFromRows(
       projectTools: PROJECT_TOOL_SETS.find((set) => JSON.stringify(set) === row.project_tools_json),
       ...storedBotOwnership(row),
       ...storedReportWakes(row.report_wakes),
+      ...(row.ultracode === null ? {} : { ultracode: row.ultracode === 'true' }),
       compactedFromProviderSessionIds: decodeProviderSessionIdList(
         row.compacted_from_provider_session_ids,
         historySchemaRecovery(),
       ),
       interactionMode: sessionInteractionModeValue(stringValue(row.interaction_mode)),
-      title: stringValue(row.title),
+      title: nonEmptyStringValue(row.title),
       cwd: stringValue(row.cwd),
       workspaceKind: workspaceKind(stringValue(row.workspace_kind)),
       modelId: stringValue(row.model_id),
@@ -562,7 +582,7 @@ export function applyCachedSummary(
   const patch =
     cached.get(summary.providerSessionId ?? summary.appSessionId) ??
     cached.get(summary.appSessionId);
-  if (!patch) return summary;
+  if (!patch) return withoutUltraLevel(summary);
   const defined = definedPatch(patch);
   const merged: SessionSummary = {
     ...summary,
@@ -576,7 +596,20 @@ export function applyCachedSummary(
     role: defined.role ?? summary.role,
   };
   if ('droidProfile' in patch && patch.droidProfile === undefined) delete merged.droidProfile;
-  return merged;
+  return withoutUltraLevel(merged);
+}
+
+// Claude Code chats saved Ultracode as a level of its own, `ultra`, which ran
+// xhigh. Codex still has a level by that name. Remove this when upgrades from
+// 1.7.18 and earlier are no longer supported.
+function withoutUltraLevel(summary: SessionSummary): SessionSummary {
+  if (summary.provider !== 'claude' || summary.reasoningEffort !== 'ultra') return summary;
+  return { ...summary, reasoningEffort: 'xhigh', ultracode: summary.ultracode ?? true };
+}
+
+function nonEmptyStringValue(value: unknown): string | undefined {
+  const text = stringValue(value);
+  return text && text.length > 0 ? text : undefined;
 }
 
 function definedPatch(patch: Partial<SessionSummary>): Partial<SessionSummary> {

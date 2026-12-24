@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
-import test, { type TestContext } from 'node:test';
+import test from 'node:test';
 
-import { canvasRoot, quietBuilds } from '../testing/canvasStorageSupport.js';
 import { CanvasCommandError } from './canvasError.js';
 import { CanvasScopes } from './canvasScopes.js';
 import { CanvasTurns } from './canvasTurnContext.js';
 import { assertCanvasTurnContext } from './canvasBridgeValidation.js';
-import { CanvasWorkspace } from './CanvasWorkspace.js';
 import { AUTO_DESIGN_SYSTEM_REF } from './designSystems.js';
 import type { CanvasTurnContext } from '@droidex/protocol';
 import { CANVAS_LIMITS } from './schema.js';
@@ -32,7 +30,7 @@ function elementContext(designId: string): CanvasTurnContext {
 }
 
 /** A lease owner over a real registry, reporting the attachment the test set. */
-function turnsFor(attachedCanvasId: string | null = null) {
+function turnsFor(attachedCanvasId: string) {
   const scopes = new CanvasScopes();
   const turns = new CanvasTurns(scopes, () => attachedCanvasId);
   return { scopes, turns };
@@ -166,30 +164,6 @@ test('a pane mutation’s scope is not a turn lease', () => {
     allowedDesignIds: 'canvas',
   });
   assert.throws(() => turns.requireScope('user:one'), { code: 'invalid_input' });
-});
-
-test('an unattached ordinary chat mints a null binding its first create fills', async (t: TestContext) => {
-  const { scopes, turns } = turnsFor(null);
-  const workspace = await CanvasWorkspace.open(await canvasRoot(t), quietBuilds(), {
-    isChatKnown: () => true,
-    isScopeActive: (scopeId) => scopes.isScopeActive(scopeId),
-    bindScopeCanvas: (scopeId, canvasId) => {
-      scopes.bindScopeCanvas(scopeId, canvasId);
-    },
-  });
-  t.after(() => workspace.close());
-
-  turns.beginTurn('app-1', undefined);
-  const scope = lease(turns, 'app-1');
-  assert.equal(scope.canvasId, null);
-
-  const created = await workspace.create(scope, {
-    mutationId: 'create-hey',
-    frames: [{ name: 'Hey', width: 720, height: 720, designSystem: AUTO_DESIGN_SYSTEM_REF }],
-  });
-  // One commit made the canvas, the chat's attachment and the lease's binding.
-  assert.equal(workspace.attachedCanvasId('app-1'), created.canvasId);
-  assert.equal(lease(turns, 'app-1').canvasId, created.canvasId);
 });
 
 test('a malformed pinned context is refused with the limit’s own message', () => {

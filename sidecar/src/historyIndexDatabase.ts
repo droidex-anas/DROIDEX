@@ -7,6 +7,7 @@ import {
   SESSION_SEARCH_INDEX_FILENAME,
 } from './historySessionFileCache.js';
 import { HistorySearchIndex } from './historySearchIndex.js';
+import { IndexedMessages } from './suggestions/tasks/indexedMessages.js';
 import { PERMISSION_SEMANTICS_REVISION } from './permissionSemantics.js';
 import { initializeSessionFileCacheSchema } from './sessionFileCacheSchema.js';
 import {
@@ -24,6 +25,17 @@ import type {
   SessionFileReconciliation,
   SessionFileSnapshot,
 } from './sessionFileCache.js';
+import {
+  TaskLedger,
+  type ChatTranscript,
+  type TaskLedgerReply,
+  type TaskLedgerRequest,
+} from './suggestions/tasks/TaskLedger.js';
+import {
+  readTypedMessages,
+  type TypedMessagesReply,
+  type TypedPromptsOf,
+} from './suggestions/tasks/typedMessages.js';
 import type { SessionSearchResult } from '@droidex/protocol';
 
 const RECENT_HISTORY_WINDOW_MS = 7 * 24 * 60 * 60 * 1_000;
@@ -31,6 +43,9 @@ const RECENT_SLICE_DELAY_MS = 2_000;
 const IDLE_BACKFILL_SLICE_DELAY_MS = 5_000;
 const INDEX_RETRY_DELAY_MS = 1_000;
 const MAX_INDEX_RETRY_DELAY_MS = 60_000;
+// Long enough to read a few chats, short enough that a search behind it does not wait.
+const TASK_READ_MS = 200;
+const TASK_CATCH_UP_BYTES = 8 * 1024 * 1024;
 
 interface HistoryIndexDatabaseOptions {
   now?: () => number;
@@ -58,6 +73,8 @@ export class HistoryIndexDatabase {
   private readonly cancel: NonNullable<HistoryIndexDatabaseOptions['cancel']>;
   private readonly recentQueue = new Map<string, SearchableSessionFileEntry>();
   private readonly backfillQueue = new Map<string, SearchableSessionFileEntry>();
+  private taskLedger: TaskLedger | null = null;
+  private messages: IndexedMessages | null = null;
   private indexingTimer: ReturnType<typeof setTimeout> | null = null;
   private activeSlice: Promise<void> | null = null;
   private activeQueueEntry: {
@@ -85,9 +102,7 @@ export class HistoryIndexDatabase {
     let derived: ReturnType<typeof openDerivedStorage>;
     try {
       const derivedPath = join(dirname(dbPath), SESSION_SEARCH_INDEX_FILENAME);
-      derived = openDerivedStorage(derivedPath, this.canonicalDb, {
-        now: this.now,
-      });
+      derived = openDerivedStorage(derivedPath, this.canonicalDb);
     } catch (error) {
       this.canonicalDb.close();
       throw error;
@@ -114,7 +129,7 @@ export class HistoryIndexDatabase {
       return { ...result, searchUnavailableReason: this.searchUnavailable?.message };
     const plan = searchIndex.reconcileEntries(this.sessionFiles.searchableEntries());
     if (plan.removedFiles > 50 || result.removedProviderSessionIds.length > 50) {
-      this.derivedDb.exec('PRAGMA incremental_vacuum(256)');
+      this.derivedDb.exec('PRAGMA incremental_vacuum');
     }
     this.hasPlannedAll = true;
     this.enqueueEntries(plan.pendingEntries, false);
@@ -157,26 +172,112 @@ export class HistoryIndexDatabase {
   search(
     query: string,
     isStale?: () => boolean,
+    minTs?: number,
     hidden?: readonly string[],
   ): SessionSearchResult[] {
     this.assertOpen();
     if (this.searchUnavailable) throw this.searchUnavailable;
     this.ensurePlannedAll();
     this.pauseActiveBackfill();
-    const results = isStale?.() ? [] : this.requireSearchIndex().search(query, isStale, hidden);
+    const results = isStale?.()
+      ? []
+      : this.requireSearchIndex().search(query, isStale, minTs, hidden);
     this.scheduleNext();
     return results;
   }
 
-  isIndexingIncomplete(): boolean {
+  /** The work these chats leave open. Answers `pending` when it needs another call to finish reading. */
+  async openTasks(request: TaskLedgerRequest): Promise<TaskLedgerReply> {
+    this.assertOpen();
+    const searchIndex = this.requireSearchIndex();
+    this.ensurePlannedAll();
+    const startedAt = performance.now();
+    const outOfTime = () => performance.now() - startedAt > TASK_READ_MS;
+    const transcripts = this.transcriptsOf(request.chats, searchIndex);
+    // What was said last settles most tasks, so those messages skip the indexing queue.
+    if (!(await this.catchUpWith(transcripts, outOfTime, TASK_CATCH_UP_BYTES)))
+      return { tasks: [], pending: true };
+    return this.ledger().read(request, transcripts, outOfTime);
+  }
+
+  /** The prompts the user typed in these chats. Answers `pending` when it needs another call to finish reading. */
+  async typedMessages(chats: readonly TypedPromptsOf[]): Promise<TypedMessagesReply> {
+    this.assertOpen();
+    const startedAt = performance.now();
+    const outOfTime = () => performance.now() - startedAt > TASK_READ_MS;
+    const transcripts = this.transcriptsOf(chats, this.requireSearchIndex());
+    if (!(await this.catchUpWith(transcripts, outOfTime))) return { messages: [], pending: true };
+    const typed = new Map(chats.map((chat) => [chat.appSessionId, chat]));
+    const messages = await readTypedMessages(transcripts, typed, this.indexedMessages());
+    return { messages, pending: false };
+  }
+
+  private transcriptsOf(
+    chats: readonly { appSessionId: string }[],
+    searchIndex: HistorySearchIndex,
+  ): ChatTranscript[] {
+    const wanted = new Set(chats.map(({ appSessionId }) => appSessionId));
+    return this.sessionFiles.searchableEntries().flatMap((entry) => {
+      const appSessionId =
+        searchIndex.appSessionId(entry.providerSessionId) ?? entry.summary.appSessionId;
+      return wanted.has(appSessionId) ? [{ appSessionId, entry }] : [];
+    });
+  }
+
+  /** Indexes what is left of these transcripts, unless it is over `mostBytes`. False when time ran out first. */
+  private async catchUpWith(
+    transcripts: readonly ChatTranscript[],
+    outOfTime: () => boolean,
+    mostBytes = Infinity,
+  ): Promise<boolean> {
+    try {
+      for (const { entry } of transcripts) {
+        while (this.canCatchUp(entry, mostBytes)) {
+          if (outOfTime()) return false;
+          await this.catchUp(entry);
+        }
+      }
+      return true;
+    } finally {
+      this.scheduleNext();
+    }
+  }
+
+  private indexedMessages(): IndexedMessages {
+    this.messages ??= new IndexedMessages(this.derivedDb);
+    return this.messages;
+  }
+
+  private ledger(): TaskLedger {
+    this.taskLedger ??= new TaskLedger(this.derivedDb, this.indexedMessages());
+    return this.taskLedger;
+  }
+
+  forgetTasks(): void {
+    this.assertOpen();
+    this.requireSearchIndex();
+    this.ledger().clear();
+  }
+
+  isIndexingIncomplete(minTs?: number): boolean {
     this.assertOpen();
     if (this.searchUnavailable) return false;
-    return (
-      !this.hasPlannedAll ||
-      this.recentQueue.size > 0 ||
-      this.backfillQueue.size > 0 ||
-      this.activeSlice !== null
-    );
+    if (!this.hasPlannedAll) return true;
+    if (minTs === undefined || !Number.isFinite(minTs) || minTs <= 0) {
+      return this.recentQueue.size > 0 || this.backfillQueue.size > 0 || this.activeSlice !== null;
+    }
+    if (this.activeSlice !== null) {
+      if (!this.activeQueueEntry || this.activeQueueEntry.entry.summary.updatedAt >= minTs) {
+        return true;
+      }
+    }
+    for (const entry of this.recentQueue.values()) {
+      if (entry.summary.updatedAt >= minTs) return true;
+    }
+    for (const entry of this.backfillQueue.values()) {
+      if (entry.summary.updatedAt >= minTs) return true;
+    }
+    return false;
   }
 
   setIdle(isIdle: boolean): void {
@@ -300,8 +401,33 @@ export class HistoryIndexDatabase {
     }
     if (!queue) return;
     const next = this.firstEligibleEntry(queue, now);
-    if (!next) return;
-    const [providerSessionId, entry] = next;
+    if (next) await this.runSlice(queue, next[1]);
+  }
+
+  private canCatchUp(entry: SearchableSessionFileEntry, mostBytes: number): boolean {
+    const id = entry.providerSessionId;
+    return (
+      this.recentQueue.has(id) &&
+      (this.retryNotBefore.get(id) ?? 0) <= this.now() &&
+      this.requireSearchIndex().unindexedBytes(entry) <= mostBytes
+    );
+  }
+
+  // A slice that fails is tried again later, and this read goes on without it.
+  private async catchUp(entry: SearchableSessionFileEntry): Promise<void> {
+    try {
+      await this.activeSlice;
+      await this.runSlice(this.recentQueue, entry);
+    } catch (error) {
+      console.error('History search indexing slice failed:', error);
+    }
+  }
+
+  private async runSlice(
+    queue: Map<string, SearchableSessionFileEntry>,
+    entry: SearchableSessionFileEntry,
+  ): Promise<void> {
+    const { providerSessionId } = entry;
     queue.delete(providerSessionId);
     const activeQueueEntry = {
       providerSessionId,
@@ -437,13 +563,9 @@ function minimumDefined(left: number | undefined, right: number | undefined): nu
 const SALVAGED_COLUMNS =
   'provider_session_id, path, birthtime_ms, mtime_ms, size_bytes, settings_mtime_ms, summary_json, launch_settings_json';
 
-function openDerivedStorage(
-  path: string,
-  canonicalDb: DatabaseSync,
-  cacheOptions: { now: () => number },
-) {
+function openDerivedStorage(path: string, canonicalDb: DatabaseSync) {
   try {
-    return createDerivedStorage(path, canonicalDb, cacheOptions);
+    return createDerivedStorage(path, canonicalDb);
   } catch (error) {
     // Missing FTS5 is a host capability gap, not a corrupt derived file.
     if (isHistorySearchUnavailableError(error) || !isDatabaseCorruption(error)) throw error;
@@ -452,18 +574,14 @@ function openDerivedStorage(
     // rebuild keeps every cached session row the damaged copy still yields.
     salvageSessionFileCache(path, setAsideDerivedStorage(path));
     try {
-      return createDerivedStorage(path, canonicalDb, cacheOptions);
+      return createDerivedStorage(path, canonicalDb);
     } catch (rebuildError) {
       throw new Error(corruptSearchStorageMessage(path), { cause: rebuildError });
     }
   }
 }
 
-function createDerivedStorage(
-  path: string,
-  canonicalDb: DatabaseSync,
-  cacheOptions: { now: () => number },
-) {
+function createDerivedStorage(path: string, canonicalDb: DatabaseSync) {
   const db = new DatabaseSync(path);
   try {
     db.exec('PRAGMA auto_vacuum = INCREMENTAL');
@@ -473,7 +591,7 @@ function createDerivedStorage(
     db.exec('PRAGMA temp_store = MEMORY');
     db.exec('PRAGMA cache_size = -32000');
     db.exec('PRAGMA mmap_size = 134217728');
-    const sessionFiles = createHistorySessionFileCache(db, canonicalDb, cacheOptions);
+    const sessionFiles = createHistorySessionFileCache(db, canonicalDb);
     try {
       return {
         db,

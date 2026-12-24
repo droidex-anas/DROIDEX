@@ -1,18 +1,23 @@
-import { lazy, type ComponentType, type ReactNode } from 'react';
-import { Component, SideChat, Frame, MousePointer, PenLine } from '@droidex/icons';
+import { lazy, useMemo, type ComponentType, type ReactNode } from 'react';
+import { Component, SideChat, Frame, MousePointer, PenLine, Quote } from '@droidex/icons';
 import type { BrowserTranscriptReference, TranscriptEvent } from '@droidex/protocol';
 import { APP_TOOL_ICONS } from '../composer/CatalogRowIcon';
 import { FileCard } from '../composer/FileCard';
-import { extractLibraryArtifactTags } from '../../features/library/libraryArtifactTags';
-import { isImagePath } from '../../lib/localImage';
-import { promptDisplayParts } from '../../lib/composePrompt';
+import { QuoteProse } from '../QuoteProse';
+import { PastedTextChip } from '../composer/PastedTextChip';
+import { ImageStrip } from '../media/ImageStrip';
+import { withVisualsNamed } from '../../lib/appBlocks';
+import { partitionImagePaths } from '../../lib/localImage';
+import { promptDisplayParts, skillLabel, VISUALIZE_SKILL } from '../../lib/composePrompt';
+import { promptContents, promptCopyText } from '../../lib/promptContents';
 import { userMessageAttachments } from '../../lib/promptMentions';
-import { SkillIcon } from '../icons/SkillIcon';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import { VisualizeIcon } from '../icons/VisualizeIcon';
 import { Markdown } from '../Markdown';
+import { InvokedSkills, useKnownSkills } from './KnownSkills';
 import { useProseWorkspaceRoot } from './ProseFileLink';
 import { SpokenMark } from './primitives';
+import { ReportClamp } from './ReportClamp';
 import { PromptActions } from './ResponseActions';
 import { ClampedBlock } from './ClampedBlock';
 
@@ -35,7 +40,7 @@ function BrowserReferenceChip({ reference }: { reference: BrowserTranscriptRefer
           ? `${reference.selector}\n${reference.url ?? ''}`
           : (reference.url ?? `Design reference: ${reference.label}`)
       }
-      className="flex min-w-0 items-center gap-1.5 rounded-md bg-accent/15 px-2 py-1 text-label text-primary"
+      className="flex min-w-0 items-center gap-2 rounded-md bg-accent/15 px-2 py-1 text-label text-primary"
     >
       {reference.imageDataUrl ? (
         <img
@@ -44,7 +49,7 @@ function BrowserReferenceChip({ reference }: { reference: BrowserTranscriptRefer
           className="h-5 max-w-12 rounded-xs object-cover"
         />
       ) : (
-        <Icon className="h-3 w-3 shrink-0 text-accent" />
+        <Icon className="size-icon-sm shrink-0 text-accent" />
       )}
       <span className="max-w-40 truncate">@{reference.label}</span>
     </span>
@@ -57,7 +62,7 @@ function PromptChip({
   title,
   className = '',
 }: {
-  icon: ComponentType<{ className?: string }>;
+  icon?: ComponentType<{ className?: string }>;
   label: string;
   title?: string;
   className?: string;
@@ -65,9 +70,9 @@ function PromptChip({
   return (
     <span
       title={title ?? label}
-      className={`inline-flex items-center gap-1.5 font-medium text-skill ${className}`}
+      className={`inline-flex items-center gap-2 font-medium text-skill ${className}`}
     >
-      <Icon className="size-icon-md shrink-0" />
+      {Icon && <Icon className="size-icon-md shrink-0" />}
       {label}
     </span>
   );
@@ -91,6 +96,21 @@ function ClampedPrompt({ source, chips }: { source: string; chips: ReactNode }) 
     </ClampedBlock>
   );
 }
+
+function QuotedText({ text }: { text: string }) {
+  return (
+    <div className="flex items-start gap-2">
+      <Quote aria-label="Quoted" className="mt-0.5 size-icon-sm shrink-0 text-muted" />
+      <div className="min-w-0 flex-1">
+        <ReportClamp id={text}>
+          <QuoteProse text={withVisualsNamed(text)} />
+        </ReportClamp>
+      </div>
+    </div>
+  );
+}
+
+const BUBBLE = 'min-w-0 max-w-full rounded-lg bg-prompt-bubble px-4 py-2.5 text-prose text-primary';
 
 export function UserBubble({
   event,
@@ -119,8 +139,20 @@ export function UserBubble({
   // A replayed message has no files metadata, only the composed text it was sent
   // as, so attachments are recovered from its trailing @mention block.
   const message = userMessageAttachments(event.text, event.files);
-  const parsedArtifacts = extractLibraryArtifactTags(message.text);
-  const display = promptDisplayParts(parsedArtifacts.cleanText, event.skills);
+  const contents = promptContents(message.text);
+  const known = useKnownSkills();
+  const display = promptDisplayParts(contents.text, event.skills, known?.leading);
+  const invoked = useMemo(
+    () => new Set([VISUALIZE_SKILL.name, ...(event.skills ?? known?.skills ?? [])]),
+    [event.skills, known],
+  );
+  const quotes = contents.pastedTexts.filter((pasted) => pasted.quoted);
+  const pastes = contents.pastedTexts.filter((pasted) => !pasted.quoted);
+  const copyText = promptCopyText(contents);
+  const { images, files } = partitionImagePaths(message.files);
+  const tiledImages = images.length === 1 ? images : [];
+  const hasTiles =
+    browserRefs.length + contents.artifacts.length + tiledImages.length + files.length > 0;
 
   const replyCount = event.sideChatReplies?.length ?? 0;
   const frames = event.canvasFrames ?? [];
@@ -133,6 +165,10 @@ export function UserBubble({
     frames.length > 0 ||
     components.length > 0;
   const hasPrompt = Boolean(display.text) || hasChips;
+  // The pending preview of a first message has no ts, and no actions yet; a
+  // pending steer has actions but no time, even when it is only files.
+  const isPendingSteer = Boolean(onSendNow ?? onWithdraw);
+  const hasActions = isPendingSteer || (Boolean(copyText) && event.ts !== undefined);
   const chips = hasChips ? (
     // Top-aligned because the icon, not the label, would set the row's baseline.
     <span
@@ -162,54 +198,77 @@ export function UserBubble({
         <PromptChip key={name} icon={APP_TOOL_ICONS[name]} label={name} />
       ))}
       {display.skills.map((skill) => (
-        <PromptChip key={skill} icon={SkillIcon} label={skill} title={`Skill: ${skill}`} />
+        <PromptChip key={skill} label={skillLabel(skill)} title={`Skill: ${skill}`} />
       ))}
     </span>
   ) : null;
   return (
-    <div className="group/msg flex flex-col items-end gap-1.5">
+    <div className="group/msg flex flex-col items-end gap-2">
       {event.spoken && <SpokenMark />}
-      {parsedArtifacts.artifacts.length > 0 && (
-        <div className="flex max-w-bubble flex-wrap justify-end gap-2">
-          {parsedArtifacts.artifacts.map((artifact) => (
-            <LazyBoundary
-              key={artifact.id}
-              loading={<span className="h-36 w-52 shrink-0 rounded-xl bg-bg/60" />}
-            >
-              <ChatArtifactCard item={artifact} />
-            </LazyBoundary>
-          ))}
-        </div>
-      )}
-      {(message.files.length > 0 || browserRefs.length > 0) && (
+      {images.length > 1 && <ImageStrip images={images} className="max-w-bubble" />}
+      {hasTiles && (
         <div className="flex max-w-bubble flex-wrap items-center justify-end gap-2">
           {browserRefs.map((reference) => (
             <BrowserReferenceChip key={`${reference.kind}:${reference.id}`} reference={reference} />
           ))}
-          {message.files.map((f) =>
-            isImagePath(f) ? (
-              <LazyBoundary
-                key={f}
-                loading={<span className="h-28 w-36 shrink-0 rounded-xl bg-text/5" />}
-              >
-                <ImageAttachmentChip path={f} />
-              </LazyBoundary>
-            ) : (
-              <FileCard key={f} path={f} workspaceRoot={workspaceRoot} />
-            ),
-          )}
+          {contents.artifacts.map((artifact) => (
+            <LazyBoundary
+              key={artifact.id}
+              loading={<span className="h-28 w-32 shrink-0 rounded-lg bg-text/5" />}
+            >
+              <ChatArtifactCard item={artifact} />
+            </LazyBoundary>
+          ))}
+          {tiledImages.map((path) => (
+            <LazyBoundary
+              key={path}
+              loading={<span className="h-28 w-32 shrink-0 rounded-lg bg-text/5" />}
+            >
+              <ImageAttachmentChip path={path} />
+            </LazyBoundary>
+          ))}
+          {files.map((path) => (
+            <FileCard key={path} path={path} workspaceRoot={workspaceRoot} />
+          ))}
         </div>
       )}
-      {hasPrompt && (
-        <div className="relative min-w-0 max-w-bubble">
-          <div className="min-w-0 rounded-xl bg-prompt-bubble px-4 py-2.5 text-prose text-primary">
-            {display.text ? <ClampedPrompt source={display.text} chips={chips} /> : chips}
-          </div>
-          {/* The pending preview of a first message has no ts, and no actions yet;
-              a pending steer has actions but no time. */}
-          {message.text && (event.ts !== undefined || onSendNow) ? (
+      {(hasPrompt || contents.pastedTexts.length > 0 || hasActions) && (
+        <div className="relative flex min-w-0 max-w-bubble flex-col items-end gap-2">
+          {quotes.map(({ text, reply }, index) =>
+            reply ? (
+              <div key={index} className={`flex flex-col gap-2 ${BUBBLE}`}>
+                <div className="-mx-1.5 rounded-md bg-text/5 px-2.5 py-1.5">
+                  <QuotedText text={text} />
+                </div>
+                <Markdown authored>{reply}</Markdown>
+              </div>
+            ) : (
+              <div key={index} className="max-w-full rounded-lg bg-surface px-3 py-2">
+                <QuotedText text={text} />
+              </div>
+            ),
+          )}
+          {pastes.length > 0 && (
+            <div className="flex max-w-full flex-wrap justify-end gap-2">
+              {pastes.map(({ text }, index) => (
+                <PastedTextChip key={index} text={text} />
+              ))}
+            </div>
+          )}
+          {hasPrompt && (
+            <div className={BUBBLE}>
+              {display.text ? (
+                <InvokedSkills value={invoked}>
+                  <ClampedPrompt source={display.text} chips={chips} />
+                </InvokedSkills>
+              ) : (
+                chips
+              )}
+            </div>
+          )}
+          {hasActions ? (
             <PromptActions
-              text={message.text}
+              text={copyText}
               ts={event.ts}
               onSendNow={onSendNow}
               onWithdraw={onWithdraw}

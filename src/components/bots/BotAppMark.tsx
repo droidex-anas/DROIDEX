@@ -17,20 +17,12 @@ const PATHS: Record<BotApp, string> = {
   vercel: 'm12 1.608 12 20.784H0Z',
 };
 
-export function BotAppMark({
-  app,
-  size = 16,
-  className,
-}: {
-  app: BotApp;
-  size?: 16 | 20;
-  className?: string;
-}) {
+export function BotAppMark({ app, className }: { app: BotApp; className?: string }) {
   return (
     <svg
       viewBox="0 0 24 24"
       aria-hidden="true"
-      className={cn('shrink-0 fill-current', size === 16 ? 'size-4' : 'size-5', className)}
+      className={cn('size-icon-md shrink-0 fill-current', className)}
     >
       <path d={PATHS[app]} />
     </svg>

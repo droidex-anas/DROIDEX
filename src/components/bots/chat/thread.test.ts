@@ -136,7 +136,7 @@ test('a message carries what it answers and what came along, and reads back apar
       quote: 'Two builds are green.',
       text: 'Ship it',
       files,
-      library: [{ id: 'a1', kind: 'doc', title: "The 'auth' ‹plan›", version: 'v2' }],
+      library: [{ id: 'a1', kind: 'doc', title: "The 'auth' ‹plan›", version: 'v2', excerpt: '' }],
     },
   );
   assert.match(writeMessage(everything), /path="\/lib\/objects\/4f"/);

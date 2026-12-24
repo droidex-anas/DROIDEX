@@ -332,6 +332,40 @@ test('question answers, cancellation, duplicate, late, and wrong-session respons
   assert.equal(settlements, 1);
 });
 
+test('a question asked while working blocks nothing, and only an answer is sent on', () => {
+  const harness = createInteractionsHarness();
+  const live = harness.addLiveSession('app-1');
+  live.summary.streaming = true;
+  const ask = () => {
+    harness.interactions
+      .interactionsFor({ id: 'app-1' })
+      .askWhileWorking?.([{ index: 0, question: 'Blue?', options: [] }], {
+        toolUseId: 'ask',
+        answerMessage: ([{ custom }]) => String(custom),
+      });
+    const question = latestQuestionRequest(harness.emitted);
+    assert.equal(question.whileWorking, true);
+    return question.requestId;
+  };
+  const answer = [{ index: 0, question: 'Blue?', selected: [], custom: 'yes' }];
+
+  const dismissed = ask();
+  assert.equal(harness.interactions.hasPending('app-1'), false);
+  assert.equal(harness.interactions.isAwaitingAnswer('app-1'), false);
+  live.summary.streaming = false;
+  assert.equal(harness.interactions.isAwaitingAnswer('app-1'), true);
+  harness.interactions.respondToQuestion('app-1', dismissed, true, [], true);
+  harness.interactions.respondToQuestion('app-1', ask(), false, answer);
+  const stopped = ask();
+  harness.interactions.cancelPending('app-1');
+  assert.equal(harness.interactions.respondToQuestion('app-1', stopped, false, answer), false);
+  assert.deepEqual(harness.trace, [
+    'outcome:app-1:ask:dismissed',
+    'outcome:app-1:ask:answered',
+    'answer:app-1:chat:yes',
+  ]);
+});
+
 test('forgetSession is protocol-silent, resolves nothing, and discards owned state', async () => {
   const harness = createInteractionsHarness();
   harness.addLiveSession('app-1');

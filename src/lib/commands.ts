@@ -2,6 +2,7 @@ import { bridge } from './bridge';
 import { getRuntimeHealth, subscribeRuntimeHealth } from './runtimeHealth';
 import { isAppUpdateInstalling } from './appUpdate';
 import type {
+  SuggestionSettings,
   CanvasTurnContext,
   BrowserState,
   ClientCommand,
@@ -9,6 +10,7 @@ import type {
   DroidProxyProviderKey,
   HarnessCliProvider,
   InstallChannel,
+  LibraryAttachmentRef,
   McpServerInput,
   NeedsYouAnswer,
   PermissionOutcome,
@@ -144,22 +146,26 @@ export const sendToSession = (
   appSessionId: string,
   text: string,
   options: {
+    typed?: true;
     responseFormat?: ResponseFormat;
     mentions?: ProviderMention[];
     steerId?: string;
     canvasContext?: CanvasTurnContext;
+    libraryAttachments?: LibraryAttachmentRef[];
   } = {},
 ) => {
-  const { responseFormat, mentions, steerId, canvasContext } = options;
+  const { typed, responseFormat, mentions, steerId, canvasContext, libraryAttachments } = options;
   requireAgentWorkAvailable();
   bridge.send({
     type: 'session.send',
     appSessionId,
     text,
+    ...(typed ? { typed } : {}),
     ...(mentions?.length ? { mentions } : {}),
     ...(responseFormat ? { responseFormat } : {}),
     ...(steerId ? { steerId } : {}),
     ...(canvasContext ? { canvasContext } : {}),
+    ...(libraryAttachments?.length ? { libraryAttachments } : {}),
   });
 };
 
@@ -277,7 +283,7 @@ export const requestVoices = (input: CommandInput<'voice.voices'>) => {
   bridge.send({ type: 'voice.voices', ...input });
 };
 
-export const interruptChild = (parentAppSessionId: string, childSessionId: string) => {
+const interruptChild = (parentAppSessionId: string, childSessionId: string) => {
   bridge.send({
     type: 'child.interrupt',
     parentAppSessionId,
@@ -469,8 +475,13 @@ export const watchChildHistory = (
 
 // Transcript content search; the matching sessions.searchResults event
 // carries the same requestId so callers can drop stale responses.
-export const searchSessions = (requestId: string, query: string) => {
-  bridge.send({ type: 'sessions.search', requestId, query });
+export const searchSessions = (requestId: string, query: string, minTs?: number) => {
+  bridge.send({
+    type: 'sessions.search',
+    requestId,
+    query,
+    ...(minTs !== undefined ? { minTs } : {}),
+  });
 };
 
 export const setHistoryIndexingIdle = (isIdle: boolean) => {
@@ -551,9 +562,10 @@ export const sendDesignPrompt = (
     responseFormat?: ResponseFormat;
     mentions?: ProviderMention[];
     canvasContext?: CanvasTurnContext;
+    libraryAttachments?: LibraryAttachmentRef[];
   } = {},
 ) => {
-  const { responseFormat, mentions, canvasContext } = options;
+  const { responseFormat, mentions, canvasContext, libraryAttachments } = options;
   requireAgentWorkAvailable();
   bridge.send({
     type: 'browser.design.sendPrompt',
@@ -563,6 +575,7 @@ export const sendDesignPrompt = (
     ...(mentions?.length ? { mentions } : {}),
     ...(responseFormat ? { responseFormat } : {}),
     ...(canvasContext ? { canvasContext } : {}),
+    ...(libraryAttachments?.length ? { libraryAttachments } : {}),
   });
 };
 
@@ -574,6 +587,9 @@ export const organizeChat = (appSessionId: string, change: ChatOrganizationChang
 
 /** Asks for the apps agents may use; the answer comes as `computerUse.apps`. */
 export const listComputerUseApps = () => bridge.send({ type: 'computerUse.list' });
+
+/** Asks for every app on this Mac; the answer comes as `computerUse.installed`. */
+export const listInstalledApps = () => bridge.send({ type: 'computerUse.listInstalled' });
 
 export const setComputerUseLevel = (app: ComputerUseApp) =>
   bridge.send({ type: 'computerUse.setLevel', app });
@@ -619,6 +635,46 @@ export const settleNeedsYou = (itemId: number, answer: NeedsYouAnswer): Promise<
     if (!bridge.sendIfConnected({ type: 'needsYou.settle', requestId, itemId, ...answer }))
       finish('Reconnect to DROIDEX to answer.');
   });
+};
+
+export const configureSuggestions = (
+  change: Partial<Pick<SuggestionSettings, 'predictions' | 'predictionModel' | 'tasks'>>,
+) => {
+  bridge.send({ type: 'suggestions.configure', change });
+};
+
+export const leaveOutRepository = (cwd: string, leftOut: boolean) => {
+  bridge.send({ type: 'suggestions.leaveOut', cwd, leftOut });
+};
+
+// Both speak of this moment only, so neither waits for a lost connection.
+export const reportDrafting = (appSessionId: string, drafting: boolean) => {
+  bridge.sendIfConnected({ type: 'suggestions.drafting', appSessionId, drafting });
+};
+
+export const dismissPrediction = (appSessionId: string) => {
+  bridge.sendIfConnected({ type: 'suggestions.dismissPrediction', appSessionId });
+};
+
+/** What the new chat screen shows now, so this too is not kept for later. */
+export const showSuggestedTasks = (cwd: string) => {
+  bridge.sendIfConnected({ type: 'suggestions.showTasks', cwd });
+};
+
+export const hideSuggestedTask = (cwd: string, key: string) => {
+  bridge.send({ type: 'suggestions.hideTask', cwd, key });
+};
+
+export const restoreSuggestedTask = (workspace: string, key: string) => {
+  bridge.send({ type: 'suggestions.restoreTask', workspace, key });
+};
+
+export const listHiddenTasks = () => {
+  bridge.sendIfConnected({ type: 'suggestions.listHidden' });
+};
+
+export const clearSuggestedTasks = () => {
+  bridge.send({ type: 'suggestions.clear' });
 };
 
 export const importChatOrganization = (chats: ChatOrganizationMap) => {

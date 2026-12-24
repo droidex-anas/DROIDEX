@@ -57,14 +57,14 @@ export function ArtifactCard({
     <article
       className={cn('group flex min-w-0 flex-col gap-1.5', artifact.archived && 'opacity-65')}
     >
-      <div className="relative aspect-tile w-full overflow-hidden rounded-xl bg-surface shadow-sm transition-shadow duration-200 ease-out group-hover:shadow-md">
+      <div className="focus-frame relative aspect-tile w-full overflow-hidden rounded-xl bg-surface shadow-sm transition-shadow duration-200 ease-out group-hover:shadow-md">
         <button
           type="button"
           onClick={() => {
             onOpen(artifact);
           }}
           aria-label={`Open ${artifact.title}`}
-          className="block size-full cursor-pointer text-left focus-visible:bg-elevated"
+          className="block size-full cursor-pointer text-left"
         >
           <ArtifactThumbnailStage artifact={artifact} objectUrl={objectUrl} />
         </button>
@@ -175,8 +175,11 @@ export function ArtifactCard({
           </span>
           <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-caption text-muted">
             {provider && <ModelIcon provider={PROVIDER_MARKS[provider]} size={13} />}
-            <span className="shrink-0 text-secondary">{author}</span>
-            {context && <span className="truncate">· {context}</span>}
+            {/* The mark already names the agent, so the chat gets the room. */}
+            <span className={provider && context ? 'sr-only' : 'shrink-0 text-secondary'}>
+              {author}
+            </span>
+            {context && <span className="truncate">{provider ? context : `· ${context}`}</span>}
             <span className="ml-auto shrink-0 tabular-nums">
               {artifact.archived ? 'Archived' : time}
             </span>

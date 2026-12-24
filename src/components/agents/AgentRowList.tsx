@@ -1,22 +1,12 @@
 import { motion } from 'framer-motion';
-import type { ChildSessionSummary, ProviderKind } from '@droidex/protocol';
 import { AgentRow } from './AgentRow';
-import { agentPhaseSections, type AgentRow as AgentRowModel } from './agentMonitorModel';
+import { agentCardSections, type AgentRow as AgentRowModel } from './agentMonitorModel';
+import type { AgentStatus } from '../../lib/childSessions';
 import { EASE_SMOOTH_OUT } from '../../lib/motion';
 
-/* The expanded rows of the card and its docked line. The card is read in the
-   order the turn spawned its agents, so it never reorders them: a workflow
-   labels each run of rows with its phase, and a plain wave has no labels at all.
-
-   Expanding a large wave reveals the first rows behind a "Show N more agents"
-   fold, so paging older history into a long-running session never dumps dozens
-   of rows (and their entrance stagger) at once. */
-
-const AGENT_VISIBLE_ROW_LIMIT = 8;
-
-export function foldedAgentRows<T>(rows: readonly T[], showAll: boolean): T[] {
-  return showAll ? [...rows] : rows.slice(0, AGENT_VISIBLE_ROW_LIMIT);
-}
+/* The expanded rows of the docked card. It is read in the order the turn spawned
+   its agents, so it never reorders them: a workflow labels its rows with their
+   phase, and a plain wave on its own has no labels at all. */
 
 // The body opens a touch slower than the app's standard disclosure, because the
 // count pills have to travel to their rows inside it; each row then lands one
@@ -45,41 +35,27 @@ export function agentDisclosureMotion(reduceMotion: boolean) {
 
 export function AgentRowList({
   rows,
-  elapsedMs,
-  provider,
   reduceMotion,
-  dense,
   morphId,
   onOpen,
   onShowAll,
   foldedCount,
 }: {
   rows: readonly AgentRowModel[];
-  elapsedMs: ReadonlyMap<string, number | undefined>;
-  provider?: ProviderKind;
   reduceMotion: boolean;
-  dense?: boolean;
   // Present only while the collapsed pills can glide into these rows.
   morphId?: string;
-  onOpen?: (child: ChildSessionSummary) => void;
-  onShowAll?: () => void;
+  onOpen: (childSessionId: string) => void;
+  onShowAll: () => void;
   foldedCount: number;
 }) {
   // The first row of a status is where that status's count pill lands.
-  const landingKeys = new Map<string, string>();
-  for (const row of rows) {
-    const status = row.queued ? 'queued' : row.status;
-    if (!landingKeys.has(status)) landingKeys.set(status, row.key);
-  }
-  const pillLayoutId = (row: AgentRowModel): string | undefined => {
-    const status = row.queued ? 'queued' : row.status;
-    if (morphId === undefined || landingKeys.get(status) !== row.key) return undefined;
-    return `${morphId}:${status}`;
-  };
+  const landingRows = new Map<AgentStatus, AgentRowModel>();
+  for (const row of rows) if (!landingRows.has(row.status)) landingRows.set(row.status, row);
 
   return (
     <>
-      {agentPhaseSections(rows).map((section) => (
+      {agentCardSections(rows).map((section) => (
         <div key={section.key}>
           {section.label ? (
             <div data-testid="agent-section-label" className="px-4 pb-1 pt-2 text-label text-muted">
@@ -95,21 +71,18 @@ export function AgentRowList({
           >
             {section.rows.map((row) => (
               <AgentRow
-                key={row.key}
-                row={row}
-                {...(provider !== undefined ? { provider } : {})}
-                {...(dense !== undefined ? { dense } : {})}
-                {...(elapsedMs.get(row.key) !== undefined
-                  ? { durationMs: elapsedMs.get(row.key) }
+                key={row.child.childSessionId}
+                {...row}
+                {...(morphId !== undefined && landingRows.get(row.status) === row
+                  ? { pillLayoutId: `${morphId}:${row.status}` }
                   : {})}
-                {...(pillLayoutId(row) !== undefined ? { pillLayoutId: pillLayoutId(row) } : {})}
-                {...(onOpen !== undefined ? { onOpen } : {})}
+                onOpen={onOpen}
               />
             ))}
           </motion.ul>
         </div>
       ))}
-      {foldedCount > 0 && onShowAll ? (
+      {foldedCount > 0 ? (
         <button
           type="button"
           onClick={onShowAll}

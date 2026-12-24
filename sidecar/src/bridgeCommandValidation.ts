@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   DROID_PROFILES,
+  MAX_LIBRARY_ATTACHMENTS,
   NATIVE_IMPORT_PROVIDERS,
   PR_WATCH_MODES,
   githubPrUrl,
@@ -14,6 +15,7 @@ import { isSafeNativeSessionId, MAX_NATIVE_SESSION_LIST_LIMIT } from './nativeSe
 import { providerKind } from './providers/providerKind.js';
 import { chatsCommandSchema } from './sidebar/chatOrganization.js';
 import { needsYouSettleSchema } from './sidebar/needsYou.js';
+import { suggestionsCommandSchema } from './suggestions/suggestionsCommandSchema.js';
 
 export async function assertValidBridgeCommand(command: unknown): Promise<void> {
   if (typeof command !== 'object' || command === null) throw new Error('Invalid bridge command.');
@@ -36,6 +38,8 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
   if ('type' in command && String(command.type).startsWith('computerUse.'))
     computerUseCommandSchema.parse(command);
   if ('type' in command && command.type === 'needsYou.settle') needsYouSettleSchema.parse(command);
+  if ('type' in command && String(command.type).startsWith('suggestions.'))
+    suggestionsCommandSchema.parse(command);
   assertValidBotCommand(command);
   // Only the Bot opens its Home segments.
   if (
@@ -58,7 +62,9 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
   assertValidChildHistoryWatch(command);
   assertValidWorktreeCleanup(command);
   assertValidProcessStop(command);
+  assertValidSearchCommand(command);
   assertValidNativeImportCommand(command);
+  assertValidLibraryAttachments(command);
 }
 
 function assertValidBotCommand(command: object): void {
@@ -109,6 +115,11 @@ function assertValidChatPreferences(command: object): void {
   if ('fastMode' in command) {
     if (typeof command.fastMode !== 'boolean') throw new Error('fastMode must be a boolean.');
     if (!settingsCommand) throw new Error('Fast mode only applies to top-level session settings.');
+  }
+  if ('ultracode' in command) {
+    if (typeof command.ultracode !== 'boolean') throw new Error('ultracode must be a boolean.');
+    if (!settingsCommand && !('type' in command && command.type === 'session.fork'))
+      throw new Error('Ultracode only applies to top-level session settings.');
   }
   if ('contextWindowTokens' in command) {
     if (command.contextWindowTokens !== 200000 && command.contextWindowTokens !== 1000000)
@@ -196,6 +207,19 @@ function assertValidRequestId(requestId: unknown, commandName: string): void {
   }
 }
 
+function assertValidSearchCommand(command: object): void {
+  if (!('type' in command) || command.type !== 'sessions.search') return;
+  const cmd = command as Record<string, unknown>;
+  assertValidRequestId(cmd.requestId, 'sessions.search');
+  if (typeof cmd.query !== 'string') {
+    throw new Error('sessions.search query must be a string.');
+  }
+  if (cmd.minTs === undefined) return;
+  if (typeof cmd.minTs !== 'number' || !Number.isSafeInteger(cmd.minTs) || cmd.minTs < 0) {
+    throw new Error('sessions.search minTs must be a non-negative integer timestamp.');
+  }
+}
+
 function assertValidListNativeCommand(cmd: Record<string, unknown>): void {
   assertValidRequestId(cmd.requestId, 'sessions.listNative');
   if (
@@ -247,5 +271,44 @@ function assertValidNativeImportCommand(command: object): void {
     assertValidListNativeCommand(command);
   } else if (command.type === 'sessions.importNative') {
     assertValidImportNativeCommand(command);
+  }
+}
+
+const LIBRARY_ATTACHMENT_COMMANDS = new Set([
+  'session.create',
+  'session.send',
+  'browser.design.sendPrompt',
+]);
+
+function assertValidLibraryAttachments(command: object): void {
+  if (!('libraryAttachments' in command) || command.libraryAttachments === undefined) return;
+  const type = 'type' in command && typeof command.type === 'string' ? command.type : '';
+  if (!LIBRARY_ATTACHMENT_COMMANDS.has(type)) {
+    throw new Error('libraryAttachments is only valid on prompt-sending commands.');
+  }
+  const raw = command.libraryAttachments;
+  if (!Array.isArray(raw) || raw.length > MAX_LIBRARY_ATTACHMENTS) {
+    throw new Error(
+      `libraryAttachments must be an array of at most ${String(MAX_LIBRARY_ATTACHMENTS)} attachments.`,
+    );
+  }
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) {
+      throw new Error('Each Library attachment must be an object.');
+    }
+    const ref = item as Record<string, unknown>;
+    if (
+      typeof ref.artifactId !== 'string' ||
+      !ref.artifactId.trim() ||
+      ref.artifactId.length > 256
+    ) {
+      throw new Error('Each Library attachment needs a valid artifactId.');
+    }
+    if (
+      ref.version !== undefined &&
+      (typeof ref.version !== 'number' || !Number.isSafeInteger(ref.version) || ref.version < 1)
+    ) {
+      throw new Error('Library attachment version must be a positive integer.');
+    }
   }
 }

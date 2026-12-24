@@ -67,6 +67,7 @@ const assignment = {
       model: text,
       profile: z.enum(DROID_PROFILES).optional(),
       effort: reasoningEffortSchema.optional(),
+      ultracode: z.boolean().optional(),
       restart: z.boolean(),
       moved: z.literal(true).optional(),
     })
@@ -268,6 +269,16 @@ const handoffUndo = z.object({
   previous: z.object({ content: z.string(), updatedAt: time }).optional(),
 });
 
+// Records from 1.7.18 and earlier can queue a Claude worker at `ultra`; it reads as
+// xhigh with Ultracode on. Remove this when upgrades from those versions are no
+// longer supported.
+function withoutUltraLevel(launch: unknown): unknown {
+  if (!launch || typeof launch !== 'object') return launch;
+  if (!('harness' in launch) || launch.harness !== 'claude') return launch;
+  if (!('effort' in launch) || launch.effort !== 'ultra') return launch;
+  return { ...launch, effort: 'xhigh', ultracode: true };
+}
+
 /** `records.json`: every Project record in one file, replaced whole on each save. */
 export class ProjectStore {
   constructor(private readonly path: string) {}
@@ -287,6 +298,7 @@ export class ProjectStore {
     const records: ProjectRecord[] = recordsSchema.parse(
       JSON.parse(json, (key, value: unknown) => {
         if (key === 'goalWakes' || key === 'sharedWorktreeFrom') return undefined;
+        if (key === 'queuedLaunch') return withoutUltraLevel(value);
         if (key !== 'waiting' || !Array.isArray(value)) return value;
         const items: unknown[] = value;
         return items.filter(

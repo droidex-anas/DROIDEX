@@ -1,6 +1,10 @@
+import { WindowBar } from '../../components/ui/WindowBar';
 import { X, ChatText } from '@droidex/icons';
 import { useMemo } from 'react';
-import { FileChip } from '../../components/composer/FileChip';
+import { ChipRow } from '../../components/composer/ChipRow';
+import ComposerQuotes from '../../components/composer/ComposerQuotes';
+import { FileCard } from '../../components/composer/FileCard';
+import { PastedTextChip } from '../../components/composer/PastedTextChip';
 import { MarkdownEditor } from '../../components/markdown/MarkdownEditor';
 import { Button } from '../../components/ui/Button';
 import type { WorkspaceScope } from '../../lib/workspaces';
@@ -11,6 +15,7 @@ import {
   AUTOMATION_AUTONOMY_OPTIONS,
   automationWorkspaceIssue,
   changeOnceTimezone,
+  editedAutomationDraft,
   supportedTimeZones,
   validateAutomationDraft,
   workspaceLabel,
@@ -23,6 +28,7 @@ import {
 } from './ScheduleControls';
 import type { AutomationDraft, AutomationEditorState } from './types';
 import { Card } from '../../components/ui/Card';
+import type { PastedText } from '../../lib/pastedText';
 import { SectionHeader } from '../../components/ui/SectionHeader';
 
 interface AutomationEditorProps {
@@ -33,7 +39,7 @@ interface AutomationEditorProps {
   models: ModelInfo[];
   saving: boolean;
   targetTitle?: string | undefined;
-  onChange: (draft: AutomationDraft) => void;
+  onChange: (patch: Partial<Pick<AutomationEditorState, 'draft' | 'pastedTexts'>>) => void;
   onSave: () => void;
   onClose: () => void;
 }
@@ -49,7 +55,8 @@ export function AutomationEditor({
   onSave,
   onClose,
 }: AutomationEditorProps) {
-  const { draft } = editor;
+  const { draft, pastedTexts } = editor;
+  const pastes = pastedTexts.filter((pasted) => !pasted.quoted);
   const [invalidInput, setInvalidInput] = useInvalidScheduleInput(
     draft.schedule,
     draft.timezone,
@@ -58,9 +65,9 @@ export function AutomationEditor({
   const isDelivery = draft.target.kind === 'existing-session';
   const validation = useMemo(
     () =>
-      validateAutomationDraft(draft, models) ??
-      automationWorkspaceIssue(draft, workspaceScopes, workspaceScopesReady),
-    [draft, models, workspaceScopes, workspaceScopesReady],
+      validateAutomationDraft(editedAutomationDraft(editor), models) ??
+      automationWorkspaceIssue(editor.draft, workspaceScopes, workspaceScopesReady),
+    [editor, models, workspaceScopes, workspaceScopesReady],
   );
   const timeZones = useMemo(
     () =>
@@ -76,7 +83,17 @@ export function AutomationEditor({
   );
 
   const update = <Key extends keyof AutomationDraft>(key: Key, value: AutomationDraft[Key]) => {
-    onChange({ ...draft, [key]: value });
+    onChange({ draft: { ...draft, [key]: value } });
+  };
+  const updatePastedText = (id: string, change: Partial<PastedText>) => {
+    onChange({
+      pastedTexts: pastedTexts.map((pasted) =>
+        pasted.id === id ? { ...pasted, ...change } : pasted,
+      ),
+    });
+  };
+  const removePastedText = (id: string) => {
+    onChange({ pastedTexts: pastedTexts.filter((pasted) => pasted.id !== id) });
   };
   const updateSchedule = (schedule: AutomationSchedule) => {
     update('schedule', schedule);
@@ -88,12 +105,12 @@ export function AutomationEditor({
     }
     const result = changeOnceTimezone(draft.schedule, draft.timezone, timezone, invalidInput);
     setInvalidInput(result.invalidInput, timezone);
-    onChange({ ...draft, timezone, schedule: result.schedule });
+    onChange({ draft: { ...draft, timezone, schedule: result.schedule } });
   };
 
   return (
     <aside aria-busy={saving} className="flex h-full w-full flex-col bg-bg shadow-lg">
-      <div data-electron-drag-region className="h-9 shrink-0" />
+      <WindowBar />
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-center justify-between px-5 pb-3 pt-2">
           <div>
@@ -127,7 +144,7 @@ export function AutomationEditor({
               update('title', event.target.value);
             }}
             placeholder="Automation title"
-            className="mb-4 w-full bg-transparent text-title text-primary outline-none placeholder:text-muted"
+            className="mb-4 w-full bg-transparent text-heading text-primary outline-none placeholder:text-muted"
             autoFocus
           />
           <MarkdownEditor
@@ -147,20 +164,50 @@ export function AutomationEditor({
             maxHeightPx={320}
             disabled={saving}
           />
+          <div className="-mx-1.5">
+            <ComposerQuotes
+              pastedTexts={pastedTexts}
+              onReply={(id, reply) => {
+                updatePastedText(id, { reply });
+              }}
+              onRemove={removePastedText}
+            />
+          </div>
+          {pastes.length > 0 && (
+            <div className="-mx-3 mt-2" role="group" aria-label="Pasted texts">
+              <ChipRow count={pastes.length}>
+                {pastes.map(({ id, text }) => (
+                  <PastedTextChip
+                    key={id}
+                    text={text}
+                    onChange={(edited) => {
+                      updatePastedText(id, { text: edited });
+                    }}
+                    onRemove={() => {
+                      removePastedText(id);
+                    }}
+                  />
+                ))}
+              </ChipRow>
+            </div>
+          )}
           {draft.files.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Scheduled attachments">
-              {draft.files.map((path) => (
-                <FileChip
-                  key={path}
-                  path={path}
-                  onRemove={() => {
-                    update(
-                      'files',
-                      draft.files.filter((file) => file !== path),
-                    );
-                  }}
-                />
-              ))}
+            // The row pads itself for the composer; here its cards line up with the field.
+            <div className="-mx-3 mt-2" role="group" aria-label="Scheduled attachments">
+              <ChipRow count={draft.files.length}>
+                {draft.files.map((path) => (
+                  <FileCard
+                    key={path}
+                    path={path}
+                    onRemove={() => {
+                      update(
+                        'files',
+                        draft.files.filter((file) => file !== path),
+                      );
+                    }}
+                  />
+                ))}
+              </ChipRow>
             </div>
           )}
 
@@ -185,9 +232,11 @@ export function AutomationEditor({
                     reasoningEffort={draft.reasoningEffort}
                     onChange={(selection) => {
                       onChange({
-                        ...draft,
-                        modelId: selection.modelId,
-                        reasoningEffort: selection.reasoningEffort,
+                        draft: {
+                          ...draft,
+                          modelId: selection.modelId,
+                          reasoningEffort: selection.reasoningEffort,
+                        },
                       });
                     }}
                   />
@@ -210,9 +259,11 @@ export function AutomationEditor({
                     width={330}
                     onChange={(value) => {
                       onChange({
-                        ...draft,
-                        workspaceCwd: value || null,
-                        executionMode: value ? draft.executionMode : 'local',
+                        draft: {
+                          ...draft,
+                          workspaceCwd: value || null,
+                          executionMode: value ? draft.executionMode : 'local',
+                        },
                       });
                     }}
                     options={[

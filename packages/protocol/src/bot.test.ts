@@ -538,13 +538,13 @@ test('Bot Home and Bot child summaries pass the session codecs', () => {
       interrupted: [],
       approvals: [],
       questions: [],
+      secrets: [],
     },
   };
   assert.notEqual(serverWireMessage(snapshotMessage), null);
   const listed: ServerEvent = {
     type: 'sessions.list',
     sessions: [home, child],
-    earlierSessionsByCwd: {},
   };
   assert.equal(isServerEvent(listed), true);
 });

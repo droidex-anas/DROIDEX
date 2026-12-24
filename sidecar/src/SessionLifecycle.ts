@@ -67,6 +67,7 @@ import {
 import type { ProviderInteractions } from './providers/interactions.js';
 import { requireProviderKind } from './providers/providerKind.js';
 import { modelToRun } from './providers/providerStatus.js';
+import type { ResolvedTurnAttachment } from './library/LibraryService.js';
 import { failedTurnSummary, type PrimaryTurnRequest } from './providers/primaryTurn.js';
 import { UsageLimitError, usageLimitDetails } from './providers/usageLimit.js';
 import {
@@ -76,7 +77,6 @@ import {
 import { droidSessionOf } from './providers/droid/DroidProviderSession.js';
 import {
   PrimaryTurnState,
-  reportsTurns,
   type DelegatedTurn,
   type SessionCloseMode,
   type TypedTurn,
@@ -98,6 +98,8 @@ const SEND_NOW_INTERRUPT_WAIT_MS = 5_000;
 export type SessionCreateCommand = Extract<ClientCommand, { type: 'session.create' }> & {
   /** Set when the user typed the first prompt. */
   onUserDelivery?: SessionPrompt['onUserDelivery'];
+  /** The Library files the first prompt carries, already resolved to exact versions. */
+  attachments?: readonly ResolvedTurnAttachment[];
 };
 
 export interface SessionBranch {
@@ -195,6 +197,7 @@ export interface ScheduledTurnOptions {
 export interface SessionPrompt {
   text: string;
   onUserAdmission?: (id: string) => void;
+  // Set only on what the user sends from a composer.
   onUserDelivery?: (id: string) => void;
   mentions?: ProviderMention[];
   // See PrimaryTurnRequest.appStarted: set for a turn the app owes the chat.
@@ -210,6 +213,9 @@ export interface SessionPrompt {
   // the chat has not shown it and the turn draws it.
   announce?: true;
   autoFix?: boolean;
+  // The chat already shows it, on the row of the question it answers, which has
+  // to say so when Stop takes the answer back.
+  onQuestionRow?: { unsent: () => void };
   // The sender's guard on a message from another chat. Once it turns false the
   // prompt is dropped wherever it waits, as a Stop drops it.
   isCurrent?: () => boolean;
@@ -217,6 +223,7 @@ export interface SessionPrompt {
   // with the prompt wherever it waits, so a later selection change cannot
   // retarget it, and the turn that runs it mints its lease from this.
   canvasContext?: CanvasTurnContext;
+  attachments?: readonly ResolvedTurnAttachment[];
   delivery?: SteeredReportDelivery;
 }
 
@@ -557,7 +564,7 @@ export class SessionLifecycle {
     defaults: FactoryDefaultSettings;
     compactionModel: string;
     compactionTokenLimit: number;
-  }): Pick<Parameters<Provider['create']>[0], 'droidLaunch' | 'fastMode'> {
+  }): Pick<Parameters<Provider['create']>[0], 'droidLaunch' | 'ultracode' | 'fastMode'> {
     if (input.kind === 'droid') {
       return {
         droidLaunch: droidLaunchSettings({
@@ -572,7 +579,10 @@ export class SessionLifecycle {
       };
     }
     if (input.kind === 'claude' || input.kind === 'codex') {
-      return { fastMode: input.command.fastMode ?? false };
+      return {
+        ultracode: input.command.ultracode,
+        fastMode: input.command.fastMode ?? false,
+      };
     }
     return {};
   }
@@ -884,7 +894,13 @@ export class SessionLifecycle {
       const prompt = branch
         ? sessionPrompt(branch.prompt)
         : {
-            ...sessionPrompt(command.goal, command.mentions, undefined, command.canvasContext),
+            ...sessionPrompt(
+              command.goal,
+              command.mentions,
+              undefined,
+              command.canvasContext,
+              command.attachments,
+            ),
             onUserDelivery: command.onUserDelivery,
           };
       if (startedBy) {
@@ -912,7 +928,7 @@ export class SessionLifecycle {
         });
       } else {
         publish();
-        if (prompt.text.trim() || prompt.mentions?.length)
+        if (prompt.text.trim() || prompt.mentions?.length || prompt.attachments?.length)
           void this.driveInBackground(appSessionId, prompt);
       }
     } catch (error) {
@@ -1120,6 +1136,7 @@ export class SessionLifecycle {
           sessionPurpose: historical.sessionPurpose,
           ...(historical.droidProfile ? { droidProfile: historical.droidProfile } : {}),
           reasoningEffort: historical.reasoningEffort,
+          ultracode: historical.ultracode,
           fastMode: historical.fastMode,
           contextWindowTokens: historical.contextWindowTokens,
           autonomy: historical.autonomy,
@@ -1561,11 +1578,29 @@ export class SessionLifecycle {
     steerId?: string,
     canvasContext?: CanvasTurnContext,
     sender?: Pick<SessionPrompt, 'onUserDelivery' | 'isCurrent'>,
+    attachments?: readonly ResolvedTurnAttachment[],
   ): Promise<void> {
     await this.sendPrompt(requestedAppSessionId, {
-      ...sessionPrompt(text, mentions, steerId, canvasContext),
+      ...sessionPrompt(text, mentions, steerId, canvasContext, attachments),
       onUserAdmission: this.dependencies.onUserPrompt,
       ...sender,
+    });
+  }
+
+  /**
+   * The answer to a question the agent did not stop for: steers the running
+   * turn, or starts the next one. Another chat's answer is not the user typing.
+   */
+  async sendAnswer(
+    appSessionId: string,
+    text: string,
+    fromUser: boolean,
+    onUnsent: () => void,
+  ): Promise<void> {
+    await this.sendPrompt(appSessionId, {
+      ...sessionPrompt(text, undefined, randomUUID()),
+      onQuestionRow: { unsent: onUnsent },
+      ...(fromUser ? { onUserAdmission: this.dependencies.onUserPrompt } : {}),
     });
   }
 
@@ -1573,9 +1608,12 @@ export class SessionLifecycle {
   // still drawn when it finally runs.
   private async sendPrompt(requestedAppSessionId: string, prompt: SessionPrompt): Promise<void> {
     const admitted = await this.admitPrompt(requestedAppSessionId, prompt);
-    if (!admitted || admitted === 'held') return;
+    if (admitted === 'held') return;
     // A Stop can land between admission and this line.
-    if (this.stopCount(requestedAppSessionId) !== admitted.stops) return;
+    if (this.stopCount(requestedAppSessionId) !== admitted?.stops) {
+      prompt.onQuestionRow?.unsent();
+      return;
+    }
     prompt.onUserAdmission?.(admitted.liveSession.summary.appSessionId);
     delete prompt.onUserAdmission;
     await this.handOver(requestedAppSessionId, admitted, prompt);
@@ -1615,6 +1653,9 @@ export class SessionLifecycle {
     prompt: SessionPrompt,
     isCurrent: () => boolean,
   ): boolean {
+    // Prompts carrying structured Library attachments run as the next full turn so
+    // native image/file delivery is preserved rather than downgraded to text-only steer.
+    if (prompt.attachments?.length) return false;
     if (!prompt.steerId || !isCurrent() || !liveSession.turn.streaming) return false;
     if (
       liveSession.compacting ||
@@ -1660,7 +1701,7 @@ export class SessionLifecycle {
     ) {
       canvasTurn?.addSteer(prompt.canvasContext);
     }
-    if (outcome !== 'withdrawn') {
+    if (outcome !== 'withdrawn' && !prompt.onQuestionRow) {
       await this.dependencies.appendSteer(appSessionId, prompt.text, steerId);
     }
     if (
@@ -1885,8 +1926,10 @@ export class SessionLifecycle {
 
   async interrupt(requestedAppSessionId: string): Promise<void> {
     this.noteStop(requestedAppSessionId);
-    this.relaunches.get(this.chatKey(requestedAppSessionId))?.waiting.splice(0);
+    const waiting = this.relaunches.get(this.chatKey(requestedAppSessionId))?.waiting.splice(0);
     const liveSession = this.dependencies.registry.getLive(requestedAppSessionId);
+    for (const { onQuestionRow } of [...(waiting ?? []), ...(liveSession?.turn.untaken ?? [])])
+      onQuestionRow?.unsent();
     if (!liveSession) return;
     const appSessionId = liveSession.summary.appSessionId;
     // The harness drops the steers it holds when the turn stops.
@@ -2392,7 +2435,7 @@ export class SessionLifecycle {
       this.dependencies.registry.getLive(appSessionId) === liveSession;
     const events = session.onBackgroundEvent?.((normalized) => {
       if (!isCurrent()) return;
-      if (liveSession.turn.delegatedTurnOpen && reportsTurns(liveSession.summary))
+      if (liveSession.turn.delegatedTurnOpen)
         liveSession.turn.recordReportEvent(delegatedTurn, normalized);
       this.dependencies.eventFlow.apply(appSessionId, appSessionId, 'primary', normalized);
     });
@@ -2899,8 +2942,10 @@ export class SessionLifecycle {
       onTurnStart: prompt.onUserDelivery,
       autoFix: prompt.autoFix,
       ...(prompt.mentions ? { mentions: prompt.mentions } : {}),
+      ...(prompt.attachments?.length ? { attachments: prompt.attachments } : {}),
       ...(delivery ? { delivery } : {}),
       ...(prompt.appStarted ? { appStarted: prompt.appStarted } : {}),
+      ...(prompt.onQuestionRow ? { appStarted: {} } : {}),
       ...(prompt.steerId || prompt.announce ? { announce: true as const } : {}),
       ...(prompt.steerId ? { steerId: prompt.steerId } : {}),
       ...(prompt.deliveryId ? { deliveryId: prompt.deliveryId } : {}),
@@ -2939,7 +2984,7 @@ export class SessionLifecycle {
       liveSession.summary.appSessionId,
       prompt.canvasContext,
     );
-    const ownership = liveSession.turn.beginTypedTurn();
+    const ownership = liveSession.turn.beginTypedTurn(prompt.onUserDelivery ? prompt.text : '');
     return this.runReservedTurn(liveSession, prompt, delivery, canvasTurn, ownership);
   }
 
@@ -3243,12 +3288,14 @@ function sessionPrompt(
   mentions?: ProviderMention[],
   steerId?: string,
   canvasContext?: CanvasTurnContext,
+  attachments?: readonly ResolvedTurnAttachment[],
 ): SessionPrompt {
   return {
     text,
     ...(mentions?.length ? { mentions } : {}),
     ...(steerId ? { steerId } : {}),
     ...(canvasContext ? { canvasContext } : {}),
+    ...(attachments?.length ? { attachments } : {}),
     order: ++promptOrder,
   };
 }
@@ -3285,6 +3332,10 @@ function validateCreateCommand(command: SessionCreateCommand): {
     throw new Error('Droid does not support fast mode.');
   if (kind !== 'droid' && kind !== 'claude' && kind !== 'codex' && command.fastMode !== undefined)
     throw new Error('Fast mode is supported only for Claude Code and Codex chats.');
+  if (command.ultracode !== undefined && kind !== 'claude')
+    throw new Error('Ultracode is only supported for Claude Code chats.');
+  if (command.reasoningEffort === 'ultra' && kind === 'claude')
+    throw new Error('Claude Code has no reasoning level ultra. Turn on ultracode instead.');
   if (command.contextWindowTokens !== undefined && kind !== 'claude')
     throw new Error('Context window selection is only supported for Claude Code chats.');
   return { autonomy, kind };

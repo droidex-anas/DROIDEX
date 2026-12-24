@@ -1,11 +1,20 @@
-import type { ModelInfo, ProviderKind, ProviderStatus, SkillInfo } from '@droidex/protocol';
+import type {
+  ModelInfo,
+  ProviderKind,
+  ProviderStatus,
+  SkillInfo,
+  TranscriptEvent,
+} from '@droidex/protocol';
 
 import type {
   ProbedProvider,
+  ProviderAgentTranscriptSource,
+  ProviderAnswer,
   ProviderForkHandle,
   ProviderForkSource,
   ProviderModelSettings,
   ProviderOpenInput,
+  ProviderQuestion,
   ProviderResumeInput,
   ProviderSession,
   UsageReading,
@@ -39,6 +48,12 @@ export class LazyProvider implements ProbedProvider {
     return (await this.provider()).fork(source);
   }
 
+  async readAgentTranscript(
+    source: ProviderAgentTranscriptSource,
+  ): Promise<TranscriptEvent[] | undefined> {
+    return (await this.provider()).readAgentTranscript?.(source);
+  }
+
   async probe(
     signal: AbortSignal,
     publishItems: (items: SkillInfo[]) => void,
@@ -49,6 +64,12 @@ export class LazyProvider implements ProbedProvider {
 
   async readUsage(signal: AbortSignal): Promise<UsageReading> {
     return (await this.provider()).readUsage(signal);
+  }
+
+  async ask(question: ProviderQuestion, signal: AbortSignal): Promise<ProviderAnswer> {
+    const provider = await this.provider();
+    if (!provider.ask) throw new Error('This harness cannot answer outside a chat.');
+    return provider.ask(question, signal);
   }
 
   private provider(): Promise<ProbedProvider> {

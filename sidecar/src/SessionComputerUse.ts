@@ -41,9 +41,7 @@ export class SessionComputerUse {
       agentName: (id) => this.agentName(id),
       isBotChat: (id) => d.summary(id)?.botTools !== undefined,
       changed: () => {
-        this.emitApps().catch((error: unknown) => {
-          console.error('Could not list the apps for computer use:', error);
-        });
+        this.emitApps();
       },
       released: () => {
         d.released();
@@ -54,7 +52,10 @@ export class SessionComputerUse {
   handle(cmd: SettingsCommand): Promise<void> | void {
     switch (cmd.type) {
       case 'computerUse.list':
-        return this.emitApps();
+        this.emitApps();
+        return;
+      case 'computerUse.listInstalled':
+        return this.emitInstalled();
       case 'computerUse.setLevel':
         return this.tool?.setLevel(cmd.app);
       case 'computerUse.setOthers':
@@ -102,7 +103,11 @@ export class SessionComputerUse {
     return agentName(chat, this.d.liveSummaries(), harnessNames[chat.provider]);
   }
 
-  private async emitApps(): Promise<void> {
-    if (this.tool) this.d.emit(await this.tool.apps());
+  private emitApps(): void {
+    if (this.tool) this.d.emit(this.tool.apps());
+  }
+
+  private async emitInstalled(): Promise<void> {
+    if (this.tool) this.d.emit(await this.tool.installed());
   }
 }

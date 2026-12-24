@@ -165,7 +165,7 @@ test('access is kept for every chat only once the user allows it for good', asyn
   await computerUse.run('chat-2', { action: 'read', app: 'Notes' });
   await computerUse.run('chat-2', { action: 'click', app: 'Notes', ref: 'e1' });
   assert.deepEqual(cards, ['Let agents read and click in Notes in every chat\nTidy the notes']);
-  assert.deepEqual((await computerUse.apps()).proposed, []);
+  assert.deepEqual(computerUse.apps().proposed, []);
 });
 
 test("the user's own words about an app change its level, and nothing else does", async (t) => {
@@ -205,21 +205,22 @@ test("the user's own words about an app change its level, and nothing else does"
 });
 
 test('access answered in Settings closes the card in the chat', async (t) => {
-  const { computerUse } = setup(
-    t,
-    (signal) =>
-      new Promise((resolve) => signal?.addEventListener('abort', () => resolve('cancel'))),
-  );
+  let cardOpened = () => undefined as void;
+  const opened = new Promise<void>((resolve) => (cardOpened = resolve));
+  const { computerUse } = setup(t, (signal) => {
+    cardOpened();
+    return new Promise((resolve) => signal?.addEventListener('abort', () => resolve('cancel')));
+  });
   const asked = computerUse.requestAccess(CHAT, ACCESS);
-  let [proposal] = (await computerUse.apps()).proposed;
-  while (!proposal) [proposal] = (await computerUse.apps()).proposed;
+  await opened;
+  const [proposal] = computerUse.apps().proposed;
   assert.equal(proposal.agent, 'Claude Code');
   // Less than was asked for leaves the question open.
   await computerUse.setLevel({ bundleId: proposal.bundleId, name: 'Notes', level: 'read' });
-  assert.deepEqual((await computerUse.apps()).proposed, [proposal]);
+  assert.deepEqual(computerUse.apps().proposed, [proposal]);
   await computerUse.setLevel({ bundleId: proposal.bundleId, name: 'Notes', level: 'click' });
   assert.equal(await asked, 'Notes now allows this, in every chat.');
-  assert.deepEqual((await computerUse.apps()).proposed, []);
+  assert.deepEqual(computerUse.apps().proposed, []);
 });
 
 test('a level set in Settings lets the step that waits go on', async (t) => {

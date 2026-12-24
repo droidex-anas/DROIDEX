@@ -3,7 +3,7 @@
 // explicit no-op.
 import { objectValue } from '../../values.js';
 import { reasoningValue } from '../../modelCatalog.js';
-import type { ChildSessionSignal } from '../../subagentSignals.js';
+import type { ChildSessionSignal } from '../childSessionSignal.js';
 import { toolResultParts, type ToolResultParts } from '../../toolResultImages.js';
 import { generatedImage, type GeneratedImage } from './codexImages.js';
 
@@ -26,7 +26,7 @@ export interface FileUpdateChange {
 export type ThreadItem =
   | { type: 'userMessage'; id: string; content: unknown[] }
   | { type: 'reasoning'; id: string; summary: string[]; content: string[] }
-  | { type: 'agentMessage'; id: string; text: string }
+  | { type: 'agentMessage'; id: string; text: string; questions?: unknown }
   | {
       type: 'commandExecution';
       id: string;
@@ -79,7 +79,16 @@ export type ThreadItem =
       // Last known status per receiver thread id (CollabAgentStatus).
       agentsStates: Partial<Record<string, { status: string; message: string | null }>>;
     }
-  | { type: 'subAgentActivity'; id: string; kind: string; agentThreadId: string; agentPath: string }
+  | {
+      type: 'subAgentActivity';
+      id: string;
+      kind: string;
+      agentThreadId: string;
+      agentPath: string;
+      // Known only for the activity that started the agent.
+      model?: string | null;
+      reasoningEffort?: string | null;
+    }
   | { type: 'ignored' };
 
 const MAPPED_ITEMS = new Set([
@@ -187,7 +196,8 @@ function isSubAgentActivity(item: Extract<ThreadItem, { type: 'subAgentActivity'
     typeof item.kind === 'string' &&
     typeof item.agentThreadId === 'string' &&
     item.agentThreadId !== '' &&
-    typeof item.agentPath === 'string'
+    typeof item.agentPath === 'string' &&
+    [item.model, item.reasoningEffort].every((value) => value == null || typeof value === 'string')
   );
 }
 
@@ -296,6 +306,14 @@ function describeCall(item: ThreadItem): Omit<ToolCall, 'interrupted'> | undefin
       failed: item.status !== 'completed' || item.success !== true,
     };
   // Only the spawn anchors a transcript row; later calls update its children.
+  if (item.type === 'subAgentActivity' && item.kind === 'started')
+    return {
+      id: item.id,
+      name: 'Subagent',
+      detail: agentTaskName(item.agentPath) ?? '',
+      args: {},
+      failed: false,
+    };
   if (item.type === 'collabAgentToolCall' && item.tool === 'spawnAgent')
     return {
       id: item.id,
@@ -392,6 +410,16 @@ function childStatus(status: string | undefined): ChildSessionSignal['status'] {
   }
 }
 
+// Codex names an agent by its place in the tree, "/root/count_the_numbers": the
+// last step is the name its parent gave the task.
+export function agentTaskName(path: string): string | undefined {
+  const name = path
+    .slice(path.lastIndexOf('/') + 1)
+    .replaceAll('_', ' ')
+    .trim();
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : undefined;
+}
+
 export function collabChildSignals(
   item: ThreadItem,
   fallback: { modelId?: string | null; reasoningEffort?: string | null },
@@ -400,9 +428,15 @@ export function collabChildSignals(
     let status: ChildSessionSignal['status'] = 'running';
     if (item.kind === 'completed') status = 'completed';
     else if (item.kind === 'interrupted') status = 'paused';
+    const label = agentTaskName(item.agentPath);
+    const reasoningEffort = reasoningValue(item.reasoningEffort ?? undefined);
     return [
       {
         providerSessionId: item.agentThreadId,
+        ...(item.kind === 'started' ? { toolUseId: item.id } : {}),
+        ...(label ? { label } : {}),
+        ...(item.model ? { modelId: item.model } : {}),
+        ...(reasoningEffort ? { reasoningEffort } : {}),
         status,
         transcriptAvailable: true,
         streamFidelity: 'token',
@@ -419,9 +453,8 @@ export function collabChildSignals(
     return [
       {
         toolUseId: item.id,
-        done: true,
         status: 'failed',
-        ...(item.prompt ? { prompt: item.prompt, label: item.prompt } : {}),
+        ...(item.prompt ? { prompt: item.prompt } : {}),
         ...(modelId ? { modelId } : {}),
         ...(reasoningEffort ? { reasoningEffort } : {}),
         transcriptAvailable: false,
@@ -433,7 +466,7 @@ export function collabChildSignals(
     return {
       providerSessionId: threadId,
       ...(isSpawn ? { toolUseId: item.id, status: status ?? 'running' } : {}),
-      ...(isSpawn && item.prompt ? { prompt: item.prompt, label: item.prompt } : {}),
+      ...(isSpawn && item.prompt ? { prompt: item.prompt, transcriptHasPrompt: true } : {}),
       ...(isSpawn && modelId ? { modelId } : {}),
       ...(isSpawn && reasoningEffort ? { reasoningEffort } : {}),
       ...(state?.message ? { activity: { preview: state.message } } : {}),

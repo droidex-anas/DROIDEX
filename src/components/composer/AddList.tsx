@@ -20,6 +20,8 @@ export interface AddRow {
   search?: string;
   /** A mode or selection the row turns on and off, checked while it is on. */
   checked?: boolean;
+  /** Keeps the popover open so a nested picker can take over seamlessly. */
+  keepOpen?: boolean;
   run: () => void;
 }
 
@@ -91,7 +93,7 @@ export function AddList({
                 icon={row.icon}
                 checked={row.checked}
                 onSelect={() => {
-                  close();
+                  if (!row.keepOpen) close();
                   row.run();
                 }}
               >

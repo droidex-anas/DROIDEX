@@ -1,10 +1,11 @@
 import type { PrWatchSet } from './pullRequests.js';
 import type { CanvasCommand } from './canvas.js';
 import type { ComputerUseCommand } from './computerUse.js';
+import type { SuggestionsCommand } from './suggestions.js';
 import type { ProjectCommand } from './projects.js';
 import type { AutomationBridgeCommand } from './automations.js';
 import type { BotCommand } from './bot.js';
-import type { LibraryCommand } from './library.js';
+import type { LibraryAttachmentRef, LibraryCommand } from './library.js';
 import type { McpClientCommand } from './mcp.js';
 import type {
   DroidProxyProviderKey,
@@ -87,12 +88,17 @@ export type ClientCommand =
       mentions?: ProviderMention[];
       // What the first prompt pinned, as `session.send` carries it.
       canvasContext?: CanvasTurnContext;
+      // The user typed every word of the goal, as on a send.
+      typed?: true;
+      // Exact versioned Library files attached to this first turn only.
+      libraryAttachments?: LibraryAttachmentRef[];
       sessionPurpose: SessionPurpose;
       // Omitted means the default provider.
       provider?: ProviderKind;
       interactionMode?: SessionInteractionMode;
       modelId?: string;
       reasoningEffort?: ReasoningEffort;
+      ultracode?: boolean;
       fastMode?: boolean;
       contextWindowTokens?: ContextWindowTokens;
       compactionModel?: string;
@@ -112,6 +118,9 @@ export type ClientCommand =
       text: string;
       mentions?: ProviderMention[];
       responseFormat?: ResponseFormat;
+      // The user typed every word: nothing pasted, dictated or filled in for
+      // them. Memory upkeep learns from no other prompt.
+      typed?: true;
       // Hands the prompt to the running turn as a steer under this id, which
       // the renderer chose for its own row. Absent, a send while a turn runs
       // waits for the turn to end.
@@ -120,6 +129,8 @@ export type ClientCommand =
       // travels beside the text and is never concatenated into it (spec §9);
       // the turn that runs this prompt mints its lease from it.
       canvasContext?: CanvasTurnContext;
+      // Exact versioned Library files attached to this turn only.
+      libraryAttachments?: LibraryAttachmentRef[];
     }
   // Stops the running turn so a steer the model has not taken in yet goes first.
   | { type: 'session.sendNow'; appSessionId: string; steerId: string }
@@ -145,6 +156,8 @@ export type ClientCommand =
       modelId?: string | null;
       // null clears the effort: the model chosen offers none.
       reasoningEffort?: ReasoningEffort | null;
+      // Omitted leaves the chat's Ultracode as it is.
+      ultracode?: boolean;
       // Omitted leaves the chat's fast mode as it is.
       fastMode?: boolean;
       // Omitted leaves the chat's context window as it is.
@@ -174,6 +187,7 @@ export type ClientCommand =
       provider?: ProviderKind;
       modelId?: string;
       reasoningEffort?: ReasoningEffort;
+      ultracode?: boolean;
     }
   | { type: 'session.rename'; appSessionId: string; title: string }
   | {
@@ -199,8 +213,6 @@ export type ClientCommand =
       type: 'sessions.list';
       workspaceCwds?: string[];
       includePlainChats?: boolean;
-      // Workspaces whose pre-existing session bound the user lifted.
-      revealEarlierCwds?: string[];
     }
   | {
       type: 'session.loadHistory';
@@ -209,7 +221,7 @@ export type ClientCommand =
       limit?: number;
       turnRange?: TranscriptTurnRange;
     }
-  | { type: 'sessions.search'; requestId: string; query: string }
+  | { type: 'sessions.search'; requestId: string; query: string; minTs?: number }
   | {
       type: 'sessions.listNative';
       requestId: string;
@@ -345,9 +357,11 @@ export type ClientCommand =
       responseFormat?: ResponseFormat;
       // What the prompt pinned, as `session.send` carries it.
       canvasContext?: CanvasTurnContext;
+      libraryAttachments?: LibraryAttachmentRef[];
     }
   | { type: 'chats.organize'; appSessionId: string; change: ChatOrganizationChange }
   | ComputerUseCommand
+  | SuggestionsCommand
   /** The window's own saved organization, from before the sidecar kept it. Applied once. */
   | { type: 'chats.import'; chats: ChatOrganizationMap }
   /** The user's answer to a Needs You item; it goes straight to the asking chat. */

@@ -25,7 +25,7 @@ const HUNK_TONE_STYLE = {
 export function ReactionChips({ reactions }: { reactions: PrComment['reactions'] }) {
   if (reactions.length === 0) return null;
   return (
-    <div className="mt-2.5 flex flex-wrap gap-1.5">
+    <div className="mt-2.5 flex flex-wrap gap-2">
       {reactions.map((reaction) => {
         const details =
           reaction.content in REACTION_DETAILS

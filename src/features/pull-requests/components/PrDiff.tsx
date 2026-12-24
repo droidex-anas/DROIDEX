@@ -225,7 +225,7 @@ function PrDiffToolbar({
 }) {
   return (
     <div className="flex h-10 shrink-0 select-none items-center gap-2 px-6">
-      <span className="flex min-w-0 items-center gap-1.5 text-label text-secondary">
+      <span className="flex min-w-0 items-center gap-2 text-label text-secondary">
         <CountBadge size="sm">{fileCount}</CountBadge>
         <span className="truncate">{fileCount === 1 ? 'file' : 'files'}</span>
       </span>
@@ -415,7 +415,7 @@ export function PrDiff({
   }
 
   return (
-    <div className="pr-diff flex h-full min-h-0 flex-col">
+    <div className="pr-diff flex h-full min-h-0 flex-col bg-bg">
       <PrDiffToolbar
         fileCount={files.length}
         viewedCount={viewedCount}
@@ -437,7 +437,7 @@ export function PrDiff({
           {/* In the side panel the pane's resize handle covers its first 12px,
               so the gutter and its note buttons start past it. */}
           <div
-            className={`pr-workspace-scroll h-full overflow-auto pb-24 ${compact ? 'pl-3' : ''}`}
+            className={`pr-workspace-scroll h-full overflow-y-auto pb-24 ${compact ? 'pl-3' : ''}`}
           >
             {files.map((item) => (
               <PrDiffFile

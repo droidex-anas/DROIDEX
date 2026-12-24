@@ -19,7 +19,7 @@ export function NameField({ name, onName }: { name: string; onName: (name: strin
       onChange={(event) => {
         onName(event.target.value);
       }}
-      className="field-sizing-content mt-3 min-w-24 max-w-full rounded-md bg-transparent px-2 text-center text-title text-primary transition-colors duration-quick ease-out placeholder:text-muted hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none"
+      className="field-sizing-content mt-3 min-w-24 max-w-full rounded-md bg-transparent px-2 text-center text-heading text-primary transition-colors duration-quick ease-out placeholder:text-muted hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none"
     />
   );
 }

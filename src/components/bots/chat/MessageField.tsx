@@ -78,7 +78,7 @@ export function MessageField({
         event.preventDefault();
         void send();
       }}
-      className="rounded-2xl bg-elevated p-1.5"
+      className="rounded-lg bg-elevated p-1.5"
     >
       {above}
       <DraftFiles draftId={draftId} files={files} library={library} />
@@ -104,6 +104,7 @@ export function MessageField({
               onPasteFiles={(pasted) => {
                 if (!wordsAlone) addFiles(pasted);
               }}
+              onPasteLongText={(pasted) => field.current?.insert(pasted)}
               onReady={() => {
                 caretToEnd();
                 onReady?.();

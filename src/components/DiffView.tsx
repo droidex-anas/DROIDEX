@@ -72,9 +72,9 @@ export function DiffPreview({
 const PREVIEW_LINES = 14;
 
 const VERB_LABEL: Record<FileChange['verb'], string> = {
-  edit: 'Edit',
-  create: 'Create',
-  patch: 'Patch',
+  edit: 'Edited',
+  create: 'Created',
+  patch: 'Patched',
 };
 
 const LIVE_VERB_LABEL: Record<FileChange['verb'], string> = {
@@ -97,7 +97,7 @@ function DiffHeader({ change, cwd }: { change: FileChange; cwd?: string }) {
   const label = displayPath(change.path, cwd);
   return (
     <div className="flex items-center gap-2 px-3 h-9 bg-bg/40 shrink-0">
-      <span className="text-label text-secondary shrink-0">{VERB_LABEL[change.verb]}</span>
+      <span className="text-label text-secondary shrink-0 capitalize">{change.verb}</span>
       <span title={change.path} className="text-caption text-muted truncate flex-1">
         {label}
       </span>
@@ -135,7 +135,7 @@ export function DiffCard({
           type="button"
           aria-expanded={onOpen ? undefined : open}
           onClick={onOpen ?? toggle}
-          className="flex min-w-0 items-center gap-1.5 text-left"
+          className="flex min-w-0 items-center gap-2 text-left"
         >
           <ChangeVerb verb={change.verb} running={running} />
           <RowObject title={change.path}>{label}</RowObject>

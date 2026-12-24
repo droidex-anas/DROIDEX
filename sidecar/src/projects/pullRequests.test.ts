@@ -61,25 +61,6 @@ test('wake readings accept unnamed checks and do not invent PR details or failur
   });
 });
 
-test('the review decision and the state come through as GitHub names them', () => {
-  assert.deepEqual(readPullRequest(view([], 'APPROVED', 'MERGED')), {
-    ...details,
-    counts: { passed: 0, failed: 0, pending: 0, failing: [] },
-    status: 'ok',
-    state: 'MERGED',
-    checks: 'passed',
-    review: 'APPROVED',
-  });
-  assert.deepEqual(readPullRequest(view([])), {
-    ...details,
-    counts: { passed: 0, failed: 0, pending: 0, failing: [] },
-    status: 'ok',
-    state: 'OPEN',
-    checks: 'passed',
-    review: '',
-  });
-});
-
 async function fakeGh(t: TestContext, script: string): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'droidex-gh-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -99,13 +80,13 @@ test('Enterprise PR status survives unavailable conversation details', async (t)
 test('gh is asked for the pull request by URL and its answer is read', async (t) => {
   const gh = await fakeGh(
     t,
-    `[ "$1 $2 $3" = "pr view ${URL}" ] || exit 2\necho '${view([run('COMPLETED', 'SUCCESS')], 'APPROVED')}'`,
+    `[ "$1 $2 $3" = "pr view ${URL}" ] || exit 2\necho '${view([run('COMPLETED', 'SUCCESS')], 'APPROVED', 'MERGED')}'`,
   );
   assert.deepEqual(await ghPullRequests(gh).view(URL), {
     ...details,
     counts: { passed: 1, failed: 0, pending: 0, failing: [] },
     status: 'ok',
-    state: 'OPEN',
+    state: 'MERGED',
     checks: 'passed',
     review: 'APPROVED',
   });

@@ -57,7 +57,7 @@ export function PullRequestCard({
         }
         meta={<span className="shrink-0 text-body text-muted">into {pr.base}</span>}
       />
-      <ul className="bot-columns-checks gap-x-4 gap-y-2.5 px-5 py-2">
+      <ul className="bot-columns-checks gap-x-4 gap-y-2 px-5 py-2">
         {pr.checks.map((check) => (
           <CheckLine key={check.name} status={CHECK_STATUS[check.state]}>
             {check.name}
@@ -65,7 +65,7 @@ export function PullRequestCard({
         ))}
       </ul>
       {fixes.length > 0 && (
-        <ul className="flex flex-col gap-2.5 px-5 py-2">
+        <ul className="flex flex-col gap-2 px-5 py-2">
           {fixes.map((fix) => (
             <CheckLine key={fix.text} status="done" note={`Fixed by ${fix.by}`}>
               {fix.text}
@@ -113,7 +113,7 @@ function CheckLine({
   children: string;
 }) {
   return (
-    <li className="flex min-w-0 items-center gap-2.5 text-body-lg text-primary">
+    <li className="flex min-w-0 items-center gap-2 text-prose text-primary">
       <StatusIcon status={status} />
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {note && <StatusNote status={status}>{note}</StatusNote>}
@@ -170,7 +170,7 @@ export function ApprovalCard({
       />
       <BotCardBody>
         {from && <div className="mb-2 flex gap-2 text-body text-secondary">{from}</div>}
-        <p className="whitespace-pre-line text-pretty break-words text-body-lg text-primary">
+        <p className="whitespace-pre-line text-pretty break-words text-prose text-primary">
           {action}
         </p>
         {command && (
@@ -238,7 +238,7 @@ export function SuggestionCard({
         title={`Suggestion from ${bot.name}`}
       />
       <BotCardBody>
-        <p className="text-pretty text-body-lg text-primary">{text}</p>
+        <p className="text-pretty text-prose text-primary">{text}</p>
       </BotCardBody>
       <BotCardActions>
         {accepted ? (
@@ -291,7 +291,7 @@ export function MemoryCard({
       />
       <BotCardBody>
         {saved ? (
-          <p className="whitespace-pre-line text-pretty text-body-lg text-primary">{draft}</p>
+          <p className="whitespace-pre-line text-pretty text-prose text-primary">{draft}</p>
         ) : (
           <textarea
             value={draft}
@@ -301,7 +301,7 @@ export function MemoryCard({
             onChange={(event) => {
               setDraft(event.target.value);
             }}
-            className="field-sizing-content block w-full resize-none rounded-md bg-field px-3 py-2 text-body-lg text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring"
+            className="field-sizing-content block w-full resize-none rounded-md bg-field px-3 py-2 text-prose text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring"
           />
         )}
       </BotCardBody>

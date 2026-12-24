@@ -49,7 +49,7 @@ async function sessionBridge(page: Page, sessions: SessionSummary[]): Promise<vo
         if (typeof command !== 'object' || command === null || !('type' in command)) return;
         if (command.type === 'connect') emit({ type: 'connection', status: 'connected' });
         if (command.type === 'sessions.list') {
-          emit({ type: 'sessions.list', sessions, earlierSessionsByCwd: {} });
+          emit({ type: 'sessions.list', sessions });
         }
       });
     },
@@ -141,7 +141,7 @@ test('command palette rows create shell and terminal tabs', async ({ page }) => 
   await page.getByTestId('session-row').click();
 
   await page.keyboard.press(`${primary}+k`);
-  await expect(palette.getByRole('button').filter({ hasText: /./ })).toHaveText([
+  await expect(palette.getByRole('group', { name: 'Commands' }).getByRole('button')).toHaveText([
     /^New Tab/,
     /^New Terminal/,
     /^Import Session/,
@@ -179,7 +179,9 @@ test('Enter runs the palette command without reopening chat search', async ({ pa
   await page.goto(appUrl);
 
   const searchLabel = 'Search chats, messages, and PRs';
-  const chatSearch = page.getByRole('dialog', { name: searchLabel });
+  const chatSearch = page.getByRole('dialog', {
+    name: 'Search chats, messages, PRs, or paste a session ID',
+  });
   await page.getByRole('button', { name: searchLabel, exact: true }).click();
   await chatSearch.getByRole('button', { name: new RegExp(session.title) }).click();
   await expect(chatSearch).toHaveCount(0);
@@ -226,7 +228,9 @@ test('the chat search shortcut follows its binding and works with the sidebar co
   await expect(searchRow).toHaveCount(0);
 
   await page.keyboard.press(`${isMac ? 'Meta' : 'Control'}+Shift+O`);
-  const chatSearch = page.getByRole('dialog', { name: searchLabel });
+  const chatSearch = page.getByRole('dialog', {
+    name: 'Search chats, messages, PRs, or paste a session ID',
+  });
   await chatSearch.getByRole('button', { name: new RegExp(session.title) }).click();
   await expect(chatSearch).toHaveCount(0);
 

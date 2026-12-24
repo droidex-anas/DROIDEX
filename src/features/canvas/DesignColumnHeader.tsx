@@ -5,13 +5,12 @@
 
 import { useRef, useState, type MouseEvent } from 'react';
 import {
-  Check,
-  ChevronDown,
-  LayoutTemplate,
   Chat,
-  SquarePen,
-  Plus,
+  ChevronDown,
   DesignCanvas,
+  LayoutTemplate,
+  Plus,
+  SquarePen,
   Trash,
 } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
@@ -32,6 +31,7 @@ import { tagFramesLabel, toggleFramePins, useFramePins } from './framePins';
 import { useLeaveDeletedCanvas } from './leaveDeletedCanvas';
 import type { CanvasSummary } from '@droidex/protocol';
 import { useCanvases, type Canvases } from './useCanvases';
+import { PickedMark } from '../../components/ui/PickedMark';
 import { useOpenCanvas } from './useOpenCanvas';
 
 const MENU_WIDTH_PX = 260;
@@ -51,7 +51,7 @@ export function DesignColumnHeader({
   return (
     <div
       data-electron-drag-region
-      className="flex h-9 shrink-0 items-center gap-1 pr-2"
+      className="window-strip flex items-center gap-1 pr-2"
       style={{ paddingLeft: leadPx }}
     >
       <CanvasNameMenu appSessionId={appSessionId} canvasId={canvasId} />
@@ -201,9 +201,7 @@ function ChatsOnCanvas({
             <span className="min-w-0 flex-1 truncate">
               {reachable ? titles[id] : 'Another window'}
             </span>
-            {id === appSessionId && (
-              <Check aria-hidden className="size-icon-sm shrink-0 text-secondary" />
-            )}
+            {id === appSessionId && <PickedMark />}
           </Menu.Item>
         );
       })}
@@ -280,7 +278,7 @@ function DesignSystemRuleItems({
             {/* The icon column the chat rows above hold, so every label starts on one edge. */}
             <span aria-hidden className="size-icon-md shrink-0" />
             <span className="min-w-0 flex-1 truncate">{label}</span>
-            {checked && <Check aria-hidden className="size-icon-sm shrink-0 text-secondary" />}
+            {checked && <PickedMark />}
           </Menu.Item>
         );
       })}
@@ -334,7 +332,7 @@ function NewMenu({ canvasId }: { canvasId: string }) {
         <Button
           ref={triggerRef}
           variant="ghost"
-          size="sm"
+          size="md"
           icon={Plus}
           aria-label="New chat or canvas"
           aria-haspopup="menu"

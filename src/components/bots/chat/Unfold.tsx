@@ -24,9 +24,10 @@ export function Unfold({
       animate={{ height: 'auto', transitionEnd: { overflowY: 'visible' } }}
       exit={{ height: 0, opacity: 0, overflowY: 'clip' }}
       transition={still ? { duration: 0 } : TRANSITION.move}
-      className={cn('flex w-full flex-col', className)}
+      className="w-full"
     >
-      {children}
+      {/* Inside, since a box never gets shorter than its own padding. */}
+      <div className={cn('flex w-full flex-col', className)}>{children}</div>
     </motion.div>
   );
 }

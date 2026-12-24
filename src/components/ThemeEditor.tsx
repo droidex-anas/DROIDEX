@@ -130,7 +130,7 @@ export function ThemeEditor({
               size={36}
             />
           </div>
-          <div className="absolute right-2 top-2 flex gap-0.5 rounded-md bg-bg/80 p-0.5 shadow-sm frosted-sm">
+          <div className="absolute right-2 top-2 flex gap-1 rounded-md bg-bg/80 p-0.5 shadow-sm frosted-sm">
             <VariantToggle
               icon={Sun}
               label="Light"
@@ -217,7 +217,7 @@ function VariantToggle({
       title={`Edit ${label.toLowerCase()} variant`}
       aria-pressed={selected}
       onClick={onSelect}
-      className={`flex h-control-sm items-center gap-1.5 rounded-sm px-2 text-label transition-colors ${
+      className={`flex h-control-sm items-center gap-2 rounded-md px-2 text-label transition-colors ${
         selected ? 'bg-elevated text-primary' : 'text-muted hover:text-primary'
       }`}
     >

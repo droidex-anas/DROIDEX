@@ -1,12 +1,4 @@
-import {
-  ChevronRight,
-  CircleAlert,
-  CircleCheck,
-  Plus,
-  RefreshCw,
-  Server,
-  Trash,
-} from '@droidex/icons';
+import { ChevronRight, CircleAlert, Plus, RefreshCw, Server, Trash } from '@droidex/icons';
 import { Spinner } from './ui/Spinner';
 import { AnimatePresence } from 'framer-motion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -192,16 +184,6 @@ export function McpServersSection(props: McpServersSectionProps) {
     addStarted.current = false;
   }, [isAdding, props.error, props.isMutating]);
 
-  const addServer = (
-    <Button
-      icon={Plus}
-      onClick={() => {
-        setIsAdding(true);
-      }}
-    >
-      Add server
-    </Button>
-  );
   const empty = !props.isLoading && props.servers.length === 0;
   let serverList: React.ReactNode;
   if (empty) {
@@ -210,9 +192,7 @@ export function McpServersSection(props: McpServersSectionProps) {
         icon={Server}
         title="No MCP servers configured"
         description="Add a user server here or define a project server in .factory/mcp.json."
-      >
-        {addServer}
-      </EmptyState>
+      />
     );
   } else if (props.servers.length === 0) {
     serverList = (
@@ -254,14 +234,24 @@ export function McpServersSection(props: McpServersSectionProps) {
         title="MCP servers"
         description="Shows Droid's effective server catalog and authentication state. User and project servers are merged with DROIDEX browser tools when sessions start."
         actions={
-          <Button
-            variant="ghost"
-            icon={RefreshCw}
-            loading={props.isLoading}
-            onClick={props.onRefresh}
-            disabled={props.isLoading || props.isMutating}
-            aria-label="Refresh MCP servers"
-          />
+          <>
+            <Button
+              variant="ghost"
+              icon={RefreshCw}
+              loading={props.isLoading}
+              onClick={props.onRefresh}
+              disabled={props.isLoading || props.isMutating}
+              aria-label="Refresh MCP servers"
+            />
+            <Button
+              icon={Plus}
+              onClick={() => {
+                setIsAdding(true);
+              }}
+            >
+              Add server
+            </Button>
+          </>
         }
       />
 
@@ -285,8 +275,6 @@ export function McpServersSection(props: McpServersSectionProps) {
       )}
 
       {serverList}
-
-      {!empty && <div className="mt-5">{addServer}</div>}
 
       <AnimatePresence>
         {isAdding && (
@@ -336,14 +324,14 @@ function McpServerCard({
             setExpanded((value) => !value);
           }}
           aria-expanded={expanded}
-          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-sm text-left active:opacity-70"
+          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-left active:opacity-70"
         >
           <ChevronRight
             className={`size-icon-sm shrink-0 text-muted transition-transform duration-100 ${expanded ? 'rotate-90' : ''}`}
           />
           <StatusIcon status={server.status} />
           <span className="min-w-0 flex-1">
-            <span className="flex flex-wrap items-center gap-1.5">
+            <span className="flex flex-wrap items-center gap-2">
               <span className="truncate text-body-strong text-primary">{server.name}</span>
               <Badge>{sourceLabel(server.source)}</Badge>
               {server.serverType && (
@@ -402,7 +390,7 @@ function McpServerCard({
               <div className="grid gap-x-6 gap-y-3 pb-1 sm:grid-cols-2">
                 {tools.map((tool) => (
                   <div key={tool.name} className="min-w-0">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                       <span className="truncate text-label text-secondary">{tool.name}</span>
                       {!tool.isEnabled && <Badge>Off</Badge>}
                     </div>
@@ -429,9 +417,8 @@ function canAuthenticate(server: McpServerInfo): boolean {
 }
 
 function StatusIcon({ status }: { status: McpServerInfo['status'] }) {
-  if (status === 'connected') return <CircleCheck className="size-icon-md text-success" />;
   if (status === 'connecting')
-    return <Spinner className="size-icon-md motion-safe:animate-spin-slow text-accent" />;
+    return <Spinner className="size-icon-md motion-safe:animate-spin-slow text-muted" />;
   if (status === 'failed') return <CircleAlert className="size-icon-md text-warning" />;
   return <Server className="size-icon-md text-muted" />;
 }

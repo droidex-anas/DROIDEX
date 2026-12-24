@@ -3,7 +3,9 @@ import { isAbsolute } from 'node:path';
 import type { NormalizedEvent } from '../../normalize.js';
 import type { Autonomy, ProviderMention } from '@droidex/protocol';
 
+import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
 import type { ProviderModelSettings, SteerOutcome } from '../session.js';
+import { buildCodexImageInputs, promptWithTurnAttachments } from '../turnAttachments.js';
 import {
   codexAutonomy,
   codexReviewer,
@@ -27,13 +29,14 @@ export function turnStartParams(
   prompt: string,
   mentions: ProviderMention[] | undefined,
   settings: TurnSettings,
+  attachments?: readonly ResolvedTurnAttachment[],
 ) {
   const { approvalPolicy, sandbox } = codexAutonomy(settings.autonomy, settings.role);
   const model = settings.model.modelId ?? settings.threadModel;
   return {
     threadId,
     serviceTier: settings.model.fastMode ? 'priority' : 'default',
-    input: turnInput(prompt, mentions),
+    input: turnInput(prompt, mentions, attachments),
     approvalPolicy,
     ...codexReviewer(settings.role),
     sandboxPolicy: codexSandboxPolicy(sandbox, settings.role),
@@ -46,9 +49,15 @@ export function turnStartParams(
   };
 }
 
-export function turnInput(prompt: string, mentions: ProviderMention[] = []) {
+export function turnInput(
+  prompt: string,
+  mentions: ProviderMention[] = [],
+  attachments?: readonly ResolvedTurnAttachment[],
+) {
+  const { inputs: localImages } = buildCodexImageInputs(attachments);
   return [
-    { type: 'text' as const, text: prompt },
+    { type: 'text' as const, text: promptWithTurnAttachments(prompt, attachments) },
+    ...localImages,
     ...mentions.map((mention) => {
       const path = mention.path;
       if (!path) throw new Error(`${mention.kind} mention ${mention.name} has no invocation path.`);

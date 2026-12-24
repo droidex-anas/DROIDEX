@@ -74,7 +74,7 @@ export function ShowEarlier({
       onClick={onToggle}
       className="group -ml-2 flex items-center gap-3 rounded-md py-1.5 pl-2 pr-3 text-body-strong text-primary transition-colors duration-quick ease-out hover:bg-elevated active:bg-active"
     >
-      <span className="flex size-5 items-center justify-center rounded-full bg-elevated transition-colors duration-quick ease-out group-hover:bg-active">
+      <span className="flex size-icon-md items-center justify-center">
         <ChevronDown
           aria-hidden="true"
           className={cn(
@@ -152,13 +152,13 @@ function StepRow({ step, last }: { step: Step; last: boolean }) {
       {!last && (
         <span
           aria-hidden="true"
-          className="absolute bottom-0.5 left-2.5 top-6 w-px -translate-x-1/2 bg-divider"
+          className="absolute bottom-0.5 left-2 top-5 w-px -translate-x-1/2 bg-divider"
         />
       )}
       <StepMark>{mark}</StepMark>
       <div className="min-w-0 flex-1">
         <p className="flex items-baseline gap-3">
-          <span className="min-w-0 flex-1 text-pretty text-body-lg text-primary">{title}</span>
+          <span className="min-w-0 flex-1 text-pretty text-body-strong text-primary">{title}</span>
           <time className="shrink-0 text-caption tabular-nums text-muted">
             {day === 'Today' ? formatTime(at) : `${day} ${formatTime(at)}`}
           </time>
@@ -172,7 +172,10 @@ function StepRow({ step, last }: { step: Step; last: boolean }) {
 /** Who did it, or a dot where nobody did. */
 export function StepMark({ children }: { children: ReactNode }) {
   return (
-    <span className="flex size-5 shrink-0 items-center justify-center" aria-hidden="true">
+    <span
+      className="mt-px flex size-icon-md shrink-0 items-center justify-center"
+      aria-hidden="true"
+    >
       {children ?? <span className="size-1.5 rounded-full bg-muted" />}
     </span>
   );

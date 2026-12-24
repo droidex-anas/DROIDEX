@@ -5,11 +5,16 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 
 import type { HistorySearchReply, ServerEvent } from '@droidex/protocol';
+import { assertValidBridgeCommand } from './bridgeCommandValidation.js';
 import type { NativeSessionSources } from './nativeSessionImport.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
 
 function createQueries(
-  searchSessions: (query: string, isStale?: () => boolean) => Promise<HistorySearchReply>,
+  searchSessions: (
+    query: string,
+    isStale?: () => boolean,
+    minTs?: number,
+  ) => Promise<HistorySearchReply>,
 ) {
   const events: ServerEvent[] = [];
   const queries = new SessionHistoryQueries({
@@ -238,4 +243,45 @@ test('reserved, unclaimed external, and Bot-marked native sessions stay out of d
     assert.match(imported.message, /Bot manages this chat/);
   }
   assert.equal(indexCalls, 0);
+});
+
+test('sessions.search forwards minTs and validates it at the bridge boundary', async () => {
+  const received: Array<{ query: string; minTs: number | undefined }> = [];
+  const { queries } = createQueries((query, _isStale, minTs) => {
+    received.push({ query, minTs });
+    return Promise.resolve({ results: [], indexingIncomplete: false });
+  });
+
+  await queries.search({
+    type: 'sessions.search',
+    requestId: 'req-min-ts',
+    query: 'release',
+    minTs: 1_700_000_000_000,
+  });
+  assert.deepEqual(received, [{ query: 'release', minTs: 1_700_000_000_000 }]);
+
+  await assertValidBridgeCommand({
+    type: 'sessions.search',
+    requestId: 'req-ok',
+    query: 'release',
+    minTs: 1_700_000_000_000,
+  });
+  await assert.rejects(
+    assertValidBridgeCommand({
+      type: 'sessions.search',
+      requestId: 'req-bad',
+      query: 'release',
+      minTs: -1,
+    }),
+    /minTs/,
+  );
+  await assert.rejects(
+    assertValidBridgeCommand({
+      type: 'sessions.search',
+      requestId: 'req-nan',
+      query: 'release',
+      minTs: Number.NaN,
+    }),
+    /minTs/,
+  );
 });

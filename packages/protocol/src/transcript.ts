@@ -151,6 +151,9 @@ export interface SessionQuestion {
     options: { label: string; description?: string }[];
     multiSelect?: boolean;
   }[];
+  // The agent asked without stopping: it goes on working, and the answer
+  // reaches it as a message, in this turn or as the next one.
+  whileWorking?: true;
 }
 
 export interface QuestionAnswer {

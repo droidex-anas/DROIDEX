@@ -117,6 +117,7 @@ export default function OnboardingWizard({
   const draftProvider = useStoreSelector((state) => state.draftProvider);
   const dispatch = useStoreDispatch();
   const root = useRef<HTMLDivElement>(null);
+  const stepRef = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState<FlowStep>('welcome');
   // 1 moving forward, -1 going back: the side the next step slides in from.
   const [direction, setDirection] = useState<1 | -1>(1);
@@ -165,6 +166,14 @@ export default function OnboardingWizard({
   }, []);
 
   useStepKeys(root);
+
+  // A step takes the focus when nothing in setup holds it, on arrival or when
+  // the last step left with it: Return then presses the step's primary action
+  // and Tab starts at its first control.
+  useEffect(() => {
+    if (root.current?.contains(document.activeElement)) return;
+    stepRef.current?.focus({ preventScroll: true });
+  }, [step]);
 
   const markScanned = useCallback(() => {
     setScanned(true);
@@ -328,7 +337,7 @@ export default function OnboardingWizard({
       </div>
       <header
         data-electron-drag-region
-        className="absolute inset-x-0 top-0 z-10 flex h-9 items-center justify-end pr-3"
+        className="window-strip absolute inset-x-0 top-0 z-10 flex items-center justify-end pr-3"
       >
         {isSetupStep(step) && (
           <Button variant="ghost" size="sm" disabled={saving} onClick={() => void putOff()}>
@@ -344,16 +353,22 @@ export default function OnboardingWizard({
         )}
         <div
           key={step}
-          className={cn('ob-step ob-scroll min-h-0 flex-1', isSetupStep(step) && 'pt-9')}
+          ref={stepRef}
+          tabIndex={-1}
+          className="ob-step flex min-h-0 flex-1 flex-col outline-none"
           style={{ '--ob-direction': direction } as CSSProperties}
         >
-          {body}
+          {/* Its own element: the step's entrance would replace the fade's animation. */}
+          <div
+            className={cn('ob-scroll scroll-fade-y min-h-0 flex-1', isSetupStep(step) && 'pt-9')}
+          >
+            {body}
+          </div>
         </div>
         {isSetupStep(step) && (
           <div className="flex shrink-0 items-center gap-2 pb-12 pt-4">
             <Button
               variant={continueIsPrimary ? 'primary' : 'secondary'}
-              size="lg"
               data-primary={continueIsPrimary || undefined}
               disabled={!canContinue}
               onClick={() => {
@@ -367,7 +382,6 @@ export default function OnboardingWizard({
             </Button>
             <Button
               variant="ghost"
-              size="lg"
               data-back
               onClick={() => {
                 go(BACK[step]);

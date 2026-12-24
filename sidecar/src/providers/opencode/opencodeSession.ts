@@ -1,4 +1,3 @@
-import { homedir } from 'node:os';
 import {
   RequestError,
   type CreateElicitationRequest,
@@ -8,7 +7,7 @@ import {
 } from '@agentclientprotocol/sdk/unstable';
 import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
 import { isReadOnlyBot } from '../../bot/botMcpServer.js';
-import { sessionGuidance } from '../../sessionGuidance.js';
+import { designSystemAppGuidance, PROJECT_GUIDES } from '../../sessionGuidance.js';
 import type { AcpCatalogOptions } from '../acp/acpCatalog.js';
 import { AcpClient } from '../acp/acpClient.js';
 import { OPENCODE_EVENTS_CONFIG } from '../acp/acpEvents.js';
@@ -92,19 +91,12 @@ export class OpenCodeSession extends AcpSession {
 
   constructor(executable: string, input: AcpSessionInput, version?: string) {
     // A Design chat's guidance reaches OpenCode as the canvas server's MCP instructions.
-    const extraAppend = input.systemPromptAppend?.trim();
-    const projectGuidance = sessionGuidance(undefined, undefined, input.projectRole);
+    const designSystem = input.sessionPurpose === 'design' ? undefined : input.appDesignSystem;
+    const projectGuidance = input.projectRole && PROJECT_GUIDES[input.projectRole];
     const guidance =
-      input.sessionPurpose === 'design'
-        ? extraAppend && extraAppend.length > 0
-          ? extraAppend
-          : undefined
-        : sessionGuidance(
-            input.sessionPurpose,
-            input.appDesignSystem,
-            undefined,
-            input.systemPromptAppend,
-          );
+      [designSystem && designSystemAppGuidance(designSystem), input.systemPromptAppend?.trim()]
+        .filter(Boolean)
+        .join('\n\n') || undefined;
     super(
       {
         provider: 'opencode',
@@ -123,7 +115,7 @@ export class OpenCodeSession extends AcpSession {
       (handlers) =>
         createOpenCodeClient(
           executable,
-          input.cwd ?? homedir(),
+          input.cwd,
           {
             ...handlers,
             elicitation: (request, signal) => {

@@ -171,31 +171,20 @@ test('a quit while the sidecar starts asks first and waits for it to exit', asyn
   ]);
 });
 
-test('closing the last window on macOS keeps the sidecar until its agents finish', async (t) => {
+test('closing the last window on macOS keeps the sidecar until its agents and report wakes finish', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { app, sidecar, calls } = harness({ working: 1, window: null });
-  app.emit('window-all-closed');
-  await settle();
-  assert.deepEqual(calls, []);
+  for (const busy of ['working', 'wakesDue']) {
+    const { app, sidecar, calls } = harness({ working: 0, window: null });
+    sidecar[busy] = 1;
+    app.emit('window-all-closed');
+    await settle();
+    assert.deepEqual(calls, [], busy);
 
-  sidecar.working = 0;
-  t.mock.timers.tick(30_000);
-  await settle();
-  assert.deepEqual(calls, ['stop sidecar']);
-});
-
-test('closing the last window on macOS keeps the sidecar for a report about to wake a chat', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { app, sidecar, calls } = harness({ working: 0, window: null });
-  sidecar.wakesDue = 1;
-  app.emit('window-all-closed');
-  await settle();
-  assert.deepEqual(calls, []);
-
-  sidecar.wakesDue = 0;
-  t.mock.timers.tick(30_000);
-  await settle();
-  assert.deepEqual(calls, ['stop sidecar']);
+    sidecar[busy] = 0;
+    t.mock.timers.tick(30_000);
+    await settle();
+    assert.deepEqual(calls, ['stop sidecar'], busy);
+  }
 });
 
 test('a reminder still to come asks before DROIDEX closes, by a quit or by its last window', async () => {

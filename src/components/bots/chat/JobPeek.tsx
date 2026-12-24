@@ -44,7 +44,7 @@ function Peek({ job, snapshot }: { job: BotActivityRow; snapshot: BotSnapshot })
       {latest.length > 0 && (
         <ol className="mt-4 flex flex-col gap-3">
           {earlier > 0 && (
-            <li className="flex gap-2.5 text-body text-muted">
+            <li className="flex gap-3 text-body text-muted">
               <StepMark>
                 <Check className="size-icon-sm" />
               </StepMark>
@@ -52,7 +52,7 @@ function Peek({ job, snapshot }: { job: BotActivityRow; snapshot: BotSnapshot })
             </li>
           )}
           {latest.map(({ at, kind, title, mark, words }) => (
-            <li key={`${String(at)}-${kind}`} className="flex gap-2.5">
+            <li key={`${String(at)}-${kind}`} className="flex gap-3">
               <StepMark>{mark}</StepMark>
               <div className="min-w-0 flex-1">
                 <p className="text-pretty text-body-strong text-primary">{title}</p>

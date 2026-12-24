@@ -2,6 +2,7 @@ import { PROVIDER_LABELS, PROVIDER_MARKS } from '../../features/providers/provid
 import { BrandMark } from '../BrandMark';
 import { ModelIcon } from '../ModelIcon';
 import { Button } from '../ui/Button';
+import { SetupTitle } from './SetupTitle';
 import { AGENTS } from './agents';
 
 export function Welcome({
@@ -15,10 +16,10 @@ export function Welcome({
 }) {
   return (
     <div className="flex h-full flex-col justify-center pb-20">
-      <h1 className="droid-rise text-hero text-primary">
+      <SetupTitle className="droid-rise">
         Welcome to
         <BrandMark size={52} className="ob-hero-mark" />
-      </h1>
+      </SetupTitle>
       <p
         className="droid-rise mt-5 max-w-sm text-body-lg text-secondary"
         style={{ animationDelay: '80ms' }}
@@ -26,12 +27,11 @@ export function Welcome({
         One desktop for your coding agents. Run them side by side, each in its own chats.
       </p>
       <div className="droid-rise mt-9 flex w-80 flex-col gap-2" style={{ animationDelay: '160ms' }}>
-        <Button variant="primary" size="lg" data-primary className="w-full" onClick={onStart}>
+        <Button variant="primary" data-primary className="w-full" onClick={onStart}>
           Get started
         </Button>
         <Button
           variant="secondary"
-          size="lg"
           className="w-full"
           loading={finishing}
           disabled={finishing}

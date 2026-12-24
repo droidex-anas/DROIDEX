@@ -1,5 +1,8 @@
 import type { ProviderKind } from './providers.js';
 
+/** How many Library files one prompt may carry. */
+export const MAX_LIBRARY_ATTACHMENTS = 50;
+
 export type ArtifactKind = 'doc' | 'table' | 'image' | 'design' | 'file' | 'change';
 
 export type ArtifactAuthorKind = 'user' | 'agent';
@@ -172,7 +175,96 @@ export interface MemoryTidyState {
   threshold: number;
 }
 
+/** What the learning pass did when it last read finished chats. */
+export interface MemoryLearningRun {
+  at: number;
+  added: number;
+  corrected: number;
+  /** Changes left for the user to decide. */
+  suggested: number;
+  tokens: number;
+  /** Why it learned nothing, when that was a failure. */
+  error?: string;
+}
+
+/** The opt-in pass in which the memory upkeep model learns from what the user typed in finished chats. */
+export interface MemoryLearningState {
+  enabled: boolean;
+  /** What to pick before it can run: any model, or a harness that can answer outside a chat. */
+  needs?: 'model' | 'harness';
+  lastRun?: MemoryLearningRun;
+  today: { runs: number; tokens: number };
+  runsPerDay: number;
+}
+
+/** A change to memory that waits for the user's yes. */
+export interface MemorySuggestion {
+  id: string;
+  change: 'add' | 'correct' | 'retire';
+  /** How the entry would read, or what a retired one says now. */
+  text: string;
+  /** The entry it would correct, or the opposite rule it would take the place of. */
+  was?: string;
+  /** Absent when it would apply everywhere. */
+  workspaceLabel?: string;
+  /** The user's own words, and the chats they typed them in. */
+  said: { quote: string; appSessionId: string; chatTitle: string }[];
+  createdAt: number;
+}
+
 export type ArtifactUploads = 'exclude' | 'as-files';
+
+export type ArtifactSortBy = 'recent' | 'oldest' | 'name' | 'size';
+
+export interface ArtifactTagCount {
+  tag: string;
+  count: number;
+}
+
+/** One project's folder in the Library: what it holds, and the picture on its cover. */
+export interface ArtifactProjectSummary {
+  /** Absent on the folder of files that belong to no project. */
+  projectId?: string;
+  projectTitle?: string;
+  /** Its files, without changes and without what the user attached to chats. */
+  count: number;
+  /** Files by the type they are listed under, so attached files count as `file`. */
+  kinds: Partial<Record<ArtifactKind, number>>;
+  /** When its first file was saved, which orders folders the same way every time. */
+  createdAt: number;
+  updatedAt: number;
+  /** Its newest image. */
+  cover?: { artifactId: string; version: number };
+}
+
+/** Exact versioned Library artifact pinned to a single outgoing prompt. */
+export interface LibraryAttachmentRef {
+  artifactId: string;
+  version?: number;
+  title?: string;
+  kind?: ArtifactKind;
+  mimeType?: string;
+}
+
+export type LibraryAttachmentCheckResult =
+  | {
+      artifactId: string;
+      version: number;
+      title: string;
+      filename: string;
+      mimeType: string;
+      sizeBytes: number;
+      kind: ArtifactKind;
+      ok: true;
+    }
+  | {
+      artifactId: string;
+      version?: number;
+      title?: string;
+      ok: false;
+      reason: 'not_found' | 'version_not_found' | 'file_missing';
+      message: string;
+    };
 
 export interface LibrarySnapshotCounts {
   activeFiles: number;
@@ -190,7 +282,12 @@ export interface LibrarySnapshot {
   profile: LibraryUserProfile;
   headerPreview: MemoryHeaderPreview;
   memoryTidy: MemoryTidyState;
+  /** A web client may be newer than its laptop, which then sends neither of these. */
+  memoryLearning?: MemoryLearningState;
+  memorySuggestions?: MemorySuggestion[];
   counts?: LibrarySnapshotCounts;
+  artifactTags?: ArtifactTagCount[];
+  artifactProjects?: ArtifactProjectSummary[];
 }
 
 export type MemoryBulkAction = 'delete_selected' | 'retire_selected';
@@ -226,7 +323,15 @@ export type LibraryCommand =
        */
       uploads?: ArtifactUploads;
       projectId?: string;
+      tag?: string;
+      sortBy?: ArtifactSortBy;
+      limit?: number;
       includeArchived?: boolean;
+    }
+  | {
+      type: 'library.artifact.resolve';
+      requestId: string;
+      attachments: LibraryAttachmentRef[];
     }
   | {
       type: 'library.artifact.read';
@@ -313,6 +418,17 @@ export type LibraryCommand =
       requestId: string;
     }
   | {
+      type: 'library.memory.learning.configure';
+      requestId: string;
+      enabled: boolean;
+    }
+  | {
+      type: 'library.memory.suggestion.answer';
+      requestId: string;
+      id: string;
+      accept: boolean;
+    }
+  | {
       type: 'library.memory.delete';
       requestId?: string;
       id: string;
@@ -378,6 +494,11 @@ export type LibraryEvent =
       type: 'library.artifact.search.result';
       requestId: string;
       artifacts: ArtifactRecord[];
+    }
+  | {
+      type: 'library.artifact.resolve.result';
+      requestId: string;
+      results: LibraryAttachmentCheckResult[];
     }
   | {
       type: 'library.artifact.content';

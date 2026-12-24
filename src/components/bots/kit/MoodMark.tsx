@@ -18,7 +18,7 @@ export function MoodMark({ mood, className }: { mood: BotMood; className?: strin
       title={MOOD_LABEL[mood]}
       data-mark={mood}
       className={cn(
-        'bot-mark flex size-3.5 shrink-0 items-center justify-center text-secondary',
+        'bot-mark flex size-icon-sm shrink-0 items-center justify-center text-secondary',
         className,
       )}
     >
@@ -46,7 +46,7 @@ function Mark({ mood }: { mood: Exclude<BotMood, 'idle' | 'asleep'> }) {
         </>
       );
     case 'done':
-      return <Check className="size-3.5 text-success" aria-hidden="true" />;
+      return <Check className="size-icon-sm text-success" aria-hidden="true" />;
     case 'needs_you':
       return <i className="bg-warning" />;
     case 'stuck':

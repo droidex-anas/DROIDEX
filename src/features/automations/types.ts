@@ -5,6 +5,7 @@ import type {
   AutomationSchedule,
   AutomationTarget,
 } from '@droidex/protocol';
+import type { ComposerDraftPastedText } from '../composer-drafts/composerDrafts';
 
 export interface AutomationDraft {
   title: string;
@@ -21,6 +22,8 @@ export interface AutomationDraft {
   autonomy: Autonomy;
 }
 
-export type AutomationEditorState =
-  | { mode: 'create'; draft: AutomationDraft }
-  | { mode: 'edit'; automation: Automation; draft: AutomationDraft };
+export type AutomationEditorState = {
+  /** Its prompt is the words alone; the texts that go with them are apart. */
+  draft: AutomationDraft;
+  pastedTexts: readonly ComposerDraftPastedText[];
+} & ({ mode: 'create' } | { mode: 'edit'; automation: Automation });

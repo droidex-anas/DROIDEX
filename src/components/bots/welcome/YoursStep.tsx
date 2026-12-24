@@ -39,7 +39,7 @@ export function YoursStep({
           />
         </div>
         <BotCardActions>
-          <span className="flex h-control-md items-center text-title tabular-nums text-primary">
+          <span className="flex h-control-md items-center text-heading tabular-nums text-primary">
             {share}%
           </span>
           <span className="ml-auto text-body tabular-nums text-muted">{keptText(share)}</span>

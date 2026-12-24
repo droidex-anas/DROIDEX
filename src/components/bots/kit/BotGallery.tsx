@@ -98,7 +98,7 @@ export default function BotGallery() {
           </Button>
         }
       />
-      <div className="flex flex-col gap-12 pb-10">
+      <div className="flex flex-col gap-6 pb-10">
         <Faces />
         <Section title="Asking you" description="The bot proposes, you decide.">
           <Suggestions />
@@ -316,7 +316,7 @@ function Approvals() {
     );
   };
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       {requests.map((request) => (
         <ApprovalCard
           key={request.title}

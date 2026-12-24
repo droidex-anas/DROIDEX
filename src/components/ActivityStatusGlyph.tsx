@@ -6,12 +6,12 @@ import {
   CircleDashed,
   CircleHalf,
   CirclePause,
+  CircleUser,
   Clock,
   Hierarchy,
   Plan,
   Queued,
   RotateCcw,
-  ShieldCheck,
   Spinner as SpinnerIcon,
   type IconComponent,
 } from '@droidex/icons';
@@ -25,7 +25,7 @@ const LABELS: Record<GlyphStatus, string> = {
   waiting: 'Waiting',
 };
 // Colour only where the user is needed or something is new: warning while a
-// chat is blocked on them, danger for a failure, accent for finished work.
+// chat is blocked on them, danger for a failure, blue for an unread reply.
 const TONE: Record<GlyphStatus, string> = {
   queued: 'text-muted',
   waiting: 'text-muted',
@@ -37,7 +37,7 @@ const TONE: Record<GlyphStatus, string> = {
   failed: 'text-danger',
   interrupted: 'text-muted',
   reply: 'text-warning',
-  review: 'text-accent',
+  review: 'text-link',
   ship: 'text-accent',
   ready: 'text-muted',
   settled: 'text-success',
@@ -47,7 +47,7 @@ const ICON: Record<GlyphStatus, IconComponent> = {
   queued: Queued,
   waiting: Clock,
   working: SpinnerIcon,
-  approval: ShieldCheck,
+  approval: CircleUser,
   input: ChatText,
   plan: Plan,
   reports: Hierarchy,

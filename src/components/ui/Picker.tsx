@@ -130,18 +130,29 @@ interface PickerSearchProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
   ref?: Ref<HTMLInputElement>;
   /** Shows a spinner at the end while the list is being refreshed. */
   busy?: boolean;
+  /** A control in the search icon's place, such as the way back from a second list. */
+  leading?: ReactNode;
   /** Controls at the end of the strip, such as a preview toggle. */
   children?: ReactNode;
 }
 
 // The search strip at the head of the picker, on the footer's band.
-function PickerSearch({ busy = false, onChange, onKeyDown, children, ...rest }: PickerSearchProps) {
+function PickerSearch({
+  busy = false,
+  leading,
+  onChange,
+  onKeyDown,
+  children,
+  ...rest
+}: PickerSearchProps) {
   const picker = usePickerContext();
   return (
     <div className={cn('flex shrink-0 items-center gap-2 px-3.5 py-2', BAND)}>
-      <span className="flex w-icon-md shrink-0 justify-center">
-        <Search aria-hidden className="size-icon-sm text-muted" />
-      </span>
+      {leading ?? (
+        <span className="flex w-icon-md shrink-0 justify-center">
+          <Search aria-hidden className="size-icon-sm text-muted" />
+        </span>
+      )}
       <Input
         variant="embedded"
         autoFocus
@@ -215,7 +226,7 @@ interface PickerOptionProps extends Omit<
 }
 
 const CELL =
-  'flex h-control-lg select-none items-center justify-center rounded-md text-heading outline-none';
+  'flex h-control-md select-none items-center justify-center rounded-md text-heading outline-none';
 
 function PickerOption({
   index,
@@ -235,6 +246,7 @@ function PickerOption({
       id={optionId(picker.listId, index)}
       role="option"
       aria-selected={active}
+      data-highlighted={active || undefined}
       aria-checked={checked}
       aria-disabled={disabled || undefined}
       {...rest}
@@ -265,18 +277,23 @@ function PickerOption({
 interface PickerActionProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   ref?: Ref<HTMLButtonElement>;
   icon?: IconComponent;
+  /** Makes the row a choice that is held, with a check once it is made. */
+  checked?: boolean;
 }
 
 // A row that runs an action rather than choosing an option, such as Create
 // branch in the footer: an item's look, highlighted by the pointer and focus.
-function PickerAction({ icon, className, children, ...rest }: PickerActionProps) {
+function PickerAction({ icon, checked, className, children, ...rest }: PickerActionProps) {
   return (
     <button
       type="button"
+      aria-pressed={checked}
       {...rest}
       className={cn(ITEM_ROW, 'text-primary', ITEM_HIGHLIGHT.pointer, className)}
     >
-      <ItemContent icon={icon}>{children}</ItemContent>
+      <ItemContent icon={icon} checked={checked}>
+        {children}
+      </ItemContent>
     </button>
   );
 }

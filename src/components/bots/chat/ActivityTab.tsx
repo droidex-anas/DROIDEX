@@ -121,9 +121,9 @@ function JobRow({ job, snapshot }: { job: BotActivityRow; snapshot: BotSnapshot 
           onClick={() => {
             showPage({ kind: 'job', id: job.commitmentId });
           }}
-          className="flex w-full gap-2.5 rounded-lg px-3 py-2.5 text-left active:bg-active"
+          className="flex w-full gap-3 rounded-lg px-3 py-2.5 text-left active:bg-active"
         >
-          <span className="flex h-5 shrink-0 items-center">
+          <span className="mt-px flex shrink-0">
             <StatusIcon status={status} labelled />
           </span>
           <span className="min-w-0 flex-1">

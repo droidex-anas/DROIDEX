@@ -1,47 +1,26 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import {
-  ArrowLeft,
-  ChevronDown,
-  Download,
-  FileText,
-  DesignCanvas,
-  Plus,
-  RefreshCw,
-  Table,
-  Upload,
-} from '@droidex/icons';
-import type {
-  ArtifactKind,
-  ArtifactRecord,
-  MemoryEntry,
-  ProjectView,
-  ProviderKind,
-} from '@droidex/protocol';
+import { Download, Plus, RefreshCw } from '@droidex/icons';
+import type { ArtifactRecord, MemoryEntry, ProjectView, ProviderKind } from '@droidex/protocol';
 import type { WorkspaceScope } from '../../lib/workspaces';
-import { useOpenCanvas } from '../canvas/useOpenCanvas';
 import { CountBadge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
-import { Menu } from '../../components/ui/Menu';
 import { Page, PageHeader } from '../../components/ui/Page';
 import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { toast } from '../../lib/toast';
-import {
-  createLibraryArtifact,
-  deleteLibraryArtifact,
-  readLibraryArtifact,
-  runLibraryBackfill,
-  updateLibraryArtifact,
-} from './libraryClient';
+import { deleteLibraryArtifact, readLibraryArtifact, updateLibraryArtifact } from './libraryClient';
 import { useLibrary } from './useLibrary';
 import { useMemoryActions } from './useMemoryActions';
 import { ArtifactsSection } from './ArtifactsSection';
+import { ArtifactsHeader } from './ArtifactsHeader';
+import { projectFolders } from './projectFolders';
 import { ArtifactWorkspaceView } from './ArtifactWorkspaceView';
 import { HeaderAndHarnessesPanel, PersonalReadLog } from './MemoryHeaderHarnesses';
 import { UnifiedMemoryView } from './UnifiedMemoryView';
 import { MemoryEditorDialog } from './MemoryEditorDialog';
 import { MemoryImportDialog } from './MemoryImportDialog';
+import { BackButton } from '../../components/ui/BackButton';
 
 type LibraryTab = 'memory' | 'artifacts' | 'changes';
 
@@ -53,13 +32,7 @@ interface LibraryViewProps {
   defaultCwd?: string;
   onAddArtifactToChat: (artifact: ArtifactRecord, content?: string) => void;
   onOpenSession?: (sessionId: string) => void;
-}
-
-function inferUploadedKind(fileName: string, mimeType: string): ArtifactKind {
-  const lower = fileName.toLowerCase();
-  if (lower.endsWith('.csv') || lower.endsWith('.tsv') || mimeType === 'text/csv') return 'table';
-  if (lower.endsWith('.md') || lower.endsWith('.markdown') || lower.endsWith('.txt')) return 'doc';
-  return 'file';
+  onOpenProject?: (projectId: string) => void;
 }
 
 export function LibraryView({
@@ -70,21 +43,19 @@ export function LibraryView({
   defaultCwd,
   onAddArtifactToChat,
   onOpenSession,
+  onOpenProject,
 }: LibraryViewProps) {
   const { snapshot, loading, error, refresh, setSnapshot, objectUrl } = useLibrary();
-  const { startCanvasChat } = useOpenCanvas();
-  const newBtnRef = useRef<HTMLButtonElement>(null);
-  const uploadInputRef = useRef<HTMLInputElement>(null);
-
   const scrollRef = useRef<HTMLDivElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
   const [memoryPanel, setMemoryPanel] = useState<'personal' | 'settings' | null>(null);
   const [tab, setTab] = useState<LibraryTab>('artifacts');
   const [openArtifactId, setOpenArtifactId] = useState<string | null>(null);
-  const [newMenuOpen, setNewMenuOpen] = useState(false);
-  const [creatingArtifact, setCreatingArtifact] = useState(false);
+  const [openFolderId, setOpenFolderId] = useState<string | null>(null);
+  // The folder a project's page was left from, which takes focus back on the Library page.
+  const [leftFolderId, setLeftFolderId] = useState<string | null>(null);
   const [memoryEditorEntry, setMemoryEditorEntry] = useState<MemoryEntry | 'new' | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const [syncingWorkspace, setSyncingWorkspace] = useState(false);
   const {
     busyId,
     savingDialog,
@@ -93,6 +64,7 @@ export function LibraryView({
     handleSaveMemory: saveMemory,
     handleToggleRetire,
     handleUndoAgentChange,
+    handleAnswerSuggestion,
     handleDeleteMemory,
     handleDeleteGroup,
     handleToggleHarnessOnly,
@@ -215,45 +187,20 @@ export function LibraryView({
     sections.push({ value: 'changes', label: 'Changes', count: activeChangesCount });
   }
 
-  const handleQuickCreate = async (kind: 'doc' | 'table') => {
-    setCreatingArtifact(true);
-    try {
-      const created = await createLibraryArtifact({
-        title: kind === 'doc' ? 'Untitled' : 'Untitled sheet',
-        kind,
-        content: '',
-      });
-      await refresh();
-      selectOpenArtifact(created.id, created);
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : 'Could not create artifact.');
-    } finally {
-      setCreatingArtifact(false);
-    }
-  };
-
-  const handleUploadFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    setCreatingArtifact(true);
-    try {
-      const text = await file.text();
-      const kind = inferUploadedKind(file.name, file.type);
-      const cleanTitle = file.name.replace(/\.[^.]+$/, '') || file.name;
-      const created = await createLibraryArtifact({
-        title: cleanTitle,
-        kind,
-        content: text,
-        mimeType: file.type || undefined,
-      });
-      await refresh();
-      selectOpenArtifact(created.id, created);
-      toast.success(`Added “${created.title}” to Library`);
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : 'Could not upload file.');
-    } finally {
-      setCreatingArtifact(false);
+  const folders = useMemo(
+    () => projectFolders(snapshot?.artifactProjects ?? [], projects),
+    [snapshot?.artifactProjects, projects],
+  );
+  const folder =
+    tab === 'artifacts' ? (folders.find((item) => item.id === openFolderId) ?? null) : null;
+  const showFolder = (id: string | null) => {
+    flushSync(() => {
+      setLeftFolderId(id === null ? openFolderId : null);
+      setOpenFolderId(id);
+    });
+    if (id !== null) {
+      scrollRef.current?.scrollTo(0, 0);
+      backRef.current?.focus({ preventScroll: true });
     }
   };
 
@@ -297,26 +244,6 @@ export function LibraryView({
     toast.success('Artifact deleted');
   };
 
-  const handleSyncWorkspace = async () => {
-    setSyncingWorkspace(true);
-    try {
-      const outcome = await runLibraryBackfill();
-      await refresh();
-      const total = outcome.artifactsAdded + outcome.memoriesAdded;
-      if (total > 0) {
-        toast.success(
-          `Synced ${String(outcome.artifactsAdded)} artifacts and ${String(outcome.memoriesAdded)} memories`,
-        );
-      } else {
-        toast.info('Library is up to date with your workspace.');
-      }
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : 'Could not sync workspace.');
-    } finally {
-      setSyncingWorkspace(false);
-    }
-  };
-
   const handleSaveMemory = (draft: Parameters<typeof saveMemory>[0]) =>
     saveMemory(draft, () => {
       setMemoryEditorEntry(null);
@@ -334,6 +261,7 @@ export function LibraryView({
         flushSync(() => {
           setTab(next);
           setMemoryPanel(null);
+          setLeftFolderId(null);
         });
         if (hadFocus) {
           document
@@ -354,111 +282,50 @@ export function LibraryView({
     />
   );
 
+  const project = folder ? projects.find((item) => item.id === folder.id) : undefined;
+
   const page = (
-    <Page measure="wide" scrollRef={scrollRef} inert={!!openArtifact} className="isolate">
-      <PageHeader
-        title="Library"
-        description={
-          tab === 'memory'
-            ? 'What your agents know about you and your projects.'
-            : tab === 'changes'
-              ? 'Branches and pull requests saved by your agents.'
-              : 'Work you and your agents have saved across projects.'
-        }
-        className="pb-4"
-        actions={
-          <div className="flex h-control-md shrink-0 items-center gap-2">
-            {tab === 'artifacts' ? (
-              <>
-                <Tooltip
-                  label="Sync saved Canvas frames and files from the past 30 days"
-                  placement="bottom"
-                >
-                  <Button
-                    variant="ghost"
-                    icon={RefreshCw}
-                    loading={syncingWorkspace}
-                    onClick={() => {
-                      void handleSyncWorkspace();
-                    }}
-                  >
-                    Sync
-                  </Button>
-                </Tooltip>
-                <Tooltip
-                  label="Create a doc, sheet, design, or upload a file"
-                  placement="bottom"
-                  disabled={newMenuOpen}
-                >
-                  <Button
-                    ref={newBtnRef}
-                    variant="primary"
-                    loading={creatingArtifact}
-                    onClick={() => {
-                      setNewMenuOpen((prev) => !prev);
-                    }}
-                  >
-                    <span className="inline-flex items-center gap-1.5">
-                      <span>New</span>
-                      <ChevronDown className="size-3.5 opacity-80" aria-hidden="true" />
-                    </span>
-                  </Button>
-                </Tooltip>
-                <Menu
-                  open={newMenuOpen}
-                  anchorRef={newBtnRef}
-                  label="Create new artifact"
-                  placement="bottom-end"
-                  width={210}
-                  onClose={() => {
-                    setNewMenuOpen(false);
-                  }}
-                >
-                  <Menu.Item
-                    icon={FileText}
-                    onSelect={() => {
-                      void handleQuickCreate('doc');
-                    }}
-                  >
-                    Doc
-                  </Menu.Item>
-                  <Menu.Item
-                    icon={Table}
-                    onSelect={() => {
-                      void handleQuickCreate('table');
-                    }}
-                  >
-                    Sheet
-                  </Menu.Item>
-                  <Menu.Item
-                    icon={DesignCanvas}
-                    onSelect={() => {
-                      startCanvasChat(null);
-                    }}
-                  >
-                    Design
-                  </Menu.Item>
-                  <Menu.Divider />
-                  <Menu.Item
-                    icon={Upload}
-                    onSelect={() => {
-                      uploadInputRef.current?.click();
-                    }}
-                  >
-                    Upload file…
-                  </Menu.Item>
-                </Menu>
-                <input
-                  ref={uploadInputRef}
-                  type="file"
-                  accept=".md,.markdown,.txt,.csv,.tsv,.json,.yaml,.yml"
-                  className="hidden"
-                  onChange={(event) => {
-                    void handleUploadFile(event);
-                  }}
-                />
-              </>
-            ) : tab === 'memory' && !memoryPanel ? (
+    <Page
+      measure="wide"
+      scrollRef={scrollRef}
+      inert={!!openArtifact}
+      className="isolate"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented || !folder) return;
+        event.preventDefault();
+        showFolder(null);
+      }}
+    >
+      {tab === 'artifacts' ? (
+        <ArtifactsHeader
+          folder={folder}
+          backRef={backRef}
+          onBack={() => {
+            showFolder(null);
+          }}
+          onOpenProject={
+            project && onOpenProject
+              ? () => {
+                  onOpenProject(project.id);
+                }
+              : undefined
+          }
+          onRefresh={refresh}
+          onCreated={(created) => {
+            selectOpenArtifact(created.id, created);
+          }}
+        />
+      ) : (
+        <PageHeader
+          title="Library"
+          description={
+            tab === 'memory'
+              ? 'What your agents know about you and your projects.'
+              : 'Branches and pull requests saved by your agents.'
+          }
+          className="pb-4"
+          actions={
+            tab === 'memory' && !memoryPanel ? (
               <>
                 <Tooltip label="Import rules from Claude Code, Codex, and Droid" placement="bottom">
                   <Button
@@ -483,10 +350,10 @@ export function LibraryView({
                   </Button>
                 </Tooltip>
               </>
-            ) : null}
-          </div>
-        }
-      />
+            ) : undefined
+          }
+        />
+      )}
 
       {(tab === 'memory' || !snapshot) && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
@@ -546,15 +413,22 @@ export function LibraryView({
       ) : snapshot ? (
         tab !== 'memory' ? (
           <ArtifactsSection
-            key={tab}
+            key={`${tab}:${folder?.id ?? ''}`}
             scrollRef={scrollRef}
             changesOnly={tab === 'changes'}
             sections={sectionSwitch}
             artifacts={tab === 'changes' ? changes : files}
+            artifactTags={tab === 'changes' ? undefined : snapshot.artifactTags}
             totalCount={tab === 'changes' ? totalChangesCount : totalFilesCount}
             totalActiveCount={tab === 'changes' ? activeChangesCount : activeFilesCount}
             totalArchivedCount={tab === 'changes' ? archivedChangesCount : archivedFilesCount}
             projects={projects}
+            folders={folders}
+            folder={folder}
+            leftFolderId={leftFolderId}
+            onOpenFolder={(next) => {
+              showFolder(next.id);
+            }}
             objectUrl={objectUrl}
             onOpenArtifact={(artifact) => {
               selectOpenArtifact(artifact.id, artifact);
@@ -571,18 +445,13 @@ export function LibraryView({
           />
         ) : memoryPanel ? (
           <div className="space-y-4">
-            <Tooltip label="Back to memory">
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={ArrowLeft}
-                onClick={() => {
-                  setMemoryPanel(null);
-                }}
-              >
-                Memory
-              </Button>
-            </Tooltip>
+            <BackButton
+              to="Memory"
+              named
+              onClick={() => {
+                setMemoryPanel(null);
+              }}
+            />
             {memoryPanel === 'personal' ? (
               <PersonalReadLog reads={snapshot.personalReads} />
             ) : (
@@ -592,32 +461,38 @@ export function LibraryView({
                 projects={projects}
                 memories={snapshot.memories}
                 memoryTidy={snapshot.memoryTidy}
+                memoryLearning={snapshot.memoryLearning}
                 onSnapshot={setSnapshot}
                 onToggleHarnessOnly={handleToggleHarnessOnly}
               />
             )}
           </div>
         ) : (
-          <UnifiedMemoryView
-            memories={snapshot.memories}
-            totalActiveCount={snapshot.counts?.activeMemories}
-            totalRetiredCount={snapshot.counts?.retiredMemories}
-            profile={snapshot.profile}
-            busyId={busyId}
-            onSnapshot={setSnapshot}
-            onUpdateProfile={handleUpdateProfile}
-            onQuickCreateMemory={handleQuickCreateMemory}
-            onAddMemory={() => {
-              setMemoryEditorEntry('new');
-            }}
-            onEditMemory={(entry) => {
-              setMemoryEditorEntry(entry);
-            }}
-            onToggleRetire={handleToggleRetire}
-            onUndoAgentChange={handleUndoAgentChange}
-            onDeleteMemory={handleDeleteMemory}
-            onDeleteGroup={handleDeleteGroup}
-          />
+          // Room for the quick memory button that floats over the page.
+          <div className="pb-16">
+            <UnifiedMemoryView
+              memories={snapshot.memories}
+              suggestions={snapshot.memorySuggestions ?? []}
+              totalActiveCount={snapshot.counts?.activeMemories}
+              totalRetiredCount={snapshot.counts?.retiredMemories}
+              profile={snapshot.profile}
+              busyId={busyId}
+              onSnapshot={setSnapshot}
+              onUpdateProfile={handleUpdateProfile}
+              onQuickCreateMemory={handleQuickCreateMemory}
+              onAddMemory={() => {
+                setMemoryEditorEntry('new');
+              }}
+              onEditMemory={(entry) => {
+                setMemoryEditorEntry(entry);
+              }}
+              onToggleRetire={handleToggleRetire}
+              onUndoAgentChange={handleUndoAgentChange}
+              onAnswerSuggestion={handleAnswerSuggestion}
+              onDeleteMemory={handleDeleteMemory}
+              onDeleteGroup={handleDeleteGroup}
+            />
+          </div>
         )
       ) : null}
 

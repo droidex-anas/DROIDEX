@@ -1,3 +1,4 @@
+import { setRecent } from '../lib/recentValues';
 import {
   captureViewportAnchor,
   restoreViewportAnchor,
@@ -7,29 +8,12 @@ import {
 } from './conversationViewportAnchor';
 
 export const TOP_AUTO_LOAD_PX = 480;
-const MAX_SCROLL_SNAPSHOTS = 100;
 
 export type ScrollDispatch = (
   action:
     | { type: 'TRANSCRIPT_VIEWPORT'; appSessionId: string; pinned: boolean }
     | { type: 'TRANSCRIPT_RELEASE_VIEWPORT'; appSessionId: string }
-    | { type: 'SESSION_HISTORY_LOADING_OLDER'; appSessionId: string }
-    | {
-        type: 'CHILD_HISTORY_LOADING_OLDER';
-        parentAppSessionId: string;
-        childSessionId: string;
-      }
-    | {
-        type: 'CHILD_TRANSCRIPT_VIEWPORT';
-        parentAppSessionId: string;
-        childSessionId: string;
-        pinned: boolean;
-      }
-    | {
-        type: 'CHILD_TRANSCRIPT_RELEASE_VIEWPORT';
-        parentAppSessionId: string;
-        childSessionId: string;
-      },
+    | { type: 'SESSION_HISTORY_LOADING_OLDER'; appSessionId: string },
 ) => void;
 
 export interface PendingHistoryPrepend {
@@ -49,14 +33,7 @@ export function rememberScrollSnapshot(
   conversationKey: string | null,
   snapshot: ScrollSnapshot,
 ): void {
-  if (!conversationKey) return;
-  snapshots.delete(conversationKey);
-  snapshots.set(conversationKey, snapshot);
-  while (snapshots.size > MAX_SCROLL_SNAPSHOTS) {
-    const oldest = snapshots.keys().next().value;
-    if (typeof oldest !== 'string') return;
-    snapshots.delete(oldest);
-  }
+  if (conversationKey) setRecent(snapshots, conversationKey, snapshot);
 }
 
 // Close enough to the end to count as reading the tail; absorbs sub-pixel
@@ -128,30 +105,6 @@ export function shouldReportPinnedViewport(
 ): boolean {
   if (!reported) return true;
   return reported.conversationKey !== conversationKey || reported.pinned !== pinned;
-}
-
-export function pinnedViewportAction({
-  appSessionId,
-  childSessionId,
-  pinned,
-}: {
-  appSessionId: string;
-  childSessionId?: string;
-  pinned: boolean;
-}): Parameters<ScrollDispatch>[0] {
-  if (childSessionId) {
-    return {
-      type: 'CHILD_TRANSCRIPT_VIEWPORT',
-      parentAppSessionId: appSessionId,
-      childSessionId,
-      pinned,
-    };
-  }
-  return {
-    type: 'TRANSCRIPT_VIEWPORT',
-    appSessionId,
-    pinned,
-  };
 }
 
 export function shouldReleaseConversationTranscript(options: {
@@ -226,24 +179,6 @@ export function didCommitRequestedHistoryPrepend({
   transcriptLength: number;
 }): boolean {
   return requestedCursor !== currentCursor && transcriptLength > previousTranscriptLength;
-}
-
-export function applyConversationContentResize(
-  element: HTMLDivElement,
-  anchor: ViewportAnchor | null,
-  isPinned: boolean,
-  allowHeightFallback: boolean,
-  layout?: ConversationViewportLayout | null,
-):
-  | { mode: 'follow-tail' | 'ignore'; anchor: ViewportAnchor | null; didFindRow: false }
-  | { mode: 'preserve-anchor'; anchor: ViewportAnchor; didFindRow: boolean } {
-  if (isPinned) {
-    scrollConversationToTail(element);
-    return { mode: 'follow-tail', anchor, didFindRow: false };
-  }
-  if (anchor === null) return { mode: 'ignore', anchor, didFindRow: false };
-  const restored = restoreViewportAnchor(element, anchor, allowHeightFallback, layout);
-  return { mode: 'preserve-anchor', ...restored };
 }
 
 export interface ConversationContentResizeBinding {

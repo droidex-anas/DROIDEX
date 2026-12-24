@@ -34,6 +34,7 @@ test('a resumed Project lead keeps its Project tools when Droid lists them unlab
 
   await new DroidProvider(runtime, () => undefined).resume('lead-1', {
     appSessionId: 'lead-1',
+    cwd: '/work',
     projectRole: 'lead',
     interactions,
   });
@@ -44,10 +45,14 @@ test('a resumed Project lead keeps its Project tools when Droid lists them unlab
 test("Droid asks about every step of a Project worker, whatever the worker's level", async () => {
   const runtime = new FakeFactoryRuntime([]);
   const provider = new DroidProvider(runtime, () => undefined);
-  const worker = { interactions, projectRole: 'worker' as const, autonomy: 'medium' as const };
+  const worker = {
+    interactions,
+    cwd: '/work',
+    projectRole: 'worker' as const,
+    autonomy: 'medium' as const,
+  };
   const opened = await provider.create({
     ...worker,
-    cwd: '/work',
     interactionMode: 'auto',
     mcpServers: [],
   });

@@ -7,6 +7,9 @@ type WatchCommand = Extract<ClientCommand, { type: 'child.watchHistory' }>;
 
 // One write burst (FSEvents reports several events per append) becomes one read.
 const WRITE_SETTLE_MS = 100;
+// A long record takes a while to read, and it is read whole. Waiting several
+// times what the last read took keeps an open pane to a fraction of the loop.
+const READ_REST_FACTOR = 5;
 
 interface Selection {
   owner: object;
@@ -16,6 +19,7 @@ interface Selection {
   limit?: number;
   dirty: boolean;
   reading: boolean;
+  lastReadMs?: number;
   writeTimer?: NodeJS.Timeout;
 }
 
@@ -38,9 +42,8 @@ function unboundSelection(selection: Selection): Selection {
   };
 }
 
-// Droid's autonomous Task process writes its own transcript. The selected pane
-// observes that file; opening another SDK process would not subscribe to it.
-// Each connection owns one selection, so two windows can watch different agents.
+// Some agents never stream their steps: the harness writes them to a record of
+// its own. The selected pane follows that record as it grows. Each connection owns one selection, so two windows can watch different agents.
 export class ChildHistoryWatch {
   private readonly selections = new Map<object, Selection>();
 
@@ -112,16 +115,19 @@ export class ChildHistoryWatch {
   }
 
   // The list reconcile batches writes for over a second; an open pane reads its
-  // own agent's file as soon as a write settles.
-  fileWritten(providerSessionId: string): void {
+  // own agent's record as soon as a write, or a report of one, settles.
+  transcriptGrew(providerSessionId: string): void {
     for (const selection of this.selections.values()) {
       if (selection.writeTimer || !selection.source?.containsProvider(providerSessionId)) continue;
-      selection.writeTimer = setTimeout(() => {
-        selection.writeTimer = undefined;
-        if (!this.isCurrent(selection)) return;
-        selection.dirty = true;
-        this.read(selection);
-      }, WRITE_SETTLE_MS);
+      selection.writeTimer = setTimeout(
+        () => {
+          selection.writeTimer = undefined;
+          if (!this.isCurrent(selection)) return;
+          selection.dirty = true;
+          this.read(selection);
+        },
+        Math.max(WRITE_SETTLE_MS, (selection.lastReadMs ?? 0) * READ_REST_FACTOR),
+      );
     }
   }
 
@@ -176,7 +182,9 @@ export class ChildHistoryWatch {
         // Changes received while waiting for the path index are included by
         // this read. Only changes during the read require another pass.
         selection.dirty = false;
+        const startedAt = performance.now();
         await source.refresh(() => this.isCurrent(selection));
+        selection.lastReadMs = performance.now() - startedAt;
       }
     } catch (error) {
       selection.dirty = false;

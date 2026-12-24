@@ -1,10 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown } from '@droidex/icons';
+import { ChevronDown } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Field';
 import { Menu } from '../ui/Menu';
 import { createGitWorktree } from '../../lib/git';
 import { toast } from '../../lib/toast';
+import { PickedMark } from '../ui/PickedMark';
 import type { GitBranchList, GitEnvironment } from '../../types/vcs';
 
 // Branch-backed worktrees are the persistent counterpart to a chat-owned
@@ -71,7 +72,7 @@ export function BranchWorktreeCreateForm({
     });
 
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       <Input
         variant="compact"
         autoFocus
@@ -93,7 +94,7 @@ export function BranchWorktreeCreateForm({
         }}
         aria-haspopup="menu"
         aria-expanded={pickingBase}
-        className="flex w-full items-center gap-1.5 rounded-md bg-field px-2.5 py-1.5 text-label text-secondary hover:bg-active"
+        className="flex h-control-md w-full items-center gap-2 rounded-md bg-field px-2.5 text-label text-secondary hover:bg-active"
       >
         <span className="text-muted">Base</span>
         <span className="flex-1 truncate text-left text-primary">{base}</span>
@@ -119,11 +120,11 @@ export function BranchWorktreeCreateForm({
             }}
           >
             <span className="flex-1 truncate">{option}</span>
-            {option === base && <Check aria-hidden="true" className="size-icon-sm text-accent" />}
+            {option === base && <PickedMark />}
           </Menu.Item>
         ))}
       </Menu>
-      <div className="flex items-center justify-end gap-1.5">
+      <div className="flex items-center justify-end gap-2">
         <Button variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
           Cancel
         </Button>

@@ -19,6 +19,7 @@ import {
   posInt,
 } from './primitives.js';
 import { PROJECT_TOOL_SETS } from '../projects.js';
+import { ANSWERING_PROVIDERS } from '../providers.js';
 import {
   projectFileResultSchema,
   projectFilesResultSchema,
@@ -148,6 +149,7 @@ const sessionSummarySchema = z
       ])
       .optional(),
     projectThread: z.literal(true).optional(),
+    ultracode: z.boolean().optional(),
     fastMode: z.boolean().optional(),
     contextWindowTokens: contextWindowTokensSchema.optional(),
     pendingSteers: z
@@ -175,6 +177,7 @@ const childSessionSummarySchema = z.object({
   streamFidelity: z.enum(['token', 'tool', 'state']),
   group: z.string().optional(),
   phase: z.string().optional(),
+  groupRunning: z.boolean().optional(),
   startedAt: nonNegInt.optional(),
   settledAt: nonNegInt.optional(),
   tokensUsed: nonNegInt.optional(),
@@ -207,7 +210,53 @@ const sessionQuestionSchema = z.object({
       options: z.array(z.object({ label: z.string(), description: z.string().optional() })),
     }),
   ),
+  whileWorking: z.literal(true).optional(),
 });
+
+const secretServiceSchema = z.enum(SECRET_SERVICES);
+const secretStatusSchema = z.enum(SECRET_STATUSES);
+
+const savedSecretSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  label: z.string(),
+  service: secretServiceSchema,
+  status: secretStatusSchema,
+});
+
+const secretRequestBase = {
+  requestId: z.string(),
+  name: z.string(),
+  label: z.string(),
+  service: secretServiceSchema,
+  reason: z.string(),
+  saved: z.array(savedSecretSchema),
+};
+
+const secretRequestSchema = z.object({
+  appSessionId: z.string(),
+  ...secretRequestBase,
+});
+
+const secretRunBase = {
+  requestId: z.string(),
+  resolvedPath: z.string(),
+  cwd: z.string(),
+  argv: z.array(z.string()),
+  secrets: z.array(z.string()),
+  warnings: z.array(z.string()),
+  stdin: z.string().optional(),
+};
+
+const secretRunSchema = z.object({
+  appSessionId: z.string(),
+  ...secretRunBase,
+});
+
+const secretCardEventSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('secret.requested'), request: secretRequestSchema }),
+  z.object({ type: z.literal('secret.run_requested'), run: secretRunSchema }),
+]);
 
 const runtimeSnapshotSchema = z.object({
   runtime: runtimeStatusSchema,
@@ -219,6 +268,7 @@ const runtimeSnapshotSchema = z.object({
   interrupted: z.array(interruptedRecordSchema),
   approvals: z.array(permissionRequestSchema),
   questions: z.array(sessionQuestionSchema),
+  secrets: z.array(secretCardEventSchema),
 });
 
 function hasOrderedBatchEntries(
@@ -256,7 +306,7 @@ const serverWireMessageSchema = z.union([
     type: z.literal('bridge.snapshot'),
     generation: nonEmptyStr,
     lastSeq: nonNegInt,
-    reason: z.enum(['generation_changed', 'replay_unavailable']),
+    reason: z.enum(['generation_changed', 'replay_unavailable', 'no_cursor']),
     snapshot: runtimeSnapshotSchema,
   }),
   z.object({ type: z.literal('error'), message: z.string() }),
@@ -273,6 +323,11 @@ const libraryEventTable = {
     type: z.literal('library.artifact.search.result'),
     requestId: z.string(),
     artifacts: z.array(z.unknown()),
+  }),
+  'library.artifact.resolve.result': z.object({
+    type: z.literal('library.artifact.resolve.result'),
+    requestId: z.string(),
+    results: z.array(z.unknown()),
   }),
   'library.artifact.content': z.object({
     type: z.literal('library.artifact.content'),
@@ -351,46 +406,6 @@ const needsYouItemSchema = z.object({
     }),
     z.object({ kind: z.literal('question'), questions: sessionQuestionSchema.shape.questions }),
   ]),
-});
-
-const secretServiceSchema = z.enum(SECRET_SERVICES);
-const secretStatusSchema = z.enum(SECRET_STATUSES);
-
-const savedSecretSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  label: z.string(),
-  service: secretServiceSchema,
-  status: secretStatusSchema,
-});
-
-const secretRequestBase = {
-  requestId: z.string(),
-  name: z.string(),
-  label: z.string(),
-  service: secretServiceSchema,
-  reason: z.string(),
-  saved: z.array(savedSecretSchema),
-};
-
-const secretRequestSchema = z.object({
-  appSessionId: z.string(),
-  ...secretRequestBase,
-});
-
-const secretRunBase = {
-  requestId: z.string(),
-  resolvedPath: z.string(),
-  cwd: z.string(),
-  argv: z.array(z.string()),
-  secrets: z.array(z.string()),
-  warnings: z.array(z.string()),
-  stdin: z.string().optional(),
-};
-
-const secretRunSchema = z.object({
-  appSessionId: z.string(),
-  ...secretRunBase,
 });
 
 const outsideAgentSchema = z.object({ id: z.string(), name: z.string() });
@@ -686,8 +701,8 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   }),
   'sessions.list': z.object({
     sessions: z.array(sessionSummarySchema),
-    earlierSessionsByCwd: z.record(z.string(), nonNegInt),
     catalogComplete: z.boolean().optional(),
+    outsideDroidSessionsPruned: posInt.optional(),
   }),
   'session.history': z
     .object({
@@ -733,6 +748,12 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
         existingAppSessionId: nonEmptyStr.optional(),
       }),
     ),
+    exactLookup: z
+      .object({
+        nativeSessionId: nonEmptyStr,
+        checkedProviders: z.array(z.enum(NATIVE_IMPORT_PROVIDERS)),
+      })
+      .optional(),
   }),
   'sessions.nativeImported': z.discriminatedUnion('ok', [
     z.object({
@@ -759,10 +780,59 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     others: z.enum(COMPUTER_USE_LEVELS),
     cursor: z.enum(AGENT_CURSORS),
     proposed: z.array(computerUseAppSchema.extend({ agent: z.string(), reason: z.string() })),
-    running: z.array(computerUseAppSchema.omit({ level: true })),
+  }),
+  'computerUse.installed': z.object({
+    apps: z.array(computerUseAppSchema.omit({ level: true })),
   }),
   'computerUse.picture': computerUsePictureSchema,
   'needsYou.items': z.object({ items: z.array(needsYouItemSchema) }),
+  'suggestions.settings': z.object({
+    settings: z.object({
+      predictions: z.boolean(),
+      predictionModel: z
+        .object({ provider: z.enum(ANSWERING_PROVIDERS), modelId: z.string() })
+        .nullable(),
+      tasks: z.boolean(),
+      leftOut: z.array(z.string()),
+      tasksForgottenAt: z.number(),
+    }),
+  }),
+  'suggestions.prediction': z.object({
+    appSessionId: z.string(),
+    prediction: z.string().nullable(),
+  }),
+  'suggestions.tasks': z.object({
+    cwd: z.string(),
+    tasks: z.array(
+      z.object({
+        key: z.string(),
+        kind: z.enum(['deferred', 'plan', 'promise', 'blocker', 'broken']),
+        title: z.string(),
+        quote: z.string(),
+        saidBy: z.enum(['user', 'agent']).optional(),
+        done: z.array(z.string()),
+        left: z.array(z.string()),
+        sources: z.array(
+          z.object({
+            appSessionId: z.string(),
+            title: z.string(),
+            turnId: z.string().optional(),
+            ts: finiteNum,
+          }),
+        ),
+        updatedAt: finiteNum,
+      }),
+    ),
+  }),
+  'suggestions.hidden': z.object({
+    tasks: z.array(
+      z.object({
+        workspace: z.string(),
+        key: z.string(),
+        title: z.string(),
+      }),
+    ),
+  }),
   'mcp.authRequested': z.object({ requestId: z.string() }),
   'mcp.catalog': z.object({
     requestId: z.string(),

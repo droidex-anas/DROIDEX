@@ -59,8 +59,8 @@ export function BubbleShell({
 }: BubbleShellProps) {
   const joined =
     from === 'bot'
-      ? cn('rounded-bl-sm', !first && 'rounded-tl-sm')
-      : cn('rounded-br-sm', !first && 'rounded-tr-sm');
+      ? cn('rounded-bl-md', !first && 'rounded-tl-md')
+      : cn('rounded-br-md', !first && 'rounded-tr-md');
   const still = !arriving || prefersReducedMotion();
   return (
     <motion.div
@@ -68,7 +68,7 @@ export function BubbleShell({
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={SPRING.press}
       style={{ transformOrigin: from === 'bot' ? 'bottom left' : 'bottom right' }}
-      className={cn('relative min-w-0 rounded-xl', FILL[from].bubble, joined, className)}
+      className={cn('relative min-w-0 rounded-lg', FILL[from].bubble, joined, className)}
     >
       {children}
       {last && <Tail from={from} />}

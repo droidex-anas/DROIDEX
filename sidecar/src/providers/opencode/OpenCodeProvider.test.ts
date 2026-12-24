@@ -10,10 +10,12 @@ import type { ProviderInteractions } from '../interactions.js';
 import { projectWorkerRecovery } from '../../testing/projectWorkerRecovery.js';
 import { OpenCodeProvider } from './OpenCodeProvider.js';
 import type { AcpClient } from '../acp/acpClient.js';
+import { effortMetadata } from '../acp/acpModels.js';
 import { acpPromptContent } from '../acp/acpPrompt.js';
 import { readAcpForkSeed } from '../acp/acpForkSeed.js';
 import { openCodeElicitation } from './opencodePermissions.js';
 import { openCodeEnvironment } from './opencodePermissionConfig.js';
+import { VISUALS_NOTE } from '../../testing/visualsNote.js';
 
 const fakeCli = `#!/usr/bin/env node
 const fs=require('node:fs');
@@ -531,40 +533,6 @@ test('a transport write failure preserves a fork seed instead of consuming it', 
   assert.equal(await readAcpForkSeed('opencode', copy.providerSessionId), 'Earlier conversation');
 });
 
-test('a choice does not hide an independent optional note', async () => {
-  const result = await openCodeElicitation(
-    {
-      mode: 'form',
-      sessionId: 'session',
-      message: 'Settings',
-      requestedSchema: {
-        type: 'object',
-        properties: {
-          choice: { type: 'string', enum: ['red', 'blue'] },
-          note: { type: 'string' },
-        },
-        required: ['choice'],
-      },
-    },
-    interactions({
-      requestQuestion: async (questions) => {
-        assert.deepEqual(
-          questions.map((q) => q.question),
-          ['choice', 'note'],
-        );
-        return {
-          cancelled: false,
-          answers: [
-            { index: 0, question: 'choice', selected: ['red'] },
-            { index: 1, question: 'note', selected: [], custom: 'warm' },
-          ],
-        };
-      },
-    }),
-  );
-  assert.deepEqual(result, { action: 'accept', content: { choice: 'red', note: 'warm' } });
-});
-
 test('OpenCode multiselect preserves stock choices alongside custom text', async () => {
   const result = await openCodeElicitation(
     {
@@ -596,7 +564,7 @@ test('OpenCode multiselect preserves stock choices alongside custom text', async
   });
 });
 
-test('probe scans each ACP model for its own reasoning efforts', async (t) => {
+test('probe scans each ACP model for its own valid reasoning efforts', async (t) => {
   const cwd = await fixture(t);
   const models: unknown[][] = [];
   const status = await new OpenCodeProvider().probe(
@@ -613,6 +581,18 @@ test('probe scans each ACP model for its own reasoning efforts', async (t) => {
   assert.equal(bigPickle?.supportedReasoningEfforts, undefined);
   assert.deepEqual(sol?.supportedReasoningEfforts, ['low', 'medium', 'high', 'xhigh', 'max']);
   assert.equal(sol?.defaultReasoningEffort, 'low');
+  assert.equal(sol?.isDefault, false);
+  assert.deepEqual(
+    effortMetadata({
+      id: 'effort',
+      name: 'Effort',
+      category: 'thought_level',
+      type: 'select',
+      currentValue: 'default',
+      options: ['default', 'low', 'thinking', 'none'].map((value) => ({ value, name: value })),
+    }),
+    { supportedReasoningEfforts: ['none', 'low'] },
+  );
   assert.equal(models.at(-1)?.length, 2);
   const entries = await requests(cwd);
   assert.deepEqual(
@@ -789,6 +769,7 @@ test('checkpoint forks stay idle and seed their first non-command prompt', async
     [
       [{ type: 'text', text: '/review' }],
       [
+        VISUALS_NOTE,
         {
           type: 'resource',
           resource: {
@@ -802,10 +783,7 @@ test('checkpoint forks stay idle and seed their first non-command prompt', async
       [{ type: 'text', text: 'Second request' }],
     ],
   );
-  assert.equal(
-    (await requests(cwd)).some((request) => request.method === 'session/fork'),
-    false,
-  );
+  assert.ok(!(await requests(cwd)).some((request) => request.method === 'session/fork'));
 });
 
 test('copying an unsent seeded fork seeds the next copy instead of cloning incomplete history', async (t) => {

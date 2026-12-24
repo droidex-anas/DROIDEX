@@ -59,7 +59,7 @@ export function BotLookPickers({
       >
         {(hue, picked) => (
           <span
-            className="mr-1.5 flex size-8 items-center justify-center rounded-full"
+            className="mr-1.5 flex size-control-md items-center justify-center rounded-full"
             style={{ background: `var(--bot-${hue})`, color: 'var(--bot-ink)' }}
           >
             {picked && <Check className="size-icon-md" aria-hidden="true" />}
@@ -119,7 +119,7 @@ function Tile({ picked, children }: { picked: boolean; children: ReactNode }) {
   return (
     <span
       className={cn(
-        'flex size-12 items-end justify-center rounded-lg pb-1 transition-colors duration-150',
+        'flex justify-center rounded-lg px-2 pb-1 pt-2.5 transition-colors duration-150',
         picked ? 'bg-active' : 'group-hover:bg-elevated',
       )}
     >
@@ -155,13 +155,7 @@ function PickerRow<T extends string | null>({
           onClick={onReroll}
         />
       </div>
-      <Radios
-        label={legend}
-        options={options}
-        value={value}
-        onPick={onPick}
-        className="mt-1 gap-1.5"
-      >
+      <Radios label={legend} options={options} value={value} onPick={onPick} className="mt-1 gap-1">
         {children}
       </Radios>
     </div>

@@ -56,7 +56,7 @@ export function InstructionsDialog({ snapshot }: { snapshot: BotSnapshot }) {
           onChange={(event) => {
             setText(event.target.value);
           }}
-          className="mt-2 w-full resize-none rounded-md bg-field px-3 py-2.5 text-body-lg text-primary placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring"
+          className="mt-2 w-full resize-none rounded-md bg-field px-3 py-2 text-body text-primary placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring"
         />
         {changedSince ? (
           <div role="alert" className="mt-2 text-caption text-secondary">

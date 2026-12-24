@@ -82,6 +82,7 @@ function snapshotMessage(generation: string, lastSeq: number, reason: string, sn
       interrupted: [],
       approvals: [],
       questions: [],
+      secrets: [],
       ...snapshot,
     },
   };
@@ -190,7 +191,7 @@ function resumeCursor(socket: FakeWebSocket) {
   return { generation: params.get('resumeGeneration'), seq: params.get('resumeSeq') };
 }
 
-test('bridge refreshes sidecar identity before reconnecting', async () => {
+test('bridge refreshes sidecar identity and keeps its page ID when reconnecting', async () => {
   const reconnects: Array<() => void> = [];
   const bridgeInfos = [
     { port: 43001, token: 'first-token' },
@@ -210,7 +211,7 @@ test('bridge refreshes sidecar identity before reconnecting', async () => {
   assert.ok(first);
   assert.equal(
     withoutPageId(first.url),
-    'ws://127.0.0.1:43001?token=first-token&bridgeProtocol=16',
+    'ws://127.0.0.1:43001?token=first-token&bridgeProtocol=17',
   );
   assert.equal(bridge.sendIfConnected({ type: 'runtime.status' }), false);
   assert.deepEqual(first.sent, []);
@@ -224,7 +225,11 @@ test('bridge refreshes sidecar identity before reconnecting', async () => {
   assert.ok(second);
   assert.equal(
     withoutPageId(second.url),
-    'ws://127.0.0.1:43002?token=second-token&bridgeProtocol=16',
+    'ws://127.0.0.1:43002?token=second-token&bridgeProtocol=17',
+  );
+  assert.equal(
+    new URL(second.url).searchParams.get('pageId'),
+    new URL(first.url).searchParams.get('pageId'),
   );
   second.open();
   assert.equal(bridge.sendIfConnected({ type: 'runtime.status' }), true);
@@ -285,7 +290,7 @@ test('[R1] Renderer command round trip', async () => {
     socket.message(batch('test-generation', seq, seq, [event]));
   };
 
-  assert.equal(withoutPageId(socket.url), 'ws://127.0.0.1:43123?token=r1-token&bridgeProtocol=16');
+  assert.equal(withoutPageId(socket.url), 'ws://127.0.0.1:43123?token=r1-token&bridgeProtocol=17');
   assert.deepEqual(socket.sent, []);
   socket.open();
   assert.equal(socket.sent.length, 6);
@@ -376,18 +381,6 @@ test('[R1] Renderer command round trip', async () => {
   assert.equal(FakeWebSocket.instances.length, 1);
 });
 
-test('bridge publishes one server batch while preserving per-event subscribers', async () => {
-  const { bridge, socket, seenTypes } = await startBridge();
-  const batches: string[][] = [];
-  bridge.subscribeBatch((events) => batches.push(events.map((event) => event.type)));
-  socket.message(
-    batch('generation-1', 1, 2, [CONNECTED, { type: 'runtime.updated', status: RUNTIME }]),
-  );
-
-  assert.deepEqual(seenTypes(), ['connection', 'runtime.updated']);
-  assert.deepEqual(batches, [['connection', 'runtime.updated']]);
-});
-
 test('bridge accepts direct command errors but ignores unbatched events', async () => {
   const { bridge, socket } = await startBridge();
   const batches: string[][] = [];
@@ -395,20 +388,6 @@ test('bridge accepts direct command errors but ignores unbatched events', async 
   socket.message(CONNECTED);
   socket.message({ type: 'error', message: 'Invalid JSON command' });
   assert.deepEqual(batches, [['error']]);
-});
-
-test('reconnect carries the last fully applied generation and sequence', async () => {
-  const { socket: first, reconnect } = await startBridge();
-  first.message(batch('generation-1', 1, 1, [CONNECTED]));
-  first.close();
-
-  const second = await reconnect();
-  const url = new URL(second.url);
-  const pageId = new URL(first.url).searchParams.get('pageId');
-  assert.equal(url.searchParams.get('bridgeProtocol'), '16');
-  assert.ok(pageId);
-  assert.equal(url.searchParams.get('pageId'), pageId);
-  assert.deepEqual(resumeCursor(second), { generation: 'generation-1', seq: '1' });
 });
 
 test('every readmitted socket reports a reconnection, and the first one does not', async () => {

@@ -40,6 +40,7 @@ export function PersonalisationSettings() {
     handleSaveMemory: saveMemory,
     handleToggleRetire,
     handleUndoAgentChange,
+    handleAnswerSuggestion,
     handleDeleteMemory,
     handleDeleteGroup,
     handleToggleHarnessOnly,
@@ -59,7 +60,8 @@ export function PersonalisationSettings() {
     });
 
   return (
-    <div className="space-y-8">
+    // Room below for the quick memory button that floats over the page.
+    <div className="pb-16">
       {!detailOpen && (
         <PageHeader
           title="Personalisation"
@@ -96,7 +98,7 @@ export function PersonalisationSettings() {
       )}
 
       {error && (
-        <div className="flex items-center justify-between gap-3 rounded-xl bg-danger-soft px-4 py-3 text-body text-danger">
+        <div className="mb-6 flex items-center justify-between gap-3 rounded-xl bg-danger-soft px-4 py-3 text-body text-danger">
           <span>{error}</span>
           <Button
             variant="ghost"
@@ -118,9 +120,10 @@ export function PersonalisationSettings() {
           <div className="h-12 animate-pulse rounded-xl bg-surface" />
         </div>
       ) : snapshot ? (
-        <>
+        <div className="space-y-8">
           <UnifiedMemoryView
             memories={snapshot.memories}
+            suggestions={snapshot.memorySuggestions ?? []}
             totalActiveCount={snapshot.counts?.activeMemories}
             totalRetiredCount={snapshot.counts?.retiredMemories}
             profile={snapshot.profile}
@@ -138,6 +141,7 @@ export function PersonalisationSettings() {
             }}
             onToggleRetire={handleToggleRetire}
             onUndoAgentChange={handleUndoAgentChange}
+            onAnswerSuggestion={handleAnswerSuggestion}
             onDeleteMemory={handleDeleteMemory}
             onDeleteGroup={handleDeleteGroup}
             onOpenImport={() => {
@@ -146,13 +150,14 @@ export function PersonalisationSettings() {
           />
 
           {!detailOpen && (
-            <div className="space-y-6 pt-2">
+            <div className="space-y-6">
               <HeaderAndHarnessesPanel
                 profile={snapshot.profile}
                 initialPreview={snapshot.headerPreview}
                 projects={projects}
                 memories={snapshot.memories}
                 memoryTidy={snapshot.memoryTidy}
+                memoryLearning={snapshot.memoryLearning}
                 onSnapshot={setSnapshot}
                 onToggleHarnessOnly={handleToggleHarnessOnly}
                 showHeaderPreview={showAdvanced}
@@ -198,7 +203,7 @@ export function PersonalisationSettings() {
               )}
             </div>
           )}
-        </>
+        </div>
       ) : null}
 
       {editorEntry !== null && (

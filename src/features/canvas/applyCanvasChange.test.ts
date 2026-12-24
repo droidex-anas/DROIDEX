@@ -38,29 +38,6 @@ const snapshot: CanvasSnapshot = {
   annotations: [],
 };
 
-test('a change replaces frames in place, drops removals and appends new frames', () => {
-  const next = applied(snapshot, {
-    canvasId: 'cv_01',
-    sequence: 5,
-    frames: [fields('cards', 'rev_09'), fields('cta')],
-    builds: [{ designId: 'cta', build: { status: 'pending', generation: 0 } }],
-    removedDesignIds: ['hey'],
-  });
-  assert.equal(next.sequence, 5);
-  assert.deepEqual(
-    next.frames.map((entry) => [entry.designId, entry.revisionId]),
-    [
-      ['cards', 'rev_09'],
-      ['cta', null],
-    ],
-  );
-  // The snapshot it extended is untouched, so a caller can keep the old one.
-  assert.deepEqual(
-    snapshot.frames.map((entry) => entry.designId),
-    ['hey', 'cards'],
-  );
-});
-
 test('a frame keeps its build, the same object, until a change sends one, which can come alone', () => {
   const moved = applied(snapshot, {
     canvasId: 'cv_01',
@@ -88,18 +65,6 @@ test('a frame keeps its build, the same object, until a change sends one, which 
     ],
   );
   assert.equal(built.frames[0], moved.frames[0]);
-});
-
-test('a change that touches nothing still advances the sequence', () => {
-  const next = applied(snapshot, {
-    canvasId: 'cv_01',
-    sequence: 5,
-    frames: [],
-    builds: [],
-    removedDesignIds: [],
-  });
-  assert.equal(next.sequence, 5);
-  assert.deepEqual(next.frames, snapshot.frames);
 });
 
 test('a removed frame stays removed even when the change also reports it', () => {

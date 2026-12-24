@@ -101,14 +101,31 @@ async function handle(envelope: HistoryWorkerEnvelope, searchEpoch: number): Pro
         const results = index.search(
           request.query,
           () => searchEpoch !== latestSearchEpoch || closed,
+          request.minTs,
           request.hidden,
         );
         reply(replyPort, {
           ok: true,
-          value: { results, indexingIncomplete: index.isIndexingIncomplete() },
+          value: { results, indexingIncomplete: index.isIndexingIncomplete(request.minTs) },
         });
         return;
       }
+      case 'open-tasks':
+        reply(replyPort, {
+          ok: true,
+          value: await getIndexDatabase().openTasks(request.request),
+        });
+        return;
+      case 'typed-messages':
+        reply(replyPort, {
+          ok: true,
+          value: await getIndexDatabase().typedMessages(request.chats),
+        });
+        return;
+      case 'forget-tasks':
+        getIndexDatabase().forgetTasks();
+        reply(replyPort, { ok: true, value: { accepted: true } });
+        return;
       case 'close':
         if (!closed) {
           closed = true;

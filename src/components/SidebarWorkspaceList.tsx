@@ -1,5 +1,5 @@
 import { useSidebarPagination } from '../hooks/useSidebarPagination';
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import {
   AnimatePresence,
   motion,
@@ -86,11 +86,12 @@ interface Props {
   renderRow: (session: SessionSummary) => ReactNode;
   isWorking: (session: SessionSummary) => boolean;
   isUnread: (session: SessionSummary) => boolean;
+  /** Holds the view options beside the heading, while it is on screen. */
+  optionsSlot?: Ref<HTMLSpanElement>;
   onAddWorkspace: () => Promise<void>;
   onNewChat: (cwd: string) => void;
   onRemoveWorkspace: (cwd: string) => void;
   onReorderWorkspaces: (cwds: string[]) => void;
-  onShowEarlierSessions: (cwds: readonly string[]) => void;
   limit?: number;
 }
 
@@ -105,11 +106,11 @@ export function SidebarWorkspaceList({
   renderRow,
   isWorking,
   isUnread,
+  optionsSlot,
   onAddWorkspace,
   onNewChat,
   onRemoveWorkspace,
   onReorderWorkspaces,
-  onShowEarlierSessions,
   limit = SIDEBAR_VISIBLE_SESSION_LIMIT,
 }: Props) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -183,11 +184,7 @@ export function SidebarWorkspaceList({
     </SidebarMovingRow>
   );
 
-  const renderSessionList = (
-    sectionKey: string,
-    sessions: SessionSummary[],
-    earlier?: { count: number; onShow: () => void },
-  ) => (
+  const renderSessionList = (sectionKey: string, sessions: SessionSummary[]) => (
     <SidebarSessionList
       sessions={sessions}
       defaultVisibleCount={defaultVisibleCount}
@@ -200,8 +197,6 @@ export function SidebarWorkspaceList({
       onShowLess={() => {
         showLess(sectionKey);
       }}
-      earlierSessionCount={earlier?.count}
-      onShowEarlier={earlier?.onShow}
     />
   );
 
@@ -255,18 +250,21 @@ export function SidebarWorkspaceList({
                 toggleCollapse('__workspaces__');
               }}
               action={
-                <Tooltip label="Add workspace">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void onAddWorkspace();
-                    }}
-                    aria-label="Add workspace"
-                    className="shrink-0 cursor-pointer rounded-sm p-0.5 text-muted transition-colors hover:text-primary"
-                  >
-                    <FolderPlus className="size-icon-md" />
-                  </button>
-                </Tooltip>
+                <span className="-m-1.5 flex shrink-0 items-center gap-1">
+                  <span ref={optionsSlot} className="contents" />
+                  <Tooltip label="Add workspace">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void onAddWorkspace();
+                      }}
+                      aria-label="Add workspace"
+                      className="flex size-control-sm shrink-0 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:text-primary"
+                    >
+                      <FolderPlus className="size-icon-md" />
+                    </button>
+                  </Tooltip>
+                </span>
               }
             />
 
@@ -292,7 +290,7 @@ export function SidebarWorkspaceList({
                     layoutScroll
                     values={orderedWorkspaces.map((workspace) => workspace.cwd)}
                     onReorder={previewReorder}
-                    className="flex flex-col gap-4"
+                    className="flex flex-col gap-2"
                   >
                     {orderedWorkspaces.map((ws) => {
                       const wsOpen = !collapsed.has(ws.cwd);
@@ -329,12 +327,7 @@ export function SidebarWorkspaceList({
                               }}
                             >
                               <Expand open={wsOpen}>
-                                {renderSessionList(ws.cwd, ws.sessions, {
-                                  count: ws.earlierSessionCount,
-                                  onShow: () => {
-                                    onShowEarlierSessions(ws.executionCwds);
-                                  },
-                                })}
+                                {renderSessionList(ws.cwd, ws.sessions)}
                               </Expand>
                             </SidebarWorkspaceRow>
                           )}
@@ -366,7 +359,7 @@ export function SidebarWorkspaceList({
             />
             <Expand open={open}>
               {chatSessions.length === 0 ? (
-                <div className="mt-0.5 px-3 py-2 text-caption text-muted">No chats yet.</div>
+                <div className="px-3 py-2 text-body text-muted">No chats yet.</div>
               ) : (
                 renderSessionList('__chats__', chatSessions)
               )}

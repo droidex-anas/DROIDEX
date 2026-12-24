@@ -1,6 +1,8 @@
 import { pathToFileURL } from 'node:url';
 import type { ContentBlock, PromptCapabilities } from '@agentclientprotocol/sdk/unstable';
 import type { ProviderMention } from '@droidex/protocol';
+import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
+import { buildAcpAttachmentBlocks, promptWithTurnAttachments } from '../turnAttachments.js';
 
 interface AcpForkContext {
   sessionId: string;
@@ -20,7 +22,17 @@ export function acpPromptContent(
   mentions: readonly ProviderMention[] | undefined,
   context: AcpPromptContext | undefined,
   capabilities: PromptCapabilities | undefined,
+  attachments?: readonly ResolvedTurnAttachment[],
+  noticesOut?: string[],
+  harnessLabel?: string,
 ): ContentBlock[] {
+  const effectivePrompt = promptWithTurnAttachments(prompt, attachments);
+  const { blocks: attached, notices } = buildAcpAttachmentBlocks(
+    attachments,
+    capabilities,
+    harnessLabel,
+  );
+  if (noticesOut && notices.length > 0) noticesOut.push(...notices);
   const mentioned: ContentBlock[] = (mentions ?? []).map((mention) =>
     mention.path
       ? { type: 'resource_link', name: mention.name, uri: pathToFileURL(mention.path).href }
@@ -29,12 +41,15 @@ export function acpPromptContent(
   const guidance: ContentBlock[] = context?.guidance
     ? [{ type: 'text', text: context.guidance, annotations: { audience: ['assistant'] } }]
     : [];
-  if (!context?.fork) return [...guidance, { type: 'text', text: prompt }, ...mentioned];
+  if (!context?.fork) {
+    return [...guidance, { type: 'text', text: effectivePrompt }, ...attached, ...mentioned];
+  }
   const forkContext = `Conversation so far:\n${context.fork.seed}`;
   if (!capabilities?.embeddedContext)
     return [
       ...guidance,
-      { type: 'text', text: `${forkContext}\n\nCurrent request:\n${prompt}` },
+      { type: 'text', text: `${forkContext}\n\nCurrent request:\n${effectivePrompt}` },
+      ...attached,
       ...mentioned,
     ];
   return [
@@ -47,7 +62,8 @@ export function acpPromptContent(
         text: forkContext,
       },
     },
-    { type: 'text', text: prompt },
+    { type: 'text', text: effectivePrompt },
+    ...attached,
     ...mentioned,
   ];
 }

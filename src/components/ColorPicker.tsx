@@ -192,10 +192,10 @@ export function ColorPicker({
         />
       </div>
 
-      <div className="mt-3 flex items-center gap-1.5">
+      <div className="mt-3 flex items-center gap-2">
         <span
           // eslint-disable-next-line design-policy/design-tokens -- colour swatch edge: an arbitrary colour needs an edge to read on any surface
-          className="size-control-sm shrink-0 rounded-sm ring-1 ring-inset ring-text/40"
+          className="size-control-sm shrink-0 rounded-md ring-1 ring-inset ring-text/40"
           style={{ backgroundColor: value }}
         />
         <input
@@ -204,7 +204,7 @@ export function ColorPicker({
             commitHex(e.target.value);
           }}
           spellCheck={false}
-          className="h-control-sm min-w-0 flex-1 rounded-sm bg-field px-2 text-caption tabular-nums text-primary"
+          className="h-control-sm min-w-0 flex-1 rounded-md bg-field px-2 text-caption tabular-nums text-primary"
         />
         {hasEyeDropper && (
           <button
@@ -212,7 +212,7 @@ export function ColorPicker({
               void pickFromScreen();
             }}
             title="Pick color from screen"
-            className="flex size-control-sm shrink-0 items-center justify-center rounded-sm text-muted transition-colors hover:bg-active hover:text-primary"
+            className="flex size-control-sm shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-active hover:text-primary"
           >
             <Pipette className="size-icon-sm" />
           </button>
@@ -278,7 +278,7 @@ export function ColorField({
         <div className="text-label text-primary">{label}</div>
         {description && <div className="text-caption text-pretty text-muted">{description}</div>}
       </div>
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2">
         <button
           ref={swatchRef}
           onClick={() => {

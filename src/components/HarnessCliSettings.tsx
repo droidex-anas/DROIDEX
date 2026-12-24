@@ -3,7 +3,7 @@ import {
   PROVIDER_MARKS,
   PROVIDER_SIGN_IN_COMMANDS,
 } from '../features/providers/providerIdentity';
-import { useHarnessClis } from '../hooks/useHarnessClis';
+import { HARNESS_CLI_PROVIDERS, useHarnessClis } from '../hooks/useHarnessClis';
 import { useStoreSelector } from '../hooks/useStore';
 import { updateHarnessCli } from '../lib/commands';
 import type {
@@ -15,7 +15,7 @@ import type {
 import { ModelIcon } from './ModelIcon';
 import { SettingRow } from './settingsKit';
 import { Switch } from './Switch';
-import { Badge } from './ui/Badge';
+import { StatusText } from './ui/StatusText';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 
@@ -42,19 +42,22 @@ export function HarnessCliSettings({
 
   return (
     <Card className="mb-8">
-      {clis === null ? (
-        <SettingRow label="Agent CLIs" description="Detecting installed CLIs…">
-          <span />
-        </SettingRow>
-      ) : (
-        clis.map((cli) => (
-          <HarnessCliRow
-            key={cli.provider}
-            cli={cli}
-            status={statuses.find((entry) => entry.provider === cli.provider)}
-          />
-        ))
-      )}
+      {clis === null
+        ? // One row for each, as tall as it will be, so the page below stays put.
+          HARNESS_CLI_PROVIDERS.map((provider) => (
+            <SettingRow
+              key={provider}
+              label={<HarnessLabel provider={provider} />}
+              description="Checking this machine…"
+            />
+          ))
+        : clis.map((cli) => (
+            <HarnessCliRow
+              key={cli.provider}
+              cli={cli}
+              status={statuses.find((entry) => entry.provider === cli.provider)}
+            />
+          ))}
       <SettingRow
         label="Keep agent CLIs up to date"
         description="Updates installed CLIs on launch."
@@ -69,17 +72,21 @@ export function HarnessCliSettings({
   );
 }
 
-function HarnessCliRow({ cli, status }: { cli: HarnessCliState; status?: ProviderStatus }) {
-  const label = (
+function HarnessLabel({ provider }: { provider: HarnessCliProvider }) {
+  return (
     <span className="inline-flex items-center gap-2">
-      <ModelIcon provider={PROVIDER_MARKS[cli.provider]} size={15} />
-      {PROVIDER_LABELS[cli.provider]}
+      <ModelIcon provider={PROVIDER_MARKS[provider]} size={15} />
+      {PROVIDER_LABELS[provider]}
     </span>
   );
+}
+
+function HarnessCliRow({ cli, status }: { cli: HarnessCliState; status?: ProviderStatus }) {
+  const label = <HarnessLabel provider={cli.provider} />;
   if (!cli.installed) {
     return (
       <SettingRow label={label} description="Not detected on this machine.">
-        <span className="text-body text-muted">missing</span>
+        <span className="text-body text-muted">Missing</span>
       </SettingRow>
     );
   }
@@ -101,8 +108,8 @@ function HarnessCliRow({ cli, status }: { cli: HarnessCliState; status?: Provide
       }
     >
       <div className="flex shrink-0 items-center gap-2">
-        <span className="text-body tabular-nums text-muted">{cli.version ?? 'installed'}</span>
-        {status?.readiness === 'ready' && <SignInBadge provider={cli.provider} status={status} />}
+        <span className="text-body tabular-nums text-muted">{cli.version ?? 'Installed'}</span>
+        {status?.readiness === 'ready' && <SignInStatus provider={cli.provider} status={status} />}
         {cli.source !== 'chatgpt' && (
           <Button
             size="sm"
@@ -121,7 +128,7 @@ function HarnessCliRow({ cli, status }: { cli: HarnessCliState; status?: Provide
 
 // Claude and Codex can use a gateway without a CLI login. Devin's ready probe
 // already confirms its CLI login, even when it supplies no account label.
-function SignInBadge({
+function SignInStatus({
   provider,
   status,
 }: {
@@ -129,15 +136,11 @@ function SignInBadge({
   status: ProviderStatus;
 }) {
   if (status.accountLabel || (provider === 'devin' && status.readiness === 'ready')) {
-    return (
-      <Badge tone="success" title={status.accountLabel ?? 'Devin CLI login'}>
-        Signed in
-      </Badge>
-    );
+    return <StatusText title={status.accountLabel ?? 'Devin CLI login'}>Signed in</StatusText>;
   }
   return (
-    <Badge title={`Run \`${PROVIDER_SIGN_IN_COMMANDS[provider]}\` in a terminal to sign in.`}>
+    <StatusText title={`Run \`${PROVIDER_SIGN_IN_COMMANDS[provider]}\` in a terminal to sign in.`}>
       Not signed in
-    </Badge>
+    </StatusText>
   );
 }

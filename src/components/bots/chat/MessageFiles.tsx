@@ -79,12 +79,12 @@ function LibraryCard({
   item: { id, kind, title, canvasId },
   onRemove,
 }: {
-  item: Omit<ParsedLibraryArtifactRef, 'version'>;
+  item: Pick<ParsedLibraryArtifactRef, 'id' | 'kind' | 'title' | 'canvasId'>;
   onRemove?: () => void;
 }) {
   const objectUrl = useLibraryObjectUrl();
   const { icon: Icon } = ARTIFACT_KIND_META[kind];
-  const icon = <Icon className="size-icon-lg text-muted" aria-hidden="true" />;
+  const icon = <Icon className="size-icon-md text-muted" aria-hidden="true" />;
   let preview = icon;
   if (canvasId) preview = <CanvasCover canvasId={canvasId} fallback={icon} />;
   else if (kind === 'image') preview = <Picture src={objectUrl(id)} fallback={icon} />;

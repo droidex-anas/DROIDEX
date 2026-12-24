@@ -26,8 +26,23 @@ export interface ProviderQuestionAnswers {
   answers: QuestionAnswer[];
 }
 
+export interface AskedWhileWorking {
+  /** The question's row in the transcript, which its answer settles. */
+  toolUseId: string;
+  /** Words the answer as the user's message to the agent. */
+  answerMessage: (answers: QuestionAnswer[]) => string;
+}
+
+/** One question's answer as a line of text: what was picked, then what was typed. */
+export function answerText({ selected, custom }: QuestionAnswer): string {
+  return [...selected, ...(custom ? [custom] : [])].join(', ');
+}
+
+/** How a question asked while working ended: answered, dismissed, or answered and then stopped. */
+export type QuestionOutcome = QuestionAnswer[] | 'dismissed' | 'unsent';
+
 // A session's side of the user interactions a provider runtime needs. Provider
-// adapters translate their own callbacks into these two calls and nothing else.
+// adapters translate their own callbacks into these calls and nothing else.
 export interface ProviderInteractions {
   /** Turn policy can veto a provider's local autonomy shortcut. */
   requiresApprovalReview?(kind: PermissionRequest['kind'], raw: unknown): boolean;
@@ -39,6 +54,8 @@ export interface ProviderInteractions {
     validateTyped?: (index: number, answer: string) => void,
     signal?: AbortSignal,
   ): Promise<ProviderQuestionAnswers>;
+  // A question the agent asks without stopping. It outlives the turn that asked.
+  askWhileWorking?(questions: SessionQuestion['questions'], asked: AskedWhileWorking): void;
   isActive(): boolean;
   // The turn that raised them ended before the user answered: settle every
   // request this session is still waiting on and take its card off the screen.

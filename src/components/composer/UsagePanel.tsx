@@ -60,7 +60,7 @@ export function UsagePanel({
         className="flex min-w-0 flex-col gap-1 text-caption"
       >
         <div className="flex min-w-0 flex-wrap items-center gap-x-4">
-          <div className="flex min-w-0 flex-auto items-center gap-1.5 px-1.5 py-1">
+          <div className="flex min-w-0 flex-auto items-center gap-2 px-1.5 py-1">
             <span className="shrink-0 text-muted">
               <Gauge className="size-icon-sm" />
             </span>

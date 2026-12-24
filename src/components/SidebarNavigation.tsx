@@ -1,4 +1,4 @@
-import { lazy, useCallback, useRef, useState, type MouseEvent } from 'react';
+import { useRef, useState, type MouseEvent } from 'react';
 import { shallowEqual, useStoreDispatch, useStoreSelector, type Action } from '../hooks/useStore';
 import { bindLazySurfaceIntent } from '../lib/chunkPreloader';
 import { isEmbedded } from '../lib/embed';
@@ -23,12 +23,8 @@ import {
 } from '@droidex/icons';
 import { Row } from './ui/Row';
 import { Menu } from './ui/Menu';
-import { Badge } from './ui/Badge';
-import { LazyBoundary } from './ui/LazyBoundary';
-
-// Loaded once More opens, so it is ready by the time its item is picked.
-const loadNavEditor = () => import('./SidebarNavEditor');
-const SidebarNavEditor = lazy(async () => ({ default: (await loadNavEditor()).SidebarNavEditor }));
+import { CountBadge } from './ui/Badge';
+import { SidebarNavEditor } from './SidebarNavEditor';
 
 // The names the editor lists; the outside-agent row names the agent waiting.
 const NAV: Record<NavItem, { label: string; icon: IconComponent }> = {
@@ -70,11 +66,7 @@ export function SidebarNavigation() {
   const [editing, setEditing] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLButtonElement>(null);
-  // Stable, so the editor's Escape layer is pushed once.
-  const finishEditing = useCallback(() => {
-    setEditing(false);
-    requestAnimationFrame(() => moreRef.current?.focus());
-  }, []);
+  const rowsRef = useRef<HTMLDivElement>(null);
 
   if (isEmbedded()) return null;
 
@@ -124,31 +116,9 @@ export function SidebarNavigation() {
   const present = (item: NavItem) => item !== 'outside-secrets' || outside.name !== undefined;
   const label = (item: NavItem) =>
     item === 'outside-secrets' && outside.name ? `${outside.name} is waiting` : NAV[item].label;
-  const waitingBadge = (
-    <Badge tone="warning" className="-my-0.5 tabular-nums">
-      {outside.waiting}
-    </Badge>
-  );
+  const waitingBadge = <CountBadge tone="new">{outside.waiting}</CountBadge>;
   const shown = layout.order.filter((item) => present(item) && !layout.hidden.includes(item));
   const tucked = layout.order.filter((item) => present(item) && layout.hidden.includes(item));
-
-  if (editing) {
-    return (
-      <LazyBoundary
-        onError={() => {
-          setEditing(false);
-          toast.error('The sidebar editor could not load. Reload the window to try again.');
-        }}
-      >
-        <SidebarNavEditor
-          layout={layout}
-          items={NAV}
-          onChange={changeLayout}
-          onDone={finishEditing}
-        />
-      </LazyBoundary>
-    );
-  }
 
   const iconOf = (item: NavItem) => {
     const Icon = NAV[item].icon;
@@ -156,7 +126,7 @@ export function SidebarNavigation() {
   };
 
   return (
-    <>
+    <div ref={rowsRef}>
       {shown.map((item) => {
         const active = state.mainView === item;
         return (
@@ -185,8 +155,8 @@ export function SidebarNavigation() {
         trailing={tucked.includes('outside-secrets') ? waitingBadge : undefined}
         active={tucked.some((item) => state.mainView === item)}
         onClick={() => {
-          void loadNavEditor().catch(() => undefined);
-          setMoreOpen(!moreOpen);
+          if (editing) setEditing(false);
+          else setMoreOpen(!moreOpen);
         }}
       />
       <Menu
@@ -219,7 +189,19 @@ export function SidebarNavigation() {
           Customize sidebar
         </Menu.Item>
       </Menu>
-    </>
+      <SidebarNavEditor
+        open={editing}
+        onClose={() => {
+          setEditing(false);
+        }}
+        anchorRef={moreRef}
+        // More moves as rows hide; the top of the rows does not.
+        alignRef={rowsRef}
+        layout={layout}
+        items={NAV}
+        onChange={changeLayout}
+      />
+    </div>
   );
 }
 

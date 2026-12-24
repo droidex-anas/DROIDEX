@@ -10,6 +10,7 @@ import { Spinner } from './Spinner';
 import { cn } from './cn';
 
 type ButtonVariant = 'primary' | 'secondary' | 'raised' | 'ghost' | 'danger' | 'success';
+// `lg` is for the phone client's full-width actions; the desktop app has two sizes.
 type ButtonSize = 'sm' | 'md' | 'lg';
 
 // Hover states only apply while enabled, so a disabled button stays still.
@@ -25,7 +26,7 @@ const VARIANT: Record<ButtonVariant, string> = {
   raised:
     'bg-raised-hover text-secondary enabled:hover:bg-raised-pressed enabled:hover:text-primary',
   ghost:
-    'text-muted enabled:hover:bg-elevated enabled:hover:text-secondary enabled:aria-pressed:text-primary enabled:aria-expanded:text-primary enabled:data-[selected]:text-primary enabled:aria-selected:bg-elevated enabled:aria-selected:text-primary',
+    'text-muted enabled:hover:bg-raised-hover enabled:hover:text-secondary enabled:aria-pressed:text-primary enabled:aria-expanded:text-primary enabled:data-[selected]:text-primary enabled:aria-selected:bg-elevated enabled:aria-selected:text-primary',
   danger: 'bg-danger-soft text-danger enabled:hover:bg-danger enabled:hover:text-bg',
   success: 'bg-success-soft text-success enabled:hover:bg-success enabled:hover:text-bg',
 };
@@ -92,7 +93,7 @@ export function Button({
       {...rest}
       disabled={disabled === true || busy}
       className={cn(
-        'relative inline-flex select-none items-center justify-center gap-1.5',
+        'relative inline-flex select-none items-center justify-center gap-2',
         motion === 'press'
           ? 'transition duration-150 ease-out enabled:active:scale-97 enabled:active:duration-75'
           : 'transition-opacity',

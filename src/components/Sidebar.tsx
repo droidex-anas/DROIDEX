@@ -46,6 +46,7 @@ import { sessionAttention } from '../lib/sessionAttention';
 import type { SessionSummary } from '@droidex/protocol';
 import { sessionResumeId } from '../features/providers/providerIdentity';
 import { formatChord } from '../lib/shortcuts';
+import { WINDOW_CONTROLS_END_PX } from '../lib/windowChrome';
 import { SidebarFooter } from './SidebarFooter';
 import { SidebarNavigation } from './SidebarNavigation';
 import { SidebarNewProject, SidebarProjects } from '../features/projects/SidebarProjects';
@@ -71,7 +72,6 @@ function selectSidebarState(current: AppState) {
     prWatches: current.prWatches,
     needsYou: current.needsYou,
     draftChat: current.draftChat,
-    earlierSessionsByCwd: current.earlierSessionsByCwd,
     mainView: current.mainView,
     models: current.models,
     providerStatuses: current.providerStatuses,
@@ -99,7 +99,6 @@ function equalSidebarState(previous: SidebarState, next: SidebarState): boolean 
     previous.prWatches === next.prWatches &&
     previous.needsYou === next.needsYou &&
     Object.is(previous.draftChat, next.draftChat) &&
-    Object.is(previous.earlierSessionsByCwd, next.earlierSessionsByCwd) &&
     previous.mainView === next.mainView &&
     Object.is(previous.models, next.models) &&
     Object.is(previous.providerStatuses, next.providerStatuses) &&
@@ -112,13 +111,7 @@ function equalSidebarState(previous: SidebarState, next: SidebarState): boolean 
   );
 }
 
-export default function Sidebar({
-  workspaceScopes,
-  onShowEarlierSessions,
-}: {
-  workspaceScopes: WorkspaceScope[];
-  onShowEarlierSessions: (executionCwds: readonly string[]) => void;
-}) {
+export default function Sidebar({ workspaceScopes }: { workspaceScopes: WorkspaceScope[] }) {
   const dispatch = useStoreDispatch();
   const state = useStoreSelector(selectSidebarState, equalSidebarState);
   const activeSession = state.activeAppSessionId ? state.sessions[state.activeAppSessionId] : null;
@@ -126,6 +119,7 @@ export default function Sidebar({
   // The unread-only filter (Codex-style bell toggle) belongs to the sidebar,
   // not the root store.
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [optionsSlot, setOptionsSlot] = useState<HTMLElement | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   useScrolling(scrollRef);
   const translucentSidebar = useStoreSelector((current) => current.theme.translucentSidebar);
@@ -251,22 +245,12 @@ export default function Sidebar({
         ordinarySessions,
         {
           executionCwds: new Map(workspaceScopes.map((scope) => [scope.cwd, scope.executionCwds])),
-          earlierSessionsByCwd: state.earlierSessionsByCwd,
         },
       )
         .map((ws) => ({ ...ws, sessions: ws.sessions.sort(compareRows) }))
         .filter((ws) => (!unreadOnly && filter === 'all') || ws.sessions.length > 0),
     };
-  }, [
-    view,
-    visibleSessions,
-    chatMetadata,
-    workspaceScopes,
-    state.earlierSessionsByCwd,
-    compareRows,
-    unreadOnly,
-    filter,
-  ]);
+  }, [view, visibleSessions, chatMetadata, workspaceScopes, compareRows, unreadOnly, filter]);
 
   const handleSelectSession = useCallback(
     (appSessionId: string) => {
@@ -369,6 +353,7 @@ export default function Sidebar({
         activityStatus={status}
         modelLabel={model.modelLabel}
         modelReasoningEffort={model.reasoningEffort}
+        modelUltracode={model.ultracode}
         workspace={workspaceContextForCwd(m.cwd)}
         inbox={inbox}
         detail={twoLine ? reasonFor(m, status) || ACTIVITY_LABELS[status] : undefined}
@@ -388,6 +373,7 @@ export default function Sidebar({
           state.pendingPermissions,
           state.pendingQuestions,
           state.pendingSecrets,
+          sessionIsLive(m),
         )}
         renaming={renamingId === m.appSessionId}
         now={now}
@@ -412,15 +398,15 @@ export default function Sidebar({
       {/* The window's top row, under the floating sidebar toggle. */}
       <div
         data-electron-drag-region
-        className="relative flex h-9 shrink-0 items-center justify-end pr-3.5"
+        className="window-strip flex items-center pr-3"
+        style={{ paddingLeft: WINDOW_CONTROLS_END_PX }}
       >
         {/* At 16px each Silkscreen pixel is two CSS pixels, so the mark stays crisp
             and its capitals stand as tall as the row labels'. The face has no
             descenders, so it rises 1px to centre on the toggle and the bell. */}
-        <BrandMark
-          size={16}
-          className="absolute left-1/2 -translate-x-1/2 -translate-y-px text-primary/90"
-        />
+        <span className="flex flex-1 -translate-y-px justify-center text-primary/90">
+          <BrandMark size={16} />
+        </span>
         <UnreadFilterButton
           unreadOnly={unreadOnly}
           unreadCount={unreadCount}
@@ -480,6 +466,10 @@ export default function Sidebar({
         unreadCount={unreadCount}
         onChange={activity.update}
         onMarkAllRead={markAllSessionsRead}
+        inHeading={
+          view === 'workspaces' && !unreadOnly && (filter === 'all' || workspaces.length > 0)
+        }
+        headingSlot={optionsSlot}
       />
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
@@ -528,6 +518,7 @@ export default function Sidebar({
                   sessionIsLive(m) || Boolean(state.agentsWorkingByParent[m.appSessionId])
                 }
                 isUnread={isUnread}
+                optionsSlot={setOptionsSlot}
                 onAddWorkspace={pickAndChat}
                 onNewChat={startChat}
                 onRemoveWorkspace={(cwd) => {
@@ -536,7 +527,6 @@ export default function Sidebar({
                 onReorderWorkspaces={(cwds) => {
                   dispatch({ type: 'REORDER_WORKSPACES', cwds });
                 }}
-                onShowEarlierSessions={onShowEarlierSessions}
               />
             )}
           </div>

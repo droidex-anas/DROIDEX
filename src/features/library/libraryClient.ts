@@ -5,6 +5,9 @@ import type {
   ArtifactUploads,
   ArtifactKind,
   ArtifactRecord,
+  ArtifactSortBy,
+  LibraryAttachmentCheckResult,
+  LibraryAttachmentRef,
   LibraryCommand,
   LibraryEvent,
   LibrarySnapshot,
@@ -317,6 +320,9 @@ export function searchLibraryArtifacts(input: {
   excludeKind?: ArtifactKind;
   uploads?: ArtifactUploads;
   projectId?: string;
+  tag?: string;
+  sortBy?: ArtifactSortBy;
+  limit?: number;
   includeArchived?: boolean;
 }): Promise<ArtifactRecord[]> {
   return requestLibrary(
@@ -326,6 +332,44 @@ export function searchLibraryArtifacts(input: {
         ? { matched: true, value: event.artifacts }
         : null,
     'Timed out searching Library.',
+  );
+}
+
+export async function verifyLibraryAttachmentsForSubmit(
+  attachments: readonly LibraryAttachmentRef[],
+): Promise<{ ok: true } | { ok: false; missingById: Map<string, string>; message: string }> {
+  const checks = await resolveLibraryArtifacts(attachments);
+  const missingById = new Map<string, string>();
+  for (const check of checks) {
+    if (!check.ok) missingById.set(check.artifactId, check.message);
+  }
+  if (missingById.size === 0) return { ok: true };
+  const messages = Array.from(missingById.values());
+  return {
+    ok: false,
+    missingById,
+    message:
+      messages.length === 1
+        ? messages[0]
+        : `${String(messages.length)} attached Library files are missing. Remove them to send.`,
+  };
+}
+
+function resolveLibraryArtifacts(
+  attachments: readonly LibraryAttachmentRef[],
+): Promise<LibraryAttachmentCheckResult[]> {
+  if (attachments.length === 0) return Promise.resolve([]);
+  return requestLibrary(
+    (requestId) => ({
+      type: 'library.artifact.resolve',
+      requestId,
+      attachments: [...attachments],
+    }),
+    (event, requestId) =>
+      event.type === 'library.artifact.resolve.result' && event.requestId === requestId
+        ? { matched: true, value: event.results }
+        : null,
+    'Timed out verifying Library attachments.',
   );
 }
 
@@ -474,6 +518,28 @@ export function undoAgentMemoryChange(id: string): Promise<LibrarySnapshot> {
         ? { matched: true, value: event.snapshot }
         : null,
     'Timed out undoing the change.',
+  );
+}
+
+export function configureMemoryLearning(enabled: boolean): Promise<LibrarySnapshot> {
+  return requestLibrary(
+    (requestId) => ({ type: 'library.memory.learning.configure', requestId, enabled }),
+    (event, requestId) =>
+      event.type === 'library.snapshot' && event.requestId === requestId
+        ? { matched: true, value: event.snapshot }
+        : null,
+    'Timed out saving the setting.',
+  );
+}
+
+export function answerMemorySuggestion(id: string, accept: boolean): Promise<LibrarySnapshot> {
+  return requestLibrary(
+    (requestId) => ({ type: 'library.memory.suggestion.answer', requestId, id, accept }),
+    (event, requestId) =>
+      event.type === 'library.snapshot' && event.requestId === requestId
+        ? { matched: true, value: event.snapshot }
+        : null,
+    'Timed out saving your answer.',
   );
 }
 

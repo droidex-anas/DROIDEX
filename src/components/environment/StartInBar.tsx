@@ -35,7 +35,7 @@ function warmStartBranchMenu() {
 
 function StartMenuLoading({ label }: { label: string }) {
   return (
-    <div role="status" aria-label={`Loading ${label}`} className="h-40 space-y-2.5 p-3">
+    <div role="status" aria-label={`Loading ${label}`} className="h-40 space-y-2 p-3">
       <div className="skeleton-block h-3" style={{ width: '44%' }} />
       <div className="skeleton-block h-3" style={{ width: '82%' }} />
       <div className="skeleton-block h-3" style={{ width: '64%' }} />

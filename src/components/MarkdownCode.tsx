@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronDown, Copy, WrapText } from '@droidex/icons';
+import { ChevronDown, CircleCheckFilled, Code, Copy, WrapText } from '@droidex/icons';
+import { PlainCode } from './codeLines';
 import { Button } from './ui/Button';
+import { cn } from './ui/cn';
 import { Tooltip } from './ui/Tooltip';
 
 const LANGUAGE_LABELS: Record<string, string> = {
@@ -24,7 +26,7 @@ const LANGUAGE_LABELS: Record<string, string> = {
 
 function languageLabel(className?: string): string {
   const match = className?.match(/lang(?:uage)?-([\w+#.-]+)/i);
-  if (!match) return 'Code';
+  if (!match) return 'Plain text';
   const language = match[1].toLowerCase();
   return LANGUAGE_LABELS[language] ?? language.charAt(0).toUpperCase() + language.slice(1);
 }
@@ -44,9 +46,10 @@ export async function copyMarkdownCode(
 
 export function CardHeader({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex h-8 select-none items-center justify-between gap-2 pl-3.5 pr-1.5">
-      <span className="truncate text-label text-muted">{label}</span>
-      <div className="flex shrink-0 items-center gap-0.5">{children}</div>
+    <div className="flex select-none items-center gap-2 py-2 pl-4 pr-2 text-body text-secondary">
+      <Code aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <div className="flex shrink-0 items-center gap-1">{children}</div>
     </div>
   );
 }
@@ -61,24 +64,27 @@ export function CodeCopyButton({ text }: { text: string }) {
     [],
   );
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      icon={copied ? Check : Copy}
-      aria-live="polite"
-      onClick={() => {
-        void copyMarkdownCode(navigator.clipboard, text).then((didCopy) => {
-          if (!didCopy) return;
-          setCopied(true);
-          clearTimeout(timer.current ?? undefined);
-          timer.current = setTimeout(() => {
-            setCopied(false);
-          }, 1200);
-        });
-      }}
-    >
-      {copied ? 'Copied' : 'Copy'}
-    </Button>
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        icon={copied ? CircleCheckFilled : Copy}
+        aria-label="Copy"
+        onClick={() => {
+          void copyMarkdownCode(navigator.clipboard, text).then((didCopy) => {
+            if (!didCopy) return;
+            setCopied(true);
+            clearTimeout(timer.current ?? undefined);
+            timer.current = setTimeout(() => {
+              setCopied(false);
+            }, 1200);
+          });
+        }}
+      />
+      <span role="status" className="sr-only">
+        {copied ? 'Copied' : ''}
+      </span>
+    </>
   );
 }
 
@@ -100,7 +106,7 @@ export function highlightFence(className: string | undefined, code: string): Rea
   // then it stays verbatim, escaped source.
   if (language === 'svg') return undefined;
   return (
-    <Suspense fallback={code}>
+    <Suspense fallback={<PlainCode code={code} />}>
       <PrismCode code={code} language={language} />
     </Suspense>
   );
@@ -163,12 +169,11 @@ function HighlightJson({ code }: { code: string }) {
    The reader controls the frame: copy stays, soft-wrap tames long lines at the
    cost of the gutter, and blocks past COLLAPSE_LINE_THRESHOLD lines start
    folded so one giant dump stops eating the transcript. The card separates from
-   the prose by tone alone, so it never draws a box inside a message. */
+   the prose by tone alone, so it never draws a box inside a message. Its
+   header keeps its controls in view and in place, so nothing has to be found. */
 
 const COLLAPSE_LINE_THRESHOLD = 24;
 const COLLAPSED_LINES = 12;
-// Numbers earn their place once a block is long enough to be scrolled.
-const GUTTER_MIN_LINES = 4;
 // Matches the `code` type style's 1.5 leading, so the fold cuts between lines.
 const CODE_LINE_HEIGHT = 1.5;
 
@@ -207,20 +212,17 @@ function CodeCardControls({
           {collapsed ? 'Show all' : 'Collapse'}
         </Button>
       )}
-      {/* Wrap and copy wait for the pointer or the keyboard to reach the block. */}
-      <span className="flex items-center gap-0.5 opacity-0 transition-opacity duration-quick focus-within:opacity-100 group-hover/code:opacity-100">
-        <Tooltip label={wrapped ? 'Disable soft wrap' : 'Soft wrap long lines'}>
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={WrapText}
-            onClick={onToggleWrap}
-            aria-label="Soft wrap long lines"
-            aria-pressed={wrapped}
-          />
-        </Tooltip>
-        <CodeCopyButton text={code} />
-      </span>
+      <Tooltip label={wrapped ? 'Stop wrapping lines' : 'Wrap long lines'}>
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={WrapText}
+          onClick={onToggleWrap}
+          aria-label="Wrap long lines"
+          aria-pressed={wrapped}
+        />
+      </Tooltip>
+      <CodeCopyButton text={code} />
     </>
   );
 }
@@ -242,14 +244,13 @@ export function CodeCard({
   // Decided at mount only: a fence that streams past the threshold keeps the
   // reader's expanded view instead of folding under their hands.
   const [collapsed, setCollapsed] = useState(() => collapsible);
-  const showGutter = !wrapped && !collapsed && lines.length >= GUTTER_MIN_LINES;
+  // Numbers earn their place once a block is long enough to lose your line in.
+  const showGutter = !wrapped && !collapsed && collapsible;
   // The added 0.25rem is the <pre>'s top padding (pt-1).
   const collapsedMaxHeight = `calc(var(--code-font-size) * ${String(CODE_LINE_HEIGHT * COLLAPSED_LINES)} + 0.25rem)`;
 
   return (
-    <div
-      className={`group/code overflow-hidden rounded-md bg-elevated/50 ${specMode ? 'my-4' : 'my-2.5'}`}
-    >
+    <div className={cn('overflow-hidden rounded-lg bg-elevated/50', specMode ? 'my-4' : 'my-3')}>
       <CardHeader label={languageLabel(className)}>
         <CodeCardControls
           collapsible={collapsible}
@@ -273,14 +274,15 @@ export function CodeCard({
           }
         >
           <pre
-            className={`scrollbar-on-hover scroll-fade-x flex overflow-x-auto px-4 pt-1 ${specMode ? 'pb-4' : 'pb-3.5'}`}
+            className={`scrollbar-on-hover scroll-fade-x flex overflow-x-auto px-4 pb-4 pt-1`}
             style={collapsed ? { maxHeight: collapsedMaxHeight, overflowY: 'hidden' } : undefined}
           >
             {showGutter && <LineGutter count={lines.length} />}
             <code
+              data-language={/language-(\S+)/.exec(className ?? '')?.[1]}
               className={`font-mono text-code text-primary ${wrapped ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'}`}
             >
-              {highlighted ?? code}
+              {highlighted ?? <PlainCode code={code} />}
             </code>
           </pre>
         </div>

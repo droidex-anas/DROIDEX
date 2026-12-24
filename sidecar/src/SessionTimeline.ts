@@ -10,8 +10,10 @@ import {
   resolveSessionChain,
 } from './history.js';
 import type {
+  QuestionAnswer,
   ChildSessionSummary,
   ProgressEntry,
+  ProviderKind,
   ServerEvent,
   SessionRole,
   SessionSummary,
@@ -22,8 +24,11 @@ import type {
 } from '@droidex/protocol';
 import type { CompactType } from './compaction.js';
 import { errMsg } from './errors.js';
+import { answerText, type QuestionOutcome } from './providers/interactions.js';
+import type { ProviderAgentTranscriptSource } from './providers/session.js';
 import { StreamingDeltaCoalescer, streamingEventOwner } from './streamingDeltaCoalescer.js';
 import { answeredByOf } from './bot/answeredBy.js';
+import { DEFAULT_HISTORY_WINDOW, type TranscriptWindow } from './historyTranscriptWindow.js';
 import { userPromptDisplay } from './sessionTranscriptParser.js';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 
@@ -60,6 +65,12 @@ export interface SessionTimelineDependencies {
   // Where an open session writes its own file when DROIDEX does not write it
   // (Droid), so a session opened this run can be read before it closes.
   liveSessionFile?: (providerSessionId: string) => string | undefined;
+  // An agent's transcript from its harness's own record, for one whose steps
+  // never reached the app. Undefined when the app holds them.
+  readAgentTranscript?: (
+    provider: ProviderKind,
+    source: ProviderAgentTranscriptSource,
+  ) => Promise<TranscriptEvent[] | undefined>;
   // Streaming deltas buffered longer than this are flushed as one event.
   // 0 disables coalescing (every delta records and emits immediately).
   streamingCoalesceMs?: number;
@@ -102,6 +113,24 @@ function historyWindowOptions(
   return options;
 }
 
+// One page of a record read whole. It only ever grows at the end, so a position
+// from the start keeps naming the same event.
+function recordWindow(
+  events: readonly TranscriptEvent[],
+  cursor: string | undefined,
+  limit: number | undefined,
+): TranscriptWindow {
+  const end = Math.min(events.length, cursor === undefined ? events.length : Number(cursor) || 0);
+  const start = Math.max(
+    0,
+    end - (historyWindowOptions(cursor, limit).limit ?? DEFAULT_HISTORY_WINDOW),
+  );
+  return {
+    events: events.slice(start, end),
+    ...(start > 0 ? { olderCursor: String(start) } : {}),
+  };
+}
+
 const DEFAULT_STREAMING_COALESCE_MS = 40;
 const DEFAULT_STREAMING_COALESCE_MAX_BYTES = 64 * 1024;
 
@@ -130,6 +159,25 @@ export function isReportedStreamingTranscriptError(
 
 function streamingSourceKey(appSessionId: string, sourceSessionId: string): string {
   return `${appSessionId}\u0000${sourceSessionId}`;
+}
+
+// The shape an answered `AskUser` call has on every harness that writes one.
+function answeredQuestionsText(answers: QuestionAnswer[]): string {
+  return answers
+    .map(
+      (answer, index) =>
+        `${String(index + 1)}. [question] ${answer.question}\n[answer] ${answerText(answer)}`,
+    )
+    .join('\n\n');
+}
+
+function questionResult(
+  outcome: QuestionOutcome,
+): Pick<TranscriptEvent, 'text' | 'isError' | 'interrupted'> {
+  if (outcome === 'dismissed') return { text: 'The user dismissed the question.', isError: true };
+  if (outcome === 'unsent')
+    return { text: 'Stopped before the answer was read.', interrupted: true };
+  return { text: answeredQuestionsText(outcome) };
 }
 
 export class SessionTimeline {
@@ -322,6 +370,38 @@ export class SessionTimeline {
     );
   }
 
+  private childChain(
+    childSessionId: string,
+    childProviderSessionIds: readonly string[],
+    currentProviderSessionId: string,
+  ): string[] {
+    const discovered = this.loaders.resolveChain(childSessionId, currentProviderSessionId);
+    return dedupeProviderSessionIds([
+      ...childProviderSessionIds.slice(0, -1),
+      ...discovered.filter((id) => id !== currentProviderSessionId),
+      currentProviderSessionId,
+    ]);
+  }
+
+  private async readHarnessRecord(
+    appSessionId: string,
+    childSessionId: string,
+    providerSessionId: string,
+  ): Promise<TranscriptEvent[] | undefined> {
+    const parent = this.dependencies.registry.resolveSummary(appSessionId);
+    if (!parent?.providerSessionId) return undefined;
+    const group = this.dependencies
+      .getChildSessions(appSessionId)
+      .find((child) => child.childSessionId === childSessionId)?.group;
+    return this.dependencies.readAgentTranscript?.(parent.provider, {
+      appSessionId,
+      parentProviderSessionId: parent.providerSessionId,
+      cwd: parent.cwd,
+      providerSessionId,
+      ...(group ? { group } : {}),
+    });
+  }
+
   private async performLoadChildHistory({
     appSessionId,
     childSessionId,
@@ -341,17 +421,18 @@ export class SessionTimeline {
   }): Promise<void> {
     try {
       const currentProviderSessionId = childProviderSessionIds.at(-1) ?? childSessionId;
-      const discoveredChain = this.loaders.resolveChain(childSessionId, currentProviderSessionId);
-      const chain = dedupeProviderSessionIds([
-        ...childProviderSessionIds.slice(0, -1),
-        ...discoveredChain.filter((id) => id !== currentProviderSessionId),
-        currentProviderSessionId,
-      ]);
-      const window = await this.loaders.transcriptWindow(
+      const harnessRecord = await this.readHarnessRecord(
         appSessionId,
-        chain,
-        historyWindowOptions(cursor, limit, role),
+        childSessionId,
+        currentProviderSessionId,
       );
+      const window = harnessRecord
+        ? recordWindow(harnessRecord, cursor, limit)
+        : await this.loaders.transcriptWindow(
+            appSessionId,
+            this.childChain(childSessionId, childProviderSessionIds, currentProviderSessionId),
+            historyWindowOptions(cursor, limit, role),
+          );
       const transcripts = window.events.map((event) => ({
         ...event,
         appSessionId,
@@ -692,6 +773,22 @@ export class SessionTimeline {
     return true;
   }
 
+  // How a question asked while working ended, on that question's own row.
+  appendQuestionOutcome(appSessionId: string, toolUseId: string, outcome: QuestionOutcome): void {
+    const ts = this.clock();
+    this.append({
+      id: this.noticeId('answer', ts),
+      appSessionId,
+      sourceSessionId: appSessionId,
+      role: 'primary',
+      ts,
+      kind: 'tool_result',
+      toolName: 'AskUser',
+      toolUseId,
+      ...questionResult(outcome),
+    });
+  }
+
   // A status row that is only true right now — a CLI booting, a turn stopping
   // to send now. Shown live, never stored.
   appendProgress(appSessionId: string, text: string): void {
@@ -733,7 +830,7 @@ export class SessionTimeline {
     return (this.dependencies.now ?? Date.now)();
   }
 
-  private noticeId(kind: 'status' | 'error' | 'prompt', ts: number): string {
+  private noticeId(kind: 'status' | 'error' | 'prompt' | 'answer', ts: number): string {
     return `${kind}-${ts.toString(36)}-${(this.statusSeq++).toString(36)}`;
   }
 

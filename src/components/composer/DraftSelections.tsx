@@ -25,8 +25,8 @@ const ROW_STYLE = {
 export interface DraftSelection {
   key: string;
   // Sized through className by the row; a mark may carry its own colour, like
-  // the Skill mark and the Visualize pie.
-  icon: ComponentType<{ className?: string }>;
+  // the Visualize pie. A skill has none: its slash name says what it is.
+  icon?: ComponentType<{ className?: string }>;
   /** A picture in the icon's place, such as a picked element's crop. */
   thumbnail?: ReactNode;
   label: string;
@@ -90,35 +90,39 @@ export function DraftSelections({
     <div
       ref={rowRef}
       // Sharing the line means floating over it: the field's lead, top-4, and
-      // text-body-lg's line box match the draft's first line. Too wide for that, and the
+      // text-prose's line box match the draft's first line. Too wide for that, and the
       // selections become an ordinary row above the draft.
       className={
         sharesFirstLine
-          ? 'pointer-events-none absolute top-4 z-10 flex items-center gap-2 text-body-lg font-medium'
-          : 'flex flex-wrap items-center gap-2 pt-4 text-body-lg font-medium'
+          ? 'pointer-events-none absolute top-4 z-10 flex items-center gap-2 text-prose font-medium'
+          : 'flex flex-wrap items-center gap-2 pt-4 text-prose font-medium'
       }
       style={sharesFirstLine ? FLOATING_STYLE : ROW_STYLE}
     >
       {items.map((item) => {
         const Icon = item.icon;
+        const mark = item.thumbnail ?? (Icon && <Icon className="size-icon-md" />);
         return (
-          // Backspace removes the selection, and so does clicking it. The icon
-          // becomes an ✕ under the pointer to say so, which keeps the removal
-          // affordance out of the indent: anything that appeared on hover would
-          // either widen the row or land on top of the draft text.
+          // Backspace removes the selection, and so does clicking it. Under the
+          // pointer the icon becomes an ✕ to say so, or a selection without one
+          // is struck through, which keeps the removal affordance out of the
+          // indent: anything that appeared on hover would either widen the row or
+          // land on top of the draft text.
           <button
             key={item.key}
             onClick={item.onRemove}
-            className="group pointer-events-auto flex min-w-0 items-center gap-1.5 rounded-xs"
+            className="group pointer-events-auto flex min-w-0 items-center gap-2 rounded-md"
             aria-label={item.removeLabel}
           >
-            <span className="relative flex shrink-0 items-center justify-center">
-              <span className="flex transition-opacity group-hover:opacity-0">
-                {item.thumbnail ?? <Icon className="size-icon-md" />}
+            {mark && (
+              <span className="relative flex shrink-0 items-center justify-center">
+                <span className="flex transition-opacity group-hover:opacity-0">{mark}</span>
+                <X className="absolute size-icon-md opacity-0 transition-opacity group-hover:opacity-100" />
               </span>
-              <X className="absolute size-icon-md opacity-0 transition-opacity group-hover:opacity-100" />
+            )}
+            <span className={`max-w-64 truncate ${mark ? '' : 'group-hover:line-through'}`}>
+              {item.label}
             </span>
-            <span className="max-w-64 truncate">{item.label}</span>
           </button>
         );
       })}

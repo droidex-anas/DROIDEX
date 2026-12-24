@@ -1,4 +1,3 @@
-import { homedir } from 'node:os';
 import type {
   InitializeResponse,
   RequestPermissionRequest,
@@ -8,7 +7,7 @@ import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
 import { isReadOnlyBot } from '../../bot/botMcpServer.js';
 import { MCP_SERVER_DESCRIPTIONS, toolGuidance } from '../../deferredTools.js';
 import { errMsg } from '../../errors.js';
-import { sessionGuidance } from '../../sessionGuidance.js';
+import { PROJECT_GUIDES } from '../../sessionGuidance.js';
 import { childEnv } from '../../childEnv.js';
 import { asksFirst, type ProviderChildSession, type ProviderProcess } from '../session.js';
 import { isAutonomyHigher, SessionAutonomy } from '../sessionAutonomy.js';
@@ -94,7 +93,7 @@ export class DevinSession extends AcpSession {
   private autoFix = false;
 
   constructor(executable: string, input: AcpSessionInput, persistOnCreate = false) {
-    const cwd = input.cwd ?? homedir();
+    const { cwd } = input;
     // Devin tells its model a server's name, but not what the server is for.
     const described = (input.ownedMcpServerNames ?? []).flatMap((name) => {
       const description = MCP_SERVER_DESCRIPTIONS.get(name);
@@ -105,7 +104,7 @@ export class DevinSession extends AcpSession {
         .filter(Boolean)
         .join('\n\n') || undefined;
     let terminals: DevinTerminals | undefined;
-    const projectGuidance = sessionGuidance(undefined, undefined, input.projectRole);
+    const projectGuidance = input.projectRole && PROJECT_GUIDES[input.projectRole];
     super({ ...DEVIN_SESSION_CONFIG, guidance, projectGuidance }, input, (handlers) => {
       terminals = new DevinTerminals(
         cwd,

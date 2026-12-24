@@ -5,6 +5,8 @@ import { userPromptDisplay } from './sessionTranscriptParser.js';
 
 export type SessionCloseMode = 'discard-pending' | 'preserve-pending';
 interface TurnReport {
+  /** What the user sent from a composer to start it. Empty when nothing was. */
+  prompt: string;
   reportReply: string;
   reportError?: string;
 }
@@ -34,14 +36,6 @@ type Activity =
 type Runtime =
   | { kind: 'live'; activity: Activity }
   | { kind: 'closing'; mode: SessionCloseMode; activity: Activity };
-
-/** Whether somebody outside this chat hears how its turns end. */
-export function reportsTurns({
-  startedBy,
-  botTools,
-}: Pick<SessionSummary, 'startedBy' | 'botTools'>): boolean {
-  return botTools !== undefined || (startedBy?.by === 'chat' && startedBy.reportBack);
-}
 
 export class PrimaryTurnState {
   private runtime: Runtime = { kind: 'live', activity: { kind: 'idle' } };
@@ -125,10 +119,10 @@ export class PrimaryTurnState {
     else this.runtime.activity = { kind: 'settling' };
   }
 
-  beginTypedTurn(): TypedTurn {
+  beginTypedTurn(prompt = ''): TypedTurn {
     if (this.closeMode || this.typed || this.interrupt)
       throw new Error('Primary typed turn already owned, interrupting or closing');
-    const turn = { identity: Symbol('typed turn'), reportReply: '' };
+    const turn = { identity: Symbol('typed turn'), prompt, reportReply: '' };
     this.setOwners({ kind: 'preparing', turn }, this.delegated);
     return turn;
   }
@@ -151,7 +145,7 @@ export class PrimaryTurnState {
       this.typed.turn.autoFix = false;
       this.typed.turn.deferredEnd = undefined;
     }
-    const turn = { identity: Symbol('delegated turn'), reportReply: '' };
+    const turn = { identity: Symbol('delegated turn'), prompt: '', reportReply: '' };
     this.latestDelegatedTurn = turn;
     this.setOwners(this.typed, { turn, open: true, settled });
     return turn;
@@ -267,7 +261,7 @@ export class PrimaryTurnState {
   ): Pick<SessionSummary, 'streaming' | 'queuedSends' | 'pendingSteers'> &
     Partial<Pick<SessionSummary, 'phase'>> {
     const pendingSteers = this.untaken.flatMap((prompt) =>
-      prompt.steerId
+      prompt.steerId && !prompt.onQuestionRow
         ? [
             {
               id: prompt.steerId,

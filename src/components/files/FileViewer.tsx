@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
-import { FolderOpen, X } from '@droidex/icons';
+import { FolderOpen } from '@droidex/icons';
 import { readAttachmentPreview, revealAttachment } from '../../lib/desktop';
 import type { FilePreviewPayload } from '../../lib/desktopContract';
+import { fileKindInfo, fileSummary } from '../../lib/fileKind';
 import { previewErrorMessage } from '../../lib/filePreview';
 import { toast } from '../../lib/toast';
 import { Button } from '../ui/Button';
-import { Dialog, DialogTitle } from '../ui/Dialog';
+import { Dialog } from '../ui/Dialog';
 import { FilePreviewBody } from './FilePreviewPane';
 import { PreviewLoading, PreviewProblem } from './PreviewStatus';
+import { ViewerHeader } from './ViewerHeader';
 
 type Loaded = { payload: FilePreviewPayload } | { error: string };
 
@@ -47,22 +49,27 @@ export function FileViewer({
     };
   }, [path]);
 
+  // A recording is one player, so its dialog is only as tall as that.
+  const compact = fileKindInfo(fileName).kind === 'audio';
+  const size = loaded && 'payload' in loaded ? loaded.payload.totalSize : 0;
+  const meta = fileSummary(fileName, size);
+
   return (
-    <Dialog onClose={onClose} size="expanded">
-      <div className="flex items-center gap-2">
-        <DialogTitle className="min-w-0 flex-1 truncate">{name}</DialogTitle>
+    <Dialog onClose={onClose} size={compact ? 'content' : 'expanded'}>
+      <ViewerHeader title={name} meta={meta} onClose={onClose}>
         <Button variant="ghost" size="sm" icon={FolderOpen} onClick={reveal}>
           Show in folder
         </Button>
-        <Button variant="ghost" size="sm" icon={X} aria-label="Close" onClick={onClose} />
-      </div>
-      <div className="mt-4 min-h-0 flex-1 overflow-hidden rounded-lg bg-bg">
+      </ViewerHeader>
+      <div
+        className={`mt-4 overflow-hidden rounded-lg bg-bg ${compact ? 'h-48' : 'min-h-0 flex-1'}`}
+      >
         {loaded === null && <PreviewLoading label={`Loading ${name}`} />}
         {loaded && 'error' in loaded && (
           <PreviewProblem title="Couldn't open this file" detail={loaded.error} />
         )}
         {loaded && 'payload' in loaded && (
-          <FilePreviewBody payload={loaded.payload} fileName={fileName} onReveal={reveal} />
+          <FilePreviewBody payload={loaded.payload} fileName={fileName} />
         )}
       </div>
     </Dialog>

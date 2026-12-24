@@ -7,8 +7,13 @@ import type {
   SessionSummary,
 } from './sessions.js';
 import type { CanvasEvent } from './canvas.js';
-import type { ComputerUseAppsEvent, ComputerUsePictureEvent } from './computerUse.js';
+import type {
+  ComputerUseAppsEvent,
+  ComputerUseInstalledEvent,
+  ComputerUsePictureEvent,
+} from './computerUse.js';
 import type { ProjectEvent } from './projects.js';
+import type { SuggestionsEvent } from './suggestions.js';
 import type { McpServerEvent } from './mcp.js';
 import type { OutsideSecretCard, SecretRequest, SecretRun } from './secrets.js';
 import type { AutomationBridgeEvent } from './automations.js';
@@ -24,6 +29,7 @@ import type {
   HarnessCliProvider,
   HarnessCliState,
   NativeSessionCandidate,
+  NativeSessionExactLookup,
   ProviderStatus,
   SessionHistoryEntry,
   SessionSearchResult,
@@ -280,11 +286,11 @@ export type ServerEvent =
   | {
       type: 'sessions.list';
       sessions: SessionSummary[];
-      // Pre-existing sessions withheld per requested cwd; a missing key means
-      // the folder has nothing more to reveal.
-      earlierSessionsByCwd: Record<string, number>;
       // True only for an unfiltered catalog of every session the sidecar knows.
       catalogComplete?: boolean;
+      // Set once on upgrade when outside Droid CLI sessions were removed from
+      // the sidebar, cache, and index so the UI can show one short notice.
+      outsideDroidSessionsPruned?: number;
     }
   | {
       type: 'session.history';
@@ -327,6 +333,7 @@ export type ServerEvent =
       type: 'sessions.nativeList';
       requestId: string;
       sessions: NativeSessionCandidate[];
+      exactLookup?: NativeSessionExactLookup;
     }
   | {
       type: 'sessions.nativeImported';
@@ -347,6 +354,8 @@ export type ServerEvent =
   /** Every chat's organization; `imported` once a window's older saved copy was taken in. */
   | { type: 'chats.organization'; chats: ChatOrganizationMap; imported: boolean }
   | ComputerUseAppsEvent
+  | ComputerUseInstalledEvent
+  | SuggestionsEvent
   | ComputerUsePictureEvent
   /** Every Needs You item, sent on each change and to a window that connects. */
   | { type: 'needsYou.items'; items: NeedsYouItem[] }
@@ -358,7 +367,7 @@ export type ServerEvent =
     }
   | { type: 'browser.error'; appSessionId?: string; message: string };
 
-export const BRIDGE_PROTOCOL_VERSION = 16 as const;
+export const BRIDGE_PROTOCOL_VERSION = 17 as const;
 
 export interface SequencedServerEvent {
   seq: number;
@@ -387,6 +396,12 @@ export interface InterruptedSessionRecord {
   reason: string;
 }
 
+/** The event that puts a chat's secret card on screen: one to paste, or a run that uses saved ones. */
+export type SecretCardEvent = Extract<
+  ServerEvent,
+  { type: 'secret.requested' | 'secret.run_requested' }
+>;
+
 export interface BridgeRuntimeSnapshot {
   prWatches?: PrWatch[];
   runtime: { mode: 'cli_auth'; droidPath: string; apiKeyConfigured: boolean };
@@ -398,6 +413,7 @@ export interface BridgeRuntimeSnapshot {
   /** What still waits on the user, for a window that missed the event asking it. */
   approvals: PermissionRequest[];
   questions: SessionQuestion[];
+  secrets: SecretCardEvent[];
 }
 
 export interface BridgeResetMessage {
@@ -411,7 +427,8 @@ export interface BridgeSnapshotMessage {
   type: 'bridge.snapshot';
   generation: string;
   lastSeq: number;
-  reason: 'generation_changed' | 'replay_unavailable';
+  /** `no_cursor`: a page that has seen nothing yet, such as one just loaded. */
+  reason: 'generation_changed' | 'replay_unavailable' | 'no_cursor';
   snapshot: BridgeRuntimeSnapshot;
 }
 

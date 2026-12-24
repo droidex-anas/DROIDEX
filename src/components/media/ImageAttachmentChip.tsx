@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { imageSrc, imageThumbSrc } from '../../lib/localImage';
 import { ImageChip } from '../composer/ImageChip';
-import { useAttachmentDisplayName } from '../composer/useAttachmentDisplayName';
+import { usePictureName } from '../composer/useAttachmentDisplayName';
 import { useProseWorkspaceRoot } from '../transcript/ProseFileLink';
 import { CopyImageButton } from './CopyImageButton';
 import { ImageLightbox } from './ImageLightbox';
@@ -17,13 +17,14 @@ export function ImageAttachmentChip({ path, onRemove }: { path: string; onRemove
   const workspaceRoot = useProseWorkspaceRoot();
   const src = imageSrc(path, workspaceRoot);
   const displaySrc = src === null ? null : (imageThumbSrc(path, 512, workspaceRoot) ?? src);
-  const label = useAttachmentDisplayName(path);
+  const name = usePictureName(path);
+  const label = name ?? 'Image';
   const [open, setOpen] = useState(false);
   return (
     <>
       <ImageChip
         src={displaySrc}
-        label={label}
+        name={name}
         onOpen={() => {
           setOpen(true);
         }}
@@ -31,7 +32,7 @@ export function ImageAttachmentChip({ path, onRemove }: { path: string; onRemove
         corner={
           src &&
           !onRemove && (
-            <span className="absolute right-1.5 top-1.5 opacity-0 transition-opacity duration-150 ease-out group-focus-within:opacity-100 group-hover:opacity-100">
+            <span className="absolute right-1.5 top-1.5 opacity-0 transition-opacity duration-150 ease-out group-focus-within/chip:opacity-100 group-hover/chip:opacity-100">
               <CopyImageButton src={src} label={label} />
             </span>
           )

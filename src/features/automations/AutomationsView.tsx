@@ -1,9 +1,10 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Automation as AutomationMark, Chat, Plus, Search } from '@droidex/icons';
 import { Spinner } from '../../components/ui/Spinner';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { WorkspaceScope } from '../../lib/workspaces';
 import { toast } from '../../lib/toast';
+import { promptAsDraft } from '../composer-drafts/composerDrafts';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Field';
@@ -32,6 +33,7 @@ import {
   automationWorkspaceIssue,
   automationToDraft,
   defaultAutomationDraft,
+  editedAutomationDraft,
   latestRunsByAutomation,
   resolveAutomationModelDefaults,
   validateAutomationDraft,
@@ -84,6 +86,7 @@ export function AutomationsView({
   const [followManualRunId, setFollowManualRunId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const reduceMotion = useReducedMotion();
+  const pageScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     requestAutomationSnapshot();
@@ -183,6 +186,7 @@ export function AutomationsView({
         ),
         ...patch,
       },
+      pastedTexts: [],
     });
   };
 
@@ -194,18 +198,19 @@ export function AutomationsView({
     if (!editor || saving) return;
     // Time-dependent rules (a one-time run that has since passed) can go stale
     // while the drawer stays open, so the draft is checked again before writing.
+    const draft = editedAutomationDraft(editor);
     const issue =
-      validateAutomationDraft(editor.draft, models) ??
-      automationWorkspaceIssue(editor.draft, workspaceScopes, workspaceScopesReady);
+      validateAutomationDraft(draft, models) ??
+      automationWorkspaceIssue(draft, workspaceScopes, workspaceScopesReady);
     if (issue) {
       toast.error(issue);
       return;
     }
     setSaving(true);
     try {
-      if (editor.mode === 'create') await createAutomation(editor.draft);
+      if (editor.mode === 'create') await createAutomation(draft);
       else {
-        await updateAutomation(editor.automation.id, editor.draft);
+        await updateAutomation(editor.automation.id, draft);
       }
       setEditor((current) => (current === editor ? null : current));
       toast.success(editor.mode === 'create' ? 'Automation created.' : 'Automation updated.');
@@ -243,7 +248,7 @@ export function AutomationsView({
       data-testid="automations-workspace"
       className="relative flex h-full min-h-0 min-w-0 flex-1 overflow-hidden bg-bg text-primary"
     >
-      <Page measure="wide">
+      <Page measure="wide" scrollRef={pageScrollRef}>
         <PageHeader
           title={
             <>
@@ -259,9 +264,9 @@ export function AutomationsView({
             <>
               Schedule tasks and automations to run through DROIDEX on the model, workspace, and
               timezone you choose.
-              <div className="mt-2 flex items-center gap-1.5 text-caption text-muted/75">
+              <div className="mt-2 flex items-center gap-2 text-caption text-muted">
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${
+                  className={`size-1.5 shrink-0 rounded-full ${
                     snapshot.scheduler.ready ? 'bg-accent/70' : 'bg-muted/35'
                   }`}
                 />
@@ -295,15 +300,15 @@ export function AutomationsView({
             aria-label="Loading automations"
             className="skeleton-delayed space-y-4"
           >
-            <div className="skeleton-block h-9 w-full rounded-lg" aria-hidden="true" />
+            <div className="skeleton-block h-control-md w-full rounded-lg" aria-hidden="true" />
             <div className="space-y-2 pt-2">
               {(['44%', '56%', '38%'] as const).map((width, index) => (
                 <div
                   key={index}
-                  className="flex h-20 items-center gap-3 rounded-xl bg-surface px-4"
+                  className="flex h-20 items-center gap-3 rounded-lg bg-surface px-4"
                 >
                   <div
-                    className="skeleton-block size-control-lg shrink-0 rounded-lg"
+                    className="skeleton-block size-control-md shrink-0 rounded-lg"
                     aria-hidden="true"
                   />
                   <div className="min-w-0 flex-1 space-y-2">
@@ -359,6 +364,7 @@ export function AutomationsView({
 
             {visible.length > 0 && (
               <AutomationList
+                scrollRef={pageScrollRef}
                 automations={visible}
                 latestRuns={latestRuns}
                 models={models}
@@ -430,8 +436,8 @@ export function AutomationsView({
                   ? sessions[editor.draft.target.appSessionId]?.title
                   : undefined
               }
-              onChange={(draft) => {
-                setEditor((current) => (current ? { ...current, draft } : current));
+              onChange={(patch) => {
+                setEditor((current) => (current ? { ...current, ...patch } : current));
               }}
               onSave={() => void saveEditor()}
               onClose={() => {
@@ -440,7 +446,7 @@ export function AutomationsView({
             />
             {saving && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-bg/30">
-                <Spinner className="size-icon-lg motion-safe:animate-spin-slow text-muted" />
+                <Spinner className="size-icon-md motion-safe:animate-spin-slow text-muted" />
               </div>
             )}
           </motion.div>
@@ -459,7 +465,18 @@ function editAutomationState(
     draft.modelId ??= defaults.modelId;
     draft.reasoningEffort ??= defaults.reasoningEffort;
   }
-  return { mode: 'edit', automation, draft };
+  const { text, pastedTexts } = promptAsDraft(draft.prompt);
+  const split = {
+    mode: 'edit' as const,
+    automation,
+    draft: { ...draft, prompt: text },
+    pastedTexts,
+  };
+  // A prompt that would not join back as it was written is edited as written.
+  // Only the space between a lone skill and what it is given may become a blank line.
+  return editedAutomationDraft(split).prompt === draft.prompt.replace(/^(\/\S+) (?=<)/, '$1\n\n')
+    ? split
+    : { ...split, draft, pastedTexts: [] };
 }
 
 // The snapshot arrives over the bridge: until the scheduler reports ready and

@@ -8,7 +8,7 @@ import {
   isListingTool,
   isScriptTool,
   isTodoTool,
-  isWaitForScriptTool,
+  waitToolTarget,
   isWebSearchTool,
   toolArgString,
   toolMeta,
@@ -39,7 +39,8 @@ function lastCall(item: FeedItem): TranscriptEvent | undefined {
     );
     return item.events.findLast((e) => e.kind === 'tool_call' && !answered.has(e.toolUseId));
   }
-  if (item.type === 'generated_image') return item.result ? undefined : item.event;
+  if (item.type === 'generated_images')
+    return item.images.findLast((image) => !image.result)?.event;
   if (item.type === 'diffs') return item.changes.at(-1)?.event;
   return item.type === 'diff' ? item.event : undefined;
 }
@@ -55,11 +56,13 @@ export function liveStep(item: FeedItem): string | undefined {
   if (isWebSearchTool(name)) return 'Searching the web';
   if (isImageGenerationTool(name)) return 'Making an image';
   if (isScriptTool(name)) return 'Running a script';
-  if (isWaitForScriptTool(name)) {
+  const target = waitToolTarget(name);
+  if (target) {
+    const work = target === 'script' ? 'a script' : target;
     const action = toolArgString(event.toolArgs, 'action');
-    if (action === 'kill') return 'Stopping a script';
-    if (action === 'status') return 'Checking a script';
-    return 'Waiting for a script';
+    if (action === 'kill') return `Stopping ${work}`;
+    if (action === 'status') return `Checking ${work}`;
+    return `Waiting for ${work}`;
   }
   if (browserToolOf(name)) return 'Using the browser';
   if (isComputerUseTool(name)) return 'Using an app on your Mac';

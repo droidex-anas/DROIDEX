@@ -52,9 +52,10 @@ review and modify without reconstructing your reasoning.
 ## Interface work
 
 `docs/design-system/` is the interface specification. Read `rules.md` before
-building UI and `engineering.md` before building a component. Build from
-`src/components/ui/` primitives before ad-hoc UI, use design tokens rather than
-raw values, and check both light and dark in the running app for visual work.
+building UI and `engineering.md` before building a component; its first section
+is the order to work in. Build from `src/components/ui/` primitives before
+ad-hoc UI, use design tokens and the sizes in `rules.md` rather than raw values,
+and check both light and dark in the running app for visual work.
 
 Controls must work, be keyboard-accessible, and represent loading, empty, and
 error states. Large lists mount only what is visible; measure real render cost
@@ -90,6 +91,10 @@ or Canvas boundaries.
 
 Preserve unrelated user changes, never run destructive Git operations on a
 dirty checkout without explicit permission, and do not infer authorization for
-pushes, PRs, merges, or releases. Run the checks relevant to the files you
-changed. Broad changes normally need formatting, lint, both typechecks, focused
-tests, `npm run test:ci`, and a build. Never commit or print secrets.
+pushes, PRs, merges, or releases. Never commit or print secrets.
+
+Locally, run `npm run test:changed`: it runs the tests your changes reach, at
+low priority, and only one test run is active per machine, so expect to wait
+your turn. Leave the full suites, the build, and repository-wide lint to CI,
+which runs them on every pull request into `main` or an integration branch. To
+rerun one file, use `node tools/run-tests.mjs <file>`.

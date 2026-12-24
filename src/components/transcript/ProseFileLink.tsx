@@ -1,7 +1,9 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 
+import { inlineSkillName, skillLabel } from '../../lib/composePrompt';
 import { repoPathInProse } from '../../lib/prosePaths';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
+import { useInvokedSkill } from './KnownSkills';
 
 // A reply names files constantly ("check `docs/architecture.md`"), and those
 // mentions open in Review exactly like a tool row's path. The handler reaches
@@ -62,7 +64,15 @@ export function ProseWorkspaceOnly({ children }: { children: ReactNode }) {
 
 export function InlineCode({ children }: { children?: ReactNode }) {
   const { onOpenReviewFile } = useContext(ProseFileContext);
-  const path = typeof children === 'string' ? repoPathInProse(children) : null;
+  const text = typeof children === 'string' ? children : null;
+  const skill = useInvokedSkill(text === null ? null : inlineSkillName(`\`${text}\``));
+  if (skill !== null)
+    return (
+      <span className="skill-mention" data-skill={skill}>
+        {skillLabel(skill)}
+      </span>
+    );
+  const path = text === null ? null : repoPathInProse(text);
   if (!path || !onOpenReviewFile)
     return (
       <code className="inline-code" data-file-path={path ?? undefined}>

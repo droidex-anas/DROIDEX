@@ -11,7 +11,8 @@
 const escapeStack: (() => void)[] = [];
 
 function consumeEscape(e: KeyboardEvent) {
-  if (e.key !== 'Escape') return;
+  // An input method takes Escape for itself while it composes.
+  if (e.key !== 'Escape' || e.isComposing) return;
   const top = escapeStack.at(-1);
   if (!top) return;
   // Stop other window/document Escape listeners (e.g. command palette,

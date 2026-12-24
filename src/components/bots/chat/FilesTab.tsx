@@ -124,7 +124,7 @@ export function FileRow({ file, madeFor }: { file: BotFileRow; madeFor?: string 
       }}
       className="group flex w-full items-center gap-3 rounded-md px-3 py-2 text-left transition-colors duration-quick ease-out enabled:hover:bg-elevated"
     >
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-elevated text-secondary transition-colors duration-quick ease-out group-enabled:group-hover:bg-active">
+      <span className="flex size-control-md shrink-0 items-center justify-center rounded-lg bg-elevated text-secondary transition-colors duration-quick ease-out group-enabled:group-hover:bg-active">
         <Icon className="size-icon-md" aria-hidden="true" />
       </span>
       <span className="min-w-0 flex-1">

@@ -26,10 +26,11 @@ import {
   isWebSearchTool,
   isWebFetchTool,
   shellCommandOf,
+  isQuestionTool,
 } from '../../lib/tools';
 import { computerUseApp } from '../../lib/computerUseTool';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
-import { classifyEvent } from '../../lib/transcript';
+import { classifyEvent, needsItsCall } from '../../lib/transcript';
 import { compactPath } from '../../lib/pathDisplay';
 import { StreamingCaret } from '../StreamingCaret';
 import { Caret, ChatSkeleton, Expand, linkify, useElapsed } from './primitives';
@@ -41,12 +42,12 @@ import { ToolLine } from './toolLine';
 import { imageRead, ToolFilesCard, type ExplorationCall } from './toolFilesCard';
 import { SkillCard } from './skillCard';
 import { LazyBoundary } from '../ui/LazyBoundary';
-import { isQuestionTool, QuestionLine } from './questionLine';
+import { QuestionLine } from './questionLine';
 import { WebFetchCard, WebSearchCard } from './webCards';
 import { ScriptLine, splitScriptSteps } from './scriptCard';
 import { toolCallIndexKey } from '../../lib/transcriptIngestion';
 
-// A structured result whose call is out of view, as labelled fields.
+// A structured result that no call row holds, as labelled fields.
 const ResultFields = lazy(() =>
   import('./toolDetail').then((detail) => ({ default: detail.ResultFields })),
 );
@@ -279,7 +280,8 @@ export function correlateResults(events: TranscriptEvent[]): {
     // attaches to its call so a failure folds into the tool card as an "error".
     if (result.isError && classifyEvent(call) === 'plan_update') return;
     const previous = resultByCall.get(call);
-    if (previous) consumed.delete(previous);
+    // Stop can take back an answer already on its question's row; the last word stands.
+    if (previous && !isQuestionTool(call.toolName)) consumed.delete(previous);
     if (classifyEvent(call) !== 'plan_update') resultByCall.set(call, result);
     consumed.add(result);
   };
@@ -548,13 +550,10 @@ export function renderToolEvents(
     const result = resultByCall.get(call);
     return result ? [call, result] : [call];
   };
+  const stepEvents = (script: TranscriptEvent) =>
+    (stepsOf.get(script) ?? []).flatMap(({ call, result }) => (result ? [call, result] : [call]));
   // A call with its result and, for a script, the steps it ran, whose pictures are its own.
-  const withSteps = (call: TranscriptEvent) => [
-    ...withResult(call),
-    ...(stepsOf.get(call) ?? []).flatMap(({ call: step, result }) =>
-      result ? [step, result] : [step],
-    ),
-  ];
+  const withSteps = (call: TranscriptEvent) => [...withResult(call), ...stepEvents(call)];
   // A failed attempt its retry recovered has no row; its pictures go with the retry.
   let retried: TranscriptEvent[] = [];
   for (let i = 0; i < events.length; i++) {
@@ -599,7 +598,12 @@ export function renderToolEvents(
             interrupted={interrupted}
             running={running}
             forceOpen={detailed}
-          />,
+          >
+            {/* The script's row already shows its steps' pictures. */}
+            <ImageFold>
+              {renderToolEvents(stepEvents(e), running, false, onOpenReviewFile)}
+            </ImageFold>
+          </ScriptLine>,
           images,
           step,
         );
@@ -726,8 +730,22 @@ export function renderToolEvents(
     // A result already shown as its call's inline output (or a silently consumed
     // plan result) must not also render as raw activity.
     if (e.kind === 'tool_result' && consumed.has(e)) continue;
+    // An answer given turns later, whose question is out of view, still reads as one.
+    if (isQuestionTool(e.toolName)) {
+      pushRow(
+        <QuestionLine
+          key={e.id}
+          event={e}
+          output={e.text}
+          error={e.isError}
+          interrupted={e.interrupted}
+        />,
+      );
+      continue;
+    }
     // A result whose call is out of view still shows the pictures it carried.
     if (e.images?.length) pushRow(<RunImages key={`${e.id}-images`} images={e.images} />);
+    if (needsItsCall(e)) continue;
     const body = stripAnsi(e.text ?? safeJson(e.toolArgs)).trimEnd();
     if (!body) continue;
     // A failed result with no call to fold into (e.g. a failed edit that broke

@@ -1,14 +1,5 @@
-import { Task } from '@droidex/icons';
-import {
-  lazy,
-  useRef,
-  useEffect,
-  useMemo,
-  useCallback,
-  useState,
-  Suspense,
-  type ReactNode,
-} from 'react';
+import { WindowBar } from './ui/WindowBar';
+import { lazy, useRef, useEffect, useCallback, useState, Suspense, type ReactNode } from 'react';
 import { Button } from './ui/Button';
 import { ScrollEdgeFade } from './ui/ScrollEdgeFade';
 import { ChatHeader } from './ChatHeader';
@@ -21,43 +12,26 @@ import { offerColumnSlot, useColumnTabs } from '../features/canvas/boardOnScreen
 import { utilityPanelForSession } from '../lib/utilityPanel';
 import { openReviewAt, type OpenReviewFileHandler } from '../lib/reviewFocus';
 import type { FileChange } from '../lib/diff';
-import type { SessionRestore } from '../hooks/storeChildSession';
-import { lookupChild, lookupRecord } from '../hooks/storeLookup';
+import { useOpenAgent } from './agents/useOpenAgent';
+import { lookupRecord } from '../hooks/storeLookup';
 import { useSessionLive } from '../hooks/useSessionLive';
 import { primaryStreamingTextEvent } from '../lib/transcriptMutation';
 import { sessionAttention } from '../lib/sessionAttention';
 import { MessageFeed } from './MessageFeed';
+import { ChatDraftContext, useEditChatDraft } from '../features/composer-drafts/chatDraft';
 import { AppBlockRepairSessionContext } from './appBlockRepairContext';
 import { LiveProcessesContext } from './transcript/liveProcessesContext';
 import type { AgentProcess } from '@droidex/protocol';
-import {
-  ChatSkeleton,
-  EarlierHistorySkeleton,
-  TranscriptSkeleton,
-  WorkingIndicator,
-} from './transcript/primitives';
+import { ChatSkeleton, EarlierHistorySkeleton, TranscriptSkeleton } from './transcript/primitives';
+import { KnownSkills } from './transcript/KnownSkills';
 import { UserBubble } from './transcript/UserBubble';
 import { PendingSteers } from './transcript/PendingSteers';
 import { JumpToLatest } from './transcript/JumpToLatest';
 import TurnSteps from './transcript/TurnSteps';
 import { usePullRequestTurns } from './pullRequestTurn';
-import {
-  interruptChild,
-  loadChildHistory,
-  loadSessionHistory,
-  organizeChat,
-} from '../lib/commands';
+import { loadSessionHistory, organizeChat } from '../lib/commands';
 import { chatDisplayTitle, linkedPr } from '../lib/chatMetadata';
 import { chatPrUrls } from '../lib/shownPullRequest';
-import {
-  childSessionActivityForTarget,
-  childSessionLabel,
-  childSessionMeta,
-  findChildSessionForTarget,
-  orderedChildSessions,
-  shouldRequestReleasedChildHistory,
-  visibleSessionTarget,
-} from '../lib/childSessions';
 import { useForkChat, useForkPending, useOpenForkSource } from '../hooks/useForkChat';
 import { useScrolling } from './ui/useScrolling';
 import { ConversationTimeline } from './ConversationTimeline';
@@ -71,7 +45,6 @@ import type { ConversationViewportLayout } from '../hooks/conversationViewportAn
 import { useConversationTimeline } from '../hooks/useConversationTimeline';
 import { useTurnSliceLoader } from '../hooks/useTurnSliceLoader';
 import { isFullOutlineLoaded } from '../lib/transcriptTurnOutline';
-import { transcriptRehydrationLimit } from '../lib/transcriptStoreMemory';
 import {
   equalVisibleChatState,
   newChatStart,
@@ -134,7 +107,7 @@ function RestoringState() {
 function RestoreFailedState({ message, onRetry }: { message?: string; onRetry: () => void }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
-      <span className="text-balance text-subheading text-primary">
+      <span className="text-balance text-prose font-semibold text-primary">
         Couldn&apos;t restore this conversation
       </span>
       {message && <span className="max-w-md text-pretty text-body text-muted">{message}</span>}
@@ -255,15 +228,6 @@ export default function ChatView({
   const activeSession = state.activeSession;
   const allTranscript = state.allTranscript;
 
-  const visibleTarget = visibleSessionTarget(
-    activeSession?.appSessionId,
-    state.selectedChild,
-    state.childSessions,
-    state.childAccess,
-  );
-  const selectedChildSessionId =
-    visibleTarget.kind === 'child' ? visibleTarget.childSessionId : undefined;
-  const viewingChildSession = Boolean(selectedChildSessionId);
   const firstUserEvent = firstUserTranscriptEvent(allTranscript);
   const createdWorktreePath =
     activeSession &&
@@ -272,60 +236,11 @@ export default function ChatView({
     isChatWorktreePath(activeSession.cwd)
       ? activeSession.cwd
       : undefined;
-  const visibleConversationKey = activeSession
-    ? `${activeSession.appSessionId}:${selectedChildSessionId ?? 'primary'}`
-    : null;
+  const visibleConversationKey = activeSession ? `${activeSession.appSessionId}:primary` : null;
 
-  // Memoized so the subagents dock (and everything derived from it) keeps a
-  // stable identity across transcript-token renders; the store's childSessions
-  // record only changes when a child session actually updates.
   const activeAppSessionId = activeSession?.appSessionId;
-  const childSessions = useMemo(
-    () =>
-      activeAppSessionId
-        ? orderedChildSessions(Object.values(state.childSessions[activeAppSessionId] ?? {}))
-        : [],
-    [activeAppSessionId, state.childSessions],
-  );
-  const childSessionIndex = childSessions.findIndex(
-    (childSession) => childSession.childSessionId === selectedChildSessionId,
-  );
-  const selectedChildSession = visibleTarget.kind === 'child' ? visibleTarget.child : undefined;
-  const selectedChildLabel = selectedChildSession
-    ? childSessionLabel(selectedChildSession, childSessionIndex)
-    : 'Child session';
-  const selectedChildModel = selectedChildSession?.modelId
-    ? (state.models.find((model) => model.id === selectedChildSession.modelId)?.displayName ??
-      selectedChildSession.modelId)
-    : undefined;
-  const selectedChildMeta = selectedChildSession
-    ? childSessionMeta(selectedChildSession, selectedChildModel)
-    : undefined;
-  // childAccess is typed Record-of-Records but keys can be absent at runtime;
-  // guard each lookup so a missing entry simply reads as not-opening.
-  const selectedParentChildAccess = activeSession
-    ? state.childAccess[activeSession.appSessionId]
-    : undefined;
-  const selectedChildOpening = Boolean(
-    selectedChildSessionId &&
-    selectedParentChildAccess?.[selectedChildSessionId]?.state === 'opening',
-  );
-
-  // Click a spawn name to switch the main chat view to that exact child transcript.
-  const openChildSession = useCallback(
-    (target: { toolUseId?: string; label?: string }) => {
-      const childSession = findChildSessionForTarget(childSessions, target);
-      if (childSession)
-        dispatch({
-          type: 'SELECT_CHILD',
-          selection: {
-            parentAppSessionId: childSession.parentAppSessionId,
-            childSessionId: childSession.childSessionId,
-          },
-        });
-    },
-    [childSessions, dispatch],
-  );
+  const editDraft = useEditChatDraft(activeAppSessionId ?? null);
+  const openAgent = useOpenAgent();
 
   const cwd = activeSession?.cwd;
   const openReviewFile = useCallback<OpenReviewFileHandler>(
@@ -344,77 +259,20 @@ export default function ChatView({
     [openReviewFile],
   );
 
-  // Latest activity for a spawn line's inline disclosure: the child's status,
-  // start time (for the timer), and its newest meaningful transcript event.
-  const childSessionActivity = useCallback(
-    (target: { toolUseId?: string; label?: string }) => {
-      return childSessionActivityForTarget(childSessions, allTranscript, target);
-    },
-    [childSessions, allTranscript],
-  );
-
-  // Primary and logical-child transcripts each own their persisted cursor even
-  // though live child events share the parent's in-memory event array.
-  const historyAppSessionId = activeSession?.appSessionId;
-  const historyChildSessionId = selectedChildSessionId;
-  const childHistory =
-    historyAppSessionId && historyChildSessionId
-      ? lookupChild(state.childHistory, historyAppSessionId, historyChildSessionId)
-      : undefined;
-  let olderCursor: string | undefined;
-  let loadingOlder = false;
-  let restore: SessionRestore | undefined = childHistory;
-  if (historyChildSessionId) {
-    olderCursor = childHistory?.olderCursor;
-    loadingOlder = childHistory?.isLoadingOlder ?? false;
-  } else if (historyAppSessionId) {
-    olderCursor = lookupRecord(state.historyCursor, historyAppSessionId);
-    loadingOlder = lookupRecord(state.historyLoadingOlder, historyAppSessionId) ?? false;
-    restore = state.sessionRestore[historyAppSessionId];
-  }
+  const olderCursor = activeAppSessionId
+    ? lookupRecord(state.historyCursor, activeAppSessionId)
+    : undefined;
+  const loadingOlder = activeAppSessionId
+    ? (lookupRecord(state.historyLoadingOlder, activeAppSessionId) ?? false)
+    : false;
+  const restore = activeAppSessionId ? state.sessionRestore[activeAppSessionId] : undefined;
   const retryRestore = useCallback(() => {
-    if (!historyAppSessionId) return;
-    if (historyChildSessionId) {
-      dispatch({
-        type: 'CHILD_HISTORY_LOADING',
-        parentAppSessionId: historyAppSessionId,
-        childSessionId: historyChildSessionId,
-      });
-      loadChildHistory(historyAppSessionId, historyChildSessionId);
-      return;
-    }
-    dispatch({ type: 'SESSION_RESTORE_START', appSessionId: historyAppSessionId });
-    loadSessionHistory(historyAppSessionId);
-  }, [dispatch, historyAppSessionId, historyChildSessionId]);
-  const primaryLive = useSessionLive(activeSession?.appSessionId ?? null);
-  const live = visibleTarget.kind === 'child' ? visibleTarget.canInterrupt : primaryLive;
+    if (!activeAppSessionId) return;
+    dispatch({ type: 'SESSION_RESTORE_START', appSessionId: activeAppSessionId });
+    loadSessionHistory(activeAppSessionId);
+  }, [activeAppSessionId, dispatch]);
+  const live = useSessionLive(activeAppSessionId ?? null);
   const draftFolder = state.draftChat?.cwd.split('/').filter(Boolean).pop();
-
-  // A released child tail keeps enough rows for instant switching, then repairs
-  // its recent persisted page before that child can page further back.
-  useEffect(() => {
-    if (
-      !historyAppSessionId ||
-      !historyChildSessionId ||
-      childHistory?.isLoaded !== false ||
-      childHistory.status !== 'paged'
-    ) {
-      return;
-    }
-    const access = lookupChild(state.childAccess, historyAppSessionId, historyChildSessionId);
-    if (!shouldRequestReleasedChildHistory(access)) return;
-    dispatch({
-      type: 'CHILD_HISTORY_LOADING',
-      parentAppSessionId: historyAppSessionId,
-      childSessionId: historyChildSessionId,
-    });
-    loadChildHistory(
-      historyAppSessionId,
-      historyChildSessionId,
-      undefined,
-      transcriptRehydrationLimit(childHistory),
-    );
-  }, [childHistory, dispatch, historyAppSessionId, historyChildSessionId, state.childAccess]);
 
   // Between pressing send on a fresh chat and SESSION_CREATED arriving (the
   // sidecar spawns the session, ~1-2s), there is no active session yet. Show the
@@ -434,10 +292,7 @@ export default function ChatView({
     dispatch,
   });
 
-  const turnHistory =
-    activeAppSessionId && !viewingChildSession
-      ? state.historyTurnOutline[activeAppSessionId]
-      : undefined;
+  const turnHistory = activeAppSessionId ? state.historyTurnOutline[activeAppSessionId] : undefined;
   const hasTurnOutline = Boolean(turnHistory && turnHistory.outline.length > 0);
   const hasUnloadedOutlineTurns = Boolean(
     turnHistory &&
@@ -446,9 +301,7 @@ export default function ChatView({
   );
   // Normal chats only: a Project's lead and workers keep their own card.
   const prChatId =
-    activeSession && !activeSession.projectTools && !viewingChildSession
-      ? activeSession.appSessionId
-      : undefined;
+    activeSession && !activeSession.projectTools ? activeSession.appSessionId : undefined;
   const prLinks = prChatId ? state.chatMetadata[prChatId] : undefined;
   // As text, so a check that finds nothing new does not render the chat again.
   const prUrls = useStoreSelector((current) =>
@@ -465,7 +318,7 @@ export default function ChatView({
     childSessionCards: true,
     specContent,
     changes: true,
-    groupChildSessions: !viewingChildSession,
+    groupChildSessions: true,
     foldLiveTurn: toolActivity.density === 'compact',
     pullRequestTurns,
   };
@@ -485,7 +338,7 @@ export default function ChatView({
     conversationKey: visibleConversationKey ?? 'none:primary',
     allTranscript: tailTranscript,
     transcriptMutation: tailMutation,
-    childSessionId: selectedChildSessionId ?? null,
+    childSessionId: null,
     pending: live,
     retainedCost: activeAppSessionId ? (state.transcriptRetainedCost[activeAppSessionId] ?? 0) : 0,
     options: feedOptions,
@@ -516,7 +369,6 @@ export default function ChatView({
   const { timelineAnchors } = useConversationTimeline({
     feedItems,
     projectionMode: timelineAnchorProjectionMode(feedUpdateKind),
-    isViewingChildSession: viewingChildSession,
     conversationKey: visibleConversationKey,
     ...(turnHistory ? { turnOutline: turnHistory.outline } : {}),
   });
@@ -538,10 +390,7 @@ export default function ChatView({
   } = useConversationScrollWindow({
     scrollRef,
     visibleConversationKey,
-    isViewingChildSession: viewingChildSession,
     activeAppSessionId,
-    historyAppSessionId,
-    historyChildSessionId,
     olderCursor,
     isLoadingOlder: loadingOlder,
     hasTurnOutline,
@@ -586,12 +435,6 @@ export default function ChatView({
     requestOlderHistory(CONVERSATION_OLDER_HISTORY_PAGE_EVENT_LIMIT);
   }, [hasTurnOutline, hasUnloadedOutlineTurns, requestOlderHistory, requestOlderSlice]);
 
-  const stopSelectedChild =
-    visibleTarget.kind === 'child' && visibleTarget.canInterrupt
-      ? () => {
-          interruptChild(visibleTarget.parentAppSessionId, visibleTarget.childSessionId);
-        }
-      : undefined;
   // Mid-turn but stopped on the user is not working, so the header drops its shimmer.
   const blockedOnUser = useStoreSelector(
     (current) =>
@@ -601,26 +444,13 @@ export default function ChatView({
         current.pendingPermissions,
         current.pendingQuestions,
         current.pendingSecrets,
+        live,
       ) !== null,
   );
   const working = live && !blockedOnUser;
-  const chatHeaderSub = (() => {
-    if (viewingChildSession) {
-      return {
-        label: selectedChildLabel,
-        meta: selectedChildMeta,
-        running: live,
-        onBack: () => {
-          dispatch({ type: 'SELECT_CHILD', selection: null });
-        },
-        ...(stopSelectedChild !== undefined ? { onStop: stopSelectedChild } : {}),
-      };
-    }
-    return undefined;
-  })();
   const forkChat = useForkChat();
   const forking = useForkPending(activeAppSessionId);
-  const forkable = activeSession && !viewingChildSession && !activeSession.missionId;
+  const forkable = activeSession && !activeSession.missionId;
   const displayTitle = activeSession
     ? chatDisplayTitle(activeSession, state.chatMetadata[activeSession.appSessionId])
     : '';
@@ -635,7 +465,7 @@ export default function ChatView({
   // The title's menu acts on the chat itself, so a crumb or a tile's handle
   // (which the title already is) gets none.
   const titleActions: ChatTitleActions | undefined =
-    activeSession && !viewingChildSession && !tile
+    activeSession && !tile
       ? {
           onRename: (title) => {
             renameChat(activeSession.appSessionId, title);
@@ -660,10 +490,7 @@ export default function ChatView({
         }
       : undefined;
   const openForkSource = useOpenForkSource();
-  const forkLineage =
-    activeSession?.lineage?.kind === 'fork' && !viewingChildSession
-      ? activeSession.lineage
-      : undefined;
+  const forkLineage = activeSession?.lineage?.kind === 'fork' ? activeSession.lineage : undefined;
   const forkedFrom = forkLineage
     ? {
         forkedAt: forkLineage.forkedAt,
@@ -681,24 +508,6 @@ export default function ChatView({
       }
     : undefined;
 
-  let emptyChildActivity: ReactNode;
-  if (visibleTarget.kind === 'child' && visibleTarget.canInterrupt) {
-    emptyChildActivity = (
-      <WorkingIndicator
-        label={`${selectedChildLabel} is working`}
-        {...(visibleTarget.child.startedAt !== undefined
-          ? { startTs: visibleTarget.child.startedAt }
-          : {})}
-      />
-    );
-  } else if (selectedChildOpening) {
-    emptyChildActivity = <WorkingIndicator label={`Loading ${selectedChildLabel} activity`} />;
-  } else {
-    emptyChildActivity = (
-      <span className="text-body text-muted">No activity captured for {selectedChildLabel}.</span>
-    );
-  }
-
   // Provided once here so transcript leaf cards (CommandCard/CommandLine) can
   // tell a backgrounded server is still alive without each one touching the store.
   const liveProcesses =
@@ -708,10 +517,7 @@ export default function ChatView({
   let conversationContent: ReactNode;
   if (activeSession && (transcript.length > 0 || feedItems.length > 0)) {
     conversationContent = (
-      <div
-        key={`${activeAppSessionId ?? 'none'}:${viewingChildSession ? String(selectedChildSessionId) : 'primary'}`}
-        className="mx-auto min-w-0 max-w-4xl px-10 py-6"
-      >
+      <div key={visibleConversationKey} className="mx-auto min-w-0 max-w-4xl px-10 py-6">
         {restore?.status === 'failed' && (
           <RestoreFailedBanner
             {...(restore.error !== undefined ? { message: restore.error } : {})}
@@ -737,29 +543,22 @@ export default function ChatView({
             {...(cwd !== undefined ? { cwd } : {})}
             onOpenDiff={openDiff}
             onOpenReviewFile={openReviewFile}
-            onOpenChildSession={openChildSession}
-            childSessionActivity={childSessionActivity}
-            groupChildSessions={!viewingChildSession}
+            onOpenChildSession={openAgent}
+            groupChildSessions
             {...(forkActiveChat !== undefined ? { onFork: forkActiveChat, forking } : {})}
             {...(forkedFrom !== undefined ? { forkedFrom } : {})}
-            {...(unreadMark && !viewingChildSession ? { unreadMark } : {})}
+            {...(unreadMark ? { unreadMark } : {})}
             specContent={specContent}
             density={toolActivity.density}
             inlineDiffs={toolActivity.inlineDiffs}
             {...(openSpecWiki !== undefined ? { onOpenSpecWiki: openSpecWiki } : {})}
-            {...(!viewingChildSession && createdWorktreePath !== undefined
-              ? { createdWorktreePath }
-              : {})}
-            {...(!viewingChildSession
-              ? {
-                  pendingSteers: <PendingSteers appSessionId={activeSession.appSessionId} />,
-                  needsYou: (
-                    <Suspense fallback={null}>
-                      <NeedsYouList parentAppSessionId={activeSession.appSessionId} />
-                    </Suspense>
-                  ),
-                }
-              : {})}
+            {...(createdWorktreePath !== undefined ? { createdWorktreePath } : {})}
+            pendingSteers={<PendingSteers appSessionId={activeSession.appSessionId} />}
+            needsYou={
+              <Suspense fallback={null}>
+                <NeedsYouList parentAppSessionId={activeSession.appSessionId} />
+              </Suspense>
+            }
             turnSteps={
               <TurnSteps
                 key={activeSession.appSessionId}
@@ -787,25 +586,6 @@ export default function ChatView({
         {...(restore.error !== undefined ? { message: restore.error } : {})}
         onRetry={retryRestore}
       />
-    );
-  } else if (activeSession && viewingChildSession && restore?.status === 'loading') {
-    conversationContent = <RestoringState />;
-  } else if (activeSession && viewingChildSession) {
-    conversationContent = (
-      <div className="mx-auto flex h-full max-w-transcript flex-col items-center justify-center gap-4 px-8 text-center">
-        {selectedChildSession?.prompt && (
-          <div className="max-w-lg rounded-lg bg-surface px-4 py-3 text-left">
-            <div className="mb-1 flex items-center gap-1.5 text-label text-muted">
-              <Task className="size-icon-sm" />
-              Task
-            </div>
-            <div className="text-body text-secondary whitespace-pre-wrap break-words">
-              {selectedChildSession.prompt}
-            </div>
-          </div>
-        )}
-        {emptyChildActivity}
-      </div>
     );
   } else if (activeSession && restore?.status === 'loading') {
     conversationContent = <RestoringState />;
@@ -839,14 +619,13 @@ export default function ChatView({
   // float at the window's top-right corner, over the header of the view there.
   const trailPx =
     !tabStripShown && !besidePane && (!tile || tile.atTop) ? SESSION_CONTROLS_TRAIL_PX : 16;
-  // A lone chat in a tab is named by its tab, so it needs a header only for a
-  // crumb back — or for the canvas on its board, whose chats this column's
-  // header owns (spec §4).
+  // A lone chat in a tab is named by its tab, so it needs a header only for the
+  // canvas on its board, whose chats this column's header owns (spec §4).
   const namedByTab = tabStripShown && !tile;
   let header: ReactNode = null;
-  if (activeSession && inDesign && boardCanvasId !== null && !chatHeaderSub && !tile) {
+  if (activeSession && inDesign && boardCanvasId !== null && !tile) {
     header = (
-      <Suspense fallback={<div data-electron-drag-region className="h-9 shrink-0" />}>
+      <Suspense fallback={<WindowBar />}>
         <LazyDesignColumnHeader
           appSessionId={activeSession.appSessionId}
           canvasId={boardCanvasId}
@@ -854,7 +633,7 @@ export default function ChatView({
         />
       </Suspense>
     );
-  } else if (activeSession && (!namedByTab || chatHeaderSub || boardCanvasId !== null)) {
+  } else if (activeSession && (!namedByTab || boardCanvasId !== null)) {
     header = (
       <ChatHeader
         // Keyed by chat, so switching chats swaps the title instead of sweeping it.
@@ -865,7 +644,6 @@ export default function ChatView({
         trailPx={trailPx}
         tile={tile}
         {...(titleActions !== undefined ? { actions: titleActions } : {})}
-        {...(chatHeaderSub !== undefined ? { sub: chatHeaderSub } : {})}
         {...(boardCanvasId !== null
           ? { canvas: { appSessionId: activeSession.appSessionId, canvasId: boardCanvasId } }
           : {})}
@@ -878,7 +656,7 @@ export default function ChatView({
   } else if (!tabStripShown) {
     // The welcome screen has no header of its own, but the top row still
     // belongs to the window chrome.
-    header = <div data-electron-drag-region className="h-9 shrink-0" />;
+    header = <WindowBar />;
   }
 
   return (
@@ -930,10 +708,10 @@ export default function ChatView({
                 contain: 'layout style paint',
               }}
             >
-              <AppBlockRepairSessionContext.Provider
-                value={viewingChildSession ? null : (activeAppSessionId ?? null)}
-              >
-                {conversationContent}
+              <AppBlockRepairSessionContext.Provider value={activeAppSessionId ?? null}>
+                <ChatDraftContext.Provider value={editDraft}>
+                  <KnownSkills session={activeSession}>{conversationContent}</KnownSkills>
+                </ChatDraftContext.Provider>
               </AppBlockRepairSessionContext.Provider>
             </div>
             {Boolean(activeSession ?? startingCompose) && (

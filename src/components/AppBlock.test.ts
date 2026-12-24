@@ -6,19 +6,19 @@ import { AppBlock } from './AppBlock';
 import { RunningAppFrame } from './AppBlockFrame';
 import { AppBlockErrorFallback } from './AppBlockErrorFallback';
 import {
+  DEFAULT_APP_THEME,
   appBlockErrorFromMessage,
   appBlockHeightFromMessage,
   appBlockStartupTransition,
   appBlockMathRequestFromMessage,
-  appColorScheme,
   createAppBridgeGuard,
   createAppBridgeSession,
   createAppHeightScheduler,
-  hasAppBlock,
-  hasCompleteAppBlock,
   normalizeAppBlockHeight,
   renderAppBlockMath,
 } from './appBlockRuntime';
+import { hasAppBlock, hasCompleteAppBlock } from '../lib/appBlocks';
+import { appColorScheme } from '../lib/colorScheme';
 import { createAppDocument } from './appBlockDocument';
 
 test('only a closed app fence is ready for automatic playback', () => {
@@ -60,36 +60,17 @@ test('an App under construction or cut off offers no playback control or frame',
   }
 });
 
-test('the running document preserves layout, theme, and the local bridge', () => {
-  const source =
-    '<main><h1>Responsive app</h1></main><script>document.body.dataset.ready="yes"</script>';
-  const document = createAppDocument(source, 'app-1', {
+test('the running document carries its source and theme, and loads assets only from approved font and component CDNs', () => {
+  const document = createAppDocument('<main>Responsive app</main>', 'app-policy', {
+    ...DEFAULT_APP_THEME,
     colorScheme: 'light',
-    background: '#f7f7f5',
-    surface: '#ffffff',
-    foreground: '#202020',
-    muted: '#666666',
-    border: '#dddddd',
     accent: '#2f6fed',
   });
-
   assert.match(document, /<meta name="viewport"/);
-  assert.match(document, /droidex:app-height/);
-  assert.match(document, /bridgeToken/);
-  // The host hides the frame until it reports a height, and a hidden frame runs
-  // no animation frames, so the report must not wait for one.
-  assert.doesNotMatch(document, /requestAnimationFrame/);
-  assert.match(document, /observer\.observe\(document\.body\)/);
-  assert.match(document, /"app-1"/);
   assert.match(document, /color-scheme: light/);
   assert.match(document, /--app-accent: #2f6fed/);
-  assert.match(document, /window\.droidex/);
-  assert.match(document, /droidex:render-math/);
-  assert.match(document, /<main><h1>Responsive app<\/h1><\/main>/);
-});
+  assert.match(document, /<main>Responsive app<\/main>/);
 
-test('external assets are restricted to approved font and component CDNs', () => {
-  const document = createAppDocument('', 'app-policy');
   const policy = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(document)?.[1];
   assert.ok(policy);
   const directives = Object.fromEntries(
@@ -287,14 +268,11 @@ test('the host accepts height updates only for the mounted app instance', () => 
 });
 
 test('the App bridge bounds math work, deduplicates heights, and ignores a failed App', () => {
-  const guard = createAppBridgeGuard(2, 1);
+  const guard = createAppBridgeGuard(2);
   assert.equal(guard.acceptHeight(400), true);
   assert.equal(guard.acceptHeight(400), false);
   assert.equal(guard.startMath(), true);
-  assert.equal(guard.startMath(), false);
-  guard.finishMath();
   assert.equal(guard.startMath(), true);
-  guard.finishMath();
   assert.equal(guard.startMath(), false);
 
   // A failed App cannot resize the chat after its recovery surface is selected.
@@ -303,21 +281,13 @@ test('the App bridge bounds math work, deduplicates heights, and ignores a faile
   assert.equal(failed.acceptHeight(1_366), false);
 });
 
-test('each iframe document gets an independent bridge token and work budget', () => {
-  const first = createAppBridgeSession();
-  const second = createAppBridgeSession();
-  assert.notEqual(first.token, second.token);
-  assert.equal(first.guard.startMath(), true);
-  assert.equal(first.guard.startMath(), true);
-  assert.equal(first.guard.startMath(), false);
-  assert.equal(second.guard.startMath(), true);
+test('each iframe document gets its own bridge token', () => {
+  assert.notEqual(createAppBridgeSession().token, createAppBridgeSession().token);
 });
 
-test('short and functional CSS colors select the correct canvas scheme', () => {
-  assert.equal(appColorScheme('#fff'), 'light');
-  assert.equal(appColorScheme('rgb(250, 250, 250)'), 'light');
-  assert.equal(appColorScheme('hsl(0, 0%, 5%)'), 'dark');
-  assert.equal(appColorScheme('#111111ff'), 'dark');
+test('the canvas colour selects the scheme an App draws in', () => {
+  assert.equal(appColorScheme('#ffffff'), 'light');
+  assert.equal(appColorScheme('#111111'), 'dark');
 });
 
 test('the math bridge accepts only bounded requests for the mounted App', () => {

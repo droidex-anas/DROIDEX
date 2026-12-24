@@ -38,7 +38,7 @@ export function SuggestionsCard({
               onClick={() => {
                 onPick(suggestion);
               }}
-              className="flex w-full items-center gap-3.5 py-2.5 pl-5 pr-14 text-left transition-colors duration-quick ease-out hover:bg-elevated"
+              className="flex w-full items-center gap-3 py-2.5 pl-5 pr-14 text-left transition-colors duration-quick ease-out hover:bg-elevated"
             >
               <Tile>
                 {suggestion.app ? (

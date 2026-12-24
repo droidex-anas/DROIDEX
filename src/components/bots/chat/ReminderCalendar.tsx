@@ -77,7 +77,7 @@ export function ReminderCalendar({
       <div className="-m-6 flex min-h-0">
         <div className="flex-1 overflow-y-auto p-6">
           <header className="flex h-control-sm items-center gap-1 pl-3">
-            <h3 className="flex-1 text-title text-primary" aria-live="polite">
+            <h3 className="flex-1 text-heading text-primary" aria-live="polite">
               {MONTH.format(month)}
               {month.getFullYear() !== today.getFullYear() && (
                 <span className="text-muted"> {month.getFullYear()}</span>
@@ -206,7 +206,7 @@ function Month({
               onClick={() => {
                 onDay(day);
               }}
-              className="group flex flex-col items-center gap-1 rounded-lg pt-1 text-body-lg tabular-nums"
+              className="group flex flex-col items-center gap-1 rounded-lg pt-1 text-body tabular-nums"
             >
               <span
                 className={cn(
@@ -218,7 +218,7 @@ function Month({
               >
                 {day.getDate()}
               </span>
-              <span className="flex h-1 gap-0.5">
+              <span className="flex h-1 gap-1">
                 {marks.slice(0, MAX_MARKS).map(({ reminder }) => (
                   <span key={reminder.id} className="bot-accent-fill size-1 rounded-full" />
                 ))}
@@ -247,9 +247,9 @@ function Day({
   return (
     <section
       aria-label={dayTitle(day)}
-      className="flex w-80 shrink-0 flex-col rounded-r-2xl bg-elevated/40 pt-6"
+      className="flex w-80 shrink-0 flex-col rounded-r-lg bg-elevated/40 pt-6"
     >
-      <h3 className="flex h-control-sm items-center px-6 pr-12 text-subheading text-primary">
+      <h3 className="flex h-control-sm items-center px-6 pr-12 text-prose font-semibold text-primary">
         {dayTitle(day)}
       </h3>
       <div className="mt-4 min-h-0 flex-1 overflow-y-auto px-3 pb-3">

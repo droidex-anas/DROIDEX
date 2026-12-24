@@ -35,7 +35,7 @@ export function CommitSheet({ cwd, onDone }: { cwd: string; onDone: () => void }
     });
 
   return (
-    <div className="mx-2 mb-1.5 space-y-2 rounded-lg bg-elevated px-2.5 py-2.5">
+    <div className="space-y-2 p-3">
       <textarea
         autoFocus
         value={message}
@@ -47,10 +47,10 @@ export function CommitSheet({ cwd, onDone }: { cwd: string; onDone: () => void }
         }}
         rows={3}
         placeholder="Commit message"
-        className="w-full resize-none rounded-md bg-field px-2.5 py-2 text-body text-primary placeholder:text-muted"
+        className="block w-full resize-none rounded-md bg-field px-2.5 py-2 text-body text-primary placeholder:text-muted"
       />
       <div className="flex items-center justify-between">
-        <label className="flex cursor-pointer items-center gap-1.5 text-label text-secondary">
+        <label className="flex cursor-pointer items-center gap-2 text-label text-secondary">
           <input
             type="checkbox"
             checked={stageAll}

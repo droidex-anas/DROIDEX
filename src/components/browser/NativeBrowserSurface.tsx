@@ -128,10 +128,11 @@ export function NativeBrowserSurface({
   }, [visibleBrowserSessionId]);
 
   return (
-    <div className="relative h-full min-h-0 w-full overflow-hidden bg-bg">
+    <div
+      className={`relative h-full min-h-0 w-full overflow-hidden bg-bg ${expanded ? '' : 'rounded-t-lg'}`}
+    >
       <div
-        // eslint-disable-next-line design-policy/design-tokens -- web page canvas: pages paint on white unless they set their own background
-        className={`absolute overflow-hidden bg-white ${viewportMode === 'fit' ? '' : 'shadow-lg'}`}
+        className={`absolute overflow-hidden ${viewportMode === 'fit' ? '' : 'shadow-lg'}`}
         style={{
           borderRadius: radius,
           left: surface.left,

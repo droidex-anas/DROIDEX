@@ -8,9 +8,11 @@ import { errMsg } from '../../errors.js';
 import { unavailableStatus } from '../providerStatus.js';
 import type {
   Provider,
+  ProviderAnswer,
   ProviderForkHandle,
   ProviderForkSource,
   ProviderOpenInput,
+  ProviderQuestion,
   ProviderResumeInput,
   ProviderSession,
   UsageMetersListener,
@@ -20,6 +22,7 @@ import { AppServerClient, effectiveConfig, outsideServersOff } from './appServer
 import { CodexCatalog } from './codexCatalog.js';
 import { botCodexHome } from './botCodexHome.js';
 import { codexHome } from './codexHarnessProcesses.js';
+import { askCodex } from './codexQuestion.js';
 import { CodexRateLimits } from './codexRateLimits.js';
 import { resolveCodexPath } from './codexExecutable.js';
 import { listModels } from './codexModels.js';
@@ -58,6 +61,27 @@ async function initialize(client: AppServerClient): Promise<InitializeResponse> 
   });
   client.notify('initialized');
   return response;
+}
+
+// A process for one read, which the signal ends.
+async function withClient<T>(
+  signal: AbortSignal,
+  use: (client: AppServerClient) => Promise<T>,
+): Promise<T> {
+  const executable = requireCodexExecutable();
+  signal.throwIfAborted();
+  const client = new AppServerClient(executable, tmpdir());
+  const stop = () => {
+    void client.close();
+  };
+  signal.addEventListener('abort', stop);
+  try {
+    await initialize(client);
+    return await use(client);
+  } finally {
+    signal.removeEventListener('abort', stop);
+    await client.close();
+  }
 }
 
 export class CodexProvider implements Provider {
@@ -177,21 +201,12 @@ export class CodexProvider implements Provider {
     return status;
   }
 
-  async readUsage(signal: AbortSignal): Promise<UsageReading> {
-    const executable = requireCodexExecutable();
-    signal.throwIfAborted();
-    const client = new AppServerClient(executable, tmpdir());
-    const stop = () => {
-      void client.close();
-    };
-    signal.addEventListener('abort', stop);
-    try {
-      await initialize(client);
-      return await new CodexRateLimits(client).read();
-    } finally {
-      signal.removeEventListener('abort', stop);
-      await client.close();
-    }
+  readUsage(signal: AbortSignal): Promise<UsageReading> {
+    return withClient(signal, (client) => new CodexRateLimits(client).read());
+  }
+
+  ask(question: ProviderQuestion, signal: AbortSignal): Promise<ProviderAnswer> {
+    return withClient(signal, (client) => askCodex(client, question));
   }
 
   private async openSession(
@@ -273,7 +288,7 @@ function codexSessionInput(
 ): Omit<CodexSessionInput, 'client' | 'onUsage'> & Pick<ProviderOpenInput, 'extraEnv'> {
   return {
     appSessionId,
-    cwd: input.cwd ?? tmpdir(),
+    cwd: input.cwd,
     ...('title' in input && input.title ? { title: input.title } : {}),
     autonomy: input.autonomy ?? 'off',
     sessionPurpose: input.sessionPurpose,

@@ -27,7 +27,8 @@ export type ShortcutAction =
   | 'splitDown'
   | 'nextTile'
   | 'previousTile'
-  | 'closeTile';
+  | 'closeTile'
+  | 'quoteSelection';
 
 export interface ShortcutDefinition {
   action: ShortcutAction;
@@ -59,6 +60,7 @@ export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
   { action: 'nextTile', label: 'Next tile', defaultChord: 'Meta+]' },
   { action: 'previousTile', label: 'Previous tile', defaultChord: 'Meta+[' },
   { action: 'closeTile', label: 'Close tile', defaultChord: 'Meta+Alt+W' },
+  { action: 'quoteSelection', label: 'Quote selected text', defaultChord: "Meta+Shift+'" },
 ];
 
 export type ShortcutBindings = Record<ShortcutAction, string>;

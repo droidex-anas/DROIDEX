@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  attachInboxRepoErrors,
   ensureCurrentInboxGroup,
   filterPullRequests,
   groupInboxPullRequests,
@@ -147,20 +146,6 @@ test('orderInboxGroups pins the current workspace above the others', () => {
   assert.deepEqual(
     orderInboxGroups(grouped, '/app').map((group) => group.repoName),
     ['app', 'site'],
-  );
-});
-
-test('attachInboxRepoErrors keeps a workspace that failed to list', () => {
-  const grouped = attachInboxRepoErrors(
-    groupInboxPullRequests([pr({ number: 1, title: 'A', cwd: '/app', repoName: 'app' })]),
-    [{ cwd: '/clinic', repoName: 'clinic' }],
-  );
-  assert.deepEqual(
-    grouped.map((group) => [group.repoName, group.prs.length]),
-    [
-      ['app', 1],
-      ['clinic', 0],
-    ],
   );
 });
 

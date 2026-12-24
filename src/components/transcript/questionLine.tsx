@@ -1,15 +1,10 @@
 import type { TranscriptEvent } from '@droidex/protocol';
+import { PickedMark } from '../ui/PickedMark';
 import { stripAnsi } from '../../lib/tools';
-import { Check } from '@droidex/icons';
+
 import { Tooltip } from '../ui/Tooltip';
 import { InterruptedTag } from './primitives';
 import { FailedRow, RowLine, RowObject, RowVerb } from './row';
-
-// Droid asks through `AskUser`, Claude through `AskUserQuestion`. Codex asks
-// outside its transcript, so it never reaches this row.
-export function isQuestionTool(name?: string): boolean {
-  return name === 'AskUser' || name === 'AskUserQuestion';
-}
 
 interface AnsweredQuestion {
   question: string;
@@ -49,6 +44,17 @@ function oneLineVerb(state: { running: boolean; dismissed: boolean }): string {
   return 'Asked';
 }
 
+// What was asked, when the call lists its questions, so one nobody answered
+// can still be read.
+function askedText(args: unknown): string {
+  const questions = (args as { questions?: unknown } | undefined)?.questions;
+  if (!Array.isArray(questions)) return '';
+  return questions
+    .map((asked: { question?: unknown } | null) => asked?.question)
+    .filter((question) => typeof question === 'string')
+    .join(' · ');
+}
+
 function countLabel(count: number): string {
   if (count === 0) return '';
   return count === 1 ? '1 question' : `${String(count)} questions`;
@@ -68,7 +74,7 @@ function AnsweredLine({ question, answer }: AnsweredQuestion) {
           its box the height of one line of text. */}
       <span aria-hidden="true" className="flex shrink-0 items-center self-start">
         {'\u200b'}
-        <Check className="size-icon-sm text-muted" />
+        <PickedMark />
       </span>
       {/* The question starts from no width, so the answer keeps its own up to the row's
           and only the question is cut. */}
@@ -117,10 +123,13 @@ export function QuestionLine({
     return <FailedRow verb={`Couldn't ask ${count || 'a question'}`.trim()} message={out} />;
   }
   const verb = oneLineVerb({ running, dismissed });
+  const asked = askedText(event.toolArgs);
   return (
     <RowLine>
       <RowVerb live={running}>{verb}</RowVerb>
-      <RowObject className="tabular-nums">{count}</RowObject>
+      <RowObject className="tabular-nums" title={asked}>
+        {asked || count}
+      </RowObject>
       {interrupted && <InterruptedTag />}
     </RowLine>
   );

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react';
-import { Check, Wrench } from '@droidex/icons';
+import { CircleCheckFilled, Wrench } from '@droidex/icons';
 import { useStoreApi, useStoreDispatch, type AppState } from '../hooks/useStore';
 import { useSessionLive } from '../hooks/useSessionLive';
 import { useRuntimeHealth } from '../hooks/useRuntimeHealth';
@@ -108,8 +108,11 @@ function RepairButton({
   const isBlocked = live || !runtime.canRunAgents || update.downloading;
   if (status === 'sent') {
     return (
-      <p role="status" className="mt-3 flex items-start gap-1.5 text-body text-secondary">
-        <Check aria-hidden="true" className="mt-0.5 size-icon-sm shrink-0 text-success" />
+      <p role="status" className="mt-3 flex items-start gap-2 text-body text-secondary">
+        <CircleCheckFilled
+          aria-hidden="true"
+          className="mt-0.5 size-icon-sm shrink-0 text-success"
+        />
         Fix requested. A revised visualization will appear in the reply.
       </p>
     );

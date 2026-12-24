@@ -3,12 +3,14 @@ import { motion, useMotionValue, useReducedMotion } from 'framer-motion';
 import { ChevronDown, ChevronUp, Chat, Mic, MicOff, X } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
 import { Popover } from '../../components/ui/Popover';
+import { useSessionLive } from '../../hooks/useSessionLive';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { VoiceOrb } from './VoiceOrb';
 import { voiceStatusLabel } from './voiceStatus';
 import { useVoiceTranscript } from './useVoiceTranscript';
 import type { Voice } from './useVoice';
 import { TRANSITION } from '../../lib/motion';
+import { sessionAttention } from '../../lib/sessionAttention';
 
 /**
  * The conversation while another chat is on screen.
@@ -53,10 +55,16 @@ export function VoiceMiniBar({ voice, appSessionId }: { voice: Voice; appSession
   const barRef = useRef<HTMLDivElement>(null);
   const feedRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
+  const live = useSessionLive(appSessionId);
   const waiting = useStoreSelector(
     (state) =>
-      Boolean(state.pendingPermissions[appSessionId]?.length) ||
-      Boolean(state.pendingQuestions[appSessionId]?.length),
+      sessionAttention(
+        appSessionId,
+        state.pendingPermissions,
+        state.pendingQuestions,
+        state.pendingSecrets,
+        live,
+      ) !== null,
   );
   const [panel, setPanel] = useState(false);
   const [bounds, setBounds] = useState<DragBounds>(PINNED);
@@ -173,7 +181,7 @@ export function VoiceMiniBar({ voice, appSessionId }: { voice: Voice; appSession
                   <span
                     className={
                       line.role === 'user'
-                        ? 'max-w-60 rounded-lg rounded-br-xs bg-elevated px-2.5 py-1.5 text-body text-primary'
+                        ? 'max-w-60 rounded-lg  bg-elevated px-2.5 py-1.5 text-body text-primary'
                         : 'block text-body text-secondary'
                     }
                   >
@@ -189,7 +197,7 @@ export function VoiceMiniBar({ voice, appSessionId }: { voice: Voice; appSession
       <div
         role="group"
         aria-label="Voice conversation"
-        className="flex items-center gap-0.5 rounded-full bg-raised p-1.5 shadow-lg"
+        className="flex items-center gap-1 rounded-full bg-raised p-1.5 shadow-lg"
       >
         <Button
           variant="ghost"

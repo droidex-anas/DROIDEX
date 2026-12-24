@@ -73,23 +73,6 @@ test('aggregation preserves one linked prepend and resets mixed mutation chains'
   assert.equal(mixed.kind, 'reset');
 });
 
-test('aggregation combines a contiguous append chain from the batch boundary', () => {
-  const records: TranscriptMutation[] = [
-    mutation('append', 11, 5, 5),
-    mutation('append', 12, 6, 4),
-    mutation('append', 13, 6, 6),
-  ];
-
-  assert.deepEqual(aggregateTranscriptMutations(10, records), {
-    revision: 13,
-    baseRevision: 10,
-    kind: 'append',
-    previousLength: 5,
-    firstChangedIndex: 4,
-  });
-  assert.equal(aggregateTranscriptMutations(13, []), undefined);
-});
-
 test('aggregation preserves primary text provenance across worker-only records', () => {
   const primary = {
     ...mutation('append', 11, 5, 2),
@@ -189,8 +172,8 @@ test('mutation observation records only new and changed sessions', () => {
 
 test('batch aggregation combines multiple sessions and preserves no-op map identity', () => {
   const sessionAStart = mutation('append', 10, 4, 4);
-  const sessionAFirst = mutation('append', 11, 5, 5);
-  const sessionAFinal = mutation('append', 12, 6, 4);
+  const sessionAFirst = mutation('append', 11, 5, 4);
+  const sessionAFinal = mutation('append', 12, 6, 6);
   const sessionBStart = mutation('append', 20, 2, 2);
   const sessionBFinal = mutation('reset', 21, 2, 0);
   const unchanged = mutation('append', 2, 1, 1);

@@ -119,42 +119,25 @@ test('listDirectory rejects non-directory targets', async () => {
   await assert.rejects(() => listDirectory(root, 'alpha.md'), { code: 'ENOTDIR' });
 });
 
-test('listDirectory respects the cap and reports truncation', async () => {
+test('listDirectory respects the cap, reports truncation and reads no child metadata', async (t) => {
   // Build a directory with more entries than the requested cap.
   const capDir = path.join(root, 'capped-dir');
   await fsp.mkdir(capDir, { recursive: true });
   for (let i = 0; i < 5; i += 1) {
     await fsp.writeFile(path.join(capDir, `f${i}.txt`), String(i));
   }
+  let childMetadataReads = 0;
+  const originalLstat = fsp.lstat;
+  const capDirReal = await fsp.realpath(capDir);
+  t.mock.method(fsp, 'lstat', async (target) => {
+    if (path.dirname(target) === capDirReal) childMetadataReads += 1;
+    return originalLstat(target);
+  });
   const listing = await listDirectory(root, 'capped-dir', { cap: 2 });
   assert.equal(listing.entries.length, 2);
   assert.equal(listing.capped, true);
   assert.ok(listing.totalSeen >= 5);
-});
-
-test('listDirectory does not read child metadata', async () => {
-  const capDir = path.join(root, 'metadata-cap-dir');
-  await fsp.mkdir(capDir, { recursive: true });
-  for (let i = 0; i < 5; i += 1) {
-    await fsp.writeFile(path.join(capDir, `f${i}.txt`), String(i));
-  }
-
-  let childMetadataReads = 0;
-  const originalLstat = fsp.lstat;
-  const capDirReal = await fsp.realpath(capDir);
-  const mock = test.mock.method(fsp, 'lstat', async (target) => {
-    if (path.dirname(target) === capDirReal) {
-      childMetadataReads += 1;
-    }
-    return originalLstat(target);
-  });
-  try {
-    const listing = await listDirectory(root, 'metadata-cap-dir', { cap: 2 });
-    assert.equal(listing.entries.length, 2);
-    assert.equal(childMetadataReads, 0);
-  } finally {
-    mock.mock.restore();
-  }
+  assert.equal(childMetadataReads, 0);
 });
 
 // ---------------------------------------------------------------------------
@@ -329,6 +312,9 @@ test('classifyByName routes previewable types to their categories and the rest t
   assert.equal(classifyByName('paper.pdf'), 'pdf');
   assert.equal(classifyByName('report.docx'), 'docx');
   assert.equal(classifyByName('sheet.xlsx'), 'xlsx');
+  assert.equal(classifyByName('walkthrough.MP4'), 'video');
+  assert.equal(classifyByName('recording.mov'), 'video');
+  assert.equal(classifyByName('voice-note.m4a'), 'audio');
   // Legacy and macro-enabled Office formats open externally, like archives and unknown types.
   for (const name of [
     'old.doc',

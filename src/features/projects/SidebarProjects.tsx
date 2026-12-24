@@ -26,7 +26,7 @@ import { Row, RowCaret } from '../../components/ui/Row';
 import { Spinner } from '../../components/ui/Spinner';
 import { Tooltip } from '../../components/ui/Tooltip';
 import type { AnchorPoint } from '../../components/ui/usePopoverPosition';
-import { useProjects } from './client';
+import { lastSidebarProjectRows, useProjects } from './client';
 import type { ProjectDialogKind } from './ProjectMenu';
 import { projectIsBusy, projectIsWatching, projectSessionIds } from './projectActivity';
 import { gatedRequests, workerPermissions } from './workerPermissions';
@@ -89,9 +89,10 @@ function NewProject({ open, onClose }: { open: boolean; onClose: () => void }) {
 // With no Projects yet, starting one is a row among the sidebar's own
 // destinations; a heading over nothing would hold a band of empty space.
 export function SidebarNewProject() {
-  const { projects, error } = useProjects();
+  const { projects, loaded, error } = useProjects();
   const [creating, setCreating] = useState(false);
-  if (isEmbedded() || projects.length > 0 || error) return null;
+  const [expected] = useState(lastSidebarProjectRows);
+  if (isEmbedded() || projects.length > 0 || error || (!loaded && expected > 0)) return null;
   return (
     <>
       <Row
@@ -115,7 +116,9 @@ export function SidebarNewProject() {
 // The sidebar's Projects: the live ones, then the archived ones folded away.
 export function SidebarProjects() {
   const dispatch = useStoreDispatch();
-  const { projects, error } = useProjects();
+  const { projects, loaded, error } = useProjects();
+  const [lastRows] = useState(lastSidebarProjectRows);
+  const expected = loaded || error ? 0 : lastRows;
   const state = useStoreSelector(selectSidebarState, shallowEqual);
   const [creating, setCreating] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
@@ -134,7 +137,7 @@ export function SidebarProjects() {
   }, [dialog]);
 
   const open = !state.collapsed;
-  const hidden = isEmbedded() || (projects.length === 0 && !error);
+  const hidden = isEmbedded() || (projects.length === 0 && !error && expected === 0);
   const live = projects.filter((project) => project.archivedAt === undefined);
   const archived = projects.filter((project) => project.archivedAt !== undefined);
   const listed = showArchived ? [...live, ...archived] : live;
@@ -231,9 +234,7 @@ export function SidebarProjects() {
           labelClassName={unread ? 'font-semibold' : undefined}
           // The "..." button takes this slot on hover, so it is always kept.
           meta={
-            <span
-              className={`flex min-w-icon-md items-center justify-end gap-1.5 ${HIDE_ON_HOVER}`}
-            >
+            <span className={`flex min-w-icon-md items-center justify-end gap-2 ${HIDE_ON_HOVER}`}>
               {watching && (
                 <Tooltip label="Auto-fix is watching this pull request" className="flex">
                   <GitPullRequest
@@ -244,7 +245,7 @@ export function SidebarProjects() {
                 </Tooltip>
               )}
               {count > 0 && (
-                <CountBadge size="sm" aria-hidden="true">
+                <CountBadge size="sm" tone="new" aria-hidden="true">
                   {count}
                 </CountBadge>
               )}
@@ -309,7 +310,7 @@ export function SidebarProjects() {
                   onClick={() => {
                     setCreating(true);
                   }}
-                  className="-m-1 flex size-control-sm shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted -outline-offset-2 transition-colors hover:text-primary"
+                  className="-m-1.5 flex size-control-sm shrink-0 cursor-pointer items-center justify-center rounded-md text-muted -outline-offset-2 transition-colors hover:text-primary"
                 >
                   <Plus className="size-icon-md" />
                 </button>
@@ -319,6 +320,15 @@ export function SidebarProjects() {
           {error && <p className="px-3 py-1 text-caption text-danger">{error}</p>}
           <Expand open={open}>
             {/* Each row scans its workers, so none is built while folded. */}
+            {open &&
+              Array.from({ length: expected }, (_, index) => (
+                <Row
+                  key={index}
+                  aria-hidden
+                  icon={<Project className="size-icon-md" />}
+                  label={<span className="skeleton-block inline-block h-3 w-28" />}
+                />
+              ))}
             {open && live.map(row)}
             {open && archived.length > 0 && (
               <>

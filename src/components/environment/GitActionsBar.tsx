@@ -126,15 +126,13 @@ export function GitActionsBar({
       </div>
 
       {sheet === 'commit' && (
-        <div className="pt-1.5">
-          <CommitSheet
-            cwd={cwd}
-            onDone={() => {
-              setSheet('none');
-              onChanged();
-            }}
-          />
-        </div>
+        <CommitSheet
+          cwd={cwd}
+          onDone={() => {
+            setSheet('none');
+            onChanged();
+          }}
+        />
       )}
 
       {/* The PR row and the create action share one slot, so detection
@@ -171,18 +169,16 @@ export function GitActionsBar({
         )
       )}
       {canRenderPrSheet(sheet, isGitHub, githubReady, hasPr, !!env?.detached) && (
-        <div className="pt-1.5">
-          <CreatePrSheet
-            cwd={cwd}
-            env={env}
-            branches={branches}
-            onCreated={onPrCreated}
-            onDone={() => {
-              setSheet('none');
-              onChanged();
-            }}
-          />
-        </div>
+        <CreatePrSheet
+          cwd={cwd}
+          env={env}
+          branches={branches}
+          onCreated={onPrCreated}
+          onDone={() => {
+            setSheet('none');
+            onChanged();
+          }}
+        />
       )}
     </div>
   );

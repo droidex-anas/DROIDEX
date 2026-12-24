@@ -2,42 +2,32 @@
 // content policy, the host-facing style reset, and the bootstrap script that
 // speaks the bridge protocol. The host side of that protocol lives in
 // appBlockRuntime.
+import { KIT_SCRIPT, KIT_STYLES } from './appBlockKit';
 import { DEFAULT_APP_THEME, MAX_APP_ERROR_CHARS, type AppBlockTheme } from './appBlockRuntime';
 
-export function createAppDocument(
-  source: string,
-  instanceId: string,
-  theme: AppBlockTheme = DEFAULT_APP_THEME,
-  bridgeToken = instanceId,
-): string {
-  const serializedId = JSON.stringify(instanceId).replaceAll('<', '\\u003c');
-  const serializedBridgeToken = JSON.stringify(bridgeToken).replaceAll('<', '\\u003c');
-  const componentCdns = 'https://cdn.jsdelivr.net https://cdnjs.cloudflare.com';
-  const contentSecurityPolicy = [
+const COMPONENT_CDNS = 'https://cdn.jsdelivr.net https://cdnjs.cloudflare.com';
+
+function contentPolicy(scripts: string, connect: string): string {
+  return [
     "default-src 'none'",
-    `script-src 'unsafe-inline' ${componentCdns}`,
-    `style-src 'unsafe-inline' https://fonts.googleapis.com ${componentCdns}`,
-    `font-src data: https://fonts.gstatic.com ${componentCdns}`,
-    `img-src data: blob: ${componentCdns}`,
+    `script-src ${scripts}`,
+    `style-src 'unsafe-inline' https://fonts.googleapis.com ${COMPONENT_CDNS}`,
+    `font-src data: https://fonts.gstatic.com ${COMPONENT_CDNS}`,
+    `img-src data: blob: ${COMPONENT_CDNS}`,
     'media-src data: blob:',
     // Some components fetch icons or other assets from their own CDN.
-    `connect-src ${componentCdns}`,
+    `connect-src ${connect}`,
     "worker-src 'none'",
     "frame-src 'none'",
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",
   ].join('; ');
+}
 
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy}">
-<style>
-:root {
+// What an App inherits before its own styles.
+function appStyles(theme: AppBlockTheme): string {
+  return `:root {
   color-scheme: ${theme.colorScheme};
   --app-background: ${theme.background};
   --app-surface: ${theme.surface};
@@ -65,7 +55,42 @@ button, input, select, textarea {
   font: inherit;
 }
 ::selection { background: color-mix(in srgb, var(--app-accent) 24%, transparent); }
-</style>
+${KIT_STYLES}`;
+}
+
+// The frame's own rules, which an App's styles cannot undo.
+const HOST_STYLES = `html, body {
+  overflow: hidden !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+body { min-height: 0 !important; }
+html[data-droidex-scroll-x] body { overflow-x: auto !important; }
+[data-droidex-app-root] {
+  width: 100% !important;
+  max-width: none !important;
+}
+`;
+
+export function createAppDocument(
+  source: string,
+  instanceId: string,
+  theme: AppBlockTheme = DEFAULT_APP_THEME,
+  bridgeToken = instanceId,
+): string {
+  const serializedId = JSON.stringify(instanceId).replaceAll('<', '\\u003c');
+  const serializedBridgeToken = JSON.stringify(bridgeToken).replaceAll('<', '\\u003c');
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="${contentPolicy(`'unsafe-inline' ${COMPONENT_CDNS}`, COMPONENT_CDNS)}">
+<style>
+${appStyles(theme)}</style>
 <script>
 (() => {
   const instanceId = ${serializedId};
@@ -290,11 +315,40 @@ button, input, select, textarea {
     reportHeight();
   };
   addEventListener('message', onHostMessage);
+${KIT_SCRIPT}
+  // The host puts the words in the composer. It takes them only over this port,
+  // which none of the App's own scripts can reach, and only a real click uses it.
+  const prompts = new MessageChannel();
+  const sendPrompt = prompts.port1.postMessage.bind(prompts.port1);
+  parent.postMessage({ type: 'droidex:prompt-port', instanceId, bridgeToken }, '*', [prompts.port2]);
+  addEventListener('click', (event) => {
+    const button = event.isTrusted && event.target.closest?.('[data-prompt]');
+    if (button) sendPrompt(button.getAttribute('data-prompt'));
+  });
   window.droidex = Object.freeze({
     renderMath, renderAllMath, createCanvas,
     get theme() { return currentTheme; },
   });
+  // Scripts can add a chart or change its numbers after the page is drawn.
+  const chartOf = (node) =>
+    (node instanceof Element ? node : node.parentElement)?.closest('table[data-chart]');
+  const hasChart = (node) => chartOf(node) || node.querySelector?.('table[data-chart]');
+  const chartObserver = new MutationObserver((changes) => {
+    const isChartChange = changes.some(
+      ({ target, addedNodes }) => chartOf(target) || [...addedNodes].some(hasChart),
+    );
+    if (!isChartChange) return;
+    applyKit(document);
+    chartObserver.takeRecords();
+  });
   addEventListener('DOMContentLoaded', () => {
+    applyKit(document);
+    chartObserver.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributeFilter: ['data-chart'],
+    });
     const root = document.querySelector('[data-droidex-app-root]') ??
       [...document.body.children].find((element) => !['SCRIPT', 'STYLE'].includes(element.tagName));
     root?.setAttribute('data-droidex-app-root', '');
@@ -318,6 +372,7 @@ button, input, select, textarea {
       disposed = true;
       if (heightTimer) clearTimeout(heightTimer);
       observer.disconnect();
+      chartObserver.disconnect();
       removeEventListener('keydown', onKeyDown);
       removeEventListener('message', onHostMessage);
       removeEventListener('error', onRuntimeError);
@@ -332,20 +387,106 @@ button, input, select, textarea {
 <body>
 ${source}
 <style data-droidex-app-host>
-html, body {
-  overflow: hidden !important;
-  height: auto !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  background: transparent !important;
+${HOST_STYLES}</style>
+</body>
+</html>`;
 }
-body { min-height: 0 !important; }
-html[data-droidex-scroll-x] body { overflow-x: auto !important; }
-[data-droidex-app-root] {
-  width: 100% !important;
-  max-width: none !important;
+
+/**
+ * The document an App is drawn in while it is still being written. The host
+ * sends the markup so far, and only what changed is touched, so what is already
+ * drawn stays still and new parts fade in. The policy runs this one script by
+ * its nonce and none of the App's.
+ */
+export function createDrawingDocument(
+  instanceId: string,
+  theme: AppBlockTheme,
+  bridgeToken: string,
+): string {
+  const ids = JSON.stringify({ instanceId, bridgeToken }).replaceAll('<', '\\u003c');
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${contentPolicy(`'nonce-${bridgeToken}'`, "'none'")}">
+<style>
+${appStyles(theme)}${HOST_STYLES}
+@media (prefers-reduced-motion: no-preference) {
+  [data-droidex-drawn] { animation: droidex-drawn 320ms ease-out; }
+  @keyframes droidex-drawn { from { opacity: 0; } }
+  .droidex-chart :is(.bar, .plot, .tick, .name, .point, path) { transition: 240ms ease-out; transition-property: width, margin, left, bottom, d; }
+  .droidex-chart [data-droidex-drawn] .bar { animation: droidex-grow 240ms ease-out; }
+  @keyframes droidex-grow { from { width: 0; } }
 }
 </style>
-</body>
+<script nonce="${bridgeToken}">
+(() => {
+  const ids = ${ids};
+${KIT_SCRIPT}
+  const add = (node) => {
+    const added = document.importNode(node, true);
+    if (added instanceof Element) added.setAttribute('data-droidex-drawn', '');
+    return added;
+  };
+  const sync = (into, nodes) => {
+    nodes.forEach((node, index) => {
+      const drawn = into.childNodes[index];
+      if (!drawn) into.append(add(node));
+      else if (drawn.nodeName !== node.nodeName) drawn.replaceWith(add(node));
+      else if (!(node instanceof Element)) {
+        if (drawn.nodeValue !== node.nodeValue) drawn.nodeValue = node.nodeValue;
+      } else {
+        for (const { name, value } of node.attributes)
+          if (drawn.getAttribute(name) !== value) drawn.setAttribute(name, value);
+        sync(drawn, [...node.childNodes]);
+      }
+    });
+    while (into.childNodes.length > nodes.length) into.lastChild.remove();
+  };
+  // A new column makes the ones beside it narrower, so they glide to their place.
+  const glideColumns = (draw) => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return draw();
+    const id = 'glide';
+    const columns = [...document.querySelectorAll('.ui .row > *')];
+    const places = columns.map((column) => column.getBoundingClientRect());
+    draw();
+    columns.forEach((column, index) => {
+      column.getAnimations().find((animation) => animation.id === id)?.cancel();
+      const was = places[index];
+      const now = column.getBoundingClientRect();
+      if (Math.abs(was.width - now.width) < 1) return;
+      column.animate(
+        [
+          { width: was.width + 'px', marginLeft: was.left - now.left + 'px' },
+          { width: now.width + 'px', marginLeft: '0px' },
+        ],
+        { id, duration: 240, easing: 'ease-out' },
+      );
+    });
+  };
+  addEventListener('message', (event) => {
+    const data = event.data;
+    if (
+      event.source !== parent ||
+      data?.type !== 'droidex:draw' ||
+      data.instanceId !== ids.instanceId ||
+      data.bridgeToken !== ids.bridgeToken
+    ) return;
+    const page = new DOMParser().parseFromString(data.markup, 'text/html');
+    page.querySelectorAll('script, meta, base').forEach((node) => node.remove());
+    applyKit(page);
+    document.body.className = page.body.className;
+    glideColumns(() => sync(document.body, [...page.head.childNodes, ...page.body.childNodes]));
+  });
+  addEventListener('DOMContentLoaded', () => {
+    new ResizeObserver(() => {
+      const height = document.body.scrollHeight;
+      parent.postMessage({ type: 'droidex:app-height', ...ids, height }, '*');
+    }).observe(document.body);
+  });
+})();
+</script>
+</head>
+<body></body>
 </html>`;
 }

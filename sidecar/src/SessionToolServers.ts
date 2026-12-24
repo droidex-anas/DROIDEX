@@ -6,6 +6,7 @@ import {
   OUTSIDE_SECRETS_SERVER,
   type BotToolRole,
   type ProviderKind,
+  type ServerEvent,
   type SessionPurpose,
   type SessionSummary,
 } from '@droidex/protocol';
@@ -46,6 +47,7 @@ export interface StartableLocalMcpResource {
 
 /** What the servers reach DROIDEX through. */
 export interface SessionToolServersDependencies {
+  emit: (event: ServerEvent) => void;
   canvas: {
     canvasWorkspace: () => Promise<CanvasWorkspace>;
     canvasTurns: CanvasTurns;
@@ -87,7 +89,7 @@ const ignoreError = (): undefined => undefined;
 /** Which of DROIDEX's own tools, and of the user's, each session is started with. */
 export class SessionToolServers {
   private readonly botCards = new OutsideCards((event) => {
-    this.d.secretTools.emit(event);
+    this.d.emit(event);
   });
 
   constructor(private readonly d: SessionToolServersDependencies) {}
@@ -162,10 +164,11 @@ export class SessionToolServers {
       requireUniqueMcpNames(inAppServers.map((server) => server.name));
       return { servers: [], configs: [], inAppServers };
     }
+    const { describedMcpServer } = await import('./onDemandMcpServer.js');
     const servers: StartableLocalMcpResource[] = [
       canvas,
       ...(await this.localAgentToolServers(kind, appSessionId)),
-      ...(libraryServer ? [libraryServer] : []),
+      ...(libraryServer ? [describedMcpServer(libraryServer)] : []),
     ];
     if (attended) {
       servers.push((this.d.create.automations ?? createAutomationMcpServer)(appSessionId));

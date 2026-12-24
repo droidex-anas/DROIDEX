@@ -79,7 +79,7 @@ function StatusGroupSection({
   onToggleBacklog: (pr: InboxPullRequest) => void;
 }) {
   const rows = (
-    <div className="space-y-0.5">
+    <div>
       {group.prs.map((pr) => {
         const key = prRowKey(pr);
         return (
@@ -230,7 +230,7 @@ export function PrInboxGroups({
   }
   const errorByCwd = new Map(repoErrors.map((item) => [comparablePath(item.cwd), item] as const));
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {groups.map((group) => {
         const current = isCurrentInboxGroup(group.cwd, currentCwd);
         const expanded = inboxGroupIsExpanded({

@@ -1,4 +1,4 @@
-import { Check, Copy } from '@droidex/icons';
+import { CircleCheckFilled, Copy } from '@droidex/icons';
 import { useCopiedFlash } from '../transcript/primitives';
 import { Button } from '../ui/Button';
 
@@ -16,7 +16,7 @@ export function CommandLine({ command }: { command: string }) {
       <Button
         variant="ghost"
         size="sm"
-        icon={copied ? Check : Copy}
+        icon={copied ? CircleCheckFilled : Copy}
         aria-label={copied ? 'Copied' : 'Copy command'}
         onClick={() => {
           copy(command);

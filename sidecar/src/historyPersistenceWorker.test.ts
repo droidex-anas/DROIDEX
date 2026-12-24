@@ -255,6 +255,15 @@ test(
       }),
     );
     createSchema(dbPath);
+    const ownedDb = new DatabaseSync(dbPath);
+    ownedDb
+      .prepare(
+        `INSERT INTO app_sessions (
+          app_session_id, provider_session_id, session_purpose, interaction_mode, title, cwd, updated_at
+        ) VALUES (?, ?, 'chat', 'auto', 'Indexed worker session', '/repo', ?)`,
+      )
+      .run(providerSessionId, providerSessionId, Date.now());
+    ownedDb.close();
     const client = new HistoryWorkerClient({ workerData: { dbPath, lane: 'search' } });
     t.after(() => client.close());
 
@@ -270,6 +279,9 @@ test(
     assert.equal(firstSearch.indexingIncomplete, true);
 
     unlinkSync(sessionPath);
+    const deleteDb = new DatabaseSync(dbPath);
+    deleteDb.prepare('DELETE FROM app_sessions WHERE app_session_id = ?').run(providerSessionId);
+    deleteDb.close();
     const removal = await client.reconcileSessionFilePaths([
       { providerSessionId, path: sessionPath },
     ]);

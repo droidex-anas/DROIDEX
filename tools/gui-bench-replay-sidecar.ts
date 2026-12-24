@@ -49,7 +49,7 @@ const server = startBridgeServer({
   onCommand: async (command) => {
     await manager.handle(command);
   },
-  getSnapshot: () => manager.runtimeSnapshot(),
+  getSnapshot: (reason) => manager.runtimeSnapshot(reason),
 });
 
 const history = new HistoryPersistence();

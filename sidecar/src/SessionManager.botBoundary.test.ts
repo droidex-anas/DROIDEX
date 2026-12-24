@@ -176,6 +176,33 @@ test('ordinary commands, tools, history and startup can neither list nor reach a
   assert.equal(h.calls.length, calls);
 });
 
+// A suggested task names the chats it came from.
+test('suggested tasks are read from no Bot chat', async (t) => {
+  const h = createSessionManagerTestContext();
+  const index = new HistoryIndex();
+  t.after(async () => {
+    await h.dispose();
+    index.close();
+  });
+  t.mock.method(h.history, 'summaryPatchesAndHidden', () => index.summaryPatchesAndHidden());
+  for (const chat of STORED) writeStartedDroidConversation(h.home, provider(chat.appSessionId));
+  persistTestSummaries(STORED.map((chat) => ({ ...chat, cwd: h.home })));
+  t.after(h.manager.botChats.reserve('claimed'));
+  await h.whenSessionHistoryReady();
+
+  const read = new Promise<string[]>((resolve) => {
+    h.history.openTasks = (request) => {
+      resolve(request.chats.map((chat) => chat.appSessionId));
+      return Promise.resolve(null);
+    };
+  });
+  await h.handle({ type: 'suggestions.configure', change: { tasks: true } });
+  const cwd = h.manager.sessionSummary('chat')?.cwd;
+  assert.ok(cwd);
+  await h.handle({ type: 'suggestions.showTasks', cwd });
+  assert.deepEqual(await read, ['chat']);
+});
+
 test('a live chat the Bot claims leaves the runtime snapshot and every ordinary control', async (t) => {
   const h = createSessionManagerTestContext();
   t.after(() => h.dispose());
@@ -187,7 +214,7 @@ test('a live chat the Bot claims leaves the runtime snapshot and every ordinary 
   assert.ok(providerSessionId);
   t.after(h.manager.botChats.reserve(appSessionId));
 
-  const snapshot = await h.manager.runtimeSnapshot();
+  const snapshot = await h.manager.runtimeSnapshot('no_cursor');
   assert.deepEqual(snapshot.sessions, []);
   const calls = h.calls.length;
   for (const command of ordinaryCommands(providerSessionId))
@@ -326,10 +353,11 @@ test('a restored Bot transcript with a path but no display summary is omitted fr
     stored('chat'),
   ]);
 
-  // 2. Unpersisted transcript whose session_start carries a Bot mark directly.
+  // 2. Unpersisted transcript of DROIDEX's own whose session_start carries a Bot mark directly.
   const markedOnly = 'bot-marked-only-provider';
+  mkdirSync(providerSessionsDir(), { recursive: true });
   writeFileSync(
-    path.join(sessionsDir, `${markedOnly}.jsonl`),
+    path.join(providerSessionsDir(), `${markedOnly}.jsonl`),
     `${JSON.stringify({ type: 'session_start', id: markedOnly, title: 'Marked Bot', cwd: '/tmp', sessionPurpose: 'bot' })}\n` +
       `${JSON.stringify({ type: 'message', id: 'u1', message: { role: 'user', content: [{ type: 'text', text: 'Hi' }] } })}\n`,
   );

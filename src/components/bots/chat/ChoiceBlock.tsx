@@ -129,7 +129,7 @@ export function ChoiceBlock({
                 if (open) choose(option);
               }}
               className={cn(
-                'flex h-control-md items-center gap-3 rounded-lg pl-2.5 pr-1.5 text-left text-body-lg transition duration-quick ease-out',
+                'flex h-control-md items-center gap-3 rounded-lg pl-2.5 pr-1.5 text-left text-prose transition duration-quick ease-out',
                 chosen || blinking === option ? 'bg-active' : 'bg-active/50',
                 open && 'hover:bg-active',
                 blinking === option && 'bot-choice-blink',
@@ -140,7 +140,7 @@ export function ChoiceBlock({
               {waiting && option === recommendation && (
                 <span className="shrink-0 text-body text-muted">Suggested</span>
               )}
-              <span className="flex size-5 shrink-0 items-center justify-center">
+              <span className="flex w-5 shrink-0 items-center justify-center">
                 <AnimatePresence initial={false} mode="popLayout">
                   {chosen ? (
                     <motion.span
@@ -159,9 +159,7 @@ export function ChoiceBlock({
                         exit={{ opacity: 0, filter: 'blur(2px)', scale: 0.9 }}
                         transition={{ duration: 0.12, ease: 'easeInOut' }}
                       >
-                        <Kbd className="flex size-5 items-center justify-center px-0">
-                          {index + 1}
-                        </Kbd>
+                        <Kbd>{index + 1}</Kbd>
                       </motion.span>
                     )
                   )}
@@ -176,18 +174,18 @@ export function ChoiceBlock({
             onClick={() => {
               setBotUi({ replyTo: decision.id });
             }}
-            className="flex h-control-md items-center gap-3 rounded-lg pl-2.5 pr-1.5 text-left text-body-lg text-secondary transition-colors duration-quick ease-out hover:bg-active"
+            className="flex h-control-md items-center gap-3 rounded-lg pl-2.5 pr-1.5 text-left text-prose text-secondary transition-colors duration-quick ease-out hover:bg-active"
           >
             <span className="min-w-0 flex-1 truncate">Something else</span>
-            <span className="flex size-5 shrink-0 items-center justify-center">
+            <span className="flex w-5 shrink-0 items-center justify-center">
               <CornerDownLeft className="size-icon-sm" aria-hidden="true" />
             </span>
           </button>
         )}
         {said && (
-          <p className="flex min-h-control-md items-center gap-3 rounded-lg bg-active py-1.5 pl-2.5 pr-1.5 text-body-lg">
+          <p className="flex min-h-control-md items-center gap-3 rounded-lg bg-active py-1.5 pl-2.5 pr-1.5 text-prose">
             <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{said}</span>
-            <span className="flex size-5 shrink-0 items-center justify-center">
+            <span className="flex w-5 shrink-0 items-center justify-center">
               <Check className="size-icon-md" aria-hidden="true" />
             </span>
           </p>

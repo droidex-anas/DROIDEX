@@ -6,6 +6,7 @@ import { ActivityStatusGlyph } from '../ActivityStatusGlyph';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { AgentTile } from './AgentTile';
+import { SetupTitle } from './SetupTitle';
 import { canStartChats, joinNames, type AgentStatus, type AgentStatuses } from './agents';
 
 function stateLabel(status: AgentStatus): string {
@@ -49,7 +50,7 @@ export function DoneStep({
 
   return (
     <div className="flex h-full flex-col justify-center pb-20">
-      <h1 className="droid-rise text-hero text-primary">{title}</h1>
+      <SetupTitle className="droid-rise">{title}</SetupTitle>
       <p
         className="droid-rise mt-4 max-w-md text-body-lg text-secondary"
         style={{ animationDelay: '60ms' }}
@@ -84,7 +85,6 @@ export function DoneStep({
       <div className="droid-rise mt-8 flex items-center gap-2" style={{ animationDelay: '180ms' }}>
         <Button
           variant="primary"
-          size="lg"
           data-primary
           loading={finishing}
           disabled={finishing}
@@ -95,7 +95,7 @@ export function DoneStep({
             <ArrowRight className="size-icon-md" aria-hidden="true" />
           </span>
         </Button>
-        <Button variant="ghost" size="lg" data-back disabled={finishing} onClick={onBack}>
+        <Button variant="ghost" data-back disabled={finishing} onClick={onBack}>
           Back
         </Button>
       </div>

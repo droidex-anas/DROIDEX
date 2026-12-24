@@ -1327,7 +1327,13 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   /** What a stopped worker ran on, to start it again the same way. */
   private sameLaunch({ harness }: ProjectWorker, appSessionId: string, model: string) {
     const session = this.sessions.get(appSessionId);
-    return { harness, model, profile: session?.droidProfile, effort: session?.reasoningEffort };
+    return {
+      harness,
+      model,
+      profile: session?.droidProfile,
+      effort: session?.reasoningEffort,
+      ultracode: session?.ultracode,
+    };
   }
 
   /** A failure's reset came: the worker it stopped carries on, on the same harness. A held lead was released with the wake. */
@@ -1754,6 +1760,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
         provider: input.harness,
         modelId: input.model,
         ...(input.effort ? { reasoningEffort: input.effort } : {}),
+        ...(input.ultracode ? { ultracode: true } : {}),
         ...(input.profile ? { droidProfile: input.profile } : {}),
         // Claude's medium is its auto mode, whose model checker refuses every
         // shell call while it is rate-limited. At full access DROIDEX's own

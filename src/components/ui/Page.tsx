@@ -1,5 +1,6 @@
 import { useRef, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
 import { cn } from './cn';
+import { WindowBar } from './WindowBar';
 import { useScrolling } from './useScrolling';
 
 type PageMeasure = 'reading' | 'wide';
@@ -33,7 +34,7 @@ export function Page({
   useScrolling(scrollRef);
   return (
     <div {...rest} className={cn('flex h-full min-h-0 min-w-0 flex-1 flex-col', className)}>
-      <div data-electron-drag-region className="h-9 shrink-0" />
+      <WindowBar />
       <div
         ref={scrollRef}
         className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto px-8 pb-10 pt-3"
@@ -54,19 +55,25 @@ interface PageHeaderProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> 
 }
 
 // The title block every page opens with. It carries the `space-6` gap to the
-// page body below it (rules.md "Spacing between things").
+// page body below it (rules.md "Spacing between things"). In a narrow window the
+// actions drop under a description they would otherwise squeeze into a column.
 export function PageHeader({ title, description, actions, className, ...rest }: PageHeaderProps) {
   return (
-    <div {...rest} className={cn('flex items-start gap-6 pb-6', className)}>
-      <div className="min-w-0 flex-1">
-        <h1 className="flex items-baseline gap-2.5 text-balance text-title text-primary">
+    <div {...rest} className={cn('flex flex-wrap items-start gap-x-6 gap-y-4 pb-6', className)}>
+      <div className={cn('min-w-0 flex-1', description ? 'basis-64' : undefined)}>
+        <h1 className="flex items-baseline gap-2.5 text-balance text-heading text-primary">
           {title}
         </h1>
         {description ? (
           <div className="mt-1 text-pretty text-body text-muted">{description}</div>
         ) : null}
       </div>
-      {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+      {actions ? (
+        // As tall as the title's one line, so taller buttons centre on it.
+        <div style={{ height: '1lh' }} className="flex shrink-0 items-center gap-2 text-heading">
+          {actions}
+        </div>
+      ) : null}
     </div>
   );
 }

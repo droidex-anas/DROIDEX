@@ -1,7 +1,6 @@
+import { PanelHeader } from '../ui/PanelHeader';
 import { useCallback, useRef } from 'react';
-import { ArrowLeft } from '@droidex/icons';
-import type { ModelInfo, ProviderKind, TranscriptEvent } from '@droidex/protocol';
-import type { ChildSessionTarget } from '../../lib/childSessions';
+import type { TranscriptEvent } from '@droidex/protocol';
 import { isSpawnEcho } from '../../lib/childSessionEvents';
 import type { ToolActivitySettings } from '../../lib/toolActivity';
 import type { ChildHistoryState } from '../../hooks/storeChildSession';
@@ -14,6 +13,7 @@ import { AgentPaneExpand } from './AgentPaneExpand';
 import { AgentEffortChip } from './AgentRow';
 import type { AgentRow } from './agentMonitorModel';
 import { useAgentPaneScroll } from './useAgentPaneScroll';
+import { BackButton } from '../ui/BackButton';
 
 /* One agent in the agents pane: who it is, then its conversation exactly as the
    chat would show it, because it is the chat's own feed. Two things differ on
@@ -23,15 +23,12 @@ import { useAgentPaneScroll } from './useAgentPaneScroll';
 
 export function AgentPaneDetail({
   row,
-  models,
   workspaceRoot,
   transcript,
   transcriptMutation,
   history,
   onRetryHistory,
   onLoadEarlier,
-  provider,
-  live,
   toolActivity,
   onBack,
   onOpenNested,
@@ -39,7 +36,6 @@ export function AgentPaneDetail({
   onToggleExpanded,
 }: {
   row: AgentRow;
-  models: readonly ModelInfo[];
   workspaceRoot?: string;
   // The parent transcript: child events are interleaved into it by source.
   transcript: TranscriptEvent[];
@@ -47,18 +43,16 @@ export function AgentPaneDetail({
   history?: ChildHistoryState;
   onRetryHistory: () => void;
   onLoadEarlier: () => void;
-  provider?: ProviderKind;
-  live: boolean;
   // The chat's own tool-row settings, so the agent reads the way the chat does.
   toolActivity: ToolActivitySettings;
   onBack: () => void;
   // An agent this one spawned opens in the same pane.
-  onOpenNested: (target: ChildSessionTarget) => void;
+  onOpenNested: (childSessionId: string | null) => void;
   expanded: boolean;
   onToggleExpanded: () => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const working = live && !row.queued && row.status === 'running';
+  const working = row.status === 'running';
   // The projector compares this exclusion by identity; the prompt it reads is
   // fixed for the child this pane is keyed to.
   const hideSpawnEcho = useCallback(
@@ -85,36 +79,31 @@ export function AgentPaneDetail({
     items,
   );
 
-  const modelName = models.find((entry) => entry.id === row.child.modelId)?.displayName;
-
   return (
     <div data-testid="agent-pane-detail" className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-2.5 px-3 py-2.5">
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={ArrowLeft}
-          aria-label="Back to agents"
-          onClick={onBack}
-        />
-        <AgentAvatar seed={row.key} size={20} working={working} />
-        <span className="min-w-0 flex-1 truncate text-body-lg font-medium text-primary">
-          {row.agentName}
-        </span>
-        <span className="flex shrink-0 items-center gap-1.5 text-label text-muted">
-          <span className="max-w-40 truncate">{modelName ?? row.child.modelId}</span>
-          {row.child.reasoningEffort ? (
+      <PanelHeader
+        leading={
+          <>
+            <BackButton to="agents" onClick={onBack} className="-ml-1.5" />
+            <AgentAvatar seed={row.child.childSessionId} size={20} working={working} />
+          </>
+        }
+        title={<span title={row.name}>{row.name}</span>}
+      >
+        <span className="flex shrink-0 items-center gap-2 text-label text-muted">
+          <span className="max-w-40 truncate">{row.modelName}</span>
+          {row.effortName ? (
             <>
               <span aria-hidden="true">·</span>
               <AgentEffortChip
-                effort={row.child.reasoningEffort}
-                {...(provider ? { provider } : {})}
+                name={row.effortName}
+                ultra={row.child.reasoningEffort === 'ultra'}
               />
             </>
           ) : null}
         </span>
         <AgentPaneExpand expanded={expanded} onToggle={onToggleExpanded} />
-      </div>
+      </PanelHeader>
 
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
         {/* Expanded, the conversation takes the chat column's own measure. */}

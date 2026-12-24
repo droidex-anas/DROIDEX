@@ -98,7 +98,7 @@ export default function ModelSelectorPopover({
   return (
     <div style={{ width: WIDTH_PX }} className="flex min-h-0 max-w-full flex-1 flex-col">
       <div className="flex min-h-0 flex-1">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5 p-1.5">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 p-1.5">
           <div className="flex items-center justify-between gap-3 px-2 pt-1">
             <span className="shrink-0 text-label text-secondary">
               {childTarget ? childTarget.label : singleAgent ? 'Model' : 'Models'}
@@ -120,7 +120,7 @@ export default function ModelSelectorPopover({
           </div>
 
           {!singleAgent && !childTarget && (
-            <div className="flex shrink-0 gap-0.5 rounded-md bg-elevated p-0.5 dark:bg-bg/60">
+            <div className="flex shrink-0 gap-1 rounded-md bg-elevated p-0.5 dark:bg-bg/60">
               {AGENTS.map((a) => {
                 const on = a.kind === agent;
                 return (
@@ -129,7 +129,7 @@ export default function ModelSelectorPopover({
                     onClick={() => {
                       setAgent(a.kind);
                     }}
-                    className={`h-control-sm flex-1 truncate rounded-sm px-2 text-label transition-colors ${
+                    className={`h-control-sm flex-1 truncate rounded-md px-2 text-label transition-colors ${
                       on ? 'bg-raised text-primary' : 'text-muted hover:text-secondary'
                     }`}
                   >
@@ -140,7 +140,7 @@ export default function ModelSelectorPopover({
             </div>
           )}
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-2">
             <div className="flex h-control-md min-w-0 flex-1 items-center gap-2 rounded-md bg-field px-2 dark:bg-bg/50">
               <Search className="size-icon-sm shrink-0 text-muted" />
               <Input

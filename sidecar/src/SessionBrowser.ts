@@ -1,6 +1,7 @@
 import type {
   BrowserNativeRequest,
   ClientCommand,
+  LibraryAttachmentRef,
   ProviderMention,
   ResponseFormat,
   ServerEvent,
@@ -43,6 +44,7 @@ export interface SessionBrowserDependencies {
     prompt: string,
     mentions?: ProviderMention[],
     canvasContext?: CanvasTurnContext,
+    libraryAttachments?: LibraryAttachmentRef[],
   ) => Promise<void>;
   /** Waits for any in-flight runtime close before opening a browser for this chat. */
   waitForPendingClose?: (appSessionId: string) => Promise<void> | undefined;
@@ -212,7 +214,13 @@ export class SessionBrowser {
         appSessionId,
         frame: (instruction) => this.d.framePrompt(appSessionId, instruction, cmd.responseFormat),
       });
-      await this.d.sendPrompt(appSessionId, prompt, cmd.mentions, cmd.canvasContext);
+      await this.d.sendPrompt(
+        appSessionId,
+        prompt,
+        cmd.mentions,
+        cmd.canvasContext,
+        cmd.libraryAttachments,
+      );
     });
   }
 

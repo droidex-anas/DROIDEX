@@ -47,6 +47,7 @@ export type AgentConfig = Record<MissionRole, AgentModelConfig>;
 export interface HarnessModel {
   modelId?: string;
   reasoning?: ReasoningEffort;
+  ultracode?: boolean;
 }
 
 export type HarnessModels = Record<ProviderKind, HarnessModel>;
@@ -66,7 +67,6 @@ interface PersistedUiState {
   prWorkspaceCwd?: string | null;
   prWorkspaceNumber?: number | null;
   prBacklogIds?: string[];
-  revealEarlierCwds?: string[];
 }
 
 export interface PersistedUiStateSource {
@@ -84,7 +84,6 @@ export interface PersistedUiStateSource {
   prWorkspaceCwd: string | null;
   prWorkspaceNumber: number | null;
   prBacklogIds: string[];
-  revealEarlierCwds: string[];
 }
 
 const PROVIDERS: readonly ProviderKind[] = PROVIDER_KINDS;
@@ -171,7 +170,12 @@ export function loadHarnessModels(): HarnessModels {
     if (typeof entry.modelId === 'string' && entry.modelId)
       models[provider].modelId = entry.modelId;
     if (isReasoningEffort(entry.reasoning)) models[provider].reasoning = entry.reasoning;
+    if (typeof entry.ultracode === 'boolean') models[provider].ultracode = entry.ultracode;
   }
+  // Ultracode used to be saved as a Claude level of its own, `ultra`, which ran
+  // xhigh. Remove this when upgrades from 1.7.18 and earlier are no longer supported.
+  if (models.claude.reasoning === 'ultra')
+    models.claude = { ...models.claude, reasoning: 'xhigh', ultracode: true };
   return models;
 }
 
@@ -234,7 +238,7 @@ export function saveDiffView(mode: DiffViewMode): void {
 }
 
 export function loadLibraryView(): LibraryView {
-  return readItem(LIBRARY_VIEW_STORAGE_KEY) === 'list' ? 'list' : 'grid';
+  return readItem(LIBRARY_VIEW_STORAGE_KEY) === 'grid' ? 'grid' : 'list';
 }
 
 export function saveLibraryView(view: LibraryView): void {
@@ -303,13 +307,6 @@ export function saveWorkspaceCwds(cwds: string[]): void {
   saveJson(WORKSPACES_STORAGE_KEY, cwds);
 }
 
-function sanitizeRevealEarlierCwds(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return [
-    ...new Set(value.filter((cwd): cwd is string => typeof cwd === 'string' && cwd.length > 0)),
-  ];
-}
-
 function optionalBoolean(value: unknown): boolean | undefined {
   return typeof value === 'boolean' ? value : undefined;
 }
@@ -317,10 +314,14 @@ function optionalBoolean(value: unknown): boolean | undefined {
 export function loadPersistedUiState(): Partial<PersistedUiState> {
   const parsed = readJson(UI_STATE_STORAGE_KEY);
   if (!isRecord(parsed)) return {};
+  if ('revealEarlierCwds' in parsed) {
+    const cleaned = { ...parsed };
+    delete cleaned.revealEarlierCwds;
+    saveJson(UI_STATE_STORAGE_KEY, cleaned);
+  }
   const state: Partial<PersistedUiState> = {
     ...sanitizePersistedPrWorkspace(parsed.prWorkspaceCwd, parsed.prWorkspaceNumber),
     prBacklogIds: sanitizePersistedPrBacklog(parsed.prBacklogIds),
-    revealEarlierCwds: sanitizeRevealEarlierCwds(parsed.revealEarlierCwds),
     activeAppSessionId:
       typeof parsed.activeAppSessionId === 'string' ? parsed.activeAppSessionId : null,
     rightPanelOpen: optionalBoolean(parsed.rightPanelOpen),
@@ -358,7 +359,6 @@ export function savePersistedUiState(state: PersistedUiStateSource): void {
     prWorkspaceCwd: state.prWorkspaceCwd,
     prWorkspaceNumber: state.prWorkspaceNumber,
     prBacklogIds: state.prBacklogIds,
-    revealEarlierCwds: state.revealEarlierCwds,
   };
   saveJson(UI_STATE_STORAGE_KEY, snapshot);
 }

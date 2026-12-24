@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { X } from '@droidex/icons';
+import { useEffect, useEffectEvent, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, X } from '@droidex/icons';
 
 /* Floating controls shared by the full-window viewers. They float on the
    backdrop instead of sitting in a title bar, so nothing collides with the
@@ -20,7 +20,7 @@ export function ViewerCloseButton({ onClose }: { onClose: () => void }) {
       }}
       aria-label="Close"
       title="Close (Esc)"
-      className="no-drag fixed right-4 top-4 flex h-9 w-9 items-center justify-center rounded-lg bg-raised/90 text-secondary shadow-sm frosted-md transition-colors duration-150 hover:bg-active hover:text-primary focus-visible:bg-active focus-visible:text-primary focus-visible:outline-none"
+      className="no-drag fixed right-4 top-4 flex size-control-md items-center justify-center rounded-lg bg-raised/90 text-secondary shadow-sm frosted-md transition-colors duration-150 hover:bg-active hover:text-primary focus-visible:bg-active focus-visible:text-primary focus-visible:outline-none"
     >
       <X className="size-icon-md" />
     </button>
@@ -34,7 +34,7 @@ export function ViewerToolbar({ label, children }: { label: string; children: Re
       aria-label={label}
       onClick={stopBackdropClose}
       onDoubleClick={stopBackdropClose}
-      className="no-drag fixed bottom-6 left-1/2 flex h-11 -translate-x-1/2 items-center gap-0.5 rounded-xl bg-raised/90 px-1.5 shadow-lg frosted-md"
+      className="no-drag fixed bottom-6 left-1/2 flex h-11 -translate-x-1/2 items-center gap-1 rounded-lg bg-raised/90 px-1.5 shadow-lg frosted-md"
     >
       {children}
     </div>
@@ -61,7 +61,7 @@ export function ViewerToolbarButton({
       disabled={disabled}
       title={label}
       aria-label={label}
-      className={`flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-md px-2 text-label transition-colors duration-150 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 ${
+      className={`flex h-control-md min-w-control-md items-center justify-center gap-2 rounded-md px-2 text-label transition-colors duration-150 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 ${
         primary
           ? 'bg-accent text-bg hover:opacity-90 focus-visible:opacity-90'
           : 'text-secondary hover:bg-active hover:text-primary focus-visible:bg-active focus-visible:text-primary'
@@ -74,4 +74,69 @@ export function ViewerToolbarButton({
 
 export function ViewerToolbarDivider() {
   return <div aria-hidden className="mx-1 h-5 w-px bg-divider" />;
+}
+
+/** Which of the pictures opened together is on screen. */
+export interface ViewerPages {
+  srcs: readonly string[];
+  index: number;
+  onShow: (index: number) => void;
+}
+
+/** Steps through pictures opened together, as the left and right arrow keys do. */
+export function ViewerPager({ srcs, index, onShow }: ViewerPages) {
+  const step = useEffectEvent((by: 1 | -1) => {
+    const target = index + by;
+    if (target >= 0 && target < srcs.length) onShow(target);
+  });
+  // Captured, so the page behind the viewer never sees the key.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      event.stopPropagation();
+      step(event.key === 'ArrowRight' ? 1 : -1);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, []);
+
+  // The neighbours load ahead, so a step swaps pictures instead of blinking.
+  const previous = srcs[index - 1];
+  const next = srcs[index + 1];
+  useEffect(() => {
+    for (const src of [previous, next]) if (src) new Image().src = src;
+  }, [next, previous]);
+
+  return (
+    <>
+      <ViewerToolbarButton
+        label="Previous image (←)"
+        disabled={index === 0}
+        onClick={() => {
+          onShow(index - 1);
+        }}
+      >
+        <ChevronLeft className="size-icon-md" />
+      </ViewerToolbarButton>
+      <span
+        aria-live="polite"
+        className="min-w-12 text-center text-label tabular-nums text-secondary"
+      >
+        {index + 1} of {srcs.length}
+      </span>
+      <ViewerToolbarButton
+        label="Next image (→)"
+        disabled={index === srcs.length - 1}
+        onClick={() => {
+          onShow(index + 1);
+        }}
+      >
+        <ChevronRight className="size-icon-md" />
+      </ViewerToolbarButton>
+    </>
+  );
 }

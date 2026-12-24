@@ -33,6 +33,7 @@ export type AgentSettingsAction =
       providerSessionId: string | null;
     }
   | { type: 'FACTORY_DEFAULTS'; defaults: FactoryDefaultSettings }
+  // Fields left out keep what the harness had; an explicit undefined clears one.
   | { type: 'SET_HARNESS_MODEL'; provider: ProviderKind; model: HarnessModel }
   | { type: 'SET_AGENT_MODEL'; agent: MissionRole; modelId?: string }
   | { type: 'SET_AGENT_REASONING'; agent: MissionRole; reasoning: ReasoningEffort | undefined }
@@ -102,6 +103,7 @@ export function reduceAgentSettings(state: AppState, action: Action): AppState |
         // The snapshot carries every request still waiting; one it leaves out was answered.
         pendingPermissions: {},
         pendingQuestions: {},
+        pendingSecrets: {},
       };
     }
 
@@ -147,7 +149,10 @@ export function reduceAgentSettings(state: AppState, action: Action): AppState |
     case 'SET_HARNESS_MODEL':
       return {
         ...state,
-        harnessModels: { ...state.harnessModels, [action.provider]: action.model },
+        harnessModels: {
+          ...state.harnessModels,
+          [action.provider]: { ...state.harnessModels[action.provider], ...action.model },
+        },
       };
 
     case 'SET_AGENT_MODEL':

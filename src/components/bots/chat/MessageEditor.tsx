@@ -1,4 +1,5 @@
 import type { ComponentProps, Ref } from 'react';
+import type { SkillInfo } from '@droidex/protocol';
 import { EditorView } from '@codemirror/view';
 import ComposerEditor, { type ComposerHandle } from '../../composer/ComposerEditor';
 import { markdownStyles } from '../../composer/liveMarkdownTheme';
@@ -15,7 +16,7 @@ const THEME = [
   }),
   markdownStyles,
 ];
-const NO_SKILLS: string[] = [];
+const NO_SKILLS: SkillInfo[] = [];
 const ignore = () => undefined;
 
 export default function MessageEditor({
@@ -23,7 +24,14 @@ export default function MessageEditor({
   ...props
 }: Pick<
   ComponentProps<typeof ComposerEditor>,
-  'value' | 'placeholder' | 'ariaLabel' | 'onChange' | 'onKeyDown' | 'onPasteFiles' | 'onReady'
+  | 'value'
+  | 'placeholder'
+  | 'ariaLabel'
+  | 'onChange'
+  | 'onKeyDown'
+  | 'onPasteFiles'
+  | 'onPasteLongText'
+  | 'onReady'
 > & { ref: Ref<ComposerHandle> }) {
   return (
     <ComposerEditor
@@ -33,8 +41,9 @@ export default function MessageEditor({
       leadPx={0}
       trailPx={0}
       indentPx={0}
-      skillNames={NO_SKILLS}
+      skills={NO_SKILLS}
       onCaret={ignore}
+      onPasted={ignore}
       onContextMenu={ignore}
     />
   );

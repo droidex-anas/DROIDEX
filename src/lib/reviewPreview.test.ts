@@ -35,26 +35,24 @@ function textPreview(text: string): FilePreviewPayload {
   };
 }
 
-for (const action of ['Close', 'jumpTo']) {
-  test(`${action} synchronously cancels a detached preview before its read settles`, async () => {
-    const read = deferred<FilePreviewPayload>();
-    const started = deferred<void>();
-    const results: unknown[] = [];
-    const request = createReviewPreviewRequest({
-      authorizeRoot: async () => 'workspace-token',
-      readPreview: async () => {
-        started.resolve();
-        return read.promise;
-      },
-    });
-    const pending = request.load('/repo', 'file.ts', (result) => results.push(result));
-    await started.promise;
-    request.cancel(); // Both handlers invalidate synchronously before clearing React state.
-    read.resolve(textPreview('late content'));
-    await pending;
-    assert.deepEqual(results, []);
+test('cancel synchronously drops a detached preview before its read settles', async () => {
+  const read = deferred<FilePreviewPayload>();
+  const started = deferred<void>();
+  const results: unknown[] = [];
+  const request = createReviewPreviewRequest({
+    authorizeRoot: async () => 'workspace-token',
+    readPreview: async () => {
+      started.resolve();
+      return read.promise;
+    },
   });
-}
+  const pending = request.load('/repo', 'file.ts', (result) => results.push(result));
+  await started.promise;
+  request.cancel();
+  read.resolve(textPreview('late content'));
+  await pending;
+  assert.deepEqual(results, []);
+});
 
 test('cancelled authorization never starts a read and stale errors never surface', async () => {
   const access = deferred<string>();
@@ -97,8 +95,11 @@ test('a replacement preview wins over an earlier deferred read', async () => {
   assert.deepEqual(results, [{ preview: textPreview('second'), root: '/repo' }]);
 });
 
-test('non-text previews pass through for the renderer to present', async () => {
-  const payload: FilePreviewPayload = {
+test('a missing cwd-relative file falls back to the repository root', async () => {
+  const roots: string[] = [];
+  const results: unknown[] = [];
+  // The loader passes a preview that is not text through for the renderer to present.
+  const image: FilePreviewPayload = {
     category: 'image',
     totalSize: 3,
     ctimeMs: 0,
@@ -106,20 +107,8 @@ test('non-text previews pass through for the renderer to present', async () => {
     previewable: true,
     encoding: 'binary',
     data: new Uint8Array([1, 2, 3]),
-    path: { root: '/repo', relative: 'image.png' },
+    path: { root: '/repo', relative: 'assets/logo.png' },
   };
-  const results: unknown[] = [];
-  const request = createReviewPreviewRequest({
-    authorizeRoot: async () => 'workspace-token',
-    readPreview: async () => payload,
-  });
-  await request.load('/repo', 'image.png', (result) => results.push(result));
-  assert.deepEqual(results, [{ preview: payload, root: '/repo' }]);
-});
-
-test('a missing cwd-relative file falls back to the repository root', async () => {
-  const roots: string[] = [];
-  const results: unknown[] = [];
   const request = createReviewPreviewRequest({
     authorizeRoot: async (root) => {
       roots.push(root);
@@ -129,12 +118,12 @@ test('a missing cwd-relative file falls back to the repository root', async () =
       if (token === '/repo/web-token') {
         throw new Error("ENOENT: no such file or directory, open '/repo/web/assets/logo.png'");
       }
-      return textPreview('repository file');
+      return image;
     },
   });
   await request.load('/repo/web', 'assets/logo.png', (result) => results.push(result), '/repo');
   assert.deepEqual(roots, ['/repo/web', '/repo']);
-  assert.deepEqual(results, [{ preview: textPreview('repository file'), root: '/repo' }]);
+  assert.deepEqual(results, [{ preview: image, root: '/repo' }]);
 });
 
 test('authorization failures do not fall through to another workspace prompt', async () => {
@@ -152,7 +141,7 @@ test('authorization failures do not fall through to another workspace prompt', a
   assert.deepEqual(results, [{ error: 'Files access was not authorized.' }]);
 });
 
-test('preview failures surface and external paths never request Files access', async () => {
+test('a file outside the workspace is read on its own and never requests Files access', async () => {
   let authorizations = 0;
   const results: unknown[] = [];
   const request = createReviewPreviewRequest({
@@ -163,12 +152,13 @@ test('preview failures surface and external paths never request Files access', a
     readPreview: async () => {
       throw new Error('symlink escapes root');
     },
+    readOutside: async (path) => textPreview(path),
   });
   await request.load('/repo', '/outside/file.ts', (result) => results.push(result));
   assert.equal(authorizations, 0);
   await request.load('/repo', 'file.ts', (result) => results.push(result));
   assert.deepEqual(results, [
-    { error: 'file.ts is outside this workspace, so Files cannot open it.' },
+    { preview: textPreview('/outside/file.ts'), root: null },
     { error: 'symlink escapes root' },
   ]);
 });
@@ -191,5 +181,5 @@ test('a bare file name opens the workspace file that ends with it', async () => 
   assert.ok(!('error' in (results[0] as object)));
 
   await request.load('/repo', 'Missing.tsx', (result) => results.push(result));
-  assert.deepEqual(results[1], { error: 'Could not find Missing.tsx in this workspace.' });
+  assert.deepEqual(results[1], { error: 'Could not find Missing.tsx.' });
 });

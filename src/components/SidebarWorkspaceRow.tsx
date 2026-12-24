@@ -75,7 +75,7 @@ export function SidebarWorkspaceRow({
 
   return (
     <div>
-      <div className="group relative flex items-center gap-1 py-1.5 pl-3 pr-2.5">
+      <div className="group relative flex items-center gap-2 px-3 py-2">
         <button
           ref={rowButtonRef}
           type="button"
@@ -85,7 +85,7 @@ export function SidebarWorkspaceRow({
             setMenuPoint({ x: event.clientX, y: event.clientY });
           }}
           aria-expanded={open}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-sm text-left"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-md text-left"
         >
           <WorkspaceFolderIcon open={open} reorderable={reorderable} />
           <Tooltip label={name} className="min-w-0 flex-1">
@@ -130,7 +130,7 @@ export function SidebarWorkspaceRow({
                 event.stopPropagation();
                 onMove(step);
               }}
-              className="pointer-events-none flex size-7 touch-none cursor-grab items-center justify-center rounded-sm text-primary opacity-0 transition-opacity duration-quick active:cursor-grabbing group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100"
+              className="pointer-events-none flex size-control-sm touch-none cursor-grab items-center justify-center rounded-md text-primary opacity-0 transition-opacity duration-quick active:cursor-grabbing group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100"
             >
               <GripVertical className="size-icon-md" />
             </button>
@@ -142,9 +142,9 @@ export function SidebarWorkspaceRow({
             type="button"
             onClick={onNewChat}
             aria-label={`New chat in ${name}`}
-            className="shrink-0 cursor-pointer rounded-sm p-0.5 text-muted/0 transition-colors focus-visible:text-primary group-hover:text-muted hover:text-primary"
+            className="-m-1.5 flex size-control-sm shrink-0 cursor-pointer items-center justify-center rounded-md text-muted/0 transition-colors focus-visible:text-primary group-hover:text-muted hover:text-primary"
           >
-            <SquarePen className="size-icon-sm" />
+            <SquarePen className="size-icon-md" />
           </button>
         </Tooltip>
       </div>

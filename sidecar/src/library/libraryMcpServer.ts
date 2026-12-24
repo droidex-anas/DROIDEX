@@ -3,6 +3,7 @@ import { isAbsolute } from 'node:path';
 import { createSdkMcpServer } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import type { ArtifactKind, ArtifactRecord, ProviderKind } from '@droidex/protocol';
+import { workspaceKeyOf } from './LibraryMemory.js';
 import type { BotArtifactDestination, LibraryService } from './LibraryService.js';
 import { LIBRARY_MCP_SERVER_NAME } from './libraryMcpPolicy.js';
 import {
@@ -106,7 +107,11 @@ const memoryNoteShape = {
 const memoryNoteSchema = z.object(memoryNoteShape);
 
 const memoryRememberShape = {
-  scope: z.enum(['profile', 'preference', 'workspace', 'team']),
+  scope: z
+    .enum(['profile', 'preference', 'workspace', 'team'])
+    .describe(
+      'Where it applies. workspace: only this repository ("here", "in this repo", or about its code and commands). preference: every chat, everywhere. team: only inside a DROIDEX Project; anywhere else use workspace. profile: a fact about the user.',
+    ),
   kind: z.enum(['rule', 'fact', 'profile']).default('rule'),
   text: z.string().min(5).max(300).describe('The rule or memory, concise and self-contained.'),
   when: z
@@ -451,12 +456,14 @@ export function createLibraryMcpServer(
       {
         name: 'memory_note',
         description:
-          'Record a verified, reusable workspace or team fact (<= 300 chars) with evidence so future chats and teammates skip rediscovering it. Facts are never standing instructions.',
+          'Record a reusable workspace or team fact you proved (<= 300 chars), with evidence, so future chats skip rediscovering it: the command that really runs the tests, a required variable, a gotcha. No need to ask first. Facts are never standing instructions.',
         inputSchema: memoryNoteShape,
         handler: (raw) => {
           refuseWhileTidying();
           const args = memoryNoteSchema.parse(raw);
           const info = ctx();
+          if (library.memory.refusals.has('added', args.text, workspaceKeyOf(info.workspaceKey)))
+            throw new Error('The user removed this memory. Save it only if they ask you to.');
           const { entry, duplicate } = library.memory.remember({
             scope: args.scope,
             kind: 'fact',
@@ -476,7 +483,7 @@ export function createLibraryMcpServer(
       {
         name: 'memory_remember',
         description:
-          'Save a standing user preference, workspace or team rule, or profile memory into DROIDEX shared memory. Call it only after the user says yes: when they state a lasting preference or rule, ask once whether to remember it, never save silently. It is active at once and applies from the next session. Always include the user quote or source file:line. Pass `replaces` when it supersedes an entry you can see; otherwise an opposing rule of the same scope is retired for you. The user sees every change and can undo it.',
+          'Save a standing user preference, workspace or team rule, or profile memory into DROIDEX shared memory. When the user asks you to remember something, call it right away: asking is their yes. When they only state a lasting preference or rule, ask first and call this on their yes. It is active at once and applies from the next session. Always quote the user; a file:line shows where a rule came from, not that they want it saved. Pass `replaces` when it supersedes an entry you can see; otherwise an opposing rule of the same scope is retired for you. The user sees every change and can undo it.',
         inputSchema: memoryRememberShape,
         handler: (raw) => {
           refuseWhileTidying();
@@ -515,7 +522,7 @@ export function createLibraryMcpServer(
       {
         name: 'memory_update',
         description:
-          'Correct an existing DROIDEX memory entry that is wrong or out of date. The old wording is retired and kept, so the user can undo the change.',
+          'Correct a DROIDEX memory entry as soon as the user says it is wrong or has changed, rather than adding a second entry. You may also correct a fact you prove is out of date; only the user changes a rule. The old wording is retired and kept, so the user can undo the change.',
         inputSchema: memoryUpdateShape,
         handler: (raw) => {
           const args = memoryUpdateSchema.parse(raw);

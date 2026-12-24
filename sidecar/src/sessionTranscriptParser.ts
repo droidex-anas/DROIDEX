@@ -11,6 +11,7 @@ import { dateMs, numberValue, objectValue, stringValue } from './values.js';
 import { designPromptDisplayFromText } from './browser/designPromptDisplay.js';
 import { appPromptDisplayFromText, hasAppFence } from './appPrompt.js';
 import { branchPromptDisplayFromText } from './branchPrompt.js';
+import { promptWithoutTurnAttachments } from './providers/turnAttachments.js';
 import { sideChatPromptDisplayFromText } from './sideChatPrompt.js';
 import { wakeWithoutHandover } from './projects/projectMessages.js';
 import { canvasPinsFromPrompt } from './canvas/canvasPinsPrompt.js';
@@ -227,18 +228,27 @@ function nonAssistantBlockEvent(
   return null;
 }
 
+// Closes a pasted text, a quote or a Library file inside a prompt (built by the renderer's
+// withPastedTexts and formatLibraryArtifactsForPrompt). The chat shows each one as
+// a chip it finds by this tag, so a prompt carrying one stays whole: cut short, it
+// would lose the tag and spill the whole block into the bubble.
+const CARRIED_BLOCK_END =
+  /^<\/(?:(?:pasted-content|quoted-text|reply-to-quote)(?:-\d+)?|library-artifact)>$/m;
+
+/** The tag lines around a pasted text, a quote or its reply, which are not part of its words. */
+export const CARRIED_TEXT_TAGS = /^<\/?(?:pasted-content|quoted-text|reply-to-quote)(?:-\d+)?>$/gm;
+
 // A stored prompt as the chat shows it: plain text, never a runnable App, and
-// without the canvas pins, the side-chat answers or the branch, design, app and
-// side-chat framing it was sent with.
+// without the attached files' paths, the canvas pins, the side-chat answers or
+// the branch, design, app and side-chat framing it was sent with.
 export function userPromptDisplay(storedText: string) {
-  const outer = attachedToPrompt(storedText);
+  const outer = attachedToPrompt(promptWithoutTurnAttachments(storedText));
   // A branch prompt carries a whole copied conversation after its request, and
   // a lead that takes over gets the Project's files ahead of its wake. Each is
   // cut to the part the user should see before the cap could cut that off.
-  const rawText = trimText(
-    branchPromptDisplayFromText(outer.text) ?? wakeWithoutHandover(outer.text) ?? outer.text,
-    MAX_TEXT_CHARS,
-  );
+  const words =
+    branchPromptDisplayFromText(outer.text) ?? wakeWithoutHandover(outer.text) ?? outer.text;
+  const rawText = CARRIED_BLOCK_END.test(words) ? words : trimText(words, MAX_TEXT_CHARS);
   // Design prompts once went out inside the App frame; both frames come off.
   const designDisplay = designPromptDisplayFromText(appPromptDisplayFromText(rawText) ?? rawText);
   // An App request wraps the whole composed prompt, frames and answers included.

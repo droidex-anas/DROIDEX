@@ -7,9 +7,10 @@ import type {
 } from '@droidex/protocol';
 import { parseCronExpression } from '@droidex/protocol';
 import { AUTONOMY_DESCRIPTIONS, AUTONOMY_LABELS, AUTONOMY_LEVELS } from '../../lib/autonomy';
+import { withPastedTexts } from '../../lib/pastedText';
 import type { WorkspaceScope } from '../../lib/workspaces';
 import { reasoningForModel, validateAutomationModelSelection } from './modelSelection';
-import type { AutomationDraft } from './types';
+import type { AutomationDraft, AutomationEditorState } from './types';
 
 export const WEEKDAYS: readonly string[] = [
   'Sunday',
@@ -83,6 +84,14 @@ export function automationToDraft(automation: Automation): AutomationDraft {
     reasoningEffort: automation.reasoningEffort,
     autonomy: automation.autonomy,
   };
+}
+
+/** The edited draft as it is saved: its words and the texts beside them, one prompt again. */
+export function editedAutomationDraft({
+  draft,
+  pastedTexts,
+}: AutomationEditorState): AutomationDraft {
+  return { ...draft, prompt: withPastedTexts(draft.prompt.trim(), pastedTexts) };
 }
 
 export function validateAutomationDraft(

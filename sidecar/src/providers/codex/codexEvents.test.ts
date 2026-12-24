@@ -487,7 +487,7 @@ test('High Auto-fix denies additional Codex permissions even during Stop', async
   const live = h.addLiveSession('app');
   live.summary.autonomy = 'high';
   live.turn = {
-    typedTurn: { identity: Symbol(), reportReply: '', autoFix: true },
+    typedTurn: { identity: Symbol(), prompt: '', reportReply: '', autoFix: true },
     interrupting: false,
   };
   const interactions = h.interactions.interactionsFor({ id: 'app' });
@@ -540,7 +540,7 @@ function promptHarness() {
   );
   const elicit = requests.get('mcpServer/elicitation/request');
   assert.ok(elicit);
-  return { h, elicit, requests, notifications };
+  return { h, elicit, prompts, requests, notifications };
 }
 
 test('Codex checks renderer selection count and item lengths before accepting a form', async () => {
@@ -574,6 +574,23 @@ test('Codex checks renderer selection count and item lengths before accepting a 
         : { action: 'cancel', content: null, _meta: null },
     );
   }
+});
+
+test("the main turn's end leaves an agent's own prompt waiting for its answer", async () => {
+  const { h, elicit, prompts } = promptHarness();
+  const form = {
+    mode: 'form',
+    message: 'Continue?',
+    requestedSchema: { type: 'object', properties: {} },
+  };
+  const main = elicit({ ...form, threadId: 'main' }, 1);
+  const agent = elicit({ ...form, threadId: 'agent' }, 2);
+  prompts.cancelThread('main');
+  assert.deepEqual(await main, { action: 'cancel', content: null, _meta: null });
+  assert.ok(h.interactions.hasPending('app'));
+  prompts.cancel();
+  assert.deepEqual(await agent, { action: 'cancel', content: null, _meta: null });
+  assert.equal(h.interactions.hasPending('app'), false);
 });
 
 test('Codex resolves only the named prompt and ignores echoes after an answer', async () => {

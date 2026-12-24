@@ -18,7 +18,12 @@ import type { ChildRuntimeState } from '../hooks/storeChildSession';
 import { useStoreDispatch } from '../hooks/useStore';
 import { useRepoStatus } from '../hooks/useRepoStatus';
 import { newClientRef, updateSessionSettings } from '../lib/commands';
-import { childSessionIsLive, childSessionLabel, childSessionMeta } from '../lib/childSessions';
+import {
+  agentStatus,
+  childSessionIsLive,
+  childSessionLabel,
+  childSessionMeta,
+} from '../lib/childSessions';
 import { environmentLabels } from '../lib/repoEnvironment';
 import AutonomySelector from './AutonomySelector';
 import EditorOpenMenu, { openCodebase, openCurrentDiff } from './EditorOpenMenu';
@@ -266,7 +271,11 @@ function AgentsSection({
               key={childSession.childSessionId}
               title={childSessionLabel(childSession, index)}
               id={childSession.modelId}
-              meta={childSessionMeta(childSession, displayedModel)}
+              meta={childSessionMeta(
+                childSession,
+                agentStatus(childSession, primaryIsLive),
+                displayedModel,
+              )}
               models={models}
               selected={selectedChildSessionId === childSession.childSessionId}
               working={childSessionIsLive(childSession, childRuntime[childSession.childSessionId])}

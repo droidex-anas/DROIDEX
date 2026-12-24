@@ -56,13 +56,13 @@ export function SideChatHarnessPicker({
         onClick={() => {
           setOpen((current) => !current);
         }}
-        className={`flex h-7 max-w-full items-center gap-1.5 rounded-md px-2 text-label text-secondary transition-colors hover:bg-elevated hover:text-primary ${
+        className={`flex h-control-sm max-w-full items-center gap-2 rounded-md px-2 text-label text-secondary transition-colors hover:bg-elevated hover:text-primary ${
           open ? 'bg-elevated text-primary' : ''
         }`}
       >
         <ModelIcon provider={PROVIDER_MARKS[provider]} size={13} />
         <span className="min-w-0 truncate">{label}</span>
-        <ChevronDown className="h-3 w-3 shrink-0 text-muted" />
+        <ChevronDown className="size-icon-sm shrink-0 text-muted" />
       </button>
       <Popover
         open={open}
@@ -74,7 +74,7 @@ export function SideChatHarnessPicker({
         placement="bottom-start"
         width={320}
       >
-        <div className="flex min-h-0 flex-col gap-1.5 p-1.5">
+        <div className="flex min-h-0 flex-col gap-2 p-1.5">
           <HarnessSegments
             provider={provider}
             statuses={statuses}

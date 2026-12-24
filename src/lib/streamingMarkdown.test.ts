@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   ingestStreamingMarkdown,
+  joinPictureRuns,
   type StreamingBlock,
   type StreamingDocument,
 } from './streamingMarkdown';
@@ -93,15 +94,6 @@ test('nested longer outer fences do not close on a shorter inner run', () => {
   assert.equal(document.completedBlocks[1]?.kind, 'paragraph');
 });
 
-test('an unclosed fence remains pending and preserves prior blocks', () => {
-  const source = ['Done paragraph.', '', '```js', 'const growing = 1'].join('\n');
-  const document = parse(`${source}\n`);
-  assert.deepEqual(kinds(document), ['paragraph']);
-  assert.equal(document.pendingKind, 'fence');
-  assert.equal(document.pendingFenceInfo, 'js');
-  assert.equal(document.pendingSource.startsWith('```js\n'), true);
-});
-
 test('a table stays pending through an incomplete row and freezes once a heading interrupts it', () => {
   const incomplete = parse(['| a | b |', '| --- | --- |', '| 1 |', ''].join('\n'));
   assert.deepEqual(incomplete.completedBlocks, []);
@@ -120,7 +112,7 @@ test('CRLF line endings freeze at the same boundaries as LF', () => {
   assert.equal(sources(crlf).join(''), 'Hello\r\n\r\n```js\r\nconst x = 1\r\n```\r\n\r\n');
 });
 
-test('append-only ingest scans only the pending suffix', () => {
+test('append-only ingest scans only the pending suffix and matches a full parse', () => {
   const closed = 'Intro paragraph.\n\n';
   const first = ingestStreamingMarkdown(null, closed);
   const growing = `${closed}\`\`\`js\n${'const x = 1;\n'.repeat(20)}`;
@@ -128,7 +120,9 @@ test('append-only ingest scans only the pending suffix', () => {
   assert.equal(second.stats.usedIncremental, true);
   assert.equal(second.stats.scannedChars, growing.length - closed.length);
   assert.equal(second.document.pendingKind, 'fence');
-  assert.equal(second.document.completedBlocks.length, 1);
+  assert.equal(second.document.pendingFenceInfo, 'js');
+  assert.deepEqual(kinds(second.document), ['paragraph']);
+  assert.deepEqual(second.document, parse(growing));
 });
 
 test('an open fence rescans only its unfinished line and appended suffix', () => {
@@ -214,4 +208,23 @@ test('streaming tokens never remove or rewrite frozen blocks', () => {
     'Tail paragraph that is still growing',
   ].join('\n');
   assertFrozenPrefixStable(`${full}\n`);
+});
+
+test('pictures one after another stay one block while the reply is still arriving', () => {
+  const pictures = '![Dawn](/tmp/dawn.png)\n\n![Copy](/tmp/copy (1).png)\n\n';
+  const whole = joinPictureRuns(parse(`Two views:\n\n${pictures}Both are ready.\n\n`));
+  assert.deepEqual(sources(whole), ['Two views:\n\n', pictures, 'Both are ready.\n\n']);
+
+  const unfinished = joinPictureRuns(parse('![Dawn](/tmp/dawn.png)\n\n![Copy](/tmp/co'));
+  assert.deepEqual(sources(unfinished), ['![Dawn](/tmp/dawn.png)\n\n']);
+  assert.equal(unfinished.pendingSource, '![Copy](/tmp/co');
+
+  const complete = joinPictureRuns(parse('![Dawn](/tmp/dawn.png)\n\n![Copy](/tmp/copy.png)'));
+  assert.deepEqual(sources(complete), ['![Dawn](/tmp/dawn.png)\n\n![Copy](/tmp/copy.png)']);
+  assert.equal(complete.pendingSource, '');
+});
+
+test('pictures with words between them stay separate blocks', () => {
+  const document = parse('![Dawn](/tmp/dawn.png)\n\nThen dusk:\n\n![Dusk](/tmp/dusk.png)\n\n');
+  assert.equal(joinPictureRuns(document), document);
 });

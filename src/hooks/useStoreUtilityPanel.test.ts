@@ -150,6 +150,21 @@ test('browser updates record the page but never open or switch the pane', () => 
   assert.equal(state.utilityPanels, start.utilityPanels);
 });
 
+test('a browser is named by the page it shows, not by the last command', () => {
+  const page = browser('session-a');
+  const { browserSessionId } = page;
+  let state = reducer(activeState('session-a'), {
+    type: 'BROWSER_UPDATED',
+    browser: { ...page, title: 'First page' },
+  });
+  state = reducer(state, { type: 'BROWSER_TITLED', browserSessionId, title: 'Second page' });
+  state = reducer(state, { type: 'BROWSER_UPDATED', browser: { ...page, title: 'First page' } });
+  assert.equal(state.browsers['session-a'].title, 'Second page');
+
+  state = reducer(state, { type: 'BROWSER_TITLED', browserSessionId, title: undefined });
+  assert.equal(state.browsers['session-a'].title, undefined);
+});
+
 test('a session switch drops a pending review focus and its captured change', () => {
   let state = focusReview(activeState('session-a'), 'src/app.ts', capturedChange);
   assert.equal(state.reviewFocusPath, 'src/app.ts');

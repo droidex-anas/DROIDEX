@@ -1,6 +1,8 @@
 import type { SkillInfo } from '@droidex/protocol';
+import { splitPastedTexts, type PastedText } from '../../lib/pastedText';
 
-export type ComposerDraftKey = `chat:${string}` | `draft:${string}`;
+/** A chat's, a new chat's tile, or the source chat of a side chat not started yet. */
+export type ComposerDraftKey = `chat:${string}` | `draft:${string}` | `side:${string}`;
 
 export interface ComposerDraftPath {
   path: string;
@@ -15,8 +17,14 @@ export interface ComposerDraftPastedFile extends ComposerDraftImage {
   name: string;
 }
 
+/** A long paste or a quote, kept whole beside the draft instead of in it. */
+export interface ComposerDraftPastedText extends PastedText {
+  id: string;
+}
+
 export interface ComposerDraft {
   text: string;
+  pastedTexts: ComposerDraftPastedText[];
   attachedFiles: ComposerDraftPath[];
   images: ComposerDraftImage[];
   pastedFiles: ComposerDraftPastedFile[];
@@ -59,6 +67,7 @@ export type ComposerDraftPatch = Partial<
   Pick<
     ComposerDraft,
     | 'text'
+    | 'pastedTexts'
     | 'attachedFiles'
     | 'images'
     | 'pastedFiles'
@@ -78,6 +87,7 @@ export const MAX_PERSISTED_DRAFT_ITEMS = 200;
 
 export const EMPTY_COMPOSER_DRAFT: ComposerDraft = {
   text: '',
+  pastedTexts: [],
   attachedFiles: [],
   images: [],
   pastedFiles: [],
@@ -86,9 +96,27 @@ export const EMPTY_COMPOSER_DRAFT: ComposerDraft = {
   nextSequence: 0,
 };
 
+/** A sent or saved prompt's text as a draft holds it: its words, with the pasted and quoted texts apart. */
+export function promptAsDraft(prompt: string): Pick<ComposerDraft, 'text' | 'pastedTexts'> {
+  const { text, pastedTexts } = splitPastedTexts(prompt);
+  return {
+    text,
+    pastedTexts: pastedTexts.map((pasted) => ({ ...pasted, id: crypto.randomUUID() })),
+  };
+}
+
+/** Every character the draft holds as text, typed or pasted. */
+export function composerDraftTextChars(draft: Pick<ComposerDraft, 'text' | 'pastedTexts'>): number {
+  return draft.pastedTexts.reduce(
+    (total, { text, reply = '' }) => total + text.length + reply.length,
+    draft.text.length,
+  );
+}
+
 export function composerDraftIsEmpty(draft: ComposerDraft): boolean {
   return (
     !draft.text &&
+    draft.pastedTexts.length === 0 &&
     draft.attachedFiles.length === 0 &&
     draft.images.length === 0 &&
     draft.pastedFiles.length === 0 &&

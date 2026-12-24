@@ -7,17 +7,19 @@
 // completed item backfills one case, a message that streamed nothing at all.
 import type { NormalizedEvent } from '../../normalize.js';
 import type { TranscriptEvent } from '@droidex/protocol';
-import type { ChildSessionSignal } from '../../subagentSignals.js';
+import type { ChildSessionSignal } from '../childSessionSignal.js';
 import type { ProviderModelSettings } from '../session.js';
 import { reasoningValue } from '../../modelCatalog.js';
 import { errMsg } from '../../errors.js';
+import { objectValue, trimmedString } from '../../values.js';
 import { usageLimitDetails } from '../usageLimit.js';
-import type { FileChangeDetail } from './codexApprovals.js';
+import { askedWhileWorking, type FileChangeDetail } from './codexApprovals.js';
 import { CANVAS_MCP_SERVER_NAME, CANVAS_TOOL_NAMES } from '../../canvas/canvasMcpNames.js';
 import type { ToolProvenance } from '../../canvas/canvasToolPresentation.js';
 import { imageUsageLimit } from './codexImages.js';
 import type { CodexRateLimits } from './codexRateLimits.js';
 import {
+  agentTaskName,
   collabChildSignals,
   changesDiff,
   patchText,
@@ -231,15 +233,17 @@ export class CodexEventMapper {
     const {
       id,
       parentThreadId: parent,
+      source,
       agentNickname,
       agentRole,
       model,
       reasoningEffort,
     } = params.thread;
     if (parent !== parentThreadId || typeof id !== 'string' || !id) return [];
-    const label = [agentRole, agentNickname]
-      .filter((value) => typeof value === 'string' && value)
-      .join(': ');
+    const spawn = objectValue(objectValue(objectValue(source)?.subAgent)?.thread_spawn);
+    const label =
+      (typeof spawn?.agent_path === 'string' ? agentTaskName(spawn.agent_path) : undefined) ??
+      trimmedString(agentNickname);
     const effort = reasoningValue(reasoningEffort);
     return this.updateChild({
       providerSessionId: id,
@@ -260,11 +264,9 @@ export class CodexEventMapper {
     const id = signal.providerSessionId;
     // A spawn that failed before receiving a thread has no provider id; its
     // terminal signal still has to reach the child-session store.
-    if (!id) return signal.done && signal.status === 'failed' ? [{ childSession: signal }] : [];
+    if (!id) return signal.status === 'failed' ? [{ childSession: signal }] : [];
     const previous = this.children.get(id);
     const child = { ...previous, ...signal };
-    // Thread metadata may precede the spawn, and is more useful than its prompt.
-    if (previous?.label && previous.label !== previous.prompt) child.label = previous.label;
     // Closing a failed thread is not a successful run. A new running state can resume it.
     if (previous?.status === 'failed' && child.status === 'completed') child.status = 'failed';
     // Codex thread metadata names no model; a child no spawn call configured
@@ -434,6 +436,17 @@ export class CodexEventMapper {
         : [];
     }
     if (item.type === 'agentMessage') {
+      const asked = askedWhileWorking(item);
+      if (asked)
+        return [
+          {
+            transcript: this.transcript('tool_call', {
+              toolName: 'AskUser',
+              toolArgs: { questions: asked.questions },
+              toolUseId: asked.id,
+            }),
+          },
+        ];
       // A message that never streamed is visible nowhere else.
       if (this.streamed.delete(item.id) || !item.text) return [];
       return [

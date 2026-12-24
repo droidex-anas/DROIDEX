@@ -27,6 +27,8 @@ import type { ProviderKind, SessionSummary } from '@droidex/protocol';
 import {
   activeProduct,
   livePage,
+  revealActiveTab,
+  scrollTabsSideways,
   tabPage,
   type FocusedPage,
   type ProductMode,
@@ -50,22 +52,6 @@ interface TabItem {
   // A split tab names every tile in its tooltip and shows its tile count.
   title: string;
   tileCount: number;
-}
-
-// The width .scroll-fade-x fades at an edge the strip continues past.
-const EDGE_FADE_PX = 28;
-
-// Only the strip scrolls: scrollIntoView would also move the window's own scrollers.
-function revealActiveTab(strip: HTMLElement, behavior: ScrollBehavior) {
-  const tab = strip.querySelector<HTMLElement>('[aria-selected="true"]');
-  if (!tab) return;
-  const stripRect = strip.getBoundingClientRect();
-  const tabRect = tab.getBoundingClientRect();
-  if (tabRect.left < stripRect.left + EDGE_FADE_PX) {
-    strip.scrollBy({ left: tabRect.left - stripRect.left - EDGE_FADE_PX, behavior });
-  } else if (tabRect.right > stripRect.right - EDGE_FADE_PX) {
-    strip.scrollBy({ left: tabRect.right - stripRect.right + EDGE_FADE_PX, behavior });
-  }
 }
 
 function tabIndexForKey(key: string, index: number, count: number): number | null {
@@ -215,7 +201,7 @@ export function HeaderTabs({ leadPx, controls }: { leadPx: number; controls: Rea
   return (
     <div
       data-electron-drag-region
-      className="flex h-9 shrink-0 items-center gap-1 pr-3"
+      className="window-strip flex items-center gap-1 pr-2"
       style={{ paddingLeft: leadPx }}
     >
       <TabList />
@@ -295,6 +281,7 @@ const TabList = memo(function TabList() {
         role="tablist"
         aria-label="Tabs"
         onPointerDownCapture={holdRevealUntilRelease}
+        onWheel={scrollTabsSideways}
         as="div"
         axis="x"
         layoutScroll
@@ -314,7 +301,7 @@ const TabList = memo(function TabList() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={TRANSITION.quick}
-              className={`group relative flex h-control-sm w-52 min-w-32 items-center rounded-md transition-colors ${
+              className={`group relative flex h-control-md w-52 min-w-40 items-center rounded-md transition-colors ${
                 active
                   ? 'bg-active text-primary'
                   : 'text-muted hover:bg-elevated hover:text-primary'
@@ -345,8 +332,8 @@ const TabList = memo(function TabList() {
                   }}
                   // A background tab's label takes the close button's room
                   // until the button shows.
-                  className={`flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md pl-2.5 text-left ${
-                    active ? 'pr-7' : 'pr-2.5 group-focus-within:pr-7 group-hover:pr-7'
+                  className={`flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pl-2.5 text-left ${
+                    active ? 'pr-9' : 'pr-2.5 group-focus-within:pr-9 group-hover:pr-9'
                   }`}
                 >
                   <span className="flex size-icon-sm shrink-0 items-center justify-center">
@@ -364,8 +351,8 @@ const TabList = memo(function TabList() {
                     )}
                   </span>
                   {item.tileCount > 1 && (
-                    <span className="ml-auto flex shrink-0 items-center gap-0.5 text-caption tabular-nums text-muted">
-                      <Columns className="size-3" />
+                    <span className="ml-auto flex shrink-0 items-center gap-1 text-caption tabular-nums text-muted">
+                      <Columns className="size-icon-sm" />
                       <span aria-hidden="true">{item.tileCount}</span>
                       <span className="sr-only">, {item.tileCount} panes side by side</span>
                     </span>
@@ -390,11 +377,11 @@ const TabList = memo(function TabList() {
                       stripRef.current?.contains(document.activeElement) ?? false;
                     close(item.id);
                   }}
-                  className={`flex size-5 items-center justify-center rounded-sm text-muted transition hover:bg-active hover:text-primary focus-visible:opacity-100 ${
+                  className={`flex size-control-sm items-center justify-center rounded-md text-muted transition hover:bg-active hover:text-primary focus-visible:opacity-100 ${
                     active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
                   }`}
                 >
-                  <X className="size-3" />
+                  <X className="size-icon-sm" />
                 </button>
               </Tooltip>
             </Reorder.Item>
@@ -419,7 +406,7 @@ function NewTabButton() {
     <Tooltip label={`New ${product} (${formatChord(chord)})${otherHint}`} placement="bottom">
       <Button
         variant="ghost"
-        size="sm"
+        size="md"
         icon={Plus}
         aria-label={`New ${product} tab`}
         onClick={(event) => {

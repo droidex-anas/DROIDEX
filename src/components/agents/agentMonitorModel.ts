@@ -1,251 +1,252 @@
-import type { ChildSessionSummary, ChildStatus, ModelInfo, ProviderKind } from '@droidex/protocol';
+import type { ChildSessionSummary, ModelInfo, ProviderKind } from '@droidex/protocol';
 import {
-  childSessionKey,
+  AGENT_STATUS_LABEL,
+  AGENT_STATUS_ORDER,
+  agentStatus,
   childSessionLabel,
+  isWorkingAgent,
   orderedChildSessions,
-  type ChildSessionActivity,
-  type ChildSessionTarget,
+  type AgentStatus,
 } from '../../lib/childSessions';
-import {
-  childStreamPhaseLabel,
-  childStreamSnapshot,
-  type ChildStreamSnapshot,
-} from '../../lib/childSessionStream';
 import { PROVIDER_MARKS } from '../../features/providers/providerIdentity';
 import { resolveModelProvider, type Provider } from '../ModelIcon';
 
-/* The row model behind the agent monitor card, its docked line, and the agent
-   pane. Every harness reaches these surfaces through ChildSessionSummary, so
-   nothing here may branch on a provider. */
+/* What every surface that shows an agent draws from: the card above the
+   composer, the Subagents pane, the context panel and the transcript's own line.
+   Every harness reaches them through ChildSessionSummary, so nothing here may
+   branch on a provider. */
 
 export interface AgentRow {
-  // The child's own identity. A workflow phase and a delegated role can share
-  // one spawn tool-use id, so the spawn link cannot key a row.
-  key: string;
   child: ChildSessionSummary;
-  status: ChildStatus;
-  queued: boolean;
-  startedAt?: number;
-  // When the sidecar saw the agent finish. Absent while it can still run, and
-  // absent for agents that settled before the app recorded it.
-  settledAt?: number;
-  snapshot: ChildStreamSnapshot;
-  target?: ChildSessionTarget;
-  provider: Provider;
-  // The model doing the work names the row; the agent's own name leads its
-  // description, which is where a delegated child's role belongs.
+  status: AgentStatus;
   name: string;
-  agentName: string;
-  description: string;
-  phase?: string;
+  modelName: string;
+  // The reasoning level, in the words its harness uses.
+  effortName?: string;
+  mark: Provider;
 }
 
-export type AgentStatusCounts = Record<ChildStatus, number> & { queued: number };
-
-// Live states first, then the two terminal ones. A failed agent never merges
-// into Done: the wave stopped working on it, but it did not deliver.
-export const AGENT_STATUS_ORDER: readonly ChildStatus[] = [
-  'running',
-  'paused',
-  'pending',
-  'failed',
-  'completed',
-];
-
-export const AGENT_STATUS_LABEL: Record<ChildStatus | 'queued', string> = {
-  running: 'Running',
-  paused: 'Awaiting approval',
-  pending: 'Starting',
-  failed: 'Failed',
-  completed: 'Done',
-  queued: 'Queued',
-};
-
-// Terminal: the agent stopped and nothing more will arrive for it, so its timer
-// freezes and the wave counts it as accounted for.
-export function isSettledAgentStatus(status: ChildStatus): boolean {
-  return status === 'completed' || status === 'failed';
+export function isLiveAgentStatus(status: AgentStatus): boolean {
+  return status === 'running' || status === 'pending' || status === 'queued';
 }
 
-export function buildAgentRows(
-  sessions: readonly ChildSessionSummary[],
-  models: readonly ModelInfo[],
-  activity?: (target: ChildSessionTarget) => ChildSessionActivity | undefined,
-  snapshots?: ReadonlyMap<string, ChildStreamSnapshot>,
-  provider?: ProviderKind,
-): AgentRow[] {
-  return orderedChildSessions(sessions).map((child, index) => {
-    const target = agentRowTarget(child);
-    const resolved = target ? activity?.(target) : undefined;
-    const snapshot = snapshots?.get(childSessionKey(child)) ?? childStreamSnapshot(child, resolved);
+export function buildAgentRows(input: {
+  agents: readonly ChildSessionSummary[];
+  models: readonly ModelInfo[];
+  provider: ProviderKind | undefined;
+  turnLive: boolean;
+}): AgentRow[] {
+  const { models, provider } = input;
+  return orderedChildSessions(input.agents).map((child, index) => {
     const model = models.find((entry) => entry.id === child.modelId);
-    const agentName = childSessionLabel(child, index);
-    const name = model?.displayName ?? (child.modelId || agentName);
     return {
-      key: child.childSessionId,
       child,
-      // State-only: the sidecar's child status is the authority. The spawning
-      // tool's result says the launch was accepted, never that the agent is done.
-      status: child.status,
-      queued: Boolean(child.queued),
-      startedAt: child.startedAt ?? resolved?.startedAt,
-      settledAt: child.settledAt,
-      snapshot,
-      provider: resolveModelProvider(
+      status: agentStatus(child, input.turnLive),
+      name: childSessionLabel(child, index),
+      modelName: model?.displayName ?? child.modelId,
+      ...(child.reasoningEffort ? { effortName: child.reasoningEffort } : {}),
+      mark: resolveModelProvider(
         model,
         child.modelId,
         provider === undefined ? 'default' : PROVIDER_MARKS[provider],
       ),
-      name,
-      agentName,
-      description: agentRowDescription(child, snapshot, agentName === name ? '' : agentName),
-      ...(target !== undefined ? { target } : {}),
-      ...(child.phase !== undefined ? { phase: child.phase } : {}),
     };
   });
 }
 
-function agentRowTarget(child: ChildSessionSummary): ChildSessionTarget | undefined {
-  if (child.spawnLink?.kind !== 'tool-use') return undefined;
-  return {
-    toolUseId: child.spawnLink.id,
-    ...(child.label !== undefined ? { label: child.label } : {}),
-  };
+// How a group stands, in a few words: who is at work, else how it ended.
+export function agentTally(statuses: readonly AgentStatus[]): string {
+  const countOf = (status: AgentStatus) => statuses.filter((entry) => entry === status).length;
+  const working = countOf('running');
+  if (working === statuses.length) return `${String(working)} working`;
+  if (working > 0) return `${String(working)} of ${String(statuses.length)} working`;
+  return AGENT_STATUS_ORDER.filter((status) => countOf(status) > 0)
+    .map((status) => `${String(countOf(status))} ${AGENT_STATUS_LABEL[status].toLowerCase()}`)
+    .join(' · ');
 }
 
-// What the agent is doing, led by the agent's own name so a delegated child
-// reads "reviewer · checking the sidecar diff". While it works the live step
-// wins, and before any activity arrives the task it was given stands in. Once it
-// has stopped, its last step is stale ("Working" beside a Done pill), so the row
-// goes back to the task. Neither repeats the status pill beside it.
-function agentRowDescription(
-  child: ChildSessionSummary,
-  snapshot: ChildStreamSnapshot,
-  lead: string,
-): string {
-  const phaseLabel = childStreamPhaseLabel(snapshot.phase, snapshot.fidelity);
-  const step =
-    isSettledAgentStatus(child.status) || snapshot.step === phaseLabel ? '' : snapshot.step;
-  const body = step || firstLine(child.prompt);
-  return [lead, body].filter(Boolean).join(' · ');
+// How long an agent worked, or has worked so far. Absent before it starts, and
+// for one that stopped while nobody was watching.
+export function agentElapsedMs(child: ChildSessionSummary, now: number): number | undefined {
+  if (child.queued || child.status === 'pending' || child.startedAt === undefined) return undefined;
+  const end = child.status === 'running' ? now : child.settledAt;
+  return end === undefined ? undefined : Math.max(0, end - child.startedAt);
 }
 
-function firstLine(text: string | undefined): string {
-  return text?.trim().split('\n')[0] ?? '';
+export interface AgentWave {
+  counts: Record<AgentStatus, number>;
+  // The share that has stopped, however it ended: nothing waits on those.
+  progress: number;
+  // The first start among the agents that did start.
+  startedAt: number | undefined;
 }
 
-export function countAgentStatuses(rows: readonly AgentRow[]): AgentStatusCounts {
-  const counts: AgentStatusCounts = {
-    pending: 0,
+export function agentWave(rows: readonly AgentRow[]): AgentWave {
+  const counts: AgentWave['counts'] = {
     running: 0,
+    pending: 0,
+    queued: 0,
+    failed: 0,
     paused: 0,
     completed: 0,
-    failed: 0,
-    queued: 0,
   };
-  for (const row of rows) {
-    if (row.queued) counts.queued += 1;
-    else counts[row.status] += 1;
+  let startedAt: number | undefined;
+  for (const { child, status } of rows) {
+    counts[status] += 1;
+    if (status === 'pending' || status === 'queued' || child.startedAt === undefined) continue;
+    startedAt = Math.min(startedAt ?? child.startedAt, child.startedAt);
   }
-  return counts;
-}
-
-// Progress is what the wave has accounted for, not what it delivered: a failed
-// agent is no longer pending, so the bar must not stall on it.
-export function agentWaveProgress(counts: AgentStatusCounts, total: number): number {
-  return total > 0 ? (counts.completed + counts.failed) / total : 0;
+  const stopped = counts.completed + counts.failed + counts.paused;
+  return { counts, progress: rows.length > 0 ? stopped / rows.length : 0, startedAt };
 }
 
 // The workflow a wave belongs to names the card; a plain wave is just "Agents".
 export function agentMonitorTitle(rows: readonly AgentRow[]): string {
-  return rows.find((row) => row.child.group)?.child.group ?? 'Agents';
+  const [first, ...rest] = new Set(rows.map((row) => row.child.group));
+  return rest.length === 0 && first ? first : 'Agents';
+}
+
+// A launch of a workflow, told from an earlier launch of the same one by its call.
+function workflowOf(child: ChildSessionSummary): string | undefined {
+  return child.group === undefined ? undefined : (child.spawnLink?.id ?? child.group);
 }
 
 export interface AgentListSection {
   key: string;
-  // Absent for a run with nothing to label: the card then reads as the flat list
-  // of rows it is, in the order the turn spawned them.
+  // Absent for the plain list, in spawn order, of a run with nothing to label.
   label?: string;
   rows: AgentRow[];
 }
 
-// The card's own grouping, and the only one it has: a workflow gathers its rows
-// under the phase they declared, phases in the order they first appear and rows
-// in spawn order within each. A pipeline spawns its phases interleaved, so
-// labelling runs of rows instead would repeat every phase down the card. A
-// plain wave is one unlabelled section, so its rows keep their spawn order.
-export function agentPhaseSections(rows: readonly AgentRow[]): AgentListSection[] {
-  if (!rows.some((row) => row.phase)) return [{ key: 'agents', rows: [...rows] }];
-  const sections = new Map<string, AgentListSection>();
+function groupRows(
+  rows: readonly AgentRow[],
+  keyOf: (row: AgentRow) => string,
+): Map<string, AgentRow[]> {
+  const groups = new Map<string, AgentRow[]>();
   for (const row of rows) {
-    const key = row.phase ?? 'agents';
-    const section = sections.get(key);
-    if (section) section.rows.push(row);
-    else
-      sections.set(key, {
-        key,
-        ...(row.phase !== undefined ? { label: row.phase } : {}),
-        rows: [row],
-      });
+    const key = keyOf(row);
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
   }
-  return [...sections.values()];
+  return groups;
 }
 
-// The agent pane's list, which is scanned rather than read in order: a workflow
-// keeps its phases, and everything else — a plain wave, a delegation — splits
-// into what is working and what has finished.
+// A workflow's rows under the phase each declared, phases in the order they
+// first appear. A pipeline spawns its phases interleaved, so labelling runs of
+// rows instead would repeat every phase down the card.
+function phaseSections(key: string, run: readonly AgentRow[], named: boolean): AgentListSection[] {
+  return [...groupRows(run, (row) => row.child.phase ?? '')].map(([phase, rows]) => ({
+    key: `${key}:${phase}`,
+    label: [named || !phase ? run[0].child.group : '', phase].filter(Boolean).join(' · '),
+    rows,
+  }));
+}
+
+// The card's grouping, in the order the agents were started. A plain wave is one
+// unlabelled list; beside a workflow it needs a label to stand apart from it.
+export function agentCardSections(rows: readonly AgentRow[]): AgentListSection[] {
+  const runs = groupRows(rows, (row) => workflowOf(row.child) ?? '');
+  return [...runs].flatMap(([workflow, run]) => {
+    if (workflow) return phaseSections(workflow, run, runs.size > 1);
+    return [{ key: 'agents', ...(runs.size > 1 ? { label: 'Other agents' } : {}), rows: run }];
+  });
+}
+
+const startOf = ({ child }: AgentRow): number => child.startedAt ?? 0;
+const endOf = ({ child }: AgentRow): number => child.settledAt ?? child.startedAt ?? 0;
+const latest = (rows: readonly AgentRow[], timeOf: (row: AgentRow) => number): number =>
+  Math.max(0, ...rows.map(timeOf));
+
+// The Subagents list, which is scanned rather than read in order, so what is
+// working comes first and what ended follows, the most recent of it on top. A
+// workflow keeps its phases; everything else splits into Active and Done.
 export function agentListSections(rows: readonly AgentRow[]): AgentListSection[] {
-  if (rows.some((row) => row.phase)) return agentPhaseSections(rows);
-  const active = rows.filter((row) => !isSettledAgentStatus(row.status));
-  const done = rows.filter((row) => isSettledAgentStatus(row.status));
-  // Active always leads, even empty: the pane then says nothing is working
-  // instead of leaving the reader to infer it from a missing group.
+  const working = (row: AgentRow) => isLiveAgentStatus(row.status);
+  const plain = rows.filter((row) => workflowOf(row.child) === undefined);
+  const workflows = [
+    ...groupRows(
+      rows.filter((row) => workflowOf(row.child) !== undefined),
+      (row) => workflowOf(row.child) ?? '',
+    ),
+  ];
+  // One workflow needs no name over each phase; several do, to tell them apart.
+  const named = ([key, run]: [string, AgentRow[]]) => phaseSections(key, run, workflows.length > 1);
+  const isLive = ([, run]: [string, AgentRow[]]) => run.some(working);
+  const live = workflows
+    .filter(isLive)
+    .sort((a, b) => latest(b[1], startOf) - latest(a[1], startOf));
+  const active = plain.filter(working);
+  const done = plain.filter((row) => !working(row)).sort((a, b) => endOf(b) - endOf(a));
+  const ended = [
+    ...workflows
+      .filter((workflow) => !isLive(workflow))
+      .map((workflow) => ({ at: latest(workflow[1], endOf), sections: named(workflow) })),
+    ...(done.length > 0
+      ? [{ at: latest(done, endOf), sections: [{ key: 'done', label: 'Done', rows: done }] }]
+      : []),
+  ].sort((a, b) => b.at - a.at);
   return [
-    { key: 'active', label: 'Active', rows: active },
-    ...(done.length > 0 ? [{ key: 'done', label: 'Done', rows: done }] : []),
+    ...live.flatMap(named),
+    // Shown even when empty, so the pane says that nothing is working instead of
+    // leaving the reader to infer it.
+    ...(active.length > 0 || live.length === 0
+      ? [{ key: 'active', label: 'Active', rows: active }]
+      : []),
+    ...ended.flatMap((run) => run.sections),
   ];
 }
 
-// A turn spawns its agents together, so the docked line groups them by start
-// time: a quiet stretch means the next spawn belongs to a later run. Only the
-// newest run is docked, and only while something in it is still unsettled — the
-// transcript keeps every run, including this one once it settles.
-const AGENT_RUN_GAP_MS = 15_000;
-
-export function currentAgentRun(
-  children: readonly ChildSessionSummary[],
-): readonly ChildSessionSummary[] {
-  const unsettled = (child: ChildSessionSummary) => !isSettledAgentStatus(child.status);
-  const started = children
-    .filter((child) => child.startedAt != null)
-    .sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0));
-  let start = started.length - 1;
-  while (start > 0) {
-    const gap = (started[start].startedAt ?? 0) - (started[start - 1].startedAt ?? 0);
-    if (gap > AGENT_RUN_GAP_MS) break;
-    start -= 1;
-  }
-  const newest = started.slice(Math.max(0, start));
-  // A child not yet confirmed running has no start time. It belongs to the run
-  // being spawned now: the newest one while that still works, its own otherwise.
-  const waiting = children.filter((child) => child.startedAt == null && unsettled(child));
-  if (newest.some(unsettled)) return [...newest, ...waiting];
-  return waiting;
+// What a fold keeps in view, in the order given: every agent at work, then, for
+// as long as there is room, those about to be and the last to stop.
+export function foldAgentRows(rows: readonly AgentRow[], limit: number): readonly AgentRow[] {
+  const rank = ({ status }: AgentRow) =>
+    isLiveAgentStatus(status) ? AGENT_STATUS_ORDER.indexOf(status) : AGENT_STATUS_ORDER.length;
+  const working = rows.filter((row) => row.status === 'running').length;
+  const kept = new Set(
+    [...rows]
+      .sort((a, b) => rank(a) - rank(b) || endOf(b) - endOf(a))
+      .slice(0, Math.max(limit, working)),
+  );
+  return rows.filter((row) => kept.has(row));
 }
 
-// Elapsed for the wave: it only starts once one agent is confirmed running, and
-// it freezes at the last settlement instead of counting past the run.
-export function agentWaveTimeMs(input: {
-  firstStartedAt: number | undefined;
-  lastSettledAt: number | undefined;
-  inFlight: boolean;
-  hasConfirmedRunning: boolean;
-  now: number;
-}): number | undefined {
-  if (input.firstStartedAt == null || (input.inFlight && !input.hasConfirmedRunning)) {
-    return undefined;
+// Delegations of one turn go out together, so a quiet stretch starts a new run.
+const AGENT_RUN_GAP_MS = 15_000;
+
+// The agents the card above the composer stands for: every run with someone
+// still at work, whole, so its progress counts what already finished. A workflow
+// is one run however far apart its phases start.
+export function dockedAgents(
+  agents: readonly ChildSessionSummary[],
+  turnLive: boolean,
+): ChildSessionSummary[] {
+  const isWorking = (child: ChildSessionSummary) =>
+    isWorkingAgent(child, turnLive) || child.groupRunning === true;
+  const runs: ChildSessionSummary[][] = [];
+  const workflows = new Map<string, ChildSessionSummary[]>();
+  let plain: ChildSessionSummary[] = [];
+  let previousStart = 0;
+  const startRun = (): ChildSessionSummary[] => {
+    const run: ChildSessionSummary[] = [];
+    runs.push(run);
+    return run;
+  };
+  for (const child of orderedChildSessions(agents)) {
+    const workflow = workflowOf(child);
+    if (workflow !== undefined) {
+      const run = workflows.get(workflow) ?? startRun();
+      workflows.set(workflow, run);
+      run.push(child);
+      continue;
+    }
+    const start = child.startedAt ?? child.settledAt;
+    // One yet to start belongs to the run going out now, if any still is.
+    const joins =
+      start === undefined ? plain.some(isWorking) : start - previousStart <= AGENT_RUN_GAP_MS;
+    if (!joins || plain.length === 0) plain = startRun();
+    plain.push(child);
+    previousStart = start ?? previousStart;
   }
-  if (input.inFlight) return Math.max(0, input.now - input.firstStartedAt);
-  if (input.lastSettledAt == null) return undefined;
-  return Math.max(0, input.lastSettledAt - input.firstStartedAt);
+  return runs.filter((run) => run.some(isWorking)).flat();
 }

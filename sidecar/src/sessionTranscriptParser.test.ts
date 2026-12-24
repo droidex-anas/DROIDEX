@@ -5,6 +5,7 @@ import type { SessionRole, TranscriptEvent } from '@droidex/protocol';
 import { parseStoredNotice, storedNoticeLine } from './sessionNotices.js';
 import { formatBranchPrompt } from './branchPrompt.js';
 import { formatSideChatPrompt } from './sideChatPrompt.js';
+import { promptWithTurnAttachments } from './providers/turnAttachments.js';
 import { normalizeNotification } from './normalize.js';
 import { wakePrompt } from './projects/projectMessages.js';
 
@@ -156,6 +157,40 @@ test('only an assistant App answer replays past the shared cap, whole and fenced
   assert.equal(thinking?.text?.length, capped);
   assert.equal(user?.author, 'user');
   assert.equal(user?.text?.length, capped);
+});
+
+test('a prompt replays whole when it carries a long pasted text or a Library file', () => {
+  // Regression: the shared cap cut the closing tag off, so after a restart the
+  // chat showed raw tags and the prompt a second time.
+  for (const [open, close] of [
+    ['<pasted-content>', '</pasted-content>'],
+    ['<pasted-content-2>', '</pasted-content-2>'],
+    ['<quoted-text>', '</quoted-text>'],
+    ['<library-artifact id="a1" title="Notes">', '</library-artifact>'],
+  ]) {
+    const sent = `Sum this up.\n\n${open}\n${'a line of notes\n'.repeat(2_000)}${close}\n\n@/tmp/a.png`;
+    assert.equal(replay(userText(sent))[0]?.text, sent);
+  }
+});
+
+test('a prompt sent with Library files replays without the file paths the agent was given', () => {
+  // Regression: after a restart the chat showed those paths, and the attachment
+  // mentions before them no longer ended the prompt, so its files lost their cards.
+  const typed = 'Compare these.\n\n@/tmp/a.png @/tmp/b.pdf';
+  const sent = promptWithTurnAttachments(typed, [
+    {
+      artifactId: 'a1',
+      version: 2,
+      title: 'Launch plan.md',
+      filename: 'Launch plan.md',
+      path: '/library/objects/launch-plan.md',
+      mimeType: 'text/markdown',
+      kind: 'doc',
+      sizeBytes: 12,
+      isImage: false,
+    },
+  ]);
+  assert.equal(replay(userText(sent))[0]?.text, typed);
 });
 
 test('child sessions replay their prompts as the child, and never a skill activation', () => {

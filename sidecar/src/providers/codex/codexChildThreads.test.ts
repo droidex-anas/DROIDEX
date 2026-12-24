@@ -106,36 +106,15 @@ test('root agent activity keeps parent output in its own transcript without hidi
   );
 });
 
-// Without a model the child is never admitted, and its transcript rows are dropped.
-test('a code-mode child Codex announces without a model runs on the parent model', async (t) => {
-  const { session, notifications } = await openParent();
-  t.after(() => session.close());
-  const events = backgroundEvents(session);
-  notifications.get('thread/started')?.({
-    thread: { id: 'code-child', parentThreadId: 'parent-thread' },
-  });
-  notifications.get('item/completed')?.({
-    threadId: 'parent-thread',
-    item: {
-      type: 'subAgentActivity',
-      id: 'child-activity',
-      kind: 'interacted',
-      agentThreadId: 'code-child',
-      agentPath: '/root/child',
-    },
-  });
-  const announced = events.filter((event) => event.childSession);
-  assert.ok(announced.length > 0);
-  assert.ok(announced.every((event) => event.childSession?.modelId === 'parent-model'));
-});
-
-test("a spawn's settings reach the child's own code-mode children after its thread started", async (t) => {
+test("a child runs on the parent model until its spawn's settings arrive and reach its own code-mode children", async (t) => {
   const { session, notifications } = await openParent();
   t.after(() => session.close());
   const events = backgroundEvents(session);
   notifications.get('thread/started')?.({
     thread: { id: 'spawned', parentThreadId: 'parent-thread' },
   });
+  // Without a model the child is never admitted, and its transcript rows are dropped.
+  assert.equal(events.at(-1)?.childSession?.modelId, 'parent-model');
   notifications.get('item/completed')?.({
     threadId: 'parent-thread',
     item: {
@@ -296,7 +275,8 @@ test('native child streams remain separate from the parent turn and stop at sett
   assert.ok(
     background.some(
       (event) =>
-        event.childSession?.providerSessionId === 'native-first' && event.childSession.done,
+        event.childSession?.providerSessionId === 'native-first' &&
+        event.childSession.status === 'completed',
     ),
   );
   notifications.get('turn/completed')?.({

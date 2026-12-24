@@ -391,6 +391,10 @@ export class ClaudeEventMapper {
     return { transcript: this.transcript('status', { text }) };
   }
 
+  promptEvent(text: string): NormalizedEvent {
+    return { transcript: this.transcript('text', { author: 'user', text }) };
+  }
+
   private toolCall(
     { id, name, input, transient }: Extract<ClaudeContent, { kind: 'tool_call' }>,
     parentToolUseId: string | null,

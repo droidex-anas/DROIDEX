@@ -8,7 +8,7 @@ export function Kbd({ className, ...rest }: HTMLAttributes<HTMLElement>) {
     <kbd
       {...rest}
       className={cn(
-        'shrink-0 rounded-sm bg-bg/70 px-1.5 font-sans text-caption tabular-nums text-secondary',
+        'shrink-0 rounded-md bg-bg/70 px-1.5 font-sans text-caption tabular-nums text-secondary',
         className,
       )}
     />

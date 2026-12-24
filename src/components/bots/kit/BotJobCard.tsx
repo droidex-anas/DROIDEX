@@ -51,15 +51,15 @@ export function BotJobCard({
             interactive
           />
         </span>
-        <span className="mt-4 text-subheading text-primary">{name}</span>
-        <span className="mt-1.5 text-pretty text-body-lg text-secondary">{job}</span>
-        <span className="mt-auto flex items-center gap-2.5 pt-5 text-muted">
+        <span className="mt-4 text-prose font-semibold text-primary">{name}</span>
+        <span className="mt-1 text-pretty text-body text-secondary">{job}</span>
+        <span className="mt-auto flex items-center gap-3 pt-5 text-muted">
           {apps.map((app) => (
             <span key={app} role="img" aria-label={APP_NAMES[app]} title={APP_NAMES[app]}>
               <BotAppMark app={app} />
             </span>
           ))}
-          <span className="ml-auto flex items-center gap-2.5">
+          <span className="ml-auto flex items-center gap-3">
             {agents.map((provider) => (
               <HarnessMark key={provider} provider={provider} />
             ))}

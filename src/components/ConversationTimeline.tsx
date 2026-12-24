@@ -508,6 +508,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
       <div
         ref={railRef}
         data-timeline-rail="true"
+        data-tooltip=""
         role="navigation"
         aria-label="Prompts in this chat"
         onKeyDown={onRailKeyDown}
@@ -574,7 +575,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({
                 }
               }}
               className={cn(
-                'flex shrink-0 cursor-pointer items-center rounded-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus-ring',
+                'flex shrink-0 cursor-pointer items-center rounded-md focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus-ring',
                 dense ? 'h-2' : 'h-2.5',
                 railSize === 'roomy' ? 'w-10 pl-3' : 'w-8 pl-2',
               )}
@@ -715,7 +716,7 @@ function PromptPreview({
       >
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0 truncate text-body-strong text-primary">{anchor.label}</div>
-          <div className="flex shrink-0 items-center gap-0.5 text-caption tabular-nums text-muted">
+          <div className="flex shrink-0 items-center gap-1 text-caption tabular-nums text-muted">
             {onStep && (
               <button
                 type="button"
@@ -725,7 +726,7 @@ function PromptPreview({
                   e.stopPropagation();
                   onStep(-1);
                 }}
-                className="rounded p-0.5 text-muted hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring disabled:opacity-30"
+                className="flex size-control-sm items-center justify-center rounded-md text-muted hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring disabled:opacity-30"
               >
                 <ChevronDown className="size-icon-sm rotate-180" />
               </button>
@@ -742,7 +743,7 @@ function PromptPreview({
                   e.stopPropagation();
                   onStep(1);
                 }}
-                className="rounded p-0.5 text-muted hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring disabled:opacity-30"
+                className="flex size-control-sm items-center justify-center rounded-md text-muted hover:text-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring disabled:opacity-30"
               >
                 <ChevronDown className="size-icon-sm" />
               </button>
@@ -752,7 +753,7 @@ function PromptPreview({
         {anchor.reply && (
           <div className="mt-1 line-clamp-2 text-body text-muted">{anchor.reply}</div>
         )}
-        <div className="mt-2 flex items-center gap-1.5 text-caption text-muted">
+        <div className="mt-2 flex items-center gap-2 text-caption text-muted">
           <CornerDownLeft className="size-icon-sm shrink-0" />
           {isScrubbing ? 'Scrubbing prompts' : 'Jump to prompt'}
         </div>

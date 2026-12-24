@@ -11,14 +11,9 @@ import {
 import { removeFinishedWorktree, removeTemporaryWorktree } from '../../electron/gitWorktrees.cjs';
 import { relocateClaudeTranscripts } from './providers/claude/claudeTranscriptReanchor.js';
 
-import { CanvasScopes } from './canvas/canvasScopes.js';
-import { CanvasTurns } from './canvas/canvasTurnContext.js';
+import type { CanvasTurns } from './canvas/canvasTurnContext.js';
+import { resolveCanvasHost, type CanvasHostOptions } from './canvas/resolveCanvasHost.js';
 import { ProjectExports, type ProjectExportAdmission } from './canvas/projectExports.js';
-import type { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
-import type { CanvasCapture } from './canvas/canvasCaptures.js';
-import type { ImportProjectImage } from './canvas/desktopImageChannel.js';
-import { canvasError } from './canvas/canvasError.js';
-import type { KitPreviews } from './canvas/kitPreviews.js';
 import { type McpServerConfig } from '@factory/droid-sdk';
 import type { DroidTool } from '@factory/droid-sdk/node';
 import { randomUUID } from 'node:crypto';
@@ -34,6 +29,7 @@ import type {
   ProjectCommand,
   Autonomy,
   BridgeRuntimeSnapshot,
+  BridgeSnapshotMessage,
   ClientCommand,
   DroidProfile,
   FactoryDefaultSettings,
@@ -55,9 +51,9 @@ import type {
 import { isAbsolute, resolve } from 'node:path';
 import { errMsg } from './errors.js';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
-import { reasoningValue } from './modelCatalog.js';
+import { assertAutomationSelectionSupported, reasoningValue } from './modelCatalog.js';
 import { defaultsModeForSummary, modelDefaultForMode } from './modeDefaults.js';
-import { boundedInt, normalizeAutonomy } from './values.js';
+import { normalizeAutonomy } from './values.js';
 import {
   DroidRuntime,
   type FactoryRuntime,
@@ -98,13 +94,15 @@ import { ProjectSessions } from './projects/sessions.js';
 import { projectToolRole, type ProjectSessionTools } from './projects/projectSessionTools.js';
 import type { ProjectService } from './projects/ProjectService.js';
 import type { LibraryService } from './library/LibraryService.js';
-import {
-  captureFile,
-  profileFiles,
-  SessionFiles,
-  sessionOrigin,
-} from './library/libraryCapture.js';
+import { captureTurnFiles, SessionFiles } from './library/libraryCapture.js';
+import { resolveTurnAttachments } from './library/libraryTurnAttachments.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
+import {
+  claimImportedOrganizedChats,
+  claimOrganizedOutsideDroidSessions,
+  indexUnseenChildFile,
+  OutsideDroidNoticeTracker,
+} from './ownedDroidUpgrade.js';
 import {
   startSessionFileWatcher,
   type SessionFileWatcher,
@@ -127,6 +125,7 @@ import { SessionInteractions, type OwnerInteractions } from './SessionInteractio
 import { SessionTimeline } from './SessionTimeline.js';
 import { SessionContext, type LiveOperationTarget } from './SessionContext.js';
 import {
+  compactionBlockReason,
   SessionCompaction,
   type AutomaticCompactionTarget,
   type CompactionResourceKey,
@@ -143,12 +142,10 @@ import {
 import { ChildSessions } from './ChildSessions.js';
 import { ChildHistoryWatch } from './ChildHistoryWatch.js';
 import type { ChildSettings } from './ChildSessionState.js';
-import { CHILD_RUNTIME_IDLE_RETIREMENT_MS } from './childRuntimeRetirement.js';
-import {
-  SESSION_RUNTIME_IDLE_RETIREMENT_MS,
-  SessionRuntimeRetirement,
-} from './sessionRuntimeRetirement.js';
+import { runtimeLimits } from './sessionRuntimeLimits.js';
+import { SessionRuntimeRetirement } from './sessionRuntimeRetirement.js';
 import { SessionRuntimeWarmUp } from './sessionRuntimeWarmUp.js';
+import { Suggestions } from './suggestions/Suggestions.js';
 import { MissionControlPolicy } from './MissionControlPolicy.js';
 import {
   startupFactoryDefaults,
@@ -193,7 +190,7 @@ type Emit = (event: ServerEvent) => void;
 function formatResponsePrompt(text: string, responseFormat?: ResponseFormat): string {
   assertValidResponseFormat(responseFormat);
   if (!responseFormat) return text;
-  return formatAppPrompt(text, responseFormat === 'app-create' ? 'create' : 'followup');
+  return formatAppPrompt(text);
 }
 
 type SessionHistoryBase = Pick<
@@ -220,12 +217,15 @@ type SessionHistory = SessionHistoryBase & {
   searchSessions(
     query: string,
     isStale?: () => boolean,
+    minTs?: number,
     hidden?: readonly string[],
   ): Promise<HistorySearchReply>;
   setIndexingIdle(isIdle: boolean): Promise<void>;
   reconcileSessionFiles(): Promise<number>;
   reconcileSessionFilePaths(changes: SessionFileChange[]): Promise<number>;
-};
+  consumePrunedOutsideDroidCount?(): number;
+  ownsChildProviderSession?(providerSessionId: string): boolean;
+} & Partial<Pick<HistoryPersistence, 'revision' | 'openTasks' | 'forgetTasks' | 'typedMessages'>>;
 
 export interface SessionManagerDependencies {
   runtime: FactoryRuntime;
@@ -255,22 +255,11 @@ export interface SessionManagerDependencies {
   sessionRuntimeIdleMs?: number;
 }
 
-export interface SessionManagerOptions {
+export interface SessionManagerOptions extends CanvasHostOptions {
   loadProjects?: () => Promise<ProjectService>;
   beforeFirstTurn?: SessionLifecycleDependencies['beforeFirstTurn'];
   /** Explicit Factory key handed down by the desktop parent before adoption can resume sessions. */
   initialFactoryApiKey?: string;
-  // The Canvas lease owner turns mint into. The sidecar entry passes the one the
-  // Canvas workspace checks; a harness that opens no workspace gets its own, so
-  // turns still mint and revoke exactly as they do in production.
-  canvasTurns?: CanvasTurns;
-  canvasWorkspace?: () => Promise<CanvasWorkspace>;
-  // Asks the renderer pages showing a canvas for an inspect screenshot.
-  canvasCapture?: CanvasCapture;
-  // Compiles a kit an agent saves before it is written.
-  kitPreviews?: Pick<KitPreviews, 'check'>;
-  // Asks the desktop app's main process to import an image from a chat's project.
-  importProjectImage?: ImportProjectImage;
   onUserPrompt?: (appSessionId: string) => void;
   onSessionAvailable?: (appSessionId: string) => void;
   onScheduledCapacityChanged?: () => void;
@@ -296,35 +285,6 @@ export interface SessionManagerOptions {
 
 // The renderer caps chat titles the same way (MAX_CHAT_TITLE_LENGTH).
 const MAX_SESSION_TITLE_LENGTH = 200;
-const MAX_OPEN_CHILD_SESSIONS = boundedInt(
-  process.env.DROID_CONTROL_MAX_OPEN_CHILD_SESSIONS,
-  4,
-  1,
-  24,
-);
-const MAX_LIVE_CHILD_RUNTIMES = boundedInt(
-  process.env.DROID_CONTROL_MAX_LIVE_CHILD_RUNTIMES,
-  MAX_OPEN_CHILD_SESSIONS,
-  1,
-  MAX_OPEN_CHILD_SESSIONS,
-);
-const MAX_QUEUED_CHILD_RUNTIMES = boundedInt(
-  process.env.DROID_CONTROL_MAX_QUEUED_CHILD_RUNTIMES,
-  16,
-  0,
-  64,
-);
-// Production runtime limits. The overrides exist so tests can drive admission,
-// queueing, and retirement without waiting on a clock.
-function runtimeLimits(dependencies: SessionManagerDependencies | undefined) {
-  return {
-    maxLiveRuntimes: dependencies?.maxLiveRuntimes ?? MAX_LIVE_CHILD_RUNTIMES,
-    maxQueuedRuntimes: dependencies?.maxQueuedRuntimes ?? MAX_QUEUED_CHILD_RUNTIMES,
-    childRuntimeIdleMs: dependencies?.childRuntimeIdleMs ?? CHILD_RUNTIME_IDLE_RETIREMENT_MS,
-    sessionRuntimeIdleMs: dependencies?.sessionRuntimeIdleMs ?? SESSION_RUNTIME_IDLE_RETIREMENT_MS,
-  };
-}
-
 const STARTUP_BACKGROUND_WORK_DELAY_MS = 4_000;
 const CATALOG_REFRESH_SHUTDOWN_DRAIN_MS = 500;
 
@@ -401,6 +361,15 @@ export class SessionManager {
   chatGeneration(id: string): object | undefined {
     const live = this.registry.getLive(id);
     return live && !live.turn.closeMode && !this.shutdownPromise ? live.session : undefined;
+  }
+
+  private hasActiveTurns(): boolean {
+    return (
+      this.registry
+        .liveSessionsSnapshot()
+        .some((live) => live.turn.streaming || live.summary.streaming === true) ||
+      this.childSessions.counts().working > 0
+    );
   }
 
   /** A Project session, including one still being bound to its Project. */
@@ -485,6 +454,37 @@ export class SessionManager {
       this.emitError({ appSessionId, message });
     },
   });
+  private readonly suggestions = new Suggestions({
+    emit: (event) => {
+      this.emit(event);
+    },
+    // Whether or not its runtime was released meanwhile. A voice conversation
+    // covers the composer.
+    isInFront: (appSessionId) =>
+      this.context.backgroundTier() === 'interactive' &&
+      this.isOnScreen(appSessionId) &&
+      !this.sessionVoice.isLive(appSessionId),
+    history: () => this.history,
+    whenHistoryKnown: () => this.sessionFiles.whenBootReconciled(),
+    chats: () => this.registry.listSummaries().sessions.filter((chat) => !this.botChats.owns(chat)),
+    chat: (appSessionId) => this.sessionSummary(appSessionId),
+    organization: (appSessionId) => this.chatOrganization.get(appSessionId),
+    isOwnChat: (chat) =>
+      chat.role === 'primary' &&
+      this.registry.isAppOwned(chat) &&
+      !chat.startedBy &&
+      !this.isOwnedSession(chat.appSessionId),
+    pullRequests: () => this.prWatch?.snapshot() ?? [],
+    liveSessionFile: (id) => this.sessionFiles.liveSessionFile(id),
+    learning: () => (this.library?.closed ? undefined : this.library?.learning),
+    isAgentWorking: () => this.hasActiveTurns(),
+    ask: async (provider, question, signal) => {
+      const harness = this.providers[provider];
+      if (!harness.ask) throw new Error(`${provider} cannot answer outside a chat.`);
+      return harness.ask(question, signal);
+    },
+  });
+
   // Its host reaches the collaborators the constructor builds, and only once
   // a session tool is called.
   private readonly sidebarSessions = new SidebarSessions({
@@ -493,8 +493,7 @@ export class SessionManager {
     workspaces: () => this.chatOrganization.workspaces(),
     organization: (appSessionId) => this.chatOrganization.get(appSessionId),
     organize: (appSessionId, change) => this.chatOrganization.organize(appSessionId, change),
-    onScreen: (appSessionId) =>
-      (this.windowOpen?.() ?? true) && !!this.context.onScreenSessions()?.has(appSessionId),
+    onScreen: (appSessionId) => this.isOnScreen(appSessionId),
     pendingApproval: (appSessionId) => this.interactions.pendingApproval(appSessionId),
     pendingQuestion: (appSessionId) => this.interactions.pendingQuestion(appSessionId),
     awaitingAnswer: (appSessionId) => this.interactions.isAwaitingAnswer(appSessionId),
@@ -534,7 +533,7 @@ export class SessionManager {
     isBlocked: (appSessionId) => this.interactions.hasPending(appSessionId),
     transcriptPage: (appSessionId, options) => this.timeline.page(appSessionId, options),
     searchChats: (query, shown) =>
-      this.history.searchSessions(query, undefined, [
+      this.history.searchSessions(query, undefined, undefined, [
         ...this.botChats.aliases(),
         ...this.registry
           .listSummaries()
@@ -702,6 +701,7 @@ export class SessionManager {
     });
     this.emit = (event) => {
       publish(event);
+      this.suggestions.observe(event);
       switch (event.type) {
         case 'session.updated':
           if (!event.session.streaming) {
@@ -788,11 +788,7 @@ export class SessionManager {
 
     this.agentProcesses = createAgentProcessMonitor({
       ...deps?.agentProcessHost,
-      hasActiveTurns: () =>
-        this.registry
-          .liveSessionsSnapshot()
-          .some((live) => live.turn.streaming || live.summary.streaming === true) ||
-        this.childSessions.counts().working > 0,
+      hasActiveTurns: () => this.hasActiveTurns(),
       onSnapshotChanged: () => {
         this.adoption.persistLiveSet();
       },
@@ -851,8 +847,8 @@ export class SessionManager {
     });
     this.botChats = new BotChats(this.registry);
     this.historyQueries = new SessionHistoryQueries({
-      searchSessions: (query, isStale) =>
-        this.history.searchSessions(query, isStale, this.botChats.aliases()),
+      searchSessions: (query, isStale, minTs) =>
+        this.history.searchSessions(query, isStale, minTs, this.botChats.aliases()),
       resolveSummary: (id) => this.registry.resolveSummary(id),
       isBotSession: (id) => this.isBotSession(id),
       botSessionAliases: () => this.botChats.aliases(),
@@ -878,6 +874,8 @@ export class SessionManager {
       registry: this.registry,
       history: this.history,
       getChildSessions: (appSessionId) => this.childSessions.list(appSessionId),
+      readAgentTranscript: async (provider, source) =>
+        this.providers[provider].readAgentTranscript?.(source),
       emit: (event) => {
         if (
           this.library &&
@@ -918,9 +916,21 @@ export class SessionManager {
       },
       requestClosed: (appSessionId, requestId) => {
         this.sidebarSessions.needsYou.settled(appSessionId, requestId);
+        // An open question holds its chat's runtime; the last one settling can free it.
+        this.runtimeRetirement.arm();
       },
       requestAnswered: (appSessionId, requestId) => {
         this.sidebarSessions.needsYou.answeredInChat(appSessionId, requestId);
+      },
+      recordOutcome: (appSessionId, toolUseId, outcome) => {
+        this.timeline.appendQuestionOutcome(appSessionId, toolUseId, outcome);
+      },
+      sendAnswer: (appSessionId, message, fromUser, onUnsent) => {
+        this.lifecycle
+          .sendAnswer(appSessionId, message, fromUser, onUnsent)
+          .catch((error: unknown) => {
+            emitError({ appSessionId, message: errMsg(error) });
+          });
       },
     });
     this.compaction = new SessionCompaction({
@@ -993,6 +1003,13 @@ export class SessionManager {
           agentWakePrompt(agents),
           AGENT_WAKE_NOTICE,
         ),
+      onAgentReported: (providerSessionId) => {
+        indexUnseenChildFile(this.sessionFiles, providerSessionId);
+        this.childHistoryWatch.transcriptGrew(providerSessionId);
+      },
+      onPendingChildFileNeeded: (providerSessionId, droidProfile) => {
+        indexUnseenChildFile(this.sessionFiles, providerSessionId, droidProfile);
+      },
       onParentClosing: (parentAppSessionId) => {
         this.childHistoryWatch.parentClosing(parentAppSessionId);
       },
@@ -1010,7 +1027,7 @@ export class SessionManager {
         this.runtimeRetirement.arm();
       },
       nextChildSessionId: this.nextChildSessionId,
-      maxOpenSessions: MAX_OPEN_CHILD_SESSIONS,
+      maxOpenSessions: limits.maxOpenSessions,
       maxLiveRuntimes: limits.maxLiveRuntimes,
       maxQueuedRuntimes: limits.maxQueuedRuntimes,
       childRuntimeIdleMs: limits.childRuntimeIdleMs,
@@ -1033,6 +1050,12 @@ export class SessionManager {
       history: this.history,
       startWatcher,
       isLiveSession: (providerSessionId) => this.registry.isCurrentLiveProvider(providerSessionId),
+      isWatchedSession: (providerSessionId) =>
+        this.registry.isOwnedProviderSession(providerSessionId) ||
+        this.childSessions.ownsProviderSession(providerSessionId) ||
+        this.history.ownsChildProviderSession?.(providerSessionId) === true,
+      beforeBootReconcile: () =>
+        claimOrganizedOutsideDroidSessions(this.history, this.chatOrganization, this.sessionFiles),
       isShutdownStarted,
       retryPendingLaunchSettings: (providerSessionIds) => {
         this.childSessions.retryPendingLaunchSettings(providerSessionIds);
@@ -1041,19 +1064,23 @@ export class SessionManager {
         this.childHistoryWatch.filesReconciled(changes);
       },
       onSessionFileWrite: (providerSessionId) => {
-        this.childHistoryWatch.fileWritten(providerSessionId);
+        this.childHistoryWatch.transcriptGrew(providerSessionId);
       },
       // Bot chats are always app-owned, so dropping them leaves the withheld counts right.
       listSummaries: (listOptions) => {
         const page = this.registry.listSummaries(listOptions);
         return { ...page, sessions: page.sessions.filter((chat) => !this.botChats.owns(chat)) };
       },
-      emitList: ({ sessions, earlierSessionsByCwd, catalogComplete }) => {
+      emitList: ({ sessions, catalogComplete }) => {
+        const pruned = this.outsideDroidNotice.take(
+          () => this.history.consumePrunedOutsideDroidCount?.() ?? 0,
+          this.chatOrganization,
+        );
         emit({
           type: 'sessions.list',
           sessions,
-          earlierSessionsByCwd,
           ...(catalogComplete === true ? { catalogComplete: true } : {}),
+          ...(pruned > 0 ? { outsideDroidSessionsPruned: pruned } : {}),
         });
       },
     });
@@ -1133,7 +1160,8 @@ export class SessionManager {
           ? this.projectTools?.refusedTurn(summary.appSessionId, summary.projectTools)
           : undefined;
       },
-      onTurnEnded: ({ summary }, turn, error) => {
+      onTurnEnded: (liveSession, turn, error) => {
+        const { summary } = liveSession;
         const reply = turn?.reportReply ?? '';
         // A failure the chat already showed in another way leaves no text on the turn.
         const failure =
@@ -1141,14 +1169,13 @@ export class SessionManager {
           (summary.phase === 'failed' ? (turn?.reportError ?? 'The turn failed.') : undefined);
         this.sidebarSessions.reports.turnEnded(summary, reply, failure);
         if (summary.botTools) this.botTurnEnded?.(summary.appSessionId, reply, failure);
+        else this.suggestions.turnEnded(liveSession, !failure, turn);
       },
       beforeFirstTurn: options.beforeFirstTurn,
       provider: (kind) => this.providers[kind],
       providerStatus: (kind) => this.providerProbes.status(kind),
-      prepareSessionLaunch: ({ appSessionId, provider, cwd }) =>
-        this.prepareSessionLaunch(appSessionId, provider, cwd),
-      restoreSessionLaunch: ({ appSessionId, provider, cwd }) =>
-        this.restoreSessionLaunch(appSessionId, provider, cwd),
+      prepareSessionLaunch: (launch) => this.library?.prepareLaunch(launch) ?? {},
+      restoreSessionLaunch: (launch) => this.library?.restoreLaunch(launch) ?? {},
       registry: this.registry,
       ensureConnected: () => {
         if (!this.ready) this.connect();
@@ -1272,6 +1299,7 @@ export class SessionManager {
       hasOwnedProcesses: (id) => this.agentProcesses.hasOwnedProcesses(id).catch(() => true),
       hasLiveVoice: (id) => this.sessionVoice.isLive(id),
       hasAppQuestion: (id) => this.computerUse.tool?.isBotAsking(id) ?? false,
+      hasOpenQuestion: (id) => this.interactions.hasOpenQuestion(id),
       retire: (id) => this.lifecycle.close(id, 'preserve-pending', { abortIfOwnedProcesses: true }),
       emitError: (appSessionId, message) => {
         emitError({ appSessionId, message });
@@ -1360,13 +1388,21 @@ export class SessionManager {
       emit,
       framePrompt: (appSessionId, text, responseFormat) =>
         this.sessionPrompt(appSessionId, text, responseFormat),
-      sendPrompt: async (appSessionId, prompt, mentions, canvasContext) => {
+      sendPrompt: async (appSessionId, prompt, mentions, canvasContext, libraryAttachments) => {
+        const resolved = resolveTurnAttachments(this.library, libraryAttachments);
+        if (!resolved.ok) throw new Error(resolved.message);
         // Checked again once stored chats are known, as the send itself waits for them.
         await this.sessionFiles.whenBootReconciled();
         if (this.isBotSession(appSessionId)) throw new Error(MANAGED_BY_BOT);
-        await this.lifecycle.send(appSessionId, prompt, mentions, undefined, canvasContext, {
-          isCurrent: this.stillOrdinary(appSessionId),
-        });
+        await this.lifecycle.send(
+          appSessionId,
+          prompt,
+          mentions,
+          undefined,
+          canvasContext,
+          { isCurrent: this.stillOrdinary(appSessionId) },
+          resolved.attachments,
+        );
       },
       waitForPendingClose: (appSessionId) => this.lifecycle.waitForPendingClose(appSessionId),
       requestBrowser: (request) => {
@@ -1383,7 +1419,6 @@ export class SessionManager {
       channel: options.secretsChannel ?? { request: noSecrets, waitForDecision: noSecrets },
       interactions: this.interactions,
       projectFolder: (appSessionId) => this.projectFolder(appSessionId),
-      emit,
     };
     this.computerUse = new SessionComputerUse(options.agentDesktop, {
       emit,
@@ -1396,6 +1431,7 @@ export class SessionManager {
       showSetting: (id, text) => this.appendStoredStatus(id, text, { newSetting: true }),
     });
     this.toolServers = new SessionToolServers({
+      emit,
       canvas: canvasHost,
       browsers: resolved.browserSessionManager,
       computerUse: this.computerUse.tool,
@@ -1489,6 +1525,7 @@ export class SessionManager {
       });
     });
     this.emit({ type: 'connection', status: 'connected' });
+    this.suggestions.connected();
     this.emit({ type: 'runtime.updated', status: this.runtime.status() });
     void this.emitProviderStatus();
     this.providerProbes.scheduleStartup(STARTUP_BACKGROUND_WORK_DELAY_MS);
@@ -1541,13 +1578,14 @@ export class SessionManager {
     return this.sidebarSessions.reports.wakesDue();
   }
 
-  async runtimeSnapshot(): Promise<BridgeRuntimeSnapshot> {
+  async runtimeSnapshot(reason: BridgeSnapshotMessage['reason']): Promise<BridgeRuntimeSnapshot> {
     let persistence = this.history.persistenceRecovery?.() ?? {
       durable: true,
       hadUnflushedWork: false,
     };
     // Adoption needs canonical history; its failure must not hide storage health.
-    if (persistence.unavailableReason === undefined) {
+    // The first page of a run must not wait while the last run's chats reopen.
+    if (reason !== 'no_cursor' && persistence.unavailableReason === undefined) {
       await this.adoption.adopt();
       persistence = this.history.persistenceRecovery?.() ?? persistence;
     }
@@ -1806,15 +1844,38 @@ export class SessionManager {
         // Closing the last resource a session was holding can make it retirable.
         this.runtimeRetirement.arm();
       },
-      'session.create': (cmd) =>
-        this.startChat({
+      'session.create': (cmd) => {
+        const resolved = resolveTurnAttachments(this.library, cmd.libraryAttachments);
+        if (!resolved.ok) {
+          this.emitError({
+            code: 'session.create_failed',
+            clientRef: cmd.clientRef,
+            message: resolved.message,
+          });
+          return;
+        }
+        return this.startChat({
           ...cmd,
+          attachments: resolved.attachments,
           onUserDelivery: (appSessionId) => {
             this.computerUse.followUser(appSessionId, cmd.goal);
+            if (cmd.typed) this.suggestions.opened(appSessionId, cmd.goal);
           },
-        }),
-      'session.send': (cmd) =>
-        this.lifecycle.send(
+        });
+      },
+      'session.send': (cmd) => {
+        this.suggestions.sent(cmd.appSessionId, cmd.typed ? cmd.text : undefined);
+        const resolved = resolveTurnAttachments(this.library, cmd.libraryAttachments);
+        if (!resolved.ok) {
+          this.emitError({
+            code: 'library.attachment_missing',
+            appSessionId: cmd.appSessionId,
+            message: resolved.message,
+          });
+          this.timeline.appendError(cmd.appSessionId, resolved.message);
+          return;
+        }
+        return this.lifecycle.send(
           cmd.appSessionId,
           this.sessionPrompt(cmd.appSessionId, cmd.text, cmd.responseFormat),
           cmd.mentions,
@@ -1827,7 +1888,9 @@ export class SessionManager {
             },
             isCurrent: this.stillOrdinary(cmd.appSessionId),
           },
-        ),
+          resolved.attachments,
+        );
+      },
       'session.repairApp': (cmd) =>
         this.lifecycle.send(
           cmd.appSessionId,
@@ -1989,16 +2052,27 @@ export class SessionManager {
         await this.sessionFiles.whenBootReconciled();
         const chats = Object.entries(cmd.chats).filter(([id]) => !this.isBotSession(id));
         this.chatOrganization.handle({ ...cmd, chats: Object.fromEntries(chats) });
+        claimImportedOrganizedChats(this.history, this.chatOrganization, this.sessionFiles);
       },
       'needsYou.settle': async (cmd) => {
         await this.sessionFiles.whenBootReconciled();
         await this.sidebarSessions.needsYou.settle(cmd.itemId, cmd);
       },
       'computerUse.list': computerUse,
+      'computerUse.listInstalled': computerUse,
       'computerUse.setLevel': computerUse,
       'computerUse.setOthers': computerUse,
       'computerUse.setCursor': computerUse,
       'computerUse.dismiss': computerUse,
+      'suggestions.configure': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.leaveOut': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.drafting': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.dismissPrediction': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.showTasks': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.hideTask': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.restoreTask': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.listHidden': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.clear': (cmd) => this.suggestions.handle(cmd),
     };
   }
 
@@ -2054,12 +2128,17 @@ export class SessionManager {
     this.context.setBackgroundWork(cmd.tier, cmd.focusedAppSessionId, cmd.visibleAppSessionIds);
     this.chatsSeen?.([...seenUntilNow, ...this.seenChats()]);
     this.runtimeRetirement.noteOnScreen(previouslyOnScreen);
+    this.suggestions.inFrontChanged();
     if (cmd.tier === 'interactive' && !previouslyInteractive) this.prWatch?.resume();
     if (cmd.tier !== 'interactive') {
       this.runtimeWarmUp.selected(null);
     } else if (cmd.focusedAppSessionId !== previouslyFocused || !previouslyInteractive) {
       this.runtimeWarmUp.selected(cmd.focusedAppSessionId);
     }
+  }
+
+  private isOnScreen(appSessionId: string): boolean {
+    return (this.windowOpen?.() ?? true) && !!this.context.onScreenSessions()?.has(appSessionId);
   }
 
   private handleUnknownCommand(cmd: unknown): void {
@@ -2087,6 +2166,7 @@ export class SessionManager {
       type: 'needsYou.items',
       items: this.sidebarSessions.needsYou.items(),
     }));
+    this.suggestions.windowConnected();
   }
 
   /** Publishes stored organization or Needs You once boot knows every chat the Bot owns. */
@@ -2606,18 +2686,11 @@ export class SessionManager {
       try {
         const { summary } = liveSession;
         const project = this.projectForSession?.(summary.appSessionId);
-        const files = this.turnFiles.get(liveSession);
-        files?.capture(this.library, summary, project);
-        this.library.captureOutputsDir(sessionOrigin(summary, project), files);
-        const projects = new Map<string, string>();
-        if (project) projects.set(project.id, project.title);
-        for (const [file, origin] of profileFiles(
-          this.library,
-          turnStarted - 60_000,
-          projects,
-          summary,
-        ))
-          captureFile(this.library, file, origin);
+        captureTurnFiles(this.library, summary, {
+          files: this.turnFiles.get(liveSession),
+          project,
+          since: turnStarted - 60_000,
+        });
       } catch (error) {
         console.warn('Library could not capture all turn files:', errMsg(error));
       } finally {
@@ -2626,37 +2699,6 @@ export class SessionManager {
     }
   }
 
-  private prepareSessionLaunch(
-    appSessionId: string | undefined,
-    provider: ProviderKind,
-    cwd: string | undefined,
-  ) {
-    if (!this.library) return {};
-    const contextId = appSessionId ?? randomUUID();
-    const ctx = this.library.prepareSessionContext({
-      appSessionId: contextId,
-      workspaceKey: cwd?.trim() ? cwd.trim() : undefined,
-    });
-    return {
-      bindSession: (id: string) => this.library?.bindSessionContext(contextId, id),
-      ...this.library.launchOptions(provider, ctx),
-    };
-  }
-
-  private restoreSessionLaunch(
-    appSessionId: string,
-    provider: ProviderKind,
-    cwd: string | undefined,
-  ) {
-    if (!this.library) return {};
-    const ctx =
-      this.library.getSessionContext(appSessionId) ??
-      this.library.prepareSessionContext({
-        appSessionId,
-        workspaceKey: cwd?.trim() ? cwd.trim() : undefined,
-      });
-    return this.library.launchOptions(provider, ctx);
-  }
   private isCurrentPrimarySession(liveSession: LiveSession): boolean {
     return (
       !this.shutdownStarted &&
@@ -3198,6 +3240,7 @@ export class SessionManager {
   private async performShutdown(): Promise<void> {
     this.spawnedChats.userStopped();
     const closingReports = this.sidebarSessions.close();
+    this.suggestions.close();
     this.startupCatalogDeferral.cancel();
     this.shutdownController.abort();
     this.factorySettingsWatch?.close();
@@ -3270,16 +3313,8 @@ export class SessionManager {
     if (firstError !== undefined)
       throw firstError instanceof Error ? firstError : new Error(errMsg(firstError));
   }
-}
 
-function compactionBlockReason(liveSession: LiveSession | undefined): string | undefined {
-  if (liveSession?.createAdmission && !liveSession.createAdmission.canChangeProvider()) {
-    return 'This chat is still opening. Wait for it to finish before compacting.';
-  }
-  if (liveSession?.turn.streaming || liveSession?.compacting || liveSession?.autoCompacting) {
-    return 'Cannot compact while a turn is active. Try again when the model is idle.';
-  }
-  return undefined;
+  private readonly outsideDroidNotice = new OutsideDroidNoticeTracker();
 }
 
 function resolveDependencies(
@@ -3329,51 +3364,7 @@ function resolveDependencies(
   };
 }
 
-function resolveCanvasHost(options: SessionManagerOptions) {
-  return {
-    canvasTurns: options.canvasTurns ?? new CanvasTurns(new CanvasScopes(), () => null),
-    canvasWorkspace:
-      options.canvasWorkspace ??
-      (() => Promise.reject(new Error('Canvas storage is unavailable.'))),
-    canvasCapture:
-      options.canvasCapture ??
-      (() =>
-        Promise.reject(
-          canvasError('capture_unavailable', 'No DROIDEX window can capture this design.'),
-        )),
-    kitPreviews: options.kitPreviews ?? {
-      check: () => Promise.reject(new Error('Design system builds are unavailable.')),
-    },
-    importProjectImage:
-      options.importProjectImage ??
-      (() =>
-        Promise.reject(
-          canvasError('storage_failed', 'Importing project images needs the DROIDEX desktop app.'),
-        )),
-  };
-}
-
 function arrayItems(result: unknown, key: string): unknown[] {
   const value = isRecord(result) ? result[key] : undefined;
   return Array.isArray(value) ? value : [result];
-}
-
-/**
- * Guards an automation's model selection. Custom and BYOK models are absent
- * from the CLI catalog, so an unknown id stays valid and a reasoning level is
- * rejected only when the catalog actually declares the supported levels.
- */
-function assertAutomationSelectionSupported(
-  modelId: string,
-  reasoningEffort: ReasoningEffort,
-  models: ModelInfo[],
-): void {
-  if (!modelId.trim()) throw new Error('Choose a model for this automation.');
-  const model = models.find((candidate) => candidate.id === modelId);
-  const supported = model?.supportedReasoningEfforts;
-  if (model && supported?.length && !supported.includes(reasoningEffort)) {
-    throw new Error(
-      `${model.displayName} does not support ${reasoningEffort} reasoning. Pick one of: ${supported.join(', ')}.`,
-    );
-  }
 }

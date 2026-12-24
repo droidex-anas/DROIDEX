@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
-import { createAppDocument } from './appBlockDocument';
+import { createAppDocument, createDrawingDocument } from './appBlockDocument';
 import { DEFAULT_APP_THEME, type AppBlockTheme } from './appBlockRuntime';
 
 interface DrawFrame {
@@ -64,7 +64,11 @@ function documentRuntime() {
   const mathElements: MathElement[] = [];
   const canvas = new Canvas();
   const body = { children: [], scrollHeight: 200 };
-  const parent = { postMessage: (message: unknown) => messages.push(message) };
+  const parent = {
+    postMessage: (message: { type: string }) => {
+      if (message.type !== 'droidex:prompt-port') messages.push(message);
+    },
+  };
   const style = {
     colorScheme: '',
     setProperty: (key: string, value: string) => variables.set(key, value),
@@ -101,6 +105,11 @@ function documentRuntime() {
     Element: MathElement,
     HTMLCanvasElement: Canvas,
     CustomEvent,
+    MessageChannel,
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
     CSS: { supports: (_property: string, value: string) => /^#[\da-f]{6}$/i.test(value) },
     getComputedStyle: () => ({
       aspectRatio: canvas.style.aspectRatio || 'auto ' + canvas.width + ' / ' + canvas.height,
@@ -278,6 +287,7 @@ test('a failed first Canvas draw restores the context and releases its resources
 test('hidden document reports content height on a timer, shrinks with it, and stops on pagehide', async () => {
   const runtime = documentRuntime();
   runtime.events.dispatchEvent(new Event('DOMContentLoaded'));
+  assert.equal(runtime.observers[0].targets[0], runtime.body);
   await Promise.resolve();
   await Promise.resolve();
   runtime.flush();
@@ -394,4 +404,11 @@ test('the first height report waits until built-in math has settled', async () =
   await new Promise<void>((resolve) => setImmediate(resolve));
   runtime.flush();
   assert.deepEqual(runtime.heights(), [600]);
+});
+
+test('an App being drawn runs no script of its own', () => {
+  const drawing = createDrawingDocument('app', DEFAULT_APP_THEME, 'token');
+  const scripts = /script-src ([^;]+)/.exec(drawing)?.[1];
+  assert.equal(scripts, "'nonce-token'");
+  assert.match(drawing, /connect-src 'none'/);
 });

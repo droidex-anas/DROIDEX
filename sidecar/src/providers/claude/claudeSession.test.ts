@@ -174,7 +174,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 `;
 
 for (const fastMode of [undefined, true]) {
-  test(`Claude starts fast mode ${String(fastMode ?? false)} and applies live on/off without changing effort`, async () => {
+  test(`Claude starts fast mode ${String(fastMode ?? false)} and applies live on/off apart from effort and Ultracode`, async () => {
     const directory = mkdtempSync(join(tmpdir(), 'claude-fast-mode-'));
     const executable = join(directory, 'fake-cli.mjs');
     writeFileSync(executable, fakeCli);
@@ -182,13 +182,16 @@ for (const fastMode of [undefined, true]) {
     const session = claudeSession({
       executable,
       cwd: directory,
-      reasoningEffort: 'ultra',
+      reasoningEffort: 'low',
+      ultracode: true,
       fastMode,
     });
     try {
       await session.start();
       await session.setModel({ fastMode: true });
       await session.setModel({ fastMode: false });
+      await session.setModel({ reasoningEffort: 'max' });
+      await session.setModel({ ultracode: false });
       const args: string[] = JSON.parse(readFileSync(join(directory, 'launch.json'), 'utf8'));
       assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]), {
         ultracode: true,
@@ -208,6 +211,9 @@ for (const fastMode of [undefined, true]) {
         [
           { subtype: 'apply_flag_settings', settings: { fastMode: true } },
           { subtype: 'apply_flag_settings', settings: { fastMode: false } },
+          // The CLI drops Ultracode when a level arrives without it.
+          { subtype: 'apply_flag_settings', settings: { effortLevel: 'max', ultracode: true } },
+          { subtype: 'apply_flag_settings', settings: { ultracode: null } },
         ],
       );
     } finally {

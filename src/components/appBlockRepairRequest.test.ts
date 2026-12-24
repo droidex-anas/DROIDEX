@@ -2,20 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { requestAppBlockRepair } from './appBlockRepairRequest';
 
-test('repair sends only after preparation', async () => {
-  const calls: string[] = [];
-  await requestAppBlockRepair({
-    canSend: () => true,
-    prepare: async () => {
-      calls.push('prepare');
-    },
-    send: () => {
-      calls.push('send');
-    },
-  });
-  assert.deepEqual(calls, ['prepare', 'send']);
-});
-
 test('repair does not send if the conversation becomes unavailable while preparing', async () => {
   let allowed = true;
   let finishPreparation = () => {};

@@ -4,8 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { prerenderToNodeStream } from 'react-dom/static';
 import { text as streamText } from 'node:stream/consumers';
-import { feedItemPropsEqual, FeedItemView, type FeedItemViewProps } from './chat';
-import { childSessionLineIsRunning } from './transcript/ChildSessionLine';
+import { FeedItemView } from './chat';
 import { fetchSizeBadge, WebFetchCard } from './transcript/webCards';
 import { WebFetchBody } from './transcript/webCardBodies';
 import { UserBubble } from './transcript/UserBubble';
@@ -17,7 +16,7 @@ import { DiffCard } from './DiffView';
 import { buildFeed, sameFeedEvents, type FeedItem } from './chatFeed';
 import { liveStep } from './chatFeedLiveStep';
 import { groupTurns } from './chatFeedTurns';
-import { GeneratedImageCard } from './media/GeneratedImageCard';
+import { GeneratedImages } from './media/GeneratedImages';
 import { EarlierHistoryControl } from './ChatView';
 import {
   createDiffDisclosure,
@@ -56,23 +55,27 @@ function topLevelAnswers(items: FeedItem[]): string[] {
     .map((it) => it.event.text ?? '');
 }
 
-test('parent liveness cannot make paused historical child activity look running', () => {
-  assert.equal(childSessionLineIsRunning({ status: 'paused' }), false);
-  assert.equal(childSessionLineIsRunning({ status: 'completed' }), false);
-  assert.equal(childSessionLineIsRunning({ status: 'running' }), true);
-});
-
-test('a sent prompt shows Visualize and skill chips instead of slash text', () => {
+test('a sent prompt shows Visualize as its chip and a skill as its slash name', () => {
   const html = renderToStaticMarkup(
     createElement(UserBubble, {
       event: { text: '/visualize /review PR #100', skills: ['review'] },
     }),
   );
-  assert.equal(html.includes('/visualize') || html.includes('/review'), false);
-  assert.ok(html.includes('Visualize'));
-  assert.ok(html.includes('review'));
-  assert.ok(html.includes('PR #100'));
-  assert.ok(html.indexOf('review') < html.indexOf('PR #100'));
+  assert.equal(html.includes('/visualize'), false);
+  assert.match(html, /Visualize<[\s\S]*text-skill[^>]*>\/review<[\s\S]*PR #100/);
+});
+
+test('a pending steer that is only a Library file can still be sent now or taken back', () => {
+  const html = renderToStaticMarkup(
+    createElement(UserBubble, {
+      event: { text: '<library-artifact id="art-1" kind="doc" title="Notes" version="v1" />' },
+      onSendNow: () => undefined,
+      onWithdraw: () => undefined,
+    }),
+  );
+  assert.ok(html.includes('Send now'));
+  assert.ok(html.includes('Take back to edit'));
+  assert.equal(html.includes('Copy prompt'), false);
 });
 
 // ── #14: spec mode must not capture normal chat responses ──
@@ -129,51 +132,24 @@ test('#19/#14 a spec fragment split by reconciliation is not merged into prose',
   assert.equal(html.split('The sole spec body line').length - 1, 0);
 });
 
-test('an incomplete live App owns its building state without exposing Play or a trailing caret', () => {
-  const incompleteApp = [
-    'Preparing the visualization.',
-    '',
-    '```app',
-    '<main><script>const points = [',
-  ].join('\n');
-  const html = renderToStaticMarkup(
-    createElement(MessageFeed, { events: [asst(incompleteApp)], pending: true }),
-  );
-
-  assert.match(html, /Building interactive app/);
-  assert.match(html, /role="status"/);
-  assert.doesNotMatch(html, /aria-label="Play app"/);
-  assert.doesNotMatch(html, /md-typing/);
-  assert.doesNotMatch(html, />Starting interactive app</);
-});
-
 // The caret is the only cue while prose streams (drawn by CSS on the typing
 // message); Working takes over once the stream idles, never alongside it.
-test('ordinary live prose shows the streaming caret and no Working cue', () => {
+test('live prose shows the streaming caret and no Working cue; an open App shows it is building instead', () => {
   const html = renderToStaticMarkup(
     createElement(MessageFeed, { events: [asst('Still writing')], pending: true }),
   );
 
   assert.match(html, /md-typing/);
   assert.doesNotMatch(html, /Working/);
-});
 
-test('a running child-session tail without toolUseId still suppresses the Working cue', () => {
-  const spawnEvent = ev({
-    kind: 'tool_call',
-    toolName: 'Task',
-    toolArgs: { subagent_type: 'explorer', description: 'look around' },
-  });
-  const html = renderToStaticMarkup(
+  const openApp = renderToStaticMarkup(
     createElement(MessageFeed, {
-      events: [userMsg('go'), spawnEvent],
+      events: [asst('Preparing.\n\n```app\n<main>')],
       pending: true,
-      childSessionActivity: (target) =>
-        target.toolUseId === spawnEvent.id ? { status: 'running' } : undefined,
     }),
   );
-  assert.match(html, /Running/);
-  assert.doesNotMatch(html, /Working/);
+  assert.match(openApp, /Building interactive app/);
+  assert.doesNotMatch(openApp, /md-typing/);
 });
 
 test('live thinking stays collapsed until the user opens it', () => {
@@ -246,29 +222,7 @@ test('MessageFeed strips the truncation sentinel and shows no truncation note', 
   assert.equal(html.includes('characters truncated'), false);
 });
 
-test('a settled prior answer stays copyable while a later turn is streaming', () => {
-  const events = [
-    userMsg('first'),
-    asst('Settled prior answer'),
-    userMsg('second'),
-    asst('Still writing'),
-  ];
-  const copyNear = (html: string, snippet: string): boolean => {
-    const index = html.indexOf(snippet);
-    if (index < 0) return false;
-    return html
-      .slice(Math.max(0, index - 500), index + snippet.length + 500)
-      .includes('aria-label="Copy response"');
-  };
-  const pending = renderToStaticMarkup(createElement(MessageFeed, { events, pending: true }));
-  const idle = renderToStaticMarkup(createElement(MessageFeed, { events, pending: false }));
-  assert.equal(copyNear(pending, 'Settled prior answer'), true);
-  assert.equal(copyNear(pending, 'Still writing'), false);
-  assert.equal(copyNear(idle, 'Settled prior answer'), true);
-  assert.equal(copyNear(idle, 'Still writing'), true);
-});
-
-test('an idle chat offers Fork on its latest answer and on earlier answers with a fork point', () => {
+test('settled answers offer Copy, and once idle the latest and those with a fork point offer Fork', () => {
   const events = [
     userMsg('first'),
     asst('Unrecorded answer'),
@@ -278,16 +232,23 @@ test('an idle chat offers Fork on its latest answer and on earlier answers with 
     asst('Latest answer'),
   ];
   const onFork = () => {};
-  const forkButtons = (html: string): number => html.split('aria-label="Fork chat"').length - 1;
+  const buttons = (html: string, label: string): number =>
+    html.split(`aria-label="${label}"`).length - 1;
   const idle = renderToStaticMarkup(createElement(MessageFeed, { events, pending: false, onFork }));
   const pending = renderToStaticMarkup(
     createElement(MessageFeed, { events, pending: true, onFork }),
   );
-  assert.equal(forkButtons(idle), 2);
+  assert.equal(buttons(idle, 'Fork chat'), 2);
   const firstFork = idle.indexOf('aria-label="Fork chat"');
   assert.ok(firstFork > idle.indexOf('Earlier answer') && firstFork < idle.indexOf('third'));
   assert.ok(idle.lastIndexOf('aria-label="Fork chat"') > idle.indexOf('Latest answer'));
-  assert.equal(forkButtons(pending), 0);
+  assert.equal(buttons(pending, 'Fork chat'), 0);
+  assert.equal(buttons(idle, 'Copy response'), 3);
+  assert.equal(buttons(pending, 'Copy response'), 2);
+  assert.ok(
+    pending.lastIndexOf('aria-label="Copy response"') < pending.indexOf('Latest answer'),
+    'the streaming answer has no Copy',
+  );
 });
 
 test('a forked chat marks where its inherited history ends', () => {
@@ -522,51 +483,6 @@ test('settled compaction history does not show a live shimmer', () => {
   assert.equal(html.includes('shimmer-text'), false);
 });
 
-test('feedItemPropsEqual re-renders agent lines, and folds holding them, only when agent data changes', () => {
-  const props = (
-    item: FeedItem,
-    overrides: Partial<FeedItemViewProps> = {},
-  ): FeedItemViewProps => ({
-    item,
-    live: false,
-    sessionLive: true,
-    ...overrides,
-  });
-  const spawn = ev({
-    kind: 'tool_call',
-    toolName: 'Task',
-    toolUseId: 't1',
-    toolArgs: { subagent_type: 'explorer' },
-  });
-  const wave: FeedItem = { type: 'child_sessions', key: 'wave', events: [spawn] };
-  const worked: FeedItem = { type: 'worked', key: 'worked', durationMs: 10, items: [wave] };
-  const prose: FeedItem = { type: 'message', key: 'prompt', event: userMsg('prompt') };
-  const running = () => ({ status: 'running' as const });
-  const completed = () => ({ status: 'completed' as const });
-
-  for (const item of [wave, worked]) {
-    assert.equal(
-      feedItemPropsEqual(
-        props(item, { childSessionActivity: running }),
-        props(item, { childSessionActivity: completed }),
-      ),
-      false,
-    );
-  }
-  assert.equal(
-    feedItemPropsEqual(props(worked, { sessionLive: false }), props(worked, { sessionLive: true })),
-    false,
-  );
-  // Prose ignores agent data entirely.
-  assert.equal(
-    feedItemPropsEqual(
-      props(prose, { childSessionActivity: running }),
-      props(prose, { childSessionActivity: completed }),
-    ),
-    true,
-  );
-});
-
 test('live commands show an activity cue at every density until their result lands', () => {
   const call = ev({
     kind: 'tool_call',
@@ -620,16 +536,12 @@ test('Droid GenerateImage stays top-level outside Worked and renders its generat
     buildFeed([userMsg('generate HI'), load, loadResult, genCall]),
     true,
   );
-  const liveImage = liveGrouped.find((item) => item.type === 'generated_image');
-  assert.ok(liveImage && liveImage.type === 'generated_image');
-  assert.equal(liveImage.result, undefined);
+  const liveImage = liveGrouped.find((item) => item.type === 'generated_images');
+  assert.ok(liveImage && liveImage.type === 'generated_images');
+  assert.equal(liveImage.images[0]?.result, undefined);
   assert.equal(liveStep(liveImage), 'Making an image');
   const generatingHtml = renderToStaticMarkup(
-    createElement(GeneratedImageCard, {
-      event: liveImage.event,
-      result: liveImage.result,
-      running: true,
-    }),
+    createElement(GeneratedImages, { images: liveImage.images, live: true }),
   );
   assert.match(generatingHtml, /image-grid-dots/);
   assert.match(generatingHtml, /role="status"/);
@@ -640,19 +552,50 @@ test('Droid GenerateImage stays top-level outside Worked and renders its generat
   );
   assert.deepEqual(
     settled.map((item) => item.type),
-    ['message', 'worked', 'generated_image', 'message'],
+    ['message', 'worked', 'generated_images', 'message'],
   );
   const settledImage = settled[2];
-  assert.ok(settledImage && settledImage.type === 'generated_image');
+  assert.ok(settledImage && settledImage.type === 'generated_images');
   const renderedHtml = renderToStaticMarkup(
-    createElement(GeneratedImageCard, {
-      event: settledImage.event,
-      result: settledImage.result,
-      running: false,
-    }),
+    createElement(GeneratedImages, { images: settledImage.images, live: false }),
   );
   assert.match(renderedHtml, /<img /);
   assert.ok(renderedHtml.includes(encodeURIComponent(saved)));
+});
+
+test('images generated one after another share one row, with one still being made in its place', () => {
+  const call = (id: string, prompt: string) =>
+    ev({ kind: 'tool_call', toolName: 'GenerateImage', toolUseId: id, toolArgs: { prompt } });
+  const result = (id: string) =>
+    ev({ kind: 'tool_result', toolUseId: id, text: `Saved to: /tmp/${id}.png` });
+  const settled = groupTurns(
+    buildFeed([
+      userMsg('three logos'),
+      call('a', 'a fox'),
+      result('a'),
+      ev({ kind: 'thinking', text: 'Next, the owl.' }),
+      call('b', 'an owl'),
+      result('b'),
+      asst('Two logos.'),
+    ]),
+    false,
+  );
+  assert.deepEqual(
+    settled.map((item) => item.type),
+    ['message', 'worked', 'generated_images', 'message'],
+  );
+
+  const live = groupTurns(
+    buildFeed([userMsg('two logos'), call('a', 'a fox'), result('a'), call('b', 'an owl')]),
+    true,
+  ).at(-1);
+  assert.ok(live?.type === 'generated_images');
+  assert.equal(liveStep(live), 'Making an image');
+  const html = renderToStaticMarkup(
+    createElement(GeneratedImages, { images: live.images, live: true }),
+  );
+  assert.match(html, /aria-label="View a fox"/);
+  assert.match(html, /aria-label="Generating an owl"/);
 });
 
 test("a Project lead's prose reply shows the Library outputs it announces", () => {

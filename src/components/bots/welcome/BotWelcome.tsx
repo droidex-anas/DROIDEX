@@ -20,6 +20,7 @@ import { useStoreSelector } from '../../../hooks/useStore';
 import { wrapTabFocus } from '../../../lib/focusTrap';
 import { EASE_SMOOTH_OUT, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import { WINDOW_CONTROLS_LEAD_PX } from '../../../lib/windowChrome';
+import { SetupTitle } from '../../onboarding/SetupTitle';
 import { useAgentSetup } from '../../onboarding/useAgentSetup';
 import { Button } from '../../ui/Button';
 import { onTheTeam } from '../accounts';
@@ -241,7 +242,7 @@ export default function BotWelcome({
         <header
           data-electron-drag-region
           style={{ paddingLeft: inPane ? (leadPx ?? undefined) : WINDOW_CONTROLS_LEAD_PX }}
-          className="relative z-10 flex h-9 items-center justify-between px-1.5"
+          className="window-strip relative z-10 flex items-center justify-between px-2"
         >
           {at > 0 ? (
             <Button
@@ -411,15 +412,10 @@ function StepTitle({ at, children }: { at: number; children: ReactNode }) {
     title.current?.focus({ preventScroll: true });
   }, []);
   return (
-    <h1
-      ref={title}
-      id="bot-welcome-title"
-      tabIndex={-1}
-      className="text-hero text-primary outline-none short:text-headline"
-    >
+    <SetupTitle ref={title} id="bot-welcome-title" tabIndex={-1} className="outline-none">
       {children}
       <span className="sr-only">{`Step ${String(at + 1)} of ${String(STEPS.length)}`}</span>
-    </h1>
+    </SetupTitle>
   );
 }
 

@@ -9,7 +9,6 @@ import {
   type IconComponent,
 } from '@droidex/icons';
 import { ModelIcon } from '../ModelIcon';
-import { SkillIcon } from '../icons/SkillIcon';
 import { PROVIDER_MARKS } from '../../features/providers/providerIdentity';
 import { isAppTool } from '../../lib/appTools';
 import { faviconUrl } from '../../lib/linkPresentation';
@@ -86,7 +85,15 @@ export function CatalogRowIcon({
   }
   if (item.kind === 'command')
     return <Terminal className={`text-muted ${className}`} aria-hidden />;
-  if (item.kind === 'skill') return <SkillIcon className={className} />;
+  if (item.kind === 'skill')
+    return (
+      <span
+        aria-hidden
+        className={`flex items-center justify-center font-medium text-skill ${className}`}
+      >
+        /
+      </span>
+    );
   return (
     <span aria-hidden className={`flex items-center justify-center ${className}`}>
       <ModelIcon provider={PROVIDER_MARKS[item.provider]} size={14} />

@@ -215,7 +215,7 @@ function MergeCard({
         meta={<span className="shrink-0 text-body text-muted">into {subject.base}</span>}
       />
       <BotCardBody>
-        <p className="text-pretty text-body-lg font-medium text-primary">{subject.title}</p>
+        <p className="text-pretty text-prose font-medium text-primary">{subject.title}</p>
         <p className="mt-1 text-body text-muted">At commit {shortSha(subject.head)}</p>
       </BotCardBody>
       <BotCardActions>

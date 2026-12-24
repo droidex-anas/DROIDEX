@@ -95,7 +95,7 @@ export function AgentRow({
   /** Left out for one that cannot be stopped. */
   onStop?: () => void;
 }) {
-  const effort = agent.reasoningEffort && effortName(agent.reasoningEffort, agent.provider);
+  const effort = agent.reasoningEffort && effortName(agent.reasoningEffort);
   const about = [runsOn && agent.modelName, runsOn && effort, ROLE_LABEL[agent.role]]
     .filter(Boolean)
     .join(' · ');
@@ -158,7 +158,7 @@ export function AgentTalkCard({
             <Turn
               key={turn.id}
               face={
-                <span className="flex size-8 items-center justify-center rounded-full bg-elevated">
+                <span className="flex size-control-md items-center justify-center rounded-full bg-elevated">
                   <HarnessMark provider={provider} size={14} />
                 </span>
               }
@@ -181,9 +181,9 @@ export function AgentTalkCard({
 function Turn({ face, text, note }: { face: ReactNode; text: string; note?: string }) {
   return (
     <div className="flex items-start gap-3">
-      <span className="flex size-8 shrink-0 items-center justify-center">{face}</span>
+      <span className="flex size-control-md shrink-0 items-center justify-center">{face}</span>
       <div className="min-w-0 flex-1 pt-1.5">
-        <p className="text-pretty text-body-lg text-primary">{text}</p>
+        <p className="text-pretty text-prose text-primary">{text}</p>
         {note && <p className="mt-1 text-body text-muted">{note}</p>}
       </div>
     </div>

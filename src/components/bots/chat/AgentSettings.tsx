@@ -59,7 +59,7 @@ export function AgentSettings({ child, snapshot }: { child: Child; snapshot: Bot
   const note = refused ?? (pending ? 'It changes with its next message.' : null);
   return (
     <div className="px-5 pb-3 pt-1">
-      <div role="group" aria-label="Runs on" className="flex flex-wrap items-center gap-1.5">
+      <div role="group" aria-label="Runs on" className="flex flex-wrap items-center gap-2">
         <Choice
           label="Model"
           icon={<ModelMark model={model} provider={login.provider} />}
@@ -79,10 +79,10 @@ export function AgentSettings({ child, snapshot }: { child: Child; snapshot: Bot
           <Choice
             label="Effort"
             value={effort}
-            shown={effortName(effort, login.provider)}
+            shown={effortName(effort)}
             options={efforts.map((one) => ({
               value: one,
-              label: effortName(one, login.provider),
+              label: effortName(one),
             }))}
             busy={saving}
             onPick={(next) => {

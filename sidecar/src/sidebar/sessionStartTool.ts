@@ -26,6 +26,12 @@ const startInput = z.object({
     .optional()
     .describe("Model id or display name. Inherits this chat's model on the same harness."),
   effort: reasoningSchema.optional(),
+  ultracode: z
+    .boolean()
+    .optional()
+    .describe(
+      "Claude Code only: Ultracode on top of the effort, which uses limits faster. Pass true only when the user asked for it. Inherits this chat's on the same harness unless you set effort.",
+    ),
   folder: z
     .string()
     .min(1)

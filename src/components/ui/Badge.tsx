@@ -5,7 +5,7 @@ import { cn } from './cn';
 type BadgeTone = 'neutral' | 'success' | 'warning' | 'danger' | 'accent' | 'violet';
 
 const TONE: Record<BadgeTone, string> = {
-  neutral: 'bg-elevated text-secondary',
+  neutral: 'bg-raised-hover text-secondary',
   success: 'bg-success-soft text-success',
   warning: 'bg-warning-soft text-warning',
   danger: 'bg-danger-soft text-danger',
@@ -46,18 +46,15 @@ export function Badge({
   );
 }
 
-type CountBadgeTone = 'subtle' | 'recessed' | 'active' | 'warning' | 'unread';
+type CountBadgeTone = 'subtle' | 'recessed' | 'active' | 'new';
 type CountBadgeSize = 'sm' | 'md';
 
 const COUNT_TONE: Record<CountBadgeTone, string> = {
   subtle: 'bg-elevated text-secondary',
   recessed: 'bg-surface text-muted',
   active: 'bg-surface text-primary',
-  // Things that wait on the user. An amber number on the recessed chip, which
-  // keeps it readable on a hovered or selected row too.
-  warning: 'bg-surface text-warning',
-  // Messages you haven't read, like a phone's badge.
-  unread: 'bg-presence-blue text-on-presence',
+  // Something new for the user: the unread dot, with a number in it.
+  new: 'bg-link text-bg',
 };
 
 const COUNT_SIZE: Record<CountBadgeSize, string> = {

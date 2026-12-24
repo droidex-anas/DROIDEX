@@ -150,13 +150,13 @@ test('a burst of writes to the watched file is read once it settles, without the
   await settle();
   assert.equal(h.state.reads, 1);
 
-  h.watch.fileWritten('sibling');
-  for (let index = 0; index < 3; index += 1) h.watch.fileWritten('provider-child');
+  h.watch.transcriptGrew('sibling');
+  for (let index = 0; index < 3; index += 1) h.watch.transcriptGrew('provider-child');
   t.mock.timers.tick(100);
   await settle();
   assert.equal(h.state.reads, 2);
 
-  h.watch.fileWritten('provider-child');
+  h.watch.transcriptGrew('provider-child');
   h.watch.clearOwner(owner);
   t.mock.timers.tick(100);
   await settle();

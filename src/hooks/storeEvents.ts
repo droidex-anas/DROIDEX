@@ -32,6 +32,10 @@ export function adaptEvent(ev: ServerEvent): Action | null {
     case 'pr_watch.updated':
     case 'chats.organization':
     case 'needsYou.items':
+    case 'suggestions.settings':
+    case 'suggestions.prediction':
+    case 'suggestions.tasks':
+    case 'suggestions.hidden':
       return ev;
     case 'connection':
       return {
@@ -161,7 +165,6 @@ export function adaptEvent(ev: ServerEvent): Action | null {
       return {
         type: 'SESSION_LIST',
         sessions: ev.sessions,
-        earlierSessionsByCwd: ev.earlierSessionsByCwd,
         catalogComplete: ev.catalogComplete,
       };
     case 'session.history':

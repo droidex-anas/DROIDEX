@@ -34,7 +34,7 @@ export function AutomationTimeInput({
   };
 
   return (
-    <div className="inline-flex items-center gap-1.5" role="group" aria-label="Time">
+    <div className="inline-flex items-center gap-2" role="group" aria-label="Time">
       <input
         value={hour}
         inputMode="numeric"

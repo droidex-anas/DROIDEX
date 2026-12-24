@@ -101,7 +101,7 @@ export default function WelcomeFilm({
         if (givesWay) onOver();
       }}
     >
-      <header data-electron-drag-region className="h-9" />
+      <header data-electron-drag-region className="window-strip" />
       <div
         className="bot-film"
         data-ending={clip === 'to-end' || undefined}

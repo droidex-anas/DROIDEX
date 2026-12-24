@@ -106,7 +106,7 @@ test('Claude Full access asks for Project worker PR comments, including during A
   const command = 'gh pr comment 2';
   for (const autoFix of [false, true]) {
     live.turn = {
-      typedTurn: { identity: Symbol(), reportReply: '', autoFix },
+      typedTurn: { identity: Symbol(), prompt: '', reportReply: '', autoFix },
       interrupting: false,
     };
     assert.deepEqual(await hook(command), {
@@ -206,6 +206,30 @@ test('Spec restores the chosen permission mode and rejected changes keep the sel
   assert.equal(started, true);
   assert.equal(calls.length, writesAfterRefusal, 'an ordinary prompt must not retry Full access');
   assert.equal(modes.selection(), 'low');
+});
+
+test("stopping one agent leaves another agent's card waiting", async () => {
+  const h = createInteractionsHarness();
+  h.addLiveSession('chat');
+  const callback = claudeCanUseTool(
+    'chat',
+    h.interactions.interactionsFor({ id: 'chat' }),
+    () => false,
+    () => 'off',
+  );
+  const ask = (command: string) => {
+    const abort = new AbortController();
+    const options = { signal: abort.signal, toolUseID: command, requestId: command };
+    return { abort, answer: callback('Bash', { command }, options) };
+  };
+  const stopped = ask('sleep 1');
+  const working = ask('sleep 2');
+  stopped.abort.abort();
+  assert.equal((await stopped.answer)?.behavior, 'deny');
+  assert.ok(h.interactions.hasPendingApproval('chat'));
+  working.abort.abort();
+  assert.equal((await working.answer)?.behavior, 'deny');
+  assert.equal(h.interactions.hasPending('chat'), false);
 });
 
 test('Claude rechecks automatic grants after revocation and cancellation crosses the callback await', async () => {

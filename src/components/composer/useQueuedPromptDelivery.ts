@@ -1,17 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { browserTranscriptReferencesFromDesignReferences, type SkillInfo } from '@droidex/protocol';
+import { browserTranscriptReferencesFromDesignReferences } from '@droidex/protocol';
 import { useStoreApi, useStoreDispatch, type AppState } from '../../hooks/useStore';
 import { promptWithCanvasPins } from '../../features/canvas/framePins';
+import { toLibraryAttachmentRefs } from '../../features/library/stagedLibraryArtifacts';
 import { isAppUpdateInstalling } from '../../lib/appUpdate';
 import { sendDesignPrompt, sendToSession } from '../../lib/commands';
-import {
-  composePrompt,
-  hasAppContextForTranscript,
-  responseFormatForPrompt,
-} from '../../lib/composePrompt';
+import { composePrompt, responseFormatForPrompt } from '../../lib/composePrompt';
 import { markGitTurnStart } from '../../lib/git';
 import { sessionIsLive } from '../../lib/sessions';
 import { promptWithSideChatReplies } from '../../lib/sideChats';
+import { toast } from '../../lib/toast';
 import {
   createLocalDesignTranscriptEvent,
   createPromptQueueDeliveryGuard,
@@ -27,13 +25,11 @@ export function useQueuedPromptDelivery({
   usageLimited,
   appUpdateInstalling,
   appUpdateInstallResult,
-  harnessCommands,
 }: {
   appSessionId: string | null;
   cwd: string | null;
   isLive: boolean;
   hasQueuedPrompt: boolean;
-  harnessCommands: SkillInfo[];
   // The chat is held on a usage limit: its queue waits until the limit lifts.
   usageLimited: boolean;
   appUpdateInstalling: boolean;
@@ -72,12 +68,24 @@ export function useQueuedPromptDelivery({
       const session = sessions[appSessionId];
       return session !== undefined && !sessionIsLive(session);
     };
-    if (!(store.getState().promptQueue[appSessionId] ?? []).length) return;
+    const queueHead = () => (store.getState().promptQueue[appSessionId] ?? []).at(0);
+    if (!queueHead()) return;
     if (!isSessionIdle() || limited.current) return;
     const capturedGeneration = generation.current;
     try {
       await guard.run(async () => {
         if (cwd) await markGitTurnStart(cwd, appSessionId);
+        // Edits and reorders may land while the baseline is captured or the
+        // files are checked. Only the current head can be sent, and one that
+        // cannot go, or fails to, stays in the queue.
+        let head = queueHead();
+        let checked: QueuedPrompt | undefined;
+        let problem: string | null = null;
+        while (head && head !== checked) {
+          checked = head;
+          problem = await queuedLibraryProblem(head);
+          head = queueHead();
+        }
         // The guard serialises queued deliveries, not interactive sends: the
         // user can start a turn while the git baseline is captured, and this
         // prompt must wait for that turn instead of joining it. The generation
@@ -89,16 +97,12 @@ export function useQueuedPromptDelivery({
           generation.current !== capturedGeneration
         )
           return;
-        // Edits and reorders may land during baseline capture. Only the current
-        // head can be sent, and a failed send leaves it intact.
-        const head = (store.getState().promptQueue[appSessionId] ?? []).at(0);
         if (!head) return;
-        const transcript = store.getState().transcripts[appSessionId] ?? [];
-        const { text, options } = queuedSend(
-          head,
-          hasAppContextForTranscript(transcript, null),
-          harnessCommands,
-        );
+        if (problem !== null) {
+          toast.error(`Your queued prompt was not sent. ${problem}`);
+          return;
+        }
+        const { text, options } = queuedSend(head);
         // A design prompt goes with its own snapshots of its marks, which hold
         // all it needs even once the browser they were picked in has closed.
         if (head.design) {
@@ -136,7 +140,7 @@ export function useQueuedPromptDelivery({
     } catch (error) {
       console.error('[PromptInput] queued delivery failed:', error);
     }
-  }, [appSessionId, cwd, dispatch, guard, harnessCommands, store]);
+  }, [appSessionId, cwd, dispatch, guard, store]);
 
   useEffect(() => {
     const was = previous.current;
@@ -177,12 +181,25 @@ export function useQueuedPromptDelivery({
   ]);
 }
 
+/** Why a queued prompt's Library files cannot go with it now, or null when they can. */
+async function queuedLibraryProblem(prompt: QueuedPrompt): Promise<string | null> {
+  const attachments = toLibraryAttachmentRefs(prompt.libraryArtifacts ?? []);
+  if (attachments.length === 0) return null;
+  try {
+    const { verifyLibraryAttachmentsForSubmit } =
+      await import('../../features/library/libraryClient');
+    const verification = await verifyLibraryAttachmentsForSubmit(attachments);
+    return verification.ok ? null : verification.message;
+  } catch (cause) {
+    return cause instanceof Error ? cause.message : 'Its Library files could not be checked.';
+  }
+}
+
 /** What a queued prompt is sent with: everything as it was when it was queued. */
-export function queuedSend(
-  head: QueuedPrompt,
-  hasAppContext: boolean,
-  harnessCommands: readonly Pick<SkillInfo, 'name' | 'aliases'>[] = [],
-): { text: string; options: NonNullable<Parameters<typeof sendToSession>[2]> } {
+export function queuedSend(head: QueuedPrompt): {
+  text: string;
+  options: NonNullable<Parameters<typeof sendToSession>[2]>;
+} {
   // Rows queued as mentions kept their place in the chip list for the
   // preview; the text they are sent with must still leave them out.
   const mentioned = new Set(head.mentions?.map((mention) => mention.name));
@@ -202,9 +219,11 @@ export function queuedSend(
   return {
     text,
     options: {
-      responseFormat: responseFormatForPrompt(head.text, hasAppContext, harnessCommands),
+      typed: head.typed,
+      responseFormat: responseFormatForPrompt(head.text),
       mentions: head.mentions,
       canvasContext: head.canvasContext,
+      libraryAttachments: toLibraryAttachmentRefs(head.libraryArtifacts ?? []),
     },
   };
 }

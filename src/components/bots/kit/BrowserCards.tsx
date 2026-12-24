@@ -51,7 +51,7 @@ function BrowserStage({
         <motion.p
           initial={{ opacity: 0, y: 4 }}
           animate={{ opacity: 1, y: 0, transition: TRANSITION.open }}
-          className="absolute inset-x-0 top-3 mx-auto flex w-fit items-center gap-1.5 rounded-full bg-raised px-3 py-1 text-label text-primary shadow-lg"
+          className="absolute inset-x-0 top-3 mx-auto flex w-fit items-center gap-2 rounded-full bg-raised px-3 py-1 text-label text-primary shadow-lg"
         >
           <MousePointer className="size-icon-sm text-muted" aria-hidden="true" />
           You have control
@@ -78,7 +78,7 @@ function BrowserFooter({
   const { mood, control } = browser;
   const asking = mood === 'needs_you' && control === 'bot';
   return (
-    <div className="flex min-h-14 items-center gap-3.5 px-5 py-2.5">
+    <div className="flex min-h-14 items-center gap-3 px-5 py-2.5">
       <BotAvatar
         look={look}
         mood={control === 'you' ? 'waiting' : mood}
@@ -92,7 +92,7 @@ function BrowserFooter({
             : (browser.steps.at(-1) ?? '')
         }
         live={control === 'bot' && (mood === 'thinking' || mood === 'working')}
-        className={cn('flex-1 text-body-lg', asking ? 'text-primary' : 'text-secondary')}
+        className={cn('flex-1 text-prose', asking ? 'text-primary' : 'text-secondary')}
       />
       {control === 'you' ? (
         <Button variant="primary" onClick={onHandBack}>
@@ -154,7 +154,7 @@ export function BrowserCard({
           else setUnfolded(!unfolded);
         }}
         className={cn(
-          'flex h-12 w-full items-center gap-3 pl-5 text-left',
+          'flex w-full items-center gap-3 py-3 pl-5 text-left',
           // The open-beside button sits over the row's right end.
           beside || done ? 'pr-5' : 'pr-14',
         )}
@@ -167,7 +167,7 @@ export function BrowserCard({
         <StepText
           text={folded && !done ? now : shortUrl(browser.url)}
           live={folded && (browser.mood === 'thinking' || browser.mood === 'working')}
-          className={cn('flex-1 text-body-lg', folded && !done ? 'text-primary' : 'text-secondary')}
+          className={cn('flex-1 text-prose', folded && !done ? 'text-primary' : 'text-secondary')}
         />
         {done && (
           <span className="bot-card-aside shrink-0 text-body tabular-nums text-muted">
@@ -191,10 +191,7 @@ export function BrowserCard({
         )}
       </button>
       {!done && !beside && (
-        <Tooltip
-          label="Open beside the chat"
-          className="absolute right-3 top-0 flex h-12 items-center"
-        >
+        <Tooltip label="Open beside the chat" className="absolute right-3 top-2.5">
           <Button
             variant="ghost"
             size="sm"
@@ -242,7 +239,7 @@ export function BrowserAway({
       type="button"
       onClick={onOpen}
       aria-label={`Back to ${name}: ${now}`}
-      className="block w-72 overflow-hidden rounded-xl bg-raised text-left shadow-lg transition-colors duration-quick ease-out hover:bg-raised-hover"
+      className="block w-72 overflow-hidden rounded-lg bg-raised text-left shadow-lg transition-colors duration-quick ease-out hover:bg-raised-hover"
     >
       <BrowserStage browser={browser} page={page} />
       <span className="flex items-center gap-3 px-4 py-3">
@@ -294,7 +291,7 @@ export function BeforeAfterCard({
           className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-text shadow-lg"
           style={{ left: `${String(split)}%` }}
         >
-          <span className="absolute left-1/2 top-1/2 h-9 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-text shadow-lg" />
+          <span className="absolute left-1/2 top-1/2 h-control-md w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-text shadow-lg" />
         </span>
         <input
           type="range"
@@ -312,7 +309,7 @@ export function BeforeAfterCard({
           className="absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
         />
       </div>
-      <p className="px-5 py-3.5 text-body-lg font-medium text-primary">{title}</p>
+      <p className="px-5 py-3 text-prose font-medium text-primary">{title}</p>
     </BotCard>
   );
 }

@@ -1,7 +1,8 @@
 import { useMemo, useState, type ReactNode } from 'react';
 
 import { CheckStatusIcon } from '../../../components/environment/GithubIcons';
-import { Badge, CountBadge } from '../../../components/ui/Badge';
+import { CountBadge } from '../../../components/ui/Badge';
+import { StatusText } from '../../../components/ui/StatusText';
 import {
   bucketToStatus,
   checksBadge,
@@ -63,7 +64,7 @@ function CheckRow({ check }: { check: PrCheck }) {
       }}
       disabled={!check.link}
       title={check.link ? `Open ${check.name} on GitHub` : detail || check.state}
-      className="flex h-8 w-full select-none items-center gap-2.5 rounded-md px-2 text-left transition-colors duration-quick enabled:hover:bg-elevated disabled:cursor-default"
+      className="flex h-control-md w-full select-none items-center gap-2.5 rounded-md px-2 text-left transition-colors duration-quick enabled:hover:bg-elevated disabled:cursor-default"
     >
       <CheckStatusIcon status={bucketToStatus(check.bucket)} size={16} />
       <span className="min-w-0 flex-1 truncate text-body text-primary">{check.name}</span>
@@ -107,7 +108,7 @@ function Checks({
       return (
         <div className="space-y-1">
           {[0, 1, 2].map((row) => (
-            <div key={row} className="h-8 rounded-md bg-elevated/40" />
+            <div key={row} className="h-control-md rounded-md bg-elevated/40" />
           ))}
         </div>
       );
@@ -139,7 +140,7 @@ function Checks({
               onClick={() => {
                 setShowAll((value) => !value);
               }}
-              className="flex h-8 w-full select-none items-center rounded-md px-2 text-left text-body tabular-nums text-muted transition-colors duration-quick hover:bg-elevated hover:text-secondary"
+              className="flex h-control-md w-full select-none items-center rounded-md px-2 text-left text-body tabular-nums text-muted transition-colors duration-quick hover:bg-elevated hover:text-secondary"
             >
               {showAll ? 'Show fewer' : `Show ${String(rest.length)} more`}
             </button>
@@ -156,7 +157,7 @@ function Reviewers({ pr }: { pr: PullRequest }) {
   return (
     <ul>
       {rows.map((row) => (
-        <li key={row.login} className="flex h-8 items-center gap-2.5">
+        <li key={row.login} className="flex h-control-md items-center gap-2.5">
           <GithubAvatar login={row.login} size={18} />
           <span className="min-w-0 flex-1 truncate text-body text-primary">
             {displayLogin(row.login)}
@@ -172,7 +173,7 @@ function Reviewers({ pr }: { pr: PullRequest }) {
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex h-7 items-center justify-between gap-3">
+    <div className="flex h-control-sm items-center justify-between gap-3">
       <dt className="shrink-0 text-body text-muted">{label}</dt>
       <dd className="min-w-0 truncate text-body text-secondary tabular-nums">{children}</dd>
     </div>
@@ -233,13 +234,11 @@ function ChecksState({
 }) {
   if (badge) {
     return (
-      <Badge tone={badge.tone} className="tabular-nums">
-        {badge.label}
-      </Badge>
+      <StatusText tone={badge.tone === 'danger' ? 'danger' : 'neutral'}>{badge.label}</StatusText>
     );
   }
   // A failed load must not read as "this pull request has no checks".
-  if (error && !loading) return <Badge>Unavailable</Badge>;
+  if (error && !loading) return <StatusText>Unavailable</StatusText>;
   return null;
 }
 
@@ -276,7 +275,7 @@ export function PrRailFacts({
 }) {
   const reviewerCount = reviewerRows(pr).length;
   return (
-    <aside aria-label="Reviewers and details" className="pr-summary-facts flex flex-col gap-7">
+    <aside aria-label="Reviewers and details" className="pr-summary-facts flex flex-col gap-6">
       <RailGroup
         title="Reviewers"
         meta={reviewerCount > 0 ? <CountBadge size="sm">{reviewerCount}</CountBadge> : null}

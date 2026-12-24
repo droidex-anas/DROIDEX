@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { applyDraftFormat, type DraftFormatAction } from '../../lib/composerFormatting';
+import { isLongPaste } from '../../lib/pastedText';
 import type { ComposerHandle } from './ComposerEditor';
 import type { DraftEditAction, SelectionMenuState } from './SelectionMenu';
 
@@ -17,11 +18,16 @@ interface Range {
 export function useDraftEditing({
   input,
   editDraft,
+  onPasted,
+  onPasteLongText,
   editorRef,
 }: {
   input: string;
   // Replaces the draft the way typing does, leaving history-recall mode.
   editDraft: (text: string) => void;
+  /** Text pasted from the draft's own menu: the draft it made, and where it sits. */
+  onPasted: (text: string, from: number, to: number) => void;
+  onPasteLongText: (text: string) => void;
   editorRef: RefObject<ComposerHandle | null>;
 }) {
   const [menu, setMenu] = useState<SelectionMenuState | null>(null);
@@ -84,8 +90,15 @@ export function useDraftEditing({
     navigator.clipboard.readText().then(
       (text) => {
         if (text === '' || latestInput.current !== input) return;
+        if (isLongPaste(text)) {
+          if (end > start) replace(input.slice(0, start) + input.slice(end), { start, end: start });
+          onPasteLongText(text);
+          return;
+        }
         const caret = start + text.length;
-        replace(input.slice(0, start) + text + input.slice(end), { start: caret, end: caret });
+        const next = input.slice(0, start) + text + input.slice(end);
+        replace(next, { start: caret, end: caret });
+        onPasted(next, start, caret);
       },
       (error: unknown) => {
         console.warn('Clipboard read failed', error);

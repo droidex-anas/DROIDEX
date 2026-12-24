@@ -172,7 +172,7 @@ function TapbackBar({
   };
 
   return (
-    <div role="group" aria-label="Reactions" onKeyDown={onKeyDown} className="flex gap-0.5 p-1">
+    <div role="group" aria-label="Reactions" onKeyDown={onKeyDown} className="flex gap-1 p-1">
       {offered.map((tapback) => (
         <button
           key={tapback}
@@ -183,7 +183,7 @@ function TapbackBar({
             onPick(tapback);
           }}
           className={cn(
-            'flex size-control-md items-center justify-center rounded-full text-subheading transition duration-quick ease-out hover:bg-active active:scale-90',
+            'flex size-control-md items-center justify-center rounded-full text-prose transition duration-quick ease-out hover:bg-active active:scale-90',
             current === tapback && 'bg-active',
           )}
         >
@@ -196,7 +196,7 @@ function TapbackBar({
         onClick={onMore}
         className="flex size-control-md items-center justify-center rounded-full text-muted transition duration-quick ease-out hover:bg-active hover:text-primary active:scale-90"
       >
-        <SmilePlus className="size-icon-lg" />
+        <SmilePlus className="size-icon-md" />
       </button>
     </div>
   );
@@ -222,7 +222,7 @@ export function TapbackBadge({ reaction, from }: { reaction: string | undefined;
             initial={still ? { opacity: 0 } : { opacity: 0, scale: 0.5 }}
             animate={{ opacity: 1, scale: 1, transition: still ? TRANSITION.quick : SPRING.press }}
             exit={{ opacity: 0, scale: still ? 1 : 0.8, transition: TRANSITION.close }}
-            className="bot-tapback flex size-7 items-center justify-center rounded-full text-body"
+            className="bot-tapback flex size-control-sm items-center justify-center rounded-full text-body"
           >
             {reaction}
           </motion.span>

@@ -17,6 +17,7 @@ import { providerIdentityCli } from './testing/providerIdentityCli.js';
 import {
   chatCommand,
   createSessionManagerTestContext,
+  errorEvents,
   historicalSummary,
   notifyDaemonCompaction,
   sessionUpdates,
@@ -740,12 +741,17 @@ test('codex harness commands skip formatting in App and side-chat sends', async 
     await h.create(chatCommand('codex-chat', { provider: 'codex', goal: 'hello', cwd }));
     const created = h.events.find((event) => event.type === 'session.created')?.session;
     assert.ok(created);
-    const send = (appSessionId: string, text: string, responseFormat?: 'app-followup') =>
+    const send = (appSessionId: string, text: string, responseFormat?: 'app-create') =>
       h.handle({ type: 'session.send', appSessionId, text, responseFormat });
-    await send(created.appSessionId, '/compact', 'app-followup');
+    await send(created.appSessionId, '/compact', 'app-create');
     await waitForCount('thread/compact/start', 1);
-    await send(created.appSessionId, '/review', 'app-followup');
+    await send(created.appSessionId, '/review', 'app-create');
     await waitForCount('review/start', 1);
+    assert.deepEqual(
+      requests().find((request) => request.method === 'thread/compact/start')?.params,
+      { threadId: 'codex-backend-thread' },
+    );
+    assert.deepEqual(errorEvents(h.events), []);
     assert.equal(
       requests().some(
         (request) =>
@@ -771,7 +777,7 @@ test('codex harness commands skip formatting in App and side-chat sends', async 
     await waitForCount('thread/compact/start', 2);
     await send(forked.appSessionId, '/review');
     await waitForCount('review/start', 2);
-    await send(created.appSessionId, 'reshape the chart', 'app-followup');
+    await send(created.appSessionId, 'reshape the chart', 'app-create');
     const deadline = Date.now() + 10000;
     let followup: { params?: unknown } | undefined;
     while (!followup) {

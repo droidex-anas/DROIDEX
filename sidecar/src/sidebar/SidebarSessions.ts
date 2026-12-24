@@ -239,6 +239,7 @@ export class SidebarSessions {
       status: this.working(row) ? 'Working' : row.status === 'working' ? 'Recent' : row.label,
       ...(session.modelId ? { modelId: session.modelId } : {}),
       ...(session.reasoningEffort ? { reasoningEffort: session.reasoningEffort } : {}),
+      ...(session.ultracode ? { ultracode: true } : {}),
       autonomy: session.autonomy,
       ...waitingOn(row),
       ...(session.interruptReason ? { interrupted: session.interruptReason } : {}),

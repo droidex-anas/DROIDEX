@@ -57,13 +57,11 @@ export function sessionOptions(
     cwd: input.cwd,
     pathToClaudeCodeExecutable: input.executable,
     ...(input.modelId ? { model: input.modelId } : {}),
-    // The flag is written both ways: a settings file may carry ultracode too,
-    // and the level the chip shows is the one the session must run at.
-    ...(effort ? { effort: effort.effortLevel } : {}),
-    // Fast mode is always stated: the CLI would otherwise fall back to the
-    // user's own saved preference, which this chat never asked for.
+    ...(effort ? { effort } : {}),
+    // Both are always stated: the CLI would otherwise fall back to the user's
+    // own saved preference, which this chat never asked for.
     settings: {
-      ...(effort ? { ultracode: effort.ultracode } : {}),
+      ultracode: input.ultracode ?? false,
       fastMode: input.fastMode ?? false,
     },
     ...(input.resumeId && !input.resumeUnsaved
@@ -241,15 +239,6 @@ export async function requireNoManagedExecutables(cwd: string): Promise<void> {
 // harness leaves the session on its own default rather than being coerced.
 const CLAUDE_EFFORTS: readonly EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 
-// Ultra is the CLI's ultracode: xhigh effort plus standing workflow
-// orchestration, carried as a session setting rather than a sixth level.
-interface ClaudeEffort {
-  effortLevel: EffortLevel;
-  ultracode: boolean;
-}
-
-export function claudeEffort(effort: ReasoningEffort | undefined): ClaudeEffort | undefined {
-  if (effort === 'ultra') return { effortLevel: 'xhigh', ultracode: true };
-  const level = CLAUDE_EFFORTS.find((candidate) => candidate === effort);
-  return level ? { effortLevel: level, ultracode: false } : undefined;
+export function claudeEffort(effort: ReasoningEffort | undefined): EffortLevel | undefined {
+  return CLAUDE_EFFORTS.find((candidate) => candidate === effort);
 }

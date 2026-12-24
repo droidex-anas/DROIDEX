@@ -125,7 +125,7 @@ export function BotComposer({
 function Suggestions({ suggestions }: { suggestions: string[] }) {
   const still = prefersReducedMotion();
   return (
-    <div className="flex min-h-control-sm flex-wrap justify-end gap-2 pb-2.5">
+    <div className="mb-2.5 flex min-h-control-sm flex-wrap justify-end gap-2">
       <AnimatePresence initial={false}>
         {suggestions.map((suggestion, index) => (
           <motion.div

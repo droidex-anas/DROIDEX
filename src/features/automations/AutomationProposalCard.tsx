@@ -163,7 +163,7 @@ export function AutomationProposalCard({
       initial={reduceMotion ? false : { opacity: 0, y: 4 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: reduceMotion ? 0 : 0.18, ease: EASE }}
-      className="overflow-hidden rounded-xl bg-surface dark:bg-surface/35"
+      className="overflow-hidden rounded-lg bg-surface dark:bg-surface/35"
       aria-label="DROIDEX automation proposal"
     >
       <div className="px-4 pb-3 pt-3.5">
@@ -172,7 +172,7 @@ export function AutomationProposalCard({
           <StateIndicator state={state} />
         </div>
         {scheduledAutomationId && workingDraft ? (
-          <h3 className="mt-2 text-subheading text-primary">{workingDraft.title}</h3>
+          <h3 className="mt-2 text-prose font-semibold text-primary">{workingDraft.title}</h3>
         ) : (
           <input
             value={workingDraft?.title ?? ''}
@@ -182,7 +182,7 @@ export function AutomationProposalCard({
             disabled={!workingDraft}
             placeholder={workingDraft ? 'Automation title' : 'Preparing automation'}
             aria-label="Automation title"
-            className="mt-2 w-full bg-transparent text-subheading text-primary outline-none transition-colors placeholder:text-muted disabled:cursor-default"
+            className="mt-2 w-full bg-transparent text-prose font-semibold text-primary outline-none transition-colors placeholder:text-muted disabled:cursor-default"
           />
         )}
         <p className="mt-1 line-clamp-3 text-body text-muted">
@@ -385,7 +385,7 @@ function StateIndicator({ state }: { state: ProposalCardState }) {
           ? 'bg-muted animate-pulse motion-reduce:animate-none'
           : 'bg-secondary';
   return (
-    <span className="inline-flex items-center gap-1.5 text-label text-muted">
+    <span className="inline-flex items-center gap-2 text-label text-muted">
       <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />
       {state.label}
     </span>

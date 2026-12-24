@@ -5,7 +5,7 @@
 // editor is the only writer while the user types.
 
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
-import { Compartment, EditorState, type Extension } from '@codemirror/state';
+import { Compartment, EditorState, Transaction, type Extension } from '@codemirror/state';
 import { EditorView, placeholder as cmPlaceholder } from '@codemirror/view';
 import {
   caretFollowsInsets,
@@ -14,13 +14,18 @@ import {
   liveMarkdown,
 } from './liveMarkdown';
 import { diffEdit } from './composerEditorSync';
-import { inlineSkills, setSkillNames } from './inlineSkills';
+import type { SkillInfo } from '@droidex/protocol';
+import { ghostText } from './ghostText';
+import { inlineSkills, setKnownSkills } from './inlineSkills';
+import { isLongPaste } from '../../lib/pastedText';
 import { noteComposerInteractive } from '../../lib/rendererPerf';
 
 export interface ComposerHandle {
   focus(): void;
   select(start: number, end?: number): void;
   selection(): { start: number; end: number };
+  /** Every character in the draft was typed: none pasted, dropped, dictated or filled in. */
+  isTyped(): boolean;
   // Types text over the selection, as if the user had typed it.
   insert(text: string): void;
   // The address of the link under a screen point, so a right-click on a link in
@@ -28,9 +33,18 @@ export interface ComposerHandle {
   linkAt(x: number, y: number): string | null;
 }
 
+// A line break carries plain 'input'; a paste, a drop and a completion carry their own.
+const isTyping = (change: Transaction): boolean =>
+  !change.docChanged ||
+  change.annotation(Transaction.userEvent) === 'input' ||
+  change.isUserEvent('input.type') ||
+  change.isUserEvent('delete');
+
 interface ComposerEditorProps {
   value: string;
   placeholder: string;
+  /** What the user may send next, shown in place of the placeholder. */
+  prediction?: string;
   // Owned horizontal padding: the field's lead and trail, plus the width of
   // the skill/plugin chips sharing the draft's first line.
   leadPx: number;
@@ -39,35 +53,46 @@ interface ComposerEditorProps {
   ariaLabel: string;
   // Read at mount. The composer's own geometry unless the field has another.
   theme?: Extension;
-  // The skills the harness offers: inline code naming one draws as its chip.
-  skillNames: readonly string[];
+  // The skills the prompt can name: inline code naming one draws as its chip.
+  skills: readonly SkillInfo[];
   onChange: (text: string) => void;
   onCaret: (caret: number) => void;
+  // Text pasted or dropped into the draft, which now reads `text`.
+  onPasted: (text: string, from: number, to: number) => void;
   // Capture-phase keydown from inside the editor: the composer decides (and
   // prevents) Enter-to-send, menu navigation, and formatting shortcuts before
   // the editor's own keymap sees them.
   onKeyDown: (event: KeyboardEvent) => void;
   onContextMenu: (event: React.MouseEvent) => void;
   onPasteFiles: (files: File[]) => void;
+  // A paste too long to sit in the draft.
+  onPasteLongText: (text: string) => void;
   // The editor loads lazily; edits queued before it exists apply on this.
   onReady: () => void;
+}
+
+function emptyFieldText(placeholder: string, prediction: string | undefined): Extension {
+  return prediction ? ghostText(prediction) : cmPlaceholder(placeholder);
 }
 
 const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function ComposerEditor(
   {
     value,
     placeholder,
+    prediction,
     leadPx,
     trailPx,
     indentPx,
     ariaLabel,
     theme,
-    skillNames,
+    skills,
     onChange,
     onCaret,
+    onPasted,
     onKeyDown,
     onContextMenu,
     onPasteFiles,
+    onPasteLongText,
     onReady,
   },
   ref,
@@ -81,8 +106,18 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
   // them as value changes, not as user typing (which would reset history
   // recall mode in the composer).
   const applyingExternal = useRef(false);
-  const propsRef = useRef({ onChange, onCaret, onKeyDown, onPasteFiles, onReady });
-  propsRef.current = { onChange, onCaret, onKeyDown, onPasteFiles, onReady };
+  const isTyped = useRef(value === '');
+  const callbacks = {
+    onChange,
+    onCaret,
+    onPasted,
+    onKeyDown,
+    onPasteFiles,
+    onPasteLongText,
+    onReady,
+  };
+  const propsRef = useRef(callbacks);
+  propsRef.current = callbacks;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -93,10 +128,10 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
         doc: value,
         extensions: [
           liveMarkdown(theme),
-          inlineSkills(skillNames),
+          inlineSkills(skills),
           caretFollowsInsets(insetTargetsRef.current),
           EditorView.lineWrapping,
-          placeholderCompartment.current.of(cmPlaceholder(placeholder)),
+          placeholderCompartment.current.of(emptyFieldText(placeholder, prediction)),
           EditorView.contentAttributes.of({
             'aria-label': ariaLabel,
             'aria-multiline': 'true',
@@ -105,10 +140,22 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
             autocapitalize: 'off',
           }),
           EditorView.updateListener.of((update) => {
+            if (update.docChanged) {
+              isTyped.current =
+                update.state.doc.length === 0 ||
+                (isTyped.current && update.transactions.every(isTyping));
+            }
             if (update.docChanged && !applyingExternal.current) {
               propsRef.current.onChange(update.state.doc.toString());
             }
             applyingExternal.current = false;
+            const brought = (transaction: Transaction) =>
+              transaction.isUserEvent('input.paste') || transaction.isUserEvent('input.drop');
+            if (update.transactions.some(brought)) {
+              update.changes.iterChangedRanges((_fromA, _toA, from, to) => {
+                propsRef.current.onPasted(update.state.doc.toString(), from, to);
+              });
+            }
             if (update.docChanged || update.selectionSet) {
               propsRef.current.onCaret(update.state.selection.main.head);
             }
@@ -126,10 +173,20 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
     };
     const onHostPaste = (event: ClipboardEvent) => {
       const files = Array.from(event.clipboardData?.files ?? []);
-      if (files.length === 0) return;
+      const text = event.clipboardData?.getData('text/plain') ?? '';
+      // A rendered table's cell takes its own paste.
+      const intoTable =
+        event.target instanceof HTMLElement && event.target.closest('.cm-md-tableframe') !== null;
+      if (files.length === 0 && (intoTable || !isLongPaste(text))) return;
       event.preventDefault();
       event.stopPropagation();
-      propsRef.current.onPasteFiles(files);
+      if (files.length > 0) {
+        propsRef.current.onPasteFiles(files);
+        return;
+      }
+      // Like any paste, it takes the place of what was selected.
+      if (!view.state.selection.main.empty) view.dispatch(view.state.replaceSelection(''));
+      propsRef.current.onPasteLongText(text);
     };
     host.addEventListener('keydown', onHostKeyDown, true);
     host.addEventListener('paste', onHostPaste, true);
@@ -140,20 +197,20 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
       view.destroy();
       viewRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the imperative editor mounts once and reads event callbacks through propsRef; ariaLabel, theme and the first skill names are read at mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the imperative editor mounts once and reads event callbacks through propsRef; ariaLabel, theme and the first skill labels are read at mount
   }, []);
 
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
     view.dispatch({
-      effects: placeholderCompartment.current.reconfigure(cmPlaceholder(placeholder)),
+      effects: placeholderCompartment.current.reconfigure(emptyFieldText(placeholder, prediction)),
     });
-  }, [placeholder]);
+  }, [placeholder, prediction]);
 
   useEffect(() => {
-    viewRef.current?.dispatch({ effects: setSkillNames.of(new Set(skillNames)) });
-  }, [skillNames]);
+    viewRef.current?.dispatch({ effects: setKnownSkills.of(skills) });
+  }, [skills]);
 
   // External text (seeds, history recall, formatting) edits the document.
   // Typing never comes through here: the editor already holds that text.
@@ -201,6 +258,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
         const selection = viewRef.current?.state.selection.main;
         return selection ? { start: selection.from, end: selection.to } : { start: 0, end: 0 };
       },
+      isTyped: () => isTyped.current,
       linkAt: (x: number, y: number) => {
         const view = viewRef.current;
         const pos = view?.posAtCoords({ x, y });
@@ -211,7 +269,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
   );
 
   return (
-    <div ref={hostRef} className="w-full text-body-lg text-primary" onContextMenu={onContextMenu} />
+    <div ref={hostRef} className="w-full text-prose text-primary" onContextMenu={onContextMenu} />
   );
 });
 

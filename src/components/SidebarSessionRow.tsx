@@ -19,7 +19,6 @@ import { formatRelativeTime } from '../lib/time';
 import { opensInNewTab } from '../lib/shortcuts';
 import { isEmbedded } from '../lib/embed';
 import { endPlaceDrag, startPlaceDrag } from '../features/tabs/tileDrag';
-import { reasoningEffortLabel } from '../lib/reasoningEffort';
 import type { RowMenuAnchor } from '../hooks/useSidebarRowActions';
 import type { SessionSummary, ReasoningEffort } from '@droidex/protocol';
 import type { ActivityStatus } from '../lib/sidebarActivity';
@@ -101,6 +100,7 @@ export interface SessionRowProps {
   modelLabel: string;
   // The effort the shown model can actually run; unset stays provider-managed.
   modelReasoningEffort?: ReasoningEffort;
+  modelUltracode?: boolean;
   workspace: SessionWorkspaceContext;
   // Activity view: the row leads with its status mark.
   inbox: boolean;
@@ -146,6 +146,7 @@ export function areSessionRowPropsEqual(prev: SessionRowProps, next: SessionRowP
     prev.activityStatus === next.activityStatus &&
     prev.modelLabel === next.modelLabel &&
     prev.modelReasoningEffort === next.modelReasoningEffort &&
+    prev.modelUltracode === next.modelUltracode &&
     prev.workspace === next.workspace &&
     prev.inbox === next.inbox &&
     prev.detail === next.detail &&
@@ -193,6 +194,7 @@ export const SessionRow = memo(function SessionRow({
   activityStatus,
   modelLabel,
   modelReasoningEffort,
+  modelUltracode = false,
   workspace,
   inbox,
   detail,
@@ -239,9 +241,9 @@ export const SessionRow = memo(function SessionRow({
   // the spinning mark and says what is true when the label is read out.
   const agentsAlone = !running && agentsWorking;
   const working = (running || agentsAlone) && !attention;
-  // Same purple and shimmer the effort control gives the deepest level: an
-  // ultra turn, and a wave of agents, which is where that level does its work.
-  const ultra = working && (agentsAlone || session.reasoningEffort === 'ultra');
+  // Same purple and shimmer the effort control gives ultra and Ultracode, and a
+  // wave of agents, which is where both do their work.
+  const ultra = working && (agentsAlone || modelUltracode || session.reasoningEffort === 'ultra');
   const settled = activityStatus === 'settled';
   const fill = active ? 'bg-active' : 'hover:bg-elevated';
   const hoverTop = twoLine ? 'calc(10px + var(--line-height-body) / 2)' : undefined;
@@ -257,7 +259,7 @@ export const SessionRow = memo(function SessionRow({
   const needsYouBadge = needsYouCount > 0 && (
     <CountBadge
       size="sm"
-      tone="warning"
+      tone="new"
       role="img"
       aria-label={`${String(needsYouCount)} waiting on you`}
       data-testid="session-row-needs-you"
@@ -351,11 +353,20 @@ export const SessionRow = memo(function SessionRow({
         agentsAlone
           ? 'agents working'
           : ultra
-            ? `working on ${reasoningEffortLabel('ultra', session.provider)}`
+            ? `working on ${modelUltracode ? 'ultracode' : 'ultra'}`
             : 'working'
       }
     />
   );
+
+  const restingMark = () => {
+    if (prIcon) return prIcon;
+    if (design) return <DesignCanvas className="size-icon-sm" role="img" aria-label="Design" />;
+    if (session.lineage?.kind === 'fork') {
+      return <GitFork className="size-icon-sm" role="img" aria-label="Forked chat" />;
+    }
+    return null;
+  };
 
   const leadingMark = () => {
     if (inbox) {
@@ -368,8 +379,8 @@ export const SessionRow = memo(function SessionRow({
         />
       );
     }
-    // List rows keep the slot for live state and the linked PR: a working
-    // chat spins and reveals its PR on hover; an idle one shows the PR.
+    // List rows keep the slot for what is new: a working chat spins and an unread
+    // one shows a dot, each giving way to the row's own mark on hover.
     if (working && prIcon) {
       return (
         <span className="relative flex">
@@ -382,12 +393,18 @@ export const SessionRow = memo(function SessionRow({
     }
     if (working) return spinner;
     if (WAITING_ON_USER.has(activityStatus)) return <ActivityStatusGlyph status={activityStatus} />;
-    if (prIcon) return prIcon;
-    if (design) return <DesignCanvas className="size-icon-sm" role="img" aria-label="Design" />;
-    if (session.lineage?.kind === 'fork') {
-      return <GitFork className="size-icon-sm" role="img" aria-label="Forked chat" />;
-    }
-    return null;
+    const mark = restingMark();
+    if (!unread) return mark;
+    return (
+      <span className="relative flex size-icon-sm items-center justify-center">
+        <span
+          className={`size-1.5 rounded-full bg-link ${mark ? 'transition-opacity group-hover:opacity-0' : ''}`}
+        />
+        <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100">
+          {mark}
+        </span>
+      </span>
+    );
   };
 
   const titleLine = (
@@ -452,6 +469,7 @@ export const SessionRow = memo(function SessionRow({
               timeLabel={timeLabel}
               modelLabel={modelLabel}
               reasoningEffort={modelReasoningEffort}
+              ultracode={modelUltracode}
               fastMode={session.fastMode ?? false}
               activityStatus={activityStatus}
               workspace={workspace}

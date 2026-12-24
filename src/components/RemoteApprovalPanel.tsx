@@ -1,4 +1,3 @@
-import { Monitor } from '@droidex/icons';
 import { useRemoteAccess } from '../features/remote/useRemoteAccess';
 import { Button } from './ui/Button';
 
@@ -27,26 +26,19 @@ export function RemoteApprovalPanel() {
       key={request.id}
       ref={publishApprovalPanelOffset}
       // Toasts move up above this panel; z-tooltip keeps Approve and Deny on top while they do.
-      className="droid-rise fixed bottom-4 right-4 z-tooltip w-96 rounded-xl bg-raised p-5 shadow-lg"
+      className="droid-rise fixed bottom-4 right-4 z-tooltip w-96 rounded-lg bg-raised p-5 shadow-lg"
       role="dialog"
       aria-label={request.title}
       aria-describedby="remote-request-detail"
     >
-      <div className="flex gap-3">
-        <span className="grid size-control-lg shrink-0 place-items-center rounded-md bg-elevated text-secondary">
-          <Monitor className="size-icon-lg" aria-hidden="true" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-caption text-muted">Remote · New device</p>
-          <h2 className="mt-0.5 text-subheading text-primary">{request.title}</h2>
-          <p
-            id="remote-request-detail"
-            className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words text-body text-secondary"
-          >
-            {request.detail}
-          </p>
-        </div>
-      </div>
+      <p className="text-caption text-muted">Remote · New device</p>
+      <h2 className="mt-0.5 text-prose font-semibold text-primary">{request.title}</h2>
+      <p
+        id="remote-request-detail"
+        className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words text-body text-secondary"
+      >
+        {request.detail}
+      </p>
       <p className="mt-3 text-caption text-muted">
         It gets full use of DROIDEX on this laptop. Approve only a device you just unlocked
         yourself.

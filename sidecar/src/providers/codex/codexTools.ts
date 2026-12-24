@@ -123,7 +123,7 @@ export class CodexToolBridge {
         input,
         this.session.interactions.sessionFolder?.(),
       ) ?? libraryToolDisplay(serverName, tool.name);
-    const outcome = await this.session.prompts.ask(id, (signal) =>
+    const outcome = await this.session.prompts.ask(id, threadId, (signal) =>
       this.session.interactions.requestApproval({
         signal,
         request: {

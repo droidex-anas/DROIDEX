@@ -11,6 +11,7 @@ import type {
 import type { LiveSession, SessionBranch, SessionCreateCommand } from './SessionLifecycle.js';
 import type { SessionFileChange } from './sessionFileCache.js';
 import { errMsg } from './errors.js';
+import { locateNativeDroidSessionFile } from './nativeSessionImport.js';
 import type { SessionLineageStore } from './sessionLineage.js';
 import { formatSideChatPrompt } from './sideChatPrompt.js';
 import { MAX_SESSION_BYTES, parseTranscriptLines } from './sessionTranscript.js';
@@ -75,6 +76,8 @@ export class SessionForks {
         forkedAt: Date.now(),
       };
       const provider = command.provider ?? source.provider;
+      if (command.ultracode !== undefined && provider !== 'claude')
+        throw new Error('Ultracode is only supported for Claude Code chats.');
       if (provider === source.provider && !this.isStreaming(source)) {
         copy = await this.copyConversation(command, source, lineage);
       } else {
@@ -193,16 +196,22 @@ export class SessionForks {
         }
       }
       const appSessionId = handle.providerSessionId;
-      const change = transcript && {
-        providerSessionId: appSessionId,
-        path: await writeForkedTranscript(transcript, {
-          appSessionId,
-          title: command.title,
-          ...(handle.resumeId ? { resumeId: handle.resumeId } : {}),
-          ...(handle.forkPointRenames ? { forkPointRenames: handle.forkPointRenames } : {}),
-          dropContextWindow: changesModel(command, source),
-        }),
-      };
+      let change: SessionFileChange | null = null;
+      if (transcript) {
+        change = {
+          providerSessionId: appSessionId,
+          path: await writeForkedTranscript(transcript, {
+            appSessionId,
+            title: command.title,
+            ...(handle.resumeId ? { resumeId: handle.resumeId } : {}),
+            ...(handle.forkPointRenames ? { forkPointRenames: handle.forkPointRenames } : {}),
+            dropContextWindow: changesModel(command, source),
+          }),
+        };
+      } else if (source.provider === 'droid') {
+        const located = locateNativeDroidSessionFile(appSessionId, source.droidProfile);
+        if (located) change = { providerSessionId: appSessionId, path: located.path };
+      }
       // Recorded before the copy is indexed, so the list that indexing publishes
       // already keeps a side chat out of the sidebar.
       this.d.lineage.record(appSessionId, lineage);
@@ -354,12 +363,14 @@ function modelSettings(command: SessionForkCommand, source: SessionSummary): Ses
   };
 }
 
-// The fast mode the chat asked for stays with a copy on the same harness, as
-// the copied transcript and settings files already say. Its window belongs to
-// its model, like an effort: a model picked for the copy runs its own default,
-// since it may have no 1M version at all.
+// The Ultracode and fast mode the chat asked for stay with a copy on the same
+// harness, unless the copy was asked for with its own Ultracode choice. Its window
+// belongs to its model, like an effort: a model picked for the copy runs its own
+// default, since it may have no 1M version at all.
 function chatPreferences(command: SessionForkCommand, source: SessionSummary): SessionSummaryPatch {
+  const ultracode = command.ultracode ?? source.ultracode;
   return {
+    ...(ultracode !== undefined ? { ultracode } : {}),
     ...(source.fastMode !== undefined ? { fastMode: source.fastMode } : {}),
     ...(!changesModel(command, source) && source.contextWindowTokens !== undefined
       ? { contextWindowTokens: source.contextWindowTokens }
@@ -377,6 +388,7 @@ function pickedModelSettings(command: SessionForkCommand): SessionSummaryPatch {
   return {
     ...(command.modelId ? { modelId: command.modelId } : {}),
     ...(command.reasoningEffort ? { reasoningEffort: command.reasoningEffort } : {}),
+    ...(command.ultracode !== undefined ? { ultracode: command.ultracode } : {}),
   };
 }
 

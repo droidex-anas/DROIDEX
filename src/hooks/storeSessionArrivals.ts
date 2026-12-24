@@ -56,7 +56,7 @@ function createdSessionSeed(
       kind: 'text',
       text: pending ? pending.text : session.goal,
       author: 'user',
-      skills: pending?.skills.length ? pending.skills : undefined,
+      skills: pending?.skills,
       // Only a compose owned by this renderer is live metadata. A seed from
       // another window or a resumed session is restored-equivalent content.
       files: pending?.files,
@@ -192,7 +192,7 @@ export function reduceSessionCreated(
     pendingForks: withoutKey(state.pendingForks, action.clientRef),
     sideChats:
       state.pendingForks[action.clientRef]?.kind === 'side'
-        ? settleSideChatStart(state.sideChats, action.clientRef, action.session.appSessionId)
+        ? settleSideChatStart(state.sideChats, action.clientRef)
         : state.sideChats,
     lastCreatedSessionRequest: shouldActivate
       ? { clientRef: action.clientRef, appSessionId: action.session.appSessionId }
@@ -240,7 +240,7 @@ export function reduceSessionForked(
     pendingForks: withoutKey(state.pendingForks, action.clientRef),
     sideChats:
       pending?.kind === 'side'
-        ? settleSideChatStart(state.sideChats, action.clientRef, appSessionId)
+        ? settleSideChatStart(state.sideChats, action.clientRef)
         : state.sideChats,
   };
   if (pending?.prompt) {

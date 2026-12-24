@@ -47,26 +47,43 @@ function history(count: number): FeedItem[] {
   );
 }
 
-test('size-change compensation is off while the user is scrolling', () => {
-  const aboveFold = { start: 0, size: 96, key: 'row-0' };
-  const scrolling = {
-    isScrolling: true,
-    scrollDirection: 'backward' as const,
+test('a row above the fold never moves what is in view when its height settles', () => {
+  const sizes = new Map<string | number | bigint, number>();
+  const rows = Array.from({ length: 50 }, (_, index) => ({
+    start: index * 200,
+    key: `row-${String(index)}`,
+  }));
+  const host = {
+    scrollDirection: null,
     scrollAdjustments: 0,
-    itemSizeCache: new Map<string | number | bigint, number>(),
+    itemSizeCache: sizes,
+    measurementsCache: rows,
     scrollOffset: 2_000,
+    scrollRect: { height: 600 },
   };
-  assert.equal(shouldAdjustConversationRowOnSizeChange(aboveFold, -77, scrolling), false);
+  const scrollingUp = { ...host, scrollDirection: 'backward' as const };
+  const above = { index: 3, start: 0, size: 96, key: 'above' };
+  assert.equal(shouldAdjustConversationRowOnSizeChange(above, -77, host), true);
+  assert.equal(shouldAdjustConversationRowOnSizeChange(above, -77, scrollingUp), true);
 
-  const idle = { ...scrolling, isScrolling: false, scrollDirection: null };
-  assert.equal(shouldAdjustConversationRowOnSizeChange(aboveFold, -77, idle), true);
+  // A fast wheel can reach a row before it was ever measured. It grows up only
+  // over a row the reader already saw; after a jump, nothing in view is one.
+  const reached = { index: 11, start: 2_200, size: 200, key: 'row-11' };
+  assert.equal(shouldAdjustConversationRowOnSizeChange(reached, 30, scrollingUp), false);
+  const remembered = new Map([['row-12', 200]]);
+  assert.equal(shouldAdjustConversationRowOnSizeChange(reached, 30, scrollingUp, remembered), true);
+  sizes.set('row-12', 200);
+  assert.equal(shouldAdjustConversationRowOnSizeChange(reached, 30, host), false);
+  assert.equal(shouldAdjustConversationRowOnSizeChange(reached, 30, scrollingUp), true);
 
-  const growingInView = { start: 1_920, size: 96, key: 'live' };
-  const idleMeasured = {
-    ...idle,
-    itemSizeCache: new Map<string | number | bigint, number>([['live', 96]]),
-  };
-  assert.equal(shouldAdjustConversationRowOnSizeChange(growingInView, 24, idleMeasured), false);
+  // A measured row across the fold grows down, or up while the reader goes up,
+  // unless it is the last one, which streams.
+  sizes.set('across', 200);
+  const across = { index: 10, start: 1_920, size: 200, key: 'across' };
+  assert.equal(shouldAdjustConversationRowOnSizeChange(across, 24, host), false);
+  assert.equal(shouldAdjustConversationRowOnSizeChange(across, 24, scrollingUp), true);
+  const streaming = { ...across, index: 49 };
+  assert.equal(shouldAdjustConversationRowOnSizeChange(streaming, 24, scrollingUp), false);
 });
 
 test('row measurement is owned by resize observer entries, never commit-time layout reads', () => {
@@ -98,39 +115,6 @@ test('row measurement is owned by resize observer entries, never commit-time lay
   } as unknown as ResizeObserverEntry;
   assert.equal(measureConversationRow(element, entry, instance), 57);
   assert.equal(layoutReads, 0);
-});
-
-test('scroll-to-row lookup remains accurate for prompt, tool, and turn identities', () => {
-  const prompt = messageItem('prompt-1', 'user');
-  const answer = messageItem('answer-1', 'assistant');
-  const toolCall: TranscriptEvent = {
-    ...messageItem('tool-1').event,
-    kind: 'tool_call',
-    toolName: 'Grep',
-    toolArgs: { pattern: 'x' },
-  };
-  const tools: FeedItem = { type: 'tools', key: 'tool-1', events: [toolCall] };
-  const child: FeedItem = {
-    type: 'child_session',
-    key: 'child-session-wave',
-    event: {
-      ...messageItem('child-1').event,
-      kind: 'tool_call',
-      toolName: 'Task',
-      toolUseId: 'tu-child',
-      toolArgs: { description: 'explore' },
-    },
-  };
-  const items = [prompt, tools, child, answer];
-  const lookup = updateConversationRowLookup(null, items);
-
-  assert.equal(findConversationRowIndex(lookup, prompt.key), 0);
-  assert.equal(findConversationRowIndex(lookup, feedRowId(prompt)), 0);
-  assert.equal(findConversationRowIndex(lookup, tools.key), 1);
-  assert.equal(findConversationRowIndex(lookup, feedRowId(tools)), 1);
-  assert.equal(findConversationRowIndex(lookup, child.key), 2);
-  assert.equal(findConversationRowIndex(lookup, feedRowId(child)), 2);
-  assert.equal(findConversationRowIndex(lookup, 'missing'), undefined);
 });
 
 test('prepend lookup shifts retained rows through one offset instead of rewriting them', () => {

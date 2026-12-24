@@ -1,6 +1,7 @@
 import { ArrowRight, GitBranch } from '@droidex/icons';
 
 import { Badge } from '../../../components/ui/Badge';
+import { StatusText } from '../../../components/ui/StatusText';
 import { prKind, prKindLabel, reviewDecisionBadge } from '../../../lib/github';
 import type { PullRequest } from '../../../types/vcs';
 import { displayLogin } from '../lib/prIdentity';
@@ -17,8 +18,8 @@ function repositoryName(url: string | undefined): string | null {
 function Byline({ pr }: { pr: PullRequest }) {
   const updated = prRelativeTime(pr.updatedAt ?? pr.createdAt);
   return (
-    <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-body text-secondary">
-      <span className="flex shrink-0 items-center gap-1.5">
+    <div className="mt-3 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-body text-secondary">
+      <span className="flex shrink-0 items-center gap-2">
         <GithubAvatar login={pr.author} size={20} />
         <span className="text-primary">{displayLogin(pr.author)}</span>
         {updated ? (
@@ -32,7 +33,7 @@ function Byline({ pr }: { pr: PullRequest }) {
           </span>
         ) : null}
       </span>
-      <span className="flex min-w-0 items-center gap-1.5">
+      <span className="flex min-w-0 items-center gap-2">
         <GitBranch className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />
         <span title={pr.headRefName ?? undefined} className="truncate text-primary">
           {pr.headRefName ?? 'unknown'}
@@ -48,16 +49,7 @@ function Byline({ pr }: { pr: PullRequest }) {
 
 // The pull request's identity: state and repository, the title, then who
 // opened it and where it goes. Status details live in the summary rail.
-export function PrHeader({
-  pr,
-  number,
-  compact = false,
-}: {
-  pr: PullRequest | null;
-  number: number;
-  // The utility pane reads as a sheet, so its title steps down a scale.
-  compact?: boolean;
-}) {
+export function PrHeader({ pr, number }: { pr: PullRequest | null; number: number }) {
   const kind = pr ? prKind(pr) : null;
   const decision = reviewDecisionBadge(pr);
   const repository = repositoryName(pr?.url);
@@ -78,9 +70,13 @@ export function PrHeader({
             {repository ? `${repository} ` : ''}#{number}
           </span>
         ) : null}
-        {decision ? <Badge tone={decision.tone}>{decision.label}</Badge> : null}
+        {decision ? (
+          <StatusText tone={decision.tone === 'danger' ? 'danger' : 'neutral'}>
+            {decision.label}
+          </StatusText>
+        ) : null}
       </div>
-      <h1 className={`mt-3 text-primary ${compact ? 'text-heading' : 'text-title'}`}>
+      <h1 className="mt-3 text-heading text-primary">
         {pr ? pr.title : `Pull request #${String(number)}`}
       </h1>
       {pr ? <Byline pr={pr} /> : null}

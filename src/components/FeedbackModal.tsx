@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Bug,
-  Check,
   CircleCheck,
+  CircleCheckFilled,
   Copy,
   Ellipsis,
   ShieldCheck,
@@ -123,7 +123,7 @@ export function FeedbackModal({ initialReport, onClose }: FeedbackModalProps) {
     >
       {reportId ? (
         <div aria-live="polite">
-          <CircleCheck className="size-icon-lg text-success" aria-hidden="true" />
+          <CircleCheck className="size-icon-md text-success" aria-hidden="true" />
           <DialogTitle className="mt-3">Report accepted</DialogTitle>
           <p className="mt-1 text-body text-secondary">
             Keep this report ID if you need to follow up with support.
@@ -141,8 +141,7 @@ export function FeedbackModal({ initialReport, onClose }: FeedbackModalProps) {
             />
             <Button
               ref={copyButtonRef}
-              size="lg"
-              icon={copied ? Check : Copy}
+              icon={copied ? CircleCheckFilled : Copy}
               onClick={() => void copyReportId()}
             >
               {copied ? 'Copied' : 'Copy ID'}
@@ -194,7 +193,7 @@ export function FeedbackModal({ initialReport, onClose }: FeedbackModalProps) {
               ))}
             </div>
 
-            <label className="mt-4 flex flex-col gap-1.5">
+            <label className="mt-4 flex flex-col gap-2">
               <span className="text-label text-secondary">Details</span>
               <textarea
                 ref={descriptionRef}
@@ -212,7 +211,7 @@ export function FeedbackModal({ initialReport, onClose }: FeedbackModalProps) {
                   }
                 }}
                 placeholder="What happened? What did you expect instead?"
-                className="h-40 w-full resize-none rounded-md bg-field px-3 py-2 text-body-lg text-primary transition-colors duration-150 ease-out placeholder:text-muted enabled:hover:bg-active disabled:opacity-40"
+                className="h-40 w-full resize-none rounded-md bg-field px-3 py-2 text-body text-primary transition-colors duration-150 ease-out placeholder:text-muted enabled:hover:bg-active disabled:opacity-40"
               />
             </label>
             <div className="mt-1.5 flex items-start justify-between gap-4">
@@ -232,7 +231,7 @@ export function FeedbackModal({ initialReport, onClose }: FeedbackModalProps) {
               <div className="mb-2 text-label text-secondary">Include with this report</div>
               <div className="flex flex-wrap gap-4">
                 {ATTACHMENTS.map(([key, label]) => (
-                  <label key={key} className="flex items-center gap-1.5 text-body text-secondary">
+                  <label key={key} className="flex items-center gap-2 text-body text-secondary">
                     <input
                       type="checkbox"
                       checked={attachments[key]}
@@ -256,7 +255,7 @@ export function FeedbackModal({ initialReport, onClose }: FeedbackModalProps) {
           </DialogBody>
 
           <DialogActions>
-            <span className="mr-auto flex items-center gap-1.5 text-caption text-muted">
+            <span className="mr-auto flex items-center gap-2 text-caption text-muted">
               <Kbd>⌘↵</Kbd>
               to submit
             </span>

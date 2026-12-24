@@ -35,6 +35,8 @@ import {
   type CodexConfig,
 } from './appServer.js';
 import {
+  answerWhileWorking,
+  askedWhileWorking,
   BOT_THREAD_CONFIG,
   codexAutonomy,
   codexReviewer,
@@ -67,6 +69,8 @@ import { CodexChildThreads } from './codexChildThreads.js';
 import { threadItem } from './codexItems.js';
 import { isAutonomyHigher, SessionAutonomy } from '../sessionAutonomy.js';
 import { CodexVoice } from './codexVoice.js';
+import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
+import { buildCodexImageInputs } from '../turnAttachments.js';
 import {
   harnessCommand,
   reviewStartParams,
@@ -280,16 +284,7 @@ export class CodexSession implements ProviderSession {
       appSessionId: input.appSessionId,
       interactions: input.interactions,
       threadId: () => this.threadId,
-      turnId: () => {
-        const turnId = this.turnId ?? this.delegatedTurnId;
-        if (
-          this.pendingInterrupt ||
-          turnId === this.interruption?.turnId ||
-          turnId === this.failedTurnId
-        )
-          return undefined;
-        return turnId;
-      },
+      turnId: () => this.askingTurnId(),
       isLive: () => !this.hasClosed && input.interactions.isActive(),
       prompts: this.prompts,
     });
@@ -299,7 +294,7 @@ export class CodexSession implements ProviderSession {
     // `serverRequest/resolved` is not one of them: Codex sends it for the
     // requests this client itself just answered, so acting on it would cancel
     // live cards. It only matters when a second client shares the thread.
-    this.registerHandlers();
+    this.registerHandlers(input.interactions);
   }
 
   // Codex owns its thread ids, so this is the handle a restart resumes from.
@@ -466,6 +461,7 @@ export class CodexSession implements ProviderSession {
     mentions?: ProviderMention[],
     autoFix = false,
     canSend?: CanSend,
+    attachments?: readonly ResolvedTurnAttachment[],
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     if (this.startingTurn || this.turn)
       throw new Error('This Codex session is already running a turn.');
@@ -500,7 +496,15 @@ export class CodexSession implements ProviderSession {
       this.turnStarted = new Promise<void>((resolve) => {
         this.resolveTurnStarted = resolve;
       });
-      const startedTurnId = await this.startTurn(threadId, prompt, mentions, this.turnAutonomy);
+      const { notices: attachmentNotices } = buildCodexImageInputs(attachments);
+      for (const attNotice of attachmentNotices) yield this.mapper.statusEvent(attNotice);
+      const startedTurnId = await this.startTurn(
+        threadId,
+        prompt,
+        mentions,
+        this.turnAutonomy,
+        attachments,
+      );
       // Process death retains the stream's original failure and echoed deliveries.
       if (this.isClosed) yield* turn.drain();
       this.permissions.requireOpen();
@@ -517,7 +521,7 @@ export class CodexSession implements ProviderSession {
         this.pendingInterrupt = false;
       } else if (this.turn === turn) {
         this.pendingInterrupt = false;
-        this.prompts.cancel();
+        this.prompts.cancelThread(this.threadId);
         this.dropSteers();
         this.turn = undefined;
         this.turnId = undefined;
@@ -536,8 +540,9 @@ export class CodexSession implements ProviderSession {
     prompt: string,
     mentions: ProviderMention[] | undefined,
     autonomy: Autonomy,
+    attachments?: readonly ResolvedTurnAttachment[],
   ): Promise<string | undefined> {
-    const command = harnessCommand(prompt);
+    const command = attachments?.length ? undefined : harnessCommand(prompt);
     if (command?.kind === 'compact') {
       await this.client.request('thread/compact/start', { threadId });
       return undefined;
@@ -550,12 +555,18 @@ export class CodexSession implements ProviderSession {
           )
         : await this.client.request<{ turn: CodexTurn }>(
             'turn/start',
-            turnStartParams(threadId, prompt, mentions, {
-              autonomy,
-              role: this.role,
-              model: this.model,
-              ...(this.threadModel ? { threadModel: this.threadModel } : {}),
-            }),
+            turnStartParams(
+              threadId,
+              prompt,
+              mentions,
+              {
+                autonomy,
+                role: this.role,
+                model: this.model,
+                ...(this.threadModel ? { threadModel: this.threadModel } : {}),
+              },
+              attachments,
+            ),
           );
     return started.turn.id;
   }
@@ -596,7 +607,7 @@ export class CodexSession implements ProviderSession {
       return;
     // Thread settings cannot revoke a turn whose tools bypass host callbacks.
     try {
-      this.prompts.cancel();
+      this.prompts.cancelThread(this.threadId);
       this.deliver([
         this.mapper.statusEvent(
           `Stopped the turn to apply ${latest}: Codex keeps a turn's permissions until it ends`,
@@ -782,7 +793,7 @@ export class CodexSession implements ProviderSession {
 
   async interrupt(): Promise<void> {
     if (!this.threadId) return;
-    this.prompts.cancel();
+    this.prompts.cancelThread(this.threadId);
     // Stop reaches a delegated turn by its own id: it is running on this
     // thread, and the user can see its work in the chat.
     if (!this.turn) {
@@ -909,7 +920,19 @@ export class CodexSession implements ProviderSession {
     }
   }
 
-  private registerHandlers(): void {
+  /** The turn that may still ask the user something: not one stopped or failed. */
+  private askingTurnId(): string | undefined {
+    const turnId = this.turnId ?? this.delegatedTurnId;
+    if (
+      this.pendingInterrupt ||
+      turnId === this.interruption?.turnId ||
+      turnId === this.failedTurnId
+    )
+      return undefined;
+    return turnId;
+  }
+
+  private registerHandlers(interactions: ProviderInteractions): void {
     this.client.onRequest('item/tool/call', (params, id) => this.tools.call(id, params));
     this.client.onNotification('thread/started', (params) => {
       if (this.hasClosed) return;
@@ -930,6 +953,13 @@ export class CodexSession implements ProviderSession {
           return;
         const activeTurnId = this.turn ? this.turnId : this.delegatedTurnId;
         this.deliver(this.mapper.map(method, params, activeTurnId));
+        if (method !== 'item/completed' || !this.askingTurnId()) return;
+        const asked = askedWhileWorking(threadItem(params));
+        if (asked)
+          interactions.askWhileWorking?.(asked.questions, {
+            toolUseId: asked.id,
+            answerMessage: answerWhileWorking,
+          });
       });
     }
     this.client.onNotification('skills/changed', () => {
@@ -961,7 +991,7 @@ export class CodexSession implements ProviderSession {
         this.setDelegatedTurn(undefined, delegatedTurnEnd(turn));
         // Same as settle() does for a typed turn: an approval nobody can
         // answer any more leaves the screen with the turn that asked.
-        this.prompts.cancel();
+        this.prompts.cancelThread(this.threadId);
         return;
       }
       this.settle(turn);
@@ -1090,7 +1120,7 @@ export class CodexSession implements ProviderSession {
   }
 
   private settle(turn: CodexTurn): void {
-    this.prompts.cancel();
+    this.prompts.cancelThread(this.threadId);
     this.dropSteers();
     if (turn.status === 'failed') this.turn?.fail(turnFailure(turn));
     else {

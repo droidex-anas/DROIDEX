@@ -1,19 +1,23 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { ArrowRight, Check, Folder, Spinner } from '@droidex/icons';
-import type { NativeImportProvider, NativeSessionCandidate } from '@droidex/protocol';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Folder, Spinner } from '@droidex/icons';
 import {
-  DROID_PROFILE_LOGINS,
-  PROVIDER_LABELS,
-  PROVIDER_MARKS,
-} from '../features/providers/providerIdentity';
-import { useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
-import { importNativeSession, listNativeSessions } from '../lib/nativeSessionImport';
-import { formatRelativeTime } from '../lib/time';
-import { toast } from '../lib/toast';
+  parseNativeSessionLookup,
+  type NativeImportProvider,
+  type NativeSessionCandidate,
+  type NativeSessionExactLookup,
+} from '@droidex/protocol';
+import { PROVIDER_LABELS } from '../features/providers/providerIdentity';
+import { useNativeSessionImport } from '../hooks/useNativeSessionImport';
+import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
+import {
+  formatCheckedHarnesses,
+  listNativeSessions,
+  nativeSessionKey,
+  nativeSourceLabel,
+} from '../lib/nativeSessionImport';
 import { workspaceName } from '../lib/workspaces';
-import { ModelIcon } from './ModelIcon';
+import { ImportSessionRow } from './ImportSessionRow';
 import PaletteShell from './PaletteShell';
-import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { Chip } from './ui/Chip';
 import { SegmentedControl, type Segment } from './ui/SegmentedControl';
@@ -26,104 +30,24 @@ const HARNESS_SEGMENTS: readonly Segment<HarnessFilter>[] = [
   { value: 'claude', label: PROVIDER_LABELS.claude, text: 'Claude' },
   { value: 'codex', label: PROVIDER_LABELS.codex, text: 'Codex' },
   { value: 'opencode', label: PROVIDER_LABELS.opencode, text: 'OpenCode' },
-  { value: 'droid', label: 'Droid CLI', text: 'Droid' },
+  { value: 'droid', label: nativeSourceLabel('droid'), text: 'Droid' },
 ];
 
 const QUERY_DEBOUNCE_MS = 120;
 const LIST_LIMIT = 80;
 
-function candidateKey(candidate: NativeSessionCandidate): string {
-  return `${candidate.provider}:${candidate.droidProfile ?? 'main'}:${candidate.nativeSessionId}`;
-}
-
-function footerSummary(loading: boolean, count: number): string {
-  if (loading) return 'Scanning local sessions…';
+function footerSummary(loading: boolean, count: number, isExactLookup: boolean): string {
+  if (loading) return isExactLookup ? 'Looking up session…' : 'Scanning local sessions…';
+  if (isExactLookup) {
+    if (count > 0) return `${String(count)} exact ${count === 1 ? 'match' : 'matches'}`;
+    return 'Direct ID lookup';
+  }
   if (count > 0) return `${String(count)} ${count === 1 ? 'session' : 'sessions'}`;
   return 'Claude Code, Codex, OpenCode, Droid CLI';
 }
 
-function ImportSessionRow({
-  candidate,
-  isSelected,
-  isImporting,
-  isDisabled,
-  now,
-  rowRef,
-  onHover,
-  onSelect,
-}: {
-  candidate: NativeSessionCandidate;
-  isSelected: boolean;
-  isImporting: boolean;
-  isDisabled: boolean;
-  now: number;
-  rowRef?: RefObject<HTMLButtonElement | null>;
-  onHover: () => void;
-  onSelect: () => void;
-}) {
-  const folderLabel = candidate.cwd ? workspaceName(candidate.cwd) : '';
-  const providerLabel =
-    candidate.provider === 'droid' ? 'Droid CLI' : PROVIDER_LABELS[candidate.provider];
-  const metaParts = [
-    providerLabel,
-    ...(candidate.droidProfile ? [DROID_PROFILE_LOGINS[candidate.droidProfile].label] : []),
-    ...(folderLabel ? [folderLabel] : []),
-  ];
-
-  let trailingIcon = null;
-  if (isImporting) {
-    trailingIcon = <Spinner className="size-icon-sm animate-spin text-accent" />;
-  } else if (isSelected) {
-    trailingIcon = <ArrowRight className="size-icon-sm text-accent" />;
-  }
-
-  return (
-    <button
-      type="button"
-      ref={rowRef}
-      disabled={isDisabled}
-      data-testid="import-session-row"
-      onMouseMove={onHover}
-      onClick={onSelect}
-      className={`w-full flex items-start gap-2.5 rounded-md px-3 py-2 text-left transition-colors ${
-        isSelected ? 'bg-elevated dark:bg-active' : ''
-      } ${isDisabled ? 'opacity-50' : ''}`}
-    >
-      <span className="mt-0.5 flex size-icon-md shrink-0 items-center justify-center">
-        <ModelIcon provider={PROVIDER_MARKS[candidate.provider]} size={15} />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 truncate text-body-lg text-primary">
-            {candidate.title}
-          </span>
-          {candidate.existingAppSessionId && (
-            <Badge tone="neutral" icon={Check}>
-              In DROIDEX
-            </Badge>
-          )}
-          <span className="shrink-0 text-caption tabular-nums text-muted">
-            {formatRelativeTime(candidate.updatedAt, now)}
-          </span>
-        </span>
-        <span
-          className="mt-0.5 block truncate text-caption text-muted"
-          title={candidate.cwd || undefined}
-        >
-          {metaParts.join(' · ')}
-          {candidate.preview ? ` — ${candidate.preview}` : ''}
-        </span>
-      </span>
-      <span className="mt-0.5 flex size-icon-sm shrink-0 items-center justify-center">
-        {trailingIcon}
-      </span>
-    </button>
-  );
-}
-
 export default function ImportSessionPalette() {
   const dispatch = useStoreDispatch();
-  const store = useStoreApi();
   const isOpen = useStoreSelector((current) => current.importSessionOpen);
   const activeCwd = useStoreSelector((current) => {
     const activeSession = current.activeAppSessionId
@@ -137,109 +61,71 @@ export default function ImportSessionPalette() {
   const [providerFilter, setProviderFilter] = useState<HarnessFilter>('all');
   const [scopeToWorkspace, setScopeToWorkspace] = useState(false);
   const [sessions, setSessions] = useState<NativeSessionCandidate[]>([]);
+  const [exactLookup, setExactLookup] = useState<NativeSessionExactLookup | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [importingKey, setImportingKey] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
-  const requestSeqRef = useRef(0);
-  const mountedRef = useRef(true);
-  const dismissedRef = useRef(false);
+
+  const trimmedQuery = query.trim();
+  const parsedLookup = useMemo(
+    () => (trimmedQuery ? parseNativeSessionLookup(trimmedQuery) : null),
+    [trimmedQuery],
+  );
+  const scopedCwd = !parsedLookup && scopeToWorkspace && activeCwd ? activeCwd : undefined;
 
   useEffect(() => {
-    mountedRef.current = true;
-    dismissedRef.current = false;
-    return () => {
-      mountedRef.current = false;
-      dismissedRef.current = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!isOpen) dismissedRef.current = true;
-  }, [isOpen]);
-
-  const scopedCwd = scopeToWorkspace && activeCwd ? activeCwd : undefined;
-
-  useEffect(() => {
-    const seq = ++requestSeqRef.current;
-    const trimmed = query.trim();
-    const delay = trimmed ? QUERY_DEBOUNCE_MS : 0;
+    let isStale = false;
+    const delay = trimmedQuery && !parsedLookup ? QUERY_DEBOUNCE_MS : 0;
+    const fallbackProvider = providerFilter === 'all' ? undefined : providerFilter;
+    const effectiveProvider = parsedLookup?.provider ?? fallbackProvider;
 
     setLoading(true);
     setError(null);
 
     const timer = globalThis.setTimeout(() => {
       void listNativeSessions({
-        ...(providerFilter !== 'all' ? { provider: providerFilter } : {}),
+        ...(effectiveProvider ? { provider: effectiveProvider } : {}),
         ...(scopedCwd ? { cwd: scopedCwd } : {}),
-        ...(trimmed ? { query: trimmed } : {}),
+        ...(trimmedQuery ? { query: trimmedQuery } : {}),
         limit: LIST_LIMIT,
       })
         .then((next) => {
-          if (!mountedRef.current || requestSeqRef.current !== seq) return;
-          setSessions(next);
+          if (isStale) return;
+          setSessions(next.sessions);
+          setExactLookup(next.exactLookup ?? null);
           setLoading(false);
         })
         .catch((err: unknown) => {
-          if (!mountedRef.current || requestSeqRef.current !== seq) return;
+          if (isStale) return;
           const message = err instanceof Error ? err.message : 'Could not scan local sessions.';
           setSessions([]);
+          setExactLookup(null);
           setError(message);
           setLoading(false);
         });
     }, delay);
 
     return () => {
+      isStale = true;
       globalThis.clearTimeout(timer);
     };
-  }, [providerFilter, scopedCwd, query, reloadNonce]);
+  }, [providerFilter, scopedCwd, trimmedQuery, parsedLookup, reloadNonce]);
 
   const close = useCallback(() => {
-    dismissedRef.current = true;
     dispatch({ type: 'CLOSE_IMPORT_SESSION' });
   }, [dispatch]);
-
-  const handleSelect = useCallback(
-    (candidate: NativeSessionCandidate) => {
-      if (importingKey !== null || loading || error !== null) return;
-
-      const key = candidateKey(candidate);
-      setImportingKey(key);
-      void importNativeSession({
-        provider: candidate.provider,
-        nativeSessionId: candidate.nativeSessionId,
-        ...(candidate.droidProfile ? { droidProfile: candidate.droidProfile } : {}),
-      })
-        .then(({ session, alreadyImported }) => {
-          if (session.cwd) {
-            dispatch({ type: 'ADD_WORKSPACE', cwd: session.cwd });
-          }
-          dispatch({ type: 'SESSION_UPDATED', session });
-          if (mountedRef.current && !dismissedRef.current && store.getState().importSessionOpen) {
-            dispatch({ type: 'SET_ACTIVE_SESSION', id: session.appSessionId });
-            dispatch({ type: 'SELECT_CHILD', selection: null });
-            close();
-          }
-          if (!alreadyImported) {
-            toast.success(`Imported "${session.title}"`);
-          }
-        })
-        .catch((err: unknown) => {
-          if (mountedRef.current) setImportingKey(null);
-          const code =
-            typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
-          if (code === 'bridge.unsupported_command') return;
-          const message = err instanceof Error ? err.message : 'Could not import this session.';
-          toast.error(message);
-        });
-    },
-    [importingKey, loading, error, dispatch, store, close],
-  );
+  const { importingKey, startImport } = useNativeSessionImport(isOpen, close);
 
   const navKey = `${providerFilter}:${scopedCwd ?? ''}:${query}`;
   const selectableSessions = loading || error !== null ? [] : sessions;
   const { selected, selectedRowRef, setSelected, handleKeyDown, handleWheel } =
-    usePaletteNavigation(navKey, selectableSessions, handleSelect, close);
+    usePaletteNavigation({
+      query: navKey,
+      entries: selectableSessions,
+      keyOf: nativeSessionKey,
+      onEnter: startImport,
+      onClose: close,
+    });
 
   const selectedCandidate = selectableSessions.at(selected);
   const enterHint = selectedCandidate?.existingAppSessionId ? 'Open session' : 'Import session';
@@ -283,10 +169,10 @@ export default function ImportSessionPalette() {
       onQueryChange={setQuery}
       onKeyDown={handleKeyDown}
       onResultsWheel={handleWheel}
-      placeholder="Import session from Claude Code, Codex, OpenCode, or Droid…"
+      placeholder="Search or paste a session ID or resume command…"
       inputAriaLabel="Import session"
       enterHint={enterHint}
-      footerRight={footerSummary(loading, sessions.length)}
+      footerRight={footerSummary(loading, sessions.length, parsedLookup !== null)}
       toolbar={toolbar}
     >
       {error && (
@@ -307,36 +193,40 @@ export default function ImportSessionPalette() {
       {!error && loading && sessions.length === 0 && (
         <div className="flex flex-col items-center justify-center gap-2.5 px-4 py-12 text-center">
           <Spinner className="size-icon-md animate-spin text-muted" />
-          <p className="text-body text-muted">Scanning local harness sessions…</p>
+          <p className="text-body text-muted">
+            {parsedLookup ? 'Looking up session…' : 'Scanning local harness sessions…'}
+          </p>
         </div>
       )}
 
       {!error && !loading && sessions.length === 0 && (
         <div className="px-4 py-12 text-center text-body text-muted">
-          {hasFilters
-            ? 'No matching sessions found'
-            : 'No local sessions found in Claude Code, Codex, OpenCode, or Droid CLI'}
+          {exactLookup
+            ? `No session "${exactLookup.nativeSessionId}" found in ${formatCheckedHarnesses(exactLookup.checkedProviders)}`
+            : hasFilters
+              ? 'No matching sessions found'
+              : 'No local sessions found in Claude Code, Codex, OpenCode, or Droid CLI'}
         </div>
       )}
 
       {!error &&
         sessions.map((candidate, i) => {
-          const key = candidateKey(candidate);
-          const isImporting = importingKey === key;
+          const key = nativeSessionKey(candidate);
+          const isSelected = !loading && i === selected;
           return (
             <ImportSessionRow
               key={key}
               candidate={candidate}
-              isSelected={!loading && i === selected}
-              isImporting={isImporting}
-              isDisabled={loading || (importingKey !== null && !isImporting)}
               now={now}
-              rowRef={!loading && i === selected ? selectedRowRef : undefined}
+              rowRef={isSelected ? selectedRowRef : undefined}
+              selected={isSelected}
+              busy={importingKey === key}
+              disabled={loading || (importingKey !== null && importingKey !== key)}
               onHover={() => {
                 if (!loading) setSelected(i);
               }}
               onSelect={() => {
-                handleSelect(candidate);
+                startImport(candidate);
               }}
             />
           );

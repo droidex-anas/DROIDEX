@@ -11,8 +11,8 @@ const FACE_SHARE = 0.23;
 const REACH = 404;
 const REACH_MARGIN = 78;
 
-const TITLE_BAR = 36;
-const TITLE = { tall: 52, short: 36 };
+const TITLE_BAR = 44;
+const TITLE = 52;
 const SPEECH = 40;
 const SPEECH_TAIL = 9;
 /** Ears and hats rise this far above the face's square, as a share of its size. */
@@ -48,12 +48,11 @@ function welcomeLayout(width: number, height: number): WelcomeLayout {
   const drawnHeight = height / scale;
   const drawnWidth = width / scale;
   const short = height <= SHORT;
-  const title = short ? TITLE.short : TITLE.tall;
   const gap = short ? { title: 8, scene: 12, action: 14 } : { title: 16, scene: 20, action: 32 };
-  const tall = Math.max(148, 148 + (drawnHeight - 600) * 0.42);
+  const tall = Math.max(124, 124 + (drawnHeight - 600) * 0.54);
   const size = Math.min(248, tall, Math.max(148, drawnWidth * FACE_SHARE));
 
-  const overFace = title + gap.title + SPEECH + SPEECH_TAIL + size * HEADROOM;
+  const overFace = TITLE + gap.title + SPEECH + SPEECH_TAIL + size * HEADROOM;
   const total = overFace + size + gap.scene + SCENE + gap.action + ACTION;
   const titleTop = Math.round(TITLE_BAR + (drawnHeight - TITLE_BAR - total) / 2);
   const faceTop = titleTop + overFace;
@@ -62,7 +61,7 @@ function welcomeLayout(width: number, height: number): WelcomeLayout {
     face: { size: Math.round(size * scale), top: Math.round(faceTop * scale) },
     scale,
     titleTop,
-    speechTop: titleTop + title + gap.title,
+    speechTop: titleTop + TITLE + gap.title,
     sceneTop,
     feet: Math.round(gap.scene + size * FOOTROOM),
     reach: Math.min(1, (drawnWidth / 2 - REACH_MARGIN) / REACH),

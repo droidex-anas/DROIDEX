@@ -70,6 +70,7 @@ async function openSidebar(page: Page, loseInitialResponse: boolean) {
               interrupted: [],
               approvals: [],
               questions: [],
+              secrets: [],
             },
           }),
         );
@@ -85,7 +86,7 @@ async function openSidebar(page: Page, loseInitialResponse: boolean) {
         if (loseInitialResponse && lists.length === 1) {
           replaceGeneration = true;
           void socket.close({ code: 1011, reason: 'lost initial list response' });
-        } else emit({ type: 'sessions.list', sessions: [live, history], earlierSessionsByCwd: {} });
+        } else emit({ type: 'sessions.list', sessions: [live, history] });
       });
     },
   );

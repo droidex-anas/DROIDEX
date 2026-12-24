@@ -26,11 +26,13 @@ import { BOT_ID, closePanel, setBotUi, showPage, useBotUi } from './botUi';
 export const FACE_LAYOUT_ID = 'bot-face';
 /** How it travels between them: heavier than a panel, so your eye can go with it. */
 export const FACE_FLIGHT = { type: 'spring', stiffness: 190, damping: 25 } as const;
+/** Half of the tallest the name pill gets. Motion keeps corners round while it resizes only when it has them as a number. */
+const PILL_RADIUS_PX = 16;
 
 /**
- * The chat's top row, on the same 36px line as every other view's: its
- * controls end where DROIDEX's do, and the panel toggle keeps its place when
- * the panel opens under it.
+ * The chat's window strip, as in every other view: its controls end where
+ * DROIDEX's do, and the panel toggle keeps its place when the panel opens
+ * under it.
  */
 export function BotTopRow({ covered }: { covered: boolean }) {
   const { met } = useBotStatus();
@@ -40,7 +42,7 @@ export function BotTopRow({ covered }: { covered: boolean }) {
       data-electron-drag-region
       // Under the panel, which has the same corner.
       inert={covered}
-      className="absolute inset-x-0 top-0 z-20 flex h-9 items-center justify-end gap-1 pr-1.5"
+      className="window-strip absolute inset-x-0 top-0 z-20 flex items-center justify-end gap-1 pr-2"
     >
       <ChatMenu />
       {met && !panel.open && <PanelToggle open={false} />}
@@ -54,7 +56,7 @@ export function PanelToggle({ open }: { open: boolean }) {
     <Tooltip label={label} placement="bottom">
       <Button
         variant="ghost"
-        size="sm"
+        size="md"
         icon={PanelRight}
         aria-label={label}
         aria-pressed={open}
@@ -107,8 +109,8 @@ export function BotFace({ talking }: { talking: boolean }) {
           layout
           transition={SPRING.press}
           onClick={open}
-          style={{ borderRadius: 14 }}
-          className="-mt-1 flex h-7 max-w-72 items-center gap-2 bg-raised pl-3 pr-2 text-label text-primary shadow-sm transition-colors duration-quick ease-out hover:bg-raised-hover"
+          style={{ borderRadius: PILL_RADIUS_PX }}
+          className="-mt-1 flex h-control-sm max-w-72 items-center gap-2 bg-raised pl-3 pr-2 text-label text-primary shadow-sm transition-colors duration-quick ease-out hover:bg-raised-hover"
         >
           <motion.span layout="position" className="truncate">
             {name}
@@ -148,7 +150,7 @@ function ChatMenu() {
         <Button
           ref={anchor}
           variant="ghost"
-          size="sm"
+          size="md"
           icon={Ellipsis}
           aria-label="Chat options"
           aria-haspopup="menu"

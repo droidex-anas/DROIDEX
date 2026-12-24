@@ -169,7 +169,7 @@ export function Dialog({
         {...rest}
         onKeyDown={handleKeyDown}
         className={cn(
-          'flex max-h-full w-full flex-col rounded-2xl bg-surface p-6 shadow-lg outline-none',
+          'flex max-h-full w-full flex-col rounded-lg bg-surface p-6 shadow-lg outline-none',
           SIZE[size],
           className,
         )}
@@ -210,25 +210,10 @@ function placeExitCopy(layer: HTMLElement): HTMLElement {
   return copy;
 }
 
-export function DialogTitle({
-  large = false,
-  className,
-  ...rest
-}: HTMLAttributes<HTMLHeadingElement> & {
-  /** For a dialog that introduces something rather than asks. */
-  large?: boolean;
-}) {
+export function DialogTitle({ className, ...rest }: HTMLAttributes<HTMLHeadingElement>) {
   const id = useContext(TitleIdContext);
   return (
-    <h2
-      id={id}
-      {...rest}
-      className={cn(
-        'text-balance text-primary',
-        large ? 'text-display' : 'text-heading',
-        className,
-      )}
-    />
+    <h2 id={id} {...rest} className={cn('text-balance text-heading text-primary', className)} />
   );
 }
 

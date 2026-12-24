@@ -14,7 +14,12 @@ import {
 } from './chatFeed';
 import { liveStep } from './chatFeedLiveStep';
 import { isAutomationProposalCall } from '../features/automations/toolNames';
-import { isProjectUpdateCall, isSpawnCall, postedProjectUpdates } from '../lib/tools';
+import {
+  isProjectUpdateCall,
+  isQuestionTool,
+  isSpawnCall,
+  postedProjectUpdates,
+} from '../lib/tools';
 import { chatNotices } from './transcript/chatNoticeText';
 import type { ProjectSteps } from './transcript/projectTranscript';
 import type { PullRequestTurn } from './pullRequestTurn';
@@ -34,9 +39,9 @@ function isChangeToSee(item: FeedItem): boolean {
 // (including newlines) is collapsed to single spaces so the hover reads as one
 // flowing horizontal snippet, capped in length so a large prompt can't produce
 // a huge tooltip.
-function turnLabel(text?: string): string {
+function turnLabel({ text, skills }: TranscriptEvent): string {
   if (!text) return 'Message';
-  const label = promptDisplayText(text);
+  const label = promptDisplayText(text, skills);
   if (!label) return 'Message';
   return label.length > 160 ? `${label.slice(0, 160).trimEnd()}…` : label;
 }
@@ -74,9 +79,7 @@ export function promptAnchorsFromItems(items: FeedItem[]): ConversationAnchor[] 
       // A notice DROIDEX wrote arrives as a prompt; its tick names who spoke,
       // not the wrapper around it.
       const notices = chatNotices(it.event.text);
-      const label = notices
-        ? notices.map((notice) => notice.lead).join(', ')
-        : turnLabel(it.event.text);
+      const label = notices ? notices.map((notice) => notice.lead).join(', ') : turnLabel(it.event);
       out.push({ id: it.key, label });
       continue;
     }
@@ -175,6 +178,10 @@ export function tailTimestamp(item?: FeedItem): number | undefined {
     const e = item.events.at(-1);
     return e?.endTs ?? e?.ts;
   }
+  if (item.type === 'generated_images') {
+    const e = item.images.at(-1)?.event;
+    return e?.endTs ?? e?.ts;
+  }
   if (item.type === 'turn_skeleton') return undefined;
   return item.event.endTs ?? item.event.ts;
 }
@@ -191,6 +198,8 @@ function spanOf(items: FeedItem[]): { start: number; end: number } {
   for (const it of items) {
     if (it.type === 'tools')
       it.events.forEach((e) => {
+        // A question can be answered long after the work around it ended.
+        if (e.kind === 'tool_result' && isQuestionTool(e.toolName)) return;
         consider(e.ts, e.endTs);
       });
     else if (it.type === 'diffs')
@@ -200,6 +209,10 @@ function spanOf(items: FeedItem[]): { start: number; end: number } {
     else if (it.type === 'child_sessions' || it.type === 'screen')
       it.events.forEach((e) => {
         consider(e.ts, e.endTs);
+      });
+    else if (it.type === 'generated_images')
+      it.images.forEach(({ event }) => {
+        consider(event.ts, event.endTs);
       });
     else if (
       it.type !== 'worked' &&
@@ -450,7 +463,7 @@ function staysTopLevel(
   if (isSpokenLine(it)) return true;
   // The image or design is what the turn produced, not a step along the way:
   // folding it would hide the thing that was asked for.
-  if (it.type === 'generated_image' || it.type === 'canvas_artifact') return true;
+  if (it.type === 'generated_images' || it.type === 'canvas_artifact') return true;
   // A running turn's subagent can still be running behind a later note. A wave
   // of them is the composer dock's to show, so its record folds with the turn.
   if (it.type === 'child_session') return turnIsLive;
@@ -634,6 +647,21 @@ function pullRequestCard(
   };
 }
 
+// Images made one after another share a row once the steps between them have
+// folded away.
+function joinGeneratedImages(items: FeedItem[]): FeedItem[] {
+  const out: FeedItem[] = [];
+  for (const item of items) {
+    const last = out.at(-1);
+    if (item.type === 'generated_images' && last?.type === 'generated_images') {
+      out[out.length - 1] = { ...last, images: [...last.images, ...item.images] };
+    } else {
+      out.push(item);
+    }
+  }
+  return out;
+}
+
 // Fold completed assistant turns into "Worked for …" groups. The in-flight turn
 // (while pending) is left expanded so live thinking/tools/status keep streaming,
 // unless `foldLiveTurn` asks for one running fold above its latest note.
@@ -683,5 +711,5 @@ export function groupTurns(
       out.push(...(project?.splitSteps(run) ?? run));
     }
   }
-  return out;
+  return joinGeneratedImages(out);
 }

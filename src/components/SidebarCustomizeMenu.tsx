@@ -8,15 +8,15 @@ import {
 } from 'react';
 import {
   Activity,
-  SortRecent,
-  SortOldest,
-  SortName,
-  Check,
   ChevronRight,
   Folder,
   GitPullRequest,
+  SortName,
+  SortOldest,
+  SortRecent,
 } from '@droidex/icons';
 import { pushEscapeLayer } from './ui/escapeStack';
+import { PickedMark } from './ui/PickedMark';
 import {
   DEFAULT_SIDEBAR_PREFERENCES,
   type SidebarActivityPreferences,
@@ -70,9 +70,9 @@ const STATUS: Option<SidebarActivityPreferences['filter']>[] = [
 ];
 
 // The Menu item look; the cascade is hand-rolled because Menu has no submenus.
-const ROW_HIGHLIGHT = 'bg-elevated dark:bg-active';
+const ROW_HIGHLIGHT = 'bg-raised-hover';
 const ROW =
-  'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body text-primary outline-none transition-colors enabled:hover:bg-elevated enabled:focus-visible:bg-elevated dark:enabled:hover:bg-active dark:enabled:focus-visible:bg-active';
+  'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-body text-primary outline-none transition-colors enabled:hover:bg-raised-hover enabled:focus-visible:bg-raised-hover';
 
 type Submenu = 'view' | 'order' | 'limit' | 'filter';
 
@@ -159,7 +159,7 @@ function FlyoutRow<T extends string | number>({
                     </span>
                   )}
                   <span className="flex-1">{option.label}</span>
-                  <Check className={`size-icon-sm shrink-0 ${selected ? '' : 'invisible'}`} />
+                  <PickedMark className={selected ? undefined : 'invisible'} />
                 </button>
               );
             })}
@@ -366,7 +366,7 @@ export default function SidebarCustomizeMenu({
             <span className="flex-1">Filters</span>
             {customized && (
               <button
-                className="rounded-xs transition-colors hover:text-primary"
+                className="rounded-md transition-colors hover:text-primary"
                 onMouseEnter={closeSubmenu}
                 onClick={() => {
                   closeSubmenu();

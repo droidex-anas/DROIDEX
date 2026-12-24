@@ -19,9 +19,9 @@ import {
   slimChildSessionArgs,
   taskPrompt,
   taskResultChildUpdate,
-  type ChildSessionSignal,
   type TaskResultChildUpdate,
 } from './subagentSignals.js';
+import type { ChildSessionSignal } from './providers/childSessionSignal.js';
 import { canvasToolProvenance, type ToolProvenance } from './canvas/canvasToolPresentation.js';
 import { classifyNotification, extractNotification } from './normalizeNotifications.js';
 import { droidPrAutofixNotice } from './sessionNotices.js';
@@ -196,22 +196,20 @@ function normalizeTokenUsage(raw: Record<string, unknown>): NormalizedEvent | nu
 }
 
 function normalizeToolProgress(metadata: StreamEventMetadata): NormalizedEvent | null {
-  // The session id arrives here; the label was captured earlier on the Task tool_call,
-  // so only forward a label if these params actually carry a specific subagent name.
+  // The session id arrives here; the Task tool_call already gave the agent its
+  // name and brief.
   const params = streamObject(metadata.update?.parameters) ?? {};
-  const label = str(params.subagent_type) ?? str(params.subagentType);
-  const prompt = taskPrompt(params);
-  if (!metadata.subagentSessionId && !label && !prompt) return null;
+  const agentType = str(params.subagent_type) ?? str(params.subagentType);
   // Poll-style progress (e.g. TaskOutput's "Reading task output") carries the
   // polling call's tool_use id, not the spawn's. Only spawn-style progress
-  // (identified by subagent params) may key the child by that id.
-  const isSpawnProgress = Boolean(label ?? prompt);
+  // (identified by subagent params) may key the child by that id, or says that
+  // the agent runs: a stopped one can still be polled.
+  const isSpawnProgress = Boolean(agentType ?? taskPrompt(params));
+  if (!metadata.subagentSessionId && !isSpawnProgress) return null;
   return {
     childSession: {
       providerSessionId: metadata.subagentSessionId,
-      ...(isSpawnProgress && metadata.eventToolUseId ? { toolUseId: metadata.eventToolUseId } : {}),
-      label,
-      prompt,
+      ...(isSpawnProgress ? { status: 'running', toolUseId: metadata.eventToolUseId } : {}),
     },
   };
 }
@@ -259,18 +257,24 @@ function taskResultSignal(
   resultProviderSessionId: string | undefined,
   toolUseId: string | undefined,
 ): NormalizedEvent {
-  return {
-    childSession: {
-      providerSessionId: resultProviderSessionId,
-      // Only a Task tool's own result can be the spawn result; poll and
-      // notification results must never rekey the child's spawn link.
-      ...(isTask && taskUpdate?.isSpawnResult !== false && toolUseId ? { toolUseId } : {}),
-      done: taskUpdate?.done ?? true,
-      ...(taskUpdate?.status ? { status: taskUpdate.status } : {}),
-      ...(ev.isError && isTask ? { status: 'failed' as const, transcriptAvailable: false } : {}),
-      ...(taskUpdate?.activity ? { activity: taskUpdate.activity } : {}),
-    },
-  };
+  const childSession: ChildSessionSignal = { providerSessionId: resultProviderSessionId };
+  // Only a Task tool's own result can be the spawn result; poll and
+  // notification results must never rekey the child's spawn link.
+  if (isTask && taskUpdate?.isSpawnResult !== false && toolUseId)
+    childSession.toolUseId = toolUseId;
+  if (isTask && ev.isError) {
+    childSession.status = 'failed';
+    childSession.transcriptAvailable = false;
+    // An agent that never started has no transcript to hold its brief.
+    childSession.transcriptHasPrompt = false;
+  } else if (taskUpdate) {
+    if (taskUpdate.status) childSession.status = taskUpdate.status;
+    if (taskUpdate.activity) childSession.activity = taskUpdate.activity;
+  } else if (!ev.isError) {
+    // A result that parses as no task update is a foreground agent's answer.
+    childSession.status = 'completed';
+  }
+  return { childSession };
 }
 
 function normalizeToolResultEvent(

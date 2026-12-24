@@ -7,6 +7,10 @@ The one anatomy every step of an agent's work shares in the transcript: a comman
 - **Body**: what a row opens onto starts `space-1.5` below it and hangs `space-5` in (under the label on a row that leads with an icon), and opens with the transcript's expand motion. Output sits in a [ToolPanel](ToolPanel.md).
 - **Parts**: `RowToggle` (a collapsible row), `RowLine` (a row that only reads, or holds its own buttons), `RowVerb` (`live` for the running sweep), `RowObject`, `RowEnd` (the trailing column) and `RowBody`.
 
+- **One look per call**: a call reads the same live, in history, inside a group and inside a script. Never give a list of steps rows of its own.
+- **Files are chips**: a run of reads and searches is one row ("Read 3 files", "Searched …", "Explored 5 files") with a chip per file. A file is one chip and counts once, however many calls named it. Full paths belong in a hover.
+- **No raw text**: the row says what happened in words. Tool arguments, ids and notes written for the agent never show as the row. An output with no call to belong to is not shown.
+
 Use `Activity` for mixed work, `SquareTerminal` for commands, `Plan` for plan updates and `Globe` for fetches. Count distinct image paths in an image-only group. Show `Picture` for one or `Pictures` for several. Failed and interrupted reads keep their status and skip the “Viewed” summary.
 
 ## Card header

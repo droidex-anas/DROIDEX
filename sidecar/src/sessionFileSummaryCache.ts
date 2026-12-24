@@ -147,6 +147,7 @@ function hasOptionalSummaryFields(summary: Record<string, unknown>): boolean {
       'autoCompactions',
     ]) &&
     (streaming === undefined || typeof streaming === 'boolean') &&
+    (summary.ultracode === undefined || typeof summary.ultracode === 'boolean') &&
     (summary.fastMode === undefined || typeof summary.fastMode === 'boolean') &&
     (summary.projectThread === undefined || summary.projectThread === true) &&
     (summary.contextWindowTokens === undefined ||

@@ -1,20 +1,9 @@
 import { Suspense } from 'react';
-import { Square, ChevronRight } from '@droidex/icons';
-import { Button } from './ui/Button';
 import { TitleSweep } from './ui/TitleSweep';
-import { Tooltip } from './ui/Tooltip';
 import { ChatTitleMenu, type ChatTitleActions } from './ChatTitleMenu';
 import { LazyAttachedChatsMenu } from '../lib/lazySurfaces';
 import { CloseTileButton, type TileChrome } from '../features/tabs/TileChrome';
 import { tileHandleProps } from '../features/tabs/tileDrag';
-
-interface ChatHeaderSub {
-  label: string;
-  meta?: string;
-  running: boolean;
-  onBack: () => void;
-  onStop?: () => void;
-}
 
 function ChatTitleText({ title, live }: { title: string; live: boolean }) {
   return (
@@ -26,36 +15,20 @@ function ChatTitleText({ title, live }: { title: string; live: boolean }) {
 }
 
 /**
- * The chat's name in its header: a crumb back to the chat that owns a child
- * session, the attached-chats menu once this chat has a canvas on screen, the
- * chat's own actions menu, or plain text.
+ * The chat's name in its header: the attached-chats menu once this chat has a
+ * canvas on screen, the chat's own actions menu, or plain text.
  */
 function HeaderTitle({
   title,
   live,
-  sub,
   canvas,
   actions,
 }: {
   title: string;
   live: boolean;
-  sub: ChatHeaderSub | undefined;
   canvas: { appSessionId: string; canvasId: string } | undefined;
   actions: ChatTitleActions | undefined;
 }) {
-  if (sub)
-    return (
-      <Tooltip label="Back to primary session" className="min-w-0">
-        <button
-          type="button"
-          aria-label={`Back to ${title}`}
-          onClick={sub.onBack}
-          className="truncate text-body-strong text-muted transition-colors hover:text-primary max-w-48"
-        >
-          {title}
-        </button>
-      </Tooltip>
-    );
   if (canvas)
     return (
       <Suspense fallback={<ChatTitleText title={title} live={live} />}>
@@ -74,7 +47,6 @@ function HeaderTitle({
 export function ChatHeader({
   title,
   live,
-  sub,
   leadPx,
   trailPx,
   canvas,
@@ -83,7 +55,6 @@ export function ChatHeader({
 }: {
   title: string;
   live: boolean;
-  sub?: ChatHeaderSub;
   // Room left at the row's start for the window controls and the sidebar
   // toggle while the sidebar is collapsed.
   leadPx: number;
@@ -100,38 +71,23 @@ export function ChatHeader({
     <div
       // Only the top row of tiles is the window's drag row.
       data-electron-drag-region={tile && !tile.atTop ? undefined : true}
-      className="shrink-0 flex items-center gap-2 h-9"
+      className="window-strip flex items-center gap-2"
       style={{ paddingLeft: leadPx, paddingRight: trailPx }}
     >
       {/* The title's text starts on the content edge and its padding hangs into
-          the gutter, where a tile's drag handle lights up on hover. */}
+          the gutter, where a tile's drag handle lights up on hover. A chat named
+          after its whole first prompt still reads as a name, not a line of text. */}
       <div
         {...(tile ? tileHandleProps(tile.id) : {})}
-        className={`-ml-1 flex h-control-sm min-w-0 items-center gap-1.5 rounded-md px-2 ${
+        className={`-ml-1 flex h-control-md min-w-0 max-w-sm items-center gap-1.5 rounded-md px-2 ${
           tile
             ? 'no-drag cursor-grab transition-colors hover:bg-elevated active:cursor-grabbing'
             : ''
         } ${tile && !tile.focused ? 'opacity-60' : ''}`}
       >
-        <HeaderTitle title={title} live={live} sub={sub} canvas={canvas} actions={actions} />
-        {sub && (
-          <>
-            <ChevronRight className="size-icon-sm shrink-0 text-muted/50" />
-            <span
-              className={`truncate text-body-strong max-w-48 ${sub.running ? 'shimmer-text' : 'text-primary'}`}
-            >
-              {sub.label}
-            </span>
-            {sub.meta && <span className="shrink-0 text-caption text-muted">{sub.meta}</span>}
-          </>
-        )}
+        <HeaderTitle title={title} live={live} canvas={canvas} actions={actions} />
         {tile && <CloseTileButton tileId={tile.id} title={title} />}
       </div>
-      {sub?.onStop && (
-        <Button size="sm" icon={Square} onClick={sub.onStop} title="Stop child session">
-          Stop
-        </Button>
-      )}
     </div>
   );
 }

@@ -17,8 +17,8 @@ function atHand({ models, model }: Home): BotModel[] {
   return !model || few.includes(model) ? few : [...few.slice(0, -1), model];
 }
 
-function effortLine(effort: ReasoningEffort, { login, efforts }: Home): string {
-  const name = effortName(effort, login.provider);
+function effortLine(effort: ReasoningEffort, { efforts }: Home): string {
+  const name = effortName(effort);
   if (effort === efforts[0]) return `${name}. Quick answers, easy on your plan.`;
   if (effort === efforts[efforts.length - 1])
     return `${name}. I’ll take longer and use more of your plan.`;
@@ -49,13 +49,13 @@ export function ThinksStep({
   if (few.length === 0) {
     const name = PROVIDER_LABELS[home.login.provider];
     return (
-      <p className="pt-8 text-center text-body-lg text-muted">
+      <p className="pt-8 text-center text-prose text-muted">
         {name} hasn’t told me its models yet, so I’ll start on its usual one.
       </p>
     );
   }
   return (
-    <div className="flex flex-col items-center gap-5 pt-3">
+    <div className="flex flex-col items-center gap-6 pt-3">
       <div role="group" aria-label="Model" className="flex justify-center gap-2">
         {few.map((model) => {
           const on = model === home.model;

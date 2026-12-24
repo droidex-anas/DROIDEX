@@ -31,7 +31,7 @@ export function Notes({ snapshot }: { snapshot: BotSnapshot }) {
           onClick={() => {
             setOpen(true);
           }}
-          className="flex w-full items-center gap-3 rounded-xl p-3 text-left focus-visible:-outline-offset-2"
+          className="flex w-full items-center gap-3 rounded-lg p-3 text-left focus-visible:-outline-offset-2"
         >
           <span className="min-w-0 flex-1">
             <span className="line-clamp-2 text-body text-primary">{last?.text}</span>
@@ -66,9 +66,7 @@ function NotesPage({ snapshot, onClose }: { snapshot: BotSnapshot; onClose: () =
     <Dialog size="content" onClose={onClose} className="relative">
       <div className="-m-6 flex min-h-96 flex-col overflow-y-auto px-14 pb-14 pt-12">
         <BotAvatar look={lookOf(snapshot)} mood="idle" size={64} badge={false} />
-        <DialogTitle large className="mt-4">
-          What I know about you
-        </DialogTitle>
+        <DialogTitle className="mt-4">What I know about you</DialogTitle>
         <p className="mb-6 mt-1 text-body text-muted">
           {nameOf(snapshot)} · {countOf(items.length)}
         </p>
@@ -155,7 +153,10 @@ function Line({
   };
   return (
     <div className="group -mx-3 flex gap-3 rounded-md px-3 py-1.5 text-prose transition-colors duration-quick focus-within:bg-elevated hover:bg-elevated">
-      <span className="flex h-6 w-4 shrink-0 items-center justify-center" aria-hidden="true">
+      <span
+        className="mt-1 flex size-icon-md shrink-0 items-center justify-center"
+        aria-hidden="true"
+      >
         {text ? (
           <span className="size-1 rounded-full bg-muted" />
         ) : (
@@ -207,7 +208,7 @@ function Line({
       )}
       {onForget && (
         <span
-          className="flex h-6 items-center opacity-0 transition-opacity duration-quick focus-within:opacity-100 group-hover:opacity-100"
+          className="-my-0.5 flex opacity-0 transition-opacity duration-quick focus-within:opacity-100 group-hover:opacity-100"
           // Leaving a line you are writing in saves it, and two changes at once would collide.
           onMouseDown={(event) => {
             event.preventDefault();

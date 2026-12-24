@@ -186,7 +186,7 @@ function LibraryThumbnail({ itemId }: { itemId: string }) {
     };
   }, [itemId]);
   return (
-    <span className="flex h-10 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-elevated text-overline text-muted shadow-sm">
+    <span className="flex h-10 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md bg-elevated text-caption text-muted shadow-sm">
       {png ? (
         <img
           src={`data:image/png;base64,${png}`}

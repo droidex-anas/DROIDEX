@@ -57,14 +57,14 @@ export function SidebarUsage({ lineRef }: { lineRef: RefObject<HTMLDivElement | 
             setOpen(!open);
             if (!open) readAgain().catch(() => undefined);
           }}
-          className="flex h-control-lg shrink-0 items-center gap-1.5 rounded-md px-2 transition-colors duration-quick hover:bg-elevated aria-expanded:bg-elevated"
+          className="flex h-control-md shrink-0 items-center gap-2 rounded-md px-2 transition-colors duration-quick hover:bg-elevated aria-expanded:bg-elevated"
         >
           {rings.map(({ id, provider, pools: [plan] }) => (
             <UsageRing
               key={id}
               used={plan.usedPercent}
               atLine={plan.state === 'at-line'}
-              className="size-5"
+              className="size-icon-md"
             >
               <ModelIcon provider={PROVIDER_MARKS[provider]} size={9} />
             </UsageRing>

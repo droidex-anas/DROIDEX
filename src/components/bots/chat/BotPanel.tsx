@@ -1,12 +1,11 @@
 import { useRef } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowLeft, AlertTriangle, Pencil } from '@droidex/icons';
+import { AlertTriangle, Pencil } from '@droidex/icons';
 import type { BotSnapshot } from '@droidex/protocol';
 import { SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
-import { Button } from '../../ui/Button';
+import { BackButton } from '../../ui/BackButton';
 import { EmptyState } from '../../ui/EmptyState';
 import { LazyBoundary } from '../../ui/LazyBoundary';
-import { PanelHeader } from '../../ui/PanelHeader';
 import { Tabs } from '../../ui/SegmentedControl';
 import { cn } from '../../ui/cn';
 import { useScrolling } from '../../ui/useScrolling';
@@ -54,9 +53,8 @@ function pageBefore(page: PanelPage): PanelPage {
 
 /**
  * Beside the chat: everything about the bot, one of its jobs, an agent at work
- * or its browser. It opens with the
- * same 36px row as DROIDEX's other panels, so its toggle sits exactly where
- * the chat's was. Docked with the one line a docked panel takes; over the chat
+ * or its browser. It opens with the window strip, so its toggle sits exactly
+ * where the chat's was. Docked with the one line a docked panel takes; over the chat
  * when the window is too narrow for both.
  */
 export function BotPanel({
@@ -92,26 +90,22 @@ export function BotPanel({
             'relative border-l border-divider-strong',
       )}
     >
-      <PanelHeader
+      <header
         data-electron-drag-region
-        title={title}
-        leading={
-          title && (
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={ArrowLeft}
-              aria-label="Back"
+        className="window-strip flex items-center justify-end gap-1 px-2"
+      >
+        {title && (
+          <>
+            <BackButton
               onClick={() => {
                 showPage(pageBefore(page));
               }}
             />
-          )
-        }
-        className={cn(title && 'pl-1.5')}
-      >
+            <h1 className="min-w-0 flex-1 truncate text-body-strong text-primary">{title}</h1>
+          </>
+        )}
         <PanelToggle open />
-      </PanelHeader>
+      </header>
       <LazyBoundary
         // Another page starts fresh.
         key={JSON.stringify(page)}
@@ -170,7 +164,7 @@ function About({ snapshot }: { snapshot: BotSnapshot }) {
               openDialog('character');
             }}
             // As much room before the name as the pencil takes after it, so the name stays centred.
-            className="flex max-w-full items-center gap-1.5 rounded-md py-1 pl-7 pr-2 transition-colors duration-quick ease-out hover:bg-elevated"
+            className="flex max-w-full items-center gap-2 rounded-md py-1 pl-7 pr-2 transition-colors duration-quick ease-out hover:bg-elevated"
           >
             <span className="truncate">{name}</span>
             <Pencil aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />

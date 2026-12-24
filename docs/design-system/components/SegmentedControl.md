@@ -2,8 +2,8 @@
 
 One choice among two to five options, side by side on one track: a mode, a period, a view, a property value. `Tabs` is the same control when the options switch the panel underneath.
 
-- Track: `elevated` fill, `radius-md`, 2px inner padding and 2px between segments. `control-sm` (28px) tall in panels and toolbars, `control-md` (32px) in settings rows and page toolbars.
-- Segments: `label` text, `radius-sm`, and `space-2.5` side padding around a word or `space-1.5` around an icon, tightening to `space-1.5` and `space-1` in a row that fills its width. Unchosen text is `text-muted` and steps to `text` on hover; the chosen text is `text`.
+- Track: `elevated` fill, `radius-md`, 2px inner padding and `space-1` between segments. `control-sm` (28px) tall in panels and toolbars, `control-md` (32px) in settings rows and page toolbars.
+- Segments: `label` text, `radius-md`, and `space-2.5` side padding around a word or `space-1.5` around an icon, tightening to `space-1.5` and `space-1` in a row that fills its width. Unchosen text is `text-muted` and steps to `text` on hover; the chosen text is `text`.
 - Thumb: under the chosen segment, `raised` with `shadow-sm` on light and `active` on dark, where the raised rung is too close to the track. A pick slides it across from the segment it left over 250ms, smooth out (`move`); with reduced motion it lands.
 - An option is a word, or a `size-icon-sm` icon when the word would not fit. An icon segment carries its word as its tooltip and accessible name.
 - A row of brand marks (the harness picker) names only its chosen segment: the chosen mark carries its word beside it and takes its own length, the other marks share the rest, and on a pick the marks glide to their new places as the thumb slides. Marks keep their own colours.

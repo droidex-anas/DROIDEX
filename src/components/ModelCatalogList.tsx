@@ -1,5 +1,5 @@
 import { memo, useCallback, useRef } from 'react';
-import { offersReasoningEffort, reasoningEffortLabel } from '../lib/reasoningEffort';
+import { offersReasoningEffort } from '../lib/reasoningEffort';
 import { PROVIDER_MARKS } from '../features/providers/providerIdentity';
 import type { ModelInfo, ProviderKind, ReasoningEffort } from '@droidex/protocol';
 import {
@@ -180,12 +180,12 @@ const ModelRow = memo(function ModelRow({
         if (!disabled) pick(id);
       }}
       title={label}
-      className={`relative flex items-center gap-2.5 h-10 px-2 rounded-md select-none ${
+      className={`relative flex items-center gap-2.5 h-control-md px-2 rounded-md select-none ${
         disabled
           ? 'cursor-not-allowed opacity-50'
           : selected
             ? 'cursor-default'
-            : 'cursor-pointer hover:bg-elevated dark:hover:bg-surface/60'
+            : 'cursor-pointer hover:bg-raised-hover'
       }`}
     >
       <span
@@ -208,7 +208,7 @@ const ModelRow = memo(function ModelRow({
       {costTier && (
         <span
           title={costSummary}
-          className="max-w-24 shrink-0 truncate rounded-full bg-text/10 px-1.5 py-px text-caption text-muted"
+          className={`max-w-24 shrink-0 truncate text-caption ${selected ? 'text-secondary' : 'text-muted'}`}
         >
           {costTier}
         </span>
@@ -249,7 +249,7 @@ const ModelRow = memo(function ModelRow({
           <span
             className={`w-16 shrink-0 text-label capitalize truncate ${effortWordTone(selected, ultra)}`}
           >
-            {shown === undefined ? 'Default' : reasoningEffortLabel(shown, provider)}
+            {shown ?? 'Default'}
           </span>
         </>
       )}

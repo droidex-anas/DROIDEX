@@ -7,12 +7,16 @@ import {
 } from '../../lib/composePrompt';
 import { isAppTool, promptTextWithTools } from '../../lib/appTools';
 import { feedbackDraftFromCommand } from '../../lib/feedbackReport';
+import { withPastedTexts, type PastedText } from '../../lib/pastedText';
 import { sideChatPromptFromCommand } from '../../lib/sideChats';
 import { mentionsForRows } from './composerCatalog';
 import { USAGE_COMMAND } from './submitComposerPrompt';
 
 export interface ScheduledPromptDraft {
   input: string;
+  pastedTexts: readonly PastedText[];
+  /** Library files staged beside the draft; an automation cannot carry them. */
+  libraryFileCount: number;
   visualizeSelected: boolean;
   activeSkills: SkillInfo[];
   provider: ProviderKind;
@@ -34,13 +38,17 @@ export function buildScheduledPromptDraft({
   timezone: string;
   defaults: AutomationDraft;
 }): AutomationDraft {
-  const { input, visualizeSelected, activeSkills, provider, isFastCommand } = draft;
+  const { input, pastedTexts, visualizeSelected, activeSkills, provider, isFastCommand } = draft;
   const text = promptTextWithTools(
     promptTextWithVisualize(input.trim(), visualizeSelected),
     activeSkills,
   );
+  const promptText = withPastedTexts(text, pastedTexts);
   const skills = activeSkills.filter((row) => !isAppTool(row)).map((skill) => skill.name);
-  if (!text && skills.length === 0 && paths.length === 0) {
+  if (draft.libraryFileCount > 0) {
+    throw new Error('Library files cannot be scheduled yet. Remove them, or send this prompt now.');
+  }
+  if (!promptText && skills.length === 0 && paths.length === 0) {
     throw new Error('Write a prompt or add an attachment first.');
   }
   if (mentionsForRows(provider, activeSkills).length > 0) {
@@ -54,7 +62,7 @@ export function buildScheduledPromptDraft({
     runsAsCompactCommand(text, {
       visualizeSelected,
       skillCount: skills.length,
-      fileCount: paths.length,
+      fileCount: paths.length + pastedTexts.length,
     }) ||
     feedbackDraftFromCommand(text) ||
     sideChatPromptFromCommand(text) !== null
@@ -63,8 +71,11 @@ export function buildScheduledPromptDraft({
   }
   return {
     ...defaults,
-    title: (input.trim() || skills[0] || 'Scheduled prompt').replace(/\s+/g, ' ').slice(0, 80),
-    prompt: composePrompt(text, skills, []),
+    title: (input.trim() || skills[0] || pastedTexts[0]?.text || 'Scheduled prompt')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80),
+    prompt: composePrompt(promptText, skills, []),
     files: paths,
     target: { kind: 'existing-session', appSessionId },
     schedule: { kind: 'once', runAt },

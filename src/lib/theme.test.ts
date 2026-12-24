@@ -14,7 +14,6 @@ import {
   UI_FONT_SIZE_MIN_PX,
   deriveUiScaleTokens,
   detectPresetId,
-  newCustomThemeId,
   normalizeCodeFontSize,
   normalizeUiFontSize,
   parseCustomThemes,
@@ -39,7 +38,6 @@ import {
   deriveThemeTokens,
   elevatedSurfaceColor,
   raisedSurfaceColor,
-  readableStatusColor,
   relativeLuminance,
   surfaceStep,
 } from './themeTokens';
@@ -110,14 +108,6 @@ describe('BUILT_IN_THEMES', () => {
         }
       }
     }
-  });
-});
-
-describe('readableStatusColor', () => {
-  it('returns a shade that already reads on its canvas untouched', () => {
-    const { bg } = DEFAULT_THEME.light;
-    assert.equal(readableStatusColor('#1f7a4d', bg), '#1f7a4d');
-    assert.equal(readableStatusColor('#9a5a0f', bg), '#9a5a0f');
   });
 });
 
@@ -484,15 +474,6 @@ describe('parseThemePresetImport', () => {
   });
 });
 
-describe('newCustomThemeId', () => {
-  it('generates unique custom-prefixed ids', () => {
-    const a = newCustomThemeId();
-    const b = newCustomThemeId();
-    assert.match(a, /^custom-/);
-    assert.notEqual(a, b);
-  });
-});
-
 describe('UI font scaling helpers', () => {
   it('normalizes font sizes to the single-source slider ranges and rejects malformed values', () => {
     assert.equal(normalizeUiFontSize(13), 13);
@@ -512,7 +493,7 @@ describe('UI font scaling helpers', () => {
     assert.equal(normalizeCodeFontSize('12'), CODE_FONT_SIZE_BASE_PX);
   });
 
-  it('derives the 14px UI and 12px code baselines exactly as docs/design-system/tokens.json specifies', () => {
+  it('derives the 13px UI and 12px code baselines exactly as docs/design-system/tokens.json specifies', () => {
     const spec = JSON.parse(
       readFileSync(new URL('../../docs/design-system/tokens.json', import.meta.url), 'utf8'),
     ) as {
@@ -583,9 +564,9 @@ describe('UI font scaling helpers', () => {
     assert.equal(t12['--font-size-code-sm'], t18['--font-size-code-sm']);
     // Persisted fractional code sizes still produce integer code-sm < code.
     assert.equal(deriveUiScaleTokens(14, 10.4)['--font-size-code-sm'], '9px');
-    // Terminal font size scales cleanly from 12px at the 14px UI baseline.
-    assert.equal(terminalFontSize(12), 10);
-    assert.equal(terminalFontSize(14), 12);
-    assert.equal(terminalFontSize(18), 15);
+    // Terminal font size scales cleanly from 12px at the 13px UI baseline.
+    assert.equal(terminalFontSize(12), 11);
+    assert.equal(terminalFontSize(13), 12);
+    assert.equal(terminalFontSize(18), 17);
   });
 });

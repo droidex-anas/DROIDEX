@@ -26,6 +26,7 @@ import {
 import { useStoreApi, useStoreDispatch } from './useStore';
 
 interface AppKeyboardShortcutsOptions {
+  enabled: boolean;
   embedded: boolean;
   shortcutBindings: ShortcutBindings;
   openUtilityTool: (tool: UtilityTool) => void;
@@ -33,6 +34,7 @@ interface AppKeyboardShortcutsOptions {
 }
 
 export function useAppKeyboardShortcuts({
+  enabled,
   embedded,
   shortcutBindings,
   openUtilityTool,
@@ -42,6 +44,7 @@ export function useAppKeyboardShortcuts({
   const store = useStoreApi();
 
   useEffect(() => {
+    if (!enabled) return;
     // An embedded copy of the app shows no tabs, so it leaves their chords to
     // whatever hosts it instead of swallowing them.
     const tabAction = (action: () => TabAction | null) =>
@@ -107,6 +110,8 @@ export function useAppKeyboardShortcuts({
         const grid = activeGrid(tabStrip());
         return grid ? { type: 'CLOSE_TILE', tileId: grid.focusedTileId } : null;
       }),
+      // The transcript that holds the selection answers this one (QuoteSelection).
+      quoteSelection: null,
     };
     const handler = (e: KeyboardEvent) => {
       // A saved binding wins over the fixed chords below, so rebinding an
@@ -154,5 +159,5 @@ export function useAppKeyboardShortcuts({
       window.removeEventListener('keydown', handler);
       stopForwarding?.();
     };
-  }, [dispatch, embedded, openUtilityTool, shortcutBindings, store, toggleUtilityPane]);
+  }, [dispatch, embedded, enabled, openUtilityTool, shortcutBindings, store, toggleUtilityPane]);
 }

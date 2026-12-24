@@ -25,7 +25,7 @@ export function CustomizeTab({ snapshot }: { snapshot: BotSnapshot }) {
     bot.refresh().catch(() => undefined);
   }, []);
   return (
-    <div className="flex flex-col gap-5 pt-1">
+    <div className="flex flex-col gap-6 pt-1">
       <SettingsGroup>
         <Row
           icon={<BotGlyph look={lookOf(snapshot)} mood="idle" />}

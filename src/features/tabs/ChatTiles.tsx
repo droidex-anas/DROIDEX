@@ -27,7 +27,6 @@ import { useSessionHistory } from '../../hooks/useSessionHistory';
 import { isRemoteClient } from '../../lib/desktop';
 import { isEmbedded } from '../../lib/embed';
 import { LazyLibrarySeedChip } from '../../lib/lazySurfaces';
-import { DESIGN_PLACEHOLDER } from '../canvas/designStarters';
 import { NewChatBackdrop } from '../new-chat/NewChatBackdrop';
 import { activeGrid, activeProduct } from './tabStrip';
 import { CloseTileButton, type TileChrome } from './TileChrome';
@@ -157,16 +156,18 @@ const TilePane = memo(function TilePane({
     (current) => selectNewChatHome(current, appSessionId, tileId),
     equalNewChatHome,
   );
+  const settingsOpen = useStoreSelector((current) => current.settingsOpen);
   const [starterPreview, setStarterPreview] = useState<string | null>(null);
   const designHome = home?.kind === 'design';
-  const homePlaceholder = starterPreview ?? (designHome ? DESIGN_PLACEHOLDER : null);
+  const homePlaceholder =
+    starterPreview ?? (designHome ? 'Describe a screen, a flow, or a component…' : null);
   if (availability !== 'ready') {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         {tile && (
           <div
             data-electron-drag-region={tile.atTop ? true : undefined}
-            className="flex h-10 shrink-0 items-center justify-end px-4"
+            className="window-strip flex items-center justify-end px-4"
           >
             <CloseTileButton tileId={tile.id} title="conversation" />
           </div>
@@ -191,7 +192,10 @@ const TilePane = memo(function TilePane({
   // its place, hidden, so the same composer and its draft stay mounted.
   return (
     <>
-      <NewChatBackdrop visible={home !== null && !underBrowser} />
+      <NewChatBackdrop
+        visible={home !== null && !underBrowser}
+        covered={isObscured || settingsOpen}
+      />
       <div
         aria-hidden={underBrowser || undefined}
         data-pause-animations={underBrowser || undefined}
@@ -352,7 +356,8 @@ export function ChatTiles({
           <div
             key={slot}
             data-tile-id={tile.id}
-            className={`absolute isolate flex-col overflow-hidden ${
+            // Clipped, not hidden: focus inside a tile must never scroll the tile itself.
+            className={`absolute isolate flex-col overflow-clip ${
               underBrowser && !focused ? 'hidden' : 'flex'
             }`}
             style={underBrowser ? FULL_AREA : boxStyle(box)}

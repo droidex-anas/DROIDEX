@@ -2,6 +2,11 @@ function installRendererNavigationGuard(contents, entryUrl, openExternal) {
   contents.on('will-navigate', (event, nextUrl) => {
     if (!isTrustedRendererUrl(nextUrl, entryUrl)) event.preventDefault();
   });
+  // The window's frames hold Apps an agent wrote. Leaving its page would let one
+  // carry data out and put a website in the chat.
+  contents.on('will-frame-navigate', (event) => {
+    if (event.isMainFrame === false && event.url !== 'about:srcdoc') event.preventDefault();
+  });
   contents.setWindowOpenHandler(({ url }) => {
     if (isExternalWebUrl(url)) void openExternal(url);
     return { action: 'deny' };

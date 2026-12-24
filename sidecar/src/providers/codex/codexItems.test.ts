@@ -28,6 +28,37 @@ test('a spawn keeps its brief out of the parent transcript and on the child', ()
   );
 });
 
+// Newer Codex reports a spawn as activity alone: its path is the only name, and
+// its id the only link to the chat's row.
+test('an agent started as activity is named, linked and run on its own model', () => {
+  const activity = {
+    type: 'subAgentActivity',
+    id: 'call-1',
+    kind: 'started',
+    agentThreadId: 'thread-child',
+    agentPath: '/root/survey/count_the_numbers',
+    model: 'gpt-6-luna',
+    reasoningEffort: 'low',
+  };
+  const started = threadItem({ item: activity });
+  const later = threadItem({
+    item: { ...activity, id: 'call-2', kind: 'interacted', model: null, reasoningEffort: null },
+  });
+
+  assert.equal(toolCall(started)?.id, 'call-1');
+  assert.equal(toolCall(later), undefined);
+  assert.deepEqual(
+    [started, later].map((item) => {
+      const [{ label, toolUseId, modelId, reasoningEffort }] = collabChildSignals(item, {});
+      return [label, toolUseId, modelId, reasoningEffort];
+    }),
+    [
+      ['Count the numbers', 'call-1', 'gpt-6-luna', 'low'],
+      ['Count the numbers', undefined, undefined, undefined],
+    ],
+  );
+});
+
 test('a failed spawn without a receiver still settles its child placeholder', () => {
   const item = threadItem({
     item: {
@@ -40,10 +71,8 @@ test('a failed spawn without a receiver still settles its child placeholder', ()
   assert.deepEqual(collabChildSignals(item, {}), [
     {
       toolUseId: 'item-1',
-      done: true,
       status: 'failed',
       prompt: spawn.prompt,
-      label: spawn.prompt,
       modelId: spawn.model,
       reasoningEffort: 'low',
       transcriptAvailable: false,

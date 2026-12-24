@@ -14,15 +14,11 @@ export interface WorkspaceSection {
   // linked worktrees); also the keys the sidecar scopes a session list by.
   executionCwds: string[];
   sessions: SessionSummary[];
-  // Pre-existing Droid sessions in this folder that the sidecar has not sent
-  // yet, and that "Show earlier" can pull in.
-  earlierSessionCount: number;
 }
 
 export interface WorkspaceSectionOptions {
   limit?: number;
   executionCwds?: ReadonlyMap<string, readonly string[]>;
-  earlierSessionsByCwd?: Readonly<Record<string, number>>;
 }
 
 export interface WorkspaceScope {
@@ -50,7 +46,7 @@ export interface WorkspaceDiscovery {
   complete: boolean;
 }
 
-export function buildWorkspaceScopes(
+function buildWorkspaceScopes(
   discoveries: readonly {
     cwd: string;
     worktrees: readonly Pick<GitWorktree, 'path' | 'bare' | 'isMain'>[];
@@ -142,14 +138,6 @@ export function removeWorkspaceCwd(existing: string[], cwd: string): string[] {
   return next.length === existing.length ? existing : next;
 }
 
-// The array is the session list's re-request trigger, so revealing folders
-// that are already revealed returns the same one.
-export function withRevealedCwds(revealed: string[], executionCwds: readonly string[]): string[] {
-  const next = new Set(revealed);
-  for (const cwd of executionCwds) next.add(cwd);
-  return next.size === revealed.length ? revealed : [...next];
-}
-
 function repositoryWorkspaceCwd(cwd: string): string {
   const marker = /[\\/]\.worktrees[\\/]/.exec(cwd);
   return marker ? cwd.slice(0, marker.index) : cwd;
@@ -179,7 +167,7 @@ function nestedWorktreeCwd(cwd: string): string | null {
   return match?.[1] ?? null;
 }
 
-function pathWithin(path: string, root: string): boolean {
+export function pathWithin(path: string, root: string): boolean {
   return path === root || path.startsWith(`${root}/`);
 }
 
@@ -265,7 +253,6 @@ export function buildWorkspaceSections(
     if (owner) sessionsByOwner.get(owner.cwd)?.push(session);
   }
 
-  const earlierByCwd = new Map(Object.entries(options.earlierSessionsByCwd ?? {}));
   return workspaces.map((cwd) => {
     const executionCwds = [...(options.executionCwds?.get(cwd) ?? [cwd])];
     return {
@@ -275,10 +262,6 @@ export function buildWorkspaceSections(
       sessions: maybeLimit(
         (sessionsByOwner.get(cwd) ?? []).sort((a, b) => b.updatedAt - a.updatedAt),
         options.limit,
-      ),
-      earlierSessionCount: executionCwds.reduce(
-        (total, executionCwd) => total + (earlierByCwd.get(executionCwd) ?? 0),
-        0,
       ),
     };
   });

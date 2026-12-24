@@ -222,7 +222,7 @@ function NothingYet({ name }: { name: string }) {
       className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 px-6 pt-28 text-center"
     >
       <p className="text-heading text-primary">What should we start with?</p>
-      <p className="max-w-sm text-pretty text-body-lg text-muted">
+      <p className="max-w-sm text-pretty text-prose text-muted">
         Text {name} like you would a teammate. It gets agents on the work and tells you how it went.
       </p>
     </motion.div>
@@ -302,7 +302,7 @@ function RunView({
   let body = bubbles;
   if (run.side === 'bot')
     body = (
-      <div className="flex items-end gap-2.5">
+      <div className="flex items-end gap-3">
         {/* It takes no height of its own, so the room is all the bubbles'. */}
         <span className="mb-px flex h-0 w-7 shrink-0 items-end justify-center">
           <AnimatePresence>
@@ -404,7 +404,7 @@ function EntryView({
             reaction={message.reaction}
             tools={toolsForYours(id, message.delivery === 'queued')}
           >
-            <div className="flex min-w-0 flex-col items-end gap-0.5">
+            <div className="flex min-w-0 flex-col items-end gap-1">
               <SentFiles files={files} library={library} />
               {text && (
                 <TextBubble
@@ -484,7 +484,7 @@ function Card({ arriving, children }: { arriving: boolean; children: ReactNode }
 /** What a text replies to, quoted small and faded above it. */
 function Quote({ text }: { text: string }) {
   return (
-    <p className="mb-0.5 mt-1 line-clamp-2 max-w-bubble rounded-xl bg-elevated px-3 py-1.5 text-body text-secondary opacity-70">
+    <p className="mb-0.5 mt-1 line-clamp-2 max-w-bubble rounded-lg bg-elevated px-3 py-1.5 text-body text-secondary opacity-70">
       {text}
     </p>
   );

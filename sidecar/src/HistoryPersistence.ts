@@ -38,6 +38,8 @@ import type {
   TranscriptEvent,
 } from '@droidex/protocol';
 import type { SessionFileChange, SessionFileReconciliation } from './sessionFileCache.js';
+import type { TaskLedgerReply, TaskLedgerRequest } from './suggestions/tasks/TaskLedger.js';
+import type { TypedMessagesReply, TypedPromptsOf } from './suggestions/tasks/typedMessages.js';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 
 export interface HistoryPersistenceOptions {
@@ -78,6 +80,8 @@ export class HistoryPersistence {
   private closing: Promise<void> | null = null;
   private searchUnavailable: Error | null = null;
   private searchUnavailableReported = false;
+  private prunedOutsideDroidCount = 0;
+  private ownedChildProviderIds: Set<string> | null = null;
 
   constructor(options: HistoryPersistenceOptions = {}) {
     if (options.searchClient && options.createSearchClient) {
@@ -197,12 +201,13 @@ export class HistoryPersistence {
   async searchSessions(
     query: string,
     isStale?: () => boolean,
+    minTs?: number,
     hidden: readonly string[] = [],
   ): Promise<HistorySearchReply> {
     this.pauseBackgroundIndexing();
     if (isStale?.()) return { results: [], indexingIncomplete: false };
     const runtimeAliases = searchAliases(this.runtimeSummaries.values());
-    const reply = await this.withSearchClient((client) => client.search(query, hidden));
+    const reply = await this.withSearchClient((client) => client.search(query, minTs, hidden));
     if (isStale?.()) return { results: [], indexingIncomplete: reply.indexingIncomplete };
     for (const [providerSessionId, appSessionId] of searchAliases(this.runtimeSummaries.values())) {
       runtimeAliases.set(providerSessionId, appSessionId);
@@ -211,6 +216,30 @@ export class HistoryPersistence {
       results: applySearchAliases(reply.results, runtimeAliases),
       indexingIncomplete: reply.indexingIncomplete,
     };
+  }
+
+  /** Null when search storage cannot open, which leaves nothing to read them from. */
+  async openTasks(request: TaskLedgerRequest): Promise<TaskLedgerReply | null> {
+    return this.readIndexed((client) => client.openTasks(request));
+  }
+
+  async typedMessages(chats: TypedPromptsOf[]): Promise<TypedMessagesReply | null> {
+    return this.readIndexed((client) => client.typedMessages(chats));
+  }
+
+  async forgetTasks(): Promise<void> {
+    await this.readIndexed((client) => client.forgetTasks());
+  }
+
+  private async readIndexed<T>(
+    operation: (client: HistorySearchClient) => Promise<T>,
+  ): Promise<T | null> {
+    try {
+      return await this.withSearchClient(operation);
+    } catch (error) {
+      if (isHistorySearchUnavailableError(error)) return null;
+      throw error;
+    }
   }
 
   async setIndexingIdle(isIdle: boolean): Promise<void> {
@@ -284,6 +313,12 @@ export class HistoryPersistence {
     const copy = this.queue.enqueueChild(child);
     const decision = this.durability.acceptChild(copy);
     this.runtimeChildren.set(key, copy);
+    if (this.ownedChildProviderIds) {
+      if (copy.providerSessionId) this.ownedChildProviderIds.add(copy.providerSessionId);
+      for (const prev of copy.previousProviderSessionIds ?? []) {
+        this.ownedChildProviderIds.add(prev);
+      }
+    }
     if (decision.needsDurability) this.extendBoundary();
     if (this.durability.isBlocked) return !decision.holdWhileBlocked;
     return decision.needsDurability ? this.requestDurability() : true;
@@ -408,9 +443,31 @@ export class HistoryPersistence {
     }
   }
 
+  consumePrunedOutsideDroidCount(): number {
+    const count = this.prunedOutsideDroidCount;
+    this.prunedOutsideDroidCount = 0;
+    return count;
+  }
+
+  ownsChildProviderSession(providerSessionId: string): boolean {
+    if (!this.index) return false;
+    if (!this.ownedChildProviderIds) {
+      const ids = this.index.childProviderSessionIds();
+      for (const child of this.runtimeChildren.values()) {
+        if (child.providerSessionId) ids.add(child.providerSessionId);
+        for (const prev of child.previousProviderSessionIds ?? []) ids.add(prev);
+      }
+      this.ownedChildProviderIds = ids;
+    }
+    return this.ownedChildProviderIds.has(providerSessionId);
+  }
+
   private async applySearchReconciliation(result: SessionFileReconciliation): Promise<number> {
     if (result.searchUnavailableReason !== undefined) {
       this.noteSearchUnavailable(new HistorySearchUnavailableError(result.searchUnavailableReason));
+    }
+    if (result.prunedOutsideDroidCount) {
+      this.prunedOutsideDroidCount += result.prunedOutsideDroidCount;
     }
     let changed = result.changed;
     if (!this.core.applySessionFileReconciliation(result)) {

@@ -14,8 +14,6 @@ export type SideChatPlacement = SideChatDefaultPlacement | 'minimized';
 export type SideChatView =
   // The session's current side chat, or the composer that starts one.
   | { kind: 'current' }
-  // `prompt` is what a failed start hands back to the composer.
-  | { kind: 'new'; prompt: string }
   | { kind: 'starting'; clientRef: string; prompt: string }
   // An earlier side chat, opened from a chat forked out of it.
   | { kind: 'chat'; appSessionId: string };
@@ -25,6 +23,7 @@ export interface SideChatHarness {
   provider: ProviderKind;
   modelId?: string;
   reasoningEffort?: ReasoningEffort;
+  ultracode?: boolean;
 }
 
 export interface SideChatPanel {
@@ -59,45 +58,44 @@ export function updateSideChatPanel(
   };
 }
 
-// A start the sidecar answered: the chat it made opens, or the prompt goes back
-// to the composer when it failed. Only the panel that is still waiting on that
-// start moves; one the user navigated away from keeps its view.
+// A start the sidecar answered: the panel shows the chat it made, or the composer
+// again when it failed. Only the panel that is still waiting on that start moves;
+// one the user navigated away from keeps its view.
 export function settleSideChatStart(
   panels: Partial<Record<string, SideChatPanel>>,
   clientRef: string,
-  appSessionId: string | null,
 ): Partial<Record<string, SideChatPanel>> {
   for (const [sourceAppSessionId, panel] of Object.entries(panels)) {
     if (panel?.view.kind !== 'starting' || panel.view.clientRef !== clientRef) continue;
-    const view: SideChatView = appSessionId
-      ? { kind: 'current' }
-      : { kind: 'new', prompt: panel.view.prompt };
-    return { ...panels, [sourceAppSessionId]: { ...panel, view } };
+    return { ...panels, [sourceAppSessionId]: { ...panel, view: { kind: 'current' } } };
   }
   return panels;
 }
 
 // What a new side chat runs on. A model picked for it wins; otherwise the
 // source's own harness keeps the source's model, and another harness starts on
-// the model its new chats start on.
+// the model its new chats start on. Ultracode is no part of a pick, so it always
+// comes from the source or the other harness.
 export function sideChatSettings(
   source: SessionSummary,
   harness: SideChatHarness | undefined,
   harnessModels: HarnessModels,
 ): SideChatHarness {
-  if (harness?.modelId) return harness;
   const provider = harness?.provider ?? source.provider;
-  const { modelId, reasoningEffort } =
+  const start =
     provider === source.provider
       ? source
       : {
           modelId: harnessModels[provider].modelId,
           reasoningEffort: harnessModels[provider].reasoning,
+          ultracode: harnessModels[provider].ultracode,
         };
+  const { modelId, reasoningEffort } = harness?.modelId ? harness : start;
   return {
     provider,
     ...(modelId ? { modelId } : {}),
     ...(reasoningEffort ? { reasoningEffort } : {}),
+    ...(start.ultracode ? { ultracode: true } : {}),
   };
 }
 
@@ -135,7 +133,7 @@ export function shownSideChat(
   sourceAppSessionId: string,
   view: SideChatView,
 ): SessionSummary | undefined {
-  if (view.kind === 'new' || view.kind === 'starting') return undefined;
+  if (view.kind === 'starting') return undefined;
   const pointed =
     view.kind === 'chat' && Object.hasOwn(sessions, view.appSessionId)
       ? sessions[view.appSessionId]

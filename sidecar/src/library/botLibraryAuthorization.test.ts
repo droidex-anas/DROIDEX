@@ -109,7 +109,7 @@ describe('Bot Library write authorization and crash-safe versions', () => {
     const readV1 = service.readArtifact('bot-art-review-1', 1);
     assert.equal(readV1.version, 1);
     assert.equal(readV1.content, '# Review v1\nInitial findings.');
-    assert.throws(() => service.readArtifact('bot-art-review-1', 2), /Version v2 not found/);
+    assert.throws(() => service.readArtifact('bot-art-review-1', 2), /has no version 2/);
     assert.equal(service.resolveObjectFile('bot-art-review-1', 2), null);
 
     const updated = service.saveArtifact({
@@ -791,7 +791,7 @@ describe('Bot Library write authorization and crash-safe versions', () => {
       arguments: { id: 'bot-mcp-art-1', version: 3 },
     });
     assert.equal(readMissing.isError, true);
-    assert.match(readMissing.text, /Version v3 not found/i);
+    assert.match(readMissing.text, /has no version 3/);
 
     // 6. Ordinary non-Bot Library MCP server retains all 9 tools intact.
     const ordinaryServer = createLibraryMcpServer(

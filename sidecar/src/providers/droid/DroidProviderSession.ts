@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-
 import {
   factoryReasoningEffort,
   mapAutonomy,
@@ -23,7 +22,9 @@ import type {
 import { normalizeAutonomy } from '../../values.js';
 import { AUTONOMY_LEVELS, SessionAutonomy } from '../sessionAutonomy.js';
 import { errMsg } from '../../errors.js';
+import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
 import { hotPathMetrics } from '../../telemetry/hotPathMetrics.js';
+import { buildDroidTurnMedia, promptWithTurnAttachments } from '../turnAttachments.js';
 
 import type {
   ProviderModelSettings,
@@ -198,6 +199,7 @@ export class DroidProviderSession implements ProviderSession {
     _mentions?: ProviderMention[],
     autoFix = false,
     canSend?: CanSend,
+    attachments?: readonly ResolvedTurnAttachment[],
   ): AsyncGenerator<NormalizedEvent, void, undefined> {
     // Full access skips the daemon callback. Clamp the native target, not the chat selection.
     this.autoFix = autoFix;
@@ -217,10 +219,27 @@ export class DroidProviderSession implements ProviderSession {
       // turn ends however it ends.
       this.limitDetail = undefined;
       const turnId = randomUUID();
+      const effectivePrompt = promptWithTurnAttachments(prompt, attachments);
+      const media = buildDroidTurnMedia(attachments);
+      for (const notice of media.notices) {
+        yield {
+          transcript: {
+            id: randomUUID(),
+            appSessionId: this.appSessionId,
+            sourceSessionId: this.appSessionId,
+            role: 'primary',
+            ts: Date.now(),
+            kind: 'status',
+            text: notice,
+          },
+        };
+      }
       try {
-        for await (const event of this.runtime.streamTurn(this.droid, prompt, {
+        for await (const event of this.runtime.streamTurn(this.droid, effectivePrompt, {
           includePartialMessages: true,
           turnId,
+          ...(media.images.length > 0 ? { images: media.images } : {}),
+          ...(media.files.length > 0 ? { files: media.files } : {}),
         })) {
           if (this.pendingSwitch && event.type !== 'settings_updated')
             yield this.reportSwitch(this.pendingSwitch);

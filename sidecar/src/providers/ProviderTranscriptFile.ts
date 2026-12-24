@@ -27,6 +27,7 @@ import { ProviderTranscriptAnchors } from './ProviderTranscriptAnchors.js';
 interface ProviderSessionStart extends StoredSessionStart {
   modelId?: string;
   reasoningEffort?: string;
+  ultracode?: boolean;
   fastMode?: boolean;
   contextWindowTokens?: ContextWindowTokens;
   autonomyLevel?: string;
@@ -453,6 +454,7 @@ function headLine(summary: SessionSummary): ProviderSessionStart {
     ...(summary.startedBy?.by === 'bot' ? { startedBy: summary.startedBy } : {}),
     ...(summary.modelId ? { modelId: summary.modelId } : {}),
     ...(summary.reasoningEffort ? { reasoningEffort: summary.reasoningEffort } : {}),
+    ...(summary.ultracode !== undefined ? { ultracode: summary.ultracode } : {}),
     ...(summary.fastMode !== undefined ? { fastMode: summary.fastMode } : {}),
     ...(summary.contextWindowTokens !== undefined
       ? { contextWindowTokens: summary.contextWindowTokens }

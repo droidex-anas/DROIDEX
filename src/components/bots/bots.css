@@ -534,8 +534,8 @@
 }
 /* An agent's chat in the panel reads a size down. */
 .bot-agent-feed {
-  --font-size-prose: var(--font-size-body-lg);
-  --line-height-prose: var(--line-height-body-lg);
+  --font-size-prose: var(--font-size-body);
+  --line-height-prose: var(--line-height-body);
 }
 
 /* The chat fits its own pane, not the window: the sidebar and the side panel
@@ -596,7 +596,7 @@
 @container bot-card (min-width: 24rem) {
   .bot-card-indent {
     /* Past the tile, so the details line up under the title. */
-    margin-left: 4.375rem;
+    margin-left: calc(2rem + var(--size-control-md));
   }
   .bot-card-aside {
     display: inline;

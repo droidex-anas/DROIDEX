@@ -43,9 +43,9 @@ export function TranscriptReachBar({
     <div
       role="search"
       data-testid="transcript-find-bar"
-      className="pointer-events-auto flex max-w-2xl flex-col gap-1.5 rounded-lg bg-raised px-2 py-1.5 shadow-lg"
+      className="pointer-events-auto flex max-w-2xl flex-col gap-2 rounded-lg bg-raised px-2 py-1.5 shadow-lg"
     >
-      <form onSubmit={onSubmit} className="flex items-center gap-1.5">
+      <form onSubmit={onSubmit} className="flex items-center gap-2">
         <Search className="size-icon-sm shrink-0 text-muted" />
         <input
           ref={inputRef}

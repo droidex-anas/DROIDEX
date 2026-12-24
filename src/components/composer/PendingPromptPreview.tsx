@@ -1,8 +1,13 @@
-import { Fragment, useState, type ReactNode } from 'react';
-import { ImageOff } from '@droidex/icons';
+import { useState, type ReactNode } from 'react';
+import { AlignLeft, ImageOff, Quote } from '@droidex/icons';
+import { artifactFilename } from '../../features/library/artifactFilename';
 import { promptDisplayText } from '../../lib/composePrompt';
-import { imageSrc, isImagePath, pathBaseName } from '../../lib/localImage';
-import { FileChip } from './FileChip';
+import { pictureName } from '../../lib/fileKind';
+import { imageSrc, isImagePath } from '../../lib/localImage';
+import { quoteWords } from '../../lib/quoteWords';
+import { lineCountLabel } from '../../lib/pastedText';
+import { promptContents } from '../../lib/promptContents';
+import { AttachedFileRowChip, FileRowChip, RowChip } from './RowChip';
 import { Tooltip } from '../ui/Tooltip';
 import { queuedPromptPreview } from './queuedPromptPreview';
 
@@ -35,23 +40,40 @@ export function PendingPromptPreview({
   files: readonly string[];
   skills?: readonly string[];
   workspaceRoot?: string | null;
+  /** Chips for what else the prompt carries, on the line with its files. */
   children?: ReactNode;
 }) {
+  const { pastedTexts, artifacts } = promptContents(text);
   return (
     <span className="flex-1 min-w-0">
-      <span className="line-clamp-2 block break-words text-body text-secondary">
-        {queuedPromptPreview(promptDisplayText(text, skills)) || '(empty)'}
+      {/* As tall as the controls beside it, so one line of text is level with them. */}
+      <span className="flex min-h-control-sm items-center py-1">
+        <span className="line-clamp-2 min-w-0 break-words text-body text-secondary">
+          {queuedPromptPreview(promptDisplayText(text, skills)) || '(empty)'}
+        </span>
       </span>
-      {attachmentGroups(files).map((group, index) => (
-        <Fragment key={String(index)}>
-          {group.type === 'images' ? (
-            <PendingImages paths={group.paths} workspaceRoot={workspaceRoot} />
+      <span className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">
+        {attachmentGroups(files).map((group, index) =>
+          group.type === 'images' ? (
+            <PendingImages key={index} paths={group.paths} workspaceRoot={workspaceRoot} />
           ) : (
-            <FileChip path={group.path} />
-          )}
-        </Fragment>
-      ))}
-      {children}
+            <AttachedFileRowChip key={index} path={group.path} />
+          ),
+        )}
+        {artifacts.map((artifact) => (
+          <FileRowChip
+            key={artifact.id}
+            name={artifact.title}
+            iconName={artifactFilename({ ...artifact, ext: '' })}
+          />
+        ))}
+        {pastedTexts.map((pasted, index) => (
+          <RowChip key={index} icon={pasted.quoted ? Quote : AlignLeft}>
+            {pasted.quoted ? quoteWords(pasted.text) : `Pasted · ${lineCountLabel(pasted.text)}`}
+          </RowChip>
+        ))}
+        {children}
+      </span>
     </span>
   );
 }
@@ -68,18 +90,16 @@ function PendingImages({
   const src = imageSrc(first, workspaceRoot);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const failed = failedSrc !== null && failedSrc === src;
-  const label = paths.length === 1 ? pathBaseName(first) : `${String(paths.length)} images`;
+  const label = paths.length === 1 ? 'Image' : `${String(paths.length)} images`;
+  const names = paths.map(pictureName).filter((name) => name !== undefined);
 
   return (
-    <Tooltip
-      label={paths.map((path) => pathBaseName(path)).join('\n')}
-      className="mt-1 align-middle"
-    >
-      <span className="relative block h-6 w-6">
-        <span className="block h-full w-full overflow-hidden rounded-sm bg-bg/60 shadow-sm">
+    <Tooltip label={names.join('\n') || label}>
+      <span className="relative block size-control-sm">
+        <span className="block h-full w-full overflow-hidden rounded-md bg-bg/60 shadow-sm">
           {src === null || failed ? (
             <span className="flex h-full w-full items-center justify-center text-muted">
-              <ImageOff className="h-3 w-3" />
+              <ImageOff className="size-icon-sm" />
             </span>
           ) : (
             <img
@@ -94,7 +114,7 @@ function PendingImages({
           )}
         </span>
         {paths.length > 1 && (
-          <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-raised px-0.5 text-overline tabular-nums text-primary shadow-sm">
+          <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-raised px-0.5 text-caption tabular-nums text-primary shadow-sm">
             {paths.length}
           </span>
         )}

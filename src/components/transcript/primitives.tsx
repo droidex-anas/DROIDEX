@@ -6,7 +6,7 @@ import {
   FoldVertical,
   CircleInfo,
 } from '@droidex/icons';
-import { useDocumentVisible } from '../../hooks/useDocumentVisible';
+import { useSecondClock } from '../../hooks/useSecondClock';
 import { formatDuration } from '../../lib/tools';
 import { openExternal } from '../../lib/onboarding';
 import { useStoreSelector } from '../../hooks/useStore';
@@ -18,18 +18,7 @@ import { Button } from '../ui/Button';
 
 /* ── Live elapsed-time hook: ticks while active and visible. ── */
 export function useElapsed(startTs: number | undefined, active: boolean): number {
-  const visible = useDocumentVisible();
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active || !visible) return;
-    setNow(Date.now());
-    const id = setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
-    return () => {
-      clearInterval(id);
-    };
-  }, [active, visible]);
+  const now = useSecondClock(active);
   return startTs != null ? Math.max(0, now - startTs) : 0;
 }
 
@@ -125,11 +114,6 @@ export function InterruptedTag() {
   return <Badge>Interrupted</Badge>;
 }
 
-export function firstLine(text: string): string {
-  const line = text.split('\n').find((l) => l.trim()) ?? text;
-  return line.trim();
-}
-
 // Turn bare URLs in captured tool output into clickable links, so a web search
 // or page fetch shows the links it visited and the user can open them.
 const URL_RE = /(https?:\/\/[^\s<>()[\]"'`]+)/g;
@@ -211,7 +195,7 @@ const PROMPT_BUBBLE_HEIGHT_PX = [36, 56, 80, 96] as const;
 const PROMPT_BUBBLE_WIDTHS = ['42%', '56%', '36%', '62%', '48%'] as const;
 const REPLY_LINE_WIDTHS = ['92%', '86%', '94%', '79%', '88%', '90%', '84%', '76%'] as const;
 
-// FeedRow wraps each turn_skeleton with pt-2 pb-2 (16px total vertical padding).
+// The outline's estimate counts this much of FeedRow's padding around a turn.
 const TURN_SKELETON_ROW_PADDING_PX = 16;
 
 // Height-matched placeholder for an unloaded historical turn. Renders

@@ -64,7 +64,7 @@ export function SidebarPullRequests({
   return (
     <div className="space-y-3">
       {groups.size === 0 && (
-        <p className="px-3 py-1 text-caption text-muted">
+        <p className="px-3 py-2 text-body text-muted">
           Pull requests are linked automatically from your chats’ worktrees.
         </p>
       )}
@@ -75,7 +75,7 @@ export function SidebarPullRequests({
           <section key={url} aria-label={`PR #${String(pr.number)} ${pr.title}`}>
             <button
               type="button"
-              className="group/heading flex w-full cursor-pointer items-center gap-2.5 rounded-sm px-3 py-1.5 text-left text-body-strong text-secondary transition-colors hover:text-primary"
+              className="group/heading flex w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-2 text-left text-body-strong text-secondary transition-colors hover:text-primary"
               aria-expanded={open}
               onClick={() => {
                 toggle(url);

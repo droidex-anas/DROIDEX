@@ -29,11 +29,11 @@ export function ReminderFace({
         >
           {title}
         </span>
-        <span className="mt-1 flex items-center gap-1.5 text-caption tabular-nums text-secondary">
+        <span className="mt-1 flex items-center gap-2 text-caption tabular-nums text-secondary">
           <span className="text-primary">{isDue ? 'Due now' : when}</span>
           {repeat !== undefined && (
             <>
-              <Repeat className="ml-0.5 size-icon-sm text-muted" aria-hidden="true" />
+              <Repeat className="size-icon-sm text-muted" aria-hidden="true" />
               {rhythm(repeat)}
             </>
           )}
@@ -66,7 +66,7 @@ function ClockFace({ at }: { at: number }) {
   const minutes = time.getMinutes();
   const hand = (degrees: number) => ({ transform: `rotate(${String(degrees)} 20 20)` });
   return (
-    <svg viewBox="0 0 40 40" className="size-10 shrink-0" aria-hidden="true">
+    <svg viewBox="0 0 40 40" width={40} height={40} className="shrink-0" aria-hidden="true">
       <circle cx="20" cy="20" r="20" className="fill-text" />
       {TICKS.map((degrees) => (
         <path
@@ -95,8 +95,8 @@ function ClockFace({ at }: { at: number }) {
 /** Its time has come. */
 function Ringing() {
   return (
-    <span className="bot-accent-fill flex size-10 shrink-0 items-center justify-center rounded-full">
-      <BellFilled className="bot-reminder-bell size-icon-lg" aria-hidden="true" />
+    <span className="bot-accent-fill flex shrink-0 rounded-full p-3">
+      <BellFilled className="bot-reminder-bell size-icon-md" aria-hidden="true" />
     </span>
   );
 }

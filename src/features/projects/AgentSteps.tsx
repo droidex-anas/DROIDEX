@@ -7,7 +7,8 @@ import {
 } from '@droidex/protocol';
 import { MessageBody } from '../../components/MessageBody';
 import { ToolGroupItem } from '../../components/transcript/groups';
-import { Caret, firstLine } from '../../components/transcript/primitives';
+import { Caret } from '../../components/transcript/primitives';
+import { firstLine } from '../../lib/firstLine';
 import {
   RowBody,
   RowButton,
@@ -34,7 +35,7 @@ export function AgentSteps({ events, live }: { events: TranscriptEvent[]; live: 
   const { resultByCall } = correlateResults(events);
   const calls = events.filter((event) => event.kind === 'tool_call');
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2">
       {calls.map((call) => {
         const result = resultByCall.get(call);
         if (!project || result?.isError || result?.interrupted)

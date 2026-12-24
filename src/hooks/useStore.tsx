@@ -84,6 +84,9 @@ import type {
   PermissionRequest,
   SessionQuestion,
   NeedsYouItem,
+  HiddenTask,
+  SuggestionSettings,
+  SuggestionsEvent,
   ModelInfo,
   ProviderKind,
   ProviderStatus,
@@ -95,12 +98,7 @@ import type {
   VoiceNarration,
   OutsideSecretCard,
 } from '@droidex/protocol';
-import {
-  addWorkspaceCwd,
-  removeWorkspaceCwd,
-  reorderWorkspaceCwds,
-  withRevealedCwds,
-} from '../lib/workspaces';
+import { addWorkspaceCwd, removeWorkspaceCwd, reorderWorkspaceCwds } from '../lib/workspaces';
 import type { QueuedPrompt } from '../lib/promptQueue';
 import { createOrderedActionBatcher } from './orderedActionBatcher';
 import {
@@ -141,10 +139,10 @@ import {
 import type { PrWatches } from '../lib/prWatches';
 import { createSnapshotScheduler, loadSessionSnapshot } from '../lib/sessionSnapshot';
 import { createComposerSeed, type ComposerSeed } from '../lib/composerReset';
-import { toast } from '../lib/toast';
+import { pushToast, toast } from '../lib/toast';
 import { type DiffScope } from '../types/vcs';
 import { removeSessionPanel, type UtilityPanelState } from '../lib/utilityPanel';
-import { settleSideChatStart, type SideChatPanel } from '../lib/sideChats';
+import type { SideChatPanel } from '../lib/sideChats';
 import type { FileChange } from '../lib/diff';
 import type { ImagePasteQuality } from '../lib/images';
 import { estimateTranscriptCost, VIEWPORT_TRANSCRIPT_POLICY } from '../lib/transcriptWindow';
@@ -174,10 +172,11 @@ import {
   type SessionInteractionsAction,
 } from './storeSessionInteractions';
 import { reduceOutsideSecrets, type OutsideSecretsAction } from './storeOutsideSecrets';
-import { reduceSideChats, type SideChatAction } from './storeSideChats';
+import { reduceSideChats, withFailedSideChatStart, type SideChatAction } from './storeSideChats';
 import { reduceQueue, type QueueAction } from './storeQueue';
 import { reduceUtilityPanels, type UtilityPanelsAction } from './storeUtilityPanels';
 import { persistStoreChanges } from './storePersistence';
+import { loadFoundTasks, type FoundTasks } from '../features/suggestions/taskStorage';
 import {
   reduceComposerDraftWrite,
   reduceComposerDraftsHydrate,
@@ -240,6 +239,13 @@ export interface AppState {
   // What chats started by other chats wait on the user for, as the sidecar
   // lists it; each starter shows its own in a Needs You list.
   needsYou: NeedsYouItem[];
+  // Null until the sidecar, which owns them, has sent them.
+  suggestionSettings: SuggestionSettings | null;
+  /** Work the chats of a folder's repository left open. */
+  suggestedTasks: FoundTasks;
+  hiddenTasks: HiddenTask[];
+  // The next prompt guessed for a chat, by app session id.
+  promptPredictions: Partial<Record<string, string>>;
   pullRequestUpdates: Partial<Record<string, ReadonlyMap<string, TimedPullRequestUpdate>>>;
   // Connection
   connection: 'idle' | 'connecting' | 'connected' | 'error';
@@ -255,12 +261,6 @@ export interface AppState {
   // Rows added locally this run (SESSION_CREATED/SESSION_UPDATED) are not in
   // the set and survive lists that do not mention them yet.
   listConfirmedSessionIds: string[] | null;
-  // Pre-existing sessions the sidecar withheld per workspace cwd, so the
-  // sidebar can offer to load a folder's older Droid sessions on demand.
-  earlierSessionsByCwd: Record<string, number>;
-  // Execution cwds whose withheld sessions the user asked to see. Persisted, so
-  // the first list after a restart covers the chats the last one confirmed.
-  revealEarlierCwds: string[];
   activeAppSessionId: string | null;
   // appSessionId -> last time the user viewed it. A session reads as "unread" when
   // its updatedAt (latest model activity) is newer than this. Internal only:
@@ -400,7 +400,6 @@ export interface AppState {
   /** Where Settings opens when something outside it asks for a specific place. */
   settingsRequest: SettingsRequest | null;
   commandPaletteOpen: boolean;
-  sidebarSearchOpen: boolean;
   importSessionOpen: boolean;
   theme: ThemeConfig;
   // User-saved theme presets (built-ins live in lib/theme). Persisted to
@@ -570,6 +569,7 @@ export type Action =
   | { type: 'SET_CHAT_METADATA'; chatMetadata: ChatMetadataMap }
   | Extract<ServerEvent, { type: 'chats.organization' }>
   | Extract<ServerEvent, { type: 'needsYou.items' }>
+  | SuggestionsEvent
   // A chat shown through Design opens as a design from then on.
   | { type: 'MARK_DESIGN_CHAT'; appSessionId: string }
   | { type: 'SESSION_FEATURES'; appSessionId: string; features: SessionSummary['features'] }
@@ -611,7 +611,6 @@ export type Action =
   | {
       type: 'SESSION_LIST';
       sessions: SessionSummary[];
-      earlierSessionsByCwd: Record<string, number>;
       catalogComplete?: boolean;
     }
   | {
@@ -652,7 +651,6 @@ export type Action =
   | { type: 'TOGGLE_COMMAND_PALETTE' }
   | { type: 'CLOSE_COMMAND_PALETTE' }
   | { type: 'OPEN_SIDEBAR_SEARCH' }
-  | { type: 'CLOSE_SIDEBAR_SEARCH' }
   | { type: 'OPEN_IMPORT_SESSION' }
   | { type: 'CLOSE_IMPORT_SESSION' }
   | { type: 'TOGGLE_SIDEBAR' }
@@ -694,6 +692,8 @@ export type Action =
       type: 'SEED_COMPOSER';
       text: string;
       replace?: boolean;
+      /** Replaces the draft only if it is still exactly this text. */
+      inPlaceOf?: string;
       appSessionId?: string;
       send?: boolean;
       focus?: boolean;
@@ -704,7 +704,6 @@ export type Action =
   | { type: 'REMOVE_WORKSPACE'; cwd: string }
   | { type: 'SET_WORKSPACE_CWDS'; cwds: string[] }
   | { type: 'REORDER_WORKSPACES'; cwds: string[] }
-  | { type: 'REVEAL_EARLIER_SESSIONS'; executionCwds: readonly string[] }
   | { type: 'SET_THEME'; theme: Partial<ThemeConfig> }
   | { type: 'SAVE_CUSTOM_THEME'; preset: ThemePreset }
   | { type: 'DELETE_CUSTOM_THEME'; id: string }
@@ -748,13 +747,15 @@ function createAutomationEditorRequest(automationId: string): AutomationEditorRe
 export const initialState: AppState = {
   prWatches: {},
   needsYou: [],
+  suggestionSettings: null,
+  suggestedTasks: loadFoundTasks(),
+  hiddenTasks: [],
+  promptPredictions: {},
   pullRequestUpdates: {},
   connection: 'idle',
   sessions: sessionSnapshot?.sessions ?? {},
   sessionOrder: sessionSnapshot?.sessionOrder ?? [],
   listConfirmedSessionIds: sessionSnapshot?.listConfirmedSessionIds ?? null,
-  earlierSessionsByCwd: {},
-  revealEarlierCwds: persistedUiState.revealEarlierCwds ?? [],
   activeAppSessionId: persistedUiState.activeAppSessionId ?? null,
   sessionLastSeen: loadSessionLastSeen(),
   unreadMark: null,
@@ -819,7 +820,6 @@ export const initialState: AppState = {
   settingsOpen: false,
   settingsRequest: null,
   commandPaletteOpen: false,
-  sidebarSearchOpen: false,
   importSessionOpen: false,
   theme: loadTheme(initialCustomThemes),
   customThemes: initialCustomThemes,
@@ -964,8 +964,6 @@ const CHILD_SESSION_ACTIONS = [
   'CHILD_ERROR',
   'CHILD_HISTORY_LOADING',
   'CHILD_HISTORY_LOADING_OLDER',
-  'CHILD_TRANSCRIPT_VIEWPORT',
-  'CHILD_TRANSCRIPT_RELEASE_VIEWPORT',
   'SELECT_CHILD',
 ] as const satisfies readonly ChildSessionAction['type'][];
 
@@ -991,8 +989,10 @@ const UTILITY_PANEL_ACTIONS = [
   'SET_BROWSER_OPEN',
   'BROWSER_UPDATED',
   'BROWSER_NAVIGATED',
+  'BROWSER_TITLED',
   'BROWSER_CLOSED',
   'BROWSER_ERROR',
+  'BROWSER_ERROR_DISMISSED',
   'TOGGLE_DESIGN_MODE',
   'SET_DESIGN_MODE',
 ] as const satisfies readonly UtilityPanelsAction['type'][];
@@ -1083,6 +1083,7 @@ type InlineReducerAction = ActionOf<
   | 'pr_watch.snapshot'
   | 'pr_watch.updated'
   | 'needsYou.items'
+  | SuggestionsEvent['type']
   | 'OPEN_AUTOMATIONS'
   | 'CLOSE_AUTOMATIONS'
   | 'OPEN_LIBRARY'
@@ -1093,7 +1094,6 @@ type InlineReducerAction = ActionOf<
   | 'TOGGLE_COMMAND_PALETTE'
   | 'CLOSE_COMMAND_PALETTE'
   | 'OPEN_SIDEBAR_SEARCH'
-  | 'CLOSE_SIDEBAR_SEARCH'
   | 'OPEN_IMPORT_SESSION'
   | 'CLOSE_IMPORT_SESSION'
   | 'TOGGLE_SIDEBAR'
@@ -1106,7 +1106,6 @@ type InlineReducerAction = ActionOf<
   | 'REMOVE_WORKSPACE'
   | 'SET_WORKSPACE_CWDS'
   | 'REORDER_WORKSPACES'
-  | 'REVEAL_EARLIER_SESSIONS'
   | 'SET_THEME'
   | 'SAVE_CUSTOM_THEME'
   | 'DELETE_CUSTOM_THEME'
@@ -1152,6 +1151,7 @@ function retireChat(state: AppState, appSessionId: string, deleted: boolean): Ap
   if (!deleted) return closed;
   localSessionsAwaitingCatalog.delete(appSessionId);
   markComposerDraftRemoved(`chat:${appSessionId}`);
+  markComposerDraftRemoved(`side:${appSessionId}`);
   const composerDrafts = withoutChatComposerDrafts(
     closed.composerDrafts,
     (id) => id === appSessionId,
@@ -1212,19 +1212,24 @@ function reduceChatOrg(state: AppState, action: Action): AppState | undefined {
 
 function reduceSetConnection(state: AppState, action: ActionOf<'SET_CONNECTION'>): AppState {
   if (action.status === 'connected') {
-    return { ...state, connection: action.status, connectionError: action.message };
+    // A restarted sidecar cannot take back a guess the last one made.
+    return {
+      ...state,
+      promptPredictions: {},
+      connection: action.status,
+      connectionError: action.message,
+    };
   }
-  const next = invalidateSelectedChildOpening(state);
-  // A lost bridge never answers a fork either; a side chat still starting
-  // hands its question back to the composer.
-  let sideChats = next.sideChats;
-  for (const [clientRef, fork] of Object.entries(next.pendingForks)) {
-    if (fork?.kind === 'side') sideChats = settleSideChatStart(sideChats, clientRef, null);
-  }
+  // A lost bridge never answers a fork either.
+  const next = Object.keys(state.pendingForks).reduce(
+    withFailedSideChatStart,
+    invalidateSelectedChildOpening(state),
+  );
   return {
     ...next,
     pendingForks: {},
-    sideChats,
+    suggestionSettings: null,
+    promptPredictions: {},
     connection: action.status,
     connectionError: action.message,
     selectedChild: null,
@@ -1248,6 +1253,7 @@ function reduceSeedComposer(state: AppState, action: ActionOf<'SEED_COMPOSER'>):
     draftTileId,
     send: action.send,
     focus: action.focus,
+    inPlaceOf: action.inPlaceOf,
     prompt: action.prompt,
   });
   return { ...state, composerSeeds: [...state.composerSeeds, seed] };
@@ -1292,7 +1298,7 @@ function reduceSessionCreateFailed(
   action: ActionOf<'SESSION_CREATE_FAILED'>,
 ): AppState {
   return {
-    ...state,
+    ...withFailedSideChatStart(state, action.clientRef),
     // No chat was made, so the canvas this prompt asked for is cancelled.
     canvasChatRequests: withoutCanvasRequests(
       state.canvasChatRequests,
@@ -1300,7 +1306,6 @@ function reduceSessionCreateFailed(
     ),
     pendingCompose: withoutKey(state.pendingCompose, action.clientRef),
     pendingForks: withoutKey(state.pendingForks, action.clientRef),
-    sideChats: settleSideChatStart(state.sideChats, action.clientRef, null),
     lastCreatedSessionRequest:
       state.lastCreatedSessionRequest?.clientRef === action.clientRef
         ? null
@@ -1483,6 +1488,31 @@ function reduceSessionData(state: AppState, action: Action): AppState | undefine
     }
     case 'needsYou.items':
       return { ...state, needsYou: action.items };
+    case 'suggestions.settings':
+      return {
+        ...state,
+        suggestionSettings: action.settings,
+        suggestedTasks:
+          state.suggestedTasks.forgottenAt === action.settings.tasksForgottenAt
+            ? state.suggestedTasks
+            : { forgottenAt: action.settings.tasksForgottenAt, byFolder: {} },
+      };
+    case 'suggestions.tasks': {
+      const { forgottenAt, byFolder } = state.suggestedTasks;
+      return {
+        ...state,
+        suggestedTasks: { forgottenAt, byFolder: { ...byFolder, [action.cwd]: action.tasks } },
+      };
+    }
+    case 'suggestions.hidden':
+      return { ...state, hiddenTasks: action.tasks };
+    case 'suggestions.prediction':
+      return {
+        ...state,
+        promptPredictions: action.prediction
+          ? { ...state.promptPredictions, [action.appSessionId]: action.prediction }
+          : withoutKey(state.promptPredictions, action.appSessionId),
+      };
 
     case 'SESSIONS_PROCESSES':
       return { ...state, agentProcesses: action.processes };
@@ -1747,12 +1777,11 @@ function reduceChrome(state: AppState, action: Action): AppState | undefined {
       return state.expandedUtilityPaneAppSessionId === action.appSessionId
         ? state
         : { ...state, expandedUtilityPaneAppSessionId: action.appSessionId };
-    // The command palette, chat search, and session importer are modal; one replaces the others.
+    // The command palette and the session importer are modal; one replaces the other.
     case 'TOGGLE_COMMAND_PALETTE':
       return {
         ...state,
         commandPaletteOpen: !state.commandPaletteOpen,
-        sidebarSearchOpen: false,
         importSessionOpen: false,
       };
     case 'CLOSE_COMMAND_PALETTE':
@@ -1760,18 +1789,14 @@ function reduceChrome(state: AppState, action: Action): AppState | undefined {
     case 'OPEN_SIDEBAR_SEARCH':
       return {
         ...state,
-        sidebarSearchOpen: true,
-        commandPaletteOpen: false,
+        commandPaletteOpen: true,
         importSessionOpen: false,
       };
-    case 'CLOSE_SIDEBAR_SEARCH':
-      return { ...state, sidebarSearchOpen: false };
     case 'OPEN_IMPORT_SESSION':
       return {
         ...state,
         importSessionOpen: true,
         commandPaletteOpen: false,
-        sidebarSearchOpen: false,
       };
     case 'CLOSE_IMPORT_SESSION':
       return { ...state, importSessionOpen: false };
@@ -1793,11 +1818,7 @@ function reduceChrome(state: AppState, action: Action): AppState | undefined {
 }
 
 type WorkspaceAction = ActionOf<
-  | 'ADD_WORKSPACE'
-  | 'REMOVE_WORKSPACE'
-  | 'SET_WORKSPACE_CWDS'
-  | 'REORDER_WORKSPACES'
-  | 'REVEAL_EARLIER_SESSIONS'
+  'ADD_WORKSPACE' | 'REMOVE_WORKSPACE' | 'SET_WORKSPACE_CWDS' | 'REORDER_WORKSPACES'
 >;
 
 function reduceWorkspaceAction(state: AppState, action: WorkspaceAction): AppState {
@@ -1812,12 +1833,6 @@ function reduceWorkspaceAction(state: AppState, action: WorkspaceAction): AppSta
       const workspaceCwds = reorderWorkspaceCwds(state.workspaceCwds, action.cwds);
       return workspaceCwds === state.workspaceCwds ? state : { ...state, workspaceCwds };
     }
-    case 'REVEAL_EARLIER_SESSIONS': {
-      const revealEarlierCwds = withRevealedCwds(state.revealEarlierCwds, action.executionCwds);
-      return revealEarlierCwds === state.revealEarlierCwds
-        ? state
-        : { ...state, revealEarlierCwds };
-    }
   }
 }
 
@@ -1827,7 +1842,6 @@ function reduceWorkspaceAndPrefs(state: AppState, action: Action): AppState | un
     case 'REMOVE_WORKSPACE':
     case 'SET_WORKSPACE_CWDS':
     case 'REORDER_WORKSPACES':
-    case 'REVEAL_EARLIER_SESSIONS':
       return reduceWorkspaceAction(state, action);
     case 'SET_THEME':
       return { ...state, theme: { ...state.theme, ...action.theme } };
@@ -2046,6 +2060,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         applyHistoryServerEvent(ev);
         const toastMessage = toastMessageForEvent(ev);
         if (toastMessage !== undefined) toast.error(toastMessage);
+        if (ev.type === 'sessions.list' && ev.outsideDroidSessionsPruned) {
+          pushToast(
+            'Outside Droid chats are no longer listed here. Bring any back anytime.',
+            'info',
+            10_000,
+            {
+              label: 'Import Session',
+              run: () => {
+                reduceDispatch({ type: 'OPEN_IMPORT_SESSION' });
+              },
+            },
+          );
+        }
         const action = adaptEvent(ev);
         if (!action) {
           // No reducer work means no commit: drop the perf leg instead of
@@ -2061,7 +2088,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const unsubReplaced = bridge.subscribeRuntimeReplaced((liveAppSessionIds, resentRequestIds) => {
       batcher.pushBridgeBatch([
         { type: 'SETTINGS_UPDATES_UNANSWERED', liveAppSessionIds, resentRequestIds },
-        { type: 'CLEAR_SECRETS' },
       ]);
     });
     return () => {

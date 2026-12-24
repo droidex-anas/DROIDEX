@@ -10,6 +10,7 @@ import { NativeBrowserSurface } from '../../browser/NativeBrowserSurface';
 import { useElementSize } from '../../browser/useElementSize';
 import { Button } from '../../ui/Button';
 import { EmptyState } from '../../ui/EmptyState';
+import { PanelHeader } from '../../ui/PanelHeader';
 import { Tooltip } from '../../ui/Tooltip';
 import { nameOf } from '../botView';
 import { useHoldsPage } from './pageControl';
@@ -61,8 +62,13 @@ export function BrowserPage({ chat, snapshot }: { chat: string; snapshot: BotSna
   };
   return (
     <>
-      <div className="flex h-9 shrink-0 items-center gap-1 pl-4 pr-1.5 text-body text-secondary">
-        <span className="min-w-0 flex-1 truncate">{url.replace(/^https?:\/\//, '')}</span>
+      <PanelHeader
+        field={
+          <span className="min-w-0 flex-1 truncate text-body text-secondary">
+            {url.replace(/^https?:\/\//, '')}
+          </span>
+        }
+      >
         {!holds && (
           <Button
             size="sm"
@@ -88,11 +94,11 @@ export function BrowserPage({ chat, snapshot }: { chat: string; snapshot: BotSna
             }}
           />
         </Tooltip>
-      </div>
+      </PanelHeader>
       {holds && (
         <div
           role="status"
-          className="mx-2 mb-2 flex shrink-0 items-center gap-3 rounded-xl bg-elevated py-2 pl-3.5 pr-2"
+          className="mx-2 mb-2 flex shrink-0 items-center gap-3 rounded-lg bg-elevated py-2 pl-3.5 pr-2"
         >
           <p className="min-w-0 flex-1 text-pretty text-body text-secondary">
             <span className="text-body-strong text-primary">You have this page.</span>{' '}

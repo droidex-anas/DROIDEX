@@ -25,4 +25,16 @@ test('each search state renders its own notice, and only a complete search is em
   const empty = render('empty', 'empty');
   assert.match(empty, /No sessions found/);
   assert.doesNotMatch(empty, /data-testid="sidebar-search-/);
+
+  const widenEmpty = renderToStaticMarkup(
+    createElement(SidebarSearchNotice, {
+      kind: 'empty',
+      layout: 'empty',
+      emptyMessage: 'No matches in the last 7 days',
+      action: { label: 'Search 30 days', onClick: () => {} },
+    }),
+  );
+  assert.match(widenEmpty, /No matches in the last 7 days/);
+  assert.match(widenEmpty, /data-testid="sidebar-search-widen"/);
+  assert.match(widenEmpty, /Search 30 days/);
 });

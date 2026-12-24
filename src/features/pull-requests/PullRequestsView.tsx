@@ -1,3 +1,5 @@
+import { WindowBar } from '../../components/ui/WindowBar';
+import { viewRowLeadPx } from '../tabs/tabStrip';
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
@@ -60,7 +62,6 @@ function buildQueueNav(
 function PrWorkspace({ children }: { children: ReactNode }) {
   return (
     <div data-testid="pull-requests-workspace" className="flex h-full min-h-0 flex-col">
-      <div data-electron-drag-region className="h-9 shrink-0" />
       <div className="relative flex min-h-0 flex-1 overflow-hidden">{children}</div>
     </div>
   );
@@ -69,6 +70,7 @@ function PrWorkspace({ children }: { children: ReactNode }) {
 export function PullRequestsView() {
   const dispatch = useStoreDispatch();
   const reduceMotion = useReducedMotion() === true;
+  const windowLead = useStoreSelector(viewRowLeadPx);
   const [boardState, setBoardState] = useState<PrBoardState>(INITIAL_PR_BOARD_STATE);
   const scrollTopRef = useRef(0);
 
@@ -183,6 +185,7 @@ export function PullRequestsView() {
               cwd={detailCwd}
               number={detailNumber}
               pr={selected}
+              windowLead={windowLead}
               onBack={backToList}
               queueNav={buildQueueNav(queue, openPullRequest)}
               onOpenChat={(item) => {
@@ -235,6 +238,7 @@ export function PullRequestsView() {
             }}
             className="flex min-h-0 min-w-0 flex-1 flex-col"
           >
+            <WindowBar />
             <PrInbox
               prs={list.prs}
               viewerLogin={list.viewerLogin}

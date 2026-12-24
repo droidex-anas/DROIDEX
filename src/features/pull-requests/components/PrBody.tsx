@@ -16,7 +16,7 @@ function Disclosure({ summary, body }: { summary: string; body: string }) {
         onClick={() => {
           setOpen((value) => !value);
         }}
-        className="group flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left transition-colors hover:bg-elevated/70"
+        className="group flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-elevated/70"
       >
         <FoldChevron open={open} />
         <span className="truncate text-body text-secondary">{summary}</span>

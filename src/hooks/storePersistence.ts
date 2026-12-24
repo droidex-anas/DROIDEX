@@ -1,5 +1,6 @@
 import { saveDraftProvider } from '../features/providers/providerDraft';
 import { saveComposerDrafts } from '../features/composer-drafts/composerDraftWriter';
+import { saveFoundTasks } from '../features/suggestions/taskStorage';
 import { saveTabStrip } from '../features/tabs/tabStorage';
 import { saveDefaultAutonomy } from '../lib/autonomy';
 import { CHAT_METADATA_STORAGE_KEY, saveChatMetadata } from '../lib/chatMetadata';
@@ -45,7 +46,6 @@ const UI_STATE_FIELDS = [
   'prWorkspaceCwd',
   'prWorkspaceNumber',
   'prBacklogIds',
-  'revealEarlierCwds',
 ] as const satisfies readonly (keyof PersistedUiStateSource)[];
 
 // Each persisted field and its saver, compared by reference after a commit.
@@ -54,6 +54,7 @@ const FIELD_SAVERS = [
   saver('chatMetadata', sharedSave(CHAT_METADATA_STORAGE_KEY, saveChatMetadata)),
   saver('sessionLastSeen', saveSessionLastSeen),
   saver('composerDrafts', saveComposerDrafts),
+  saver('suggestedTasks', saveFoundTasks),
   saver('workspaceCwds', sharedSave(WORKSPACES_STORAGE_KEY, saveWorkspaceCwds)),
   saver('reviewScope', saveReviewScope),
   saver('diffView', saveDiffView),

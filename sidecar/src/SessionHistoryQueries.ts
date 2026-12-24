@@ -13,7 +13,7 @@ import { errMsg } from './errors.js';
 import { MANAGED_BY_BOT } from './ownedSession.js';
 import {
   buildImportedProviderTranscript,
-  listNativeSessions,
+  listNativeSessionsDetailed,
   NATIVE_LIST_LIMIT,
   locateNativeDroidSessionFile,
   writeImportedProviderTranscriptFile,
@@ -28,7 +28,11 @@ import { transcriptToMarkdown } from './sessionMarkdown.js';
 type Emit = (event: ServerEvent) => void;
 
 export interface SessionHistoryQueriesDependencies {
-  searchSessions: (query: string, isStale?: () => boolean) => Promise<HistorySearchReply>;
+  searchSessions: (
+    query: string,
+    isStale?: () => boolean,
+    minTs?: number,
+  ) => Promise<HistorySearchReply>;
   resolveSummary: (appSessionId: string) => SessionSummary | undefined;
   /** Bot chats stay out of ordinary search, native listing and import. */
   isBotSession: (appSessionId: string) => boolean;
@@ -61,7 +65,7 @@ export class SessionHistoryQueries {
     try {
       await this.d.whenBootReconciled();
       if (isStale()) return;
-      const reply = await this.d.searchSessions(cmd.query, isStale);
+      const reply = await this.d.searchSessions(cmd.query, isStale, cmd.minTs);
       if (!isStale()) {
         this.d.emit({
           type: 'sessions.searchResults',
@@ -92,7 +96,7 @@ export class SessionHistoryQueries {
       const findAnyAppSessionId = this.d.nativeSessionLookup({ includeUnclaimedExternal: true });
       // Room for every Bot chat, dropped below, so none crowds out an ordinary one.
       const limit = cmd.limit ?? NATIVE_LIST_LIMIT;
-      const sessions = await listNativeSessions(
+      const { sessions, exactLookup } = await listNativeSessionsDetailed(
         {
           ...(cmd.provider ? { provider: cmd.provider } : {}),
           ...(cmd.cwd ? { cwd: cmd.cwd } : {}),
@@ -109,6 +113,7 @@ export class SessionHistoryQueries {
         sessions: sessions
           .filter((candidate) => !this.isBotNativeCandidate(candidate, findAnyAppSessionId))
           .slice(0, limit),
+        ...(exactLookup ? { exactLookup } : {}),
       });
     } catch (error) {
       console.error(`Native session listing failed: ${errMsg(error)}`);

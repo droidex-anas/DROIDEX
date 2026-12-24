@@ -1,42 +1,39 @@
 import { useId, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import type { ChildSessionSummary, ModelInfo, ProviderKind } from '@droidex/protocol';
-import { agentDisclosureMotion, AgentRowList, foldedAgentRows } from '../agents/AgentRowList';
+import { agentDisclosureMotion, AgentRowList } from '../agents/AgentRowList';
 import { inlineCardMotion } from '../inlineCardMotion';
 import { AgentSummaryLine } from '../agents/AgentSummaryLine';
-import { agentMonitorTitle } from '../agents/agentMonitorModel';
-import { useAgentWave } from '../agents/useAgentWave';
+import {
+  agentMonitorTitle,
+  agentWave,
+  foldAgentRows,
+  type AgentRow,
+} from '../agents/agentMonitorModel';
 
-/* The agent monitor: one collapsed line docked above the composer while the
-   wave runs. Clicking expands the rows in place; Esc collapses it. It leaves
-   with the wave. */
+/* The agent monitor: one collapsed line docked above the composer while agents
+   work. Clicking expands the rows in place; Esc collapses it. It leaves with
+   the last of them. */
+
+// Past this many, agents that stopped wait behind "Show more".
+const VISIBLE_ROW_LIMIT = 8;
 
 export function AgentDockLine({
-  sessions,
-  models,
-  provider,
+  rows,
   expanded,
   onExpandedChange,
   onOpen,
 }: {
-  sessions: readonly ChildSessionSummary[];
-  models: readonly ModelInfo[];
-  provider?: ProviderKind;
+  rows: readonly AgentRow[];
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
-  onOpen?: (child: ChildSessionSummary) => void;
+  onOpen: (childSessionId: string) => void;
 }) {
   const [showAllRows, setShowAllRows] = useState(false);
   const reduceMotion = useReducedMotion() === true;
   const bodyId = useId();
   const morphId = useId();
-  const wave = useAgentWave({
-    sessions,
-    models,
-    live: true,
-    ...(provider !== undefined ? { provider } : {}),
-  });
-  const visibleRows = foldedAgentRows(wave.rows, showAllRows);
+  const visibleRows = showAllRows ? rows : foldAgentRows(rows, VISIBLE_ROW_LIMIT);
+  const title = agentMonitorTitle(rows);
 
   return (
     <motion.div
@@ -46,7 +43,7 @@ export function AgentDockLine({
         if (event.key === 'Escape') onExpandedChange(false);
       }}
       data-testid="agent-dock-line"
-      className="relative z-0 mx-5 -mb-3 min-w-0 overflow-hidden rounded-t-xl bg-surface pb-4 shadow-sm"
+      className="relative z-0 mx-5 -mb-3 min-w-0 overflow-hidden rounded-t-lg bg-surface pb-4 shadow-sm [container-type:inline-size]"
     >
       <button
         type="button"
@@ -58,11 +55,12 @@ export function AgentDockLine({
         className="block w-full text-left transition-colors hover:bg-elevated"
       >
         <span className="flex items-center gap-2 px-4 py-2">
-          <span className="shrink-0 text-label text-secondary">{agentMonitorTitle(wave.rows)}</span>
+          <span title={title} className="max-w-40 shrink-0 truncate text-label text-secondary">
+            {title}
+          </span>
           <AgentSummaryLine
-            wave={wave}
+            wave={agentWave(rows)}
             showCounts={!expanded}
-            className="min-w-0 flex-1"
             {...(reduceMotion ? {} : { morphId })}
           />
         </span>
@@ -78,15 +76,13 @@ export function AgentDockLine({
           >
             <AgentRowList
               rows={visibleRows}
-              elapsedMs={wave.elapsedMs}
               reduceMotion={reduceMotion}
-              foldedCount={wave.rows.length - visibleRows.length}
+              foldedCount={rows.length - visibleRows.length}
               onShowAll={() => {
                 setShowAllRows(true);
               }}
-              {...(provider !== undefined ? { provider } : {})}
               {...(reduceMotion ? {} : { morphId })}
-              {...(onOpen !== undefined ? { onOpen } : {})}
+              onOpen={onOpen}
             />
           </motion.div>
         ) : null}

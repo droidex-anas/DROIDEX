@@ -41,7 +41,7 @@ export function GoalCard({
         <CriterionRow key={criterion.id} criterion={criterion} />
       ))}
       {blocker && (
-        <p className="mx-5 my-2 text-pretty rounded-lg bg-warning-soft px-3.5 py-2.5 text-body-lg text-warning">
+        <p className="mx-5 my-2 text-pretty rounded-lg bg-warning-soft px-3.5 py-2.5 text-prose text-warning">
           {blocker}
         </p>
       )}
@@ -136,7 +136,7 @@ export function ConnectionsCard({
 /** A line between messages that nobody said: what was saved, connected or changed. */
 export function ThreadNote({ icon: Icon, children }: { icon: IconComponent; children: ReactNode }) {
   return (
-    <p className="mx-auto flex w-fit items-center gap-1.5 rounded-full bg-elevated px-3 py-1 text-label text-secondary">
+    <p className="mx-auto flex w-fit items-center gap-2 rounded-full bg-elevated px-3 py-1 text-label text-secondary">
       <Icon className="size-icon-sm shrink-0 text-muted" aria-hidden="true" />
       {children}
     </p>
@@ -161,12 +161,12 @@ export function BotNotification({
     <button
       type="button"
       onClick={onOpen}
-      className="flex w-80 max-w-full items-start gap-3.5 rounded-xl bg-raised p-4 text-left shadow-lg transition-colors duration-quick ease-out hover:bg-raised-hover"
+      className="flex w-80 max-w-full items-start gap-3 rounded-lg bg-raised p-4 text-left shadow-lg transition-colors duration-quick ease-out hover:bg-raised-hover"
     >
       <BotAvatar look={look} mood={mood} size={36} cutout="var(--raised)" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-body-lg font-medium text-primary">{name}</span>
-        <span className="mt-0.5 line-clamp-3 text-body-lg text-secondary">{text}</span>
+        <span className="block truncate text-prose font-medium text-primary">{name}</span>
+        <span className="mt-0.5 line-clamp-3 text-body text-secondary">{text}</span>
       </span>
     </button>
   );
@@ -196,14 +196,14 @@ export function BotListRow({
       onClick={onOpen}
       aria-current={active || undefined}
       className={cn(
-        'flex w-full items-center gap-3.5 rounded-lg px-3 py-2.5 text-left transition-colors duration-quick ease-out',
+        'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors duration-quick ease-out',
         active ? 'bg-active' : 'hover:bg-elevated',
       )}
     >
       <BotAvatar look={look} mood={mood} size={36} badge={false} />
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
-          <span className="min-w-0 flex-1 truncate text-body-lg font-medium text-primary">
+          <span className="min-w-0 flex-1 truncate text-prose font-medium text-primary">
             {name}
           </span>
           <span className="shrink-0 text-caption tabular-nums text-muted">{time}</span>

@@ -2,7 +2,7 @@ import { lazy, useRef, useState } from 'react';
 import { Popover } from '../ui/Popover';
 import { Row, RowCaret } from '../ui/Row';
 import { LazyBoundary } from '../ui/LazyBoundary';
-import { worktreeName } from '../../lib/git';
+import { worktreeFolder } from '../../lib/git';
 import { usePopoverBusyAction } from '../../hooks/useBusyAction';
 import type { GitBranchList, GitEnvironment, GitWorktree } from '../../types/vcs';
 import { Worktree } from '@droidex/icons';
@@ -40,7 +40,8 @@ export function WorktreeMenu({
       <Row
         ref={anchorRef}
         icon={<Worktree className="size-icon-md" />}
-        label={current ? worktreeName(current) : 'Worktree'}
+        label="Worktree"
+        value={current && (current.isMain ? 'Main checkout' : worktreeFolder(current))}
         title="Worktrees"
         onClick={() => {
           if (open) close();
@@ -49,7 +50,6 @@ export function WorktreeMenu({
         active={open}
         aria-expanded={open}
         aria-haspopup="dialog"
-        meta={worktrees.length > 1 ? String(worktrees.length) : undefined}
         trailing={<RowCaret open={open} />}
       />
 

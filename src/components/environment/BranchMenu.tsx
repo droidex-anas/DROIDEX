@@ -38,7 +38,7 @@ export function BranchMenu({
   // the same readout classic editors use for a checked-out commit.
   const detachedSha = current ? null : (env?.head?.slice(0, 7) ?? null);
   let title = 'Detached HEAD';
-  if (current) title = `On branch ${current}`;
+  if (current) title = current;
   else if (detachedSha) title = `Detached HEAD at ${detachedSha}`;
 
   return (
@@ -48,7 +48,8 @@ export function BranchMenu({
         icon={
           current ? <GitBranch className="size-icon-md" /> : <GitCommit className="size-icon-md" />
         }
-        label={current ?? detachedSha ?? 'Detached HEAD'}
+        label={current ? 'Branch' : 'Commit'}
+        value={current ?? detachedSha ?? 'Detached HEAD'}
         title={title}
         onClick={() => {
           if (open) close();

@@ -40,14 +40,10 @@ export const UPDATE_COLORS = {
   label: '#ffffff',
 } as const;
 
-// Prompt chip marks keep their own hue beside the blue skill label: rose for a
-// Skill mark, pink for the Visualize plugin.
-const MARK_COLORS = {
-  skill: { dark: '#ed4772', light: '#b82950' },
-  visualize: { dark: '#f472b6', light: '#b8307a' },
-} as const;
+// The Visualize plugin's mark keeps its own pink beside the blue label.
+const VISUALIZE_MARK_COLORS = { dark: '#f472b6', light: '#b8307a' } as const;
 
-// The top reasoning level reads by hue on every theme, the way skills and links
+// The ultra level and Ultracode read by hue on every theme, the way skills and links
 // do: the neutral accent cannot say "this one is different" when it is the same
 // tone the rest of the chrome already uses. Each scheme carries the shade that
 // keeps AA for 12px label text on its composer surface (--elevated).
@@ -274,8 +270,7 @@ export function deriveThemeTokens(theme: ThemeTokenSource): ThemeTokens {
     '--focus-ring': focusRingColor(theme.accent, theme.fg, ground, FOCUS_RING_ALPHA[scheme]),
     '--link': LINK_COLORS[scheme],
     '--skill': SKILL_COLORS[scheme],
-    '--skill-mark': MARK_COLORS.skill[scheme],
-    '--visualize-mark': MARK_COLORS.visualize[scheme],
+    '--visualize-mark': VISUALIZE_MARK_COLORS[scheme],
     '--ultra': ULTRA_COLORS[scheme],
     '--success': success,
     '--success-soft': withAlpha(success, SOFT_FILL_ALPHA[scheme]),
@@ -459,7 +454,7 @@ export function raisedSurfaceColor(theme: { bg: string; surface: string }): stri
  * white on a dark one) only as far as AA on that surface demands. A shade that
  * already reads comes back unchanged, so only the presets that need it shift.
  */
-export function readableStatusColor(hex: string, ground: string): string {
+function readableStatusColor(hex: string, ground: string): string {
   const extreme =
     contrastRatio('#000000', ground) > contrastRatio('#ffffff', ground) ? '#000000' : '#ffffff';
   return pullToContrast(hex, extreme, ground, AA_TEXT);

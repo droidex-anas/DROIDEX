@@ -1,8 +1,6 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  UnifiedDiff,
-  Check,
   ChevronDown,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -12,6 +10,7 @@ import {
   GitCommit,
   GitPullRequest,
   RefreshCw,
+  UnifiedDiff,
   WrapText,
   X,
 } from '@droidex/icons';
@@ -19,10 +18,10 @@ import { Copy, PanelLeft } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { Popover } from '../ui/Popover';
 import { Menu } from '../ui/Menu';
-import { Row } from '../ui/Row';
 import { SegmentedControl } from '../ui/SegmentedControl';
-import { DiffFileSection } from './DiffFileSection';
-import { DetachedFocusPane, type DetachedFocus } from './DetachedFocusPane';
+import { ChangedFileRow } from './ChangedFileRow';
+import { DiffFileSection, DiffListSkeleton } from './DiffFileSection';
+import { DetachedFocusPane } from './DetachedFocusPane';
 import { CommitSheet } from './CommitSheet';
 import { CreatePrSheet } from './CreatePrSheet';
 import { useReviewDiff } from '../../hooks/useReviewDiff';
@@ -32,12 +31,10 @@ import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/us
 import { toast } from '../../lib/toast';
 import { detectPullRequest } from '../../lib/github';
 import { REVIEW_SCOPE_OPTIONS, reviewScopeLabel } from '../../lib/reviewScopes';
-import { displayPath } from '../../lib/pathDisplay';
-import { openReviewAt, planReviewFocus } from '../../lib/reviewFocus';
+import { openReviewAt, planReviewFocus, type DetachedFocus } from '../../lib/reviewFocus';
 import { createReviewPreviewRequest } from '../../lib/reviewPreview';
-import type { DiffFile } from '../../types/vcs';
-import { FileTypeIcon } from '../FileTypeIcon';
 import { TRANSITION } from '../../lib/motion';
+import { PickedMark } from '../ui/PickedMark';
 import { PanelHeader } from '../ui/PanelHeader';
 
 function ScopeSelector() {
@@ -58,7 +55,7 @@ function ScopeSelector() {
         }}
         aria-haspopup="menu"
         aria-expanded={open}
-        className={`flex h-control-md select-none items-center gap-1.5 rounded-md px-2.5 text-label text-primary transition-colors duration-150 ease-out ${
+        className={`flex h-control-md select-none items-center gap-2 rounded-md px-2.5 text-label text-primary transition-colors duration-150 ease-out ${
           open ? 'bg-active' : 'bg-elevated hover:bg-active'
         }`}
       >
@@ -87,9 +84,7 @@ function ScopeSelector() {
               <span className="truncate text-body text-primary">{option.label}</span>
               <span className="truncate text-caption text-muted">{option.hint}</span>
             </span>
-            {option.scope === reviewScope && (
-              <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
-            )}
+            {option.scope === reviewScope && <PickedMark />}
           </Menu.Item>
         ))}
       </Menu>
@@ -117,49 +112,6 @@ function ViewToggle() {
     />
   );
 }
-
-const FileRow = memo(function FileRow({
-  file,
-  cwd,
-  selected,
-  onSelect,
-}: {
-  file: DiffFile;
-  cwd?: string;
-  selected: boolean;
-  onSelect: (path: string) => void;
-}) {
-  const display = displayPath(file.path, cwd);
-  const slash = display.lastIndexOf('/');
-  const dir = slash >= 0 ? display.slice(0, slash + 1) : '';
-  const name = slash >= 0 ? display.slice(slash + 1) : display;
-  return (
-    <Row
-      onClick={() => {
-        onSelect(file.path);
-      }}
-      active={selected}
-      title={file.path}
-      icon={<FileTypeIcon filename={file.path} className="size-icon-sm" />}
-      label={
-        <>
-          {dir && <span className="text-muted/70">{dir}</span>}
-          <span className="text-primary">{name}</span>
-        </>
-      }
-      trailing={
-        <span className="shrink-0 text-caption tabular-nums">
-          {file.additions > 0 && (
-            <span style={{ color: 'var(--diff-add-fg)' }}>+{file.additions}</span>
-          )}{' '}
-          {file.deletions > 0 && (
-            <span style={{ color: 'var(--diff-del-fg)' }}>-{file.deletions}</span>
-          )}
-        </span>
-      }
-    />
-  );
-});
 
 // Below this many files a scope loads fully expanded (GitHub-style); larger
 // changesets start collapsed so the view stays snappy and the user expands what
@@ -235,10 +187,10 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
   useEffect(() => {
     if (detachedFocus?.kind !== 'preview' || detachedFocus.content !== null) return;
     const path = detachedFocus.path;
-    const root = detachedFocus.root ?? cwd;
-    const fallbackRoot = detachedFocus.root ? undefined : detachedFocus.fallbackRoot;
+    const root = detachedFocus.root;
+    if (!root && git.loading) return;
     void previewRequest.load(
-      root,
+      root ?? cwd,
       path,
       (result) => {
         if ('error' in result) {
@@ -248,18 +200,21 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
           // The file found may sit elsewhere than the path asked for.
           setDetachedFocus({
             kind: 'preview',
-            path: result.preview.path.relative,
+            path:
+              result.root === null
+                ? `${result.preview.path.root}/${result.preview.path.relative}`
+                : result.preview.path.relative,
             root: result.root,
             content: result.preview,
           });
         }
       },
-      fallbackRoot,
+      root ? undefined : (reviewFileRoot ?? undefined),
     );
     return () => {
       previewRequest.cancel();
     };
-  }, [cwd, detachedFocus, previewRequest, setDetachedFocus]);
+  }, [cwd, detachedFocus, git.loading, previewRequest, reviewFileRoot, setDetachedFocus]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -462,11 +417,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
         return;
       case 'detached': {
         focusFallbackRef.current = null;
-        const focus =
-          plan.focus.kind === 'preview' && !plan.focus.root && reviewFileRoot
-            ? { ...plan.focus, fallbackRoot: reviewFileRoot }
-            : plan.focus;
-        setDetachedFocus(focus);
+        setDetachedFocus(plan.focus);
         dispatch({ type: 'CLEAR_REVIEW_FOCUS' });
         return;
       }
@@ -499,6 +450,21 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
       .catch(() => toast.error('Could not copy'));
   };
 
+  // A file being looked at has no diff, so Review's own tools step aside for it.
+  if (detachedFocus?.kind === 'preview') {
+    return (
+      <div ref={rootRef} className="review-pane h-full bg-bg">
+        <DetachedFocusPane
+          focus={detachedFocus}
+          cwd={cwd}
+          onClose={() => {
+            setDetachedFocus(null);
+          }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div ref={rootRef} className="review-pane flex h-full flex-col bg-bg">
       <PanelHeader className="bg-surface" leading={<ScopeSelector />}>
@@ -507,7 +473,8 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
           variant="ghost"
           size="sm"
           icon={GitCommit}
-          labelClassName="review-toolbar-label"
+          labelClassName="[@container(max-width:700px)]:hidden"
+          className="[@container(max-width:700px)]:min-w-0"
           title="Commit changes"
           aria-pressed={commitOpen}
           onClick={() => {
@@ -522,7 +489,8 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
             variant="ghost"
             size="sm"
             icon={GitPullRequest}
-            labelClassName="review-toolbar-label"
+            labelClassName="[@container(max-width:700px)]:hidden"
+            className="[@container(max-width:700px)]:min-w-0"
             title="Open a pull request"
             aria-pressed={prOpen}
             onClick={() => {
@@ -573,7 +541,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
             }}
             title="Close review"
             aria-label="Close review"
-            className="rounded-sm p-1.5 text-muted transition-colors hover:bg-elevated hover:text-primary"
+            className="flex size-control-sm items-center justify-center rounded-md text-muted transition-colors hover:bg-elevated hover:text-primary"
           >
             <X className="size-icon-md" />
           </button>
@@ -645,7 +613,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
             }}
           >
             <span className="flex-1 truncate">Word wrap</span>
-            {wrap && <Check aria-hidden="true" className="size-icon-sm text-accent" />}
+            {wrap && <PickedMark />}
           </Menu.Item>
           <Menu.Item
             icon={Eye}
@@ -654,7 +622,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
             }}
           >
             <span className="flex-1 truncate">Hide whitespace</span>
-            {hideWhitespace && <Check aria-hidden="true" className="size-icon-sm text-accent" />}
+            {hideWhitespace && <PickedMark />}
           </Menu.Item>
           <Menu.Item
             icon={Copy}
@@ -698,7 +666,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
                 </span>
                 <span className="tabular-nums">
                   <span style={{ color: 'var(--diff-add-fg)' }}>+{totalAdd}</span>{' '}
-                  <span style={{ color: 'var(--diff-del-fg)' }}>-{totalDel}</span>
+                  <span style={{ color: 'var(--diff-del-fg)' }}>−{totalDel}</span>
                 </span>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
@@ -710,7 +678,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
                       className="skeleton-delayed space-y-1 py-1"
                     >
                       {(['70%', '54%', '82%', '62%', '48%'] as const).map((width, index) => (
-                        <div key={index} className="flex h-8 items-center gap-2 px-2.5">
+                        <div key={index} className="flex h-control-md items-center gap-2 px-2.5">
                           <div className="skeleton-block size-4 shrink-0" aria-hidden="true" />
                           <div className="min-w-0 flex-1">
                             <div
@@ -729,7 +697,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
                 ) : (
                   <>
                     {review.files.slice(0, renderLimit).map((file) => (
-                      <FileRow
+                      <ChangedFileRow
                         key={file.path}
                         file={file}
                         cwd={cwd}
@@ -766,27 +734,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
             />
           ) : review.files.length === 0 ? (
             review.loadingList ? (
-              <div
-                role="status"
-                aria-label="Loading changes"
-                className="skeleton-delayed flex h-full flex-col"
-              >
-                <div className="flex h-9 shrink-0 items-center gap-2 bg-surface px-3">
-                  <div className="skeleton-block size-4 shrink-0" aria-hidden="true" />
-                  <div className="skeleton-block h-3 w-40" aria-hidden="true" />
-                </div>
-                <div className="space-y-2.5 p-4">
-                  {(['62%', '84%', '74%', '46%', '78%', '58%'] as const).map((width, index) => (
-                    <div key={index} className="flex items-center gap-3">
-                      <div className="skeleton-block h-3 w-8 shrink-0" aria-hidden="true" />
-                      <div className="skeleton-block h-3" style={{ width }} aria-hidden="true" />
-                    </div>
-                  ))}
-                  <p className="skeleton-slow-note pt-3 text-caption text-muted">
-                    Loading changes…
-                  </p>
-                </div>
-              </div>
+              <DiffListSkeleton />
             ) : (
               <div className="flex h-full items-center justify-center text-body text-muted">
                 No changes in this scope

@@ -148,7 +148,7 @@ export function ArchivedChatsSettings() {
                       }}
                     />
                     <Button
-                      variant="danger"
+                      variant="ghost"
                       size="sm"
                       icon={Trash}
                       title="Delete permanently"

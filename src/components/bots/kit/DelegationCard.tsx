@@ -137,14 +137,14 @@ function DelegationRow({
         className="flex w-full items-center gap-3 px-5 py-2.5 text-left transition-colors duration-quick ease-out hover:bg-elevated"
       >
         <span
-          className={cn('flex min-w-0 flex-1 items-center gap-3.5', !job.included && 'opacity-50')}
+          className={cn('flex min-w-0 flex-1 items-center gap-3', !job.included && 'opacity-50')}
         >
           <Tile>
             <HarnessMark provider={job.provider} />
           </Tile>
           <RowText
             title={job.title}
-            detail={`${model?.name ?? PROVIDER_LABELS[job.provider]} · ${effortName(job.effort, job.provider)} · ${AUTONOMY_LABELS[job.autonomy]}`}
+            detail={`${model?.name ?? PROVIDER_LABELS[job.provider]} · ${effortName(job.effort)} · ${AUTONOMY_LABELS[job.autonomy]}`}
           />
         </span>
         <span className="bot-card-aside shrink-0 text-body text-muted">
@@ -155,8 +155,8 @@ function DelegationRow({
       <div id={detailsId} className="expand-rows" data-open={open || undefined}>
         <div className="min-h-0 overflow-hidden" inert={!open}>
           {/* Indented past the tile, so the details line up under the title. */}
-          <div className="bot-card-indent flex flex-col gap-1.5 pb-4 pr-5 pt-1">
-            <p className="pb-2 text-pretty text-body-lg text-secondary">{job.why}</p>
+          <div className="bot-card-indent flex flex-col gap-2 pb-4 pr-5 pt-1">
+            <p className="pb-2 text-pretty text-prose text-secondary">{job.why}</p>
             <Setting
               label="Agent"
               value={job.provider}
@@ -188,7 +188,7 @@ function DelegationRow({
               value={job.effort}
               options={(model?.efforts ?? []).map((effort) => ({
                 value: effort,
-                label: effortName(effort, job.provider),
+                label: effortName(effort),
               }))}
               onChange={(effort) => {
                 onChange({ ...job, effort });
@@ -235,7 +235,7 @@ function Setting<T extends string>({
 }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <span className="shrink-0 text-body-lg text-muted">{label}</span>
+      <span className="shrink-0 text-body text-muted">{label}</span>
       <Select
         label={label}
         value={value}

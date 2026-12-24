@@ -22,10 +22,10 @@ export function SidebarBotRow() {
   if (!chat.on) return null;
 
   let meta: ReactNode;
-  if (!chat.met) meta = <span className="block size-2 rounded-full bg-presence-blue" />;
+  if (!chat.met) meta = <span className="block size-1.5 rounded-full bg-link" />;
   else if (unread) {
     meta = (
-      <CountBadge size="sm" tone="unread">
+      <CountBadge size="sm" tone="new">
         {chat.unread}
       </CountBadge>
     );

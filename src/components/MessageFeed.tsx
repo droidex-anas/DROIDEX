@@ -1,5 +1,7 @@
 import {
+  lazy,
   memo,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -10,6 +12,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { ChatDraftContext } from '../features/composer-drafts/chatDraft';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import type { TranscriptEvent } from '@droidex/protocol';
@@ -19,15 +22,10 @@ import type { OpenReviewFileHandler } from '../lib/reviewFocus';
 import { ProseFileLinks } from './transcript/ProseFileLink';
 import { useGitEnvironment } from '../hooks/useGitEnvironment';
 import { useToolMarkCatalog } from './transcript/toolSourceMark';
-import {
-  childSessionTargetFromEvent,
-  type ChildSessionActivity,
-  type ChildSessionTarget,
-} from '../lib/childSessions';
 import { DEFAULT_TOOL_ACTIVITY, type ToolActivityDensity } from '../lib/toolActivity';
 import type { ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
 import { useStreamingActivity } from '../hooks/streamingText';
-import { hasAppBlock } from './appBlockRuntime';
+import { hasAppBlock } from '../lib/appBlocks';
 import { asChunkedSequence } from '../lib/chunkedSequence';
 import { ConversationList, type ConversationListHandle } from './ConversationList';
 import { shouldAnimateFeedRow } from './conversationListState';
@@ -66,6 +64,8 @@ import {
 } from './transcript/primitives';
 import { CardHeader } from './transcript/CardHeader';
 import { TimeDivider, turnBreakTime } from './transcript/TimeDivider';
+
+const QuoteSelection = lazy(() => import('./transcript/QuoteSelection'));
 
 /* ── Collapsed spec card shown inline in chat (chevron to expand) ── */
 const InlineSpecCard = memo(function InlineSpecCard({
@@ -119,7 +119,6 @@ export function MessageFeed({
   onOpenDiff,
   onOpenReviewFile,
   onOpenChildSession,
-  childSessionActivity,
   groupChildSessions: dockEnabled = false,
   onFork,
   forking = false,
@@ -156,8 +155,7 @@ export function MessageFeed({
   cwd?: string;
   onOpenDiff?: (c: FileChange) => void;
   onOpenReviewFile?: OpenReviewFileHandler;
-  onOpenChildSession?: (target: ChildSessionTarget) => void;
-  childSessionActivity?: (target: ChildSessionTarget) => ChildSessionActivity | undefined;
+  onOpenChildSession?: (childSessionId: string | null) => void;
   // When set (normal chat sessions only), the per-spawn child session lines are
   // replaced by one agent monitor card at the first spawn's position.
   // One feed item per wave of spawned agents, with their polls hidden.
@@ -206,6 +204,9 @@ export function MessageFeed({
   const rich = !!onOpenChildSession;
   const changes = !!onOpenReviewFile;
 
+  const transcriptRef = useRef<HTMLDivElement>(null);
+  const editDraft = useContext(ChatDraftContext);
+
   // The parent rebuilds these callbacks every streaming token (they close over
   // the growing transcript). Wrap them in stable identities that read the latest
   // version through a ref, so the memoized FeedItemView can actually skip
@@ -221,8 +222,8 @@ export function MessageFeed({
       onOpenDiff: (change: FileChange) => cbRef.current.onOpenDiff?.(change),
       onOpenReviewFile: (path: string, change?: FileChange) =>
         cbRef.current.onOpenReviewFile?.(path, change),
-      onOpenChildSession: (target: ChildSessionTarget) =>
-        cbRef.current.onOpenChildSession?.(target),
+      onOpenChildSession: (childSessionId: string | null) =>
+        cbRef.current.onOpenChildSession?.(childSessionId),
       onFork: (forkPointId?: string) => cbRef.current.onFork?.(forkPointId),
     }),
     [],
@@ -324,21 +325,10 @@ export function MessageFeed({
   // completion marker has arrived yet. Drives the centered "Compacting…" shimmer.
   const compacting = pending && last?.type === 'status' && isCompactingStatus(last.event.text);
 
-  // A child session line or wave self-indicates only while it is still running (it
-  // shows its own "Running … <timer>"). Once it completes, the orchestrator may
-  // still be working, so let the global cue show instead of looking idle.
-  const lastChildSessionRunning =
-    last?.type === 'child_session' &&
-    childSessionActivity?.(childSessionTargetFromEvent(last.event))?.status === 'running';
-  const lastWaveRunning =
-    last?.type === 'child_sessions' &&
-    last.events.some(
-      (event) => childSessionActivity?.(childSessionTargetFromEvent(event))?.status === 'running',
-    );
   // One live cue at a time. While the tail message streams, its caret is the
   // cue; Working takes over the moment the stream idles so a token gap never
-  // reads as completion. Thinking, status, and running-child tails already
-  // convey pending work; a settings line or compaction divider is a static
+  // reads as completion. Thinking and status tails already convey pending work,
+  // while an agent's line speaks for the agent and not this turn; a settings line or compaction divider is a static
   // marker, and the turn can run on behind it for minutes before streaming.
   const tailIsReply = last?.type === 'message' && last.event.author !== 'user';
   const tailText = tailIsReply ? (last.event.text ?? '') : '';
@@ -349,9 +339,7 @@ export function MessageFeed({
       (tailIsReply && hasAppBlock(tailText)) ||
       (last.type === 'status' &&
         !isSettingsStatus(last.event) &&
-        !isCompactionDivider(last.event)) ||
-      (last.type === 'child_session' && lastChildSessionRunning) ||
-      lastWaveRunning);
+        !isCompactionDivider(last.event)));
   // While the parent polls its subagents nothing in the feed represents that
   // work, so the cue speaks for it and the settled tail stops animating.
   const subagentPoll = useMemo(
@@ -376,9 +364,7 @@ export function MessageFeed({
     pending &&
     !tailTyping &&
     !hasRunningFold(items) &&
-    // A running wave already shows each agent's own Running line, so the poll
-    // cue would only repeat it.
-    (subagentPoll ? !lastWaveRunning : !tailSelfIndicates);
+    (subagentPoll !== undefined || !tailSelfIndicates);
   // Time the check from the poll itself; the visible tail can be minutes old.
   const workingStart = rich ? (subagentPoll?.ts ?? tailTimestamp(last)) : undefined;
 
@@ -392,7 +378,12 @@ export function MessageFeed({
       workspaceRoot={cwd}
       worktreeRoot={worktreeRoot}
     >
-      <div className="space-y-4">
+      <div ref={transcriptRef} className="space-y-4">
+        {editDraft && (
+          <Suspense fallback={null}>
+            <QuoteSelection transcriptRef={transcriptRef} editDraft={editDraft} />
+          </Suspense>
+        )}
         {showSpecCard && (
           <div className="mx-auto min-w-0 max-w-transcript">
             <InlineSpecCard content={specContent ?? ''} onOpenWiki={onOpenSpecWiki} />
@@ -448,7 +439,6 @@ export function MessageFeed({
                   onOpenDiff={onOpenDiff ? callbacks.onOpenDiff : undefined}
                   onOpenReviewFile={stableOnOpenReviewFile}
                   onOpenChildSession={rich ? callbacks.onOpenChildSession : undefined}
-                  childSessionActivity={childSessionActivity}
                   liveTiming={rich}
                   specContent={specContent}
                   density={density}

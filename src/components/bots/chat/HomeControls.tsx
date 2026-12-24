@@ -82,14 +82,14 @@ export function HomeEffort({
 }) {
   const card = useRef<HTMLDivElement>(null);
   const { efforts, effort } = home;
-  const { provider } = home.login;
-  const levels = useMemo(() => effortSliderLevels(efforts, provider), [efforts, provider]);
+  const levels = useMemo(() => effortSliderLevels(efforts), [efforts]);
   if (efforts.length === 0) return null;
   return (
     <div ref={card}>
       <EffortSlider
         levels={levels}
         value={effort && efforts.includes(effort) ? effort : efforts[efforts.length - 1]}
+        ultracode={false}
         onCommit={(value) => {
           if (isReasoningEffort(value)) onEffort(value);
         }}

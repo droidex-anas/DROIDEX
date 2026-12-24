@@ -36,7 +36,7 @@ async function mockMissionBridge(page: Page, mission: SessionSummary, history: T
         const command = JSON.parse(message) as ClientCommand;
         if (command.type === 'connect') emit({ type: 'connection', status: 'connected' });
         if (command.type === 'sessions.list') {
-          emit({ type: 'sessions.list', sessions: [mission], earlierSessionsByCwd: {} });
+          emit({ type: 'sessions.list', sessions: [mission] });
         }
         if (
           command.type === 'session.loadHistory' &&
@@ -229,7 +229,7 @@ test('expanded file diffs can be scrolled from the keyboard and return focus on 
   await page.goto(process.env.DROIDEX_TEST_URL || '/');
   await page.getByTestId('session-row').filter({ hasText: mission.title }).click();
   await page.getByRole('button', { name: /^Worked/ }).click();
-  const trigger = page.getByRole('button', { name: 'Edit src/recovery.ts', exact: true });
+  const trigger = page.getByRole('button', { name: 'Edited src/recovery.ts', exact: true });
   await trigger.focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'src/recovery.ts', exact: true });

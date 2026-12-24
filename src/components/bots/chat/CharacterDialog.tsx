@@ -93,7 +93,7 @@ export function CharacterDialog({ snapshot }: { snapshot: BotSnapshot }) {
             onChange={(event) => {
               setPersonality(event.target.value);
             }}
-            className="field-sizing-content max-h-32 w-full resize-none rounded-md bg-field px-3 py-2 text-body-lg text-primary placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring"
+            className="field-sizing-content max-h-32 w-full resize-none rounded-md bg-field px-3 py-2 text-body text-primary placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring"
           />
         </Field>
       </DialogBody>

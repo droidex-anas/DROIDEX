@@ -40,6 +40,7 @@ interface ParsedSearchMatchHeader {
 
 export class HistorySearchReader {
   private readonly searchMatches: StatementSync;
+  private readonly searchMatchesSince: StatementSync;
   private readonly readRowText: StatementSync;
   private readonly identityRevision: StatementSync;
   private readonly canonicalIdentityRows: StatementSync;
@@ -48,6 +49,7 @@ export class HistorySearchReader {
 
   constructor(indexDb: DatabaseSync, canonicalDb: DatabaseSync) {
     this.searchMatches = indexDb.prepare(searchHistoryMatchesSql());
+    this.searchMatchesSince = indexDb.prepare(searchHistoryMatchesSql({ withMinTs: true }));
     this.readRowText = indexDb.prepare(searchHistoryRowTextSql());
     this.identityRevision = canonicalDb.prepare(
       "SELECT value_json FROM settings WHERE scope = 'history.search_identity_revision'",
@@ -62,19 +64,32 @@ export class HistorySearchReader {
   search(
     query: string,
     isStale?: () => boolean,
+    minTs?: number,
     hidden: readonly string[] = [],
   ): SessionSearchResult[] {
     const queryLower = query.trim().toLowerCase();
     if (Array.from(queryLower).length < MIN_FTS_QUERY_LENGTH || isStale?.()) return [];
     const matchQuery = buildTrigramMatchQuery(queryLower);
     if (!matchQuery) return [];
-    const grouped = this.collectMatches(matchQuery, queryLower, new Set(hidden), isStale);
+    const rows = this.matchesSince(matchQuery, minTs);
+    const grouped = this.collectMatches(rows, queryLower, new Set(hidden), isStale);
     if (!grouped) return [];
     return formatSearchResults(grouped);
   }
 
+  /** The chat a stored transcript belongs to, when DROIDEX has a record of it. */
+  appSessionId(providerSessionId: string): string | undefined {
+    return this.currentCanonicalIdentities().get(providerSessionId)?.appSessionId;
+  }
+
+  private matchesSince(matchQuery: string, minTs: number | undefined): Iterable<unknown> {
+    return minTs !== undefined && Number.isFinite(minTs) && minTs > 0
+      ? this.searchMatchesSince.iterate(matchQuery, minTs)
+      : this.searchMatches.iterate(matchQuery);
+  }
+
   private collectMatches(
-    matchQuery: string,
+    rows: Iterable<unknown>,
     queryLower: string,
     hidden: ReadonlySet<string>,
     isStale?: () => boolean,
@@ -83,8 +98,7 @@ export class HistorySearchReader {
     const grouped = new Map<string, GroupedSearchResult>();
     const finishedProviders = new Set<string>();
     let activeProvider: string | null = null;
-
-    for (const rawRow of this.searchMatches.iterate(matchQuery)) {
+    for (const rawRow of rows) {
       if (isStale?.()) return null;
       const parsed = isRecord(rawRow) ? parseSearchMatchHeader(rawRow) : null;
       if (!parsed) continue;

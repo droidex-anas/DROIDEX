@@ -1,42 +1,11 @@
-// Subagent (Task tool) signal parsing. Everything the bridge knows about a
-// subagent it learns from the parent's own tool traffic: the Task tool_call that
-// spawns it, and the Task/TaskOutput results that acknowledge, poll, and settle
-// it. Those content shapes belong to the SDK's Task tools rather than to the
-// stream protocol, so they live here — one cohesive responsibility with its own
-// tests — instead of inside the generic event normalizer.
+// Droid's agents, read from the parent's own tool traffic: the Task tool_call
+// that spawns one, and the Task/TaskOutput results that acknowledge, poll, and
+// settle it. Those content shapes belong to the SDK's Task tools rather than to
+// the stream protocol, so they are parsed here and not in the event normalizer.
 
-import type {
-  ChildActivity,
-  ChildRole,
-  ChildStatus,
-  ReasoningEffort,
-  StreamFidelity,
-} from '@droidex/protocol';
+import type { ChildActivity, ChildStatus } from '@droidex/protocol';
+import type { ChildSessionSignal } from './providers/childSessionSignal.js';
 import { trimmedString as str } from './values.js';
-
-// What a single event tells us about one child session. Fields are all optional
-// because different events carry different fragments; the child session store
-// merges them. Provider task/thread ids identify state-only children.
-export interface ChildSessionSignal {
-  providerSessionId?: string;
-  toolUseId?: string;
-  label?: string;
-  prompt?: string;
-  done?: boolean;
-  activity?: ChildActivity;
-  // Explicit settings bypass the provider-file launch-settings lookup.
-  modelId?: string;
-  reasoningEffort?: ReasoningEffort;
-  role?: ChildRole;
-  status?: ChildStatus;
-  group?: string;
-  phase?: string;
-  // What this child alone has spent, when its provider reports it.
-  tokensUsed?: number;
-  // False for state-only feeds with no child-transcript view.
-  transcriptAvailable?: boolean;
-  streamFidelity?: StreamFidelity;
-}
 
 export function taskPrompt(input: Record<string, unknown>): string | undefined {
   for (const key of ['prompt', 'task', 'instructions', 'message', 'description', 'input']) {
@@ -85,11 +54,15 @@ export function detectChildSession(
     typeof input.subagent_type === 'string' ||
     typeof input.subagentType === 'string';
   if (!isTask && !providerSessionId) return undefined;
-  // The call streams in fragments and the first carries no input yet. The tool's
-  // own name must not stand in: a child keeps the first label it is given, so
-  // every agent would be called "Task".
-  const label = str(input.subagent_type) ?? str(input.subagentType) ?? str(input.description);
-  return { providerSessionId, toolUseId, label, prompt: taskPrompt(input) };
+  return {
+    providerSessionId,
+    toolUseId,
+    // The call streams in fragments, the agent's type often ahead of the task.
+    // The type names every agent of its kind, so it never stands in for one.
+    label: str(input.description),
+    prompt: taskPrompt(input),
+    transcriptHasPrompt: true,
+  };
 }
 
 // The primary session's Task tool_call carries the entire subagent prompt in its
@@ -105,13 +78,13 @@ export function slimChildSessionArgs(input: Record<string, unknown>): Record<str
 
 export interface TaskResultChildUpdate {
   providerSessionId: string;
-  done: boolean;
   // Spawn results (the foreground final result, or the background
   // "Task launched" acknowledgement) are keyed by the spawning tool_use id, so
   // the observation may carry it as the child's spawn link. Poll/notification
   // results ("Task ID: … Status: …") belong to a *different* tool_use; their id
   // must never become the child's spawn link.
   isSpawnResult: boolean;
+  // Absent when the result says nothing about how the task is doing.
   status?: ChildStatus;
   // What the subagent is doing right now, as reported by a poll. Autonomous
   // children stream no transcript to the parent, so a poll's status line is the
@@ -126,29 +99,36 @@ const POLL_HEADER_FIELD =
 
 // The poll body is a header block followed by whatever the subagent has produced
 // so far. The last non-header line is the closest thing to "what it is doing".
-function pollActivity(content: string, status: string | undefined): ChildActivity | undefined {
-  const phase = status ? status[0].toUpperCase() + status.slice(1) : undefined;
+function pollActivity(content: string): ChildActivity | undefined {
   const lines = content.split('\n');
-  let preview: string | undefined;
   for (let i = lines.length - 1; i >= 0; i -= 1) {
     const line = lines[i].trim();
     if (!line || POLL_HEADER_FIELD.test(line)) continue;
-    preview = line.length > 160 ? `${line.slice(0, 159)}…` : line;
-    break;
+    return { preview: line.length > 160 ? `${line.slice(0, 159)}…` : line };
   }
-  if (!phase && !preview) return undefined;
-  return { ...(phase ? { phase } : {}), ...(preview ? { preview } : {}) };
+  return undefined;
 }
 
-const TERMINAL_POLL_STATUS = new Set(['completed', 'failed', 'stopped', 'cancelled']);
+// Droid's words for how a task stands, in a poll's Status line and in the first
+// line of its background notice. Stopping is something that was asked for,
+// so only a real failure reads as one.
+const TASK_STATUS: Readonly<Record<string, ChildStatus>> = {
+  running: 'running',
+  completed: 'completed',
+  error: 'failed',
+  failed: 'failed',
+  stopped: 'paused',
+  cancelled: 'paused',
+  canceled: 'paused',
+};
 
 const LAUNCH_ID_RE = /^(?:session_id|task_id):[ \t]*(\S+)[ \t]*$/m;
 const SPAWN_FINAL_RE = /^session_id:[ \t]*(\S+)[ \t]*$/;
 const POLL_ID_RE = /^Task ID:[ \t]*(\S+)[ \t]*$/;
 const POLL_STATUS_RE = /^Status:[ \t]*(\w+)[ \t]*$/im;
-const BACKGROUND_TASK_TERMINAL_RE =
-  /^Background task (?:completed|failed|stopped|cancelled|canceled)\.?$/i;
+const BACKGROUND_TASK_ENDING_RE = /^Background task (\w+)\.?$/i;
 const BACKGROUND_TASK_ID_RE = /^(?:task_id|session_id):[ \t]*(\S+)[ \t]*$/im;
+const BACKGROUND_TASK_FAILURE_RE = /^failure:[ \t]*(\S.*)$/im;
 
 // Subagent Task-family results arrive in three content shapes, told apart by
 // their FIRST line (the report body itself may mention task ids or statuses):
@@ -179,32 +159,24 @@ export function taskResultChildUpdate(
   const firstLine = header.split('\n', 1)[0];
   if (firstLine.startsWith('Task launched in background')) {
     const providerSessionId = LAUNCH_ID_RE.exec(header)?.[1];
-    return providerSessionId ? { providerSessionId, done: false, isSpawnResult: true } : undefined;
+    return providerSessionId
+      ? { providerSessionId, status: 'running', isSpawnResult: true }
+      : undefined;
   }
   const spawnFinal = SPAWN_FINAL_RE.exec(firstLine);
-  if (spawnFinal) return { providerSessionId: spawnFinal[1], done: true, isSpawnResult: true };
+  if (spawnFinal)
+    return { providerSessionId: spawnFinal[1], status: 'completed', isSpawnResult: true };
   const poll = POLL_ID_RE.exec(firstLine);
   if (!poll) return undefined;
-  const status = POLL_STATUS_RE.exec(header)?.[1]?.toLowerCase();
-  const activity = pollActivity(text, status);
-  const terminal = status !== undefined && TERMINAL_POLL_STATUS.has(status);
+  const reported = POLL_STATUS_RE.exec(header)?.[1]?.toLowerCase();
+  // A poll that names no status says nothing about completion, and assuming the
+  // agent finished would stop the clock on one that is still working.
+  const status = reported === undefined ? undefined : TASK_STATUS[reported];
+  const activity = pollActivity(text);
   return {
     providerSessionId: poll[1],
-    // Only a reported terminal status settles the child: a poll that reports no
-    // status says nothing about completion, and assuming it finished would stop
-    // the clock on a subagent that is still working.
-    done: terminal,
     isSpawnResult: false,
-    ...(terminal
-      ? {
-          status:
-            status === 'completed'
-              ? ('completed' as const)
-              : status === 'failed'
-                ? ('failed' as const)
-                : ('paused' as const),
-        }
-      : {}),
+    ...(status ? { status } : {}),
     ...(activity ? { activity } : {}),
   };
 }
@@ -215,20 +187,15 @@ export function taskResultChildUpdate(
 // even when the parent never calls TaskOutput after launching it.
 export function backgroundTaskCompletion(
   content: string,
-): { providerSessionId: string; status: ChildStatus } | undefined {
-  const flattened = content.includes('\r') ? content.replace(/\r\n/g, '\n') : content;
-  const firstLine = flattened.trimStart().split('\n', 1)[0]?.trim();
-  if (!firstLine || !BACKGROUND_TASK_TERMINAL_RE.test(firstLine)) return undefined;
-  const providerSessionId = BACKGROUND_TASK_ID_RE.exec(content)?.[1];
-  if (!providerSessionId) return undefined;
-  const line = firstLine.toLowerCase();
-  return {
-    providerSessionId,
-    // An intentional stop is not a failure; only a real failure wears red.
-    status: line.includes('completed')
-      ? 'completed'
-      : line.includes('failed')
-        ? 'failed'
-        : 'paused',
-  };
+): { providerSessionId: string; status: ChildStatus; activity?: ChildActivity } | undefined {
+  const text = content.replace(/\r\n/g, '\n').trimStart();
+  const ending = BACKGROUND_TASK_ENDING_RE.exec(text.split('\n', 1)[0].trim())?.[1];
+  const status = ending === undefined ? undefined : TASK_STATUS[ending.toLowerCase()];
+  const providerSessionId = BACKGROUND_TASK_ID_RE.exec(text)?.[1];
+  if (!status || !providerSessionId) return undefined;
+  const failure =
+    status === 'failed'
+      ? BACKGROUND_TASK_FAILURE_RE.exec(text.split('\n\n', 1)[0])?.[1]
+      : undefined;
+  return { providerSessionId, status, ...(failure ? { activity: { preview: failure } } : {}) };
 }

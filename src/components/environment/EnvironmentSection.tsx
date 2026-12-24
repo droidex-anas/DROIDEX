@@ -100,7 +100,7 @@ export function EnvironmentSection({
           className="skeleton-delayed space-y-1 py-1"
         >
           {(['w-24', 'w-32', 'w-28', 'w-20'] as const).map((width) => (
-            <div key={width} className="flex h-8 items-center gap-2.5 px-3">
+            <div key={width} className="flex items-center gap-2.5 px-3 py-2 text-body">
               <div className="skeleton-block size-4 shrink-0" aria-hidden="true" />
               <div className={`skeleton-block h-3 ${width}`} aria-hidden="true" />
             </div>

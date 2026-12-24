@@ -83,6 +83,7 @@ export interface SessionFileReconciliation {
   changed: number;
   upserts: SessionFileCacheEntry[];
   removedProviderSessionIds: string[];
+  prunedOutsideDroidCount?: number;
   searchUnavailableReason?: string;
 }
 
@@ -245,11 +246,13 @@ export class SessionFileCache {
       }
     }
     const removals = this.collectRemovals(onDisk, unreadablePaths, isComplete);
+    const prunedOutsideDroidCount = this.countPrunedOutsideDroidRemovals(removals);
     const candidates = this.collectCandidates(onDisk);
     // Provider files that cannot be read are omitted from candidates and
     // retried on the next watcher event or full reconcile. Once candidates
     // are prepared, SQLite persistence is transactional and fail-fast.
-    return this.persistReconciliation(previousRevision, candidates, removals);
+    const result = this.persistReconciliation(previousRevision, candidates, removals);
+    return prunedOutsideDroidCount > 0 ? { ...result, prunedOutsideDroidCount } : result;
   }
 
   applyReconciliation(result: SessionFileReconciliation): boolean {
@@ -290,6 +293,22 @@ export class SessionFileCache {
           !onDisk.has(id) && !unreadablePaths.has(cached.path) && !this.retainsSummary(id),
       )
       .map(([id]) => id);
+  }
+
+  // Counts Droid sessions dropped from the cache whose transcript still exists
+  // on disk — i.e., outside CLI chats pruned on upgrade rather than deleted files.
+  private countPrunedOutsideDroidRemovals(removals: readonly string[]): number {
+    let count = 0;
+    for (const id of removals) {
+      const cached = this.files.get(id);
+      if (cached?.summary?.provider !== 'droid') continue;
+      try {
+        if (this.statFile(cached.path) !== null) count += 1;
+      } catch {
+        // Ignore stat failures when counting upgrade notice candidates.
+      }
+    }
+    return count;
   }
 
   retainsSummary(providerSessionId: string): boolean {

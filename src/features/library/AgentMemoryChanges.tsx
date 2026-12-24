@@ -90,7 +90,7 @@ export function AgentMemoryChanges({
   };
 
   return (
-    <section className="space-y-1">
+    <section className="-mx-3 space-y-1">
       <h3 className="px-3 pb-1 text-caption font-medium text-muted">Changed by agents</h3>
       <div className="space-y-0.5">
         {shown.map((group) => {

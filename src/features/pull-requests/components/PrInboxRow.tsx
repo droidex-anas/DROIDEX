@@ -26,7 +26,7 @@ function CheckCell({ checks }: { checks?: PrChecksRollup | null }) {
   }
   if (checks === 'pending') {
     return (
-      <span className="flex w-20 shrink-0 items-center gap-1.5 text-caption text-warning">
+      <span className="flex w-20 shrink-0 items-center gap-2 text-caption text-warning">
         <CheckStatusIcon status="pending" size={14} />
         <span className="truncate">Running</span>
       </span>
@@ -34,7 +34,7 @@ function CheckCell({ checks }: { checks?: PrChecksRollup | null }) {
   }
   if (checks === 'fail') {
     return (
-      <span className="flex w-20 shrink-0 items-center gap-1.5 text-caption text-danger">
+      <span className="flex w-20 shrink-0 items-center gap-2 text-caption text-danger">
         <CheckStatusIcon status="failure" size={14} />
         <span className="truncate">Failing</span>
       </span>
@@ -53,7 +53,7 @@ function RowQuickActions({
   onToggleBacklog: (pr: InboxPullRequest) => void;
 }) {
   return (
-    <div className="pointer-events-none absolute right-2 flex items-center gap-0.5 opacity-0 transition-opacity duration-quick group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+    <div className="pointer-events-none absolute right-2 flex items-center gap-1 opacity-0 transition-opacity duration-quick group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
       {pr.url ? (
         <button
           type="button"
@@ -63,7 +63,7 @@ function RowQuickActions({
             event.stopPropagation();
             void openExternal(pr.url);
           }}
-          className="flex size-control-sm items-center justify-center rounded-md text-muted transition-colors hover:bg-elevated hover:text-primary"
+          className="flex size-control-sm items-center justify-center rounded-md text-muted transition-colors hover:bg-raised-hover hover:text-primary"
         >
           <ExternalLink className="size-icon-sm" aria-hidden="true" />
         </button>
@@ -76,7 +76,7 @@ function RowQuickActions({
           event.stopPropagation();
           onToggleBacklog(pr);
         }}
-        className="flex size-control-sm items-center justify-center rounded-md text-muted transition-colors hover:bg-elevated hover:text-primary"
+        className="flex size-control-sm items-center justify-center rounded-md text-muted transition-colors hover:bg-raised-hover hover:text-primary"
       >
         {backlogged ? (
           <Undo className="size-icon-sm" aria-hidden="true" />
@@ -118,7 +118,7 @@ export function PrInboxRow({
       transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 40 }}
       data-pr-row={`${pr.cwd}#${String(pr.number)}`}
       className={`group relative flex items-center rounded-lg transition-colors duration-quick ${
-        selected || focused ? 'bg-active' : 'hover:bg-surface'
+        selected || focused ? 'bg-active' : 'hover:bg-raised-hover'
       }`}
     >
       <button
@@ -140,14 +140,14 @@ export function PrInboxRow({
             {pr.title}
           </span>
           {showRepo && pr.repoName ? (
-            <span className="hidden max-w-32 shrink-0 truncate rounded-sm bg-elevated px-1.5 py-0.5 text-caption text-secondary sm:inline-block">
+            <span className="hidden max-w-32 shrink-0 truncate rounded-md bg-elevated px-1.5 py-0.5 text-caption text-secondary [@container(min-width:480px)]:inline-block">
               {pr.repoName}
             </span>
           ) : null}
           {branchText ? (
             <span
               title={branchText}
-              className="hidden max-w-44 shrink-0 truncate rounded-sm bg-elevated/70 px-1.5 py-0.5 text-caption text-muted lg:inline-block"
+              className="hidden max-w-44 shrink-0 truncate rounded-md bg-elevated/70 px-1.5 py-0.5 text-caption text-muted [@container(min-width:800px)]:inline-block"
             >
               {branchText}
             </span>
@@ -157,16 +157,16 @@ export function PrInboxRow({
           ) : null}
         </span>
 
-        <span className="hidden w-24 shrink-0 text-right text-caption tabular-nums sm:inline">
+        <span className="hidden w-24 shrink-0 text-right text-caption tabular-nums [@container(min-width:640px)]:inline">
           <span style={{ color: 'var(--diff-add-fg)' }}>+{compactCount.format(pr.additions)}</span>{' '}
           <span style={{ color: 'var(--diff-del-fg)' }}>−{compactCount.format(pr.deletions)}</span>
         </span>
 
-        <span className="hidden md:flex">
+        <span className="hidden [@container(min-width:480px)]:flex">
           <CheckCell checks={pr.checks} />
         </span>
 
-        <span className="hidden w-28 shrink-0 items-center gap-1.5 md:flex">
+        <span className="hidden w-28 shrink-0 items-center gap-2 [@container(min-width:720px)]:flex">
           <GithubAvatar login={pr.author} size={18} />
           <span className="min-w-0 truncate text-caption text-secondary">
             {displayLogin(pr.author)}

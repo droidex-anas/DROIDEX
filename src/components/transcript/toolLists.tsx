@@ -72,7 +72,7 @@ export function RecordList({
   const dots = lines.some((line) => line.status);
   return (
     <div className="space-y-1">
-      <ul className="space-y-1.5">
+      <ul className="space-y-2">
         {lines.map((line, index) => (
           <RecordRow key={String(index)} line={line} dots={dots}>
             {detail(shown[index])}

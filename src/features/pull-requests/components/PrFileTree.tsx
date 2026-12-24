@@ -28,7 +28,7 @@ export const PR_FILE_TREE_ID = 'pull-request-file-tree';
 function DirectoryRowContent({ row, expanded }: { row: PrFileTreeRow; expanded: boolean }) {
   return (
     <>
-      <span className="flex size-7 shrink-0 items-center justify-center text-muted">
+      <span className="flex size-control-sm shrink-0 items-center justify-center text-muted">
         <ChevronRight
           className={`size-icon-sm transition-transform duration-quick ${expanded ? 'rotate-90' : ''}`}
         />
@@ -61,18 +61,18 @@ function FileRowContent({
           event.stopPropagation();
           onToggleViewed(file.path);
         }}
-        className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:text-primary"
+        className="flex size-control-sm shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:text-primary"
       >
         <span
           className={`flex size-4 items-center justify-center rounded-xs transition-colors duration-quick ${
             viewed ? 'bg-accent text-bg' : 'bg-elevated group-hover:bg-active'
           }`}
         >
-          {viewed ? <Check size={11} strokeWidth={3} /> : null}
+          {viewed ? <Check className="size-icon-sm" /> : null}
         </span>
       </button>
       <span
-        className={`flex min-w-0 flex-1 items-center gap-1.5 transition-opacity duration-quick ${
+        className={`flex min-w-0 flex-1 items-center gap-2 transition-opacity duration-quick ${
           viewed ? 'opacity-55' : ''
         }`}
       >
@@ -342,7 +342,7 @@ export function PrFileTree({
               onClick={() => {
                 onFilterChange('');
               }}
-              className={`flex size-7 items-center justify-center rounded-md text-muted transition-opacity duration-quick hover:bg-active hover:text-primary ${
+              className={`flex size-control-sm items-center justify-center rounded-md text-muted transition-opacity duration-quick hover:bg-active hover:text-primary ${
                 filter ? 'opacity-100' : 'opacity-0'
               }`}
             >

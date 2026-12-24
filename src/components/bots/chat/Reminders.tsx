@@ -33,7 +33,7 @@ export function Reminders({ snapshot }: { snapshot: BotSnapshot }) {
               onClick={() => {
                 setOpened(reminder);
               }}
-              className="flex w-full items-center gap-3 rounded-xl p-3 text-left focus-visible:-outline-offset-2"
+              className="flex w-full items-center gap-3 rounded-lg p-3 text-left focus-visible:-outline-offset-2"
             >
               <ReminderFace reminder={reminder} when={comingTime(reminder.at)} />
               <OpensMark />

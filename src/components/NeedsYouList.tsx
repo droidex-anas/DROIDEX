@@ -108,6 +108,7 @@ function NeedsYouEntry({
             sentence={ask.title || 'The chat asks for permission'}
             {...(shownDetail(ask.title, ask.detail) && { command: ask.detail.trim() })}
             {...(ask.diff && { request: ask })}
+            allowLabel="Approve"
             busy={busy}
             archived={false}
             onAnswer={(approve) => {
@@ -154,7 +155,7 @@ function NeedsYouEntry({
   );
 }
 
-/* One line: an amber dot, the chat that asks, what it wants, and when. The
+/* One line: the chat that asks, what it wants, and when. The
    chat's name opens it. */
 function EntryHeading({ item, now }: { item: NeedsYouItem; now: number }) {
   const dispatch = useStoreDispatch();
@@ -167,8 +168,7 @@ function EntryHeading({ item, now }: { item: NeedsYouItem; now: number }) {
   const name = title ?? 'A chat you started';
   const ago = formatRelativeTime(item.createdAt, now);
   return (
-    <div className="flex h-6 min-w-0 items-center gap-2 px-1 text-body">
-      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
+    <div className="flex h-control-sm min-w-0 items-center gap-2 px-1 text-body">
       {title === undefined ? (
         <span className="min-w-0 truncate text-body-strong text-primary">{name}</span>
       ) : (
@@ -179,15 +179,17 @@ function EntryHeading({ item, now }: { item: NeedsYouItem; now: number }) {
             dispatch({ type: 'SET_ACTIVE_SESSION', id: source });
             dispatch({ type: 'SELECT_CHILD', selection: null });
           }}
-          className="inline-link -my-0.5 flex h-control-sm min-w-control-sm items-center rounded-sm text-body-strong text-primary"
+          className="inline-link -my-0.5 flex h-control-sm min-w-control-sm items-center rounded-md text-body-strong text-primary"
         >
           <span className="truncate">{name}</span>
         </button>
       )}
       {/* Laid out by the gap; the space keeps the words apart when read as text. */}{' '}
-      <span className="shrink-0 text-muted">
-        {item.ask.kind === 'approval' ? 'asks for approval' : 'asks you'}
-      </span>
+      {item.ask.kind === 'approval' ? (
+        <span className="shrink-0 text-warning">asks for approval</span>
+      ) : (
+        <span className="shrink-0 text-muted">asks you</span>
+      )}
       {ago && (
         <span className="ml-auto shrink-0 text-caption tabular-nums text-muted">
           {ago === 'now' ? 'just now' : `${ago} ago`}

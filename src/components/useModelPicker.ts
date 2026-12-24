@@ -56,6 +56,7 @@ export default function useModelPicker({
       activeSessionAppSessionId: activeSession?.appSessionId,
       activeSessionModelId: activeSettings?.modelId,
       activeSessionReasoning: activeSettings?.reasoningEffort,
+      activeSessionUltracode: activeSettings?.ultracode,
       agentConfig: current.agentConfig,
       harnessModels: current.harnessModels,
       // The chat's provider owns the catalog: Droid's comes from the CLI,
@@ -172,6 +173,21 @@ export default function useModelPicker({
   const { fastMode, setFastMode } = useFastMode(scopedAppSessionId);
   const { contextWindowTokens, setContextWindow } = useContextWindow(scopedAppSessionId);
 
+  // The new-chat choice stays with the harness it was made on, like the effort.
+  const ultracode = (scopedAppSessionId ? state.activeSessionUltracode : cfg.ultracode) ?? false;
+  const setUltracode = useCallback(
+    (next: boolean) => {
+      if (scopedAppSessionId) updateSession(scopedAppSessionId, { ultracode: next });
+      else
+        dispatch({
+          type: 'SET_HARNESS_MODEL',
+          provider: state.provider,
+          model: { ultracode: next },
+        });
+    },
+    [dispatch, scopedAppSessionId, state.provider, updateSession],
+  );
+
   const updateReasoning = useCallback(
     (reasoning: ReasoningEffort) => {
       if (childTarget) return;
@@ -268,6 +284,8 @@ export default function useModelPicker({
     selectedLabel,
     activeModel,
     effReasoning,
+    ultracode,
+    setUltracode,
     fastMode,
     setFastMode,
     scopedAppSessionId,

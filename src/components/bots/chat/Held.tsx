@@ -33,7 +33,7 @@ export function Held({ snapshot, holdsPage }: { snapshot: BotSnapshot; holdsPage
     notice = (
       <Notice
         key="page"
-        icon={<Globe className="size-icon-lg shrink-0 text-secondary" aria-hidden="true" />}
+        icon={<Globe className="size-icon-md shrink-0 text-secondary" aria-hidden="true" />}
         title={`You have ${name}’s browser`}
         detail={`${name} can’t see or use it until you give it back.`}
       >
@@ -129,7 +129,7 @@ function ChangeLimit({ quotaShare }: { quotaShare: number }) {
 }
 
 function Notice({
-  icon = <CirclePause className="size-icon-lg shrink-0 text-warning" aria-hidden="true" />,
+  icon = <CirclePause className="size-icon-md shrink-0 text-warning" aria-hidden="true" />,
   title,
   detail,
   children,
@@ -146,11 +146,11 @@ function Notice({
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0, transition: SPRING.panel }}
       exit={{ opacity: 0, transition: TRANSITION.close }}
-      className="mb-2.5 flex items-center gap-3 rounded-2xl bg-elevated py-2.5 pl-4 pr-3"
+      className="mb-2.5 flex items-center gap-3 rounded-lg bg-elevated py-2.5 pl-4 pr-3"
     >
       {icon}
       <div className="min-w-0 flex-1 text-pretty">
-        <p className="text-body-lg text-primary">{title}</p>
+        <p className="text-prose text-primary">{title}</p>
         <p className="text-body text-secondary">{detail}</p>
       </div>
       {children}

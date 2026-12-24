@@ -19,7 +19,7 @@ export function AgentsDetail({ project, result }: { project: ProjectView; result
   const tasks = listOf(result.tasks).map((found) => taskAsFound(project, found));
   if (tasks.length === 0) return <p className="text-muted">No tasks in the plan yet.</p>;
   return (
-    <ul className="space-y-1.5">
+    <ul className="space-y-2">
       {tasks.map(({ task, runner }) => (
         <li key={task.id} className="flex min-w-0 items-center gap-2.5">
           <span className="min-w-0 flex-1 truncate text-primary">{task.title}</span>

@@ -5,6 +5,7 @@ import { defaultAutomationDraft } from '../../src/features/automations/schedule'
 import { automationCommandSchema } from '@droidex/protocol/wire';
 import { normalizeAutomationInput } from '../../sidecar/src/automations/automationInput';
 import { automationBridge, scheduledPrompt, session } from '../fixtures/automationFixtures';
+import { pasteAttachment } from './pasteAttachment';
 
 const DST_NOW = Date.parse('2027-03-13T17:00:00Z');
 
@@ -24,29 +25,6 @@ async function openConversation(page: Page) {
 async function openSchedule(page: Page) {
   await page.getByRole('textbox', { name: 'Prompt', exact: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Schedule prompt…' }).click();
-}
-
-async function pasteAttachment(page: Page, save: () => Promise<string>) {
-  let saving = false;
-  await page.exposeFunction('saveTestAttachment', () => {
-    saving = true;
-    return save();
-  });
-  await page.getByRole('textbox', { name: 'Prompt', exact: true }).evaluate((editor) => {
-    Object.defineProperty(window, 'droidex', {
-      configurable: true,
-      value: {
-        saveAttachment: () => {
-          Reflect.deleteProperty(window, 'droidex');
-          return Reflect.get(window, 'saveTestAttachment')();
-        },
-      },
-    });
-    const clipboardData = new DataTransfer();
-    clipboardData.items.add(new File(['Review notes'], 'notes.txt', { type: 'text/plain' }));
-    editor.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData }));
-  });
-  await expect.poll(() => saving).toBe(true);
 }
 
 async function setScheduleTime(surface: Locator, hour: string, minute = '00') {
@@ -598,10 +576,13 @@ test('the unified list bounds mounted rows and edits scheduled prompts without m
     id: 'scheduled-1',
     enabled: false,
   });
-  await list.evaluate((element) => {
-    element.scrollTop = element.scrollHeight;
-  });
-  await expect(page.getByText('Continue review 399', { exact: true })).toBeVisible();
+  await list.hover();
+  await expect(async () => {
+    await page.mouse.wheel(0, 100_000);
+    await expect(page.getByText('Continue review 399', { exact: true })).toBeInViewport({
+      timeout: 250,
+    });
+  }).toPass();
   expect(await list.getByRole('listitem').count()).toBeLessThan(25);
 });
 

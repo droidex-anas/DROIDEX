@@ -10,6 +10,10 @@ export type SteeringQuery = Query & {
   cancelAsyncMessage(uuid: string): Promise<boolean>;
 };
 
+export type SettingsQuery = Query & {
+  getSettings(): Promise<{ applied?: { ultracodeAvailable?: boolean } }>;
+};
+
 // The CLI reports each queued prompt's progress in a frame the SDK does not
 // declare either: 'started' when the model takes it in, 'cancelled' when it is
 // dropped.
@@ -48,10 +52,6 @@ export function resultFailure(
   if (message.terminal_reason === 'completed' && !message.api_error_status && !authFailure)
     return undefined;
   return new Error(authFailure ?? message.result);
-}
-
-export function isSlashCommand(text: string): boolean {
-  return text.trimStart().startsWith('/');
 }
 
 export function answersTurn(

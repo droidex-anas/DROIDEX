@@ -1,5 +1,6 @@
 import { createElement, useCallback, useMemo, useState, type SetStateAction } from 'react';
 import type { SkillInfo } from '@droidex/protocol';
+import { skillLabel } from '../../lib/composePrompt';
 import { CatalogRowIcon } from './CatalogRowIcon';
 import { catalogLabel } from './menuItems';
 import { VisualizeIcon } from '../icons/VisualizeIcon';
@@ -22,7 +23,6 @@ export interface DraftSelectionsState {
 // Visualize plugin. They are selections rather than draft text, so submitting
 // re-attaches the command and the words stay the user's own, and they read as one
 // row on the draft's first line.
-//
 export function useDraftSelections({
   activeSkills,
   setActiveSkills,
@@ -45,9 +45,13 @@ export function useDraftSelections({
     () =>
       activeSkills.map((row) => ({
         key: row.filePath,
-        icon: ({ className }: { className?: string }) =>
-          createElement(CatalogRowIcon, { item: row, className }),
-        label: catalogLabel(row),
+        ...(row.kind === 'skill'
+          ? { label: skillLabel(row.name) }
+          : {
+              icon: ({ className }: { className?: string }) =>
+                createElement(CatalogRowIcon, { item: row, className }),
+              label: catalogLabel(row),
+            }),
         removeLabel: `Remove the ${catalogLabel(row)} ${row.kind}`,
         onRemove: () => {
           setActiveSkills((prev) => prev.filter((s) => s.filePath !== row.filePath));

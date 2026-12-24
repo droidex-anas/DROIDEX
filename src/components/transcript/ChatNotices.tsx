@@ -30,7 +30,7 @@ function UserWords({ notice }: { notice: ChatNotice }) {
   return (
     <div className="flex flex-col items-end gap-1">
       {notice.lead && <span className="pr-1 text-caption text-muted">{notice.lead}</span>}
-      <div className="min-w-0 max-w-bubble rounded-xl rounded-br-xs bg-prompt-bubble px-4 py-2.5 text-prose text-primary">
+      <div className="min-w-0 max-w-bubble rounded-lg bg-prompt-bubble px-4 py-2.5 text-prose text-primary">
         <MessageBody text={notice.body} live={false} />
       </div>
     </div>
