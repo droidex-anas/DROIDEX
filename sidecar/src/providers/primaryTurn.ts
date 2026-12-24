@@ -35,9 +35,9 @@ export interface PrimaryTurnRequest {
   mentions?: ProviderMention[];
   attachments?: readonly ResolvedTurnAttachment[];
   delivery?: ScheduledTurnDelivery;
-  // Set when the app, not the user, started this turn. Nobody typed the prompt,
-  // so it is never drawn as a bubble; the notice, when given, is the quiet
-  // status row the transcript gets instead.
+  // Set when the app, not the user, started this turn, or an answer the chat
+  // shows on its question's row did. The prompt is never drawn as a bubble; the
+  // notice, when given, is the quiet status row the transcript gets instead.
   appStarted?: { notice?: string };
   // Set for a prompt the chat has not drawn as a row: one nobody typed (a
   // scheduled delivery, a message from another chat), or a steer that runs as

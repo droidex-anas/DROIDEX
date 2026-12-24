@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
-import { ArrowUp, Check, Copy, GitFork, X } from '@droidex/icons';
+import { useContext, type ReactNode } from 'react';
+import { ArrowUp, Check, Copy, GitFork, Quote, X } from '@droidex/icons';
+import { ChatDraftContext, withQuote } from '../../features/composer-drafts/chatDraft';
 import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
 import { Button } from '../ui/Button';
 import { Tooltip } from '../ui/Tooltip';
@@ -58,6 +59,24 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
+function QuoteButton({ text }: { text: string }) {
+  const editDraft = useContext(ChatDraftContext);
+  if (!editDraft) return null;
+  return (
+    <Tooltip label="Quote">
+      <Button
+        variant="ghost"
+        size="sm"
+        icon={Quote}
+        aria-label="Quote response"
+        onClick={(event) => {
+          editDraft(event.currentTarget, withQuote(text));
+        }}
+      />
+    </Tooltip>
+  );
+}
+
 // Hangs under the bubble's right edge without reserving a row, so prompts keep
 // their spacing; the time and actions appear on hover or focus. A steer the
 // model has not taken in yet says so at rest, and can be sent now.
@@ -109,7 +128,7 @@ export function PromptActions({
   );
 }
 
-// The settled final response's own row: Copy, Fork (copies the chat through
+// The settled final response's own row: Copy, Quote, Fork (copies the chat through
 // this response), and when it finished.
 export function ResponseActions({
   text,
@@ -129,6 +148,7 @@ export function ResponseActions({
     // Pulled left so the first icon lines up with the response text.
     <div className="-ml-1.5 mt-1.5 flex h-control-sm items-center gap-1">
       <CopyButton text={text} label="Copy response" />
+      <QuoteButton text={text} />
       {onFork ? (
         <Tooltip label={forking ? 'Forking…' : 'Fork into a new chat'}>
           <Button

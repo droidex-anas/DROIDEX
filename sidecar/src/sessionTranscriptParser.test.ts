@@ -165,6 +165,7 @@ test('a prompt replays whole when it carries a long pasted text or a Library fil
   for (const [open, close] of [
     ['<pasted-content>', '</pasted-content>'],
     ['<pasted-content-2>', '</pasted-content-2>'],
+    ['<quoted-text>', '</quoted-text>'],
     ['<library-artifact id="a1" title="Notes">', '</library-artifact>'],
   ]) {
     const sent = `Sum this up.\n\n${open}\n${'a line of notes\n'.repeat(2_000)}${close}\n\n@/tmp/a.png`;

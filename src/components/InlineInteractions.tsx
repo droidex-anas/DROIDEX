@@ -14,21 +14,24 @@ const SecretInline = lazy(() => import('./secrets/SecretInline'));
  * pending request rather than with the composer, and stay mounted afterwards so
  * a card that settles still plays its way out.
  *
- * The three flags say which cards this place owns: the composer keeps the plan
- * bar and shows a question in its own field, and whichever of the composer and
- * the voice surface is on screen shows the approvals and the secret cards.
+ * The flags say which cards this place owns: the composer keeps the plan bar and
+ * shows a question in its own field, or docked above it when the agent asked
+ * while working, and whichever of the composer and the voice surface is on
+ * screen shows the approvals and the secret cards.
  */
 export default function InlineInteractions({
   appSessionId,
   plans = false,
   permissions = false,
   questions = false,
+  questionsWhileWorking = false,
   questionSurface = 'card',
 }: {
   appSessionId: string | null;
   plans?: boolean;
   permissions?: boolean;
   questions?: boolean;
+  questionsWhileWorking?: boolean;
   questionSurface?: QuestionSurface;
 }) {
   const pending = useStoreSelector((current) => {
@@ -51,6 +54,9 @@ export default function InlineInteractions({
       {plans && <PlanApprovalInline appSessionId={appSessionId} />}
       {permissions && <PermissionInline appSessionId={appSessionId} />}
       {permissions && <SecretInline appSessionId={appSessionId} />}
+      {questionsWhileWorking && (
+        <AskUserInline appSessionId={appSessionId} className="mb-2.5" whileWorking />
+      )}
       {questions && <AskUserInline appSessionId={appSessionId} surface={questionSurface} />}
     </Suspense>
   );

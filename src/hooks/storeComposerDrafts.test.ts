@@ -73,60 +73,6 @@ test('composer drafts are isolated by chat and by draft tile', () => {
   assert.equal(state.composerDrafts[`draft:${tileId}`]?.text, 'unsent draft');
 });
 
-test('a draft tile draft promotes to its created chat and a sent draft clears', () => {
-  const tileId = activeDraftTileId({ ...initialState, mainView: 'session' });
-  assert.ok(tileId);
-  let state: AppState = { ...initialState, mainView: 'session' };
-  state = reducer(state, {
-    type: 'COMPOSER_EDIT',
-    key: `draft:${tileId}`,
-    update: () => ({ text: 'post-submit typing', images: [image('late', 4)], nextSequence: 5 }),
-  });
-  const before = state.composerDrafts[`draft:${tileId}`];
-  for (const action of [
-    { type: 'HOLD_COMPOSE_ORIGIN', holdId: 'c1' },
-    {
-      type: 'SET_PENDING_COMPOSE',
-      clientRef: 'c1',
-      text: 'hi',
-      skills: [],
-      files: [],
-      originHoldId: 'c1',
-    },
-    { type: 'RELEASE_COMPOSE_ORIGIN', holdId: 'c1' },
-  ] satisfies Action[]) {
-    state = reducer(state, action);
-  }
-  state = reducer(state, {
-    type: 'SESSION_CREATED',
-    clientRef: 'c1',
-    session: sessionSummary('created'),
-  });
-
-  assert.equal(state.composerDrafts[`draft:${tileId}`], undefined);
-  assert.equal(state.composerDrafts['chat:created'], before);
-  assert.equal(state.composerDraftAliases[`draft:${tileId}`], 'chat:created');
-
-  state = reducer(state, write(`draft:${tileId}`, { text: 'settled after promotion' }));
-  assert.equal(state.composerDrafts[`draft:${tileId}`], undefined);
-  assert.equal(state.composerDrafts['chat:created']?.text, 'settled after promotion');
-
-  state = reducer(state, {
-    type: 'COMPOSER_EDIT',
-    key: 'chat:created',
-    update: () => ({
-      text: '',
-      images: [],
-      pastedFiles: [],
-      attachedFiles: [],
-      activeSkills: [],
-      visualizeSelected: false,
-    }),
-  });
-  assert.equal(state.composerDrafts['chat:created']?.text, '');
-  assert.equal(state.composerDrafts['chat:created']?.images.length, 0);
-});
-
 function sendCompose(clientRef: string): Action[] {
   return [
     { type: 'HOLD_COMPOSE_ORIGIN', holdId: clientRef },
@@ -142,11 +88,15 @@ function sendCompose(clientRef: string): Action[] {
   ];
 }
 
-test('returning to a new chat after promotion mints a fresh draft tile', () => {
+test('a draft follows its tile to the created chat, and a new chat then mints a fresh tile', () => {
   const tileId = activeDraftTileId({ ...initialState, mainView: 'session' });
   assert.ok(tileId);
   let state: AppState = { ...initialState, mainView: 'session' };
-  state = reducer(state, write(`draft:${tileId}`, { text: 'promoted draft' }));
+  state = reducer(
+    state,
+    write(`draft:${tileId}`, { text: 'promoted', images: [image('late', 4)], nextSequence: 5 }),
+  );
+  const before = state.composerDrafts[`draft:${tileId}`];
   for (const action of sendCompose('c1')) state = reducer(state, action);
   state = reducer(state, {
     type: 'SESSION_CREATED',
@@ -154,6 +104,10 @@ test('returning to a new chat after promotion mints a fresh draft tile', () => {
     session: sessionSummary('created'),
   });
   assert.equal(state.composerDraftAliases[`draft:${tileId}`], 'chat:created');
+  assert.equal(state.composerDrafts['chat:created'], before);
+
+  state = reducer(state, write(`draft:${tileId}`, { text: 'settled after promotion' }));
+  assert.equal(state.composerDrafts[`draft:${tileId}`], undefined);
 
   state = reducer(state, { type: 'START_CHAT', cwd: '/workspace', executionMode: 'worktree' });
   const nextTileId = activeDraftTileId(state);
@@ -162,7 +116,11 @@ test('returning to a new chat after promotion mints a fresh draft tile', () => {
   state = reducer(state, write(`draft:${nextTileId}`, { text: 'next draft' }));
 
   assert.equal(state.composerDrafts[`draft:${nextTileId}`]?.text, 'next draft');
-  assert.equal(state.composerDrafts['chat:created']?.text, 'promoted draft');
+  assert.equal(state.composerDrafts['chat:created']?.text, 'settled after promotion');
+
+  state = reducer(state, write('chat:created', { text: '', images: [] }));
+  assert.equal(state.composerDrafts['chat:created']?.text, '');
+  assert.equal(state.composerDrafts['chat:created']?.images.length, 0);
 });
 
 test('returning a promoted split tile to a new chat mints a fresh tile id', () => {
@@ -259,7 +217,6 @@ test('scoped session lists never prune drafts; complete catalogs prune confirmed
   const scoped = reducer(withDraft, {
     type: 'SESSION_LIST',
     sessions: [sessionSummary('kept')],
-    earlierSessionsByCwd: {},
   });
   assert.equal(scoped.composerDrafts['chat:gone']?.text, 'keep until catalog');
 
@@ -269,7 +226,6 @@ test('scoped session lists never prune drafts; complete catalogs prune confirmed
   const catalog = reducer(scoped, {
     type: 'SESSION_LIST',
     sessions: [sessionSummary('kept')],
-    earlierSessionsByCwd: {},
     catalogComplete: true,
   });
   assert.equal(catalog.composerDrafts['chat:gone'], undefined);
@@ -287,7 +243,6 @@ test('a locally created chat survives a complete catalog that raced its creation
   const staleCatalog = reducer(state, {
     type: 'SESSION_LIST',
     sessions: [sessionSummary('kept')],
-    earlierSessionsByCwd: {},
     catalogComplete: true,
   });
   assert.equal(staleCatalog.composerDrafts['chat:racing']?.text, 'post-submit draft');
@@ -296,13 +251,11 @@ test('a locally created chat survives a complete catalog that raced its creation
   const seenCatalog = reducer(staleCatalog, {
     type: 'SESSION_LIST',
     sessions: [sessionSummary('kept'), sessionSummary('racing')],
-    earlierSessionsByCwd: {},
     catalogComplete: true,
   });
   const goneCatalog = reducer(seenCatalog, {
     type: 'SESSION_LIST',
     sessions: [sessionSummary('kept')],
-    earlierSessionsByCwd: {},
     catalogComplete: true,
   });
   assert.equal(goneCatalog.composerDrafts['chat:racing'], undefined);

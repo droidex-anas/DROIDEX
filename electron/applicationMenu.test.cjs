@@ -56,46 +56,6 @@ test('macOS menu exposes supported editing, reload, window, update, and help act
   );
 });
 
-test('menu actions target the updater, security pane, help, and release page', () => {
-  const actions = [];
-  const template = createApplicationMenuTemplate(
-    menuOptions({
-      checkForUpdates: () => actions.push(['update']),
-      openPath: (path) => actions.push(['path', path]),
-      openExternal: (url) => actions.push(['url', url]),
-    }),
-  );
-
-  submenu(template, 'DROIDEX')
-    .find(({ label }) => label === 'Check for Updates…')
-    .click();
-  submenu(template, 'DROIDEX')
-    .find(({ label }) => label === 'Privacy & Security Settings…')
-    .click();
-  template.find(({ role }) => role === 'help').submenu.forEach(({ click }) => click());
-
-  assert.deepEqual(actions, [
-    ['update'],
-    ['path', PRIVACY_SECURITY_PANE],
-    ['url', HELP_URL],
-    ['url', LATEST_RELEASE_URL],
-  ]);
-});
-
-test('reload actions preserve safe shell reload behavior and accelerators', () => {
-  const reloads = [];
-  const template = createApplicationMenuTemplate(
-    menuOptions({ reload: (ignoreCache) => reloads.push(ignoreCache) }),
-  );
-  const view = submenu(template, 'View');
-
-  assert.equal(view[0].accelerator, 'CmdOrCtrl+R');
-  assert.equal(view[1].accelerator, 'CmdOrCtrl+Alt+R');
-  view[0].click();
-  view[1].click();
-  assert.deepEqual(reloads, [false, true]);
-});
-
 test('closing the window leaves Cmd/Ctrl+W to the renderer tabs', () => {
   const macClose = submenu(createApplicationMenuTemplate(menuOptions()), 'File').find(
     ({ role }) => role === 'close',
@@ -121,7 +81,9 @@ test('installer wires native dependencies and logs failed system actions', async
         calls.push(['update', options]);
       },
     },
-    reload() {},
+    reload(ignoreCache) {
+      calls.push(['reload', ignoreCache]);
+    },
     shell: {
       async openPath(target) {
         calls.push(['path', target]);
@@ -150,6 +112,12 @@ test('installer wires native dependencies and logs failed system actions', async
   submenu(installedMenu, 'DROIDEX')
     .find(({ label }) => label === 'Privacy & Security Settings…')
     .click();
+  installedMenu.find(({ role }) => role === 'help').submenu.forEach(({ click }) => click());
+  const view = submenu(installedMenu, 'View');
+  assert.equal(view[0].accelerator, 'CmdOrCtrl+R');
+  assert.equal(view[1].accelerator, 'CmdOrCtrl+Alt+R');
+  view[0].click();
+  view[1].click();
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.deepEqual(calls, [
@@ -162,6 +130,10 @@ test('installer wires native dependencies and logs failed system actions', async
       },
     ],
     ['path', PRIVACY_SECURITY_PANE],
+    ['url', HELP_URL],
+    ['url', LATEST_RELEASE_URL],
+    ['reload', false],
+    ['reload', true],
     ['error', `Could not open ${PRIVACY_SECURITY_PANE}: denied`],
   ]);
 });

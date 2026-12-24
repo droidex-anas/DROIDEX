@@ -685,6 +685,8 @@ export function useConversationScrollWindow({
     };
     contentResizeBindingRef.current = binding;
     binding.observer.observe(content);
+    // The composer growing takes room from the viewport, which must not leave the tail either.
+    binding.observer.observe(element);
   });
   useEffect(() => disposeContentResizeBinding, [disposeContentResizeBinding]);
 

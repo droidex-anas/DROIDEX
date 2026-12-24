@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import type {
   FigmaAutoLayout,
   FigmaBox,
@@ -110,7 +110,7 @@ const CARD = frame({
   ],
 });
 
-test('auto layout becomes flex filling the frame, and the design compiles', async (t) => {
+test('auto layout becomes flex filling the frame, and the design compiles', async () => {
   const mainTsx = figmaFrameSource(LINK, CARD);
   // The icon reaches into a rounded corner, so the card keeps Figma's clip.
   assert.equal(
@@ -132,14 +132,15 @@ export default function Design() {
 `,
   );
 
-  const compiler = new CompilerWorker();
-  t.after(() => compiler.terminate());
   const design = await compiler.compile(
     compileInput({ 'main.tsx': mainTsx }),
     new AbortController().signal,
   );
   assert.deepEqual(design.diagnostics, []);
 });
+
+const compiler = new CompilerWorker();
+after(() => compiler.terminate());
 
 const ROW: FigmaAutoLayout = {
   direction: 'row',
@@ -263,55 +264,49 @@ test('a box that places its layers by position keeps its width in a row and a co
   }
 });
 
-test('a fill beside a drawing takes what is left and wraps below it when narrow', () => {
-  const mainTsx = figmaFrameSource(
-    LINK,
+for (const [kind, fixed] of [
+  [
+    'drawing',
     frame({
-      width: 1000,
-      layout: { ...ROW, gap: 0 },
-      children: [
-        frame({
-          name: 'Ruler',
-          width: 600,
-          height: 120,
-          sizing: { width: 'fixed', height: 'fixed' },
-          children: [label('20', { x: 210, y: 10, sizing: null })],
-        }),
-        label('Fill starts at 8px', { width: 400, sizing: { width: 'fill', height: 'hug' } }),
-      ],
+      name: 'Ruler',
+      width: 600,
+      height: 120,
+      sizing: { width: 'fixed', height: 'fixed' },
+      children: [label('20', { x: 210, y: 10, sizing: null })],
     }),
-  );
-  assert.match(mainTsx, /antialiased flex flex-wrap/);
-  assert.match(mainTsx, /<p className="flex-1 min-w-\[240px\] /);
-});
-
-test('a fill beside a picture takes what is left and wraps below it when narrow', () => {
-  const mainTsx = figmaFrameSource(
-    LINK,
-    frame({
-      width: 1000,
-      layout: { ...ROW, gap: 0 },
-      children: [
-        {
-          kind: 'picture',
-          name: 'Hero',
-          x: 0,
-          y: 0,
-          width: 600,
-          height: 120,
-          absolute: false,
-          sizing: { width: 'fixed', height: 'fixed' },
-          constraints: { horizontal: 'start', vertical: 'start' },
-          opacity: 1,
-          assetId: ASSET,
-        },
-        label('Caption', { width: 400, sizing: { width: 'fill', height: 'hug' } }),
-      ],
-    }),
-  );
-  assert.match(mainTsx, /antialiased flex flex-wrap/);
-  assert.match(mainTsx, /<p className="flex-1 min-w-\[240px\] /);
-});
+  ],
+  [
+    'picture',
+    {
+      kind: 'picture',
+      name: 'Hero',
+      x: 0,
+      y: 0,
+      width: 600,
+      height: 120,
+      absolute: false,
+      sizing: { width: 'fixed', height: 'fixed' },
+      constraints: { horizontal: 'start', vertical: 'start' },
+      opacity: 1,
+      assetId: ASSET,
+    },
+  ],
+] as const)
+  test(`a fill beside a ${kind} takes what is left and wraps below it when narrow`, () => {
+    const mainTsx = figmaFrameSource(
+      LINK,
+      frame({
+        width: 1000,
+        layout: { ...ROW, gap: 0 },
+        children: [
+          fixed,
+          label('Caption', { width: 400, sizing: { width: 'fill', height: 'hug' } }),
+        ],
+      }),
+    );
+    assert.match(mainTsx, /antialiased flex flex-wrap/);
+    assert.match(mainTsx, /<p className="flex-1 min-w-\[240px\] /);
+  });
 
 test('a layer placed by position follows its constraints', () => {
   const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
@@ -369,7 +364,7 @@ test('a clip stays only where a child paints past the box or into a rounded corn
   assert.equal(clips({ radius: [12, 12, 12, 12] }, label('Hi', { x: 0, y: 0 })), false);
 });
 
-test('fonts become a stylesheet per family that compiles, and text falls back to its kind', async (t) => {
+test('fonts become a stylesheet per family that compiles, and text falls back to its kind', async () => {
   const woff2 = Buffer.from('wOF2').toString('base64');
   const font = (family: string, italic: boolean, weight: [number, number]): FigmaFont => ({
     family,
@@ -409,8 +404,6 @@ test('fonts become a stylesheet per family that compiles, and text falls back to
   );
   assert.match(mainTsx, /font-\['JetBrains_Mono',monospace\] [^"]* leading-\[normal\]/);
   assert.match(mainTsx, /font-\['Noto_Serif',serif\]/);
-  const compiler = new CompilerWorker();
-  t.after(() => compiler.terminate());
   const design = await compiler.compile(
     compileInput({ 'main.tsx': mainTsx, ...Object.fromEntries(sheets) }),
     new AbortController().signal,

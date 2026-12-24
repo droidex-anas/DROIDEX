@@ -25,6 +25,7 @@ const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: './tests/integration',
+  globalSetup: './tools/test-lock.mjs',
   reporter: [['html', { open: 'never' }], ['list']],
   use: {
     baseURL,

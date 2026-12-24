@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { SessionFileCache, type SessionFileStat } from './sessionFileCache.js';
 import { reconciledHistorySessions } from './testing/historyCharacterizationSupport.js';
+import { persistTestSummaries } from './testing/historyPersistenceFixture.js';
 import { providerSessionJsonl } from './testing/providerSessionFixtures.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
 
@@ -19,8 +20,12 @@ process.env.HOME = home;
 delete process.env.DROIDEX_ALT_HOME;
 delete process.env.DROIDEX_USER_DATA_DIR;
 
-const { createHistorySessionFileCache, loadSessionTranscriptWindow, SESSION_INDEX_FILENAME } =
-  await import('./history.js');
+const {
+  createHistorySessionFileCache,
+  HistoryIndex,
+  loadSessionTranscriptWindow,
+  SESSION_INDEX_FILENAME,
+} = await import('./history.js');
 const { droidexHistoryDir } = await import('./droidexPaths.js');
 
 test.after(() => {
@@ -32,6 +37,26 @@ test.after(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
+const ownedIds = new Set<string>();
+function markOwned(id: string, droidProfile?: 'alt' | 'alt2'): void {
+  if (ownedIds.has(id)) return;
+  ownedIds.add(id);
+  new HistoryIndex().close();
+  persistTestSummaries([
+    sessionSummary({
+      appSessionId: id,
+      title: '',
+      ...(droidProfile ? { droidProfile } : {}),
+    }),
+  ]);
+}
+
+function profileForHome(profileHome: string): 'alt' | 'alt2' | undefined {
+  if (profileHome === alt2Home) return 'alt2';
+  if (profileHome === altHome || profileHome.endsWith('.droid-alt-home')) return 'alt';
+  return undefined;
+}
+
 function writeSession(profileHome: string, id: string, title: string): void {
   const directory = join(profileHome, '.factory', 'sessions');
   mkdirSync(directory, { recursive: true });
@@ -39,6 +64,7 @@ function writeSession(profileHome: string, id: string, title: string): void {
     join(directory, `${id}.jsonl`),
     providerSessionJsonl({ type: 'session_start', cwd: '', sessionTitle: title }),
   );
+  markOwned(id, profileForHome(profileHome));
 }
 
 test('opted-in Alt transcripts restore beside Main with separate profile and replay identities', async () => {
@@ -77,6 +103,7 @@ test('a provider identity copied into two folders of one root still restores his
       providerSessionJsonl({ type: 'session_start', cwd: '', sessionTitle: 'Copied conversation' }),
     );
   }
+  markOwned('copied-transcript');
   const rows = reconciledHistorySessions();
   assert.ok(rows.some((row) => row.summary.appSessionId === 'copied-transcript'));
   assert.ok(rows.some((row) => row.summary.appSessionId === 'main-transcript'));

@@ -1,8 +1,9 @@
 import { lazy, useMemo, type ComponentType, type ReactNode } from 'react';
-import { Component, SideChat, Frame, MousePointer, PenLine } from '@droidex/icons';
+import { Component, SideChat, Frame, MousePointer, PenLine, Quote } from '@droidex/icons';
 import type { BrowserTranscriptReference, TranscriptEvent } from '@droidex/protocol';
 import { APP_TOOL_ICONS } from '../composer/CatalogRowIcon';
 import { FileCard } from '../composer/FileCard';
+import { QuoteProse } from '../QuoteProse';
 import { PastedTextChip } from '../composer/PastedTextChip';
 import { ImageStrip } from '../media/ImageStrip';
 import { partitionImagePaths } from '../../lib/localImage';
@@ -15,6 +16,7 @@ import { Markdown } from '../Markdown';
 import { InvokedSkills, useKnownSkills } from './KnownSkills';
 import { useProseWorkspaceRoot } from './ProseFileLink';
 import { SpokenMark } from './primitives';
+import { ReportClamp } from './ReportClamp';
 import { PromptActions } from './ResponseActions';
 import { ClampedBlock } from './ClampedBlock';
 
@@ -128,7 +130,11 @@ export function UserBubble({
     () => new Set([VISUALIZE_SKILL.name, ...(event.skills ?? known?.skills ?? [])]),
     [event.skills, known],
   );
-  const copyText = [contents.text, ...contents.pastedTexts].filter(Boolean).join('\n\n');
+  const quotes = contents.pastedTexts.filter((pasted) => pasted.quoted);
+  const pastes = contents.pastedTexts.filter((pasted) => !pasted.quoted);
+  const copyText = [contents.text, ...contents.pastedTexts.map((pasted) => pasted.text)]
+    .filter(Boolean)
+    .join('\n\n');
   const { images, files } = partitionImagePaths(message.files);
   const tiledImages = images.length === 1 ? images : [];
   const hasTiles =
@@ -214,9 +220,22 @@ export function UserBubble({
       )}
       {(hasPrompt || contents.pastedTexts.length > 0 || hasActions) && (
         <div className="relative flex min-w-0 max-w-bubble flex-col items-end gap-2">
-          {contents.pastedTexts.length > 0 && (
+          {quotes.map(({ text }, index) => (
+            <div
+              key={index}
+              className="flex max-w-full items-start gap-2 rounded-lg bg-surface px-3 py-2"
+            >
+              <Quote aria-label="Quoted" className="mt-0.5 size-icon-sm shrink-0 text-muted" />
+              <div className="min-w-0 flex-1">
+                <ReportClamp id={text}>
+                  <QuoteProse text={text} />
+                </ReportClamp>
+              </div>
+            </div>
+          ))}
+          {pastes.length > 0 && (
             <div className="flex max-w-full flex-wrap justify-end gap-2">
-              {contents.pastedTexts.map((text, index) => (
+              {pastes.map(({ text }, index) => (
                 <PastedTextChip key={index} text={text} />
               ))}
             </div>

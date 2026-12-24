@@ -1,5 +1,7 @@
 import {
+  lazy,
   memo,
+  Suspense,
   useCallback,
   useContext,
   useEffect,
@@ -10,6 +12,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { ChatDraftContext } from '../features/composer-drafts/chatDraft';
 import { Button } from './ui/Button';
 import { Card } from './ui/Card';
 import type { TranscriptEvent } from '@droidex/protocol';
@@ -61,6 +64,8 @@ import {
 } from './transcript/primitives';
 import { CardHeader } from './transcript/CardHeader';
 import { TimeDivider, turnBreakTime } from './transcript/TimeDivider';
+
+const QuoteSelection = lazy(() => import('./transcript/QuoteSelection'));
 
 /* ── Collapsed spec card shown inline in chat (chevron to expand) ── */
 const InlineSpecCard = memo(function InlineSpecCard({
@@ -198,6 +203,9 @@ export function MessageFeed({
   // files in, so non-interactive Changes cards must not appear there.
   const rich = !!onOpenChildSession;
   const changes = !!onOpenReviewFile;
+
+  const transcriptRef = useRef<HTMLDivElement>(null);
+  const editDraft = useContext(ChatDraftContext);
 
   // The parent rebuilds these callbacks every streaming token (they close over
   // the growing transcript). Wrap them in stable identities that read the latest
@@ -370,7 +378,12 @@ export function MessageFeed({
       workspaceRoot={cwd}
       worktreeRoot={worktreeRoot}
     >
-      <div className="space-y-4">
+      <div ref={transcriptRef} className="space-y-4">
+        {editDraft && (
+          <Suspense fallback={null}>
+            <QuoteSelection transcriptRef={transcriptRef} editDraft={editDraft} />
+          </Suspense>
+        )}
         {showSpecCard && (
           <div className="mx-auto min-w-0 max-w-transcript">
             <InlineSpecCard content={specContent ?? ''} onOpenWiki={onOpenSpecWiki} />

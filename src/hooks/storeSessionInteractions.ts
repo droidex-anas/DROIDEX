@@ -125,10 +125,11 @@ export function reduceSessionInteractions(state: AppState, action: Action): AppS
         ...state,
         pendingQuestions: {
           ...state.pendingQuestions,
+          // One the agent stopped for goes ahead of those it asked while working.
           [action.question.appSessionId]: [
             ...(state.pendingQuestions[action.question.appSessionId] ?? []),
             action.question,
-          ],
+          ].sort((a, b) => Number(Boolean(a.whileWorking)) - Number(Boolean(b.whileWorking))),
         },
       };
 

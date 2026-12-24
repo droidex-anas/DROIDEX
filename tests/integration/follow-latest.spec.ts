@@ -117,7 +117,7 @@ async function openVoice(page: Page, lineCount = 40) {
   });
   const emit = await mockBridge(page, async (command, send) => {
     if (command.type === 'sessions.list') {
-      send({ type: 'sessions.list', sessions: [session], earlierSessionsByCwd: {} });
+      send({ type: 'sessions.list', sessions: [session] });
     }
     if (command.type === 'session.loadHistory') {
       send({ type: 'session.history', appSessionId, progress: [], transcripts: [] });
@@ -229,7 +229,7 @@ test('the agent pane preserves scrollback and follows output when pinned', async
   });
   const emit = await mockBridge(page, (command, send) => {
     if (command.type === 'sessions.list') {
-      send({ type: 'sessions.list', sessions: [session], earlierSessionsByCwd: {} });
+      send({ type: 'sessions.list', sessions: [session] });
     }
     if (command.type === 'session.loadHistory') {
       send({
@@ -270,7 +270,8 @@ test('the agent pane preserves scrollback and follows output when pinned', async
     .click();
   await page
     .getByTestId('agent-row')
-    .getByTitle('Open Scroll worker\nChild ID: worker', { exact: true })
+    .filter({ hasText: 'Scroll worker' })
+    .getByRole('button')
     .click();
   const surface = page.getByTestId('agent-pane-detail');
   await checkFollowing(

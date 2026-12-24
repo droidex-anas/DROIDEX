@@ -40,8 +40,7 @@ async function mockPlanSessions(page: Page, now: number) {
         if (typeof message !== 'string') return;
         const command = JSON.parse(message) as ClientCommand;
         if (command.type === 'connect') emit({ type: 'connection', status: 'connected' });
-        if (command.type === 'sessions.list')
-          emit({ type: 'sessions.list', sessions, earlierSessionsByCwd: {} });
+        if (command.type === 'sessions.list') emit({ type: 'sessions.list', sessions });
         if (command.type === 'sessions.search') searches.push(command);
         if (command.type === 'session.loadHistory') {
           opened.push(command.appSessionId);
@@ -74,7 +73,7 @@ async function mockPlanSessions(page: Page, now: number) {
     },
     sessions,
     listSessions(list: SessionSummary[]) {
-      emit({ type: 'sessions.list', sessions: list, earlierSessionsByCwd: {} });
+      emit({ type: 'sessions.list', sessions: list });
     },
     async searchSent() {
       await expect.poll(() => searches.length).toBe(1);
@@ -85,7 +84,9 @@ async function mockPlanSessions(page: Page, now: number) {
 async function searchPlans(page: Page) {
   await page.goto(process.env.DROIDEX_TEST_URL || '/');
   await page.getByRole('button', { name: 'Search chats, messages, and PRs', exact: true }).click();
-  const input = page.getByRole('textbox', { name: 'Search chats, messages, and PRs' });
+  const input = page.getByRole('textbox', {
+    name: 'Search chats, messages, PRs, or paste a session ID',
+  });
   await input.fill('plan');
   const results = page.getByTestId('sidebar-search-result');
   await expect(results).toHaveCount(12);

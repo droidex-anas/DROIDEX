@@ -18,7 +18,9 @@ import { ModelIcon } from '../ModelIcon';
 import PermissionInline from '../PermissionInline';
 import PlanApprovalInline from '../PlanApprovalInline';
 import { Button } from '../ui/Button';
+import { ChatDraftContext } from '../../features/composer-drafts/chatDraft';
 import { SideChatComposer } from './SideChatComposer';
+import { useSideChatDraft } from './useSideChatDraft';
 import { SideChatHeader, SideChatHeaderButton } from './SideChatHeader';
 import { runningSideChatCount, sendToSideChat } from './useAskSideChat';
 import { BackButton } from '../ui/BackButton';
@@ -49,6 +51,7 @@ export function SideChatDetail({
 }) {
   const { appSessionId } = session;
   const dispatch = useStoreDispatch();
+  const draft = useSideChatDraft();
   const forkChat = useForkChat();
   const forking = useForkPending(appSessionId);
   useSessionHistory(appSessionId);
@@ -147,18 +150,20 @@ export function SideChatDetail({
             </div>
           )}
           {events.length > 0 ? (
-            <MessageFeed
-              events={events}
-              pending={live}
-              streamingTextEvent={streamingTextEvent}
-              cwd={session.cwd}
-              scrollElementRef={scrollRef}
-              onListResize={followLatest}
-              density={state.toolActivity.density}
-              inlineDiffs={state.toolActivity.inlineDiffs}
-              onFork={continueAsChat}
-              forking={forking}
-            />
+            <ChatDraftContext.Provider value={draft.edit}>
+              <MessageFeed
+                events={events}
+                pending={live}
+                streamingTextEvent={streamingTextEvent}
+                cwd={session.cwd}
+                scrollElementRef={scrollRef}
+                onListResize={followLatest}
+                density={state.toolActivity.density}
+                inlineDiffs={state.toolActivity.inlineDiffs}
+                onFork={continueAsChat}
+                forking={forking}
+              />
+            </ChatDraftContext.Provider>
           ) : (
             <SideChatEmptyState restore={state.restore} onRetry={retryRestore} />
           )}
@@ -169,9 +174,11 @@ export function SideChatDetail({
         <PlanApprovalInline appSessionId={appSessionId} />
         <PermissionInline appSessionId={appSessionId} />
         <AskUserInline appSessionId={appSessionId} className="mb-2.5" />
+        <AskUserInline appSessionId={appSessionId} className="mb-2.5" whileWorking />
       </div>
 
       <SideChatComposer
+        draft={draft}
         placeholder="Ask a follow-up"
         live={live}
         {...(!live && state.running >= MAX_RUNNING_SIDE_CHATS

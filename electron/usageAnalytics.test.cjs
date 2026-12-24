@@ -173,6 +173,8 @@ test('opting out stops reporting and deletes the stored id', async () => {
   assert.equal(fs.files.has(installationPath), true);
 
   assert.deepEqual(await analytics.setEnabled(false), { enabled: false });
+  // A late first-launch report must not write the id back.
+  assert.deepEqual(await analytics.markFirstLaunchReported(), { recorded: false });
   assert.equal(fs.files.has(installationPath), false);
   assert.deepEqual(await analytics.bootstrap(), { enabled: false });
   assert.equal(JSON.parse(fs.files.get(preferencePath)).enabled, false);
@@ -218,15 +220,5 @@ test('opting out while the id is being written leaves nothing behind', async () 
 
   assert.equal(fs.files.has(installationPath), false);
   assert.deepEqual(await launch, { enabled: false });
-  assert.equal(fs.files.has(installationPath), false);
-});
-
-test('recording a first launch after an opt-out does not write the id back', async () => {
-  const fs = memoryFs();
-  const analytics = createUsageAnalytics(options({ fs }));
-  await analytics.bootstrap();
-
-  await analytics.setEnabled(false);
-  assert.deepEqual(await analytics.markFirstLaunchReported(), { recorded: false });
   assert.equal(fs.files.has(installationPath), false);
 });

@@ -8,18 +8,18 @@ export function sidebarSearchNotice(input: {
   searchUnavailable: boolean;
   indexingIncomplete: boolean;
   entryCount: number;
-}): { kind: SidebarSearchNoticeKind; layout: 'empty' | 'inline' } | null {
+}): SidebarSearchNoticeKind | null {
   if (input.searchUnavailable && input.queryLength >= SIDEBAR_CONTENT_SEARCH_MIN_QUERY) {
-    return { kind: 'unavailable', layout: input.entryCount === 0 ? 'empty' : 'inline' };
+    return 'unavailable';
   }
   if (input.pending && input.entryCount === 0) {
-    return { kind: 'pending', layout: 'empty' };
+    return 'pending';
   }
   if (input.indexingIncomplete && input.queryLength >= SIDEBAR_CONTENT_SEARCH_MIN_QUERY) {
-    return { kind: 'indexing', layout: input.entryCount === 0 ? 'empty' : 'inline' };
+    return 'indexing';
   }
   if (input.entryCount === 0) {
-    return { kind: 'empty', layout: 'empty' };
+    return 'empty';
   }
   return null;
 }

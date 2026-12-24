@@ -13,7 +13,7 @@ import { reasoningValue } from '../../modelCatalog.js';
 import { errMsg } from '../../errors.js';
 import { objectValue, trimmedString } from '../../values.js';
 import { usageLimitDetails } from '../usageLimit.js';
-import type { FileChangeDetail } from './codexApprovals.js';
+import { askedWhileWorking, type FileChangeDetail } from './codexApprovals.js';
 import { CANVAS_MCP_SERVER_NAME, CANVAS_TOOL_NAMES } from '../../canvas/canvasMcpNames.js';
 import type { ToolProvenance } from '../../canvas/canvasToolPresentation.js';
 import { imageUsageLimit } from './codexImages.js';
@@ -436,6 +436,17 @@ export class CodexEventMapper {
         : [];
     }
     if (item.type === 'agentMessage') {
+      const asked = askedWhileWorking(item);
+      if (asked)
+        return [
+          {
+            transcript: this.transcript('tool_call', {
+              toolName: 'AskUser',
+              toolArgs: { questions: asked.questions },
+              toolUseId: asked.id,
+            }),
+          },
+        ];
       // A message that never streamed is visible nowhere else.
       if (this.streamed.delete(item.id) || !item.text) return [];
       return [

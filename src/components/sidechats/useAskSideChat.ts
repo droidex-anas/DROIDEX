@@ -11,6 +11,7 @@ import {
   sideChatSettings,
   sideChatTitle,
 } from '../../lib/sideChats';
+import { promptWords } from '../../lib/promptContents';
 import { toast } from '../../lib/toast';
 
 export function isSideChatStarting(state: AppState, sourceAppSessionId: string): boolean {
@@ -78,7 +79,7 @@ export function useAskSideChat(): (sourceAppSessionId: string, prompt: string) =
           clientRef,
           appSessionId: sourceAppSessionId,
           lineage: 'side',
-          title: sideChatTitle(question),
+          title: sideChatTitle(promptWords(question)),
           prompt: question,
           ...settings,
         });

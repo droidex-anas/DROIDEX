@@ -3,6 +3,7 @@ import { MAX_RUNNING_SIDE_CHATS, sideChatPanel, sideChatSettings } from '../../l
 import type { SessionSummary } from '@droidex/protocol';
 import { SideChatComposer } from './SideChatComposer';
 import { SideChatHarnessPicker } from './SideChatHarnessPicker';
+import { useSideChatDraft } from './useSideChatDraft';
 import { runningSideChatCount, useAskSideChat } from './useAskSideChat';
 
 /* The composer that starts a session's side chat, with the harness it runs
@@ -11,13 +12,14 @@ import { runningSideChatCount, useAskSideChat } from './useAskSideChat';
 
 export function SideChatHome({
   source,
-  draft,
+  prompt,
 }: {
   source: SessionSummary;
   // A question handed back by a start that failed.
-  draft: string;
+  prompt: string;
 }) {
   const dispatch = useStoreDispatch();
+  const draft = useSideChatDraft(prompt);
   const askSideChat = useAskSideChat();
   const sourceAppSessionId = source.appSessionId;
   const state = useStoreSelector(
@@ -36,8 +38,7 @@ export function SideChatHome({
         Ask about this chat without adding to it. The answer stays here.
       </div>
       <SideChatComposer
-        key={draft}
-        initialText={draft}
+        draft={draft}
         placeholder="Ask a side question"
         live={false}
         {...(state.running >= MAX_RUNNING_SIDE_CHATS

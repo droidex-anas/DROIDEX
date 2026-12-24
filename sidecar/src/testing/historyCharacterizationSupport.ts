@@ -14,23 +14,66 @@ import {
   type HistoricalSession,
   type PersistedChildSession,
 } from '../history.js';
+import { ensureCanonicalHistorySchema } from '../historySchema.js';
 import type { HistoricalSummaryFilter } from '../historySummaryFilter.js';
 import type { RecordedCall } from './fakeFactoryRuntime.js';
 import { providerSessionJsonl } from './providerSessionFixtures.js';
 
-export function reconciledHistorySessions(): HistoricalSession[] {
+export function reconciledHistorySessions(
+  extraOwnedProviderIds?: Iterable<string>,
+): HistoricalSession[] {
   const db = new DatabaseSync(':memory:');
   const index = new HistoryIndex();
-  const canonical = new DatabaseSync(path.join(droidexHistoryDir(), SESSION_INDEX_FILENAME), {
+  const extraIds = extraOwnedProviderIds ? [...extraOwnedProviderIds].filter(Boolean) : [];
+  const diskCanonical = new DatabaseSync(path.join(droidexHistoryDir(), SESSION_INDEX_FILENAME), {
     readOnly: true,
   });
+  let canonical = diskCanonical;
   try {
+    if (extraIds.length > 0) {
+      canonical = new DatabaseSync(':memory:');
+      ensureCanonicalHistorySchema(canonical);
+      const insertApp = canonical.prepare(
+        "INSERT OR IGNORE INTO app_sessions (app_session_id, provider_session_id, session_purpose, interaction_mode, title, updated_at) VALUES (?, ?, 'chat', 'auto', '', 0)",
+      );
+      for (const row of diskCanonical
+        .prepare('SELECT app_session_id, provider_session_id FROM app_sessions')
+        .all() as { app_session_id?: string; provider_session_id?: string }[]) {
+        if (row.app_session_id && row.provider_session_id) {
+          insertApp.run(row.app_session_id, row.provider_session_id);
+        }
+      }
+      for (const id of extraIds) insertApp.run(id, id);
+      const insertChild = canonical.prepare(
+        'INSERT OR IGNORE INTO child_sessions (parent_app_session_id, child_session_id, provider_session_id, role, status, updated_at) VALUES (?, ?, ?, ?, ?, 0)',
+      );
+      for (const row of diskCanonical
+        .prepare(
+          'SELECT parent_app_session_id, child_session_id, provider_session_id FROM child_sessions',
+        )
+        .all() as {
+        parent_app_session_id?: string;
+        child_session_id?: string;
+        provider_session_id?: string;
+      }[]) {
+        if (row.parent_app_session_id && row.child_session_id && row.provider_session_id) {
+          insertChild.run(
+            row.parent_app_session_id,
+            row.child_session_id,
+            row.provider_session_id,
+            'worker',
+            'completed',
+          );
+        }
+      }
+    }
     const cache = createHistorySessionFileCache(db, canonical);
     cache.reconcileChanges();
     index.replaceSessionFileSnapshot(cache.snapshot());
     return index.listHistoricalSessions();
   } finally {
-    canonical.close();
+    if (canonical !== diskCanonical) canonical.close();
+    diskCanonical.close();
     index.close();
     db.close();
   }
@@ -138,10 +181,30 @@ export class FakeHistoryIndex implements SessionHistoryDependencies {
     return [...this.summariesByAppId.keys()].sort();
   }
 
+  private ownedProviderSessionIds(): Set<string> {
+    const ids = new Set<string>();
+    for (const patch of this.summariesByAppId.values()) {
+      if (patch.appSessionId) ids.add(patch.appSessionId);
+      if (patch.providerSessionId) ids.add(patch.providerSessionId);
+      for (const prev of patch.compactedFromProviderSessionIds ?? []) {
+        if (prev) ids.add(prev);
+      }
+    }
+    for (const children of this.childrenByParent.values()) {
+      for (const child of children.values()) {
+        if (child.providerSessionId) ids.add(child.providerSessionId);
+        for (const prev of child.previousProviderSessionIds ?? []) {
+          if (prev) ids.add(prev);
+        }
+      }
+    }
+    return ids;
+  }
+
   // Apply the fake's in-memory patches before workspace filtering, just as
   // production applies its persisted patches before filtering cached rows.
   listHistoricalSessions(options: HistoricalSummaryFilter = {}): HistoricalSession[] {
-    const rows = reconciledHistorySessions();
+    const rows = reconciledHistorySessions(this.ownedProviderSessionIds());
     if (!options.workspaceCwds && options.includePlainChats === undefined) return rows;
     const { patches } = this.summaryPatchesAndHidden();
     const workspaceCwds = new Set(options.workspaceCwds ?? []);

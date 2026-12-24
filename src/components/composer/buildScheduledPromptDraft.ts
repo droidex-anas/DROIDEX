@@ -7,14 +7,14 @@ import {
 } from '../../lib/composePrompt';
 import { isAppTool, promptTextWithTools } from '../../lib/appTools';
 import { feedbackDraftFromCommand } from '../../lib/feedbackReport';
-import { withPastedTexts } from '../../lib/pastedText';
+import { withPastedTexts, type PastedText } from '../../lib/pastedText';
 import { sideChatPromptFromCommand } from '../../lib/sideChats';
 import { mentionsForRows } from './composerCatalog';
 import { USAGE_COMMAND } from './submitComposerPrompt';
 
 export interface ScheduledPromptDraft {
   input: string;
-  pastedTexts: readonly string[];
+  pastedTexts: readonly PastedText[];
   /** Library files staged beside the draft; an automation cannot carry them. */
   libraryFileCount: number;
   visualizeSelected: boolean;
@@ -71,7 +71,7 @@ export function buildScheduledPromptDraft({
   }
   return {
     ...defaults,
-    title: (input.trim() || skills[0] || pastedTexts[0] || 'Scheduled prompt')
+    title: (input.trim() || skills[0] || pastedTexts[0]?.text || 'Scheduled prompt')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 80),

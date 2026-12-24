@@ -133,14 +133,7 @@ export function RightPanelLazySurface({ onError }: { onError: () => void }) {
   );
 }
 
-function PaletteModalLoading({
-  onClose,
-  ...skeleton
-}: {
-  label: string;
-  hasToolbar?: boolean;
-  onClose: () => void;
-}) {
+function PaletteModalLoading({ onClose, ...skeleton }: { label: string; onClose: () => void }) {
   useEffect(() => pushEscapeLayer(onClose), [onClose]);
   return <CommandPaletteSkeleton {...skeleton} onBackdropClick={onClose} />;
 }
@@ -163,20 +156,17 @@ export function LazyCommandPalette({ onOpenTool }: { onOpenTool: (tool: UtilityT
   );
 }
 
-export function ModalPaletteLazySurface({
+export function ImportSessionLazySurface({
   onClose,
   onError,
 }: {
-  kind: 'sidebarSearch' | 'importSession';
   onClose: () => void;
   onError: () => void;
 }) {
   return (
     <LazyBoundary
       onError={onError}
-      loading={
-        <PaletteModalLoading label="Loading session importer" hasToolbar onClose={onClose} />
-      }
+      loading={<PaletteModalLoading label="Loading session importer" onClose={onClose} />}
     >
       <LazyImportSessionPalette />
     </LazyBoundary>

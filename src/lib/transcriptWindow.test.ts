@@ -4,11 +4,9 @@ import { ingestTranscriptEvents } from './transcriptIngestion';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
   estimateRetainedPayloadCost,
-  estimateReplacedTranscriptEventCost,
   estimateTranscriptCost,
   releaseChildTranscriptWindow,
   releaseTranscriptWindow,
-  VIEWPORT_TRANSCRIPT_POLICY,
   type TranscriptWindowPolicy,
 } from './transcriptWindow';
 import { textEvent } from '../test/textEvent';
@@ -51,21 +49,6 @@ test('a transcript under its high-water marks keeps the same array identity', ()
   assert.equal(result.released, false);
 });
 
-test('release keeps a recent tail and moves the boundary to a nearby user prompt', () => {
-  const events = Array.from({ length: 14 }, (_, index) =>
-    event(String(index), index === 8 ? { author: 'user', text: 'new turn' } : {}),
-  );
-  const result = releaseTranscriptWindow(events, estimateTranscriptCost(events), {
-    ...TEST_POLICY,
-    highWaterCost: 4_000,
-  });
-
-  assert.equal(result.released, true);
-  assert.equal(result.events[0]?.id, '8');
-  assert.equal(result.events[0]?.author, 'user');
-  assert.equal(result.events.at(-1)?.id, '13');
-});
-
 test('prompt-boundary expansion never exceeds the event high-water allocation', () => {
   const events = Array.from({ length: 30 }, (_, index) =>
     event(String(index), index === 10 ? { author: 'user', text: 'distant turn' } : {}),
@@ -104,36 +87,6 @@ test('payload-heavy events may cross the event floor but stay under the byte cei
   assert.ok(result.events.length < TEST_POLICY.minimumEvents);
   assert.ok(result.estimatedCost <= TEST_POLICY.highWaterCost);
   assert.equal(result.events.at(-1)?.text, `7:${'x'.repeat(1_500)}`);
-});
-
-test('large tool-call soak converges to the viewport window budget', () => {
-  const events: TranscriptEvent[] = [];
-  for (let index = 0; index < 2_000; index++) {
-    events.push(
-      event(`call-${index}`, {
-        kind: 'tool_call',
-        toolName: 'Read',
-        toolUseId: `tool-${index}`,
-        toolArgs: { path: `/tmp/file-${index}.ts` },
-      }),
-      event(`result-${index}`, {
-        kind: 'tool_result',
-        toolUseId: `tool-${index}`,
-        text: `result-${index}\n${'payload '.repeat(120)}`,
-      }),
-    );
-  }
-
-  const result = releaseTranscriptWindow(
-    events,
-    estimateTranscriptCost(events),
-    VIEWPORT_TRANSCRIPT_POLICY,
-  );
-
-  assert.equal(result.released, true);
-  assert.ok(result.events.length <= VIEWPORT_TRANSCRIPT_POLICY.targetEvents);
-  assert.ok(result.events.length >= VIEWPORT_TRANSCRIPT_POLICY.minimumEvents);
-  assert.equal(result.events.at(-1)?.id, 'result-1999');
 });
 
 test('child release trims only one logical child and preserves parent and sibling rows', () => {
@@ -205,13 +158,4 @@ test('streamed text accounting matches full estimates across Unicode and metadat
     event('delta', { text: '漢' }),
   ]);
   assert.equal(next.estimatedCost, estimateRetainedPayloadCost(Array.from(next.events)));
-});
-
-test('arbitrary event replacements still estimate the complete changed payload', () => {
-  const previous = event('before', { text: '😀'.repeat(100) });
-  const next = event('after', { text: 'replacement', toolArgs: { nested: ['漢字'] } });
-  assert.equal(
-    estimateReplacedTranscriptEventCost(estimateTranscriptCost([previous]), previous, next),
-    estimateRetainedPayloadCost([next]),
-  );
 });

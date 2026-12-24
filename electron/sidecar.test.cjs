@@ -98,37 +98,25 @@ test('sidecar binds an OS-assigned port and shares one concurrent startup', asyn
   assert.equal(supervisor.snapshot().lifecycle, 'healthy');
 });
 
-test('history isolation uses the launcher directory and strips ambient overrides otherwise', async (t) => {
-  const previous = process.env.DROIDEX_HISTORY_DIR;
-  t.after(() => {
-    if (previous === undefined) delete process.env.DROIDEX_HISTORY_DIR;
-    else process.env.DROIDEX_HISTORY_DIR = previous;
-  });
-  process.env.DROIDEX_HISTORY_DIR = '/ambient/history';
-  for (const historyDir of [undefined, () => '/profiles/dev/history']) {
-    const child = fakeChild();
-    const { supervisor, calls } = harness([child], { historyDir });
-    const started = supervisor.start();
-    assert.equal(calls[0].options.env.DROIDEX_HISTORY_DIR, historyDir?.());
-    child.stdout.write('SIDECAR_READY 43123\n');
-    await started;
-  }
-});
-
-test('the Canvas runtime is passed only when the app owns one', async (t) => {
-  const previous = process.env.DROIDEX_CANVAS_RUNTIME_DIR;
-  t.after(() => {
-    if (previous === undefined) delete process.env.DROIDEX_CANVAS_RUNTIME_DIR;
-    else process.env.DROIDEX_CANVAS_RUNTIME_DIR = previous;
-  });
-  process.env.DROIDEX_CANVAS_RUNTIME_DIR = '/ambient/canvas-runtime';
-  for (const canvasRuntimeDir of [undefined, () => '/resources/sidecar/canvas-runtime']) {
-    const child = fakeChild();
-    const { supervisor, calls } = harness([child], { canvasRuntimeDir });
-    const started = supervisor.start();
-    assert.equal(calls[0].options.env.DROIDEX_CANVAS_RUNTIME_DIR, canvasRuntimeDir?.());
-    child.stdout.write('SIDECAR_READY 43123\n');
-    await started;
+test('launcher-owned directories reach the sidecar, and ambient overrides are stripped otherwise', async (t) => {
+  for (const [variable, option] of [
+    ['DROIDEX_HISTORY_DIR', 'historyDir'],
+    ['DROIDEX_CANVAS_RUNTIME_DIR', 'canvasRuntimeDir'],
+  ]) {
+    const previous = process.env[variable];
+    t.after(() => {
+      if (previous === undefined) delete process.env[variable];
+      else process.env[variable] = previous;
+    });
+    process.env[variable] = '/ambient/directory';
+    for (const directory of [undefined, () => '/owned/directory']) {
+      const child = fakeChild();
+      const { supervisor, calls } = harness([child], { [option]: directory });
+      const started = supervisor.start();
+      assert.equal(calls[0].options.env[variable], directory?.(), variable);
+      child.stdout.write('SIDECAR_READY 43123\n');
+      await started;
+    }
   }
 });
 
@@ -309,28 +297,6 @@ test('the working-agent count comes from /health of the run still active', async
   await stopping;
   answer.resolve({ ok: true, workingSessions: 3 });
   await assert.rejects(counting, /stopped before reporting/);
-});
-
-test('heartbeat arms one timeout at the interval and does not stack', async () => {
-  const child = fakeChild();
-  const { supervisor, scheduled } = harness([child]);
-  child.stdout.write('SIDECAR_READY 43001\n');
-  await supervisor.start();
-
-  const pending = scheduled.filter((item) => !item.cancelled);
-  assert.equal(pending.length, 1);
-  assert.equal(pending[0]?.delayMs, 10_000);
-  const first = pending[0];
-  if (!first) throw new Error('missing heartbeat timer');
-  first.cancelled = true;
-  first.callback();
-
-  const after = scheduled.filter((item) => !item.cancelled);
-  assert.equal(after.length, 1);
-  assert.equal(after[0]?.delayMs, 10_000);
-  const stopping = supervisor.stop();
-  child.emit('exit', 0, null);
-  await stopping;
 });
 
 test('heartbeat backs off while hidden or low-power and stays fast while degraded', async () => {

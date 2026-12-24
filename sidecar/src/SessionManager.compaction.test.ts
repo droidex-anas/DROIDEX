@@ -17,6 +17,7 @@ import { providerIdentityCli } from './testing/providerIdentityCli.js';
 import {
   chatCommand,
   createSessionManagerTestContext,
+  errorEvents,
   historicalSummary,
   notifyDaemonCompaction,
   sessionUpdates,
@@ -746,6 +747,11 @@ test('codex harness commands skip formatting in App and side-chat sends', async 
     await waitForCount('thread/compact/start', 1);
     await send(created.appSessionId, '/review', 'app-create');
     await waitForCount('review/start', 1);
+    assert.deepEqual(
+      requests().find((request) => request.method === 'thread/compact/start')?.params,
+      { threadId: 'codex-backend-thread' },
+    );
+    assert.deepEqual(errorEvents(h.events), []);
     assert.equal(
       requests().some(
         (request) =>

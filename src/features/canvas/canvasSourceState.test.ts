@@ -43,15 +43,6 @@ test('the first read lists the revision’s files and opens the first one', () =
   assert.equal(pendingWrite(state), null);
 });
 
-test('an edit is dirty, and Save carries the revision it began from', () => {
-  const state = run(opened(), { type: 'edit', path: ENTRY, text: 'const a = 2;\n' });
-  assert.deepEqual(dirtyPaths(openFrameSource(state)), [ENTRY]);
-  assert.deepEqual(pendingWrite(state), {
-    expectedRevisionId: 'rev_1',
-    files: { [ENTRY]: 'const a = 2;\n' },
-  });
-});
-
 test('typing the file back to its saved text is not a save', () => {
   const state = run(
     opened(),

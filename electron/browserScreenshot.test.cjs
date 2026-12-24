@@ -56,22 +56,19 @@ test('a design pick is copied from the shown page with its sensitive fields pain
   assert.ok(!page.sent.includes('Page.captureScreenshot'));
 });
 
-test('a design pick made at another scroll is not cropped', async () => {
-  await assert.rejects(
-    setup().take({
-      region: { x: 0, y: 0, width: 20, height: 20 },
-      at: { url: 'https://example.test/page', scroll: { x: 0, y: 0 }, onPickedPage: () => true },
-    }),
-    /moved before the pick was captured/,
-  );
-});
-
-test('a design pick is not cropped from a reload of its page', async () => {
-  await assert.rejects(
-    setup().take({
-      region: { x: 0, y: 0, width: 20, height: 20 },
-      at: { url: 'https://example.test/page', scroll: { x: 0, y: 40 }, onPickedPage: () => false },
-    }),
-    /moved before the pick was captured/,
-  );
+test('a design pick is not cropped from another scroll or a reload of its page', async () => {
+  const at = {
+    url: 'https://example.test/page',
+    scroll: { x: 0, y: 40 },
+    onPickedPage: () => true,
+  };
+  for (const moved of [{ scroll: { x: 0, y: 0 } }, { onPickedPage: () => false }]) {
+    await assert.rejects(
+      setup().take({
+        region: { x: 0, y: 0, width: 20, height: 20 },
+        at: { ...at, ...moved },
+      }),
+      /moved before the pick was captured/,
+    );
+  }
 });

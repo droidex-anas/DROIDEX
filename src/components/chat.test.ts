@@ -132,33 +132,24 @@ test('#19/#14 a spec fragment split by reconciliation is not merged into prose',
   assert.equal(html.split('The sole spec body line').length - 1, 0);
 });
 
-test('an incomplete live App owns its building state without exposing Play or a trailing caret', () => {
-  const incompleteApp = [
-    'Preparing the visualization.',
-    '',
-    '```app',
-    '<main><script>const points = [',
-  ].join('\n');
-  const html = renderToStaticMarkup(
-    createElement(MessageFeed, { events: [asst(incompleteApp)], pending: true }),
-  );
-
-  assert.match(html, /Building interactive app/);
-  assert.match(html, /role="status"/);
-  assert.doesNotMatch(html, /aria-label="Play app"/);
-  assert.doesNotMatch(html, /md-typing/);
-  assert.doesNotMatch(html, />Starting interactive app</);
-});
-
 // The caret is the only cue while prose streams (drawn by CSS on the typing
 // message); Working takes over once the stream idles, never alongside it.
-test('ordinary live prose shows the streaming caret and no Working cue', () => {
+test('live prose shows the streaming caret and no Working cue; an open App shows it is building instead', () => {
   const html = renderToStaticMarkup(
     createElement(MessageFeed, { events: [asst('Still writing')], pending: true }),
   );
 
   assert.match(html, /md-typing/);
   assert.doesNotMatch(html, /Working/);
+
+  const openApp = renderToStaticMarkup(
+    createElement(MessageFeed, {
+      events: [asst('Preparing.\n\n```app\n<main>')],
+      pending: true,
+    }),
+  );
+  assert.match(openApp, /Building interactive app/);
+  assert.doesNotMatch(openApp, /md-typing/);
 });
 
 test('live thinking stays collapsed until the user opens it', () => {
@@ -231,29 +222,7 @@ test('MessageFeed strips the truncation sentinel and shows no truncation note', 
   assert.equal(html.includes('characters truncated'), false);
 });
 
-test('a settled prior answer stays copyable while a later turn is streaming', () => {
-  const events = [
-    userMsg('first'),
-    asst('Settled prior answer'),
-    userMsg('second'),
-    asst('Still writing'),
-  ];
-  const copyNear = (html: string, snippet: string): boolean => {
-    const index = html.indexOf(snippet);
-    if (index < 0) return false;
-    return html
-      .slice(Math.max(0, index - 500), index + snippet.length + 500)
-      .includes('aria-label="Copy response"');
-  };
-  const pending = renderToStaticMarkup(createElement(MessageFeed, { events, pending: true }));
-  const idle = renderToStaticMarkup(createElement(MessageFeed, { events, pending: false }));
-  assert.equal(copyNear(pending, 'Settled prior answer'), true);
-  assert.equal(copyNear(pending, 'Still writing'), false);
-  assert.equal(copyNear(idle, 'Settled prior answer'), true);
-  assert.equal(copyNear(idle, 'Still writing'), true);
-});
-
-test('an idle chat offers Fork on its latest answer and on earlier answers with a fork point', () => {
+test('settled answers offer Copy, and once idle the latest and those with a fork point offer Fork', () => {
   const events = [
     userMsg('first'),
     asst('Unrecorded answer'),
@@ -263,16 +232,23 @@ test('an idle chat offers Fork on its latest answer and on earlier answers with 
     asst('Latest answer'),
   ];
   const onFork = () => {};
-  const forkButtons = (html: string): number => html.split('aria-label="Fork chat"').length - 1;
+  const buttons = (html: string, label: string): number =>
+    html.split(`aria-label="${label}"`).length - 1;
   const idle = renderToStaticMarkup(createElement(MessageFeed, { events, pending: false, onFork }));
   const pending = renderToStaticMarkup(
     createElement(MessageFeed, { events, pending: true, onFork }),
   );
-  assert.equal(forkButtons(idle), 2);
+  assert.equal(buttons(idle, 'Fork chat'), 2);
   const firstFork = idle.indexOf('aria-label="Fork chat"');
   assert.ok(firstFork > idle.indexOf('Earlier answer') && firstFork < idle.indexOf('third'));
   assert.ok(idle.lastIndexOf('aria-label="Fork chat"') > idle.indexOf('Latest answer'));
-  assert.equal(forkButtons(pending), 0);
+  assert.equal(buttons(pending, 'Fork chat'), 0);
+  assert.equal(buttons(idle, 'Copy response'), 3);
+  assert.equal(buttons(pending, 'Copy response'), 2);
+  assert.ok(
+    pending.lastIndexOf('aria-label="Copy response"') < pending.indexOf('Latest answer'),
+    'the streaming answer has no Copy',
+  );
 });
 
 test('a forked chat marks where its inherited history ends', () => {

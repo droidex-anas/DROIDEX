@@ -12,7 +12,7 @@ import { isHistorySearchUnavailableError } from './historySearchSchema.js';
 import { errMsg } from './errors.js';
 import {
   buildImportedProviderTranscript,
-  listNativeSessions,
+  listNativeSessionsDetailed,
   locateNativeDroidSessionFile,
   writeImportedProviderTranscriptFile,
   type NativeSessionLookup,
@@ -26,7 +26,11 @@ import { transcriptToMarkdown } from './sessionMarkdown.js';
 type Emit = (event: ServerEvent) => void;
 
 export interface SessionHistoryQueriesDependencies {
-  searchSessions: (query: string, isStale?: () => boolean) => Promise<HistorySearchReply>;
+  searchSessions: (
+    query: string,
+    isStale?: () => boolean,
+    minTs?: number,
+  ) => Promise<HistorySearchReply>;
   resolveSummary: (appSessionId: string) => SessionSummary | undefined;
   whenBootReconciled: () => Promise<void>;
   nativeSessionLookup: (options?: NativeSessionLookupOptions) => NativeSessionLookup;
@@ -53,7 +57,7 @@ export class SessionHistoryQueries {
     this.latestSearchRequestId = cmd.requestId;
     const isStale = (): boolean => this.latestSearchRequestId !== cmd.requestId;
     try {
-      const reply = await this.d.searchSessions(cmd.query, isStale);
+      const reply = await this.d.searchSessions(cmd.query, isStale, cmd.minTs);
       if (!isStale()) {
         this.d.emit({
           type: 'sessions.searchResults',
@@ -81,7 +85,7 @@ export class SessionHistoryQueries {
       await this.d.whenBootReconciled();
 
       const findExistingAppSessionId = this.d.nativeSessionLookup();
-      const sessions = await listNativeSessions(
+      const { sessions, exactLookup } = await listNativeSessionsDetailed(
         {
           ...(cmd.provider ? { provider: cmd.provider } : {}),
           ...(cmd.cwd ? { cwd: cmd.cwd } : {}),
@@ -96,6 +100,7 @@ export class SessionHistoryQueries {
         type: 'sessions.nativeList',
         requestId: cmd.requestId,
         sessions,
+        ...(exactLookup ? { exactLookup } : {}),
       });
     } catch (error) {
       console.error(`Native session listing failed: ${errMsg(error)}`);

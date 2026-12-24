@@ -248,8 +248,11 @@ export async function submitComposerPrompt({
     });
   };
 
-  // A typed app command takes a pasted text as more of its own words.
-  const words = text && [text, ...pastedTexts.map((pasted) => pasted.text)].join('\n\n');
+  // A typed app command takes a pasted text as more of its own words; a quote
+  // stays marked as one.
+  const pastedWords = pastedTexts.filter((pasted) => !pasted.quoted).map((pasted) => pasted.text);
+  const quotes = pastedTexts.filter((pasted) => pasted.quoted);
+  const words = text && withPastedTexts([text, ...pastedWords].join('\n\n'), quotes);
   const feedbackDraft = feedbackDraftFromCommand(words);
   if (feedbackDraft !== null) {
     commands.openFeedback(feedbackDraft);
@@ -332,7 +335,7 @@ export async function submitComposerPrompt({
     stagedArtifacts,
     withPastedTexts(
       promptTextWithTools(slashSkill?.prompt ?? promptText, activeSkills),
-      pastedTexts.map((pasted) => pasted.text),
+      pastedTexts,
     ),
   );
   const responseFormat = responseFormatForPrompt(displayText);
