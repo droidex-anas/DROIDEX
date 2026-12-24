@@ -8,13 +8,12 @@ import {
 import { removeTemporaryWorktree } from '../../electron/gitWorktrees.cjs';
 import { relocateClaudeTranscripts } from './providers/claude/claudeTranscriptReanchor.js';
 
-import { CanvasScopes } from './canvas/canvasScopes.js';
-import { CanvasTurns } from './canvas/canvasTurnContext.js';
+import { resolveCanvasHost, type CanvasHostOptions } from './canvas/canvasHost.js';
+import type { CanvasTurns } from './canvas/canvasTurnContext.js';
 import { ProjectExports, type ProjectExportAdmission } from './canvas/projectExports.js';
 import type { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import type { CanvasCapture } from './canvas/canvasCaptures.js';
 import type { ImportProjectImage } from './canvas/desktopImageChannel.js';
-import { canvasError } from './canvas/canvasError.js';
 import type { KitPreviews } from './canvas/kitPreviews.js';
 import { type McpServerConfig } from '@factory/droid-sdk';
 import type { DroidTool } from '@factory/droid-sdk/node';
@@ -60,7 +59,7 @@ import { errMsg } from './errors.js';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
 import { reasoningValue } from './modelCatalog.js';
 import { defaultsModeForSummary, modelDefaultForMode } from './modeDefaults.js';
-import { boundedInt, normalizeAutonomy } from './values.js';
+import { normalizeAutonomy } from './values.js';
 import {
   DroidRuntime,
   type FactoryRuntime,
@@ -152,11 +151,8 @@ import {
 import { ChildSessions } from './ChildSessions.js';
 import { ChildHistoryWatch } from './ChildHistoryWatch.js';
 import type { ChildSettings } from './ChildSessionState.js';
-import { CHILD_RUNTIME_IDLE_RETIREMENT_MS } from './childRuntimeRetirement.js';
-import {
-  SESSION_RUNTIME_IDLE_RETIREMENT_MS,
-  SessionRuntimeRetirement,
-} from './sessionRuntimeRetirement.js';
+import { runtimeLimits } from './sessionRuntimeLimits.js';
+import { SessionRuntimeRetirement } from './sessionRuntimeRetirement.js';
 import { SessionRuntimeWarmUp } from './sessionRuntimeWarmUp.js';
 import { Suggestions } from './suggestions/Suggestions.js';
 import { MissionControlPolicy } from './MissionControlPolicy.js';
@@ -269,22 +265,11 @@ export interface SessionManagerDependencies {
   sessionRuntimeIdleMs?: number;
 }
 
-export interface SessionManagerOptions {
+export interface SessionManagerOptions extends CanvasHostOptions {
   loadProjects?: () => Promise<ProjectService>;
   beforeFirstTurn?: SessionLifecycleDependencies['beforeFirstTurn'];
   /** Explicit Factory key handed down by the desktop parent before adoption can resume sessions. */
   initialFactoryApiKey?: string;
-  // The Canvas lease owner turns mint into. The sidecar entry passes the one the
-  // Canvas workspace checks; a harness that opens no workspace gets its own, so
-  // turns still mint and revoke exactly as they do in production.
-  canvasTurns?: CanvasTurns;
-  canvasWorkspace?: () => Promise<CanvasWorkspace>;
-  // Asks the renderer pages showing a canvas for an inspect screenshot.
-  canvasCapture?: CanvasCapture;
-  // Compiles a kit an agent saves before it is written.
-  kitPreviews?: Pick<KitPreviews, 'check'>;
-  // Asks the desktop app's main process to import an image from a chat's project.
-  importProjectImage?: ImportProjectImage;
   onUserPrompt?: (appSessionId: string) => void;
   onSessionAvailable?: (appSessionId: string) => void;
   onScheduledCapacityChanged?: () => void;
@@ -313,35 +298,6 @@ const OUTSIDE_SERVER_NAMES = new Set(
 );
 // The renderer caps chat titles the same way (MAX_CHAT_TITLE_LENGTH).
 const MAX_SESSION_TITLE_LENGTH = 200;
-const MAX_OPEN_CHILD_SESSIONS = boundedInt(
-  process.env.DROID_CONTROL_MAX_OPEN_CHILD_SESSIONS,
-  4,
-  1,
-  24,
-);
-const MAX_LIVE_CHILD_RUNTIMES = boundedInt(
-  process.env.DROID_CONTROL_MAX_LIVE_CHILD_RUNTIMES,
-  MAX_OPEN_CHILD_SESSIONS,
-  1,
-  MAX_OPEN_CHILD_SESSIONS,
-);
-const MAX_QUEUED_CHILD_RUNTIMES = boundedInt(
-  process.env.DROID_CONTROL_MAX_QUEUED_CHILD_RUNTIMES,
-  16,
-  0,
-  64,
-);
-// Production runtime limits. The overrides exist so tests can drive admission,
-// queueing, and retirement without waiting on a clock.
-function runtimeLimits(dependencies: SessionManagerDependencies | undefined) {
-  return {
-    maxLiveRuntimes: dependencies?.maxLiveRuntimes ?? MAX_LIVE_CHILD_RUNTIMES,
-    maxQueuedRuntimes: dependencies?.maxQueuedRuntimes ?? MAX_QUEUED_CHILD_RUNTIMES,
-    childRuntimeIdleMs: dependencies?.childRuntimeIdleMs ?? CHILD_RUNTIME_IDLE_RETIREMENT_MS,
-    sessionRuntimeIdleMs: dependencies?.sessionRuntimeIdleMs ?? SESSION_RUNTIME_IDLE_RETIREMENT_MS,
-  };
-}
-
 const STARTUP_BACKGROUND_WORK_DELAY_MS = 4_000;
 const CATALOG_REFRESH_SHUTDOWN_DRAIN_MS = 500;
 
@@ -1008,7 +964,7 @@ export class SessionManager {
         this.runtimeRetirement.arm();
       },
       nextChildSessionId: this.nextChildSessionId,
-      maxOpenSessions: MAX_OPEN_CHILD_SESSIONS,
+      maxOpenSessions: limits.maxOpenSessions,
       maxLiveRuntimes: limits.maxLiveRuntimes,
       maxQueuedRuntimes: limits.maxQueuedRuntimes,
       childRuntimeIdleMs: limits.childRuntimeIdleMs,
@@ -3430,30 +3386,6 @@ function resolveDependencies(
     nextChildSessionId,
     startWatcher: startSessionFileWatcher,
     startFactoryWatcher: startFactorySettingsWatcher,
-  };
-}
-
-function resolveCanvasHost(options: SessionManagerOptions) {
-  return {
-    canvasTurns: options.canvasTurns ?? new CanvasTurns(new CanvasScopes(), () => null),
-    canvasWorkspace:
-      options.canvasWorkspace ??
-      (() => Promise.reject(new Error('Canvas storage is unavailable.'))),
-    canvasCapture:
-      options.canvasCapture ??
-      (() =>
-        Promise.reject(
-          canvasError('capture_unavailable', 'No DROIDEX window can capture this design.'),
-        )),
-    kitPreviews: options.kitPreviews ?? {
-      check: () => Promise.reject(new Error('Design system builds are unavailable.')),
-    },
-    importProjectImage:
-      options.importProjectImage ??
-      (() =>
-        Promise.reject(
-          canvasError('storage_failed', 'Importing project images needs the DROIDEX desktop app.'),
-        )),
   };
 }
 
