@@ -20,7 +20,8 @@
       "band-clover": { "x": 4.32, "y": 4.41, "width": 39.35, "height": 19.76 },
       "band-peak": { "x": 3.44, "y": 1.59, "width": 41.12, "height": 22.94 },
       "band-cloud": { "x": 2.21, "y": 1.76, "width": 43.59, "height": 22.5 },
-      "band-pebble": { "x": 1.94, "y": 4.41, "width": 45.26, "height": 19.94 }
+      "band-pebble": { "x": 1.94, "y": 4.41, "width": 45.26, "height": 19.94 },
+      "santa-hat": { "x": 6.62, "y": -10.94, "width": 36.26, "height": 24.26 }
     },
     "small": {
       "bloom": { "x": 2, "y": 4, "width": 44, "height": 40 },
@@ -42,7 +43,8 @@
       "band-clover": { "x": 4, "y": 4, "width": 40, "height": 20.5 },
       "band-peak": { "x": 3, "y": 1.5, "width": 42, "height": 23 },
       "band-cloud": { "x": 2, "y": 1.5, "width": 44, "height": 23 },
-      "band-pebble": { "x": 1.5, "y": 4, "width": 46, "height": 20.5 }
+      "band-pebble": { "x": 1.5, "y": 4, "width": 46, "height": 20.5 },
+      "santa-hat": { "x": 6.5, "y": -11, "width": 36.5, "height": 24.5 }
     }
   },
   "seat": {
@@ -52,6 +54,7 @@
       "cat-ears": [0, 2.28],
       "beanie": [0, 0.2],
       "cap": [0, -0.25],
+      "santa-hat": [0, 0.2],
       "left-cup": [-0.7, 0],
       "right-cup": [0.7, 0]
     },
@@ -61,6 +64,7 @@
       "cat-ears": [0, 0],
       "beanie": [0, 0],
       "cap": [0, 0],
+      "santa-hat": [0, 0],
       "left-cup": [0, 0],
       "right-cup": [0, 0]
     },
@@ -70,6 +74,7 @@
       "cat-ears": [0, 3.97],
       "beanie": [0, 0.6],
       "cap": [0, 1.39],
+      "santa-hat": [0, 0.6],
       "left-cup": [4, 0],
       "right-cup": [-4, 0]
     },
@@ -79,6 +84,7 @@
       "cat-ears": [0, 2.58],
       "beanie": [0, 5.06],
       "cap": [0, 4.17],
+      "santa-hat": [0, 5.06],
       "left-cup": [1.6, 0],
       "right-cup": [-1.6, 0]
     },
@@ -88,6 +94,7 @@
       "cat-ears": [0, 3.18],
       "beanie": [0, 2.78],
       "cap": [0, 3.08],
+      "santa-hat": [0, 2.78],
       "left-cup": [1, 0],
       "right-cup": [-1, 0]
     },
@@ -97,9 +104,14 @@
       "cat-ears": [0, 3.27],
       "beanie": [-2.98, 2.23],
       "cap": [-3.35, 2.33],
+      "santa-hat": [-2.98, 2.23],
       "left-cup": [0.2, 0],
       "right-cup": [1.2, 0]
     }
   },
-  "inside": { "beanie": [11.4, 36.6, 10.21], "cap": [12.4, 35.6, 7.62] }
+  "inside": {
+    "beanie": [11.4, 36.6, 10.21],
+    "cap": [12.4, 35.6, 7.62],
+    "santa-hat": [11.4, 36.6, 10.21]
+  }
 }

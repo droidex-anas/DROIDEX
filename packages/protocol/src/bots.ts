@@ -14,6 +14,7 @@ export const BOT_HEAD_EXTRAS = [
   'cat-ears',
   'bunny-ears',
   'headphones',
+  'santa-hat',
 ] as const;
 export const BOT_FACE_EXTRAS = ['round-glasses', 'square-glasses', 'blush'] as const;
 
