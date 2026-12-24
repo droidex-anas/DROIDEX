@@ -13,7 +13,7 @@ const targets = [
 mkdirSync(reportsDir, { recursive: true });
 
 const results = targets.map((target) => {
-  const audit = spawnSync('npm', ['audit', '--json', '--omit=dev'], {
+  const audit = spawnSync('npm', ['audit', '--json', '--omit=dev', '--package-lock-only'], {
     cwd: target.cwd,
     encoding: 'utf8',
   });

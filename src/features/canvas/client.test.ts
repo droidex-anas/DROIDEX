@@ -557,6 +557,26 @@ test('a dropped subscription cannot roll back the board that replaced it', async
   bridge.deliver({ type: 'canvas.change', change: change(20) });
   await flush();
   assert.equal(bridge.count('canvas.subscribe'), before + 1);
+
+  // Answer what is still open, or its 30 second timeout keeps this file running.
+  bridge.deliver({
+    type: 'canvas.result',
+    requestId: bridge.last('canvas.unsubscribe').requestId,
+    ok: true,
+    reply: { kind: 'ok' },
+  });
+  bridge.deliver({
+    type: 'canvas.snapshot',
+    requestId: bridge.last('canvas.subscribe').requestId,
+    snapshot: {
+      canvasId: CANVAS,
+      sequence: 20,
+      frames: [frame('hey')],
+      annotationsVersion: 0,
+      annotations: [],
+    },
+  });
+  await flush();
 });
 
 test('a reconnected page watches its boards again and catches them up', async () => {
