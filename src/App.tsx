@@ -56,6 +56,7 @@ import SetupBanner from './components/onboarding/SetupBanner';
 import { useMeasuredHeight } from './hooks/useMeasuredHeight';
 import { WINDOW_CONTROLS_INSET_PX } from './lib/windowChrome';
 import { HeaderTabs } from './features/tabs/HeaderTabs';
+import { SnowToggle } from './features/new-chat/winter/SnowToggle';
 import { ChatTiles } from './features/tabs/ChatTiles';
 import { DesignDropTarget } from './features/tabs/DesignDropTarget';
 import { activeGrid, activeProduct, mainRowLeadPx, showsTabStrip } from './features/tabs/tabStrip';
@@ -744,6 +745,7 @@ export default function App() {
 
   const sessionControls = fullContentRoute ? null : (
     <>
+      <SnowToggle />
       {!showUtilityPane && (
         <>
           {workingDirectory && (

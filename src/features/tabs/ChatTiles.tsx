@@ -157,6 +157,7 @@ const TilePane = memo(function TilePane({
     (current) => selectNewChatHome(current, appSessionId, tileId),
     equalNewChatHome,
   );
+  const settingsOpen = useStoreSelector((current) => current.settingsOpen);
   const [starterPreview, setStarterPreview] = useState<string | null>(null);
   const designHome = home?.kind === 'design';
   const homePlaceholder = starterPreview ?? (designHome ? DESIGN_PLACEHOLDER : null);
@@ -191,7 +192,10 @@ const TilePane = memo(function TilePane({
   // its place, hidden, so the same composer and its draft stay mounted.
   return (
     <>
-      <NewChatBackdrop visible={home !== null && !underBrowser} />
+      <NewChatBackdrop
+        visible={home !== null && !underBrowser}
+        covered={isObscured || settingsOpen}
+      />
       <div
         aria-hidden={underBrowser || undefined}
         data-pause-animations={underBrowser || undefined}

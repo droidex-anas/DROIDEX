@@ -156,6 +156,12 @@ export const Sun = createIcon(
   </>,
 );
 
+// Six arms with one open pair of tips on each, all that survives at 14px.
+export const Snowflake = createIcon(
+  'snowflake',
+  <path d="M12 3v18M4.21 7.5l15.58 9M4.21 16.5l15.58-9M9.5 4.6 12 7.1l2.5-2.5M9.5 19.4l2.5-2.5 2.5 2.5M4.34 10.46l3.42-.92-.92-3.41M17.16 17.87l-.92-3.41 3.42-.92M4.34 13.54l3.42.92-.92 3.41M17.16 6.13l-.92 3.41 3.42.92" />,
+);
+
 export const Moon = createIcon(
   'moon',
   <path d="M10.25 3.75A8.5 8.5 0 1 0 20.25 13.75 7 7 0 0 1 10.25 3.75Z" />,

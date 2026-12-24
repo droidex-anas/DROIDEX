@@ -46,6 +46,7 @@ export function StarterTiles({
         <li key={starter.label}>
           <button
             type="button"
+            data-snow-ledge
             onClick={() => {
               onPreview(null);
               onPick(starter.prompt);

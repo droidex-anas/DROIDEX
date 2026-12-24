@@ -2242,7 +2242,10 @@ export default function PromptInput({
         )}
         {showStartIn && !usageOpen && (
           // The composer's own corner, carried onto the tab above it.
-          <div className="relative z-0 mx-10 -mb-3 min-w-0 rounded-t-lg bg-surface px-4 pb-4 pt-1.5 shadow-sm">
+          <div
+            data-snow-ledge
+            className="relative z-0 mx-10 -mb-3 min-w-0 rounded-t-lg bg-surface px-4 pb-4 pt-1.5 shadow-sm"
+          >
             <StartInBar />
           </div>
         )}
@@ -2265,6 +2268,7 @@ export default function PromptInput({
             as a docked surface rather than a typeable field. */}
         <div
           ref={editorCardRef}
+          data-snow-ledge
           className={`relative z-10 rounded-lg ${
             questionCoversField
               ? 'bg-surface shadow-sm'

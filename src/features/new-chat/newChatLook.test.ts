@@ -5,6 +5,7 @@ import {
   loadNewChatLook,
   MAX_SAVED_BACKGROUNDS,
   removeSavedBackground,
+  updateNewChatLook,
 } from './newChatLook';
 
 const stored = new Map<string, string>();
@@ -53,6 +54,12 @@ test('a full set of backgrounds refuses another, and a failed write saves nothin
   });
   stored.set = setItem;
   assert.equal(loadNewChatLook().savedBackgrounds.length, 0);
+});
+
+test('snow stays off once it is turned off', () => {
+  assert.equal(loadNewChatLook().snow, true);
+  updateNewChatLook({ snow: false });
+  assert.equal(loadNewChatLook().snow, false);
 });
 
 test('a stored choice that no longer holds falls back to the default look', () => {
