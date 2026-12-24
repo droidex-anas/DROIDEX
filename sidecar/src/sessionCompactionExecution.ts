@@ -1,8 +1,7 @@
 import type { CanvasTurns } from './canvas/canvasTurnContext.js';
-import { DESIGN_SESSION_GUIDANCE } from './canvas/designSessionGuidance.js';
 import { runCompaction } from './compaction.js';
 import type { FactoryRuntime, FactorySession } from './DroidRuntime.js';
-import type { ServerEvent } from '@droidex/protocol';
+import type { ServerEvent, SessionSummary } from '@droidex/protocol';
 import type { AgentProcessMonitor } from './processes/AgentProcessMonitor.js';
 import { droidInteractionHandlers } from './providers/droid/droidInteractions.js';
 import {
@@ -17,6 +16,11 @@ import { errMsg } from './errors.js';
 import { projectToolRole } from './projects/projectSessionTools.js';
 import { sessionGuidance } from './sessionGuidance.js';
 import type { SessionTimeline } from './SessionTimeline.js';
+
+/** What a compacted chat must still be told. A chat that kept it is not told twice. */
+function chatGuidance(chat: SessionSummary): string | undefined {
+  return sessionGuidance(chat.sessionPurpose, undefined, projectToolRole(chat));
+}
 
 export type CompactionExecutionResult =
   | { kind: 'ready-to-settle' }
@@ -184,11 +188,7 @@ export class SessionCompactionExecution {
       cwd: liveSession.summary.cwd,
       mcpServers: liveSession.mcpConfigs,
       extraEnv: liveSession.extraEnv,
-      systemPromptAppend: sessionGuidance(
-        liveSession.summary.sessionPurpose,
-        undefined,
-        projectToolRole(liveSession.summary),
-      ),
+      systemPromptAppend: chatGuidance(liveSession.summary),
       droidProfile: liveSession.summary.droidProfile,
     });
     const replacementPid = this.dependencies.runtime.processIdOf(replacement);
@@ -329,9 +329,7 @@ export class SessionCompactionExecution {
       }
       session = await this.dependencies.runtime.loadSession(oldProviderSessionId, {
         droidProfile: historical?.droidProfile,
-        ...(historical?.sessionPurpose === 'design'
-          ? { systemPromptAppend: DESIGN_SESSION_GUIDANCE }
-          : {}),
+        ...(historical && { systemPromptAppend: chatGuidance(historical) }),
       });
       if (!isCurrent()) return;
       const result: unknown = await session.compactSession(
