@@ -55,6 +55,10 @@ function FirstMeeting({
     rememberSeen(FILM_SEEN_KEY);
     void loadSteps();
   }, [film]);
+  // The step mounts under the film, where nothing can take the focus yet.
+  useEffect(() => {
+    if (!film) document.getElementById('bot-welcome-title')?.focus({ preventScroll: true });
+  }, [film]);
   return (
     <>
       <div inert={film}>
