@@ -574,8 +574,10 @@ test('routine lookups fold under one sentence that counts them', () => {
   assert.equal(routineKind('droidex-library___memory_search'), 'library_search');
   assert.equal(routineKind('droidex-project___start_agent'), undefined);
   assert.equal(routineKind('Read'), undefined);
-  assert.equal(routineKind('WaitForScript', { toolCallId: 'x' }), 'WaitForScript');
-  assert.equal(routineKind('WaitForScript', { action: 'status' }), 'WaitForScript');
+  assert.equal(routineKind('WaitForScript', { toolCallId: 'x' }), 'script');
+  assert.equal(routineKind('WaitFor', { id: 'x', action: 'wait' }), 'background work');
+  assert.equal(routineKind('WaitFor', { id: 'x', action: 'kill' }), undefined);
+  assert.equal(routineKind('WaitForScript', { action: 'status' }), 'script');
   assert.equal(routineKind('WaitForScript', { action: 'kill' }), undefined);
   assert.equal(
     summarizeRoutine(['list_agents', 'read_handoff', 'list_agents', 'read_handoff']),
@@ -630,6 +632,11 @@ test('describeToolCall formats Droid code-mode Script and WaitForScript calls cl
   const kill = describeToolCall('WaitForScript', { toolCallId: 'call_123', action: 'kill' });
   assert.equal(kill.verb, 'Stopped script');
   assert.equal(kill.liveVerb, 'Stopping script');
+
+  // The newer name waits on background agents as well as scripts.
+  const waitFor = describeToolCall('WaitFor', { id: 'call_123', action: 'wait' });
+  assert.equal(waitFor.verb, 'Waited for background work');
+  assert.equal(waitFor.object, '');
 
   // An MCP tool named script keeps its server mark and is not hijacked.
   const mcpScript = describeToolCall('mcp__figma__script', { name: 'run' });

@@ -237,7 +237,7 @@ export function namesEveryLoadedTool(name: string | undefined, args: unknown): b
 
 const SCRIPT_INPUT_OPENER = /^\/\/\s*@input:\s*\S+\s*<<\s*['"]?([^'"\s]+)['"]?\s*$/;
 
-// Droid's code-mode runner (`Script`) and its background observer (`WaitForScript`).
+// Droid's code-mode runner.
 // Matched only as unnamespaced first-party tools so an MCP server's own script
 // tool keeps its server mark and name.
 export function isScriptTool(name?: string): boolean {
@@ -245,9 +245,13 @@ export function isScriptTool(name?: string): boolean {
   return !server && tool.toLowerCase() === 'script';
 }
 
-export function isWaitForScriptTool(name?: string): boolean {
+/** What Droid's observer waits on, checks or stops: `WaitFor` a script or a
+ *  background agent, `WaitForScript` (its name in older chats) only a script. */
+export function waitToolTarget(name?: string): 'background work' | 'script' | undefined {
   const { server, tool } = splitToolName((name ?? '').trim());
-  return !server && tool.toLowerCase() === 'waitforscript';
+  if (server) return undefined;
+  if (tool.toLowerCase() === 'waitfor') return 'background work';
+  return tool.toLowerCase() === 'waitforscript' ? 'script' : undefined;
 }
 
 // One-line label for a Script call: the first step comment (`// Read configs`)
@@ -292,27 +296,28 @@ function describeScriptCall(
       objectKind: object ? 'text' : 'none',
     };
   }
-  if (isWaitForScriptTool(name)) {
+  const target = waitToolTarget(name);
+  if (target) {
     const action = typeof args.action === 'string' ? args.action : 'wait';
     if (action === 'kill') {
       return {
-        verb: 'Stopped script',
-        liveVerb: 'Stopping script',
+        verb: `Stopped ${target}`,
+        liveVerb: `Stopping ${target}`,
         object: '',
         objectKind: 'none',
       };
     }
     if (action === 'status') {
       return {
-        verb: 'Checked script',
-        liveVerb: 'Checking script',
+        verb: `Checked ${target}`,
+        liveVerb: `Checking ${target}`,
         object: '',
         objectKind: 'none',
       };
     }
     return {
-      verb: 'Waited for script',
-      liveVerb: 'Waiting for script',
+      verb: `Waited for ${target}`,
+      liveVerb: `Waiting for ${target}`,
       object: '',
       objectKind: 'none',
     };
@@ -869,7 +874,8 @@ const ROUTINE_PHRASES: Record<string, (count: number) => string> = {
   session_list: (n) => `Listed chats${times(n)}`,
   session_read: (n) => `Read ${counted(n, 'chat', 'chats')}`,
   secret_list: (n) => `Listed saved secrets${times(n)}`,
-  WaitForScript: (n) => `Waited for a script${times(n)}`,
+  'background work': (n) => `Waited for background work${times(n)}`,
+  script: (n) => `Waited for a script${times(n)}`,
 };
 
 const ROUTINE_ALIASES = new Map([
@@ -880,11 +886,11 @@ const ROUTINE_ALIASES = new Map([
 
 /** The kind of read-only lookup a call is, when it is one; calls of one kind count together. */
 export function routineKind(name?: string, args?: unknown): string | undefined {
-  const tool = droidexTool(name)?.tool ?? (isWaitForScriptTool(name) ? 'WaitForScript' : undefined);
-  // Waiting on a script or reading its status only looks; killing it is an action.
+  const target = waitToolTarget(name);
+  const tool = droidexTool(name)?.tool ?? target;
+  // Waiting or reading a status only looks; killing it is an action.
   const action = toolArgString(args, 'action');
-  if (tool === 'WaitForScript' && action !== undefined && action !== 'wait' && action !== 'status')
-    return undefined;
+  if (target && action !== undefined && action !== 'wait' && action !== 'status') return undefined;
   if (!tool) return undefined;
   // Searches of the Library and of its memory read as one kind, as do reads.
   const kind = ROUTINE_ALIASES.get(tool) ?? tool;

@@ -356,7 +356,7 @@ test('in a Project, a restart refused for its title is hidden once a shorter one
 
 test('detailed scripts, commands and stray output all open as a fixed-height preview', () => {
   const long = Array.from({ length: 80 }, (_, line) => `line ${String(line)}`).join('\n');
-  const [, stray] = pair('Read', {}, long);
+  const stray = { ...pair('Read', {}, long)[1], toolUseId: undefined };
   const out = renderToStaticMarkup(
     createElement(
       ProjectTranscript.Provider,
