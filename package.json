@@ -9,6 +9,7 @@
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
+    "bot-kit": "vite --port 5390 --open /bot-kit.html",
     "build": "tsc && vite build && npm run sidecar:build && npm run electron:check",
     "build:renderer": "vite build",
     "assets:build": "node tools/render-brand-assets.mjs",

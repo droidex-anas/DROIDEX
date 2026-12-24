@@ -5,7 +5,7 @@ import { SPRING, TRANSITION } from '../../../lib/motion';
 import { BubbleShell } from './BotBubble';
 import type { Doing } from './thread';
 
-const LABEL: Record<Doing, string> = {
+export const DOING_LABEL: Record<Doing, string> = {
   thinking: 'Thinking',
   searching: 'Looking something up',
   working: 'Working on it',
@@ -26,8 +26,8 @@ export function DoingBubble({ doing, first }: { doing: Doing; first: boolean }) 
     <BubbleShell from="bot" first={first} last arriving>
       <span
         role="status"
-        aria-label={LABEL[shown]}
-        title={LABEL[shown]}
+        aria-label={DOING_LABEL[shown]}
+        title={DOING_LABEL[shown]}
         className="flex h-control-md w-11 items-center justify-center text-secondary"
       >
         <AnimatePresence initial={false} mode="popLayout">

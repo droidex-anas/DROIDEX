@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, type PointerEvent } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import type { BotSnapshot } from '@droidex/protocol';
 import { bot, useBot } from '../../../features/bot/bot';
@@ -21,12 +21,9 @@ import { CHAT_DRAFT, useAddFiles } from './draft';
 import { doingOf, threadEntries } from './thread';
 import BotWelcome from '../welcome/BotWelcome';
 
-const BotGallery = lazy(() => import('../kit/BotGallery'));
-
 /** The bot's chat, filling the main pane: you text it like a person. */
 export default function BotChat() {
   const snapshot = useBot((state) => state.snapshot);
-  const { gallery } = useBotUi();
 
   // The first time, this also has Bot pick what it runs on.
   useEffect(() => {
@@ -35,13 +32,6 @@ export default function BotChat() {
     });
   }, []);
 
-  if (gallery) {
-    return (
-      <Suspense fallback={null}>
-        <BotGallery />
-      </Suspense>
-    );
-  }
   return snapshot && <Conversation snapshot={snapshot} />;
 }
 

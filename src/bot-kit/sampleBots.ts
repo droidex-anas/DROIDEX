@@ -1,10 +1,10 @@
-// What the gallery shows its cards with: bots with one job each, as on the
+// What the kit shows its cards with: bots with one job each, as on the
 // DROIDEX site, and a plan to hand out.
 
 import type { BotLook, ProviderKind } from '@droidex/protocol';
-import { CURATED_LOOKS } from '../chat/curatedLooks';
-import type { BotApp } from './botApps';
-import type { AgentOption, DelegationJob } from './contract';
+import { CURATED_LOOKS } from '../components/bots/chat/curatedLooks';
+import type { BotApp } from '../components/bots/kit/botApps';
+import type { AgentOption, DelegationJob } from '../components/bots/kit/contract';
 
 interface SampleBot {
   id: string;

@@ -1,4 +1,4 @@
-// The page in the gallery's browser cards: a small sign-up form, drawn to
+// The page in the kit's browser cards: a small sign-up form, drawn to
 // scale with whatever frame holds it.
 
 export interface SamplePageState {

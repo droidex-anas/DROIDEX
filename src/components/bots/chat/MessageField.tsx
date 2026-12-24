@@ -106,7 +106,7 @@ export function MessageField({
               }}
               onPasteLongText={(pasted) => field.current?.insert(pasted)}
               onReady={() => {
-                caretToEnd();
+                if (draft.text) caretToEnd();
                 onReady?.();
               }}
             />
