@@ -179,7 +179,9 @@ test('Enter runs the palette command without reopening chat search', async ({ pa
   await page.goto(appUrl);
 
   const searchLabel = 'Search chats, messages, and PRs';
-  const chatSearch = page.getByRole('dialog', { name: searchLabel });
+  const chatSearch = page.getByRole('dialog', {
+    name: 'Search chats, messages, PRs, or paste a session ID',
+  });
   await page.getByRole('button', { name: searchLabel, exact: true }).click();
   await chatSearch.getByRole('button', { name: new RegExp(session.title) }).click();
   await expect(chatSearch).toHaveCount(0);
@@ -226,7 +228,9 @@ test('the chat search shortcut follows its binding and works with the sidebar co
   await expect(searchRow).toHaveCount(0);
 
   await page.keyboard.press(`${isMac ? 'Meta' : 'Control'}+Shift+O`);
-  const chatSearch = page.getByRole('dialog', { name: searchLabel });
+  const chatSearch = page.getByRole('dialog', {
+    name: 'Search chats, messages, PRs, or paste a session ID',
+  });
   await chatSearch.getByRole('button', { name: new RegExp(session.title) }).click();
   await expect(chatSearch).toHaveCount(0);
 
