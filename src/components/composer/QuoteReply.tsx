@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useStoreSelector } from '../../hooks/useStore';
 import { quoteWords } from '../../lib/quoteWords';
 import { pushEscapeLayer } from '../ui/escapeStack';
 import { Popover, type PopoverProps } from '../ui/Popover';
@@ -67,15 +68,27 @@ export default function QuoteReply({
   reply?: string | undefined;
   onDone: (reply: string) => void;
 }) {
+  const settingsOpen = useStoreSelector((state) => state.settingsOpen);
+  const shown = open && !settingsOpen;
   const written = useRef<string | null>(null);
   const done = () => {
     const text = written.current ?? reply;
     written.current = null;
     onDone(text.trim());
   };
+  const keep = useEffectEvent(() => {
+    if (written.current !== null) done();
+  });
+  // However it closes: a press elsewhere, another tab, or Settings over the chat.
+  useEffect(() => {
+    if (!shown) return;
+    return () => {
+      keep();
+    };
+  }, [shown]);
   return (
     <Popover
-      open={open}
+      open={shown}
       onClose={() => {
         if (written.current === null) onClose();
         else done();

@@ -167,14 +167,22 @@ export default function QuoteSelection({
       setOffered(null);
       setReplying(selected);
     };
+    // What was selected when the pointer went down, until the selection changes:
+    // a press on a button leaves it be, and brings up no offer.
+    let held: string | null = null;
+    const onPointerDown = () => {
+      held = selectedTextIn(transcript);
+    };
     // A press that lets go of the selection does so only after the button comes up.
     const onPointerUp = ({ button, target, clientX, clientY }: PointerEvent) => {
       if (button !== 0 || (target instanceof Element && target.closest('.floating-layer'))) return;
       requestAnimationFrame(() => {
-        setOffered(selectedIn(transcript, { x: clientX, y: clientY }));
+        const selected = selectedIn(transcript, { x: clientX, y: clientY });
+        if (selected?.text !== held) setOffered(selected);
       });
     };
     const onSelectionChange = () => {
+      held = null;
       setOffered((offer) => {
         if (!offer) return null;
         return selectedTextIn(transcript) === offer.text ? offer : null;
@@ -189,12 +197,14 @@ export default function QuoteSelection({
       setMenu({ ...selected, at: { x: event.clientX, y: event.clientY }, side: 'bottom' });
     };
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('pointerup', onPointerUp, true);
     document.addEventListener('selectionchange', onSelectionChange);
     // Captured, so a selection that runs across a link opens this menu and not the link's.
     transcript.addEventListener('contextmenu', onContextMenu, true);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('pointerup', onPointerUp, true);
       document.removeEventListener('selectionchange', onSelectionChange);
       transcript.removeEventListener('contextmenu', onContextMenu, true);
