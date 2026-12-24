@@ -59,6 +59,12 @@ export function restoreDraft(id: string, { text, files, library }: Said): void {
   });
 }
 
+/** Starts a text for you to finish, after what you already wrote. */
+export function appendToDraft(id: string, text: string): void {
+  const before = readDraft(id).text.trimEnd();
+  editDraft(id, { text: before ? `${before}\n${text}` : text });
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => {

@@ -66,6 +66,11 @@ export function BotComposer({
     if (replyTo) field.current?.focus();
   }, [replyTo]);
 
+  // The calendar starts a text here for you to finish.
+  useEffect(() => {
+    if (draft.text !== '') field.current?.focus();
+  }, [draft.text]);
+
   const send = async (said: Said) => {
     cancelReply();
     const sent =

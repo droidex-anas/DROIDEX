@@ -923,6 +923,11 @@
   }
 }
 
+/* Named twice to outweigh the other days' colour. */
+.bot-calendar-today.bot-calendar-today {
+  color: var(--bot-accent, var(--text));
+}
+
 /* A reminder's clock, and the bell in its place once it is due. */
 .bot-reminder-pin {
   fill: var(--bot-accent, var(--bg));
