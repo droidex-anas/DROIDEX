@@ -839,112 +839,116 @@ export default function App() {
             never shifts when the sidebar collapses. Collapsing only moves the
             window controls and the floating sidebar toggle into that row; the
             chat header reads the collapsed state and leaves them room. With a
-            second tab open, the tab strip stacks above and takes that role. */}
+            second tab open, the tab strip stacks above that column and takes
+            the role, level with the side panel's own tabs. */}
           <MainPanel besideSidebar={!state.sidebarCollapsed}>
-            {state.tabStripShown && (
-              <HeaderTabs leadPx={mainRowLeadPx(state) ?? 16} controls={sessionControls} />
-            )}
             <div
               ref={contentRowRef}
               className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden"
             >
-              <section
-                aria-hidden={chatObscured && !browserExpanded}
-                // Behind an expanded side chat or agent the column is hidden, and
-                // a few composer controls turn pointer events back on; inert
-                // keeps the whole column out of reach.
-                inert={chatObscured && !browserExpanded}
-                data-pause-animations={(chatObscured && !browserExpanded) || undefined}
-                style={chatColumnStyle}
-                className={`flex min-w-0 flex-col overflow-hidden ${
-                  browserExpanded
-                    ? 'pointer-events-none absolute inset-0 z-20'
-                    : `relative flex-1 ${chatObscured ? 'pointer-events-none' : ''}`
-                }`}
-              >
-                {!embedded && state.mainView === 'pull-requests' ? (
-                  <Suspense fallback={<PullRequestsSkeleton />}>
-                    <LazyPullRequestsView />
-                  </Suspense>
-                ) : !embedded && state.mainView === 'automations' ? (
-                  <Suspense fallback={<PanelSkeleton title="automations" />}>
-                    <LazyAutomationsRoute
-                      workspaceScopes={workspaceScopes}
-                      workspaceScopesReady={workspaceScopesReady}
-                    />
-                  </Suspense>
-                ) : !embedded && state.mainView === 'project' && state.activeProjectId ? (
-                  <Suspense fallback={<PanelSkeleton title="project" />}>
-                    <LazyProjectRoute
-                      key={state.activeProjectId}
-                      projectId={state.activeProjectId}
-                    />
-                  </Suspense>
-                ) : !embedded && state.mainView === 'library' ? (
-                  <Suspense fallback={<PanelSkeleton title="library" />}>
-                    <LazyLibraryRoute workspaceScopes={workspaceScopes} />
-                  </Suspense>
-                ) : isMissionControlView ? (
-                  <motion.div
-                    key="mission-control"
-                    className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden"
-                    initial={{ clipPath: 'inset(0 100% 0 0)', opacity: 0.4 }}
-                    animate={{ clipPath: 'inset(0 0% 0 0)', opacity: 1 }}
-                    transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-                  >
-                    <Suspense fallback={<MissionControlSkeleton />}>
-                      <LazyMissionControl />
+              {/* An expanded browser floats the section over the row; its column
+                stays, so the pane keeps its place. */}
+              <div className="flex min-w-0 flex-1 flex-col overflow-hidden" style={chatColumnStyle}>
+                {state.tabStripShown && (
+                  <div inert={chatObscured}>
+                    <HeaderTabs leadPx={mainRowLeadPx(state) ?? 16} controls={sessionControls} />
+                  </div>
+                )}
+                <section
+                  aria-hidden={chatObscured && !browserExpanded}
+                  // Behind an expanded side chat or agent the column is hidden, and
+                  // a few composer controls turn pointer events back on; inert
+                  // keeps the whole column out of reach.
+                  inert={chatObscured && !browserExpanded}
+                  data-pause-animations={(chatObscured && !browserExpanded) || undefined}
+                  className={`flex min-w-0 flex-col overflow-hidden ${
+                    browserExpanded
+                      ? 'pointer-events-none absolute inset-0 z-20'
+                      : `relative min-h-0 flex-1 ${chatObscured ? 'pointer-events-none' : ''}`
+                  }`}
+                >
+                  {!embedded && state.mainView === 'pull-requests' ? (
+                    <Suspense fallback={<PullRequestsSkeleton />}>
+                      <LazyPullRequestsView />
                     </Suspense>
-                  </motion.div>
-                ) : (
-                  <>
-                    <ChatTiles
-                      rightInset={rightPanelVisible}
-                      isObscured={chatObscured}
-                      besidePane={showUtilityPane}
-                      underBrowser={browserExpanded}
-                      composerHost={contentRowRef}
-                    />
-                    {activeSession && state.sideChatPlacement === 'floating' ? (
-                      <div
-                        aria-hidden={browserExpanded || undefined}
-                        data-pause-animations={browserExpanded || undefined}
-                        className={browserExpanded ? 'invisible' : 'contents'}
-                      >
-                        <Suspense fallback={null}>
-                          <LazySideChatWindow sourceAppSessionId={activeSession.appSessionId} />
-                        </Suspense>
-                      </div>
-                    ) : null}
-                  </>
-                )}
-                {canvasExpanded && (
-                  <PaneResizeHandle
-                    label="Resize chat"
-                    edge="right"
-                    width={chatBesideBoard.width}
-                    min={chatBesideBoard.min}
-                    max={chatBesideBoard.max}
-                    onResize={chatBesideBoard.resize}
-                    onResizeEnd={chatBesideBoard.commit}
-                  />
-                )}
-                <AnimatePresence initial={false}>
-                  {showShellSkeleton && (
+                  ) : !embedded && state.mainView === 'automations' ? (
+                    <Suspense fallback={<PanelSkeleton title="automations" />}>
+                      <LazyAutomationsRoute
+                        workspaceScopes={workspaceScopes}
+                        workspaceScopesReady={workspaceScopesReady}
+                      />
+                    </Suspense>
+                  ) : !embedded && state.mainView === 'project' && state.activeProjectId ? (
+                    <Suspense fallback={<PanelSkeleton title="project" />}>
+                      <LazyProjectRoute
+                        key={state.activeProjectId}
+                        projectId={state.activeProjectId}
+                      />
+                    </Suspense>
+                  ) : !embedded && state.mainView === 'library' ? (
+                    <Suspense fallback={<PanelSkeleton title="library" />}>
+                      <LazyLibraryRoute workspaceScopes={workspaceScopes} />
+                    </Suspense>
+                  ) : isMissionControlView ? (
                     <motion.div
-                      key="workspace-shell-skeleton"
-                      className="pointer-events-none absolute inset-0 z-30 bg-bg"
-                      initial={false}
-                      animate={{ opacity: 1 }}
-                      exit={shellSkeletonExit}
+                      key="mission-control"
+                      className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden"
+                      initial={{ clipPath: 'inset(0 100% 0 0)', opacity: 0.4 }}
+                      animate={{ clipPath: 'inset(0 0% 0 0)', opacity: 1 }}
+                      transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
                     >
-                      <WorkspaceShellSkeleton />
+                      <Suspense fallback={<MissionControlSkeleton />}>
+                        <LazyMissionControl />
+                      </Suspense>
                     </motion.div>
+                  ) : (
+                    <>
+                      <ChatTiles
+                        rightInset={rightPanelVisible}
+                        isObscured={chatObscured}
+                        besidePane={showUtilityPane}
+                        underBrowser={browserExpanded}
+                        composerHost={contentRowRef}
+                      />
+                      {activeSession && state.sideChatPlacement === 'floating' ? (
+                        <div
+                          aria-hidden={browserExpanded || undefined}
+                          data-pause-animations={browserExpanded || undefined}
+                          className={browserExpanded ? 'invisible' : 'contents'}
+                        >
+                          <Suspense fallback={null}>
+                            <LazySideChatWindow sourceAppSessionId={activeSession.appSessionId} />
+                          </Suspense>
+                        </div>
+                      ) : null}
+                    </>
                   )}
-                </AnimatePresence>
-              </section>
-              {/* Holds the chat column's place while it floats, so the pane stays
-              {browserExpanded && <div className="min-w-0 flex-1" />}
+                  {canvasExpanded && (
+                    <PaneResizeHandle
+                      label="Resize chat"
+                      edge="right"
+                      width={chatBesideBoard.width}
+                      min={chatBesideBoard.min}
+                      max={chatBesideBoard.max}
+                      onResize={chatBesideBoard.resize}
+                      onResizeEnd={chatBesideBoard.commit}
+                    />
+                  )}
+                  <AnimatePresence initial={false}>
+                    {showShellSkeleton && (
+                      <motion.div
+                        key="workspace-shell-skeleton"
+                        className="pointer-events-none absolute inset-0 z-30 bg-bg"
+                        initial={false}
+                        animate={{ opacity: 1 }}
+                        exit={shellSkeletonExit}
+                      >
+                        <WorkspaceShellSkeleton />
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </section>
+              </div>
               {sideChatClose.dialog}
 
               {/* Keyed once, so switching chats swaps the board in place instead

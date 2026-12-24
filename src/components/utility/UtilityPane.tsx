@@ -1,11 +1,11 @@
-import { Fragment, lazy, useRef, useState, type ReactNode } from 'react';
+import { Fragment, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
 import { PanelRight, Plus } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import { Tooltip } from '../ui/Tooltip';
 import type { UtilityPanelState, UtilityTab, UtilityTool } from '../../lib/utilityPanel';
 import { useStoreSelector } from '../../hooks/useStore';
-import { viewRowLeadPx } from '../../features/tabs/tabStrip';
+import { mainRowLeadPx, revealActiveTab, scrollTabsSideways } from '../../features/tabs/tabStrip';
 import { PaneResizeHandle } from './PaneResizeHandle';
 import { UtilityToolGrid, UtilityToolMenu } from './UtilityToolPicker';
 import { UtilityTabChip } from './UtilityTabChip';
@@ -51,10 +51,15 @@ export function UtilityPane({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const addRef = useRef<HTMLButtonElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (tabsRef.current) revealActiveTab(tabsRef.current, 'smooth');
+  }, [panel.activeTabId]);
   // Expanded, the pane owns the view's top row, where the traffic lights and
-  // the sidebar toggle may sit too.
-  const rowLeadPx = useStoreSelector(viewRowLeadPx);
-  const leadPx = expanded && rowLeadPx !== null ? rowLeadPx : undefined;
+  // the sidebar toggle may sit too. A tool with its own header keeps the chat
+  // column to its left, which holds them.
+  const rowLeadPx = useStoreSelector(mainRowLeadPx);
+  const leadPx = expanded && !header && rowLeadPx !== null ? rowLeadPx : undefined;
   const activeTab = panel.tabs.find((tab) => tab.id === panel.activeTabId) ?? null;
   const openSingletons = new Set(panel.tabs.map((tab) => tab.tool));
   const availableTools = UTILITY_TOOL_OPTIONS.map((option) => option.tool).filter(
@@ -85,9 +90,11 @@ export function UtilityPane({
         {header ?? (
           <>
             <div
+              ref={tabsRef}
               role="tablist"
               aria-label="Open utility tools"
-              className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+              onWheel={scrollTabsSideways}
+              className="no-scrollbar scroll-fade-x flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
             >
               {panel.tabs.map((tab) => (
                 <UtilityTabChip

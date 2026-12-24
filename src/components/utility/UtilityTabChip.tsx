@@ -1,14 +1,18 @@
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { X } from '@droidex/icons';
 import { useStoreSelector } from '../../hooks/useStore';
 import { describeLink } from '../../lib/linkPresentation';
 import type { UtilityTab } from '../../lib/utilityPanel';
-import { FileTypeIcon } from '../FileTypeIcon';
 import { LinkBadge } from '../transcript/LinkBadge';
 import { Tooltip } from '../ui/Tooltip';
 import { utilityToolOption } from './utilityToolOptions';
 
 const MARK = 'size-icon-sm shrink-0';
+
+// The set of file marks is large and arrives with the file viewer it names.
+const FileTypeIcon = lazy(async () => ({
+  default: (await import('../FileTypeIcon')).FileTypeIcon,
+}));
 
 // What the tab has open: the page or the file, and the tool's own name until
 // there is one.
@@ -27,9 +31,17 @@ function useTabFace(tab: UtilityTab): { name: string; mark: ReactNode } {
     };
   }
   const file = tab.tool === 'files' ? tab.filePath?.split(/[\\/]/).at(-1) : undefined;
-  if (file) return { name: file, mark: <FileTypeIcon filename={file} className={MARK} /> };
   const Icon = utilityToolOption(tab.tool).icon;
-  return { name: tab.label, mark: Icon ? <Icon className={MARK} /> : null };
+  const toolMark = Icon ? <Icon className={MARK} /> : null;
+  if (!file) return { name: tab.label, mark: toolMark };
+  return {
+    name: file,
+    mark: (
+      <Suspense fallback={toolMark}>
+        <FileTypeIcon filename={file} className={MARK} />
+      </Suspense>
+    ),
+  };
 }
 
 export function UtilityTabChip({

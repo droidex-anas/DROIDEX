@@ -27,6 +27,8 @@ import type { ProviderKind, SessionSummary } from '@droidex/protocol';
 import {
   activeProduct,
   livePage,
+  revealActiveTab,
+  scrollTabsSideways,
   tabPage,
   type FocusedPage,
   type ProductMode,
@@ -50,22 +52,6 @@ interface TabItem {
   // A split tab names every tile in its tooltip and shows its tile count.
   title: string;
   tileCount: number;
-}
-
-// The width .scroll-fade-x fades at an edge the strip continues past.
-const EDGE_FADE_PX = 28;
-
-// Only the strip scrolls: scrollIntoView would also move the window's own scrollers.
-function revealActiveTab(strip: HTMLElement, behavior: ScrollBehavior) {
-  const tab = strip.querySelector<HTMLElement>('[aria-selected="true"]');
-  if (!tab) return;
-  const stripRect = strip.getBoundingClientRect();
-  const tabRect = tab.getBoundingClientRect();
-  if (tabRect.left < stripRect.left + EDGE_FADE_PX) {
-    strip.scrollBy({ left: tabRect.left - stripRect.left - EDGE_FADE_PX, behavior });
-  } else if (tabRect.right > stripRect.right - EDGE_FADE_PX) {
-    strip.scrollBy({ left: tabRect.right - stripRect.right + EDGE_FADE_PX, behavior });
-  }
 }
 
 function tabIndexForKey(key: string, index: number, count: number): number | null {
@@ -295,6 +281,7 @@ const TabList = memo(function TabList() {
         role="tablist"
         aria-label="Tabs"
         onPointerDownCapture={holdRevealUntilRelease}
+        onWheel={scrollTabsSideways}
         as="div"
         axis="x"
         layoutScroll
@@ -314,7 +301,7 @@ const TabList = memo(function TabList() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={TRANSITION.quick}
-              className={`group relative flex h-control-md w-52 min-w-32 items-center rounded-md transition-colors ${
+              className={`group relative flex h-control-md w-52 min-w-40 items-center rounded-md transition-colors ${
                 active
                   ? 'bg-active text-primary'
                   : 'text-muted hover:bg-elevated hover:text-primary'
@@ -419,7 +406,7 @@ function NewTabButton() {
     <Tooltip label={`New ${product} (${formatChord(chord)})${otherHint}`} placement="bottom">
       <Button
         variant="ghost"
-        size="sm"
+        size="md"
         icon={Plus}
         aria-label={`New ${product} tab`}
         onClick={(event) => {
