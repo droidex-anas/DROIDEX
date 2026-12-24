@@ -1,5 +1,6 @@
 import type { ServerEvent, SessionSummary, SuggestionsCommand } from '@droidex/protocol';
 import type { ProviderSession } from '../providers/session.js';
+import { LearningPass, type LearningPassHost } from './LearningPass.js';
 import { PromptPredictions } from './promptPredictions.js';
 import { SuggestionSettingsFile } from './suggestionSettings.js';
 import { SuggestedTasks, workspaceOf, type SuggestedTasksHost } from './tasks/SuggestedTasks.js';
@@ -9,13 +10,14 @@ interface OpenChat {
   session: ProviderSession;
 }
 
-export interface SuggestionsHost extends Omit<SuggestedTasksHost, 'wants'> {
-  /** The user has this chat in front of them and types into it. */
-  canType: (appSessionId: string) => boolean;
-  openChats: () => Iterable<OpenChat>;
-}
+export type SuggestionsHost = Omit<SuggestedTasksHost, 'wants'> &
+  Omit<LearningPassHost, 'mayRead'> & {
+    /** The user has this chat in front of them and types into it. */
+    canType: (appSessionId: string) => boolean;
+    openChats: () => Iterable<OpenChat>;
+  };
 
-/** Everything DROIDEX suggests, and the user's switches for it. */
+/** Everything DROIDEX takes from the user's chats to suggest or remember, and the switches for it. */
 export class Suggestions {
   private readonly settings = new SuggestionSettingsFile();
   // Chats whose composer already holds something.
@@ -28,12 +30,16 @@ export class Suggestions {
   });
 
   private readonly tasks: SuggestedTasks;
+  private readonly learning: LearningPass;
 
   constructor(private readonly host: SuggestionsHost) {
     this.tasks = new SuggestedTasks({
       ...host,
-      wants: (workspace) =>
-        this.settings.current.tasks && !this.settings.current.leftOut.includes(workspace),
+      wants: (workspace) => this.settings.current.tasks && !this.isLeftOut(workspace),
+    });
+    this.learning = new LearningPass({
+      ...host,
+      mayRead: (cwd) => !this.isLeftOut(workspaceOf(cwd)),
     });
   }
 
@@ -98,28 +104,45 @@ export class Suggestions {
     }
   }
 
-  /** The prompt is on its way, and the turn may take a while to start. */
+  /** The user's prompt is on its way, and the turn may take a while to start. */
   sent(appSessionId: string): void {
     this.predictions.drop(appSessionId);
+    this.learning.typed(appSessionId, Date.now());
   }
 
-  turnStarting({ summary, session }: OpenChat): void {
-    session.allowPredictions?.(this.wantsPrediction(summary.appSessionId));
+  /** The user opened this chat with a prompt of their own. */
+  opened(appSessionId: string): void {
+    this.learning.typed(appSessionId, 0);
+  }
+
+  turnStarting(chat: OpenChat): void {
+    this.learning.turnStarting();
+    this.allowPrediction(chat);
   }
 
   turnEnded({ summary, session }: OpenChat, isAnswered: boolean): void {
     if (isAnswered) void this.predictions.turnAnswered(summary.appSessionId, session);
     this.tasks.turnEnded(summary, session.providerSessionId);
+    this.learning.turnEnded();
   }
 
   close(): void {
+    this.learning.close();
     this.tasks.close();
   }
 
   /** What is on screen changed, a draft began or ended, or the switch moved. */
   predictionsWantedChanged(): void {
     this.predictions.dropUnwanted();
-    for (const chat of this.host.openChats()) this.turnStarting(chat);
+    for (const chat of this.host.openChats()) this.allowPrediction(chat);
+  }
+
+  private allowPrediction({ summary, session }: OpenChat): void {
+    session.allowPredictions?.(this.wantsPrediction(summary.appSessionId));
+  }
+
+  private isLeftOut(workspace: string): boolean {
+    return this.settings.current.leftOut.includes(workspace);
   }
 
   private wantsPrediction(appSessionId: string): boolean {

@@ -114,6 +114,12 @@ async function handle(envelope: HistoryWorkerEnvelope, searchEpoch: number): Pro
           value: await getIndexDatabase().openTasks(request.request),
         });
         return;
+      case 'typed-messages':
+        reply(replyPort, {
+          ok: true,
+          value: await getIndexDatabase().typedMessages(request.chats),
+        });
+        return;
       case 'forget-tasks':
         getIndexDatabase().forgetTasks();
         reply(replyPort, { ok: true, value: { accepted: true } });

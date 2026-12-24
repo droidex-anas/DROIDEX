@@ -175,6 +175,44 @@ export interface MemoryTidyState {
   threshold: number;
 }
 
+/** What the learning pass did when it last read finished chats. */
+export interface MemoryLearningRun {
+  at: number;
+  added: number;
+  corrected: number;
+  retired: number;
+  /** Changes left for the user to decide. */
+  suggested: number;
+  tokens: number;
+  /** Why it learned nothing, when that was a failure. */
+  error?: string;
+}
+
+/** The opt-in pass in which the memory upkeep model learns from what the user typed in finished chats. */
+export interface MemoryLearningState {
+  enabled: boolean;
+  /** What to pick before it can run: any model, or a harness that can answer outside a chat. */
+  needs?: 'model' | 'harness';
+  lastRun?: MemoryLearningRun;
+  today: { runs: number; tokens: number };
+  runsPerDay: number;
+}
+
+/** A change to memory that waits for the user's yes. */
+export interface MemorySuggestion {
+  id: string;
+  change: 'add' | 'correct' | 'retire';
+  /** How the entry would read, or what a retired one says now. */
+  text: string;
+  /** What the entry says now, when it would be corrected. */
+  was?: string;
+  /** Absent when it would apply everywhere. */
+  workspaceLabel?: string;
+  /** The user's own words, and the chats they typed them in. */
+  said: { quote: string; appSessionId: string; chatTitle: string }[];
+  createdAt: number;
+}
+
 export type ArtifactUploads = 'exclude' | 'as-files';
 
 export type ArtifactSortBy = 'recent' | 'oldest' | 'name' | 'size';
@@ -245,6 +283,8 @@ export interface LibrarySnapshot {
   profile: LibraryUserProfile;
   headerPreview: MemoryHeaderPreview;
   memoryTidy: MemoryTidyState;
+  memoryLearning: MemoryLearningState;
+  memorySuggestions: MemorySuggestion[];
   counts?: LibrarySnapshotCounts;
   artifactTags?: ArtifactTagCount[];
   artifactProjects?: ArtifactProjectSummary[];
@@ -376,6 +416,17 @@ export type LibraryCommand =
       /** Starts a tidy-up chat now, on the configured model. */
       type: 'library.memory.tidy.run';
       requestId: string;
+    }
+  | {
+      type: 'library.memory.learning.configure';
+      requestId: string;
+      enabled: boolean;
+    }
+  | {
+      type: 'library.memory.suggestion.answer';
+      requestId: string;
+      id: string;
+      accept: boolean;
     }
   | {
       type: 'library.memory.delete';

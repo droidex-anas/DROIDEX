@@ -21,7 +21,7 @@ const CLAUSE =
 const NOT_A_NAME =
   /^(?:about|as|at|because|both|by|each|few|for|four|five|from|if|in|just|many|on|once|one|only|other|several|short|since|some|three|to|two|when|where|whether|while|with|without|\d+)\b/i;
 // A longer message is mostly material pasted in, which is not the user's ask.
-const LONGEST_TYPED = 1_500;
+export const LONGEST_TYPED = 1_500;
 // An agent says what it left undone at the end of its message.
 const LONGEST_CLOSING = 12_000;
 
@@ -160,7 +160,7 @@ function said(kind: SuggestedTaskKind, raw: string, quote: string): SaidTask | u
 }
 
 /** The lines the author wrote: code, quotes, tables and pasted blocks are someone else's words. */
-function ownLines(text: string): string[] {
+export function ownLines(text: string): string[] {
   return text
     .replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, '\n')
     .replace(/<([a-z][\w-]*)[^>]*>[\s\S]*?<\/\1>/gi, '\n')

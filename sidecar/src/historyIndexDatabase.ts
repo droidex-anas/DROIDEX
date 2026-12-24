@@ -7,6 +7,8 @@ import {
   SESSION_SEARCH_INDEX_FILENAME,
 } from './historySessionFileCache.js';
 import { HistorySearchIndex } from './historySearchIndex.js';
+import type { TypedMessage } from './library/learnedMemories.js';
+import { IndexedMessages } from './suggestions/tasks/indexedMessages.js';
 import { PERMISSION_SEMANTICS_REVISION } from './permissionSemantics.js';
 import { initializeSessionFileCacheSchema } from './sessionFileCacheSchema.js';
 import {
@@ -30,6 +32,7 @@ import {
   type TaskLedgerReply,
   type TaskLedgerRequest,
 } from './suggestions/tasks/TaskLedger.js';
+import { readTypedMessages } from './suggestions/tasks/typedMessages.js';
 import type { SessionSearchResult } from '@droidex/protocol';
 
 const RECENT_HISTORY_WINDOW_MS = 7 * 24 * 60 * 60 * 1_000;
@@ -68,6 +71,7 @@ export class HistoryIndexDatabase {
   private readonly recentQueue = new Map<string, SearchableSessionFileEntry>();
   private readonly backfillQueue = new Map<string, SearchableSessionFileEntry>();
   private taskLedger: TaskLedger | null = null;
+  private messages: IndexedMessages | null = null;
   private indexingTimer: ReturnType<typeof setTimeout> | null = null;
   private activeSlice: Promise<void> | null = null;
   private activeQueueEntry: {
@@ -181,32 +185,67 @@ export class HistoryIndexDatabase {
     this.ensurePlannedAll();
     const startedAt = performance.now();
     const outOfTime = () => performance.now() - startedAt > TASK_READ_MS;
-    const wanted = new Set(request.chats.map(({ appSessionId }) => appSessionId));
-    const transcripts: ChatTranscript[] = this.sessionFiles.searchableEntries().flatMap((entry) => {
+    const transcripts = this.transcriptsOf(request.chats, searchIndex);
+    // What was said last settles most tasks, so those messages skip the indexing queue.
+    if (!(await this.catchUpWith(transcripts, outOfTime))) return { tasks: [], pending: true };
+    return this.ledger().read(request, transcripts, outOfTime);
+  }
+
+  /** What the user typed in these chats since the times given, where it may teach memory anything. */
+  async typedMessages(
+    chats: readonly { appSessionId: string; since: number }[],
+  ): Promise<TypedMessage[]> {
+    this.assertOpen();
+    const transcripts = this.transcriptsOf(chats, this.requireSearchIndex());
+    await this.catchUpWith(transcripts, () => false);
+    const since = new Map(chats.map((chat) => [chat.appSessionId, chat.since]));
+    return readTypedMessages(transcripts, since, this.indexedMessages());
+  }
+
+  private transcriptsOf(
+    chats: readonly { appSessionId: string }[],
+    searchIndex: HistorySearchIndex,
+  ): ChatTranscript[] {
+    const wanted = new Set(chats.map(({ appSessionId }) => appSessionId));
+    return this.sessionFiles.searchableEntries().flatMap((entry) => {
       const appSessionId =
         searchIndex.appSessionId(entry.providerSessionId) ?? entry.summary.appSessionId;
       return wanted.has(appSessionId) ? [{ appSessionId, entry }] : [];
     });
-    // What was said last settles most tasks, so those messages skip the indexing queue.
-    for (const { entry } of transcripts) {
-      while (this.canCatchUp(entry)) {
-        if (outOfTime()) {
-          this.scheduleNext();
-          return { tasks: [], pending: true };
+  }
+
+  /** Indexes the rest of these transcripts now. False when time ran out first. */
+  private async catchUpWith(
+    transcripts: readonly ChatTranscript[],
+    outOfTime: () => boolean,
+  ): Promise<boolean> {
+    try {
+      for (const { entry } of transcripts) {
+        while (this.canCatchUp(entry)) {
+          if (outOfTime()) return false;
+          await this.catchUp(entry);
         }
-        await this.catchUp(entry);
       }
+      return true;
+    } finally {
+      this.scheduleNext();
     }
-    this.scheduleNext();
-    this.taskLedger ??= new TaskLedger(this.derivedDb);
-    return this.taskLedger.read(request, transcripts, outOfTime);
+  }
+
+  private indexedMessages(): IndexedMessages {
+    this.messages ??= new IndexedMessages(this.derivedDb);
+    return this.messages;
+  }
+
+  private ledger(): TaskLedger {
+    this.taskLedger ??= new TaskLedger(this.derivedDb, this.indexedMessages());
+    return this.taskLedger;
   }
 
   forgetTasks(): void {
     this.assertOpen();
     this.requireSearchIndex();
-    this.taskLedger ??= new TaskLedger(this.derivedDb);
-    this.taskLedger.clear();
+    this.ledger().clear();
   }
 
   isIndexingIncomplete(): boolean {

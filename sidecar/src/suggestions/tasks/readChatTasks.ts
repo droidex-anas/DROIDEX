@@ -1,4 +1,4 @@
-import { open } from 'node:fs/promises';
+import { open, type FileHandle } from 'node:fs/promises';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
   parseSessionLineEvents,
@@ -6,6 +6,7 @@ import {
   type StoredSessionStart,
 } from '../../sessionTranscriptParser.js';
 import { withTodoSnapshot } from '../../todoSnapshot.js';
+import type { IndexedMessage } from './indexedMessages.js';
 import type { TaskSignal } from './reconcileTasks.js';
 import { mayHoldSecret, saidTasks, sentencesOf } from './taskSignals.js';
 import { startsWithVerb } from './taskWords.js';
@@ -19,15 +20,6 @@ interface StoredChat {
   providerSessionId: string;
   path: string;
   title: string;
-}
-
-/** A message in the search index, whose text has lost its line breaks. */
-export interface IndexedMessage {
-  offset: number;
-  eventIndex: number;
-  author: 'user' | 'agent';
-  ts: number;
-  text: string;
 }
 
 const MAY_SAY_SO =
@@ -44,23 +36,18 @@ export async function readChatTasks(
   const file = await open(chat.path, 'r');
   try {
     const { size } = await file.stat();
-    const read = async (start: number, bytes: number): Promise<string> => {
-      const { buffer, bytesRead } = await file.read(Buffer.alloc(bytes), 0, bytes, start);
-      return buffer.toString('utf8', 0, bytesRead);
-    };
     const signals: TaskSignal[] = [];
     for (const [index, message] of messages.entries()) {
       // Of an agent's messages, only the one that closed its turn says where things stand.
       const closing = message.author === 'user' || messages.at(index + 1)?.author !== 'agent';
       if (!closing || appWrote(message) || !MAY_SAY_SO.test(message.text)) continue;
-      const line = (await read(message.offset, LINE_BYTES)).split('\n', 1)[0];
-      const event = eventsOf(chat, line).at(message.eventIndex);
+      const event = await messageAt(file, chat, message);
       if (!event?.text) continue;
       for (const { kind, subject, quote } of saidTasks(message.author, event.text))
         signals.push(signalOf(chat, event, message.author, { kind, subject, quote }));
     }
     const start = Math.max(0, size - TAIL_BYTES);
-    const lines = (await read(start, TAIL_BYTES)).split('\n');
+    const lines = (await read(file, start, TAIL_BYTES)).split('\n');
     // The first line of a tail starts midway.
     return [...signals, ...tailTasks(chat, start > 0 ? lines.slice(1) : lines)];
   } finally {
@@ -68,10 +55,25 @@ export async function readChatTasks(
   }
 }
 
+async function read(file: FileHandle, start: number, bytes: number): Promise<string> {
+  const { buffer, bytesRead } = await file.read(Buffer.alloc(bytes), 0, bytes, start);
+  return buffer.toString('utf8', 0, bytesRead);
+}
+
+/** The message as it was written, line breaks included. */
+export async function messageAt(
+  file: FileHandle,
+  chat: Pick<StoredChat, 'appSessionId' | 'providerSessionId'>,
+  { offset, eventIndex }: IndexedMessage,
+): Promise<TranscriptEvent | undefined> {
+  const line = (await read(file, offset, LINE_BYTES)).split('\n', 1)[0];
+  return eventsOf(chat, line).at(eventIndex);
+}
+
 // How DROIDEX opens the prompts it writes itself: to a chat it woke, a Project's
-// lead and workers, a watched pull request.
+// lead and workers, a watched pull request, a chat that tidies or imports memory.
 const APP_PROMPT =
-  /^\s*(?:From DROIDEX, not the user|Another DROIDEX chat |You are an independent DROIDEX thread|You lead a DROIDEX project|The agents you started have finished|Auto-fix PR |# T\d+: |You are continuing T\d+\/|<droidex>)/i;
+  /^\s*(?:From DROIDEX, not the user|Another DROIDEX chat |You are an independent DROIDEX thread|You lead a DROIDEX project|The agents you started have finished|Auto-fix PR |# T\d+: |You are continuing T\d+\/|Tidy the DROIDEX shared memory|Read the following local memory and instruction files|<droidex>)/i;
 
 /** Prompts DROIDEX wrote for a chat are stored as the user's, and are not. */
 export const appWrote = ({ author, text }: Pick<IndexedMessage, 'author' | 'text'>): boolean =>
@@ -168,7 +170,10 @@ export function shortTitle(title: string): string {
     : words;
 }
 
-function eventsOf(chat: StoredChat, line: string): TranscriptEvent[] {
+function eventsOf(
+  chat: Pick<StoredChat, 'appSessionId' | 'providerSessionId'>,
+  line: string,
+): TranscriptEvent[] {
   if (!line) return [];
   try {
     return parseSessionLineEvents(

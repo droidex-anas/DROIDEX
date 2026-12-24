@@ -33,6 +33,7 @@ import {
   LibraryObjectStore,
 } from './libraryObjects.js';
 import { buildMemoryHeader } from './memoryHeader.js';
+import { MemoryLearning } from './memoryLearning.js';
 import { MemoryTidy } from './memoryTidy.js';
 import {
   discoverImportCandidates,
@@ -374,6 +375,7 @@ export class LibraryService {
   readonly outputsRootDir: string;
   readonly memory: LibraryMemory;
   readonly tidy: MemoryTidy;
+  readonly learning: MemoryLearning;
   private readonly store: LibraryDatabase;
   private readonly objects: LibraryObjectStore;
   readonly userDataDir: string;
@@ -414,6 +416,14 @@ export class LibraryService {
       },
       () => {
         this.notifyChanged({ skipAutoTidy: true });
+      },
+    );
+    this.learning = new MemoryLearning(
+      this.store,
+      this.memory,
+      () => this.tidy.model,
+      () => {
+        this.notifyChanged();
       },
     );
     this.objects = new LibraryObjectStore(join(this.rootDir, 'objects'));
@@ -2121,6 +2131,8 @@ export class LibraryService {
     const profile = this.getProfile();
     const personalReads = this.memory.personalReads(50);
     const memoryTidy = this.tidy.state();
+    const memoryLearning = this.learning.state();
+    const memorySuggestions = this.learning.suggestions.offered();
     // Compute header preview from all active memories before slicing snapshot lists.
     const activeMemories = this.memory.list('active');
     const headerPreview = buildMemoryHeader({
@@ -2132,7 +2144,7 @@ export class LibraryService {
     });
 
     const fixedBytes = Buffer.byteLength(
-      JSON.stringify({ profile, personalReads, headerPreview, memoryTidy }),
+      JSON.stringify({ profile, personalReads, headerPreview, memoryTidy, memorySuggestions }),
       'utf8',
     );
     const remainingBudget = Math.max(256 * 1024, SNAPSHOT_TOTAL_BUDGET_BYTES - fixedBytes);
@@ -2249,6 +2261,8 @@ export class LibraryService {
       profile,
       headerPreview,
       memoryTidy,
+      memoryLearning,
+      memorySuggestions,
       artifactTags,
       artifactProjects: this.listArtifactProjects(),
       counts: {

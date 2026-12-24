@@ -38,6 +38,7 @@ import type {
   TranscriptEvent,
 } from '@droidex/protocol';
 import type { SessionFileChange, SessionFileReconciliation } from './sessionFileCache.js';
+import type { TypedMessage } from './library/learnedMemories.js';
 import type { TaskLedgerReply, TaskLedgerRequest } from './suggestions/tasks/TaskLedger.js';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 
@@ -208,14 +209,20 @@ export class HistoryPersistence {
 
   /** Null when search storage cannot open, which leaves nothing to read them from. */
   async openTasks(request: TaskLedgerRequest): Promise<TaskLedgerReply | null> {
-    return this.withTaskReader((client) => client.openTasks(request));
+    return this.readIndexed((client) => client.openTasks(request));
+  }
+
+  async typedMessages(
+    chats: { appSessionId: string; since: number }[],
+  ): Promise<TypedMessage[] | null> {
+    return this.readIndexed((client) => client.typedMessages(chats));
   }
 
   async forgetTasks(): Promise<void> {
-    await this.withTaskReader((client) => client.forgetTasks());
+    await this.readIndexed((client) => client.forgetTasks());
   }
 
-  private async withTaskReader<T>(
+  private async readIndexed<T>(
     operation: (client: HistorySearchClient) => Promise<T>,
   ): Promise<T | null> {
     try {

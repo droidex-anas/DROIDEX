@@ -12,6 +12,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { createSdkMcpServer } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import type { ProviderKind } from '@droidex/protocol';
+import { workspaceKeyOf } from './LibraryMemory.js';
 import type { LibraryService } from './LibraryService.js';
 import { MAX_ARTIFACT_FILE_BYTES } from './libraryCapture.js';
 import { LIBRARY_MCP_SERVER_NAME } from './libraryMcpPolicy.js';
@@ -436,6 +437,8 @@ export function createLibraryMcpServer(
           refuseWhileTidying();
           const args = memoryNoteSchema.parse(raw);
           const info = ctx();
+          if (library.memory.refusals.has('added', args.text, workspaceKeyOf(info.workspaceKey)))
+            throw new Error('The user removed this memory. Save it only if they ask you to.');
           const { entry, duplicate } = library.memory.remember({
             scope: args.scope,
             kind: 'fact',

@@ -1,8 +1,7 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
-import { decodeSearchAuthor, decodeSearchText } from '../../historySearchSchema.js';
 import type { SearchableSessionFileEntry } from '../../sessionFileCache.js';
-import { numberValue } from '../../values.js';
-import { appWrote, readChatTasks, type IndexedMessage } from './readChatTasks.js';
+import type { IndexedMessages } from './indexedMessages.js';
+import { appWrote, readChatTasks } from './readChatTasks.js';
 import {
   couldSettle,
   openTasks,
@@ -41,7 +40,6 @@ const RULES_VERSION = 1;
 export class TaskLedger {
   private readonly savedSignals: StatementSync;
   private readonly saveSignals: StatementSync;
-  private readonly messages: StatementSync;
   private readonly dropRemovedChats: StatementSync;
   private readonly indexedBytes: StatementSync;
   // What an unfinished reading has so far. Its next call has the same `now`.
@@ -52,7 +50,10 @@ export class TaskLedger {
     chatsRead: Set<string>;
   };
 
-  constructor(private readonly db: DatabaseSync) {
+  constructor(
+    private readonly db: DatabaseSync,
+    private readonly messages: IndexedMessages,
+  ) {
     db.exec(`
       CREATE TABLE IF NOT EXISTS chat_task_signals (
         provider_session_id TEXT PRIMARY KEY,
@@ -74,13 +75,6 @@ export class TaskLedger {
     this.indexedBytes = db.prepare(
       'SELECT indexed_bytes FROM history_search_state WHERE provider_session_id = ?',
     );
-    this.messages = db.prepare(`
-      SELECT r.source_offset, r.event_index, r.author, r.ts, r.text
-      FROM history_search_rows AS r
-      JOIN history_search_state AS s ON s.provider_id = r.provider_id
-      WHERE s.provider_session_id = ? AND r.ts > ?
-      ORDER BY r.source_offset, r.event_index
-    `);
   }
 
   async read(
@@ -142,7 +136,7 @@ export class TaskLedger {
     for (const { appSessionId: chat, entry } of transcripts) {
       if (entry.summary.updatedAt <= since || chatsRead.has(entry.providerSessionId)) continue;
       if (outOfTime()) return false;
-      for (const message of this.messagesOf(entry.providerSessionId, since)) {
+      for (const message of this.messages.of(entry.providerSessionId, since)) {
         const by = appWrote(message) ? 'agent' : message.author;
         const item: TaskEvidence = { ts: message.ts, text: message.text, by, chat };
         if (matters(item)) evidence.push(item);
@@ -160,7 +154,7 @@ export class TaskLedger {
     { appSessionId, title }: { appSessionId: string; title: string },
     { providerSessionId, path }: SearchableSessionFileEntry,
   ): Promise<TaskSignal[]> {
-    const messages = [...this.messagesOf(providerSessionId, 0)];
+    const messages = [...this.messages.of(providerSessionId, 0)];
     // A chat DROIDEX opened with its own prompt does someone else's task.
     if (messages.length > 0 && appWrote(messages[0])) return [];
     try {
@@ -169,21 +163,6 @@ export class TaskLedger {
       // The chat's file went away after the index last looked.
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
       throw error;
-    }
-  }
-
-  private *messagesOf(providerSessionId: string, after: number): Generator<IndexedMessage> {
-    for (const row of this.messages.iterate(providerSessionId, after)) {
-      const author = decodeSearchAuthor(row.author);
-      const text = decodeSearchText(row.text);
-      if (!author || text === undefined) continue;
-      yield {
-        offset: numberValue(row.source_offset) ?? 0,
-        eventIndex: numberValue(row.event_index) ?? 0,
-        author: author === 'user' ? 'user' : 'agent',
-        ts: numberValue(row.ts) ?? 0,
-        text,
-      };
     }
   }
 }

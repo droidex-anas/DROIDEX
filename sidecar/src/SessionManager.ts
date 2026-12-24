@@ -230,7 +230,7 @@ type SessionHistory = SessionHistoryBase & {
   setIndexingIdle(isIdle: boolean): Promise<void>;
   reconcileSessionFiles(): Promise<number>;
   reconcileSessionFilePaths(changes: SessionFileChange[]): Promise<number>;
-} & Partial<Pick<HistoryPersistence, 'revision' | 'openTasks' | 'forgetTasks'>>;
+} & Partial<Pick<HistoryPersistence, 'revision' | 'openTasks' | 'forgetTasks' | 'typedMessages'>>;
 
 export interface StartableLocalMcpResource {
   start(): Promise<McpServerConfig>;
@@ -377,6 +377,15 @@ export class SessionManager {
     return live && !live.turn.closeMode && !this.shutdownPromise ? live.session : undefined;
   }
 
+  private hasActiveTurns(): boolean {
+    return (
+      this.registry
+        .liveSessionsSnapshot()
+        .some((live) => live.turn.streaming || live.summary.streaming === true) ||
+      this.childSessions.counts().working > 0
+    );
+  }
+
   /** A Project session, including one still being bound to its Project. */
   private isProjectSession(id: string): boolean {
     if (this.projects?.hasSession(id)) return true;
@@ -438,6 +447,13 @@ export class SessionManager {
       !this.isProjectSession(chat.appSessionId),
     pullRequests: () => this.prWatch?.snapshot() ?? [],
     liveSessionFile: (id) => this.sessionFiles.liveSessionFile(id),
+    learning: () => (this.library?.closed ? undefined : this.library?.learning),
+    isAgentWorking: () => this.hasActiveTurns(),
+    ask: async (provider, question, signal) => {
+      const harness = this.providers[provider];
+      if (!harness.ask) throw new Error(`${provider} cannot answer outside a chat.`);
+      return harness.ask(question, signal);
+    },
   });
 
   // Its host reaches the collaborators the constructor builds, and only once
@@ -752,11 +768,7 @@ export class SessionManager {
 
     this.agentProcesses = createAgentProcessMonitor({
       ...deps?.agentProcessHost,
-      hasActiveTurns: () =>
-        this.registry
-          .liveSessionsSnapshot()
-          .some((live) => live.turn.streaming || live.summary.streaming === true) ||
-        this.childSessions.counts().working > 0,
+      hasActiveTurns: () => this.hasActiveTurns(),
       onSnapshotChanged: () => {
         this.adoption.persistLiveSet();
       },
@@ -1708,6 +1720,7 @@ export class SessionManager {
           attachments: resolved.attachments,
           onUserDelivery: (appSessionId) => {
             this.followAppPermissions(appSessionId, cmd.goal);
+            this.suggestions.opened(appSessionId);
           },
         });
       },

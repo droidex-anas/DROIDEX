@@ -20,6 +20,8 @@ import {
   searchWords,
   type LibraryDatabase,
 } from './libraryDatabase.js';
+import { MemoryRefusals } from './memoryRefusals.js';
+import { opposes } from './memoryWords.js';
 
 const MAX_MEMORY_TEXT_CHARS = 300;
 const MAX_MEMORY_SEARCH_RESULTS = 8;
@@ -34,38 +36,6 @@ const QUESTION_WORDS = new Set(
     'i like likes prefer prefers preference preferences love want'
   ).split(' '),
 );
-
-const STOP_WORDS = new Set([
-  'the',
-  'and',
-  'for',
-  'with',
-  'that',
-  'this',
-  'from',
-  'have',
-  'when',
-  'always',
-  'never',
-  'use',
-  'avoid',
-  'prefer',
-  'keep',
-  'make',
-  'only',
-  'into',
-  'over',
-  'your',
-  'should',
-  'must',
-  'dont',
-  'not',
-  'all',
-  'any',
-  'but',
-  'are',
-  'was',
-]);
 
 interface RememberInput {
   scope: MemoryScope;
@@ -231,32 +201,22 @@ function patchedText(next: string | null | undefined, current: string | null): s
   return next === null ? null : trimOrNull(next);
 }
 
-function significantTokens(text: string): Set<string> {
-  const words = text
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
-  return new Set(words);
-}
-
-function hasOpposingDirective(a: string, b: string): boolean {
-  const negRe = /\b(never|don't|do not|avoid|no |stop |disable|without)\b/i;
-  const posRe = /\b(always|prefer|use |enable|must |default to|require)\b/i;
-  return (negRe.test(a) && posRe.test(b)) || (posRe.test(a) && negRe.test(b));
-}
-
 /**
  * The memories every harness shares. `remember` is the only way an entry is
  * written, whoever writes it, so the Library, agents and imports deduplicate
  * and supersede by the same rules.
  */
 export class LibraryMemory {
+  /** What the user took back or deleted, so that no agent brings it in again by itself. */
+  readonly refusals: MemoryRefusals;
+
   constructor(
     private readonly store: LibraryDatabase,
     private readonly changed: () => void,
     private readonly onRead?: () => void,
-  ) {}
+  ) {
+    this.refusals = new MemoryRefusals(store);
+  }
 
   remember(input: RememberInput): RememberResult {
     const result = this.store.transaction(() => this.rememberInTx(input));
@@ -418,12 +378,14 @@ export class LibraryMemory {
     const now = Date.now();
     this.store.transaction(() => {
       if (row.status === 'retired' && row.retired_by) {
+        this.refuse('retired', row);
         this.setStatus(row.id, 'active', now);
         return;
       }
       if (row.status !== 'active' || row.source_kind !== 'agent') {
         throw new Error('That memory is not an agent change that can be undone.');
       }
+      this.refuse('added', row);
       this.removeRow(row.id);
       const replaced = row.replaces_id ? this.findRow(row.replaces_id) : undefined;
       if (replaced?.status === 'retired') this.setStatus(replaced.id, 'active', now);
@@ -463,7 +425,8 @@ export class LibraryMemory {
           `UPDATE memories SET
             text = ?, scope = ?, kind = ?, when_condition = ?, topics_json = ?,
             personal = ?, status = ?, workspace_key = ?, workspace_label = ?,
-            project_id = ?, project_title = ?, retired_by = ?, retired_reason = ?, updated_at = ?
+            project_id = ?, project_title = ?, source_kind = ?, retired_by = ?, retired_reason = ?,
+            updated_at = ?
            WHERE id = ?`,
         )
         .run(
@@ -478,6 +441,8 @@ export class LibraryMemory {
           patchedText(input.workspaceLabel, existing.workspace_label),
           patchedText(input.projectId, existing.project_id),
           patchedText(input.projectTitle, existing.project_title),
+          // Once the user has reworded an agent's entry, the words are theirs.
+          text === existing.text ? existing.source_kind : 'user',
           status === 'retired' ? existing.retired_by : null,
           status === 'retired' ? existing.retired_reason : null,
           Date.now(),
@@ -545,7 +510,7 @@ export class LibraryMemory {
           }
         }
       }
-      for (const id of idsToDelete) this.removeRow(id);
+      for (const id of idsToDelete) this.deleteRow(id);
       return idsToDelete.length;
     });
     if (deleted > 0) this.changed();
@@ -560,7 +525,7 @@ export class LibraryMemory {
         const row = this.findRow(id);
         if (!row) continue;
         if (action === 'delete_selected') {
-          this.removeRow(row.id);
+          this.deleteRow(row.id);
         } else if (row.status === 'active') {
           this.setStatus(row.id, 'retired', now);
         } else {
@@ -892,8 +857,6 @@ export class LibraryMemory {
     text: string,
     place: { scope: MemoryScope; workspace: string | null; projectId: string | null },
   ): MemoryRow | undefined {
-    const tokens = significantTokens(text);
-    if (tokens.size < 2) return undefined;
     const rules = this.store.db
       .prepare(
         `SELECT * FROM memories
@@ -902,13 +865,7 @@ export class LibraryMemory {
            AND COALESCE(project_id, '') = ?`,
       )
       .all(place.scope, place.workspace ?? '', place.projectId ?? '') as unknown as MemoryRow[];
-    return rules.find((rule) => {
-      if (!hasOpposingDirective(text, rule.text)) return false;
-      const ruleTokens = significantTokens(rule.text);
-      let shared = 0;
-      for (const token of tokens) if (ruleTokens.has(token)) shared += 1;
-      return shared >= 2;
-    });
+    return rules.find((rule) => opposes(text, rule.text));
   }
 
   private setStatus(id: string, status: MemoryStatus, now: number): void {
@@ -918,6 +875,17 @@ export class LibraryMemory {
       )
       .run(status, now, id);
     this.syncFts(this.rowById(id));
+  }
+
+  private deleteRow(id: string): void {
+    this.refuse('added', this.rowById(id));
+    this.removeRow(id);
+  }
+
+  // A personal entry is never learned, so nothing of a deleted one is kept.
+  private refuse(refused: 'added' | 'retired', row: MemoryRow): void {
+    if (row.personal === 1) return;
+    this.refusals.add(refused, row.text, row.scope === 'workspace' ? row.workspace_key : null);
   }
 
   private removeRow(id: string): void {

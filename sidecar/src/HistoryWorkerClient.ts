@@ -16,6 +16,7 @@ import type {
   SessionFileReconciliation,
   SessionFileSnapshot,
 } from './sessionFileCache.js';
+import type { TypedMessage } from './library/learnedMemories.js';
 import type { TaskLedgerReply, TaskLedgerRequest } from './suggestions/tasks/TaskLedger.js';
 import type { HistorySearchReply } from '@droidex/protocol';
 
@@ -40,6 +41,7 @@ export interface HistorySearchClient {
   search(query: string): Promise<HistorySearchReply>;
   openTasks(request: TaskLedgerRequest): Promise<TaskLedgerReply>;
   forgetTasks(): Promise<void>;
+  typedMessages(chats: { appSessionId: string; since: number }[]): Promise<TypedMessage[]>;
   close(): Promise<void>;
 }
 
@@ -118,6 +120,10 @@ export class HistoryWorkerClient implements HistoryPersistenceClient, HistorySea
 
   async openTasks(request: TaskLedgerRequest): Promise<TaskLedgerReply> {
     return await this.call<TaskLedgerReply>({ type: 'open-tasks', request }).promise;
+  }
+
+  async typedMessages(chats: { appSessionId: string; since: number }[]): Promise<TypedMessage[]> {
+    return await this.call<TypedMessage[]>({ type: 'typed-messages', chats }).promise;
   }
 
   async forgetTasks(): Promise<void> {
