@@ -61,7 +61,7 @@ History can take days to index, so an early result may miss older chats.
 
 `npm run suggestions:replay` goes back to each time the user opened a new chat in the last 45 days (`-- --days 30` for another span) and asks the real ledger what it would have shown then. Every message, plan, error and commit from later on is withheld, and used only to see what became of the suggestions. It reads the history without being able to change it, runs on this computer, and prints counts only.
 
-- **Asked for next** looks at the prompt that opened the new chat, and **asked for within a week** at every prompt in the week after, once that week is over. Both look for the task's own words, or for the user going on with a chat that broke off. The same wish in other words is missed, so the real figure may be higher.
+- **Asked for next** looks at the prompt that opened the new chat, and **asked for within a week** at every prompt in the week after, once that week is over. Both look for the task's own words, or for the user going on with a chat that broke off. The same wish in other words is missed, and a prompt that names the task only to turn it down counts.
 - **May have been finished** uses looser words than the ledger does. It is there to be checked by hand, not a verdict.
 - Failing pull request checks are left out, because how they stood then is not recorded. Titles, and which chats belong to a Project or another chat, are as they are now, and an archived chat counts as if it were still in the sidebar. A message counts from when it began, and an automation's first run counts as a chat the user opened.
 

@@ -94,6 +94,9 @@ export function openPastHistory(directory: string): PastHistory {
   return { db, chats: [...chats.values()] };
 }
 
+// A status note can come at any time and leaves nothing open.
+const WRITTEN_AT = /^\{"type":"(?!status").*?"timestamp":"([^"]+)"/;
+
 /**
  * Where the first line written at that moment or later starts. Plans and errors
  * are not in the index, so only the file says when they came.
@@ -113,9 +116,8 @@ export function firstLineSince(
     closeSync(file);
   }
   let offset = start;
-  for (const line of bytes.toString('utf8').split('\n').filter(Boolean)) {
-    const { timestamp } = JSON.parse(line) as { timestamp?: string };
-    if (timestamp && Date.parse(timestamp) >= moment) return offset;
+  for (const line of bytes.toString('utf8').split('\n')) {
+    if (Date.parse(WRITTEN_AT.exec(line)?.[1] ?? '') >= moment) return offset;
     offset += Buffer.byteLength(line) + 1;
   }
   return next;
