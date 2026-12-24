@@ -115,6 +115,8 @@ const botHomeSchema = z.object({
   request: botHomeSettingsRequestSchema.optional(),
   switching: z.object({ target: botHomeSettingsSchema, interrupt: z.boolean() }).optional(),
   busy: z.boolean(),
+  /** The user's messages the turn under way is for, until Bot's first words in it. */
+  answering: z.array(wireId).optional(),
   queued: z.array(z.object({ messageId: wireId, text: z.string(), at })),
   /** Why Home takes nothing now, or only the user's messages, and when it tries again. */
   waiting: z

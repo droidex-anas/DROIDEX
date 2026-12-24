@@ -112,20 +112,16 @@ const LOOKS_UP = new Set<ToolCat>(['read', 'search', 'web']);
  */
 export function doingOf({
   snapshot,
-  homeMessages,
   homeLive,
-}: Pick<BotClientState, 'snapshot' | 'homeMessages' | 'homeLive'>): Doing | null {
+}: Pick<BotClientState, 'snapshot' | 'homeLive'>): Doing | null {
   if (!snapshot?.home.busy) return null;
   const row = homeLive.findLast((one) => one.kind === 'tool_call' || isForYou(one));
   if (row && row.kind !== 'tool_call') return 'typing';
   // Its own request holds the turn until you answer.
   if (snapshot.decisions.some((decision) => !decision.commitmentId && isOpen(decision)))
     return null;
-  if (!row) {
-    // It thinks over what you said. After words of its own the turn may just be ending.
-    const last = homeMessages.findLast(({ kind }) => kind === 'user' || kind === 'bot');
-    return last?.kind === 'user' ? 'thinking' : null;
-  }
+  // It thinks over what you said. After words of its own the turn may just be ending.
+  if (!row) return snapshot.home.answering ? 'thinking' : null;
   const { cat } = toolMeta(row.toolName, row.toolArgs);
   return LOOKS_UP.has(cat) || browserToolOf(row.toolName) ? 'searching' : 'working';
 }
