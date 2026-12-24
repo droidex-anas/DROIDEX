@@ -29,16 +29,18 @@ interface StoredLearning {
 }
 
 type NewMemory = Extract<LearnedChange, { do: 'add' | 'heard' }>;
-type Learned = Pick<MemoryLearningRun, 'added' | 'corrected' | 'retired' | 'suggested'>;
+type Learned = Pick<MemoryLearningRun, 'added' | 'corrected' | 'suggested'>;
 
-const NOTHING: Learned = { added: 0, corrected: 0, retired: 0, suggested: 0 };
+const NOTHING: Learned = { added: 0, corrected: 0, suggested: 0 };
 
 const today = (): string => new Date().toLocaleDateString('en-CA');
 
 /**
  * What the learning pass may do and has done. It writes only through
- * LibraryMemory, changes on its own only what an agent wrote, and leaves the
- * user's entries for them to decide.
+ * LibraryMemory. On its own it adds what the user stated and rewords what an
+ * agent wrote. Turning an entry around, retiring one and changing what the user
+ * wrote wait for their yes, since words alone cannot tell a changed mind from
+ * the same rule said another way.
  */
 export class MemoryLearning {
   readonly suggestions: MemorySuggestions;
@@ -201,11 +203,7 @@ export class MemoryLearning {
     workspaceKey: string | null,
     said: Said,
   ): keyof Learned | undefined {
-    if (
-      change.do !== 'retire' &&
-      (this.isRefused(change, workspaceKey) || reverses(change.text, change.quote))
-    )
-      return undefined;
+    if (change.do !== 'retire' && this.isRefused(change, workspaceKey)) return undefined;
     if (change.do === 'correct' || change.do === 'retire') {
       const entry = memories.find(({ id }) => id.startsWith(change.id));
       // The chat's own agent, or the user, may have seen to it already.
@@ -264,6 +262,8 @@ export class MemoryLearning {
       return opposed.updatedAt > change.saidAt
         ? undefined
         : this.correct(opposed, change, place, said);
+    if (reverses(text, said.quote))
+      return this.suggestions.offerNew(text, place, said) ? 'suggested' : undefined;
     const { duplicate } = this.memory.remember({
       scope,
       kind: change.kind,
@@ -288,7 +288,9 @@ export class MemoryLearning {
     // A small model sometimes files something new under an entry about something else.
     if (!mentions(change.said, entry.text)) return undefined;
     if (!backedBy(text, `${change.said} ${entry.text}`)) return undefined;
-    if (entry.sourceKind !== 'agent' || !backedBy(text, change.said)) {
+    const isPlain =
+      backedBy(text, change.said) && !reverses(text, said.quote) && !reverses(text, entry.text);
+    if (entry.sourceKind !== 'agent' || !isPlain) {
       this.suggestions.offerChange('correct', entry, text, said);
       return 'suggested';
     }
@@ -307,14 +309,10 @@ export class MemoryLearning {
     workspaceKey: string | null,
     said: Said,
   ): keyof Learned | undefined {
-    if (!mentions(said.quote, entry.text)) return undefined;
+    if (!mentions(said.quote, entry.text) || sameMemory(entry.text, said.quote)) return undefined;
     if (this.memory.refusals.has('retired', entry.text, workspaceKey)) return undefined;
-    if (entry.sourceKind !== 'agent' || !backedBy(entry.text, said.quote)) {
-      this.suggestions.offerChange('retire', entry, entry.text, said);
-      return 'suggested';
-    }
-    this.memory.retire(entry.id, { label: LEARNED, reason: said.quote });
-    return 'retired';
+    this.suggestions.offerChange('retire', entry, entry.text, said);
+    return 'suggested';
   }
 
   // The same instruction does not bring back what the user removed, however it is put this time.

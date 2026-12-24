@@ -81,7 +81,17 @@ export class MemorySuggestions {
     return true;
   }
 
-  /** Asks to change an entry the user wrote, or one their words leave in doubt. A newer ask about it takes the older one's place. */
+  /** Asks whether to keep something new that the user's words leave in doubt. */
+  offerNew(text: string, workspaceKey: string | null, said: Said): boolean {
+    const known = this.heard(workspaceKey).find(({ text: past }) => sameMemory(past, text));
+    const row = known && this.rows('id = ?', [known.id])[0];
+    if (row?.offered) return false;
+    if (row) this.store.db.prepare('DELETE FROM memory_suggestions WHERE id = ?').run(row.id);
+    this.insert({ change: 'add', text, workspaceKey, said, offered: true });
+    return true;
+  }
+
+  /** Asks to change an entry the user wrote, to turn one around or to retire one. A newer ask about it takes the older one's place. */
   offerChange(change: 'correct' | 'retire', entry: MemoryEntry, text: string, said: Said): void {
     this.store.db.prepare('DELETE FROM memory_suggestions WHERE target_id = ?').run(entry.id);
     const workspaceKey = entry.scope === 'workspace' ? (entry.workspaceKey ?? null) : null;

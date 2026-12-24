@@ -118,6 +118,15 @@ test('words that do not carry a change to an agent’s rule neither flip nor rem
   assert.deepEqual(active().sort(), [ask.text, push.text]);
 });
 
+test('a rule put the other way round is asked about, not lost', (t) => {
+  const { library, learn, active } = learner(t);
+  const quote = 'Never commit without running the tests.';
+  const text = 'Run the tests before a commit.';
+  learn({ appSessionId: 'a', text: quote }, { do: 'add', ...here, text, quote });
+  assert.deepEqual(active(), []);
+  assert.equal(library.learning.suggestions.offered()[0].text, text);
+});
+
 test('a correction is offered once it was made in two chats', (t) => {
   const { library, learn, active } = learner(t);
   const correct = (appSessionId: string) => {

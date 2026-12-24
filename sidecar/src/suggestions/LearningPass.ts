@@ -43,7 +43,7 @@ const ANSWERS_WITHIN = 90 * 1_000;
 
 // An agent asks once whether to remember a rule it was just told.
 const DECLINES =
-  /^(?:no|nope|nah)(?:[,.\s]+(?:thanks?|thank you|no need|need|don['’]?t|not now|it['’]?s (?:ok(?:ay)?|fine)))*[.!\s]*$/i;
+  /^(?:no|nope|nah)(?:[,.\s]+(?:thanks?|thank you|no need|need|don['’]?t|not now|it['’]?s (?:ok(?:ay)?|fine)|(?:to )?(?:remember|save) (?:it|that|this)))*[.!\s]*$/i;
 
 // Asked anew after every wait: the type checker takes one look at a signal for all later ones.
 const isOver = (signal: AbortSignal): boolean => signal.aborted;
@@ -55,6 +55,8 @@ const isOver = (signal: AbortSignal): boolean => signal.aborted;
  */
 export class LearningPass {
   private settling?: NodeJS.Timeout;
+  // Chats whose last typed prompt could teach something.
+  private readonly justTaught = new Set<string>();
 
   constructor(private readonly host: LearningPassHost) {}
 
@@ -63,9 +65,12 @@ export class LearningPass {
    * again in the chat, and only when it could teach memory something.
    */
   typed(appSessionId: string, text: string, since: number): void {
-    if (DECLINES.test(text.trim())) this.host.learning()?.declined(appSessionId);
-    else if (text.length <= LONGEST_TYPED && mayTeach(text) && !mayHoldSecret(text))
+    const isAnswer = this.justTaught.delete(appSessionId);
+    if (isAnswer && DECLINES.test(text.trim())) this.host.learning()?.declined(appSessionId);
+    else if (text.length <= LONGEST_TYPED && mayTeach(text) && !mayHoldSecret(text)) {
+      this.justTaught.add(appSessionId);
       this.host.learning()?.typed(appSessionId, promptHash(text), since);
+    }
   }
 
   /** An agent works, so a pass that is running makes way and starts over later. */

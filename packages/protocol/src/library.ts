@@ -180,7 +180,6 @@ export interface MemoryLearningRun {
   at: number;
   added: number;
   corrected: number;
-  retired: number;
   /** Changes left for the user to decide. */
   suggested: number;
   tokens: number;

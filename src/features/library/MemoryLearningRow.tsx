@@ -18,7 +18,6 @@ function whatChanged(run: MemoryLearningRun): string {
   const changes = [
     [run.added, 'added'],
     [run.corrected, 'corrected'],
-    [run.retired, 'retired'],
     [run.suggested, 'waiting for your yes'],
   ] as const;
   const made = changes.filter(([count]) => count > 0);

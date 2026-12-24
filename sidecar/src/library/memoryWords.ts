@@ -65,10 +65,16 @@ export const mentions = (words: string, memory: string): boolean =>
     significantTokens(words.replace(SAYS_LITTLE, ' ')),
   ) > 0;
 
-// "Installs" and "installing" are one word here, and so are "repo" and "repository".
-const alike = (a: string, b: string): boolean =>
-  a.slice(0, Math.max(4, Math.min(a.length, b.length) - 2)) ===
-  b.slice(0, Math.max(4, Math.min(a.length, b.length) - 2));
+const ENDING = /^(?:e?s|.?ing|.?ed)?$/;
+
+// "Run" and "running" are one word here, and so are "repo" and "repository".
+const alike = (a: string, b: string): boolean => {
+  const [shorter, longer] = a.length < b.length ? [a, b] : [b, a];
+  if (shorter.length < 4)
+    return longer.startsWith(shorter) && ENDING.test(longer.slice(shorter.length));
+  const stem = Math.max(4, shorter.length - 2);
+  return longer.slice(0, stem) === shorter.slice(0, stem);
+};
 
 const BACKED = 0.6;
 
@@ -80,7 +86,10 @@ export function backedBy(memory: string, words: string): boolean {
   return backed.length > 0 && backed.length >= claims.length * BACKED;
 }
 
-const NOT = /\b(?:never|don't|do not|not|avoid|stop|without|instead of|rather than|no longer)\b/;
+// Not in a flag such as "--no-verify".
+const NOT =
+  /(?<!-)\b(?:never|\w+n't|cannot|not|no longer|no|avoid|stop|without|instead of|rather than)\b(?!-)/;
+const REMINDS = /\b(?:never|don't|do not) forget\b/g;
 
 // "Use npm, never pnpm" and "use pnpm, never npm" share every word, so a word
 // counts as another one where the text says not to.
@@ -88,7 +97,8 @@ function meantTokens(text: string): Set<string> {
   const clauses = text
     .toLowerCase()
     .replace(/’/g, "'")
-    .split(new RegExp(`[.,;:]\\s|(?=${NOT.source})`));
+    .replace(REMINDS, ' ')
+    .split(new RegExp(`[.!?,;:]\\s|(?=${NOT.source})`));
   return new Set(
     clauses.flatMap((clause) => {
       const words = [...significantTokens(clause.replace(NOT, ' '))];
@@ -97,13 +107,10 @@ function meantTokens(text: string): Set<string> {
   );
 }
 
-// "Never commit without running the tests" asks for both.
-const NEVER_WITHOUT = /\b(?:never|don['’]t|do not)\b(.*?)\bwithout\b/gi;
-
-/** Whether a new memory says the reverse of these words: "always" for "never". */
+/** Whether a memory seems to say the reverse of these words: "always" for "never". */
 export function reverses(memory: string, words: string): boolean {
-  const said = meantTokens(words.replace(NEVER_WITHOUT, '$1'));
-  const claims = [...meantTokens(memory.replace(NEVER_WITHOUT, '$1'))];
+  const said = meantTokens(words);
+  const claims = [...meantTokens(memory)];
   const agreed = claims.filter((claim) => said.has(claim));
   const reversed = claims.filter(
     (claim) =>
