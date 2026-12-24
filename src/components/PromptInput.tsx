@@ -436,6 +436,7 @@ export function selectedChildIndex(
 
 interface Recall {
   index: number;
+  text: string;
   textIds: string;
   draft: { text: string; pastedTexts: readonly PastedText[] };
 }
@@ -569,9 +570,12 @@ export default function PromptInput({
     },
     [draftKey],
   );
-  // A quote added or removed since makes a recalled prompt a draft of its own.
+  // Changed since, here or in another pane, a recalled prompt is a draft of its own.
+  const lastRecall = recalls[draftKey];
   const recalled =
-    recalls[draftKey]?.textIds === idsOf(pastedTexts) ? recalls[draftKey] : undefined;
+    lastRecall?.text === input && lastRecall.textIds === idsOf(pastedTexts)
+      ? lastRecall
+      : undefined;
   const [modelsOpen, setModelsOpen] = useState(false);
   // The picker is code-split, so it opens in a transition: React finishes its
   // first render before the layer shows, rather than painting an empty layer
@@ -1712,7 +1716,7 @@ export default function PromptInput({
       const prompt = isPast ? promptContents(promptHistory[index]) : draft;
       setInput(prompt.text);
       const textIds = idsOf(replacePastedTexts(prompt.pastedTexts));
-      setRecalled(isPast ? { index, textIds, draft } : undefined);
+      setRecalled(isPast ? { index, text: prompt.text, textIds, draft } : undefined);
       pendingCaret.current = prompt.text.length;
     };
     if (e.key === 'ArrowUp' && promptHistory.length > 0) {

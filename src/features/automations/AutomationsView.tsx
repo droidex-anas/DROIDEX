@@ -473,7 +473,8 @@ function editAutomationState(
     pastedTexts,
   };
   // A prompt that would not join back as it was written is edited as written.
-  return editedAutomationDraft(split).prompt === draft.prompt
+  // Only the space between a lone skill and what it is given may become a blank line.
+  return editedAutomationDraft(split).prompt === draft.prompt.replace(/^(\/\S+) (?=<)/, '$1\n\n')
     ? split
     : { ...split, draft, pastedTexts: [] };
 }
