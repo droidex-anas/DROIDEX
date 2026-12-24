@@ -64,6 +64,26 @@ test('malformed agent config sanitizes to defaults', () => {
   );
 });
 
+test('a Claude default saved on the old ultra level becomes xhigh with Ultracode', () => {
+  withLocalStorageMap(
+    {
+      'droid-harness-models-v1': JSON.stringify({
+        claude: { modelId: 'claude-opus-5-6', reasoning: 'ultra' },
+        codex: { reasoning: 'ultra' },
+      }),
+    },
+    () => {
+      const { claude, codex } = loadHarnessModels();
+      assert.deepEqual(claude, {
+        modelId: 'claude-opus-5-6',
+        reasoning: 'xhigh',
+        ultracode: true,
+      });
+      assert.deepEqual(codex, { reasoning: 'ultra' });
+    },
+  );
+});
+
 test('loadHarnessModels restores current per-harness defaults', () => {
   const stored = {
     droid: { modelId: 'model-a', reasoning: 'low' },

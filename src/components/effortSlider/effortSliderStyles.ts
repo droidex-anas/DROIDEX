@@ -64,6 +64,8 @@ export const EFFORT_SLIDER_STYLES = `
   canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .ticks { position: absolute; inset: 0 calc(6.6 * var(--u)); display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
   .tick { width: calc(2.8 * var(--u)); height: calc(2.8 * var(--u)); border-radius: 50%; background: var(--effort-tick, #ffffff38); }
+  /* The ultra base is dark in every theme, so the ticks over it are light. */
+  .ultra-on .tick { background: #ffffff38; }
   .thumb {
     position: absolute; top: 0; left: 0; width: calc(16 * var(--u)); height: 100%;
     border-radius: calc(5.5 * var(--u)); background: #fff;
@@ -75,7 +77,7 @@ export const EFFORT_SLIDER_STYLES = `
     .panel { border-color: CanvasText; }
     .rail { border: 1px solid CanvasText; }
     .fill, .thumb { background: Highlight; forced-color-adjust: none; }
-    .tick { background: CanvasText; }
+    .tick, .ultra-on .tick { background: CanvasText; }
     canvas, .ultra-base { display: none; }
   }
 `;

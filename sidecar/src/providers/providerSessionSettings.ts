@@ -11,7 +11,7 @@ import type { ProviderModelSettings } from './session.js';
 
 export function writeProviderSessionSettings(
   appSessionId: string,
-  { modelId, reasoningEffort, fastMode, contextWindowTokens }: ProviderModelSettings,
+  { modelId, reasoningEffort, ultracode, fastMode, contextWindowTokens }: ProviderModelSettings,
 ): void {
   const directory = providerSessionsDir();
   // Settings belong to a conversation; a session that never wrote a transcript
@@ -25,6 +25,7 @@ export function writeProviderSessionSettings(
   if (modelId !== undefined) stored.modelId = modelId;
   // Likewise a null effort: the model in use has none of the chat's old one.
   if (reasoningEffort !== undefined) stored.reasoningEffort = reasoningEffort;
+  if (ultracode !== undefined) stored.ultracode = ultracode;
   if (fastMode !== undefined) stored.fastMode = fastMode;
   if (contextWindowTokens !== undefined) stored.contextWindowTokens = contextWindowTokens;
   mkdirSync(directory, { recursive: true });

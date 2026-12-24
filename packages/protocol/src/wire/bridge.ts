@@ -153,6 +153,7 @@ const sessionSummarySchema = z
       ])
       .optional(),
     projectThread: z.literal(true).optional(),
+    ultracode: z.boolean().optional(),
     fastMode: z.boolean().optional(),
     contextWindowTokens: contextWindowTokensSchema.optional(),
     pendingSteers: z

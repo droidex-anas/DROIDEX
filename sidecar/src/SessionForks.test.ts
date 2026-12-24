@@ -120,6 +120,7 @@ function harness(
     isCloseRequested?: (appSessionId: string) => boolean;
     releaseCopy?: () => Promise<void>;
     onEvent?: (event: ServerEvent) => void;
+    ultracode?: boolean;
     contextWindowTokens?: 1000000;
     duringFork?: (stored: Map<string, SessionSummary>) => void;
     registry?: (
@@ -140,6 +141,7 @@ function harness(
         ...(options.provider === 'codex' ? { resumeId: 'thread-source' } : {}),
         modelId: 'claude-opus',
         reasoningEffort: 'high',
+        ...(options.ultracode !== undefined ? { ultracode: options.ultracode } : {}),
         ...(options.contextWindowTokens
           ? { contextWindowTokens: options.contextWindowTokens }
           : {}),
@@ -370,7 +372,7 @@ test('Devin and OpenCode reject missing, empty and unknown-cut transcripts befor
 });
 
 test('a same-harness fork copies the conversation and answers with the copied chat', async (t) => {
-  const h = harness(t, { contextWindowTokens: 1000000 });
+  const h = harness(t, { provider: 'claude', ultracode: true, contextWindowTokens: 1000000 });
 
   await h.forks.fork({
     type: 'session.fork',
@@ -378,6 +380,7 @@ test('a same-harness fork copies the conversation and answers with the copied ch
     appSessionId: 'source',
     lineage: 'fork',
     title: 'Source chat (fork)',
+    ultracode: false,
   });
 
   assert.deepEqual(h.errors, []);
@@ -398,6 +401,8 @@ test('a same-harness fork copies the conversation and answers with the copied ch
   assert.equal(event.session.autonomy, 'medium');
   assert.equal(event.session.modelId, 'claude-opus');
   assert.equal(event.session.contextWindowTokens, 1000000);
+  // A choice made for the copy wins over the source's.
+  assert.equal(event.session.ultracode, false);
   const lineage = event.session.lineage;
   assert.equal(lineage?.kind, 'fork');
   assert.equal(lineage.sourceAppSessionId, 'source');
