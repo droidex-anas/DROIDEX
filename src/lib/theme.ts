@@ -20,6 +20,7 @@ export interface ThemeSettings extends ThemeColors {
   diffStyle: 'soft' | 'focused';
   uiFont: string;
   uiFontSize: number;
+  chatFontSize: number;
   codeFontSize: number;
   translucentSidebar: boolean;
   contrast: number;
@@ -71,16 +72,17 @@ export const BUILT_IN_THEMES: [ThemePreset, ...ThemePreset[]] = [
       accent: '#2d2a26',
     },
   },
-  // A true black page with neutral greys above it, and a neutral white paper to
-  // match, for people who want no tint at all.
+  // Black from edge to edge: the panel tone is too close to the page to see, so
+  // the sidebar joins it and the shadows' rings part the window (see themeTokens). Its light
+  // side is a neutral white paper.
   {
     id: 'pitch-black',
-    name: 'Pitch black',
+    name: 'Full black',
     dark: {
       bg: '#000000',
       fg: '#ededed',
-      surface: '#111111',
-      border: '#1f1f1f',
+      surface: '#0c0c0c',
+      border: '#262626',
       accent: '#f2f2f2',
     },
     light: {
@@ -91,16 +93,16 @@ export const BUILT_IN_THEMES: [ThemePreset, ...ThemePreset[]] = [
       accent: '#1f1f1f',
     },
   },
-  // Two untinted greys. Neutral keeps the page deep and steps the sidebar and
-  // cards well clear of it; Graphite lifts the whole window to a soft mid-grey.
+  // Two untinted greys, each a clear step lighter than the one before: Default,
+  // Grey, Graphite.
   {
     id: 'neutral',
-    name: 'Neutral',
+    name: 'Grey',
     dark: {
-      bg: '#111111',
+      bg: '#191919',
       fg: '#f0f0f0',
-      surface: '#202020',
-      border: '#303030',
+      surface: '#232323',
+      border: '#333333',
       accent: '#f0f0f0',
     },
     light: {
@@ -115,10 +117,10 @@ export const BUILT_IN_THEMES: [ThemePreset, ...ThemePreset[]] = [
     id: 'graphite',
     name: 'Graphite',
     dark: {
-      bg: '#1a1a1a',
+      bg: '#212121',
       fg: '#e8e8e8',
-      surface: '#242424',
-      border: '#343434',
+      surface: '#2b2b2b',
+      border: '#3b3b3b',
       accent: '#e8e8e8',
     },
     light: {
@@ -434,12 +436,15 @@ function uiFontStack(id: string): string {
   return UI_FONTS.find((f) => f.id === id)?.stack ?? SYSTEM_FONT_STACK;
 }
 
-// The Appearance text size is the size of `body`, so 13 there is 13px in a row.
-// The type scale below is drawn at it and every other size scales from it.
+// The UI font size is the size of `body`, so 12 there is 12px in a row. The type
+// scale below is drawn at the base and every size but `prose` scales from it.
 export const UI_FONT_SIZE_BASE_PX = 13;
-export const UI_FONT_SIZE_DEFAULT_PX = UI_FONT_SIZE_BASE_PX;
-export const UI_FONT_SIZE_MIN_PX = 12;
+export const UI_FONT_SIZE_DEFAULT_PX = 12;
+export const UI_FONT_SIZE_MIN_PX = 11;
 export const UI_FONT_SIZE_MAX_PX = 18;
+// The chat font size is the size of `prose`, set apart from the rows around it.
+export const CHAT_FONT_SIZE_MIN_PX = 12;
+export const CHAT_FONT_SIZE_MAX_PX = 20;
 export const CODE_FONT_SIZE_BASE_PX = 12;
 export const CODE_FONT_SIZE_MIN_PX = 10;
 export const CODE_FONT_SIZE_MAX_PX = 16;
@@ -468,6 +473,14 @@ export function normalizeUiFontSize(value: unknown): number {
     UI_FONT_SIZE_MIN_PX,
     UI_FONT_SIZE_MAX_PX,
   );
+}
+
+/** A chat size nobody has set keeps its place in the scale beside the UI size. */
+export function normalizeChatFontSize(value: unknown, uiFontSize: number): number {
+  const inScale = Math.round(
+    (UI_TYPE_SCALE.prose.size * normalizeUiFontSize(uiFontSize)) / UI_FONT_SIZE_BASE_PX,
+  );
+  return normalizeFontSize(value, inScale, CHAT_FONT_SIZE_MIN_PX, CHAT_FONT_SIZE_MAX_PX);
 }
 
 export function normalizeCodeFontSize(value: unknown): number {
@@ -510,7 +523,7 @@ const UI_SIZE_SCALE = {
   'control-sm': { base: 28, min: 24, max: 32 },
   'control-md': { base: 32, min: 28, max: 56 },
   'control-lg': { base: 36, min: 32, max: 64 },
-  'icon-sm': { base: 14, min: 12, max: 22 },
+  'icon-sm': { base: 14, min: 14, max: 22 },
   'icon-md': { base: 16, min: 14, max: 24 },
   'icon-lg': { base: 20, min: 16, max: 32 },
 } as const;
@@ -534,22 +547,25 @@ function minLineHeight(fontSize: number, tight?: boolean): number {
 
 /**
  * Derive integer-snapped typography, line-height, icon, and control-size tokens
- * for the active UI and code font sizes. Line heights, icons, and control
+ * for the active UI, code and chat font sizes. Line heights, icons, and control
  * heights snap to even integers for crisp pixel alignment at every scale.
  */
 export function deriveUiScaleTokens(
   uiFontSize: number,
   codeFontSize: number = CODE_FONT_SIZE_BASE_PX,
+  chatFontSize?: number,
 ): Record<string, string> {
   const uiScale = normalizeUiFontSize(uiFontSize) / UI_FONT_SIZE_BASE_PX;
   const normalizedCode = normalizeCodeFontSize(codeFontSize);
   const codeScale = normalizedCode / CODE_FONT_SIZE_BASE_PX;
+  const chatScale = normalizeChatFontSize(chatFontSize, uiFontSize) / UI_TYPE_SCALE.prose.size;
   const tokens: Record<string, string> = {};
 
   for (const [name, spec] of Object.entries(UI_TYPE_SCALE)) {
-    const fontSize = Math.max(spec.minSize, Math.round(spec.size * uiScale));
+    const scale = name === 'prose' ? chatScale : uiScale;
+    const fontSize = Math.max(spec.minSize, Math.round(spec.size * scale));
     const lineHeight = roundEven(
-      spec.line * uiScale,
+      spec.line * scale,
       minLineHeight(fontSize, 'tight' in spec && spec.tight),
     );
     tokens[`--font-size-${name}`] = `${String(fontSize)}px`;
@@ -580,7 +596,7 @@ export function applyTheme(theme: ThemeSettings) {
     root.style.setProperty(name, value);
   }
   for (const [name, value] of Object.entries(
-    deriveUiScaleTokens(theme.uiFontSize, theme.codeFontSize),
+    deriveUiScaleTokens(theme.uiFontSize, theme.codeFontSize, theme.chatFontSize),
   )) {
     root.style.setProperty(name, value);
   }

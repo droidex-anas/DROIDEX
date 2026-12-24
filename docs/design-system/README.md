@@ -62,7 +62,7 @@ Muted and status text are tuned in code against `active`, the surface they read 
 
 ## Type
 
-The UI uses the platform system face (`sans`: SF Pro on macOS), code uses bundled JetBrains Mono (`mono`), and the wordmark uses bundled Silkscreen (`pixel`, falling back to JetBrains Mono). Users can switch the UI face (Inter, SF Pro, Geist, Helvetica, Georgia, Mono) and UI size in Appearance; the UI base is 14px, and UI typography, line heights, icons, and control heights scale from it in crisp integer steps. Code uses a separate code-size setting, with `code-sm` tracking it.
+The UI uses the platform system face (`sans`: SF Pro on macOS), code uses bundled JetBrains Mono (`mono`), and the wordmark uses bundled Silkscreen (`pixel`, falling back to JetBrains Mono). Users can switch the UI face (Inter, SF Pro, Geist, Helvetica, Georgia, Mono) and UI size in Appearance. The sizes below are drawn at a UI size of 13px and the app opens at 12px; UI typography, line heights, icons, and control heights scale from it in crisp integer steps. `prose` has its own chat-size setting, 14px by default, and code has another, with `code-sm` tracking it.
 
 - Messages and markdown paragraphs: `prose` (15/24).
 - Rows, menu items and most labels: `body` (13/18). Button labels, row titles and selected items: `body-strong`.
@@ -84,7 +84,7 @@ Size changes how the text is set:
 - **Larger text tightens.** Headings run at 1.22–1.27 leading with −0.01 to −0.02em tracking, in semibold.
 - **The tracking follows Apple's SF Pro table** for text sizes (13px −0.08, 14px −0.15, 11px +0.06), which browsers don't apply on their own. Headings keep the app's tighter setting.
 - **Optical sizes come free.** With the system face, macOS switches between SF Pro Text and SF Pro Display at about 20px, so small text is drawn with the version made for small sizes. Keep `sans` as the default face for this reason.
-- **Nothing below 12px**, except `code-sm`.
+- **Nothing below 12px** at the sizes above, except `code-sm`.
 - **Don't use `caption` for reading copy.**
 
 The scale is a cleaned-up version of what the code used before. Older sizes map to the nearest step above.

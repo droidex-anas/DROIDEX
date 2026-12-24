@@ -200,6 +200,7 @@ applyTheme({
   diffStyle: 'soft',
   uiFont: 'system',
   uiFontSize: Number(params.get('font') ?? 14),
+  chatFontSize: 16,
   codeFontSize: 13,
   translucentSidebar: false,
   contrast: 100,

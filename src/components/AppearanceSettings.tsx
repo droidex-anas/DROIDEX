@@ -7,6 +7,8 @@ import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useSt
 import type { ThemeConfig } from '../hooks/persistedThemePreferences';
 import {
   applyTheme,
+  CHAT_FONT_SIZE_MAX_PX,
+  CHAT_FONT_SIZE_MIN_PX,
   CODE_FONT_SIZE_MAX_PX,
   CODE_FONT_SIZE_MIN_PX,
   DEFAULT_THEME,
@@ -148,12 +150,23 @@ export function AppearanceSection({ found }: { found: readonly string[] }) {
         </SettingRow>
         <SliderRow
           label="UI font size"
-          description="Everything but code"
+          description="Sidebar, menus, buttons and settings"
           value={theme.uiFontSize}
           min={UI_FONT_SIZE_MIN_PX}
           max={UI_FONT_SIZE_MAX_PX}
           onChange={(v) => {
             updateTheme({ uiFontSize: v });
+          }}
+          suffix="px"
+        />
+        <SliderRow
+          label="Chat font size"
+          description="Messages, the composer and documents"
+          value={theme.chatFontSize}
+          min={CHAT_FONT_SIZE_MIN_PX}
+          max={CHAT_FONT_SIZE_MAX_PX}
+          onChange={(v) => {
+            updateTheme({ chatFontSize: v });
           }}
           suffix="px"
         />

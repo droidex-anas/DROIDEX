@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Quote, X } from '@droidex/icons';
+import { X } from '@droidex/icons';
 import type { ComposerDraftPastedText } from '../../features/composer-drafts/composerDrafts';
 import { prefersReducedMotion, TRANSITION } from '../../lib/motion';
 import { quoteWords } from '../../lib/quoteWords';
@@ -33,7 +33,6 @@ function QuoteChip({
         }}
         className="flex h-control-sm min-w-0 flex-1 items-center gap-2 rounded-md pl-2.5 text-left text-body transition-colors duration-150 ease-out hover:text-primary"
       >
-        <Quote aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
         <span className="min-w-0 truncate text-secondary">{quoteWords(quote.text)}</span>
         {quote.reply && <span className="shrink-0 text-caption text-muted">With reply</span>}
       </button>

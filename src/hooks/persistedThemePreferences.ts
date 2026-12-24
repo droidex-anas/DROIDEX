@@ -7,6 +7,7 @@ import {
   detectPresetId,
   findPreset,
   isHexColor,
+  normalizeChatFontSize,
   normalizeCodeFontSize,
   normalizeUiFontSize,
   parseCustomThemes,
@@ -31,6 +32,7 @@ export interface ThemeConfig {
   border: string;
   uiFont: string;
   uiFontSize: number;
+  chatFontSize: number;
   codeFontSize: number;
   translucentSidebar: boolean;
   diffStyle: DiffStyle;
@@ -44,6 +46,7 @@ const defaultTheme: ThemeConfig = {
   ...DEFAULT_THEME.dark,
   uiFont: 'system',
   uiFontSize: UI_FONT_SIZE_DEFAULT_PX,
+  chatFontSize: normalizeChatFontSize(undefined, UI_FONT_SIZE_DEFAULT_PX),
   codeFontSize: CODE_FONT_SIZE_BASE_PX,
   translucentSidebar: false,
   diffStyle: 'soft',
@@ -52,6 +55,7 @@ const defaultTheme: ThemeConfig = {
 
 const THEME_STORAGE_KEY = 'droid-theme';
 const FONT_DEFAULT_MOVED_KEY = 'droid-ui-font-default-13';
+const UI_SIZE_MOVED_KEY = 'droid-ui-font-is-row-size';
 const CUSTOM_THEMES_STORAGE_KEY = 'droid-theme-presets';
 
 export function normalizeDiffStyle(value: unknown): DiffStyle {
@@ -88,7 +92,7 @@ function readSavedTheme(): Record<string, unknown> | null {
 // not an object at all falls back to the default theme.
 export function loadTheme(customThemes: ThemePreset[]): ThemeConfig {
   const saved = readSavedTheme();
-  moveOldDefaultFontSize(saved);
+  moveOldUiFontSize(saved);
   if (!saved) return defaultTheme;
   const colors: ThemeColors = {
     bg: savedColor(saved, 'bg'),
@@ -97,6 +101,7 @@ export function loadTheme(customThemes: ThemePreset[]): ThemeConfig {
     border: savedColor(saved, 'border'),
     accent: savedColor(saved, 'accent'),
   };
+  const uiFontSize = normalizeUiFontSize(saved.uiFontSize);
   const theme: ThemeConfig = {
     mode: saved.mode === 'light' || saved.mode === 'system' ? saved.mode : 'dark',
     appIconMode: normalizeAppIconMode(saved.appIconMode),
@@ -107,7 +112,8 @@ export function loadTheme(customThemes: ThemePreset[]): ThemeConfig {
         : detectPresetId(colors, customThemes),
     ...colors,
     uiFont: typeof saved.uiFont === 'string' ? saved.uiFont : defaultTheme.uiFont,
-    uiFontSize: normalizeUiFontSize(saved.uiFontSize),
+    uiFontSize,
+    chatFontSize: normalizeChatFontSize(saved.chatFontSize, uiFontSize),
     codeFontSize: normalizeCodeFontSize(saved.codeFontSize),
     translucentSidebar:
       typeof saved.translucentSidebar === 'boolean'
@@ -122,19 +128,22 @@ export function loadTheme(customThemes: ThemePreset[]): ThemeConfig {
   return preset ? { ...theme, ...resolveVariant(preset, theme.mode) } : theme;
 }
 
-// v1.7.15 moved the default UI size from 14px to 13px. A 14 saved before then
-// is almost always the old default written back, so the first load moves it to
-// 13 and saves that. The flag is set on that first load whatever the size, so a
-// 14 chosen afterwards stays. Remove after v1.9.
-function moveOldDefaultFontSize(saved: Record<string, unknown> | null): void {
+// v1.7.19 made the UI size the size of a row's text, one more than the same
+// number drew before, so a saved size steps down once to look as it did; 12
+// was the smallest and stays. A 14 from before v1.7.15 is the default of that
+// time written back, so it takes today's. The flag is set on the first load
+// whatever the size, so a size chosen afterwards stays. Remove after v1.9.
+function moveOldUiFontSize(saved: Record<string, unknown> | null): void {
   const storage = getLocalStorage();
-  if (!storage || storage.getItem(FONT_DEFAULT_MOVED_KEY)) return;
+  if (!storage || storage.getItem(UI_SIZE_MOVED_KEY)) return;
   try {
-    if (saved?.uiFontSize === 14) {
-      saved.uiFontSize = UI_FONT_SIZE_DEFAULT_PX;
+    const size = saved?.uiFontSize;
+    if (saved && typeof size === 'number' && size >= 13) {
+      const oldDefault = size === 14 && !storage.getItem(FONT_DEFAULT_MOVED_KEY);
+      saved.uiFontSize = oldDefault ? UI_FONT_SIZE_DEFAULT_PX : size - 1;
       storage.setItem(THEME_STORAGE_KEY, JSON.stringify(saved));
     }
-    storage.setItem(FONT_DEFAULT_MOVED_KEY, '1');
+    storage.setItem(UI_SIZE_MOVED_KEY, '1');
   } catch {
     // Storage refused the write; the next load tries again.
   }

@@ -184,6 +184,13 @@ const SHADOWS = {
   },
 } as const;
 
+// On a full black window tone barely parts anything, so the ring around the main
+// panel, the composer and every floating layer carries the edge instead.
+const BLACK_WINDOW_SHADOWS = {
+  sm: '0 0 0 1px rgba(255, 255, 255, 0.12), 0 4px 16px rgba(0, 0, 0, 0.28)',
+  lg: '0 0 0 1px rgba(255, 255, 255, 0.14), 0 10px 40px rgba(0, 0, 0, 0.35)',
+} as const;
+
 // How far the hover (`elevated`) and selected (`active`) rungs step from their
 // base, in RGB units. Contrast ratios compress near white, so light rungs step
 // further to read as clearly as dark ones: about 1.13:1 for hover and 1.3:1
@@ -199,9 +206,8 @@ export function deriveThemeTokens(theme: ThemeTokenSource): ThemeTokens {
   const elevated = elevatedSurfaceColor(theme);
   const active = surfaceStep(theme, 'active');
   const raised = raisedSurfaceColor(theme);
-  // A light sidebar sits a shade below the canvas, like paper under a page,
-  // so the near-white reading area stays the brightest region of the window.
-  const sidebar = scheme === 'dark' ? theme.surface : adjustColor(theme.bg, -6);
+  const sidebar = sidebarColor(theme);
+  const shadows = isBlackWindow(theme) ? BLACK_WINDOW_SHADOWS : SHADOWS[scheme];
   // Text and status colours must read on every surface, so they are tuned
   // against the one they read worst on (the top of the ramp, `active`, for
   // every built-in preset).
@@ -266,8 +272,8 @@ export function deriveThemeTokens(theme: ThemeTokenSource): ThemeTokens {
     '--update': UPDATE_COLORS.base,
     '--update-hover': UPDATE_COLORS.hover,
     '--on-update': UPDATE_COLORS.label,
-    '--shadow-sm': SHADOWS[scheme].sm,
-    '--shadow-lg': SHADOWS[scheme].lg,
+    '--shadow-sm': shadows.sm,
+    '--shadow-lg': shadows.lg,
     '--diff-add-fg': diff.addFg,
     '--diff-add-bg': diff.addBg,
     '--diff-add-gutter': diff.addGutter,
@@ -397,6 +403,22 @@ function hardestSurface(fg: string, surfaces: string[]): string {
 
 export function isDarkCanvas(bg: string): boolean {
   return colorLuminance(bg) < 0.4;
+}
+
+// A black page whose panel tone is too close to it to tell the two apart. A
+// panel colour anyone can see keeps its sidebar.
+function isBlackWindow({ bg, surface }: { bg: string; surface: string }): boolean {
+  return bg === '#000000' && contrastRatio(surface, bg) < 1.1;
+}
+
+/**
+ * The left sidebar's fill. A dark one takes the panel tone, except in a black
+ * window, where it is the page. A light one sits a shade below the canvas, like
+ * paper under a page, so the reading area stays the brightest region.
+ */
+export function sidebarColor(theme: { bg: string; surface: string }): string {
+  if (!isDarkCanvas(theme.bg)) return adjustColor(theme.bg, -6);
+  return isBlackWindow(theme) ? theme.bg : theme.surface;
 }
 
 // One rung of the tint ramp (hover, selection, user bubbles, code blocks).

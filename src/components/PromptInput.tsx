@@ -228,16 +228,21 @@ const ACCENT = 'var(--accent)';
 // closes the field up around the text.
 type FieldStyle = CSSProperties &
   Record<
-    '--composer-min-height' | '--composer-foot' | '--composer-lead' | '--composer-trail',
+    | '--composer-min-height'
+    | '--composer-pad'
+    | '--composer-foot'
+    | '--composer-lead'
+    | '--composer-trail',
     string
   >;
 // One line and the field's padding. The + and the send centre on it at every
 // text size.
-const ROW_HEIGHT = 'calc(var(--line-height-prose) + 32px)';
+const ROW_HEIGHT = 'calc(var(--line-height-prose) + 20px)';
 // One line between the + and the send, growing with the draft.
-const ROW_FIELD_INSETS = { leadPx: 44, trailPx: 50 };
+const ROW_FIELD_INSETS = { leadPx: 44, trailPx: 46 };
 const ROW_FIELD: FieldStyle = {
   '--composer-min-height': ROW_HEIGHT,
+  '--composer-pad': '10px',
   '--composer-foot': '0px',
   '--composer-lead': `${String(ROW_FIELD_INSETS.leadPx)}px`,
   '--composer-trail': `${String(ROW_FIELD_INSETS.trailPx)}px`,
@@ -246,9 +251,18 @@ const ROW_FIELD: FieldStyle = {
 const HOME_FIELD_INSETS = { leadPx: 16, trailPx: 16 };
 const HOME_FIELD: FieldStyle = {
   '--composer-min-height': '112px',
+  '--composer-pad': '16px',
   '--composer-foot': '40px',
   '--composer-lead': `${String(HOME_FIELD_INSETS.leadPx)}px`,
   '--composer-trail': `${String(HOME_FIELD_INSETS.trailPx)}px`,
+};
+// Under attachments: the draft takes the full width, with the + and the send
+// under it.
+const STACKED_FIELD: FieldStyle = {
+  ...HOME_FIELD,
+  '--composer-min-height': '0px',
+  '--composer-pad': '10px',
+  '--composer-foot': '36px',
 };
 // Voice's mute and hang-up take more of the row than the send does.
 const VOICE_ROW_FIELD_INSETS = { ...ROW_FIELD_INSETS, trailPx: 84 };
@@ -259,7 +273,8 @@ const VOICE_ROW_FIELD: FieldStyle = {
 // The editor's own padding until its chunk loads, so the placeholder sits where the draft will.
 const FIELD_FALLBACK_STYLE: CSSProperties = {
   minHeight: 'var(--composer-min-height)',
-  padding: '16px var(--composer-trail) calc(16px + var(--composer-foot)) var(--composer-lead)',
+  padding:
+    'var(--composer-pad) var(--composer-trail) calc(var(--composer-pad) + var(--composer-foot)) var(--composer-lead)',
 };
 /** Whether this is the live Design composer, never a background tile's (spec §4). */
 function isDesignComposer(state: AppState, appSessionId: string | null): boolean {
@@ -1996,10 +2011,16 @@ export default function PromptInput({
   // Mission Control picks a model per role and an exact child its own, each
   // with its effort beside it, so neither has the chat's reasoning chip.
   const editsRoles = missionPreview || childSettingsTarget !== undefined;
+  // Quotes stand on their own line above a one-line draft; everything else
+  // attached opens the field up.
+  const hasTiles = chipCount > pastedTexts.filter((pasted) => pasted.quoted).length;
   let fieldStyle = ROW_FIELD;
   let fieldInsets = ROW_FIELD_INSETS;
   if (centered) {
     fieldStyle = HOME_FIELD;
+    fieldInsets = HOME_FIELD_INSETS;
+  } else if (hasTiles) {
+    fieldStyle = STACKED_FIELD;
     fieldInsets = HOME_FIELD_INSETS;
   } else if (voiceHere) {
     fieldStyle = VOICE_ROW_FIELD;
@@ -2198,7 +2219,7 @@ export default function PromptInput({
     );
   })();
   const actionSlot = (
-    <div className="absolute bottom-0 right-2.5 flex items-center" style={{ height: ROW_HEIGHT }}>
+    <div className="absolute bottom-0 right-1.5 flex items-center" style={{ height: ROW_HEIGHT }}>
       <div ref={scheduleAnchorRef}>{actionSlotContent}</div>
     </div>
   );
@@ -2341,45 +2362,44 @@ export default function PromptInput({
             questions={!voiceCoversComposer}
             questionSurface="composer"
           />
-          {!questionCoversField &&
-            chipCount > pastedTexts.filter((pasted) => pasted.quoted).length && (
-              <ComposerAttachments
-                draftKey={draftKey}
-                pastedTexts={pastedTexts}
-                onChangePastedText={(id, text) => {
-                  composerDraft.updatePastedText(id, { text });
+          {!questionCoversField && hasTiles && (
+            <ComposerAttachments
+              draftKey={draftKey}
+              pastedTexts={pastedTexts}
+              onChangePastedText={(id, text) => {
+                composerDraft.updatePastedText(id, { text });
 
-                  setRecalled();
-                }}
-                onRemovePastedText={composerDraft.removePastedText}
-                onMovePastedText={(pasted) => {
-                  addToDraft(pasted.text);
-                  composerDraft.removePastedText(pasted.id);
-                  setRecalled();
-                }}
-                libraryArtifacts={libraryArtifacts}
-                designMarks={designMarks}
-                images={imageAttachments.images}
-                files={fileAttachments.files}
-                attachedImagePaths={attachedImagePaths}
-                attachedDocumentPaths={attachedDocumentPaths}
-                workspaceRoot={cwd}
-                canvasReferenceOf={canvasImages.referenceOf}
-                onInsertMark={(mark) => {
-                  insertMarkReference(mark.anchor.mark);
-                }}
-                onRemoveMark={(mark) => {
-                  if (activeSession) removeDesignMark(activeSession.appSessionId, mark.anchor.id);
-                }}
-                onOpenImage={(image) => {
-                  setViewedImage(image.id);
-                }}
-                onRemoveImage={removeImage}
-                onRemoveFile={fileAttachments.remove}
-                onOpenPath={setViewedImage}
-                onRemovePath={removeAttachedPath}
-              />
-            )}
+                setRecalled();
+              }}
+              onRemovePastedText={composerDraft.removePastedText}
+              onMovePastedText={(pasted) => {
+                addToDraft(pasted.text);
+                composerDraft.removePastedText(pasted.id);
+                setRecalled();
+              }}
+              libraryArtifacts={libraryArtifacts}
+              designMarks={designMarks}
+              images={imageAttachments.images}
+              files={fileAttachments.files}
+              attachedImagePaths={attachedImagePaths}
+              attachedDocumentPaths={attachedDocumentPaths}
+              workspaceRoot={cwd}
+              canvasReferenceOf={canvasImages.referenceOf}
+              onInsertMark={(mark) => {
+                insertMarkReference(mark.anchor.mark);
+              }}
+              onRemoveMark={(mark) => {
+                if (activeSession) removeDesignMark(activeSession.appSessionId, mark.anchor.id);
+              }}
+              onOpenImage={(image) => {
+                setViewedImage(image.id);
+              }}
+              onRemoveImage={removeImage}
+              onRemoveFile={fileAttachments.remove}
+              onOpenPath={setViewedImage}
+              onRemovePath={removeAttachedPath}
+            />
+          )}
           {!questionCoversField && (
             <Suspense fallback={null}>
               <ComposerQuotes

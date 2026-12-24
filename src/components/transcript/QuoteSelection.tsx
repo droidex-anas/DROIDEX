@@ -126,7 +126,6 @@ function QuoteOffer({
         <Button
           variant="ghost"
           size="sm"
-          icon={Quote}
           onMouseDown={(event) => {
             event.preventDefault();
           }}

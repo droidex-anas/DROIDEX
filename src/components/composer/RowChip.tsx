@@ -10,13 +10,13 @@ export function RowChip({
   iconClassName = '',
   children,
 }: {
-  icon: IconComponent;
+  icon?: IconComponent | undefined;
   iconClassName?: string;
   children: ReactNode;
 }) {
   return (
     <span className="inline-flex min-w-0 max-w-60 items-center gap-1 rounded-md bg-active px-1.5 py-0.5 text-caption tabular-nums text-secondary">
-      <Icon className={`size-icon-sm shrink-0 ${iconClassName || 'text-muted'}`} />
+      {Icon && <Icon className={`size-icon-sm shrink-0 ${iconClassName || 'text-muted'}`} />}
       <span className="truncate">{children}</span>
     </span>
   );

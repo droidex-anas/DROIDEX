@@ -5,7 +5,7 @@ The checkable rulebook. Anyone building DROIDEX UI, person or agent, follows the
 ## The ten rules
 
 1. **Only tokens.** Every colour, size, space, radius and shadow comes from this system. No hex, no `[13.5px]`, no `rounded-[5px]`.
-2. **Four text sizes.** 12, 13, 15 and 18px. See the table below. If text needs to look different, change its weight or colour, not its size.
+2. **Four text sizes.** 12, 13, 15 and 18px, drawn at a UI size of 13; the app opens one step smaller. See the table below. If text needs to look different, change its weight or colour, not its size.
 3. **Three weights.** 400 for reading, 500 for anything you click or label, 600 for headings. The first-run setup's `hero` and `headline` titles are the one exception and run lighter, at 400 and 500. Never 300 or 700.
 4. **Space and tone, not lines.** Separate things with space and a subtle tone step, never with a line. No outline or stroke around cards, panels, the composer, chips, menus, popovers, sheets, dialogs or inputs, and no divider between rows, under headers, above footers or around groups. Surfaces step in tone (`bg` → `surface` → `elevated` → `raised`), with shadow when they float. Hover, selected and focused things change fill, never add a stroke or ring. Hover is `raised-hover`, a tint that shows on every layer. Selected is `active` on the window and on cards, and `raised-pressed` on a layer that floats. A line is allowed only for data tables and the few cases below where it carries meaning tone cannot.
 5. **Colour is a signal.** Neutral by default. A state is a word ([StatusText](components/StatusText.md)), coloured only when someone must act on it; never a pill, a tick or a dot, except the marks on [suggestions](components/SuggestionLines.md), unread chats and projects that need you. Colour appears only for links, status, what is picked, destructive or confirming actions, and the brand mark. What is picked carries `PickedMark`, a tick in a small `link` disc; a bare tick never stands alone.
@@ -63,13 +63,13 @@ Leave surfaces that already work without lines alone.
 
 `code` and `code-sm` follow the separate code size setting. `title`, `display`, `subheading`, `body-lg` and `overline` are not for new work. They remain only on screens not yet moved (Library, Design, Mission Control).
 
-The Appearance text size is the size of `body`, and every other size follows it. Check a screen at 13, 14 and 18. macOS already tracks its own face for each size, so the reading styles add no letter spacing.
+The UI font size in Appearance is the size of `body`, 12 by default, and every other size follows it except `prose`, which has the chat font size (14 by default). Check a screen at 12, 14 and 18. macOS already tracks its own face for each size, so the reading styles add no letter spacing.
 
 Temporary exception: the five size-only `mission-*` aliases preserve legacy Mission Control chrome pixel-for-pixel where its markup relied on browser-normal line height. They are not additional type styles and must not be used outside that existing chrome. They are folded into the sizes above during the Mission Control redesign, when the aliases and this exception are removed.
 
 **Never use:**
 
-- text under 12px, except `code-sm`;
+- text under 12px at the sizes above, except `code-sm`;
 - bold (700), light (300), or italic in UI chrome;
 - uppercase for anything but the `overline` badges on screens not yet moved;
 - `prose` in menus or rows, or `caption` for anything people read for more than a glance, such as a description;
@@ -202,7 +202,7 @@ This is the authoritative list. Every surface uses the same sizes. A narrow surf
 
 | Kind | Sizes |
 | --- | --- |
-| Rows | A sidebar row and any `Row` are `space-3` x `space-2` around one `body` line (34px at the default text size). Sidebar section headings are the same row, in `body` and `text-muted` |
+| Rows | A sidebar row and any `Row` are `space-3` x `space-2` around one `body` line (32px at the default text size). Sidebar section headings are the same row, in `body` and `text-muted` |
 | Controls | `control-sm` 28 (icon buttons, chips, compact), `control-md` 32 (buttons, inputs, menu and picker rows) |
 | Text | `caption` and `label` 12, `body` and `body-strong` 13, `prose` 15, `heading` 18 |
 | Icons | `icon-sm` 14, `icon-md` 16 (controls and empty states) |

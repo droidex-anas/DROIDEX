@@ -4,6 +4,7 @@
 // that are not currently applied.
 
 import type { ThemeColors, ThemePreset } from '../lib/theme';
+import { sidebarColor } from '../lib/themeTokens';
 
 function Line({ colors, w, strong = false }: { colors: ThemeColors; w: string; strong?: boolean }) {
   return (
@@ -28,7 +29,7 @@ export function MiniAppFrame({ colors }: { colors: ThemeColors }) {
       {/* Sidebar */}
       <div
         className="flex w-1/4 shrink-0 flex-col gap-2 p-2"
-        style={{ backgroundColor: colors.surface, borderRight: `1px solid ${colors.border}` }}
+        style={{ backgroundColor: sidebarColor(colors), borderRight: `1px solid ${colors.border}` }}
       >
         <div
           className="h-1.5 w-3/5 rounded-full"

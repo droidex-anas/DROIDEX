@@ -121,12 +121,21 @@ test('sanitizeAgentConfig drops unknown models and coerces unsupported reasoning
   });
 });
 
-test('the old 14px default moves to 13 once and stays moved, while a later 14 stays', () => {
-  const upgraded = new Map([['droid-theme', JSON.stringify({ uiFontSize: 14 })]]);
-  withLocalStorageMap(upgraded, () => {
-    assert.equal(loadTheme([]).uiFontSize, UI_FONT_SIZE_DEFAULT_PX);
-    assert.equal(loadTheme([]).uiFontSize, UI_FONT_SIZE_DEFAULT_PX);
-  });
+test('a saved UI size steps down once to look as it did, while a later choice stays', () => {
+  const assertMoves = (from: number, flags: Record<string, string>, ui: number, chat: number) => {
+    const saved = { 'droid-theme': JSON.stringify({ uiFontSize: from }), ...flags };
+    withLocalStorageMap(saved, () => {
+      for (const { uiFontSize, chatFontSize } of [loadTheme([]), loadTheme([])]) {
+        assert.deepEqual([uiFontSize, chatFontSize], [ui, chat], `from ${String(from)}`);
+      }
+    });
+  };
+  const since1715 = { 'droid-ui-font-default-13': '1' };
+  assertMoves(13, since1715, 12, 14);
+  assertMoves(12, since1715, 12, 14);
+  assertMoves(16, since1715, 15, 17);
+  // The default from before v1.7.15, written back.
+  assertMoves(14, {}, UI_FONT_SIZE_DEFAULT_PX, 14);
   const fresh = new Map<string, string>();
   withLocalStorageMap(fresh, () => {
     loadTheme([]);

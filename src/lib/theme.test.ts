@@ -474,12 +474,17 @@ describe('parseThemePresetImport', () => {
   });
 });
 
+const proseOf = (tokens: Record<string, string>) => ({
+  '--font-size-prose': tokens['--font-size-prose'],
+  '--line-height-prose': tokens['--line-height-prose'],
+});
+
 describe('UI font scaling helpers', () => {
   it('normalizes font sizes to the single-source slider ranges and rejects malformed values', () => {
     assert.equal(normalizeUiFontSize(13), 13);
     assert.equal(normalizeUiFontSize(14), 14);
     assert.equal(normalizeUiFontSize(18), UI_FONT_SIZE_MAX_PX);
-    assert.equal(normalizeUiFontSize(10), UI_FONT_SIZE_MIN_PX);
+    assert.equal(normalizeUiFontSize(9), UI_FONT_SIZE_MIN_PX);
     assert.equal(normalizeUiFontSize(80), UI_FONT_SIZE_MAX_PX);
     assert.equal(normalizeUiFontSize(0), UI_FONT_SIZE_DEFAULT_PX);
     assert.equal(normalizeUiFontSize(-12), UI_FONT_SIZE_DEFAULT_PX);
@@ -560,6 +565,12 @@ describe('UI font scaling helpers', () => {
       Number.parseInt(t12['--font-size-body'], 10) < Number.parseInt(t14['--font-size-body'], 10) &&
         Number.parseInt(t14['--font-size-body'], 10) < Number.parseInt(t18['--font-size-body'], 10),
     );
+    // The chat size moves the reading text and nothing else.
+    assert.deepEqual({ ...deriveUiScaleTokens(12, 12, 18), ...proseOf(t12) }, t12);
+    assert.deepEqual(proseOf(deriveUiScaleTokens(12, 12, 18)), {
+      '--font-size-prose': '18px',
+      '--line-height-prose': '28px',
+    });
     // Changing UI font size alone never changes code-sm.
     assert.equal(t12['--font-size-code-sm'], t18['--font-size-code-sm']);
     // Persisted fractional code sizes still produce integer code-sm < code.
