@@ -39,7 +39,7 @@ export const KIT_STYLES = `
 .ui :where(th, td) { padding: 8px 12px 8px 0; text-align: start; vertical-align: top; }
 .ui :where(tr + tr > *, thead + tbody > tr > *) { border-top: 1px solid var(--app-border); }
 .ui th { color: var(--app-muted); font-weight: 400; }
-.ui table[data-chart] { display: none; }
+.ui table[data-chart]:not([data-plain]) { display: none; }
 /* A row that has to wrap wraps evenly instead of leaving one behind. */
 @media (max-width: 800px) {
   .ui .row:has(> :nth-child(5)):not(:has(> :nth-child(7))) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -279,12 +279,14 @@ export const KIT_SCRIPT = String.raw`
       const hasScales = series.every((index) => measure(points.map((point) => point.texts[index])));
       if (count === 0 || !hasScales) {
         if (!isOpen) {
-          delete table.dataset.chart;
+          // Its rows or numbers may still come, and then it is drawn after all.
+          table.dataset.plain = '';
           drawn?.replaceWith(table);
         }
         continue;
       }
 
+      delete table.dataset.plain;
       const figure = drawn ?? document.createElement('figure');
       if (drawn) drawn.lastElementChild.remove();
       else {
