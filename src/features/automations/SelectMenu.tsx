@@ -131,7 +131,7 @@ function OptionPicker<Value extends string>({
   }, [options, query]);
   const virtualized = visible.length > LARGE_LIST_THRESHOLD;
   // Lists this long carry one line per option.
-  const rowHeight = useStoreSelector((state) => uiSizePx('control-md', state.theme.uiFontSize));
+  const rowHeight = useStoreSelector((state) => uiSizePx('control-md', state.theme.spacing));
   const picker = usePicker(
     visible.length,
     query ? 0 : visible.findIndex((option) => option.value === value),
@@ -177,9 +177,10 @@ function OptionPicker<Value extends string>({
       onSelect={() => {
         onChoose(option);
       }}
+      // The height the virtual window counts in, whatever the text size.
+      className={virtualized ? 'h-control-md' : undefined}
     >
       {virtualized ? (
-        // One line per option, the height the virtual window counts in.
         <Menu.Text description={option.detail !== option.label && option.detail}>
           {option.label}
         </Menu.Text>

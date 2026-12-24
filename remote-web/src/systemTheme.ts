@@ -15,6 +15,7 @@ export function applySystemTheme(): void {
     uiFont: 'system',
     uiFontSize: UI_FONT_SIZE_PX,
     chatFontSize: normalizeChatFontSize(undefined, UI_FONT_SIZE_PX),
+    spacing: 'comfortable',
     codeFontSize: 13,
     translucentSidebar: false,
     contrast: 100,

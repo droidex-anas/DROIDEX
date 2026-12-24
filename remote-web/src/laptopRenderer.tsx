@@ -7,7 +7,6 @@ const LAPTOP_STORAGE_KEYS = [
   'droid-workspaces',
   'droid-theme',
   'droid-theme-presets',
-  'droid-ui-font-is-row-size',
   'droid-agent-config-v2',
   'droid-harness-models-v1',
   'droid-chat-metadata',

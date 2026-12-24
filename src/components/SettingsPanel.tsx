@@ -60,6 +60,7 @@ import { ToolActivitySettings } from './ToolActivitySettings';
 import { Button } from './ui/Button';
 import { Input } from './ui/Field';
 import { Page, PageHeader } from './ui/Page';
+import { SECTION_GAP, SidebarHeading } from './SidebarSectionHeading';
 import { Row } from './ui/Row';
 import { Card } from './ui/Card';
 import { SectionHeader } from './ui/SectionHeader';
@@ -370,7 +371,7 @@ export default function SettingsPanel() {
         </div>
         <nav
           ref={navRef}
-          className="scrollbar-while-scrolling flex-1 space-y-4 overflow-y-auto pb-3 pl-2 pr-0.5 [scrollbar-gutter:stable]"
+          className={`scrollbar-while-scrolling flex-1 overflow-y-auto pb-3 pl-2 pr-0.5 [scrollbar-gutter:stable] ${SECTION_GAP}`}
         >
           {NAV.map(({ group, items }) => {
             const filtered = items.filter(
@@ -379,7 +380,7 @@ export default function SettingsPanel() {
             if (filtered.length === 0) return null;
             return (
               <div key={group}>
-                <div className="mb-1 select-none px-3 text-body text-muted">{group}</div>
+                <SidebarHeading>{group}</SidebarHeading>
                 <div className="flex flex-col">
                   {filtered.map((item) => (
                     <Row

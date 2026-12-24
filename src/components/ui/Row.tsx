@@ -6,6 +6,16 @@ import { cn } from './cn';
 // rows in a container with a `px-2` gutter: the row's `px-3` then puts icons,
 // labels and headers on the 20px content edge (rules.md, "Alignment").
 
+/** The fill of anything that stands as a row, for rows built by hand because
+ *  they hold more than `Row` does: a tint on hover, a full step when selected.
+ *  It is a layer 1px inside the row's top and bottom, so stacked fills sit 2px
+ *  apart while the whole row stays clickable. */
+export function rowFill(active: boolean): string {
+  return `relative isolate rounded-md before:absolute before:inset-x-0 before:inset-y-px before:-z-10 before:rounded-md before:transition-colors ${
+    active ? 'before:bg-active' : 'hover:before:bg-raised-hover'
+  }`;
+}
+
 interface RowBaseProps extends Omit<HTMLAttributes<HTMLElement>, 'onClick'> {
   ref?: Ref<HTMLButtonElement>;
   /** A 16px icon. Pass `null` to keep the empty icon column, so labels line up
@@ -91,8 +101,8 @@ export function Row({
       onClick={onClick}
       className={cn(
         layout,
-        'group select-none transition-colors duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-40',
-        active ? 'bg-active' : 'enabled:hover:bg-raised-hover',
+        'group select-none disabled:cursor-not-allowed disabled:opacity-40',
+        (active || !disabled) && rowFill(active),
         className,
       )}
     >

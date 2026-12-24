@@ -4,8 +4,8 @@
 // border-color falls back to currentColor (producing bright/white borders).
 const v = (name) => `color-mix(in srgb, var(${name}) calc(<alpha-value> * 100%), transparent)`;
 
-// Control and icon sizes from docs/design-system/tokens.json, driven by
-// deriveUiScaleTokens() so they scale in crisp even integers with UI font size.
+// Control and icon sizes from docs/design-system/tokens.json. They follow the
+// Spacing setting, through deriveUiSizeTokens().
 const sizes = {
   'control-sm': 'var(--size-control-sm)',
   'control-md': 'var(--size-control-md)',
@@ -103,7 +103,7 @@ export default {
       },
       // The design-system type scale (docs/design-system/README.md "Type"):
       // one class sets size, line height, tracking and weight. All sizes and
-      // line heights come from deriveUiScaleTokens() so the Appearance UI size
+      // line heights come from deriveTypeTokens() so the Appearance UI size
       // scales typography cleanly without CSS zoom subpixel distortion.
       // The macOS system face already tracks itself for its size, so text people
       // read (16px and below) adds none: tightening it again crowds the letters.

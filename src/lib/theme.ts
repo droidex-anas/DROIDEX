@@ -21,6 +21,7 @@ export interface ThemeSettings extends ThemeColors {
   uiFont: string;
   uiFontSize: number;
   chatFontSize: number;
+  spacing: UiSpacing;
   codeFontSize: number;
   translucentSidebar: boolean;
   contrast: number;
@@ -436,11 +437,11 @@ function uiFontStack(id: string): string {
   return UI_FONTS.find((f) => f.id === id)?.stack ?? SYSTEM_FONT_STACK;
 }
 
-// The UI font size is the size of `body`, so 12 there is 12px in a row. The type
-// scale below is drawn at the base and every size but `prose` scales from it.
+// The UI font size is the size of `body`, so 13 there is 13px in a row. The type
+// scale below is drawn at the base.
 export const UI_FONT_SIZE_BASE_PX = 13;
-export const UI_FONT_SIZE_DEFAULT_PX = 12;
-export const UI_FONT_SIZE_MIN_PX = 11;
+export const UI_FONT_SIZE_DEFAULT_PX = UI_FONT_SIZE_BASE_PX;
+export const UI_FONT_SIZE_MIN_PX = 12;
 export const UI_FONT_SIZE_MAX_PX = 18;
 // The chat font size is the size of `prose`, set apart from the rows around it.
 export const CHAT_FONT_SIZE_MIN_PX = 12;
@@ -475,12 +476,14 @@ export function normalizeUiFontSize(value: unknown): number {
   );
 }
 
-/** A chat size nobody has set keeps its place in the scale beside the UI size. */
+/** A chat size nobody has set is one more than the UI size. */
 export function normalizeChatFontSize(value: unknown, uiFontSize: number): number {
-  const inScale = Math.round(
-    (UI_TYPE_SCALE.prose.size * normalizeUiFontSize(uiFontSize)) / UI_FONT_SIZE_BASE_PX,
+  return normalizeFontSize(
+    value,
+    normalizeUiFontSize(uiFontSize) + 1,
+    CHAT_FONT_SIZE_MIN_PX,
+    CHAT_FONT_SIZE_MAX_PX,
   );
-  return normalizeFontSize(value, inScale, CHAT_FONT_SIZE_MIN_PX, CHAT_FONT_SIZE_MAX_PX);
 }
 
 export function normalizeCodeFontSize(value: unknown): number {
@@ -516,30 +519,38 @@ const UI_TYPE_SCALE = {
   overline: { size: 11, line: 14, minSize: 10 },
 } as const satisfies Record<string, TypeScaleSpec>;
 
-// Controls and icons come in three sizes rather than growing with every pixel
-// of text, so larger text does not make the whole app larger. The middle one is
+// Rows, controls and icons follow the spacing setting and never the text size,
+// so larger text stays in the same window instead of zooming it. Comfortable is
 // docs/design-system/tokens.json. control-sm stays within 32px so icon buttons
 // always center inside a fixed 36px pane header, and `.window-strip` (index.css)
 // sizes its own from it.
 const UI_SIZES = {
-  'control-sm': { small: 26, medium: 28, large: 32 },
-  'control-md': { small: 30, medium: 32, large: 36 },
-  'control-lg': { small: 34, medium: 36, large: 40 },
-  'icon-sm': { small: 14, medium: 14, large: 16 },
-  'icon-md': { small: 14, medium: 16, large: 18 },
-  'icon-lg': { small: 18, medium: 20, large: 22 },
+  'control-sm': { compact: 26, comfortable: 28, roomy: 32 },
+  'control-md': { compact: 28, comfortable: 32, roomy: 36 },
+  'control-lg': { compact: 32, comfortable: 36, roomy: 40 },
+  'icon-sm': { compact: 14, comfortable: 14, roomy: 16 },
+  'icon-md': { compact: 14, comfortable: 16, roomy: 18 },
+  'icon-lg': { compact: 18, comfortable: 20, roomy: 22 },
 } as const;
 type UiSizeName = keyof typeof UI_SIZES;
+export type UiSpacing = 'compact' | 'comfortable' | 'roomy';
 
-function uiSizeStep(uiFontSize: number): 'small' | 'medium' | 'large' {
-  const size = normalizeUiFontSize(uiFontSize);
-  if (size <= 14) return 'small';
-  return size <= 16 ? 'medium' : 'large';
+export function normalizeUiSpacing(value: unknown): UiSpacing {
+  return value === 'compact' || value === 'roomy' ? value : 'comfortable';
 }
 
 /** A control or icon size in pixels, for a list that places rows it has not drawn. */
-export function uiSizePx(name: UiSizeName, uiFontSize: number): number {
-  return UI_SIZES[name][uiSizeStep(uiFontSize)];
+export function uiSizePx(name: UiSizeName, spacing: UiSpacing): number {
+  return UI_SIZES[name][spacing];
+}
+
+export function deriveUiSizeTokens(spacing: UiSpacing): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(UI_SIZES).map(([name, sizes]) => [
+      `--size-${name}`,
+      `${String(sizes[spacing])}px`,
+    ]),
+  );
 }
 
 function roundEven(value: number, min: number): number {
@@ -552,26 +563,32 @@ function minLineHeight(fontSize: number, tight?: boolean): number {
 }
 
 /**
- * Derive typography, line-height, icon, and control-size tokens for the active
- * UI, code and chat font sizes. Fonts are whole pixels, and line heights, icons
- * and controls are even ones, for crisp alignment at every size.
+ * Derive the font-size and line-height tokens for the active UI, code and chat
+ * font sizes. Fonts are whole pixels and line heights even ones, for crisp
+ * alignment at every size.
  */
-export function deriveUiScaleTokens(
+export function deriveTypeTokens(
   uiFontSize: number,
   codeFontSize: number = CODE_FONT_SIZE_BASE_PX,
   chatFontSize?: number,
 ): Record<string, string> {
-  const uiScale = normalizeUiFontSize(uiFontSize) / UI_FONT_SIZE_BASE_PX;
+  const growth = normalizeUiFontSize(uiFontSize) - UI_FONT_SIZE_BASE_PX;
   const normalizedCode = normalizeCodeFontSize(codeFontSize);
   const codeScale = normalizedCode / CODE_FONT_SIZE_BASE_PX;
-  const chatScale = normalizeChatFontSize(chatFontSize, uiFontSize) / UI_TYPE_SCALE.prose.size;
+  const chatSize = normalizeChatFontSize(chatFontSize, uiFontSize);
   const tokens: Record<string, string> = {};
 
+  // Rows take every pixel of a larger UI size. Titles and small text take half,
+  // so larger text keeps its order of importance instead of zooming the window.
+  const sizeOf = (name: string, base: number) => {
+    if (name === 'prose') return chatSize;
+    return name.startsWith('body') ? base + growth : base + growth / 2;
+  };
+
   for (const [name, spec] of Object.entries(UI_TYPE_SCALE)) {
-    const scale = name === 'prose' ? chatScale : uiScale;
-    const fontSize = Math.max(spec.minSize, Math.round(spec.size * scale));
+    const fontSize = Math.max(spec.minSize, Math.floor(sizeOf(name, spec.size)));
     const lineHeight = roundEven(
-      spec.line * scale,
+      (spec.line * fontSize) / spec.size,
       minLineHeight(fontSize, 'tight' in spec && spec.tight),
     );
     tokens[`--font-size-${name}`] = `${String(fontSize)}px`;
@@ -588,10 +605,6 @@ export function deriveUiScaleTokens(
   tokens['--font-size-code-sm'] = `${String(codeSmSize)}px`;
   tokens['--line-height-code-sm'] = `${String(codeSmLine)}px`;
 
-  for (const name of Object.keys(UI_SIZES) as UiSizeName[]) {
-    tokens[`--size-${name}`] = `${String(uiSizePx(name, uiFontSize))}px`;
-  }
-
   return tokens;
 }
 
@@ -601,9 +614,10 @@ export function applyTheme(theme: ThemeSettings) {
   for (const [name, value] of Object.entries(deriveThemeTokens(theme))) {
     root.style.setProperty(name, value);
   }
-  for (const [name, value] of Object.entries(
-    deriveUiScaleTokens(theme.uiFontSize, theme.codeFontSize, theme.chatFontSize),
-  )) {
+  for (const [name, value] of Object.entries({
+    ...deriveTypeTokens(theme.uiFontSize, theme.codeFontSize, theme.chatFontSize),
+    ...deriveUiSizeTokens(theme.spacing),
+  })) {
     root.style.setProperty(name, value);
   }
   // Drives Tailwind's `dark:` variant, for the few styles that differ by

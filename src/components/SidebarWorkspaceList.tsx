@@ -154,6 +154,7 @@ export function SidebarWorkspaceList({
         return workspace ? [workspace] : [];
       })
     : workspaces;
+  const lastFolder = workspaces.at(-1)?.cwd;
   const workspaceOrder = orderedWorkspaces.map((workspace) => workspace.cwd).join('\n');
   const moveWorkspace = (cwd: string, step: -1 | 1) => {
     const order = workspaces.map((workspace) => workspace.cwd);
@@ -290,10 +291,13 @@ export function SidebarWorkspaceList({
                     layoutScroll
                     values={orderedWorkspaces.map((workspace) => workspace.cwd)}
                     onReorder={previewReorder}
-                    className="flex flex-col gap-2"
                   >
                     {orderedWorkspaces.map((ws) => {
                       const wsOpen = !collapsed.has(ws.cwd);
+                      // Room under an open folder's chats, so they read as its
+                      // own. It lies inside the fold, so it opens and closes with
+                      // it, and a drag settles it on drop.
+                      const spaced = ws.sessions.length > 0 && ws.cwd !== lastFolder;
                       return (
                         <WorkspaceReorderItem
                           key={ws.cwd}
@@ -328,6 +332,9 @@ export function SidebarWorkspaceList({
                             >
                               <Expand open={wsOpen}>
                                 {renderSessionList(ws.cwd, ws.sessions)}
+                                <Expand open={spaced}>
+                                  <div className="h-2" />
+                                </Expand>
                               </Expand>
                             </SidebarWorkspaceRow>
                           )}
@@ -359,7 +366,7 @@ export function SidebarWorkspaceList({
             />
             <Expand open={open}>
               {chatSessions.length === 0 ? (
-                <div className="px-3 py-2 text-body text-muted">No chats yet.</div>
+                <Row label="No chats yet." labelClassName="text-muted" />
               ) : (
                 renderSessionList('__chats__', chatSessions)
               )}

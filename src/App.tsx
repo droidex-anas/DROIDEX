@@ -805,9 +805,10 @@ export default function App() {
         <div className="flex-1 flex min-h-0 relative">
           <ResizableSidebar>
             <div className="relative h-full">
-              {/* Hidden under the skeleton, whose fill is see-through when the
-                sidebar is translucent. */}
-              <div className={showShellSkeleton ? 'invisible h-full' : 'h-full'}>
+              {/* Unseen under the skeleton, whose fill is see-through when the
+                sidebar is translucent, but still there to click: Settings opens
+                before the app has connected. */}
+              <div className={showShellSkeleton ? 'h-full opacity-0' : 'h-full'}>
                 <Sidebar workspaceScopes={workspaceScopes} />
               </div>
               <AnimatePresence initial={false}>

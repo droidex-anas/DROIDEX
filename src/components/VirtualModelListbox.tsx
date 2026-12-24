@@ -24,7 +24,7 @@ export default function VirtualModelListbox({
   const rows = hasRealModels ? models : [];
   // -1 when the active model is filtered out: nothing is highlighted then.
   const selectedIndex = rows.findIndex((model) => model.id === selectedModelId);
-  const rowHeight = useStoreSelector((state) => uiSizePx('control-md', state.theme.uiFontSize));
+  const rowHeight = useStoreSelector((state) => uiSizePx('control-md', state.theme.spacing));
   const { scrollRef, virtualizer } = useModelListVirtualizer(rows.length, selectedIndex, rowHeight);
 
   return (

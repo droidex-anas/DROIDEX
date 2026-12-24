@@ -5,7 +5,7 @@ The checkable rulebook. Anyone building DROIDEX UI, person or agent, follows the
 ## The ten rules
 
 1. **Only tokens.** Every colour, size, space, radius and shadow comes from this system. No hex, no `[13.5px]`, no `rounded-[5px]`.
-2. **Four text sizes.** 12, 13, 15 and 18px, drawn at a UI size of 13; the app opens one step smaller. See the table below. If text needs to look different, change its weight or colour, not its size.
+2. **Four text sizes.** 12, 13, 15 and 18px. See the table below. If text needs to look different, change its weight or colour, not its size.
 3. **Three weights.** 400 for reading, 500 for anything you click or label, 600 for headings. The first-run setup's `hero` and `headline` titles are the one exception and run lighter, at 400 and 500. Never 300 or 700.
 4. **Space and tone, not lines.** Separate things with space and a subtle tone step, never with a line. No outline or stroke around cards, panels, the composer, chips, menus, popovers, sheets, dialogs or inputs, and no divider between rows, under headers, above footers or around groups. Surfaces step in tone (`bg` → `surface` → `elevated` → `raised`), with shadow when they float. Hover, selected and focused things change fill, never add a stroke or ring. Hover is `raised-hover`, a tint that shows on every layer. Selected is `active` on the window and on cards, and `raised-pressed` on a layer that floats. A line is allowed only for data tables and the few cases below where it carries meaning tone cannot.
 5. **Colour is a signal.** Neutral by default. A state is a word ([StatusText](components/StatusText.md)), coloured only when someone must act on it; never a pill, a tick or a dot, except the marks on [suggestions](components/SuggestionLines.md), unread chats and projects that need you. Colour appears only for links, status, what is picked, destructive or confirming actions, and the brand mark. What is picked carries `PickedMark`, a tick in a small `link` disc; a bare tick never stands alone.
@@ -51,9 +51,9 @@ Leave surfaces that already work without lines alone.
 | Markdown h4 to h6 | `prose` medium | 15 / 24 | 500 | `text-secondary` |
 | Chat messages, markdown body, composer and palette search text | `prose` | 15 / 24 | 400 | `text` |
 | Rows, menu items, list labels, form inputs, sheet body copy | `body` | 13 / 18 | 400 | `text` |
-| Sidebar section headings | `body` | 13 / 18 | 400 | `text-muted` |
+| Chat titles in the sidebar | `body` | 13 / 18 | 400 | `text-secondary`, `text` for the selected chat |
 | Buttons, row titles, selected items | `body-strong` | 13 / 18 | 500 | `text` or `text-secondary` |
-| Panel and page section headers, tooltips, compact buttons | `label` | 12 / 16 | 500 | `text-muted` (headers), `text` (tooltips) |
+| Panel, page and sidebar section headers, tooltips, compact buttons | `label` | 12 / 16 | 500 | `text-muted` (headers), `text` (tooltips) |
 | Descriptions under a title or row | `body` | 13 / 18 | 400 | `text-muted` |
 | A state in words (Working, Not installed) | `body` | 13 / 18 | 400 | `text-secondary`, or a status colour when someone must act |
 | Timestamps, counts, hints, field help | `caption` | 12 / 16 | 400 | `text-muted` |
@@ -63,7 +63,7 @@ Leave surfaces that already work without lines alone.
 
 `code` and `code-sm` follow the separate code size setting. `title`, `display`, `subheading`, `body-lg` and `overline` are not for new work. They remain only on screens not yet moved (Library, Design, Mission Control).
 
-The UI font size in Appearance is the size of `body`, 12 by default, and every other text size follows it except `prose`, which has the chat font size (14 by default). Controls and icons come in three sizes, so larger text does not make the whole app larger: small up to 14, the middle sizes written here at 15 and 16, and large from 17. A row is 30px at the small size. Check a screen at 12, 14 and 18. macOS already tracks its own face for each size, so the reading styles add no letter spacing.
+Appearance sets text and spacing apart. The UI font size is the size of `body`, 13 by default. Titles and small text grow half as fast, so a larger size keeps its order: at 14, rows are 14 and section headers and times are still 12. `prose` has the chat font size, 14 by default. Font sizes never change a row, control or icon: Spacing does, in three steps, Compact, Comfortable (the sizes written here) and Roomy. Check a screen at 12, 14 and 18. macOS already tracks its own face for each size, so the reading styles add no letter spacing.
 
 Temporary exception: the five size-only `mission-*` aliases preserve legacy Mission Control chrome pixel-for-pixel where its markup relied on browser-normal line height. They are not additional type styles and must not be used outside that existing chrome. They are folded into the sizes above during the Mission Control redesign, when the aliases and this exception are removed.
 
@@ -103,7 +103,7 @@ Spacing is how DROIDEX groups things, instead of lines. The closer two things ar
 | Component | Padding |
 | --- | --- |
 | Buttons | `space-3` sides (`space-2.5` small) |
-| Rows | `space-3` × `space-2` |
+| Rows | `space-3` sides; `control-md` sets the height |
 | Menus | `space-1.5` around the items; items `space-2` × `space-1.5` |
 | Cards | `space-4` |
 | Dialogs | `space-6` |
@@ -172,7 +172,7 @@ panel edge
 
 - **The hover shape is the hit shape.** What lights up on hover is exactly what's clickable, edge to edge. There are no dead pixels inside a highlighted row and no clickable area outside it.
 - **Minimum 28×28px** (`control-sm`) for anything clickable, even a 14px icon. WCAG's minimum is 24px.
-- **No dead zones in lists and menus.** Items touch (0 gap) and get their spacing from padding, so moving the pointer down a menu never crosses a gap where nothing is highlighted.
+- **No dead zones in lists and menus.** Items touch (0 gap), so moving the pointer down a list never crosses a gap where nothing is highlighted. A `Row` draws its fill 1px inside its top and bottom edge, so two fills stand 2px apart while the whole row stays clickable.
 - **Toolbars.** Icon buttons sit `space-1` apart, or `space-0.5` inside a floating bar padded `space-1`. Keep destructive actions at least `space-3` away from frequent ones, or behind a menu.
 - **Short travel.** Put an action next to what it acts on:
   - row actions inside the row, at its trailing edge;
@@ -196,13 +196,23 @@ panel edge
 - **Edge fades** (8–12px masks) are what tell people there's more, not the scrollbar.
 - **Never `overflow: scroll`.** Always `auto`, so short content gets no scrollbar at all.
 
+## The sidebar's list
+
+The app sidebar and the Settings sidebar are one list, built from `Row` and `SidebarHeading`, which folds as `SidebarSectionHeading`. A caller never sets a size of its own.
+
+- **One step.** Everything inside a section is `control-md` tall and touches the next: the heading, folders, chats, "Show more" and "No chats yet". From a heading to its first row is the same step as from row to row.
+- **An open folder** has `space-2` under its chats, inside the part that folds, so they read as its own. A closed folder has none, and neither does the last one, where the section gap follows.
+- **One section gap.** `space-4` between any two sections, `space-2` on a window under 720px tall (`SECTION_GAP`).
+- **Tone.** Menu rows, folder names and Settings are `text`. Chat titles are `text-secondary`; the selected one, and an unread one, is `text`. Icons, times and section headings are `text-muted`; an unread chat's time and a folded heading with something unread step up to `text`.
+- **Fill.** Hover is `raised-hover` and selected is `active`, which is always the stronger. When the sidebar is translucent in a dark theme the desktop shows through it, and an opaque step can match what is behind. There `.sidebar-frost`, the app sidebar's own surface, turns `active` into the `raised-pressed` tint for every row in it.
+
 ## Sizes
 
 This is the authoritative list. Every surface uses the same sizes. A narrow surface adapts by truncating, wrapping or hiding meta, never by picking smaller sizes.
 
 | Kind | Sizes |
 | --- | --- |
-| Rows | A sidebar row and any `Row` are `control-md` tall with `space-3` side padding around one `body` line, the height of a menu row. Sidebar section headings are the same row, in `body` and `text-muted` |
+| Rows | A sidebar row and any `Row` are `control-md` tall with `space-3` side padding around one `body` line, the height of a menu row. Sidebar section headings stand as tall, in `label` and `text-muted` ([The sidebar's list](#the-sidebars-list)) |
 | Controls | `control-sm` 28 (icon buttons, chips, compact), `control-md` 32 (buttons, inputs, menu and picker rows) |
 | Text | `caption` and `label` 12, `body` and `body-strong` 13, `prose` 15, `heading` 18 |
 | Icons | `icon-sm` 14, `icon-md` 16 (controls and empty states) |

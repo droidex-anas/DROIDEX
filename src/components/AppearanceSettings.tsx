@@ -31,6 +31,12 @@ import { Switch } from './Switch';
 import { Card } from './ui/Card';
 import { SectionHeader } from './ui/SectionHeader';
 
+const SPACINGS = [
+  { value: 'compact', label: 'Compact' },
+  { value: 'comfortable', label: 'Comfortable' },
+  { value: 'roomy', label: 'Roomy' },
+] as const;
+
 const APP_ICON_MODES = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
@@ -185,6 +191,17 @@ export function AppearanceSection({ found }: { found: readonly string[] }) {
 
       <SectionHeader title="Window" />
       <Card className="mb-8">
+        <SettingRow label="Spacing" description="Rows, buttons and icons, at any font size">
+          <SegmentedControl
+            size="md"
+            label="Spacing"
+            options={SPACINGS}
+            value={theme.spacing}
+            onChange={(spacing) => {
+              updateTheme({ spacing });
+            }}
+          />
+        </SettingRow>
         <SliderRow
           label="Contrast"
           description="How far text and surfaces stand apart"

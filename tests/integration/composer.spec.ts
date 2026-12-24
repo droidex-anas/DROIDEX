@@ -87,7 +87,6 @@ test('the slash menu keeps /visualize out of the draft text', async ({ page }) =
 test('the slash menu stays visible and clickable in a short bottom split', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 600 });
   await page.addInitScript(() => {
-    localStorage.setItem('droid-ui-font-is-row-size', '1');
     localStorage.setItem('droid-theme', JSON.stringify({ uiFontSize: 18 }));
   });
   await startComposerTurn(page);

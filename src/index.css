@@ -94,7 +94,7 @@
     --divider-strong: rgba(237, 237, 237, 0.12);
     --text: #ededed;
     --text-secondary: #cfcfcf;
-    --text-muted: #bbbbbb;
+    --text-muted: #a7a7a7;
     --text-quiet: #9d9d9d;
     --accent: #f2f2f2;
     --focus-ring: rgba(242, 242, 242, 0.4);
@@ -129,42 +129,42 @@
     --presence-teal: #14a8b0;
     --on-presence: #111111;
     --ui-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-    --ui-font-size: 12px;
+    --ui-font-size: 13px;
     --code-font-size: 12px;
-    --font-size-hero: 44px;
-    --line-height-hero: 48px;
-    --font-size-wordmark: 30px;
-    --line-height-wordmark: 30px;
-    --font-size-headline: 28px;
-    --line-height-headline: 34px;
-    --font-size-display: 22px;
-    --line-height-display: 28px;
-    --font-size-title: 20px;
-    --line-height-title: 26px;
-    --font-size-heading: 17px;
-    --line-height-heading: 20px;
-    --font-size-subheading: 15px;
-    --line-height-subheading: 18px;
+    --font-size-hero: 48px;
+    --line-height-hero: 52px;
+    --font-size-wordmark: 32px;
+    --line-height-wordmark: 32px;
+    --font-size-headline: 30px;
+    --line-height-headline: 36px;
+    --font-size-display: 24px;
+    --line-height-display: 30px;
+    --font-size-title: 22px;
+    --line-height-title: 28px;
+    --font-size-heading: 18px;
+    --line-height-heading: 22px;
+    --font-size-subheading: 16px;
+    --line-height-subheading: 20px;
     --font-size-prose: 14px;
     --line-height-prose: 22px;
-    --font-size-body-lg: 13px;
-    --line-height-body-lg: 18px;
-    --font-size-body: 12px;
-    --line-height-body: 16px;
-    --font-size-label: 11px;
-    --line-height-label: 14px;
-    --font-size-caption: 11px;
-    --line-height-caption: 14px;
-    --font-size-overline: 10px;
-    --line-height-overline: 12px;
+    --font-size-body-lg: 14px;
+    --line-height-body-lg: 20px;
+    --font-size-body: 13px;
+    --line-height-body: 18px;
+    --font-size-label: 12px;
+    --line-height-label: 16px;
+    --font-size-caption: 12px;
+    --line-height-caption: 16px;
+    --font-size-overline: 11px;
+    --line-height-overline: 14px;
     --font-size-code-sm: 11px;
     --line-height-code-sm: 16px;
-    --size-control-sm: 26px;
-    --size-control-md: 30px;
-    --size-control-lg: 34px;
+    --size-control-sm: 28px;
+    --size-control-md: 32px;
+    --size-control-lg: 36px;
     --size-icon-sm: 14px;
-    --size-icon-md: 14px;
-    --size-icon-lg: 18px;
+    --size-icon-md: 16px;
+    --size-icon-lg: 20px;
     /* Theme-independent tokens. Brand colours belong to the mark, the app icon
        and marketing surfaces, never to app chrome or state. */
     --shadow-focus-update: 0 0 0 1.5px color-mix(in srgb, var(--update) 60%, transparent);
@@ -1253,13 +1253,28 @@
   }
 
   /* The window's top row in every view (docs/design-system/rules.md "Sizes").
-     Its buttons grow with the UI size until they fill the row, which is as tall
+     Its buttons follow the Spacing setting and always fit the row, which is as tall
      as the space macOS keeps for the traffic lights (electron/mainWindow.cjs). */
   .window-strip {
     --size-control-md: calc(var(--size-control-sm) + 4px);
 
     flex-shrink: 0;
     height: 44px;
+  }
+
+  /* The app's sidebar. Translucent, the desktop shows through its fill, so on
+     dark the opaque selected step can match what is behind it: there a selected
+     row is the pressed text tint, which shows on any ground and stays a step
+     above the hover tint. Only the sidebar: the side panel holds sticky headers
+     that need `active` opaque. */
+  .sidebar-frost {
+    position: relative;
+    isolation: isolate;
+    background: var(--sidebar);
+  }
+
+  html[data-theme='dark'][data-translucent='true'] .sidebar-frost {
+    --active: var(--raised-pressed);
   }
 
   /* An inline link inside text: it reads by colour and underlines on hover,

@@ -4,6 +4,7 @@ import { Card } from '../ui/Card';
 import { Kbd } from '../ui/Kbd';
 import { PageHeader } from '../ui/Page';
 import { PanelHeader } from '../ui/PanelHeader';
+import { SECTION_GAP_BELOW } from '../SidebarSectionHeading';
 import { Row } from '../ui/Row';
 import { WindowBar } from '../ui/WindowBar';
 
@@ -42,7 +43,7 @@ export function SidebarShellSkeleton() {
     <div
       role="status"
       aria-label="Loading workspace navigation"
-      className="relative isolate flex h-full flex-col bg-sidebar"
+      className="sidebar-frost flex h-full flex-col"
     >
       <div className="skeleton-delayed flex min-h-0 flex-1 flex-col">
         <div
@@ -52,10 +53,10 @@ export function SidebarShellSkeleton() {
         >
           <SkeletonLine width="4.5rem" height="h-3.5" />
         </div>
-        <div className="px-2 pb-4 pt-2">
+        <div className={`px-2 pt-2 short:pt-0.5 ${SECTION_GAP_BELOW}`}>
           <SkeletonSidebarRows widths={['42%', '32%', '58%', '52%', '34%', '28%']} />
         </div>
-        <div className="px-5 pb-2 pt-1">
+        <div className="flex min-h-control-md items-center px-5">
           <SkeletonLine width="34%" height="h-2.5" />
         </div>
         <div className="min-h-0 flex-1 overflow-hidden px-2">

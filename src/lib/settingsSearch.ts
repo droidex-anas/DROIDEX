@@ -134,6 +134,7 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   e('Appearance', 'UI font', ['font family', 'typeface', 'typography']),
   e('Appearance', 'UI font size', ['font size', 'text size', 'zoom']),
   e('Appearance', 'Chat font size', ['message size', 'text size', 'reading size']),
+  e('Appearance', 'Spacing', ['density', 'compact', 'roomy', 'row height', 'icon size', 'zoom']),
   e('Appearance', 'Code font size', ['monospace', 'code size', 'editor font']),
   e('Appearance', 'Contrast', ['high contrast']),
   e('Appearance', 'Translucent sidebar', ['blur', 'frosted', 'glass', 'transparency', 'vibrancy']),

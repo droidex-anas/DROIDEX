@@ -425,11 +425,11 @@ test('Layers hides and shows a frame, and restacks frames from the keyboard and 
   await expect(items).toHaveText(['Design B', 'Design A']);
 });
 
-test('A row’s handle restacks under the pointer at a larger UI size, and only once dragged', async ({
+test('A row’s handle restacks under the pointer with roomy rows, and only once dragged', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto(boardUrl('font=16&frames=20&layers=1'));
+  await page.goto(boardUrl('font=14&spacing=roomy&frames=20&layers=1'));
   const tree = page.getByRole('tree', { name: 'Frames' });
   const row = (name: string) => tree.getByRole('treeitem', { name: `${name}, Ready` });
   const reorders = () => page.evaluate(() => window.boardHarness.reorderCalls);

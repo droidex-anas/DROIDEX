@@ -92,7 +92,7 @@ export function LayersPanel({
   const { rows, fold, rowOf, reveal, readRest } = useLayerRows(frames, elements.runs);
   const keys = rows.map((row) => row.key);
   // A Row is one control tall.
-  const rowPx = useStoreSelector((state) => uiSizePx('control-md', state.theme.uiFontSize));
+  const rowPx = useStoreSelector((state) => uiSizePx('control-md', state.theme.spacing));
   const { movedTo, activeIndex, moveTo, typeTo } = useKeyboardRow(rows, selectedFrameIds);
   const elementRows = useElementRows(elements, rowOf, reveal, moveTo);
   const boardLight = useBoardLight(board, elements.hover);

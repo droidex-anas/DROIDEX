@@ -252,7 +252,7 @@ export function deriveThemeTokens(theme: ThemeTokenSource): ThemeTokens {
     '--divider-strong': withAlpha(theme.fg, DIVIDER_ALPHA[scheme].strong),
     '--text': theme.fg,
     '--text-secondary': textTone(theme.fg, ground, scheme, 30, secondaryFloor),
-    '--text-muted': textTone(theme.fg, ground, scheme, 50, AA_TEXT),
+    '--text-muted': textTone(theme.fg, ground, scheme, 70, AA_TEXT),
     // Readable but receding, for the agent's thinking. Dark themes leave muted
     // well above AA, so quiet steps further down; light muted already sits at
     // the floor, so there the two match.

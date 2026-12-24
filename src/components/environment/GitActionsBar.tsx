@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { ArrowUp, GitPullRequestCreate, ChevronRight, GitCommit } from '@droidex/icons';
 import { PrStateIcon } from './GithubIcons';
 import { Button } from '../ui/Button';
-import { Row } from '../ui/Row';
+import { Row, rowFill } from '../ui/Row';
 import { CommitSheet } from './CommitSheet';
 import { CreatePrSheet } from './CreatePrSheet';
 import { gitPush } from '../../lib/git';
@@ -87,11 +87,7 @@ export function GitActionsBar({
 
   return (
     <div>
-      <div
-        className={`group flex items-center rounded-md transition-colors ${
-          sheet === 'commit' ? 'bg-active' : 'hover:bg-elevated'
-        }`}
-      >
+      <div className={`group flex min-h-control-md items-center ${rowFill(sheet === 'commit')}`}>
         <button
           type="button"
           onClick={() => {
@@ -99,7 +95,7 @@ export function GitActionsBar({
           }}
           title="Commit or push"
           aria-expanded={sheet === 'commit'}
-          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-l-md px-3 py-2 text-left"
+          className="flex min-w-0 flex-1 items-center gap-2.5 self-stretch rounded-l-md px-3 text-left"
         >
           <span className="flex size-icon-md shrink-0 items-center justify-center text-muted transition-colors group-hover:text-secondary">
             <GitCommit className="size-icon-md" />

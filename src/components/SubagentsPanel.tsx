@@ -13,7 +13,7 @@ import { pauseAnimationsWhenOffscreen } from '../lib/offscreenAnimations';
 import { AgentAvatar } from './AgentAvatar';
 import { agentListSections, agentTally, type AgentRow } from './agents/agentMonitorModel';
 import { Popover } from './ui/Popover';
-import { RowCaret } from './ui/Row';
+import { RowCaret, rowFill } from './ui/Row';
 import { SectionHeader } from './ui/SectionHeader';
 
 // Avatars on the summary line; the words beside them carry the count.
@@ -92,9 +92,7 @@ export function SubagentsSection({
         }}
         aria-expanded={open}
         aria-haspopup="dialog"
-        className={`group flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left transition-colors ${
-          open ? 'bg-elevated' : 'hover:bg-elevated/50'
-        }`}
+        className={`group flex min-h-control-md w-full items-center gap-2.5 px-3 text-left ${rowFill(open)}`}
       >
         <span className="flex shrink-0 items-center gap-1">
           {ordered.slice(0, STACK_LIMIT).map((row) => (

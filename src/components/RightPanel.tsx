@@ -92,12 +92,10 @@ export default function RightPanel() {
         isDroidProxyModel(modelInfo, activeSession.modelId) ? (
           <span className="flex items-center gap-1.5">
             <DroidProxyMark size={12} />
-            <span className="min-w-0 flex-1 truncate font-medium">
-              {shortModelName(modelLabel)}
-            </span>
+            <span className="min-w-0 flex-1 truncate">{shortModelName(modelLabel)}</span>
           </span>
         ) : (
-          <span className="font-medium">{modelLabel}</span>
+          modelLabel
         )
       }
       title={modelLabel}

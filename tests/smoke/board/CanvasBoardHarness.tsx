@@ -85,7 +85,8 @@ import {
   useElementPins,
 } from '../../../src/features/canvas/elementPins';
 
-import { applyTheme, BUILT_IN_THEMES } from '../../../src/lib/theme';
+import { initialState, StaticStoreProvider } from '../../../src/hooks/useStore';
+import { applyTheme, BUILT_IN_THEMES, normalizeUiSpacing } from '../../../src/lib/theme';
 import { subscribeToasts, toast, type ToastItem } from '../../../src/lib/toast';
 import '../../../src/index.css';
 // The harness mounts the board without the pane that normally brings these in.
@@ -195,12 +196,14 @@ declare global {
 
 const params = new URLSearchParams(location.search);
 const scheme = params.get('scheme') === 'light' ? 'light' : 'dark';
+const spacing = normalizeUiSpacing(params.get('spacing'));
 applyTheme({
   ...BUILT_IN_THEMES[0][scheme],
   diffStyle: 'soft',
   uiFont: 'system',
   uiFontSize: Number(params.get('font') ?? 14),
   chatFontSize: 16,
+  spacing,
   codeFontSize: 13,
   translucentSidebar: false,
   contrast: 100,
@@ -1146,4 +1149,11 @@ function Harness() {
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing harness root');
-createRoot(root).render(<Harness />);
+createRoot(root).render(
+  <StaticStoreProvider
+    state={{ ...initialState, theme: { ...initialState.theme, spacing } }}
+    dispatch={() => undefined}
+  >
+    <Harness />
+  </StaticStoreProvider>,
+);

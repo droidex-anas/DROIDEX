@@ -62,11 +62,11 @@ Muted and status text are tuned in code against `active`, the surface they read 
 
 ## Type
 
-The UI uses the platform system face (`sans`: SF Pro on macOS), code uses bundled JetBrains Mono (`mono`), and the wordmark uses bundled Silkscreen (`pixel`, falling back to JetBrains Mono). Users can switch the UI face (Inter, SF Pro, Geist, Helvetica, Georgia, Mono) and UI size in Appearance. The sizes below are drawn at a UI size of 13px and the app opens at 12px; text scales from it in whole pixels, while icons and controls come in three sizes ([rules.md](rules.md)). The ones below are the middle size. `prose` has its own chat-size setting, 14px by default, and code has another, with `code-sm` tracking it.
+The UI uses the platform system face (`sans`: SF Pro on macOS), code uses bundled JetBrains Mono (`mono`), and the wordmark uses bundled Silkscreen (`pixel`, falling back to JetBrains Mono). Users can switch the UI face (Inter, SF Pro, Geist, Helvetica, Georgia, Mono) and UI size in Appearance. The sizes below are drawn at the default UI size of 13px. Text scales from it in whole pixels, titles and small text at half the rate of rows, while icons and controls follow the separate Spacing setting ([rules.md](rules.md)). `prose` has its own chat-size setting, 14px by default, and code has another, with `code-sm` tracking it.
 
 - Messages and markdown paragraphs: `prose` (15/24).
 - Rows, menu items and most labels: `body` (13/18). Button labels, row titles and selected items: `body-strong`.
-- Panel and page section headers, meta pills, tooltips: `label` (12/16, medium). Sidebar section headings are `body` in `text-muted`.
+- Panel, page and sidebar section headers, meta pills, tooltips: `label` (12/16, medium).
 - Timestamps, counts, hints: `caption` (12/16). Badges: `caption` in medium.
 - Titles: page and dialog titles and markdown h1 are `heading` (18/22, semibold, negative tracking). Card titles, empty-state headlines and markdown h2 to h3 are `prose` in semibold. The first-run setup alone sets larger, lighter titles: `hero` 48/52 at 400 for its welcome and closing screens, and `headline` 30/36 at 500 for each step.
 - Code, terminal, diffs: `code` (12/18) and `code-sm` (11/16) in `mono`, tabular figures.
@@ -76,7 +76,7 @@ The UI uses the platform system face (`sans`: SF Pro on macOS), code uses bundle
 
 ### Text by surface
 
-Text doesn't grow or shrink with the window or the surface. Every surface uses the same short list of sizes ([rules.md](rules.md#sizes)), and the user's UI size setting in Appearance scales the type in whole pixels, and steps icons and controls through three sizes, while keeping window chrome and layout columns fixed. A narrow surface truncates, wraps or hides meta. It never picks smaller sizes.
+Text doesn't grow or shrink with the window or the surface. Every surface uses the same short list of sizes ([rules.md](rules.md#sizes)), and the user's UI size setting in Appearance scales the type in whole pixels, and Spacing sets icons and controls, while window chrome and layout columns stay fixed. A narrow surface truncates, wraps or hides meta. It never picks smaller sizes.
 
 Size changes how the text is set:
 
@@ -108,7 +108,7 @@ Every interactive thing has the same five states, and none of them adds a line:
 | --- | --- |
 | Rest | Its fill: none for ghost, `elevated` for secondary, `text` for primary, a `-soft` fill for coloured actions |
 | Hover | `raised-hover` where there was no fill, a tint that shows on every layer; one rung up (`elevated` → `active`) where there was. The text steps up to `text`, and the cursor becomes a pointer on anything clickable |
-| Pressed / selected | `active`; `raised-pressed` on a floating layer, where its meta text steps up to `text-secondary` |
+| Pressed / selected | `active`; `raised-pressed` on a translucent dark sidebar and on a floating layer, where its meta text steps up to `text-secondary` |
 | Keyboard focus | A 1.5px `focus-ring`, only on `:focus-visible`. Never show a ring or outline on mouse click. Set `outline: none` on `:focus` and draw the ring only for `:focus-visible` |
 | Disabled | 40% opacity, a not-allowed cursor, no hover |
 
