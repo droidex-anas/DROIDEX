@@ -8,6 +8,7 @@ import {
 } from '@factory/droid-sdk/node';
 import { z } from 'zod';
 import { extractNotification } from './normalize.js';
+import { isSlashCommand } from './providers/catalog.js';
 import type { SteerOutcome } from './providers/session.js';
 import { STEER_MESSAGE_PREFIX } from './sessionTranscriptParser.js';
 
@@ -136,7 +137,7 @@ export class DroidTurn {
     steerId: string,
   ): Promise<SteerOutcome> {
     // Leading slash commands can fail without a delivery or discard notice.
-    if (!this.acceptingSteers || this.interrupting || /^\s*\//.test(text))
+    if (!this.acceptingSteers || this.interrupting || isSlashCommand(text))
       return Promise.resolve(false);
     const messageId = `${STEER_MESSAGE_PREFIX}${steerId}`;
     const delivered = new Promise<SteerOutcome>((resolve) =>

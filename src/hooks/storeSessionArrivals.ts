@@ -56,7 +56,7 @@ function createdSessionSeed(
       kind: 'text',
       text: pending ? pending.text : session.goal,
       author: 'user',
-      skills: pending?.skills.length ? pending.skills : undefined,
+      skills: pending?.skills,
       // Only a compose owned by this renderer is live metadata. A seed from
       // another window or a resumed session is restored-equivalent content.
       files: pending?.files,

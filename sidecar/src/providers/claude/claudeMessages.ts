@@ -54,10 +54,6 @@ export function resultFailure(
   return new Error(authFailure ?? message.result);
 }
 
-export function isSlashCommand(text: string): boolean {
-  return text.trimStart().startsWith('/');
-}
-
 export function answersTurn(
   message: { user_message_uuid?: string; user_message_uuids?: string[] },
   turnId: string,

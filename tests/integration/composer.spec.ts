@@ -52,11 +52,20 @@ test('the plus button offers plugins and Visualize joins the prompt as a selecti
   await expect(removeChip).toHaveCount(0);
   await expect.poll(indent).toBe(BASE_PADDING_PX);
 
+  // Added after words, it joins the sentence there, and the same row takes it out.
+  await page.getByRole('button', { name: 'Add files or a plugin' }).click();
+  await menu.getByText('Visualize', { exact: true }).click();
+  await expect(composer.locator('[data-skill="visualize"]')).toBeVisible();
+  await expect(removeChip).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add files or a plugin' }).click();
+  await menu.getByRole('option', { name: /Visualize/, checked: true }).click();
+  await expect(composer).toHaveText('a chart of the last week');
+
   // One Backspace at the start of an empty draft takes the whole selection off.
+  await composer.fill('');
   await page.getByRole('button', { name: 'Add files or a plugin' }).click();
   await menu.getByText('Visualize', { exact: true }).click();
   await expect(removeChip).toBeVisible();
-  await composer.fill('');
   await composer.click();
   await composer.press('Backspace');
   await expect(removeChip).toHaveCount(0);
@@ -322,13 +331,13 @@ test('composer drafts stay with their chats across switching and reload', async 
   await expect(rowB).toBeVisible();
 
   await rowA.click();
-  await composer.fill('alpha draft');
+  // Picked first, Visualize leads the draft; the words follow it.
   await page.getByRole('button', { name: 'Add files or a plugin' }).click();
   await page
     .getByRole('dialog', { name: 'Add to this prompt' })
     .getByText('Visualize', { exact: true })
     .click();
-  await expect(visualizeChip).toBeVisible();
+  await composer.fill('alpha draft');
 
   await rowB.click();
   await expect(composer).not.toContainText('alpha draft');

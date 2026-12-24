@@ -79,7 +79,15 @@ import { useMcpServersOffToast } from './composer/useMcpServersOffToast';
 import { composerTextAfterSeed, resetComposerAfterSubmit } from '../lib/composerReset';
 import { chipRemovedByBackspace } from '../lib/composerChips';
 import { APP_TOOLS, isAppTool, promptTools } from '../lib/appTools';
-import { inlineSkillToken, skillsNamedInline } from '../lib/composePrompt';
+import {
+  canNameSkillAfter,
+  inlineSkillToken,
+  namesSkillInline,
+  skillsNamedInline,
+  visualizeAsChip,
+  VISUALIZE_SKILL,
+  withoutInlineVisualize,
+} from '../lib/composePrompt';
 import {
   chipNamedBy,
   composerMenu,
@@ -814,7 +822,7 @@ export default function PromptInput({
     isSpecMode,
     primaryActionsEnabled,
     selectVisualize: () => {
-      setVisualizeSelected(true);
+      pickVisualize(trigger ?? caretRange());
     },
     openFeedbackReport: (category) => {
       setFeedbackReport({ category, description: '' });
@@ -836,9 +844,26 @@ export default function PromptInput({
     composerDraft.addPastedTexts([text.replace(/\r\n?/g, '\n')]);
     setHistoryIndex(null);
   };
+  const caretTrigger = useMemo(() => composerTrigger(input, caret), [input, caret]);
+  // A token that is the writer's own word, not a request for the menu: a path
+  // they pasted, or one they closed the menu on. It holds while the word stands.
+  const [ownWord, setOwnWord] = useState<{ start: number; word: string } | null>(null);
+  const ownWordStands = ownWord !== null && input.startsWith(ownWord.word, ownWord.start);
+  const trigger = ownWordStands && caretTrigger?.start === ownWord.start ? null : caretTrigger;
+  useEffect(() => {
+    if (!ownWordStands) setOwnWord(null);
+  }, [ownWordStands]);
+  const keepAsWord = (text: string, { start, end }: ComposerTrigger) => {
+    setOwnWord({ start, word: text.slice(start, end) });
+  };
+  const keepPastedSlash = (text: string, from: number, to: number) => {
+    const pasted = composerTrigger(text, to);
+    if (pasted?.kind === 'slash' && pasted.start >= from) keepAsWord(text, pasted);
+  };
   const draftEditing = useDraftEditing({
     input,
     editDraft,
+    onPasted: keepPastedSlash,
     onPasteLongText: addPastedText,
     editorRef,
   });
@@ -854,7 +879,6 @@ export default function PromptInput({
 
   const { applyFormat } = draftEditing;
 
-  const trigger = useMemo(() => composerTrigger(input, caret), [input, caret]);
   const frameMentions = useFrameMentions(
     appSessionId,
     references.canvasKey,
@@ -914,7 +938,7 @@ export default function PromptInput({
     );
     return inline.length > 0 ? [...activeSkills, ...inline] : activeSkills;
   }, [activeSkills, input, invocableSkills]);
-  const skillNames = useMemo(() => invocableSkills.map((skill) => skill.name), [invocableSkills]);
+  const visualizeInline = namesSkillInline(input, VISUALIZE_SKILL.name);
 
   // Droid publishes its skills only when asked, so `/` and the plus menu ask.
   // The CLI harnesses publish theirs with their probe status and with their
@@ -1194,14 +1218,41 @@ export default function PromptInput({
     }
   };
 
+  const caretRange = (): DraftRange => {
+    const caretAt = editorRef.current?.selection().end ?? input.length;
+    return { start: caretAt, end: caretAt };
+  };
+
+  // A pick made after other words stays where it was written, as its name in
+  // inline code that the draft draws as its chip, so the agent reads which part
+  // of the prompt it is for. False when no words come before it, or where the
+  // name would be part of a code block.
+  const nameInPlace = (name: string, range: DraftRange): boolean => {
+    const before = input.slice(0, range.start);
+    if (before.trim() === '' || !canNameSkillAfter(before)) return false;
+    replaceDraft(range, `${inlineSkillToken(name)} `);
+    return true;
+  };
+
+  const pickVisualize = (range: DraftRange) => {
+    const picked = visualizeSelected || visualizeInline;
+    if (!picked && nameInPlace(VISUALIZE_SKILL.name, range)) return;
+    if (!picked) setVisualizeSelected(true);
+    if (range.end > range.start) replaceDraft(range, '');
+  };
+
+  const toggleVisualize = () => {
+    if (visualizeSelected) setVisualizeSelected(false);
+    else if (visualizeInline) setInput(withoutInlineVisualize(input));
+    else pickVisualize(caretRange());
+  };
+
   // A skill, plugin or app the next prompt carries, picked over `range` of the
   // draft: the typed `/` or `@` token, or the caret for the plus menu. A
   // harness command is words: it takes its arguments from what follows, so it
   // lands in the draft and the send button stays the only thing that starts a
-  // turn. A skill picked after other words stays where it was written, as its
-  // name in inline code that the draft draws as its chip, so the agent reads
-  // which part of the prompt it is for; the text then holds it, and deleting
-  // the chip drops it. The text holds only the name, so a skill that shares
+  // turn. A skill named in place is held by the text alone, and deleting its
+  // chip drops it. Where the harness takes the skill's own file, one that shares
   // its name with another is staged instead, which keeps the one picked.
   // Anything else is staged as a chip at the start of the draft.
   const runCatalogRow = (row: SkillInfo, range: DraftRange) => {
@@ -1209,10 +1260,11 @@ export default function PromptInput({
       replaceDraft(range, `/${row.name} `);
       return;
     }
-    const sameName = invocableSkills.filter((skill) => skill.name === row.name).length;
-    if (row.kind === 'skill' && sameName === 1 && input.slice(0, range.start).trim() !== '') {
+    const nameIsEnough =
+      mentionsForRows(composerProvider, [row]).length === 0 ||
+      invocableSkills.filter((skill) => skill.name === row.name).length === 1;
+    if (row.kind === 'skill' && nameIsEnough && nameInPlace(row.name, range)) {
       setActiveSkills((prev) => prev.filter((skill) => skill.filePath !== row.filePath));
-      replaceDraft(range, `${inlineSkillToken(row.name)} `);
       return;
     }
     setActiveSkills((prev) =>
@@ -1494,18 +1546,24 @@ export default function PromptInput({
       .catch(() => toast.error('The Library files on that prompt could not be attached again.'));
   };
 
+  // A sent prompt's text with everything the draft shows as chips taken out of it.
+  const promptForDraft = (sent: string) => {
+    const { pastedTexts, artifacts, text: words } = promptContents(sent);
+    const { text, tools } = promptTools(words);
+    return { pastedTexts, artifacts, tools, text: visualizeAsChip(text) };
+  };
+
   const restorePromptToComposer = (p: QueuedPrompt) => {
     if (!activeSession) return;
     // The queued prompt carries its own files; drop anything pasted after it
     // was queued so it doesn't ride along on the edited prompt, and delete
     // those temp files — no prompt ever referenced them.
     composerDraft.clearAndDiscardAttachments();
-    const contents = promptContents(p.text);
-    const { text, tools } = promptTools(contents.text);
+    const { text, tools, pastedTexts, artifacts } = promptForDraft(p.text);
     setInput(text);
-    replacePastedTexts(contents.pastedTexts);
+    replacePastedTexts(pastedTexts);
     clearStagedLibraryArtifacts(draftKey);
-    returnLibraryArtifacts(p, contents.artifacts);
+    returnLibraryArtifacts(p, artifacts);
     // Its own attachments come back as chips: images among them render as
     // thumbnails again, so the restored draft looks like the one that was queued.
     replaceAttachedPaths(p.files);
@@ -1521,8 +1579,7 @@ export default function PromptInput({
           : invocableSkills.filter((skill) => p.skills.includes(skill.name))),
       ]),
     );
-    // A queued App request already carries /visualize in its text, so the chip
-    // would add a second copy of the command.
+    // Its text already carries Visualize, so a staged one would ask twice.
     setVisualizeSelected(false);
     // A design prompt's marks come back as chips; anything staged since goes.
     setDesignMarks(activeSession.appSessionId, p.design?.references ?? []);
@@ -1534,11 +1591,10 @@ export default function PromptInput({
   // instead of replacing it, so two take-backs in a row both come back.
   const appendPromptToComposer = (p: QueuedPrompt) => {
     if (!activeSession) return;
-    const contents = promptContents(p.text);
-    const { text, tools } = promptTools(contents.text);
+    const { text, tools, pastedTexts, artifacts } = promptForDraft(p.text);
     addToDraft(text);
-    composerDraft.addPastedTexts(contents.pastedTexts);
-    returnLibraryArtifacts(p, contents.artifacts);
+    composerDraft.addPastedTexts(pastedTexts);
+    returnLibraryArtifacts(p, artifacts);
     appendAttachedPaths(p.files);
     // Without saved rows, a returned prompt's skills and catalog mentions still
     // bring their chips back, a mention by its full identity.
@@ -1663,7 +1719,7 @@ export default function PromptInput({
     }
     if (e.key === 'Escape') {
       consumeKeyEvent(e);
-      replaceTrigger('');
+      if (trigger) keepAsWord(input, trigger);
       return true;
     }
     return false;
@@ -2375,9 +2431,10 @@ export default function PromptInput({
                 leadPx={fieldInsets.leadPx}
                 trailPx={fieldInsets.trailPx}
                 indentPx={selectionsIndent}
-                skillNames={skillNames}
+                skills={invocableSkills}
                 onChange={editDraft}
                 onCaret={setCaret}
+                onPasted={keepPastedSlash}
                 onKeyDown={handleKeyDown}
                 onContextMenu={(event) => {
                   preloadSelectionMenu();
@@ -2400,23 +2457,19 @@ export default function PromptInput({
                 draftKey={draftKey}
                 appSessionId={appSessionId}
                 workspaceCwd={cwd}
-                visualizeSelected={visualizeSelected}
+                visualizeSelected={visualizeSelected || visualizeInline}
                 specMode={isSpecMode}
                 onAttachFiles={() => {
                   void handleAttachFiles();
                 }}
-                onToggleVisualize={() => {
-                  setVisualizeSelected(!visualizeSelected);
-                }}
+                onToggleVisualize={toggleVisualize}
                 commands={slashCommands}
                 catalog={catalog}
                 appTools={appTools}
                 // What it adds lands at the caret, as if typed there.
                 onPickRow={(row) => {
                   // A harness reads a command only at the start of the prompt.
-                  const caret = editorRef.current?.selection().end ?? input.length;
-                  const at = row.kind === 'command' ? 0 : caret;
-                  runCatalogRow(row, { start: at, end: at });
+                  runCatalogRow(row, row.kind === 'command' ? { start: 0, end: 0 } : caretRange());
                 }}
                 onReturnFocus={() => {
                   editorRef.current?.focus();

@@ -1,4 +1,4 @@
-import { lazy, type ComponentType, type ReactNode } from 'react';
+import { lazy, useMemo, type ComponentType, type ReactNode } from 'react';
 import { Component, SideChat, Frame, MousePointer, PenLine } from '@droidex/icons';
 import type { BrowserTranscriptReference, TranscriptEvent } from '@droidex/protocol';
 import { APP_TOOL_ICONS } from '../composer/CatalogRowIcon';
@@ -6,13 +6,13 @@ import { FileCard } from '../composer/FileCard';
 import { PastedTextChip } from '../composer/PastedTextChip';
 import { ImageStrip } from '../media/ImageStrip';
 import { partitionImagePaths } from '../../lib/localImage';
-import { promptDisplayParts } from '../../lib/composePrompt';
+import { promptDisplayParts, skillLabel, VISUALIZE_SKILL } from '../../lib/composePrompt';
 import { promptContents } from '../../lib/promptContents';
 import { userMessageAttachments } from '../../lib/promptMentions';
-import { SkillIcon } from '../icons/SkillIcon';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import { VisualizeIcon } from '../icons/VisualizeIcon';
 import { Markdown } from '../Markdown';
+import { InvokedSkills, useKnownSkills } from './KnownSkills';
 import { useProseWorkspaceRoot } from './ProseFileLink';
 import { SpokenMark } from './primitives';
 import { PromptActions } from './ResponseActions';
@@ -59,7 +59,7 @@ function PromptChip({
   title,
   className = '',
 }: {
-  icon: ComponentType<{ className?: string }>;
+  icon?: ComponentType<{ className?: string }>;
   label: string;
   title?: string;
   className?: string;
@@ -69,7 +69,7 @@ function PromptChip({
       title={title ?? label}
       className={`inline-flex items-center gap-2 font-medium text-skill ${className}`}
     >
-      <Icon className="size-icon-md shrink-0" />
+      {Icon && <Icon className="size-icon-md shrink-0" />}
       {label}
     </span>
   );
@@ -122,7 +122,12 @@ export function UserBubble({
   // as, so attachments are recovered from its trailing @mention block.
   const message = userMessageAttachments(event.text, event.files);
   const contents = promptContents(message.text);
-  const display = promptDisplayParts(contents.text, event.skills);
+  const known = useKnownSkills();
+  const display = promptDisplayParts(contents.text, event.skills, known?.leading);
+  const invoked = useMemo(
+    () => new Set([VISUALIZE_SKILL.name, ...(event.skills ?? known?.skills ?? [])]),
+    [event.skills, known],
+  );
   const copyText = [contents.text, ...contents.pastedTexts].filter(Boolean).join('\n\n');
   const { images, files } = partitionImagePaths(message.files);
   const tiledImages = images.length === 1 ? images : [];
@@ -173,7 +178,7 @@ export function UserBubble({
         <PromptChip key={name} icon={APP_TOOL_ICONS[name]} label={name} />
       ))}
       {display.skills.map((skill) => (
-        <PromptChip key={skill} icon={SkillIcon} label={skill} title={`Skill: ${skill}`} />
+        <PromptChip key={skill} label={skillLabel(skill)} title={`Skill: ${skill}`} />
       ))}
     </span>
   ) : null;
@@ -218,7 +223,13 @@ export function UserBubble({
           )}
           {hasPrompt && (
             <div className="min-w-0 max-w-full rounded-lg bg-prompt-bubble px-4 py-2.5 text-prose text-primary">
-              {display.text ? <ClampedPrompt source={display.text} chips={chips} /> : chips}
+              {display.text ? (
+                <InvokedSkills value={invoked}>
+                  <ClampedPrompt source={display.text} chips={chips} />
+                </InvokedSkills>
+              ) : (
+                chips
+              )}
             </div>
           )}
           {hasActions ? (

@@ -34,9 +34,9 @@ function isChangeToSee(item: FeedItem): boolean {
 // (including newlines) is collapsed to single spaces so the hover reads as one
 // flowing horizontal snippet, capped in length so a large prompt can't produce
 // a huge tooltip.
-function turnLabel(text?: string): string {
+function turnLabel({ text, skills }: TranscriptEvent): string {
   if (!text) return 'Message';
-  const label = promptDisplayText(text);
+  const label = promptDisplayText(text, skills);
   if (!label) return 'Message';
   return label.length > 160 ? `${label.slice(0, 160).trimEnd()}…` : label;
 }
@@ -74,9 +74,7 @@ export function promptAnchorsFromItems(items: FeedItem[]): ConversationAnchor[] 
       // A notice DROIDEX wrote arrives as a prompt; its tick names who spoke,
       // not the wrapper around it.
       const notices = chatNotices(it.event.text);
-      const label = notices
-        ? notices.map((notice) => notice.lead).join(', ')
-        : turnLabel(it.event.text);
+      const label = notices ? notices.map((notice) => notice.lead).join(', ') : turnLabel(it.event);
       out.push({ id: it.key, label });
       continue;
     }
