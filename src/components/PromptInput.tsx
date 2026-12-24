@@ -1096,7 +1096,11 @@ export default function PromptInput({
     }
     // Notes and suggestion cards append to an in-progress draft. A surface
     // that explicitly starts a fresh chat can replace stale mounted input.
-    const text = composerTextAfterSeed(input, composerSeed.text, composerSeed.replace);
+    const text = composerTextAfterSeed(
+      input,
+      composerSeed.text,
+      composerSeed.replace || input === composerSeed.inPlaceOf,
+    );
     setInput(text);
     if (composerSeed.focus) pendingCaret.current = text.length;
     seedToSend.current = composerSeed.send ? text : null;

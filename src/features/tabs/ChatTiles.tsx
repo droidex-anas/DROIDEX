@@ -27,7 +27,6 @@ import { useSessionHistory } from '../../hooks/useSessionHistory';
 import { isRemoteClient } from '../../lib/desktop';
 import { isEmbedded } from '../../lib/embed';
 import { LazyLibrarySeedChip } from '../../lib/lazySurfaces';
-import { DESIGN_PLACEHOLDER } from '../canvas/designStarters';
 import { NewChatBackdrop } from '../new-chat/NewChatBackdrop';
 import { activeGrid, activeProduct } from './tabStrip';
 import { CloseTileButton, type TileChrome } from './TileChrome';
@@ -160,7 +159,8 @@ const TilePane = memo(function TilePane({
   const settingsOpen = useStoreSelector((current) => current.settingsOpen);
   const [starterPreview, setStarterPreview] = useState<string | null>(null);
   const designHome = home?.kind === 'design';
-  const homePlaceholder = starterPreview ?? (designHome ? DESIGN_PLACEHOLDER : null);
+  const homePlaceholder =
+    starterPreview ?? (designHome ? 'Describe a screen, a flow, or a component…' : null);
   if (availability !== 'ready') {
     return (
       <div className="flex min-h-0 flex-1 flex-col">

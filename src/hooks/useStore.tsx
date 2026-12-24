@@ -692,6 +692,8 @@ export type Action =
       type: 'SEED_COMPOSER';
       text: string;
       replace?: boolean;
+      /** Replaces the draft only if it is still exactly this text. */
+      inPlaceOf?: string;
       appSessionId?: string;
       send?: boolean;
       focus?: boolean;
@@ -1251,6 +1253,7 @@ function reduceSeedComposer(state: AppState, action: ActionOf<'SEED_COMPOSER'>):
     draftTileId,
     send: action.send,
     focus: action.focus,
+    inPlaceOf: action.inPlaceOf,
     prompt: action.prompt,
   });
   return { ...state, composerSeeds: [...state.composerSeeds, seed] };

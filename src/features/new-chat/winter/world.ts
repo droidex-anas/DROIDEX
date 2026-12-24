@@ -21,7 +21,7 @@ export interface World {
   firs: Fir[];
   /** The top edges of the page's own cards, where snow gathers. */
   ledges: Drift[];
-  /** The bottom of the lowest card. */
+  /** The bottom of the lowest card or words. */
   cardsEnd: number;
   flakes: Flake[];
   pieces: Pieces;
@@ -64,7 +64,8 @@ function plantFirs(width: number, height: number, bank: Drift): Fir[] {
   const main = Math.min(tallest, 70 + gutter * 1.25);
   plant(false, gutter * 0.4 + 14, main);
   plant(true, gutter * 0.36 + 10, main * 0.86);
-  plant(true, gutter + 34, low * 0.9);
+  // Lower on the left, where the suggestions under the composer begin.
+  plant(true, gutter + 34, low * 0.5);
   plant(false, gutter + 62, low * 0.76);
   if (gutter > 170) {
     plant(true, gutter * 0.78, main * 0.56);

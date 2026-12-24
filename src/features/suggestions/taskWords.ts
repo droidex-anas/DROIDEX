@@ -8,6 +8,10 @@ const WHY: Record<SuggestedTaskKind, string> = {
   broken: 'Stopped on an error in',
 };
 
+/** Something is in its way: it is blocked, it broke, or a pull request's checks failed. */
+export const isStuck = ({ kind, saidBy }: SuggestedTask): boolean =>
+  kind === 'blocker' || kind === 'broken' || !saidBy;
+
 function day(ts: number): string {
   const date = new Date(ts);
   const today = new Date();
@@ -21,9 +25,6 @@ function day(ts: number): string {
 export function whyOpen({ kind, saidBy, sources: [source] }: SuggestedTask): string {
   return `${whyKept(kind, saidBy)} ${source.title}`;
 }
-
-/** Since when it is open, such as "yesterday" or "Dec 18". */
-export const openSince = ({ sources: [source] }: SuggestedTask): string => day(source.ts);
 
 function whyKept(kind: SuggestedTaskKind, saidBy: SuggestedTask['saidBy']): string {
   // A pull request's own checks say so, and nobody in the chat that follows it did.

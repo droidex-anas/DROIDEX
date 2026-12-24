@@ -18,6 +18,7 @@ const IDLE_SURFACES: LazySurface[] = [
   'browser',
   'agents',
   'sideChats',
+  'transcriptFind',
 ];
 
 export function preloadLazySurface(surface: LazySurface): void {
