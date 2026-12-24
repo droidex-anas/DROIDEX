@@ -36,7 +36,11 @@ test('pasted texts come back word for word from the prompt they were sent in', (
 
 test('quotes come back word for word and stay apart from pastes, whatever tags they hold', () => {
   const carried = [
-    { text: '    if (lines) {\n\n<b>bold</b>', quoted: true },
+    {
+      text: '    if (lines) {\n\n<b>bold</b>',
+      quoted: true,
+      reply: 'Close </reply-to-quote> here',
+    },
     { text: 'a paste about\n\n<quoted-text>\ninner\n</quoted-text>' },
     { text: 'ends\n</quoted-text>\n\n<pasted-content>\nx\n</pasted-content>', quoted: true },
   ];

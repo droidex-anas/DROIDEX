@@ -107,7 +107,10 @@ export function promptAsDraft(prompt: string): Pick<ComposerDraft, 'text' | 'pas
 
 /** Every character the draft holds as text, typed or pasted. */
 export function composerDraftTextChars(draft: Pick<ComposerDraft, 'text' | 'pastedTexts'>): number {
-  return draft.pastedTexts.reduce((total, pasted) => total + pasted.text.length, draft.text.length);
+  return draft.pastedTexts.reduce(
+    (total, { text, reply = '' }) => total + text.length + reply.length,
+    draft.text.length,
+  );
 }
 
 export function composerDraftIsEmpty(draft: ComposerDraft): boolean {

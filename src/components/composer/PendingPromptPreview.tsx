@@ -4,6 +4,7 @@ import { artifactFilename } from '../../features/library/artifactFilename';
 import { promptDisplayText } from '../../lib/composePrompt';
 import { pictureName } from '../../lib/fileKind';
 import { imageSrc, isImagePath } from '../../lib/localImage';
+import { quoteWords } from '../../lib/quoteWords';
 import { lineCountLabel } from '../../lib/pastedText';
 import { promptContents } from '../../lib/promptContents';
 import { AttachedFileRowChip, FileRowChip, RowChip } from './RowChip';
@@ -68,7 +69,7 @@ export function PendingPromptPreview({
         ))}
         {pastedTexts.map((pasted, index) => (
           <RowChip key={index} icon={pasted.quoted ? Quote : AlignLeft}>
-            {pasted.quoted ? 'Quote' : 'Pasted'} · {lineCountLabel(pasted.text)}
+            {pasted.quoted ? quoteWords(pasted.text) : `Pasted · ${lineCountLabel(pasted.text)}`}
           </RowChip>
         ))}
         {children}

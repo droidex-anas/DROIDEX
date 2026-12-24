@@ -25,11 +25,17 @@ export function promptContents(prompt: string): PromptContents {
 
 /** The prompt as plain text to copy: its words, then what it carried, without the tags. */
 export function promptCopyText({ text, pastedTexts }: PromptContents): string {
-  return [text, ...pastedTexts.map((pasted) => pasted.text)].filter(Boolean).join('\n\n');
+  return [text, ...pastedTexts.flatMap((pasted) => [pasted.text, pasted.reply])]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 /** What the prompt is about in words: what was typed, else what it carried. */
 export function promptWords(prompt: string): string {
   const { text, pastedTexts, artifacts } = promptContents(prompt);
-  return text || pastedTexts[0]?.text || artifacts.map((artifact) => artifact.title).join(', ');
+  const carried = pastedTexts.at(0);
+  return (
+    text ||
+    (carried?.reply ?? carried?.text ?? artifacts.map((artifact) => artifact.title).join(', '))
+  );
 }

@@ -68,7 +68,9 @@ function cleanPastedText(value: unknown): ComposerDraft['pastedTexts'][number] |
     return null;
   }
   if (value.id.length === 0) return null;
-  return { id: value.id, text: value.text, ...(value.quoted === true ? { quoted: true } : {}) };
+  if (value.quoted !== true) return { id: value.id, text: value.text };
+  const reply = typeof value.reply === 'string' ? { reply: value.reply } : {};
+  return { id: value.id, text: value.text, quoted: true, ...reply };
 }
 
 function cleanIcon(value: unknown): SkillInfo['icon'] | null {

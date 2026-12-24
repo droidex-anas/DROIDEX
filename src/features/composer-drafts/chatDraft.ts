@@ -43,9 +43,12 @@ function nearestComposer(beside: Element | null): HTMLElement | null {
 }
 
 /** Adds a part of the chat to what the draft replies to; one already there is not added twice. */
-export function withQuote(text: string): (draft: ComposerDraft) => ComposerDraftPatch {
+export function withQuote(
+  text: string,
+  reply: string,
+): (draft: ComposerDraft) => ComposerDraftPatch {
   return ({ pastedTexts }) =>
-    pastedTexts.some((pasted) => pasted.quoted && pasted.text === text)
+    pastedTexts.some((pasted) => pasted.text === text && (pasted.reply ?? '') === reply)
       ? {}
-      : { pastedTexts: [...pastedTexts, { id: crypto.randomUUID(), text, quoted: true }] };
+      : { pastedTexts: [...pastedTexts, { id: crypto.randomUUID(), text, quoted: true, reply }] };
 }

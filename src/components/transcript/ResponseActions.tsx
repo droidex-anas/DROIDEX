@@ -1,11 +1,14 @@
-import { useContext, type ReactNode } from 'react';
+import { lazy, Suspense, useContext, useRef, useState, type ReactNode } from 'react';
 import { ArrowUp, CircleCheckFilled, Copy, GitFork, Quote, X } from '@droidex/icons';
 import { ChatDraftContext, withQuote } from '../../features/composer-drafts/chatDraft';
 import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
 import { Button } from '../ui/Button';
 import { Tooltip } from '../ui/Tooltip';
+import type { AnchorPoint } from '../ui/usePopoverPosition';
 import { useCopiedFlash } from './primitives';
 import { formatResponseTime } from './messageTime';
+
+const QuoteReply = lazy(() => import('../composer/QuoteReply'));
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -61,19 +64,45 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 
 function QuoteButton({ text }: { text: string }) {
   const editDraft = useContext(ChatDraftContext);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  // Unset until it is first pressed, so a chat loads no reply box for its rows.
+  const [at, setAt] = useState<AnchorPoint>();
+  const [open, setOpen] = useState(false);
   if (!editDraft) return null;
   return (
-    <Tooltip label="Quote">
-      <Button
-        variant="ghost"
-        size="sm"
-        icon={Quote}
-        aria-label="Quote response"
-        onClick={(event) => {
-          editDraft(event.currentTarget, withQuote(text));
-        }}
-      />
-    </Tooltip>
+    <>
+      <Tooltip label="Quote">
+        <Button
+          ref={buttonRef}
+          variant="ghost"
+          size="sm"
+          icon={Quote}
+          aria-label="Quote response"
+          onClick={(event) => {
+            const { left, bottom } = event.currentTarget.getBoundingClientRect();
+            setAt({ x: left, y: bottom });
+            setOpen(true);
+          }}
+        />
+      </Tooltip>
+      {at && (
+        <Suspense fallback={null}>
+          <QuoteReply
+            open={open}
+            onClose={() => {
+              setOpen(false);
+            }}
+            anchorRef={buttonRef}
+            anchorPoint={at}
+            quote={text}
+            onDone={(reply) => {
+              editDraft(buttonRef.current, withQuote(text, reply));
+              setOpen(false);
+            }}
+          />
+        </Suspense>
+      )}
+    </>
   );
 }
 

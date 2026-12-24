@@ -32,7 +32,7 @@ export function CompactComposer({
   onEscape,
   onBackspaceEmpty,
   maxHeight = 160,
-  className = 'shadow-sm',
+  className = 'bg-elevated shadow-sm',
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -55,7 +55,7 @@ export function CompactComposer({
   onBackspaceEmpty?: () => void;
   /** How tall the text grows before it scrolls. */
   maxHeight?: number;
-  // The box's elevation, which differs between a docked and a floating box.
+  // The box's tone and elevation, which differ between a docked and a floating box.
   className?: string;
 }) {
   const ownRef = useRef<HTMLTextAreaElement>(null);
@@ -66,6 +66,12 @@ export function CompactComposer({
     const el = ref.current;
     if (el) fitToContent(el, maxHeight);
   }, [ref, value, maxHeight]);
+
+  // What it opens with is written on from its end.
+  useEffect(() => {
+    const el = ref.current;
+    if (autoFocus && el) el.setSelectionRange(el.value.length, el.value.length);
+  }, [autoFocus, ref]);
 
   // A box mounted while its container is still opening first measures a
   // narrow, over-wrapped text; refit once the width settles.
@@ -133,7 +139,7 @@ export function CompactComposer({
   );
 
   return leading ? (
-    <div className={`min-w-0 max-w-full rounded-lg bg-elevated ${className}`}>
+    <div className={`min-w-0 max-w-full rounded-lg ${className}`}>
       {above}
       {textarea}
       <div className="flex items-center gap-2 px-2 pb-2">
@@ -142,7 +148,7 @@ export function CompactComposer({
       </div>
     </div>
   ) : (
-    <div className={`min-w-0 max-w-full rounded-lg bg-elevated ${className}`}>
+    <div className={`min-w-0 max-w-full rounded-lg ${className}`}>
       {above}
       <div className="flex items-end gap-2 py-1.5 pl-3.5 pr-1.5">
         {textarea}

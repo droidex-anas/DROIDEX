@@ -57,6 +57,13 @@ export function SideChatComposer({
         above={
           <ComposerQuotes
             pastedTexts={pastedTexts}
+            onReply={(id, reply) => {
+              edit(null, (current) => ({
+                pastedTexts: current.pastedTexts.map((pasted) =>
+                  pasted.id === id ? { ...pasted, reply } : pasted,
+                ),
+              }));
+            }}
             onRemove={(id) => {
               edit(null, (current) => ({
                 pastedTexts: current.pastedTexts.filter((pasted) => pasted.id !== id),
