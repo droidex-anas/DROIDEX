@@ -1,3 +1,4 @@
+import { tmpdir } from 'node:os';
 import {
   ANSWERING_PROVIDERS,
   type ServerEvent,
@@ -174,13 +175,18 @@ export class Suggestions {
       provider: ANSWERING_PROVIDERS.find((able) => able === chat.provider),
     };
     // Not a worktree's own folder: Claude Code tells the model more about one, and Haiku guesses worse.
-    const cwd = workspaceOf(chat.cwd);
-    if (!provider || !turn?.prompt || !turn.reportReply || this.isLeftOut(cwd)) return undefined;
+    const workspace = workspaceOf(chat.cwd);
+    if (!provider || !turn?.prompt || !turn.reportReply || this.isLeftOut(workspace))
+      return undefined;
     const prompt = userPromptDisplay(turn.prompt).text;
     const reply = turn.reportReply;
     // The model may belong to another company than the chat's own.
     if (mayHoldSecret(prompt) || mayHoldSecret(reply)) return undefined;
-    const question = { cwd, modelId, ...predictionQuestion(provider, prompt, reply) };
+    const question = {
+      cwd: provider === chat.provider ? workspace : tmpdir(),
+      modelId,
+      ...predictionQuestion(provider, prompt, reply),
+    };
     return async (signal) => {
       try {
         return predictionIn((await this.host.ask(provider, question, signal)).text);

@@ -308,7 +308,11 @@ export interface ProviderSession {
 
 /** One question to one model, with no chat around it. */
 export interface ProviderQuestion {
-  /** Where the chats it is about run. The settings there decide which account or gateway answers. */
+  /**
+   * The settings there decide which account or gateway answers, and can name
+   * commands to run. So only a repository where the user runs this harness, or
+   * else the temporary folder.
+   */
   cwd: string;
   /** Absent for the newest small model the harness has. */
   modelId?: string;

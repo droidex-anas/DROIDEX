@@ -134,13 +134,14 @@ export class LearningPass {
       return;
     }
     if (!learning.countRun()) return;
+    const isUsedThere = chats.some(({ provider }) => provider === asks.provider);
     let answer: ProviderAnswer;
     try {
       const prompt = learningPrompt({ ...learning.material(workspaceKey), messages });
       answer = await this.host.ask(
         asks.provider,
         {
-          cwd: workspaceKey && existsSync(workspaceKey) ? workspaceKey : tmpdir(),
+          cwd: workspaceKey && isUsedThere && existsSync(workspaceKey) ? workspaceKey : tmpdir(),
           modelId: asks.modelId,
           instructions: LEARNING_INSTRUCTIONS,
           prompt,

@@ -24,7 +24,7 @@ A small model makes the guess, asked once, without tools, hooks or `CLAUDE.md` a
 | Codex | The newest Luna | About 7,600 tokens on the user's Codex account, most of them Codex's own |
 | Droid, Devin, OpenCode | None | |
 
-A Claude Code or Codex model the user picks in Settings predicts in every chat instead, whichever harness runs it. Automatic never sends a chat to a company other than the one it already runs on. The question runs in the repository's main folder with the settings a chat there has, so a project that sends its harness through a gateway of its own gets its guesses through that gateway too.
+A Claude Code or Codex model the user picks in Settings predicts in every chat instead, whichever harness runs it. Automatic never sends a chat to a company other than the one it already runs on. The question runs in the repository's main folder with the settings a chat there has, so a project that sends its harness through a gateway of its own gets its guesses through that gateway too. Settings that only a worktree or a subfolder has are not used. A picked model of another harness runs outside the repository instead, because the repository's settings for that harness can name commands to run and the user may never have opened it there.
 
 Claude Code and Codex can also predict by themselves. DROIDEX does not use that: they ask the chat's own model with the whole chat, and Claude Code stops near a plan's limit. Droid's MiniMax models are not offered. Asked through Droid they follow its agent instructions, and claim on the user's behalf that something was tested or approved.
 
