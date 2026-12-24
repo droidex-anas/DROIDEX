@@ -77,7 +77,7 @@ export type ReviewFocusPlan =
     }
   | { kind: 'detached'; focus: DetachedFocus };
 
-// Files with no lines to compare: they are looked at, never searched for in Git.
+// Files a chat names to be looked at, which is quicker than searching Git for them.
 const VIEWED_KINDS: ReadonlySet<FileKind> = new Set(['image', 'video', 'audio', 'pdf']);
 
 // Decide what Review should do with a focus request. A captured transcript
@@ -107,7 +107,7 @@ export function planReviewFocus(args: {
   if (focusChange) {
     return { kind: 'detached', focus: exhaustedReviewFocus(focusChange, focusPath) };
   }
-  if (VIEWED_KINDS.has(fileKindInfo(focusPath).kind)) {
+  if (currentScope === 'last_turn' && VIEWED_KINDS.has(fileKindInfo(focusPath).kind)) {
     return { kind: 'detached', focus: exhaustedReviewFocus(null, focusPath) };
   }
   if (loadingList) return { kind: 'wait' };

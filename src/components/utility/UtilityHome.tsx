@@ -1,6 +1,6 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Globe, Search } from '@droidex/icons';
-import type { AgentProcess } from '@droidex/protocol';
+import type { AgentProcess, SessionSummary } from '@droidex/protocol';
 import { processKey } from '../../features/background/backgroundActivity';
 import { ProcessRow } from '../../features/background/ProcessRow';
 import { useReviewDiff } from '../../hooks/useReviewDiff';
@@ -31,13 +31,23 @@ const NO_PROCESSES: AgentProcess[] = [];
    file, the tools, then what this chat has running and what it has changed.
    Whatever loads late stands last, so nothing above it moves. */
 export function UtilityHome({ onOpenTool }: { onOpenTool: (tool: UtilityTool) => void }) {
-  const dispatch = useStoreDispatch();
   const session = useStoreSelector((state) =>
     state.activeAppSessionId ? (state.sessions[state.activeAppSessionId] ?? null) : null,
   );
+  if (!session) return null;
+  return <SessionHome key={session.appSessionId} session={session} onOpenTool={onOpenTool} />;
+}
+
+function SessionHome({
+  session,
+  onOpenTool,
+}: {
+  session: SessionSummary;
+  onOpenTool: (tool: UtilityTool) => void;
+}) {
+  const dispatch = useStoreDispatch();
   const cwd = useSessionWorkingDirectory(session);
   const [query, setQuery] = useState('');
-  if (!session) return null;
   const { appSessionId } = session;
 
   const openPage = (url: string) => {
@@ -78,7 +88,7 @@ export function UtilityHome({ onOpenTool }: { onOpenTool: (tool: UtilityTool) =>
 
 type Destination = { file: string } | { url: string; label: string };
 
-const destinationKey = (to: Destination) => ('file' in to ? to.file : 'page');
+const destinationKey = (to: Destination) => ('file' in to ? `file:${to.file}` : 'page');
 
 function GoTo({
   cwd,
@@ -94,6 +104,13 @@ function GoTo({
   onOpenFile: (path: string) => void;
 }) {
   const [listing, setListing] = useState<{ cwd: string; files: string[] } | null>(null);
+  const list = useCallback(() => {
+    if (!cwd) return;
+    void listFiles(cwd).then((files) => {
+      setListing({ cwd, files });
+    });
+  }, [cwd]);
+  useEffect(list, [list]);
   const typed = query.trim();
   // A file's name can read as an address (`notes.md`), so files lead.
   const destinations = useMemo<Destination[]>(() => {
@@ -125,12 +142,7 @@ function GoTo({
           onChange={(event) => {
             onQueryChange(event.target.value);
           }}
-          onFocus={() => {
-            if (cwd)
-              void listFiles(cwd).then((files) => {
-                setListing({ cwd, files });
-              });
-          }}
+          onFocus={list}
           onKeyDown={handleKeyDown}
           leading={<Search className="mr-2 size-icon-sm" />}
           placeholder="Enter an address or a file name"
