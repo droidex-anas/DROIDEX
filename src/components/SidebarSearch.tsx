@@ -25,11 +25,21 @@ import {
   listNativeSessions,
 } from '../lib/nativeSessionImport';
 import { sidebarSearchNotice } from '../lib/sidebarSearchStatus';
+import {
+  nextWiderSearchTimeRange,
+  readSidebarSearchTimeRange,
+  SIDEBAR_SEARCH_TIME_RANGES,
+  sidebarSearchEmptyMessage,
+  sidebarSearchMinTs,
+  writeSidebarSearchTimeRange,
+  type SidebarSearchTimeRange,
+} from '../lib/sidebarSearchTimeRange';
 import { formatRelativeTime } from '../lib/time';
 import { ModelIcon } from './ModelIcon';
 import PaletteShell from './PaletteShell';
 import SidebarSearchNotice from './SidebarSearchNotice';
 import { Badge } from './ui/Badge';
+import { SegmentedControl } from './ui/SegmentedControl';
 import { usePaletteNavigation } from './usePaletteNavigation';
 
 interface SearchEntry {
@@ -76,6 +86,9 @@ export default function SidebarSearch() {
   );
   const metadata: Partial<ChatMetadataMap> = state.chatMetadata;
   const [query, setQuery] = useState('');
+  const [timeRange, setTimeRange] = useState<SidebarSearchTimeRange>(() =>
+    readSidebarSearchTimeRange(),
+  );
   const [nativeCandidates, setNativeCandidates] = useState<NativeSessionCandidate[]>([]);
   const [nativeExactLookup, setNativeExactLookup] = useState<NativeSessionExactLookup | null>(null);
   const [nativeLookupPending, setNativeLookupPending] = useState(false);
@@ -91,14 +104,22 @@ export default function SidebarSearch() {
     };
   }, []);
 
+  const handleTimeRangeChange = (next: SidebarSearchTimeRange) => {
+    setTimeRange(next);
+    writeSidebarSearchTimeRange(next);
+  };
+
   const trimmed = query.trim();
   const parsedLookup = useMemo(
     () => (trimmed ? parseNativeSessionLookup(trimmed) : null),
     [trimmed],
   );
+  // Keep minTs stable across re-renders (like hover selection) and recompute
+  // only when the user changes the time filter.
+  const minTs = useMemo(() => sidebarSearchMinTs(timeRange, Date.now()), [timeRange]);
   const contentQuery = parsedLookup ? parsedLookup.nativeSessionId : query;
   const { pending, contentResults, searchUnavailable, indexingIncomplete } =
-    useSidebarContentSearch(contentQuery);
+    useSidebarContentSearch(contentQuery, parsedLookup ? undefined : minTs);
 
   useEffect(() => {
     const seq = ++lookupSeqRef.current;
@@ -157,9 +178,11 @@ export default function SidebarSearch() {
         ? sessionMatchesLookupId(session, parsedLookup.nativeSessionId) &&
           (!parsedLookup.provider || session.provider === parsedLookup.provider)
         : false;
-      const titleHit = session.title.toLowerCase().includes(lowered);
+      const inTimeRange = minTs === undefined || session.updatedAt >= minTs;
+      const titleHit = inTimeRange && session.title.toLowerCase().includes(lowered);
       const contentMatches = contentResults.get(session.appSessionId);
-      const prHit = chatMatchesPullRequest(state.chatMetadata[session.appSessionId], lowered);
+      const prHit =
+        inTimeRange && chatMatchesPullRequest(state.chatMetadata[session.appSessionId], lowered);
       if (!idHit && !titleHit && !contentMatches && !prHit) continue;
       const entry: SearchEntry = { session, matches: contentMatches ?? [] };
       includedOwnedIds.add(session.appSessionId);
@@ -198,6 +221,7 @@ export default function SidebarSearch() {
   }, [
     trimmed,
     parsedLookup,
+    minTs,
     nativeCandidates,
     state.sessionOrder,
     state.sessions,
@@ -259,7 +283,7 @@ export default function SidebarSearch() {
   };
 
   const { selected, selectedRowRef, setSelected, handleKeyDown, handleWheel } =
-    usePaletteNavigation(query, rows, openRow, close);
+    usePaletteNavigation(`${timeRange}\0${query}`, rows, openRow, close);
 
   const now = Date.now();
   const activeRow = rows.at(selected);
@@ -279,9 +303,13 @@ export default function SidebarSearch() {
         queryLength: trimmed.length,
         pending: pending || nativeLookupPending,
         searchUnavailable,
-        indexingIncomplete,
+        indexingIncomplete: parsedLookup ? false : indexingIncomplete,
         entryCount: rows.length,
       });
+  const widenOption =
+    trimmed.length > 0 && !parsedLookup && rows.length === 0 && !pending && !nativeLookupPending
+      ? nextWiderSearchTimeRange(timeRange)
+      : null;
 
   return (
     <PaletteShell
@@ -293,6 +321,15 @@ export default function SidebarSearch() {
       placeholder="Search chats, messages, PRs, or paste a session ID…"
       inputAriaLabel="Search chats, messages, PRs, or paste a session ID"
       enterHint={enterHint}
+      toolbar={
+        <SegmentedControl
+          label="Search time range"
+          size="sm"
+          options={SIDEBAR_SEARCH_TIME_RANGES}
+          value={timeRange}
+          onChange={handleTimeRangeChange}
+        />
+      }
       footerRight={
         parsedLookup
           ? 'Session ID lookup'
@@ -308,7 +345,21 @@ export default function SidebarSearch() {
         </div>
       ) : null}
       {!showExactLookupNotFound && notice ? (
-        <SidebarSearchNotice kind={notice.kind} layout={notice.layout} />
+        <SidebarSearchNotice
+          kind={notice.kind}
+          layout={notice.layout}
+          emptyMessage={sidebarSearchEmptyMessage(timeRange, trimmed.length > 0)}
+          action={
+            widenOption
+              ? {
+                  label: widenOption.label,
+                  onClick: () => {
+                    handleTimeRangeChange(widenOption.range);
+                  },
+                }
+              : undefined
+          }
+        />
       ) : null}
       {rows.map((row, i) => {
         if (row.kind === 'import') {

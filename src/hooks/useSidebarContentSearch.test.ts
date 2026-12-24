@@ -40,23 +40,27 @@ test('content hits belong only to the current query, including during debounce',
     return () => {};
   });
   const requests: string[] = [];
-  t.mock.method(bridge, 'send', (command: { type: string; requestId?: string }) => {
-    if (command.type === 'sessions.search' && command.requestId) requests.push(command.requestId);
+  const sentMinTs: Array<number | undefined> = [];
+  t.mock.method(bridge, 'send', (command: { type: string; requestId?: string; minTs?: number }) => {
+    if (command.type === 'sessions.search' && command.requestId) {
+      requests.push(command.requestId);
+      sentMinTs.push(command.minTs);
+    }
     return true;
   });
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let result!: ReturnType<typeof useSidebarContentSearch>;
-  const commits: { query: string; hitCount: number }[] = [];
-  function Harness({ query }: { query: string }) {
-    result = useSidebarContentSearch(query);
+  const commits: { query: string; minTs: number | undefined; hitCount: number }[] = [];
+  function Harness({ query, minTs }: { query: string; minTs?: number }) {
+    result = useSidebarContentSearch(query, minTs);
     useLayoutEffect(() => {
-      commits.push({ query, hitCount: result.contentResults.size });
+      commits.push({ query, minTs, hitCount: result.contentResults.size });
     });
     return null;
   }
   const root = createRoot(container as unknown as HTMLElement);
-  const render = async (query: string) => {
-    await act(async () => root.render(createElement(Harness, { query })));
+  const render = async (query: string, minTs?: number) => {
+    await act(async () => root.render(createElement(Harness, { query, minTs })));
   };
   const reply = async (requestId: string, snippet: string) => {
     await act(async () =>
@@ -97,4 +101,24 @@ test('content hits belong only to the current query, including during debounce',
   );
   assert.equal(result.searchUnavailable, true);
   assert.equal(result.contentResults.size, 0);
+
+  // Changing minTs for the same query immediately clears prior hits and fires
+  // without waiting for the 250ms typing debounce.
+  await render('delta', 7_000);
+  await act(async () => t.mock.timers.tick(250));
+  const sevenDayReq = requests[requests.length - 1];
+  assert.equal(sentMinTs[sentMinTs.length - 1], 7_000);
+  await reply(sevenDayReq, '7-day hit');
+  assert.equal(result.contentResults.get('build')?.[0].snippet, '7-day hit');
+
+  await render('delta', 30_000);
+  assert.equal(result.contentResults.size, 0, 'prior time-range hits clear immediately');
+  await act(async () => t.mock.timers.tick(0));
+  const thirtyDayReq = requests[requests.length - 1];
+  assert.notEqual(thirtyDayReq, sevenDayReq);
+  assert.equal(sentMinTs[sentMinTs.length - 1], 30_000);
+  await reply(sevenDayReq, 'late 7-day hit');
+  assert.equal(result.contentResults.size, 0, 'late reply from previous range is ignored');
+  await reply(thirtyDayReq, '30-day hit');
+  assert.equal(result.contentResults.get('build')?.[0].snippet, '30-day hit');
 });

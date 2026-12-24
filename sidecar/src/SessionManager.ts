@@ -109,6 +109,7 @@ import { captureTurnFiles, SessionFiles } from './library/libraryCapture.js';
 import { resolveTurnAttachments } from './library/libraryTurnAttachments.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
 import {
+  claimImportedOrganizedChats,
   claimOrganizedOutsideDroidSessions,
   indexUnseenChildFile,
   OutsideDroidNoticeTracker,
@@ -234,7 +235,11 @@ type SessionHistoryBase = Pick<
 };
 
 type SessionHistory = SessionHistoryBase & {
-  searchSessions(query: string, isStale?: () => boolean): Promise<HistorySearchReply>;
+  searchSessions(
+    query: string,
+    isStale?: () => boolean,
+    minTs?: number,
+  ): Promise<HistorySearchReply>;
   setIndexingIdle(isIdle: boolean): Promise<void>;
   reconcileSessionFiles(): Promise<number>;
   reconcileSessionFilePaths(changes: SessionFileChange[]): Promise<number>;
@@ -838,7 +843,7 @@ export class SessionManager {
       now: Date.now,
     });
     this.historyQueries = new SessionHistoryQueries({
-      searchSessions: (query, isStale) => this.history.searchSessions(query, isStale),
+      searchSessions: (query, isStale, minTs) => this.history.searchSessions(query, isStale, minTs),
       resolveSummary: (id) => this.registry.resolveSummary(id),
       whenBootReconciled: () => this.sessionFiles.whenBootReconciled(),
       nativeSessionLookup: (options) => this.registry.nativeSessionLookup(options),
@@ -1921,14 +1926,7 @@ export class SessionManager {
       },
       'chats.import': (cmd) => {
         this.chatOrganization.handle(cmd);
-        void claimOrganizedOutsideDroidSessions(
-          this.history,
-          this.chatOrganization,
-          this.sessionFiles,
-          true,
-        ).catch((error: unknown) => {
-          console.error(`Failed to claim imported organized chats: ${errMsg(error)}`);
-        });
+        claimImportedOrganizedChats(this.history, this.chatOrganization, this.sessionFiles);
       },
       'computerUse.list': () => {
         this.emitComputerUseApps();

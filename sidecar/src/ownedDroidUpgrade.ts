@@ -59,6 +59,18 @@ export async function claimOrganizedOutsideDroidSessions(
   }
 }
 
+export function claimImportedOrganizedChats(
+  history: ClaimOrganizedHistory,
+  chatOrganization: ClaimOrganizedStore,
+  sessionFiles: SessionFileIndexer,
+): void {
+  void claimOrganizedOutsideDroidSessions(history, chatOrganization, sessionFiles, true).catch(
+    (error: unknown) => {
+      console.error(`Failed to claim imported organized chats: ${errMsg(error)}`);
+    },
+  );
+}
+
 export class OutsideDroidNoticeTracker {
   private pending = 0;
 

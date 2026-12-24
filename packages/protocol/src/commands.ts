@@ -213,7 +213,7 @@ export type ClientCommand =
       limit?: number;
       turnRange?: TranscriptTurnRange;
     }
-  | { type: 'sessions.search'; requestId: string; query: string }
+  | { type: 'sessions.search'; requestId: string; query: string; minTs?: number }
   | {
       type: 'sessions.listNative';
       requestId: string;
