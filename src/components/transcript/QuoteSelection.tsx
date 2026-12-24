@@ -23,6 +23,22 @@ function selectedTextIn(transcript: HTMLElement): string {
     .trimEnd();
 }
 
+// Selected code reads as code in the quote, not as the Markdown its signs would make.
+function quoteOf(text: string): string {
+  const range = window.getSelection()?.getRangeAt(0).commonAncestorContainer;
+  const code = (range instanceof Element ? range : range?.parentElement)?.closest('pre, code');
+  if (!code) return text;
+  const longestTicks = Math.max(0, ...(text.match(/`+/g) ?? []).map((ticks) => ticks.length));
+  const block = code.closest('pre');
+  if (!block) {
+    const ticks = '`'.repeat(longestTicks + 1);
+    return longestTicks > 0 ? `${ticks} ${text} ${ticks}` : `${ticks}${text}${ticks}`;
+  }
+  const fence = '`'.repeat(Math.max(3, longestTicks + 1));
+  const language = block.querySelector('code')?.dataset.language ?? '';
+  return `${fence}${language}\n${text}\n${fence}`;
+}
+
 // A link and a picture have menus of their own, unless the selection reaches past the link.
 function hasOwnMenu(target: Element): boolean {
   if (target.closest('img, input, textarea')) return true;
@@ -60,7 +76,7 @@ export default function QuoteSelection({
   const chord = useStoreSelector((state) => state.shortcutBindings.quoteSelection);
   const [menuAt, setMenuAt] = useState<AnchorPoint | null>(null);
   // What was selected when the menu opened.
-  const menuText = useRef('');
+  const selected = useRef({ text: '', quote: '' });
 
   useEffect(() => {
     const transcript = transcriptRef.current;
@@ -70,14 +86,14 @@ export default function QuoteSelection({
       const text = selectedTextIn(transcript);
       if (!text) return;
       event.preventDefault();
-      editDraft(transcript, withQuote(text));
+      editDraft(transcript, withQuote(quoteOf(text)));
     };
     const onContextMenu = (event: MouseEvent) => {
       const text = selectedTextIn(transcript);
       if (!text || !(event.target instanceof Element) || hasOwnMenu(event.target)) return;
       event.preventDefault();
       event.stopPropagation();
-      menuText.current = text;
+      selected.current = { text, quote: quoteOf(text) };
       setMenuAt({ x: event.clientX, y: event.clientY });
     };
     window.addEventListener('keydown', onKeyDown);
@@ -106,7 +122,7 @@ export default function QuoteSelection({
       <Menu.Item
         icon={Quote}
         onSelect={() => {
-          editDraft(transcriptRef.current, withQuote(menuText.current));
+          editDraft(transcriptRef.current, withQuote(selected.current.quote));
         }}
       >
         Quote
@@ -115,7 +131,7 @@ export default function QuoteSelection({
       <Menu.Item
         icon={Copy}
         onSelect={() => {
-          copySelection(menuText.current);
+          copySelection(selected.current.text);
         }}
       >
         Copy

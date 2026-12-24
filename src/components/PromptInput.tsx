@@ -324,6 +324,10 @@ function shallowEqualExceptSession(left: SessionBasket, right: SessionBasket): b
   );
 }
 
+function idsOf(items: readonly { id: string }[]): string {
+  return items.map(({ id }) => id).join();
+}
+
 const childIndexCache = new WeakMap<Record<string, ChildSessionInfo>, Map<string, number>>();
 
 function childIndexLookup(childSessions: Record<string, ChildSessionInfo>): Map<string, number> {
@@ -553,7 +557,9 @@ export default function PromptInput({
   const [caret, setCaret] = useState(0);
   // Shell-style prompt history: null while composing, otherwise an index into
   // promptHistory. The draft is stashed so ArrowDown past the newest restores it.
-  const [historyIndex, setHistoryIndex] = useState<number | null>(null);
+  const [recalled, setRecalled] = useState<{ index: number; textIds: string } | null>(null);
+  // A quote added or removed since makes a recalled prompt a draft of its own.
+  const historyIndex = recalled?.textIds === idsOf(pastedTexts) ? recalled.index : null;
   const draftBeforeHistory = useRef<{ text: string; pastedTexts: readonly PastedText[] }>({
     text: '',
     pastedTexts: [],
@@ -843,11 +849,11 @@ export default function PromptInput({
   // Typing, and every edit that behaves like typing, leaves history recall.
   const editDraft = (text: string) => {
     setInput(text);
-    setHistoryIndex(null);
+    setRecalled(null);
   };
   const addPastedText = (text: string) => {
     composerDraft.addPastedTexts([{ text: text.replace(/\r\n?/g, '\n') }]);
-    setHistoryIndex(null);
+    setRecalled(null);
   };
   const caretTrigger = useMemo(() => composerTrigger(input, caret), [input, caret]);
   // A token that is the writer's own word, not a request for the menu: a path
@@ -1051,7 +1057,7 @@ export default function PromptInput({
 
   // History recall, canvas imports, and viewers are transient to the conversation shown.
   useLayoutEffect(() => {
-    setHistoryIndex(null);
+    setRecalled(null);
     setViewedImage(null);
     clearCanvasImages();
   }, [draftKey, clearCanvasImages]);
@@ -1068,7 +1074,7 @@ export default function PromptInput({
       return;
     }
     consumedComposerSeedId.current = composerSeed.id;
-    setHistoryIndex(null);
+    setRecalled(null);
     // A taken-back steer comes back whole: its chips and replies too.
     if (composerSeed.prompt) {
       restoreRef.current?.(composerSeed.prompt);
@@ -1356,10 +1362,10 @@ export default function PromptInput({
           revision: composerDraft.revision,
           clearTextAndHistory: () => {
             setInput('');
-            setHistoryIndex(null);
+            setRecalled(null);
           },
           resetHistory: () => {
-            setHistoryIndex(null);
+            setRecalled(null);
           },
           reset: composerDraft.resetSubmittedDraft,
         },
@@ -1497,7 +1503,7 @@ export default function PromptInput({
             },
             resetDraft: () => {
               composerDraft.resetSubmittedDraft();
-              setHistoryIndex(null);
+              setRecalled(null);
             },
           });
         },
@@ -1733,9 +1739,12 @@ export default function PromptInput({
   // history, arrows step through past prompts and ArrowDown exits at the draft.
   const handleHistoryKeyDown = (e: KeyboardEvent): boolean => {
     if (e.shiftKey || e.metaKey || e.altKey || e.ctrlKey) return false;
-    const recall = (prompt: { text: string; pastedTexts: readonly PastedText[] }) => {
+    const recall = (index: number | null) => {
+      const prompt =
+        index === null ? draftBeforeHistory.current : promptContents(promptHistory[index]);
       setInput(prompt.text);
-      replacePastedTexts(prompt.pastedTexts);
+      const textIds = idsOf(replacePastedTexts(prompt.pastedTexts));
+      setRecalled(index === null ? null : { index, textIds });
       pendingCaret.current = prompt.text.length;
     };
     if (e.key === 'ArrowUp' && promptHistory.length > 0) {
@@ -1744,19 +1753,12 @@ export default function PromptInput({
       if (historyIndex === null) {
         draftBeforeHistory.current = { text: input, pastedTexts };
       }
-      const nextIndex =
-        historyIndex === null ? promptHistory.length - 1 : Math.max(0, historyIndex - 1);
-      setHistoryIndex(nextIndex);
-      recall(promptContents(promptHistory[nextIndex]));
+      recall(historyIndex === null ? promptHistory.length - 1 : Math.max(0, historyIndex - 1));
       return true;
     }
     if (e.key === 'ArrowDown' && historyIndex !== null) {
       consumeKeyEvent(e);
-      const exiting = historyIndex >= promptHistory.length - 1;
-      setHistoryIndex(exiting ? null : historyIndex + 1);
-      recall(
-        exiting ? draftBeforeHistory.current : promptContents(promptHistory[historyIndex + 1]),
-      );
+      recall(historyIndex >= promptHistory.length - 1 ? null : historyIndex + 1);
       return true;
     }
     return false;
@@ -2352,13 +2354,13 @@ export default function PromptInput({
                 pastedTexts={pastedTexts}
                 onChangePastedText={(id, text) => {
                   composerDraft.updatePastedText(id, text);
-                  setHistoryIndex(null);
+                  setRecalled(null);
                 }}
                 onRemovePastedText={composerDraft.removePastedText}
                 onMovePastedText={(pasted) => {
                   addToDraft(pasted.text);
                   composerDraft.removePastedText(pasted.id);
-                  setHistoryIndex(null);
+                  setRecalled(null);
                 }}
                 libraryArtifacts={libraryArtifacts}
                 designMarks={designMarks}
