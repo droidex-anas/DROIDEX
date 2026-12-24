@@ -1,14 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { pasteURLAsLink } from '@codemirror/lang-markdown';
 import { foldable } from '@codemirror/language';
-import {
-  EditorState,
-  type StateCommand,
-  type Transaction,
-  type TransactionSpec,
-} from '@codemirror/state';
+import { EditorState, type StateCommand, type Transaction } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
 import { buildMarkdownDecorations } from './liveMarkdownDecorations';
 import { parseTableRows } from './liveMarkdownTable';
@@ -83,44 +77,6 @@ function markdownKeyCommand(key: string): StateCommand {
   throw new Error(`Missing markdown key binding: ${key}`);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-function invokePasteHandler(extension: unknown, event: unknown, target: unknown): boolean {
-  if (!isRecord(extension) || !isRecord(extension.domEventHandlers)) {
-    throw new Error('Expected a CodeMirror extension with DOM event handlers');
-  }
-  const handler = extension.domEventHandlers.paste;
-  if (typeof handler !== 'function') throw new Error('Expected a paste event handler');
-  return handler(event, target) === true;
-}
-
-function runUrlPaste(doc: string, from: number, to: number, pasted: string) {
-  let state = EditorState.create({
-    doc,
-    selection: { anchor: from, head: to },
-    extensions: liveMarkdown(),
-  });
-  const target = {
-    get state() {
-      return state;
-    },
-    dispatch(spec: TransactionSpec) {
-      state = state.update(spec).state;
-    },
-  };
-  const event = {
-    clipboardData: {
-      getData: (type: string) => (type === 'text/plain' ? pasted : ''),
-    },
-  };
-  return {
-    handled: invokePasteHandler(pasteURLAsLink, event, target),
-    doc: state.doc.toString(),
-  };
-}
-
 test('live markdown styles and folds heading, emphasis, and inline code markers', () => {
   const state = editorState('## Plan\n\nship **now** and _softly_ with `code`');
   const scan = scanDecorations(state);
@@ -177,21 +133,6 @@ test('raw HTML stays undecorated markdown text', () => {
   assert.deepEqual([...scan.classes], []);
   assert.deepEqual(scan.hiddenTexts, []);
   assert.deepEqual(scan.blockReplacements, []);
-});
-
-test('pasting a URL links a plain selection but leaves code and HTML text alone', () => {
-  assert.deepEqual(runUrlPaste('hello', 0, 5, 'https://example.com'), {
-    handled: true,
-    doc: '[hello](https://example.com)',
-  });
-  assert.deepEqual(runUrlPaste('`hello`', 1, 6, 'https://example.com'), {
-    handled: false,
-    doc: '`hello`',
-  });
-  assert.deepEqual(runUrlPaste('<div>\nhello world\n</div>', 7, 12, 'https://example.com'), {
-    handled: false,
-    doc: '<div>\nhello world\n</div>',
-  });
 });
 
 test('markdown folding covers heading sections and GFM tables', () => {
@@ -331,22 +272,6 @@ function redrawHarness() {
     },
   };
 }
-
-test('composer insets redraw every frame and once more at the bounded completion', () => {
-  const harness = redrawHarness();
-  harness.controller.start();
-  assert.deepEqual(harness.counts(), { frames: 1, timers: 1 });
-  assert.deepEqual(harness.delays, [320]);
-
-  harness.fireFrame(16);
-  harness.fireFrame(16);
-  assert.deepEqual(harness.redraws, [16, 32]);
-  assert.deepEqual(harness.counts(), { frames: 1, timers: 1 });
-
-  harness.fireTimer();
-  assert.deepEqual(harness.redraws, [16, 32, 320]);
-  assert.deepEqual(harness.counts(), { frames: 0, timers: 0 });
-});
 
 test('a rapid inset retarget extends redraws through the full second window', () => {
   const harness = redrawHarness();

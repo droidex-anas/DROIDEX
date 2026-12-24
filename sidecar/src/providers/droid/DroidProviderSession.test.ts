@@ -651,34 +651,6 @@ test('a turn that thinks, fails and goes idle ends', { timeout: 2000 }, async ()
 });
 
 test(
-  'a steer Droid shows before a failed thinking loop goes idle gets its reply',
-  { timeout: 2000 },
-  async () => {
-    const h = await droidOverMemory();
-    const prompt = h.nextRequest('daemon.add_user_message', () => {
-      h.state('thinking');
-      h.fail();
-    });
-    const events = turnEvents(h.session.stream('hello'));
-    await prompt;
-    const steer = h.nextRequest('daemon.add_user_message', ({ messageId }) => {
-      h.showUserMessage(messageId, 'try again');
-      h.state('idle');
-    });
-    const steered = h.session.steer('try again', undefined, 'try again');
-    await steer;
-    assert.equal(await steered, true);
-    // The turn reads the idle before the reply loop starts.
-    await turnCatchesUp();
-    h.state('streaming_assistant_message');
-    h.answer('Retried.');
-    h.state('idle');
-    assert.deepEqual(texts(await events), ['Model connection failed', 'Retried.']);
-    await h.session.close();
-  },
-);
-
-test(
   'a steer Droid shows after a failed thinking loop goes idle gets its reply',
   { timeout: 2000 },
   async () => {
@@ -706,20 +678,25 @@ test(
 );
 
 test(
-  'a steer Droid shows before a thinking loop fails gets its reply loop, answer or refusal',
+  'a steer Droid shows before or after a thinking loop fails gets its reply loop, answer or refusal',
   { timeout: 2000 },
   async () => {
     const refusal = '429 Too Many Requests: Weekly Limit Exhausted';
-    for (const reply of ['answer', 'refusal']) {
+    for (const [reply, failsBeforeSteer] of [
+      ['answer', false],
+      ['refusal', false],
+      ['answer', true],
+    ] as const) {
       const h = await droidOverMemory();
       const prompt = h.nextRequest('daemon.add_user_message', () => {
         h.state('thinking');
+        if (failsBeforeSteer) h.fail();
       });
       const events = turnEvents(h.session.stream('hello'));
       await prompt;
       const steer = h.nextRequest('daemon.add_user_message', ({ messageId }) => {
         h.showUserMessage(messageId, 'try again');
-        h.fail();
+        if (!failsBeforeSteer) h.fail();
         h.state('idle');
       });
       const steered = h.session.steer('try again', undefined, 'try again');

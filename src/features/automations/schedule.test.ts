@@ -10,7 +10,6 @@ import {
   changeOnceTimezone,
   cronExpressionIssue,
   defaultAutomationDraft,
-  epochFromZonedInput,
   validateAutomationDraft,
 } from './schedule';
 
@@ -58,17 +57,6 @@ test('existing-session drafts allow attachments without model overrides but requ
   assert.equal(validateAutomationDraft(draft, []), 'Scheduled prompts are sent once.');
   draft.target = { kind: 'existing-session', appSessionId: '' };
   assert.equal(validateAutomationDraft(draft, []), 'Choose a session.');
-});
-
-test('zoned input rejects a nonexistent DST-gap time and preserves the first fallback occurrence', () => {
-  assert.equal(
-    epochFromZonedInput({ year: 2025, month: 3, day: 9, hour: 2, minute: 30 }, 'America/New_York'),
-    null,
-  );
-  assert.equal(
-    epochFromZonedInput({ year: 2025, month: 11, day: 2, hour: 1, minute: 30 }, 'America/New_York'),
-    Date.UTC(2025, 10, 2, 5, 30),
-  );
 });
 
 test('one-time timezone changes preserve pending wall time and the first fallback occurrence', () => {

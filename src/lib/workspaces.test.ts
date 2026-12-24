@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addWorkspaceCwd,
-  buildWorkspaceScopes,
   buildWorkspaceSections,
   discoverWorkspaceScopes,
   removeWorkspaceCwd,
@@ -216,44 +215,18 @@ test('sessionWorkspaceContext distinguishes repositories, linked worktrees, and 
   });
 });
 
-test('buildWorkspaceScopes resolves linked paths to one main repository', () => {
-  const scopes = buildWorkspaceScopes([
-    {
-      cwd: '/Users/dev/.codex/worktrees/f401/app',
-      worktrees: [
-        { path: '/repo/app', bare: false, isMain: true },
-        { path: '/Users/dev/.codex/worktrees/f401/app', bare: false, isMain: false },
-      ],
-    },
-    {
-      cwd: '/repo/app',
-      worktrees: [
-        { path: '/repo/app', bare: false, isMain: true },
-        { path: '/repo/app/.worktrees/feature', bare: false, isMain: false },
-      ],
-    },
-  ]);
-
-  assert.deepEqual(scopes, [
-    {
-      cwd: '/repo/app',
-      executionCwds: [
-        '/repo/app',
-        '/Users/dev/.codex/worktrees/f401/app',
-        '/repo/app/.worktrees/feature',
-      ],
-    },
-  ]);
-});
-
-test('discoverWorkspaceScopes loads Git ownership and reports an empty Git result as incomplete', async () => {
-  const scopes = await discoverWorkspaceScopes(['/repo/app'], async () => [
-    { path: '/repo/app', bare: false, isMain: true },
-    { path: '/outside/app-worktree', bare: false, isMain: false },
-  ]);
+test('discoverWorkspaceScopes resolves linked paths to one main repository and reports an empty Git result as incomplete', async () => {
+  const feature = '/repo/app/.worktrees/feature';
+  const scopes = await discoverWorkspaceScopes(
+    ['/outside/app-worktree', '/repo/app'],
+    async (cwd) => [
+      { path: '/repo/app', bare: false, isMain: true },
+      { path: cwd === '/repo/app' ? feature : cwd, bare: false, isMain: false },
+    ],
+  );
   assert.deepEqual(scopes, {
     complete: true,
-    scopes: [{ cwd: '/repo/app', executionCwds: ['/repo/app', '/outside/app-worktree'] }],
+    scopes: [{ cwd: '/repo/app', executionCwds: ['/repo/app', '/outside/app-worktree', feature] }],
   });
 
   assert.deepEqual(await discoverWorkspaceScopes(['/repo/app'], async () => []), {
