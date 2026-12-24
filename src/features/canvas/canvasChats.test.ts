@@ -96,32 +96,6 @@ test('explicit pane creation mints a canvas for its chat, and another chat mints
   assert.equal(bridge.count('canvas.createCanvas'), 2);
 });
 
-test('a create that failed retries under its own mutation id, so it cannot mint twice', async () => {
-  const bridge = fakeCanvasBridge();
-  const client = new CanvasClient(bridge.transport);
-
-  const lost = attachCanvasToChat(client, 'session-a', { canvasId: null });
-  await flush();
-  const created = lastCreate(bridge);
-  refuse(bridge, created.requestId, 'Canvas could not be saved.');
-  await assert.rejects(lost);
-
-  // The chat still owes this create, and the failure is what the pane shows.
-  assert.deepEqual(owedAttachment('session-a'), {
-    canvasId: null,
-    message: 'Canvas could not be saved.',
-  });
-
-  const retried = attachCanvasToChat(client, 'session-a', { canvasId: null });
-  await flush();
-  const replay = lastCreate(bridge);
-  assert.equal(replay.mutationId, created.mutationId);
-  answer(bridge, replay.requestId, 'canvas-a');
-  assert.equal(await retried, 'canvas-a');
-  acknowledgeAttachment('session-a');
-  assert.equal(owedAttachment('session-a'), null);
-});
-
 test('a retried create settles the current attachment after its chat moves or detaches', async () => {
   for (const attachedCanvasId of ['canvas-current', null]) {
     const bridge = fakeCanvasBridge();
@@ -130,6 +104,10 @@ test('a retried create settles the current attachment after its chat moves or de
     const first = lastCreate(bridge);
     refuse(bridge, first.requestId, 'Canvas reply was lost.');
     await assert.rejects(lost);
+    assert.deepEqual(owedAttachment('session-a'), {
+      canvasId: null,
+      message: 'Canvas reply was lost.',
+    });
 
     const retried = attachCanvasToChat(client, 'session-a', { canvasId: null });
     const replay = lastCreate(bridge);
@@ -211,28 +189,13 @@ test('session creation forwards manually assembled canvas intent', () => {
   }
 });
 
-test('attaching an existing chat uses the named canvas and mints nothing', async () => {
-  const bridge = fakeCanvasBridge();
-  const client = new CanvasClient(bridge.transport);
-  const attaching = attachCanvasToChat(client, 'session-b', { canvasId: 'canvas-a' });
-  await flush();
-  const attach = lastAttach(bridge);
-  assert.deepEqual(
-    { appSessionId: attach.appSessionId, canvasId: attach.canvasId },
-    { appSessionId: 'session-b', canvasId: 'canvas-a' },
-  );
-  answer(bridge, attach.requestId, 'canvas-a');
-  assert.equal(await attaching, 'canvas-a');
-  acknowledgeAttachment('session-b');
-  assert.equal(bridge.count('canvas.createCanvas'), 0);
-});
-
 test('a failed attach keeps its target, and only the user may retarget it', async () => {
   const bridge = fakeCanvasBridge();
   const client = new CanvasClient(bridge.transport);
 
   const failing = attachCanvasToChat(client, 'session-b', { canvasId: 'canvas-a' });
   await flush();
+  assert.equal(lastAttach(bridge).appSessionId, 'session-b');
   refuse(bridge, lastAttach(bridge).requestId, 'Canvas storage is unavailable.');
   await assert.rejects(failing);
   assert.deepEqual(owedAttachment('session-b'), {

@@ -102,9 +102,7 @@ export class HistoryIndexDatabase {
     let derived: ReturnType<typeof openDerivedStorage>;
     try {
       const derivedPath = join(dirname(dbPath), SESSION_SEARCH_INDEX_FILENAME);
-      derived = openDerivedStorage(derivedPath, this.canonicalDb, {
-        now: this.now,
-      });
+      derived = openDerivedStorage(derivedPath, this.canonicalDb);
     } catch (error) {
       this.canonicalDb.close();
       throw error;
@@ -131,7 +129,7 @@ export class HistoryIndexDatabase {
       return { ...result, searchUnavailableReason: this.searchUnavailable?.message };
     const plan = searchIndex.reconcileEntries(this.sessionFiles.searchableEntries());
     if (plan.removedFiles > 50 || result.removedProviderSessionIds.length > 50) {
-      this.derivedDb.exec('PRAGMA incremental_vacuum(256)');
+      this.derivedDb.exec('PRAGMA incremental_vacuum');
     }
     this.hasPlannedAll = true;
     this.enqueueEntries(plan.pendingEntries, false);
@@ -171,12 +169,12 @@ export class HistoryIndexDatabase {
     return this.sessionFiles.snapshot();
   }
 
-  search(query: string, isStale?: () => boolean): SessionSearchResult[] {
+  search(query: string, isStale?: () => boolean, minTs?: number): SessionSearchResult[] {
     this.assertOpen();
     if (this.searchUnavailable) throw this.searchUnavailable;
     this.ensurePlannedAll();
     this.pauseActiveBackfill();
-    const results = isStale?.() ? [] : this.requireSearchIndex().search(query, isStale);
+    const results = isStale?.() ? [] : this.requireSearchIndex().search(query, isStale, minTs);
     this.scheduleNext();
     return results;
   }
@@ -252,15 +250,25 @@ export class HistoryIndexDatabase {
     this.ledger().clear();
   }
 
-  isIndexingIncomplete(): boolean {
+  isIndexingIncomplete(minTs?: number): boolean {
     this.assertOpen();
     if (this.searchUnavailable) return false;
-    return (
-      !this.hasPlannedAll ||
-      this.recentQueue.size > 0 ||
-      this.backfillQueue.size > 0 ||
-      this.activeSlice !== null
-    );
+    if (!this.hasPlannedAll) return true;
+    if (minTs === undefined || !Number.isFinite(minTs) || minTs <= 0) {
+      return this.recentQueue.size > 0 || this.backfillQueue.size > 0 || this.activeSlice !== null;
+    }
+    if (this.activeSlice !== null) {
+      if (!this.activeQueueEntry || this.activeQueueEntry.entry.summary.updatedAt >= minTs) {
+        return true;
+      }
+    }
+    for (const entry of this.recentQueue.values()) {
+      if (entry.summary.updatedAt >= minTs) return true;
+    }
+    for (const entry of this.backfillQueue.values()) {
+      if (entry.summary.updatedAt >= minTs) return true;
+    }
+    return false;
   }
 
   setIdle(isIdle: boolean): void {
@@ -546,13 +554,9 @@ function minimumDefined(left: number | undefined, right: number | undefined): nu
 const SALVAGED_COLUMNS =
   'provider_session_id, path, birthtime_ms, mtime_ms, size_bytes, settings_mtime_ms, summary_json, launch_settings_json';
 
-function openDerivedStorage(
-  path: string,
-  canonicalDb: DatabaseSync,
-  cacheOptions: { now: () => number },
-) {
+function openDerivedStorage(path: string, canonicalDb: DatabaseSync) {
   try {
-    return createDerivedStorage(path, canonicalDb, cacheOptions);
+    return createDerivedStorage(path, canonicalDb);
   } catch (error) {
     // Missing FTS5 is a host capability gap, not a corrupt derived file.
     if (isHistorySearchUnavailableError(error) || !isDatabaseCorruption(error)) throw error;
@@ -561,18 +565,14 @@ function openDerivedStorage(
     // rebuild keeps every cached session row the damaged copy still yields.
     salvageSessionFileCache(path, setAsideDerivedStorage(path));
     try {
-      return createDerivedStorage(path, canonicalDb, cacheOptions);
+      return createDerivedStorage(path, canonicalDb);
     } catch (rebuildError) {
       throw new Error(corruptSearchStorageMessage(path), { cause: rebuildError });
     }
   }
 }
 
-function createDerivedStorage(
-  path: string,
-  canonicalDb: DatabaseSync,
-  cacheOptions: { now: () => number },
-) {
+function createDerivedStorage(path: string, canonicalDb: DatabaseSync) {
   const db = new DatabaseSync(path);
   try {
     db.exec('PRAGMA auto_vacuum = INCREMENTAL');
@@ -582,7 +582,7 @@ function createDerivedStorage(
     db.exec('PRAGMA temp_store = MEMORY');
     db.exec('PRAGMA cache_size = -32000');
     db.exec('PRAGMA mmap_size = 134217728');
-    const sessionFiles = createHistorySessionFileCache(db, canonicalDb, cacheOptions);
+    const sessionFiles = createHistorySessionFileCache(db, canonicalDb);
     try {
       return {
         db,

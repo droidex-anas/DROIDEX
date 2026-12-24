@@ -34,15 +34,15 @@ test('a single question offers unselected toggles, a custom answer, and a disabl
   assert.match(html, /Which database should I use\?/);
   assert.match(html, />SQLite</);
   assert.match(html, />Postgres</);
-  assert.match(html, /Something else/);
+  assert.match(html, /Or type your own answer/);
   // Options are toggle buttons and start unselected.
   assert.ok(!html.includes('aria-pressed="true"'));
   assert.equal((html.match(/aria-pressed="false"/g) ?? []).length, 2);
   // Submit stays disabled until an answer exists.
   assert.match(html, /<button[^>]*disabled=""[^>]*><span[^>]*>Submit</);
-  // A single question hides the step counter and Back.
+  // A single question has nothing to page through.
   assert.ok(!html.includes(' of '));
-  assert.ok(!html.includes('>Back</button>'));
+  assert.ok(!html.includes('Previous question'));
 });
 
 test('multiple questions show progress and a Next action', () => {

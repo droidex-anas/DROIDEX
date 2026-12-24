@@ -7,7 +7,7 @@ interface PageAction {
   limit: number;
 }
 
-export function sidebarPagination(
+function sidebarPagination(
   counts: ReadonlyMap<string, number>,
   action: PageAction,
 ): ReadonlyMap<string, number> {

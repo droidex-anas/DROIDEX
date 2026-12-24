@@ -26,7 +26,7 @@ export interface FileUpdateChange {
 export type ThreadItem =
   | { type: 'userMessage'; id: string; content: unknown[] }
   | { type: 'reasoning'; id: string; summary: string[]; content: string[] }
-  | { type: 'agentMessage'; id: string; text: string }
+  | { type: 'agentMessage'; id: string; text: string; questions?: unknown }
   | {
       type: 'commandExecution';
       id: string;

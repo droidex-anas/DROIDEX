@@ -174,6 +174,18 @@ test('last_turn with a baseline lists the turn changes and hides preexisting unt
   assert.ok(paths.includes('tracked.txt'), `tracked edit missing from ${paths}`);
   assert.ok(paths.includes('new.txt'), `turn-created file missing from ${paths}`);
   assert.ok(!paths.includes('notes.txt'), `preexisting untracked file leaked into ${paths}`);
+
+  const created = await fileDiff(dir, {
+    mode: 'last_turn',
+    appSessionId: 'session-a',
+    path: 'new.txt',
+  });
+  assert.ok(created.diff.includes('created this turn'), 'the created file shows its content');
+
+  // The next turn starts: the baseline advances past the previous turn's edits.
+  await markTurnStart(dir, 'session-a');
+  const next = await diffFiles(dir, { mode: 'last_turn', appSessionId: 'session-a' });
+  assert.deepEqual(pathsOf(next), []);
 });
 
 test('last_turn without a baseline falls back to HEAD without flooding untracked files', async () => {
@@ -190,23 +202,6 @@ test('last_turn without a baseline falls back to HEAD without flooding untracked
   const paths = pathsOf(res);
   assert.ok(paths.includes('tracked.txt'), `tracked change missing from ${paths}`);
   assert.ok(!paths.includes('notes.txt'), `untracked flood: ${paths}`);
-});
-
-test('last_turn follows the latest baseline once a newer turn begins', async () => {
-  const dir = await makeRepo();
-  await write(dir, 'a.txt', '1\n');
-  await commitAll(dir, 'init');
-
-  await markTurnStart(dir, 'session-a');
-  await write(dir, 'a.txt', '2\n');
-  let res = await diffFiles(dir, { mode: 'last_turn', appSessionId: 'session-a' });
-  assert.ok(pathsOf(res).includes('a.txt'));
-
-  // The next turn starts: the baseline advances past the previous turn's
-  // edits, so they no longer appear as last-turn changes.
-  await markTurnStart(dir, 'session-a');
-  res = await diffFiles(dir, { mode: 'last_turn', appSessionId: 'session-a' });
-  assert.deepEqual(pathsOf(res), []);
 });
 
 test('concurrent first turns adopt separate client baselines', async () => {
@@ -232,22 +227,6 @@ test('concurrent first turns adopt separate client baselines', async () => {
 
   // Adoption moves rather than copies the provisional entry.
   assert.deepEqual(await adoptTurnBaseline(dir, 'client-a', 'session-c'), { ok: false });
-});
-
-test('last_turn fileDiff renders a file created during the turn', async () => {
-  const dir = await makeRepo();
-  await write(dir, 'seed.txt', 'seed\n');
-  await commitAll(dir, 'init');
-
-  await markTurnStart(dir, 'session-a');
-  await write(dir, 'new.txt', 'hello turn\n');
-
-  const res = await fileDiff(dir, {
-    mode: 'last_turn',
-    appSessionId: 'session-a',
-    path: 'new.txt',
-  });
-  assert.ok(res.diff.includes('hello turn'), 'turn-created file diff should show its content');
 });
 
 test('last_turn shows new files in an empty unborn repo', async () => {

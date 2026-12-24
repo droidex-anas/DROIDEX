@@ -272,8 +272,8 @@ export class HistorySearchIndex {
     }
   }
 
-  search(query: string, isStale?: () => boolean): SessionSearchResult[] {
-    return this.reader.search(query, isStale);
+  search(query: string, isStale?: () => boolean, minTs?: number): SessionSearchResult[] {
+    return this.reader.search(query, isStale, minTs);
   }
 
   appSessionId(providerSessionId: string): string | undefined {

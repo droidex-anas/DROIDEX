@@ -82,6 +82,14 @@ export function createInteractionsHarness(options: HarnessOptions = {}) {
       trace.push(`error:${error.code ?? ''}`);
       errors.push(error);
     },
+    recordOutcome: (id, toolUseId, outcome) => {
+      trace.push(
+        `outcome:${id}:${toolUseId}:${typeof outcome === 'string' ? outcome : 'answered'}`,
+      );
+    },
+    sendAnswer: (id, message, fromUser) => {
+      trace.push(`answer:${id}:${fromUser ? 'user' : 'chat'}:${message}`);
+    },
     requestOpened: (...args) => options.requestOpened?.(...args),
     requestClosed: (...args) => options.requestClosed?.(...args),
     requestAnswered: (...args) => options.requestAnswered?.(...args),

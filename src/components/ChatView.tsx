@@ -440,6 +440,7 @@ export default function ChatView({
         current.pendingPermissions,
         current.pendingQuestions,
         current.pendingSecrets,
+        live,
       ) !== null,
   );
   const working = live && !blockedOnUser;

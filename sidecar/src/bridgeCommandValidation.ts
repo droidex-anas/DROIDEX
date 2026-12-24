@@ -52,6 +52,7 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
   assertValidChildHistoryWatch(command);
   assertValidWorktreeCleanup(command);
   assertValidProcessStop(command);
+  assertValidSearchCommand(command);
   assertValidNativeImportCommand(command);
   assertValidLibraryAttachments(command);
 }
@@ -93,6 +94,11 @@ function assertValidChatPreferences(command: object): void {
   if ('fastMode' in command) {
     if (typeof command.fastMode !== 'boolean') throw new Error('fastMode must be a boolean.');
     if (!settingsCommand) throw new Error('Fast mode only applies to top-level session settings.');
+  }
+  if ('ultracode' in command) {
+    if (typeof command.ultracode !== 'boolean') throw new Error('ultracode must be a boolean.');
+    if (!settingsCommand && !('type' in command && command.type === 'session.fork'))
+      throw new Error('Ultracode only applies to top-level session settings.');
   }
   if ('contextWindowTokens' in command) {
     if (command.contextWindowTokens !== 200000 && command.contextWindowTokens !== 1000000)
@@ -177,6 +183,19 @@ function assertValidProcessStop(command: object): void {
 function assertValidRequestId(requestId: unknown, commandName: string): void {
   if (typeof requestId !== 'string' || !requestId || requestId.length > 128) {
     throw new Error(`${commandName} needs a request ID.`);
+  }
+}
+
+function assertValidSearchCommand(command: object): void {
+  if (!('type' in command) || command.type !== 'sessions.search') return;
+  const cmd = command as Record<string, unknown>;
+  assertValidRequestId(cmd.requestId, 'sessions.search');
+  if (typeof cmd.query !== 'string') {
+    throw new Error('sessions.search query must be a string.');
+  }
+  if (cmd.minTs === undefined) return;
+  if (typeof cmd.minTs !== 'number' || !Number.isSafeInteger(cmd.minTs) || cmd.minTs < 0) {
+    throw new Error('sessions.search minTs must be a non-negative integer timestamp.');
   }
 }
 

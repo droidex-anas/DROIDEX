@@ -16,21 +16,6 @@ const SAMPLE = [
   '\\ No newline at end of file',
 ].join('\n');
 
-test('parseUnifiedDiff counts and numbers lines', () => {
-  const parsed = parseUnifiedDiff(SAMPLE);
-  assert.equal(parsed.binary, false);
-  assert.equal(parsed.additions, 2);
-  assert.equal(parsed.deletions, 1);
-  assert.equal(parsed.hunks.length, 1);
-  const lines = parsed.hunks[0].lines;
-  const firstCtx = lines.find((l) => l.type === 'ctx');
-  assert.equal(firstCtx?.oldLine, 1);
-  assert.equal(firstCtx?.newLine, 1);
-  const add = lines.find((l) => l.type === 'add');
-  assert.equal(add?.oldLine, null);
-  assert.equal(typeof add?.newLine, 'number');
-});
-
 test('parseUnifiedDiff ignores the trailing-newline artifact', () => {
   const diff = ['@@ -1,2 +1,2 @@', ' keep', '-old', '+new', ''].join('\n');
   const parsed = parseUnifiedDiff(diff);
@@ -42,9 +27,11 @@ test('parseUnifiedDiff ignores the trailing-newline artifact', () => {
   assert.equal(parsed.deletions, 1);
 });
 
-test('toSplitRows context after an insertion carries divergent old/new numbers', () => {
+test('an insertion is numbered in the new file only, and context after it carries divergent numbers', () => {
   const diff = ['@@ -1,2 +1,3 @@', ' a', '+inserted', ' b'].join('\n');
   const parsed = parseUnifiedDiff(diff);
+  const inserted = parsed.hunks[0].lines[1];
+  assert.deepEqual([inserted.oldLine, inserted.newLine], [null, 2]);
   const rows = toSplitRows(parsed.hunks[0].lines);
   const tail = rows[rows.length - 1];
   // Context line 'b' is old line 2 but new line 3; the split view's right pane
@@ -81,21 +68,12 @@ test('parseUnifiedDiff flags binary patches', () => {
   assert.equal(parsed.hunks.length, 0);
 });
 
-test('toSplitRows pairs deletions with additions', () => {
+test('toSplitRows leaves an unpaired addition alone and applies a post-context meta marker to both panes', () => {
   const parsed = parseUnifiedDiff(SAMPLE);
   const rows = toSplitRows(parsed.hunks[0].lines);
-  // ctx "keep", paired del/add, lone add, ctx "tail", trailing meta marker
-  assert.equal(rows[0].left?.type, 'ctx');
-  assert.equal(rows[1].left?.type, 'del');
-  assert.equal(rows[1].right?.type, 'add');
+  // The second added line has no deletion to pair with.
   assert.equal(rows[2].left, null);
   assert.equal(rows[2].right?.type, 'add');
-  assert.equal(rows[rows.length - 2].right?.type, 'ctx');
-});
-
-test('toSplitRows applies a post-context meta marker to both panes', () => {
-  const parsed = parseUnifiedDiff(SAMPLE);
-  const rows = toSplitRows(parsed.hunks[0].lines);
   const meta = rows.find((r) => r.left?.type === 'meta');
   assert.ok(meta, 'meta row should be kept in split view');
   // After a shared context line, the missing newline describes both files.

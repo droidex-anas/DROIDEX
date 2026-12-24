@@ -66,6 +66,7 @@ export interface ClaudeSessionInput {
   extraEnv?: Readonly<Record<string, string>>;
   modelId?: string;
   reasoningEffort?: ReasoningEffort;
+  ultracode?: boolean;
   fastMode?: boolean;
   contextWindowTokens?: ContextWindowTokens;
   // The provider's default model, so a switch back to it launches what the
@@ -113,6 +114,7 @@ export class ClaudeSession implements ProviderSession {
   private readonly spawned: Promise<void>;
   private initializing = true;
   private child?: ChildProcess;
+  private ultracode: boolean;
   private fastMode: boolean;
   private readonly permissions: ClaudePermissionModes;
   private startingTurnId?: string;
@@ -148,6 +150,7 @@ export class ClaudeSession implements ProviderSession {
 
   constructor(private readonly input: ClaudeSessionInput) {
     this.providerSessionId = input.resumeId ?? input.appSessionId;
+    this.ultracode = input.ultracode ?? false;
     this.fastMode = input.fastMode ?? false;
     this.permissions = new ClaudePermissionModes(
       input.autonomy,
@@ -652,6 +655,7 @@ export class ClaudeSession implements ProviderSession {
   async setModel({
     modelId,
     reasoningEffort,
+    ultracode = this.ultracode,
     fastMode,
     contextWindowTokens,
   }: ProviderModelSettings): Promise<void> {
@@ -673,17 +677,16 @@ export class ClaudeSession implements ProviderSession {
       this.requireOpen();
       this.fastMode = fastMode;
     }
-    // Leaving ultra clears the flag instead of writing `false`, which is what
-    // turns ultracode off while keeping the level chosen alongside it. A model
-    // without levels clears both, so the previous model's do not follow it.
-    if (reasoningEffort === null)
-      await this.query.applyFlagSettings({ effortLevel: null, ultracode: null });
-    const effort = claudeEffort(reasoningEffort ?? undefined);
-    if (effort)
-      await this.query.applyFlagSettings({
-        effortLevel: effort.effortLevel,
-        ultracode: effort.ultracode ? true : null,
-      });
+    const effortLevel = reasoningEffort === null ? null : claudeEffort(reasoningEffort);
+    if (effortLevel === undefined && ultracode === this.ultracode) return;
+    // The CLI turns ultracode off when a level arrives without it, so a level
+    // always carries it. Null is how the CLI turns it off and keeps the level.
+    await this.query.applyFlagSettings({
+      ...(effortLevel !== undefined ? { effortLevel } : {}),
+      ultracode: ultracode ? true : null,
+    });
+    this.requireOpen();
+    this.ultracode = ultracode;
   }
 
   private requireOpen(): void {

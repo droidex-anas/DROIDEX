@@ -261,7 +261,7 @@ export class PrimaryTurnState {
   ): Pick<SessionSummary, 'streaming' | 'queuedSends' | 'pendingSteers'> &
     Partial<Pick<SessionSummary, 'phase'>> {
     const pendingSteers = this.untaken.flatMap((prompt) =>
-      prompt.steerId
+      prompt.steerId && !prompt.onQuestionRow
         ? [
             {
               id: prompt.steerId,

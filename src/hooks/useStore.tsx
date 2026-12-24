@@ -98,12 +98,7 @@ import type {
   VoiceNarration,
   OutsideSecretCard,
 } from '@droidex/protocol';
-import {
-  addWorkspaceCwd,
-  removeWorkspaceCwd,
-  reorderWorkspaceCwds,
-  withRevealedCwds,
-} from '../lib/workspaces';
+import { addWorkspaceCwd, removeWorkspaceCwd, reorderWorkspaceCwds } from '../lib/workspaces';
 import type { QueuedPrompt } from '../lib/promptQueue';
 import { createOrderedActionBatcher } from './orderedActionBatcher';
 import {
@@ -144,7 +139,7 @@ import {
 import type { PrWatches } from '../lib/prWatches';
 import { createSnapshotScheduler, loadSessionSnapshot } from '../lib/sessionSnapshot';
 import { createComposerSeed, type ComposerSeed } from '../lib/composerReset';
-import { toast } from '../lib/toast';
+import { pushToast, toast } from '../lib/toast';
 import { type DiffScope } from '../types/vcs';
 import { removeSessionPanel, type UtilityPanelState } from '../lib/utilityPanel';
 import { settleSideChatStart, type SideChatPanel } from '../lib/sideChats';
@@ -266,12 +261,6 @@ export interface AppState {
   // Rows added locally this run (SESSION_CREATED/SESSION_UPDATED) are not in
   // the set and survive lists that do not mention them yet.
   listConfirmedSessionIds: string[] | null;
-  // Pre-existing sessions the sidecar withheld per workspace cwd, so the
-  // sidebar can offer to load a folder's older Droid sessions on demand.
-  earlierSessionsByCwd: Record<string, number>;
-  // Execution cwds whose withheld sessions the user asked to see. Persisted, so
-  // the first list after a restart covers the chats the last one confirmed.
-  revealEarlierCwds: string[];
   activeAppSessionId: string | null;
   // appSessionId -> last time the user viewed it. A session reads as "unread" when
   // its updatedAt (latest model activity) is newer than this. Internal only:
@@ -623,7 +612,6 @@ export type Action =
   | {
       type: 'SESSION_LIST';
       sessions: SessionSummary[];
-      earlierSessionsByCwd: Record<string, number>;
       catalogComplete?: boolean;
     }
   | {
@@ -716,7 +704,6 @@ export type Action =
   | { type: 'REMOVE_WORKSPACE'; cwd: string }
   | { type: 'SET_WORKSPACE_CWDS'; cwds: string[] }
   | { type: 'REORDER_WORKSPACES'; cwds: string[] }
-  | { type: 'REVEAL_EARLIER_SESSIONS'; executionCwds: readonly string[] }
   | { type: 'SET_THEME'; theme: Partial<ThemeConfig> }
   | { type: 'SAVE_CUSTOM_THEME'; preset: ThemePreset }
   | { type: 'DELETE_CUSTOM_THEME'; id: string }
@@ -769,8 +756,6 @@ export const initialState: AppState = {
   sessions: sessionSnapshot?.sessions ?? {},
   sessionOrder: sessionSnapshot?.sessionOrder ?? [],
   listConfirmedSessionIds: sessionSnapshot?.listConfirmedSessionIds ?? null,
-  earlierSessionsByCwd: {},
-  revealEarlierCwds: persistedUiState.revealEarlierCwds ?? [],
   activeAppSessionId: persistedUiState.activeAppSessionId ?? null,
   sessionLastSeen: loadSessionLastSeen(),
   unreadMark: null,
@@ -1121,7 +1106,6 @@ type InlineReducerAction = ActionOf<
   | 'REMOVE_WORKSPACE'
   | 'SET_WORKSPACE_CWDS'
   | 'REORDER_WORKSPACES'
-  | 'REVEAL_EARLIER_SESSIONS'
   | 'SET_THEME'
   | 'SAVE_CUSTOM_THEME'
   | 'DELETE_CUSTOM_THEME'
@@ -1841,11 +1825,7 @@ function reduceChrome(state: AppState, action: Action): AppState | undefined {
 }
 
 type WorkspaceAction = ActionOf<
-  | 'ADD_WORKSPACE'
-  | 'REMOVE_WORKSPACE'
-  | 'SET_WORKSPACE_CWDS'
-  | 'REORDER_WORKSPACES'
-  | 'REVEAL_EARLIER_SESSIONS'
+  'ADD_WORKSPACE' | 'REMOVE_WORKSPACE' | 'SET_WORKSPACE_CWDS' | 'REORDER_WORKSPACES'
 >;
 
 function reduceWorkspaceAction(state: AppState, action: WorkspaceAction): AppState {
@@ -1860,12 +1840,6 @@ function reduceWorkspaceAction(state: AppState, action: WorkspaceAction): AppSta
       const workspaceCwds = reorderWorkspaceCwds(state.workspaceCwds, action.cwds);
       return workspaceCwds === state.workspaceCwds ? state : { ...state, workspaceCwds };
     }
-    case 'REVEAL_EARLIER_SESSIONS': {
-      const revealEarlierCwds = withRevealedCwds(state.revealEarlierCwds, action.executionCwds);
-      return revealEarlierCwds === state.revealEarlierCwds
-        ? state
-        : { ...state, revealEarlierCwds };
-    }
   }
 }
 
@@ -1875,7 +1849,6 @@ function reduceWorkspaceAndPrefs(state: AppState, action: Action): AppState | un
     case 'REMOVE_WORKSPACE':
     case 'SET_WORKSPACE_CWDS':
     case 'REORDER_WORKSPACES':
-    case 'REVEAL_EARLIER_SESSIONS':
       return reduceWorkspaceAction(state, action);
     case 'SET_THEME':
       return { ...state, theme: { ...state.theme, ...action.theme } };
@@ -2094,6 +2067,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         applyHistoryServerEvent(ev);
         const toastMessage = toastMessageForEvent(ev);
         if (toastMessage !== undefined) toast.error(toastMessage);
+        if (ev.type === 'sessions.list' && ev.outsideDroidSessionsPruned) {
+          pushToast(
+            'Outside Droid chats are no longer listed here. Bring any back anytime.',
+            'info',
+            10_000,
+            {
+              label: 'Import Session',
+              run: () => {
+                reduceDispatch({ type: 'OPEN_IMPORT_SESSION' });
+              },
+            },
+          );
+        }
         const action = adaptEvent(ev);
         if (!action) {
           // No reducer work means no commit: drop the perf leg instead of

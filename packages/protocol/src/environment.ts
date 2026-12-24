@@ -33,6 +33,9 @@ export interface ModelInfo {
   // Whether the harness can run this model faster for more usage. Absent while
   // the catalog has not said; only an explicit false disables the toggle.
   supportsFastMode?: boolean;
+  // Whether the harness can run Ultracode on this model. Absent means the
+  // harness has no such switch; false means this model or CLI cannot run it.
+  supportsUltracode?: boolean;
   // What the provider says this model costs, as display text: a short tier
   // label with its one-line summary. Absent when the catalog publishes none.
   costTier?: string;
@@ -203,4 +206,9 @@ export interface NativeSessionCandidate {
   // Set when this native session is already tracked by DROIDEX so selecting it
   // focuses the existing chat instead of creating a duplicate.
   existingAppSessionId?: string;
+}
+
+export interface NativeSessionExactLookup {
+  nativeSessionId: string;
+  checkedProviders: NativeImportProvider[];
 }

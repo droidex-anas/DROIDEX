@@ -168,6 +168,7 @@ export function SideChatDetail({
         <PlanApprovalInline appSessionId={appSessionId} />
         <PermissionInline appSessionId={appSessionId} />
         <AskUserInline appSessionId={appSessionId} className="mb-2.5" />
+        <AskUserInline appSessionId={appSessionId} className="mb-2.5" whileWorking />
       </div>
 
       <SideChatComposer

@@ -5,11 +5,15 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  isSafeNativeSessionId,
   NATIVE_IMPORT_PROVIDERS,
+  parseNativeSessionLookup,
   type DroidProfile,
   type NativeImportProvider,
   type NativeSessionCandidate,
+  type NativeSessionExactLookup,
 } from '@droidex/protocol';
+export { isSafeNativeSessionId };
 import { nonEmptyEnv, providerSessionsDir } from './droidexPaths.js';
 import { altSessionRoots } from './droidProfiles.js';
 import { errMsg } from './errors.js';
@@ -44,6 +48,107 @@ const MAX_TITLE_CHARS = 100;
 const MAX_PREVIEW_CHARS = 160;
 const MIN_SESSION_FILE_BYTES = 64;
 
+const STAT_CONCURRENCY = 32;
+const SUMMARIZE_CONCURRENCY = 16;
+const MAX_SUMMARY_CACHE_ENTRIES = 4_096;
+
+interface CachedSummaryEntry {
+  mtimeMs: number;
+  size: number;
+  settingsMtimeMs?: number;
+  candidate: NativeSessionCandidate | null;
+}
+
+const summaryCache = new Map<string, CachedSummaryEntry>();
+
+function getCachedSummary(
+  filePath: string,
+  mtimeMs: number,
+  size: number,
+  settingsMtimeMs?: number,
+): { hit: true; candidate: NativeSessionCandidate | null } | { hit: false } {
+  const entry = summaryCache.get(filePath);
+  if (
+    entry?.mtimeMs !== mtimeMs ||
+    entry.size !== size ||
+    entry.settingsMtimeMs !== settingsMtimeMs
+  ) {
+    return { hit: false };
+  }
+  return { hit: true, candidate: entry.candidate };
+}
+
+function setCachedSummary(
+  filePath: string,
+  mtimeMs: number,
+  size: number,
+  candidate: NativeSessionCandidate | null,
+  settingsMtimeMs?: number,
+): void {
+  if (summaryCache.size >= MAX_SUMMARY_CACHE_ENTRIES && !summaryCache.has(filePath)) {
+    const oldestKey = summaryCache.keys().next().value;
+    if (oldestKey !== undefined) summaryCache.delete(oldestKey);
+  }
+  summaryCache.set(filePath, {
+    mtimeMs,
+    size,
+    ...(settingsMtimeMs !== undefined ? { settingsMtimeMs } : {}),
+    candidate,
+  });
+}
+
+async function mapConcurrent<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(concurrency, items.length);
+  const workers: Promise<void>[] = [];
+  for (let w = 0; w < workerCount; w += 1) {
+    workers.push(
+      (async () => {
+        while (nextIndex < items.length) {
+          const idx = nextIndex;
+          nextIndex += 1;
+          results[idx] = await fn(items[idx]);
+        }
+      })(),
+    );
+  }
+  await Promise.all(workers);
+  return results;
+}
+
+const CLAUDE_NON_USER_PREFIXES = [
+  '<local-command',
+  '<command-name>',
+  '<command-message>',
+  '<command-args>',
+  '<task-notification>',
+  '<system-reminder>',
+  '<system-notification>',
+  '<bash-input>',
+  '<bash-stdout>',
+  '<bash-stderr>',
+  '<ci-monitor-event>',
+  '<scheduled-task',
+  '<droidex>',
+  '<relay ',
+  '<wake ',
+  '<channel ',
+  '<mcp-notification',
+  '<tool-notification',
+  '<subagent-notification',
+  '<artifact-content-authored-by-others',
+  '[Request interrupted by user]',
+  '[Request interrupted by user for tool use]',
+  '[Subagent hand-back]',
+  '[Artifact comment sent to Claude]',
+];
+
 const CODEX_BOILERPLATE_PREFIXES = [
   '# AGENTS.md instructions',
   '<environment_context>',
@@ -52,6 +157,33 @@ const CODEX_BOILERPLATE_PREFIXES = [
   '<skills_instructions>',
   '<multi_agent_role>',
   '<multi_agent_mode>',
+  '<guardian_tool_descriptions>',
+  '<guardian_context_omission>',
+  '<codex_internal_context',
+  '<recommended_plugins>',
+  '<send_user_message_question_reply>',
+  '<subagent_notification>',
+  '<turn_aborted>',
+  '<task-notification>',
+  '<system-reminder>',
+  '<system-notification>',
+  '<image ',
+  '<image>',
+  '</image>',
+  'The following is the Codex agent history',
+  '>>> RETAINED USER INSTRUCTIONS',
+  '>>> TRANSCRIPT ',
+  '>>> PARENT TURN PERMISSION CONTEXT',
+  '>>> APPROVAL REQUEST',
+];
+
+const CODEX_RETAINED_LINE_RE =
+  /^[d+]s+(?:Retained source order:|user:|assistant:|tools+S+s+(?:call|result):)/;
+
+const OPENCODE_NON_USER_PREFIXES = [
+  '<system-reminder>',
+  '<system-notification>',
+  '<task-notification>',
 ];
 
 export interface NativeSessionSources {
@@ -132,17 +264,9 @@ function resolveSources(overrides?: Partial<NativeSessionSources>): NativeSessio
   return overrides ? { ...base, ...overrides } : base;
 }
 
-export function isSafeNativeSessionId(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    value.length > 0 &&
-    value.length <= 256 &&
-    value !== '.' &&
-    !value.includes('/') &&
-    !value.includes('\\') &&
-    !value.includes('..') &&
-    !value.includes('\0')
-  );
+export interface ListNativeSessionsResult {
+  sessions: NativeSessionCandidate[];
+  exactLookup?: NativeSessionExactLookup;
 }
 
 function yieldToEventLoop(): Promise<void> {
@@ -553,20 +677,43 @@ function matchesFilter(
 // ── Claude Code ──────────────────────────────────────────────────────
 
 function isClaudeUserPromptText(text: string): boolean {
-  return (
-    text.length > 0 && !text.startsWith('<local-command') && !text.startsWith('<command-name>')
-  );
+  const trimmed = text.trimStart();
+  if (!trimmed) return false;
+  return !CLAUDE_NON_USER_PREFIXES.some((prefix) => trimmed.startsWith(prefix));
+}
+
+function isClaudeNonHumanUserRecord(record: Record<string, unknown>): boolean {
+  if (
+    record.isSidechain === true ||
+    record.isMeta === true ||
+    record.isCompactSummary === true ||
+    record.isVisibleInTranscriptOnly === true ||
+    record.isSynthetic === true
+  ) {
+    return true;
+  }
+  const origin = objectValue(record.origin);
+  if (origin) {
+    const kind = stringValue(origin.kind);
+    if (kind && kind !== 'human') return true;
+    const body = stringValue(origin.body);
+    if (body?.startsWith('[Subagent hand-back]')) return true;
+  }
+  return false;
 }
 
 function extractClaudeUserText(content: unknown): string {
-  if (typeof content === 'string') return content.trim();
+  if (typeof content === 'string') {
+    const trimmed = content.trim();
+    return isClaudeUserPromptText(trimmed) ? trimmed : '';
+  }
   if (!Array.isArray(content)) return '';
   const parts: string[] = [];
   for (const item of content) {
     const block = objectValue(item);
     if (block?.type === 'text') {
-      const text = stringValue(block.text);
-      if (text) parts.push(text);
+      const text = stringValue(block.text)?.trim();
+      if (text && isClaudeUserPromptText(text)) parts.push(text);
     }
   }
   return parts.join('\n').trim();
@@ -579,42 +726,42 @@ function isUsableClaudeModel(model: string | undefined): string | undefined {
 
 async function collectClaudeFiles(projectsDir: string): Promise<ScannedFile[]> {
   if (!existsSync(projectsDir)) return [];
-  const results: ScannedFile[] = [];
   let projectDirs;
   try {
     projectDirs = await readdir(projectsDir, { withFileTypes: true });
   } catch {
     return [];
   }
-  for (const dirEntry of projectDirs) {
-    if (!dirEntry.isDirectory()) continue;
-    const projectPath = join(projectsDir, dirEntry.name);
+  const dirNames = projectDirs.filter((d) => d.isDirectory()).map((d) => d.name);
+  const candidatesPerDir = await mapConcurrent(dirNames, 16, async (dirName) => {
+    const projectPath = join(projectsDir, dirName);
     let files;
     try {
       files = await readdir(projectPath, { withFileTypes: true });
     } catch {
-      continue;
+      return [] as { path: string; id: string }[];
     }
+    const found: { path: string; id: string }[] = [];
     for (const fileEntry of files) {
       if (!fileEntry.isFile() || !fileEntry.name.endsWith('.jsonl')) continue;
       if (fileEntry.name.startsWith('agent-')) continue;
       const id = fileEntry.name.slice(0, -'.jsonl'.length);
       if (!isSafeNativeSessionId(id)) continue;
-      const filePath = join(projectPath, fileEntry.name);
-      try {
-        const st = await stat(filePath);
-        if (st.size < MIN_SESSION_FILE_BYTES) continue;
-        results.push({
-          path: filePath,
-          id,
-          mtimeMs: st.mtimeMs,
-          size: st.size,
-        });
-      } catch {
-        continue;
-      }
+      found.push({ path: join(projectPath, fileEntry.name), id });
     }
-  }
+    return found;
+  });
+  const pending = candidatesPerDir.flat();
+  const statted = await mapConcurrent(pending, STAT_CONCURRENCY, async (entry) => {
+    try {
+      const st = await stat(entry.path);
+      if (st.size < MIN_SESSION_FILE_BYTES) return null;
+      return { path: entry.path, id: entry.id, mtimeMs: st.mtimeMs, size: st.size };
+    } catch {
+      return null;
+    }
+  });
+  const results = statted.filter((item): item is ScannedFile => item !== null);
   results.sort((a, b) => b.mtimeMs - a.mtimeMs);
   return results;
 }
@@ -682,17 +829,18 @@ function inspectClaudeSummaryRecord(
     acc.summaryTitle = stringValue(record.summary) ?? acc.summaryTitle;
     return;
   }
-  if (record.isSidechain === true || record.isMeta === true) return;
+  if (isClaudeNonHumanUserRecord(record)) return;
 
   const message = objectValue(record.message);
   if (!message) return;
   if (type === 'user') {
+    if (record.toolUseResult !== undefined) return;
     if (!fromTail && !acc.firstUserText) {
       const text = extractClaudeUserText(message.content);
-      if (isClaudeUserPromptText(text)) acc.firstUserText = text;
+      if (text) acc.firstUserText = text;
     } else if (fromTail && !acc.tailUserText) {
       const text = extractClaudeUserText(message.content);
-      if (isClaudeUserPromptText(text)) acc.tailUserText = text;
+      if (text) acc.tailUserText = text;
     }
   } else if (type === 'assistant') {
     acc.modelId = isUsableClaudeModel(stringValue(message.model)) ?? acc.modelId;
@@ -700,6 +848,16 @@ function inspectClaudeSummaryRecord(
 }
 
 async function summarizeClaudeSessionFile(
+  file: ScannedFile,
+): Promise<NativeSessionCandidate | null> {
+  const cached = getCachedSummary(file.path, file.mtimeMs, file.size);
+  if (cached.hit) return cached.candidate;
+  const candidate = await summarizeClaudeSessionFileUncached(file);
+  setCachedSummary(file.path, file.mtimeMs, file.size, candidate);
+  return candidate;
+}
+
+async function summarizeClaudeSessionFileUncached(
   file: ScannedFile,
 ): Promise<NativeSessionCandidate | null> {
   let headLines: string[];
@@ -761,15 +919,61 @@ async function listClaudeNativeSessions(
   queryLower: string,
 ): Promise<NativeSessionCandidate[]> {
   const files = await collectClaudeFiles(projectsDir);
+  const capped = files.slice(0, scanCap);
   const out: NativeSessionCandidate[] = [];
-  let inspected = 0;
-  for (const file of files) {
-    if (out.length >= limit || inspected >= scanCap) break;
-    inspected += 1;
-    const candidate = await summarizeClaudeSessionFile(file);
-    if (candidate && matchesFilter(candidate, canonicalCwd, queryLower)) out.push(candidate);
+  const batchSize = Math.max(16, Math.min(32, limit));
+  for (let i = 0; i < capped.length && out.length < limit; i += batchSize) {
+    const batch = capped.slice(i, i + batchSize);
+    const candidates = await mapConcurrent(
+      batch,
+      SUMMARIZE_CONCURRENCY,
+      summarizeClaudeSessionFile,
+    );
+    for (const candidate of candidates) {
+      if (out.length >= limit) break;
+      if (candidate && matchesFilter(candidate, canonicalCwd, queryLower)) out.push(candidate);
+    }
   }
   return out;
+}
+
+async function lookupClaudeSessionById(
+  projectsDir: string,
+  nativeSessionId: string,
+): Promise<NativeSessionCandidate[]> {
+  if (!existsSync(projectsDir) || nativeSessionId.startsWith('agent-')) return [];
+  const targetName = `${nativeSessionId}.jsonl`;
+  let projectDirs;
+  try {
+    projectDirs = await readdir(projectsDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const dirNames = projectDirs.filter((d) => d.isDirectory()).map((d) => d.name);
+  const matchedFiles = (
+    await mapConcurrent(dirNames, STAT_CONCURRENCY, async (dirName) => {
+      const candidatePath = join(projectsDir, dirName, targetName);
+      try {
+        const st = await stat(candidatePath);
+        if (!st.isFile() || st.size < MIN_SESSION_FILE_BYTES) return null;
+        return {
+          path: candidatePath,
+          id: nativeSessionId,
+          mtimeMs: st.mtimeMs,
+          size: st.size,
+        };
+      } catch {
+        return null;
+      }
+    })
+  ).filter((item): item is ScannedFile => item !== null);
+  if (matchedFiles.length === 0) return [];
+  matchedFiles.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  for (const file of matchedFiles) {
+    const candidate = await summarizeClaudeSessionFile(file);
+    if (candidate) return [candidate];
+  }
+  return [];
 }
 
 function locateClaudeSessionFile(projectsDir: string, nativeSessionId: string): string | null {
@@ -803,13 +1007,18 @@ function convertClaudeToolResultContent(content: unknown): string {
   return truncateToolOutput(parts.join('\n'));
 }
 
-function convertClaudeUserBlocks(content: unknown): {
+function convertClaudeUserBlocks(
+  content: unknown,
+  options?: { isToolResultRecord?: boolean },
+): {
   blocks: Record<string, unknown>[];
   firstPromptText?: string;
 } {
+  const isToolResultRecord = options?.isToolResultRecord === true;
   const blocks: Record<string, unknown>[] = [];
   let firstPromptText: string | undefined;
   if (typeof content === 'string') {
+    if (isToolResultRecord) return { blocks };
     const trimmed = content.trim();
     if (isClaudeUserPromptText(trimmed)) {
       firstPromptText = trimmed;
@@ -824,8 +1033,9 @@ function convertClaudeUserBlocks(content: unknown): {
     if (!block) continue;
     const btype = stringValue(block.type);
     if (btype === 'text') {
+      if (isToolResultRecord) continue;
       const text = stringValue(block.text)?.trim();
-      if (text) {
+      if (text && isClaudeUserPromptText(text)) {
         firstPromptText ??= text;
         blocks.push({ type: 'text', text });
       }
@@ -902,7 +1112,7 @@ async function importClaudeTranscript(
         summaryTitle = stringValue(record.summary) ?? summaryTitle;
         return;
       }
-      if (record.isSidechain === true || record.isMeta === true) return;
+      if (isClaudeNonHumanUserRecord(record)) return;
       if (type !== 'user' && type !== 'assistant') return;
 
       const message = objectValue(record.message);
@@ -914,7 +1124,9 @@ async function importClaudeTranscript(
       messageSeq += 1;
 
       if (type === 'user') {
-        const converted = convertClaudeUserBlocks(message.content);
+        const converted = convertClaudeUserBlocks(message.content, {
+          isToolResultRecord: record.toolUseResult !== undefined,
+        });
         firstUserText ??= converted.firstPromptText;
         if (converted.blocks.length > 0) {
           messages.push({
@@ -986,7 +1198,14 @@ async function importClaudeTranscript(
 
 function isCodexBoilerplate(text: string): boolean {
   const trimmed = text.trimStart();
-  return CODEX_BOILERPLATE_PREFIXES.some((prefix) => trimmed.startsWith(prefix));
+  if (!trimmed) return true;
+  if (CODEX_BOILERPLATE_PREFIXES.some((prefix) => trimmed.startsWith(prefix))) return true;
+  return CODEX_RETAINED_LINE_RE.test(trimmed);
+}
+
+function isCodexSubagentMeta(payload: Record<string, unknown>): boolean {
+  const source = objectValue(payload.source);
+  return source?.subagent !== undefined;
 }
 
 function extractTextFromCodexContent(content: unknown): string {
@@ -996,6 +1215,42 @@ function extractTextFromCodexContent(content: unknown): string {
     const block = objectValue(item);
     const text = stringValue(block?.text);
     if (text) parts.push(text);
+  }
+  return parts.join('\n').trim();
+}
+
+function isCodexNonUserContentBlock(
+  index: number,
+  passthroughMeta: Record<string, unknown> | undefined,
+): boolean {
+  if (!passthroughMeta) return false;
+  const kinds = Array.isArray(passthroughMeta.content_item_kinds)
+    ? passthroughMeta.content_item_kinds
+    : null;
+  if (kinds && index < kinds.length) {
+    const kind = stringValue(kinds[index]);
+    if (kind && kind !== 'user.text') return true;
+  }
+  const itemMeta = Array.isArray(passthroughMeta.content_item_metadata)
+    ? passthroughMeta.content_item_metadata
+    : null;
+  if (itemMeta && index < itemMeta.length) {
+    const prov = objectValue(objectValue(itemMeta[index])?.provenance);
+    const provType = stringValue(prov?.type);
+    if (provType && provType !== 'user') return true;
+  }
+  return false;
+}
+
+function extractCodexUserText(content: unknown, passthroughMeta?: Record<string, unknown>): string {
+  if (!Array.isArray(content)) return '';
+  const parts: string[] = [];
+  for (let i = 0; i < content.length; i += 1) {
+    if (isCodexNonUserContentBlock(i, passthroughMeta)) continue;
+    const block = objectValue(content[i]);
+    const text = stringValue(block?.text)?.trim();
+    if (!text || isCodexBoilerplate(text)) continue;
+    parts.push(text);
   }
   return parts.join('\n').trim();
 }
@@ -1013,8 +1268,8 @@ function extractCodexFirstUserText(
     if (ptype === 'item_completed') {
       const item = objectValue(payload.item);
       if (stringValue(item?.type) !== 'UserMessage') return undefined;
-      const text = extractTextFromCodexContent(item?.content);
-      return text && !isCodexBoilerplate(text) ? text : undefined;
+      const text = extractCodexUserText(item?.content);
+      return text || undefined;
     }
     return undefined;
   }
@@ -1023,23 +1278,27 @@ function extractCodexFirstUserText(
     stringValue(payload.type) === 'message' &&
     stringValue(payload.role) === 'user'
   ) {
-    const text = extractTextFromCodexContent(payload.content);
-    return text && !isCodexBoilerplate(text) ? text : undefined;
+    const text = extractCodexUserText(
+      payload.content,
+      objectValue(payload.internal_chat_message_metadata_passthrough),
+    );
+    return text || undefined;
   }
   return undefined;
 }
 
-// Walks ~/.codex/sessions/YYYY/MM/DD in descending chronological order so listing
-// recent sessions never touches older date folders.
-async function collectCodexFiles(
+// Walks ~/.codex/sessions/YYYY/MM/DD in descending chronological order,
+// batching directory reads and stats so unfiltered listing touches only the
+// newest date folders needed to fill the result cap.
+async function walkCodexFilesInOrder(
   sessionsDir: string,
-  maxFiles: number,
-): Promise<ScannedCodexFile[]> {
-  if (!existsSync(sessionsDir)) return [];
-  const results: ScannedCodexFile[] = [];
+  onBatch: (files: ScannedCodexFile[]) => Promise<boolean>,
+): Promise<void> {
+  if (!existsSync(sessionsDir)) return;
+  let stop = false;
 
   const walk = async (dir: string, depth: number): Promise<void> => {
-    if (depth > 4 || results.length >= maxFiles) return;
+    if (depth > 4 || stop) return;
     let entries;
     try {
       entries = await readdir(dir, { withFileTypes: true });
@@ -1047,26 +1306,37 @@ async function collectCodexFiles(
       return;
     }
     entries.sort((a, b) => b.name.localeCompare(a.name));
+    const jsonlPaths: string[] = [];
+    const subDirs: string[] = [];
     for (const entry of entries) {
-      if (results.length >= maxFiles) break;
       const entryPath = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        await walk(entryPath, depth + 1);
-      } else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
-        try {
-          const st = await stat(entryPath);
-          if (st.size < MIN_SESSION_FILE_BYTES) continue;
-          results.push({ path: entryPath, mtimeMs: st.mtimeMs, size: st.size });
-        } catch {
-          continue;
-        }
+      if (entry.isDirectory()) subDirs.push(entryPath);
+      else if (entry.isFile() && entry.name.endsWith('.jsonl')) jsonlPaths.push(entryPath);
+    }
+    if (jsonlPaths.length > 0) {
+      const statted = (
+        await mapConcurrent(jsonlPaths, STAT_CONCURRENCY, async (entryPath) => {
+          try {
+            const st = await stat(entryPath);
+            if (st.size < MIN_SESSION_FILE_BYTES) return null;
+            return { path: entryPath, mtimeMs: st.mtimeMs, size: st.size };
+          } catch {
+            return null;
+          }
+        })
+      ).filter((item): item is ScannedCodexFile => item !== null);
+      if (statted.length > 0) {
+        statted.sort((a, b) => b.mtimeMs - a.mtimeMs);
+        stop = await onBatch(statted);
       }
+    }
+    for (const subDir of subDirs) {
+      if (stop) break;
+      await walk(subDir, depth + 1);
     }
   };
 
   await walk(sessionsDir, 0);
-  results.sort((a, b) => b.mtimeMs - a.mtimeMs);
-  return results;
 }
 
 function parseOversizedCodexHeadPrompt(
@@ -1135,6 +1405,16 @@ function extractOversizedCodexHeadPrompt(line: string): string | undefined {
 async function summarizeCodexSessionFile(
   file: ScannedCodexFile,
 ): Promise<NativeSessionCandidate | null> {
+  const cached = getCachedSummary(file.path, file.mtimeMs, file.size);
+  if (cached.hit) return cached.candidate;
+  const candidate = await summarizeCodexSessionFileUncached(file);
+  setCachedSummary(file.path, file.mtimeMs, file.size, candidate);
+  return candidate;
+}
+
+async function summarizeCodexSessionFileUncached(
+  file: ScannedCodexFile,
+): Promise<NativeSessionCandidate | null> {
   let headLines: string[];
   let truncatedHeadLine: string | undefined;
   try {
@@ -1151,6 +1431,7 @@ async function summarizeCodexSessionFile(
   let cwd = '';
   let modelId: string | undefined;
   let firstUserText: string | undefined;
+  let isSubagent = false;
 
   for (const line of headLines) {
     const record = parseJsonLine(line);
@@ -1159,6 +1440,10 @@ async function summarizeCodexSessionFile(
     if (!type || !payload) continue;
 
     if (type === 'session_meta') {
+      if (isCodexSubagentMeta(payload)) {
+        isSubagent = true;
+        break;
+      }
       threadId = stringValue(payload.id) ?? threadId;
       cwd = stringValue(payload.cwd) ?? cwd;
     } else if (type === 'turn_context') {
@@ -1167,6 +1452,8 @@ async function summarizeCodexSessionFile(
       firstUserText ??= extractCodexFirstUserText(type, payload);
     }
   }
+
+  if (isSubagent) return null;
 
   if (!firstUserText && truncatedHeadLine) {
     firstUserText = extractOversizedCodexHeadPrompt(truncatedHeadLine);
@@ -1196,14 +1483,137 @@ async function listCodexNativeSessions(
   canonicalCwd: string | null,
   queryLower: string,
 ): Promise<NativeSessionCandidate[]> {
-  const files = await collectCodexFiles(sessionsDir, scanCap);
   const out: NativeSessionCandidate[] = [];
-  for (const file of files) {
-    if (out.length >= limit) break;
-    const candidate = await summarizeCodexSessionFile(file);
-    if (candidate && matchesFilter(candidate, canonicalCwd, queryLower)) out.push(candidate);
+  let inspected = 0;
+  const batchSize = Math.max(16, Math.min(32, limit));
+
+  await walkCodexFilesInOrder(sessionsDir, async (dirFiles) => {
+    for (
+      let i = 0;
+      i < dirFiles.length && out.length < limit && inspected < scanCap;
+      i += batchSize
+    ) {
+      const remaining = Math.min(batchSize, scanCap - inspected);
+      const slice = dirFiles.slice(i, i + remaining);
+      inspected += slice.length;
+      const candidates = await mapConcurrent(
+        slice,
+        SUMMARIZE_CONCURRENCY,
+        summarizeCodexSessionFile,
+      );
+      for (const candidate of candidates) {
+        if (out.length >= limit) break;
+        if (candidate && matchesFilter(candidate, canonicalCwd, queryLower)) out.push(candidate);
+      }
+    }
+    return out.length >= limit || inspected >= scanCap;
+  });
+
+  out.sort((a, b) => b.updatedAt - a.updatedAt);
+  return out.slice(0, limit);
+}
+
+function uuidv7DateHintDirs(sessionsDir: string, threadId: string): string[] {
+  const match = /^([0-9a-f]{8})-([0-9a-f]{4})-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.exec(
+    threadId,
+  );
+  if (!match) return [];
+  const ms = Number.parseInt(`${match[1]}${match[2]}`, 16);
+  if (!Number.isFinite(ms) || ms < 1_577_836_800_000 || ms > 4_102_444_800_000) return [];
+  const dirs: string[] = [];
+  const seen = new Set<string>();
+  for (const offsetDays of [0, -1, 1]) {
+    const d = new Date(ms + offsetDays * 86_400_000);
+    const yyyy = String(d.getUTCFullYear());
+    const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const dd = String(d.getUTCDate()).padStart(2, '0');
+    const dir = join(sessionsDir, yyyy, mm, dd);
+    if (!seen.has(dir)) {
+      seen.add(dir);
+      dirs.push(dir);
+    }
   }
-  return out;
+  return dirs;
+}
+
+async function findCodexFileInDir(
+  dir: string,
+  suffix: string,
+  exact: string,
+): Promise<string | null> {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  for (const entry of entries) {
+    if (entry.isFile() && (entry.name.endsWith(suffix) || entry.name === exact)) {
+      return join(dir, entry.name);
+    }
+  }
+  return null;
+}
+
+async function locateCodexSessionFileAsync(
+  sessionsDir: string,
+  threadId: string,
+): Promise<string | null> {
+  if (!existsSync(sessionsDir)) return null;
+  const suffix = `-${threadId}.jsonl`;
+  const exact = `${threadId}.jsonl`;
+
+  for (const hintDir of uuidv7DateHintDirs(sessionsDir, threadId)) {
+    const hit = await findCodexFileInDir(hintDir, suffix, exact);
+    if (hit) return hit;
+  }
+
+  let found: string | null = null;
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    if (depth > 4 || found) return;
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    const subDirs: string[] = [];
+    for (const entry of entries) {
+      if (found) return;
+      if (entry.isFile() && (entry.name.endsWith(suffix) || entry.name === exact)) {
+        found = join(dir, entry.name);
+        return;
+      }
+      if (entry.isDirectory()) subDirs.push(join(dir, entry.name));
+    }
+    subDirs.sort((a, b) => b.localeCompare(a));
+    await mapConcurrent(subDirs, 16, async (subDir) => {
+      if (!found) await walk(subDir, depth + 1);
+    });
+  };
+
+  await walk(sessionsDir, 0);
+  return found;
+}
+
+async function lookupCodexSessionById(
+  sessionsDir: string,
+  threadId: string,
+): Promise<NativeSessionCandidate[]> {
+  const filePath = await locateCodexSessionFileAsync(sessionsDir, threadId);
+  if (!filePath) return [];
+  try {
+    const st = await stat(filePath);
+    if (!st.isFile() || st.size < MIN_SESSION_FILE_BYTES) return [];
+    const candidate = await summarizeCodexSessionFile({
+      path: filePath,
+      mtimeMs: st.mtimeMs,
+      size: st.size,
+    });
+    return candidate ? [candidate] : [];
+  } catch {
+    return [];
+  }
 }
 
 function locateCodexSessionFile(sessionsDir: string, threadId: string): string | null {
@@ -1257,12 +1667,16 @@ function parseCodexEventMessage(
     const itemType = stringValue(item?.type);
     const itemId = stringValue(item?.id) ?? `codex-${String(itemSeq)}`;
     const text = extractTextFromCodexContent(item?.content);
-    if (itemType === 'UserMessage' && text && !isCodexBoilerplate(text)) {
-      return {
-        target: 'item',
-        line: codexMessageLine(itemId, timestamp, 'user', text),
-        userText: text,
-      };
+    if (itemType === 'UserMessage') {
+      const userText = extractCodexUserText(item?.content);
+      if (userText) {
+        return {
+          target: 'item',
+          line: codexMessageLine(itemId, timestamp, 'user', userText),
+          userText,
+        };
+      }
+      return null;
     }
     if (itemType === 'AgentMessage' && text) {
       return { target: 'item', line: codexMessageLine(itemId, timestamp, 'assistant', text) };
@@ -1290,17 +1704,95 @@ function parseCodexEventMessage(
   return null;
 }
 
+function parseCodexToolArgs(raw: unknown): unknown {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return {};
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      return parsed && typeof parsed === 'object' ? parsed : { input: trimmed };
+    } catch {
+      return { input: trimmed };
+    }
+  }
+  return raw && typeof raw === 'object' ? raw : {};
+}
+
+function extractCodexToolOutput(raw: unknown): string {
+  if (typeof raw === 'string') return truncateToolOutput(raw);
+  if (Array.isArray(raw)) {
+    const parts: string[] = [];
+    for (const item of raw) {
+      const block = objectValue(item);
+      const text = stringValue(block?.text);
+      if (text) parts.push(text);
+    }
+    return truncateToolOutput(parts.join('\n'));
+  }
+  if (raw && typeof raw === 'object') {
+    try {
+      return truncateToolOutput(JSON.stringify(raw));
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
 function parseCodexResponseMessage(
   payload: Record<string, unknown>,
   timestamp: string,
   seq: number,
 ): { line: StoredMessageLine; userText?: string } | null {
-  if (stringValue(payload.type) !== 'message') return null;
+  const ptype = stringValue(payload.type);
+  if (ptype === 'function_call' || ptype === 'custom_tool_call') {
+    const name = stringValue(payload.name);
+    if (!name) return null;
+    const callId = stringValue(payload.call_id) ?? `codex-call-${String(seq)}`;
+    const input = parseCodexToolArgs(ptype === 'function_call' ? payload.arguments : payload.input);
+    return {
+      line: {
+        type: 'message',
+        id: `codex-r-${String(seq)}`,
+        timestamp,
+        message: {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: callId, name, input }],
+        },
+      },
+    };
+  }
+  if (ptype === 'function_call_output' || ptype === 'custom_tool_call_output') {
+    const callId = stringValue(payload.call_id);
+    return {
+      line: {
+        type: 'message',
+        id: `codex-r-${String(seq)}`,
+        timestamp,
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              ...(callId ? { tool_use_id: callId } : {}),
+              content: extractCodexToolOutput(payload.output),
+            },
+          ],
+        },
+      },
+    };
+  }
+  if (ptype !== 'message') return null;
   const role = stringValue(payload.role);
   if (role !== 'user' && role !== 'assistant') return null;
-  const text = extractTextFromCodexContent(payload.content);
+  const text =
+    role === 'user'
+      ? extractCodexUserText(
+          payload.content,
+          objectValue(payload.internal_chat_message_metadata_passthrough),
+        )
+      : extractTextFromCodexContent(payload.content);
   if (!text) return null;
-  if (role === 'user' && isCodexBoilerplate(text)) return null;
   return {
     line: codexMessageLine(`codex-r-${String(seq)}`, timestamp, role, text),
     ...(role === 'user' ? { userText: text } : {}),
@@ -1323,7 +1815,9 @@ async function importCodexTranscript(
   sessionsDir: string,
   threadId: string,
 ): Promise<ImportedProviderTranscript> {
-  const filePath = locateCodexSessionFile(sessionsDir, threadId);
+  const filePath =
+    (await locateCodexSessionFileAsync(sessionsDir, threadId)) ??
+    locateCodexSessionFile(sessionsDir, threadId);
   if (!filePath) throw new Error(`Codex session "${threadId}" was not found on disk.`);
   const st = await stat(filePath);
 
@@ -1451,14 +1945,57 @@ function resolveOpenCodeTitle(rawTitle: string, firstUserText: string, sessionId
   return deriveTitle(firstUserText, rawTitle || `OpenCode ${sessionId.slice(0, 8)}`);
 }
 
+function isOpenCodeUserPromptText(text: string): boolean {
+  const trimmed = text.trimStart();
+  if (!trimmed) return false;
+  return !OPENCODE_NON_USER_PREFIXES.some((prefix) => trimmed.startsWith(prefix));
+}
+
+function isOpenCodeUserTextPart(partData: Record<string, unknown> | null): string | null {
+  if (!partData || stringValue(partData.type) !== 'text') return null;
+  if (partData.synthetic === true || partData.ignored === true) return null;
+  const text = stringValue(partData.text)?.trim();
+  if (!text || !isOpenCodeUserPromptText(text)) return null;
+  return text;
+}
+
 const OPENCODE_NONBLANK_USER_TEXT_PREDICATE = `
   json_valid(m.data)
   AND json_extract(m.data, '$.role') = 'user'
   AND json_valid(p.data)
   AND json_extract(p.data, '$.type') = 'text'
   AND json_type(p.data, '$.text') = 'text'
+  AND coalesce(json_extract(p.data, '$.synthetic'), 0) != 1
+  AND coalesce(json_extract(p.data, '$.ignored'), 0) != 1
   AND trim(json_extract(p.data, '$.text'), ' ' || char(9) || char(10) || char(13)) != ''
 `;
+
+function openCodeCandidateFromRow(row: Record<string, unknown>): NativeSessionCandidate | null {
+  const id = stringValue(row.id);
+  const updatedAt = numberValue(row.time_updated);
+  if (!isSafeNativeSessionId(id) || updatedAt === undefined) return null;
+  const cwd = stringValue(row.directory) ?? '';
+  const rawTitle = stringValue(row.title) ?? '';
+  const userPart =
+    typeof row.first_user_part === 'string' ? parseJsonLine(row.first_user_part) : null;
+  const firstUserText = isOpenCodeUserTextPart(userPart) ?? '';
+  if (!firstUserText) return null;
+  const assistantData =
+    typeof row.last_assistant_msg === 'string' ? parseJsonLine(row.last_assistant_msg) : null;
+  const modelId = assistantData ? openCodeModelIdFromMessage(assistantData) : undefined;
+  const title = resolveOpenCodeTitle(rawTitle, firstUserText, id);
+  const preview = firstUserText ? derivePreview(firstUserText) : undefined;
+
+  return {
+    provider: 'opencode',
+    nativeSessionId: id,
+    title,
+    cwd,
+    updatedAt,
+    ...(preview && preview !== title ? { preview } : {}),
+    ...(modelId ? { modelId } : {}),
+  };
+}
 
 function listOpenCodeNativeSessions(
   dbPath: string,
@@ -1477,6 +2014,64 @@ function listOpenCodeNativeSessions(
     const rows = db
       .prepare(
         `
+        SELECT * FROM (
+          SELECT s.id, s.title, s.directory, s.time_updated,
+                 (SELECT p.data
+                  FROM part p
+                  JOIN message m ON m.id = p.message_id
+                  WHERE p.session_id = s.id
+                    AND ${OPENCODE_NONBLANK_USER_TEXT_PREDICATE}
+                  ORDER BY p.time_created ASC, p.id ASC
+                  LIMIT 1) AS first_user_part,
+                 (SELECT m.data
+                  FROM message m
+                  WHERE m.session_id = s.id
+                    AND json_valid(m.data)
+                    AND json_extract(m.data, '$.role') = 'assistant'
+                  ORDER BY m.time_created DESC
+                  LIMIT 1) AS last_assistant_msg
+          FROM session s
+          WHERE s.parent_id IS NULL
+            AND typeof(s.id) = 'text'
+            AND length(s.id) BETWEEN 1 AND 256
+            AND s.id != '.'
+            AND instr(s.id, '/') = 0
+            AND instr(s.id, char(92)) = 0
+            AND instr(s.id, '..') = 0
+            AND instr(s.id, char(0)) = 0
+            AND s.time_updated IS NOT NULL
+          ORDER BY s.time_updated DESC
+        )
+        WHERE first_user_part IS NOT NULL
+        LIMIT ?
+      `,
+      )
+      .all(sqlLimit) as Record<string, unknown>[];
+
+    const out: NativeSessionCandidate[] = [];
+    for (const row of rows) {
+      if (out.length >= limit) break;
+      const candidate = openCodeCandidateFromRow(row);
+      if (candidate && matchesFilter(candidate, canonicalCwd, queryLower)) out.push(candidate);
+    }
+    return out;
+  } finally {
+    db?.close();
+  }
+}
+
+function lookupOpenCodeSessionById(
+  dbPath: string,
+  nativeSessionId: string,
+): NativeSessionCandidate[] {
+  if (!existsSync(dbPath)) return [];
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(dbPath, { readOnly: true });
+    db.exec('PRAGMA busy_timeout = 1000');
+    const row = db
+      .prepare(
+        `
         SELECT s.id, s.title, s.directory, s.time_updated,
                (SELECT p.data
                 FROM part p
@@ -1493,58 +2088,16 @@ function listOpenCodeNativeSessions(
                 ORDER BY m.time_created DESC
                 LIMIT 1) AS last_assistant_msg
         FROM session s
-        WHERE s.parent_id IS NULL
-          AND typeof(s.id) = 'text'
-          AND length(s.id) BETWEEN 1 AND 256
-          AND s.id != '.'
-          AND instr(s.id, '/') = 0
-          AND instr(s.id, char(92)) = 0
-          AND instr(s.id, '..') = 0
-          AND instr(s.id, char(0)) = 0
+        WHERE s.id = ?
+          AND s.parent_id IS NULL
           AND s.time_updated IS NOT NULL
-          AND EXISTS (
-            SELECT 1
-            FROM part p
-            JOIN message m ON m.id = p.message_id
-            WHERE p.session_id = s.id
-              AND ${OPENCODE_NONBLANK_USER_TEXT_PREDICATE}
-          )
-        ORDER BY s.time_updated DESC
-        LIMIT ?
+        LIMIT 1
       `,
       )
-      .all(sqlLimit) as Record<string, unknown>[];
-
-    const out: NativeSessionCandidate[] = [];
-    for (const row of rows) {
-      if (out.length >= limit) break;
-      const id = stringValue(row.id);
-      const updatedAt = numberValue(row.time_updated);
-      if (!isSafeNativeSessionId(id) || updatedAt === undefined) continue;
-      const cwd = stringValue(row.directory) ?? '';
-      const rawTitle = stringValue(row.title) ?? '';
-      const userPart =
-        typeof row.first_user_part === 'string' ? parseJsonLine(row.first_user_part) : null;
-      const firstUserText = stringValue(userPart?.text)?.trim() ?? '';
-      if (!firstUserText) continue;
-      const assistantData =
-        typeof row.last_assistant_msg === 'string' ? parseJsonLine(row.last_assistant_msg) : null;
-      const modelId = assistantData ? openCodeModelIdFromMessage(assistantData) : undefined;
-      const title = resolveOpenCodeTitle(rawTitle, firstUserText, id);
-      const preview = firstUserText ? derivePreview(firstUserText) : undefined;
-
-      const candidate: NativeSessionCandidate = {
-        provider: 'opencode',
-        nativeSessionId: id,
-        title,
-        cwd,
-        updatedAt,
-        ...(preview && preview !== title ? { preview } : {}),
-        ...(modelId ? { modelId } : {}),
-      };
-      if (matchesFilter(candidate, canonicalCwd, queryLower)) out.push(candidate);
-    }
-    return out;
+      .get(nativeSessionId) as Record<string, unknown> | undefined;
+    if (!row) return [];
+    const candidate = openCodeCandidateFromRow(row);
+    return candidate ? [candidate] : [];
   } finally {
     db?.close();
   }
@@ -1635,10 +2188,10 @@ function queryOpenCodeFirstUserMessage(
     )
     .all(nativeSessionId, id) as { data?: unknown }[];
   const text = partRows
-    .map((partRow) => (typeof partRow.data === 'string' ? parseJsonLine(partRow.data) : null))
-    .filter((parsed): parsed is Record<string, unknown> => stringValue(parsed?.type) === 'text')
-    .map((parsed) => stringValue(parsed.text)?.trim() ?? '')
-    .filter(Boolean)
+    .map((partRow) =>
+      isOpenCodeUserTextPart(typeof partRow.data === 'string' ? parseJsonLine(partRow.data) : null),
+    )
+    .filter((value): value is string => value !== null)
     .join('\n\n');
   if (!text) return undefined;
   return { id, ts: numberValue(first?.time_created) ?? 0, text };
@@ -1761,9 +2314,8 @@ function importOpenCodeTranscript(
 
         if (role === 'user') {
           const text = parts
-            .filter((p) => stringValue(p.data.type) === 'text')
-            .map((p) => stringValue(p.data.text)?.trim() ?? '')
-            .filter(Boolean)
+            .map((p) => isOpenCodeUserTextPart(p.data))
+            .filter((value): value is string => value !== null)
             .join('\n\n');
           if (text) {
             firstUserText ??= text;
@@ -1851,7 +2403,12 @@ async function collectDroidFiles(
   roots: readonly { root: string; droidProfile?: DroidProfile }[],
   preferredSlug: string | null,
 ): Promise<ScannedDroidFile[]> {
-  const results: ScannedDroidFile[] = [];
+  const pending: {
+    path: string;
+    id: string;
+    droidProfile?: DroidProfile;
+    priority: number;
+  }[] = [];
 
   const walk = async (
     dir: string,
@@ -1866,35 +2423,53 @@ async function collectDroidFiles(
     } catch {
       return;
     }
+    const subDirs: { path: string; nextPriority: number }[] = [];
     for (const entry of entries) {
       const entryPath = join(dir, entry.name);
       if (entry.isDirectory()) {
-        const nextPriority = preferredSlug && entry.name === preferredSlug ? 0 : priority;
-        await walk(entryPath, depth + 1, droidProfile, nextPriority);
+        subDirs.push({
+          path: entryPath,
+          nextPriority: preferredSlug && entry.name === preferredSlug ? 0 : priority,
+        });
       } else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
         const id = entry.name.slice(0, -'.jsonl'.length);
         if (!isSafeNativeSessionId(id)) continue;
-        try {
-          const st = await stat(entryPath);
-          if (st.size < MIN_SESSION_FILE_BYTES) continue;
-          results.push({
-            path: entryPath,
-            id,
-            mtimeMs: st.mtimeMs,
-            size: st.size,
-            ...(droidProfile ? { droidProfile } : {}),
-            priority,
-          });
-        } catch {
-          continue;
-        }
+        pending.push({
+          path: entryPath,
+          id,
+          ...(droidProfile ? { droidProfile } : {}),
+          priority,
+        });
       }
     }
+    await mapConcurrent(subDirs, 16, ({ path: subPath, nextPriority }) =>
+      walk(subPath, depth + 1, droidProfile, nextPriority),
+    );
   };
 
-  for (const { root, droidProfile } of roots) {
-    if (existsSync(root)) await walk(root, 0, droidProfile, 1);
-  }
+  await Promise.all(
+    roots.map(({ root, droidProfile }) =>
+      existsSync(root) ? walk(root, 0, droidProfile, 1) : Promise.resolve(),
+    ),
+  );
+
+  const statted = await mapConcurrent(pending, STAT_CONCURRENCY, async (entry) => {
+    try {
+      const st = await stat(entry.path);
+      if (st.size < MIN_SESSION_FILE_BYTES) return null;
+      return {
+        path: entry.path,
+        id: entry.id,
+        mtimeMs: st.mtimeMs,
+        size: st.size,
+        ...(entry.droidProfile ? { droidProfile: entry.droidProfile } : {}),
+        priority: entry.priority,
+      };
+    } catch {
+      return null;
+    }
+  });
+  const results = statted.filter((item): item is ScannedDroidFile => item !== null);
   results.sort(compareDroidFiles);
   return results;
 }
@@ -1918,22 +2493,48 @@ function compareDroidFiles(
   );
 }
 
+function adjacentSettingsMtimeMs(jsonlPath: string): number {
+  const settingsPath = jsonlPath.endsWith('.jsonl')
+    ? `${jsonlPath.slice(0, -'.jsonl'.length)}.settings.json`
+    : '';
+  if (!settingsPath) return 0;
+  try {
+    return statSync(settingsPath).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
 function summarizeDroidSessionFile(file: ScannedDroidFile): NativeSessionCandidate | null {
+  const settingsMtimeMs = adjacentSettingsMtimeMs(file.path);
+  const cached = getCachedSummary(file.path, file.mtimeMs, file.size, settingsMtimeMs);
+  if (cached.hit) return cached.candidate;
+
   let head;
   try {
     head = readSessionFileHead(file.path, file.size);
   } catch {
+    setCachedSummary(file.path, file.mtimeMs, file.size, null, settingsMtimeMs);
     return null;
   }
   const start = head.start;
-  if (!start || !head.hasCompletedConversation || head.isProjectThread) return null;
-  if (start.callingSessionId || start.callingToolUseId) return null;
-  if (start.decompSessionType === 'worker' || start.decompSessionType === 'validator') return null;
-  if (start.provider && start.provider !== 'droid') return null;
-  if (hasSessionTag(readAdjacentSessionSettings(file.path), PROJECT_THREAD_TAG)) return null;
+  if (
+    !start ||
+    !head.hasCompletedConversation ||
+    head.isProjectThread ||
+    start.callingSessionId ||
+    start.callingToolUseId ||
+    start.decompSessionType === 'worker' ||
+    start.decompSessionType === 'validator' ||
+    (start.provider && start.provider !== 'droid') ||
+    hasSessionTag(readAdjacentSessionSettings(file.path), PROJECT_THREAD_TAG)
+  ) {
+    setCachedSummary(file.path, file.mtimeMs, file.size, null, settingsMtimeMs);
+    return null;
+  }
 
   const title = firstNonEmpty(start.sessionTitle, start.title) ?? `Droid ${file.id.slice(0, 8)}`;
-  return {
+  const candidate: NativeSessionCandidate = {
     provider: 'droid',
     nativeSessionId: file.id,
     title,
@@ -1941,6 +2542,113 @@ function summarizeDroidSessionFile(file: ScannedDroidFile): NativeSessionCandida
     updatedAt: Math.round(file.mtimeMs),
     ...(file.droidProfile ? { droidProfile: file.droidProfile } : {}),
   };
+  setCachedSummary(file.path, file.mtimeMs, file.size, candidate, settingsMtimeMs);
+  return candidate;
+}
+
+async function statDroidCandidatePath(
+  filePath: string,
+  nativeSessionId: string,
+  droidProfile: DroidProfile | undefined,
+): Promise<ScannedDroidFile | null> {
+  try {
+    const st = await stat(filePath);
+    if (!st.isFile() || st.size < MIN_SESSION_FILE_BYTES) return null;
+    return {
+      path: filePath,
+      id: nativeSessionId,
+      mtimeMs: st.mtimeMs,
+      size: st.size,
+      ...(droidProfile ? { droidProfile } : {}),
+      priority: 1,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function locateDroidExactInRoot(
+  root: string,
+  droidProfile: DroidProfile | undefined,
+  nativeSessionId: string,
+): Promise<NativeSessionCandidate | null> {
+  if (!existsSync(root)) return null;
+  const targetName = `${nativeSessionId}.jsonl`;
+  let rootEntries;
+  try {
+    rootEntries = await readdir(root, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+
+  // Fast path: check <root>/<id>.jsonl and <root>/<slug>/<id>.jsonl via direct
+  // stat without listing the contents of slug directories.
+  const childDirs = rootEntries.filter((e) => e.isDirectory()).map((e) => join(root, e.name));
+  const fastPaths = [join(root, targetName), ...childDirs.map((dir) => join(dir, targetName))];
+  const fastHits = (
+    await mapConcurrent(fastPaths, STAT_CONCURRENCY, (p) =>
+      statDroidCandidatePath(p, nativeSessionId, droidProfile),
+    )
+  ).filter((item): item is ScannedDroidFile => item !== null);
+
+  if (fastHits.length > 0) {
+    fastHits.sort(compareDroidCanonicalPeers);
+    for (const file of fastHits) {
+      const candidate = summarizeDroidSessionFile(file);
+      if (candidate) return candidate;
+    }
+  }
+
+  // Fallback for nested directories (depth 2..4): walk subdirectories only.
+  const deepHits: ScannedDroidFile[] = [];
+  const walkDeep = async (dir: string, depth: number): Promise<void> => {
+    if (depth > 4) return;
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    const subDirs = entries.filter((e) => e.isDirectory()).map((e) => join(dir, e.name));
+    if (subDirs.length === 0) return;
+    const hits = (
+      await mapConcurrent(subDirs, STAT_CONCURRENCY, (subDir) =>
+        statDroidCandidatePath(join(subDir, targetName), nativeSessionId, droidProfile),
+      )
+    ).filter((item): item is ScannedDroidFile => item !== null);
+    deepHits.push(...hits);
+    if (depth < 4) {
+      await mapConcurrent(subDirs, 16, (subDir) => walkDeep(subDir, depth + 1));
+    }
+  };
+
+  await mapConcurrent(childDirs, 16, (dir) => walkDeep(dir, 2));
+  if (deepHits.length === 0) return null;
+  deepHits.sort(compareDroidCanonicalPeers);
+  for (const file of deepHits) {
+    const candidate = summarizeDroidSessionFile(file);
+    if (candidate) return candidate;
+  }
+  return null;
+}
+
+async function lookupDroidSessionsById(
+  sources: NativeSessionSources,
+  nativeSessionId: string,
+): Promise<NativeSessionCandidate[]> {
+  const roots: { root: string; droidProfile?: DroidProfile }[] = [
+    { root: sources.droidMainSessionsDir },
+    ...sources.droidAltRoots.map(({ profile, root }) => ({ root, droidProfile: profile })),
+  ];
+  const matches = (
+    await Promise.all(
+      roots.map(({ root, droidProfile }) =>
+        locateDroidExactInRoot(root, droidProfile, nativeSessionId),
+      ),
+    )
+  ).filter((item): item is NativeSessionCandidate => item !== null);
+  matches.sort((a, b) => b.updatedAt - a.updatedAt);
+  return matches;
 }
 
 async function listDroidNativeSessions(
@@ -2125,6 +2833,22 @@ export function locateNativeDroidSessionFile(
   };
 }
 
+// Direct lookup across main and alt Droid roots for an ID whose profile is not
+// stored (such as an entry migrated from chat-organization.json on upgrade).
+export function locateAnyNativeDroidSessionFile(
+  nativeSessionId: string,
+  overrides?: Partial<NativeSessionSources>,
+): { path: string; droidProfile?: DroidProfile } | null {
+  const main = locateNativeDroidSessionFile(nativeSessionId, undefined, overrides);
+  if (main) return main;
+  const sources = resolveSources(overrides);
+  for (const { profile } of sources.droidAltRoots) {
+    const alt = locateNativeDroidSessionFile(nativeSessionId, profile, overrides);
+    if (alt) return alt;
+  }
+  return null;
+}
+
 // ── Public API ───────────────────────────────────────────────────────
 
 function buildTranscriptPayload(input: {
@@ -2164,78 +2888,142 @@ function buildTranscriptPayload(input: {
   };
 }
 
-export async function listNativeSessions(
-  options: ListNativeSessionsOptions = {},
-  overrides?: Partial<NativeSessionSources>,
-): Promise<NativeSessionCandidate[]> {
-  const sources = resolveSources(overrides);
-  const limit = options.limit ?? DEFAULT_LIST_LIMIT;
-  const canonicalCwd = options.cwd ? canonicalPath(options.cwd) : null;
-  const queryLower = (options.query ?? '').trim().toLowerCase();
-  const hasFilter = canonicalCwd !== null || queryLower.length > 0;
-  const scanCap = hasFilter ? FILTERED_SCAN_CAP_PER_PROVIDER : DEFAULT_SCAN_CAP_PER_PROVIDER;
-  const providers: NativeImportProvider[] = options.provider
-    ? [options.provider]
-    : [...NATIVE_IMPORT_PROVIDERS];
-
-  const all: NativeSessionCandidate[] = [];
-  for (const provider of providers) {
-    if (provider === 'claude') {
-      all.push(
-        ...(await listClaudeNativeSessions(
-          sources.claudeProjectsDir,
-          scanCap,
-          limit,
-          canonicalCwd,
-          queryLower,
-        )),
-      );
-    } else if (provider === 'codex') {
-      all.push(
-        ...(await listCodexNativeSessions(
-          sources.codexSessionsDir,
-          scanCap,
-          limit,
-          canonicalCwd,
-          queryLower,
-        )),
-      );
-    } else if (provider === 'opencode') {
-      await yieldToEventLoop();
-      try {
-        all.push(
-          ...listOpenCodeNativeSessions(
-            sources.opencodeDbPath,
-            scanCap,
-            limit,
-            canonicalCwd,
-            queryLower,
-          ),
-        );
-      } catch (error) {
-        if (options.provider === 'opencode') throw error;
-        console.warn(`OpenCode native session scan failed: ${errMsg(error)}`);
-      }
-      await yieldToEventLoop();
-    } else {
-      all.push(
-        ...(await listDroidNativeSessions(sources, scanCap, limit, canonicalCwd, queryLower)),
-      );
-    }
-  }
-
-  all.sort((a, b) => b.updatedAt - a.updatedAt);
-  const sliced = all.slice(0, limit);
-  if (!options.findExistingAppSessionId) return sliced;
-
-  return sliced.map((candidate) => {
-    const existingAppSessionId = options.findExistingAppSessionId?.({
+function attachExistingSessionIds(
+  candidates: NativeSessionCandidate[],
+  findExistingAppSessionId: NativeSessionLookup | undefined,
+): NativeSessionCandidate[] {
+  if (!findExistingAppSessionId) return candidates;
+  return candidates.map((candidate) => {
+    const existingAppSessionId = findExistingAppSessionId({
       provider: candidate.provider,
       nativeSessionId: candidate.nativeSessionId,
       ...(candidate.droidProfile ? { droidProfile: candidate.droidProfile } : {}),
     });
     return existingAppSessionId ? { ...candidate, existingAppSessionId } : candidate;
   });
+}
+
+async function lookupProviderById(
+  provider: NativeImportProvider,
+  nativeSessionId: string,
+  sources: NativeSessionSources,
+  strictOpenCode: boolean,
+): Promise<NativeSessionCandidate[]> {
+  if (provider === 'claude') {
+    return lookupClaudeSessionById(sources.claudeProjectsDir, nativeSessionId);
+  }
+  if (provider === 'codex') {
+    return lookupCodexSessionById(sources.codexSessionsDir, nativeSessionId);
+  }
+  if (provider === 'opencode') {
+    await yieldToEventLoop();
+    try {
+      return lookupOpenCodeSessionById(sources.opencodeDbPath, nativeSessionId);
+    } catch (error) {
+      if (strictOpenCode) throw error;
+      console.warn(`OpenCode exact session lookup failed: ${errMsg(error)}`);
+      return [];
+    }
+  }
+  return lookupDroidSessionsById(sources, nativeSessionId);
+}
+
+export async function listNativeSessionsDetailed(
+  options: ListNativeSessionsOptions = {},
+  overrides?: Partial<NativeSessionSources>,
+): Promise<ListNativeSessionsResult> {
+  const sources = resolveSources(overrides);
+  const limit = options.limit ?? DEFAULT_LIST_LIMIT;
+  const rawQuery = (options.query ?? '').trim();
+  const parsedLookup = rawQuery ? parseNativeSessionLookup(rawQuery) : null;
+
+  if (parsedLookup) {
+    const checkedProviders: NativeImportProvider[] = options.provider
+      ? [options.provider]
+      : parsedLookup.provider
+        ? [parsedLookup.provider]
+        : [...NATIVE_IMPORT_PROVIDERS];
+    const strictOpenCode = checkedProviders.length === 1 && checkedProviders[0] === 'opencode';
+    const perProvider = await Promise.all(
+      checkedProviders.map((provider) =>
+        lookupProviderById(provider, parsedLookup.nativeSessionId, sources, strictOpenCode),
+      ),
+    );
+    const all = perProvider.flat();
+    all.sort((a, b) => b.updatedAt - a.updatedAt);
+    return {
+      sessions: attachExistingSessionIds(all.slice(0, limit), options.findExistingAppSessionId),
+      exactLookup: {
+        nativeSessionId: parsedLookup.nativeSessionId,
+        checkedProviders,
+      },
+    };
+  }
+
+  const canonicalCwd = options.cwd ? canonicalPath(options.cwd) : null;
+  const queryLower = rawQuery.toLowerCase();
+  const hasFilter = canonicalCwd !== null || queryLower.length > 0;
+  const scanCap = hasFilter ? FILTERED_SCAN_CAP_PER_PROVIDER : DEFAULT_SCAN_CAP_PER_PROVIDER;
+  const providers: NativeImportProvider[] = options.provider
+    ? [options.provider]
+    : [...NATIVE_IMPORT_PROVIDERS];
+
+  const perProvider = await Promise.all(
+    providers.map(async (provider) => {
+      if (provider === 'claude') {
+        return listClaudeNativeSessions(
+          sources.claudeProjectsDir,
+          scanCap,
+          limit,
+          canonicalCwd,
+          queryLower,
+        );
+      }
+      if (provider === 'codex') {
+        return listCodexNativeSessions(
+          sources.codexSessionsDir,
+          scanCap,
+          limit,
+          canonicalCwd,
+          queryLower,
+        );
+      }
+      if (provider === 'opencode') {
+        await yieldToEventLoop();
+        try {
+          return listOpenCodeNativeSessions(
+            sources.opencodeDbPath,
+            scanCap,
+            limit,
+            canonicalCwd,
+            queryLower,
+          );
+        } catch (error) {
+          if (options.provider === 'opencode') throw error;
+          console.warn(`OpenCode native session scan failed: ${errMsg(error)}`);
+          return [];
+        } finally {
+          await yieldToEventLoop();
+        }
+      }
+      return listDroidNativeSessions(sources, scanCap, limit, canonicalCwd, queryLower);
+    }),
+  );
+
+  const all = perProvider.flat();
+  all.sort((a, b) => b.updatedAt - a.updatedAt);
+  const sliced = all.slice(0, limit);
+  return {
+    sessions: attachExistingSessionIds(sliced, options.findExistingAppSessionId),
+  };
+}
+
+export async function listNativeSessions(
+  options: ListNativeSessionsOptions = {},
+  overrides?: Partial<NativeSessionSources>,
+): Promise<NativeSessionCandidate[]> {
+  const { sessions } = await listNativeSessionsDetailed(options, overrides);
+  return sessions;
 }
 
 export async function buildImportedProviderTranscript(

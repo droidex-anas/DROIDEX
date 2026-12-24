@@ -8,8 +8,8 @@ import {
 import { removeTemporaryWorktree } from '../../electron/gitWorktrees.cjs';
 import { relocateClaudeTranscripts } from './providers/claude/claudeTranscriptReanchor.js';
 
-import { resolveCanvasHost, type CanvasHostOptions } from './canvas/canvasHost.js';
 import type { CanvasTurns } from './canvas/canvasTurnContext.js';
+import { resolveCanvasHost, type CanvasHostOptions } from './canvas/resolveCanvasHost.js';
 import { ProjectExports, type ProjectExportAdmission } from './canvas/projectExports.js';
 import type { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import type { CanvasCapture } from './canvas/canvasCaptures.js';
@@ -57,7 +57,7 @@ import type {
 import { isAbsolute, resolve } from 'node:path';
 import { errMsg } from './errors.js';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
-import { reasoningValue } from './modelCatalog.js';
+import { assertAutomationSelectionSupported, reasoningValue } from './modelCatalog.js';
 import { defaultsModeForSummary, modelDefaultForMode } from './modeDefaults.js';
 import { normalizeAutonomy } from './values.js';
 import {
@@ -109,6 +109,12 @@ import { captureTurnFiles, SessionFiles } from './library/libraryCapture.js';
 import { resolveTurnAttachments } from './library/libraryTurnAttachments.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
 import {
+  claimImportedOrganizedChats,
+  claimOrganizedOutsideDroidSessions,
+  indexUnseenChildFile,
+  OutsideDroidNoticeTracker,
+} from './ownedDroidUpgrade.js';
+import {
   startSessionFileWatcher,
   type SessionFileWatcher,
   type SessionFileWatcherOptions,
@@ -134,6 +140,7 @@ import { SessionInteractions } from './SessionInteractions.js';
 import { SessionTimeline } from './SessionTimeline.js';
 import { SessionContext, type LiveOperationTarget } from './SessionContext.js';
 import {
+  compactionBlockReason,
   SessionCompaction,
   type AutomaticCompactionTarget,
   type CompactionResourceKey,
@@ -226,10 +233,16 @@ type SessionHistoryBase = Pick<
 };
 
 type SessionHistory = SessionHistoryBase & {
-  searchSessions(query: string, isStale?: () => boolean): Promise<HistorySearchReply>;
+  searchSessions(
+    query: string,
+    isStale?: () => boolean,
+    minTs?: number,
+  ): Promise<HistorySearchReply>;
   setIndexingIdle(isIdle: boolean): Promise<void>;
   reconcileSessionFiles(): Promise<number>;
   reconcileSessionFilePaths(changes: SessionFileChange[]): Promise<number>;
+  consumePrunedOutsideDroidCount?(): number;
+  ownsChildProviderSession?(providerSessionId: string): boolean;
 } & Partial<Pick<HistoryPersistence, 'revision' | 'openTasks' | 'forgetTasks' | 'typedMessages'>>;
 
 export interface StartableLocalMcpResource {
@@ -824,7 +837,7 @@ export class SessionManager {
       now: Date.now,
     });
     this.historyQueries = new SessionHistoryQueries({
-      searchSessions: (query, isStale) => this.history.searchSessions(query, isStale),
+      searchSessions: (query, isStale, minTs) => this.history.searchSessions(query, isStale, minTs),
       resolveSummary: (id) => this.registry.resolveSummary(id),
       whenBootReconciled: () => this.sessionFiles.whenBootReconciled(),
       nativeSessionLookup: (options) => this.registry.nativeSessionLookup(options),
@@ -890,9 +903,21 @@ export class SessionManager {
       },
       requestClosed: (appSessionId, requestId) => {
         this.sidebarSessions.needsYou.settled(appSessionId, requestId);
+        // An open question holds its chat's runtime; the last one settling can free it.
+        this.runtimeRetirement.arm();
       },
       requestAnswered: (appSessionId, requestId) => {
         this.sidebarSessions.needsYou.answeredInChat(appSessionId, requestId);
+      },
+      recordOutcome: (appSessionId, toolUseId, outcome) => {
+        this.timeline.appendQuestionOutcome(appSessionId, toolUseId, outcome);
+      },
+      sendAnswer: (appSessionId, message, fromUser, onUnsent) => {
+        this.lifecycle
+          .sendAnswer(appSessionId, message, fromUser, onUnsent)
+          .catch((error: unknown) => {
+            emitError({ appSessionId, message: errMsg(error) });
+          });
       },
     });
     this.compaction = new SessionCompaction({
@@ -966,7 +991,11 @@ export class SessionManager {
           AGENT_WAKE_NOTICE,
         ),
       onAgentReported: (providerSessionId) => {
+        indexUnseenChildFile(this.sessionFiles, providerSessionId);
         this.childHistoryWatch.transcriptGrew(providerSessionId);
+      },
+      onPendingChildFileNeeded: (providerSessionId, droidProfile) => {
+        indexUnseenChildFile(this.sessionFiles, providerSessionId, droidProfile);
       },
       onParentClosing: (parentAppSessionId) => {
         this.childHistoryWatch.parentClosing(parentAppSessionId);
@@ -1007,6 +1036,12 @@ export class SessionManager {
       history: this.history,
       startWatcher,
       isLiveSession: (providerSessionId) => this.registry.isCurrentLiveProvider(providerSessionId),
+      isWatchedSession: (providerSessionId) =>
+        this.registry.isOwnedProviderSession(providerSessionId) ||
+        this.childSessions.ownsProviderSession(providerSessionId) ||
+        this.history.ownsChildProviderSession?.(providerSessionId) === true,
+      beforeBootReconcile: () =>
+        claimOrganizedOutsideDroidSessions(this.history, this.chatOrganization, this.sessionFiles),
       isShutdownStarted,
       retryPendingLaunchSettings: (providerSessionIds) => {
         this.childSessions.retryPendingLaunchSettings(providerSessionIds);
@@ -1018,12 +1053,16 @@ export class SessionManager {
         this.childHistoryWatch.transcriptGrew(providerSessionId);
       },
       listSummaries: (listOptions) => this.registry.listSummaries(listOptions),
-      emitList: ({ sessions, earlierSessionsByCwd, catalogComplete }) => {
+      emitList: ({ sessions, catalogComplete }) => {
+        const pruned = this.outsideDroidNotice.take(
+          () => this.history.consumePrunedOutsideDroidCount?.() ?? 0,
+          this.chatOrganization,
+        );
         emit({
           type: 'sessions.list',
           sessions,
-          earlierSessionsByCwd,
           ...(catalogComplete === true ? { catalogComplete: true } : {}),
+          ...(pruned > 0 ? { outsideDroidSessionsPruned: pruned } : {}),
         });
       },
     });
@@ -1228,6 +1267,7 @@ export class SessionManager {
       hasAgentProcesses: (id) => this.agentProcesses.hasProcesses(id),
       hasOwnedProcesses: (id) => this.agentProcesses.hasOwnedProcesses(id).catch(() => true),
       hasLiveVoice: (id) => this.sessionVoice.isLive(id),
+      hasOpenQuestion: (id) => this.interactions.hasOpenQuestion(id),
       retire: (id) => this.lifecycle.close(id, 'preserve-pending', { abortIfOwnedProcesses: true }),
       emitError: (appSessionId, message) => {
         emitError({ appSessionId, message });
@@ -1349,9 +1389,7 @@ export class SessionManager {
         interactionsFor: (id) => this.interactions.interactionsFor({ id }),
         agentName: (id) => this.cursorName(id),
         changed: () => {
-          this.emitComputerUseApps().catch((error: unknown) => {
-            console.error('Could not list the apps for computer use:', error);
-          });
+          this.emitComputerUseApps();
         },
       });
     this.commandHandlers = this.buildCommandHandlers();
@@ -1897,8 +1935,14 @@ export class SessionManager {
       },
       'chats.import': (cmd) => {
         this.chatOrganization.handle(cmd);
+        claimImportedOrganizedChats(this.history, this.chatOrganization, this.sessionFiles);
       },
-      'computerUse.list': () => this.emitComputerUseApps(),
+      'computerUse.list': () => {
+        this.emitComputerUseApps();
+      },
+      'computerUse.listInstalled': async () => {
+        if (this.computerUse) this.emit(await this.computerUse.installed());
+      },
       'computerUse.setLevel': (cmd) => this.computerUse?.setLevel(cmd.app),
       'computerUse.setOthers': (cmd) => this.computerUse?.setOthers(cmd.level),
       'computerUse.setCursor': (cmd) => this.computerUse?.setCursor(cmd.cursor),
@@ -1991,8 +2035,8 @@ export class SessionManager {
     });
   }
 
-  private async emitComputerUseApps(): Promise<void> {
-    if (this.computerUse) this.emit(await this.computerUse.apps());
+  private emitComputerUseApps(): void {
+    if (this.computerUse) this.emit(this.computerUse.apps());
   }
 
   /** A new window starts from the chats' current organization and Needs You. */
@@ -3358,16 +3402,8 @@ export class SessionManager {
     if (firstError !== undefined)
       throw firstError instanceof Error ? firstError : new Error(errMsg(firstError));
   }
-}
 
-function compactionBlockReason(liveSession: LiveSession | undefined): string | undefined {
-  if (liveSession?.createAdmission && !liveSession.createAdmission.canChangeProvider()) {
-    return 'This chat is still opening. Wait for it to finish before compacting.';
-  }
-  if (liveSession?.turn.streaming || liveSession?.compacting || liveSession?.autoCompacting) {
-    return 'Cannot compact while a turn is active. Try again when the model is idle.';
-  }
-  return undefined;
+  private readonly outsideDroidNotice = new OutsideDroidNoticeTracker();
 }
 
 function resolveDependencies(
@@ -3430,24 +3466,4 @@ function requireUniqueMcpNames(names: readonly string[]): void {
 function arrayItems(result: unknown, key: string): unknown[] {
   const value = isRecord(result) ? result[key] : undefined;
   return Array.isArray(value) ? value : [result];
-}
-
-/**
- * Guards an automation's model selection. Custom and BYOK models are absent
- * from the CLI catalog, so an unknown id stays valid and a reasoning level is
- * rejected only when the catalog actually declares the supported levels.
- */
-function assertAutomationSelectionSupported(
-  modelId: string,
-  reasoningEffort: ReasoningEffort,
-  models: ModelInfo[],
-): void {
-  if (!modelId.trim()) throw new Error('Choose a model for this automation.');
-  const model = models.find((candidate) => candidate.id === modelId);
-  const supported = model?.supportedReasoningEfforts;
-  if (model && supported?.length && !supported.includes(reasoningEffort)) {
-    throw new Error(
-      `${model.displayName} does not support ${reasoningEffort} reasoning. Pick one of: ${supported.join(', ')}.`,
-    );
-  }
 }

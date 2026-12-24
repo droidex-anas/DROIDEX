@@ -475,8 +475,13 @@ export const watchChildHistory = (
 
 // Transcript content search; the matching sessions.searchResults event
 // carries the same requestId so callers can drop stale responses.
-export const searchSessions = (requestId: string, query: string) => {
-  bridge.send({ type: 'sessions.search', requestId, query });
+export const searchSessions = (requestId: string, query: string, minTs?: number) => {
+  bridge.send({
+    type: 'sessions.search',
+    requestId,
+    query,
+    ...(minTs !== undefined ? { minTs } : {}),
+  });
 };
 
 export const setHistoryIndexingIdle = (isIdle: boolean) => {
@@ -576,6 +581,9 @@ export const organizeChat = (appSessionId: string, change: ChatOrganizationChang
 
 /** Asks for the apps agents may use; the answer comes as `computerUse.apps`. */
 export const listComputerUseApps = () => bridge.send({ type: 'computerUse.list' });
+
+/** Asks for every app on this Mac; the answer comes as `computerUse.installed`. */
+export const listInstalledApps = () => bridge.send({ type: 'computerUse.listInstalled' });
 
 export const setComputerUseLevel = (app: ComputerUseApp) =>
   bridge.send({ type: 'computerUse.setLevel', app });

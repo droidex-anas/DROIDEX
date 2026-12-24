@@ -16,6 +16,7 @@ export interface QueuedWorkerLaunch {
   model: string;
   profile?: DroidProfile;
   effort?: ReasoningEffort;
+  ultracode?: boolean;
   restart: boolean;
   /** A restart on another harness, after the user's move tap. */
   moved?: true;

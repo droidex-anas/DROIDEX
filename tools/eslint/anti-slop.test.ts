@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ESLint } from 'eslint';
+import tseslint from 'typescript-eslint';
 
 test('anti-slop rules reject chained casts, conditional empty spreads, and silent catches', async () => {
-  const eslint = new ESLint();
+  // These rules read syntax only; building the type program costs seconds.
+  const eslint = new ESLint({ overrideConfig: tseslint.configs.disableTypeChecked });
   const [result] = await eslint.lintText(
     `
       export function bad(input: unknown, flag: boolean) {

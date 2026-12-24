@@ -154,6 +154,7 @@ const sessionSummarySchema = z
       ])
       .optional(),
     projectThread: z.literal(true).optional(),
+    ultracode: z.boolean().optional(),
     fastMode: z.boolean().optional(),
     contextWindowTokens: contextWindowTokensSchema.optional(),
     pendingSteers: z
@@ -213,6 +214,7 @@ const sessionQuestionSchema = z.object({
       options: z.array(z.object({ label: z.string(), description: z.string().optional() })),
     }),
   ),
+  whileWorking: z.literal(true).optional(),
 });
 
 const runtimeSnapshotSchema = z.object({
@@ -785,8 +787,8 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   }),
   'sessions.list': z.object({
     sessions: z.array(sessionSummarySchema),
-    earlierSessionsByCwd: z.record(z.string(), nonNegInt),
     catalogComplete: z.boolean().optional(),
+    outsideDroidSessionsPruned: posInt.optional(),
   }),
   'session.history': z
     .object({
@@ -832,6 +834,12 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
         existingAppSessionId: nonEmptyStr.optional(),
       }),
     ),
+    exactLookup: z
+      .object({
+        nativeSessionId: nonEmptyStr,
+        checkedProviders: z.array(z.enum(NATIVE_IMPORT_PROVIDERS)),
+      })
+      .optional(),
   }),
   'sessions.nativeImported': z.discriminatedUnion('ok', [
     z.object({
@@ -858,7 +866,9 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     others: z.enum(COMPUTER_USE_LEVELS),
     cursor: z.enum(AGENT_CURSORS),
     proposed: z.array(computerUseAppSchema.extend({ agent: z.string(), reason: z.string() })),
-    running: z.array(computerUseAppSchema.omit({ level: true })),
+  }),
+  'computerUse.installed': z.object({
+    apps: z.array(computerUseAppSchema.omit({ level: true })),
   }),
   'computerUse.picture': computerUsePictureSchema,
   'needsYou.items': z.object({ items: z.array(needsYouItemSchema) }),

@@ -40,6 +40,7 @@ interface ParsedSearchMatchHeader {
 
 export class HistorySearchReader {
   private readonly searchMatches: StatementSync;
+  private readonly searchMatchesSince: StatementSync;
   private readonly readRowText: StatementSync;
   private readonly identityRevision: StatementSync;
   private readonly canonicalIdentityRows: StatementSync;
@@ -48,6 +49,7 @@ export class HistorySearchReader {
 
   constructor(indexDb: DatabaseSync, canonicalDb: DatabaseSync) {
     this.searchMatches = indexDb.prepare(searchHistoryMatchesSql());
+    this.searchMatchesSince = indexDb.prepare(searchHistoryMatchesSql({ withMinTs: true }));
     this.readRowText = indexDb.prepare(searchHistoryRowTextSql());
     this.identityRevision = canonicalDb.prepare(
       "SELECT value_json FROM settings WHERE scope = 'history.search_identity_revision'",
@@ -59,12 +61,12 @@ export class HistorySearchReader {
     `);
   }
 
-  search(query: string, isStale?: () => boolean): SessionSearchResult[] {
+  search(query: string, isStale?: () => boolean, minTs?: number): SessionSearchResult[] {
     const queryLower = query.trim().toLowerCase();
     if (Array.from(queryLower).length < MIN_FTS_QUERY_LENGTH || isStale?.()) return [];
     const matchQuery = buildTrigramMatchQuery(queryLower);
     if (!matchQuery) return [];
-    const grouped = this.collectMatches(matchQuery, queryLower, isStale);
+    const grouped = this.collectMatches(matchQuery, queryLower, isStale, minTs);
     if (!grouped) return [];
     return formatSearchResults(grouped);
   }
@@ -78,13 +80,18 @@ export class HistorySearchReader {
     matchQuery: string,
     queryLower: string,
     isStale?: () => boolean,
+    minTs?: number,
   ): Map<string, GroupedSearchResult> | null {
     const identities = this.currentCanonicalIdentities();
     const grouped = new Map<string, GroupedSearchResult>();
     const finishedProviders = new Set<string>();
     let activeProvider: string | null = null;
+    const rows =
+      minTs !== undefined && Number.isFinite(minTs) && minTs > 0
+        ? this.searchMatchesSince.iterate(matchQuery, minTs)
+        : this.searchMatches.iterate(matchQuery);
 
-    for (const rawRow of this.searchMatches.iterate(matchQuery)) {
+    for (const rawRow of rows) {
       if (isStale?.()) return null;
       const parsed = isRecord(rawRow) ? parseSearchMatchHeader(rawRow) : null;
       if (!parsed) continue;

@@ -7,7 +7,11 @@ import type {
   SessionSummary,
 } from './sessions.js';
 import type { CanvasEvent } from './canvas.js';
-import type { ComputerUseAppsEvent, ComputerUsePictureEvent } from './computerUse.js';
+import type {
+  ComputerUseAppsEvent,
+  ComputerUseInstalledEvent,
+  ComputerUsePictureEvent,
+} from './computerUse.js';
 import type { ProjectEvent } from './projects.js';
 import type { SuggestionsEvent } from './suggestions.js';
 import type { McpServerEvent } from './mcp.js';
@@ -24,6 +28,7 @@ import type {
   HarnessCliProvider,
   HarnessCliState,
   NativeSessionCandidate,
+  NativeSessionExactLookup,
   ProviderStatus,
   SessionHistoryEntry,
   SessionSearchResult,
@@ -279,11 +284,11 @@ export type ServerEvent =
   | {
       type: 'sessions.list';
       sessions: SessionSummary[];
-      // Pre-existing sessions withheld per requested cwd; a missing key means
-      // the folder has nothing more to reveal.
-      earlierSessionsByCwd: Record<string, number>;
       // True only for an unfiltered catalog of every session the sidecar knows.
       catalogComplete?: boolean;
+      // Set once on upgrade when outside Droid CLI sessions were removed from
+      // the sidebar, cache, and index so the UI can show one short notice.
+      outsideDroidSessionsPruned?: number;
     }
   | {
       type: 'session.history';
@@ -326,6 +331,7 @@ export type ServerEvent =
       type: 'sessions.nativeList';
       requestId: string;
       sessions: NativeSessionCandidate[];
+      exactLookup?: NativeSessionExactLookup;
     }
   | {
       type: 'sessions.nativeImported';
@@ -346,6 +352,7 @@ export type ServerEvent =
   /** Every chat's organization; `imported` once a window's older saved copy was taken in. */
   | { type: 'chats.organization'; chats: ChatOrganizationMap; imported: boolean }
   | ComputerUseAppsEvent
+  | ComputerUseInstalledEvent
   | SuggestionsEvent
   | ComputerUsePictureEvent
   /** Every Needs You item, sent on each change and to a window that connects. */

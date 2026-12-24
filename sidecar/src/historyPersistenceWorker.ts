@@ -101,10 +101,11 @@ async function handle(envelope: HistoryWorkerEnvelope, searchEpoch: number): Pro
         const results = index.search(
           request.query,
           () => searchEpoch !== latestSearchEpoch || closed,
+          request.minTs,
         );
         reply(replyPort, {
           ok: true,
-          value: { results, indexingIncomplete: index.isIndexingIncomplete() },
+          value: { results, indexingIncomplete: index.isIndexingIncomplete(request.minTs) },
         });
         return;
       }

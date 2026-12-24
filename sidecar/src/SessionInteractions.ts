@@ -33,6 +33,7 @@ import type {
   NeedsYouAsk,
   PermissionKind,
   PermissionOutcome,
+  QuestionAnswer,
   PermissionRequest,
   ServerEvent,
   SessionQuestion,
@@ -40,6 +41,8 @@ import type {
 } from '@droidex/protocol';
 import {
   nextInteractionRequestId,
+  type AskedWhileWorking,
+  type QuestionOutcome,
   type ProviderApprovalRequest,
   type ProviderInteractions,
   type ProviderQuestionAnswers,
@@ -84,6 +87,8 @@ interface InteractionScope {
       questions: SessionQuestion['questions'];
       resolve: (answers: ProviderQuestionAnswers) => void;
       validateTyped?: (index: number, answer: string) => void;
+      /** Set on a question the agent did not stop for. */
+      whileWorking?: AskedWhileWorking;
     }
   >;
   pendingSecrets: Map<string, PendingSecret>;
@@ -115,6 +120,27 @@ export interface SessionInteractionsDependencies {
   requestClosed?: (appSessionId: string, requestId: string) => void;
   /** The user answers it in its chat; throws to refuse the answer before it goes. */
   requestAnswered?: (appSessionId: string, requestId: string) => void;
+  /** Settles the transcript row of a question the agent did not stop for. */
+  recordOutcome: (appSessionId: string, toolUseId: string, outcome: QuestionOutcome) => void;
+  /** Sends the answer to a question the agent did not stop for as the chat's next message. */
+  sendAnswer: (
+    appSessionId: string,
+    message: string,
+    fromUser: boolean,
+    /** Stop took the answer back before the agent read it. */
+    onUnsent: () => void,
+  ) => void;
+}
+
+function sessionQuestion(
+  appSessionId: string,
+  requestId: string,
+  {
+    questions,
+    whileWorking,
+  }: { questions: SessionQuestion['questions']; whileWorking?: AskedWhileWorking },
+): SessionQuestion {
+  return { appSessionId, requestId, questions, ...(whileWorking ? { whileWorking: true } : {}) };
 }
 
 type InteractionCommand = Extract<ClientCommand, { type: 'approval.respond' | 'question.respond' }>;
@@ -160,9 +186,9 @@ export class SessionInteractions {
         return;
       }
       case 'question.respond': {
-        const questions = this.pendingQuestionFor(cmd.appSessionId, cmd.requestId)?.questions;
-        if (!questions) return;
-        const question = { appSessionId: cmd.appSessionId, requestId: cmd.requestId, questions };
+        const pending = this.pendingQuestionFor(cmd.appSessionId, cmd.requestId);
+        if (!pending) return;
+        const question = sessionQuestion(cmd.appSessionId, cmd.requestId, pending);
         if (!this.recordAnswer(cmd, { type: 'question.requested', question })) return;
         this.respondToQuestion(cmd.appSessionId, cmd.requestId, cmd.cancelled, cmd.answers, true);
         return;
@@ -217,7 +243,10 @@ export class SessionInteractions {
       },
       requestApproval: (approval) => this.decideApproval(ref.id, approval),
       requestQuestion: (questions, validateTyped, signal) =>
-        this.askQuestion(ref.id, questions, validateTyped, signal),
+        this.askQuestion(ref.id, questions, { validateTyped, signal }),
+      askWhileWorking: (questions, whileWorking) => {
+        void this.askQuestion(ref.id, questions, { whileWorking });
+      },
       isActive: () => {
         const live = this.dependencies.getLiveSession(ref.id);
         return live !== undefined && live.closePromise === undefined;
@@ -469,8 +498,15 @@ export class SessionInteractions {
   private askQuestion(
     sessionId: string,
     questions: SessionQuestion['questions'],
-    validateTyped?: (index: number, answer: string) => void,
-    signal?: AbortSignal,
+    {
+      validateTyped,
+      signal,
+      whileWorking,
+    }: {
+      validateTyped?: ((index: number, answer: string) => void) | undefined;
+      signal?: AbortSignal | undefined;
+      whileWorking?: AskedWhileWorking;
+    },
   ): Promise<ProviderQuestionAnswers> {
     return new Promise<ProviderQuestionAnswers>((resolve) => {
       const liveSession = this.dependencies.getLiveSession(sessionId);
@@ -488,17 +524,19 @@ export class SessionInteractions {
         this.dismiss(appSessionId, requestId);
       };
       signal?.addEventListener('abort', cancel, { once: true });
-      pendingQuestions.set(requestId, {
+      const pending = {
         questions,
-        resolve: (result) => {
+        resolve: (result: ProviderQuestionAnswers) => {
           signal?.removeEventListener('abort', cancel);
           resolve(result);
         },
         validateTyped,
-      });
+        ...(whileWorking ? { whileWorking } : {}),
+      };
+      pendingQuestions.set(requestId, pending);
       this.dependencies.emit({
         type: 'question.requested',
-        question: { appSessionId: sessionId, requestId, questions },
+        question: sessionQuestion(sessionId, requestId, pending),
       });
       this.dependencies.requestOpened?.(appSessionId, requestId, { kind: 'question', questions });
     });
@@ -639,6 +677,13 @@ export class SessionInteractions {
     scope.pendingQuestions.delete(requestId);
     this.dependencies.requestClosed?.(liveSession.summary.appSessionId, requestId);
     pending.resolve({ cancelled, answers });
+    if (pending.whileWorking)
+      this.settleWhileWorking(
+        liveSession.summary.appSessionId,
+        pending.whileWorking,
+        cancelled ? undefined : answers,
+        fromUser,
+      );
     if (!this.hasPending(liveSession.summary.appSessionId))
       this.dependencies.onSessionAvailable?.(liveSession.summary.appSessionId);
     // Other windows, and one whose reconnect snapshot was taken before this
@@ -653,6 +698,20 @@ export class SessionInteractions {
     return true;
   }
 
+  /** The question's row keeps the outcome; only an answer goes on to the agent. */
+  private settleWhileWorking(
+    appSessionId: string,
+    { toolUseId, answerMessage }: AskedWhileWorking,
+    answers: QuestionAnswer[] | undefined,
+    fromUser: boolean,
+  ): void {
+    this.dependencies.recordOutcome(appSessionId, toolUseId, answers ?? 'dismissed');
+    if (!answers) return;
+    this.dependencies.sendAnswer(appSessionId, answerMessage(answers), fromUser, () => {
+      this.dependencies.recordOutcome(appSessionId, toolUseId, 'unsent');
+    });
+  }
+
   /** Whether this exact question is still waiting for an answer. */
   isQuestionPending(appSessionId: string, requestId: string): boolean {
     return this.pendingQuestionFor(appSessionId, requestId) !== undefined;
@@ -664,12 +723,13 @@ export class SessionInteractions {
     return scope?.pendingQuestions.get(requestId);
   }
 
-  /** The first question still waiting for an answer. */
+  /** The question to answer first: one the agent stopped for, then one it asked while working. */
   pendingQuestion(appSessionId: string): SessionQuestion | undefined {
     const liveSession = this.dependencies.getLiveSession(appSessionId);
     const scope = liveSession ? this.scopes.get(liveSession.summary.appSessionId) : undefined;
-    const first = scope?.pendingQuestions.entries().next().value;
-    return first && { appSessionId, requestId: first[0], questions: first[1].questions };
+    const waiting = [...(scope?.pendingQuestions ?? [])];
+    const first = waiting.find(([, asked]) => !asked.whileWorking) ?? waiting.at(0);
+    return first && sessionQuestion(appSessionId, ...first);
   }
 
   /**
@@ -684,12 +744,21 @@ export class SessionInteractions {
     return [...(scope?.pendingPermissions.values() ?? [])].some((pending) => !pending.responding);
   }
 
-  /** Stopped on an approval no one has answered yet, or on a question. */
+  /**
+   * Stopped on an approval no one has answered yet, or on a question. One the
+   * agent asked while working counts once its turn is over.
+   */
   isAwaitingAnswer(appSessionId: string): boolean {
     if (this.hasPendingApproval(appSessionId)) return true;
     const liveSession = this.dependencies.getLiveSession(appSessionId);
     const scope = liveSession ? this.scopes.get(liveSession.summary.appSessionId) : undefined;
-    if ((scope?.pendingQuestions.size ?? 0) > 0) return true;
+    const working = liveSession?.summary.streaming === true;
+    if (
+      [...(scope?.pendingQuestions.values() ?? [])].some(
+        (asked) => !(asked.whileWorking && working),
+      )
+    )
+      return true;
     return [...(scope?.pendingSecrets.values() ?? [])].some((pending) => !pending.running);
   }
 
@@ -719,17 +788,23 @@ export class SessionInteractions {
       for (const { approval, responding } of scope.pendingPermissions.values())
         if (!responding) approvals.push(approval.request);
       for (const [requestId, asked] of scope.pendingQuestions)
-        questions.push({ appSessionId, requestId, questions: asked.questions });
+        questions.push(sessionQuestion(appSessionId, requestId, asked));
     }
     return { approvals, questions };
   }
 
+  /** Any question still open, including one asked while working. */
+  hasOpenQuestion(appSessionId: string): boolean {
+    return (this.scopes.get(appSessionId)?.pendingQuestions.size ?? 0) > 0;
+  }
+
+  /** Something the agent stopped for, which holds the chat until it settles. */
   hasPending(appSessionId: string): boolean {
     const scope = this.scopes.get(appSessionId);
     return Boolean(
       scope &&
       (scope.pendingPermissions.size > 0 ||
-        scope.pendingQuestions.size > 0 ||
+        [...scope.pendingQuestions.values()].some((asked) => !asked.whileWorking) ||
         scope.pendingSecrets.size > 0),
     );
   }

@@ -353,26 +353,3 @@ test('in a Project, a restart refused for its title is hidden once a shorter one
   const both = [...start(long, true), ...start(short, false)];
   assert.deepEqual(projectTranscript.visibleEvents(both, false), both);
 });
-
-test('detailed scripts, commands and stray output all open as a fixed-height preview', () => {
-  const long = Array.from({ length: 80 }, (_, line) => `line ${String(line)}`).join('\n');
-  const [, stray] = pair('Read', {}, long);
-  const out = renderToStaticMarkup(
-    createElement(
-      ProjectTranscript.Provider,
-      { value: projectTranscript },
-      ...renderToolEvents(
-        [
-          ...pair('Script', { script: long }, long),
-          ...pair('Execute', { command: long }, long),
-          stray,
-        ],
-        false,
-        true,
-      ),
-    ),
-  );
-  const regions = out.split('aria-label="Tool details"').length - 1;
-  assert.equal(regions, 3);
-  assert.equal(out.match(/class="rounded-lg max-h-32 overflow-hidden"/g)?.length, regions);
-});

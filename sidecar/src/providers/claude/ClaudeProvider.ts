@@ -3,7 +3,6 @@ import {
   getSessionMessages,
   query,
   type McpServerConfig as SdkMcpServerConfig,
-  type Query,
   type SDKUserMessage,
   type SessionMessage,
 } from '@anthropic-ai/claude-agent-sdk';
@@ -44,9 +43,11 @@ import {
   claudeDefaultModel,
   claudeLaunchModel,
   claudeModelRows,
+  cliRunsUltracode,
   LISTED_VERSIONS,
   type ClaudeDefaultModel,
 } from './claudeModels.js';
+import type { SettingsQuery } from './claudeMessages.js';
 import { askClaude } from './claudeQuestion.js';
 import { readClaudeUsage } from './claudeRateLimits.js';
 import { ClaudeSession, type ClaudeSessionInput } from './claudeSession.js';
@@ -179,6 +180,7 @@ export class ClaudeProvider implements Provider {
       const catalog = claudeCatalog(models, init.account.apiProvider);
       const settings = claudeSettings();
       const defaultModel = claudeDefaultModel(models, catalog, settings.model);
+      const runsUltracode = await cliRunsUltracode(probe, catalog);
       this.models = catalog;
       this.defaultModel = defaultModel;
       return {
@@ -189,7 +191,7 @@ export class ClaudeProvider implements Provider {
         ...(defaultModel?.contextWindowTokens !== undefined
           ? { defaultContextWindowTokens: defaultModel.contextWindowTokens }
           : {}),
-        models: claudeModelRows(catalog, settings.effortLevel),
+        models: claudeModelRows(catalog, settings.effortLevel, runsUltracode),
         items: claudeCatalogItems(commands),
       };
     } catch (error) {
@@ -348,6 +350,7 @@ function claudeSessionInput(
     ...(input.extraEnv ? { extraEnv: input.extraEnv } : {}),
     ...(input.modelId ? { modelId: input.modelId } : {}),
     ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}),
+    ultracode: input.ultracode ?? false,
     fastMode: input.fastMode ?? false,
     ...(input.contextWindowTokens !== undefined
       ? { contextWindowTokens: input.contextWindowTokens }
@@ -368,7 +371,11 @@ function claudeProbeFailure(error: unknown): ProviderStatus {
 
 // A CLI that starts, answers control requests and is torn down without a turn
 // ever reaching the API: no hooks, no MCP servers, no tools, no session file.
-function idleQuery(executable: string, abort: AbortController, env: NodeJS.ProcessEnv): Query {
+function idleQuery(
+  executable: string,
+  abort: AbortController,
+  env: NodeJS.ProcessEnv,
+): SettingsQuery {
   return query({
     prompt: idlePrompt(abort.signal),
     options: {
@@ -383,7 +390,7 @@ function idleQuery(executable: string, abort: AbortController, env: NodeJS.Proce
       settingSources: ['user'],
       settings: { disableAllHooks: true, modelPicker: CLAUDE_MODEL_PICKER },
     },
-  });
+  }) as SettingsQuery;
 }
 
 // A prompt that never yields: the CLI initializes and then waits, so the probe

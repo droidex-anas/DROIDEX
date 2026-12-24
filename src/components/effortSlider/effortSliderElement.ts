@@ -6,8 +6,10 @@
  *
  * - Levels are per-instance (`slider.levels = [...]`): every model publishes
  *   its own reasoning efforts, so the six-stop default is only a fallback.
- * - The Ultracode treatment follows the level value 'ultra' instead of the
- *   last stop, because a model's effort list can end at any level.
+ * - The ultra treatment follows the level value 'ultra' instead of the last
+ *   stop, because a model's effort list can end at any level. A host can also
+ *   turn it on for every level (`setUltracode`): Claude Code's Ultracode is a
+ *   switch beside the slider.
  * - The pointer-feedback halo is dropped: it recreated the recording's cursor
  *   highlight, not a product behavior.
  */
@@ -37,6 +39,8 @@ export interface EffortSliderElement extends HTMLElement {
   readonly value: string;
   setLevels(levels: readonly EffortSliderLevel[]): void;
   setValue(value: string | number, options?: { emit?: boolean; animate?: boolean }): string;
+  /** Runs the ultra shimmer at every level; without `animate` it starts settled. */
+  setUltracode(on: boolean, options?: { animate?: boolean }): void;
   focusControl(): void;
   /** The heading's help button, for a host that shows its explanation. */
   readonly helpButton: HTMLElement | null;
@@ -58,6 +62,7 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
     private readonly _canvas: HTMLCanvasElement;
     private readonly _ctx: CanvasRenderingContext2D | null;
     private _index = 1;
+    private _ultracode = false;
     private readonly _position = spring(1 / (DEFAULT_LEVELS.length - 1));
     private readonly _press = spring(0);
     private readonly _ultra = spring(0);
@@ -108,6 +113,10 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
     /** The highest reachable index, never below 1 so single-level lists cannot divide by zero. */
     private get _last(): number {
       return Math.max(this._levels.length - 1, 1);
+    }
+
+    private get _isUltra(): boolean {
+      return this._ultracode || isUltraLevel(this._levels[this._index]);
     }
 
     /** Swap the stops (a model's own effort list); clamps the current value. */
@@ -246,25 +255,45 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
       if (!animate) {
         this._position.value = this._position.target;
         this._position.velocity = 0;
-        const ultra = isUltraLevel(this._levels[index]) ? 1 : 0;
-        this._ultra.value = this._ultra.target = ultra;
-        this._ultra.velocity = 0;
-        this._ultraStarted = ultra ? performance.now() - 8000 : null;
+        this._settleUltra();
       }
       this._wake();
       if (changed && emit) this._emit('change');
       return this.value;
     }
 
+    setUltracode(on: boolean, { animate = true } = {}): void {
+      if (on === this._ultracode) return;
+      const wasUltra = this._isUltra;
+      this._ultracode = on;
+      if (animate) this._ultraChanged(wasUltra);
+      else this._settleUltra();
+      this._lastPaint = -Infinity;
+      this._wake();
+    }
+
+    // Only going from off to on plays the reveal: moving between levels while
+    // it runs must not restart it.
+    private _ultraChanged(wasUltra: boolean): void {
+      if (this._isUltra && !wasUltra) this._ultraStarted = performance.now();
+      if (!this._isUltra) this._ultra.target = 0;
+    }
+
+    private _settleUltra(): void {
+      this._ultra.value = this._ultra.target = this._isUltra ? 1 : 0;
+      this._ultra.velocity = 0;
+      this._ultraStarted = this._isUltra ? performance.now() - 8000 : null;
+    }
+
     private _setIndex(index: number, animate: boolean, emit: boolean): boolean {
       if (index === this._index) return false;
       const previous = this._index;
+      const wasUltra = this._isUltra;
       this._index = index;
       this._control.setAttribute('aria-valuenow', String(index));
       this._control.setAttribute('aria-valuetext', this._levels[index]?.label ?? '');
       this._renderLabel(animate && !this._motion.matches, index > previous ? 1 : -1);
-      if (isUltraLevel(this._levels[index])) this._ultraStarted = performance.now();
-      if (!isUltraLevel(this._levels[index])) this._ultra.target = 0;
+      this._ultraChanged(wasUltra);
       this._lastPaint = -Infinity;
       if (emit) this._emit('input');
       return true;
@@ -391,7 +420,7 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
       if (!this.isConnected || document.hidden || !this._onscreen) return;
       const dt = Math.min((time - this._lastTime) / 1000, 1 / 30);
       this._lastTime = time;
-      const ultraHere = isUltraLevel(this._levels[this._index]);
+      const ultraHere = this._isUltra;
       const age = this._ultraStarted === null ? 0 : time - this._ultraStarted;
       const waiting = ultraHere && age < 180;
       this._ultra.target = ultraHere && !waiting ? 1 : 0;
@@ -433,6 +462,7 @@ if (typeof customElements !== 'undefined' && !customElements.get('effort-slider'
       this._fill.style.transform = `scaleX(${String((p * this._travel + this._height * 0.4) / this._width)})`;
       this._fill.style.opacity = String(1 - ultra);
       this._base.style.opacity = String(ultra);
+      this._control.classList.toggle('ultra-on', ultra > 0.5);
       if (
         this._ctx &&
         (time - this._lastPaint >= 1000 / 30 || ultra === 0 || this._motion.matches)

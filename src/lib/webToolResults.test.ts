@@ -89,35 +89,28 @@ test('parseWebFetch reads Title/URL lines as metadata only in the preamble and s
   assert.ok(page.body.includes('URL: https://docs.sentry.io/advanced/'));
 });
 
-test('parseWebFetch strips a first-line fallback title so it does not repeat in the body', () => {
-  const page = parseWebFetch(
-    'Electron Auto-Update Guide\n\nShip updates safely with differential releases.\n\nMore detail here.',
-  );
-  assert.equal(page.title, 'Electron Auto-Update Guide');
-  assert.equal(page.body, 'Ship updates safely with differential releases.\n\nMore detail here.');
-  // A preamble URL line is still read as the source.
-  const withUrl = parseWebFetch('My Guide\nURL: https://example.com/guide\n\nBody text.');
-  assert.equal(withUrl.title, 'My Guide');
-  assert.equal(withUrl.url, 'https://example.com/guide');
-  assert.equal(withUrl.body, 'Body text.');
-});
-
-test('parseWebFetch leaves an empty body when the page is only its title chrome', () => {
+test('parseWebFetch strips title chrome from the body, leaving it empty when nothing else remains', () => {
   // The title (a fallback first line, an h1, or Title/URL metadata) and the
   // source row are card chrome; restoring them as the body would render the
   // same text twice in the card.
-  // [page, title, url]
-  const cases: Array<[string, string, string | undefined]> = [
+  // [page, title, url, body]
+  const cases: Array<[string, string, string | undefined, string?]> = [
     ['Just A Title', 'Just A Title', undefined],
     ['Just A Title\nURL: https://example.com', 'Just A Title', 'https://example.com'],
     ['# Just A Heading', 'Just A Heading', undefined],
     ['Title: Some Page\nURL: https://example.com', 'Some Page', 'https://example.com'],
+    [
+      'My Guide\nURL: https://example.com\n\nBody text.\n\nMore detail.',
+      'My Guide',
+      'https://example.com',
+      'Body text.\n\nMore detail.',
+    ],
   ];
-  for (const [text, title, url] of cases) {
+  for (const [text, title, url, body = ''] of cases) {
     const page = parseWebFetch(text);
     assert.equal(page.title, title, text);
     if (url) assert.equal(page.url, url, text);
-    assert.equal(page.body, '', text);
+    assert.equal(page.body, body, text);
   }
 });
 

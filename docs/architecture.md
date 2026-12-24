@@ -66,6 +66,7 @@ flowchart LR
 - `SessionCompaction` owns compaction-limit policy, provider arming, automatic notification transitions and watchdogs, and live or historical manual compaction. Child automatic settlements validate the captured parent, runtime, turn, and configuration generations before publishing or mutating state.
 - `SessionInteractions` owns permission and question correlation, equivalent-signature grants, and the Spec-to-Auto transition. After successful Registry unregister, Lifecycle calls `forgetSession()`, which discards module-owned state without resolving callbacks or emitting events. PR 4 introduces no deterministic shutdown settlement; that behavior remains deferred.
 - Approval and question requests carry stable `requestId`s. The renderer keeps each session's pending requests in arrival order and settles only the matching id; consumers display the first pending request. Questions retain headers, option descriptions, and multiple selections as `{ selected: string[], custom?: string }` answers. Claude serializes selections into its question-text keyed answer map; Codex keeps arrays; Droid receives its scalar answer at its adapter boundary.
+- A question marked `whileWorking` blocks nothing: Codex's `request_user_input_async` returns at once, and its questions arrive on an `agentMessage` item. The card stays docked above the composer through the end of the turn. The answer goes out as an ordinary user message quoting the question, which steers the running turn or starts the next one. The transcript never draws that message: the question is an `AskUser` call there, and the answer or dismissal is its result, even when it lands turns later. Answering, dismissing, Stop and closing the chat retire the card; a restart does too, and the unanswered question's row stays.
 - Approval `detail` carries concrete tool input separately from the provider's explanatory `title`; file changes may carry `diff`. `canAlwaysAllow` requires a grant signature and provider permission, and `SessionInteractions` enforces it on both grant reuse and settlement. `refuse` declines an action without interrupting Claude or Codex; `cancel` stops the turn. Droid's SDK exposes only `Cancel` for refusal. Droid CLI 0.119 asks once for a whole Script tool call; the Droid transport expands that request into its calls' own confirmations before the SDK validates it, so the bundle rules give the one answer and a script call is never always-allowed.
 - `SessionEventFlow` owns stream and notification normalization, per-app/per-source terminal gating, and transcript-before-side-effect ordering. It has one callback into Manager for the coupled policy that remains there.
 - Factory PR auto-fix follow-ups become status rows carrying `pullRequestUpdate` and stay hidden from the chat feed. The initial chat history response includes the latest primary notice per PR across the stored transcript chain. Live notices update the same per-chat state, which survives transcript paging and memory release. While Droid watches a PR its card says so and offers no Auto-fix, so one watcher acts on it.
@@ -95,6 +96,20 @@ A contradictory result adds one quiet unavailability status row per runtime.
 Codex receives `serviceTier: priority | default` on thread start, resume and every
 turn start; changes affect the next turn. This records requested routing, not a
 promise of delivered speed. Codex 0.157.1 accepts and echoes both tier values.
+
+`ultracode` is Claude Code's standing order to plan big work as workflows of
+agents. It runs at any reasoning level and is stored in the history database's
+settings under `session.ultracode:`, and beside the transcript like fast mode.
+The summary records what the user asked for; `supportsUltracode` on a catalog row
+says whether that model can run it, and is absent on harnesses that have no
+Ultracode. A chat moved to a model that cannot run it keeps the request.
+
+The CLI reports availability through `getSettings`. One that reports none is too
+old to run Ultracode below `xhigh`, so no row offers it. Claude Code turns
+Ultracode off when a level arrives without it, so `ClaudeSession` always sends the
+two together. Codex's `ultra` is a real reasoning level. On Claude it is only read
+from records saved, or Project leads started, by 1.7.18 or earlier, as `xhigh` with
+Ultracode on.
 
 ### Local Projects
 

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { IconComponent } from '@droidex/icons';
+import { useVisibleOnce } from '../hooks/useVisibleOnce';
 
 // Installed applications' own icons, each read once and kept for the life of
 // the window so reopening a menu never flickers.
@@ -34,8 +35,12 @@ export function AppIcon({
   size?: number;
 }) {
   const [, setLoadedId] = useState('');
+  const host = useRef<HTMLSpanElement>(null);
+  // Reading an icon takes the main process some work, and a long list shows few.
+  const isVisible = useVisibleOnce(host);
 
   useEffect(() => {
+    if (!isVisible) return;
     let cancelled = false;
     void loadIcon(id, read).then(() => {
       if (!cancelled) setLoadedId(id);
@@ -43,9 +48,16 @@ export function AppIcon({
     return () => {
       cancelled = true;
     };
-  }, [id, read]);
+  }, [id, read, isVisible]);
 
   const icon = icons.get(id);
-  if (icon) return <img src={icon} width={size} height={size} alt="" className="shrink-0" />;
-  return <Fallback size={size} className="shrink-0 text-muted" aria-hidden />;
+  return (
+    <span ref={host} className="flex shrink-0">
+      {icon ? (
+        <img src={icon} width={size} height={size} alt="" />
+      ) : (
+        <Fallback size={size} className="text-muted" aria-hidden />
+      )}
+    </span>
+  );
 }

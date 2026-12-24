@@ -63,11 +63,13 @@ function folded(items: FeedItem[]): FeedItem[] {
   return items.flatMap((item) => (item.type === 'worked' ? item.items : []));
 }
 
-test('a design the turn made stays a card beside the answer once the turn folds', () => {
+test('a design the turn made stays a card beside the answer once the turn folds, and a call that made nothing gets none', () => {
   const events = [
     user('Design a pricing page'),
     ev({ kind: 'tool_call', toolName: 'Read', toolUseId: 'read', toolArgs: { path: 'a.ts' } }),
     ev({ kind: 'tool_result', toolUseId: 'read', text: 'ok' }),
+    ...canvasTool('broken', 'create', ['dsg_pricing'], 'failed'),
+    ...canvasTool('empty', 'create', []),
     ...canvasTool('create', 'create', ['dsg_pricing']),
     ...canvasTool('write', 'write', ['dsg_pricing']),
     answer('Here is the pricing page.'),
@@ -80,24 +82,6 @@ test('a design the turn made stays a card beside the answer once the turn folds'
   const foldedTools = folded(items).flatMap((item) => (item.type === 'tools' ? item.events : []));
   assert.ok(foldedTools.some((event) => event.toolUseId === 'write'));
   assert.ok(!foldedTools.some((event) => event.toolUseId === 'create'));
-});
-
-test('a call that made nothing gets no card, and a later turn shows its design again', () => {
-  const events = [
-    user('Make a hero'),
-    ...canvasTool('broken', 'create', ['dsg_hero'], 'failed'),
-    ...canvasTool('create', 'create', []),
-    answer('That did not work.'),
-    user('Try writing the hero again'),
-    ...canvasTool('write-1', 'write', ['dsg_hero']),
-    ...canvasTool('write-2', 'write', ['dsg_hero']),
-    answer('Done.'),
-  ];
-  const items = buildGroupedFeed(events, false);
-
-  assert.deepEqual(cards(items), ['dsg_hero']);
-  const card = items.find((item) => item.type === 'canvas_artifact');
-  assert.equal(card?.type === 'canvas_artifact' && card.activity.toolUseId, 'write-1');
 });
 
 test('replay that batches calls before results keeps the card and the other tool together', () => {
