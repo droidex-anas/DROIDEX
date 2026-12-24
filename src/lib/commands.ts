@@ -516,6 +516,7 @@ export const restoreBrowsersCommand = (
     url: browser.url,
     viewport: browser.viewport,
     viewportMode: browser.viewportMode,
+    userControl: browser.userControl,
   }));
   return kept.length > 0 ? { type: 'browser.restore', browsers: kept } : null;
 };

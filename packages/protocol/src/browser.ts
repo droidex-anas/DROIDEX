@@ -103,15 +103,9 @@ export type BrowserNativeActionPayload =
   | ({ action: 'open'; url: string } & BrowserNativeConfirm)
   | ({ action: 'reload' | 'goBack' | 'goForward' } & BrowserNativeConfirm)
   | {
-      action:
-        | 'snapshot'
-        | 'handOver'
-        | 'changes'
-        | 'network'
-        | 'console'
-        | 'close'
-        | 'fillCredentials';
+      action: 'snapshot' | 'changes' | 'network' | 'console' | 'close' | 'fillCredentials';
     }
+  | { action: 'handOver'; userControl: boolean }
   | { action: 'resize'; viewport: BrowserViewport; viewportMode: BrowserViewportMode }
   | { action: 'colorScheme'; colorScheme: BrowserColorScheme }
   | { action: 'awaitViewport'; viewport: BrowserViewport }

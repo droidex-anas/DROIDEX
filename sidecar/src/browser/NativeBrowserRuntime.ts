@@ -189,9 +189,9 @@ export class NativeBrowserRuntime implements BrowserRuntime {
     return this.act({ action: 'fillCredentials' });
   }
 
-  async handOver(): Promise<BrowserNativeOkResult['address']> {
+  async handOver(userControl: boolean): Promise<BrowserNativeOkResult['address']> {
     return this.requireOk(
-      await this.send({ action: 'handOver' }),
+      await this.send({ action: 'handOver', userControl }),
       'Native browser hand-over failed.',
     ).address;
   }
