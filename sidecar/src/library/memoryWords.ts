@@ -97,6 +97,21 @@ function meantTokens(text: string): Set<string> {
   );
 }
 
+// "Never commit without running the tests" asks for both.
+const NEVER_WITHOUT = /\b(?:never|don['’]t|do not)\b(.*?)\bwithout\b/gi;
+
+/** Whether a new memory says the reverse of these words: "always" for "never". */
+export function reverses(memory: string, words: string): boolean {
+  const said = meantTokens(words.replace(NEVER_WITHOUT, '$1'));
+  const claims = [...meantTokens(memory.replace(NEVER_WITHOUT, '$1'))];
+  const agreed = claims.filter((claim) => said.has(claim));
+  const reversed = claims.filter(
+    (claim) =>
+      !said.has(claim) && said.has(claim.startsWith('not ') ? claim.slice(4) : `not ${claim}`),
+  );
+  return reversed.length > agreed.length;
+}
+
 // High enough that "npm" for "pnpm" in one short sentence is another memory.
 const SAME = 0.75;
 

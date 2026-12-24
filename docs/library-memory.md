@@ -115,18 +115,19 @@ An opt-in pass that reads what the user typed by hand in finished chats and keep
 1. **When it runs.** `LearningPass.ts` waits until no agent has worked for two minutes after a chat comes to rest. Chats with unread prompts are grouped by repository, and each group is one question to the model with at most 12 prompts. There are at most 20 questions a day. A turn that starts, a changed setting or a closing Library ends a running pass, and its prompts stay unread. They also stay unread when the model's answer cannot be used. Nothing runs on a timer.
 2. **What it reads.** Only prompts the user typed from the first character to the last. The composer marks those as it sends them, and memory upkeep keeps a hash of each to know it again in the chat's own transcript (`typedMessages.ts`). Pasted, dictated, spoken, predicted and app-written prompts have no mark, and neither do prompts sent with files or skills, so none of them is read. A prompt that looks personal or like it holds a credential is not marked as unread at all, and never reaches the model. Code and quotes inside a prompt are cut. With them go the end of the agent's message before, so that "no, not like that" makes sense, and the active, non-personal entries that apply there. A prompt with no word that could teach something is skipped, so most finished chats cost nothing.
 3. **What it asks.** `Provider.ask` puts one question to a model without tools, project files or a saved session. Only Claude Code and Codex can do that, so learning needs one of them. A question costs about 1,400 tokens on Claude Code and 8,000 on Codex, most of the latter being Codex's own, and is given up after 90 seconds.
-4. **What it accepts.** The model only proposes. `supportedChanges()` in `learnedMemories.ts` keeps a change only when its quote is in a prompt the user typed, and drops wording for one task ("for this PR"), questions and personal details. A rule needs lasting words such as "always" or "from now on". Most words of what is saved must be in the user's prompt, so a quote cannot vouch for something else. What the user said of this repository never changes an entry kept for every chat.
+4. **What it accepts.** The model only proposes. `supportedChanges()` in `learnedMemories.ts` keeps a change only when its quote is in a prompt the user typed, and drops wording for one task ("for this PR"), questions and personal details. A rule needs lasting words such as "always" or "from now on". Most words of what is saved must be in the user's prompt, and it may not say the reverse of the quote, so a quote cannot vouch for something else. What the user said of this repository never changes an entry kept for every chat.
 5. **What it changes.** `memoryLearning.ts` writes through `remember`, `revise` and `retire`, with the quote and the source chat:
 
    | The user | Result |
    | --- | --- |
    | states a lasting rule, or how the repository works | Saved |
-   | changes something an agent wrote | Corrected or retired |
+   | changes something an agent wrote, in words that name it and carry the change | Corrected or retired |
+   | seems to change it, in words that leave it in doubt | Offered under **Waiting for your yes** |
    | changes something they wrote or imported | Offered under **Waiting for your yes** |
    | makes the same correction in two chats | Offered under **Waiting for your yes** |
 
-   An entry changed after the user's message is left alone, because the chat's own agent has usually seen to it.
-6. **What it never brings back.** Undoing a change, deleting an entry or answering No is kept in `memory_refusals`, compared by meaning-bearing words. Live agents are held to it too when they save a fact by themselves with `memory_note`. An agent the user asks to remember it again still can.
+   A suggestion that would take the place of an opposite rule says which one. An entry changed after the user's message is left alone, because the chat's own agent has usually seen to it.
+6. **What it never brings back.** Undoing a change, deleting an entry or answering No is kept in `memory_refusals`, compared by meaning-bearing words on this computer and never sent to a model. A bare "no" in the chat, as when its agent asks whether to remember a rule, takes that rule off the unread prompts. Live agents are held to it too when they save a fact by themselves with `memory_note`. An agent the user asks to remember it again still can.
 
 Repositories skipped in Settings > Suggestions are not read. The switch, the chats waiting and the day's count live in `library_meta` under `memory_learning`, corrections heard and changes offered in `memory_suggestions`.
 

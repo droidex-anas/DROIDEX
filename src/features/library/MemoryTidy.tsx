@@ -81,7 +81,7 @@ export function MemoryUpkeepSettings({
   onSnapshot,
 }: {
   tidy: MemoryTidyState;
-  learning: MemoryLearningState;
+  learning: MemoryLearningState | undefined;
   memories: readonly MemoryEntry[];
   onSnapshot: (snapshot: LibrarySnapshot) => void;
 }) {
@@ -123,7 +123,7 @@ export function MemoryUpkeepSettings({
         description="One model you choose keeps memory current. It never changes what you wrote without asking, and every change can be undone."
       />
       <Card>
-        <MemoryLearningRow learning={learning} onSnapshot={onSnapshot} />
+        {learning && <MemoryLearningRow learning={learning} onSnapshot={onSnapshot} />}
         <SettingRow
           label="Tidy automatically"
           description={`Merges duplicates and retires stale entries among the memories agents wrote, in a chat of its own. Starts once they have added ${String(tidy.threshold)} (${String(tidy.pendingCount)} so far).`}

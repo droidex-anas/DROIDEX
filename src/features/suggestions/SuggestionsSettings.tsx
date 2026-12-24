@@ -73,7 +73,7 @@ export function SuggestionsSettings() {
           label="Clear suggestion data"
           description="Forgets what was found and what you hid. Your chats stay."
         >
-          <ClearButton />
+          <ClearButton disabled={!settings} />
         </SettingRow>
       </Card>
     </>
@@ -196,12 +196,12 @@ function SkippedRepositories() {
 
 function HiddenTasks() {
   const hidden = useStoreSelector((state) => state.hiddenTasks);
-  const isConnected = useStoreSelector((state) => state.connection === 'connected');
+  const isKnown = useStoreSelector((state) => state.suggestionSettings !== null);
   const [isOpen, setIsOpen] = useState(false);
   const foldRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (isConnected) listHiddenTasks();
-  }, [isConnected]);
+    if (isKnown) listHiddenTasks();
+  }, [isKnown]);
   if (hidden.length === 0) return null;
   return (
     <>
@@ -247,7 +247,7 @@ function HiddenTasks() {
   );
 }
 
-function ClearButton() {
+function ClearButton({ disabled }: { disabled: boolean }) {
   const [step, setStep] = useState<'start' | 'asking' | 'answered'>('start');
   useEscapeLayer(step === 'asking', () => {
     setStep('answered');
@@ -256,6 +256,7 @@ function ClearButton() {
     return (
       <Button
         key="clear"
+        disabled={disabled}
         // The answered buttons are gone, and the keyboard goes on from here.
         autoFocus={step === 'answered'}
         onClick={() => {

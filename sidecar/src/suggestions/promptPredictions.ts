@@ -17,7 +17,8 @@ export interface PromptPredictionsDependencies {
 interface AnsweredTurn {
   ask: Guess;
   stale: AbortController;
-  progress: 'unseen' | 'asked' | 'shown';
+  progress: 'unseen' | 'asked';
+  shown?: string;
 }
 
 /**
@@ -59,8 +60,14 @@ export class PromptPredictions {
       this.turns.delete(appSessionId);
       return;
     }
-    turn.progress = 'shown';
+    turn.shown = text;
     this.dependencies.publish(appSessionId, text);
+  }
+
+  /** A window that connects makes every window forget what it showed. */
+  showAgain(): void {
+    for (const [appSessionId, { shown }] of this.turns)
+      if (shown) this.dependencies.publish(appSessionId, shown);
   }
 
   drop(appSessionId: string): void {
@@ -68,7 +75,7 @@ export class PromptPredictions {
     if (!turn) return;
     this.turns.delete(appSessionId);
     turn.stale.abort();
-    if (turn.progress === 'shown') this.dependencies.publish(appSessionId, null);
+    if (turn.shown) this.dependencies.publish(appSessionId, null);
   }
 
   dropAll(): void {

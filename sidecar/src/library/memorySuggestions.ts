@@ -36,12 +36,16 @@ export class MemorySuggestions {
     return this.rows('offered = 1').flatMap((row) => {
       if (this.isStale(row)) return [];
       const target = row.target_id ? this.memory.find(row.target_id) : undefined;
+      const was =
+        row.change === 'add'
+          ? this.memory.opposingRule(row.text, row.workspace_key)?.text
+          : target?.text;
       return [
         {
           id: row.id,
           change: row.change,
           text: row.text,
-          ...(row.change === 'correct' && target ? { was: target.text } : {}),
+          ...(row.change !== 'retire' && was ? { was } : {}),
           ...(row.workspace_key ? { workspaceLabel: basename(row.workspace_key) } : {}),
           said: parseJson<Said[]>(row.said_json, []),
           createdAt: row.created_at,
@@ -77,7 +81,7 @@ export class MemorySuggestions {
     return true;
   }
 
-  /** Asks to change an entry the user wrote. A newer ask about it takes the older one's place. */
+  /** Asks to change an entry the user wrote, or one their words leave in doubt. A newer ask about it takes the older one's place. */
   offerChange(change: 'correct' | 'retire', entry: MemoryEntry, text: string, said: Said): void {
     this.store.db.prepare('DELETE FROM memory_suggestions WHERE target_id = ?').run(entry.id);
     const workspaceKey = entry.scope === 'workspace' ? (entry.workspaceKey ?? null) : null;

@@ -26,13 +26,11 @@ export class MemoryRefusals {
     return this.texts(refused, workspaceKey).some((past) => sameMemory(past, text));
   }
 
-  /** Newest first. */
-  texts(refused: Refused, workspaceKey: string | null): string[] {
+  private texts(refused: Refused, workspaceKey: string | null): string[] {
     const rows = this.store.db
       .prepare(
         `SELECT text FROM memory_refusals
-         WHERE refused = ? AND (workspace_key IS NULL OR workspace_key = ?)
-         ORDER BY refused_at DESC`,
+         WHERE refused = ? AND (workspace_key IS NULL OR workspace_key = ?)`,
       )
       .all(refused, workspaceKey) as unknown as { text: string }[];
     return rows.map(({ text }) => text);

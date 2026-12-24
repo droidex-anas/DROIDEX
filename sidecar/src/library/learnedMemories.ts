@@ -27,7 +27,6 @@ export interface LearningMaterial {
   messages: readonly TypedMessage[];
   memories: readonly MemoryEntry[];
   heard: readonly HeardCorrection[];
-  refused: readonly string[];
 }
 
 export const LEARNING_INSTRUCTIONS = `You keep the long-term memory of a user's coding assistants. You are given what the user typed in chats that have just finished, and what memory holds. Decide what memory should learn. Most messages teach nothing: an empty list is the usual answer.
@@ -54,7 +53,7 @@ const MOST_CHANGES = 5;
 
 /** The material as the model reads it. */
 export function learningPrompt(material: LearningMaterial): string {
-  const { workspace, messages, memories, heard, refused } = material;
+  const { workspace, messages, memories, heard } = material;
   return [
     `Repository: ${workspace ?? 'none, so nothing is "here"'}`,
     section(
@@ -74,7 +73,6 @@ export function learningPrompt(material: LearningMaterial): string {
       heard.map(({ id, text }) => `${id.slice(0, 8)} | ${text}`),
       LARGEST_MATERIAL / 4,
     ),
-    section('Entries the user removed:', refused, LARGEST_MATERIAL / 4),
     section(
       'What the user typed, oldest first:',
       messages.map(({ text, before }) =>

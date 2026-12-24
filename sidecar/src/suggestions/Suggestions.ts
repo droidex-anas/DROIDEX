@@ -119,6 +119,11 @@ export class Suggestions {
     this.announce();
   }
 
+  /** Said to every window, after it was told that the app is connected. */
+  connected(): void {
+    this.predictions.showAgain();
+  }
+
   private announce(): void {
     this.host.emit({ type: 'suggestions.settings', settings: this.settings.current });
   }

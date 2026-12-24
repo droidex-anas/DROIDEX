@@ -851,6 +851,12 @@ export class LibraryMemory {
       ) as MemoryRow | undefined;
   }
 
+  /** The rule that a new one, for a workspace or everywhere, would take the place of. */
+  opposingRule(text: string, workspaceKey: string | null): { text: string } | undefined {
+    const scope = workspaceKey ? 'workspace' : 'preference';
+    return this.findOpposingRule(text, { scope, workspace: workspaceKey, projectId: null });
+  }
+
   /* A coarse test, kept to non-personal rules of the same scope and place so
      automatic retirement never touches or discloses a personal memory. */
   private findOpposingRule(

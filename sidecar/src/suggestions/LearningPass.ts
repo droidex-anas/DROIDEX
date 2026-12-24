@@ -41,6 +41,10 @@ const SETTLES_AFTER = 2 * 60 * 1_000;
 /** A small model needs seconds, so a harness this slow is stuck. */
 const ANSWERS_WITHIN = 90 * 1_000;
 
+// An agent asks once whether to remember a rule it was just told.
+const DECLINES =
+  /^(?:no|nope|nah)(?:[,.\s]+(?:thanks?|thank you|no need|need|don['’]?t|not now|it['’]?s (?:ok(?:ay)?|fine)))*[.!\s]*$/i;
+
 // Asked anew after every wait: the type checker takes one look at a signal for all later ones.
 const isOver = (signal: AbortSignal): boolean => signal.aborted;
 
@@ -59,7 +63,8 @@ export class LearningPass {
    * again in the chat, and only when it could teach memory something.
    */
   typed(appSessionId: string, text: string, since: number): void {
-    if (text.length <= LONGEST_TYPED && mayTeach(text) && !mayHoldSecret(text))
+    if (DECLINES.test(text.trim())) this.host.learning()?.declined(appSessionId);
+    else if (text.length <= LONGEST_TYPED && mayTeach(text) && !mayHoldSecret(text))
       this.host.learning()?.typed(appSessionId, promptHash(text), since);
   }
 

@@ -122,7 +122,7 @@ export function PersonalisationSettings() {
         <>
           <UnifiedMemoryView
             memories={snapshot.memories}
-            suggestions={snapshot.memorySuggestions}
+            suggestions={snapshot.memorySuggestions ?? []}
             totalActiveCount={snapshot.counts?.activeMemories}
             totalRetiredCount={snapshot.counts?.retiredMemories}
             profile={snapshot.profile}

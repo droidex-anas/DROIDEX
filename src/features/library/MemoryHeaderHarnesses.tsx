@@ -97,7 +97,7 @@ export function HeaderAndHarnessesPanel({
   projects: readonly ProjectView[];
   memories: readonly MemoryEntry[];
   memoryTidy: MemoryTidyState;
-  memoryLearning: MemoryLearningState;
+  memoryLearning: MemoryLearningState | undefined;
   onSnapshot: (snapshot: LibrarySnapshot) => void;
   onToggleHarnessOnly: (harness: LibraryHarnessKey, enabled: boolean) => Promise<void>;
   showHeaderPreview?: boolean;

@@ -101,6 +101,23 @@ test('a changed mind corrects what an agent wrote, and asks about what the user 
   assert.deepEqual(active(), [text]);
 });
 
+test('words that do not carry a change to an agent’s rule neither flip nor remove it', (t) => {
+  const { library, learn, active } = learner(t);
+  const rule = { scope: 'preference', kind: 'rule', sourceKind: 'agent' } as const;
+  const push = library.memory.remember({ ...rule, text: 'Never push to main directly.' }).entry;
+  const ask = library.memory.remember({ ...rule, text: 'Ask before a database migration.' }).entry;
+  const text = 'Always push to main directly.';
+  for (const quote of ['From now on keep replies short.', 'Never push to main directly.'])
+    learn({ appSessionId: 'a', text: quote }, { do: 'correct', id: push.id, text, quote });
+  const quote = 'We moved the database to Postgres.';
+  const { suggested } = learn(
+    { appSessionId: 'a', text: quote },
+    { do: 'retire', id: ask.id, quote },
+  );
+  assert.equal(suggested, 1);
+  assert.deepEqual(active().sort(), [ask.text, push.text]);
+});
+
 test('a correction is offered once it was made in two chats', (t) => {
   const { library, learn, active } = learner(t);
   const correct = (appSessionId: string) => {

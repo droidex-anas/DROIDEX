@@ -11,7 +11,7 @@ import { parseJson, type LibraryDatabase } from './libraryDatabase.js';
 import type { LibraryMemory } from './LibraryMemory.js';
 import { LEARNED, MemorySuggestions, type Said } from './memorySuggestions.js';
 import type { TidyModel } from './memoryTidy.js';
-import { backedBy, mentions, opposes, sameMemory } from './memoryWords.js';
+import { backedBy, mentions, opposes, reverses, sameMemory } from './memoryWords.js';
 
 const META_KEY = 'memory_learning';
 const RUNS_PER_DAY = 20;
@@ -94,6 +94,12 @@ export class MemoryLearning {
     });
   }
 
+  /** The user said no when the chat's agent asked whether to remember their last rule. */
+  declined(appSessionId: string): void {
+    const { prompts } = this.waiting[appSessionId] ?? { prompts: [] };
+    if (prompts.length > 0) this.caughtUp([appSessionId], new Set(prompts.slice(-1)));
+  }
+
   get waiting(): StoredLearning['waiting'] {
     return this.read().waiting;
   }
@@ -166,7 +172,6 @@ export class MemoryLearning {
       ...(workspaceKey ? { workspace: basename(workspaceKey) } : {}),
       memories,
       heard: this.suggestions.heard(workspaceKey),
-      refused: this.memory.refusals.texts('added', workspaceKey),
     };
   }
 
@@ -196,7 +201,11 @@ export class MemoryLearning {
     workspaceKey: string | null,
     said: Said,
   ): keyof Learned | undefined {
-    if (change.do !== 'retire' && this.isRefused(change, workspaceKey)) return undefined;
+    if (
+      change.do !== 'retire' &&
+      (this.isRefused(change, workspaceKey) || reverses(change.text, change.quote))
+    )
+      return undefined;
     if (change.do === 'correct' || change.do === 'retire') {
       const entry = memories.find(({ id }) => id.startsWith(change.id));
       // The chat's own agent, or the user, may have seen to it already.
@@ -277,9 +286,9 @@ export class MemoryLearning {
   ): keyof Learned | undefined {
     const { text } = change;
     // A small model sometimes files something new under an entry about something else.
-    if (!mentions(`${text} ${said.quote}`, entry.text)) return undefined;
+    if (!mentions(change.said, entry.text)) return undefined;
     if (!backedBy(text, `${change.said} ${entry.text}`)) return undefined;
-    if (entry.sourceKind !== 'agent') {
+    if (entry.sourceKind !== 'agent' || !backedBy(text, change.said)) {
       this.suggestions.offerChange('correct', entry, text, said);
       return 'suggested';
     }
@@ -300,7 +309,7 @@ export class MemoryLearning {
   ): keyof Learned | undefined {
     if (!mentions(said.quote, entry.text)) return undefined;
     if (this.memory.refusals.has('retired', entry.text, workspaceKey)) return undefined;
-    if (entry.sourceKind !== 'agent') {
+    if (entry.sourceKind !== 'agent' || !backedBy(entry.text, said.quote)) {
       this.suggestions.offerChange('retire', entry, entry.text, said);
       return 'suggested';
     }

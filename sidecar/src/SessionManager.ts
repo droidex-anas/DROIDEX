@@ -1450,6 +1450,7 @@ export class SessionManager {
       });
     });
     this.emit({ type: 'connection', status: 'connected' });
+    this.suggestions.connected();
     this.emit({ type: 'runtime.updated', status: this.runtime.status() });
     void this.emitProviderStatus();
     this.providerProbes.scheduleStartup(STARTUP_BACKGROUND_WORK_DELAY_MS);

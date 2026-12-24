@@ -204,7 +204,7 @@ export interface MemorySuggestion {
   change: 'add' | 'correct' | 'retire';
   /** How the entry would read, or what a retired one says now. */
   text: string;
-  /** What the entry says now, when it would be corrected. */
+  /** The entry it would correct, or the opposite rule it would take the place of. */
   was?: string;
   /** Absent when it would apply everywhere. */
   workspaceLabel?: string;
@@ -283,8 +283,9 @@ export interface LibrarySnapshot {
   profile: LibraryUserProfile;
   headerPreview: MemoryHeaderPreview;
   memoryTidy: MemoryTidyState;
-  memoryLearning: MemoryLearningState;
-  memorySuggestions: MemorySuggestion[];
+  /** A web client may be newer than its laptop, which then sends neither of these. */
+  memoryLearning?: MemoryLearningState;
+  memorySuggestions?: MemorySuggestion[];
   counts?: LibrarySnapshotCounts;
   artifactTags?: ArtifactTagCount[];
   artifactProjects?: ArtifactProjectSummary[];

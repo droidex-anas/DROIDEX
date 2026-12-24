@@ -59,15 +59,17 @@ function TaskLine({
   // A hidden line keeps its place, so the next one never slides under the pointer.
   // It holds for this list only: one that brings the task back shows it again.
   const [hidden, setHidden] = useState<SuggestedTask | null>(null);
-  // Hiding and undoing each take their own button away, and the keyboard goes on from the next.
-  const [byKeyboard, setByKeyboard] = useState(false);
+  // Hiding and undoing each take their own button away. The keyboard goes on from
+  // the next, and on a touch screen, where no pointer rests on the list, its
+  // focus is what keeps the lines still.
+  const [takesFocus, setTakesFocus] = useState(false);
   const answer = (hide: boolean) => (event: MouseEvent) => {
     // The second click of a double click would land on the button that took this one's place.
     if (event.detail > 1) return;
     if (hide) hideSuggestedTask(cwd, task.key);
     else restoreSuggestedTask(cwd, task.key);
     setHidden(hide ? task : null);
-    setByKeyboard(event.detail === 0);
+    setTakesFocus(event.detail === 0 || matchMedia('(hover: none)').matches);
   };
   if (hidden === task) {
     return (
@@ -79,7 +81,7 @@ function TaskLine({
           variant="ghost"
           size="sm"
           aria-label={`Undo: suggest ${task.title} again`}
-          autoFocus={byKeyboard}
+          autoFocus={takesFocus}
           onMouseDown={keepFocus}
           onClick={answer(false)}
         >
@@ -108,7 +110,7 @@ function TaskLine({
       >
         <button
           type="button"
-          autoFocus={byKeyboard}
+          autoFocus={takesFocus}
           onClick={(event) => {
             // The lines may have moved up by the second click of a double click.
             if (event.detail > 1) return;
