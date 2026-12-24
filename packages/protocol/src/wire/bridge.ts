@@ -861,10 +861,48 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   }),
   'computerUse.picture': computerUsePictureSchema,
   'needsYou.items': z.object({ items: z.array(needsYouItemSchema) }),
-  'suggestions.settings': z.object({ settings: z.object({ predictions: z.boolean() }) }),
+  'suggestions.settings': z.object({
+    settings: z.object({
+      predictions: z.boolean(),
+      tasks: z.boolean(),
+      leftOut: z.array(z.string()),
+    }),
+  }),
   'suggestions.prediction': z.object({
     appSessionId: z.string(),
     prediction: z.object({ turnId: z.string(), text: z.string() }).nullable(),
+  }),
+  'suggestions.tasks': z.object({
+    cwd: z.string(),
+    tasks: z.array(
+      z.object({
+        key: z.string(),
+        kind: z.enum(['deferred', 'plan', 'promise', 'blocker', 'broken']),
+        title: z.string(),
+        quote: z.string(),
+        done: z.array(z.string()),
+        left: z.array(z.string()),
+        sources: z.array(
+          z.object({
+            appSessionId: z.string(),
+            title: z.string(),
+            turnId: z.string().optional(),
+            ts: finiteNum,
+          }),
+        ),
+        updatedAt: finiteNum,
+      }),
+    ),
+  }),
+  'suggestions.hidden': z.object({
+    tasks: z.array(
+      z.object({
+        workspace: z.string(),
+        key: z.string(),
+        title: z.string(),
+        choice: z.enum(['snoozed', 'done', 'dismissed']),
+      }),
+    ),
   }),
   'mcp.authRequested': z.object({ requestId: z.string() }),
   'mcp.catalog': z.object({

@@ -1,6 +1,6 @@
 # Suggestions
 
-DROIDEX can suggest what to type next. A suggestion only fills the composer. Nothing is sent until the user sends it, and no suggestion answers an approval, a merge, a deploy or a Needs you card.
+DROIDEX can suggest what to type next in an open chat, and which unfinished work to go back to on the new chat screen. A suggestion only fills the composer. Nothing is sent until the user sends it, and no suggestion answers an approval, a merge, a deploy or a Needs you card.
 
 The user's choices live in Settings > Suggestions and are kept by the sidecar in `suggestions.json` in the user data folder, because turning one off stops its work and not only its display. A file that cannot be read turns suggestions off.
 
@@ -23,3 +23,33 @@ Each harness guesses from the open chat alone. No memories are added and no writ
 | Droid, Devin, OpenCode | No support in the harness. | None. |
 
 `thread/sample` is undocumented and needs Codex 0.164 or newer. DROIDEX does not raise its own minimum for it: an older Codex says it does not know the call, and that chat is not asked again until it is reopened.
+
+## Suggested tasks
+
+The ledger finds work the user's own chats left open in a repository, across every harness and worktree. It uses no model and makes no network request. It shows at most three tasks and prefers none to a doubtful one.
+
+What counts as open:
+
+| Kind | Where it comes from |
+| --- | --- |
+| Deferred, promised, blocked | Explicit words in a message, such as "later", "we still need to" or an agent's "Not done" list. Quotes, code blocks and anything that looks like a credential are ignored. |
+| Unfinished plan | The last todo snapshot of a chat, when some steps are done and the agent did not say it finished. |
+| Broken | A chat whose last turn failed, and an open pull request a chat follows whose checks failed while Auto-fix is off. A turn the user stopped does not count. |
+
+Later messages in any chat of the repository, and its commits and merge titles, then settle each piece. A piece is finished only on words that say so. When someone came back to it and did not say how it went, the task is hidden. "Never mind" drops it. The user's words count for more than an agent's, and a task fades as it gets older.
+
+Only chats DROIDEX ran for the user name tasks. Project workers, chats opened by other chats and chats hidden from the sidebar do not, but what they say can still show that something was finished.
+
+### Where it runs
+
+1. `SuggestedTasks.ts` asks for a repository's tasks when the new chat screen opens on it, and when a turn ends in a repository already read since launch. There is no timer. The last result shows at once and the fresh one replaces it.
+2. `TaskLedger.ts` runs in the search worker over the messages already in `session-search.sqlite`. What each chat says is kept there in `chat_task_signals` and read again only when the chat changed. A long reading pauses so a search can go first.
+3. `reconcileTasks.ts` pairs what was left open with what was finished.
+
+History can take days to index, so an early result may miss older chats.
+
+### What is kept
+
+Everything in the search index can be rebuilt. The user's own choices cannot, so `suggested-tasks.sqlite` in the user data folder holds them: Done and Don't suggest hide a task for good, Not now hides it for three days. They match a task by its words, so they still apply after the index is rebuilt. New versions of that file only add to its list of migrations.
+
+Leaving a repository out, or turning the feature off, stops the reading. Clearing the data forgets every task found and every choice, and leaves the chats alone.

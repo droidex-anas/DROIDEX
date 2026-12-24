@@ -1,15 +1,15 @@
-import type { ServerEvent, SuggestionsCommand, SuggestionsEvent } from '@droidex/protocol';
+import type { ServerEvent, SessionSummary, SuggestionsCommand } from '@droidex/protocol';
 import type { ProviderSession } from '../providers/session.js';
 import { PromptPredictions } from './promptPredictions.js';
 import { SuggestionSettingsFile } from './suggestionSettings.js';
+import { SuggestedTasks, workspaceOf, type SuggestedTasksHost } from './tasks/SuggestedTasks.js';
 
 interface OpenChat {
-  summary: { appSessionId: string };
+  summary: SessionSummary;
   session: ProviderSession;
 }
 
-export interface SuggestionsHost {
-  emit: (event: SuggestionsEvent) => void;
+export interface SuggestionsHost extends Omit<SuggestedTasksHost, 'wants'> {
   /** The user has this chat in front of them and types into it. */
   canType: (appSessionId: string) => boolean;
   openChats: () => Iterable<OpenChat>;
@@ -27,7 +27,15 @@ export class Suggestions {
     },
   });
 
-  constructor(private readonly host: SuggestionsHost) {}
+  private readonly tasks: SuggestedTasks;
+
+  constructor(private readonly host: SuggestionsHost) {
+    this.tasks = new SuggestedTasks({
+      ...host,
+      wants: (workspace) =>
+        this.settings.current.tasks && !this.settings.current.leftOut.includes(workspace),
+    });
+  }
 
   async handle(command: SuggestionsCommand): Promise<void> {
     switch (command.type) {
@@ -40,11 +48,31 @@ export class Suggestions {
         this.predictionsWantedChanged();
         return;
       case 'suggestions.configure': {
-        const saved = this.settings.change(command.change);
+        const { leftOut } = command.change;
+        const saved = this.settings.change({
+          ...command.change,
+          ...(leftOut ? { leftOut: [...new Set(leftOut.map(workspaceOf))] } : {}),
+        });
         this.predictionsWantedChanged();
+        this.tasks.settingsChanged(this.settings.current.leftOut);
         this.announce();
         await saved;
+        return;
       }
+      case 'suggestions.showTasks':
+        this.tasks.show(command.cwd);
+        return;
+      case 'suggestions.hideTask':
+        this.tasks.hide(command.cwd, command.key, command.choice);
+        return;
+      case 'suggestions.restoreTask':
+        this.tasks.restore(command.workspace, command.key);
+        return;
+      case 'suggestions.listHidden':
+        this.host.emit({ type: 'suggestions.hidden', tasks: this.tasks.hidden() });
+        return;
+      case 'suggestions.clear':
+        await this.tasks.clear();
     }
   }
 
@@ -77,8 +105,13 @@ export class Suggestions {
     session.allowPredictions?.(this.wantsPrediction(summary.appSessionId));
   }
 
-  turnAnswered({ summary, session }: OpenChat): void {
-    void this.predictions.turnAnswered(summary.appSessionId, session);
+  turnEnded({ summary, session }: OpenChat, isAnswered: boolean): void {
+    if (isAnswered) void this.predictions.turnAnswered(summary.appSessionId, session);
+    this.tasks.turnEnded(summary, session.providerSessionId);
+  }
+
+  close(): void {
+    this.tasks.close();
   }
 
   /** What is on screen changed, a draft began or ended, or the switch moved. */

@@ -38,6 +38,7 @@ import type {
   TranscriptEvent,
 } from '@droidex/protocol';
 import type { SessionFileChange, SessionFileReconciliation } from './sessionFileCache.js';
+import type { TaskLedgerReply, TaskLedgerRequest } from './suggestions/tasks/TaskLedger.js';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 
 export interface HistoryPersistenceOptions {
@@ -203,6 +204,26 @@ export class HistoryPersistence {
       results: applySearchAliases(reply.results, runtimeAliases),
       indexingIncomplete: reply.indexingIncomplete,
     };
+  }
+
+  /** Null when search storage cannot open, which leaves nothing to read them from. */
+  async openTasks(request: TaskLedgerRequest): Promise<TaskLedgerReply | null> {
+    return this.withTaskReader((client) => client.openTasks(request));
+  }
+
+  async forgetTasks(): Promise<void> {
+    await this.withTaskReader((client) => client.forgetTasks());
+  }
+
+  private async withTaskReader<T>(
+    operation: (client: HistorySearchClient) => Promise<T>,
+  ): Promise<T | null> {
+    try {
+      return await this.withSearchClient(operation);
+    } catch (error) {
+      if (isHistorySearchUnavailableError(error)) return null;
+      throw error;
+    }
   }
 
   async setIndexingIdle(isIdle: boolean): Promise<void> {

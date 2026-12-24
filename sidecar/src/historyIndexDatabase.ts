@@ -24,6 +24,12 @@ import type {
   SessionFileReconciliation,
   SessionFileSnapshot,
 } from './sessionFileCache.js';
+import {
+  TaskLedger,
+  type ChatTranscript,
+  type TaskLedgerReply,
+  type TaskLedgerRequest,
+} from './suggestions/tasks/TaskLedger.js';
 import type { SessionSearchResult } from '@droidex/protocol';
 
 const RECENT_HISTORY_WINDOW_MS = 7 * 24 * 60 * 60 * 1_000;
@@ -31,6 +37,9 @@ const RECENT_SLICE_DELAY_MS = 2_000;
 const IDLE_BACKFILL_SLICE_DELAY_MS = 5_000;
 const INDEX_RETRY_DELAY_MS = 1_000;
 const MAX_INDEX_RETRY_DELAY_MS = 60_000;
+// Long enough to read a few chats, short enough that a search behind it does not wait.
+const TASK_READ_MS = 200;
+const TASK_CATCH_UP_BYTES = 8 * 1024 * 1024;
 
 interface HistoryIndexDatabaseOptions {
   now?: () => number;
@@ -58,6 +67,7 @@ export class HistoryIndexDatabase {
   private readonly cancel: NonNullable<HistoryIndexDatabaseOptions['cancel']>;
   private readonly recentQueue = new Map<string, SearchableSessionFileEntry>();
   private readonly backfillQueue = new Map<string, SearchableSessionFileEntry>();
+  private taskLedger: TaskLedger | null = null;
   private indexingTimer: ReturnType<typeof setTimeout> | null = null;
   private activeSlice: Promise<void> | null = null;
   private activeQueueEntry: {
@@ -162,6 +172,38 @@ export class HistoryIndexDatabase {
     const results = isStale?.() ? [] : this.requireSearchIndex().search(query, isStale);
     this.scheduleNext();
     return results;
+  }
+
+  /** The work these chats leave open. Answers `pending` when it needs another call to finish reading. */
+  async openTasks(request: TaskLedgerRequest): Promise<TaskLedgerReply> {
+    this.assertOpen();
+    const searchIndex = this.requireSearchIndex();
+    this.ensurePlannedAll();
+    const startedAt = performance.now();
+    const outOfTime = () => performance.now() - startedAt > TASK_READ_MS;
+    const wanted = new Set(request.chats.map(({ appSessionId }) => appSessionId));
+    const transcripts: ChatTranscript[] = this.sessionFiles.searchableEntries().flatMap((entry) => {
+      const appSessionId =
+        searchIndex.appSessionId(entry.providerSessionId) ?? entry.summary.appSessionId;
+      return wanted.has(appSessionId) ? [{ appSessionId, entry }] : [];
+    });
+    // What was said last settles most tasks, so those messages skip the indexing queue.
+    for (const { entry } of transcripts) {
+      while (this.canCatchUp(entry)) {
+        if (outOfTime()) return { tasks: [], pending: true };
+        await this.catchUp(entry);
+      }
+    }
+    this.scheduleNext();
+    this.taskLedger ??= new TaskLedger(this.derivedDb);
+    return this.taskLedger.read(request, transcripts, outOfTime);
+  }
+
+  forgetTasks(): void {
+    this.assertOpen();
+    this.requireSearchIndex();
+    this.taskLedger ??= new TaskLedger(this.derivedDb);
+    this.taskLedger.clear();
   }
 
   isIndexingIncomplete(): boolean {
@@ -296,8 +338,33 @@ export class HistoryIndexDatabase {
     }
     if (!queue) return;
     const next = this.firstEligibleEntry(queue, now);
-    if (!next) return;
-    const [providerSessionId, entry] = next;
+    if (next) await this.runSlice(queue, next[1]);
+  }
+
+  private canCatchUp(entry: SearchableSessionFileEntry): boolean {
+    const id = entry.providerSessionId;
+    return (
+      this.recentQueue.has(id) &&
+      (this.retryNotBefore.get(id) ?? 0) <= this.now() &&
+      this.requireSearchIndex().unindexedBytes(entry) <= TASK_CATCH_UP_BYTES
+    );
+  }
+
+  // A slice that fails is tried again later, and this read goes on without it.
+  private async catchUp(entry: SearchableSessionFileEntry): Promise<void> {
+    try {
+      await this.activeSlice;
+      await this.runSlice(this.recentQueue, entry);
+    } catch (error) {
+      console.error('History search indexing slice failed:', error);
+    }
+  }
+
+  private async runSlice(
+    queue: Map<string, SearchableSessionFileEntry>,
+    entry: SearchableSessionFileEntry,
+  ): Promise<void> {
+    const { providerSessionId } = entry;
     queue.delete(providerSessionId);
     const activeQueueEntry = {
       providerSessionId,

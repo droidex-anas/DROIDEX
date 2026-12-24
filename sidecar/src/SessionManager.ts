@@ -230,7 +230,7 @@ type SessionHistory = SessionHistoryBase & {
   setIndexingIdle(isIdle: boolean): Promise<void>;
   reconcileSessionFiles(): Promise<number>;
   reconcileSessionFilePaths(changes: SessionFileChange[]): Promise<number>;
-};
+} & Partial<Pick<HistoryPersistence, 'revision' | 'openTasks' | 'forgetTasks'>>;
 
 export interface StartableLocalMcpResource {
   start(): Promise<McpServerConfig>;
@@ -427,6 +427,17 @@ export class SessionManager {
       !this.registry.resolveSummary(appSessionId)?.projectTools &&
       !this.sessionVoice.isLive(appSessionId),
     openChats: () => this.registry.liveSessionsSnapshot(),
+    history: () => this.history,
+    whenHistoryKnown: () => this.sessionFiles.whenBootReconciled(),
+    chats: () => this.registry.listSummaries().sessions,
+    chat: (appSessionId) => this.sessionSummary(appSessionId),
+    organization: (appSessionId) => this.chatOrganization.get(appSessionId),
+    isOwnChat: (chat) =>
+      chat.role === 'primary' &&
+      this.registry.isAppOwned(chat) &&
+      !this.isProjectSession(chat.appSessionId),
+    pullRequests: () => this.prWatch?.snapshot() ?? [],
+    liveSessionFile: (id) => this.sessionFiles.liveSessionFile(id),
   });
 
   // Its host reaches the collaborators the constructor builds, and only once
@@ -1084,7 +1095,7 @@ export class SessionManager {
       },
       onTurnEnded: (liveSession, turn, error) => {
         const { summary } = liveSession;
-        if (!error && summary.phase !== 'failed') this.suggestions.turnAnswered(liveSession);
+        this.suggestions.turnEnded(liveSession, !error && summary.phase !== 'failed');
         this.sidebarSessions.reports.turnEnded(
           summary,
           turn?.reportReply ?? '',
@@ -1884,6 +1895,11 @@ export class SessionManager {
       'suggestions.configure': (cmd) => this.suggestions.handle(cmd),
       'suggestions.drafting': (cmd) => this.suggestions.handle(cmd),
       'suggestions.dismissPrediction': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.showTasks': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.hideTask': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.restoreTask': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.listHidden': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.clear': (cmd) => this.suggestions.handle(cmd),
       'needsYou.settle': (cmd) => this.sidebarSessions.needsYou.settle(cmd.itemId, cmd),
     };
   }
@@ -3258,6 +3274,7 @@ export class SessionManager {
   private async performShutdown(): Promise<void> {
     this.spawnedChats.userStopped();
     const closingReports = this.sidebarSessions.close();
+    this.suggestions.close();
     this.startupCatalogDeferral.cancel();
     this.shutdownController.abort();
     this.factorySettingsWatch?.close();

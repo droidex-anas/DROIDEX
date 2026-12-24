@@ -1,0 +1,185 @@
+import type { DatabaseSync, StatementSync } from 'node:sqlite';
+import { decodeSearchAuthor, decodeSearchText } from '../../historySearchSchema.js';
+import type { SearchableSessionFileEntry } from '../../sessionFileCache.js';
+import { numberValue } from '../../values.js';
+import { appWrote, readChatTasks, type IndexedMessage } from './readChatTasks.js';
+import {
+  couldSettle,
+  openTasks,
+  type OpenTask,
+  type TaskEvidence,
+  type TaskSignal,
+} from './reconcileTasks.js';
+
+export interface TaskLedgerRequest {
+  /** Every chat of one workspace. Only the open ones the user would go back to can name a task. */
+  chats: { appSessionId: string; title: string; mayNameTasks: boolean }[];
+  commits: { ts: number; text: string }[];
+  now: number;
+}
+
+export interface TaskLedgerReply {
+  tasks: OpenTask[];
+  /** Chats are still being read: ask again. It lets a search in between two reads. */
+  pending: boolean;
+}
+
+/** One stored transcript of a chat. A compacted chat has several. */
+export interface ChatTranscript {
+  appSessionId: string;
+  entry: SearchableSessionFileEntry;
+}
+
+// Bump it when the rules change, so every chat is read again.
+const RULES_VERSION = 1;
+
+/**
+ * The work each workspace leaves open, built in the search worker from the
+ * messages already indexed there. What a chat says is kept beside the index
+ * and read again only when the chat changed, so all of it can be rebuilt.
+ */
+export class TaskLedger {
+  private readonly savedSignals: StatementSync;
+  private readonly saveSignals: StatementSync;
+  private readonly messages: StatementSync;
+  private readonly dropRemovedChats: StatementSync;
+  private readonly indexedBytes: StatementSync;
+  // What an unfinished reading has so far. Its next call has the same `now`.
+  private gathered?: { now: number; evidence: TaskEvidence[]; chatsRead: Set<string> };
+
+  constructor(private readonly db: DatabaseSync) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS chat_task_signals (
+        provider_session_id TEXT PRIMARY KEY,
+        stamp TEXT NOT NULL,
+        signals TEXT NOT NULL
+      )
+    `);
+    this.savedSignals = db.prepare(
+      'SELECT stamp, signals FROM chat_task_signals WHERE provider_session_id = ?',
+    );
+    this.saveSignals = db.prepare(`
+      INSERT INTO chat_task_signals (provider_session_id, stamp, signals) VALUES (?, ?, ?)
+      ON CONFLICT(provider_session_id) DO UPDATE SET stamp = excluded.stamp, signals = excluded.signals
+    `);
+    this.dropRemovedChats = db.prepare(`
+      DELETE FROM chat_task_signals
+      WHERE provider_session_id NOT IN (SELECT provider_session_id FROM history_search_state)
+    `);
+    this.indexedBytes = db.prepare(
+      'SELECT indexed_bytes FROM history_search_state WHERE provider_session_id = ?',
+    );
+    this.messages = db.prepare(`
+      SELECT r.source_offset, r.event_index, r.author, r.ts, r.text
+      FROM history_search_rows AS r
+      JOIN history_search_state AS s ON s.provider_id = r.provider_id
+      WHERE s.provider_session_id = ? AND r.ts > ?
+      ORDER BY r.source_offset, r.event_index
+    `);
+  }
+
+  async read(
+    request: TaskLedgerRequest,
+    transcripts: readonly ChatTranscript[],
+    outOfTime: () => boolean,
+  ): Promise<TaskLedgerReply> {
+    const signals = await this.signalsOf(request, transcripts, outOfTime);
+    this.dropRemovedChats.run();
+    const evidence = signals && this.evidenceFor(signals, request, transcripts, outOfTime);
+    if (!evidence) return { tasks: [], pending: true };
+    return { tasks: openTasks(signals, evidence, request.now), pending: false };
+  }
+
+  /** What the chats leave open, or undefined when time ran out first. */
+  private async signalsOf(
+    { chats }: TaskLedgerRequest,
+    transcripts: readonly ChatTranscript[],
+    outOfTime: () => boolean,
+  ): Promise<TaskSignal[] | undefined> {
+    const sources = new Map(
+      chats.filter((chat) => chat.mayNameTasks).map((chat) => [chat.appSessionId, chat]),
+    );
+    const signals: TaskSignal[] = [];
+    for (const { appSessionId, entry } of transcripts) {
+      const chat = sources.get(appSessionId);
+      if (!chat) continue;
+      const indexed = this.indexedBytes.get(entry.providerSessionId)?.indexed_bytes;
+      const stamp = [RULES_VERSION, entry.sizeBytes, entry.mtimeMs, indexed].join(':');
+      const known = this.savedSignals.get(entry.providerSessionId);
+      if (known?.stamp === stamp) {
+        signals.push(...(JSON.parse(String(known.signals)) as TaskSignal[]));
+        continue;
+      }
+      if (outOfTime()) return undefined;
+      const found = await this.readChat(chat, entry);
+      this.saveSignals.run(entry.providerSessionId, stamp, JSON.stringify(found));
+      signals.push(...found);
+    }
+    return signals;
+  }
+
+  /** What was said and committed since that could settle them, or undefined when time ran out first. */
+  private evidenceFor(
+    signals: readonly TaskSignal[],
+    { now, commits }: TaskLedgerRequest,
+    transcripts: readonly ChatTranscript[],
+    outOfTime: () => boolean,
+  ): TaskEvidence[] | undefined {
+    const since = Math.min(...signals.map(({ ts }) => ts));
+    const matters = couldSettle(signals);
+    if (this.gathered?.now !== now)
+      this.gathered = {
+        now,
+        evidence: commits.map((commit) => ({ ...commit, by: 'commit' })),
+        chatsRead: new Set(),
+      };
+    const { evidence, chatsRead } = this.gathered;
+    for (const { appSessionId: chat, entry } of transcripts) {
+      if (entry.summary.updatedAt <= since || chatsRead.has(entry.providerSessionId)) continue;
+      if (outOfTime()) return undefined;
+      for (const message of this.messagesOf(entry.providerSessionId, since)) {
+        const by = appWrote(message) ? 'agent' : message.author;
+        const item: TaskEvidence = { ts: message.ts, text: message.text, by, chat };
+        if (matters(item)) evidence.push(item);
+      }
+      chatsRead.add(entry.providerSessionId);
+    }
+    this.gathered = undefined;
+    return evidence;
+  }
+
+  clear(): void {
+    this.db.exec('DELETE FROM chat_task_signals');
+  }
+
+  private async readChat(
+    { appSessionId, title }: { appSessionId: string; title: string },
+    { providerSessionId, path }: SearchableSessionFileEntry,
+  ): Promise<TaskSignal[]> {
+    const messages = [...this.messagesOf(providerSessionId, 0)];
+    // A chat DROIDEX opened with its own prompt does someone else's task.
+    if (messages.length > 0 && appWrote(messages[0])) return [];
+    try {
+      return await readChatTasks({ appSessionId, providerSessionId, path, title }, messages);
+    } catch (error) {
+      // The chat's file went away after the index last looked.
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    }
+  }
+
+  private *messagesOf(providerSessionId: string, after: number): Generator<IndexedMessage> {
+    for (const row of this.messages.iterate(providerSessionId, after)) {
+      const author = decodeSearchAuthor(row.author);
+      const text = decodeSearchText(row.text);
+      if (!author || text === undefined) continue;
+      yield {
+        offset: numberValue(row.source_offset) ?? 0,
+        eventIndex: numberValue(row.event_index) ?? 0,
+        author: author === 'user' ? 'user' : 'agent',
+        ts: numberValue(row.ts) ?? 0,
+        text,
+      };
+    }
+  }
+}

@@ -5,11 +5,10 @@ import type { SuggestionSettings } from '@droidex/protocol';
 import { droidexUserDataDir } from '../droidexPaths.js';
 import { writeFileAtomically } from '../projects/atomicWrite.js';
 
-const fileSchema = z.object({ predictions: z.boolean() });
-
-export const suggestionsConfigureSchema = z.object({
-  type: z.literal('suggestions.configure'),
-  change: fileSchema.partial().strict(),
+export const settingsSchema = z.object({
+  predictions: z.boolean(),
+  tasks: z.boolean().default(true),
+  leftOut: z.array(z.string()).default([]),
 });
 
 /** The user's choices in Settings > Suggestions. The sidecar owns them, because turning one off stops its work. */
@@ -34,13 +33,13 @@ export class SuggestionSettingsFile {
     return write;
   }
 
-  // Predictions spend the user's plan, so a file that cannot be read turns
-  // them off rather than back on.
+  // A file that cannot be read may have turned something off, so nothing starts.
   private read(): SuggestionSettings {
     try {
-      return fileSchema.parse(JSON.parse(readFileSync(this.file, 'utf8')));
+      return settingsSchema.parse(JSON.parse(readFileSync(this.file, 'utf8')));
     } catch (error) {
-      return { predictions: (error as NodeJS.ErrnoException).code === 'ENOENT' };
+      const isNew = (error as NodeJS.ErrnoException).code === 'ENOENT';
+      return { predictions: isNew, tasks: isNew, leftOut: [] };
     }
   }
 }

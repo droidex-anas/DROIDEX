@@ -14,7 +14,7 @@ import { isSafeNativeSessionId, MAX_NATIVE_SESSION_LIST_LIMIT } from './nativeSe
 import { providerKind } from './providers/providerKind.js';
 import { chatsCommandSchema } from './sidebar/chatOrganization.js';
 import { needsYouSettleSchema } from './sidebar/needsYou.js';
-import { suggestionsConfigureSchema } from './suggestions/suggestionSettings.js';
+import { suggestionsCommandSchema } from './suggestions/suggestionsCommandSchema.js';
 
 export async function assertValidBridgeCommand(command: unknown): Promise<void> {
   if (typeof command !== 'object' || command === null) throw new Error('Invalid bridge command.');
@@ -37,8 +37,8 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
   if ('type' in command && String(command.type).startsWith('computerUse.'))
     computerUseCommandSchema.parse(command);
   if ('type' in command && command.type === 'needsYou.settle') needsYouSettleSchema.parse(command);
-  if ('type' in command && command.type === 'suggestions.configure')
-    suggestionsConfigureSchema.parse(command);
+  if ('type' in command && String(command.type).startsWith('suggestions.'))
+    suggestionsCommandSchema.parse(command);
   assertValidSteerId(command);
   assertValidInteractionResponse(command);
   assertValidChatPreferences(command);
