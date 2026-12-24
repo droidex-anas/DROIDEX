@@ -6,10 +6,9 @@ import { FileCard } from '../composer/FileCard';
 import { PastedTextChip } from '../composer/PastedTextChip';
 import { ImageStrip } from '../media/ImageStrip';
 import { partitionImagePaths } from '../../lib/localImage';
-import { promptDisplayParts, VISUALIZE_SKILL } from '../../lib/composePrompt';
+import { promptDisplayParts, skillLabel, VISUALIZE_SKILL } from '../../lib/composePrompt';
 import { promptContents } from '../../lib/promptContents';
 import { userMessageAttachments } from '../../lib/promptMentions';
-import { SkillIcon } from '../icons/SkillIcon';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import { VisualizeIcon } from '../icons/VisualizeIcon';
 import { Markdown } from '../Markdown';
@@ -60,7 +59,7 @@ function PromptChip({
   title,
   className = '',
 }: {
-  icon: ComponentType<{ className?: string }>;
+  icon?: ComponentType<{ className?: string }>;
   label: string;
   title?: string;
   className?: string;
@@ -70,7 +69,7 @@ function PromptChip({
       title={title ?? label}
       className={`inline-flex items-center gap-2 font-medium text-skill ${className}`}
     >
-      <Icon className="size-icon-md shrink-0" />
+      {Icon && <Icon className="size-icon-md shrink-0" />}
       {label}
     </span>
   );
@@ -179,7 +178,7 @@ export function UserBubble({
         <PromptChip key={name} icon={APP_TOOL_ICONS[name]} label={name} />
       ))}
       {display.skills.map((skill) => (
-        <PromptChip key={skill} icon={SkillIcon} label={skill} title={`Skill: ${skill}`} />
+        <PromptChip key={skill} label={skillLabel(skill)} title={`Skill: ${skill}`} />
       ))}
     </span>
   ) : null;

@@ -101,7 +101,6 @@
     --focus-ring: rgba(242, 242, 242, 0.4);
     --link: #7cb2ff;
     --skill: #93c5fd;
-    --skill-mark: #ed4772;
     --visualize-mark: #f472b6;
     --ultra: #bba6ff;
     --success: #4fae82;
@@ -1378,30 +1377,23 @@
     color: inherit;
   }
 
-  /* A skill named mid-sentence in the draft, drawn as its chip where the
-     inline code naming it sits: the Skill mark and the name in the colours of
-     the chips above the draft. The mark is the icon set's own file, masked so
-     it takes the skill-mark colour. */
+  /* A skill named mid-sentence, in the blue of the chips above the draft. */
   .skill-mention {
     font-weight: theme('fontWeight.medium');
     color: var(--skill);
     white-space: nowrap;
   }
 
-  .skill-mention::before {
+  /* Visualize wears its mark too, masked from the icon set's own file. */
+  .skill-mention[data-skill='visualize']::before {
     content: '';
     display: inline-block;
     width: var(--size-icon-md);
     height: var(--size-icon-md);
     margin-right: theme('spacing[1.5]');
     vertical-align: text-bottom;
-    background-color: var(--skill-mark);
-    mask: url('../packages/icons/svg/skill.svg') center / contain no-repeat;
-  }
-
-  .skill-mention[data-skill='visualize']::before {
     background-color: var(--visualize-mark);
-    mask-image: url('../packages/icons/svg/visualize.svg');
+    mask: url('../packages/icons/svg/visualize.svg') center / contain no-repeat;
   }
 
   /* A mention that opens in Review: a hairline underline in a faint mix of the

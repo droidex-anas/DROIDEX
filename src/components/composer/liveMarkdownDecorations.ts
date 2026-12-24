@@ -250,7 +250,7 @@ export function buildMarkdownDecorations(state: EditorState): MarkdownDecoration
           builder.fold(
             syntax.from,
             syntax.to,
-            Decoration.replace({ widget: new SkillChip(skill.name, skill.label) }),
+            Decoration.replace({ widget: new SkillChip(skill) }),
           );
           return false;
         }

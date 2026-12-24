@@ -129,9 +129,9 @@ export function inlineSkillName(code: string): string | null {
   return /^`\/([^`\s]+)`$/.exec(code)?.[1] ?? null;
 }
 
-/** What the chip of a skill named mid-sentence reads. */
-export function inlineSkillLabel(name: string): string {
-  return name === VISUALIZE_SKILL.name ? 'Visualize' : name;
+/** What a skill reads as wherever a prompt shows it. */
+export function skillLabel(name: string): string {
+  return name === VISUALIZE_SKILL.name ? 'Visualize' : `/${name}`;
 }
 
 // Fenced code is literal text, so a name written inside it names nothing. The

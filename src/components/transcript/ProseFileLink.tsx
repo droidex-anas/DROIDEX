@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 
-import { inlineSkillLabel, inlineSkillName } from '../../lib/composePrompt';
+import { inlineSkillName, skillLabel } from '../../lib/composePrompt';
 import { repoPathInProse } from '../../lib/prosePaths';
 import type { OpenReviewFileHandler } from '../../lib/reviewFocus';
 import { useInvokedSkill } from './KnownSkills';
@@ -69,7 +69,7 @@ export function InlineCode({ children }: { children?: ReactNode }) {
   if (skill !== null)
     return (
       <span className="skill-mention" data-skill={skill}>
-        {inlineSkillLabel(skill)}
+        {skillLabel(skill)}
       </span>
     );
   const path = text === null ? null : repoPathInProse(text);

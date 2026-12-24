@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import type { TranscriptEvent } from '@droidex/protocol';
 import { stripAnsi, toolArgString } from '../../lib/tools';
-import { SkillIcon } from '../icons/SkillIcon';
 import { Caret, InterruptedTag } from './primitives';
 import { FailedMark, RowBody, RowLine, RowObject, RowToggle, RowVerb } from './row';
 import { ToolCallCard } from './commandCard';
@@ -12,7 +11,7 @@ function skillName(args: unknown): string | undefined {
   );
 }
 
-/* ── Skill invocation: the skill's rosette and name in the skill blue, with
+/* ── Skill invocation: the skill's slash name in the skill blue, with
    what it was asked as quiet text. The body shows what the skill answered —
    never the raw JSON arguments, which read as a terminal dump of the skill's
    whole prompt. ── */
@@ -41,11 +40,11 @@ export function SkillCard({
   const expanded = open || forceOpen;
   const label = (
     <>
-      {error && !running ? <FailedMark /> : <SkillIcon className="size-icon-sm shrink-0" />}
+      {error && !running && <FailedMark />}
       <RowVerb live={running} failed={error}>
         {error && !running ? "Couldn't run the skill" : 'Skill'}
       </RowVerb>
-      {name ? <span className="min-w-0 truncate font-medium text-skill">{name}</span> : null}
+      {name ? <span className="min-w-0 truncate font-medium text-skill">/{name}</span> : null}
       {detail ? <RowObject>{detail}</RowObject> : null}
     </>
   );

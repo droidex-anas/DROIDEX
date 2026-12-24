@@ -8,60 +8,46 @@ import { syntaxTree } from '@codemirror/language';
 import { StateEffect, StateField, type EditorState } from '@codemirror/state';
 import { keymap, WidgetType, type EditorView } from '@codemirror/view';
 import type { SkillInfo } from '@droidex/protocol';
-import { inlineSkillLabel, inlineSkillName, VISUALIZE_SKILL } from '../../lib/composePrompt';
-import { catalogLabel } from './menuItems';
+import { inlineSkillName, skillLabel, VISUALIZE_SKILL } from '../../lib/composePrompt';
 
-type SkillLabels = ReadonlyMap<string, string>;
+type SkillNames = ReadonlySet<string>;
 
-function labelsFor(skills: readonly SkillInfo[]): SkillLabels {
-  return new Map([
-    ...skills.map((skill) => [skill.name, catalogLabel(skill)] as const),
-    [VISUALIZE_SKILL.name, inlineSkillLabel(VISUALIZE_SKILL.name)] as const,
-  ]);
+function namesOf(skills: readonly SkillInfo[]): SkillNames {
+  return new Set([VISUALIZE_SKILL.name, ...skills.map((skill) => skill.name)]);
 }
 
 /** Tells the editor which skills there are from now on. */
 export const setKnownSkills = StateEffect.define<readonly SkillInfo[]>();
 
-const skillLabelsField = StateField.define<SkillLabels>({
-  create: () => new Map(),
-  update(labels, transaction) {
+const knownSkillsField = StateField.define<SkillNames>({
+  create: () => namesOf([]),
+  update(names, transaction) {
     for (const effect of transaction.effects)
-      if (effect.is(setKnownSkills)) return labelsFor(effect.value);
-    return labels;
+      if (effect.is(setKnownSkills)) return namesOf(effect.value);
+    return names;
   },
 });
 
 /** The skill the inline code between `from` and `to` names, when it is one. */
-export function skillNamedAt(
-  state: EditorState,
-  from: number,
-  to: number,
-): { name: string; label: string } | null {
-  const labels = state.field(skillLabelsField, false);
-  if (!labels?.size) return null;
+export function skillNamedAt(state: EditorState, from: number, to: number): string | null {
   const name = inlineSkillName(state.doc.sliceString(from, to));
-  const label = name === null ? undefined : labels.get(name);
-  return name === null || label === undefined ? null : { name, label };
+  return name !== null && state.field(knownSkillsField, false)?.has(name) ? name : null;
 }
 
 export class SkillChip extends WidgetType {
-  constructor(
-    readonly name: string,
-    readonly label: string,
-  ) {
+  constructor(readonly name: string) {
     super();
   }
 
   eq(other: SkillChip) {
-    return other.name === this.name && other.label === this.label;
+    return other.name === this.name;
   }
 
   toDOM() {
     const chip = document.createElement('span');
     chip.className = 'skill-mention';
     chip.dataset.skill = this.name;
-    chip.textContent = this.label;
+    chip.textContent = skillLabel(this.name);
     return chip;
   }
 
@@ -97,7 +83,7 @@ function deleteSkillBackward(view: EditorView): boolean {
 /** The editor's side of inline skills, knowing `skills` from the start. */
 export function inlineSkills(skills: readonly SkillInfo[]) {
   return [
-    skillLabelsField.init(() => labelsFor(skills)),
+    knownSkillsField.init(() => namesOf(skills)),
     keymap.of([{ key: 'Backspace', run: deleteSkillBackward }]),
   ];
 }
