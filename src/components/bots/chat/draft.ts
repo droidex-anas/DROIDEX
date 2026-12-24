@@ -50,12 +50,12 @@ export function editDraft(id: string, change: Partial<Draft>): void {
   });
 }
 
-/** Puts back what didn't go, unless you are already writing the next one. */
+/** Puts back what didn't go, before anything you wrote since. */
 export function restoreDraft(id: string, { text, files, library }: Said): void {
   const next = readDraft(id);
   const added = new Set(next.library.map(({ artifact }) => artifact.id));
   editDraft(id, {
-    text: next.text || text,
+    text: [text, next.text].filter(Boolean).join('\n'),
     files: [...new Set([...files, ...next.files])],
     library: [...library.filter(({ artifact }) => !added.has(artifact.id)), ...next.library],
   });
