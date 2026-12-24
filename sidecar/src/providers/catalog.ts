@@ -80,6 +80,14 @@ function requiredString(value: unknown, field: string): string {
 // The commands that carry a prompt, and so may carry the rows staged with it.
 const MENTION_COMMANDS = new Set(['session.send', 'session.create', 'browser.design.sendPrompt']);
 
+/**
+ * Whether a harness would read the prompt as a command. A prompt that opens with
+ * a path (`/Users/me/notes.md`) has a second slash in its first word, and is prose.
+ */
+export function isSlashCommand(prompt: string): boolean {
+  return /^\s*\/[^\s/]+(?:\s|$)/.test(prompt);
+}
+
 export function assertValidMentions(command: object & { mentions?: unknown }): void {
   if (
     !('type' in command) ||

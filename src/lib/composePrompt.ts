@@ -1,7 +1,7 @@
 import type { SkillInfo, TranscriptEvent } from '@droidex/protocol';
 import { hasCompleteAppBlock } from './appBlocks';
 import { promptTools } from './appTools';
-import { promptWords } from './promptContents';
+import { promptContents, promptWords } from './promptContents';
 
 export const VISUALIZE_COMMAND = {
   cmd: '/visualize',
@@ -12,10 +12,25 @@ export function isVisualizeCommand(text: string): boolean {
   return /^\/visualize(?:\s|$)/i.test(text.trim());
 }
 
+export const VISUALIZE_SKILL = { name: VISUALIZE_COMMAND.cmd.slice(1) };
+
+/** Whether the typed words ask for a visualization, at their start or mid-sentence. */
+export function asksToVisualize(text: string): boolean {
+  const words = promptContents(text).text;
+  return isVisualizeCommand(words) || skillsNamedInline(words, [VISUALIZE_SKILL]).length > 0;
+}
+
+/** A returned prompt's opening /visualize as the chip the draft can draw in its text. */
+export function visualizeAsChip(text: string): string {
+  return isVisualizeCommand(text)
+    ? text.trim().replace(/^\/visualize/i, inlineSkillToken(VISUALIZE_SKILL.name))
+    : text;
+}
+
 // Re-attach /visualize for the payload sent to the session. The transcript
 // peels it back off so the bubble matches the composer chip.
 export function promptTextWithVisualize(text: string, visualizeSelected: boolean): string {
-  if (!visualizeSelected || isVisualizeCommand(text)) return text;
+  if (!visualizeSelected || asksToVisualize(text)) return text;
   return `${VISUALIZE_COMMAND.cmd} ${text}`.trim();
 }
 
@@ -51,7 +66,7 @@ export function responseFormatForPrompt(
   hasAppContext: boolean,
   harnessCommands: readonly Pick<SkillInfo, 'name' | 'aliases'>[] = [],
 ): 'app-create' | 'app-followup' | undefined {
-  if (isVisualizeCommand(text)) return 'app-create';
+  if (asksToVisualize(text)) return 'app-create';
   return hasAppContext && !isHarnessCommandPrompt(text, harnessCommands)
     ? 'app-followup'
     : undefined;
@@ -75,12 +90,15 @@ export function isAppContextEvent(event: TranscriptEvent, childSessionId: string
 // Builds the prompt text actually sent to a session from the raw user input plus
 // the selected skills and @file mentions. Shared so the optimistic echo dedup
 // can reconstruct the same composed string that gets persisted to history.
+// A skill the words already name mid-sentence is left there alone: naming it
+// again up front would cut it off from the part of the prompt it is for.
 export function composePrompt(text: string, skillNames: string[], files: string[]): string {
+  const leading = skillNames.filter((name) => !namesSkillInline(text, name));
   const parts: string[] = [];
-  if (skillNames.length === 1) parts.push(`/${skillNames[0]}${text ? ` ${text}` : ''}`);
-  else if (skillNames.length > 1)
-    parts.push(`Use these skills: ${skillNames.map((s) => `"${s}"`).join(', ')}.`);
-  if (text && skillNames.length !== 1) parts.push(text);
+  if (leading.length === 1) parts.push(`/${leading[0]}${text ? ` ${text}` : ''}`);
+  else if (leading.length > 1)
+    parts.push(`Use these skills: ${leading.map((s) => `"${s}"`).join(', ')}.`);
+  if (text && leading.length !== 1) parts.push(text);
   let composed = parts.join('\n\n');
   if (files.length) {
     const mentions = files.map((f) => `@${f}`).join(' ');
@@ -110,6 +128,11 @@ export function inlineSkillName(code: string): string | null {
   return /^`\/([^`\s]+)`$/.exec(code)?.[1] ?? null;
 }
 
+/** What the chip of a skill named mid-sentence reads. */
+export function inlineSkillLabel(name: string): string {
+  return name === VISUALIZE_SKILL.name ? 'Visualize' : name;
+}
+
 // Fenced code is literal text, so a name written inside it names nothing. The
 // fence may sit in a quote or a list, behind their markers.
 const FENCED_CODE =
@@ -118,6 +141,25 @@ const FENCED_CODE =
 // draft's markdown reads it, and an escaped backtick opens no code at all. A
 // backslash that is itself escaped escapes nothing.
 const INLINE_SKILL = /(?<![`\\])(?:\\\\)*`\/([^`\s]+)`(?!`)/g;
+
+/** Whether a skill named right after `before` would be read as one, not as code. */
+export function canNameSkillAfter(before: string): boolean {
+  return `${before}\u0000`.replace(FENCED_CODE, '').endsWith('\u0000');
+}
+
+/** `text` with every inline mention of the skill taken out; fenced code is left alone. */
+export function withoutInlineSkill(text: string, name: string): string {
+  const token = inlineSkillToken(name);
+  let kept = '';
+  let from = 0;
+  const prose = (end: number) =>
+    text.slice(from, end).replaceAll(`${token} `, '').replaceAll(token, '');
+  for (const fence of text.matchAll(FENCED_CODE)) {
+    kept += prose(fence.index) + fence[0];
+    from = fence.index + fence[0].length;
+  }
+  return kept + prose(text.length);
+}
 
 /** The skills a text names inline, in the order it first names them. */
 export function skillsNamedInline<T extends { name: string }>(
@@ -130,6 +172,13 @@ export function skillsNamedInline<T extends { name: string }>(
     if (skill && !named.includes(skill)) named.push(skill);
   }
   return named;
+}
+
+function namesSkillInline(text: string, name: string): boolean {
+  return (
+    text.includes(inlineSkillToken(name)) &&
+    skillsNamedInline(promptContents(text).text, [{ name }]).length > 0
+  );
 }
 
 const RESERVED_SLASH = new Set([
@@ -149,10 +198,14 @@ function afterSlash(text: string, name: string): string | null {
 }
 
 // Inverse of promptTextWithTools + promptTextWithVisualize + composePrompt: chips
-// in, slash text out.
+// in, slash text out. A prompt read back from history does not say which skill it
+// invoked, so its opening `/name` is one when the harness knows that name. Until
+// a catalog has landed (`known` is absent) the shape of a command decides, except
+// in a prompt whose skills were recorded as it was sent.
 export function promptDisplayParts(
   text: string,
   skills?: readonly string[],
+  known?: ReadonlySet<string> | null,
 ): { text: string; skills: string[]; visualize: boolean; tools: SkillInfo[] } {
   let body = text;
   let visualize = false;
@@ -181,10 +234,14 @@ export function promptDisplayParts(
       }
     }
   } else {
-    const slash = /^\/([A-Za-z][\w-]*)\s*([\s\S]*)$/.exec(body.trim());
-    if (slash && !RESERVED_SLASH.has(slash[1].toLowerCase())) {
+    const slash = /^\/([A-Za-z][\w:.-]*)(?:\s+([\s\S]*))?$/.exec(body.trim());
+    if (
+      slash &&
+      !RESERVED_SLASH.has(slash[1].toLowerCase()) &&
+      (known?.has(slash[1]) ?? skills === undefined)
+    ) {
       names = [slash[1]];
-      body = slash[2];
+      body = slash.at(2) ?? '';
     }
   }
 
@@ -198,7 +255,7 @@ export function promptDisplayParts(
 
   // A skill named in the sentence shows there, where it was written, and not
   // again as a chip above it.
-  const chips = names.filter((name) => !body.includes(inlineSkillToken(name)));
+  const chips = names.filter((name) => !namesSkillInline(body, name));
   return { ...promptTools(body), skills: chips, visualize };
 }
 

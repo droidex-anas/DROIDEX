@@ -3,6 +3,8 @@ import test from 'node:test';
 
 import { APP_TOOLS, promptTextWithTools } from './appTools';
 import {
+  canNameSkillAfter,
+  withoutInlineSkill,
   composePrompt,
   isVisualizeCommand,
   parseSlashSkillInvocation,
@@ -12,6 +14,7 @@ import {
   responseFormatForPrompt,
   runsAsCompactCommand,
 } from './composePrompt';
+import { withPastedTexts } from './pastedText';
 
 test('composePrompt uses a slash invocation for one skill, an explicit instruction for several, and leaves /visualize alone', () => {
   assert.equal(composePrompt('PR #100', ['review'], []), '/review PR #100');
@@ -170,15 +173,40 @@ test('a bare compact alias runs as a command only when nothing is staged', () =>
   assert.equal(runsAsCompactCommand('/compact', { ...nothingStaged, skillCount: 1 }), false);
 });
 
-test('a skill named mid-sentence is invoked and shown once, where it was written', () => {
+test('a skill named mid-sentence is sent and shown once, where it was written', () => {
   const sent = composePrompt('how `/frontend-design` are you?', ['frontend-design'], []);
-  assert.equal(sent, '/frontend-design how `/frontend-design` are you?');
+  assert.equal(sent, 'how `/frontend-design` are you?');
+  // Only a skill the words do not place leads the prompt.
+  assert.equal(composePrompt('how `/a` are you?', ['a', 'b'], []), '/b how `/a` are you?');
+  assert.equal(responseFormatForPrompt('compare these, `/visualize` them', false), 'app-create');
   assert.deepEqual(promptDisplayParts(sent, ['frontend-design']), {
     text: 'how `/frontend-design` are you?',
     skills: [],
     visualize: false,
     tools: [],
   });
+});
+
+test('words that open with a slash are a skill only when one has that name', () => {
+  const skillsIn = (text: string, known?: ReadonlySet<string>) =>
+    promptDisplayParts(text, undefined, known).skills;
+  assert.deepEqual(skillsIn('/Users/me/notes.md look at this'), []);
+  assert.deepEqual(skillsIn('/tmp is full', new Set(['review'])), []);
+  assert.deepEqual(skillsIn('/review the diff', new Set(['review'])), ['review']);
+  // Until the catalog lands, history falls back to the shape of a command.
+  assert.deepEqual(skillsIn('/review the diff'), ['review']);
+});
+
+test('a skill has no place inside a code block, and taking one out leaves the block alone', () => {
+  assert.equal(canNameSkillAfter('fix this: '), true);
+  assert.equal(canNameSkillAfter('fix this:\n```\nconst a = 1;\n'), false);
+  assert.equal(
+    withoutInlineSkill('chart `/visualize` it\n```\n`/visualize`\n```', 'visualize'),
+    'chart it\n```\n`/visualize`\n```',
+  );
+  // A paste that happens to mention a skill does not take the staged one's place.
+  const pasted = withPastedTexts('', ['see `/review` for this']);
+  assert.match(composePrompt(pasted, ['review'], []), /^\/review /);
 });
 
 test('tagged DROIDEX tools travel as words after a command and come back as tags', () => {

@@ -613,6 +613,17 @@ without that block. The renderer reads the other blocks back in one place,
 `src/lib/promptContents.ts`, so sent, queued and scheduled prompts show the same cards and
 "Edit in composer" returns each part to where it came from.
 
+### Skills in a prompt
+
+Text is a skill only when it names one. A skill or `/visualize` picked before any
+words is staged as a chip and leads the prompt. Picked after words, it stays where it
+was written, as its name in inline code (`` `/review` ``): the draft and the sent
+message draw that as the skill's chip, and the harness reads the sentence as it was
+written. A path, a pasted slash and a word the menu was closed on stay plain text.
+`src/lib/composePrompt.ts` owns the format in both directions. A skill its author
+closed to the model (`disable-model-invocation`) runs only when it leads the prompt,
+and no harness catalog marks one.
+
 ### Inline visualizations
 
 `/visualize` generates complete `app` fences. Completed fences render

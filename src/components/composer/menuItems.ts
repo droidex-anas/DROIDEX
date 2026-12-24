@@ -25,9 +25,10 @@ export interface ComposerTrigger {
 }
 
 // A `/` or `@` token the caret is still inside opens the menu on what follows it.
+// A second slash makes the token a path, which names no skill or command.
 export function composerTrigger(text: string, caret: number): ComposerTrigger | null {
   const upto = text.slice(0, caret);
-  const m = /(^|\s)([/@][^\s]*)$/.exec(upto);
+  const m = /(^|\s)(\/[^\s/]*|@[^\s]*)$/.exec(upto);
   if (!m) return null;
   const token = m[2];
   return {
@@ -348,10 +349,11 @@ function exactlyNamed(
 /**
  * The chip a space turns a fully typed `/name` into: the one skill it names, or
  * the Visualize command, which stages a chip too. Other commands keep the space
- * as text, since what follows them is their argument.
+ * as text, since what follows them is their argument. Only a name that opens the
+ * draft is one by typing alone; mid-sentence it is a word until it is picked.
  */
 export function chipNamedBy(trigger: ComposerTrigger, menu: ComposerMenu): MenuItem | null {
-  if (trigger.kind !== 'slash' || menu.rows.length !== 1) return null;
+  if (trigger.kind !== 'slash' || trigger.start > 0 || menu.rows.length !== 1) return null;
   const row = menu.rows[0];
   if (row.type === 'catalog' && row.item.kind === 'skill') {
     return isNamed(row.item.name, trigger.query) ? row : null;

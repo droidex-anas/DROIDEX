@@ -22,6 +22,7 @@ import { AppBlockRepairSessionContext } from './appBlockRepairContext';
 import { LiveProcessesContext } from './transcript/liveProcessesContext';
 import type { AgentProcess } from '@droidex/protocol';
 import { ChatSkeleton, EarlierHistorySkeleton, TranscriptSkeleton } from './transcript/primitives';
+import { KnownSkills } from './transcript/KnownSkills';
 import { UserBubble } from './transcript/UserBubble';
 import { PendingSteers } from './transcript/PendingSteers';
 import { JumpToLatest } from './transcript/JumpToLatest';
@@ -705,7 +706,7 @@ export default function ChatView({
               }}
             >
               <AppBlockRepairSessionContext.Provider value={activeAppSessionId ?? null}>
-                {conversationContent}
+                <KnownSkills session={activeSession}>{conversationContent}</KnownSkills>
               </AppBlockRepairSessionContext.Provider>
             </div>
             {Boolean(activeSession ?? startingCompose) && (

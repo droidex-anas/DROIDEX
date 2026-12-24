@@ -19,6 +19,7 @@ import type {
   ProviderResumeInput,
   ProviderSession,
 } from '../session.js';
+import { isSlashCommand } from '../catalog.js';
 import { MessageQueue } from '../messageQueue.js';
 import { AcpCatalog, type AcpCatalogOptions } from './acpCatalog.js';
 import type { AcpClient } from './acpClient.js';
@@ -486,7 +487,7 @@ export abstract class AcpSession implements ProviderSession {
     queue?: MessageQueue<NormalizedEvent>,
   ) {
     const defer = Boolean(this.config.deferSeedUntilAck);
-    const isCommand = prompt.trimStart().startsWith('/');
+    const isCommand = isSlashCommand(prompt);
     const slashCommand = defer && isCommand;
     const seed = slashCommand ? undefined : this.pendingSeed;
     const guidance = isCommand ? undefined : this.pendingGuidance;

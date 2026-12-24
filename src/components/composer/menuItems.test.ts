@@ -100,6 +100,8 @@ test('a slash token opens the menu on what follows it', () => {
   // Only the token the caret is inside opens a menu.
   assert.equal(composerTrigger('/review the diff', 16), null);
   assert.equal(composerTrigger('an email@example.com', 20), null);
+  // A path is the writer's own words.
+  assert.equal(composerTrigger('look at /Users/me', 17), null);
 });
 
 test('the section holding the better match leads, and each section stays ranked', () => {
@@ -142,6 +144,8 @@ test('a fully typed name narrows the menu to it, and a space stages a named skil
   // Other commands keep the space as text, and a partial name is not a choice yet.
   assert.equal(chipFor('/model'), null);
   assert.equal(chipFor('/roa'), null);
+  // Mid-sentence the same word may be a page or a folder, so it has to be picked.
+  assert.equal(chipFor('open /mod'), null);
 });
 
 test("a harness's commands read apart from the app's own, and skills read by scope", () => {

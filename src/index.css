@@ -1399,6 +1399,11 @@
     mask: url('../packages/icons/svg/skill.svg') center / contain no-repeat;
   }
 
+  .skill-mention[data-skill='visualize']::before {
+    background-color: var(--visualize-mark);
+    mask-image: url('../packages/icons/svg/visualize.svg');
+  }
+
   /* A mention that opens in Review: a hairline underline in a faint mix of the
      text colour, below the descenders, that firms up on hover and keyboard
      focus. Focus adds a soft fill of the ring colour instead of a ring, which

@@ -5,7 +5,7 @@
 // editor is the only writer while the user types.
 
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, type Transaction } from '@codemirror/state';
 import { EditorView, placeholder as cmPlaceholder } from '@codemirror/view';
 import {
   caretFollowsInsets,
@@ -14,7 +14,7 @@ import {
   liveMarkdown,
 } from './liveMarkdown';
 import { diffEdit } from './composerEditorSync';
-import { inlineSkills, setSkillNames } from './inlineSkills';
+import { inlineSkills, setSkillLabels, type SkillLabels } from './inlineSkills';
 import { isLongPaste } from '../../lib/pastedText';
 import { noteComposerInteractive } from '../../lib/rendererPerf';
 
@@ -38,10 +38,13 @@ interface ComposerEditorProps {
   trailPx: number;
   indentPx: number;
   ariaLabel: string;
-  // The skills the harness offers: inline code naming one draws as its chip.
-  skillNames: readonly string[];
+  // What a chip reads for each skill the prompt can name: inline code naming one
+  // draws as its chip.
+  skillLabels: SkillLabels;
   onChange: (text: string) => void;
   onCaret: (caret: number) => void;
+  // Text pasted or dropped into the draft, which now reads `text`.
+  onPasted: (text: string, from: number, to: number) => void;
   // Capture-phase keydown from inside the editor: the composer decides (and
   // prevents) Enter-to-send, menu navigation, and formatting shortcuts before
   // the editor's own keymap sees them.
@@ -62,9 +65,10 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
     trailPx,
     indentPx,
     ariaLabel,
-    skillNames,
+    skillLabels,
     onChange,
     onCaret,
+    onPasted,
     onKeyDown,
     onContextMenu,
     onPasteFiles,
@@ -82,7 +86,15 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
   // them as value changes, not as user typing (which would reset history
   // recall mode in the composer).
   const applyingExternal = useRef(false);
-  const callbacks = { onChange, onCaret, onKeyDown, onPasteFiles, onPasteLongText, onReady };
+  const callbacks = {
+    onChange,
+    onCaret,
+    onPasted,
+    onKeyDown,
+    onPasteFiles,
+    onPasteLongText,
+    onReady,
+  };
   const propsRef = useRef(callbacks);
   propsRef.current = callbacks;
 
@@ -95,7 +107,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
         doc: value,
         extensions: [
           liveMarkdown(),
-          inlineSkills(skillNames),
+          inlineSkills(skillLabels),
           caretFollowsInsets(insetTargetsRef.current),
           EditorView.lineWrapping,
           placeholderCompartment.current.of(cmPlaceholder(placeholder)),
@@ -111,6 +123,13 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
               propsRef.current.onChange(update.state.doc.toString());
             }
             applyingExternal.current = false;
+            const brought = (transaction: Transaction) =>
+              transaction.isUserEvent('input.paste') || transaction.isUserEvent('input.drop');
+            if (update.transactions.some(brought)) {
+              update.changes.iterChangedRanges((_fromA, _toA, from, to) => {
+                propsRef.current.onPasted(update.state.doc.toString(), from, to);
+              });
+            }
             if (update.docChanged || update.selectionSet) {
               propsRef.current.onCaret(update.state.selection.main.head);
             }
@@ -152,7 +171,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
       view.destroy();
       viewRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the imperative editor mounts once and reads event callbacks through propsRef; ariaLabel and the first skill names are read at mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the imperative editor mounts once and reads event callbacks through propsRef; ariaLabel and the first skill labels are read at mount
   }, []);
 
   useEffect(() => {
@@ -164,8 +183,8 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
   }, [placeholder]);
 
   useEffect(() => {
-    viewRef.current?.dispatch({ effects: setSkillNames.of(new Set(skillNames)) });
-  }, [skillNames]);
+    viewRef.current?.dispatch({ effects: setSkillLabels.of(skillLabels) });
+  }, [skillLabels]);
 
   // External text (seeds, history recall, formatting) edits the document.
   // Typing never comes through here: the editor already holds that text.
