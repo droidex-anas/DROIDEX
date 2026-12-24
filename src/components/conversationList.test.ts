@@ -70,6 +70,8 @@ test('a row above the fold never moves what is in view when its height settles',
   // over a row the reader already saw; after a jump, nothing in view is one.
   const reached = { index: 11, start: 2_200, size: 200, key: 'row-11' };
   assert.equal(shouldAdjustConversationRowOnSizeChange(reached, 30, scrollingUp), false);
+  const remembered = new Map([['row-12', 200]]);
+  assert.equal(shouldAdjustConversationRowOnSizeChange(reached, 30, scrollingUp, remembered), true);
   sizes.set('row-12', 200);
   assert.equal(shouldAdjustConversationRowOnSizeChange(reached, 30, host), false);
   assert.equal(shouldAdjustConversationRowOnSizeChange(reached, 30, scrollingUp), true);

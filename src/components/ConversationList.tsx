@@ -264,7 +264,8 @@ export function ConversationList({
   });
 
   virtualizerInstanceRef.current = virtualizer;
-  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = shouldAdjustConversationRowOnSizeChange;
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, delta, instance) =>
+    shouldAdjustConversationRowOnSizeChange(item, delta, instance, cachedRowSizesRef.current);
 
   const syncScrollMargin = useConversationListLayout(listElRef, virtualizer, setScrollMargin);
 

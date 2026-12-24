@@ -359,16 +359,18 @@ export interface ConversationRowSizeChangeHost {
   scrollDirection: 'forward' | 'backward' | null;
 }
 
-// Whether something the reader already saw is still in view under a row.
+// Whether something the reader already saw is still in view under a row. A row
+// that comes back at its remembered height never reaches the virtualizer's cache.
 function isSeenRowBelow(
   index: number,
   { itemSizeCache, measurementsCache, scrollOffset, scrollRect }: ConversationRowSizeChangeHost,
+  remembered: ReadonlyMap<unknown, number> | undefined,
 ): boolean {
   const viewportEnd = (scrollOffset ?? 0) + (scrollRect?.height ?? 0);
   for (let next = index + 1; next < measurementsCache.length; next += 1) {
     const { key, start } = measurementsCache[next];
     if (start >= viewportEnd) return false;
-    if (itemSizeCache.has(key)) return true;
+    if (itemSizeCache.has(key) || remembered?.has(key)) return true;
   }
   return false;
 }
@@ -387,12 +389,13 @@ export function shouldAdjustConversationRowOnSizeChange(
   item: ConversationRowSizeChange,
   _delta: number,
   instance: ConversationRowSizeChangeHost,
+  remembered?: ReadonlyMap<unknown, number>,
 ): boolean {
   const scrollOffset = (instance.scrollOffset ?? 0) + instance.scrollAdjustments;
   const startsAbove = item.start < scrollOffset;
   const isGoingUp = instance.scrollDirection === 'backward';
   if (!instance.itemSizeCache.has(item.key))
-    return startsAbove || (isGoingUp && isSeenRowBelow(item.index, instance));
+    return startsAbove || (isGoingUp && isSeenRowBelow(item.index, instance, remembered));
   const isLast = item.index === instance.measurementsCache.length - 1;
   return startsAbove && (item.start + item.size <= scrollOffset || (isGoingUp && !isLast));
 }

@@ -179,7 +179,10 @@ export function useConversationScrollWindow({
       programmaticRestoreScrollTop.current ??
       viewportLayoutRef?.current?.scrollOffset?.() ??
       element.scrollTop;
-    const scrolled = element.scrollTop - seenScrollTop;
+    // Rows that turned out shorter can leave the old place past the new end.
+    // The browser's pull back from there is not the reader's either.
+    const maxScrollTop = element.scrollHeight - element.clientHeight;
+    const scrolled = element.scrollTop - Math.min(seenScrollTop, maxScrollTop);
     viewportAnchor.current = { ...anchor, rowOffsetTop: anchor.rowOffsetTop - scrolled };
     viewportRestoreGeneration.current++;
     isRestoringViewport.current = false;
