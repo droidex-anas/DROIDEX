@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { BOT_PERSONALITY_LIMIT, type BotSnapshot } from '@droidex/protocol';
 import { bot } from '../../../features/bot/bot';
+import { toast } from '../../../lib/toast';
 import { Button } from '../../ui/Button';
 import { Dialog, DialogActions, DialogBody, DialogTitle } from '../../ui/Dialog';
 import { Field } from '../../ui/Field';
@@ -8,7 +9,7 @@ import { BotAvatar } from '../BotAvatar';
 import { reactBot } from '../botReactions';
 import { LookChooser, NameField } from './LookChooser';
 import { accentOf, appearanceOf, lookOf, nameOf } from '../botView';
-import { attempt } from './act';
+import { run } from './act';
 import { BOT_ID, openDialog, setBotUi, useBotUi } from './botUi';
 import { CURATED_LOOKS, sameLook } from './curatedLooks';
 
@@ -30,6 +31,7 @@ export function CharacterDialog({ snapshot }: { snapshot: BotSnapshot }) {
   const [look, setLook] = useState(savedLook);
   const [name, setName] = useState(savedName);
   const [personality, setPersonality] = useState(savedPersonality);
+  const [revision, setRevision] = useState(saved.profile.revision);
   const [saving, setSaving] = useState(false);
   const buildButton = useRef<HTMLButtonElement>(null);
 
@@ -50,10 +52,14 @@ export function CharacterDialog({ snapshot }: { snapshot: BotSnapshot }) {
   };
   const save = async () => {
     setSaving(true);
-    const { revision } = saved.profile;
-    const done = await attempt(bot.updateProfile({ expectedRevision: revision, changes }));
+    const done = await run(bot.updateProfile({ expectedRevision: revision, changes }));
     setSaving(false);
-    if (!done) return;
+    if (!done.ok) {
+      toast.error(done.message);
+      // Only what you changed is sent, so saving again keeps what changed meanwhile.
+      setRevision(done.current?.revision ?? revision);
+      return;
+    }
     if (!CURATED_LOOKS.some((curated) => sameLook(curated, look)))
       setBotUi({ yours: [look, ...built] });
     close();
