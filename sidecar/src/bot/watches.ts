@@ -42,6 +42,7 @@ export interface WatchSetInput {
   repeat?: BotReminderRepeat;
   until?: string;
   watchId?: string;
+  title?: string;
   reason: string;
 }
 
@@ -267,7 +268,7 @@ export class BotWatches {
   /** Home tool: `watch_set`. */
   async setWatch(input: WatchSetInput, turnId: string, requireCurrent: () => void) {
     requireCurrent();
-    const { commitmentId, reason, repeat } = input;
+    const { commitmentId, title, reason, repeat } = input;
     if (input.kind === 'time') {
       const at = firstTime(input.at, repeat);
       const until = input.until ? futureTime(input.until, 'until') : undefined;
@@ -288,6 +289,7 @@ export class BotWatches {
           at,
           ...(repeat && { repeat: routine(at, repeat) }),
           ...(until !== undefined && { until }),
+          ...(title && { title }),
           reason,
           state: 'active',
           createdAt: Date.now(),

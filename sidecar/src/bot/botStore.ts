@@ -330,6 +330,8 @@ const timeWatchSchema = z
       .optional(),
     /** It does not come back after this. */
     until: counter.optional(),
+    /** What the user sees it by. */
+    title: z.string().min(1).optional(),
     reason: z.string().min(1),
     /** `due` until Home has it. One that was heard or cancelled, or lost its commitment, leaves the record. */
     state: z.enum(['active', 'due']),

@@ -64,9 +64,11 @@ test('Home changes the rhythm of a watch in place, and it ends at its last time'
   const until = new Date(Date.now() + 40 * 60_000).toISOString();
   await assert.rejects(set({ repeat: 30, until, watchId: 'w_gone' }), /no time watch/);
   const { watchId } = await set({ repeat: 30, until });
-  assert.equal((await set({ repeat: 10, until, watchId })).watchId, watchId);
+  const changed = await set({ repeat: 10, until, watchId, title: 'The offer' });
+  assert.equal(changed.watchId, watchId);
   const [offer, ...others] = h.service.snapshot().reminders;
   assert.deepEqual([offer.id, offer.repeat, others.length], [watchId, 10, 0]);
+  assert.deepEqual([offer.title, offer.text], ['The offer', 'Look for the offer']);
 
   await h.runtime.setPaused(true, 'pause');
   const heard = () => JSON.stringify(h.service.readRecord().inbox);
