@@ -29,7 +29,26 @@ export function Held({ snapshot, holdsPage }: { snapshot: BotSnapshot; holdsPage
   const reached = shareReached(snapshot);
   const news = home.waiting?.what === 'updates' && home.waiting;
   let notice: ReactNode = null;
-  if (paused)
+  if (holdsPage)
+    notice = (
+      <Notice
+        key="page"
+        icon={<Globe className="size-icon-lg shrink-0 text-secondary" aria-hidden="true" />}
+        title={`You have ${name}’s browser`}
+        detail={`${name} can’t see or use it until you give it back.`}
+      >
+        <Button
+          variant="raised"
+          shape="round"
+          onClick={() => {
+            if (home.activeAppSessionId) setBrowserControl(home.activeAppSessionId, false);
+          }}
+        >
+          Give back
+        </Button>
+      </Notice>
+    );
+  else if (paused)
     notice = (
       <Notice key="paused" title={`${name} is paused`} detail="It still answers you.">
         <Button
@@ -57,26 +76,7 @@ export function Held({ snapshot, holdsPage }: { snapshot: BotSnapshot; holdsPage
         <ChangeLimit quotaShare={delegation.quotaShare} />
       </Notice>
     );
-  } else if (holdsPage)
-    notice = (
-      <Notice
-        key="page"
-        icon={<Globe className="size-icon-lg shrink-0 text-secondary" aria-hidden="true" />}
-        title={`You have ${name}’s browser`}
-        detail={`${name} can’t see or use it until you give it back.`}
-      >
-        <Button
-          variant="raised"
-          shape="round"
-          onClick={() => {
-            if (home.activeAppSessionId) setBrowserControl(home.activeAppSessionId, false);
-          }}
-        >
-          Give back
-        </Button>
-      </Notice>
-    );
-  else if (news)
+  } else if (news)
     notice = (
       <Notice key="news" title={`${name} has news for you`} detail={news.reason}>
         <Button
