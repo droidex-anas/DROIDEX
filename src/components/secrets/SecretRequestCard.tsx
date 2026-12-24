@@ -74,7 +74,7 @@ export function SecretRequestCard({
     <Approval asks={`${agent} needs`} secret={noun} why={request.reason && `“${request.reason}”`}>
       {vault ? (
         <>
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-2">
             <div className="flex items-center gap-2">
               <Input
                 ref={inputRef}
