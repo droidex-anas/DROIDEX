@@ -7,7 +7,7 @@ import { AgentStatusPill } from './AgentStatusPill';
 import { useAgentStep } from './useAgentStep';
 import type { AgentRow as AgentRowModel } from './agentMonitorModel';
 
-// The top rung gets the reasoning colour the model picker already uses for it;
+// The ultra level gets the reasoning colour the model picker already uses for it;
 // every other level stays the neutral chip.
 export function AgentEffortChip({ name, ultra }: { name: string; ultra: boolean }) {
   return (

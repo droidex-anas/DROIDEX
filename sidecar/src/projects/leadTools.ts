@@ -161,6 +161,12 @@ const startInput = z.object({
     .describe(
       'The reasoning level. When the user named one for this model or this kind of work, pass exactly that, for small steps such as opening or merging a pull request too. Leave it out for high. check_limits with a harness lists each model’s levels.',
     ),
+  ultracode: z
+    .boolean()
+    .optional()
+    .describe(
+      'Ultracode on top of the effort, which uses limits faster. Pass true only when the user asked for it. check_limits with a harness lists the models that run it.',
+    ),
   profile: profileInput,
   // A model can't count characters, so each field takes more than it advises.
   task_text: text(1_000).describe('Keep it under 600 characters.'),
@@ -389,6 +395,8 @@ export function leadTools(
     current();
     const model = workerModel(provider, info, input.model);
     const effort = workerEffort(info, model, input.effort);
+    if (input.ultracode && !(info.available && catalogModel(info.models, model)?.supportsUltracode))
+      throw new Error(`${model} cannot run Ultracode here. Leave ultracode out.`);
     const path = `${workerFolder(id, workerId)}/BRIEF.md`;
     const baseVersion = await projects.briefVersion(projectId, id, workerId);
     const queue =
@@ -404,6 +412,7 @@ export function leadTools(
         queue,
         restart: !!previous,
         effort,
+        ultracode: input.ultracode,
       },
       reviewBase,
       title: input.title?.trim(),
@@ -438,6 +447,7 @@ export function leadTools(
       harness: provider,
       model,
       effort,
+      ...(input.ultracode ? { ultracode: true } : {}),
       worktree: result.worktree,
       branch: result.branch,
       ports: result.ports,
@@ -451,10 +461,11 @@ export function leadTools(
   async function modelLevels(provider: ProviderKind, profile: DroidProfile | 'main' | null) {
     const info = await port.harness(provider, launchProfile(provider, profile ?? undefined));
     if (!info.available) return [];
-    return info.models.map(({ id, supportedReasoningEfforts, defaultReasoningEffort }) => ({
-      id,
-      levels: supportedReasoningEfforts,
-      default: defaultReasoningEffort,
+    return info.models.map((model) => ({
+      id: model.id,
+      levels: model.supportedReasoningEfforts,
+      default: model.defaultReasoningEffort,
+      ...(model.supportsUltracode ? { ultracode: true } : {}),
     }));
   }
 
@@ -1215,7 +1226,11 @@ function workerEffort(
     throw new Error(
       `${model} has no reasoning level ${asked}. ${
         levels.length ? `Its levels: ${levels.join(', ')}.` : 'It takes none, so leave effort out.'
-      } If the user asked for ${asked}, tell them what you use instead.`,
+      } ${
+        asked === 'ultra' && row.supportsUltracode
+          ? 'For Ultracode, pass ultracode: true.'
+          : `If the user asked for ${asked}, tell them what you use instead.`
+      }`,
     );
   return effortFor(row, asked);
 }

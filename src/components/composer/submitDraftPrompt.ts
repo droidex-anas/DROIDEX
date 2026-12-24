@@ -46,7 +46,7 @@ export interface DraftPromptTarget {
   draftProvider: ProviderKind;
   draftModelSettings: Pick<
     Parameters<typeof createSession>[0],
-    'modelId' | 'reasoningEffort' | 'fastMode' | 'contextWindowTokens'
+    'modelId' | 'reasoningEffort' | 'ultracode' | 'fastMode' | 'contextWindowTokens'
   >;
   prepareDraftCwd: (
     dir: string,

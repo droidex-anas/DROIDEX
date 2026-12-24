@@ -8,7 +8,6 @@ import {
   orderedChildSessions,
   type AgentStatus,
 } from '../../lib/childSessions';
-import { reasoningEffortLabel } from '../../lib/reasoningEffort';
 import { PROVIDER_MARKS } from '../../features/providers/providerIdentity';
 import { resolveModelProvider, type Provider } from '../ModelIcon';
 
@@ -45,9 +44,7 @@ export function buildAgentRows(input: {
       status: agentStatus(child, input.turnLive),
       name: childSessionLabel(child, index),
       modelName: model?.displayName ?? child.modelId,
-      ...(child.reasoningEffort
-        ? { effortName: reasoningEffortLabel(child.reasoningEffort, provider) }
-        : {}),
+      ...(child.reasoningEffort ? { effortName: child.reasoningEffort } : {}),
       mark: resolveModelProvider(
         model,
         child.modelId,

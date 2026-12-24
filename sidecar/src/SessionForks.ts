@@ -354,12 +354,13 @@ function modelSettings(command: SessionForkCommand, source: SessionSummary): Ses
   };
 }
 
-// The fast mode the chat asked for stays with a copy on the same harness, as
+// The Ultracode and fast mode the chat asked for stay with a copy on the same harness, as
 // the copied transcript and settings files already say. Its window belongs to
 // its model, like an effort: a model picked for the copy runs its own default,
 // since it may have no 1M version at all.
 function chatPreferences(command: SessionForkCommand, source: SessionSummary): SessionSummaryPatch {
   return {
+    ...(source.ultracode !== undefined ? { ultracode: source.ultracode } : {}),
     ...(source.fastMode !== undefined ? { fastMode: source.fastMode } : {}),
     ...(!changesModel(command, source) && source.contextWindowTokens !== undefined
       ? { contextWindowTokens: source.contextWindowTokens }
@@ -377,6 +378,7 @@ function pickedModelSettings(command: SessionForkCommand): SessionSummaryPatch {
   return {
     ...(command.modelId ? { modelId: command.modelId } : {}),
     ...(command.reasoningEffort ? { reasoningEffort: command.reasoningEffort } : {}),
+    ...(command.ultracode !== undefined ? { ultracode: command.ultracode } : {}),
   };
 }
 

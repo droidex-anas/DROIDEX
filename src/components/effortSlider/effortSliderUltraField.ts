@@ -1,8 +1,8 @@
 import { clamp, smoothstep } from './effortSliderSpring';
 
 /**
- * The Ultracode pixel field: a five-row shimmer of lavender squares that a
- * soft reveal carries right to left when the top level engages, and that keeps
+ * The ultra pixel field: a five-row shimmer of lavender squares that a
+ * soft reveal carries right to left when it turns on, and that keeps
  * breathing while it is held. Verbatim from the reference painting code.
  */
 export interface UltraFieldFrame {

@@ -11,6 +11,7 @@ import {
   claudeDefaultModel,
   claudeLaunchModel,
   claudeModelRows,
+  cliRunsUltracode,
 } from './claudeModels.js';
 
 const row = (value: string, resolvedModel: string, displayName: string, description = '') => ({
@@ -45,7 +46,7 @@ const models: ModelInfo[] = [
 const catalog = claudeCatalog(models, 'firstParty');
 
 test('the catalog lists exact Anthropic versions, the current lineup first', () => {
-  const rows = claudeModelRows(catalog, undefined);
+  const rows = claudeModelRows(catalog, undefined, true);
   assert.deepEqual(
     rows.map(({ id, displayName, maxContextTokens }) => [id, displayName, maxContextTokens]),
     [
@@ -64,7 +65,8 @@ test('the catalog lists exact Anthropic versions, the current lineup first', () 
     isCustom: false,
     maxContextTokens: 1000000,
     supportsFastMode: true,
-    supportedReasoningEfforts: ['low', 'high', 'xhigh', 'ultra'],
+    supportedReasoningEfforts: ['low', 'high', 'xhigh'],
+    supportsUltracode: true,
     defaultReasoningEffort: 'high',
   });
 });
@@ -84,7 +86,11 @@ test('a cloud keeps its own ids and none of the first-party ones', () => {
     'bedrock',
   );
   assert.deepEqual(
-    claudeModelRows(cloud, undefined).map(({ id, displayName, alias }) => [id, displayName, alias]),
+    claudeModelRows(cloud, undefined, true).map(({ id, displayName, alias }) => [
+      id,
+      displayName,
+      alias,
+    ]),
     [
       ['us.anthropic.claude-opus-4-1-v1:0', 'Opus 4.1', undefined],
       ['us.anthropic.claude-opus-5-6', 'Opus 5.6', 'opus'],
@@ -115,7 +121,7 @@ test('the default model is an exact version and keeps the window it asks for', (
 });
 
 test('the window a row offers is the window the launch accepts', () => {
-  for (const { id, maxContextTokens } of claudeModelRows(catalog, undefined)) {
+  for (const { id, maxContextTokens } of claudeModelRows(catalog, undefined, true)) {
     assert.equal(claudeContextModel(id, 200000, catalog), id);
     if (maxContextTokens === 1000000)
       assert.equal(claudeContextModel(id, 1000000, catalog), `${id}[1m]`);
@@ -140,4 +146,15 @@ test('a chat on the default model that pins no window launches what the CLI defa
   assert.equal(launch('claude-opus-5-6'), 'claude-opus-5-6[1m]');
   assert.equal(launch('claude-opus-5-6', 200000), 'claude-opus-5-6');
   assert.equal(launch('claude-haiku-5-5'), 'claude-haiku-5-5');
+});
+
+test('Ultracode is offered only by a CLI that says it runs it', () => {
+  const runs = (model: string, ultracodeAvailable?: boolean) =>
+    cliRunsUltracode({ model, ultracodeAvailable }, catalog);
+  assert.equal(runs('claude-opus-5-6', true), true);
+  // Too old to run it below xhigh.
+  assert.equal(runs('claude-opus-5-6'), false);
+  // Workflows turned off, as against a default model that cannot run it.
+  assert.equal(runs('claude-opus-5-6', false), false);
+  assert.equal(runs('claude-haiku-4-5', false), true);
 });

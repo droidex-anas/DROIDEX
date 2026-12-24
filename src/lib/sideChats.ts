@@ -25,6 +25,7 @@ export interface SideChatHarness {
   provider: ProviderKind;
   modelId?: string;
   reasoningEffort?: ReasoningEffort;
+  ultracode?: boolean;
 }
 
 export interface SideChatPanel {
@@ -87,17 +88,20 @@ export function sideChatSettings(
 ): SideChatHarness {
   if (harness?.modelId) return harness;
   const provider = harness?.provider ?? source.provider;
-  const { modelId, reasoningEffort } =
+  // On its own harness the copy takes the source's Ultracode itself.
+  const { modelId, reasoningEffort, ultracode } =
     provider === source.provider
-      ? source
+      ? { ...source, ultracode: undefined }
       : {
           modelId: harnessModels[provider].modelId,
           reasoningEffort: harnessModels[provider].reasoning,
+          ultracode: harnessModels[provider].ultracode,
         };
   return {
     provider,
     ...(modelId ? { modelId } : {}),
     ...(reasoningEffort ? { reasoningEffort } : {}),
+    ...(ultracode ? { ultracode } : {}),
   };
 }
 

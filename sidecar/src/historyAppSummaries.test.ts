@@ -17,7 +17,7 @@ const originalHome = process.env.HOME;
 const home = mkdtempSync(join(tmpdir(), 'droid-history-home-'));
 process.env.HOME = home;
 
-const { HistoryIndex } = await import('./history.js');
+const { HistoryIndex, applyCachedSummary } = await import('./history.js');
 
 test.after(() => {
   if (originalHome === undefined) delete process.env.HOME;
@@ -89,6 +89,43 @@ test('chat preferences survive canonical history writes and explicit-off overwri
     const second = index.summaryPatchesAndHidden().patches.get('preferences-chat');
     assert.equal(second?.fastMode, false);
     assert.equal(second?.contextWindowTokens, 200000);
+  } finally {
+    index.close();
+  }
+});
+
+test('a Claude chat saved on the old ultra level reads as xhigh with Ultracode', () => {
+  const id = 'ultra-chat';
+  const file: SessionSummary = {
+    ...summary(id, join(home, 'workspace-ultra')),
+    provider: 'claude',
+    reasoningEffort: 'ultra',
+  };
+  const index = new HistoryIndex();
+  const read = (from: SessionSummary) => {
+    const { reasoningEffort, ultracode } = applyCachedSummary(
+      from,
+      index.summaryPatchesAndHidden().patches,
+    );
+    return { reasoningEffort, ultracode };
+  };
+  try {
+    assert.deepEqual(read(file), { reasoningEffort: 'xhigh', ultracode: true });
+    persistTestSummaries([file]);
+    assert.deepEqual(read(file), { reasoningEffort: 'xhigh', ultracode: true });
+    // Turned off since, while the older session file still says ultra.
+    persistTestSummaries([{ ...file, reasoningEffort: 'low', ultracode: false }]);
+    assert.deepEqual(read(file), { reasoningEffort: 'low', ultracode: false });
+    // Codex has a level by that name.
+    assert.equal(
+      read({
+        ...file,
+        appSessionId: 'codex-chat',
+        providerSessionId: 'codex-chat',
+        provider: 'codex',
+      }).reasoningEffort,
+      'ultra',
+    );
   } finally {
     index.close();
   }

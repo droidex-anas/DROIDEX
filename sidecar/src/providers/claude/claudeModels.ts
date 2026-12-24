@@ -168,28 +168,43 @@ export function claudeLaunchModel(
 export function claudeModelRows(
   catalog: ClaudeCatalogRow[],
   configuredEffort: ReasoningEffort | undefined,
+  runsUltracode: boolean,
 ): ModelInfo[] {
-  return catalog.flatMap((model) => providerModel(model, configuredEffort));
+  return catalog.flatMap((model) => providerModel(model, configuredEffort, runsUltracode));
+}
+
+/**
+ * Whether this CLI runs Ultracode at whatever level a chat picks. A CLI too old
+ * to separate the two does not report it. One that reports it unavailable means
+ * it only when the model it was asked about could run it: with workflows turned
+ * off, no model does.
+ */
+export function cliRunsUltracode(
+  applied: { model?: string; ultracodeAvailable?: boolean } | undefined,
+  catalog: ClaudeCatalogRow[],
+): boolean {
+  if (applied?.ultracodeAvailable === undefined) return false;
+  const row = applied.model ? catalogRow(catalog, applied.model) : undefined;
+  return applied.ultracodeAvailable || (row !== undefined && !canRunUltracode(row));
+}
+
+// Claude Code runs Ultracode only on the models that reach xhigh.
+function canRunUltracode(model: ClaudeCatalogRow): boolean {
+  return model.supportedEffortLevels?.includes('xhigh') ?? false;
 }
 
 function providerModel(
   model: ClaudeCatalogRow,
   configured: ReasoningEffort | undefined,
+  runsUltracode: boolean,
 ): ModelInfo[] {
   const id = model.value.trim();
   const displayName = versionedDisplayName(model.displayName.trim(), model.description);
   if (!id || !displayName) return [];
-  const cliEfforts = (model.supportedEffortLevels ?? []).flatMap((level) => {
+  const efforts = (model.supportedEffortLevels ?? []).flatMap((level) => {
     const effort = reasoningValue(level);
     return effort ? [effort] : [];
   });
-  // Ultracode is not one of the CLI's levels: it is xhigh plus standing workflow
-  // orchestration, so it rides above the published set on the models that can
-  // reach xhigh and is absent everywhere else. It is never a starting level, so
-  // the default still comes from what the CLI itself publishes.
-  const efforts: ReasoningEffort[] = cliEfforts.includes('xhigh')
-    ? [...cliEfforts, 'ultra']
-    : cliEfforts;
   return [
     {
       id,
@@ -199,11 +214,12 @@ function providerModel(
       // The ceiling the window menu offers, by the one catalog-evidence rule.
       maxContextTokens: claudeExtendedContextId(model) ? 1_000_000 : 200_000,
       ...(model.supportsFastMode !== undefined ? { supportsFastMode: model.supportsFastMode } : {}),
+      supportsUltracode: runsUltracode && canRunUltracode(model),
       isCustom: false,
       ...(efforts.length > 0
         ? {
             supportedReasoningEfforts: efforts,
-            defaultReasoningEffort: defaultEffort(cliEfforts, configured),
+            defaultReasoningEffort: defaultEffort(efforts, configured),
           }
         : {}),
     },

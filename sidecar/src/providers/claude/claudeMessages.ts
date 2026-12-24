@@ -10,6 +10,10 @@ export type SteeringQuery = Query & {
   cancelAsyncMessage(uuid: string): Promise<boolean>;
 };
 
+export type SettingsQuery = Query & {
+  getSettings(): Promise<{ applied?: { model?: string; ultracodeAvailable?: boolean } }>;
+};
+
 // The CLI reports each queued prompt's progress in a frame the SDK does not
 // declare either: 'started' when the model takes it in, 'cancelled' when it is
 // dropped.
