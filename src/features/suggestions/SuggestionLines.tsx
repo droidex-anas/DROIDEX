@@ -129,7 +129,8 @@ function TaskLine({
       <Row
         icon={<Mark tone={isStuck(task) ? 'bg-warning' : 'bg-link'} />}
         autoFocus={takesFocus}
-        title={task.title}
+        // A narrow list has no room for the reason beside the title.
+        title={`${task.title}. ${whyOpen(task)}`}
         label={<LineText>{task.title}</LineText>}
         // The title keeps its room before the note does.
         labelClassName="grow-0 basis-auto"

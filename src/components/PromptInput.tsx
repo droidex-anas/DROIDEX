@@ -1102,7 +1102,11 @@ export default function PromptInput({
       composerSeed.replace || input === composerSeed.inPlaceOf,
     );
     setInput(text);
-    if (composerSeed.focus) pendingCaret.current = text.length;
+    if (composerSeed.focus) {
+      // The caret effect waits for new text, and the same line pressed twice brings none.
+      if (text === input && editorRef.current) editorRef.current.focus();
+      else pendingCaret.current = text.length;
+    }
     seedToSend.current = composerSeed.send ? text : null;
     setVisualizeSelected(false);
     // Consume the seed so a later remount (e.g. toggling Mission Control, which
