@@ -64,6 +64,7 @@ export function LibraryView({
     handleSaveMemory: saveMemory,
     handleToggleRetire,
     handleUndoAgentChange,
+    handleAnswerSuggestion,
     handleDeleteMemory,
     handleDeleteGroup,
     handleToggleHarnessOnly,
@@ -460,6 +461,7 @@ export function LibraryView({
                 projects={projects}
                 memories={snapshot.memories}
                 memoryTidy={snapshot.memoryTidy}
+                memoryLearning={snapshot.memoryLearning}
                 onSnapshot={setSnapshot}
                 onToggleHarnessOnly={handleToggleHarnessOnly}
               />
@@ -470,6 +472,7 @@ export function LibraryView({
           <div className="pb-16">
             <UnifiedMemoryView
               memories={snapshot.memories}
+              suggestions={snapshot.memorySuggestions ?? []}
               totalActiveCount={snapshot.counts?.activeMemories}
               totalRetiredCount={snapshot.counts?.retiredMemories}
               profile={snapshot.profile}
@@ -485,6 +488,7 @@ export function LibraryView({
               }}
               onToggleRetire={handleToggleRetire}
               onUndoAgentChange={handleUndoAgentChange}
+              onAnswerSuggestion={handleAnswerSuggestion}
               onDeleteMemory={handleDeleteMemory}
               onDeleteGroup={handleDeleteGroup}
             />

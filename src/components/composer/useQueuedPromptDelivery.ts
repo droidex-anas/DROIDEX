@@ -219,6 +219,7 @@ export function queuedSend(head: QueuedPrompt): {
   return {
     text,
     options: {
+      typed: head.typed,
       responseFormat: responseFormatForPrompt(head.text),
       mentions: head.mentions,
       canvasContext: head.canvasContext,

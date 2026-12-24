@@ -16,6 +16,7 @@ export type SettingsTab =
   | 'Remote'
   | 'Appearance'
   | 'Notifications'
+  | 'Suggestions'
   | 'Configuration'
   | 'Keyboard shortcuts'
   | 'Privacy & diagnostics'
@@ -67,6 +68,7 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'harnesses',
     'library',
   ]),
+  e('Personalisation', 'Memory upkeep', ['learn', 'finished chats', 'tidy', 'small model']),
   e('Remote', 'Remote access', [
     'phone',
     'pair',
@@ -81,6 +83,23 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   ...FINISH_NOTIFICATION_TOGGLES.map((row) => e('Notifications', row.label, [...row.keywords])),
   e('Notifications', FINISH_NOTIFICATION_TEST_ACTION.label, [
     ...FINISH_NOTIFICATION_TEST_ACTION.keywords,
+  ]),
+
+  // ── Suggestions ──────────────────────────────────────────────────────────
+  e('Suggestions', 'Prompt predictions', [
+    'suggestions',
+    'autocomplete',
+    'ghost text',
+    'next prompt',
+    'tab',
+    'predict',
+  ]),
+  e('Suggestions', 'Suggested tasks', [
+    'open tasks',
+    'hidden tasks',
+    'skipped',
+    'repositories',
+    'clear suggestion data',
   ]),
 
   // ── Appearance ───────────────────────────────────────────────────────────

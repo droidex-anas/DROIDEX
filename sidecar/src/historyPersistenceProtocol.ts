@@ -7,6 +7,8 @@ import type {
   SessionFileReconciliation,
   SessionFileSnapshot,
 } from './sessionFileCache.js';
+import type { TaskLedgerReply, TaskLedgerRequest } from './suggestions/tasks/TaskLedger.js';
+import type { TypedMessagesReply, TypedPromptsOf } from './suggestions/tasks/typedMessages.js';
 import type { HistorySearchReply, SessionSummary, TranscriptEvent } from '@droidex/protocol';
 
 export interface PersistedEventMetadata {
@@ -62,6 +64,9 @@ export type HistoryWorkerRequest =
     }
   | { type: 'indexing-idle'; isIdle: boolean }
   | { type: 'search'; query: string; minTs?: number }
+  | { type: 'open-tasks'; request: TaskLedgerRequest }
+  | { type: 'forget-tasks' }
+  | { type: 'typed-messages'; chats: TypedPromptsOf[] }
   | { type: 'close' };
 
 export type HistoryWorkerValue =
@@ -69,6 +74,8 @@ export type HistoryWorkerValue =
   | SessionFileReconciliation
   | SessionFileSnapshot
   | HistorySearchReply
+  | TaskLedgerReply
+  | TypedMessagesReply
   | { durable: true }
   | { accepted: true }
   | { closed: true };

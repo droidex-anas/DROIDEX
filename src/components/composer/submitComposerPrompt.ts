@@ -88,6 +88,7 @@ interface ComposerPromptSubmission {
   harnessCommands: readonly Pick<SkillInfo, 'name' | 'aliases'>[];
   draft: {
     input: string;
+    isTyped: boolean;
     pastedTexts: readonly ComposerDraftPastedText[];
     visualizeSelected: boolean;
     activeSkills: SkillInfo[];
@@ -351,6 +352,8 @@ export async function submitComposerPrompt({
       allFiles,
     ),
   );
+  // Nothing the prompt carries beside the user's own words came from them.
+  const typed = draft.isTyped && composed === text ? ({ typed: true } as const) : {};
   const canvasContext = references.canvasContext(imageAssetIds);
   if (appSessionId === null) {
     await submitDraftPrompt({
@@ -359,6 +362,7 @@ export async function submitComposerPrompt({
         skillNames,
         allFiles,
         composed,
+        ...typed,
         mentions,
         ...(libraryAttachments.length > 0 ? { libraryAttachments } : {}),
         responseFormat,
@@ -395,6 +399,7 @@ export async function submitComposerPrompt({
       prompt: {
         id: newQueueId(),
         ...localPrompt(),
+        ...typed,
         ...references.queued,
         ...(canvasContext ? { canvasContext } : {}),
         ...(design ? { design } : {}),
@@ -519,6 +524,7 @@ export async function submitComposerPrompt({
         sendToChild(appSessionId, targetChildSessionId, composed, responseFormat);
       else
         sendToSession(appSessionId, composed, {
+          ...typed,
           responseFormat,
           mentions,
           steerId,

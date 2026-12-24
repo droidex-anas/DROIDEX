@@ -13,6 +13,7 @@ import type {
   MemoryEntry,
   MemoryGroupTarget,
   MemoryKind,
+  MemorySuggestion,
   MemoryScope,
 } from '@droidex/protocol';
 import { Button } from '../../components/ui/Button';
@@ -22,6 +23,7 @@ import { SectionHeader } from '../../components/ui/SectionHeader';
 import { Tooltip } from '../../components/ui/Tooltip';
 import { AgentMemoryChanges } from './AgentMemoryChanges';
 import { searchLibraryMemories } from './libraryClient';
+import { MemorySuggestions } from './MemorySuggestions';
 import { MemoryTidyButton } from './MemoryTidy';
 import {
   buildMemorySearchIndex,
@@ -61,6 +63,7 @@ type ComposerTarget =
 
 interface UnifiedMemoryViewProps {
   memories: readonly MemoryEntry[];
+  suggestions: readonly MemorySuggestion[];
   totalActiveCount?: number;
   totalRetiredCount?: number;
   profile: LibraryUserProfile;
@@ -80,6 +83,7 @@ interface UnifiedMemoryViewProps {
   onEditMemory: (entry: MemoryEntry) => void;
   onToggleRetire: (entry: MemoryEntry) => Promise<void>;
   onUndoAgentChange: (id: string) => Promise<void>;
+  onAnswerSuggestion: (id: string, accept: boolean) => Promise<void>;
   onDeleteMemory: (id: string) => Promise<void>;
   onDeleteGroup: (target: MemoryGroupTarget, label: string) => Promise<void>;
   onOpenImport?: () => void;
@@ -87,6 +91,7 @@ interface UnifiedMemoryViewProps {
 
 export function UnifiedMemoryView({
   memories,
+  suggestions,
   totalActiveCount,
   totalRetiredCount,
   profile,
@@ -100,6 +105,7 @@ export function UnifiedMemoryView({
   onEditMemory,
   onToggleRetire,
   onUndoAgentChange,
+  onAnswerSuggestion,
   onDeleteMemory,
   onDeleteGroup,
   onOpenImport,
@@ -333,7 +339,12 @@ export function UnifiedMemoryView({
     profile.workingStyle.trim() ||
     profile.timezone.trim(),
   );
-  const showEmptyPrompt = activeCount === 0 && !hasProfileInfo && !query.trim() && !showRetired;
+  const showEmptyPrompt =
+    activeCount === 0 &&
+    !hasProfileInfo &&
+    suggestions.length === 0 &&
+    !query.trim() &&
+    !showRetired;
 
   return (
     <div className="space-y-6">
@@ -432,7 +443,10 @@ export function UnifiedMemoryView({
           ) : (
             <div className="space-y-6">
               {!query.trim() && (
-                <AgentMemoryChanges groups={agentChanges} onUndo={onUndoAgentChange} />
+                <>
+                  <MemorySuggestions suggestions={suggestions} onAnswer={onAnswerSuggestion} />
+                  <AgentMemoryChanges groups={agentChanges} onUndo={onUndoAgentChange} />
+                </>
               )}
 
               {/* You */}

@@ -71,6 +71,11 @@ export class HistorySearchReader {
     return formatSearchResults(grouped);
   }
 
+  /** The chat a stored transcript belongs to, when DROIDEX has a record of it. */
+  appSessionId(providerSessionId: string): string | undefined {
+    return this.currentCanonicalIdentities().get(providerSessionId)?.appSessionId;
+  }
+
   private collectMatches(
     matchQuery: string,
     queryLower: string,

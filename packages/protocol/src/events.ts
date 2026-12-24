@@ -13,6 +13,7 @@ import type {
   ComputerUsePictureEvent,
 } from './computerUse.js';
 import type { ProjectEvent } from './projects.js';
+import type { SuggestionsEvent } from './suggestions.js';
 import type { McpServerEvent } from './mcp.js';
 import type { OutsideSecretCard, SecretRequest, SecretRun } from './secrets.js';
 import type { AutomationBridgeEvent } from './automations.js';
@@ -352,6 +353,7 @@ export type ServerEvent =
   | { type: 'chats.organization'; chats: ChatOrganizationMap; imported: boolean }
   | ComputerUseAppsEvent
   | ComputerUseInstalledEvent
+  | SuggestionsEvent
   | ComputerUsePictureEvent
   /** Every Needs You item, sent on each change and to a window that connects. */
   | { type: 'needsYou.items'; items: NeedsYouItem[] }

@@ -19,9 +19,11 @@ export function lightMcpServer(kind: ProviderKind, server: SdkMcpServer): RawArg
 
 /**
  * A server for a harness that defers tools itself. Until it loads them, the
- * model reads only the server's instructions.
+ * model reads only the server's instructions. The Library's goes to every
+ * harness this way: the memory header names its tools, so none may be hidden
+ * behind a call to load them.
  */
-function describedMcpServer({ name, version, tools }: SdkMcpServer): RawArgsMcpServer {
+export function describedMcpServer({ name, version, tools }: SdkMcpServer): RawArgsMcpServer {
   return new RawArgsMcpServer(
     { name, version, tools: answering(tools), instructions: MCP_SERVER_DESCRIPTIONS.get(name) },
     (toolName) => `There is no tool ${toolName}.`,

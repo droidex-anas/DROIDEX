@@ -54,6 +54,12 @@ export class MemoryTidy {
     };
   }
 
+  /** The model picked for memory upkeep, tidying and learning alike. */
+  get model(): TidyModel {
+    const { provider, modelId } = this.read();
+    return { provider, modelId };
+  }
+
   configure(input: { enabled: boolean } & TidyModel): void {
     const stored = this.read();
     this.write({
