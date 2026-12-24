@@ -11,7 +11,6 @@ const noop = () => undefined;
 async function submitLiveCommand(
   input: string,
   options: {
-    hasAppContext?: boolean;
     harnessCommands?: readonly Pick<SkillInfo, 'name' | 'aliases'>[];
   } = {},
 ): Promise<{ actions: Action[]; composedPrompt: string; commands: ClientCommand[] }> {
@@ -30,7 +29,6 @@ async function submitLiveCommand(
     await submitComposerPrompt({
       mode: 'queue',
       runtimeReady: true,
-      hasAppContext: options.hasAppContext ?? false,
       provider: 'codex',
       harnessCommands: options.harnessCommands ?? [],
       draft: {
@@ -111,19 +109,6 @@ test('compact commands on another harness are not intercepted locally', async ()
   }
 });
 
-test('a catalog harness command sends without App follow-up formatting', async () => {
-  const { commands } = await submitLiveCommand('/team/review src', {
-    hasAppContext: true,
-    harnessCommands: [{ name: 'team/review' }],
-  });
-
-  const sent = commands.find((command) => command.type === 'session.send');
-  assert.equal(sent?.type, 'session.send');
-  if (sent?.type !== 'session.send') return;
-  assert.equal(sent.text, '/team/review src');
-  assert.equal(sent.responseFormat, undefined);
-});
-
 const SAMPLE_ARTIFACT: ArtifactRecord = {
   id: 'art-lib-1',
   title: 'Architecture notes',
@@ -181,7 +166,6 @@ test('missing Library attachment aborts send, marks chip error, and preserves th
     await submitComposerPrompt({
       mode: 'queue',
       runtimeReady: true,
-      hasAppContext: false,
       provider: 'droid',
       harnessCommands: [],
       draft: {
@@ -299,7 +283,6 @@ test('valid Library attachment forwards exact pinned version on session.send', a
     await submitComposerPrompt({
       mode: 'queue',
       runtimeReady: true,
-      hasAppContext: false,
       provider: 'claude',
       harnessCommands: [],
       draft: {
@@ -385,7 +368,6 @@ test('a first message keeps the Canvas its draft was on when it was sent', async
   await submitComposerPrompt({
     mode: 'queue',
     runtimeReady: true,
-    hasAppContext: false,
     provider: 'droid',
     harnessCommands: [],
     draft: {

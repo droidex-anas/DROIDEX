@@ -2,6 +2,7 @@
 // content policy, the host-facing style reset, and the bootstrap script that
 // speaks the bridge protocol. The host side of that protocol lives in
 // appBlockRuntime.
+import { KIT_SCRIPT, KIT_STYLES } from './appBlockKit';
 import { DEFAULT_APP_THEME, MAX_APP_ERROR_CHARS, type AppBlockTheme } from './appBlockRuntime';
 
 const COMPONENT_CDNS = 'https://cdn.jsdelivr.net https://cdnjs.cloudflare.com';
@@ -54,7 +55,7 @@ button, input, select, textarea {
   font: inherit;
 }
 ::selection { background: color-mix(in srgb, var(--app-accent) 24%, transparent); }
-`;
+${KIT_STYLES}`;
 }
 
 // The frame's own rules, which an App's styles cannot undo.
@@ -314,11 +315,20 @@ ${appStyles(theme)}</style>
     reportHeight();
   };
   addEventListener('message', onHostMessage);
+${KIT_SCRIPT}
+  // The host puts the words in the composer; only a real click may ask it to.
+  addEventListener('click', (event) => {
+    const button = event.isTrusted && event.target.closest?.('[data-prompt]');
+    if (!button) return;
+    const text = button.getAttribute('data-prompt');
+    parent.postMessage({ type: 'droidex:app-prompt', instanceId, bridgeToken, text }, '*');
+  });
   window.droidex = Object.freeze({
     renderMath, renderAllMath, createCanvas,
     get theme() { return currentTheme; },
   });
   addEventListener('DOMContentLoaded', () => {
+    drawCharts(document, true);
     const root = document.querySelector('[data-droidex-app-root]') ??
       [...document.body.children].find((element) => !['SCRIPT', 'STYLE'].includes(element.tagName));
     root?.setAttribute('data-droidex-app-root', '');
@@ -388,6 +398,7 @@ ${appStyles(theme)}${HOST_STYLES}
 <script nonce="${bridgeToken}">
 (() => {
   const ids = ${ids};
+${KIT_SCRIPT}
   const add = (node) => {
     const added = document.importNode(node, true);
     if (added instanceof Element) added.setAttribute('data-droidex-drawn', '');
@@ -418,6 +429,7 @@ ${appStyles(theme)}${HOST_STYLES}
     ) return;
     const page = new DOMParser().parseFromString(data.markup, 'text/html');
     page.querySelectorAll('script, meta, base').forEach((node) => node.remove());
+    drawCharts(page);
     sync(document.body, [...page.head.childNodes, ...page.body.childNodes]);
   });
   addEventListener('DOMContentLoaded', () => {

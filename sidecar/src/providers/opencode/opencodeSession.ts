@@ -6,7 +6,7 @@ import {
   type RequestPermissionResponse,
 } from '@agentclientprotocol/sdk/unstable';
 import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
-import { sessionGuidance } from '../../sessionGuidance.js';
+import { PROJECT_GUIDES, sessionGuidance } from '../../sessionGuidance.js';
 import type { AcpCatalogOptions } from '../acp/acpCatalog.js';
 import { AcpClient } from '../acp/acpClient.js';
 import { OPENCODE_EVENTS_CONFIG } from '../acp/acpEvents.js';
@@ -85,7 +85,7 @@ export class OpenCodeSession extends AcpSession {
   constructor(executable: string, input: AcpSessionInput, version?: string) {
     // A Design chat's guidance reaches OpenCode as the canvas server's MCP instructions.
     const extraAppend = input.systemPromptAppend?.trim();
-    const projectGuidance = sessionGuidance(undefined, undefined, input.projectRole);
+    const projectGuidance = input.projectRole && PROJECT_GUIDES[input.projectRole];
     const guidance =
       input.sessionPurpose === 'design'
         ? extraAppend && extraAppend.length > 0

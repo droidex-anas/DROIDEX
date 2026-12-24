@@ -14,6 +14,7 @@ import { acpPromptContent } from '../acp/acpPrompt.js';
 import { readAcpForkSeed } from '../acp/acpForkSeed.js';
 import { openCodeElicitation } from './opencodePermissions.js';
 import { openCodeEnvironment } from './opencodePermissionConfig.js';
+import { VISUALS_NOTE } from '../../testing/visualsNote.js';
 
 const fakeCli = `#!/usr/bin/env node
 const fs=require('node:fs');
@@ -789,6 +790,7 @@ test('checkpoint forks stay idle and seed their first non-command prompt', async
     [
       [{ type: 'text', text: '/review' }],
       [
+        VISUALS_NOTE,
         {
           type: 'resource',
           resource: {
@@ -799,13 +801,10 @@ test('checkpoint forks stay idle and seed their first non-command prompt', async
         },
         { type: 'text', text: 'First request' },
       ],
-      [{ type: 'text', text: 'Second request' }],
+      [VISUALS_NOTE, { type: 'text', text: 'Second request' }],
     ],
   );
-  assert.equal(
-    (await requests(cwd)).some((request) => request.method === 'session/fork'),
-    false,
-  );
+  assert.ok(!(await requests(cwd)).some((request) => request.method === 'session/fork'));
 });
 
 test('copying an unsent seeded fork seeds the next copy instead of cloning incomplete history', async (t) => {

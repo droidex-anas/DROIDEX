@@ -126,34 +126,8 @@ test('the Visualize chip sends what typing the command sends, and an existing Ap
   assert.equal(isVisualizeCommand('/visualize chart these results'), true);
   assert.equal(isVisualizeCommand('/visualizer is a different prompt'), false);
 
-  assert.equal(responseFormatForPrompt('make the points larger', true), 'app-followup');
-  assert.equal(responseFormatForPrompt('ordinary question', false), undefined);
-  assert.equal(responseFormatForPrompt('/visualize a histogram', false), 'app-create');
-});
-
-test('only catalog harness commands suppress App follow-up formatting', () => {
-  const commands = [
-    { name: 'team/review' },
-    { name: 'compact' },
-    { name: 'review', aliases: ['inspect'] },
-  ];
-
-  assert.equal(responseFormatForPrompt('/compact', true, commands), undefined);
-  assert.equal(responseFormatForPrompt('  /compact', true, commands), undefined);
-  assert.equal(responseFormatForPrompt('/team/review src', true, commands), undefined);
-  assert.equal(responseFormatForPrompt('/review uncommitted', true, commands), undefined);
-  assert.equal(responseFormatForPrompt('/inspect uncommitted', true, commands), undefined);
-
-  assert.equal(
-    responseFormatForPrompt('/tmp/notes.md summarise this', true, commands),
-    'app-followup',
-  );
-  assert.equal(responseFormatForPrompt('/tmp', true, commands), 'app-followup');
-  assert.equal(responseFormatForPrompt('/Users/x', true, commands), 'app-followup');
-  assert.equal(responseFormatForPrompt('//y', true, commands), 'app-followup');
-
-  assert.equal(responseFormatForPrompt('/', true, commands), 'app-followup');
-  assert.equal(responseFormatForPrompt('/visualize compare timings', true, commands), 'app-create');
+  assert.equal(responseFormatForPrompt('ordinary question'), undefined);
+  assert.equal(responseFormatForPrompt('/visualize a histogram'), 'app-create');
 });
 
 const nothingStaged = { visualizeSelected: false, skillCount: 0, fileCount: 0 };
@@ -178,7 +152,7 @@ test('a skill named mid-sentence is sent and shown once, where it was written', 
   assert.equal(sent, 'how `/frontend-design` are you?');
   // Only a skill the words do not place leads the prompt.
   assert.equal(composePrompt('how `/a` are you?', ['a', 'b'], []), '/b how `/a` are you?');
-  assert.equal(responseFormatForPrompt('compare these, `/visualize` them', false), 'app-create');
+  assert.equal(responseFormatForPrompt('compare these, `/visualize` them'), 'app-create');
   assert.deepEqual(promptDisplayParts(sent, ['frontend-design']), {
     text: 'how `/frontend-design` are you?',
     skills: [],
