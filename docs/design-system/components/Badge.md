@@ -1,6 +1,6 @@
 # Badge
 
-A small pill that names what a thing is: an open, merged or closed pull request, a tag. How something is doing (Working, 3 failing, Not installed) is a [StatusText](StatusText.md), not a pill.
+A small pill that names what a thing is: an open, merged or closed pull request, a tag. How something is doing (Signed in, 3 failing, Not installed) is a [StatusText](StatusText.md), not a pill.
 
 - `radius-full`, 20px tall, `space-2` side padding, `caption` text in medium weight.
 - Each status pairs its soft fill with its text colour: `success-soft` with `success`, `warning-soft` with `warning`, `danger-soft` with `danger`. Neutral uses `elevated` with `text-secondary`. A merged pull request keeps GitHub's purple: `presence-violet` on its own 15% wash.

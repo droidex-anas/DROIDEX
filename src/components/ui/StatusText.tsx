@@ -10,7 +10,7 @@ const TONE: Record<StatusTone, string> = {
   danger: 'text-danger',
 };
 
-// The state of something, in a word: Working, Not installed, 3 failing. It is
+// The state of something, in a word: Signed in, Not installed, 3 failing. It is
 // plain text because a state is there to be read, and it takes a colour only
 // when the person has to act on it. Change this one file to change how every
 // state in the app looks.
