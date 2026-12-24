@@ -51,5 +51,5 @@ export function bootComposerDrafts(
   hydrate((current, marks) => mergeHydratedComposerDrafts(current, persisted, marks));
   const hydrated = { ...state, composerDrafts: drafts };
   void reconcilePersistedComposerDrafts(hydrated).catch(() => undefined);
-  if (Object.keys(drafts).some((key) => key.startsWith('chat:'))) listSessions();
+  if (Object.keys(drafts).some((key) => !key.startsWith('draft:'))) listSessions();
 }

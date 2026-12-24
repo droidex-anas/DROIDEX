@@ -1,5 +1,7 @@
+import { promptAsDraft, writeComposerDraft } from '../features/composer-drafts/composerDrafts';
 import {
   currentSideChat,
+  settleSideChatStart,
   sideChatPanel,
   updateSideChatPanel,
   type SideChatHarness,
@@ -95,6 +97,25 @@ export function reduceSideChats(state: AppState, action: SideChatAction): AppSta
       };
     }
   }
+}
+
+/** A side chat that never started hands its question back to the composer that starts one. */
+export function withFailedSideChatStart(state: AppState, clientRef: string): AppState {
+  const fork = state.pendingForks[clientRef];
+  if (fork?.kind !== 'side' || !fork.prompt) return state;
+  const asked = promptAsDraft(fork.prompt);
+  return {
+    ...state,
+    sideChats: settleSideChatStart(state.sideChats, clientRef),
+    composerDrafts: writeComposerDraft(
+      state.composerDrafts,
+      `side:${fork.sourceAppSessionId}`,
+      ({ text, pastedTexts }) => ({
+        text: [asked.text, text].filter(Boolean).join('\n\n'),
+        pastedTexts: [...asked.pastedTexts, ...pastedTexts],
+      }),
+    ),
+  };
 }
 
 // Docking moves the side chats into the utility pane; floating or minimizing

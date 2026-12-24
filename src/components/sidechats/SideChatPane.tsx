@@ -86,7 +86,6 @@ export function SideChatPane({
     );
   }
 
-  const handedBack = view.kind === 'new' ? view.prompt : '';
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <SideChatHeader controls={headerControls}>
@@ -95,7 +94,7 @@ export function SideChatPane({
         </span>
       </SideChatHeader>
       <div className={`flex min-h-0 flex-1 flex-col ${wide ? 'mx-auto w-full max-w-3xl' : ''}`}>
-        <SideChatHome key={handedBack} source={source} prompt={handedBack} />
+        <SideChatHome source={source} />
       </div>
     </div>
   );

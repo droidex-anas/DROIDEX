@@ -74,17 +74,26 @@ export interface SignSpot extends Lettering {
 
 // Under this width the sign would run into the trees.
 const NARROW = 460;
+// The room it keeps under the cards, in px.
+const CLEAR = 3 * CELL;
 
-/** Where the sign stands: in the middle, on top of the snow. None when a card would cover it. */
+/**
+ * Where the sign stands: in the middle, on top of the snow. Where the cards come
+ * down that far it sinks in front of the snow, then shrinks, and is left out once
+ * it would not stand whole.
+ */
 export function signSpot(world: World, sign: NewYearSign): SignSpot | null {
-  const { width, bank } = world;
+  const { width, height, bank } = world;
+  const highest = Math.ceil(world.cardsEnd / CELL) * CELL + CLEAR;
+  const wanted = width < NARROW ? 1 : isLastTen(sign) ? 3 : 2;
+  const dot = CELL * Math.min(wanted, Math.floor((height - highest) / (SIGN_ROWS * CELL)));
+  if (dot <= 0) return null;
   const letters = lettering(sign.text);
-  const dot = CELL * (width < NARROW ? 1 : isLastTen(sign) ? 3 : 2);
   const wide = letters.cols * dot;
   const left = Math.round((width - wide) / 2 / CELL) * CELL;
   const foot = Math.min(...[0, 0.5, 1].map((share) => surfaceAt(bank, left + wide * share)));
-  const top = Math.floor(foot / CELL) * CELL - SIGN_ROWS * dot;
-  return top < world.cardsEnd ? null : { ...letters, left, top, dot };
+  const top = Math.max(Math.floor(foot / CELL) * CELL - SIGN_ROWS * dot, highest);
+  return { ...letters, left, top, dot };
 }
 
 /** Widens `changed` over where the sign stands. */

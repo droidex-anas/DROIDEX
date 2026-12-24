@@ -9,7 +9,6 @@ import {
 } from '../../features/composer-drafts/composerDrafts';
 import {
   composerDraftStagingEntry,
-  invalidateComposerDraftStaging,
   reserveComposerDraftSequence,
   type ComposerDraftStagingEntry,
 } from '../../features/composer-drafts/composerDraftStaging';
@@ -162,41 +161,22 @@ export function useComposerDraft(key: ComposerDraftKey, quality: ImagePasteQuali
       attachedFiles: current.attachedFiles.filter((file) => file.path !== path),
     }));
   };
-  const replaceAttachedPaths = (paths: readonly string[]) => {
-    const entry = stagingEntry(key);
-    const attachedFiles: ComposerDraft['attachedFiles'] = [];
-    const images: ComposerDraft['images'] = [];
-    const pastedFiles: ComposerDraft['pastedFiles'] = [];
-    for (const path of paths) {
-      const sequence = reserveComposerDraftSequence(entry);
-      if (!isDurableAttachmentPath(path)) {
-        attachedFiles.push({ path, sequence });
-        continue;
-      }
-      const restored = { id: crypto.randomUUID(), path, sequence };
-      if (isImagePath(path)) images.push(restored);
-      // An empty name asks FileChip to resolve the object's stored original name.
-      else pastedFiles.push({ ...restored, name: '' });
-    }
-    writeKey(() => ({
-      attachedFiles,
-      images,
-      pastedFiles,
-      nextSequence: entry.nextSequence,
-    }));
-  };
   const appendAttachedPaths = (paths: readonly string[]) => {
-    const held = readKey(key);
     const entry = stagingEntry(key);
-    let attachedFiles = [...draftFrom(held.state, held.key).attachedFiles];
-    for (const path of paths) {
-      if (attachedFiles.some((file) => file.path === path)) continue;
-      attachedFiles = insertOrdered(attachedFiles, {
-        path,
-        sequence: reserveComposerDraftSequence(entry),
-      });
-    }
-    writeKey(() => ({ attachedFiles, nextSequence: entry.nextSequence }));
+    const added = paths.map((path) => ({ path, sequence: reserveComposerDraftSequence(entry) }));
+    writeKey((current) => {
+      const attachedFiles = [...current.attachedFiles];
+      const images = [...current.images];
+      const pastedFiles = [...current.pastedFiles];
+      for (const item of added) {
+        const owned = isDurableAttachmentPath(item.path);
+        if (owned && isImagePath(item.path)) images.push({ ...item, id: crypto.randomUUID() });
+        // An empty name asks FileChip to resolve the object's stored original name.
+        else if (owned) pastedFiles.push({ ...item, id: crypto.randomUUID(), name: '' });
+        else if (!attachedFiles.some((file) => file.path === item.path)) attachedFiles.push(item);
+      }
+      return { attachedFiles, images, pastedFiles, nextSequence: entry.nextSequence };
+    });
   };
 
   const stageBlob = (
@@ -253,16 +233,6 @@ export function useComposerDraft(key: ComposerDraftKey, quality: ImagePasteQuali
     await cropDraftImage({ targetKey, entry, id, rect, quality, readKey, write });
   };
 
-  const clearAndDiscardAttachments = () => {
-    const held = readKey(key);
-    const entry = stagingEntry(key);
-    entry.settled.clear();
-    invalidateComposerDraftStaging(held.key);
-    const current = draftFrom(held.state, held.key);
-    writeKey(() => ({ images: [], pastedFiles: [] }));
-    for (const item of current.images) void discardImage(item.path);
-    for (const item of current.pastedFiles) void discardAttachment(item.path);
-  };
   const clearReady = (cutoff: number) => {
     const entry = stagingEntry(key);
     for (const sequence of entry.settled.keys()) {
@@ -307,14 +277,12 @@ export function useComposerDraft(key: ComposerDraftKey, quality: ImagePasteQuali
     attachedFileItems: draft.attachedFiles,
     attachPath,
     removeAttachedPath,
-    replaceAttachedPaths,
     appendAttachedPaths,
     activeSkills: draft.activeSkills,
     setActiveSkills,
     visualizeSelected: draft.visualizeSelected,
     setVisualizeSelected,
     resetSubmittedDraft,
-    clearAndDiscardAttachments,
     imageAttachments: {
       images: draft.images,
       addBlob: (blob: Blob, sequence?: number) => {

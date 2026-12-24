@@ -57,11 +57,10 @@ import {
 import type { PastedText } from '../lib/pastedText';
 import { promptContents } from '../lib/promptContents';
 import type { QueuedPrompt } from '../lib/promptQueue';
-import { removeDesignMark, setDesignMarks, useDesignMarks } from './browser/designMarks';
+import { removeDesignMark, returnDesignMarks, useDesignMarks } from './browser/designMarks';
 import {
   claimPendingLibraryArtifacts,
   clearSentLibraryArtifacts,
-  clearStagedLibraryArtifacts,
   removeStagedLibraryArtifact,
   setStagedLibraryArtifactErrors,
   stageLibraryArtifacts,
@@ -414,13 +413,14 @@ function ReadOnlyAutonomy({ label, tooltip }: { label: string; tooltip: string }
 function resolveModelPickerTitle(
   childSettingsTarget: ReturnType<typeof buildVisibleChildSettingsTarget>,
   missionPreview: boolean,
+  modelLabel: string,
 ): string {
   if (childSettingsTarget) {
     return `${childSettingsTarget.label} · ${childSettingsReadinessLabel(childSettingsTarget.readiness)}`;
   }
   return missionPreview
     ? 'Configure orchestrator / worker / validator models'
-    : 'Select chat model';
+    : `Model: ${modelLabel}`;
 }
 
 // eslint-disable-next-line react-refresh/only-export-components -- focused selector unit tests exercise this pure ordering contract
@@ -432,6 +432,13 @@ export function selectedChildIndex(
   if (!appSessionId || selectedChild?.parentAppSessionId !== appSessionId) return -1;
   if (!childSessions?.[selectedChild.childSessionId]) return -1;
   return childIndexLookup(childSessions).get(selectedChild.childSessionId) ?? -1;
+}
+
+interface Recall {
+  index: number;
+  text: string;
+  textIds: string;
+  draft: { text: string; pastedTexts: readonly PastedText[] };
 }
 
 export default function PromptInput({
@@ -545,7 +552,6 @@ export default function PromptInput({
     attachedFileItems,
     attachPath,
     removeAttachedPath,
-    replaceAttachedPaths,
     appendAttachedPaths,
     activeSkills,
     setActiveSkills,
@@ -555,15 +561,21 @@ export default function PromptInput({
     fileAttachments,
   } = composerDraft;
   const [caret, setCaret] = useState(0);
-  // Shell-style prompt history: null while composing, otherwise an index into
-  // promptHistory. The draft is stashed so ArrowDown past the newest restores it.
-  const [recalled, setRecalled] = useState<{ index: number; textIds: string } | null>(null);
-  // A quote added or removed since makes a recalled prompt a draft of its own.
-  const historyIndex = recalled?.textIds === idsOf(pastedTexts) ? recalled.index : null;
-  const draftBeforeHistory = useRef<{ text: string; pastedTexts: readonly PastedText[] }>({
-    text: '',
-    pastedTexts: [],
-  });
+  // Shell-style prompt history, by draft: nothing while composing, otherwise an
+  // index into promptHistory and the draft ArrowDown past the newest restores.
+  const [recalls, setRecalls] = useState<Record<string, Recall | undefined>>({});
+  const setRecalled = useCallback(
+    (recall?: Recall) => {
+      setRecalls((current) => ({ ...current, [draftKey]: recall }));
+    },
+    [draftKey],
+  );
+  // Changed since, here or in another pane, a recalled prompt is a draft of its own.
+  const lastRecall = recalls[draftKey];
+  const recalled =
+    lastRecall?.text === input && lastRecall.textIds === idsOf(pastedTexts)
+      ? lastRecall
+      : undefined;
   const [modelsOpen, setModelsOpen] = useState(false);
   // The picker is code-split, so it opens in a transition: React finishes its
   // first render before the layer shows, rather than painting an empty layer
@@ -849,11 +861,11 @@ export default function PromptInput({
   // Typing, and every edit that behaves like typing, leaves history recall.
   const editDraft = (text: string) => {
     setInput(text);
-    setRecalled(null);
+    setRecalled();
   };
   const addPastedText = (text: string) => {
     composerDraft.addPastedTexts([{ text: text.replace(/\r\n?/g, '\n') }]);
-    setRecalled(null);
+    setRecalled();
   };
   const caretTrigger = useMemo(() => composerTrigger(input, caret), [input, caret]);
   // A token that is the writer's own word, not a request for the menu: a path
@@ -1055,9 +1067,8 @@ export default function PromptInput({
     setActiveSkills((prev) => prev.filter(stays));
   }, [activeSkills, composerProvider, setActiveSkills]);
 
-  // History recall, canvas imports, and viewers are transient to the conversation shown.
+  // Canvas imports and viewers are transient to the conversation shown.
   useLayoutEffect(() => {
-    setRecalled(null);
     setViewedImage(null);
     clearCanvasImages();
   }, [draftKey, clearCanvasImages]);
@@ -1074,8 +1085,8 @@ export default function PromptInput({
       return;
     }
     consumedComposerSeedId.current = composerSeed.id;
-    setRecalled(null);
-    // A taken-back steer comes back whole: its chips and replies too.
+    setRecalled();
+    // A prompt taken back comes back whole: its chips and replies too.
     if (composerSeed.prompt) {
       restoreRef.current?.(composerSeed.prompt);
       dispatch({ type: 'CONSUME_COMPOSER_SEED', id: composerSeed.id });
@@ -1092,7 +1103,7 @@ export default function PromptInput({
     // unmounts this input) does not re-apply stale text over the user's edits,
     // and guard by seed id so a double-invoked effect cannot duplicate the text.
     dispatch({ type: 'CONSUME_COMPOSER_SEED', id: composerSeed.id });
-  }, [composerSeed, input, dispatch, setVisualizeSelected, submitSettled]);
+  }, [composerSeed, input, dispatch, setRecalled, setVisualizeSelected, submitSettled]);
 
   // Restore the caret after a programmatic replacement. The editor syncs the
   // new text in its own effect (child effects run first), so by the time this
@@ -1362,10 +1373,10 @@ export default function PromptInput({
           revision: composerDraft.revision,
           clearTextAndHistory: () => {
             setInput('');
-            setRecalled(null);
+            setRecalled();
           },
           resetHistory: () => {
-            setRecalled(null);
+            setRecalled();
           },
           reset: composerDraft.resetSubmittedDraft,
         },
@@ -1503,7 +1514,7 @@ export default function PromptInput({
             },
             resetDraft: () => {
               composerDraft.resetSubmittedDraft();
-              setRecalled(null);
+              setRecalled();
             },
           });
         },
@@ -1555,52 +1566,18 @@ export default function PromptInput({
       .catch(() => toast.error('The Library files on that prompt could not be attached again.'));
   };
 
-  // A sent prompt's text with everything the draft shows as chips taken out of it.
-  const promptForDraft = (sent: string) => {
-    const { pastedTexts, artifacts, text: words } = promptContents(sent);
-    const { text, tools } = promptTools(words);
-    return { pastedTexts, artifacts, tools, text: visualizeAsChip(text) };
-  };
-
-  const restorePromptToComposer = (p: QueuedPrompt) => {
+  // A prompt taken back, from the queue or as a steer, joins whatever the
+  // composer holds instead of replacing it, so nothing being written is lost.
+  const returnPromptToComposer = (p: QueuedPrompt) => {
     if (!activeSession) return;
-    // The queued prompt carries its own files; drop anything pasted after it
-    // was queued so it doesn't ride along on the edited prompt, and delete
-    // those temp files — no prompt ever referenced them.
-    composerDraft.clearAndDiscardAttachments();
-    const { text, tools, pastedTexts, artifacts } = promptForDraft(p.text);
-    setInput(text);
-    replacePastedTexts(pastedTexts);
-    clearStagedLibraryArtifacts(draftKey);
-    returnLibraryArtifacts(p, artifacts);
-    // Its own attachments come back as chips: images among them render as
-    // thumbnails again, so the restored draft looks like the one that was queued.
-    replaceAttachedPaths(p.files);
-    // Rows come back by identity, so an app or plugin chip returns too and two
-    // skills that share a name are not confused. A prompt queued before rows
-    // carried one falls back to its skill names.
-    const rowKeys = new Set(p.rowKeys);
-    setActiveSkills(
-      chipsBeside(text, [
-        ...tools,
-        ...(rowKeys.size > 0
-          ? catalog.filter((row) => rowKeys.has(catalogRowKey(row)))
-          : invocableSkills.filter((skill) => p.skills.includes(skill.name))),
-      ]),
-    );
-    // Its text already carries Visualize, so a staged one would ask twice.
-    setVisualizeSelected(false);
-    // A design prompt's marks come back as chips; anything staged since goes.
-    setDesignMarks(activeSession.appSessionId, p.design?.references ?? []);
-    references.restore(p);
-    requestAnimationFrame(() => editorRef.current?.focus());
-  };
-
-  // A steer taken back while the composer already holds a draft joins it
-  // instead of replacing it, so two take-backs in a row both come back.
-  const appendPromptToComposer = (p: QueuedPrompt) => {
-    if (!activeSession) return;
-    const { text, tools, pastedTexts, artifacts } = promptForDraft(p.text);
+    if (recalled) {
+      setInput(recalled.draft.text);
+      replacePastedTexts(recalled.draft.pastedTexts);
+    }
+    // Everything the draft shows as chips is taken out of the sent text.
+    const { pastedTexts, artifacts, text: sent } = promptContents(p.text);
+    const { text: words, tools } = promptTools(sent);
+    const text = visualizeAsChip(words);
     addToDraft(text);
     composerDraft.addPastedTexts(pastedTexts);
     returnLibraryArtifacts(p, artifacts);
@@ -1623,16 +1600,10 @@ export default function PromptInput({
             }),
           ]),
     ]);
-    setActiveSkills((current) => {
-      const have = new Set(current.map(catalogRowKey));
-      const next = [...current];
-      for (const row of added) {
-        if (have.has(catalogRowKey(row))) continue;
-        have.add(catalogRowKey(row));
-        next.push(row);
-      }
-      return next;
-    });
+    setActiveSkills((current) => [
+      ...new Map([...current, ...added].map((row) => [catalogRowKey(row), row])).values(),
+    ]);
+    if (p.design) returnDesignMarks(activeSession.appSessionId, p.design.references);
     references.restore(p);
     requestAnimationFrame(() => editorRef.current?.focus());
   };
@@ -1640,10 +1611,13 @@ export default function PromptInput({
   const editQueuedInComposer = (p: QueuedPrompt) => {
     if (!activeSession) return;
     const appSessionId = activeSession.appSessionId;
-    const ownedPaths = p.files.filter(isDurableAttachmentPath);
-    if (ownedPaths.length === 0) {
-      restorePromptToComposer(p);
+    // A seed waits out a send that is under way, so it never joins that prompt.
+    const moveToComposer = () => {
+      dispatch({ type: 'SEED_COMPOSER', appSessionId, text: p.text, focus: true, prompt: p });
       dispatch({ type: 'REMOVE_QUEUED_PROMPT', appSessionId, id: p.id });
+    };
+    if (!p.files.some(isDurableAttachmentPath)) {
+      moveToComposer();
       return;
     }
     if (queueEditInFlight.current.has(p.id)) return;
@@ -1662,8 +1636,7 @@ export default function PromptInput({
           readState: store.getState,
         });
         if (restored !== 'ready') return;
-        restorePromptToComposer(p);
-        dispatch({ type: 'REMOVE_QUEUED_PROMPT', appSessionId, id: p.id });
+        moveToComposer();
       } catch (error: unknown) {
         console.warn('[PromptInput] Could not restore queued prompt attachments:', error);
         toast.error('That queued prompt could not be edited. It is still in the queue.');
@@ -1675,9 +1648,7 @@ export default function PromptInput({
 
   // The seed effect above runs before this declaration in source order, so it
   // reaches the restore through a ref.
-  // A taken-back steer only ever adds to the draft: whatever the composer
-  // holds (text, chips, marks, attachments still encoding) stays.
-  restoreRef.current = appendPromptToComposer;
+  restoreRef.current = returnPromptToComposer;
 
   const reorderQueue = (from: number, to: number) => {
     if (activeSession)
@@ -1739,26 +1710,25 @@ export default function PromptInput({
   // history, arrows step through past prompts and ArrowDown exits at the draft.
   const handleHistoryKeyDown = (e: KeyboardEvent): boolean => {
     if (e.shiftKey || e.metaKey || e.altKey || e.ctrlKey) return false;
-    const recall = (index: number | null) => {
-      const prompt =
-        index === null ? draftBeforeHistory.current : promptContents(promptHistory[index]);
+    const draft = recalled?.draft ?? { text: input, pastedTexts };
+    const recall = (index: number) => {
+      const isPast = index < promptHistory.length;
+      const prompt = isPast ? promptContents(promptHistory[index]) : draft;
       setInput(prompt.text);
       const textIds = idsOf(replacePastedTexts(prompt.pastedTexts));
-      setRecalled(index === null ? null : { index, textIds });
+      setRecalled(isPast ? { index, text: prompt.text, textIds, draft } : undefined);
       pendingCaret.current = prompt.text.length;
     };
     if (e.key === 'ArrowUp' && promptHistory.length > 0) {
-      if (historyIndex === null && !caretAtStart()) return false;
+      if (!recalled && !caretAtStart()) return false;
       consumeKeyEvent(e);
-      if (historyIndex === null) {
-        draftBeforeHistory.current = { text: input, pastedTexts };
-      }
-      recall(historyIndex === null ? promptHistory.length - 1 : Math.max(0, historyIndex - 1));
+      // A chat out of view may have let go of its oldest prompts.
+      recall(Math.max(0, Math.min(recalled?.index ?? Infinity, promptHistory.length) - 1));
       return true;
     }
-    if (e.key === 'ArrowDown' && historyIndex !== null) {
+    if (e.key === 'ArrowDown' && recalled) {
       consumeKeyEvent(e);
-      recall(historyIndex >= promptHistory.length - 1 ? null : historyIndex + 1);
+      recall(recalled.index + 1);
       return true;
     }
     return false;
@@ -2081,7 +2051,7 @@ export default function PromptInput({
           showModels((open) => !open);
         }}
         className="max-w-52"
-        title={resolveModelPickerTitle(childSettingsTarget, missionPreview)}
+        title={resolveModelPickerTitle(childSettingsTarget, missionPreview, selectedModelLabel)}
       >
         {(() => {
           if (childSettingsTarget) {
@@ -2348,13 +2318,13 @@ export default function PromptInput({
                 pastedTexts={pastedTexts}
                 onChangePastedText={(id, text) => {
                   composerDraft.updatePastedText(id, text);
-                  setRecalled(null);
+                  setRecalled();
                 }}
                 onRemovePastedText={composerDraft.removePastedText}
                 onMovePastedText={(pasted) => {
                   addToDraft(pasted.text);
                   composerDraft.removePastedText(pasted.id);
-                  setRecalled(null);
+                  setRecalled();
                 }}
                 libraryArtifacts={libraryArtifacts}
                 designMarks={designMarks}
@@ -2498,9 +2468,8 @@ export default function PromptInput({
           </div>
         </div>
 
-        {/* The rest sits in one quiet row under the field that never wraps: the
-            design system and library names give way first, then the autonomy
-            label, never the model's. */}
+        {/* The rest sits in one quiet row under the field that never wraps. The
+            model's name gives way first, so how far the agent may act stays readable. */}
         <div className="flex min-w-0 items-center gap-1 pl-2.5 pt-2 text-label font-normal">
           <AccountMark profile={activeSession?.droidProfile} className="px-2" />
           {autonomyControl}
@@ -2510,7 +2479,10 @@ export default function PromptInput({
             </Suspense>
           )}
           {designTools}
-          <div ref={modelControlsRef} className="ml-auto flex shrink-0 items-center gap-1">
+          <div
+            ref={modelControlsRef}
+            className="composer-model-controls flex min-w-36 flex-1 items-center justify-end gap-1"
+          >
             {modelControl ?? modelPicker}
             {!editsRoles && (
               <ReasoningChip

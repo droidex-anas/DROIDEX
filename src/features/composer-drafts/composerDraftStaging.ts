@@ -48,10 +48,6 @@ export function rekeyComposerDraftStaging(from: string, to: string): void {
   entries.set(to, entry);
 }
 
-export function invalidateComposerDraftStaging(key: string): void {
-  entries.get(key)?.additions.invalidate();
-}
-
 export function deleteComposerDraftStaging(key: string): void {
   const entry = entries.get(key);
   if (!entry) return;

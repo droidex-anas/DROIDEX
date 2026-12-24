@@ -62,8 +62,8 @@ export const KIT_STYLES = `
 .droidex-chart .heading { color: var(--app-muted); }
 .droidex-chart :is(.bars, .plot) + .heading { margin-top: 4px; }
 .droidex-chart [data-series] { --series: var(--app-accent); }
-.droidex-chart [data-series="1"] { --series: color-mix(in srgb, var(--app-foreground) 45%, transparent); }
-.droidex-chart [data-series="2"] { --series: color-mix(in srgb, var(--app-foreground) 25%, transparent); }
+.droidex-chart [data-series="1"] { --series: color-mix(in srgb, var(--app-foreground) 70%, transparent); }
+.droidex-chart [data-series="2"] { --series: color-mix(in srgb, var(--app-foreground) 50%, transparent); }
 .droidex-chart .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--app-muted); }
 .droidex-chart .legend [data-series]::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; background: var(--series); }
 .droidex-chart .bars { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: 10px 12px; align-items: center; }

@@ -24,8 +24,8 @@ export function createComposerSeed(
     draftTileId?: string | null;
     send?: boolean;
     focus?: boolean;
-    // A whole prompt to restore with its chips and replies, e.g. a steer the
-    // user took back.
+    // A whole prompt to restore with its chips and replies, one the user
+    // took back.
     prompt?: QueuedPrompt | undefined;
   } = {},
 ) {

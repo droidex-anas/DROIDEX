@@ -60,8 +60,8 @@ export class GroundPainter {
     this.paintBehind(world, palette, from, to);
     for (const fir of world.firs) this.paintFir(fir, palette, from, to);
     const sign = world.sign && signSpot(world, world.sign);
-    if (sign) this.paintSign(sign, palette, from, to);
     this.paintBank(world, palette, sign, from, to);
+    if (sign) this.paintSign(sign, palette, from, to);
     this.context.putImageData(this.band, 0, this.top, from, 0, to - from, this.band.height);
   }
 
@@ -156,7 +156,7 @@ export class GroundPainter {
       for (let dy = 0; dy < side; dy += CELL)
         for (let dx = 0; dx < side; dx += CELL) this.cell(x + dx, y + dy, color, from, to);
     };
-    // A dark edge first, so the digits read against the hill.
+    // A dark edge first, so the digits read against the hill and the snow.
     for (const [col, row] of sign.dots)
       block(left + col * dot - CELL, top + row * dot - CELL, dot + CELL * 2, 0);
     for (const [col, row] of sign.dots)

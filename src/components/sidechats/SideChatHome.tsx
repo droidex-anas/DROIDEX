@@ -10,18 +10,11 @@ import { runningSideChatCount, useAskSideChat } from './useAskSideChat';
    on, since a side chat can run on a different harness than the chat it asks
    about. */
 
-export function SideChatHome({
-  source,
-  prompt,
-}: {
-  source: SessionSummary;
-  // A question handed back by a start that failed.
-  prompt: string;
-}) {
+export function SideChatHome({ source }: { source: SessionSummary }) {
   const dispatch = useStoreDispatch();
-  const draft = useSideChatDraft(prompt);
-  const askSideChat = useAskSideChat();
   const sourceAppSessionId = source.appSessionId;
+  const draft = useSideChatDraft(`side:${sourceAppSessionId}`);
+  const askSideChat = useAskSideChat();
   const state = useStoreSelector(
     (current) => ({
       harness: sideChatPanel(current.sideChats, sourceAppSessionId).harness,

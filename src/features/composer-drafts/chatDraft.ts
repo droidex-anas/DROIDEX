@@ -2,6 +2,7 @@ import { createContext, useCallback } from 'react';
 import { useStoreApi, useStoreDispatch } from '../../hooks/useStore';
 import { composerDraftKey, type ComposerDraft, type ComposerDraftPatch } from './composerDrafts';
 import { composerDraftStagingEntry } from './composerDraftStaging';
+import { toast } from '../../lib/toast';
 
 /** `beside` is the element that was used; the composer nearest to it takes the focus. */
 export type EditChatDraft = (
@@ -23,7 +24,10 @@ export function useEditChatDraft(appSessionId: string | null): EditChatDraft {
       // A prompt being sent right now must not take this addition down with it.
       composerDraftStagingEntry(key, nextSequence).revision += 1;
       dispatch({ type: 'COMPOSER_EDIT', key, update });
-      nearestComposer(beside)?.focus();
+      const composer = nearestComposer(beside);
+      composer?.focus();
+      // A question to the user can cover the draft, which then changes unseen.
+      if (composer?.closest('[hidden]')) toast.success('Added to your next prompt');
     },
     [appSessionId, dispatch, store],
   );

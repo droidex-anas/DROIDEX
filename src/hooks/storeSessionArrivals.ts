@@ -192,7 +192,7 @@ export function reduceSessionCreated(
     pendingForks: withoutKey(state.pendingForks, action.clientRef),
     sideChats:
       state.pendingForks[action.clientRef]?.kind === 'side'
-        ? settleSideChatStart(state.sideChats, action.clientRef, action.session.appSessionId)
+        ? settleSideChatStart(state.sideChats, action.clientRef)
         : state.sideChats,
     lastCreatedSessionRequest: shouldActivate
       ? { clientRef: action.clientRef, appSessionId: action.session.appSessionId }
@@ -240,7 +240,7 @@ export function reduceSessionForked(
     pendingForks: withoutKey(state.pendingForks, action.clientRef),
     sideChats:
       pending?.kind === 'side'
-        ? settleSideChatStart(state.sideChats, action.clientRef, appSessionId)
+        ? settleSideChatStart(state.sideChats, action.clientRef)
         : state.sideChats,
   };
   if (pending?.prompt) {

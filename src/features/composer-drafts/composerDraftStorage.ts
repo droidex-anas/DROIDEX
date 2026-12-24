@@ -170,10 +170,7 @@ function cleanDraft(key: string, value: unknown): ComposerDraft | null {
 }
 
 function validKey(key: string): boolean {
-  let prefix: string | null = null;
-  if (key.startsWith('chat:')) prefix = 'chat:';
-  else if (key.startsWith('draft:')) prefix = 'draft:';
-  return prefix !== null && key.length > prefix.length && key.length < 512;
+  return /^(?:chat|draft|side):./.test(key) && key.length < 512;
 }
 
 function readComposerDrafts(): ComposerDrafts {

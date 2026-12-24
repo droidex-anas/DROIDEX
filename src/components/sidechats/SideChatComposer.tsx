@@ -41,6 +41,15 @@ export function SideChatComposer({
         onChange={(value) => {
           edit(null, () => ({ text: value }));
         }}
+        // The last quote, as an empty prompt gives up its last attachment.
+        onBackspaceEmpty={() => {
+          edit(null, (current) => {
+            const last = current.pastedTexts.findLast((pasted) => pasted.quoted);
+            return last
+              ? { pastedTexts: current.pastedTexts.filter((pasted) => pasted !== last) }
+              : {};
+          });
+        }}
         onSend={() => {
           if (canSend && onSend(prompt)) edit(null, () => ({ text: '', pastedTexts: [] }));
         }}
