@@ -16,8 +16,8 @@ import type {
   SessionFileReconciliation,
   SessionFileSnapshot,
 } from './sessionFileCache.js';
-import type { TypedMessage } from './library/learnedMemories.js';
 import type { TaskLedgerReply, TaskLedgerRequest } from './suggestions/tasks/TaskLedger.js';
+import type { TypedMessagesReply, TypedPromptsOf } from './suggestions/tasks/typedMessages.js';
 import type { HistorySearchReply } from '@droidex/protocol';
 
 const DEFAULT_TRANSPORT_TIMEOUT_MS = 10_000;
@@ -41,7 +41,7 @@ export interface HistorySearchClient {
   search(query: string): Promise<HistorySearchReply>;
   openTasks(request: TaskLedgerRequest): Promise<TaskLedgerReply>;
   forgetTasks(): Promise<void>;
-  typedMessages(chats: { appSessionId: string; since: number }[]): Promise<TypedMessage[]>;
+  typedMessages(chats: TypedPromptsOf[]): Promise<TypedMessagesReply>;
   close(): Promise<void>;
 }
 
@@ -122,8 +122,8 @@ export class HistoryWorkerClient implements HistoryPersistenceClient, HistorySea
     return await this.call<TaskLedgerReply>({ type: 'open-tasks', request }).promise;
   }
 
-  async typedMessages(chats: { appSessionId: string; since: number }[]): Promise<TypedMessage[]> {
-    return await this.call<TypedMessage[]>({ type: 'typed-messages', chats }).promise;
+  async typedMessages(chats: TypedPromptsOf[]): Promise<TypedMessagesReply> {
+    return await this.call<TypedMessagesReply>({ type: 'typed-messages', chats }).promise;
   }
 
   async forgetTasks(): Promise<void> {
@@ -247,6 +247,7 @@ function isSearchLaneRequest(request: HistoryWorkerRequest): boolean {
     request.type === 'indexing-idle' ||
     request.type === 'search' ||
     request.type === 'open-tasks' ||
+    request.type === 'typed-messages' ||
     request.type === 'forget-tasks'
   );
 }

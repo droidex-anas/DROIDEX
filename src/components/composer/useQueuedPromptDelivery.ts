@@ -231,6 +231,7 @@ export function queuedSend(
   return {
     text,
     options: {
+      typed: head.typed,
       responseFormat: responseFormatForPrompt(head.text, hasAppContext, harnessCommands),
       mentions: head.mentions,
       canvasContext: head.canvasContext,

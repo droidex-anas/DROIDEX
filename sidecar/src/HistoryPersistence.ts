@@ -38,8 +38,8 @@ import type {
   TranscriptEvent,
 } from '@droidex/protocol';
 import type { SessionFileChange, SessionFileReconciliation } from './sessionFileCache.js';
-import type { TypedMessage } from './library/learnedMemories.js';
 import type { TaskLedgerReply, TaskLedgerRequest } from './suggestions/tasks/TaskLedger.js';
+import type { TypedMessagesReply, TypedPromptsOf } from './suggestions/tasks/typedMessages.js';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 
 export interface HistoryPersistenceOptions {
@@ -212,9 +212,7 @@ export class HistoryPersistence {
     return this.readIndexed((client) => client.openTasks(request));
   }
 
-  async typedMessages(
-    chats: { appSessionId: string; since: number }[],
-  ): Promise<TypedMessage[] | null> {
+  async typedMessages(chats: TypedPromptsOf[]): Promise<TypedMessagesReply | null> {
     return this.readIndexed((client) => client.typedMessages(chats));
   }
 

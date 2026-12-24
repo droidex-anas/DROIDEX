@@ -338,7 +338,12 @@ export function UnifiedMemoryView({
     profile.workingStyle.trim() ||
     profile.timezone.trim(),
   );
-  const showEmptyPrompt = activeCount === 0 && !hasProfileInfo && !query.trim() && !showRetired;
+  const showEmptyPrompt =
+    activeCount === 0 &&
+    !hasProfileInfo &&
+    suggestions.length === 0 &&
+    !query.trim() &&
+    !showRetired;
 
   return (
     <div className="space-y-6 pb-16">

@@ -146,6 +146,7 @@ export const sendToSession = (
   appSessionId: string,
   text: string,
   options: {
+    typed?: true;
     responseFormat?: ResponseFormat;
     mentions?: ProviderMention[];
     steerId?: string;
@@ -153,12 +154,13 @@ export const sendToSession = (
     libraryAttachments?: LibraryAttachmentRef[];
   } = {},
 ) => {
-  const { responseFormat, mentions, steerId, canvasContext, libraryAttachments } = options;
+  const { typed, responseFormat, mentions, steerId, canvasContext, libraryAttachments } = options;
   requireAgentWorkAvailable();
   bridge.send({
     type: 'session.send',
     appSessionId,
     text,
+    ...(typed ? { typed } : {}),
     ...(mentions?.length ? { mentions } : {}),
     ...(responseFormat ? { responseFormat } : {}),
     ...(steerId ? { steerId } : {}),

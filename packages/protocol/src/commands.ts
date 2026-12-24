@@ -86,6 +86,8 @@ export type ClientCommand =
       mentions?: ProviderMention[];
       // What the first prompt pinned, as `session.send` carries it.
       canvasContext?: CanvasTurnContext;
+      // The user typed every word of the goal, as on a send.
+      typed?: true;
       // Exact versioned Library files attached to this first turn only.
       libraryAttachments?: LibraryAttachmentRef[];
       sessionPurpose: SessionPurpose;
@@ -113,6 +115,9 @@ export type ClientCommand =
       text: string;
       mentions?: ProviderMention[];
       responseFormat?: ResponseFormat;
+      // The user typed every word: nothing pasted, dictated or filled in for
+      // them. Memory upkeep learns from no other prompt.
+      typed?: true;
       // Hands the prompt to the running turn as a steer under this id, which
       // the renderer chose for its own row. Absent, a send while a turn runs
       // waits for the turn to end.

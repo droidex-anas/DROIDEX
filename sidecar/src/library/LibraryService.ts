@@ -2280,6 +2280,7 @@ export class LibraryService {
 
   close(): void {
     this.closed = true;
+    this.learning.interrupt();
     this.store.close();
   }
 }

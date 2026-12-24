@@ -8,7 +8,7 @@ const ASKS: Record<MemorySuggestion['change'], string> = {
   retire: 'Retire',
 };
 
-function whyAsked({ said, workspaceLabel }: MemorySuggestion): string {
+function whyAsked({ said }: MemorySuggestion): string {
   const { quote, chatTitle } = said[said.length - 1];
   const others = said.length - 1;
   const chats = [
@@ -17,8 +17,7 @@ function whyAsked({ said, workspaceLabel }: MemorySuggestion): string {
   ]
     .filter(Boolean)
     .join(' and ');
-  const words = `You said “${quote}”${chats ? ` in ${chats}` : ''}.`;
-  return workspaceLabel ? `${words} Only for ${workspaceLabel}.` : words;
+  return `You said “${quote}”${chats ? ` in ${chats}` : ''}.`;
 }
 
 /** Changes to memory the learning pass may not make by itself, each with the user's own words. */
@@ -44,7 +43,7 @@ export function MemorySuggestions({
       <h3 className="px-3 pb-1 text-caption font-medium text-muted">Waiting for your yes</h3>
       <ul className="space-y-0.5">
         {suggestions.map((suggestion) => {
-          const { id, change, text, was } = suggestion;
+          const { id, change, text, was, workspaceLabel } = suggestion;
           const isAnswering = answering?.id === id;
           return (
             <li
@@ -57,12 +56,13 @@ export function MemorySuggestions({
               <div className="min-w-0 flex-1 basis-72">
                 <p className="text-body text-pretty text-secondary">{text}</p>
                 {was && (
-                  <p className="mt-0.5 truncate text-caption text-muted" title={was}>
-                    Instead of: {was}
-                  </p>
+                  <p className="mt-0.5 text-caption text-pretty text-muted">Instead of: {was}</p>
                 )}
                 <p className="mt-0.5 line-clamp-2 text-caption text-pretty text-muted">
                   {whyAsked(suggestion)}
+                </p>
+                <p className="mt-0.5 text-caption text-muted">
+                  {workspaceLabel ? `Only for ${workspaceLabel}.` : 'For every chat.'}
                 </p>
               </div>
               <div className="ml-auto flex shrink-0 items-center gap-1">

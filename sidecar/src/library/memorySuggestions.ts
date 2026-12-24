@@ -34,9 +34,8 @@ export class MemorySuggestions {
 
   offered(): MemorySuggestion[] {
     return this.rows('offered = 1').flatMap((row) => {
+      if (this.isStale(row)) return [];
       const target = row.target_id ? this.memory.find(row.target_id) : undefined;
-      // The entry it is about was changed or removed since.
-      if (row.target_id && target?.status !== 'active') return [];
       return [
         {
           id: row.id,
@@ -87,16 +86,22 @@ export class MemorySuggestions {
 
   answer(id: string, accept: boolean): void {
     const row = this.rows('id = ? AND offered = 1', [id]).at(0);
-    if (!row) throw new Error('That suggestion is no longer there.');
+    if (!row || this.isStale(row)) throw new Error('That suggestion is no longer there.');
     this.store.db.prepare('DELETE FROM memory_suggestions WHERE id = ?').run(id);
     if (accept) this.apply(row);
+    else if (row.change === 'retire')
+      this.memory.refusals.add('retired', row.text, row.workspace_key);
     else
-      this.memory.refusals.add(
-        row.change === 'retire' ? 'retired' : 'added',
-        row.text,
-        row.workspace_key,
-      );
+      for (const text of [row.text, ...parseJson<Said[]>(row.said_json, []).map((s) => s.quote)])
+        this.memory.refusals.add('added', text, row.workspace_key);
     this.changed();
+  }
+
+  // The entry it is about was edited, moved or removed since, so the offer says what is not so.
+  private isStale(row: SuggestionRow): boolean {
+    if (!row.target_id) return false;
+    const target = this.memory.find(row.target_id);
+    return target?.status !== 'active' || target.updatedAt > row.created_at;
   }
 
   private apply(row: SuggestionRow): void {

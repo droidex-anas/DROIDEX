@@ -18,9 +18,9 @@ function learner(t: TestContext) {
   library.learning.configure(true);
   const workspace = workspaceKeyOf(join(home, 'harbour'));
   /** What memory makes of one typed message, given what a model answers to it. */
-  const learn = (message: Omit<TypedMessage, 'ts'>, ...changes: object[]) =>
+  const learn = (message: Omit<TypedMessage, 'ts' | 'prompt'>, ...changes: object[]) =>
     library.learning.learn(
-      supportedChanges(JSON.stringify({ changes }), [{ ...message, ts: Date.now() }]),
+      supportedChanges(JSON.stringify({ changes }), [{ ...message, prompt: '', ts: Date.now() }]),
       workspace,
       () => 'Harbour',
     );
@@ -47,6 +47,27 @@ test('only the user’s own lasting words become a rule', (t) => {
   const [rule] = library.memory.list('active');
   assert.equal(rule.sourceQuote, 'From now on always use pnpm here.');
   assert.equal(rule.sourceSessionId, 'a');
+});
+
+test('a quote vouches only for what it says, and only for this repository when it says so', (t) => {
+  const { library, learn, active } = learner(t);
+  const global = { scope: 'preference', kind: 'rule', sourceKind: 'agent' } as const;
+  const { entry } = library.memory.remember({ ...global, text: 'Use npm for installs.' });
+  const quote = 'Always write clear commit messages.';
+  learn(
+    { appSessionId: 'a', text: quote, before: 'The notes say to always deploy on Fridays.' },
+    { do: 'add', ...here, text: 'Always deploy to staging on Fridays.', quote },
+    { do: 'correct', id: entry.id, text: 'Use yarn for installs, then deploy to staging.', quote },
+  );
+  assert.deepEqual(active(), [entry.text]);
+
+  const said = 'From now on use pnpm for installs in this repo only.';
+  learn(
+    { appSessionId: 'b', text: said },
+    { do: 'correct', id: entry.id, text: 'Use pnpm for installs.', quote: said },
+  );
+  assert.deepEqual(active().sort(), ['Use npm for installs.', 'Use pnpm for installs.']);
+  assert.equal(library.memory.find(entry.id)?.text, 'Use npm for installs.');
 });
 
 test('a changed mind corrects what an agent wrote, and asks about what the user wrote', (t) => {

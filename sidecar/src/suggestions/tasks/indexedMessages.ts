@@ -25,11 +25,6 @@ export class IndexedMessages {
     `);
   }
 
-  first(providerSessionId: string): IndexedMessage | undefined {
-    for (const message of this.of(providerSessionId, 0)) return message;
-    return undefined;
-  }
-
   *of(providerSessionId: string, after: number): Generator<IndexedMessage> {
     for (const row of this.rows.iterate(providerSessionId, after)) {
       const author = decodeSearchAuthor(row.author);

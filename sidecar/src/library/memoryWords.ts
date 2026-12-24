@@ -65,6 +65,21 @@ export const mentions = (words: string, memory: string): boolean =>
     significantTokens(words.replace(SAYS_LITTLE, ' ')),
   ) > 0;
 
+// "Installs" and "installing" are one word here, and so are "repo" and "repository".
+const alike = (a: string, b: string): boolean =>
+  a.slice(0, Math.max(4, Math.min(a.length, b.length) - 2)) ===
+  b.slice(0, Math.max(4, Math.min(a.length, b.length) - 2));
+
+const BACKED = 0.6;
+
+/** Whether most of what a new memory says is in these words, so they can vouch for it. */
+export function backedBy(memory: string, words: string): boolean {
+  const said = [...significantTokens(words)];
+  const claims = [...significantTokens(memory)];
+  const backed = claims.filter((claim) => said.some((word) => alike(claim, word)));
+  return backed.length > 0 && backed.length >= claims.length * BACKED;
+}
+
 const NOT = /\b(?:never|don't|do not|not|avoid|stop|without|instead of|rather than|no longer)\b/;
 
 // "Use npm, never pnpm" and "use pnpm, never npm" share every word, so a word

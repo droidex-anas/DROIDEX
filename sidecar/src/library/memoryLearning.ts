@@ -10,23 +10,26 @@ import { parseJson, type LibraryDatabase } from './libraryDatabase.js';
 import type { LibraryMemory } from './LibraryMemory.js';
 import { LEARNED, MemorySuggestions, type Said } from './memorySuggestions.js';
 import type { TidyModel } from './memoryTidy.js';
-import { mentions, opposes, sameMemory } from './memoryWords.js';
+import { backedBy, mentions, opposes, sameMemory } from './memoryWords.js';
 
 const META_KEY = 'memory_learning';
 const RUNS_PER_DAY = 20;
+/** Of a chat that could not be read yet, only the last prompts are kept. */
+const MOST_WAITING = 50;
 /** The harnesses that can answer without opening a chat and saving it. */
 const CAN_ANSWER: readonly ProviderKind[] = ['claude', 'codex'];
 
 interface StoredLearning {
   enabled: boolean;
-  /** Chats the user typed in since they were last read, and from when on. */
-  waiting: Record<string, number>;
+  /** By chat, the prompts typed in it that no pass has read. */
+  waiting: Record<string, { since: number; prompts: string[] }>;
   day: string;
   runs: number;
   tokens: number;
   lastRun?: MemoryLearningRun;
 }
 
+type NewMemory = Extract<LearnedChange, { do: 'add' | 'heard' }>;
 type Learned = Pick<MemoryLearningRun, 'added' | 'corrected' | 'retired' | 'suggested'>;
 
 const NOTHING: Learned = { added: 0, corrected: 0, retired: 0, suggested: 0 };
@@ -65,10 +68,10 @@ export class MemoryLearning {
     };
   }
 
-  /** Turning it off ends a pass that is running and forgets which chats were waiting. */
+  /** Either way a pass that is running ends, and no chat from before is waiting. */
   configure(enabled: boolean): void {
     if (enabled && this.needs()) throw new Error('Pick a small model for memory upkeep first.');
-    if (!enabled) this.interrupt();
+    this.interrupt();
     this.write({ ...this.read(), enabled, waiting: {} });
     this.changed();
   }
@@ -80,32 +83,48 @@ export class MemoryLearning {
     return { provider, modelId };
   }
 
-  /** The user typed in a chat, so what is in it from then on is unread. */
-  typed(appSessionId: string, since: number): void {
+  /** A prompt the user typed into this chat, by its hash. */
+  typed(appSessionId: string, prompt: string, since: number): void {
     const stored = this.read();
-    if (!stored.enabled || appSessionId in stored.waiting) return;
-    this.write({ ...stored, waiting: { ...stored.waiting, [appSessionId]: since } });
+    if (!stored.enabled) return;
+    const known = stored.waiting[appSessionId] ?? { since, prompts: [] };
+    const prompts = [...known.prompts, prompt].slice(-MOST_WAITING);
+    this.write({
+      ...stored,
+      waiting: { ...stored.waiting, [appSessionId]: { since: known.since, prompts } },
+    });
   }
 
-  get waiting(): Record<string, number> {
+  get waiting(): StoredLearning['waiting'] {
     return this.read().waiting;
   }
 
-  /** These chats were read up to now. */
-  caughtUp(appSessionIds: readonly string[]): void {
+  /** These chats were read, or only these prompts of them. */
+  caughtUp(appSessionIds: readonly string[], read?: ReadonlySet<string>): void {
     const stored = this.read();
     const waiting = Object.fromEntries(
-      Object.entries(stored.waiting).filter(([id]) => !appSessionIds.includes(id)),
+      Object.entries(stored.waiting).flatMap(([id, { since, prompts }]) => {
+        if (!appSessionIds.includes(id)) return [[id, { since, prompts }]];
+        const left = read ? prompts.filter((prompt) => !read.has(prompt)) : [];
+        return left.length > 0 ? [[id, { since, prompts: left }]] : [];
+      }),
     );
     this.write({ ...stored, waiting });
   }
 
-  /** Counts one more pass today. Undefined when today's are used up. */
-  begin(): AbortSignal | undefined {
+  /** Starts a pass. Its signal says when what it read or was told no longer holds. */
+  start(): AbortSignal {
+    this.interrupt();
+    this.running = new AbortController();
+    return this.running.signal;
+  }
+
+  /** Counts one more question today. False when today's are used up. */
+  countRun(): boolean {
     const stored = this.read();
     const isToday = stored.day === today();
     const runs = isToday ? stored.runs : 0;
-    if (runs >= RUNS_PER_DAY) return undefined;
+    if (runs >= RUNS_PER_DAY) return false;
     this.write({
       ...stored,
       day: today(),
@@ -113,18 +132,16 @@ export class MemoryLearning {
       tokens: isToday ? stored.tokens : 0,
     });
     this.changed();
-    this.running = new AbortController();
-    return this.running.signal;
+    return true;
   }
 
-  /** An agent started working, or the user turned learning off. */
+  /** An agent started working, a setting changed, or the Library is closing. */
   interrupt(): void {
     this.running?.abort();
     this.running = undefined;
   }
 
   finish(outcome: Partial<Learned> & { tokens: number; error?: string }): void {
-    this.running = undefined;
     const stored = this.read();
     this.write({
       ...stored,
@@ -180,26 +197,46 @@ export class MemoryLearning {
     workspaceKey: string | null,
     said: Said,
   ): keyof Learned | undefined {
+    if (change.do !== 'retire' && this.isRefused(change, workspaceKey)) return undefined;
     if (change.do === 'correct' || change.do === 'retire') {
       const entry = memories.find(({ id }) => id.startsWith(change.id));
       // The chat's own agent, or the user, may have seen to it already.
       if (!entry || entry.updatedAt > change.saidAt) return undefined;
+      if (change.onlyHere && entry.scope === 'preference')
+        // What holds everywhere else stays, and this repository gets its own.
+        return change.do === 'correct'
+          ? this.addTo(
+              workspaceKey,
+              {
+                ...change,
+                do: 'add',
+                where: 'here',
+                kind: entry.kind === 'fact' ? 'fact' : 'rule',
+              },
+              memories,
+              said,
+            )
+          : undefined;
       return change.do === 'correct'
-        ? this.correct(entry, change.text, workspaceKey, said)
+        ? this.correct(entry, change, workspaceKey, said)
         : this.retire(entry, workspaceKey, said);
     }
-    if (this.memory.refusals.has('added', change.text, workspaceKey)) return undefined;
-    return this.addTo(change.where === 'here' ? workspaceKey : null, change, memories, said);
+    const where = change.onlyHere ? 'here' : change.where;
+    const place = where === 'here' ? workspaceKey : null;
+    return this.addTo(place, { ...change, where }, memories, said);
   }
 
   private addTo(
     place: string | null,
-    change: Extract<LearnedChange, { do: 'add' | 'heard' }>,
+    change: NewMemory,
     memories: readonly MemoryEntry[],
     said: Said,
   ): keyof Learned | undefined {
     if (change.where === 'here' && place === null) return undefined;
     const { text } = change;
+    // An offer waits for a yes, so it only has to be about what the user said.
+    if (!(change.do === 'heard' ? mentions(change.said, text) : backedBy(text, change.said)))
+      return undefined;
     // A rule for every chat holds here too, but one kept for here does not hold everywhere.
     const nearby = memories.filter((entry) => entry.scope === 'preference' || place !== null);
     if (nearby.some((entry) => sameMemory(entry.text, text))) return undefined;
@@ -218,7 +255,7 @@ export class MemoryLearning {
     if (opposed)
       return opposed.updatedAt > change.saidAt
         ? undefined
-        : this.correct(opposed, text, place, said);
+        : this.correct(opposed, change, place, said);
     const { duplicate } = this.memory.remember({
       scope,
       kind: change.kind,
@@ -235,13 +272,14 @@ export class MemoryLearning {
 
   private correct(
     entry: MemoryEntry,
-    text: string,
+    change: Pick<NewMemory, 'text' | 'quote' | 'said'>,
     workspaceKey: string | null,
     said: Said,
   ): keyof Learned | undefined {
+    const { text } = change;
     // A small model sometimes files something new under an entry about something else.
     if (!mentions(`${text} ${said.quote}`, entry.text)) return undefined;
-    if (this.memory.refusals.has('added', text, workspaceKey)) return undefined;
+    if (!backedBy(text, `${change.said} ${entry.text}`)) return undefined;
     if (entry.sourceKind !== 'agent') {
       this.suggestions.offerChange('correct', entry, text, said);
       return 'suggested';
@@ -269,6 +307,15 @@ export class MemoryLearning {
     }
     this.memory.retire(entry.id, { label: LEARNED, reason: said.quote });
     return 'retired';
+  }
+
+  // The same instruction does not bring back what the user removed, however it is put this time.
+  private isRefused(
+    { text, quote }: Pick<NewMemory, 'text' | 'quote'>,
+    workspaceKey: string | null,
+  ): boolean {
+    const { refusals } = this.memory;
+    return refusals.has('added', text, workspaceKey) || refusals.has('added', quote, workspaceKey);
   }
 
   private needs(): MemoryLearningState['needs'] {

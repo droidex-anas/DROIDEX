@@ -1289,6 +1289,7 @@ export default function PromptInput({
         harnessCommands,
         draft: {
           input,
+          isTyped: editorRef.current?.isTyped() ?? false,
           pastedTexts,
           clearPastedTexts: composerDraft.clearSentPastedTexts,
           visualizeSelected,

@@ -7,7 +7,6 @@ import {
   SESSION_SEARCH_INDEX_FILENAME,
 } from './historySessionFileCache.js';
 import { HistorySearchIndex } from './historySearchIndex.js';
-import type { TypedMessage } from './library/learnedMemories.js';
 import { IndexedMessages } from './suggestions/tasks/indexedMessages.js';
 import { PERMISSION_SEMANTICS_REVISION } from './permissionSemantics.js';
 import { initializeSessionFileCacheSchema } from './sessionFileCacheSchema.js';
@@ -32,7 +31,11 @@ import {
   type TaskLedgerReply,
   type TaskLedgerRequest,
 } from './suggestions/tasks/TaskLedger.js';
-import { readTypedMessages } from './suggestions/tasks/typedMessages.js';
+import {
+  readTypedMessages,
+  type TypedMessagesReply,
+  type TypedPromptsOf,
+} from './suggestions/tasks/typedMessages.js';
 import type { SessionSearchResult } from '@droidex/protocol';
 
 const RECENT_HISTORY_WINDOW_MS = 7 * 24 * 60 * 60 * 1_000;
@@ -191,15 +194,16 @@ export class HistoryIndexDatabase {
     return this.ledger().read(request, transcripts, outOfTime);
   }
 
-  /** What the user typed in these chats since the times given, where it may teach memory anything. */
-  async typedMessages(
-    chats: readonly { appSessionId: string; since: number }[],
-  ): Promise<TypedMessage[]> {
+  /** The prompts the user typed in these chats. Answers `pending` when it needs another call to finish reading. */
+  async typedMessages(chats: readonly TypedPromptsOf[]): Promise<TypedMessagesReply> {
     this.assertOpen();
+    const startedAt = performance.now();
+    const outOfTime = () => performance.now() - startedAt > TASK_READ_MS;
     const transcripts = this.transcriptsOf(chats, this.requireSearchIndex());
-    await this.catchUpWith(transcripts, () => false);
-    const since = new Map(chats.map((chat) => [chat.appSessionId, chat.since]));
-    return readTypedMessages(transcripts, since, this.indexedMessages());
+    if (!(await this.catchUpWith(transcripts, outOfTime))) return { messages: [], pending: true };
+    const typed = new Map(chats.map((chat) => [chat.appSessionId, chat]));
+    const messages = await readTypedMessages(transcripts, typed, this.indexedMessages());
+    return { messages, pending: false };
   }
 
   private transcriptsOf(

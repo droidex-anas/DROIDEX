@@ -6,7 +6,7 @@ import { configureMemoryLearning } from './libraryClient';
 import { formatRelativeTime } from './libraryFormat';
 
 const WHAT_IT_DOES =
-  'Once your agents are quiet, the model below reads what you typed and keeps the lasting rules and repository facts you stated. You can undo every change, and it asks before touching anything you wrote.';
+  'Once your agents are quiet, the model below reads what you typed by hand and keeps the lasting rules and repository facts you stated. You can undo every change, and it asks before touching anything you wrote.';
 
 const NEEDS: Record<NonNullable<MemoryLearningState['needs']>, string> = {
   model: 'Pick a Claude Code or Codex model below to turn this on.',
@@ -28,7 +28,8 @@ function whatChanged(run: MemoryLearningRun): string {
 function progress({ lastRun, today, runsPerDay }: MemoryLearningState): string {
   const used = `Today: ${String(today.runs)} of ${String(runsPerDay)} runs, ${today.tokens.toLocaleString()} tokens.`;
   if (!lastRun) return `Not run yet. ${used}`;
-  return `Last run ${formatRelativeTime(lastRun.at).toLowerCase()}: ${whatChanged(lastRun)}. ${used}`;
+  const last = `Last run ${formatRelativeTime(lastRun.at).toLowerCase()}, ${lastRun.tokens.toLocaleString()} tokens`;
+  return `${last}: ${whatChanged(lastRun)}. ${used}`;
 }
 
 /** Memory upkeep's switch for learning from finished chats, and what the last pass did. */

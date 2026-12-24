@@ -1720,12 +1720,12 @@ export class SessionManager {
           attachments: resolved.attachments,
           onUserDelivery: (appSessionId) => {
             this.followAppPermissions(appSessionId, cmd.goal);
-            this.suggestions.opened(appSessionId);
+            if (cmd.typed) this.suggestions.opened(appSessionId, cmd.goal);
           },
         });
       },
       'session.send': (cmd) => {
-        this.suggestions.sent(cmd.appSessionId);
+        this.suggestions.sent(cmd.appSessionId, cmd.typed ? cmd.text : undefined);
         const resolved = resolveTurnAttachments(this.library, cmd.libraryAttachments);
         if (!resolved.ok) {
           this.emitError({

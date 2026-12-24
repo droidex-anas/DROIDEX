@@ -60,6 +60,8 @@ interface DraftPrompt {
   skillNames: string[];
   allFiles: string[];
   composed: string;
+  /** The user typed all of it. */
+  typed?: true;
   mentions: ProviderMention[];
   libraryAttachments?: LibraryAttachmentRef[];
   responseFormat: ResponseFormat | undefined;
@@ -86,6 +88,7 @@ export async function submitDraftPrompt({
     skillNames,
     allFiles,
     composed,
+    typed,
     mentions,
     libraryAttachments,
     responseFormat,
@@ -145,6 +148,7 @@ export async function submitDraftPrompt({
     cwd: dir,
     title,
     goal: composed,
+    ...(typed ? { typed } : {}),
     ...(mentions.length > 0 ? { mentions } : {}),
     ...(libraryAttachments && libraryAttachments.length > 0 ? { libraryAttachments } : {}),
     provider: draftProvider,

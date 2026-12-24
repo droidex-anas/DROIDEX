@@ -60,6 +60,7 @@ export class Suggestions {
           ...(leftOut ? { leftOut: [...new Set(leftOut.map(workspaceOf))] } : {}),
         });
         this.predictionsWantedChanged();
+        if (leftOut) this.learning.interrupt();
         if (command.change.tasks !== undefined || leftOut)
           this.tasks.settingsChanged(this.settings.current.leftOut);
         this.announce();
@@ -95,8 +96,12 @@ export class Suggestions {
 
   /** Any turn, whoever started it, makes the last one's prediction stale. */
   observe(event: ServerEvent): void {
-    if (event.type === 'session.updated' && event.session.streaming)
-      this.predictions.drop(event.session.appSessionId);
+    if (event.type === 'session.updated') {
+      if (event.session.streaming) {
+        this.predictions.drop(event.session.appSessionId);
+        this.learning.interrupt();
+      } else this.learning.chatSettled();
+    }
     if (event.type === 'pr_watch.updated') this.tasks.pullRequestsChanged();
     if (event.type === 'session.closed') {
       this.predictions.drop(event.appSessionId);
@@ -105,29 +110,27 @@ export class Suggestions {
   }
 
   /** The user's prompt is on its way, and the turn may take a while to start. */
-  sent(appSessionId: string): void {
+  sent(appSessionId: string, typed: string | undefined): void {
     this.predictions.drop(appSessionId);
-    this.learning.typed(appSessionId, Date.now());
+    if (typed) this.learning.typed(appSessionId, typed, Date.now());
   }
 
-  /** The user opened this chat with a prompt of their own. */
-  opened(appSessionId: string): void {
-    this.learning.typed(appSessionId, 0);
+  /** The user opened this chat with a prompt they typed. */
+  opened(appSessionId: string, typed: string): void {
+    this.learning.typed(appSessionId, typed, 0);
   }
 
   turnStarting(chat: OpenChat): void {
-    this.learning.turnStarting();
     this.allowPrediction(chat);
   }
 
   turnEnded({ summary, session }: OpenChat, isAnswered: boolean): void {
     if (isAnswered) void this.predictions.turnAnswered(summary.appSessionId, session);
     this.tasks.turnEnded(summary, session.providerSessionId);
-    this.learning.turnEnded();
   }
 
   close(): void {
-    this.learning.close();
+    this.learning.interrupt();
     this.tasks.close();
   }
 

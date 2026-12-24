@@ -885,7 +885,10 @@ export class LibraryMemory {
   // A personal entry is never learned, so nothing of a deleted one is kept.
   private refuse(refused: 'added' | 'retired', row: MemoryRow): void {
     if (row.personal === 1) return;
-    this.refusals.add(refused, row.text, row.scope === 'workspace' ? row.workspace_key : null);
+    const workspaceKey = row.scope === 'workspace' ? row.workspace_key : null;
+    this.refusals.add(refused, row.text, workspaceKey);
+    if (refused === 'added' && row.source_quote)
+      this.refusals.add(refused, row.source_quote, workspaceKey);
   }
 
   private removeRow(id: string): void {

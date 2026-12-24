@@ -1,60 +1,77 @@
+import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import type { TypedMessage } from '../../library/learnedMemories.js';
 import type { ChatTranscript } from './TaskLedger.js';
 import type { IndexedMessages } from './indexedMessages.js';
-import { appWrote, messageAt } from './readChatTasks.js';
-import { LONGEST_TYPED, mayHoldSecret, ownLines } from './taskSignals.js';
+import { messageAt } from './readChatTasks.js';
+import { mayHoldSecret, ownLines } from './taskSignals.js';
 
-// What memory could learn is a lasting rule, a correction, or a word on how the
-// repository works. A chat with none of these words is not worth a model's time.
-const MAY_TEACH =
-  /\b(?:always|never|from now on|going forward|every ?time|whenever|by default|as a rule|future|remember|don'?t|do not|stop|instead|wrong|again|shouldn'?t|should not|prefer|no longer|any ?more|switched|moved|renamed|replaced|we (?:now )?use|this (?:repo|repository|project|app) (?:uses|is|has)|lives? in|runs? (?:with|on))\b/i;
+/** Prompts of one chat the user typed by hand, by what `promptHash` makes of them. */
+export interface TypedPrompts {
+  since: number;
+  prompts: string[];
+}
+
+export type TypedPromptsOf = TypedPrompts & { appSessionId: string };
+
+export interface TypedMessagesReply {
+  messages: TypedMessage[];
+  /** Chats are still being read: ask again. It lets a search in between two reads. */
+  pending: boolean;
+}
+
+/** What one question to a small model has room for. The rest waits for the next one. */
+export const MOST_MESSAGES = 12;
 const BEFORE = 300;
-const MOST_MESSAGES = 30;
 const DAY = 24 * 60 * 60 * 1_000;
 
-/** What the user typed in these chats since the given times, oldest first, if it may teach memory anything. */
+/** Tells a typed prompt from everything else a transcript stores as the user's. */
+export const promptHash = (text: string): string =>
+  createHash('sha256').update(text.replace(/\s+/g, ' ').trim()).digest('hex').slice(0, 16);
+
+/** These prompts as their transcripts hold them, oldest first. */
 export async function readTypedMessages(
   transcripts: readonly ChatTranscript[],
-  since: ReadonlyMap<string, number>,
+  typed: ReadonlyMap<string, TypedPrompts>,
   messages: IndexedMessages,
 ): Promise<TypedMessage[]> {
-  const typed: TypedMessage[] = [];
+  const found: TypedMessage[] = [];
   for (const transcript of transcripts) {
-    const after = since.get(transcript.appSessionId);
-    if (after !== undefined) typed.push(...(await readChat(transcript, after, messages)));
+    const wanted = typed.get(transcript.appSessionId);
+    if (wanted) found.push(...(await readChat(transcript, wanted, messages)));
   }
-  return typed.sort((left, right) => left.ts - right.ts).slice(-MOST_MESSAGES);
+  return found.sort((left, right) => left.ts - right.ts).slice(0, MOST_MESSAGES);
 }
 
 async function readChat(
   { appSessionId, entry }: ChatTranscript,
-  after: number,
+  { since, prompts }: TypedPrompts,
   messages: IndexedMessages,
 ): Promise<TypedMessage[]> {
   const { providerSessionId, path } = entry;
-  // A chat DROIDEX opened with its own prompt is not the user talking.
-  const opener = messages.first(providerSessionId);
-  if (!opener || appWrote(opener)) return [];
   const typed: TypedMessage[] = [];
   const file = await open(path, 'r');
   try {
     let said = '';
     // What the agent said before the first of them is from an earlier turn.
-    for (const message of messages.of(providerSessionId, after - DAY)) {
+    for (const message of messages.of(providerSessionId, since - DAY)) {
       if (message.author === 'agent') {
         said = message.text;
         continue;
       }
       const before = said;
       said = '';
-      if (message.ts < after || appWrote(message) || !MAY_TEACH.test(message.text)) continue;
+      if (message.ts < since) continue;
       const written = await messageAt(file, { appSessionId, providerSessionId }, message);
-      const text = ownWords(written?.text ?? '');
-      if (!MAY_TEACH.test(text)) continue;
+      const prompt = promptHash(written?.text ?? '');
+      if (!prompts.includes(prompt)) continue;
       typed.push({
         appSessionId,
-        text,
+        prompt,
+        // Without the code and quotes in it.
+        text: ownLines(written?.text ?? '')
+          .join('\n')
+          .trim(),
         ts: message.ts,
         ...(before && !mayHoldSecret(before) ? { before: before.slice(-BEFORE) } : {}),
       });
@@ -63,10 +80,4 @@ async function readChat(
     await file.close();
   }
   return typed;
-}
-
-// Nothing of a message that is mostly pasted in, or that may hold a secret.
-function ownWords(text: string): string {
-  if (text.length > LONGEST_TYPED || mayHoldSecret(text)) return '';
-  return ownLines(text).join('\n').trim();
 }
