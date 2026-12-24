@@ -489,7 +489,7 @@ test('a serialized persistence error does not restart the worker', async (t) => 
     workerFactory: persistenceWorkerFactory(dbPath, workers),
   });
   const invalidSummary = summary();
-  Object.defineProperty(invalidSummary, 'title', { value: undefined });
+  Object.defineProperty(invalidSummary, 'title', { value: {} });
 
   await assert.rejects(
     async () => await client.startPersist(summaryBatch(invalidSummary)).promise,
