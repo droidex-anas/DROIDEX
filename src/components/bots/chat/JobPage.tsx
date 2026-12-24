@@ -48,10 +48,15 @@ export function JobPage({ id, snapshot }: { id: string; snapshot: BotSnapshot })
         {detail && <JobStory detail={detail} snapshot={snapshot} />}
         {job.criteria.length > 0 && (
           <Part title="Done when">
-            {job.criteria.map(({ id: criterionId, text, state, fact }) => (
+            {job.criteria.map(({ id: criterionId, text, state, fact, addedAfterDispatch }) => (
               <CriterionRow
                 key={criterionId}
-                criterion={{ id: criterionId, text, state, fact: fact?.summary }}
+                criterion={{
+                  id: criterionId,
+                  text,
+                  state,
+                  fact: fact?.summary ?? (addedAfterDispatch && 'Added after the work began'),
+                }}
               />
             ))}
           </Part>
