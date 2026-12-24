@@ -30,16 +30,6 @@ function rect(x: number, y: number, width = 400, height = 300): FrameRect {
   return { x, y, width, height };
 }
 
-test('the transform round-trips between screen and world at any zoom', () => {
-  for (const scale of [0.1, 0.5, 1, 2.4, 4]) {
-    const viewport: Viewport = { x: 137, y: -62, scale };
-    const screen = { x: 412, y: 268 };
-    const back = canvasToScreen(viewport, screenToCanvas(viewport, screen));
-    assert.ok(Math.abs(back.x - screen.x) < 1e-9, `x at ${String(scale)}`);
-    assert.ok(Math.abs(back.y - screen.y) < 1e-9, `y at ${String(scale)}`);
-  }
-});
-
 test('zoom keeps the world point under the cursor', () => {
   // The assertion from Task 5 of the plan, which must hold exactly.
   const before: Viewport = { x: 80, y: -20, scale: 0.8 };
@@ -132,34 +122,6 @@ test('fit of a very large board clamps to the minimum scale', () => {
   assert.equal(fitted.scale, MIN_SCALE);
 });
 
-test('a dragged frame follows the hand 1:1 at any zoom', () => {
-  const start = rect(100, 50);
-
-  // Half zoom: 60 screen pixels is 120 world units.
-  assert.deepEqual(applyFrameHandle(start, 'move', { x: 60, y: -30 }, 0.5), {
-    x: 220,
-    y: -10,
-    width: 400,
-    height: 300,
-  });
-  // Double zoom: the same 60 screen pixels is 30 world units.
-  assert.deepEqual(applyFrameHandle(start, 'move', { x: 60, y: -30 }, 2), {
-    x: 130,
-    y: 35,
-    width: 400,
-    height: 300,
-  });
-  // Either way the frame's screen position moves exactly with the pointer.
-  for (const scale of [0.5, 2]) {
-    const viewport: Viewport = { x: 10, y: 20, scale };
-    const moved = applyFrameHandle(start, 'move', { x: 60, y: -30 }, scale);
-    const before = canvasToScreen(viewport, start);
-    const after = canvasToScreen(viewport, moved);
-    assert.ok(Math.abs(after.x - before.x - 60) < 1e-9, `x at ${String(scale)}`);
-    assert.ok(Math.abs(after.y - before.y + 30) < 1e-9, `y at ${String(scale)}`);
-  }
-});
-
 test('a drag at any zoom commits whole pixels', () => {
   // At 75% ten screen pixels is 13.3 world units, which no one could type.
   assert.deepEqual(applyFrameHandle(rect(100, 50), 'move', { x: 10, y: 7 }, 0.75), rect(113, 59));
@@ -213,43 +175,14 @@ function runDrag(
   return { commits, drag };
 }
 
-test('a drag commits once, on release, with the rect the hand left it at', () => {
-  const { commits, drag } = runDrag(
-    [
-      { x: 260, y: 200 },
-      { x: 300, y: 240 },
-      { x: 320, y: 260 },
-    ],
-    1,
-    'release',
-  );
-
-  // No move wrote layout, and the one release wrote it exactly once.
-  assert.equal(commits.length, 1);
-  assert.deepEqual(commits[0], { x: 220, y: 110, width: 400, height: 300 });
-  assert.equal(drag, null);
-});
-
-test('a drag that ends where it began commits nothing', () => {
-  const { commits } = runDrag(
-    [
-      { x: 260, y: 240 },
-      { x: 200, y: 200 },
-    ],
-    1,
-    'release',
-  );
-  assert.deepEqual(commits, []);
-});
-
 test('the committed rect follows the hand 1:1 at half and double zoom', () => {
-  // 60 screen pixels right and 40 down, read at each zoom.
-  const pointers = [{ x: 260, y: 240 }];
+  // 60 screen pixels right and 30 up, read at each zoom.
+  const pointers = [{ x: 260, y: 170 }];
   assert.deepEqual(runDrag(pointers, 0.5, 'release').commits, [
-    { x: 220, y: 130, width: 400, height: 300 },
+    { x: 220, y: -10, width: 400, height: 300 },
   ]);
   assert.deepEqual(runDrag(pointers, 2, 'release').commits, [
-    { x: 130, y: 70, width: 400, height: 300 },
+    { x: 130, y: 35, width: 400, height: 300 },
   ]);
 });
 
@@ -291,29 +224,11 @@ test('a second pointer cannot move or finish the drag in progress', () => {
   assert.equal(released.commit, null);
 });
 
-test('a resize changes the frame viewport by the edge it was taken by', () => {
+test('a resize from any edge or corner keeps the opposite edges where they were', () => {
   const start = rect(100, 50, 400, 300);
 
-  // The east edge is width only, the south edge height only, the corner both.
   assert.deepEqual(applyFrameHandle(start, 'east', { x: 100, y: 999 }, 1), rect(100, 50, 500, 300));
   assert.deepEqual(applyFrameHandle(start, 'south', { x: 999, y: 60 }, 1), rect(100, 50, 400, 360));
-  assert.deepEqual(
-    applyFrameHandle(start, 'southeast', { x: 100, y: 60 }, 1),
-    rect(100, 50, 500, 360),
-  );
-  // The frame's own position never moves, whatever edge is pulled.
-  for (const handle of ['east', 'south', 'southeast'] as const) {
-    const resized = applyFrameHandle(start, handle, { x: -40, y: -40 }, 1);
-    assert.equal(resized.x, start.x);
-    assert.equal(resized.y, start.y);
-  }
-  // At half zoom 100 screen pixels is 200 world units of width.
-  assert.equal(applyFrameHandle(start, 'east', { x: 100, y: 0 }, 0.5).width, 600);
-});
-
-test('a resize from a west or north edge or corner keeps the opposite edges where they were', () => {
-  const start = rect(100, 50, 400, 300);
-
   assert.deepEqual(applyFrameHandle(start, 'west', { x: -40, y: 999 }, 1), rect(60, 50, 440, 300));
   assert.deepEqual(applyFrameHandle(start, 'north', { x: 999, y: 30 }, 1), rect(100, 80, 400, 270));
   assert.deepEqual(

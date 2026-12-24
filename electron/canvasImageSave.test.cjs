@@ -126,37 +126,6 @@ test('cancellation and captures main did not keep never write an image', async (
   assert.deepEqual(await fsp.readdir(directory), []);
 });
 
-test('a failed image write preserves the existing destination and removes its temporary file', async (t) => {
-  let closed = false;
-  const { save, directory, selected } = await boundary(t, {
-    fs: {
-      ...fsp,
-      open: async (...args) => {
-        const handle = await fsp.open(...args);
-        return {
-          writeFile: async (image) => {
-            await handle.writeFile(image.subarray(0, 12));
-            throw new Error('Partial write');
-          },
-          sync: () => handle.sync(),
-          close: async () => {
-            await handle.close();
-            closed = true;
-          },
-        };
-      },
-    },
-  });
-  const original = Buffer.from('existing image');
-  await fsp.writeFile(selected, original);
-
-  const result = await save({ ...imageRef, suggestedName: 'design' });
-  assert.equal(result.code, 'storage_failed');
-  assert.equal(closed, true);
-  assert.deepEqual(await fsp.readFile(selected), original);
-  assert.deepEqual(await fsp.readdir(directory), ['design.png']);
-});
-
 test('renderer-supplied PNG bytes never authorize an image save', async (t) => {
   const { save, dialogs, directory } = await boundary(t);
 
@@ -168,7 +137,7 @@ test('renderer-supplied PNG bytes never authorize an image save', async (t) => {
   assert.deepEqual(await fsp.readdir(directory), []);
 });
 
-for (const stage of ['sync', 'close', 'rename']) {
+for (const stage of ['write', 'sync', 'close', 'rename']) {
   test(`a failed ${stage} preserves the destination and removes the owned temporary file`, async (t) => {
     let closed = false;
     const { save, directory, selected } = await boundary(t, {
@@ -177,7 +146,10 @@ for (const stage of ['sync', 'close', 'rename']) {
         open: async (...args) => {
           const file = await fsp.open(...args);
           return {
-            writeFile: (bytes) => file.writeFile(bytes),
+            writeFile: async (bytes) => {
+              await file.writeFile(stage === 'write' ? bytes.subarray(0, 12) : bytes);
+              if (stage === 'write') throw new Error('Partial write');
+            },
             sync: async () => {
               if (stage === 'sync') throw new Error('Sync failed');
               await file.sync();

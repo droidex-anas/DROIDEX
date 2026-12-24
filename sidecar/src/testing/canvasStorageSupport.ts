@@ -129,10 +129,14 @@ export function pinScratchProfile(): void {
   });
 }
 
-/** A real Canvas root directory, removed after the test. */
+/**
+ * A real Canvas root directory, removed after the test. Hooks run in the order
+ * they were added, so this one goes first, while a workspace opened in the
+ * directory may still be finishing a write. Hence the retries.
+ */
 export async function canvasRoot(t: TestContext): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), 'droidex-canvas-'));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  t.after(() => rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   return join(directory, 'canvases');
 }
 

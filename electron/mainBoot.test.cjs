@@ -25,28 +25,12 @@ function withRejectionDeadline(promise, timeoutMs, message) {
   return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
 }
 
-test('main.cjs evaluates under a stubbed electron without throwing', () => {
-  const result = runEval('mainBootEval.cjs', [], {
-    ...process.env,
-    SENTRY_DSN: '',
-    ELECTRON_START_URL: '',
-    SIDECAR_ENTRY: '',
-  });
-
-  assert.equal(
-    result.status,
-    0,
-    `main.cjs failed during module evaluation\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
-  );
-  assert.match(result.stdout, new RegExp(`^${SENTINEL}$`, 'm'));
-  assert.doesNotMatch(result.stderr, /ReferenceError|before initialization/);
-});
-
-test('main validates a profile override before app.setPath and explains a failure', () => {
-  for (const profile of ['blank', 'fresh', 'padded']) {
+test('main boots with every valid profile override and explains an invalid one', () => {
+  for (const profile of ['existing', 'blank', 'fresh', 'padded']) {
     const result = runEval('mainBootEval.cjs', [profile]);
     assert.equal(result.status, 0, `${profile}: ${result.stderr}`);
     assert.match(result.stdout, new RegExp(`^${SENTINEL}$`, 'm'));
+    assert.doesNotMatch(result.stderr, /ReferenceError|before initialization/);
   }
 
   const relative = runEval('mainBootEval.cjs', ['relative']);

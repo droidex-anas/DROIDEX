@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ESLint } from 'eslint';
+import tseslint from 'typescript-eslint';
 
 test('self-nullish lint rejects duplicated fallbacks only', async () => {
-  const eslint = new ESLint();
+  // These rules read syntax only; building the type program costs seconds.
+  const eslint = new ESLint({ overrideConfig: tseslint.configs.disableTypeChecked });
   const [result] = await eslint.lintText(
     `
       const bad = value ?? value;

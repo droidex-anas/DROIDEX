@@ -5,7 +5,7 @@ import test from 'node:test';
 import type { PermissionRequest, ProviderStatus } from '@droidex/protocol';
 
 import type { HarnessLimits } from '../providers/harnessLimits.js';
-import { PROJECT_WORKER_GUIDE } from '../sessionGuidance.js';
+import { PROJECT_WORKER_GUIDE, WORKER_REPORT_GUIDE } from '../sessionGuidance.js';
 import { openChildForParent } from '../testing/childSettingsTestSupport.js';
 import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
 import { writeProviderConversation } from '../testing/historyCharacterizationSupport.js';
@@ -76,21 +76,28 @@ test('start_agent and limit-reset use the exhausted window, not an earlier reset
   ]);
 });
 
-test('limit-reset waits for both exhausted windows to clear', async (t) => {
+test('limit-reset waits for both exhausted windows to clear, otherwise for the soonest reset', async (t) => {
   const later = Date.now() + 7_200_000;
+  const sooner = later - 600_000;
+  let usedPercent = 100;
+  let [five, week] = [sooner, later];
   const { call } = await leadWithLimits(
     t,
     testLimits(() => ({
       meters: [
-        { id: 'five', window: 'five_hour', usedPercent: 100, resetsAt: later - 600_000 },
-        { id: 'week', window: 'weekly', usedPercent: 100, resetsAt: later },
+        { id: 'five', window: 'five_hour', usedPercent, resetsAt: five },
+        { id: 'week', window: 'weekly', usedPercent, resetsAt: week },
       ],
     })),
   );
-  const wake: { at: string } = JSON.parse(
-    await call('set_wake', { kind: 'limit-reset', harness: 'droid', note: 'Retry' }),
-  );
-  assert.equal(wake.at, new Date(later + 60_000).toISOString());
+  const wakeAt = async (): Promise<string> =>
+    JSON.parse(await call('set_wake', { kind: 'limit-reset', harness: 'droid', note: 'Retry' })).at;
+  assert.equal(await wakeAt(), new Date(later + 60_000).toISOString());
+
+  usedPercent = 20;
+  [five, week] = [later, sooner];
+  assert.equal(await wakeAt(), new Date(sooner + 60_000).toISOString());
+  await call('set_wake', { kind: 'limit-reset', harness: 'devin', note: 'Retry' }, /no reset time/);
 });
 
 test('an exhausted window without a reset cannot borrow another window’s reset', async (t) => {
@@ -114,24 +121,6 @@ test('an exhausted window without a reset cannot borrow another window’s reset
     );
   }
   assert.deepEqual(projects.leadRecord(id).wakes, []);
-});
-
-test('limit-reset uses the soonest known reset when neither window is over', async (t) => {
-  const reset = Date.now() + 3_600_000;
-  const { call } = await leadWithLimits(
-    t,
-    testLimits(() => ({
-      meters: [
-        { id: 'five', window: 'five_hour', usedPercent: 60, resetsAt: reset + 600_000 },
-        { id: 'week', window: 'weekly', usedPercent: 20, resetsAt: reset },
-      ],
-    })),
-  );
-  const wake: { at: string } = JSON.parse(
-    await call('set_wake', { kind: 'limit-reset', harness: 'droid', note: 'Retry' }),
-  );
-  assert.equal(wake.at, new Date(reset + 60_000).toISOString());
-  await call('set_wake', { kind: 'limit-reset', harness: 'devin', note: 'Retry' }, /no reset time/);
 });
 
 test('a ready Droid can renew an enabled Alt login even when usage is unknown', async (t) => {
@@ -328,6 +317,7 @@ test(
     assert.equal(ports, '4100-4109');
     const brief = (await projects.readFile(id, 'tasks/T1/BRIEF.md')).content;
     assert.match(brief, /^ports: 4100-4109$/m);
+    assert.ok(brief.includes(WORKER_REPORT_GUIDE));
     assert.deepEqual(h.runtime.createCalls.at(-1)?.extraEnv, env);
     assert.equal(h.runtime.createCalls.at(-1)?.systemPrompt, PROJECT_WORKER_GUIDE);
     await worker.waitForPrompts(1);

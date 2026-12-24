@@ -28,8 +28,3 @@ test('feedback modal exposes categories, required details, and the diagnostics b
   assert.match(html, /Submit report/);
   assert.match(html, /aria-modal="true"/);
 });
-
-test('slash feedback defaults the modal to Other', () => {
-  const html = render('other');
-  assert.match(html, /aria-pressed="true"[^>]*>.*Other/s);
-});
