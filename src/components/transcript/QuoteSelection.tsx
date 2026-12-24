@@ -11,16 +11,19 @@ import { cn } from '../ui/cn';
 import { Menu } from '../ui/Menu';
 import { usePopoverPosition, type AnchorPoint } from '../ui/usePopoverPosition';
 
+// Three clicks on the last line select it up to the start of whatever comes after the transcript.
+function holds(transcript: HTMLElement, range: Range): boolean {
+  if (!transcript.contains(range.startContainer)) return false;
+  if (transcript.contains(range.endContainer)) return true;
+  const inside = range.cloneRange();
+  inside.setEnd(transcript, transcript.childNodes.length);
+  return inside.toString().trim() === range.toString().trim();
+}
+
 /** The text selected in the transcript as it reads, or nothing when the selection reaches outside. */
 function selectedTextIn(transcript: HTMLElement): string {
   const selection = window.getSelection();
-  if (
-    !selection ||
-    !transcript.contains(selection.anchorNode) ||
-    !transcript.contains(selection.focusNode)
-  ) {
-    return '';
-  }
+  if (!selection?.rangeCount || !holds(transcript, selection.getRangeAt(0))) return '';
   return selection
     .toString()
     .replace(/^\s*\n/, '')
@@ -156,7 +159,6 @@ export default function QuoteSelection({
   useEffect(() => {
     const transcript = transcriptRef.current;
     if (!transcript) return;
-    let selecting = false;
     const onKeyDown = (event: KeyboardEvent) => {
       if (!matchesChord(event, chord)) return;
       const selected = selectedIn(transcript);
@@ -165,20 +167,18 @@ export default function QuoteSelection({
       setOffered(null);
       setReplying(selected);
     };
-    const onPointerDown = (event: PointerEvent) => {
-      selecting =
-        event.button === 0 && event.target instanceof Node && transcript.contains(event.target);
-    };
     // A press that lets go of the selection does so only after the button comes up.
-    const onPointerUp = ({ clientX, clientY }: PointerEvent) => {
-      if (!selecting) return;
-      selecting = false;
+    const onPointerUp = ({ button, target, clientX, clientY }: PointerEvent) => {
+      if (button !== 0 || (target instanceof Element && target.closest('.floating-layer'))) return;
       requestAnimationFrame(() => {
         setOffered(selectedIn(transcript, { x: clientX, y: clientY }));
       });
     };
     const onSelectionChange = () => {
-      if (window.getSelection()?.isCollapsed !== false) setOffered(null);
+      setOffered((offer) => {
+        if (!offer) return null;
+        return selectedTextIn(transcript) === offer.text ? offer : null;
+      });
     };
     const onContextMenu = (event: MouseEvent) => {
       const selected = selectedIn(transcript);
@@ -189,14 +189,12 @@ export default function QuoteSelection({
       setMenu({ ...selected, at: { x: event.clientX, y: event.clientY }, side: 'bottom' });
     };
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('pointerup', onPointerUp, true);
     document.addEventListener('selectionchange', onSelectionChange);
     // Captured, so a selection that runs across a link opens this menu and not the link's.
     transcript.addEventListener('contextmenu', onContextMenu, true);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('pointerup', onPointerUp, true);
       document.removeEventListener('selectionchange', onSelectionChange);
       transcript.removeEventListener('contextmenu', onContextMenu, true);

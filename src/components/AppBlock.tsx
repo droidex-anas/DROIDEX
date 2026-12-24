@@ -1,4 +1,5 @@
 import { lazy, Suspense, useId } from 'react';
+import { AppBlockErrorFallback } from './AppBlockErrorFallback';
 import { AppLoadingSurface } from './AppLoadingSurface';
 
 // Apps are rare in a transcript, so the frame, its document, and its runtime
@@ -6,9 +7,6 @@ import { AppLoadingSurface } from './AppLoadingSurface';
 // so an App takes its place at once when it is complete.
 const AppFrame = lazy(() =>
   import('./AppBlockFrame').then((module) => ({ default: module.AppFrame })),
-);
-const AppBlockErrorFallback = lazy(() =>
-  import('./AppBlockErrorFallback').then((module) => ({ default: module.AppBlockErrorFallback })),
 );
 
 export function AppBlock({
@@ -26,12 +24,10 @@ export function AppBlock({
 
   if (isCutOff) {
     return (
-      <Suspense fallback={null}>
-        <AppBlockErrorFallback
-          message="Saved history kept only part of this App's source."
-          source={source}
-        />
-      </Suspense>
+      <AppBlockErrorFallback
+        message="Saved history kept only part of this App's source."
+        source={source}
+      />
     );
   }
 

@@ -1,5 +1,9 @@
+import { lazy, Suspense } from 'react';
 import { CircleAlert } from '@droidex/icons';
-import { AppBlockRepair } from './AppBlockRepair';
+
+const AppBlockRepair = lazy(() =>
+  import('./AppBlockRepair').then((module) => ({ default: module.AppBlockRepair })),
+);
 
 export function AppBlockErrorFallback({ message, source }: { message: string; source: string }) {
   return (
@@ -18,7 +22,9 @@ export function AppBlockErrorFallback({ message, source }: { message: string; so
           <p className="mt-3 max-h-24 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-elevated px-3 py-2 font-mono text-code-sm text-secondary">
             {message}
           </p>
-          <AppBlockRepair source={source} message={message} />
+          <Suspense fallback={null}>
+            <AppBlockRepair source={source} message={message} />
+          </Suspense>
         </div>
       </div>
     </div>

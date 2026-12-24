@@ -2357,6 +2357,7 @@ export default function PromptInput({
                 pastedTexts={pastedTexts}
                 onReply={(id, reply) => {
                   composerDraft.updatePastedText(id, { reply });
+                  setRecalled();
                   editorRef.current?.focus();
                 }}
                 onRemove={(id) => {

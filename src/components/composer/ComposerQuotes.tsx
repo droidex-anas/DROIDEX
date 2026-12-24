@@ -26,7 +26,6 @@ function QuoteChip({
       <button
         ref={chipRef}
         type="button"
-        title={quote.reply}
         aria-haspopup="dialog"
         aria-expanded={editing}
         onClick={() => {

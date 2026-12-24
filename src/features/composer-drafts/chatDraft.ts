@@ -47,9 +47,8 @@ export function withQuote(
   text: string,
   reply: string,
 ): (draft: ComposerDraft) => ComposerDraftPatch {
-  const quote = { text, quoted: true, ...(reply && { reply }) };
   return ({ pastedTexts }) =>
-    pastedTexts.some((pasted) => pasted.text === text && pasted.reply === quote.reply)
+    pastedTexts.some((pasted) => pasted.text === text && (pasted.reply ?? '') === reply)
       ? {}
-      : { pastedTexts: [...pastedTexts, { ...quote, id: crypto.randomUUID() }] };
+      : { pastedTexts: [...pastedTexts, { id: crypto.randomUUID(), text, quoted: true, reply }] };
 }

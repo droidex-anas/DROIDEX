@@ -4,6 +4,7 @@ import { ChatDraftContext, withQuote } from '../../features/composer-drafts/chat
 import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
 import { Button } from '../ui/Button';
 import { Tooltip } from '../ui/Tooltip';
+import type { AnchorPoint } from '../ui/usePopoverPosition';
 import { useCopiedFlash } from './primitives';
 import { formatResponseTime } from './messageTime';
 
@@ -64,8 +65,9 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 function QuoteButton({ text }: { text: string }) {
   const editDraft = useContext(ChatDraftContext);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  // Null until it is first pressed, so a chat loads no reply box for its rows.
-  const [open, setOpen] = useState<boolean | null>(null);
+  // Unset until it is first pressed, so a chat loads no reply box for its rows.
+  const [at, setAt] = useState<AnchorPoint>();
+  const [open, setOpen] = useState(false);
   if (!editDraft) return null;
   return (
     <>
@@ -76,12 +78,14 @@ function QuoteButton({ text }: { text: string }) {
           size="sm"
           icon={Quote}
           aria-label="Quote response"
-          onClick={() => {
-            setOpen(!open);
+          onClick={(event) => {
+            const { left, bottom } = event.currentTarget.getBoundingClientRect();
+            setAt({ x: left, y: bottom });
+            setOpen(true);
           }}
         />
       </Tooltip>
-      {open !== null && (
+      {at && (
         <Suspense fallback={null}>
           <QuoteReply
             open={open}
@@ -89,6 +93,7 @@ function QuoteButton({ text }: { text: string }) {
               setOpen(false);
             }}
             anchorRef={buttonRef}
+            anchorPoint={at}
             quote={text}
             onDone={(reply) => {
               editDraft(buttonRef.current, withQuote(text, reply));

@@ -67,6 +67,12 @@ export function CompactComposer({
     if (el) fitToContent(el, maxHeight);
   }, [ref, value, maxHeight]);
 
+  // What it opens with is written on from its end.
+  useEffect(() => {
+    const el = ref.current;
+    if (autoFocus && el) el.setSelectionRange(el.value.length, el.value.length);
+  }, [autoFocus, ref]);
+
   // A box mounted while its container is still opening first measures a
   // narrow, over-wrapped text; refit once the width settles.
   useEffect(() => {

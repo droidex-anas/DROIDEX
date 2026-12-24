@@ -1,25 +1,32 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { quoteWords } from '../../lib/quoteWords';
+import { pushEscapeLayer } from '../ui/escapeStack';
 import { Popover, type PopoverProps } from '../ui/Popover';
 import { CompactComposer } from './CompactComposer';
 
 function ReplyBox({
   quote,
   reply,
+  onWrite,
   onDone,
+  onCancel,
 }: {
   quote: string;
   reply: string;
-  onDone: (reply: string) => void;
+  onWrite: (reply: string) => void;
+  onDone: () => void;
+  onCancel: () => void;
 }) {
   const [text, setText] = useState(reply);
+  useEffect(() => pushEscapeLayer(onCancel), [onCancel]);
   return (
     <CompactComposer
       value={text}
-      onChange={setText}
-      onSend={() => {
-        onDone(text.trim());
+      onChange={(next) => {
+        setText(next);
+        onWrite(next);
       }}
+      onSend={onDone}
       canSend
       autoFocus
       placeholder="Reply, or leave empty to just quote"
@@ -35,20 +42,63 @@ function ReplyBox({
   );
 }
 
-/** Where a part of the chat is answered, right beside it. What is written goes into the draft with it. */
+// Opened at a point, the box stays there while the chat scrolls on under it.
+const PAGE = {
+  get current() {
+    return document.body;
+  },
+};
+
+/**
+ * Where a part of the chat is answered, right beside it. What is written goes
+ * into the draft with it, also when the user moves on; only Escape drops it.
+ */
 export default function QuoteReply({
+  open,
+  onClose,
+  anchorRef,
+  anchorPoint,
+  placement,
   quote,
   reply = '',
   onDone,
-  ...popover
 }: Pick<PopoverProps, 'open' | 'onClose' | 'anchorRef' | 'anchorPoint' | 'placement'> & {
   quote: string;
   reply?: string | undefined;
   onDone: (reply: string) => void;
 }) {
+  const written = useRef<string | null>(null);
+  const done = () => {
+    const text = written.current ?? reply;
+    written.current = null;
+    onDone(text.trim());
+  };
   return (
-    <Popover {...popover} label="Quote" width={320}>
-      <ReplyBox quote={quote} reply={reply} onDone={onDone} />
+    <Popover
+      open={open}
+      onClose={() => {
+        if (written.current === null) onClose();
+        else done();
+      }}
+      anchorRef={anchorRef}
+      anchorPoint={anchorPoint}
+      alignRef={anchorPoint && PAGE}
+      placement={placement}
+      label="Quote"
+      width={320}
+    >
+      <ReplyBox
+        quote={quote}
+        reply={reply}
+        onWrite={(next) => {
+          written.current = next.trim() === reply ? null : next;
+        }}
+        onDone={done}
+        onCancel={() => {
+          written.current = null;
+          onClose();
+        }}
+      />
     </Popover>
   );
 }
