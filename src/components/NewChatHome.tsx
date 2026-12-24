@@ -13,6 +13,7 @@ import { preloadLazySurface } from '../lib/chunkPreloader';
 import { LazyCanvasTabName, LazyRecentCanvases } from '../lib/lazySurfaces';
 import { DESIGN_STARTERS, StarterSketch } from '../features/canvas/designStarters';
 import { NewChatMark } from '../features/new-chat/NewChatMark';
+import { useSeasonTime } from '../features/new-chat/winter/season';
 
 // Each entry seeds the beginning of a prompt (it never sends), so the user
 // just continues typing the specifics.
@@ -89,14 +90,19 @@ function daypart(): string {
   return 'evening';
 }
 
+type Greeting = (folder?: string) => string;
+
+const build = (folder?: string) => `What should we build${folder ? ` in ${folder}` : ''}?`;
+
 // A fresh chat picks one of these at random so the home doesn't feel static.
 // Only the brand mark uses the pixel font; the greeting stays in the normal UI
 // font, large and readable.
-const GREETINGS: ((folder?: string) => string)[] = [
-  (folder) => `Good ${daypart()}. What should we build${folder ? ` in ${folder}` : ''}?`,
+const GREETINGS: Greeting[] = [
+  (folder) => `Good ${daypart()}. ${build(folder)}`,
   () => 'What do you want to build today?',
   () => 'Ready when you are. Pick a starting point, or just type.',
 ];
+const NEW_YEAR_GREETING: Greeting = (folder) => `Happy New Year. ${build(folder)}`;
 
 // What a design's first send opens, fetched while its home is up so the
 // board and its column arrive whole instead of in pieces.
@@ -151,7 +157,10 @@ function Swap({
 
 /** Above the composer: what this new chat is for, resting on the composer. */
 export function NewChatHeading({ start, folder }: { start: NewChatStart; folder?: string }) {
-  const [greeting] = useState(() => GREETINGS[Math.floor(Math.random() * GREETINGS.length)]);
+  const [usual] = useState(() => GREETINGS[Math.floor(Math.random() * GREETINGS.length)]);
+  const today = useSeasonTime();
+  const newYearsDay = today.getMonth() === 0 && today.getDate() === 1;
+  const greeting = newYearsDay ? NEW_YEAR_GREETING : usual;
   return (
     // A short tile scrolls the heading instead of clipping its top.
     <div className="flex min-h-full flex-col items-center justify-end px-8 pb-8 pt-6 short:pb-4 short:pt-2">

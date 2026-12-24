@@ -2,10 +2,14 @@ import { ditherLevel, falloff, smoothstep } from '../halftone';
 import { CELL, cellsHigh, DOT } from './drift';
 import { firHeight, leanAtRow, type Fir } from './fir';
 import type { WinterPalette } from './palette';
+import { SIGN_ROWS, signSpot, type SignSpot } from './sign';
 import type { World } from './world';
 
 // The light around a tree reaches this share of its height above the tip.
 const HALO_ROOM = 0.45;
+const SIGN_TONE = 4;
+// How far the sign lights the snow around it, in px.
+const SIGN_GLOW = 70;
 
 /** Snow just under the surface, `depth` px down: bright at the crest, then soft. */
 function snowTone(depth: number, dark: boolean): number {
@@ -55,7 +59,9 @@ export class GroundPainter {
       this.pixels.fill(0, y * width + from, y * width + to);
     this.paintBehind(world, palette, from, to);
     for (const fir of world.firs) this.paintFir(fir, palette, from, to);
-    this.paintBank(world, palette, from, to);
+    const sign = world.sign && signSpot(world, world.sign);
+    if (sign) this.paintSign(sign, palette, from, to);
+    this.paintBank(world, palette, sign, from, to);
     this.context.putImageData(this.band, 0, this.top, from, 0, to - from, this.band.height);
   }
 
@@ -143,7 +149,27 @@ export class GroundPainter {
     }
   }
 
-  private paintBank(world: World, palette: WinterPalette, from: number, to: number): void {
+  private paintSign(sign: SignSpot, palette: WinterPalette, from: number, to: number): void {
+    const { left, dot } = sign;
+    const top = sign.top - this.top;
+    const block = (x: number, y: number, side: number, color: number) => {
+      for (let dy = 0; dy < side; dy += CELL)
+        for (let dx = 0; dx < side; dx += CELL) this.cell(x + dx, y + dy, color, from, to);
+    };
+    // A dark edge first, so the digits read against the hill.
+    for (const [col, row] of sign.dots)
+      block(left + col * dot - CELL, top + row * dot - CELL, dot + CELL * 2, 0);
+    for (const [col, row] of sign.dots)
+      block(left + col * dot, top + row * dot, dot, palette.light[SIGN_TONE]);
+  }
+
+  private paintBank(
+    world: World,
+    palette: WinterPalette,
+    sign: SignSpot | null,
+    from: number,
+    to: number,
+  ): void {
     const { bank, firs } = world;
     const lit = firs.filter((fir) => fir.glow > 0);
     for (let x = from; x < to; x += CELL) {
@@ -157,6 +183,12 @@ export class GroundPainter {
           const tall = firHeight(fir);
           const distance = Math.hypot(x - fir.x, (y - fir.base) * 1.9);
           warmth += fir.glow * falloff(distance, tall * 0.85, 1.3);
+        }
+        if (sign) {
+          const half = (sign.cols * sign.dot) / 2;
+          const beside = Math.max(0, Math.abs(x - sign.left - half) - half);
+          const foot = sign.top + SIGN_ROWS * sign.dot;
+          warmth += 0.8 * falloff(Math.hypot(beside, (y - foot) * 1.9), SIGN_GLOW, 1.3);
         }
         const tone = snowTone(depth, palette.dark) + Math.min(0.3, warmth * 0.22);
         const level = ditherLevel(tone, palette.snow.length, col, row);

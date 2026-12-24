@@ -1,6 +1,7 @@
 import { hash } from '../halftone';
 import { surfaceAt } from './drift';
 import { addPiece, stepPieces } from './pieces';
+import { isLastTen, lettering, SIGN_ROWS } from './sign';
 import type { World } from './world';
 
 interface Rocket {
@@ -22,7 +23,8 @@ export interface Flash {
   strength: number;
 }
 
-type BurstShape = 'bloom' | 'ring' | 'willow' | 'mark';
+type BurstShape = 'bloom' | 'ring' | 'willow' | 'mark' | 'year';
+// What a click sends up, in turn.
 const SHAPES: readonly BurstShape[] = ['bloom', 'ring', 'willow', 'mark'];
 
 export interface Fireworks {
@@ -33,13 +35,23 @@ export interface Fireworks {
   launched: number;
   shows: number;
   nextShow: number;
+  /** Seconds left of the show that greets the year. */
+  greeting: number;
 }
 
 // Drag stops a spark this share of its first speed away from the middle.
 const TRAVEL = 1 / 2.4;
+// The year in the sky: how far apart its dots are, and the sparks in each.
+const YEAR_DOT = 9;
+const YEAR_SPARKS = [
+  [-2, -2],
+  [2, -2],
+  [-2, 2],
+  [2, 2],
+];
 
 export function createFireworks(): Fireworks {
-  return { rockets: [], flashes: [], mark: [], launched: 0, shows: 0, nextShow: 1.2 };
+  return { rockets: [], flashes: [], mark: [], launched: 0, shows: 0, nextShow: 1.2, greeting: 0 };
 }
 
 function launch(world: World, toX: number, toY: number, size: number, shape: BurstShape): void {
@@ -88,6 +100,16 @@ function open(world: World, rocket: Rocket): void {
       spark(world, rocket, dx * 62, dy * 62, 1.9 + Math.random() * 0.3, false);
     return;
   }
+  if (rocket.shape === 'year' && world.sign) {
+    const { cols, dots } = lettering(world.sign.text);
+    for (const [col, row] of dots) {
+      const dx = (col - (cols - 1) / 2) * YEAR_DOT;
+      const dy = (row - (SIGN_ROWS - 1) / 2) * YEAR_DOT;
+      for (const [x, y] of YEAR_SPARKS)
+        spark(world, rocket, dx + x, dy + y, 1.7 + Math.random() * 0.4, false);
+    }
+    return;
+  }
   const count = Math.round(110 * Math.sqrt(rocket.size));
   for (let index = 0; index < count; index++) {
     // Even spacing around a ball, seen from the side.
@@ -113,12 +135,41 @@ export function holdFirework(world: World, x: number, y: number): void {
   stepPieces(world.pieces, 0.45, () => world.height);
 }
 
+/** Greets the new year: its number over the page, then a full sky for `seconds`. */
+export function greetYear(world: World, seconds: number): void {
+  const { fireworks } = world;
+  fireworks.greeting = seconds;
+  fireworks.shows = 0;
+  fireworks.nextShow = 0.2;
+}
+
+// Big ones, but to the sides: the middle stays readable.
+function greet(world: World, turn: number): void {
+  const { width, height, fireworks } = world;
+  if (turn === 0) {
+    launch(world, width / 2, height * 0.085, 1, 'year');
+    fireworks.nextShow = 0.9;
+    return;
+  }
+  const inset = width * (0.06 + 0.16 * hash(turn, 2, 83));
+  const x = turn % 2 === 0 ? inset : width - inset;
+  const y = height * (0.1 + 0.34 * hash(turn, 3, 83));
+  launch(world, x, y, 0.55 + 0.45 * hash(turn, 4, 83), SHAPES[turn % SHAPES.length]);
+  fireworks.nextShow = 0.5 + 0.6 * hash(turn, 1, 83);
+}
+
 /** Now and then a small one goes up far off, to one side of the page. */
 function show(world: World, seconds: number): void {
   const { fireworks } = world;
+  const greeting = fireworks.greeting > 0;
+  fireworks.greeting = Math.max(0, fireworks.greeting - seconds);
   fireworks.nextShow -= seconds;
-  if (fireworks.nextShow > 0) return;
+  if (fireworks.nextShow > 0 || isLastTen(world.sign)) return;
   const turn = fireworks.shows++;
+  if (greeting) {
+    greet(world, turn);
+    return;
+  }
   fireworks.nextShow = 5 + 4 * hash(turn, 1, 61);
   const inset = world.width * (0.05 + 0.1 * hash(turn, 2, 61));
   const x = turn % 2 === 0 ? inset : world.width - inset;
