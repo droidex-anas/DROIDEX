@@ -604,7 +604,10 @@ A draft holds its words, attached files, long pasted texts and Library files apa
 sending joins them. Files travel as `@path` mentions. A paste of 100 lines or 10,000
 characters is kept beside the draft (`pastedTexts` in the draft store) and sent whole
 after the words as a `<pasted-content>` block (`src/lib/pastedText.ts`), numbered when the
-text itself holds the closing tag. Library files travel as `<library-artifact>` tags in the
+text itself holds the closing tag. A quote, a part of the chat the prompt replies to, is
+kept the same way with `quoted` set and travels as a `<quoted-text>` block. Any transcript
+under a `ChatDraftContext` can be quoted from (`QuoteSelection.tsx`, `ResponseActions.tsx`),
+and the quote lands in that chat's own draft. Library files travel as `<library-artifact>` tags in the
 visible prompt plus `libraryAttachments`, the exact versions, on the command.
 
 The sidecar resolves those versions and appends their paths for the harness in an

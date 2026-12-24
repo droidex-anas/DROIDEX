@@ -62,7 +62,7 @@ test('a queued prompt names its pasted text and Library files instead of showing
         'Ship on Friday.',
         '</library-artifact>',
         '',
-        withPastedTexts('Compare these', ['one\ntwo\nthree']),
+        withPastedTexts('Compare these', [{ text: 'one\ntwo\nthree' }]),
       ].join('\n'),
     }),
   ]);

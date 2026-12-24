@@ -54,6 +54,7 @@ import {
   prepareChatWorkingDirectory,
   type ChatWorkingDirectoryResult,
 } from '../lib/chatWorkspace';
+import type { PastedText } from '../lib/pastedText';
 import { promptContents } from '../lib/promptContents';
 import type { QueuedPrompt } from '../lib/promptQueue';
 import { removeDesignMark, setDesignMarks, useDesignMarks } from './browser/designMarks';
@@ -175,6 +176,7 @@ import { toast } from '../lib/toast';
 // The live-markdown editor is a heavy chunk of the bundle, so it loads on
 // first composer paint rather than blocking the app's initial JavaScript.
 const ComposerEditor = lazy(() => import('./composer/ComposerEditor'));
+const ComposerQuotes = lazy(() => import('./composer/ComposerQuotes'));
 const loadSelectionMenu = () => import('./composer/SelectionMenu');
 const LazySelectionMenu = lazy(loadSelectionMenu);
 function preloadSelectionMenu() {
@@ -548,7 +550,7 @@ export default function PromptInput({
   // Shell-style prompt history: null while composing, otherwise an index into
   // promptHistory. The draft is stashed so ArrowDown past the newest restores it.
   const [historyIndex, setHistoryIndex] = useState<number | null>(null);
-  const draftBeforeHistory = useRef<{ text: string; pastedTexts: string[] }>({
+  const draftBeforeHistory = useRef<{ text: string; pastedTexts: readonly PastedText[] }>({
     text: '',
     pastedTexts: [],
   });
@@ -840,7 +842,7 @@ export default function PromptInput({
     setHistoryIndex(null);
   };
   const addPastedText = (text: string) => {
-    composerDraft.addPastedTexts([text.replace(/\r\n?/g, '\n')]);
+    composerDraft.addPastedTexts([{ text: text.replace(/\r\n?/g, '\n') }]);
     setHistoryIndex(null);
   };
   const caretTrigger = useMemo(() => composerTrigger(input, caret), [input, caret]);
@@ -1465,7 +1467,7 @@ export default function PromptInput({
       return {
         draft: {
           input,
-          pastedTexts: pastedTexts.map((pasted) => pasted.text),
+          pastedTexts,
           libraryFileCount: libraryArtifacts.length,
           visualizeSelected,
           activeSkills: invokedSkills,
@@ -1727,7 +1729,7 @@ export default function PromptInput({
   // history, arrows step through past prompts and ArrowDown exits at the draft.
   const handleHistoryKeyDown = (e: KeyboardEvent): boolean => {
     if (e.shiftKey || e.metaKey || e.altKey || e.ctrlKey) return false;
-    const recall = (prompt: { text: string; pastedTexts: readonly string[] }) => {
+    const recall = (prompt: { text: string; pastedTexts: readonly PastedText[] }) => {
       setInput(prompt.text);
       replacePastedTexts(prompt.pastedTexts);
       pendingCaret.current = prompt.text.length;
@@ -1736,10 +1738,7 @@ export default function PromptInput({
       if (historyIndex === null && !caretAtStart()) return false;
       consumeKeyEvent(e);
       if (historyIndex === null) {
-        draftBeforeHistory.current = {
-          text: input,
-          pastedTexts: pastedTexts.map((pasted) => pasted.text),
-        };
+        draftBeforeHistory.current = { text: input, pastedTexts };
       }
       const nextIndex =
         historyIndex === null ? promptHistory.length - 1 : Math.max(0, historyIndex - 1);
@@ -2335,42 +2334,55 @@ export default function PromptInput({
             questions={!voiceCoversComposer}
             questionSurface="composer"
           />
-          {!questionCoversField && chipCount > 0 && (
-            <ComposerAttachments
-              draftKey={draftKey}
-              pastedTexts={pastedTexts}
-              onChangePastedText={(id, text) => {
-                composerDraft.updatePastedText(id, text);
-                setHistoryIndex(null);
-              }}
-              onRemovePastedText={composerDraft.removePastedText}
-              onMovePastedText={(pasted) => {
-                addToDraft(pasted.text);
-                composerDraft.removePastedText(pasted.id);
-                setHistoryIndex(null);
-              }}
-              libraryArtifacts={libraryArtifacts}
-              designMarks={designMarks}
-              images={imageAttachments.images}
-              files={fileAttachments.files}
-              attachedImagePaths={attachedImagePaths}
-              attachedDocumentPaths={attachedDocumentPaths}
-              workspaceRoot={cwd}
-              canvasReferenceOf={canvasImages.referenceOf}
-              onInsertMark={(mark) => {
-                insertMarkReference(mark.anchor.mark);
-              }}
-              onRemoveMark={(mark) => {
-                if (activeSession) removeDesignMark(activeSession.appSessionId, mark.anchor.id);
-              }}
-              onOpenImage={(image) => {
-                setViewedImage(image.id);
-              }}
-              onRemoveImage={removeImage}
-              onRemoveFile={fileAttachments.remove}
-              onOpenPath={setViewedImage}
-              onRemovePath={removeAttachedPath}
-            />
+          {!questionCoversField &&
+            chipCount > pastedTexts.filter((pasted) => pasted.quoted).length && (
+              <ComposerAttachments
+                draftKey={draftKey}
+                pastedTexts={pastedTexts}
+                onChangePastedText={(id, text) => {
+                  composerDraft.updatePastedText(id, text);
+                  setHistoryIndex(null);
+                }}
+                onRemovePastedText={composerDraft.removePastedText}
+                onMovePastedText={(pasted) => {
+                  addToDraft(pasted.text);
+                  composerDraft.removePastedText(pasted.id);
+                  setHistoryIndex(null);
+                }}
+                libraryArtifacts={libraryArtifacts}
+                designMarks={designMarks}
+                images={imageAttachments.images}
+                files={fileAttachments.files}
+                attachedImagePaths={attachedImagePaths}
+                attachedDocumentPaths={attachedDocumentPaths}
+                workspaceRoot={cwd}
+                canvasReferenceOf={canvasImages.referenceOf}
+                onInsertMark={(mark) => {
+                  insertMarkReference(mark.anchor.mark);
+                }}
+                onRemoveMark={(mark) => {
+                  if (activeSession) removeDesignMark(activeSession.appSessionId, mark.anchor.id);
+                }}
+                onOpenImage={(image) => {
+                  setViewedImage(image.id);
+                }}
+                onRemoveImage={removeImage}
+                onRemoveFile={fileAttachments.remove}
+                onOpenPath={setViewedImage}
+                onRemovePath={removeAttachedPath}
+              />
+            )}
+          {!questionCoversField && (
+            <Suspense fallback={null}>
+              <ComposerQuotes
+                key={draftKey}
+                pastedTexts={pastedTexts}
+                onRemove={(id) => {
+                  composerDraft.removePastedText(id);
+                  editorRef.current?.focus();
+                }}
+              />
+            </Suspense>
           )}
 
           {!questionCoversField && missionAutonomyGateOpen && missionPreview && !activeSession && (

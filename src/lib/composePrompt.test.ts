@@ -179,7 +179,7 @@ test('a skill has no place inside a code block, and taking one out leaves the bl
     'chart it\n```\n`/visualize`\n```',
   );
   // A paste that happens to mention a skill does not take the staged one's place.
-  const pasted = withPastedTexts('', ['see `/review` for this']);
+  const pasted = withPastedTexts('', [{ text: 'see `/review` for this' }]);
   assert.match(composePrompt(pasted, ['review'], []), /^\/review /);
 });
 

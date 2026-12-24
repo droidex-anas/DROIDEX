@@ -2,12 +2,13 @@ import {
   extractLibraryArtifactTags,
   type ParsedLibraryArtifactRef,
 } from '../features/library/libraryArtifactTags';
-import { splitPastedTexts } from './pastedText';
+import { splitPastedTexts, type PastedText } from './pastedText';
 
 export interface PromptContents {
   /** The words the user typed. */
   text: string;
-  pastedTexts: string[];
+  /** The pasted and quoted texts, in the order they were added. */
+  pastedTexts: PastedText[];
   artifacts: ParsedLibraryArtifactRef[];
 }
 
@@ -25,5 +26,5 @@ export function promptContents(prompt: string): PromptContents {
 /** What the prompt is about in words: what was typed, else what it carried. */
 export function promptWords(prompt: string): string {
   const { text, pastedTexts, artifacts } = promptContents(prompt);
-  return text || pastedTexts[0] || artifacts.map((artifact) => artifact.title).join(', ');
+  return text || pastedTexts[0]?.text || artifacts.map((artifact) => artifact.title).join(', ');
 }

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { AlignLeft, ImageOff } from '@droidex/icons';
+import { AlignLeft, ImageOff, Quote } from '@droidex/icons';
 import { artifactFilename } from '../../features/library/artifactFilename';
 import { promptDisplayText } from '../../lib/composePrompt';
 import { pictureName } from '../../lib/fileKind';
@@ -64,8 +64,8 @@ export function PendingPromptPreview({
           />
         ))}
         {pastedTexts.map((pasted, index) => (
-          <RowChip key={index} icon={AlignLeft}>
-            Pasted · {lineCountLabel(pasted)}
+          <RowChip key={index} icon={pasted.quoted ? Quote : AlignLeft}>
+            {pasted.quoted ? 'Quote' : 'Pasted'} · {lineCountLabel(pasted.text)}
           </RowChip>
         ))}
         {children}
