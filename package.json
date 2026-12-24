@@ -31,7 +31,7 @@
     "sidecar:typecheck": "npm --prefix sidecar run typecheck",
     "test": "node tools/run-tests.mjs frontend electron",
     "test:changed": "node tools/run-tests.mjs --changed",
-    "test:ci": "mkdir -p reports && node --import tsx --test --experimental-test-coverage --test-coverage-exclude=\"sidecar/**\" --test-coverage-lines=75 --test-coverage-branches=70 --test-coverage-functions=55 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=reports/frontend-tests.xml \"src/**/*.test.ts\" \"tools/**/*.test.ts\" \"packages/protocol/src/**/*.test.ts\"",
+    "test:ci": "mkdir -p reports && node --import tsx --test --experimental-test-coverage --test-coverage-exclude=\"sidecar/**\" --test-coverage-lines=75 --test-coverage-branches=70 --test-coverage-functions=55 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=reports/frontend-tests.xml \"src/**/*.test.ts\" \"tools/**/*.test.ts\" \"packages/protocol/src/**/*.test.ts\" \"relay/src/**/*.test.ts\" \"remote-web/src/**/*.test.ts\"",
     "test:electron": "node tools/run-tests.mjs electron",
     "test:integration": "npm run build:renderer && playwright test",
     "test:smoke:electron-child-sessions": "npm run build && playwright test --config=playwright.child-sessions-smoke.config.ts",
