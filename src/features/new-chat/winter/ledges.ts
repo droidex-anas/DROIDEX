@@ -17,6 +17,8 @@ function isScrolled(element: Element, page: Element): boolean {
 export class Ledges {
   private readonly drifts = new Map<Element, Drift>();
   private readonly observer: ResizeObserver;
+  /** The bottom of the lowest card when last measured. */
+  end = 0;
 
   constructor(
     private readonly page: Element,
@@ -37,8 +39,10 @@ export class Ledges {
       if (!found.has(element)) this.drifts.delete(element);
     }
     const shown: Drift[] = [];
+    this.end = 0;
     for (const element of found) {
       const box = element.getBoundingClientRect();
+      this.end = Math.max(this.end, Math.round(box.bottom - page.top));
       const columns = Math.max(1, Math.floor((box.width - CORNER * 2) / CELL));
       let drift = this.drifts.get(element);
       if (drift?.rest.length !== columns) {

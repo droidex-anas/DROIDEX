@@ -4,7 +4,8 @@ import type { ProviderKind } from '@droidex/protocol';
 import { useStoreSelector } from '../../../hooks/useStore';
 import { HARNESS_ART_COLORS } from '../../../lib/themeTokens';
 import { markPoints } from './markPoints';
-import type { WinterSeason } from './season';
+import { useSeasonTime, type WinterSeason } from './season';
+import { newYearSign } from './sign';
 import { WinterStage } from './stage';
 import { BACKDROP_FADE } from '../backdropFade';
 
@@ -29,6 +30,8 @@ export function WinterScene({
   const bg = useStoreSelector((state) => state.theme.bg);
   const fg = useStoreSelector((state) => state.theme.fg);
   const hue = HARNESS_ART_COLORS[provider];
+  const time = useSeasonTime();
+  const { text, secondsLeft } = newYearSign(time);
   const mark = useMemo(() => markPoints(provider), [provider]);
   const look = useRef({ bg, fg, hue, mark });
 
@@ -59,6 +62,10 @@ export function WinterScene({
   useEffect(() => {
     stageRef.current?.setRunning(running);
   }, [running, season, still]);
+
+  useEffect(() => {
+    if (season === 'new-year') stageRef.current?.setSign({ text, secondsLeft });
+  }, [text, secondsLeft, season, still]);
 
   return (
     <motion.div

@@ -5,6 +5,7 @@ import { stepFireworks, type Fireworks, createFireworks } from './fireworks';
 import { fitFlakes, stepFlakes, type Flake } from './flakes';
 import { createPieces, stepPieces, type Pieces } from './pieces';
 import type { WinterSeason } from './season';
+import type { NewYearSign } from './sign';
 import { stepSnowball, type Snowball } from './snowball';
 
 /** Everything in the scene, in px from the page's top left corner. */
@@ -20,10 +21,14 @@ export interface World {
   firs: Fir[];
   /** The top edges of the page's own cards, where snow gathers. */
   ledges: Drift[];
+  /** The bottom of the lowest card. */
+  cardsEnd: number;
   flakes: Flake[];
   pieces: Pieces;
   snowball: Snowball | null;
   fireworks: Fireworks;
+  /** Stands in the snow at New Year. */
+  sign: NewYearSign | null;
   /** What the ground painter has to draw again. */
   changed: Span;
 }
@@ -89,10 +94,12 @@ export function createWorld(season: WinterSeason): World {
     hill: new Float32Array(1),
     firs: [],
     ledges: [],
+    cardsEnd: 0,
     flakes: [],
     pieces: createPieces(),
     snowball: null,
     fireworks: createFireworks(),
+    sign: null,
     changed: { from: Infinity, to: -Infinity },
   };
 }

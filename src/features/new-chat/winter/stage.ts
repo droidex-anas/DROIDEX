@@ -1,12 +1,13 @@
 import { Aurora } from './aurora';
 import { stir } from './flakes';
-import { holdFirework, launchAt } from './fireworks';
+import { greetYear, holdFirework, launchAt } from './fireworks';
 import { firCovers } from './fir';
 import { clearLedge, Ledges } from './ledges';
 import { paintAir } from './paintAir';
 import { GroundPainter } from './paintGround';
 import { winterPalette, type WinterPalette } from './palette';
 import type { WinterSeason } from './season';
+import { markSign, type NewYearSign } from './sign';
 import { carry, letGo, pickUp } from './snowball';
 import { createWorld, isLively, resizeWorld, stepWorld, type World } from './world';
 import { mixHex } from '../../../lib/themeTokens';
@@ -18,6 +19,11 @@ const LONGEST_STEP = 0.05;
 const RECOLOR_SECONDS = 0.8;
 // The wind from the pointer keeps full rate this long after it moves.
 const STIRRED_SECONDS = 0.5;
+const MIDNIGHT_SHOW_SECONDS = 20;
+const LATE_SHOW_SECONDS = 7;
+
+// The year is greeted once for as long as the app is open.
+let greeted = false;
 
 const NOT_EMPTY =
   'button, a, input, textarea, h1, p, span, img, svg, [role], [contenteditable], [data-snow-ledge]';
@@ -88,6 +94,23 @@ export class WinterStage {
     this.wake();
   }
 
+  setSign(sign: NewYearSign): void {
+    const { world } = this;
+    const before = world.sign;
+    world.sign = sign;
+    if (world.width > 0) {
+      if (before) markSign(world, before);
+      markSign(world, sign);
+      // The clock keeps time while the snow rests.
+      if (this.frame === 0) this.paint();
+    }
+    if (sign.secondsLeft > 0 || !this.running || this.still) return;
+    if (before && before.secondsLeft > 0) greetYear(world, MIDNIGHT_SHOW_SECONDS);
+    else if (!greeted) greetYear(world, LATE_SHOW_SECONDS);
+    greeted = true;
+    this.wake();
+  }
+
   setRunning(running: boolean): void {
     this.running = running;
     this.wake();
@@ -137,7 +160,7 @@ export class WinterStage {
     this.ground.resize(this.world);
     this.airCanvas.width = width * this.scale();
     this.airCanvas.height = height * this.scale();
-    this.world.ledges = this.ledges.measure();
+    this.findCards();
     if (this.still && this.world.season === 'new-year') {
       holdFirework(this.world, width * 0.84, height * 0.2);
     }
@@ -147,9 +170,17 @@ export class WinterStage {
 
   private readonly placeLedges = (): void => {
     if (this.world.width === 0) return;
-    this.world.ledges = this.ledges.measure();
-    paintAir(this.air, this.world, this.palette, this.scale());
+    this.findCards();
+    this.paint();
   };
+
+  private findCards(): void {
+    const { world, ledges } = this;
+    world.ledges = ledges.measure();
+    if (world.cardsEnd === ledges.end) return;
+    world.cardsEnd = ledges.end;
+    if (world.sign) widen(world.changed, 0, world.width);
+  }
 
   // Typing knocks the snow off the composer, and pointing at a card off that card.
   private readonly brush = (event: Event): void => {
@@ -244,7 +275,8 @@ export class WinterStage {
   };
 
   private wanted(): boolean {
-    return this.running && !this.still && !document.hidden && document.hasFocus();
+    if (!this.running || this.still || document.hidden) return false;
+    return document.hasFocus() || this.world.fireworks.greeting > 0;
   }
 
   private readonly wake = (): void => {

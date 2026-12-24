@@ -5,7 +5,7 @@ import { BACKDROP_FADE } from './backdropFade';
 import { DitherArt, type DitherSource } from './DitherArt';
 import { ART_PRESETS, useNewChatLook, type NewChatLook } from './newChatLook';
 import { useDraftHarness } from './useDraftHarness';
-import { winterSeason } from './winter/season';
+import { useSeasonTime, winterSeason } from './winter/season';
 
 const WinterScene = lazy(() =>
   import('./winter/WinterScene').then((module) => ({ default: module.WinterScene })),
@@ -36,7 +36,8 @@ export function NewChatBackdrop({ visible, covered }: { visible: boolean; covere
   const look = useNewChatLook();
   const harness = useDraftHarness();
   const layer = visible ? backdropLayer(look, harness) : null;
-  const season = visible && look.snow && look.backdrop === 'none' ? winterSeason(new Date()) : null;
+  const time = useSeasonTime();
+  const season = visible && look.snow && look.backdrop === 'none' ? winterSeason(time) : null;
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
       <AnimatePresence>
