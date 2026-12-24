@@ -22,6 +22,8 @@ const NOT_A_NAME =
   /^(?:about|as|at|because|both|by|each|few|for|four|five|from|if|in|just|many|on|once|one|only|other|several|short|since|some|three|to|two|when|where|whether|while|with|without|\d+)\b/i;
 // A longer message is mostly material pasted in, which is not the user's ask.
 const LONGEST_TYPED = 1_500;
+// An agent says what it left undone at the end of its message.
+const LONGEST_CLOSING = 12_000;
 
 // A known prefix or a long random run is a key, and so may be what follows the word for one.
 const SECRET =
@@ -82,7 +84,7 @@ const AGENT_LIST =
 /** The unfinished work a message states, if it states any. */
 export function saidTasks(author: 'user' | 'agent', text: string): SaidTask[] {
   if (author === 'user' && text.length > LONGEST_TYPED) return [];
-  const lines = ownLines(text);
+  const lines = ownLines(text.slice(-LONGEST_CLOSING));
   const found: SaidTask[] = [];
   lines.forEach((line, index) => {
     if (author === 'agent') found.push(...listed(lines, index));
@@ -160,7 +162,7 @@ function said(kind: SuggestedTaskKind, raw: string, quote: string): SaidTask | u
 /** The lines the author wrote: code, quotes, tables and pasted blocks are someone else's words. */
 function ownLines(text: string): string[] {
   return text
-    .replace(/```[\s\S]*?(?:```|$)/g, '\n')
+    .replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, '\n')
     .replace(/<([a-z][\w-]*)[^>]*>[\s\S]*?<\/\1>/gi, '\n')
     .split('\n')
     .filter((line) => line.trim() && !/^\s*[>|]/.test(line));
@@ -174,7 +176,7 @@ export const sentencesOf = (line: string): string[] =>
 const plain = (text: string): string =>
   text
     .replace(/^\s*(?:[-*•]|\d+[.)]|#+)\s+/, '')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^[\]]+)\]\([^()]*\)/g, '$1')
     .replace(/[*_`]+/g, '')
     .replace(/\s+/g, ' ')
     .trim();

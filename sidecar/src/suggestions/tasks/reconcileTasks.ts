@@ -202,7 +202,7 @@ function standingOf(
     if (item.by === 'commit' && samePullRequest(part.text, item.text))
       return { state: 'done', by: item };
     if (!mayMention(part, item.searchable)) continue;
-    for (const sentence of item.text.split(/(?<=[.!?;])\s+|\n+|\s[-•*]\s/)) {
+    for (const sentence of item.text.split(CLAUSES)) {
       if (coverage(part.terms, new Set(termsOf(sentence))) < ABOUT_IT) continue;
       if (item.by === 'commit' || (FINISHED.test(sentence) && !NOT_FINISHED.test(sentence)))
         return { state: 'done', by: item };
@@ -220,6 +220,8 @@ const samePullRequest = (task: string, commit: string): boolean => {
 };
 
 const ABOUT_IT = 0.75;
+// "The limit is in, but the dashboard still needs work" says two things.
+const CLAUSES = /(?<=[.!?;])\s+|\n+|\s[-•*]\s|,?\s(?:but|while|whereas|although|though|however)\s/i;
 
 // "Never mind" answers what was just said; with a subject it can come at any time.
 function calledOff(

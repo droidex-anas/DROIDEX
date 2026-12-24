@@ -5,6 +5,7 @@ import type {
   SessionSummary,
   SuggestedTask,
   SuggestedTaskChoice,
+  SuggestedTaskSource,
   SuggestionsEvent,
 } from '@droidex/protocol';
 import { errMsg } from '../../errors.js';
@@ -64,9 +65,11 @@ export class SuggestedTasks {
   private shown: { cwd: string; workspace: string } | null = null;
   private readonly lastRead = new Map<string, { revision: number | undefined; at: number }>();
   private readonly due = new Set<string>();
-  private reading = false;
+  private reading: string | null = null;
+  // Moves when data is cleared or a switch does, so a reading begun before is thrown away.
+  private era = 0;
   // Open chats whose last turn the index has not seen: it reads them when they close.
-  private readonly unindexed = new Map<string, SessionFileChange>();
+  private readonly unindexed = new Map<string, { workspace: string; change: SessionFileChange }>();
   private closed = false;
 
   constructor(private readonly host: SuggestedTasksHost) {}
@@ -79,15 +82,22 @@ export class SuggestedTasks {
   }
 
   turnEnded({ cwd }: SessionSummary, providerSessionId: string): void {
-    if (!cwd) return;
+    const workspace = cwd && workspaceOf(cwd);
+    if (!workspace || !this.host.wants(workspace)) return;
     const path = this.host.liveSessionFile(providerSessionId);
-    if (path) this.unindexed.set(providerSessionId, { providerSessionId, path });
-    const workspace = workspaceOf(cwd);
-    if (this.lastRead.has(workspace)) this.read(workspace);
+    if (path)
+      this.unindexed.set(providerSessionId, { workspace, change: { providerSessionId, path } });
+    if (this.lastRead.has(workspace) || this.reading === workspace) this.read(workspace);
+  }
+
+  /** A watched pull request's checks may have passed. */
+  pullRequestsChanged(): void {
+    this.publish();
   }
 
   /** The switch moved, or a repository was left out or taken back in. */
   settingsChanged(leftOut: readonly string[]): void {
+    this.era += 1;
     for (const workspace of leftOut) {
       this.store.forgetOpenTasks(workspace);
       this.lastRead.delete(workspace);
@@ -113,6 +123,7 @@ export class SuggestedTasks {
   }
 
   async clear(): Promise<void> {
+    this.era += 1;
     this.store.clear();
     this.lastRead.clear();
     this.choicesChanged();
@@ -145,12 +156,14 @@ export class SuggestedTasks {
     const isPutAway = this.store.hiddenIn(workspace, Date.now());
     const best: SuggestedTask[] = [];
     for (const task of this.found(workspace)) {
-      const sources = task.sources.flatMap((source) => this.visibleSource(source));
-      // A chat that lists ten leftovers does not take every place.
-      const isAnother = best.every(
-        ({ sources: [first] }) => first.appSessionId !== sources[0]?.appSessionId,
+      const [first, ...others] = task.sources.map((source) =>
+        this.visibleSource(workspace, source),
       );
-      if (sources.length === 0 || !isAnother || isPutAway(task)) continue;
+      // The first chat names the task, so nothing is left of it once that chat is gone.
+      if (!first || isPutAway(task)) continue;
+      const sources = [first, ...others.filter((source) => source !== undefined)];
+      // A chat that lists ten leftovers does not take every place.
+      if (best.some((other) => other.sources[0].appSessionId === first.appSessionId)) continue;
       const { key, kind, title, quote, done, left, updatedAt } = task;
       best.push({ key, kind, title, quote, done, left, sources, updatedAt });
       if (best.length === SHOWN) break;
@@ -170,11 +183,16 @@ export class SuggestedTasks {
     );
   }
 
-  private visibleSource({ chat: appSessionId, turnId, ts }: OpenTask['sources'][number]) {
+  private visibleSource(
+    workspace: string,
+    { chat: appSessionId, turnId, ts }: OpenTask['sources'][number],
+  ): SuggestedTaskSource | undefined {
     const chat = this.host.chat(appSessionId);
     const organization = this.host.organization(appSessionId);
-    if (!chat || isHidden(organization)) return [];
-    return [{ appSessionId, title: organization?.displayTitle ?? chat.title, turnId, ts }];
+    // A chat can move to another repository after it was read.
+    if (!chat?.cwd || workspaceOf(chat.cwd) !== workspace || isHidden(organization))
+      return undefined;
+    return { appSessionId, title: organization?.displayTitle ?? chat.title, turnId, ts };
   }
 
   private isFresh(workspace: string): boolean {
@@ -183,35 +201,37 @@ export class SuggestedTasks {
       last !== undefined &&
       last.revision === this.host.history().revision &&
       Date.now() - last.at < FRESH_FOR &&
-      this.unindexed.size === 0
+      this.unindexedIn(workspace).length === 0
     );
   }
 
   /** Reads repositories one at a time; one asked for again while it is read is read once more. */
   private read(workspace: string): void {
     this.due.add(workspace);
-    if (!this.reading) void this.readDue();
+    if (this.reading === null) void this.readDue();
   }
 
   private async readDue(): Promise<void> {
-    this.reading = true;
     for (const workspace of this.due) {
       this.due.delete(workspace);
+      this.reading = workspace;
       try {
         await this.readWorkspace(workspace);
       } catch (error) {
         if (!this.closed) console.error(`Could not read suggested tasks: ${errMsg(error)}`);
       }
     }
-    this.reading = false;
+    this.reading = null;
   }
 
   private async readWorkspace(workspace: string): Promise<void> {
     const history = this.host.history();
-    const isWanted = () => !this.closed && this.host.wants(workspace);
+    const { era } = this;
+    const isWanted = () => !this.closed && this.era === era && this.host.wants(workspace);
     if (!isWanted() || !history.openTasks) return;
     await this.host.whenHistoryKnown();
-    await this.indexOpenChats();
+    if (!isWanted()) return;
+    await this.indexOpenChats(workspace);
     const now = Date.now();
     const { revision } = history;
     const request = {
@@ -231,13 +251,17 @@ export class SuggestedTasks {
     }
   }
 
-  private async indexOpenChats(): Promise<void> {
-    const changes = [...this.unindexed.values()];
-    if (changes.length === 0) return;
-    await this.host.history().reconcileSessionFilePaths?.(changes);
-    for (const change of changes)
-      if (this.unindexed.get(change.providerSessionId) === change)
-        this.unindexed.delete(change.providerSessionId);
+  private async indexOpenChats(workspace: string): Promise<void> {
+    const waiting = this.unindexedIn(workspace);
+    if (waiting.length === 0) return;
+    await this.host.history().reconcileSessionFilePaths?.(waiting.map(({ change }) => change));
+    for (const chat of waiting)
+      if (this.unindexed.get(chat.change.providerSessionId) === chat)
+        this.unindexed.delete(chat.change.providerSessionId);
+  }
+
+  private unindexedIn(workspace: string) {
+    return [...this.unindexed.values()].filter((chat) => chat.workspace === workspace);
   }
 
   // Any chat can show that work was finished. Only the user's own, still in

@@ -54,7 +54,8 @@ export class Suggestions {
           ...(leftOut ? { leftOut: [...new Set(leftOut.map(workspaceOf))] } : {}),
         });
         this.predictionsWantedChanged();
-        this.tasks.settingsChanged(this.settings.current.leftOut);
+        if (command.change.tasks !== undefined || leftOut)
+          this.tasks.settingsChanged(this.settings.current.leftOut);
         this.announce();
         await saved;
         return;
@@ -90,6 +91,7 @@ export class Suggestions {
   observe(event: ServerEvent): void {
     if (event.type === 'session.updated' && event.session.streaming)
       this.predictions.drop(event.session.appSessionId);
+    if (event.type === 'pr_watch.updated') this.tasks.pullRequestsChanged();
     if (event.type === 'session.closed') {
       this.predictions.drop(event.appSessionId);
       this.drafting.delete(event.appSessionId);

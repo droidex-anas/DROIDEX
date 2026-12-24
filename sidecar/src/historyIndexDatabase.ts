@@ -190,7 +190,10 @@ export class HistoryIndexDatabase {
     // What was said last settles most tasks, so those messages skip the indexing queue.
     for (const { entry } of transcripts) {
       while (this.canCatchUp(entry)) {
-        if (outOfTime()) return { tasks: [], pending: true };
+        if (outOfTime()) {
+          this.scheduleNext();
+          return { tasks: [], pending: true };
+        }
         await this.catchUp(entry);
       }
     }

@@ -120,11 +120,12 @@ function tailTasks(chat: StoredChat, lines: readonly string[]): TaskSignal[] {
   // A plan nobody ticked off proves nothing once the agent says it is done.
   if (plan?.started && step && !ALL_DONE.test(closing) && !mayHoldSecret(step))
     signals.push(signalOf(chat, plan.event, 'agent', { kind: 'plan', subject: step, quote: step }));
-  if (failed && prompt?.text && !appWrote({ author: 'user', text: prompt.text })) {
-    const quote = mayHoldSecret(prompt.text) ? '' : (sentencesOf(prompt.text).at(0) ?? '');
+  const asked = failed && !mayHoldSecret(chat.title) ? prompt : undefined;
+  if (asked?.text && !appWrote({ author: 'user', text: asked.text })) {
+    const quote = mayHoldSecret(asked.text) ? '' : (sentencesOf(asked.text).at(0) ?? '');
     const title = `Continue “${shortTitle(chat.title)}”`;
     signals.push(
-      signalOf(chat, prompt, 'user', { kind: 'broken', subject: chat.title, title, quote }),
+      signalOf(chat, asked, 'user', { kind: 'broken', subject: chat.title, title, quote }),
     );
   }
   return signals;
@@ -175,7 +176,8 @@ function eventsOf(chat: StoredChat, line: string): TranscriptEvent[] {
       chat.providerSessionId,
       'primary',
       JSON.parse(line) as StoredMessageLine | StoredSessionStart,
-      { canvas: null },
+      // What a tool returned is not read, nor any picture in it saved again.
+      { canvas: null, textOnly: true },
     );
   } catch {
     return [];

@@ -55,6 +55,7 @@ test('nothing is suggested once it is called off, finished, unclear or was never
     [['a', 'user', 'actually never mind']],
     [['b', 'user', 'never mind the login endpoint rate limit']],
     [['b', 'agent', 'The login endpoint rate limit is implemented.']],
+    [['b', 'agent', 'The login endpoint rate limit is in place, but the docs still need work.']],
     [['', 'commit', 'Rate limit the login endpoint (#41)']],
     [['b', 'user', 'look at the login endpoint rate limit']],
   ];

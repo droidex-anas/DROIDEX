@@ -45,7 +45,12 @@ export class TaskLedger {
   private readonly dropRemovedChats: StatementSync;
   private readonly indexedBytes: StatementSync;
   // What an unfinished reading has so far. Its next call has the same `now`.
-  private gathered?: { now: number; evidence: TaskEvidence[]; chatsRead: Set<string> };
+  private gathered?: {
+    now: number;
+    signals: TaskSignal[];
+    evidence: TaskEvidence[];
+    chatsRead: Set<string>;
+  };
 
   constructor(private readonly db: DatabaseSync) {
     db.exec(`
@@ -83,11 +88,19 @@ export class TaskLedger {
     transcripts: readonly ChatTranscript[],
     outOfTime: () => boolean,
   ): Promise<TaskLedgerReply> {
-    const signals = await this.signalsOf(request, transcripts, outOfTime);
-    this.dropRemovedChats.run();
-    const evidence = signals && this.evidenceFor(signals, request, transcripts, outOfTime);
-    if (!evidence) return { tasks: [], pending: true };
-    return { tasks: openTasks(signals, evidence, request.now), pending: false };
+    const { now, commits } = request;
+    if (this.gathered?.now !== now) {
+      const signals = await this.signalsOf(request, transcripts, outOfTime);
+      this.dropRemovedChats.run();
+      if (!signals) return { tasks: [], pending: true };
+      const evidence = commits.map((commit) => ({ ...commit, by: 'commit' as const }));
+      this.gathered = { now, signals, evidence, chatsRead: new Set() };
+    }
+    const { signals, evidence } = this.gathered;
+    if (!this.gatherEvidence(this.gathered, transcripts, outOfTime))
+      return { tasks: [], pending: true };
+    this.gathered = undefined;
+    return { tasks: openTasks(signals, evidence, now), pending: false };
   }
 
   /** What the chats leave open, or undefined when time ran out first. */
@@ -118,25 +131,17 @@ export class TaskLedger {
     return signals;
   }
 
-  /** What was said and committed since that could settle them, or undefined when time ran out first. */
-  private evidenceFor(
-    signals: readonly TaskSignal[],
-    { now, commits }: TaskLedgerRequest,
+  /** Adds what was said since that could settle them. False when time ran out first. */
+  private gatherEvidence(
+    { signals, evidence, chatsRead }: NonNullable<TaskLedger['gathered']>,
     transcripts: readonly ChatTranscript[],
     outOfTime: () => boolean,
-  ): TaskEvidence[] | undefined {
+  ): boolean {
     const since = Math.min(...signals.map(({ ts }) => ts));
     const matters = couldSettle(signals);
-    if (this.gathered?.now !== now)
-      this.gathered = {
-        now,
-        evidence: commits.map((commit) => ({ ...commit, by: 'commit' })),
-        chatsRead: new Set(),
-      };
-    const { evidence, chatsRead } = this.gathered;
     for (const { appSessionId: chat, entry } of transcripts) {
       if (entry.summary.updatedAt <= since || chatsRead.has(entry.providerSessionId)) continue;
-      if (outOfTime()) return undefined;
+      if (outOfTime()) return false;
       for (const message of this.messagesOf(entry.providerSessionId, since)) {
         const by = appWrote(message) ? 'agent' : message.author;
         const item: TaskEvidence = { ts: message.ts, text: message.text, by, chat };
@@ -144,8 +149,7 @@ export class TaskLedger {
       }
       chatsRead.add(entry.providerSessionId);
     }
-    this.gathered = undefined;
-    return evidence;
+    return true;
   }
 
   clear(): void {
