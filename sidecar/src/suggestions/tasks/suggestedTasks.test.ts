@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import type { SessionSummary, SuggestedTask } from '@droidex/protocol';
 import { HistoryIndexDatabase } from '../../historyIndexDatabase.js';
 import { sqliteFts5UnavailableSkipReason } from '../../historySearchSchema.js';
@@ -71,16 +71,7 @@ test(
   'what the user hid stays hidden after the index is rebuilt, and workspaces never mix',
   { skip: sqliteFts5UnavailableSkipReason() },
   async (t) => {
-    const home = mkdtempSync(join(tmpdir(), 'droidex-tasks-'));
-    const previous = { HOME: process.env.HOME, userData: process.env.DROIDEX_USER_DATA_DIR };
-    process.env.HOME = home;
-    process.env.DROIDEX_USER_DATA_DIR = join(home, 'profile');
-    t.after(() => {
-      process.env.HOME = previous.HOME;
-      if (previous.userData === undefined) delete process.env.DROIDEX_USER_DATA_DIR;
-      else process.env.DROIDEX_USER_DATA_DIR = previous.userData;
-      rmSync(home, { recursive: true, force: true });
-    });
+    const home = homeFor(t);
     const chats = [
       writeChat(home, 'shop', 'We still need to rate limit the login endpoint.'),
       writeChat(home, 'shop', 'We still need to export the invoices as CSV.'),
@@ -107,23 +98,16 @@ test(
 );
 
 test('a brief stays until it is sent, withdrawn or finished in another chat', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'droidex-briefs-'));
-  const previous = process.env.DROIDEX_USER_DATA_DIR;
-  process.env.DROIDEX_USER_DATA_DIR = join(home, 'profile');
-  t.after(() => {
-    if (previous === undefined) delete process.env.DROIDEX_USER_DATA_DIR;
-    else process.env.DROIDEX_USER_DATA_DIR = previous;
-    rmSync(home, { recursive: true, force: true });
-  });
+  const home = homeFor(t);
   const chats = [writeChat(home, 'shop', 'Fix the cart'), writeChat(home, 'shop', 'Look around')];
   const [author, other] = chats.map(({ appSessionId }) => appSessionId);
   const brief = {
     title: 'Round invoice totals per order, after #12',
     prompt: 'Background: the cart rounds each line.\nTask: round invoice totals per order.',
   };
-  const { tasks, shown, close } = await openSuggestions(home, 'index', chats);
+  const { tasks, shown, index, read, close } = await openSuggestions(home, 'index', chats);
   t.after(close);
-  tasks.show(join(home, 'shop'));
+  await read(join(home, 'shop'));
 
   tasks.suggest(author, brief);
   assert.equal(shown()[0].prompt, brief.prompt);
@@ -139,6 +123,23 @@ test('a brief stays until it is sent, withdrawn or finished in another chat', as
   tasks.withdraw(other, 'Load the sidecar archive on Windows');
   tasks.withdraw(other, 'Load the sidecar archive on Linux');
 
+  // Sending one leaves the others, and its words are not taken for the user's.
+  const retry = { title: 'Add a pairing retry button', prompt: `${brief.prompt}\nGoal: retry.` };
+  const sent = `${brief.prompt}\nGoal: totals match.\nLimits: the pairing retry button is added.`;
+  tasks.suggest(author, retry);
+  tasks.suggest(author, { title: brief.title, prompt: sent });
+  const opened = writeChat(home, 'shop', sent, Date.now() + 1_000);
+  chats.push(opened);
+  assert.equal(tasks.started(opened.appSessionId, sent), true);
+  index([opened]);
+  tasks.forget();
+  await read(join(home, 'shop'));
+  assert.deepEqual(
+    shown().map(({ title }) => title),
+    [retry.title],
+  );
+  tasks.withdraw(other, retry.title);
+
   tasks.suggest(author, brief);
   tasks.hide(join(home, 'shop'), shown()[0].key);
   assert.throws(() => tasks.suggest(other, brief), /chose not to be suggested/);
@@ -150,17 +151,38 @@ test('a brief stays until it is sent, withdrawn or finished in another chat', as
   assert.equal(later('agent', 'I added a suggestion: round invoice totals per order.', author), 0);
   assert.equal(later('agent', 'Done: round invoice totals per order.', other), 1);
   assert.equal(later('commit', 'Round invoice totals per order'), 1);
+  assert.equal(later('user', "Don't bother with invoice tests.", other), 0);
+  assert.equal(later('user', 'Never mind the invoice totals per order round.', other), 1);
 });
+
+/** A home folder of the test's own, where the index finds only the chats written there. */
+function homeFor(t: TestContext): string {
+  const home = mkdtempSync(join(tmpdir(), 'droidex-tasks-'));
+  const previous = { HOME: process.env.HOME, userData: process.env.DROIDEX_USER_DATA_DIR };
+  process.env.HOME = home;
+  process.env.DROIDEX_USER_DATA_DIR = join(home, 'profile');
+  t.after(() => {
+    process.env.HOME = previous.HOME;
+    if (previous.userData === undefined) delete process.env.DROIDEX_USER_DATA_DIR;
+    else process.env.DROIDEX_USER_DATA_DIR = previous.userData;
+    rmSync(home, { recursive: true, force: true });
+  });
+  return home;
+}
 
 let written = 0;
 
-function writeChat(home: string, folder: string, prompt: string): SessionSummary {
+function writeChat(
+  home: string,
+  folder: string,
+  prompt: string,
+  at = Date.now() - DAY,
+): SessionSummary {
   const id = `chat-${String((written += 1))}`;
   const cwd = join(home, folder);
   const sessions = join(home, '.factory', 'sessions');
   mkdirSync(cwd, { recursive: true });
   mkdirSync(sessions, { recursive: true });
-  const at = Date.now() - DAY;
   const message = (role: string, text: string, ts: number) => ({
     id: `${id}-${role}`,
     type: 'message',
@@ -205,8 +227,10 @@ async function openSuggestions(home: string, index: string, chats: SessionSummar
   const own = db.prepare(
     'INSERT INTO app_sessions (app_session_id, provider_session_id, updated_at) VALUES (?, ?, ?)',
   );
-  for (const { appSessionId, updatedAt } of chats) own.run(appSessionId, appSessionId, updatedAt);
-  db.close();
+  const register = (added: SessionSummary[]) => {
+    for (const { appSessionId, updatedAt } of added) own.run(appSessionId, appSessionId, updatedAt);
+  };
+  register(chats);
   const history = new HistoryIndexDatabase(canonical);
   history.reconcileSessionFiles();
   let shown: SuggestedTask[] = [];
@@ -235,6 +259,10 @@ async function openSuggestions(home: string, index: string, chats: SessionSummar
   return {
     tasks,
     shown: () => shown,
+    index: (added: SessionSummary[]) => {
+      register(added);
+      history.reconcileSessionFiles();
+    },
     /** The saved result is published at once, and the fresh reading after it. */
     read: async (cwd: string): Promise<void> => {
       const saved = once(published, 'tasks');
@@ -244,6 +272,7 @@ async function openSuggestions(home: string, index: string, chats: SessionSummar
     },
     close: async () => {
       tasks.close();
+      db.close();
       await history.close();
     },
   };

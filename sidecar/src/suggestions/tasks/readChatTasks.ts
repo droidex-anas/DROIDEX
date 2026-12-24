@@ -20,6 +20,8 @@ interface StoredChat {
   /** Where its last indexed message ends; nothing past it is read. */
   sizeBytes: number;
   title: string;
+  /** When the user opened it with an agent's brief, whose words are not their own. */
+  briefAt?: number;
 }
 
 const MAY_SAY_SO =
@@ -36,8 +38,8 @@ export async function readChatTasks(
   try {
     const signals: TaskSignal[] = [];
     for (const message of messages) {
-      if (message.author !== 'user' || appWrote(message) || !MAY_SAY_SO.test(message.text))
-        continue;
+      if (message.author !== 'user' || message.ts === chat.briefAt) continue;
+      if (appWrote(message) || !MAY_SAY_SO.test(message.text)) continue;
       const event = await messageAt(file, chat, message);
       if (!event?.text) continue;
       for (const { kind, subject, quote } of saidTasks(event.text))
@@ -96,7 +98,8 @@ function brokenOff(chat: StoredChat, lines: readonly string[]): TaskSignal[] {
   }
   if (!failed || !prompt?.text || mayHoldSecret(chat.title)) return [];
   if (appWrote({ author: 'user', text: prompt.text })) return [];
-  const quote = mayHoldSecret(prompt.text) ? '' : (sentencesOf(prompt.text).at(0) ?? '');
+  const isQuotable = prompt.ts !== chat.briefAt && !mayHoldSecret(prompt.text);
+  const quote = isQuotable ? (sentencesOf(prompt.text).at(0) ?? '') : '';
   const title = `Continue “${shortTitle(chat.title)}”`;
   return [signalOf(chat, prompt, { kind: 'broken', subject: chat.title, title, quote })];
 }

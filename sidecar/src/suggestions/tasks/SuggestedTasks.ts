@@ -122,16 +122,24 @@ export class SuggestedTasks implements TaskSuggester {
     const cwd = this.host.chat(appSessionId)?.cwd;
     if (!cwd) return false;
     const workspace = workspaceOf(cwd);
-    const said = new Set(termsOf(prompt));
-    const sent = this.store
+    const said = termsOf(prompt);
+    const alike = this.store
       .writtenTasks(workspace)
-      .filter((task) => coverage(termsOf(task.prompt), said) >= SENT_AS_WRITTEN);
-    this.store.settle(
-      workspace,
-      sent.map(({ key }) => key),
-    );
-    if (sent.length > 0) this.publish(workspace);
-    return sent.length > 0;
+      .flatMap(({ key, prompt: brief }) => {
+        const terms = termsOf(brief);
+        const kept = coverage(terms, new Set(said));
+        // Briefs from one chat share much of their wording, so what was sent also has to be in the brief.
+        return kept < SENT_AS_WRITTEN
+          ? []
+          : [{ key, likeness: kept * coverage(said, new Set(terms)) }];
+      })
+      .sort((left, right) => right.likeness - left.likeness);
+    const sent = alike.at(0);
+    if (!sent) return false;
+    this.store.settle(workspace, [sent.key]);
+    this.store.rememberSent(appSessionId);
+    this.publish(workspace);
+    return true;
   }
 
   private workspaceFor(appSessionId: string): string {
@@ -235,7 +243,7 @@ export class SuggestedTasks implements TaskSuggester {
     });
     const written = this.store
       .writtenTasks(workspace)
-      .filter(({ ts }) => now - ts < LOOK_BACK)
+      .filter(({ chat, ts }) => now - ts < LOOK_BACK && this.isKept(chat))
       .map((task) => openBrief(task, now));
     // The brief says all the user's own words do, and more.
     const others = this.store
@@ -243,6 +251,14 @@ export class SuggestedTasks implements TaskSuggester {
       .filter((task) => !written.some((brief) => sameTask(brief.terms, task.terms)));
     return [...failing, ...written, ...others].sort(
       (left, right) => right.confidence - left.confidence,
+    );
+  }
+
+  /** An archived chat's brief still stands; a deleted one's goes with it. */
+  private isKept(appSessionId: string): boolean {
+    return (
+      this.host.chat(appSessionId) !== undefined &&
+      this.host.organization(appSessionId)?.deletedAt === undefined
     );
   }
 
@@ -355,6 +371,7 @@ export class SuggestedTasks implements TaskSuggester {
       homes.set(cwd, home);
       return home;
     };
+    const sent = this.store.chatsOpenedWithBrief();
     return this.host
       .chats()
       .filter(
@@ -364,7 +381,8 @@ export class SuggestedTasks implements TaskSuggester {
         const { appSessionId, title, streaming } = chat;
         const isOwn = this.host.isOwnChat(chat);
         const mayNameTasks = isOwn && !streaming && !isHidden(this.host.organization(appSessionId));
-        return { appSessionId, title, isOwn, mayNameTasks };
+        const openedWithBrief = sent.has(appSessionId);
+        return { appSessionId, title, isOwn, mayNameTasks, openedWithBrief };
       });
   }
 }

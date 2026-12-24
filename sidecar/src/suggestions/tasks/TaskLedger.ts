@@ -13,9 +13,18 @@ import {
   type WrittenTask,
 } from './reconcileTasks.js';
 
+interface LedgerChat {
+  appSessionId: string;
+  title: string;
+  isOwn: boolean;
+  mayNameTasks: boolean;
+  /** Its first prompt is an agent's brief, which says nothing for the user. */
+  openedWithBrief?: boolean;
+}
+
 export interface TaskLedgerRequest {
   /** Every chat of one workspace. Only the user's own that they would go back to can name a task. */
-  chats: { appSessionId: string; title: string; isOwn: boolean; mayNameTasks: boolean }[];
+  chats: LedgerChat[];
   commits: { ts: number; text: string }[];
   /** What agents suggested here, to learn which of it was finished since. */
   written: Omit<WrittenTask, 'prompt'>[];
@@ -117,7 +126,11 @@ export class TaskLedger {
       this.gathered = { now, signals, evidence, chatsRead: new Set() };
     }
     const { signals, evidence } = this.gathered;
-    if (!this.gatherEvidence(this.gathered, written.map(signalFor), transcripts, outOfTime))
+    const briefed = new Set(
+      request.chats.flatMap((chat) => (chat.openedWithBrief ? chat.appSessionId : [])),
+    );
+    const briefs = written.map(signalFor);
+    if (!this.gatherEvidence(this.gathered, briefs, transcripts, briefed, outOfTime))
       return { tasks: [], settled: [], pending: true };
     this.gathered = undefined;
     const own = new Set(request.chats.flatMap((chat) => (chat.isOwn ? chat.appSessionId : [])));
@@ -156,7 +169,10 @@ export class TaskLedger {
       const holds = ({ kind }: TaskSignal) =>
         entry === newest.get(appSessionId) || kind !== 'broken';
       const indexed = this.indexedBytes.get(entry.providerSessionId)?.indexed_bytes;
-      const stamp = [RULES_VERSION, entry.sizeBytes, entry.mtimeMs, indexed].join(':');
+      const { openedWithBrief = false } = chat;
+      const stamp = [RULES_VERSION, entry.sizeBytes, entry.mtimeMs, indexed, openedWithBrief].join(
+        ':',
+      );
       const known = this.savedSignals.get(entry.providerSessionId);
       if (known?.stamp === stamp) {
         signals.push(...(JSON.parse(String(known.signals)) as TaskSignal[]).filter(holds));
@@ -175,6 +191,7 @@ export class TaskLedger {
     { signals, evidence, chatsRead }: NonNullable<TaskLedger['gathered']>,
     written: readonly TaskSignal[],
     transcripts: readonly ChatTranscript[],
+    briefed: ReadonlySet<string>,
     outOfTime: () => boolean,
   ): boolean {
     const open = [...signals, ...written];
@@ -183,7 +200,11 @@ export class TaskLedger {
     for (const { appSessionId: chat, entry } of transcripts) {
       if (entry.summary.updatedAt <= since || chatsRead.has(entry.providerSessionId)) continue;
       if (outOfTime()) return false;
+      const briefAt = briefed.has(chat)
+        ? this.messages.first(entry.providerSessionId)?.ts
+        : undefined;
       for (const message of this.messages.of(entry.providerSessionId, since)) {
+        if (message.ts === briefAt) continue;
         const by = appWrote(message) ? 'agent' : message.author;
         const item: TaskEvidence = { ts: message.ts, text: message.text, by, chat };
         if (matters(item)) evidence.push(item);
@@ -198,15 +219,16 @@ export class TaskLedger {
   }
 
   private async readChat(
-    { appSessionId, title }: { appSessionId: string; title: string },
+    { appSessionId, title, openedWithBrief }: LedgerChat,
     { providerSessionId, path, sizeBytes }: SearchableSessionFileEntry,
   ): Promise<TaskSignal[]> {
     const messages = [...this.messages.of(providerSessionId, 0)];
     // A chat DROIDEX opened with its own prompt does someone else's task.
     if (messages.length > 0 && appWrote(messages[0])) return [];
     try {
+      const briefAt = openedWithBrief ? messages.at(0)?.ts : undefined;
       return await readChatTasks(
-        { appSessionId, providerSessionId, path, sizeBytes, title },
+        { appSessionId, providerSessionId, path, sizeBytes, title, briefAt },
         messages,
       );
     } catch (error) {

@@ -48,7 +48,11 @@ export function PredictionModelPicker({
     (state) => ({ models: state.models, statuses: state.providerStatuses }),
     shallowEqual,
   );
-  const catalogOf = (provider: ProviderKind) => providerModelCatalog(provider, models, statuses);
+  const offered = statuses.map((status): ProviderStatus => {
+    const message = whyNot(status);
+    return message ? { ...status, readiness: 'unsupported', message } : status;
+  });
+  const catalogOf = (provider: ProviderKind) => providerModelCatalog(provider, models, offered);
   const firstReady = ANSWERING_PROVIDERS.find((provider) => catalogOf(provider).length > 0);
   const provider = browsed ?? chosen?.provider ?? firstReady ?? 'claude';
   const picked = chosen && {
@@ -112,10 +116,7 @@ export function PredictionModelPicker({
       >
         <ModelPicker
           provider={provider}
-          statuses={statuses.map((status) => {
-            const message = whyNot(status);
-            return message ? { ...status, readiness: 'unsupported', message } : status;
-          })}
+          statuses={offered}
           catalog={listed}
           selectedModelId={highlighted ?? (isShown ? picked.model.id : undefined)}
           onHighlightModel={setHighlighted}

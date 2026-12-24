@@ -46,7 +46,7 @@ The instruction in `predictionPrompt.ts` asks for an order to the agent, or noth
 
 The best ones are written by agents. An agent that finds real work outside its request, or leaves some for later, calls `task_suggest` with a title and a whole brief: background, task, goal, steps, how to verify and the user's limits. It still has everything in front of it then, which no later reading of the chat does. `taskTools.ts` describes the brief, and `taskGuidance.ts` is what every ordinary chat with a folder is told so that its agent does this unasked. It costs no request of its own, only the words of the brief, on the chat's own model. `task_withdraw` takes one back. A chat takes up a change of the setting when its runtime next starts, and Codex threads keep the tools they began with.
 
-A brief stays until the user sends or hides it, an agent withdraws it, it is found finished, or 45 days pass. It outlives its chat being archived, not its chat being deleted. What the writing chat's agent says about it settles nothing. Sending it teaches memory nothing either, because the words are not the user's.
+A brief stays until the user sends or hides it, an agent withdraws it, it is found finished, or 45 days pass. It outlives its chat being archived, not its chat being deleted. What the writing chat's agent says about it settles nothing. "Never mind" drops it only with words that name it. Sending it teaches memory nothing, and the ledger skips the prompt it became, because the words are not the user's.
 
 The ledger adds work the user's own chats left open in the repository, across every harness and worktree. It uses no model and makes no network request. At most three tasks show, and none is better than a doubtful one.
 
@@ -61,7 +61,7 @@ An agent's own leftovers and unfinished plans are not read from its messages: re
 
 Later messages in any chat of the repository, and its commits and merge titles, then settle each piece. A piece is finished only on words that say so. When someone came back to it and did not say how it went, the task is hidden. "Never mind" drops it, and a chat that broke off is dropped once the user goes on with it in another chat. A task fades as it gets older and with each new chat the user opens on something else.
 
-Only chats DROIDEX ran for the user name tasks. Project workers, chats opened by other chats and chats hidden from the sidebar do not, but what they say can still show that something was finished.
+Only chats DROIDEX ran for the user name tasks for the ledger. Project workers, chats opened by other chats and chats hidden from the sidebar do not, but what they say can still show that something was finished. A brief can come from any ordinary chat, also one that another chat opened.
 
 ### On the new chat screen
 
@@ -92,6 +92,6 @@ Run it before and after changing what counts as open, and prefer the change that
 
 ### What is kept
 
-Everything in the search index can be rebuilt. What agents wrote and what the user hid cannot, so `suggested-tasks.sqlite` in the user data folder holds both. A hidden task is matched by its words, so it stays hidden after the index is rebuilt. New versions of that file only add to its list of migrations.
+Everything in the search index can be rebuilt. What agents wrote, which chats were opened with it and what the user hid cannot, so `suggested-tasks.sqlite` in the user data folder holds them. A hidden task is matched by its words, so it stays hidden after the index is rebuilt. New versions of that file only add to its list of migrations.
 
 Skipping a repository, or turning the feature off, stops the reading. A skipped repository is not read by [memory's learning pass](library-memory.md) either. Clearing the data forgets every task found, written or hidden. The chats stay, so work the user left open in them is found again the next time they are read, but the briefs agents wrote do not come back. Each of these also moves `tasksForgottenAt` in the settings, and a window drops a copy from before it, also when it was closed at the time.

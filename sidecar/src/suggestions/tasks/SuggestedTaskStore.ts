@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { HiddenTask } from '@droidex/protocol';
 import { droidexUserDataDir } from '../../droidexPaths.js';
 import { taskKey, type OpenTask, type WrittenTask } from './reconcileTasks.js';
-import { sameTask, termsOf } from './taskWords.js';
+import { sameTask } from './taskWords.js';
 
 // Each entry takes the file one version further. Only ever add to the end:
 // what the user hid and what agents wrote cannot be worked out again.
@@ -36,7 +36,14 @@ const MIGRATIONS = [
   );
   DELETE FROM open_tasks;
   `,
+  `
+  CREATE TABLE chats_opened_with_brief (chat TEXT PRIMARY KEY);
+  `,
 ];
+
+// Every word counts: "Add tests for pairing" and "Fix tests for pairing" are two briefs.
+const briefKey = (title: string): string =>
+  taskKey([(title.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')]);
 
 /**
  * The suggested tasks agents wrote and those the user hid, kept apart from the
@@ -92,17 +99,25 @@ export class SuggestedTaskStore {
       .prepare(
         'INSERT INTO written_tasks (workspace, key, title, prompt, chat, ts) VALUES (?, ?, ?, ?, ?, ?)',
       )
-      .run(workspace, taskKey(termsOf(task.title)), task.title, task.prompt, task.chat, task.ts);
+      .run(workspace, briefKey(task.title), task.title, task.prompt, task.chat, task.ts);
   }
 
-  /** Whether there was one by that name, whatever its small words. */
+  /** Whether there was one by that name. */
   withdraw(workspace: string, title: string): boolean {
-    const same = this.writtenTasks(workspace).filter(({ key }) => key === taskKey(termsOf(title)));
-    this.settle(
-      workspace,
-      same.map(({ key }) => key),
-    );
-    return same.length > 0;
+    const { changes } = this.db
+      .prepare('DELETE FROM written_tasks WHERE workspace = ? AND key = ?')
+      .run(workspace, briefKey(title));
+    return Number(changes) > 0;
+  }
+
+  /** The prompt that opened this chat is an agent's brief, not the user's own words. */
+  rememberSent(chat: string): void {
+    this.db.prepare('INSERT OR IGNORE INTO chats_opened_with_brief (chat) VALUES (?)').run(chat);
+  }
+
+  chatsOpenedWithBrief(): Set<string> {
+    const rows = this.db.prepare('SELECT chat FROM chats_opened_with_brief').all();
+    return new Set(rows.map(({ chat }) => String(chat)));
   }
 
   /** Leaves a brief written after `asOf`, which takes the place of the one that was judged. */

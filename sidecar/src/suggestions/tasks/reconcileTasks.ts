@@ -109,12 +109,7 @@ export function openTasks(
 ): OpenTask[] {
   const later = searchable(evidence);
   const tasks: OpenTask[] = [];
-  // The user's own words name the task when an agent said the same.
-  const ordered = [...signals].sort(
-    (left, right) =>
-      Number(right.author === 'user') - Number(left.author === 'user') || right.ts - left.ts,
-  );
-  for (const signal of ordered) {
+  for (const signal of [...signals].sort((left, right) => right.ts - left.ts)) {
     const terms = termsOf(signal.subject);
     const known = tasks.find((task) => sameTask(task.terms, terms));
     if (known) {
@@ -321,7 +316,12 @@ function calledOff(
     const said =
       item.text.split(/(?<=[.!?;])\s+/).find((sentence) => CALLED_OFF.test(sentence)) ?? '';
     const about = termsOf(said.replace(CALLED_OFF, ''));
-    if (about.length === 0 ? next : coverage(about, new Set(terms)) >= 0.5) return true;
+    // A brief cannot be found again, so only words that name it drop it.
+    const isNamed =
+      signal.author === 'agent'
+        ? coverage(terms, new Set(about)) >= ABOUT_IT
+        : coverage(about, new Set(terms)) >= 0.5;
+    if (about.length === 0 ? next : isNamed) return true;
   }
   return false;
 }
