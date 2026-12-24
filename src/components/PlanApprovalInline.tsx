@@ -131,11 +131,7 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
               }
             }}
             rows={1}
-            placeholder={
-              isSpec
-                ? 'Add a comment to guide implementation (optional)…'
-                : 'Add a comment (optional)…'
-            }
+            placeholder="Add a comment (optional)…"
             className="w-full resize-none rounded-lg bg-bg/50 px-3.5 py-2.5 text-body text-primary placeholder:text-muted outline-none transition-colors focus:bg-bg/80"
           />
         </div>
@@ -150,23 +146,24 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
               onChange={setAutonomy}
             />
           )}
-          <div className="flex-1" />
-          <Button
-            variant="ghost"
-            onClick={iterate}
-            disabled={appUpdateInstalling}
-            title={appUpdateInstalling ? 'Installing DROIDEX update' : undefined}
-          >
-            Keep iterating
-          </Button>
-          <Button
-            variant="primary"
-            onClick={implement}
-            disabled={appUpdateInstalling}
-            title={appUpdateInstalling ? 'Installing DROIDEX update' : undefined}
-          >
-            {text ? 'Implement with comment' : 'Implement'}
-          </Button>
+          <div className="ml-auto flex items-center gap-2">
+            <Button
+              variant="ghost"
+              onClick={iterate}
+              disabled={appUpdateInstalling}
+              title={appUpdateInstalling ? 'Installing DROIDEX update' : undefined}
+            >
+              Keep iterating
+            </Button>
+            <Button
+              variant="primary"
+              onClick={implement}
+              disabled={appUpdateInstalling}
+              title={appUpdateInstalling ? 'Installing DROIDEX update' : undefined}
+            >
+              {text ? 'Implement with comment' : 'Implement'}
+            </Button>
+          </div>
         </div>
       </motion.div>
     </AnimatePresence>

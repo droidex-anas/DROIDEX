@@ -72,9 +72,9 @@ export function DiffPreview({
 const PREVIEW_LINES = 14;
 
 const VERB_LABEL: Record<FileChange['verb'], string> = {
-  edit: 'Edit',
-  create: 'Create',
-  patch: 'Patch',
+  edit: 'Edited',
+  create: 'Created',
+  patch: 'Patched',
 };
 
 const LIVE_VERB_LABEL: Record<FileChange['verb'], string> = {

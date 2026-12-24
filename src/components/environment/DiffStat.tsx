@@ -81,7 +81,7 @@ export function DiffStat({
             ) : (
               <>
                 <span style={{ color: ADD_COLOR }}>+{additions.toLocaleString()}</span>{' '}
-                <span style={{ color: DEL_COLOR }}>-{deletions.toLocaleString()}</span>
+                <span style={{ color: DEL_COLOR }}>−{deletions.toLocaleString()}</span>
               </>
             )}
           </span>
