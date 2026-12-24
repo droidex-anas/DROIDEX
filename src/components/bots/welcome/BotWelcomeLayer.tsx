@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { bot, useBot } from '../../../features/bot/bot';
+import { holdsWords } from '../../../lib/holdsWords';
 import { getLocalStorage } from '../../../lib/localStorage';
 import { SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import { closeBotChat, isBotChatOpen, openBotChat, useBotChatOpen } from '../botChatOpen';
@@ -106,24 +107,10 @@ function FirstMeeting({
   );
 }
 
-/** You have words in the field you are in. */
-function isWriting(): boolean {
-  const field = document.activeElement;
-  if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
-    return field.value !== '';
-  // The composers draw their placeholder inside the field.
-  return (
-    field instanceof HTMLElement &&
-    field.isContentEditable &&
-    field.innerText.trim() !== '' &&
-    !field.querySelector('.cm-placeholder')
-  );
-}
-
 /** Waits until you have pressed nothing for a few seconds and are not in the middle of writing. */
 function whenYouPause(then: () => void): () => void {
   const timer = setInterval(() => {
-    if (navigator.userActivation.isActive || isWriting()) return;
+    if (navigator.userActivation.isActive || holdsWords(document.activeElement)) return;
     clearInterval(timer);
     then();
   }, 1000);
