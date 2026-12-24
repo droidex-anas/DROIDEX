@@ -4,10 +4,14 @@ export const PROVIDER_KINDS = ['droid', 'claude', 'codex', 'devin', 'opencode'] 
 
 export type ProviderKind = (typeof PROVIDER_KINDS)[number];
 
-// The harnesses that can answer one question without opening a chat and saving it.
-export const ANSWERING_PROVIDERS = ['claude', 'codex'] as const;
+// The harnesses that can answer one question without tools and without leaving
+// a chat behind. Devin cannot: its agents have tools, but for one that takes no model.
+export const ANSWERING_PROVIDERS = ['claude', 'codex', 'droid', 'opencode'] as const;
 
 export type AnsweringProvider = (typeof ANSWERING_PROVIDERS)[number];
+
+// Those that also know a small model of their own to ask when the user picks none.
+export const SMALL_MODEL_PROVIDERS = ['claude', 'codex'] as const;
 
 // An extra Factory login a Droid chat runs on. Main, the default, has no profile.
 // Each Alt profile uses its own wrapper command and HOME directory.

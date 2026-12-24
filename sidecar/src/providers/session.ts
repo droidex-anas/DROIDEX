@@ -314,10 +314,10 @@ export interface ProviderQuestion {
   /**
    * The settings there decide which account or gateway answers, and can name
    * commands to run. So only a repository where the user runs this harness, or
-   * else the temporary folder.
+   * else the temporary folder. Droid and OpenCode answer in a folder of their own.
    */
   cwd: string;
-  /** Absent for the newest small model the harness has. */
+  /** Only a harness of `SMALL_MODEL_PROVIDERS` may be asked without one. */
   modelId?: string;
   instructions: string;
   prompt: string;
@@ -347,8 +347,7 @@ export interface Provider {
   // Reads the account's usage with no session to go through. Claude Code and
   // Codex start a short-lived process for it, which `signal` ends.
   readUsage(signal: AbortSignal): Promise<UsageReading>;
-  // Answers without tools and leaves no session behind. Absent on a harness
-  // that can only answer inside a chat it saves.
+  // Answers without tools and leaves no session behind. Absent on a harness that cannot.
   ask?(question: ProviderQuestion, signal: AbortSignal): Promise<ProviderAnswer>;
 }
 
