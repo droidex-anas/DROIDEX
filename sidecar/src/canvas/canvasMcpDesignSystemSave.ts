@@ -84,7 +84,7 @@ export const kitSaveShape = {
 type KitSave = z.infer<z.ZodObject<typeof kitSaveShape>> & { mutationId: string };
 
 /** A kit whose source does not build; the diagnostics name each file and line. */
-export class KitBuildError extends CanvasCommandError {
+class KitBuildError extends CanvasCommandError {
   constructor(readonly diagnostics: CanvasDiagnostic[]) {
     super(
       'invalid_source',
