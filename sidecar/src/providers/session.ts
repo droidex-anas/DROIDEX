@@ -49,6 +49,7 @@ export interface ProviderOpenInput {
   autonomy: Autonomy;
   modelId?: string;
   reasoningEffort?: ReasoningEffort;
+  ultracode?: boolean;
   fastMode?: boolean;
   contextWindowTokens?: ContextWindowTokens;
   mcpServers: McpServerConfig[];
@@ -76,7 +77,7 @@ export interface ProviderResumeInput {
   // The provider's own resume handle when it differs from providerSessionId
   // (a Codex thread id); absent for providers that resume by session id.
   resumeId?: string;
-  cwd?: string;
+  cwd: string;
   extraEnv?: Readonly<Record<string, string>>;
   mcpServers?: McpServerConfig[];
   ownedMcpServerNames?: readonly string[];
@@ -87,6 +88,7 @@ export interface ProviderResumeInput {
   // its own and therefore cannot read them back. Droid reads its own.
   modelId?: string;
   reasoningEffort?: ReasoningEffort;
+  ultracode?: boolean;
   fastMode?: boolean;
   contextWindowTokens?: ContextWindowTokens;
   autonomy?: Autonomy;
@@ -131,6 +133,7 @@ export interface ProviderModelSettings {
   // A level selects it; null clears the level a previous model carried, for a
   // model that offers none; absent leaves it alone.
   reasoningEffort?: ReasoningEffort | null;
+  ultracode?: boolean;
   fastMode?: boolean;
   contextWindowTokens?: ContextWindowTokens;
 }

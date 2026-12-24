@@ -2,7 +2,6 @@ import type { ComponentProps } from 'react';
 import { FolderOpen, Worktree } from '@droidex/icons';
 import type { ProviderKind, ReasoningEffort } from '@droidex/protocol';
 import type { SessionWorkspaceContext } from '../lib/workspaces';
-import { reasoningEffortLabel } from '../lib/reasoningEffort';
 import { ACTIVITY_LABELS, type ActivityStatus } from '../lib/sidebarActivity';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../features/providers/providerIdentity';
 import { activityIcon } from './ActivityStatusGlyph';
@@ -29,6 +28,7 @@ export function SidebarSessionHoverCard({
   timeLabel,
   modelLabel,
   reasoningEffort,
+  ultracode,
   fastMode,
   activityStatus,
   workspace,
@@ -38,15 +38,16 @@ export function SidebarSessionHoverCard({
   timeLabel: string;
   modelLabel: string;
   reasoningEffort: ReasoningEffort | undefined;
+  ultracode: boolean;
   fastMode: boolean;
   activityStatus: ActivityStatus;
   workspace: SessionWorkspaceContext;
 }) {
-  const effort = reasoningEffort && reasoningEffortLabel(reasoningEffort, provider);
   const runsOn = [
     PROVIDER_LABELS[provider],
     modelLabel,
-    effort && effort.charAt(0).toUpperCase() + effort.slice(1),
+    reasoningEffort && reasoningEffort.charAt(0).toUpperCase() + reasoningEffort.slice(1),
+    ultracode && 'Ultracode',
     fastMode && 'Fast',
   ].filter(Boolean);
   // "Recent" and "settled" say nothing the row does not; every other status is

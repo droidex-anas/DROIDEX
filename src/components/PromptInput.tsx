@@ -69,6 +69,7 @@ import {
 import type { ParsedLibraryArtifactRef } from '../features/library/libraryArtifactTags';
 import { draftEffortFor, resolveReasoningEffortDisplay } from '../lib/reasoningEffort';
 import { displayedModelSettings } from '../lib/pendingModelSettings';
+import { runsUltracode } from '../lib/ultracode';
 import { FAST_MODE_HINT, offersFastMode } from '../lib/fastMode';
 import { offersContextWindow } from '../lib/contextWindow';
 import { compactionSettingsSnapshot } from '../lib/compactionSettings';
@@ -1145,6 +1146,7 @@ export default function PromptInput({
       ? { modelId: offersContextWindow(composerProvider) ? harnessModel.modelId : primaryModelId }
       : {}),
     ...(draftReasoning ? { reasoningEffort: draftReasoning } : {}),
+    ...(harnessModel.ultracode ? { ultracode: true } : {}),
     // A preference chosen on another harness stays behind when the draft
     // moves: the harness it is created on may not offer it.
     ...(state.draftFastMode && offersFastMode(composerProvider) ? { fastMode: true } : {}),
@@ -2434,7 +2436,10 @@ export default function PromptInput({
                 appSessionId={appSessionId}
                 model={chipModel}
                 effort={primaryReasoning}
-                provider={composerProvider}
+                ultracode={runsUltracode(
+                  chatScoped ? chatModelSettings?.ultracode : harnessModel.ultracode,
+                  chipModel,
+                )}
                 placement={`${pickerSide}-end`}
               />
             )}

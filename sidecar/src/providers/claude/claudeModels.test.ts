@@ -45,7 +45,7 @@ const models: ModelInfo[] = [
 const catalog = claudeCatalog(models, 'firstParty');
 
 test('the catalog lists exact Anthropic versions, the current lineup first', () => {
-  const rows = claudeModelRows(catalog, undefined);
+  const rows = claudeModelRows(catalog, undefined, true);
   assert.deepEqual(
     rows.map(({ id, displayName, maxContextTokens }) => [id, displayName, maxContextTokens]),
     [
@@ -64,7 +64,8 @@ test('the catalog lists exact Anthropic versions, the current lineup first', () 
     isCustom: false,
     maxContextTokens: 1000000,
     supportsFastMode: true,
-    supportedReasoningEfforts: ['low', 'high', 'xhigh', 'ultra'],
+    supportedReasoningEfforts: ['low', 'high', 'xhigh'],
+    supportsUltracode: true,
     defaultReasoningEffort: 'high',
   });
 });
@@ -84,7 +85,11 @@ test('a cloud keeps its own ids and none of the first-party ones', () => {
     'bedrock',
   );
   assert.deepEqual(
-    claudeModelRows(cloud, undefined).map(({ id, displayName, alias }) => [id, displayName, alias]),
+    claudeModelRows(cloud, undefined, true).map(({ id, displayName, alias }) => [
+      id,
+      displayName,
+      alias,
+    ]),
     [
       ['us.anthropic.claude-opus-4-1-v1:0', 'Opus 4.1', undefined],
       ['us.anthropic.claude-opus-5-6', 'Opus 5.6', 'opus'],
@@ -115,7 +120,7 @@ test('the default model is an exact version and keeps the window it asks for', (
 });
 
 test('the window a row offers is the window the launch accepts', () => {
-  for (const { id, maxContextTokens } of claudeModelRows(catalog, undefined)) {
+  for (const { id, maxContextTokens } of claudeModelRows(catalog, undefined, true)) {
     assert.equal(claudeContextModel(id, 200000, catalog), id);
     if (maxContextTokens === 1000000)
       assert.equal(claudeContextModel(id, 1000000, catalog), `${id}[1m]`);

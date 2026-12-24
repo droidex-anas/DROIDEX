@@ -243,7 +243,7 @@ function codexSessionInput(
 ): Omit<CodexSessionInput, 'client' | 'onUsage'> & Pick<ProviderOpenInput, 'extraEnv'> {
   return {
     appSessionId,
-    cwd: input.cwd ?? tmpdir(),
+    cwd: input.cwd,
     ...('title' in input && input.title ? { title: input.title } : {}),
     autonomy: input.autonomy ?? 'off',
     sessionPurpose: input.sessionPurpose,

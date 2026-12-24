@@ -294,10 +294,12 @@ function readSessionModelSettings(
   start: StoredSessionStart | undefined,
   sessionPath: string,
   sidecarSettings: Record<string, unknown>,
-): FactoryDefaultSettings & Pick<SessionSummary, 'fastMode' | 'contextWindowTokens'> {
+): FactoryDefaultSettings & Pick<SessionSummary, 'ultracode' | 'fastMode' | 'contextWindowTokens'> {
   const raw = objectValue(start) ?? {};
   const settings = objectValue(raw.settings) ?? objectValue(raw.sessionSettings) ?? {};
+  const ultracode = sidecarSettings.ultracode ?? raw.ultracode;
   return {
+    ultracode: typeof ultracode === 'boolean' ? ultracode : undefined,
     fastMode: fastModeValue(
       sidecarSettings.fastMode !== undefined ? sidecarSettings.fastMode : raw.fastMode,
     ),
