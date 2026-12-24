@@ -45,13 +45,13 @@ export async function openFile(ref: BotFileRef): Promise<void> {
     return;
   }
   try {
+    let { changedSince } = file;
     if (file.ref.kind === 'library') {
-      await openFromLibrary(file.ref.artifactId, file.ref.version);
+      if ((await openFromLibrary(file.ref.artifactId)) !== file.ref.version) changedSince = true;
     } else if (file.root && file.path) {
       await openWorkspaceFile(file.root, file.path);
-      if (file.changedSince)
-        toast.info(`This file has changed since ${readBotStatus().name} made it.`);
     }
+    if (changedSince) toast.info(`This file has changed since ${readBotStatus().name} made it.`);
   } catch (error) {
     toast.error(whyNot(error));
   }
