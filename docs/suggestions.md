@@ -24,7 +24,7 @@ Each guess is made from the open chat alone. No memories are added, no writing s
 
 `thread/sample` is undocumented and needs Codex 0.164 or newer. DROIDEX does not raise its own minimum for it: an older Codex says it does not know the call, and that chat is not asked again until it is reopened.
 
-The picked model is asked once, without tools and without leaving a chat behind (`Suggestions.guessFor`). It is sent the start of the last prompt the user typed and the end of the reply to it, never the rest of the chat. Nothing is sent from a skipped repository, or when either text looks like it holds a credential.
+The picked model is asked once, without tools and without leaving a chat behind (`Suggestions.guessFor`). It is sent the start of the turn's prompt and the end of the reply to it, never the rest of the chat. Nothing is sent from a skipped repository, or when either text looks like it holds a credential.
 
 ## Suggested tasks
 

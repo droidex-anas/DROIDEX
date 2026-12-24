@@ -8,10 +8,10 @@ import { predictionModelSchema } from './suggestionsCommandSchema.js';
 
 const settingsSchema = z.object({
   predictions: z.boolean(),
-  predictionModel: predictionModelSchema.default(null),
-  tasks: z.boolean().default(true),
-  leftOut: z.array(z.string()).default([]),
-  tasksForgottenAt: z.number().default(0),
+  predictionModel: predictionModelSchema,
+  tasks: z.boolean(),
+  leftOut: z.array(z.string()),
+  tasksForgottenAt: z.number(),
 });
 
 /** The user's choices in Settings > Suggestions. The sidecar owns them, because turning one off stops its work. */

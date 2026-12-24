@@ -429,12 +429,17 @@ export class SessionManager {
     },
     // A Project works through its own chats, and a voice conversation covers
     // the composer.
-    canType: (appSessionId) =>
-      this.context.backgroundTier() === 'interactive' &&
-      this.isOnScreen(appSessionId) &&
-      !this.registry.getLive(appSessionId)?.turn.closeMode &&
-      !this.registry.resolveSummary(appSessionId)?.projectTools &&
-      !this.sessionVoice.isLive(appSessionId),
+    canType: (appSessionId) => {
+      const live = this.registry.getLive(appSessionId);
+      return (
+        live !== undefined &&
+        live.turn.closeMode === undefined &&
+        !live.summary.projectTools &&
+        this.context.backgroundTier() === 'interactive' &&
+        this.isOnScreen(appSessionId) &&
+        !this.sessionVoice.isLive(appSessionId)
+      );
+    },
     openChats: () => this.registry.liveSessionsSnapshot(),
     history: () => this.history,
     whenHistoryKnown: () => this.sessionFiles.whenBootReconciled(),
@@ -1108,11 +1113,7 @@ export class SessionManager {
       },
       onTurnEnded: (liveSession, turn, error) => {
         const { summary } = liveSession;
-        this.suggestions.turnEnded(
-          liveSession,
-          !error && summary.phase !== 'failed',
-          turn?.reportReply ?? '',
-        );
+        this.suggestions.turnEnded(liveSession, !error && summary.phase !== 'failed', turn);
         this.sidebarSessions.reports.turnEnded(
           summary,
           turn?.reportReply ?? '',

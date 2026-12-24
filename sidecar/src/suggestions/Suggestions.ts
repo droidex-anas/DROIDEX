@@ -5,21 +5,27 @@ import type {
   SuggestionSettings,
 } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
+import { pathWithin } from '../filesystemPaths.js';
 import { PREDICTION_PROMPT, predictionIn } from '../providers/predictionPrompt.js';
 import type { ProviderSession } from '../providers/session.js';
+import type { TypedTurn } from '../PrimaryTurnState.js';
+import { userPromptDisplay } from '../sessionTranscriptParser.js';
 import { LearningPass, type LearningPassHost } from './LearningPass.js';
 import { PromptPredictions, type Guess } from './promptPredictions.js';
 import { SuggestionSettingsFile } from './suggestionSettings.js';
 import { SuggestedTasks, workspaceOf, type SuggestedTasksHost } from './tasks/SuggestedTasks.js';
 import { mayHoldSecret } from './tasks/taskSignals.js';
 
-/** Enough of a long prompt to know what it asks. */
+/** Enough of a long prompt, and of the end of a reply, to know what comes next. */
 const PROMPT_READ = 1_000;
+const REPLY_READ = 2_000;
 
 interface OpenChat {
   summary: SessionSummary;
   session: ProviderSession;
 }
+
+type AnsweredTurn = Pick<TypedTurn, 'prompt' | 'reportReply'>;
 
 export type SuggestionsHost = Omit<SuggestedTasksHost, 'wants'> &
   Omit<LearningPassHost, 'mayRead'> & {
@@ -33,8 +39,6 @@ export class Suggestions {
   private readonly settings = new SuggestionSettingsFile();
   // Chats whose composer already holds something.
   private readonly drafting = new Set<string>();
-  /** By chat, what the user typed last. */
-  private readonly lastTyped = new Map<string, string>();
   private readonly predictions = new PromptPredictions({
     wanted: (appSessionId) => this.wantsPrediction(appSessionId),
     publish: (appSessionId, prediction) => {
@@ -71,6 +75,8 @@ export class Suggestions {
         if (tasks !== undefined) await this.changeAndForget({ tasks });
         if (Object.keys(predictions).length === 0) return;
         const saved = this.settings.change(predictions);
+        // One on its way may come from the model that was just switched off.
+        if (predictions.predictionModel !== undefined) this.predictions.dropAll();
         this.predictionsWantedChanged();
         this.announce();
         await saved;
@@ -80,6 +86,7 @@ export class Suggestions {
         const workspace = workspaceOf(command.cwd);
         const others = this.settings.current.leftOut.filter((other) => other !== workspace);
         this.learning.interrupt();
+        this.predictions.dropAll();
         await this.changeAndForget({ leftOut: command.leftOut ? [...others, workspace] : others });
         return;
       }
@@ -131,20 +138,17 @@ export class Suggestions {
     if (event.type === 'session.closed') {
       this.predictions.drop(event.appSessionId);
       this.drafting.delete(event.appSessionId);
-      this.lastTyped.delete(event.appSessionId);
     }
   }
 
   /** The user's prompt is on its way, and the turn may take a while to start. */
   sent(appSessionId: string, typed: string | undefined): void {
     this.predictions.drop(appSessionId);
-    this.lastTyped.set(appSessionId, typed ?? '');
     if (typed) this.learning.typed(appSessionId, typed, Date.now());
   }
 
   /** The user opened this chat with a prompt they typed. */
   opened(appSessionId: string, typed: string): void {
-    this.lastTyped.set(appSessionId, typed);
     this.learning.typed(appSessionId, typed, 0);
   }
 
@@ -152,11 +156,10 @@ export class Suggestions {
     this.allowPrediction(chat);
   }
 
-  /** `reply` is what the agent said last in the turn, after its last tool call. */
-  turnEnded(chat: OpenChat, isAnswered: boolean, reply: string): void {
+  turnEnded(chat: OpenChat, isAnswered: boolean, turn: AnsweredTurn | undefined): void {
     const { summary, session } = chat;
     if (isAnswered)
-      void this.predictions.turnAnswered(summary.appSessionId, this.guessFor(chat, reply));
+      void this.predictions.turnAnswered(summary.appSessionId, this.guessFor(chat, turn));
     this.tasks.turnEnded(summary, session.providerSessionId);
   }
 
@@ -172,17 +175,21 @@ export class Suggestions {
   }
 
   /** The harness's own guess, or one by the model the user chose for a harness that makes none. */
-  private guessFor({ summary, session }: OpenChat, reply: string): Guess | undefined {
+  private guessFor(
+    { summary, session }: OpenChat,
+    turn: AnsweredTurn | undefined,
+  ): Guess | undefined {
     if (session.predictNext) return session.predictNext.bind(session);
     const model = this.settings.current.predictionModel;
-    if (!model || !reply || this.isLeftOut(workspaceOf(summary.cwd))) return undefined;
-    const typed = this.lastTyped.get(summary.appSessionId) ?? '';
+    if (!model || !turn?.reportReply || this.isLeftOut(workspaceOf(summary.cwd))) return undefined;
+    const prompt = userPromptDisplay(turn.prompt).text;
+    const reply = turn.reportReply;
     // That model may belong to another company than the chat's own.
-    if (mayHoldSecret(typed) || mayHoldSecret(reply)) return undefined;
+    if (mayHoldSecret(prompt) || mayHoldSecret(reply)) return undefined;
     const question = {
       modelId: model.modelId,
       instructions: PREDICTION_PROMPT,
-      prompt: `<user>\n${typed.slice(0, PROMPT_READ)}\n</user>\n<reply>\n${reply}\n</reply>`,
+      prompt: `<user>\n${prompt.slice(0, PROMPT_READ)}\n</user>\n<reply>\n${reply.slice(-REPLY_READ)}\n</reply>`,
     };
     return async (signal) => {
       try {
@@ -200,8 +207,9 @@ export class Suggestions {
     session.allowPredictions?.(this.wantsPrediction(summary.appSessionId));
   }
 
+  /** A repository inside a skipped folder is skipped with it. */
   private isLeftOut(workspace: string): boolean {
-    return this.settings.current.leftOut.includes(workspace);
+    return this.settings.current.leftOut.some((skipped) => pathWithin(skipped, workspace));
   }
 
   private wantsPrediction(appSessionId: string): boolean {

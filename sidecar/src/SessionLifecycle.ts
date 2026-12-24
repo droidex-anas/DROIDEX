@@ -2842,7 +2842,7 @@ export class SessionLifecycle {
       liveSession.summary.appSessionId,
       prompt.canvasContext,
     );
-    const ownership = liveSession.turn.beginTypedTurn();
+    const ownership = liveSession.turn.beginTypedTurn(prompt.text);
     return this.runReservedTurn(liveSession, prompt, delivery, canvasTurn, ownership);
   }
 

@@ -25,9 +25,10 @@ export const LONGEST_TYPED = 1_500;
 // An agent says what it left undone at the end of its message.
 const LONGEST_CLOSING = 12_000;
 
-// A known prefix or a long random run is a key, and so may be what follows the word for one.
+// A known prefix or a long random run is a key, and so may be what follows the
+// word for one or stands before the host in an address.
 const SECRET =
-  /\b(?:sk|pk|rk|gh[opsu]|github_pat|xox[a-z]|AKIA|AIza|eyJ)[-_\w]{8,}|\b(?=\w*\d)(?=\w*[a-z])\w{32,}\b|\b(?:password|passwd|passphrase|passcode|secret|token|api[- _]?key|credential)s?\s*(?:[:=]|(?:is|are)\b)|\blogins?\s*(?:[:=]|(?:is|are)\s+\S+\s*[/:])/i;
+  /\b(?:sk|pk|rk|gh[opsu]|github_pat|xox[a-z]|AKIA|AIza|eyJ)[-_\w]{8,}|\b(?=\w*\d)(?=\w*[a-z])\w{32,}\b|\b(?:password|passwd|passphrase|passcode|secret|token|api[- _]?key|credential)s?\s*(?:[:=]|(?:is|are)\b)|\blogins?\s*(?:[:=]|(?:is|are)\s+\S+\s*[/:])|:\/\/[^\s/@]*:[^\s/@]+@/i;
 
 export const mayHoldSecret = (text: string): boolean => SECRET.test(text);
 

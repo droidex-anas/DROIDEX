@@ -51,6 +51,10 @@ export class PromptPredictions {
     if (guess.shown) this.dependencies.publish(appSessionId, null);
   }
 
+  dropAll(): void {
+    for (const appSessionId of [...this.guesses.keys()]) this.drop(appSessionId);
+  }
+
   dropUnwanted(): void {
     for (const appSessionId of [...this.guesses.keys()])
       if (!this.dependencies.wanted(appSessionId)) this.drop(appSessionId);

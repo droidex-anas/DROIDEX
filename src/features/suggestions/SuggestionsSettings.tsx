@@ -141,7 +141,7 @@ function SkippedRepositories() {
   return (
     <SettingRow
       label="Skipped repositories"
-      description="Their chats are not read for tasks or memory, nor sent to a model for predictions."
+      description="Their chats are not read for tasks or memory, nor sent to the model picked above."
     >
       <Button
         ref={fieldRef}
