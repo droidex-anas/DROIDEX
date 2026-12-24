@@ -1,7 +1,7 @@
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence } from 'framer-motion';
 import { shallowEqual, useStoreSelector, type AppState } from '../../hooks/useStore';
 import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
-import { inlineCardMotion } from '../inlineCardMotion';
+import { DockedCard } from '../DockedCard';
 import { SecretRequestCard } from './SecretRequestCard';
 import { SecretRunCard } from './SecretRunCard';
 
@@ -12,7 +12,6 @@ import { SecretRunCard } from './SecretRunCard';
  * the desktop app applies an answer, or when the turn or chat ends first.
  */
 export default function SecretInline({ appSessionId }: { appSessionId: string }) {
-  const reduceMotion = useReducedMotion();
   const { pending, provider } = useStoreSelector((current) => {
     const sessions: Partial<AppState['sessions']> = current.sessions;
     return {
@@ -23,19 +22,15 @@ export default function SecretInline({ appSessionId }: { appSessionId: string })
   const agent = PROVIDER_LABELS[provider ?? 'droid'];
 
   return (
-    <AnimatePresence>
+    <AnimatePresence mode="wait">
       {pending && (
-        <motion.div
-          key={pending.requestId}
-          {...inlineCardMotion(reduceMotion)}
-          className="mb-2.5 overflow-hidden rounded-lg bg-raised shadow-lg"
-        >
+        <DockedCard key={pending.requestId}>
           {pending.kind === 'request' ? (
             <SecretRequestCard request={pending} agent={agent} />
           ) : (
             <SecretRunCard run={pending} agent={agent} />
           )}
-        </motion.div>
+        </DockedCard>
       )}
     </AnimatePresence>
   );

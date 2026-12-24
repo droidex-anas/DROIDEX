@@ -1,6 +1,7 @@
 import { useContext, useState, type KeyboardEvent, type Ref } from 'react';
 import { Check, PenLine, X } from '@droidex/icons';
 import type { PermissionRequest, ProjectView } from '@droidex/protocol';
+import { ActivityStatusGlyph } from '../../components/ActivityStatusGlyph';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { ChoiceRow, handleChoiceKeys } from '../../components/ui/Choice';
@@ -179,7 +180,7 @@ function PromptCard({
       data-testid="project-prompt"
       className="flex w-full min-w-0 max-w-chat-card flex-col gap-2"
     >
-      <PromptHeading from={from} onOpenWorker={onOpenWorker} />
+      <PromptHeading from={from} approval={ask.approval} onOpenWorker={onOpenWorker} />
       {/* The Needs you row and the bell put focus here; its label says who asks what. */}
       <Card
         id={waitingCardId(entry.key)}
@@ -194,6 +195,7 @@ function PromptCard({
             {...approvalWords(entry, ask.text)}
             request={ask.request}
             note={ask.note}
+            allowLabel={approve}
             busy={busy}
             archived={archived}
             onAnswer={answerApproval}
@@ -211,13 +213,15 @@ function PromptCard({
   );
 }
 
-/* One line: an amber dot, who asks, and what it wants, in words that finish
+/* One line: the mark of what it waits for, who asks, and what it wants, in words that finish
    the sentence. The avatar and name open that worker, as they do everywhere. */
 function PromptHeading({
   from,
+  approval,
   onOpenWorker,
 }: {
   from: PromptFrom;
+  approval: boolean;
   onOpenWorker: (workerId: string) => void;
 }) {
   const { agent, workerId, phrase } = from;
@@ -229,7 +233,7 @@ function PromptHeading({
   );
   return (
     <div className="flex h-control-sm min-w-0 items-center gap-2 px-1 text-body">
-      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
+      <ActivityStatusGlyph status={approval ? 'approval' : 'input'} decorative />
       {workerId ? (
         <button
           type="button"

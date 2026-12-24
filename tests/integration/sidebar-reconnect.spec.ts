@@ -70,6 +70,7 @@ async function openSidebar(page: Page, loseInitialResponse: boolean) {
               interrupted: [],
               approvals: [],
               questions: [],
+              secrets: [],
             },
           }),
         );

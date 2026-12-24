@@ -17,7 +17,6 @@ export type SessionInteractionsAction =
   | { type: 'SESSION_PERMISSION'; request: PermissionRequest }
   | { type: 'SESSION_QUESTION'; question: SessionQuestion }
   | { type: 'SESSION_SECRET'; secret: PendingSecret }
-  | { type: 'CLEAR_SECRETS' }
   | { type: 'CLEAR_PERMISSION'; appSessionId: string; requestId: string }
   | { type: 'CLEAR_QUESTION'; appSessionId: string; requestId: string }
   | { type: 'CLEAR_INTERACTION'; appSessionId: string; requestId: string }
@@ -155,10 +154,6 @@ export function reduceSessionInteractions(state: AppState, action: Action): AppS
         pendingSecrets: { ...state.pendingSecrets, [secret.appSessionId]: [...waiting, secret] },
       };
     }
-
-    // A new sidecar holds none of the old one's cards, and main refuses them.
-    case 'CLEAR_SECRETS':
-      return { ...state, pendingSecrets: {} };
 
     case 'CLEAR_QUESTION':
       return {

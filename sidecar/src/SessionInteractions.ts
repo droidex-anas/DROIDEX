@@ -29,12 +29,14 @@ import {
 } from './permissionOutcomes.js';
 import type {
   Autonomy,
+  BridgeRuntimeSnapshot,
   ClientCommand,
   NeedsYouAsk,
   PermissionKind,
   PermissionOutcome,
   QuestionAnswer,
   PermissionRequest,
+  SecretCardEvent,
   ServerEvent,
   SessionQuestion,
   SessionSummary,
@@ -64,6 +66,8 @@ interface PendingSecret {
   live: InteractionLiveSession;
   controller: AbortController;
   running: boolean;
+  /** Set once the card is on screen. */
+  shown?: SecretCardEvent;
 }
 
 /** One open secret card, as the tool that opened or took it up holds it. */
@@ -304,6 +308,16 @@ export class SessionInteractions {
     const pending: PendingSecret = { key, live, controller: new AbortController(), running: false };
     this.scope(live.summary.appSessionId).pendingSecrets.set(requestId, pending);
     return this.secretCard(live.summary.appSessionId, requestId, pending);
+  }
+
+  /** Puts an open card on screen, now and in any window that opens later. */
+  showSecretCard(appSessionId: string, requestId: string, event: SecretCardEvent): void {
+    const live = this.dependencies.getLiveSession(appSessionId);
+    const scope = live ? this.scopes.get(live.summary.appSessionId) : undefined;
+    const pending = scope?.pendingSecrets.get(requestId);
+    if (!pending) return;
+    pending.shown = event;
+    this.dependencies.emit(event);
   }
 
   /** The open card asking for exactly this, so a repeated call waits on it again. */
@@ -780,17 +794,20 @@ export class SessionInteractions {
       .map((pending) => pending.approval);
   }
 
-  /** Every approval and question the user has not answered yet, in every chat. */
-  waiting(): { approvals: PermissionRequest[]; questions: SessionQuestion[] } {
+  /** Every approval, question and secret card the user has not answered yet, in every chat. */
+  waiting(): Pick<BridgeRuntimeSnapshot, 'approvals' | 'questions' | 'secrets'> {
     const approvals: PermissionRequest[] = [];
     const questions: SessionQuestion[] = [];
+    const secrets: SecretCardEvent[] = [];
     for (const [appSessionId, scope] of this.scopes) {
       for (const { approval, responding } of scope.pendingPermissions.values())
         if (!responding) approvals.push(approval.request);
       for (const [requestId, asked] of scope.pendingQuestions)
         questions.push(sessionQuestion(appSessionId, requestId, asked));
+      for (const { shown, running } of scope.pendingSecrets.values())
+        if (shown && !running) secrets.push(shown);
     }
-    return { approvals, questions };
+    return { approvals, questions, secrets };
   }
 
   /** Any question still open, including one asked while working. */

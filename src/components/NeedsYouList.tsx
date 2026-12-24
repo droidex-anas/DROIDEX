@@ -6,6 +6,7 @@ import { chatDisplayTitle } from '../lib/chatMetadata';
 import { settleNeedsYou } from '../lib/commands';
 import { FOCUSABLE_SELECTOR } from '../lib/focusTrap';
 import { formatRelativeTime } from '../lib/time';
+import { ActivityStatusGlyph } from './ActivityStatusGlyph';
 import { QuestionCard } from './AskUserInline';
 import { Card } from './ui/Card';
 
@@ -108,6 +109,7 @@ function NeedsYouEntry({
             sentence={ask.title || 'The chat asks for permission'}
             {...(shownDetail(ask.title, ask.detail) && { command: ask.detail.trim() })}
             {...(ask.diff && { request: ask })}
+            allowLabel="Approve"
             busy={busy}
             archived={false}
             onAnswer={(approve) => {
@@ -154,7 +156,7 @@ function NeedsYouEntry({
   );
 }
 
-/* One line: an amber dot, the chat that asks, what it wants, and when. The
+/* One line: the mark of what it waits for, the chat that asks, what it wants, and when. The
    chat's name opens it. */
 function EntryHeading({ item, now }: { item: NeedsYouItem; now: number }) {
   const dispatch = useStoreDispatch();
@@ -168,7 +170,10 @@ function EntryHeading({ item, now }: { item: NeedsYouItem; now: number }) {
   const ago = formatRelativeTime(item.createdAt, now);
   return (
     <div className="flex h-control-sm min-w-0 items-center gap-2 px-1 text-body">
-      <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" />
+      <ActivityStatusGlyph
+        status={item.ask.kind === 'approval' ? 'approval' : 'input'}
+        decorative
+      />
       {title === undefined ? (
         <span className="min-w-0 truncate text-body-strong text-primary">{name}</span>
       ) : (

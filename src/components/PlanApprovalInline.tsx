@@ -1,13 +1,13 @@
 import { Plan, Specification } from '@droidex/icons';
 import { useEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { AnimatePresence } from 'framer-motion';
 import { useStoreDispatch, useStoreSelector } from '../hooks/useStore';
 import { respondPermission, sendToSession } from '../lib/commands';
 import type { Autonomy, PermissionOutcome } from '@droidex/protocol';
 import { AUTONOMY_LABELS } from '../lib/autonomy';
 import { isAppUpdateInstalling, useAppUpdate } from '../lib/appUpdate';
 import { isProjectWorker } from '../lib/listedChats';
-import { inlineCardMotion } from './inlineCardMotion';
+import { DockedCard } from './DockedCard';
 import { Button } from './ui/Button';
 import { SegmentedControl } from './ui/SegmentedControl';
 
@@ -30,7 +30,6 @@ const AUTONOMY_SEGMENTS = AUTONOMY.map(({ value }) => ({
 // decision (implement vs keep iterating) plus an optional steered comment.
 export default function PlanApprovalInline({ appSessionId }: { appSessionId: string }) {
   const dispatch = useStoreDispatch();
-  const reduceMotion = useReducedMotion();
   const { downloading: appUpdateInstalling } = useAppUpdate();
   // Plan approvals are session-scoped: only surface the one belonging to the
   // chat given. A session waiting on more than one answers its oldest first.
@@ -96,11 +95,7 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
 
   return (
     <AnimatePresence>
-      <motion.div
-        key={req.requestId}
-        {...inlineCardMotion(reduceMotion)}
-        className="mb-2.5 overflow-hidden rounded-lg bg-raised shadow-lg"
-      >
+      <DockedCard key={req.requestId}>
         <div className="flex items-center gap-2 px-4 pt-3.5 pb-3">
           {isSpec ? (
             <Specification className="size-icon-md shrink-0 text-accent" />
@@ -165,7 +160,7 @@ export default function PlanApprovalInline({ appSessionId }: { appSessionId: str
             </Button>
           </div>
         </div>
-      </motion.div>
+      </DockedCard>
     </AnimatePresence>
   );
 }

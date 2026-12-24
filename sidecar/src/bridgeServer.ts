@@ -74,7 +74,9 @@ export function startBridgeServer(options: {
     reply?: (message: ServerWireMessage) => void,
   ) => Promise<void>;
   onWindowConnected?: () => void;
-  getSnapshot?: () => Promise<BridgeRuntimeSnapshot> | BridgeRuntimeSnapshot;
+  getSnapshot?: (
+    reason: BridgeSnapshotMessage['reason'],
+  ) => Promise<BridgeRuntimeSnapshot> | BridgeRuntimeSnapshot;
   // Electron reads it from /health to warn before a quit stops working agents.
   workingSessionCount?: () => number;
   // Electron keeps a windowless sidecar running for these too.
@@ -249,7 +251,7 @@ export function startBridgeServer(options: {
         ws.close(1008, 'too many commands before ready');
       } else early.push(raw);
     });
-    const admitted = await resumeClient(ws, url);
+    const admitted = await resumeClient(ws, url, pageId);
     if (!admitted || ws.readyState !== ws.OPEN) {
       early = null;
       return;
@@ -262,10 +264,12 @@ export function startBridgeServer(options: {
     for (const raw of waiting) enqueueMessage(raw);
   }
 
-  async function resumeClient(ws: WebSocket, url: URL): Promise<boolean> {
+  async function resumeClient(ws: WebSocket, url: URL, pageId: string | null): Promise<boolean> {
     const resumeGeneration = url.searchParams.get('resumeGeneration');
     const resumeSeqValue = url.searchParams.get('resumeSeq');
-    if (resumeGeneration === null && resumeSeqValue === null) return true;
+    const fresh = resumeGeneration === null && resumeSeqValue === null;
+    // Only a page draws the cards a snapshot restores.
+    if (fresh && pageId === null) return true;
 
     // A reset/replay cursor must never acknowledge logical events that are
     // still sitting in the timer window. Flush before taking the cursor so
@@ -273,6 +277,7 @@ export function startBridgeServer(options: {
     // the retained window.
     batcher.flush();
     const current = batcher.snapshot();
+    if (fresh) return sendSnapshotThenCatchUp(ws, current.lastSeq, 'no_cursor');
     const resumeSeq = nonNegativeInteger(resumeSeqValue);
     if (resumeGeneration === null || resumeSeq === null) {
       sendReset(ws, current.lastSeq, 'invalid_resume');
@@ -342,7 +347,7 @@ export function startBridgeServer(options: {
   ): Promise<void> {
     let snapshot: BridgeRuntimeSnapshot;
     try {
-      snapshot = (await options.getSnapshot?.()) ?? emptyRuntimeSnapshot();
+      snapshot = (await options.getSnapshot?.(reason)) ?? emptyRuntimeSnapshot();
     } catch (error) {
       console.error('Bridge snapshot failed:', error);
       snapshot = emptyRuntimeSnapshot();
