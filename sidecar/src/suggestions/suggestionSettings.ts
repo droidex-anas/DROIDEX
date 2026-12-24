@@ -5,10 +5,11 @@ import type { SuggestionSettings } from '@droidex/protocol';
 import { droidexUserDataDir } from '../droidexPaths.js';
 import { writeFileAtomically } from '../projects/atomicWrite.js';
 
-export const settingsSchema = z.object({
+const settingsSchema = z.object({
   predictions: z.boolean(),
   tasks: z.boolean().default(true),
   leftOut: z.array(z.string()).default([]),
+  tasksForgottenAt: z.number().default(0),
 });
 
 /** The user's choices in Settings > Suggestions. The sidecar owns them, because turning one off stops its work. */
@@ -39,7 +40,7 @@ export class SuggestionSettingsFile {
       return settingsSchema.parse(JSON.parse(readFileSync(this.file, 'utf8')));
     } catch (error) {
       const isNew = (error as NodeJS.ErrnoException).code === 'ENOENT';
-      return { predictions: isNew, tasks: isNew, leftOut: [] };
+      return { predictions: isNew, tasks: isNew, leftOut: [], tasksForgottenAt: 0 };
     }
   }
 }

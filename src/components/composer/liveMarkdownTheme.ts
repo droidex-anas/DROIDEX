@@ -20,7 +20,14 @@ export const markdownStyles = EditorView.theme({
   '.cm-content': { caretColor: 'var(--accent)' },
   // CodeMirror ships a fixed #888 placeholder, which is unreadable on a light
   // canvas; the muted token is derived to stay legible in either scheme.
-  '.cm-placeholder': { color: 'var(--text-muted)' },
+  // One line, however narrow: a hint that wraps changes the composer's height.
+  '.cm-placeholder': {
+    color: 'var(--text-muted)',
+    maxWidth: '100%',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
   // CodeMirror pulls its caret half a hairline left; a 2px bar starts at the
   // gap instead so it does not touch the glyph before it.
   '.cm-cursor, .cm-dropCursor': {

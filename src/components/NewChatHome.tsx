@@ -4,7 +4,7 @@
 // send carries the composer to the foot of its column.
 
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'framer-motion';
 import { ProductSwitch } from './composer/ProductSwitch';
 import { SKETCH_INK as INK, SKETCH_MARK as MARK, StarterTiles, type Starter } from './StarterTile';
 import type { NewChatStart } from './chatViewState';
@@ -14,7 +14,7 @@ import { LazyCanvasTabName, LazyRecentCanvases } from '../lib/lazySurfaces';
 import { DESIGN_STARTERS, StarterSketch } from '../features/canvas/designStarters';
 import { NewChatMark } from '../features/new-chat/NewChatMark';
 import { SuggestedTasks } from '../features/suggestions/SuggestedTasks';
-import { useStill, useSuggestedTasks } from '../features/suggestions/useSuggestedTasks';
+import { useSuggestedTasks } from '../features/suggestions/useSuggestedTasks';
 
 // Each entry seeds the beginning of a prompt (it never sends), so the user
 // just continues typing the specifics.
@@ -133,21 +133,30 @@ function Swap({
   return (
     <div className={`grid w-full ${align}`}>
       <AnimatePresence initial={false}>
-        <motion.div
-          key={of}
-          className="col-start-1 row-start-1 flex min-w-0 flex-col items-center"
-          initial={{ opacity: 0, filter: 'blur(2px)' }}
-          animate={{
-            opacity: 1,
-            filter: 'blur(0px)',
-            transition: { duration: 0.2, ease: 'easeOut', delay: 0.04 },
-          }}
-          exit={{ opacity: 0, filter: 'blur(2px)', transition: { duration: 0.12, ease: 'easeIn' } }}
-        >
-          {children}
-        </motion.div>
+        <SwapItem key={of}>{children}</SwapItem>
       </AnimatePresence>
     </div>
+  );
+}
+
+function SwapItem({ children }: { children: ReactNode }) {
+  const isPresent = useIsPresent();
+  const away = { opacity: 0, filter: useReducedMotion() ? 'blur(0px)' : 'blur(2px)' };
+  return (
+    <motion.div
+      // What is fading out belongs to the last screen, so it takes no more presses.
+      inert={!isPresent}
+      className="col-start-1 row-start-1 flex min-w-0 flex-col items-center"
+      initial={away}
+      animate={{
+        opacity: 1,
+        filter: 'blur(0px)',
+        transition: { duration: 0.2, ease: 'easeOut', delay: 0.04 },
+      }}
+      exit={{ ...away, transition: { duration: 0.12, ease: 'easeIn' } }}
+    >
+      {children}
+    </motion.div>
   );
 }
 
@@ -198,7 +207,7 @@ export function NewChatStarters({
   const dispatch = useStoreDispatch();
   const product = start.kind === 'design' ? 'design' : 'chat';
   const cwd = start.kind === 'chat' ? start.cwd : null;
-  const [tasks, still] = useStill(useSuggestedTasks(cwd), cwd);
+  const [tasks, still] = useSuggestedTasks(cwd);
   const hasTasks = cwd !== null && tasks.length > 0;
   useEffect(() => {
     if (product === 'design') warmDesign();

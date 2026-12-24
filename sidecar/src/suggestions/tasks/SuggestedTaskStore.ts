@@ -61,8 +61,8 @@ export class SuggestedTaskStore {
       .run(workspace, JSON.stringify(tasks));
   }
 
-  forgetOpenTasks(workspace: string): void {
-    this.db.prepare('DELETE FROM open_tasks WHERE workspace = ?').run(workspace);
+  forgetOpenTasks(): void {
+    this.db.exec('DELETE FROM open_tasks');
   }
 
   hide(
@@ -110,8 +110,8 @@ export class SuggestedTaskStore {
       }));
   }
 
-  clear(): void {
-    this.db.exec('DELETE FROM task_choices; DELETE FROM open_tasks;');
+  forgetChoices(): void {
+    this.db.exec('DELETE FROM task_choices');
   }
 
   close(): void {

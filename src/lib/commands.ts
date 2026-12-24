@@ -624,8 +624,14 @@ export const settleNeedsYou = (itemId: number, answer: NeedsYouAnswer): Promise<
   });
 };
 
-export const configureSuggestions = (change: Partial<SuggestionSettings>) => {
+export const configureSuggestions = (
+  change: Partial<Pick<SuggestionSettings, 'predictions' | 'tasks'>>,
+) => {
   bridge.send({ type: 'suggestions.configure', change });
+};
+
+export const leaveOutRepository = (cwd: string, leftOut: boolean) => {
+  bridge.send({ type: 'suggestions.leaveOut', cwd, leftOut });
 };
 
 // Both speak of this moment only, so neither waits for a lost connection.
@@ -638,7 +644,7 @@ export const dismissPrediction = (appSessionId: string) => {
 };
 
 /** What the new chat screen shows now, so this too is not kept for later. */
-export const showSuggestedTasks = (cwd: string | null) => {
+export const showSuggestedTasks = (cwd: string) => {
   bridge.sendIfConnected({ type: 'suggestions.showTasks', cwd });
 };
 

@@ -7,7 +7,8 @@ export function ghostText(prediction: string): Extension {
   return [
     placeholder(() => {
       const ghost = document.createElement('span');
-      ghost.className = 'animate-fade-in';
+      // Unlike a hint, a prompt is there to be read whole.
+      ghost.className = 'animate-fade-in whitespace-pre-wrap';
       const key = document.createElement('kbd');
       key.className = `${KBD_CLASS} ml-2`;
       key.textContent = 'Tab';

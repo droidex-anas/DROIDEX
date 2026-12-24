@@ -5,26 +5,28 @@ import { showSuggestedTasks } from '../../lib/commands';
 
 const NONE: readonly SuggestedTask[] = [];
 
-/** The work left open in the folder a new chat starts in, asked for while its screen shows. */
-export function useSuggestedTasks(cwd: string | null): readonly SuggestedTask[] {
+/**
+ * The work left open in the folder a new chat starts in, and what the element
+ * around its rows needs so none of them moves while in use.
+ */
+export function useSuggestedTasks(
+  cwd: string | null,
+): [readonly SuggestedTask[], DOMAttributes<HTMLElement>] {
   const isConnected = useStoreSelector((state) => state.connection === 'connected');
-  const tasks = useStoreSelector((state) => (cwd ? state.suggestedTasks[cwd] : undefined));
+  const tasks = useStoreSelector((state) => (cwd ? state.suggestedTasks.byFolder[cwd] : undefined));
+  const forgottenAt = useStoreSelector((state) => state.suggestedTasks.forgottenAt);
   useEffect(() => {
-    if (!cwd || !isConnected) return;
-    showSuggestedTasks(cwd);
-    return () => {
-      showSuggestedTasks(null);
-    };
-  }, [cwd, isConnected]);
-  return tasks ?? NONE;
+    if (cwd && isConnected) showSuggestedTasks(cwd);
+  }, [cwd, isConnected, forgottenAt]);
+  return useStill(tasks ?? NONE, `${String(forgottenAt)}:${cwd ?? ''}`);
 }
 
 /**
  * Keeps what the pointer or the keyboard is on in place: a newer value waits
  * until both have left. Another `scope` shows its own at once.
  */
-export function useStill<T>(latest: T, scope: string | null): [T, DOMAttributes<HTMLElement>] {
-  const [held, setHeld] = useState<{ value: T; scope: string | null } | null>(null);
+function useStill<T>(latest: T, scope: string): [T, DOMAttributes<HTMLElement>] {
+  const [held, setHeld] = useState<{ value: T; scope: string } | null>(null);
   const [isPointed, setIsPointed] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
   const isHeld = (isPointed || isFocused) && held?.scope === scope;

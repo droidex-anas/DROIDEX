@@ -1,6 +1,5 @@
 import type {
   ChatOrganization,
-  HiddenTask,
   PrWatch,
   SessionSummary,
   SuggestedTask,
@@ -63,11 +62,12 @@ export function workspaceOf(cwd: string): string {
  */
 export class SuggestedTasks {
   private openedStore?: SuggestedTaskStore;
-  private shown: { cwd: string; workspace: string } | null = null;
+  // The folders new chat screens asked for, each with its repository.
+  private readonly asked = new Map<string, string>();
   private readonly lastRead = new Map<string, { revision: number | undefined; at: number }>();
   private readonly due = new Set<string>();
   private reading: string | null = null;
-  // Moves when data is cleared or a switch does, so a reading begun before is thrown away.
+  // Moves when found tasks are forgotten, so a reading begun before is thrown away.
   private era = 0;
   // Open chats whose last turn the index has not seen: it reads them when they close.
   private readonly unindexed = new Map<string, { workspace: string; change: SessionFileChange }>();
@@ -76,10 +76,11 @@ export class SuggestedTasks {
   constructor(private readonly host: SuggestedTasksHost) {}
 
   /** What was found last time shows at once, and is brought up to date behind it. */
-  show(cwd: string | null): void {
-    this.shown = cwd === null ? null : { cwd, workspace: workspaceOf(cwd) };
-    this.publish();
-    if (this.shown && !this.isFresh(this.shown.workspace)) this.read(this.shown.workspace);
+  show(cwd: string): void {
+    const workspace = workspaceOf(cwd);
+    this.asked.set(cwd, workspace);
+    this.publish(workspace);
+    if (!this.isFresh(workspace)) this.read(workspace);
   }
 
   turnEnded({ cwd }: SessionSummary, providerSessionId: string): void {
@@ -93,18 +94,15 @@ export class SuggestedTasks {
 
   /** A watched pull request's checks may have passed. */
   pullRequestsChanged(): void {
-    this.publish();
+    for (const workspace of new Set(this.asked.values())) this.publish(workspace);
   }
 
-  /** The switch moved, or a repository was left out or taken back in. */
-  settingsChanged(leftOut: readonly string[]): void {
+  /** Drops everything found. A new chat screen on show asks again. */
+  forget(): void {
     this.era += 1;
-    for (const workspace of leftOut) {
-      this.store.forgetOpenTasks(workspace);
-      this.lastRead.delete(workspace);
-    }
-    this.host.emit({ type: 'suggestions.forget' });
-    if (this.shown) this.show(this.shown.cwd);
+    this.asked.clear();
+    this.lastRead.clear();
+    this.store.forgetOpenTasks();
   }
 
   hide(cwd: string, key: string, choice: SuggestedTaskChoice): void {
@@ -112,27 +110,28 @@ export class SuggestedTasks {
     const task = this.found(workspace).find((candidate) => candidate.key === key);
     if (!task) return;
     this.store.hide(workspace, task, choice, choice === 'snoozed' ? Date.now() + NOT_NOW : null);
-    this.choicesChanged();
+    this.publish(workspace);
+    this.listHidden();
   }
 
   /** Any folder of the repository will do. */
-  restore(workspace: string, key: string): void {
-    this.store.restore(workspaceOf(workspace), key);
-    this.choicesChanged();
+  restore(cwd: string, key: string): void {
+    const workspace = workspaceOf(cwd);
+    this.store.restore(workspace, key);
+    this.publish(workspace);
+    this.listHidden();
   }
 
-  hidden(): HiddenTask[] {
-    return this.store.hiddenTasks(Date.now());
+  listHidden(): void {
+    this.host.emit({ type: 'suggestions.hidden', tasks: this.store.hiddenTasks(Date.now()) });
   }
 
+  /** Forgets the user's choices too, and what each chat was found to say. */
   async clear(): Promise<void> {
-    this.era += 1;
-    this.store.clear();
-    this.lastRead.clear();
-    this.host.emit({ type: 'suggestions.forget' });
-    this.choicesChanged();
+    this.forget();
+    this.store.forgetChoices();
+    this.listHidden();
     await this.host.history().forgetTasks?.();
-    if (this.shown) this.show(this.shown.cwd);
   }
 
   close(): void {
@@ -145,16 +144,11 @@ export class SuggestedTasks {
     return this.openedStore;
   }
 
-  private choicesChanged(): void {
-    this.publish();
-    this.host.emit({ type: 'suggestions.hidden', tasks: this.hidden() });
-  }
-
-  private publish(): void {
-    if (!this.shown || this.closed) return;
-    const { cwd, workspace } = this.shown;
+  private publish(workspace: string): void {
+    const folders = [...this.asked].filter(([, asked]) => asked === workspace);
+    if (folders.length === 0 || this.closed) return;
     const tasks = this.host.wants(workspace) ? this.best(workspace) : [];
-    this.host.emit({ type: 'suggestions.tasks', cwd, tasks });
+    for (const [cwd] of folders) this.host.emit({ type: 'suggestions.tasks', cwd, tasks });
   }
 
   private best(workspace: string): SuggestedTask[] {
@@ -256,7 +250,7 @@ export class SuggestedTasks {
       if (!reply || !isWanted()) return;
       this.store.saveOpenTasks(workspace, reply.tasks);
       this.lastRead.set(workspace, { revision, at: now });
-      if (this.shown?.workspace === workspace) this.publish();
+      this.publish(workspace);
       return;
     }
   }

@@ -5,10 +5,12 @@ import { Switch } from '../../components/Switch';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { SectionHeader } from '../../components/ui/SectionHeader';
+import { useEscapeLayer } from '../../components/ui/useEscapeLayer';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import {
   clearSuggestedTasks,
   configureSuggestions,
+  leaveOutRepository,
   listHiddenTasks,
   restoreSuggestedTask,
 } from '../../lib/commands';
@@ -62,7 +64,7 @@ export function SuggestedTaskSettings() {
             ariaLabel="Leave out a repository"
             options={others.map((cwd) => ({ value: cwd, label: workspaceName(cwd) }))}
             onChange={(cwd) => {
-              configureSuggestions({ leftOut: [...leftOut, cwd] });
+              leaveOutRepository(cwd, true);
             }}
           />
         </SettingRow>
@@ -73,7 +75,7 @@ export function SuggestedTaskSettings() {
               size="sm"
               aria-label={`Read ${workspaceName(repository)} again`}
               onClick={() => {
-                configureSuggestions({ leftOut: leftOut.filter((other) => other !== repository) });
+                leaveOutRepository(repository, false);
               }}
             >
               Read again
@@ -121,14 +123,19 @@ export function SuggestedTaskSettings() {
 }
 
 function ClearButton() {
-  const [isAsking, setIsAsking] = useState(false);
-  if (!isAsking) {
+  const [step, setStep] = useState<'start' | 'asking' | 'answered'>('start');
+  useEscapeLayer(step === 'asking', () => {
+    setStep('answered');
+  });
+  if (step !== 'asking') {
     return (
       <Button
         key="clear"
         size="sm"
+        // The answered buttons are gone, and the keyboard goes on from here.
+        autoFocus={step === 'answered'}
         onClick={() => {
-          setIsAsking(true);
+          setStep('asking');
         }}
       >
         Clear
@@ -137,7 +144,7 @@ function ClearButton() {
   }
   const answer = (isSure: boolean) => () => {
     if (isSure) clearSuggestedTasks();
-    setIsAsking(false);
+    setStep('answered');
   };
   return (
     <div className="flex shrink-0 items-center gap-2">

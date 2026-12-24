@@ -11,6 +11,8 @@ export interface SuggestionSettings {
   tasks: boolean;
   /** Repository folders whose chats are never read for tasks. */
   leftOut: string[];
+  /** When all found tasks were last forgotten. A window's copy from before then no longer holds. */
+  tasksForgottenAt: number;
 }
 
 /** Why a task counts as open: put off, an unfinished plan, a promise, something in its way, or broken. */
@@ -52,12 +54,17 @@ export interface HiddenTask {
 }
 
 export type SuggestionsCommand =
-  | { type: 'suggestions.configure'; change: Partial<SuggestionSettings> }
+  | {
+      type: 'suggestions.configure';
+      change: Partial<Pick<SuggestionSettings, 'predictions' | 'tasks'>>;
+    }
+  /** Stops reading the chats of this folder's repository, or reads them again. */
+  | { type: 'suggestions.leaveOut'; cwd: string; leftOut: boolean }
   /** The chat's composer holds something, so it wants no prediction until it is empty again. */
   | { type: 'suggestions.drafting'; appSessionId: string; drafting: boolean }
   | { type: 'suggestions.dismissPrediction'; appSessionId: string }
-  /** The new chat screen shows this folder; null once it shows none. */
-  | { type: 'suggestions.showTasks'; cwd: string | null }
+  /** A new chat screen shows this folder. Its tasks follow, and again each time they change. */
+  | { type: 'suggestions.showTasks'; cwd: string }
   | { type: 'suggestions.hideTask'; cwd: string; key: string; choice: SuggestedTaskChoice }
   | { type: 'suggestions.restoreTask'; workspace: string; key: string }
   | { type: 'suggestions.listHidden' }
@@ -73,8 +80,6 @@ export type SuggestionsEvent =
       appSessionId: string;
       prediction: PromptPrediction | null;
     }
-  /** At most three, best first. Sent when the new chat screen opens on the folder, and as they change. */
+  /** At most three, best first. */
   | { type: 'suggestions.tasks'; cwd: string; tasks: SuggestedTask[] }
-  /** What was found in any folder no longer holds, and no copy of it may stay. */
-  | { type: 'suggestions.forget' }
   | { type: 'suggestions.hidden'; tasks: HiddenTask[] };

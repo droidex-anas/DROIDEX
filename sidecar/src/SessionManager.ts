@@ -1906,6 +1906,7 @@ export class SessionManager {
       'computerUse.setCursor': (cmd) => this.computerUse?.setCursor(cmd.cursor),
       'computerUse.dismiss': (cmd) => this.computerUse?.dismiss(cmd.bundleId),
       'suggestions.configure': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.leaveOut': (cmd) => this.suggestions.handle(cmd),
       'suggestions.drafting': (cmd) => this.suggestions.handle(cmd),
       'suggestions.dismissPrediction': (cmd) => this.suggestions.handle(cmd),
       'suggestions.showTasks': (cmd) => this.suggestions.handle(cmd),

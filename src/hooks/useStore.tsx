@@ -182,10 +182,7 @@ import { reduceSideChats, type SideChatAction } from './storeSideChats';
 import { reduceQueue, type QueueAction } from './storeQueue';
 import { reduceUtilityPanels, type UtilityPanelsAction } from './storeUtilityPanels';
 import { persistStoreChanges } from './storePersistence';
-import {
-  loadSuggestedTasks,
-  type SuggestedTasksByFolder,
-} from '../features/suggestions/taskStorage';
+import { loadFoundTasks, type FoundTasks } from '../features/suggestions/taskStorage';
 import {
   reduceComposerDraftWrite,
   reduceComposerDraftsHydrate,
@@ -251,7 +248,7 @@ export interface AppState {
   // Null until the sidecar, which owns them, has sent them.
   suggestionSettings: SuggestionSettings | null;
   /** Work the chats of a folder's repository left open. */
-  suggestedTasks: SuggestedTasksByFolder;
+  suggestedTasks: FoundTasks;
   hiddenTasks: HiddenTask[];
   // The next prompt guessed for a chat, by app session id.
   promptPredictions: Partial<Record<string, PromptPrediction>>;
@@ -765,7 +762,7 @@ export const initialState: AppState = {
   prWatches: {},
   needsYou: [],
   suggestionSettings: null,
-  suggestedTasks: loadSuggestedTasks(),
+  suggestedTasks: loadFoundTasks(),
   hiddenTasks: [],
   promptPredictions: {},
   pullRequestUpdates: {},
@@ -1511,11 +1508,21 @@ function reduceSessionData(state: AppState, action: Action): AppState | undefine
     case 'needsYou.items':
       return { ...state, needsYou: action.items };
     case 'suggestions.settings':
-      return { ...state, suggestionSettings: action.settings };
-    case 'suggestions.tasks':
-      return { ...state, suggestedTasks: { ...state.suggestedTasks, [action.cwd]: action.tasks } };
-    case 'suggestions.forget':
-      return { ...state, suggestedTasks: {} };
+      return {
+        ...state,
+        suggestionSettings: action.settings,
+        suggestedTasks:
+          state.suggestedTasks.forgottenAt === action.settings.tasksForgottenAt
+            ? state.suggestedTasks
+            : { forgottenAt: action.settings.tasksForgottenAt, byFolder: {} },
+      };
+    case 'suggestions.tasks': {
+      const { forgottenAt, byFolder } = state.suggestedTasks;
+      return {
+        ...state,
+        suggestedTasks: { forgottenAt, byFolder: { ...byFolder, [action.cwd]: action.tasks } },
+      };
+    }
     case 'suggestions.hidden':
       return { ...state, hiddenTasks: action.tasks };
     case 'suggestions.prediction':

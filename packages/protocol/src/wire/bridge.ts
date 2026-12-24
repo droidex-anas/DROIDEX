@@ -866,6 +866,7 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
       predictions: z.boolean(),
       tasks: z.boolean(),
       leftOut: z.array(z.string()),
+      tasksForgottenAt: z.number(),
     }),
   }),
   'suggestions.prediction': z.object({
@@ -895,7 +896,6 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
       }),
     ),
   }),
-  'suggestions.forget': z.object({}),
   'suggestions.hidden': z.object({
     tasks: z.array(
       z.object({

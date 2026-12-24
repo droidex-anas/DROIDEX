@@ -1,4 +1,9 @@
-import type { ServerEvent, SessionSummary, SuggestionsCommand } from '@droidex/protocol';
+import type {
+  ServerEvent,
+  SessionSummary,
+  SuggestionsCommand,
+  SuggestionSettings,
+} from '@droidex/protocol';
 import type { ProviderSession } from '../providers/session.js';
 import { LearningPass, type LearningPassHost } from './LearningPass.js';
 import { PromptPredictions } from './promptPredictions.js';
@@ -54,17 +59,20 @@ export class Suggestions {
         this.predictionsWantedChanged();
         return;
       case 'suggestions.configure': {
-        const { leftOut } = command.change;
-        const saved = this.settings.change({
-          ...command.change,
-          ...(leftOut ? { leftOut: [...new Set(leftOut.map(workspaceOf))] } : {}),
-        });
+        const { predictions, tasks } = command.change;
+        if (tasks !== undefined) await this.changeAndForget({ tasks });
+        if (predictions === undefined) return;
+        const saved = this.settings.change({ predictions });
         this.predictionsWantedChanged();
         this.announce();
-        if (leftOut) this.learning.interrupt();
-        if (command.change.tasks !== undefined || leftOut)
-          this.tasks.settingsChanged(this.settings.current.leftOut);
         await saved;
+        return;
+      }
+      case 'suggestions.leaveOut': {
+        const workspace = workspaceOf(command.cwd);
+        const others = this.settings.current.leftOut.filter((other) => other !== workspace);
+        this.learning.interrupt();
+        await this.changeAndForget({ leftOut: command.leftOut ? [...others, workspace] : others });
         return;
       }
       case 'suggestions.showTasks':
@@ -77,11 +85,20 @@ export class Suggestions {
         this.tasks.restore(command.workspace, command.key);
         return;
       case 'suggestions.listHidden':
-        this.host.emit({ type: 'suggestions.hidden', tasks: this.tasks.hidden() });
+        this.tasks.listHidden();
         return;
       case 'suggestions.clear':
         await this.tasks.clear();
+        await this.changeAndForget({});
     }
+  }
+
+  /** Found tasks no longer hold, neither here nor in any window's copy. */
+  private async changeAndForget(change: Partial<SuggestionSettings>): Promise<void> {
+    const saved = this.settings.change({ ...change, tasksForgottenAt: Date.now() });
+    this.tasks.forget();
+    this.announce();
+    await saved;
   }
 
   /** Each window answers with the draft it holds, so what was known before is dropped. */

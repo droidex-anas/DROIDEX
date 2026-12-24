@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type SyntheticEvent } from 'react';
 import type { SuggestedTask, SuggestedTaskChoice } from '@droidex/protocol';
 import { Chat, Check, Clock, EyeOff, type IconComponent } from '@droidex/icons';
 import { Button } from '../../components/ui/Button';
@@ -68,6 +68,7 @@ function TaskRow({
   // An answered row keeps its place, so the next one never slides under the pointer.
   const [outcome, setOutcome] = useState<string | null>(null);
   const [isBack, setIsBack] = useState(false);
+  const [isCutShort, setIsCutShort] = useState(false);
   if (outcome) {
     return (
       <li className="flex h-14 items-center gap-3 rounded-lg pl-3 pr-2">
@@ -89,32 +90,44 @@ function TaskRow({
       </li>
     );
   }
-  const preview = () => {
+  const preview = ({ currentTarget }: SyntheticEvent<HTMLElement>) => {
     onPreview(task.title);
+    setIsCutShort(
+      [...currentTarget.children].some(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth),
+    );
   };
   const endPreview = () => {
     onPreview(null);
   };
   return (
     <li className="group flex h-14 items-center gap-2 rounded-lg pr-2 transition-colors duration-150 ease-out focus-within:bg-elevated hover:bg-elevated">
-      <button
-        type="button"
-        // Undo is gone once it is pressed, and the keyboard goes on from here.
-        autoFocus={isBack}
-        onClick={() => {
-          endPreview();
-          dispatch({ type: 'SEED_COMPOSER', text: taskPrompt(task) });
-        }}
-        onMouseEnter={preview}
-        onMouseLeave={endPreview}
-        onFocus={preview}
-        onBlur={endPreview}
-        className="flex h-full min-w-0 flex-1 flex-col justify-center rounded-lg pl-3 text-left"
+      <Tooltip
+        label={`${task.title}\n${whyOpen(task)}`}
+        disabled={!isCutShort}
+        className="h-full min-w-0 flex-1"
       >
-        <span className="w-full truncate text-body text-primary">{task.title}</span>
-        <span className="w-full truncate text-caption text-muted">{whyOpen(task)}</span>
-      </button>
-      <div className="flex shrink-0 items-center opacity-0 transition-opacity duration-150 ease-out group-focus-within:opacity-100 group-hover:opacity-100">
+        <button
+          type="button"
+          // Undo is gone once it is pressed, and the keyboard goes on from here.
+          autoFocus={isBack}
+          onClick={(event) => {
+            // The first click moves the rows, so the second of a double click could land on another.
+            if (event.detail > 1) return;
+            endPreview();
+            dispatch({ type: 'SEED_COMPOSER', text: taskPrompt(task) });
+          }}
+          onMouseEnter={preview}
+          onMouseLeave={endPreview}
+          onFocus={preview}
+          onBlur={endPreview}
+          className="flex h-full w-full flex-col justify-center rounded-lg pl-3 text-left"
+        >
+          <span className="w-full truncate text-body text-primary">{task.title}</span>
+          <span className="w-full truncate text-caption text-muted">{whyOpen(task)}</span>
+        </button>
+      </Tooltip>
+      {/* Without a hover or focus the words have the whole row. */}
+      <div className="flex w-0 shrink-0 items-center overflow-hidden opacity-0 transition-opacity duration-150 ease-out group-focus-within:w-auto group-focus-within:overflow-visible group-focus-within:opacity-100 group-hover:w-auto group-hover:overflow-visible group-hover:opacity-100">
         <Tooltip label={`Open “${task.sources[0].title}”`}>
           <Button
             variant="ghost"
