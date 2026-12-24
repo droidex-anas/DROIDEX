@@ -166,7 +166,6 @@ export async function openProject(
                 ...(lead ? [lead.session] : []),
                 ...sessions,
               ],
-              earlierSessionsByCwd: {},
             });
             return;
           case 'projects.list':

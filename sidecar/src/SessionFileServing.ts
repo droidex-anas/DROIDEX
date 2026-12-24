@@ -14,6 +14,9 @@ interface SessionFileServingDependencies {
   history: SessionFileServingHistory;
   startWatcher: (options: SessionFileWatcherOptions) => SessionFileWatcher | null;
   isLiveSession: (providerSessionId: string) => boolean;
+  // Applied only to shared Droid roots; provider-sessions/ is always app-owned.
+  isWatchedSession?: (providerSessionId: string) => boolean;
+  beforeBootReconcile?: () => Promise<void>;
   isShutdownStarted: () => boolean;
   retryPendingLaunchSettings: (providerSessionIds?: string[]) => void;
   listSummaries: (options?: SessionListFilterOptions) => SessionListPage;
@@ -131,10 +134,13 @@ export class SessionFileServing {
   private bootstrap(): void {
     if (!this.bootstrapDone) {
       this.bootstrapDone = true;
-      const watch = (root?: string): void => {
+      const watch = (root?: string, filterOwnership = true): void => {
         const watcher = this.dependencies.startWatcher({
           ...(root !== undefined ? { root } : {}),
           isLiveSession: this.dependencies.isLiveSession,
+          ...(filterOwnership && this.dependencies.isWatchedSession
+            ? { isWatchedSession: this.dependencies.isWatchedSession }
+            : {}),
           ...(this.dependencies.onSessionFileWrite
             ? { onSessionFileWrite: this.dependencies.onSessionFileWrite }
             : {}),
@@ -153,13 +159,15 @@ export class SessionFileServing {
         });
         if (watcher) this.watchers.push(watcher);
       };
-      watch();
-      watch(providerSessionsDir());
-      for (const { root } of altSessionRoots()) watch(root);
+      watch(undefined, true);
+      watch(providerSessionsDir(), false);
+      for (const { root } of altSessionRoots()) watch(root, true);
     }
     if (this.bootReconciled || this.bootReconcile) return;
 
     const boot = this.queueReconcile(async () => {
+      if (this.dependencies.isShutdownStarted()) return;
+      await this.dependencies.beforeBootReconcile?.();
       if (this.dependencies.isShutdownStarted()) return;
       await this.dependencies.history.reconcileSessionFiles();
       while (!this.dependencies.isShutdownStarted()) {

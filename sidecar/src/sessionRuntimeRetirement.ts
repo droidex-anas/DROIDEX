@@ -36,6 +36,7 @@ export interface SessionRetirementFacts {
   hasPendingSettings: boolean;
   hasAgentProcesses: boolean;
   hasLiveVoice: boolean;
+  hasOpenQuestion: boolean;
 }
 
 type RetirementCandidate =
@@ -65,7 +66,8 @@ function holdsUserResource(facts: SessionRetirementFacts): boolean {
     facts.hasOpenBrowser ||
     facts.hasPendingSettings ||
     facts.hasAgentProcesses ||
-    facts.hasLiveVoice
+    facts.hasLiveVoice ||
+    facts.hasOpenQuestion
   );
 }
 
@@ -114,6 +116,7 @@ export function adoptedSessionFacts(identity: {
     hasPendingSettings: false,
     hasAgentProcesses: false,
     hasLiveVoice: false,
+    hasOpenQuestion: false,
   };
 }
 
@@ -195,6 +198,7 @@ export interface SessionRuntimeRetirementDependencies {
   hasAgentProcesses: (appSessionId: string) => boolean;
   hasOwnedProcesses: (appSessionId: string) => Promise<boolean>;
   hasLiveVoice: (appSessionId: string) => boolean;
+  hasOpenQuestion: (appSessionId: string) => boolean;
   retire: (appSessionId: string) => Promise<void>;
   emitError: (appSessionId: string, message: string) => void;
   idleMs: number;
@@ -435,6 +439,7 @@ export class SessionRuntimeRetirement {
       hasPendingSettings: d.hasPendingSettings(appSessionId),
       hasAgentProcesses: d.hasAgentProcesses(appSessionId),
       hasLiveVoice: d.hasLiveVoice(appSessionId),
+      hasOpenQuestion: d.hasOpenQuestion(appSessionId),
     };
   }
 

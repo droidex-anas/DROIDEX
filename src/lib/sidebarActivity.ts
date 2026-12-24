@@ -72,6 +72,7 @@ export function chatActivitySignals(
       state.pendingPermissions,
       state.pendingQuestions,
       state.pendingSecrets,
+      sessionIsLive(session),
     ),
     planReview: permissionKind === 'spec' || permissionKind === 'mission_plan',
     unread: sessionIsUnread(

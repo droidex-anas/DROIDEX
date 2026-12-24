@@ -1,12 +1,10 @@
 /**
- * Live watch over ~/.factory/sessions so sessions created, updated, or
- * deleted outside this app instance (Droid CLI runs, a parallel app
- * instance) are republished to the sidebar without a restart.
+ * Live watch over session roots so owned sessions updated outside a live
+ * in-app runtime (spawned subagent transcripts, owned chats continued in
+ * Droid CLI) stay fresh without a restart.
  *
- * The watcher only decides WHEN and WHAT changed; the session list itself is
- * served from the sqlite session file cache, which reconciles exactly the
- * reported files (or runs a full diff when events are unexplained), so this
- * module holds no session state and can never serve stale rows.
+ * Files belonging to unowned outside Droid sessions are dropped immediately
+ * at the watcher with no timer, no reconcile, and no list publish.
  */
 import { mkdirSync, statSync, watch } from 'node:fs';
 import { homedir } from 'node:os';
@@ -37,12 +35,16 @@ export interface SessionFileWatcherOptions {
   // Live in-app sessions already push their updates through the session
   // registry, so writes to their files must not trigger a reconcile.
   isLiveSession?: (providerSessionId: string) => boolean;
+  // Optional ownership predicate for shared Droid roots. When provided and it
+  // returns false, file events for that provider session ID are dropped
+  // without arming a timer or triggering a reconcile.
+  isWatchedSession?: (providerSessionId: string) => boolean;
   // Fires with the changed session files when every event in the batch is
   // explained by them, or with null when unexplained events (a removed
   // directory tree, foreign files) require a full reconcile.
   onExternalChange: (changes: SessionFileChange[] | null) => void;
-  // Every write to a session file this app is not running, unbatched, for a
-  // reader that follows one file faster than the list reconcile can.
+  // Every write to a watched session file this app is not running, unbatched,
+  // for a reader that follows one file faster than the list reconcile can.
   onSessionFileWrite?: (providerSessionId: string) => void;
   now?: () => number;
   schedule?: (callback: () => void, delayMs: number) => NodeJS.Timeout;
@@ -109,6 +111,11 @@ function sessionTargetFromFileName(
   return id ? { id, sessionFile: filename } : undefined;
 }
 
+function parentDirOf(sessionFile: string): string {
+  const slash = Math.max(sessionFile.lastIndexOf('/'), sessionFile.lastIndexOf('\\'));
+  return slash >= 0 ? sessionFile.slice(0, slash) : '.';
+}
+
 // Returns null when the directory cannot be watched (missing root, or a
 // platform without recursive fs.watch such as Linux). Live republish then
 // degrades gracefully: the cache is still reconciled on the next boot.
@@ -148,6 +155,11 @@ export function startSessionFileWatcher(
   // Live writes and unknown names are deduped sets: one batch can absorb a
   // whole stream of writes, and an unbounded array would grow with it.
   let pendingLiveFiles = new Set<string>();
+  // Directories that recently saw an ignored unowned file event, keyed by
+  // relative dir -> timestamp. Keeps sibling FSEvents directory pings from
+  // forcing a full reconcile while expiring so later real dir deletions are
+  // never masked.
+  let pendingIgnoredDirs = new Map<string, number>();
   const liveSessionFiles = new Map<string, string>();
   let pendingUnknown = new Set<string>();
   let pendingUnexplainable = false;
@@ -158,26 +170,37 @@ export function startSessionFileWatcher(
 
   const report = (): void => {
     timer = undefined;
+    const reportedAt = now();
     const paths = pendingPaths;
     const unknown = pendingUnknown;
     const live = pendingLiveFiles;
+    const ignoredDirs = pendingIgnoredDirs;
     const unexplainable = pendingUnexplainable;
     pendingPaths = new Map();
     pendingUnknown = new Set();
     pendingLiveFiles = new Set();
+    pendingIgnoredDirs = new Map();
     pendingUnexplainable = false;
     if (closed) return;
+    const recentIgnoredWindowMs = Math.max(batchWindowMs * 4, 10_000);
+    const recentIgnoredDirs = [...ignoredDirs.entries()]
+      .filter(([, seenAt]) => reportedAt - seenAt <= recentIgnoredWindowMs)
+      .map(([dir]) => dir);
     const explains = (name: string): boolean => {
       // A change to the root itself (a per-cwd directory created or removed
       // directly under it) is explained by any changed file in the batch;
       // alone, it means a whole tree vanished and only a full reconcile
       // restores freshness.
       if (name === rootName || name === '.' || name === root) {
-        return paths.size > 0 || live.size > 0;
+        return paths.size > 0 || live.size > 0 || recentIgnoredDirs.length > 0;
       }
       const prefixes = [`${name}/`, `${name}\\`];
       const inside = (file: string) => prefixes.some((prefix) => file.startsWith(prefix));
-      return [...paths.values()].some(inside) || [...live].some(inside);
+      return (
+        [...paths.values()].some(inside) ||
+        [...live].some(inside) ||
+        recentIgnoredDirs.some((dir) => dir === name || inside(dir))
+      );
     };
     for (const providerSessionId of paths.keys()) reportedSessionIds.add(providerSessionId);
     // Unexplained events (a removed tree, foreign files, a lost event stream)
@@ -222,6 +245,10 @@ export function startSessionFileWatcher(
           liveSessionFiles.set(target.id, join(root, target.sessionFile));
           return;
         }
+        if (options.isWatchedSession && !options.isWatchedSession(target.id)) {
+          pendingIgnoredDirs.set(parentDirOf(target.sessionFile), now());
+          return;
+        }
         pendingPaths.set(target.id, target.sessionFile);
         const reported = reportedSessionIds.has(target.id);
         arm(reported ? batchWindowMs : FIRST_SIGHTING_MS);
@@ -256,6 +283,7 @@ export function startSessionFileWatcher(
       if (timer) cancel(timer);
       timer = undefined;
       liveSessionFiles.clear();
+      pendingIgnoredDirs.clear();
       watcher.close();
     },
   };

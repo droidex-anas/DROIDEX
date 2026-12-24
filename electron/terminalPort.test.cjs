@@ -312,24 +312,10 @@ test('unsubscribe, port close, sender destroy, clear, and exit all release the p
   const leaving = await manager.create({ appSessionId: 'session-2', cwd: '/repo' });
   registry.subscribe(sender3, leaving.id, exited);
   instances[2].emitExit(0, 0);
-  assert.equal(
-    exited.posted.some((payload) => payload.kind === 'exit'),
-    true,
-  );
+  registry.unsubscribe(sender3, leaving.id);
+  registry.clear(sender3.id);
+  assert.equal(exited.posted.filter((payload) => payload.kind === 'exit').length, 1);
   assert.equal(exited.closed, true);
-});
-
-test('double close after exit is idempotent', async () => {
-  const { manager, instances, registry } = createHarness();
-  const terminal = await manager.create({ appSessionId: 'session-1', cwd: '/repo' });
-  const sender = fakeSender();
-  const port = fakePort();
-  registry.subscribe(sender, terminal.id, port);
-  instances[0].emitExit(1, 0);
-  registry.unsubscribe(sender, terminal.id);
-  registry.clear(sender.id);
-  assert.equal(port.closed, true);
-  assert.equal(port.posted.filter((payload) => payload.kind === 'exit').length, 1);
 });
 
 test('valid input is written synchronously; malformed and unknown port messages are ignored', async () => {

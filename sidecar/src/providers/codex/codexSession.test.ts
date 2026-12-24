@@ -22,7 +22,6 @@ function rig() {
     if (method === 'thread/resume') return { thread: { id: 'thread-1' }, model: 'model' };
     if (method === 'turn/start') return { turn: { id: 'turn-1' } };
     if (method === 'review/start') return { turn: { id: 'turn-r' }, reviewThreadId: 'thread-1' };
-    if (method === 'thread/compact/start') return {};
     return undefined;
   });
   const waitFor = (method: string, count = 1) =>
@@ -77,35 +76,6 @@ test('Codex rechecks delivery when closed during setup', async () => {
   await session.open('thread-1');
   const pending = collect(session.stream('typed', undefined, false, () => !session.isClosed));
   await Promise.all([session.close(), pending]);
-});
-
-test('/compact routes to the compaction operation instead of a model turn', async () => {
-  const { calls, client, notifications, waitFor } = rig();
-  const session = codexSession(client, 'app-1');
-  try {
-    await session.open('thread-1');
-    const compacted = waitFor('thread/compact/start');
-    // The compaction itself answers no turn; its turn arrives as a
-    // notification, the way the app-server reports it.
-    const events = collect(session.stream('/compact'));
-    await compacted;
-    notifications.get('turn/started')?.({ threadId: 'thread-1', turn: { id: 'turn-c' } });
-    notifications.get('turn/completed')?.({
-      threadId: 'thread-1',
-      turn: { id: 'turn-c', status: 'completed' },
-    });
-    await events;
-
-    assert.deepEqual(calls.find(([method]) => method === 'thread/compact/start')?.[1], {
-      threadId: 'thread-1',
-    });
-    assert.equal(
-      calls.some(([method]) => method === 'turn/start'),
-      false,
-    );
-  } finally {
-    await session.close();
-  }
 });
 
 test('/review routes to a review with its target parsed from the invocation', async () => {

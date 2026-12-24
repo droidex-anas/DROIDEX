@@ -207,3 +207,8 @@ export interface NativeSessionCandidate {
   // focuses the existing chat instead of creating a duplicate.
   existingAppSessionId?: string;
 }
+
+export interface NativeSessionExactLookup {
+  nativeSessionId: string;
+  checkedProviders: NativeImportProvider[];
+}

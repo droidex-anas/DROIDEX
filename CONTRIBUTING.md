@@ -129,8 +129,8 @@ The concrete limits, from `AGENTS.md`:
 - An uncovered nontrivial bug gets one focused regression test at its owner.
 - No sleeps or wall-clock thresholds in unit tests; timing belongs
   to `npm run quality:perf-gates`.
-- Coverage floors in `test:ci` are a floor, not a target. Never add a test to
-  raise a number.
+- Coverage floors in `test:ci` are a floor, not a target. CI measures them on
+  `main`. Never add a test to raise a number.
 - When a change breaks an existing test, fix the change. Rewrite the test only
   for an intended behaviour change, and say so in the pull request.
 - `sidecar/regression/` holds regression contracts excluded from agent searches
@@ -165,18 +165,25 @@ only. The guard must never check out or run pull request code.
 
 ## Validating your change
 
-Run the checks that match what you touched. For a broad change, run all of them:
+Run the checks that match what you touched. CI runs the full suites on every
+pull request, so you rarely need them locally:
 
 ```bash
 npm run format:check        # Prettier
 npm run typecheck           # Renderer TypeScript
 npm run sidecar:typecheck   # Sidecar TypeScript
 npm run electron:check      # Electron main-process syntax
-npm run test                # Renderer and Electron tests
-npm --prefix sidecar run test
+npm run test:changed        # Tests your changes reach
 npm run docs:check          # Generated docs are in sync
 npm run build               # Production build
 ```
+
+`npm run test:changed` compares with `origin/main` and follows imports from the
+files you changed. Pass another base with `-- --changed=origin/my-base`. When a
+change reaches more than 40 test files it runs the nearest 40 and leaves the
+rest to CI. `npm run test` and `npm --prefix sidecar run test` run whole suites.
+Test runs take turns across every checkout on the machine, and a run that
+crashes gives up its turn.
 
 `npm run lint` blocks CI on new errors. The existing backlog is recorded in
 `eslint-suppressions.json`; never add to it to get a green run. When you fix old

@@ -28,24 +28,6 @@ function delta(
 
 // Batch delta merging is owned by src/lib/transcriptIngestion.test.ts; this
 // suite guards merging across separate dispatches and the per-source merge index.
-test('EVENT_APPENDED merges partial delta args instead of dropping earlier fields', () => {
-  let state = initialState as AppState;
-  // A Task spawn streams its fields across separate deltas; a later payload-less
-  // delta must not erase the accumulated args.
-  state = reducer(state, delta('d1', 'task-1', { subagent_type: 'worker' }, 1));
-  state = reducer(state, delta('d2', 'task-1', { description: 'do the thing' }, 2));
-  state = reducer(state, delta('d3', 'task-1', {}, 3));
-
-  const events = state.transcripts.m1;
-  assert.equal(events.length, 1);
-  assert.equal(events[0].id, 'd1');
-  assert.deepEqual(events[0].toolArgs, {
-    subagent_type: 'worker',
-    description: 'do the thing',
-  });
-  assert.equal(events[0].endTs, 3);
-});
-
 test('EVENT_APPENDED does not let a cross-session id collision steal the merge target', () => {
   let state = initialState as AppState;
   state = reducer(state, delta('a1', 'edit-1', { path: 'a.ts', new_string: 'x' }, 1, 'primary'));

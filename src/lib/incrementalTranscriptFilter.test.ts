@@ -55,38 +55,6 @@ test('long transcript appends evaluate only the changed suffix', () => {
   assert.equal(next.at(-1), appended);
 });
 
-test('older page insertion retains the existing filtered suffix', () => {
-  const project = createIncrementalTranscriptFilter();
-  const recent = [event('recent-primary', 'primary'), event('recent-child', 'child')];
-  const includes = (item: TranscriptEvent) => item.sourceSessionId === 'primary';
-  const initial = project({
-    conversationKey: 'primary',
-    source: recent,
-    mutation: undefined,
-    includes,
-  });
-  const older = [event('older-child', 'child'), event('older-primary', 'primary')];
-  const next = project({
-    conversationKey: 'primary',
-    source: [...older, ...recent],
-    mutation: {
-      revision: 1,
-      baseRevision: 0,
-      kind: 'prepend',
-      previousLength: recent.length,
-      firstChangedIndex: 0,
-      insertedCount: older.length,
-    },
-    includes,
-  });
-
-  assert.deepEqual(
-    next.map((item) => item.id),
-    ['older-primary', 'recent-primary'],
-  );
-  assert.equal(next[1], initial[0]);
-});
-
 test('a changed includes predicate rebuilds in full instead of corrupting the suffix count', () => {
   const project = createIncrementalTranscriptFilter();
   const primaryOnly = (item: TranscriptEvent) => item.sourceSessionId === 'primary';

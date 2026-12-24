@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { Tooltip } from './ui/Tooltip';
 import { motion, useReducedMotion } from 'framer-motion';
 import { SIDEBAR_VISIBLE_SESSION_LIMIT } from '../lib/workspaces';
 import type { SessionSummary } from '@droidex/protocol';
@@ -14,9 +13,6 @@ export interface SidebarSessionListProps {
   renderRow: (session: SessionSummary) => ReactNode;
   onShowMore: () => void;
   onShowLess: () => void;
-  /** Pre-existing Droid sessions this folder has that were never sent. */
-  earlierSessionCount?: number;
-  onShowEarlier?: () => void;
 }
 
 const CONTROL_CLASS = 'text-body text-muted hover:text-primary transition-colors';
@@ -61,9 +57,7 @@ export function SidebarMovingRow({
   );
 }
 
-// Shows the latest sessions and tucks the rest behind "Show more". A folder
-// that also has older pre-existing Droid sessions the sidecar withheld offers
-// to load them once everything already loaded is on screen.
+// Shows the latest sessions and tucks the rest behind "Show more".
 export function SidebarSessionList({
   sessions,
   visibleCount,
@@ -72,8 +66,6 @@ export function SidebarSessionList({
   renderRow,
   onShowMore,
   onShowLess,
-  earlierSessionCount = 0,
-  onShowEarlier,
 }: SidebarSessionListProps) {
   const count = Math.min(visibleCount, sessions.length);
   let visible = sessions.slice(0, count);
@@ -86,20 +78,11 @@ export function SidebarSessionList({
 
   const remaining = sessions.length - count;
   const isExpanded = count > defaultVisibleCount;
-  // Revealing also pages the window forward, otherwise the newly loaded
-  // sessions land below it and the click looks like it did nothing.
-  const showEarlier =
-    remaining === 0 && earlierSessionCount > 0 && onShowEarlier
-      ? () => {
-          onShowEarlier();
-          onShowMore();
-        }
-      : undefined;
 
   return (
     <div>
       {visible.map(renderRow)}
-      {(remaining > 0 || isExpanded || showEarlier) && (
+      {(remaining > 0 || isExpanded) && (
         <div className="flex items-center gap-3 px-3 py-2">
           {remaining > 0 && (
             <button onClick={onShowMore} className={CONTROL_CLASS}>
@@ -110,13 +93,6 @@ export function SidebarSessionList({
             <button onClick={onShowLess} className={CONTROL_CLASS}>
               Show less
             </button>
-          )}
-          {showEarlier && (
-            <Tooltip label="Load older Droid sessions already in this folder">
-              <button onClick={showEarlier} className={`${CONTROL_CLASS} tabular-nums`}>
-                Show {earlierSessionCount} earlier
-              </button>
-            </Tooltip>
           )}
         </div>
       )}

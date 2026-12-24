@@ -6,6 +6,7 @@ import { AppBlock } from './AppBlock';
 import { RunningAppFrame } from './AppBlockFrame';
 import { AppBlockErrorFallback } from './AppBlockErrorFallback';
 import {
+  DEFAULT_APP_THEME,
   appBlockErrorFromMessage,
   appBlockHeightFromMessage,
   appBlockStartupTransition,
@@ -59,36 +60,17 @@ test('an App under construction or cut off offers no playback control or frame',
   }
 });
 
-test('the running document preserves layout, theme, and the local bridge', () => {
-  const source =
-    '<main><h1>Responsive app</h1></main><script>document.body.dataset.ready="yes"</script>';
-  const document = createAppDocument(source, 'app-1', {
+test('the running document carries its source and theme, and loads assets only from approved font and component CDNs', () => {
+  const document = createAppDocument('<main>Responsive app</main>', 'app-policy', {
+    ...DEFAULT_APP_THEME,
     colorScheme: 'light',
-    background: '#f7f7f5',
-    surface: '#ffffff',
-    foreground: '#202020',
-    muted: '#666666',
-    border: '#dddddd',
     accent: '#2f6fed',
   });
-
   assert.match(document, /<meta name="viewport"/);
-  assert.match(document, /droidex:app-height/);
-  assert.match(document, /bridgeToken/);
-  // The host hides the frame until it reports a height, and a hidden frame runs
-  // no animation frames, so the report must not wait for one.
-  assert.doesNotMatch(document, /requestAnimationFrame/);
-  assert.match(document, /observer\.observe\(document\.body\)/);
-  assert.match(document, /"app-1"/);
   assert.match(document, /color-scheme: light/);
   assert.match(document, /--app-accent: #2f6fed/);
-  assert.match(document, /window\.droidex/);
-  assert.match(document, /droidex:render-math/);
-  assert.match(document, /<main><h1>Responsive app<\/h1><\/main>/);
-});
+  assert.match(document, /<main>Responsive app<\/main>/);
 
-test('external assets are restricted to approved font and component CDNs', () => {
-  const document = createAppDocument('', 'app-policy');
   const policy = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(document)?.[1];
   assert.ok(policy);
   const directives = Object.fromEntries(

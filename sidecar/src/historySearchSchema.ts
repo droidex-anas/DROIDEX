@@ -217,7 +217,8 @@ function ensureIncrementalAutoVacuum(db: DatabaseSync, forceVacuum: boolean): vo
   }
 }
 
-export function searchHistoryMatchesSql(): string {
+export function searchHistoryMatchesSql(options?: { withMinTs?: boolean }): string {
+  const minTsClause = options?.withMinTs ? '\n    AND r.ts >= ?' : '';
   return `
     SELECT
       r.rowid AS row_id,
@@ -228,7 +229,7 @@ export function searchHistoryMatchesSql(): string {
     FROM history_search_fts
     JOIN history_search_rows AS r ON r.rowid = history_search_fts.rowid
     JOIN history_search_state AS s ON s.provider_id = r.provider_id
-    WHERE history_search_fts MATCH ?
+    WHERE history_search_fts MATCH ?${minTsClause}
     ORDER BY s.updated_at DESC, r.provider_id ASC, r.ts DESC
   `;
 }

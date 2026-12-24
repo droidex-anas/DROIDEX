@@ -67,7 +67,6 @@ interface PersistedUiState {
   prWorkspaceCwd?: string | null;
   prWorkspaceNumber?: number | null;
   prBacklogIds?: string[];
-  revealEarlierCwds?: string[];
 }
 
 export interface PersistedUiStateSource {
@@ -85,7 +84,6 @@ export interface PersistedUiStateSource {
   prWorkspaceCwd: string | null;
   prWorkspaceNumber: number | null;
   prBacklogIds: string[];
-  revealEarlierCwds: string[];
 }
 
 const PROVIDERS: readonly ProviderKind[] = PROVIDER_KINDS;
@@ -309,13 +307,6 @@ export function saveWorkspaceCwds(cwds: string[]): void {
   saveJson(WORKSPACES_STORAGE_KEY, cwds);
 }
 
-function sanitizeRevealEarlierCwds(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return [
-    ...new Set(value.filter((cwd): cwd is string => typeof cwd === 'string' && cwd.length > 0)),
-  ];
-}
-
 function optionalBoolean(value: unknown): boolean | undefined {
   return typeof value === 'boolean' ? value : undefined;
 }
@@ -323,10 +314,14 @@ function optionalBoolean(value: unknown): boolean | undefined {
 export function loadPersistedUiState(): Partial<PersistedUiState> {
   const parsed = readJson(UI_STATE_STORAGE_KEY);
   if (!isRecord(parsed)) return {};
+  if ('revealEarlierCwds' in parsed) {
+    const cleaned = { ...parsed };
+    delete cleaned.revealEarlierCwds;
+    saveJson(UI_STATE_STORAGE_KEY, cleaned);
+  }
   const state: Partial<PersistedUiState> = {
     ...sanitizePersistedPrWorkspace(parsed.prWorkspaceCwd, parsed.prWorkspaceNumber),
     prBacklogIds: sanitizePersistedPrBacklog(parsed.prBacklogIds),
-    revealEarlierCwds: sanitizeRevealEarlierCwds(parsed.revealEarlierCwds),
     activeAppSessionId:
       typeof parsed.activeAppSessionId === 'string' ? parsed.activeAppSessionId : null,
     rightPanelOpen: optionalBoolean(parsed.rightPanelOpen),
@@ -364,7 +359,6 @@ export function savePersistedUiState(state: PersistedUiStateSource): void {
     prWorkspaceCwd: state.prWorkspaceCwd,
     prWorkspaceNumber: state.prWorkspaceNumber,
     prBacklogIds: state.prBacklogIds,
-    revealEarlierCwds: state.revealEarlierCwds,
   };
   saveJson(UI_STATE_STORAGE_KEY, snapshot);
 }

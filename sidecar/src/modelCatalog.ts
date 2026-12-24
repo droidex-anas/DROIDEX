@@ -68,3 +68,23 @@ export function reasoningValue(value: unknown): ReasoningEffort | undefined {
   }
   return undefined;
 }
+
+/**
+ * Guards an automation's model selection. Custom and BYOK models are absent
+ * from the CLI catalog, so an unknown id stays valid and a reasoning level is
+ * rejected only when the catalog actually declares the supported levels.
+ */
+export function assertAutomationSelectionSupported(
+  modelId: string,
+  reasoningEffort: ReasoningEffort,
+  models: ModelInfo[],
+): void {
+  if (!modelId.trim()) throw new Error('Choose a model for this automation.');
+  const model = models.find((candidate) => candidate.id === modelId);
+  const supported = model?.supportedReasoningEfforts;
+  if (model && supported?.length && !supported.includes(reasoningEffort)) {
+    throw new Error(
+      `${model.displayName} does not support ${reasoningEffort} reasoning. Pick one of: ${supported.join(', ')}.`,
+    );
+  }
+}

@@ -220,7 +220,7 @@ test('a built frame that strays from its kit says so on its label; a strict fail
     revisionId: 'rev_01',
     artifactId: 'art_01',
     elements: [],
-    diagnostics: [finding(1), finding(2)],
+    diagnostics: [{ code: 'esbuild_warning', message: 'Unused import.' }, finding(1), finding(2)],
     generation: 2,
   });
   const blocked = withBuild(frame('b', { ...ACKNOWLEDGED, x: 600 }), {

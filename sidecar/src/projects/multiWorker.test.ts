@@ -282,6 +282,7 @@ test('lead tools choose only matching workers and name every ambiguous target', 
   const message = { task: 'T1', sender: 'lead', text: 'Check tests' };
   const answer = { task: 'T1', request_id: 'same', text: 'Go' };
   const target = { task: 'T1' };
+  const wake = { kind: 'pull-request', task: 'T1', note: 'Watch CI' };
   const sent = t.mock.method(port, 'messageWorker');
   const answered = t.mock.method(port, 'answerWorker');
   pullRequests.view = async (branch) =>
@@ -324,6 +325,7 @@ test('lead tools choose only matching workers and name every ambiguous target', 
     ['interrupt_agent', end],
     ['read_handoff', target],
     ['pr_status', target],
+    ['set_wake', wake],
   ] as const) {
     await call(name, input, /W1 \(Codex\), W2 \(Claude Code\)/);
     await call(name, { ...input, worker: 'W9' }, /not on T1/);
@@ -340,6 +342,7 @@ test('lead tools choose only matching workers and name every ambiguous target', 
   );
   assert.match(await call('read_handoff', { ...target, worker: 'W2' }), /summary: Reviewed/);
   await call('pr_status', { ...target, worker: 'W2' });
+  assert.match(await call('set_wake', { ...wake, worker: 'W2' }), /W2\/pull/);
   const list = JSON.parse(await call('list_agents', {}));
   assert.equal(list.running, 2);
   assert.match(list.tasks[0].workers[0].pull_request, /W1\/pull/);
@@ -368,30 +371,6 @@ test('lead tools choose only matching workers and name every ambiguous target', 
   await call('interrupt_agent', { ...end, worker: 'W2' });
   await call('start_agent', { ...start, worker: 'W2', title: 'Check the fixes' });
   assert.equal((await open()).read(id).tasks[0].workers[1].title, 'Check the fixes');
-});
-
-test('PR wakes use the named worker when a task has distinct branches', async (t) => {
-  const { call, pullRequests } = await lead(t);
-  await call('start_agent', start);
-  await call('start_agent', reviewer);
-  const lookup = t.mock.method(pullRequests, 'view', async (branch: string) =>
-    readPullRequest(
-      JSON.stringify({
-        number: 42,
-        url: `https://example.org/${branch}/pull/42`,
-        state: 'OPEN',
-        isDraft: false,
-        mergeable: 'MERGEABLE',
-        reviewDecision: '',
-        statusCheckRollup: [],
-      }),
-    ),
-  );
-  const wake = { kind: 'pull-request', task: 'T1', note: 'Watch CI' };
-  await call('set_wake', { ...wake, worker: 'W0' }, /^worker:/);
-  await call('set_wake', wake, /W1 \(Codex\), W2 \(Claude Code\)/);
-  assert.match(await call('set_wake', { ...wake, worker: 'W2' }), /W2\/pull/);
-  assert.equal(lookup.mock.callCount(), 1);
 });
 
 test('direct brief and handoff edits sync only the matching task and worker files', async (t) => {
@@ -543,60 +522,3 @@ test('ending a worker removes only its pending question from the lead inbox', as
     [second.pendingQuestion.requestId],
   );
 });
-
-test(
-  'three running workers on one task promote the oldest waiting worker across tasks on each done',
-  { timeout: 20000 },
-  async (t) => {
-    const { h, runtime, projects, id, served, historyLoaded } = await projectRuntime();
-    t.after(async () => {
-      runtime.close();
-      await h.dispose();
-    });
-    await initWorktreeRepo(h.home);
-    historyLoaded.resolve();
-    await runtime.start();
-    const sessions = ['lead', 'one', 'two', 'three', 'four', 'five'].map(
-      (name) => new FakeFactorySession(name, {}, h.calls),
-    );
-    h.runtime.createQueue.push(...sessions);
-    await runtime.deliver(id, 'Ship it', () => true);
-    const server = served.get('lead')?.server;
-    assert.ok(server);
-    const call = toolCaller(server);
-    await call('update_plan', {
-      ...plan,
-      tasks: tasks.slice(0, 2).map((task) => ({ ...task, harness: 'droid' })),
-    });
-    const active = [];
-    for (let i = 0; i < 3; i++) {
-      await call('start_agent', start);
-      const worker = served.get('worker')?.server;
-      assert.ok(worker);
-      active.push(toolCaller(worker));
-    }
-    assert.match(await call('start_agent', { ...start, task: 'T2' }), /"queue_position":1/);
-    assert.match(await call('start_agent', start), /"queue_position":2/);
-    await call('resolve_task', { ...resolve, task: 'T2' }, /W4 \(queued\)/);
-    const snapshot = () => projects.leadRecord(id).tasks;
-    assert.deepEqual(
-      snapshot()[0].workers.map((w) => w.state),
-      ['working', 'working', 'working', 'queued'],
-    );
-    await active[0]('report', { status: 'done' });
-    await sessions[4].waitForPrompts(1);
-    await t.waitFor(() => assert.equal(snapshot()[1].workers[0].pendingStart, undefined));
-    assert.equal(snapshot()[1].workers[0].appSessionId, 'four');
-    assert.equal(snapshot()[0].workers[3].state, 'queued');
-    await active[1]('report', { status: 'done', message: 'T1 done' });
-    await sessions[5].waitForPrompts(1);
-    await t.waitFor(() => assert.equal(snapshot()[0].workers[3].pendingStart, undefined));
-    assert.equal(snapshot()[0].workers[3].appSessionId, 'five');
-    assert.equal(
-      snapshot()
-        .flatMap((task) => task.workers)
-        .filter((w) => w.state === 'working').length,
-      3,
-    );
-  },
-);

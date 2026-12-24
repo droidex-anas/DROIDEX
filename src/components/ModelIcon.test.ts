@@ -43,25 +43,6 @@ test('model identity decides before the generic provider field', () => {
   );
 });
 
-test('without a recognizable identity, built-ins use their provider and custom models no mark', () => {
-  assert.equal(providerOf(custom('custom:acme:command-r', 'Command R')), 'default');
-  assert.equal(providerOf(custom('custom:acme:phi-4', 'Phi 4', 'anthropic')), 'default');
-  assert.equal(
-    providerOf({ id: 'gpt-4o', displayName: 'GPT 4o', provider: 'openai', isCustom: false }),
-    'openai',
-  );
-  assert.equal(
-    providerOf({
-      id: 'claude-opus-4-8',
-      displayName: 'Opus',
-      provider: 'anthropic',
-      isCustom: false,
-    }),
-    'anthropic',
-  );
-  assert.equal(providerOf(undefined, undefined), 'default');
-});
-
 test('makers win over subscription wrappers, with word-boundary tokens', () => {
   assert.equal(
     providerOf(

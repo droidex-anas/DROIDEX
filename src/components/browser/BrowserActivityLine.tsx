@@ -56,6 +56,7 @@ export function BrowserActivityLine({ appSessionId }: { appSessionId: string }) 
       state.pendingPermissions,
       state.pendingQuestions,
       state.pendingSecrets,
+      live,
     );
     if (attention) return attention === 'approval' ? 'approval' : 'input';
     if (live) return 'working';

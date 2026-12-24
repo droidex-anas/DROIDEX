@@ -28,6 +28,7 @@ const fileSchema = z.object({
   imported: z.boolean(),
   chats: mapSchema,
   workspaces: z.array(z.string()).default([]),
+  outsideDroidNoticeShown: z.boolean().optional(),
 });
 
 export const chatsCommandSchema = z.discriminatedUnion('type', [
@@ -62,6 +63,7 @@ export class ChatOrganizationStore {
   private openWorkspaces: string[] = [];
   /** Whether a window's older localStorage copy has been taken in. */
   private imported = false;
+  private outsideDroidNoticeShown = false;
   private loaded = false;
   private writes: Promise<void> = Promise.resolve();
 
@@ -78,6 +80,30 @@ export class ChatOrganizationStore {
   event(): ChatOrganizationEvent {
     this.load();
     return { type: 'chats.organization', chats: this.chats, imported: this.imported };
+  }
+
+  /** Chat IDs the user pinned or renamed (and did not delete). */
+  organizedAppSessionIds(): string[] {
+    this.load();
+    return Object.entries(this.chats)
+      .filter(
+        ([, chat]) =>
+          chat.deletedAt === undefined &&
+          (chat.pinnedAt !== undefined || chat.displayTitle !== undefined),
+      )
+      .map(([id]) => id);
+  }
+
+  isOutsideDroidNoticeShown(): boolean {
+    this.load();
+    return this.outsideDroidNoticeShown;
+  }
+
+  markOutsideDroidNoticeShown(): void {
+    this.load();
+    if (this.outsideDroidNoticeShown) return;
+    this.outsideDroidNoticeShown = true;
+    this.write();
   }
 
   workspaces(): string[] {
@@ -143,6 +169,7 @@ export class ChatOrganizationStore {
     try {
       const file = fileSchema.parse(JSON.parse(readFileSync(this.file, 'utf8')));
       ({ chats: this.chats, imported: this.imported, workspaces: this.openWorkspaces } = file);
+      this.outsideDroidNoticeShown = file.outsideDroidNoticeShown === true;
     } catch (error) {
       // Missing on first run. Otherwise set aside rather than overwritten, and
       // with `imported` false the window's own saved copy refills what it can.
@@ -163,8 +190,13 @@ export class ChatOrganizationStore {
   }
 
   private write(): void {
-    const { imported, chats, openWorkspaces: workspaces } = this;
-    const payload = `${JSON.stringify({ imported, chats, workspaces })}\n`;
+    const { imported, chats, openWorkspaces: workspaces, outsideDroidNoticeShown } = this;
+    const payload = `${JSON.stringify({
+      imported,
+      chats,
+      workspaces,
+      ...(outsideDroidNoticeShown ? { outsideDroidNoticeShown: true } : {}),
+    })}\n`;
     this.writes = this.writes
       .then(() => writeFileAtomically(this.file, payload))
       .catch((error: unknown) => {

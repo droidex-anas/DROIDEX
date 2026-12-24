@@ -105,7 +105,6 @@ export async function automationBridge(
           emit({
             type: 'sessions.list',
             sessions,
-            earlierSessionsByCwd: {},
           });
         }
         if (
