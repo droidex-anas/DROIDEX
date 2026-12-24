@@ -94,14 +94,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
-      - name: Check the shards
-        run: ${{ needs.sidecar-shards.result == 'success' || needs.changes.outputs.sidecar == 'false' }}
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: ./.github/actions/setup
         with:
           root: false
           sidecar: true
       - run: npm --prefix sidecar run test:regression
+      - name: Check the shards
+        if: always()
+        run: ${{ needs.sidecar-shards.result == 'success' || needs.changes.outputs.sidecar == 'false' }}
 
   integration-shards:
     name: Integration tests (${{ matrix.shard }}/2)

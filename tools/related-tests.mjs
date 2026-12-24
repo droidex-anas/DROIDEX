@@ -37,21 +37,19 @@ function importedFile(files, from, path) {
   if (ALIASES[path]) return ALIASES[path];
   const target = join(dirname(from), path);
   const stem = target.replace(/\.js$/, '');
-  return [target, `${stem}.ts`, `${stem}.tsx`, `${stem}.cjs`, `${stem}/index.ts`, path].find((file) =>
-    files.has(file),
-  );
+  const endings = ['.ts', '.tsx', '.js', '.cjs', '/index.ts', '/index.js'];
+  return [target, ...endings.map((ending) => stem + ending), path].find((file) => files.has(file));
 }
 
 /** Related test files, the most directly affected first. */
 export function relatedTests(root, changed) {
-  // The held-out suite runs in CI only and is never read here.
-  const files = new Set(
-    git(root, 'ls-files', '--cached', '--others', '--exclude-standard', '-z').filter(
-      (file) => !file.startsWith('sidecar/regression/'),
-    ),
-  );
   // A deleted file has no code of its own, but whatever still imports it counts.
-  for (const file of changed) files.add(file);
+  const known = [
+    ...git(root, 'ls-files', '--cached', '--others', '--exclude-standard', '-z'),
+    ...changed,
+  ];
+  // The held-out suite runs in CI only and is never read here.
+  const files = new Set(known.filter((file) => !file.startsWith('sidecar/regression/')));
 
   const importers = new Map();
   for (const file of files) {
@@ -65,7 +63,7 @@ export function relatedTests(root, changed) {
     }
   }
 
-  const reached = new Set(changed);
+  const reached = new Set(changed.filter((file) => files.has(file)));
   for (const file of reached)
     for (const importer of importers.get(file) ?? []) reached.add(importer);
   return [...reached].filter((file) => TEST_FILE.test(file) && existsSync(join(root, file)));
