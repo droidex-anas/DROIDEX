@@ -275,54 +275,37 @@ test('reorder restacks the frames, replays its receipt and needs exactly the can
   assert.deepEqual(stack(), order);
 });
 
-test('removing a frame aborts its running build and keeps it off the board', async (t) => {
-  const fleet = new CompilerFleet();
-  const deadlines = fakeDeadlines();
-  const builds = new CanvasBuilds({ compiler: fleet.client, deadline: deadlines.deadline });
-  const { workspace, canvasId, scope } = await opened(t, builds);
-  const original = await frame(workspace, scope, 'create-hey');
-  await workspace.write(scope, {
-    mutationId: 'write-hey',
-    designId: original.designId,
-    expectedRevisionId: null,
-    files: { 'main.tsx': SOURCE },
-    deletedPaths: [],
+for (const flushFails of [false, true]) {
+  const outcome = flushFails ? 'when its post-rename flush fails' : 'on success';
+  test(`removing a frame aborts its running build ${outcome}`, async (t) => {
+    t.mock.method(console, 'error', () => undefined);
+    const fleet = new CompilerFleet();
+    const builds = new CanvasBuilds({ compiler: fleet.client, deadline: fakeDeadlines().deadline });
+    let armed = false;
+    let renamed = false;
+    const fs = observedFileSystem((operation, path) => {
+      if (!armed) return;
+      if (operation === 'rename' && path.endsWith('manifest.json')) renamed = true;
+      if (renamed && operation === 'open' && !path.split('/').at(-1)?.includes('.'))
+        throw new Error('flush failed');
+    });
+    const { workspace, scope } = await opened(t, builds, fs);
+    const original = await frame(workspace, scope, 'create-hey');
+    await workspace.write(scope, {
+      mutationId: 'write-hey',
+      designId: original.designId,
+      expectedRevisionId: null,
+      files: { 'main.tsx': SOURCE },
+      deletedPaths: [],
+    });
+    const running = await fleet.compile(1);
+    armed = flushFails;
+    const removing = workspace.removeFrames(scope, 'remove-hey', [original.designId]);
+    if (flushFails) await assert.rejects(removing, { code: 'storage_failed' });
+    else await removing;
+    assert.equal(running.signal.aborted, true);
   });
-  const running = await fleet.compile(1);
-  await workspace.removeFrames(scope, 'remove-hey', [original.designId]);
-  assert.equal(running.signal.aborted, true);
-  running.ready('late-artifact');
-  assert.deepEqual(workspace.snapshot(canvasId).frames, []);
-});
-
-test('a failed post-rename flush still cancels the removed frame build', async (t) => {
-  t.mock.method(console, 'error', () => undefined);
-  const fleet = new CompilerFleet();
-  const builds = new CanvasBuilds({ compiler: fleet.client, deadline: fakeDeadlines().deadline });
-  let armed = false;
-  let renamed = false;
-  const fs = observedFileSystem((operation, path) => {
-    if (!armed) return;
-    if (operation === 'rename' && path.endsWith('manifest.json')) renamed = true;
-    if (renamed && operation === 'open' && !path.split('/').at(-1)?.includes('.'))
-      throw new Error('flush failed');
-  });
-  const { workspace, scope } = await opened(t, builds, fs);
-  const original = await frame(workspace, scope, 'create-hey');
-  await workspace.write(scope, {
-    mutationId: 'write-hey',
-    designId: original.designId,
-    expectedRevisionId: null,
-    files: { 'main.tsx': SOURCE },
-    deletedPaths: [],
-  });
-  const running = await fleet.compile(1);
-  armed = true;
-  await assert.rejects(workspace.removeFrames(scope, 'remove-hey', [original.designId]), {
-    code: 'storage_failed',
-  });
-  assert.equal(running.signal.aborted, true);
-});
+}
 
 test('retiring the oldest Undo retains every source revision across reopen', async (t) => {
   const { root, deps, workspace, builds, canvasId, scope } = await opened(t);

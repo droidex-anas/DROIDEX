@@ -91,22 +91,6 @@ test('drains initial discovery, persists deltas, and rotates known files without
   assert.equal(fixture.database.snapshot().lifetimeTokens, 37);
 });
 
-test('counts only the delta when an atomic save replaces the inode with higher totals', async (t) => {
-  const fixture = await ledgerFixture(t);
-  const source = join(fixture.root, 'session.settings.json');
-  await writeSettings(source, usage(10, 4, 1, 2, 1));
-  const ingest = new DroidSettingsIngest({ store: fixture.database, roots: [fixture.root] });
-  t.after(() => ingest.close());
-  await ingest.reconcile();
-
-  const replacement = join(fixture.root, 'replacement.tmp');
-  await writeSettings(replacement, usage(12, 6, 2, 3, 2));
-  await rename(replacement, source);
-  assert.equal((await ingest.reconcile()).insertedEvents, 1);
-  assert.equal(fixture.database.snapshot().lifetimeTokens, 25);
-  assert.equal((await ingest.reconcile()).insertedEvents, 0);
-});
-
 test('finishes discovery beyond the per-pass directory limit and reloads its cursor', async (t) => {
   const fixture = await ledgerFixture(t);
   await Promise.all(
@@ -153,7 +137,12 @@ test('preserves known baselines across gaps and detects raw counter decreases', 
     }),
   );
   assert.equal((await ingest.reconcile()).insertedEvents, 0);
-  await changes.run(() => writeSettings(source, usage(12, 4, 1, 2, 1)));
+  // An atomic save's new inode is not a new generation.
+  await changes.run(async () => {
+    const replacement = join(fixture.root, 'replacement.tmp');
+    await writeSettings(replacement, usage(12, 4, 1, 2, 1));
+    await rename(replacement, source);
+  });
   assert.equal((await ingest.reconcile()).insertedEvents, 1);
 
   // Normalized input rises, but the raw input counter fell: this is a new generation.

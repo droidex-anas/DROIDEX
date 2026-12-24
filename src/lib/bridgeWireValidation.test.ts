@@ -154,63 +154,6 @@ test('search results require the indexing flag and object rows; object payloads 
   assertAccepted({ type: 'settings.defaults', defaults: {} });
 });
 
-test('session lists accept either catalog completion boolean', () => {
-  const session = {
-    appSessionId: 'app-1',
-    provider: 'droid',
-    sessionPurpose: 'chat',
-    interactionMode: 'auto',
-    role: 'primary',
-    title: 'Chat',
-    goal: '',
-    cwd: '/repo',
-    autonomy: 'low',
-    phase: 'paused',
-    features: [],
-    tokensIn: 0,
-    tokensOut: 0,
-    contextTokens: 0,
-    createdAt: 1,
-    updatedAt: 1,
-  };
-  for (const catalogComplete of [undefined, true, false]) {
-    assertAccepted({
-      type: 'sessions.list',
-      sessions: [session],
-      ...(catalogComplete === undefined ? {} : { catalogComplete }),
-    });
-  }
-  assertRejected({
-    type: 'sessions.list',
-    sessions: [session],
-    catalogComplete: 'true',
-  });
-});
-
-test('rejects malformed features in session summaries and mission updates', () => {
-  const malformedFeature = { status: 'pending' };
-  const session = {
-    appSessionId: 'app-1',
-    sessionPurpose: 'mission-control',
-    interactionMode: 'agi',
-    role: 'primary',
-    title: 'Mission',
-    goal: 'Ship safely',
-    cwd: '/repo',
-    autonomy: 'high',
-    phase: 'running',
-    features: [malformedFeature],
-    tokensIn: 0,
-    tokensOut: 0,
-    contextTokens: 0,
-    createdAt: 1,
-    updatedAt: 1,
-  };
-
-  assertRejected({ type: 'session.updated', session });
-  assertRejected({ type: 'mission.features', appSessionId: 'app-1', features: [malformedFeature] });
-});
-
 test('validates complete automation snapshot records', () => {
   const draft = {
     title: 'Morning summary',
@@ -411,7 +354,7 @@ test('validates session.processes events and rejects malformed process entries',
   assertRejected(sessionProcesses({ ...process, startedAt: -1 }));
 });
 
-test('the chat preferences on a summary accept only their own values', () => {
+test('session summaries, session lists and mission updates accept only their own values', () => {
   const summary = {
     appSessionId: 'app-fast',
     provider: 'codex',
@@ -438,6 +381,15 @@ test('the chat preferences on a summary accept only their own values', () => {
     assertAccepted(updated({ ...summary, contextWindowTokens }));
   for (const contextWindowTokens of [500000, '200000', null])
     assertRejected(updated({ ...summary, contextWindowTokens }));
+
+  const list = { type: 'sessions.list', sessions: [summary], earlierSessionsByCwd: {} };
+  for (const catalogComplete of [undefined, true, false])
+    assertAccepted({ ...list, catalogComplete });
+  assertRejected({ ...list, catalogComplete: 'true' });
+
+  const features = [{ status: 'pending' }];
+  assertRejected(updated({ ...summary, features }));
+  assertRejected({ type: 'mission.features', appSessionId: 'app-1', features });
 });
 
 test('transient transcript events accept only the literal true or an absent flag', () => {

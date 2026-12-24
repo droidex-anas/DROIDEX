@@ -46,12 +46,14 @@ test('a face keeps Latin and the subsets its text needs, and weights sharing a f
   );
   const { fonts, missing } = await embedGoogleFonts(
     [
-      { family: 'Inter', weight: 400, italic: false, characters: 'Hello' },
+      { family: 'Inter', weight: 400, italic: false, characters: 'Hello →' },
       { family: 'Inter', weight: 600, italic: false, characters: 'Ωμέγα' },
     ],
     fetch,
   );
+  // No subset lists the arrow, so it falls back; the design's text never goes to Google.
   assert.deepEqual(missing, []);
+  assert.ok(asked.every((url) => !url.includes('text=')));
   assert.deepEqual(
     fonts.map(({ woff2, ...font }) => [font, Buffer.from(woff2, 'base64').length]),
     [
@@ -92,21 +94,4 @@ test('a family Google lacks, cannot be reached for, or that is too large is miss
   await assert.rejects(embedGoogleFonts(faces, aborted, controller.signal), {
     name: 'AbortError',
   });
-});
-
-test('the design’s text never goes to Google: characters no subset lists fall back', async () => {
-  const latin = 'https://fonts.gstatic.com/s/inter/latin.woff2';
-  const { fetch, asked } = googleFonts(
-    { [latin]: WOFF2(40) },
-    { 'Inter:ital,wght@0,400': face(latin, LATIN) },
-  );
-  const { fonts } = await embedGoogleFonts(
-    [{ family: 'Inter', weight: 400, italic: false, characters: 'A → B' }],
-    fetch,
-  );
-  assert.deepEqual(
-    fonts.map(({ unicodeRange }) => unicodeRange),
-    [LATIN],
-  );
-  assert.ok(asked.every((url) => !url.includes('text=')));
 });

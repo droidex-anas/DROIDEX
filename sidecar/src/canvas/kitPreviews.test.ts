@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { pinScratchProfile } from '../testing/canvasStorageSupport.js';
 import { SAMPLE_CATALOG_KIT } from '../testing/sampleKit.js';
 import {
@@ -17,6 +17,9 @@ import { AUTO_DESIGN_SYSTEM } from './presets/auto.js';
 import type { DesignSystemProposalRef, DesignSystemRef, SourceFiles } from '@droidex/protocol';
 
 pinScratchProfile();
+
+const compiler = new CompilerWorker();
+after(() => compiler.terminate());
 
 const LIGHT: DesignSystemRef = { id: 'droidex', version: 1, mode: 'light' };
 const DARK: DesignSystemRef = { ...LIGHT, mode: 'dark' };
@@ -65,9 +68,10 @@ const design = (html: string): CompiledDesign => ({
   outline: { nodes: [], truncated: false },
 });
 
-test("a kit's cover, previews and catalog entries compile into preview documents", async (t) => {
-  const previews = new KitPreviews();
-  t.after(() => previews.close());
+test("a kit's cover, previews and catalog entries compile into preview documents", async () => {
+  const { previews } = countingPreviews((input) =>
+    compiler.compile(input, new AbortController().signal),
+  );
 
   for (const item of ['cover', 'sidebar']) {
     const preview = await previews.read(DARK, item);
@@ -76,6 +80,7 @@ test("a kit's cover, previews and catalog entries compile into preview documents
   }
   const entry = await previews.readCatalogEntry(DARK, 'Icon button', []);
   assert.ok(entry.status === 'ready' && entry.artifact.html.includes('<html'));
+  await previews.close();
 });
 
 test('a preview compiles once per version, mode and item while it is pending or kept', async () => {
@@ -213,8 +218,6 @@ test('a catalog entry compiles alone under its kit, apart from a preview of the 
 });
 
 test('a catalog entry shows the options picked for its props, one compile per set of picks', async (t) => {
-  const compiler = new CompilerWorker();
-  t.after(() => compiler.terminate());
   const { previews, compiled } = countingPreviews((input) =>
     compiler.compile(input, new AbortController().signal),
   );

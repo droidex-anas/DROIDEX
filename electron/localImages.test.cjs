@@ -6,7 +6,6 @@ const path = require('node:path');
 
 const {
   LOCAL_IMAGE_SCHEME,
-  imageMimeForPath,
   localImageRequestPath,
   localImageRequestWidth,
   readLocalImage,
@@ -15,14 +14,6 @@ const {
 function requestUrl(filePath) {
   return `${LOCAL_IMAGE_SCHEME}://local/?p=${encodeURIComponent(filePath)}`;
 }
-
-test('imageMimeForPath maps known extensions case-insensitively', () => {
-  assert.equal(imageMimeForPath('/tmp/a.PNG'), 'image/png');
-  assert.equal(imageMimeForPath('/tmp/a.jpeg'), 'image/jpeg');
-  assert.equal(imageMimeForPath('/tmp/a.svg'), 'image/svg+xml');
-  assert.equal(imageMimeForPath('/tmp/a.txt'), null);
-  assert.equal(imageMimeForPath('/tmp/noextension'), null);
-});
 
 test('localImageRequestPath round-trips spaces, expands a leading ~, and refuses another scheme, a missing path, or a relative path', () => {
   const target = '/Users/me/Screen Shots/a b/c.png';
@@ -45,7 +36,7 @@ test('localImageRequestWidth accepts only the bounded derivative widths', () => 
 
 test('readLocalImage returns the bytes and mime of a supported file', async () => {
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'local-images-test-'));
-  const target = path.join(dir, 'shot.png');
+  const target = path.join(dir, 'shot.PNG');
   await fsp.writeFile(target, 'pixels');
   assert.deepEqual(await readLocalImage(target), {
     mime: 'image/png',

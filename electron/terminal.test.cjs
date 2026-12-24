@@ -516,45 +516,34 @@ test('terminal creation holds canonical cwd admission for the process lifetime',
   assert.equal(releases, 1, 'release is idempotent across exit and kill');
 });
 
-test('terminal creation releases admission immediately when spawn fails', async () => {
-  let releases = 0;
-  const { manager, instances } = fixture({
-    spawnError: new Error('spawn failed'),
-    acquireAdmission: async () => ({
-      requireCurrent() {},
-      release() {
-        releases++;
-      },
-    }),
-  });
-  await assert.rejects(
-    manager.create({ appSessionId: 'chat', cwd: '/repo/.worktrees/task/repo' }),
-    /spawn failed/,
-  );
-  assert.equal(releases, 1);
-  assert.equal(instances.length, 0);
-  assert.equal(manager.count(), 0);
-});
-
-test('terminal creation releases a stale sidecar admission without spawning', async () => {
-  let releases = 0;
-  const { manager, instances } = fixture({
-    acquireAdmission: async () => ({
+test('terminal creation releases its admission when spawn fails or the sidecar went stale', async () => {
+  for (const { message, spawnError, requireCurrent } of [
+    { message: /spawn failed/, spawnError: new Error('spawn failed'), requireCurrent() {} },
+    {
+      message: /sidecar stopped/,
       requireCurrent() {
         throw new Error('sidecar stopped');
       },
-      release() {
-        releases++;
-      },
-    }),
-  });
-  await assert.rejects(
-    manager.create({ appSessionId: 'chat', cwd: '/repo/.worktrees/task/repo' }),
-    /sidecar stopped/,
-  );
-  assert.equal(releases, 1);
-  assert.equal(instances.length, 0);
-  assert.equal(manager.count(), 0);
+    },
+  ]) {
+    let releases = 0;
+    const { manager, instances } = fixture({
+      spawnError,
+      acquireAdmission: async () => ({
+        requireCurrent,
+        release() {
+          releases++;
+        },
+      }),
+    });
+    await assert.rejects(
+      manager.create({ appSessionId: 'chat', cwd: '/repo/.worktrees/task/repo' }),
+      message,
+    );
+    assert.equal(releases, 1);
+    assert.equal(instances.length, 0);
+    assert.equal(manager.count(), 0);
+  }
 });
 
 test('closing terminals during admission prevents a late spawn and releases its lease', async () => {

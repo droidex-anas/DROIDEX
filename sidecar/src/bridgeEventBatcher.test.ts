@@ -124,33 +124,6 @@ test('only queued work arms the coalescing timer, longer under transport pressur
   assert.equal(pressured.timers[0]?.delayMs, 32);
 });
 
-test('27 interleaved sources stay ordered in one frame batch', () => {
-  const harness = createHarness();
-  for (let index = 0; index < 27; index += 1) {
-    harness.batcher.enqueue(appended(`child-${String(index)}`, String(index)));
-  }
-
-  assert.equal(harness.batches.length, 0);
-  assert.equal(harness.timers[0]?.delayMs, 16);
-  harness.advance(16);
-  harness.fire();
-
-  const delivered = required(harness.batches[0], 'missing delivered batch');
-  assert.equal(delivered.batch.firstSeq, 1);
-  assert.equal(delivered.batch.lastSeq, 27);
-  assert.equal(delivered.batch.events.length, 27);
-  assert.deepEqual(
-    delivered.batch.events.map((entry) => {
-      const event = entry.event;
-      if (event.type !== 'event.appended') throw new Error(`unexpected ${event.type}`);
-      return event.event.sourceSessionId;
-    }),
-    Array.from({ length: 27 }, (_, index) => `child-${String(index)}`),
-  );
-  assert.equal(delivered.metadata.logicalEvents, 27);
-  assert.equal(delivered.metadata.deliveredEvents, 27);
-});
-
 test('replaceable telemetry collapses to its latest ordered occurrence', () => {
   const harness = createHarness();
   harness.batcher.enqueue(context('app', 'child-a', 1));

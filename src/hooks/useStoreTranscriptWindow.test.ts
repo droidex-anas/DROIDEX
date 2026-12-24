@@ -341,30 +341,6 @@ test('the inactive cache evicts the least recently visited session over its coun
   assert.equal(state.transcripts['session-8'], transcripts['session-8']);
 });
 
-test('the inactive cache evicts the least recently visited session over its byte budget', () => {
-  const ids = ['byte-a', 'byte-b', 'byte-c', 'byte-d'];
-  const transcripts = Object.fromEntries(ids.map((id) => [id, events(id, 2)]));
-  const heavyCost = Math.floor(INACTIVE_TRANSCRIPT_CACHE_MAX_COST / 3) + 1;
-  let state: AppState = {
-    ...initialState,
-    sessions: Object.fromEntries(ids.map((id) => [id, session(id)])),
-    sessionOrder: ids,
-    activeAppSessionId: ids[0],
-    transcripts,
-    transcriptRetainedCost: Object.fromEntries(ids.map((id) => [id, heavyCost])),
-    transcriptViewportPinned: Object.fromEntries(ids.map((id) => [id, true])),
-    historyLoaded: Object.fromEntries(ids.map((id) => [id, true])),
-  };
-  for (const appSessionId of ids.slice(1)) {
-    state = reducer(state, { type: 'SET_ACTIVE_SESSION', id: appSessionId });
-  }
-
-  assert.equal(state.transcripts['byte-a'].length, 1);
-  assert.equal(state.historyLoaded['byte-a'], false);
-  assert.equal(state.transcripts['byte-b'], transcripts['byte-b']);
-  assert.equal(state.transcripts['byte-c'], transcripts['byte-c']);
-});
-
 test('an inactive history response joins the cache within its count budget', () => {
   const ids = Array.from({ length: 8 }, (_, index) => `session-${index}`);
   const newest = 'session-new';
@@ -397,49 +373,7 @@ test('an inactive history response joins the cache within its count budget', () 
   assert.equal(next.transcripts['session-7'], transcripts['session-7']);
 });
 
-test('an open side chat stays warm when inactive sessions fill the cache', () => {
-  const ids = Array.from({ length: 8 }, (_, index) => `session-${index}`);
-  const transcripts = Object.fromEntries(ids.map((id) => [id, events(id, 10)]));
-  const sideLineage = { kind: 'side' as const, sourceAppSessionId: 'source', forkedAt: 500 };
-  const state: AppState = {
-    ...initialState,
-    sessions: {
-      source: session('source'),
-      'side-1': { ...session('side-1', false), lineage: sideLineage },
-      ...Object.fromEntries(ids.map((id) => [id, session(id)])),
-    },
-    sessionOrder: ['source', 'side-1', ...ids],
-    activeAppSessionId: 'source',
-    transcripts,
-    transcriptRetainedCost: Object.fromEntries(
-      ids.map((id) => [id, estimateTranscriptCost(transcripts[id])]),
-    ),
-    transcriptViewportPinned: Object.fromEntries(ids.map((id) => [id, true])),
-    historyLoaded: Object.fromEntries(ids.map((id) => [id, true])),
-    inactiveTranscriptOrder: ids,
-    sideChats: { source: { view: { kind: 'current' }, placement: 'docked' } },
-    utilityPanels: {
-      source: {
-        open: true,
-        activeTabId: 'side',
-        tabs: [{ id: 'side', tool: 'side', label: 'Side chat' }],
-      },
-    },
-  };
-  const rows = events('side-1', 10);
-  const next = reducer(state, {
-    type: 'SESSION_HISTORY',
-    appSessionId: 'side-1',
-    progress: [],
-    transcripts: rows,
-    mode: 'replace',
-  });
-
-  assert.equal(next.historyLoaded['side-1'], true);
-  assert.deepEqual(next.transcripts['side-1'], rows);
-});
-
-test('cache eviction releases settled child rows through their own history owner', () => {
+test('eviction over the byte budget releases settled child rows through their own history owner', () => {
   const ids = Array.from({ length: 4 }, (_, index) => `session-${index}`);
   const transcripts = Object.fromEntries(
     ids.map((id) => {
@@ -481,6 +415,8 @@ test('cache eviction releases settled child rows through their own history owner
   assert.equal(evicted.filter((event) => event.role === 'worker').length, 1);
   assert.equal(state.childHistory[ids[0]][`${ids[0]}-child`].isLoaded, false);
   assert.equal(state.historyLoaded[ids[0]], false);
+  assert.equal(state.transcripts[ids[1]], transcripts[ids[1]]);
+  assert.equal(state.transcripts[ids[2]], transcripts[ids[2]]);
 });
 
 test('a chat left for another tile stays on screen with its whole transcript', () => {

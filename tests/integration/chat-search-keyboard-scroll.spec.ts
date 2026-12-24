@@ -84,7 +84,9 @@ async function mockPlanSessions(page: Page, now: number) {
 async function searchPlans(page: Page) {
   await page.goto(process.env.DROIDEX_TEST_URL || '/');
   await page.getByRole('button', { name: 'Search chats, messages, and PRs', exact: true }).click();
-  const input = page.getByRole('textbox', { name: 'Search chats, messages, and PRs' });
+  const input = page.getByRole('textbox', {
+    name: 'Search chats, messages, PRs, or paste a session ID',
+  });
   await input.fill('plan');
   const results = page.getByTestId('sidebar-search-result');
   await expect(results).toHaveCount(12);
