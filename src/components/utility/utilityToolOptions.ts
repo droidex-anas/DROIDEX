@@ -43,8 +43,8 @@ const CANVAS_TOOL_OPTION: UtilityToolOption = {
   shortcut: '',
 };
 
-// Opened from the line under a chat's last reply while its commands keep
-// processes running.
+// Opened from the line under a chat's last reply, or the pane's opening screen,
+// while its commands keep processes running.
 const BACKGROUND_TOOL_OPTION: UtilityToolOption = {
   tool: 'background',
   label: 'Background',

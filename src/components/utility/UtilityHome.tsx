@@ -21,28 +21,41 @@ import { Input } from '../ui/Field';
 import { SectionHeader } from '../ui/SectionHeader';
 import { usePaletteNavigation } from '../usePaletteNavigation';
 import { UtilityToolGrid } from './UtilityToolPicker';
-import { UTILITY_TOOL_OPTIONS } from './utilityToolOptions';
 
-const TOOLS = UTILITY_TOOL_OPTIONS.map((option) => option.tool);
 const MAX_ROWS = 5;
 const NO_PROCESSES: AgentProcess[] = [];
 
 /* What the pane opens with before any tool: a field that goes to a page or a
    file, the tools, then what this chat has running and what it has changed.
    Whatever loads late stands last, so nothing above it moves. */
-export function UtilityHome({ onOpenTool }: { onOpenTool: (tool: UtilityTool) => void }) {
+export function UtilityHome({
+  tools,
+  onOpenTool,
+}: {
+  tools: UtilityTool[];
+  onOpenTool: (tool: UtilityTool) => void;
+}) {
   const session = useStoreSelector((state) =>
     state.activeAppSessionId ? (state.sessions[state.activeAppSessionId] ?? null) : null,
   );
   if (!session) return null;
-  return <SessionHome key={session.appSessionId} session={session} onOpenTool={onOpenTool} />;
+  return (
+    <SessionHome
+      key={session.appSessionId}
+      session={session}
+      tools={tools}
+      onOpenTool={onOpenTool}
+    />
+  );
 }
 
 function SessionHome({
   session,
+  tools,
   onOpenTool,
 }: {
   session: SessionSummary;
+  tools: UtilityTool[];
   onOpenTool: (tool: UtilityTool) => void;
 }) {
   const dispatch = useStoreDispatch();
@@ -69,7 +82,7 @@ function SessionHome({
         {query.trim() === '' && (
           <>
             <div className="px-3 pt-2">
-              <UtilityToolGrid tools={TOOLS} onSelect={onOpenTool} />
+              <UtilityToolGrid tools={tools} onSelect={onOpenTool} />
             </div>
             <Running
               appSessionId={appSessionId}
