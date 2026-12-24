@@ -19,7 +19,7 @@ import { canStartChats, installOptions, type AgentStatuses } from '../../onboard
 import { recheckAgents } from '../../onboarding/useAgentSetup';
 import { Button } from '../../ui/Button';
 import { cn } from '../../ui/cn';
-import { allow, harnessOf, signedIn, whyNotThinking } from '../accounts';
+import { allow, firstToThink, harnessOf, signedIn, whyNotThinking } from '../accounts';
 import { BOT_AGENTS, HOME_AGENTS, type HomeAgent } from '../kit/botAgents';
 import { sideOf, spotAround, spotAway, spotThinking, type Spot } from './crewSpots';
 import type { WelcomeStep } from './steps';
@@ -159,7 +159,12 @@ export function Crew({
               word={statusWord(agent, customize, statuses)}
               command={canJoin ? undefined : setUpCommand(agent, statuses, channels)}
               onToggle={(enabled) => {
-                onLogins(allow(logins, accounts, enabled));
+                const next = allow(logins, accounts, enabled);
+                if (!firstToThink(customize, next) && firstToThink(customize, logins)) {
+                  say(`I need ${PROVIDER_LABELS[agent]} to think with. Add another one first.`);
+                  return;
+                }
+                onLogins(next);
                 say(
                   enabled
                     ? WELCOME_LINE[agent]

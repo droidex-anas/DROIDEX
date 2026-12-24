@@ -35,6 +35,8 @@ export interface BotUi {
   welcome: 'film' | 'steps' | null;
   /** The name and face you picked in the welcome, kept until you finish it. */
   picked: { name: string; look: BotLook } | null;
+  /** The welcome is making your choices real, whether or not it still shows. */
+  finishing: boolean;
 }
 
 let ui: BotUi = {
@@ -48,6 +50,7 @@ let ui: BotUi = {
   launch: false,
   welcome: null,
   picked: null,
+  finishing: false,
 };
 const listeners = new Set<() => void>();
 

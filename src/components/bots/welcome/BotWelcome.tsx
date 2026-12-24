@@ -22,12 +22,12 @@ import { EASE_SMOOTH_OUT, TRANSITION, prefersReducedMotion } from '../../../lib/
 import { WINDOW_CONTROLS_LEAD_PX } from '../../../lib/windowChrome';
 import { useAgentSetup } from '../../onboarding/useAgentSetup';
 import { Button } from '../../ui/Button';
-import { pushEscapeLayer } from '../../ui/escapeStack';
 import { onTheTeam } from '../accounts';
 import { reactBot } from '../botReactions';
 import { hasMet, lookOf, nameOf } from '../botView';
 import { whyNot } from '../chat/act';
 import { setBotUi, useBotUi } from '../chat/botUi';
+import { useBotEscape } from '../chat/useBotEscape';
 import { HOME_AGENTS } from '../kit/botAgents';
 import { Crew } from './Crew';
 import { finishWelcome } from './finishWelcome';
@@ -95,11 +95,10 @@ export default function BotWelcome({
   const awake = useWaking(awakeAlready);
 
   const [at, setAt] = useState(0);
-  const { picked } = useBotUi();
+  const { picked, finishing } = useBotUi();
   const { name, look } = picked ?? { name: nameOf(snapshot), look: lookOf(snapshot) };
   const [logins, setLogins] = useState(snapshot.delegation.logins);
   const [quotaShare, setQuotaShare] = useState(snapshot.delegation.quotaShare);
-  const [finishing, setFinishing] = useState(false);
   /** The bot's answer to your last choice; each step opens with a line of its own. */
   const [answer, setAnswer] = useState<string | null>(null);
 
@@ -119,7 +118,7 @@ export default function BotWelcome({
     if (reaction) reactBot(WELCOME_BOT_ID, reaction);
   };
   const finish = async (hello: boolean) => {
-    setFinishing(true);
+    setBotUi({ finishing: true });
     say('One moment, I’m settling in.');
     try {
       await finishWelcome({
@@ -133,10 +132,10 @@ export default function BotWelcome({
         },
         hello,
       });
-      setBotUi({ picked: null });
+      setBotUi({ picked: null, finishing: false });
       onMet();
     } catch (error) {
-      setFinishing(false);
+      setBotUi({ finishing: false });
       say(whyNot(error), { kind: 'wince' });
     }
   };
@@ -146,12 +145,12 @@ export default function BotWelcome({
     else void finish(true);
   };
 
-  useEffect(() => {
-    if (at === 0 || finishing) return;
-    return pushEscapeLayer(() => {
+  useBotEscape(
+    () => {
       go(at - 1);
-    });
-  }, [at, finishing]);
+    },
+    at > 0 && !finishing,
+  );
 
   // Someone signing in outdates whatever it said last.
   const joinable = customize.flatMap((one) => one.logins.filter((login) => login.connected)).length;

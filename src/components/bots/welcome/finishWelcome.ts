@@ -47,10 +47,15 @@ async function change<T extends { seq: number }>(command: Promise<BotCommandOutc
 
 function homeChanges({ login, modelId, reasoningEffort }: HomeSettings): HomeChanges | null {
   const current = bot.getState().snapshot?.home.settings;
+  // Another account starts on its own model, and another model on its own effort,
+  // so what you picked goes along even when it is what the last one had.
+  const moves = !current || loginKey(current.login) !== loginKey(login);
+  const switches = moves || modelId !== current.modelId;
   const changes = {
-    ...((!current || loginKey(current.login) !== loginKey(login)) && { login }),
-    ...(modelId && modelId !== current?.modelId && { modelId }),
-    ...(reasoningEffort && reasoningEffort !== current?.reasoningEffort && { reasoningEffort }),
+    ...(moves && { login }),
+    ...(modelId && switches && { modelId }),
+    ...(reasoningEffort &&
+      (switches || reasoningEffort !== current.reasoningEffort) && { reasoningEffort }),
   };
   return Object.keys(changes).length > 0 ? changes : null;
 }

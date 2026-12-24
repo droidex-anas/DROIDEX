@@ -1026,6 +1026,12 @@
 .bot-welcome-title {
   text-align: center;
 }
+/* One line in a narrow pane too: a second would run into what the bot says. */
+@container bot-welcome (max-width: 46rem) {
+  .bot-welcome-title h1 {
+    font-size: min(6cqi, 2.25rem);
+  }
+}
 .bot-welcome-speech {
   display: flex;
   justify-content: center;
@@ -1135,8 +1141,15 @@
   left: -4.5rem;
   width: 9rem;
 }
+/* In a narrow pane they stand so close that their boxes overlap, so only what
+   you see of one can be pressed. */
 .bot-welcome-crew[data-choosing] > li {
   z-index: 1;
+  pointer-events: none;
+}
+.bot-welcome-crew[data-choosing] > li > label {
+  width: fit-content;
+  margin-inline: auto;
   pointer-events: auto;
 }
 .bot-welcome-tile {
