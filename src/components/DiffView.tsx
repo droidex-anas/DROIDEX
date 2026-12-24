@@ -97,7 +97,7 @@ function DiffHeader({ change, cwd }: { change: FileChange; cwd?: string }) {
   const label = displayPath(change.path, cwd);
   return (
     <div className="flex items-center gap-2 px-3 h-9 bg-bg/40 shrink-0">
-      <span className="text-label text-secondary shrink-0">{VERB_LABEL[change.verb]}</span>
+      <span className="text-label text-secondary shrink-0 capitalize">{change.verb}</span>
       <span title={change.path} className="text-caption text-muted truncate flex-1">
         {label}
       </span>
