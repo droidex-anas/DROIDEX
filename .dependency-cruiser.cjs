@@ -24,6 +24,18 @@ module.exports = {
       from: { path: '^src/' },
       to: { path: '^electron/' },
     },
+    {
+      name: 'relay-must-not-import-app-or-sidecar',
+      severity: 'error',
+      from: { path: '^relay/src/' },
+      to: { path: '^(src|sidecar/src|electron|remote-web/src)/' },
+    },
+    {
+      name: 'remote-web-must-not-import-sidecar-electron-or-relay',
+      severity: 'error',
+      from: { path: '^remote-web/src/' },
+      to: { path: '^(sidecar/src|electron|relay/src)/' },
+    },
   ],
   options: {
     doNotFollow: { path: 'node_modules' },
