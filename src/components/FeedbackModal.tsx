@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Bug,
-  Check,
   CircleCheck,
+  CircleCheckFilled,
   Copy,
   Ellipsis,
   ShieldCheck,
@@ -141,7 +141,7 @@ export function FeedbackModal({ initialReport, onClose }: FeedbackModalProps) {
             />
             <Button
               ref={copyButtonRef}
-              icon={copied ? Check : Copy}
+              icon={copied ? CircleCheckFilled : Copy}
               onClick={() => void copyReportId()}
             >
               {copied ? 'Copied' : 'Copy ID'}

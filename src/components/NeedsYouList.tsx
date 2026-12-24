@@ -6,7 +6,6 @@ import { chatDisplayTitle } from '../lib/chatMetadata';
 import { settleNeedsYou } from '../lib/commands';
 import { FOCUSABLE_SELECTOR } from '../lib/focusTrap';
 import { formatRelativeTime } from '../lib/time';
-import { ActivityStatusGlyph } from './ActivityStatusGlyph';
 import { QuestionCard } from './AskUserInline';
 import { Card } from './ui/Card';
 
@@ -156,7 +155,7 @@ function NeedsYouEntry({
   );
 }
 
-/* One line: the mark of what it waits for, the chat that asks, what it wants, and when. The
+/* One line: the chat that asks, what it wants, and when. The
    chat's name opens it. */
 function EntryHeading({ item, now }: { item: NeedsYouItem; now: number }) {
   const dispatch = useStoreDispatch();
@@ -170,10 +169,6 @@ function EntryHeading({ item, now }: { item: NeedsYouItem; now: number }) {
   const ago = formatRelativeTime(item.createdAt, now);
   return (
     <div className="flex h-control-sm min-w-0 items-center gap-2 px-1 text-body">
-      <ActivityStatusGlyph
-        status={item.ask.kind === 'approval' ? 'approval' : 'input'}
-        decorative
-      />
       {title === undefined ? (
         <span className="min-w-0 truncate text-body-strong text-primary">{name}</span>
       ) : (
@@ -190,9 +185,11 @@ function EntryHeading({ item, now }: { item: NeedsYouItem; now: number }) {
         </button>
       )}
       {/* Laid out by the gap; the space keeps the words apart when read as text. */}{' '}
-      <span className="shrink-0 text-muted">
-        {item.ask.kind === 'approval' ? 'asks for approval' : 'asks you'}
-      </span>
+      {item.ask.kind === 'approval' ? (
+        <span className="shrink-0 text-warning">asks for approval</span>
+      ) : (
+        <span className="shrink-0 text-muted">asks you</span>
+      )}
       {ago && (
         <span className="ml-auto shrink-0 text-caption tabular-nums text-muted">
           {ago === 'now' ? 'just now' : `${ago} ago`}

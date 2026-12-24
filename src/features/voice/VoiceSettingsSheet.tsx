@@ -1,6 +1,7 @@
 import { motion, useReducedMotion } from 'framer-motion';
-import { Check } from '@droidex/icons';
+
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
+import { PickedMark } from '../../components/ui/PickedMark';
 import type { VoiceNarration } from '@droidex/protocol';
 
 const HARNESS_DEFAULT = '';
@@ -109,7 +110,7 @@ export function VoiceSettingsSheet({
                     <span className="block text-body text-primary">{option.label}</span>
                     <span className="block text-caption text-muted">{option.hint}</span>
                   </span>
-                  {selected && <Check className="size-icon-sm shrink-0 text-accent" />}
+                  {selected && <PickedMark />}
                 </button>
               );
             })}
@@ -145,7 +146,7 @@ function VoiceRow({
       }`}
     >
       {label}
-      {selected && <Check className="size-icon-sm shrink-0 text-accent" />}
+      {selected && <PickedMark />}
     </button>
   );
 }

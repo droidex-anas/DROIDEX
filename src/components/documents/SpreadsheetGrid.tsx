@@ -2,7 +2,7 @@
 // (editable) and right-sidebar CSV/TSV/XLSX FilePreviewPane (read-only).
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, Copy, Plus } from '@droidex/icons';
+import { CircleCheckFilled, Copy, Plus } from '@droidex/icons';
 import {
   cellAddress,
   columnIndexToLetter,
@@ -219,7 +219,7 @@ export function SpreadsheetGrid({
               <Button
                 variant="ghost"
                 size="sm"
-                icon={copiedCell ? Check : Copy}
+                icon={copiedCell ? CircleCheckFilled : Copy}
                 aria-label="Copy selected cell"
                 onClick={copyActiveCell}
                 className="size-control-sm px-0"

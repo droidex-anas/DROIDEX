@@ -1,5 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Check, Clock, ExternalLink, FileDiff, X, type IconComponent } from '@droidex/icons';
+import {
+  CircleCheckFilled,
+  Clock,
+  ExternalLink,
+  FileDiff,
+  X,
+  type IconComponent,
+} from '@droidex/icons';
 
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
@@ -23,12 +30,12 @@ import { HunkPreview, ReactionChips } from './PrCommentContent';
 import { Card } from '../../../components/ui/Card';
 
 const THREAD_STATUS_ICON: Record<PrThreadStatus['icon'], IconComponent> = {
-  check: Check,
+  check: CircleCheckFilled,
   clock: Clock,
 };
 
 const REVIEW_BADGE_ICON: Partial<Record<PrTone, IconComponent>> = {
-  success: Check,
+  success: CircleCheckFilled,
   danger: X,
 };
 

@@ -11,10 +11,11 @@ import {
   type RefObject,
 } from 'react';
 import { useMergeRefs } from '@floating-ui/react';
-import { Check, type IconComponent } from '@droidex/icons';
+import { type IconComponent } from '@droidex/icons';
 import { cn } from './cn';
 import { Kbd } from './Kbd';
 import { isTypeaheadKey, navigationIndex, typeaheadIndex } from './menuKeys';
+import { PickedMark } from './PickedMark';
 import { Popover, type PopoverProps } from './Popover';
 
 // How long typed letters keep adding to one type-ahead query.
@@ -173,12 +174,7 @@ export function ItemContent({
         <Icon className={cn('size-icon-md shrink-0', !danger && 'text-muted')} aria-hidden="true" />
       )}
       {children}
-      {checked !== undefined && (
-        <Check
-          className={cn('ml-auto size-icon-sm shrink-0 text-accent', !checked && 'invisible')}
-          aria-hidden="true"
-        />
-      )}
+      {checked !== undefined && <PickedMark className={cn('ml-auto', !checked && 'invisible')} />}
     </>
   );
 }

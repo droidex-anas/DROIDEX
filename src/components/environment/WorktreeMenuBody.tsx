@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ExternalLink, Plus, Trash, X, Worktree } from '@droidex/icons';
+import { CircleCheckFilled, ExternalLink, Plus, Trash, Worktree, X } from '@droidex/icons';
 import { Spinner } from '../ui/Spinner';
 import { cn } from '../ui/cn';
 import { ITEM_HIGHLIGHT, ITEM_ROW, Menu } from '../ui/Menu';
@@ -14,6 +14,7 @@ import { toast } from '../../lib/toast';
 import { reanchorSessionsForWorktreeRemoval } from '../../lib/commands';
 import { FOCUSABLE_SELECTOR } from '../../lib/focusTrap';
 import { removeWorktreeAndReanchor } from '../../lib/worktreeRemoval';
+import { PickedMark } from '../ui/PickedMark';
 import type { GitBranchList, GitEnvironment, GitWorktree } from '../../types/vcs';
 
 function notifyWorktreeRemoved(reanchored: number, reanchorFailed: boolean): void {
@@ -150,7 +151,7 @@ export default function WorktreeMenuBody({
         <Menu.Label>This session</Menu.Label>
         {current && (
           <div className={ITEM_ROW}>
-            <Check aria-hidden="true" className="size-icon-sm shrink-0 text-accent" />
+            <PickedMark />
             <span className="min-w-0 flex-1 truncate text-body text-primary">
               {worktreeName(current)}
             </span>
@@ -201,7 +202,7 @@ export default function WorktreeMenuBody({
                   title="Confirm removal"
                   className="flex size-control-sm items-center justify-center rounded-md text-warning hover:bg-warning-soft disabled:opacity-40"
                 >
-                  <Check className="size-icon-sm" />
+                  <CircleCheckFilled className="size-icon-sm" />
                 </button>
                 <button
                   onClick={() => {

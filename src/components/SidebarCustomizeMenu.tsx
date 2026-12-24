@@ -8,15 +8,15 @@ import {
 } from 'react';
 import {
   Activity,
-  SortRecent,
-  SortOldest,
-  SortName,
-  Check,
   ChevronRight,
   Folder,
   GitPullRequest,
+  SortName,
+  SortOldest,
+  SortRecent,
 } from '@droidex/icons';
 import { pushEscapeLayer } from './ui/escapeStack';
+import { PickedMark } from './ui/PickedMark';
 import {
   DEFAULT_SIDEBAR_PREFERENCES,
   type SidebarActivityPreferences,
@@ -159,7 +159,7 @@ function FlyoutRow<T extends string | number>({
                     </span>
                   )}
                   <span className="flex-1">{option.label}</span>
-                  <Check className={`size-icon-sm shrink-0 ${selected ? '' : 'invisible'}`} />
+                  <PickedMark className={selected ? undefined : 'invisible'} />
                 </button>
               );
             })}

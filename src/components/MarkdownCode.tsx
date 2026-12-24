@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronDown, Code, Copy, WrapText } from '@droidex/icons';
+import { ChevronDown, CircleCheckFilled, Code, Copy, WrapText } from '@droidex/icons';
 import { PlainCode } from './codeLines';
 import { Button } from './ui/Button';
 import { cn } from './ui/cn';
@@ -68,7 +68,7 @@ export function CodeCopyButton({ text }: { text: string }) {
       <Button
         variant="ghost"
         size="sm"
-        icon={copied ? Check : Copy}
+        icon={copied ? CircleCheckFilled : Copy}
         aria-label="Copy"
         onClick={() => {
           void copyMarkdownCode(navigator.clipboard, text).then((didCopy) => {

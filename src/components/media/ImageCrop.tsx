@@ -1,5 +1,5 @@
 import { useState, type RefObject } from 'react';
-import { Check } from '@droidex/icons';
+
 import { displayedToNaturalRect, isFullImageRect, type CropRect } from '../../lib/images';
 import { toast } from '../../lib/toast';
 import { ViewerToolbarButton, ViewerToolbarDivider } from './viewerChrome';
@@ -70,8 +70,7 @@ export function CropControls({ crop }: { crop: ReturnType<typeof useImageCrop> }
         disabled={!crop.rect || crop.saving}
         onClick={() => void crop.apply()}
       >
-        <Check className="size-icon-sm" />
-        <span className="pr-1">{crop.saving ? 'Saving…' : 'Apply crop'}</span>
+        {crop.saving ? 'Saving…' : 'Apply crop'}
       </ViewerToolbarButton>
     </>
   );

@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
-import { Check, Changes } from '@droidex/icons';
+import { Changes } from '@droidex/icons';
 import { Menu } from '../ui/Menu';
 import { RowCaret } from '../ui/Row';
 import { DIFF_MODES, diffModeLabel } from '../../lib/git';
+import { PickedMark } from '../ui/PickedMark';
 import type { DiffStatMode, GitDiffStat } from '../../types/vcs';
 
 const ADD_COLOR = 'var(--diff-add-fg)';
@@ -119,7 +120,7 @@ export function DiffStat({
             }}
           >
             <span className="flex-1 truncate">{diffModeLabel(option, baseRef)}</span>
-            {option === mode && <Check aria-hidden="true" className="size-icon-sm text-accent" />}
+            {option === mode && <PickedMark />}
           </Menu.Item>
         ))}
       </Menu>

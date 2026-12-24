@@ -13,7 +13,6 @@ import { Markdown } from '../Markdown';
 import { ImageStrip } from '../media/ImageStrip';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
-import { ChoiceLetter } from '../ui/Choice';
 import { cn } from '../ui/cn';
 import { RemoteLinkIconsContext } from './LinkBadge';
 import { Caret, httpHref, linkify, openLink } from './primitives';
@@ -584,7 +583,7 @@ function ReportPreview({ args }: { args: Fields }) {
   );
 }
 
-// The question as it was put to the user, with its lettered choices.
+// The question as it was put to the user, with its choices.
 function QuestionPreview({ args }: { args: Fields }) {
   const options = Array.isArray(args.options)
     ? args.options.flatMap((option) => textOf(option) ?? [])
@@ -594,10 +593,9 @@ function QuestionPreview({ args }: { args: Fields }) {
       <p className="text-body-strong text-primary">{textOf(args.question)}</p>
       {options.length > 0 && (
         <ol className="space-y-1">
-          {options.map((option, index) => (
-            <li key={option} className="flex min-w-0 items-start gap-2.5">
-              <ChoiceLetter index={index} />
-              <span className="min-w-0 break-words pt-px text-secondary">{option}</span>
+          {options.map((option) => (
+            <li key={option} className="break-words text-secondary">
+              {option}
             </li>
           ))}
         </ol>
