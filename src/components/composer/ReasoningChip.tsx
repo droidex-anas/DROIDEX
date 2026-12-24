@@ -66,9 +66,11 @@ export function ReasoningChip({
         }}
       >
         {level && (
-          <span className={`capitalize ${level === 'ultra' ? 'text-ultra' : ''}`}>{level}</span>
+          <span className={`composer-level capitalize ${level === 'ultra' ? 'text-ultra' : ''}`}>
+            {level}
+          </span>
         )}
-        {ultracode && <span className="text-ultra">Ultracode</span>}
+        {ultracode && <span className="composer-ultracode text-ultra">Ultracode</span>}
       </Chip>
       <Suspense fallback={null}>
         <Popover

@@ -26,6 +26,7 @@ import {
 import { useStoreApi, useStoreDispatch } from './useStore';
 
 interface AppKeyboardShortcutsOptions {
+  enabled: boolean;
   embedded: boolean;
   shortcutBindings: ShortcutBindings;
   openUtilityTool: (tool: UtilityTool) => void;
@@ -33,6 +34,7 @@ interface AppKeyboardShortcutsOptions {
 }
 
 export function useAppKeyboardShortcuts({
+  enabled,
   embedded,
   shortcutBindings,
   openUtilityTool,
@@ -42,6 +44,7 @@ export function useAppKeyboardShortcuts({
   const store = useStoreApi();
 
   useEffect(() => {
+    if (!enabled) return;
     // An embedded copy of the app shows no tabs, so it leaves their chords to
     // whatever hosts it instead of swallowing them.
     const tabAction = (action: () => TabAction | null) =>
@@ -156,5 +159,5 @@ export function useAppKeyboardShortcuts({
       window.removeEventListener('keydown', handler);
       stopForwarding?.();
     };
-  }, [dispatch, embedded, openUtilityTool, shortcutBindings, store, toggleUtilityPane]);
+  }, [dispatch, embedded, enabled, openUtilityTool, shortcutBindings, store, toggleUtilityPane]);
 }

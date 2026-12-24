@@ -183,11 +183,12 @@ export function restartDesignMarkNumbers(appSessionId: string): void {
   if (designMarks(appSessionId).length === 0) numbersByChat.delete(appSessionId);
 }
 
-/** Drops the marks of a chat whose browser has closed or gone away. */
+/**
+ * Drops the marks of a chat whose browser has closed or gone away. Their numbers
+ * stay taken: the draft or a queued prompt may still say them.
+ */
 export function dropDesignMarks(appSessionId: string): void {
-  if (!marksByChat[appSessionId]) return;
-  set(appSessionId, []);
-  numbersByChat.delete(appSessionId);
+  if (marksByChat[appSessionId]) set(appSessionId, []);
 }
 
 /** The chip's name: the component, else the element's name or text, else its tag. */

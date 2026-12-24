@@ -27,11 +27,13 @@
 }
 
 /* A step scrolls when the window is short; the inset keeps focus rings and
-   pressed rows clear of the clipping edge. */
+   pressed rows clear of the clipping edge, and the scroll padding keeps what
+   scrolls into view clear of the edge fades. */
 .ob-scroll {
   margin: 0 -6px;
   padding: 0 6px;
   overflow-y: auto;
+  scroll-padding-block: 3rem;
   scrollbar-gutter: stable;
 }
 

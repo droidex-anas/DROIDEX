@@ -466,7 +466,16 @@ function editAutomationState(
     draft.reasoningEffort ??= defaults.reasoningEffort;
   }
   const { text, pastedTexts } = promptAsDraft(draft.prompt);
-  return { mode: 'edit', automation, draft: { ...draft, prompt: text }, pastedTexts };
+  const split = {
+    mode: 'edit' as const,
+    automation,
+    draft: { ...draft, prompt: text },
+    pastedTexts,
+  };
+  // A prompt that would not join back as it was written is edited as written.
+  return editedAutomationDraft(split).prompt === draft.prompt
+    ? split
+    : { ...split, draft, pastedTexts: [] };
 }
 
 // The snapshot arrives over the bridge: until the scheduler reports ready and

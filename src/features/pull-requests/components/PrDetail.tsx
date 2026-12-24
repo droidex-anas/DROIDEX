@@ -1,3 +1,4 @@
+import { GitPullRequest } from '@droidex/icons';
 import { AutoFixPr } from '../../../components/AutoFixPr';
 import { useStoreSelector } from '../../../hooks/useStore';
 import { isChatHidden } from '../../../lib/chatMetadata';
@@ -5,8 +6,12 @@ import { prWatchOn } from '../../../lib/prWatches';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
+import { DiffListSkeleton } from '../../../components/environment/DiffFileSection';
 import { ChatGitHubRepoContext } from '../../../components/linkActions';
+import { Button } from '../../../components/ui/Button';
+import { EmptyState } from '../../../components/ui/EmptyState';
 import { EASE_SMOOTH_OUT } from '../../../lib/motion';
+import { openExternal } from '../../../lib/onboarding';
 import type { PrComment, PullRequest } from '../../../types/vcs';
 import type { PrLineAnnotation } from '../lib/prAnnotations';
 import { usePullRequestDetail } from '../hooks/usePullRequestDetail';
@@ -34,25 +39,52 @@ function isTypingTarget(target: EventTarget | null): boolean {
 export function CodePane({
   diff,
   diffError,
+  url,
   cwd,
   number,
   comments,
   compact,
+  onRetry,
   onSendReview,
 }: {
   diff: string | null;
   diffError: string | null;
+  url: string | undefined;
   cwd: string;
   number: number;
   comments: PrComment[];
   compact: boolean;
+  onRetry: () => void;
   // Null until the pull request loads: notes can be written, not sent yet.
   onSendReview: ((annotations: PrLineAnnotation[]) => void) | null;
 }) {
   if (diffError) {
     return (
       <div className="flex h-full items-center justify-center px-8">
-        <p className="text-body text-muted">{diffError}</p>
+        <EmptyState
+          icon={GitPullRequest}
+          title="Couldn't load the changes"
+          description={
+            <>
+              <span className="mb-1 block break-words">{diffError}</span>
+              {/* GitHub refuses the largest diffs, which no retry changes. */}
+              Try again{url && ', or read them '}
+              {url && (
+                <button
+                  type="button"
+                  className="inline-link text-link"
+                  onClick={() => void openExternal(url)}
+                >
+                  on GitHub
+                </button>
+              )}
+              .
+            </>
+          }
+          className="max-w-md"
+        >
+          <Button onClick={onRetry}>Try again</Button>
+        </EmptyState>
       </div>
     );
   }
@@ -72,8 +104,9 @@ export function CodePane({
     );
   }
   return (
-    <div className="flex h-full items-center justify-center px-8">
-      <div className="h-16 w-full max-w-2xl rounded-lg bg-elevated/40" />
+    // Clear of the row the diff's toolbar takes when it arrives.
+    <div className="h-full pt-10">
+      <DiffListSkeleton />
     </div>
   );
 }
@@ -303,10 +336,12 @@ export function PrDetail({
                 <CodePane
                   diff={detail.diff}
                   diffError={detail.diffError}
+                  url={headerPr?.url}
                   cwd={cwd}
                   number={number}
                   comments={detail.comments}
                   compact={compact}
+                  onRetry={detail.refresh}
                   onSendReview={
                     headerPr
                       ? (annotations) => {

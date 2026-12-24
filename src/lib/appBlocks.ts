@@ -43,7 +43,16 @@ export function appFencesInMarkdown(markdown: string): MarkdownAppFence[] {
 export function withVisualsNamed(quote: string): string {
   const lines = quote.split(/\r?\n/);
   for (const { start, end } of appFenceSpans(lines).reverse()) {
-    lines.splice(start, end - start + 1, lines[start].replace(/(?:`{3}|~{3}).*/, 'Visual'));
+    const lead = lines[start].replace(/(?:`{3}|~{3}).*/, '');
+    // A line of its own, so it joins no paragraph or table beside it.
+    const blank = lead.replace(/[^>\s]/g, ' ');
+    lines.splice(
+      start,
+      end - start + 1,
+      ...(start > 0 && blank === lead ? [blank] : []),
+      `${lead}Visual`,
+      blank,
+    );
   }
   return lines.join('\n');
 }

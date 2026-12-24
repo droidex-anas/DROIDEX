@@ -30,7 +30,7 @@ export const ChangedFileRow = memo(function ChangedFileRow({
       icon={<FileTypeIcon filename={file.path} className="size-icon-sm" />}
       label={
         <>
-          {dir && <span className="text-muted/70">{dir}</span>}
+          {dir && <span className="text-muted">{dir}</span>}
           <span className="text-primary">{name}</span>
         </>
       }
