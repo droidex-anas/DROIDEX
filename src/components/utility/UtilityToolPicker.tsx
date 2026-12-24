@@ -1,11 +1,9 @@
 import type { RefObject } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
 import type { UtilityTool } from '../../lib/utilityPanel';
 import { preloadLazySurface } from '../../lib/chunkPreloader';
 import type { LazySurface } from '../../lib/lazySurfaces';
 import { Menu } from '../ui/Menu';
 import { utilityToolOption } from './utilityToolOptions';
-import { TRANSITION } from '../../lib/motion';
 
 const TOOL_SURFACES: Record<UtilityTool, LazySurface> = {
   review: 'review',
@@ -26,7 +24,7 @@ function preloadHandlers(tool: UtilityTool) {
   return { onPointerEnter: preload, onFocus: preload };
 }
 
-// The empty pane shows the tools as a small tile grid.
+// What an empty pane opens with: its tools as large plain tiles.
 export function UtilityToolGrid({
   tools,
   onSelect,
@@ -34,31 +32,27 @@ export function UtilityToolGrid({
   tools: UtilityTool[];
   onSelect: (tool: UtilityTool) => void;
 }) {
-  const reduceMotion = useReducedMotion();
   return (
-    <div role="menu" aria-label="Utility tools" className="grid w-full grid-cols-2 gap-2.5">
-      {tools.map((tool, index) => {
+    <div role="menu" aria-label="Utility tools" className="grid w-full grid-cols-2 gap-2">
+      {tools.map((tool) => {
         const option = utilityToolOption(tool);
         const Icon = option.icon;
         return (
-          <motion.button
+          <button
             key={tool}
             type="button"
             role="menuitem"
-            initial={reduceMotion ? false : { opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ ...TRANSITION.move, delay: index * 0.04 }}
             {...preloadHandlers(tool)}
             onClick={() => {
               onSelect(tool);
             }}
-            className="group flex select-none flex-col items-center justify-center gap-2.5 rounded-lg bg-elevated/50 px-3 py-6 text-label text-secondary transition-colors hover:bg-elevated hover:text-primary"
+            className="group flex select-none flex-col items-start gap-6 rounded-lg bg-elevated/50 p-4 text-body text-secondary transition-colors hover:bg-elevated hover:text-primary"
           >
             {Icon && (
               <Icon className="size-icon-md text-muted transition-colors group-hover:text-primary" />
             )}
             <span>{option.label}</span>
-          </motion.button>
+          </button>
         );
       })}
     </div>

@@ -9,7 +9,10 @@ The title row a tool pane or side panel opens with: Review, Files, Terminal, and
 - **Actions** (optional): ghost icon buttons and short captions on the trailing edge, `space-2` apart. Actions that only matter on hover may fade in, but they keep their space.
 - **No lines**: no divider under the header. A header can take the `surface` tone where it sits over `bg` content, as Review's does.
 - Panes named in words keep their name without a mark: Agents and Subagents are named by their tab and draw no header row.
-- Not a panel header: the browser's toolbar, which holds an address field and navigation, and a page's title ([Page](Page.md)).
+- **Field** (optional): stands in the title's place, as the address does in the browser's toolbar.
+- **A tool in use**, such as Design Mode, fills its button (`WorkspaceHeaderButton` with `pressed`).
+- **Problems** with what the pane shows float over it, 12px from its top, so nothing below moves or resizes.
+- Not a panel header: a page's title ([Page](Page.md)).
 - The consumer provides the mark, the title and the actions.
 
 Implemented by `PanelHeader` in `src/components/ui/PanelHeader.tsx`.

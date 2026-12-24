@@ -166,7 +166,8 @@ export function UtilityPane({
           <Fragment key={activeTab.id}>{renderTab(activeTab)}</Fragment>
         ) : (
           <div className="flex h-full items-center justify-center px-3 pb-16">
-            <div className="w-full max-w-xs">
+            <div className="w-full max-w-sm">
+              <h2 className="mb-2 text-body text-muted">Open</h2>
               <UtilityToolGrid
                 tools={UTILITY_TOOL_OPTIONS.map((option) => option.tool)}
                 onSelect={onOpenTool}

@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useIsPresent } from 'framer-motion';
-import { X } from '@droidex/icons';
+import { Globe } from '@droidex/icons';
 import { isDesignModeOpen } from '../../hooks/designModeState';
 import { shallowEqual, useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { openBrowser, reloadBrowser, resizeBrowserViewport } from '../../lib/commands';
@@ -20,7 +20,8 @@ import {
   viewportForMode,
   viewportFromFrame,
 } from './browserViewport';
-import { Button } from '../ui/Button';
+import { EmptyState } from '../ui/EmptyState';
+import { PageNotice } from './PageNotice';
 import { NativeBrowserSurface } from './NativeBrowserSurface';
 import { ViewportMenu } from './ViewportMenu';
 import {
@@ -379,6 +380,16 @@ export default function BrowserWorkspace({
     };
   }, [designMode, stepBackFromDesign]);
 
+  // Said over the page, so the page keeps its size while the notice is up.
+  const failedToLoad = loadFailure
+    ? `Could not load ${loadFailure.url}${loadFailure.error ? ` (${loadFailure.error})` : ''}. Check that the server is running.`
+    : null;
+  const pageProblem = pageCrashed ? 'This page crashed. Retry to load it again.' : failedToLoad;
+  const clearPageProblem = () => {
+    setLoadFailure(null);
+    if (browser) setBrowserPageCrashed(browser.browserSessionId, false);
+  };
+
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col bg-bg">
       <BrowserToolbar
@@ -418,44 +429,6 @@ export default function BrowserWorkspace({
         onToggleExpanded={onToggleExpanded}
       />
 
-      {browserError && (
-        <div className="shrink-0 bg-accent/10 px-4 py-2 text-body text-secondary">
-          {browserError}
-        </div>
-      )}
-
-      {(pageCrashed || loadFailure) && (
-        <div className="flex shrink-0 items-center gap-2 bg-danger-soft py-1.5 pl-4 pr-2 text-body text-secondary">
-          <span className="min-w-0 flex-1 truncate">
-            {pageCrashed || !loadFailure
-              ? 'This page crashed. Retry to load it again.'
-              : `Could not load ${loadFailure.url}${loadFailure.error ? ` (${loadFailure.error})` : ''}. Check that the server is running.`}
-          </span>
-          <Button
-            size="sm"
-            onClick={() => {
-              setLoadFailure(null);
-              if (browser) setBrowserPageCrashed(browser.browserSessionId, false);
-              startLoading();
-              if (browserKey && browser) reloadBrowser(browserKey);
-              else openCurrentUrl();
-            }}
-          >
-            Retry
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={X}
-            aria-label="Dismiss"
-            onClick={() => {
-              setLoadFailure(null);
-              if (browser) setBrowserPageCrashed(browser.browserSessionId, false);
-            }}
-          />
-        </div>
-      )}
-
       <div ref={frameRef} className="relative flex-1 min-h-0 min-w-0">
         <div
           ref={roomRef}
@@ -463,6 +436,28 @@ export default function BrowserWorkspace({
           className="pointer-events-none absolute inset-x-0 top-0"
           style={{ bottom: expanded ? OVER_PAGE_ROOM : 0 }}
         />
+        <div className="pointer-events-none absolute inset-x-3 top-3 z-10 mx-auto flex max-w-lg flex-col gap-2">
+          {browserError && (
+            <PageNotice
+              message={browserError}
+              onDismiss={() => {
+                dispatch({ type: 'BROWSER_ERROR_DISMISSED', appSessionId: browserKey });
+              }}
+            />
+          )}
+          {pageProblem && (
+            <PageNotice
+              message={pageProblem}
+              onRetry={() => {
+                clearPageProblem();
+                startLoading();
+                if (browserKey && browser) reloadBrowser(browserKey);
+                else openCurrentUrl();
+              }}
+              onDismiss={clearPageProblem}
+            />
+          )}
+        </div>
         {browserKey && frameReady ? (
           <NativeBrowserSurface
             visibleBrowserSessionId={browser?.browserSessionId}
@@ -502,15 +497,23 @@ export default function BrowserWorkspace({
             expanded={expanded}
           />
         ) : (
-          <div className="flex h-full items-center justify-center bg-bg px-6 text-body text-pretty text-muted">
-            {browserKey ? 'Preparing browser pane...' : 'Select or create a Droid session.'}
-          </div>
+          !browserKey && (
+            <EmptyState
+              className="h-full justify-center px-6"
+              icon={Globe}
+              title="No chat open"
+              description="Open a chat to use its browser."
+            />
+          )
         )}
 
         {browserKey && !browser && frameReady && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-bg px-6 text-body text-pretty text-muted">
-            Open a URL to start this chat&apos;s browser.
-          </div>
+          <EmptyState
+            className="pointer-events-none absolute inset-0 justify-center bg-bg px-6"
+            icon={Globe}
+            title="Open a page"
+            description="Type an address above. The agent sees the same page you do."
+          />
         )}
 
         {/* Design mode's pill takes the size menu's place while it is on. */}

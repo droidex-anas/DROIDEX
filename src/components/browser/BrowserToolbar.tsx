@@ -12,11 +12,12 @@ import {
   PenLine,
   RefreshCw,
   Search,
-  type IconComponent,
 } from '@droidex/icons';
 import { describeLink } from '../../lib/linkPresentation';
 import { Button } from '../ui/Button';
+import { PanelHeader } from '../ui/PanelHeader';
 import { Tooltip } from '../ui/Tooltip';
+import { WorkspaceHeaderButton } from '../WorkspaceHeaderButton';
 import { LinkBadge } from '../transcript/LinkBadge';
 import { browserAddressValue } from './browserUrlSafety';
 import { normalizeUrl, SEARCH_URL } from './browserViewport';
@@ -44,8 +45,8 @@ interface BrowserToolbarProps {
   onToggleExpanded?: () => void;
 }
 
-// Navigation quietly on the left, the address as the one wide thing in the
-// middle, the pane's size and the design tools on the right.
+// The panel header with an address for its title: navigation on the left, the
+// design tools and the pane's size on the right.
 export function BrowserToolbar({
   urlInputRef,
   urlInput,
@@ -67,88 +68,82 @@ export function BrowserToolbar({
   onTogglePencilMode,
   onToggleExpanded,
 }: BrowserToolbarProps) {
-  const drawing = designMode && pencilMode;
   return (
-    <header className="relative flex h-12 shrink-0 items-center gap-2 bg-bg px-2">
-      <div className="flex shrink-0 items-center gap-1">
-        <IconButton
-          title="Back: return to the previous page (⌘[)"
-          disabled={!canGoBack || loading}
-          onClick={onGoBack}
-          icon={ArrowLeft}
-        />
-        <IconButton
-          title="Forward: go to the next page in history (⌘])"
-          disabled={!canGoForward || loading}
-          onClick={onGoForward}
-          icon={ArrowRight}
-        />
-        <IconButton
-          title={loading ? 'Loading page' : 'Reload: refresh the current page (⌘R)'}
-          loading={loading}
-          onClick={onReload}
-          icon={RefreshCw}
-        />
-      </div>
-
-      <AddressBar
-        inputRef={urlInputRef}
-        value={urlInput}
-        pageUrl={pageUrl}
-        onChange={onUrlInputChange}
-        onReset={onUrlInputReset}
-        onOpen={onOpen}
-      />
-
-      <div className="flex shrink-0 items-center gap-2">
-        {onToggleExpanded && (
-          <IconButton
-            title={
-              expanded
-                ? 'Collapse: return the browser to the utility pane'
-                : 'Expand: use the full workspace for the browser'
-            }
-            active={expanded}
-            onClick={onToggleExpanded}
-            icon={expanded ? Minimize : Maximize}
+    <PanelHeader
+      className="relative bg-bg"
+      leading={
+        <div className="-ml-1.5 flex shrink-0 items-center gap-1">
+          <WorkspaceHeaderButton
+            label="Back: return to the previous page (⌘[)"
+            icon={ArrowLeft}
+            disabled={!canGoBack || loading}
+            onClick={onGoBack}
           />
-        )}
-        <div
-          role="group"
-          aria-label="Design tools"
-          className={`flex items-center gap-1 rounded-full p-0.5 transition-colors duration-150 ease-out ${
-            designMode ? 'bg-elevated' : 'bg-elevated/50'
-          }`}
-        >
-          <ToolButton
-            title={
+          <WorkspaceHeaderButton
+            label="Forward: go to the next page in history (⌘])"
+            icon={ArrowRight}
+            disabled={!canGoForward || loading}
+            onClick={onGoForward}
+          />
+          <WorkspaceHeaderButton
+            label={loading ? 'Loading page' : 'Reload: refresh the current page (⌘R)'}
+            icon={RefreshCw}
+            loading={loading}
+            onClick={onReload}
+          />
+        </div>
+      }
+      field={
+        <AddressBar
+          inputRef={urlInputRef}
+          value={urlInput}
+          pageUrl={pageUrl}
+          onChange={onUrlInputChange}
+          onReset={onUrlInputReset}
+          onOpen={onOpen}
+        />
+      }
+    >
+      <div className="flex shrink-0 items-center gap-1">
+        <div role="group" aria-label="Design tools" className="flex items-center gap-1">
+          <WorkspaceHeaderButton
+            label={
               designModeDisabled
                 ? 'Select a chat before using Design Mode'
                 : 'Design Mode: select components or drag over text, then describe a UI change'
             }
+            icon={MousePointer}
             pressed={designMode}
-            current={designMode && !drawing}
             disabled={designModeDisabled}
             onClick={onToggleDesignMode}
-            icon={MousePointer}
           />
-          <ToolButton
-            title={
+          <WorkspaceHeaderButton
+            label={
               designModeDisabled
                 ? 'Select a chat before sketching'
                 : 'Annotate: sketch a region or mark up the page for Droid (D)'
             }
-            pressed={drawing}
-            current={drawing}
+            icon={PenLine}
+            pressed={designMode && pencilMode}
             disabled={designModeDisabled}
             onClick={onTogglePencilMode}
-            icon={PenLine}
           />
         </div>
+        {onToggleExpanded && (
+          <WorkspaceHeaderButton
+            label={
+              expanded
+                ? 'Collapse: return the browser to the utility pane'
+                : 'Expand: use the full workspace for the browser'
+            }
+            icon={expanded ? Minimize : Maximize}
+            onClick={onToggleExpanded}
+          />
+        )}
       </div>
 
       <LoadingBar loading={loading} />
-    </header>
+    </PanelHeader>
   );
 }
 
@@ -180,18 +175,18 @@ function AddressBar({
 
   return (
     <form
-      className={`group mx-auto flex h-control-md min-w-0 max-w-2xl flex-1 items-center gap-2.5 rounded-full bg-elevated/60 pl-3.5 pr-1 transition-colors duration-150 ease-out hover:bg-elevated focus-within:!bg-raised motion-reduce:transition-none`}
+      className="group mx-auto flex h-control-sm min-w-0 max-w-2xl flex-1 items-center gap-2 rounded-md bg-elevated/60 pl-2 transition-colors duration-150 ease-out hover:bg-elevated focus-within:!bg-raised motion-reduce:transition-none"
       onSubmit={(event) => {
         event.preventDefault();
         onOpen();
       }}
     >
       {searching ? (
-        <Search className="size-icon-md shrink-0 text-muted" />
+        <Search className="size-icon-sm shrink-0 text-muted" />
       ) : link ? (
-        <LinkBadge key={link.host} link={link} className="size-icon-md shrink-0" />
+        <LinkBadge key={link.host} link={link} className="size-icon-sm shrink-0" />
       ) : (
-        <Globe className="size-icon-md shrink-0 text-muted" />
+        <Globe className="size-icon-sm shrink-0 text-muted" />
       )}
       <span className="relative h-full min-w-0 flex-1">
         <input
@@ -228,7 +223,7 @@ function AddressBar({
         <span
           role="img"
           aria-label="Secure connection"
-          className="flex h-control-sm w-5 shrink-0 items-center justify-center text-muted group-focus-within:hidden"
+          className="grid size-control-sm shrink-0 place-items-center text-muted group-focus-within:hidden"
         >
           <Lock className="size-icon-sm" />
         </span>
@@ -236,9 +231,8 @@ function AddressBar({
       <Tooltip label="Open address (↵)" className="hidden shrink-0 group-focus-within:inline-flex">
         <Button
           type="submit"
-          variant="secondary"
+          variant="ghost"
           size="sm"
-          shape="round"
           icon={CornerDownLeft}
           aria-label="Open address"
           // Pressing it keeps the field focused, so the button stays to be clicked.
@@ -295,72 +289,5 @@ function LoadingBar({ loading }: { loading: boolean }) {
         />
       )}
     </AnimatePresence>
-  );
-}
-
-// A round ghost button under a tooltip; its title names it for the keyboard
-// and screen readers.
-function IconButton({
-  title,
-  active,
-  disabled,
-  loading = false,
-  onClick,
-  icon: Icon,
-}: {
-  title: string;
-  active?: boolean;
-  disabled?: boolean;
-  loading?: boolean;
-  onClick: () => void;
-  icon: IconComponent;
-}) {
-  return (
-    <Tooltip label={title}>
-      <Button
-        variant="ghost"
-        shape="round"
-        icon={Icon}
-        aria-label={title}
-        aria-pressed={active}
-        disabled={disabled}
-        loading={loading}
-        onClick={onClick}
-      />
-    </Tooltip>
-  );
-}
-
-// A tool in the design group. The tool in use is raised out of the group; the
-// pointer stays lit while the pencil draws, since design mode is still on.
-function ToolButton({
-  title,
-  pressed,
-  current,
-  disabled,
-  onClick,
-  icon: Icon,
-}: {
-  title: string;
-  pressed: boolean;
-  current: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-  icon: IconComponent;
-}) {
-  return (
-    <Tooltip label={title}>
-      <Button
-        variant={current ? 'primary' : 'ghost'}
-        size="sm"
-        shape="round"
-        icon={Icon}
-        aria-label={title}
-        aria-pressed={pressed}
-        disabled={disabled}
-        onClick={onClick}
-        className={current ? 'shadow-sm' : undefined}
-      />
-    </Tooltip>
   );
 }
