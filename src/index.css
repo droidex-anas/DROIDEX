@@ -1056,6 +1056,21 @@
     animation: text-swap-enter 0.18s ease-in-out backwards;
   }
 
+  /* In a narrow tile the reasoning control is its level alone, purple while
+     Ultracode is on, so the model keeps room for its name. */
+  .composer-model-controls {
+    container-type: inline-size;
+  }
+  @container (max-width: 14rem) {
+    .composer-level + .composer-ultracode,
+    svg:has(+ .composer-level) {
+      display: none;
+    }
+    .composer-level:has(+ .composer-ultracode) {
+      color: var(--ultra);
+    }
+  }
+
   /* A prompt the user just sent rises a little out of the composer beneath it
      and settles: short travel, expo ease, no scaling, so the send reads as a
      gesture without the row visibly resizing. */

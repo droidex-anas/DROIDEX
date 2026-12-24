@@ -91,7 +91,7 @@ export function editedAutomationDraft({
   draft,
   pastedTexts,
 }: AutomationEditorState): AutomationDraft {
-  return { ...draft, prompt: withPastedTexts(draft.prompt, pastedTexts) };
+  return { ...draft, prompt: withPastedTexts(draft.prompt.trim(), pastedTexts) };
 }
 
 export function validateAutomationDraft(

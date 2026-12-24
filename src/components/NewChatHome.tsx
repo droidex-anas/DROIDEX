@@ -216,7 +216,7 @@ export function NewChatStarters({
       style={{ flex: '1.25 1 0%' }}
     >
       <div
-        className="droid-rise mx-auto flex w-full max-w-composer flex-col items-center gap-6 pb-10 pt-2"
+        className="droid-rise mx-auto flex w-full max-w-composer flex-col items-center gap-6 pb-10 pt-2 short:gap-2 short:pt-1"
         style={{ animationDelay: '160ms' }}
       >
         {switchable && (
