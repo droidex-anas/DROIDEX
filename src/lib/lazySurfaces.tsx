@@ -87,10 +87,6 @@ export const LAZY_SURFACE_LOADERS = {
     () => import('../components/sidechats/SideChatsWorkspace'),
     'SideChatsWorkspace',
   ),
-  transcriptFind: named(
-    () => import('../features/transcript-reach/TranscriptReachBar'),
-    'TranscriptReachBar',
-  ),
   sideChatWindow: named(() => import('../components/sidechats/SideChatWindow'), 'SideChatWindow'),
 };
 
@@ -127,7 +123,6 @@ export const LazyCanvasChatBootstrap = lazy(LAZY_SURFACE_LOADERS.canvasChatBoots
 export const LazyCanvasTabName = lazy(LAZY_SURFACE_LOADERS.canvasTabName);
 export const LazyBackgroundWorkspace = lazy(LAZY_SURFACE_LOADERS.background);
 export const LazySideChatsWorkspace = lazy(LAZY_SURFACE_LOADERS.sideChats);
-export const LazyTranscriptReachBar = lazy(LAZY_SURFACE_LOADERS.transcriptFind);
 export const LazySideChatWindow = lazy(LAZY_SURFACE_LOADERS.sideChatWindow);
 
 export function RightPanelLazySurface({ onError }: { onError: () => void }) {

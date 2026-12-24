@@ -2,11 +2,14 @@ import { lazy } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { LazyBoundary } from '../../components/ui/LazyBoundary';
 import { BACKDROP_FADE } from './backdropFade';
-import { DitherArt, type DitherSource } from './DitherArt';
+import type { DitherSource } from './DitherArt';
 import { ART_PRESETS, useNewChatLook, type NewChatLook } from './newChatLook';
 import { useDraftHarness } from './useDraftHarness';
 import { useSeasonTime, winterSeason } from './winter/season';
 
+const DitherArt = lazy(() =>
+  import('./DitherArt').then((module) => ({ default: module.DitherArt })),
+);
 const WinterScene = lazy(() =>
   import('./winter/WinterScene').then((module) => ({ default: module.WinterScene })),
 );
@@ -47,23 +50,24 @@ export function NewChatBackdrop({ visible, covered }: { visible: boolean; covere
           </LazyBoundary>
         )}
         {layer && (
-          <motion.div
-            key={layer.key}
-            className="absolute inset-0"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={BACKDROP_FADE}
-          >
-            {'photo' in layer ? (
-              <>
-                <img src={layer.photo} alt="" className="size-full object-cover" />
-                <div className="absolute inset-0" style={{ background: PHOTO_SCRIM }} />
-              </>
-            ) : (
-              <DitherArt source={layer.source} provider={harness} cellPx={3} gapPx={1} />
-            )}
-          </motion.div>
+          <LazyBoundary key={layer.key}>
+            <motion.div
+              className="absolute inset-0"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={BACKDROP_FADE}
+            >
+              {'photo' in layer ? (
+                <>
+                  <img src={layer.photo} alt="" className="size-full object-cover" />
+                  <div className="absolute inset-0" style={{ background: PHOTO_SCRIM }} />
+                </>
+              ) : (
+                <DitherArt source={layer.source} provider={harness} cellPx={3} gapPx={1} />
+              )}
+            </motion.div>
+          </LazyBoundary>
         )}
       </AnimatePresence>
     </div>

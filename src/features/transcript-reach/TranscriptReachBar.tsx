@@ -24,9 +24,12 @@ export function TranscriptReachBar({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
+    if (!state.open) return;
     inputRef.current?.focus();
     inputRef.current?.select();
-  }, []);
+  }, [state.open]);
+
+  if (!state.open) return null;
 
   const onSubmit = (event: { preventDefault(): void }) => {
     event.preventDefault();

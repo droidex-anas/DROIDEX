@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { FeedItem } from '../../components/chatFeed';
-import { LazyBoundary } from '../../components/ui/LazyBoundary';
-import { LazyTranscriptReachBar } from '../../lib/lazySurfaces';
 import { toast } from '../../lib/toast';
+import { TranscriptReachBar } from './TranscriptReachBar';
 import { TranscriptReachChromeContext } from './transcriptReachContext';
 import { useTranscriptReach } from './useTranscriptReach';
 
@@ -103,24 +102,15 @@ export function TranscriptReachHost({
     <TranscriptReachChromeContext.Provider value={chrome}>
       {children}
       <div className="pointer-events-none absolute right-3 top-2 z-20">
-        {state.open && (
-          <LazyBoundary
-            onError={() => {
-              dispatch({ type: 'close' });
-              toast.error('Find could not be loaded. Reload the window to retry.');
-            }}
-          >
-            <LazyTranscriptReachBar
-              state={state}
-              dispatch={dispatch}
-              countLabel={countLabel}
-              scopeNotice={scopeNotice}
-              onLoadOlder={onLoadOlder}
-              onCopyRange={onCopyRange}
-              copied={copied}
-            />
-          </LazyBoundary>
-        )}
+        <TranscriptReachBar
+          state={state}
+          dispatch={dispatch}
+          countLabel={countLabel}
+          scopeNotice={scopeNotice}
+          onLoadOlder={onLoadOlder}
+          onCopyRange={onCopyRange}
+          copied={copied}
+        />
       </div>
     </TranscriptReachChromeContext.Provider>
   );
