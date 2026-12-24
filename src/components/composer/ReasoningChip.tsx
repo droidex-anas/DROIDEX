@@ -1,8 +1,8 @@
 import { Suspense, lazy, startTransition, useRef, useState } from 'react';
 import type { Placement } from '@floating-ui/react';
 import { Brain } from '@droidex/icons';
-import { offersReasoningEffort, reasoningEffortLabel } from '../../lib/reasoningEffort';
-import type { ModelInfo, ProviderKind, ReasoningEffort } from '@droidex/protocol';
+import { offersReasoningEffort } from '../../lib/reasoningEffort';
+import type { ModelInfo, ReasoningEffort } from '@droidex/protocol';
 import { Chip } from '../ui/Chip';
 import { Popover } from '../ui/Popover';
 
@@ -23,14 +23,15 @@ export function ReasoningChip({
   appSessionId,
   model,
   effort,
-  provider,
+  ultracode,
   placement,
 }: {
   appSessionId: string | null;
   model: ModelInfo | undefined;
   /** The effort the chat shows, already resolved against its model. */
   effort: ReasoningEffort | undefined;
-  provider: ProviderKind;
+  /** Whether the chat runs Ultracode on top of that effort. */
+  ultracode: boolean;
   placement: Placement;
 }) {
   const [open, setOpen] = useState(false);
@@ -38,8 +39,8 @@ export function ReasoningChip({
   const canPick = offersEffortChoice(model);
   // A chat with no effort of its own runs at its model's default.
   const level = canPick ? (effort ?? model?.defaultReasoningEffort) : undefined;
-  const levelLabel = level ? reasoningEffortLabel(level, provider) : undefined;
-  const label = levelLabel ? `Reasoning: ${levelLabel}` : 'Reasoning';
+  const levelLabel = level ? `Reasoning: ${level}` : 'Reasoning';
+  const label = ultracode ? `${levelLabel}, Ultracode on` : levelLabel;
 
   return (
     <>
@@ -63,11 +64,10 @@ export function ReasoningChip({
           });
         }}
       >
-        {levelLabel && (
-          <span className={`capitalize ${level === 'ultra' ? 'text-ultra' : ''}`}>
-            {levelLabel}
-          </span>
+        {level && (
+          <span className={`capitalize ${level === 'ultra' ? 'text-ultra' : ''}`}>{level}</span>
         )}
+        {ultracode && <span className="text-ultra">Ultracode</span>}
       </Chip>
       <Suspense fallback={null}>
         <Popover

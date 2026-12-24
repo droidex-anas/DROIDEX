@@ -1,5 +1,5 @@
 import { memo, useCallback, useRef } from 'react';
-import { offersReasoningEffort, reasoningEffortLabel } from '../lib/reasoningEffort';
+import { offersReasoningEffort } from '../lib/reasoningEffort';
 import { PROVIDER_MARKS } from '../features/providers/providerIdentity';
 import type { ModelInfo, ProviderKind, ReasoningEffort } from '@droidex/protocol';
 import {
@@ -249,7 +249,7 @@ const ModelRow = memo(function ModelRow({
           <span
             className={`w-16 shrink-0 text-label capitalize truncate ${effortWordTone(selected, ultra)}`}
           >
-            {shown === undefined ? 'Default' : reasoningEffortLabel(shown, provider)}
+            {shown ?? 'Default'}
           </span>
         </>
       )}

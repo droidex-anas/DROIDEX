@@ -47,6 +47,7 @@ export type AgentConfig = Record<MissionRole, AgentModelConfig>;
 export interface HarnessModel {
   modelId?: string;
   reasoning?: ReasoningEffort;
+  ultracode?: boolean;
 }
 
 export type HarnessModels = Record<ProviderKind, HarnessModel>;
@@ -171,7 +172,12 @@ export function loadHarnessModels(): HarnessModels {
     if (typeof entry.modelId === 'string' && entry.modelId)
       models[provider].modelId = entry.modelId;
     if (isReasoningEffort(entry.reasoning)) models[provider].reasoning = entry.reasoning;
+    if (typeof entry.ultracode === 'boolean') models[provider].ultracode = entry.ultracode;
   }
+  // Ultracode used to be saved as a Claude level of its own, `ultra`, which ran
+  // xhigh. Remove this when upgrades from 1.7.18 and earlier are no longer supported.
+  if (models.claude.reasoning === 'ultra')
+    models.claude = { ...models.claude, reasoning: 'xhigh', ultracode: true };
   return models;
 }
 

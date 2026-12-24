@@ -17,12 +17,12 @@ export const DEFAULT_LEVELS: readonly EffortSliderLevel[] = Object.freeze(
       ['high', 'High'],
       ['xhigh', 'Extra'],
       ['max', 'Max'],
-      ['ultra', 'Ultracode'],
+      ['ultra', 'Ultra'],
     ] as const
   ).map(([value, label]) => Object.freeze({ value, label })),
 );
 
-/** The Ultracode treatment keys on the value, not the last stop. */
+/** The ultra treatment keys on the value, not the last stop. */
 export const isUltraLevel = (level: EffortSliderLevel | undefined): boolean =>
   level?.value === 'ultra';
 

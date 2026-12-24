@@ -37,6 +37,7 @@ import { useDesignMarks } from './designMarks';
 import { browserKeyForSession } from '../../lib/browserSessionIdentity';
 import { setBrowserPageCrashed, useBrowserPageCrashed } from '../../lib/browserHost';
 import {
+  DEFAULT_BROWSER_URL,
   browserAddressValue,
   isLocalBrowserUrl,
   isSelfBrowserUrl,
@@ -209,6 +210,14 @@ export default function BrowserWorkspace({
     )
       return;
     browserIdentityRef.current = browserIdentity;
+    // The chat's first page, opened from outside this pane.
+    if (
+      previousIdentity.browserKey === browserKey &&
+      !previousIdentity.browserSessionId &&
+      browser?.url &&
+      browser.url !== DEFAULT_BROWSER_URL
+    )
+      startLoading();
     if (shouldResetBrowserLoading(previousIdentity, browserIdentity)) {
       if (loadingTimerRef.current) {
         clearTimeout(loadingTimerRef.current);
@@ -228,6 +237,7 @@ export default function BrowserWorkspace({
     browser?.browserSessionId,
     browser?.url,
     browserKey,
+    startLoading,
   ]);
 
   useEffect(() => {
@@ -391,7 +401,7 @@ export default function BrowserWorkspace({
   };
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col bg-bg">
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
       <BrowserToolbar
         urlInputRef={urlInputRef}
         urlInput={urlInput}
@@ -509,7 +519,8 @@ export default function BrowserWorkspace({
 
         {browserKey && !browser && frameReady && (
           <EmptyState
-            className="pointer-events-none absolute inset-0 justify-center bg-bg px-6"
+            // Late, as a page on its way here arrives before it is read.
+            className="pointer-events-none absolute inset-0 animate-fade-in-late justify-center px-6 motion-reduce:animate-none"
             icon={Globe}
             title="Open a page"
             description="Type an address above. The agent sees the same page you do."

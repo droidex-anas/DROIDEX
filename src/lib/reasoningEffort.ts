@@ -1,4 +1,4 @@
-import type { ModelInfo, ProviderKind, ReasoningEffort } from '@droidex/protocol';
+import type { ModelInfo, ReasoningEffort } from '@droidex/protocol';
 
 const REASONING_EFFORTS: Readonly<Record<ReasoningEffort, true>> = {
   off: true,
@@ -100,16 +100,4 @@ export function reasoningAfterModelSwitch(
   const next = reasoningForModelSwitch(model, currentReasoning);
   if (next === null) return undefined;
   return next ?? currentReasoning;
-}
-
-// The top rung is the same idea on both harnesses but not the same word: Claude
-// Code calls it ultracode, Codex calls it Ultra. Every surface that names a
-// level goes through here, so the chip, the picker rows, and the context panel
-// always speak the harness's own vocabulary. Callers capitalize for display.
-export function reasoningEffortLabel(
-  effort: ReasoningEffort,
-  provider: ProviderKind | undefined,
-): string {
-  if (effort !== 'ultra') return effort;
-  return provider === 'claude' ? 'ultracode' : 'ultra';
 }

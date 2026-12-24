@@ -52,11 +52,14 @@ export function Field({ label, hint, error, className, children, ...rest }: Fiel
   );
 }
 
-type InputVariant = 'default' | 'compact' | 'embedded' | 'inline';
+type InputVariant = 'default' | 'compact' | 'composer' | 'embedded' | 'inline';
 
 const VARIANT: Record<InputVariant, string> = {
   default: 'h-control-md rounded-md px-3 text-body',
   compact: 'h-control-md rounded-md px-2.5 text-body',
+  // The one field a screen is about, in the chat composer's shape: a round
+  // `actions` button makes the row its 56px.
+  composer: 'rounded-lg py-3 pl-4 pr-3 text-prose',
   // A search sitting in a picker's header strip: the strip is the field, and
   // the caret shows focus, so it draws no fill and no ring of its own.
   embedded: 'bg-transparent text-body focus-visible:outline-none',

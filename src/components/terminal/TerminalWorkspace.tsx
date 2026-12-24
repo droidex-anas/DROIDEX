@@ -72,9 +72,11 @@ export function TerminalWorkspace({
 
   useEffect(() => {
     if (state.terminalId && state.terminalId !== terminalId) {
-      onCreatedRef.current(state.terminalId, state.shellName);
+      // Named after its folder; its header says which shell runs there.
+      const folder = cwd.split(/[\\/]/).findLast(Boolean);
+      onCreatedRef.current(state.terminalId, folder ?? state.shellName);
     }
-  }, [state.terminalId, state.shellName, terminalId]);
+  }, [state.terminalId, state.shellName, terminalId, cwd]);
 
   const stopped = state.status === 'exited' || state.status === 'error';
   const restart = () => {

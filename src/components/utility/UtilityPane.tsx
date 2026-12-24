@@ -1,14 +1,15 @@
-import { Fragment, lazy, useRef, useState, type ReactNode } from 'react';
-import { PanelRight, Plus, X } from '@droidex/icons';
+import { Fragment, lazy, useEffect, useRef, useState, type ReactNode } from 'react';
+import { PanelRight, Plus } from '@droidex/icons';
 import { Button } from '../ui/Button';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import { Tooltip } from '../ui/Tooltip';
 import type { UtilityPanelState, UtilityTab, UtilityTool } from '../../lib/utilityPanel';
 import { useStoreSelector } from '../../hooks/useStore';
-import { viewRowLeadPx } from '../../features/tabs/tabStrip';
+import { mainRowLeadPx, revealActiveTab, scrollTabsSideways } from '../../features/tabs/tabStrip';
 import { PaneResizeHandle } from './PaneResizeHandle';
 import { UtilityToolGrid, UtilityToolMenu } from './UtilityToolPicker';
-import { UTILITY_TOOL_OPTIONS, utilityToolOption } from './utilityToolOptions';
+import { UtilityTabChip } from './UtilityTabChip';
+import { UTILITY_TOOL_OPTIONS } from './utilityToolOptions';
 
 const LazyUtilityHome = lazy(async () => ({
   default: (await import('./UtilityHome')).UtilityHome,
@@ -50,10 +51,15 @@ export function UtilityPane({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const addRef = useRef<HTMLButtonElement>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (tabsRef.current) revealActiveTab(tabsRef.current, 'smooth');
+  }, [panel.activeTabId]);
   // Expanded, the pane owns the view's top row, where the traffic lights and
-  // the sidebar toggle may sit too.
-  const rowLeadPx = useStoreSelector(viewRowLeadPx);
-  const leadPx = expanded && rowLeadPx !== null ? rowLeadPx : undefined;
+  // the sidebar toggle may sit too. A tool with its own header keeps the chat
+  // column to its left, which holds them.
+  const rowLeadPx = useStoreSelector(mainRowLeadPx);
+  const leadPx = expanded && !header && rowLeadPx !== null ? rowLeadPx : undefined;
   const activeTab = panel.tabs.find((tab) => tab.id === panel.activeTabId) ?? null;
   const openSingletons = new Set(panel.tabs.map((tab) => tab.tool));
   const availableTools = UTILITY_TOOL_OPTIONS.map((option) => option.tool).filter(
@@ -78,63 +84,38 @@ export function UtilityPane({
 
       <header
         data-electron-drag-region
-        className="flex h-9 shrink-0 items-center gap-1 pl-2 pr-1.5"
+        className="window-strip flex items-center gap-1 px-2"
         style={leadPx === undefined ? undefined : { paddingLeft: leadPx }}
       >
         {header ?? (
           <>
             <div
+              ref={tabsRef}
               role="tablist"
               aria-label="Open utility tools"
-              className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+              onWheel={scrollTabsSideways}
+              className="no-scrollbar scroll-fade-x flex min-w-0 items-center gap-1 overflow-x-auto"
             >
-              {panel.tabs.map((tab) => {
-                const Icon = utilityToolOption(tab.tool).icon;
-                const active = tab.id === panel.activeTabId;
-                return (
-                  <div
-                    key={tab.id}
-                    className={`group flex h-control-sm max-w-44 shrink-0 select-none items-center gap-2 rounded-md px-2 text-label transition-colors ${
-                      active
-                        ? 'bg-active text-primary'
-                        : 'text-muted hover:bg-elevated hover:text-primary'
-                    }`}
-                  >
-                    <button
-                      role="tab"
-                      aria-selected={active}
-                      title={tab.label}
-                      onClick={() => {
-                        onActivateTab(tab.id);
-                      }}
-                      className="flex min-w-0 flex-1 items-center gap-2 rounded-md"
-                    >
-                      {Icon && <Icon className="size-icon-sm shrink-0" />}
-                      <span className="truncate">{tab.label}</span>
-                    </button>
-                    <Tooltip label={`Close ${tab.label}`} placement="bottom">
-                      <button
-                        type="button"
-                        aria-label={`Close ${tab.label}`}
-                        className="-mr-2 flex size-control-sm shrink-0 items-center justify-center rounded-md text-muted opacity-50 transition hover:bg-active hover:text-primary focus-visible:opacity-100 group-hover:opacity-100"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onCloseTab(tab);
-                        }}
-                      >
-                        <X className="size-icon-sm" />
-                      </button>
-                    </Tooltip>
-                  </div>
-                );
-              })}
+              {panel.tabs.map((tab) => (
+                <UtilityTabChip
+                  key={tab.id}
+                  tab={tab}
+                  active={tab.id === panel.activeTabId}
+                  onActivate={() => {
+                    onActivateTab(tab.id);
+                  }}
+                  onClose={() => {
+                    onCloseTab(tab);
+                  }}
+                />
+              ))}
             </div>
 
             <Tooltip label="Open another tool" placement="bottom">
               <Button
                 ref={addRef}
                 variant="ghost"
-                size="sm"
+                size="md"
                 icon={Plus}
                 aria-label="Open another tool"
                 aria-expanded={menuOpen}
@@ -143,12 +124,13 @@ export function UtilityPane({
                 }}
               />
             </Tooltip>
+            <div className="min-w-0 flex-1" />
           </>
         )}
         <Tooltip label="Hide utility pane" placement="bottom">
           <Button
             variant="ghost"
-            size="sm"
+            size="md"
             icon={PanelRight}
             aria-label="Hide utility pane"
             onClick={onClosePane}

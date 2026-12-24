@@ -29,7 +29,10 @@ export interface StarterDefaults {
   /** '' when the starter has no folder to give. */
   folder: string;
   /** The starter's own harness settings. An agent outside DROIDEX has none. */
-  harness?: Pick<SessionSummary, 'provider' | 'droidProfile' | 'modelId' | 'reasoningEffort'>;
+  harness?: Pick<
+    SessionSummary,
+    'provider' | 'droidProfile' | 'modelId' | 'reasoningEffort' | 'ultracode'
+  >;
 }
 
 async function chatFolder(starter: StarterDefaults, requested: ChatStartInput) {
@@ -72,6 +75,11 @@ export async function chatSettings(
     ? readFactoryDefaults(droidHome(droidProfile)).modelId
     : status.defaultModelId;
   const reasoningEffort = requested.effort ?? (sameHarness ? own.reasoningEffort : undefined);
+  if (requested.ultracode && !catalogModel(status.models, modelId)?.supportsUltracode)
+    throw new Error(`${modelId ?? harnessNames[provider]} cannot run Ultracode here.`);
+  // A chat started at a level of its own does not take on the starter's Ultracode.
+  const inheritsUltracode = sameHarness && requested.effort === undefined;
+  const ultracode = requested.ultracode ?? (inheritsUltracode ? own.ultracode : undefined);
   return {
     title: requested.title,
     provider,
@@ -79,6 +87,7 @@ export async function chatSettings(
     autonomy: starter.autonomy,
     ...(modelId ? { modelId } : {}),
     ...(reasoningEffort ? { reasoningEffort } : {}),
+    ...(ultracode ? { ultracode } : {}),
     ...(droidProfile ? { droidProfile } : {}),
   };
 }

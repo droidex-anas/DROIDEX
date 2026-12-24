@@ -59,7 +59,7 @@ export function ProjectRoute({ projectId }: { projectId: string }) {
     );
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div data-electron-drag-region className="h-9 shrink-0" />
+      <div data-electron-drag-region className="window-strip" />
       <div className="flex min-h-0 flex-1 items-center justify-center px-10">
         {error ? (
           <EmptyState icon={Project} title="Couldn't load projects" description={error} />
@@ -166,7 +166,7 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header
             data-electron-drag-region
-            className="flex h-9 shrink-0 items-center gap-1.5 pr-2"
+            className="window-strip flex items-center gap-1 pr-2"
             style={{ paddingLeft: leadPx }}
           >
             <h1 className="min-w-0 truncate text-body-strong text-primary">{project.name}</h1>
@@ -176,7 +176,7 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
               <Tooltip label="Needs you">
                 <Button
                   variant="ghost"
-                  size="sm"
+                  size="md"
                   icon={Bell}
                   className="text-warning"
                   aria-label={`Needs you: ${String(waiting)}`}
@@ -204,7 +204,7 @@ function ProjectWorkspace({ project, leadPx }: { project: ProjectView; leadPx: n
                 <Button
                   ref={showRef}
                   variant="ghost"
-                  size="sm"
+                  size="md"
                   icon={PanelRight}
                   aria-label="Show tasks"
                   aria-pressed={false}

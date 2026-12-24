@@ -504,8 +504,8 @@ const UI_TYPE_SCALE = {
 } as const satisfies Record<string, TypeScaleSpec>;
 
 // Control and icon sizes at the base UI size (docs/design-system/tokens.json).
-// control-sm caps at 32px so titlebar icon buttons always center inside the
-// fixed 36px macOS window header row.
+// control-sm caps at 32px so icon buttons always center inside a fixed 36px pane
+// header, and `.window-strip` (index.css) sizes its own from it.
 const UI_SIZE_SCALE = {
   'control-sm': { base: 28, min: 24, max: 32 },
   'control-md': { base: 32, min: 28, max: 56 },

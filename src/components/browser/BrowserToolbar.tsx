@@ -46,7 +46,8 @@ interface BrowserToolbarProps {
 }
 
 // The panel header with an address for its title: navigation on the left, the
-// design tools and the pane's size on the right.
+// design tools and the pane's size on the right. It has no tone of its own, so
+// it and the tabs over it read as one bar with the page under them.
 export function BrowserToolbar({
   urlInputRef,
   urlInput,
@@ -70,7 +71,7 @@ export function BrowserToolbar({
 }: BrowserToolbarProps) {
   return (
     <PanelHeader
-      className="relative bg-bg"
+      className="relative"
       leading={
         <div className="-ml-1.5 flex shrink-0 items-center gap-1">
           <WorkspaceHeaderButton
@@ -175,7 +176,7 @@ function AddressBar({
 
   return (
     <form
-      className="group mx-auto flex h-control-sm min-w-0 max-w-2xl flex-1 items-center gap-2 rounded-md bg-elevated/60 pl-2 transition-colors duration-150 ease-out hover:bg-elevated focus-within:!bg-raised motion-reduce:transition-none"
+      className="group mx-auto flex h-control-sm min-w-0 max-w-2xl flex-1 items-center gap-2 rounded-full bg-elevated pl-3 transition-colors duration-150 ease-out hover:bg-raised-hover focus-within:!bg-raised motion-reduce:transition-none"
       onSubmit={(event) => {
         event.preventDefault();
         onOpen();
@@ -233,6 +234,7 @@ function AddressBar({
           type="submit"
           variant="ghost"
           size="sm"
+          shape="round"
           icon={CornerDownLeft}
           aria-label="Open address"
           // Pressing it keeps the field focused, so the button stays to be clicked.

@@ -1,3 +1,4 @@
+import { WINDOW_CONTROLS_END_PX } from '../../lib/windowChrome';
 import { PaletteFrame } from '../PaletteFrame';
 import { Card } from '../ui/Card';
 import { Kbd } from '../ui/Kbd';
@@ -44,7 +45,11 @@ export function SidebarShellSkeleton() {
       className="sidebar-frost flex h-full flex-col"
     >
       <div className="skeleton-delayed flex min-h-0 flex-1 flex-col">
-        <div data-electron-drag-region className="flex h-9 shrink-0 items-center justify-center">
+        <div
+          data-electron-drag-region
+          className="window-strip flex items-center justify-center pr-11"
+          style={{ paddingLeft: WINDOW_CONTROLS_END_PX }}
+        >
           <SkeletonLine width="4.5rem" height="h-3.5" />
         </div>
         <div className="px-2 pb-4 pt-2">
@@ -69,7 +74,7 @@ export function WorkspaceShellSkeleton() {
       className="flex h-full min-h-0 flex-col overflow-hidden bg-bg"
     >
       <div className="skeleton-delayed flex min-h-0 flex-1 flex-col">
-        <div data-electron-drag-region className="flex h-9 shrink-0 items-center justify-center">
+        <div data-electron-drag-region className="window-strip flex items-center justify-center">
           <SkeletonLine width="9rem" height="h-3.5" />
         </div>
         <div className="flex min-h-0 flex-1 flex-col justify-center px-6 py-3">
@@ -114,7 +119,7 @@ export function ContextPanelSkeleton() {
     <div
       role="status"
       aria-label="Loading context"
-      className="pointer-events-none flex h-full w-full shrink-0 items-start px-3 pb-3 pt-11"
+      className="pointer-events-none flex h-full w-full shrink-0 items-start px-3 pb-3 pt-14"
     >
       <Card
         elevation="floating"
@@ -139,8 +144,8 @@ export function UtilityPaneSkeleton() {
       aria-label="Loading utility workspace"
       className="skeleton-delayed flex h-full min-h-0 flex-col overflow-hidden bg-bg"
     >
-      <div className="flex h-9 shrink-0 items-center gap-2 px-2">
-        <SkeletonLines widths={['18%', '18%']} height="h-7" />
+      <div className="window-strip flex items-center gap-2 px-2">
+        <SkeletonLines widths={['18%', '18%']} height="h-8" />
       </div>
       <div className="flex-1 space-y-3 overflow-hidden p-4">
         <SkeletonLines widths={['72%', '88%', '64%']} />

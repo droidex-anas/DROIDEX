@@ -33,7 +33,7 @@ const PREFERENCES_KEY = 'droid-new-chat-look';
 const IMAGE_KEY_PREFIX = 'droid-new-chat-background:';
 
 const DEFAULT_LOOK: NewChatLook = {
-  backdrop: 'glow',
+  backdrop: 'none',
   logo: 'harness',
   ditherImage: true,
   savedBackgrounds: [],

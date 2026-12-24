@@ -46,6 +46,7 @@ import { sessionAttention } from '../lib/sessionAttention';
 import type { SessionSummary } from '@droidex/protocol';
 import { sessionResumeId } from '../features/providers/providerIdentity';
 import { formatChord } from '../lib/shortcuts';
+import { WINDOW_CONTROLS_END_PX } from '../lib/windowChrome';
 import { SidebarFooter } from './SidebarFooter';
 import { SidebarNavigation } from './SidebarNavigation';
 import { SidebarNewProject, SidebarProjects } from '../features/projects/SidebarProjects';
@@ -368,6 +369,7 @@ export default function Sidebar({
         activityStatus={status}
         modelLabel={model.modelLabel}
         modelReasoningEffort={model.reasoningEffort}
+        modelUltracode={model.ultracode}
         workspace={workspaceContextForCwd(m.cwd)}
         inbox={inbox}
         detail={twoLine ? reasonFor(m, status) || ACTIVITY_LABELS[status] : undefined}
@@ -411,15 +413,15 @@ export default function Sidebar({
       {/* The window's top row, under the floating sidebar toggle. */}
       <div
         data-electron-drag-region
-        className="relative flex h-9 shrink-0 items-center justify-end pr-3.5"
+        className="window-strip flex items-center pr-3"
+        style={{ paddingLeft: WINDOW_CONTROLS_END_PX }}
       >
         {/* At 16px each Silkscreen pixel is two CSS pixels, so the mark stays crisp
             and its capitals stand as tall as the row labels'. The face has no
             descenders, so it rises 1px to centre on the toggle and the bell. */}
-        <BrandMark
-          size={16}
-          className="absolute left-1/2 -translate-x-1/2 -translate-y-px text-primary/90"
-        />
+        <span className="flex flex-1 -translate-y-px justify-center text-primary/90">
+          <BrandMark size={16} />
+        </span>
         <UnreadFilterButton
           unreadOnly={unreadOnly}
           unreadCount={unreadCount}

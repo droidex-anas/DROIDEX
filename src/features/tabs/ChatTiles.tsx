@@ -166,7 +166,7 @@ const TilePane = memo(function TilePane({
         {tile && (
           <div
             data-electron-drag-region={tile.atTop ? true : undefined}
-            className="flex h-10 shrink-0 items-center justify-end px-4"
+            className="window-strip flex items-center justify-end px-4"
           >
             <CloseTileButton tileId={tile.id} title="conversation" />
           </div>

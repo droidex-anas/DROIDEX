@@ -223,6 +223,7 @@ export function buildCreatedSessionSummary(input: {
     provider: input.provider,
     ...(command.droidProfile ? { droidProfile: command.droidProfile } : {}),
     ...(input.provider !== DEFAULT_PROVIDER ? { fastMode: command.fastMode ?? false } : {}),
+    ...(command.ultracode !== undefined ? { ultracode: command.ultracode } : {}),
     ...(input.resumeId ? { resumeId: input.resumeId } : {}),
     ...(input.canvasTools ? { canvasTools: input.canvasTools } : {}),
     ...(input.projectTools ? { projectTools: input.projectTools } : {}),
