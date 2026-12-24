@@ -426,6 +426,11 @@ export function loginKey(login: BotLogin): string {
     : `${login.provider}:${login.droidProfile}`;
 }
 
+function endTurn(home: BotRecord['home']): void {
+  home.busy = false;
+  delete home.answering;
+}
+
 function snapshotFields(bot: BotRecord) {
   return {
     paused: bot.paused,
@@ -1798,6 +1803,7 @@ export class BotService {
   /** One finished message Home wrote to the user. */
   async recordHomeReply(segment: string, text: string): Promise<void> {
     await this.mutate((draft) => {
+      delete draft.home.answering;
       addHomeMessage(draft, { kind: 'bot', id: randomUUID(), at: Date.now(), text, segment });
     });
   }
@@ -1881,6 +1887,7 @@ export class BotService {
         return false;
       draft.delivery = claim;
       draft.home.busy = true;
+      if (!background) draft.home.answering = claim.messageIds;
       releaseHome(draft, 'all');
       if (background) releaseHome(draft, 'updates');
       return true;
@@ -1917,7 +1924,7 @@ export class BotService {
       if (delivery?.deliveryId !== deliveryId) return;
       delete draft.delivery;
       if (outcome === 'held') {
-        draft.home.busy = false;
+        endTurn(draft.home);
         if (retry) holdHome(draft, 'all', retry);
         return;
       }
@@ -1933,7 +1940,7 @@ export class BotService {
       markDelivery(draft, messages, outcome);
       if (outcome === 'unknown') {
         draft.unconfirmedItems.push(...sentItems);
-        draft.home.busy = false;
+        endTurn(draft.home);
         return;
       }
       if (draft.handoffTo === delivery.segment) delete draft.handoffTo;
@@ -1968,7 +1975,7 @@ export class BotService {
 
   async endHomeTurn(): Promise<void> {
     await this.mutate(({ home }) => {
-      home.busy = false;
+      endTurn(home);
     });
   }
 

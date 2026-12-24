@@ -190,6 +190,27 @@ test('what Bot remembers leads every later Home, and the user has the last word 
   h.endTurn();
 });
 
+test('Home says which messages its turn is for, until its first words in it', async (t) => {
+  const h = await talking(t);
+  const answering = () => h.service.snapshot().home.answering;
+  const first = await h.runtime.send('Is the build green?');
+  await h.waitFor(() => h.delivered.length === 2);
+  const followUps = [
+    await h.runtime.send('Also check the open PRs.'),
+    await h.runtime.send('All.'),
+  ];
+  assert.deepEqual(answering(), [first]);
+  h.say({ text: 'It is green.' });
+  h.endTurn();
+  await h.waitFor(() => h.delivered.length === 3);
+  assert.deepEqual(answering(), followUps);
+  h.say({ text: 'None are open.' });
+  h.say({ kind: 'tool_call', toolName: 'Bash' });
+  await h.waitFor(() => answering() === undefined);
+  assert.equal(h.service.snapshot().home.busy, true);
+  h.endTurn();
+});
+
 test('a message is taken back only while Home has not been given it', async (t) => {
   const h = await talking(t);
   const given = await h.runtime.send('Fix the auth test');
