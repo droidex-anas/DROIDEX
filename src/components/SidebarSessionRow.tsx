@@ -368,8 +368,8 @@ export const SessionRow = memo(function SessionRow({
         />
       );
     }
-    // List rows keep the slot for live state and the linked PR: a working
-    // chat spins and reveals its PR on hover; an idle one shows the PR.
+    // List rows keep the slot for what is new and the linked PR: a working chat
+    // spins and an unread one shows a dot, each giving way to its PR on hover.
     if (working && prIcon) {
       return (
         <span className="relative flex">
@@ -382,6 +382,20 @@ export const SessionRow = memo(function SessionRow({
     }
     if (working) return spinner;
     if (WAITING_ON_USER.has(activityStatus)) return <ActivityStatusGlyph status={activityStatus} />;
+    if (unread) {
+      return (
+        <span className="relative flex size-icon-sm items-center justify-center">
+          <span
+            className={`size-2 rounded-full bg-link ${prIcon ? 'transition-opacity group-hover:opacity-0' : ''}`}
+          />
+          {prIcon && (
+            <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100">
+              {prIcon}
+            </span>
+          )}
+        </span>
+      );
+    }
     if (prIcon) return prIcon;
     if (design) return <DesignCanvas className="size-icon-sm" role="img" aria-label="Design" />;
     if (session.lineage?.kind === 'fork') {

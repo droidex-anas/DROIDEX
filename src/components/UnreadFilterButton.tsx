@@ -23,7 +23,7 @@ export function UnreadFilterButton({
         onClick={onToggle}
       />
       {unreadCount > 0 && (
-        <span className="pointer-events-none absolute right-1.5 top-1.5 size-1.5 rounded-full bg-accent" />
+        <span className="pointer-events-none absolute right-1.5 top-1.5 size-1.5 rounded-full bg-link" />
       )}
     </Tooltip>
   );
