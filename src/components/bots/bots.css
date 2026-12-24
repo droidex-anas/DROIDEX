@@ -503,6 +503,23 @@
   background-color: var(--bot-accent, var(--text));
   color: var(--bot-on-accent, var(--bg));
 }
+/* What you write on it is all in its one colour, so a link shows its line. A
+   quote, a table or code stands on the page's own ground and keeps its colours. */
+.bot-accent-fill
+  .md-shell
+  :is(h1, h2, h3, h4, h5, h6, strong, del, a, a span, a svg, .inline-code):not(
+    blockquote *,
+    table *
+  ),
+.bot-accent-fill .md-shell li::marker {
+  color: inherit;
+}
+.bot-accent-fill .md-shell a .underline {
+  text-decoration-color: currentColor;
+}
+.bot-accent-fill .md-shell .group\/code {
+  background-color: var(--surface);
+}
 .bot-accent-tail {
   fill: var(--bot-accent, var(--text));
 }

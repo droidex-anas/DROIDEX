@@ -8,6 +8,7 @@ import {
 import { useLibrary } from '../../../features/library/useLibrary';
 import { pickFiles } from '../../../lib/desktop';
 import { AddList, type AddGroup } from '../../composer/AddList';
+import type { ComposerHandle } from '../../composer/ComposerEditor';
 import { Button } from '../../ui/Button';
 import { Popover } from '../../ui/Popover';
 import { Tooltip } from '../../ui/Tooltip';
@@ -23,7 +24,7 @@ export function AddToMessage({
   /** The menu opens against it, as wide as it is. */
   frame: RefObject<HTMLElement | null>;
   /** Where you go on writing afterwards. */
-  field: RefObject<HTMLTextAreaElement | null>;
+  field: RefObject<ComposerHandle | null>;
 }) {
   const button = useRef<HTMLButtonElement>(null);
   /** The menu's width while it is open. */

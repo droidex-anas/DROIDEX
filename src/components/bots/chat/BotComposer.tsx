@@ -1,9 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CornerDownLeft, X } from '@droidex/icons';
 import type { BotSnapshot } from '@droidex/protocol';
 import { bot } from '../../../features/bot/bot';
 import { EASE_SMOOTH_OUT, SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
+import type { ComposerHandle } from '../../composer/ComposerEditor';
 import { Button } from '../../ui/Button';
 import { nameOf } from '../botView';
 import { attempt, settle } from './act';
@@ -43,7 +44,8 @@ export function BotComposer({
   besidePanel: boolean;
 }) {
   const draft = useDraft(CHAT_DRAFT);
-  const field = useRef<HTMLTextAreaElement>(null);
+  const field = useRef<ComposerHandle>(null);
+  const [ready, setReady] = useState(false);
   const { replyTo, panel } = useBotUi();
   const answering = find(entries, replyTo);
   const name = nameOf(snapshot);
@@ -59,8 +61,8 @@ export function BotComposer({
 
   // You open a chat to write in it, and the welcome hands the keyboard over here.
   useEffect(() => {
-    if (met) field.current?.focus();
-  }, [met]);
+    if (met && ready) field.current?.focus();
+  }, [met, ready]);
   useBotEscape(cancelReply, answering !== undefined);
   useEffect(() => {
     if (replyTo) field.current?.focus();
@@ -68,8 +70,10 @@ export function BotComposer({
 
   // The calendar starts a text here for you to finish.
   useEffect(() => {
-    if (draft.text !== '') field.current?.focus();
-  }, [draft.text]);
+    if (draft.started === 0) return;
+    field.current?.select(Infinity);
+    field.current?.focus();
+  }, [draft.started]);
 
   const send = async (said: Said) => {
     cancelReply();
@@ -106,6 +110,9 @@ export function BotComposer({
           </AnimatePresence>
         }
         field={field}
+        onReady={() => {
+          setReady(true);
+        }}
         onSend={send}
       />
       <p className="mt-2 select-none text-center text-caption text-muted">
