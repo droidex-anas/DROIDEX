@@ -195,7 +195,7 @@ const PROMPT_BUBBLE_HEIGHT_PX = [36, 56, 80, 96] as const;
 const PROMPT_BUBBLE_WIDTHS = ['42%', '56%', '36%', '62%', '48%'] as const;
 const REPLY_LINE_WIDTHS = ['92%', '86%', '94%', '79%', '88%', '90%', '84%', '76%'] as const;
 
-// FeedRow wraps each turn_skeleton with pt-2 pb-2 (16px total vertical padding).
+// The outline's estimate counts this much of FeedRow's padding around a turn.
 const TURN_SKELETON_ROW_PADDING_PX = 16;
 
 // Height-matched placeholder for an unloaded historical turn. Renders

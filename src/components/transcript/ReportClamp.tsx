@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../ui/Button';
 import { cn } from '../ui/cn';
 
@@ -21,13 +21,18 @@ export function ReportClamp({ id, children }: { id: string; children: ReactNode 
   const [expanded, setExpanded] = useState(() => opened.has(id));
   const [overflows, setOverflows] = useState<boolean | null>(null);
   const previewId = useId();
-  useEffect(() => {
+  // Measured before the first paint: a Show more that arrives a frame later
+  // makes the row taller than the place the feed just gave it.
+  useLayoutEffect(() => {
     const content = contentRef.current;
     if (!content) return;
-    const observer = new ResizeObserver(([entry]) => {
+    const measure = (height: number) => {
       const lineHeight = parseFloat(getComputedStyle(content).lineHeight);
-      if (lineHeight > 0)
-        setOverflows(Math.ceil(entry.contentRect.height / lineHeight) > PREVIEW_LINES + 1);
+      if (lineHeight > 0) setOverflows(Math.ceil(height / lineHeight) > PREVIEW_LINES + 1);
+    };
+    measure(content.offsetHeight);
+    const observer = new ResizeObserver(([entry]) => {
+      measure(entry.contentRect.height);
     });
     observer.observe(content);
     return () => {

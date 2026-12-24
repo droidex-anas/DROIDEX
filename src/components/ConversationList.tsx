@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
+import { observeElementOffset, useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
 
 import type { FeedItem } from './chatFeed';
 import { feedRowId, type ConversationViewportLayout } from '../hooks/conversationViewportAnchor';
@@ -231,6 +231,15 @@ export function ConversationList({
     gap: CONVERSATION_LIST_GAP_PX,
     getItemKey: getVirtualItemKey,
     measureElement: measureConversationRow,
+    // The virtualizer keeps its last direction when a scroll event only echoes
+    // its own correction. The reader did not move, so they are not going up: a
+    // reply growing across the fold would otherwise correct itself upward forever.
+    observeElementOffset: (instance, report) =>
+      observeElementOffset(instance, (offset, isScrolling) => {
+        const knownOffset = instance.scrollOffset;
+        report(offset, isScrolling);
+        if (instance.scrollOffset === knownOffset) instance.scrollDirection = null;
+      }),
     scrollMargin,
     initialRect,
     initialOffset,
@@ -255,7 +264,8 @@ export function ConversationList({
   });
 
   virtualizerInstanceRef.current = virtualizer;
-  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = shouldAdjustConversationRowOnSizeChange;
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, delta, instance) =>
+    shouldAdjustConversationRowOnSizeChange(item, delta, instance, cachedRowSizesRef.current);
 
   const syncScrollMargin = useConversationListLayout(listElRef, virtualizer, setScrollMargin);
 
@@ -325,10 +335,19 @@ export function ConversationList({
       const candidate = virtualizer.getVirtualItemForOffset(scrollTop + 1);
       if (!candidate) return undefined;
       const measurements = virtualizer.measurementsCache;
-      const index =
-        candidate.end <= scrollTop + 1 && candidate.index + 1 < measurements.length
-          ? candidate.index + 1
-          : candidate.index;
+      const viewportHeight = virtualizer.scrollRect?.height ?? 0;
+      const nextStartsWithin = (index: number, height: number) =>
+        (measurements.at(index + 1)?.start ?? Infinity) < scrollTop + height;
+      let index = candidate.index;
+      // The reader's place is the row they are reading. One that is almost
+      // scrolled away gives it to the next, as it can still change height, and a
+      // placeholder always does.
+      if (candidate.start < scrollTop && nextStartsWithin(index, viewportHeight / 4)) index += 1;
+      while (
+        currentItems.at(index)?.type === 'turn_skeleton' &&
+        nextStartsWithin(index, viewportHeight)
+      )
+        index += 1;
       const item = currentItems.at(index);
       const measurement = measurements.at(index);
       if (!item || !measurement) return undefined;
@@ -344,11 +363,19 @@ export function ConversationList({
       viewportTopRow,
       visibleItemRange,
       syncScrollMargin,
+      scrollOffset: () => virtualizer.scrollOffset,
     };
     return () => {
       viewportLayoutRef.current = null;
     };
-  }, [rowContentOffset, syncScrollMargin, viewportLayoutRef, viewportTopRow, visibleItemRange]);
+  }, [
+    rowContentOffset,
+    syncScrollMargin,
+    viewportLayoutRef,
+    viewportTopRow,
+    virtualizer,
+    visibleItemRange,
+  ]);
 
   useImperativeHandle(
     listRef,

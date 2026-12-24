@@ -1,5 +1,6 @@
 import type { Virtualizer } from '@tanstack/react-virtual';
 import type { FeedItem } from './chatFeed';
+import { setRecent } from '../lib/recentValues';
 import { feedRowId } from '../hooks/conversationViewportAnchor';
 
 export const CONVERSATION_LIST_OVERSCAN = 5;
@@ -58,8 +59,7 @@ export function readConversationRowSizes(
   const entry = conversationSizeSnapshots.get(conversationKey);
   if (!entry) return undefined;
   if (width > 0 && entry.width > 0 && Math.abs(entry.width - width) >= 2) return undefined;
-  conversationSizeSnapshots.delete(conversationKey);
-  conversationSizeSnapshots.set(conversationKey, entry);
+  setRecent(conversationSizeSnapshots, conversationKey, entry, MAX_CACHED_CONVERSATION_SIZES);
   return entry.sizes;
 }
 
@@ -77,16 +77,12 @@ export function rememberConversationRowSizes(
   for (const [key, value] of itemSizeCache) {
     if (typeof key === 'string' && value > 0) sizes.set(key, value);
   }
-  conversationSizeSnapshots.delete(conversationKey);
-  conversationSizeSnapshots.set(conversationKey, {
-    width: width > 0 ? width : (existing?.width ?? 0),
-    sizes,
-  });
-  while (conversationSizeSnapshots.size > MAX_CACHED_CONVERSATION_SIZES) {
-    const oldest = conversationSizeSnapshots.keys().next().value;
-    if (typeof oldest !== 'string') break;
-    conversationSizeSnapshots.delete(oldest);
-  }
+  setRecent(
+    conversationSizeSnapshots,
+    conversationKey,
+    { width: width > 0 ? width : (existing?.width ?? 0), sizes },
+    MAX_CACHED_CONVERSATION_SIZES,
+  );
 }
 
 export function clearConversationRowSizeCache(): void {
@@ -174,9 +170,10 @@ function estimateWrappedLines(text: string, charsPerLine: number): number {
   return text.length > scanLen ? lines + Math.ceil((text.length - scanLen) / charsPerLine) : lines;
 }
 
+// A prompt's bubble plus the air FeedRow gives a row that opens a turn.
 function estimateMessageHeight(author: string | undefined, text: string): number {
   if (author === 'user') {
-    return Math.max(56, Math.min(640, 36 + estimateWrappedLines(text, 68) * 22));
+    return Math.max(90, Math.min(674, 70 + estimateWrappedLines(text, 68) * 22));
   }
   const scanText =
     text.length > MAX_ESTIMATE_SCAN_CHARS ? text.slice(0, MAX_ESTIMATE_SCAN_CHARS) : text;
@@ -186,6 +183,10 @@ function estimateMessageHeight(author: string | undefined, text: string): number
 
 // A clamped report's five-line preview and its Show more (ReportClamp).
 const CLAMPED_REPORT_HEIGHT = 160;
+
+// The outline's estimate allows a turn 8px of air above it; a turn that follows
+// another gets 40 (FeedRow).
+const TURN_GAP_PX = 32;
 
 const FIXED_ITEM_HEIGHT: Partial<Record<FeedItem['type'], number>> = {
   worked: 36,
@@ -216,7 +217,7 @@ export function estimateConversationItemHeight(item: FeedItem): number {
     case 'generated_images':
       return item.images.length > 1 ? 172 : 280;
     case 'turn_skeleton':
-      return item.outline.estimatedHeightPx;
+      return item.outline.estimatedHeightPx + TURN_GAP_PX;
     default:
       return 44;
   }
@@ -343,31 +344,60 @@ export function scrollMarginBetween(list: HTMLElement, scroll: HTMLElement): num
 }
 
 export interface ConversationRowSizeChange {
+  index: number;
   start: number;
   size: number;
   key: string | number | bigint;
 }
 
 export interface ConversationRowSizeChangeHost {
-  isScrolling: boolean;
-  scrollDirection: 'forward' | 'backward' | null;
   scrollAdjustments: number;
   itemSizeCache: { has: (key: string | number | bigint) => boolean };
+  measurementsCache: readonly { start: number; key: string | number | bigint }[];
   scrollOffset: number | null;
+  scrollRect: { height: number } | null;
+  scrollDirection: 'forward' | 'backward' | null;
 }
 
-// Mirrors TanStack's default, except user-driven scroll: estimate→actual must
-// not write scrollTop while the wheel already owns it.
+// Whether something the reader already saw is still in view under a row. A row
+// that comes back at its remembered height never reaches the virtualizer's cache.
+function isSeenRowBelow(
+  index: number,
+  { itemSizeCache, measurementsCache, scrollOffset, scrollRect }: ConversationRowSizeChangeHost,
+  remembered: ReadonlyMap<unknown, number> | undefined,
+): boolean {
+  const viewportEnd = (scrollOffset ?? 0) + (scrollRect?.height ?? 0);
+  for (let next = index + 1; next < measurementsCache.length; next += 1) {
+    const { key, start } = measurementsCache[next];
+    if (start >= viewportEnd) return false;
+    if (itemSizeCache.has(key) || remembered?.has(key)) return true;
+  }
+  return false;
+}
+
+// A row above the fold takes its real height in the frame it mounts, so the
+// scroll offset takes the difference in that same frame and what the reader sees
+// stays put. That holds mid-scroll too: a wheel moves the view by its own
+// distance, and nothing else may move it.
+//
+// A measured row that spans the fold grows below the reader and never shifts the
+// view, except on the way up: the reader has seen what lies under it, so a
+// picture or App settling there grows upward, and so does a row a fast wheel
+// reached before it was measured. The last row still grows down, as it streams,
+// and so do the rows of a place the reader jumped to, where nothing was seen yet.
 export function shouldAdjustConversationRowOnSizeChange(
   item: ConversationRowSizeChange,
   _delta: number,
   instance: ConversationRowSizeChangeHost,
+  remembered?: ReadonlyMap<unknown, number>,
 ): boolean {
-  if (instance.isScrolling) return false;
-  const scrollOffsetWithAdj = (instance.scrollOffset ?? 0) + instance.scrollAdjustments;
-  const isFirstMeasure = !instance.itemSizeCache.has(item.key);
-  if (isFirstMeasure) return item.start < scrollOffsetWithAdj;
-  return item.start + item.size <= scrollOffsetWithAdj && instance.scrollDirection !== 'backward';
+  const scrollOffset = (instance.scrollOffset ?? 0) + instance.scrollAdjustments;
+  const startsAbove = item.start < scrollOffset;
+  const isGoingUp = instance.scrollDirection === 'backward';
+  if (!instance.itemSizeCache.has(item.key))
+    return startsAbove || (isGoingUp && isSeenRowBelow(item.index, instance, remembered));
+  const isLast = item.index === instance.measurementsCache.length - 1;
+  return startsAbove && (item.start + item.size <= scrollOffset || (isGoingUp && !isLast));
 }
 
 // Ref attachment must not force a row-by-row layout pass. The initial
