@@ -628,8 +628,8 @@ and no harness catalog marks one.
 
 `/visualize` generates complete `app` fences. While the model writes one, its
 markup is drawn as it arrives, in a sandboxed frame whose policy runs none of the
-App's scripts. The drawing stays up
-until the finished App reports its height, then gives way to it.
+App's scripts. The drawing stays up until the finished App reports its height,
+then gives way to it.
 Completed fences render directly in the conversation, including restored history;
 incomplete source never executes. The conversation virtualizer owns their lifetime, so controls
 reset when a visualization is unmounted and later revisited.

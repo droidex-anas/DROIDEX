@@ -82,7 +82,8 @@ const PendingMarkdown = memo(function PendingMarkdown({
   specMode: boolean;
 } & MarkdownFenceFlags) {
   // Settlement makes EOF final, including a closing fence without a trailing newline.
-  if (live && kind === 'fence') {
+  const isApp = flags.allowGeneratedContent && fenceInfo === 'app';
+  if (live && kind === 'fence' && !isApp) {
     return (
       <CodeCard
         code={pendingFenceBody(source)}
@@ -112,20 +113,20 @@ const StreamedApp = memo(function StreamedApp({
 }) {
   // An unfinished fence must never run, and AppBlock runs whatever is not building.
   const isComplete = !isOpen && hasCompleteAppBlock(source);
-  const body = pendingFenceBody(source);
   return (
     <AppBlock
-      source={isComplete ? body.slice(0, body.trimEnd().lastIndexOf('\n') + 1) : body}
+      // Without its closing fence, even one that has only half arrived.
+      source={pendingFenceBody(source).replace(/(?:^|\r?\n) {0,3}(?:`+|~+)\s*$/, '')}
       isBuilding={isOpen}
       isCutOff={!isComplete && (isCutOff || !isOpen)}
     />
   );
 });
 
-// A fence inside a quote carries the quote's marks on every line, which only the
-// full parse takes off.
+// A fence inside a quote or a list carries their marks on every line, which only
+// the full parse takes off.
 function isStandaloneApp(source: string, fenceInfo: string | undefined): boolean {
-  return fenceInfo === 'app' && /^ {0,3}[`~]/.test(source);
+  return fenceInfo === 'app' && /^[`~]/.test(source);
 }
 
 function LiveStreamingMarkdown({
