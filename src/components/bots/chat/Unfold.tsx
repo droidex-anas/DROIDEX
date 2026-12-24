@@ -1,0 +1,32 @@
+import type { ReactNode } from 'react';
+import { motion } from 'framer-motion';
+import { TRANSITION, prefersReducedMotion } from '../../../lib/motion';
+import { cn } from '../../ui/cn';
+
+/**
+ * Something in the chat that opens its own room as it comes and closes it as it
+ * goes, so what is above it glides. The chat stays at its end meanwhile.
+ */
+export function Unfold({
+  arriving,
+  className,
+  children,
+}: {
+  /** Came while you were watching; anything already there is just there. */
+  arriving: boolean;
+  className?: string;
+  children: ReactNode;
+}) {
+  const still = prefersReducedMotion();
+  return (
+    <motion.div
+      initial={arriving && !still ? { height: 0, overflowY: 'clip' } : false}
+      animate={{ height: 'auto', transitionEnd: { overflowY: 'visible' } }}
+      exit={{ height: 0, opacity: 0, overflowY: 'clip' }}
+      transition={still ? { duration: 0 } : TRANSITION.move}
+      className={cn('flex w-full flex-col', className)}
+    >
+      {children}
+    </motion.div>
+  );
+}

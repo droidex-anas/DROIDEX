@@ -35,7 +35,7 @@ export function Receipt({ message }: { message: YourMessage }) {
       initial={{ opacity: 0, filter: 'blur(2px)' }}
       animate={{ opacity: 1, filter: 'blur(0px)' }}
       transition={{ duration: 0.18, ease: 'easeInOut' }}
-      className="mt-1 select-none self-end text-caption text-muted"
+      className="select-none self-end pt-1.5 text-caption text-muted"
     >
       {read ? (
         <>
@@ -60,7 +60,7 @@ export function NotDelivered({ message }: { message: YourMessage }) {
   const lost = LOST[message.delivery];
   if (!lost) return null;
   return (
-    <p className="mt-1 flex select-none items-center gap-2 self-end text-caption text-danger">
+    <p className="flex select-none items-center gap-2 self-end pt-1.5 text-caption text-danger">
       {lost}
       <Button
         size="sm"

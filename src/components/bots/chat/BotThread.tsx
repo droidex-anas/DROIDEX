@@ -5,6 +5,7 @@ import type { BotSnapshot } from '@droidex/protocol';
 import { bot, useBot } from '../../../features/bot/bot';
 import { SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import { Button } from '../../ui/Button';
+import { cn } from '../../ui/cn';
 import { ScrollEdgeFade } from '../../ui/ScrollEdgeFade';
 import { useScrolling } from '../../ui/useScrolling';
 import { BotAvatar } from '../BotAvatar';
@@ -21,6 +22,7 @@ import { SentFiles } from './MessageFiles';
 import { NotDelivered, Receipt } from './Receipt';
 import { readMessage, takesAnswer, type AsideMessage, type ThreadEntry } from './thread';
 import { DoingBubble } from './DoingBubble';
+import { Unfold } from './Unfold';
 
 /** A gap this long between two messages gets a time header, as in Messages. */
 const GAP_FOR_TIME_MS = 30 * 60 * 1000;
@@ -63,7 +65,14 @@ function toRuns(entries: readonly ThreadEntry[]): Run[] {
     if (run?.side === side && header === null) run.entries.push(entry);
     else runs.push({ side, entries: [entry], header });
   }
+  // The bot's place at the end is always there, for its typing to come and go in.
+  if (runs.at(-1)?.side !== 'bot') runs.push({ side: 'bot', entries: [], header: null });
   return runs;
+}
+
+/** By what it follows, so the reply keeps the place its typing had. The first goes by what it holds. */
+function keyOf(runs: readonly Run[], index: number): string {
+  return index > 0 ? `after ${runs[index - 1].entries[0].id}` : (runs[0].entries.at(0)?.id ?? '');
 }
 
 /** The thread, read like a Messages conversation: runs of bubbles, the bot's face beside its latest. */
@@ -97,21 +106,13 @@ export function BotThread({
     (entry) => entry.kind === 'decision' && takesAnswer(entry.decision),
   );
 
-  const lastYouId = useRef(lastYou?.id);
+  // Sending always brings you back down to your message, as in Messages.
   useLayoutEffect(() => {
-    // Sending always brings you back down to your message, as in Messages.
-    if (lastYou?.id !== lastYouId.current) pinned.current = true;
-    lastYouId.current = lastYou?.id;
-    const scroller = scrollRef.current;
-    if (!scroller || !pinned.current) return;
-    scroller.scrollTo({
-      top: scroller.scrollHeight,
-      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
-    });
-  }, [entries, lastYou?.id]);
+    pinned.current = true;
+  }, [lastYou?.id]);
 
-  // The pin also holds when the view changes size: a taller composer, or the panel
-  // docking beside the chat and rewrapping it.
+  // The pin holds through every change of size: a message unfolding at the end, a
+  // taller composer, or the panel docking beside the chat and rewrapping it.
   useEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller) return;
@@ -119,7 +120,6 @@ export function BotThread({
       if (pinned.current) scroller.scrollTop = scroller.scrollHeight;
     });
     observer.observe(scroller);
-    // A card opening or growing at the end of the chat stays in view too.
     if (scroller.firstElementChild) observer.observe(scroller.firstElementChild);
     return () => {
       observer.disconnect();
@@ -156,7 +156,9 @@ export function BotThread({
 
   return (
     <div className="relative min-h-0 flex-1">
-      <div
+      {/* Its scroll is no movement, so nothing in it glides when older messages come in above. */}
+      <motion.div
+        layoutScroll
         ref={scrollRef}
         onScroll={onScroll}
         className="bot-thread scrollbar-while-scrolling h-full overflow-y-auto overscroll-contain"
@@ -166,11 +168,11 @@ export function BotThread({
           layout="position"
           layoutDependency={besidePanel}
           transition={SPRING.panel}
-          className="bot-measure flex flex-col gap-4 pb-6 pt-28"
+          className="bot-measure flex flex-col pb-6 pt-24"
         >
           {runs.map((run, index) => (
             <RunView
-              key={run.entries[0].id}
+              key={keyOf(runs, index)}
               run={run}
               latest={index === runs.length - 1}
               snapshot={snapshot}
@@ -181,7 +183,7 @@ export function BotThread({
           ))}
           <Holdup snapshot={snapshot} />
         </motion.div>
-      </div>
+      </motion.div>
       <ScrollEdgeFade scrollRef={scrollRef} color="var(--bg)" size="0.75rem" />
       <AnimatePresence>
         {met && loaded && entries.length === 0 && <NothingYet name={nameOf(snapshot)} />}
@@ -271,48 +273,78 @@ function RunView({
   const { look, mood } = useBotStatus();
   const now = run.entries.at(-1);
   const typing = now?.kind === 'doing' && now.doing === 'typing';
-  const bubbles = run.entries.map((entry, index) => (
-    <EntryView
-      key={entry.id}
-      entry={entry}
-      snapshot={snapshot}
-      first={index === 0}
-      last={index === run.entries.length - 1}
-      arriving={entry.at !== null && entry.at > openedAt}
-      answering={entry.id === answering}
-      receipt={receipts.includes(entry.id)}
-    />
-  ));
+  const isArriving = ({ at }: ThreadEntry) => at === null || at > openedAt;
+  const bubbles = (
+    <AnimatePresence>
+      {run.entries.map((entry, index) => (
+        <Unfold
+          key={entry.id}
+          arriving={isArriving(entry)}
+          className={cn(
+            run.side === 'you' ? 'items-end' : 'items-start',
+            index > 0 && spaceBetween(run.entries[index - 1], entry),
+          )}
+        >
+          <EntryView
+            entry={entry}
+            snapshot={snapshot}
+            first={index === 0}
+            last={index === run.entries.length - 1}
+            arriving={isArriving(entry)}
+            answering={entry.id === answering}
+            receipt={receipts.includes(entry.id)}
+          />
+        </Unfold>
+      ))}
+    </AnimatePresence>
+  );
 
-  let body: ReactNode;
-  if (run.side === 'aside') body = <div className="flex flex-col gap-2">{bubbles}</div>;
-  else if (run.side === 'you')
-    body = <div className="flex flex-col items-end gap-0.5">{bubbles}</div>;
-  else
+  let body = bubbles;
+  if (run.side === 'bot')
     body = (
       <div className="flex items-end gap-2.5">
-        <span className="mb-px flex w-7 shrink-0 justify-center">
-          <BotAvatar
-            look={look}
-            mood={latest ? mood : 'idle'}
-            size={28}
-            badge={false}
-            botId={latest ? BOT_ID : undefined}
-            talking={latest && typing}
-            followPointer={latest}
-          />
+        {/* It takes no height of its own, so the room is all the bubbles'. */}
+        <span className="mb-px flex h-0 w-7 shrink-0 items-end justify-center">
+          <AnimatePresence>
+            {run.entries.length > 0 && (
+              <motion.span key="face" exit={{ opacity: 0, transition: TRANSITION.move }}>
+                <BotAvatar
+                  look={look}
+                  mood={latest ? mood : 'idle'}
+                  size={28}
+                  badge={false}
+                  botId={latest ? BOT_ID : undefined}
+                  talking={latest && typing}
+                  followPointer={latest}
+                />
+              </motion.span>
+            )}
+          </AnimatePresence>
         </span>
-        <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">{bubbles}</div>
+        <div className="min-w-0 flex-1">{bubbles}</div>
       </div>
     );
   return (
     <section>
-      {run.header && (
-        <p className="mb-4 select-none text-center text-caption text-muted">{run.header}</p>
-      )}
+      <AnimatePresence>
+        {run.entries.length > 0 && (
+          <Unfold key="above" arriving={isArriving(run.entries[0])} className="pt-4">
+            {run.header && (
+              <p className="select-none pb-4 text-center text-caption text-muted">{run.header}</p>
+            )}
+          </Unfold>
+        )}
+      </AnimatePresence>
       {body}
     </section>
   );
+}
+
+const isCard = ({ kind }: ThreadEntry) => kind === 'job' || kind === 'decision';
+
+function spaceBetween(above: ThreadEntry, entry: ThreadEntry): string {
+  if (entry.kind === 'aside') return 'pt-2';
+  return isCard(above) || isCard(entry) ? 'pt-2.5' : 'pt-0.5';
 }
 
 function EntryView({
@@ -383,7 +415,13 @@ function EntryView({
               )}
             </div>
           </BubbleRow>
-          {receipt && <Receipt key={id} message={message} />}
+          <AnimatePresence initial={false}>
+            {receipt && (
+              <Unfold key="receipt" arriving>
+                <Receipt message={message} />
+              </Unfold>
+            )}
+          </AnimatePresence>
           <NotDelivered message={message} />
         </>
       );
@@ -446,7 +484,7 @@ function Card({ arriving, children }: { arriving: boolean; children: ReactNode }
 /** What a text replies to, quoted small and faded above it. */
 function Quote({ text }: { text: string }) {
   return (
-    <p className="mt-1 line-clamp-2 max-w-bubble rounded-xl bg-elevated px-3 py-1.5 text-body text-secondary opacity-70">
+    <p className="mb-0.5 mt-1 line-clamp-2 max-w-bubble rounded-xl bg-elevated px-3 py-1.5 text-body text-secondary opacity-70">
       {text}
     </p>
   );
@@ -471,12 +509,19 @@ function asideText(message: AsideMessage, snapshot: BotSnapshot): string {
 /** Why it does not answer right now, and when it goes on. */
 function Holdup({ snapshot }: { snapshot: BotSnapshot }) {
   const { waiting } = snapshot.home;
-  if (snapshot.paused || waiting?.what !== 'all') return null;
-  const again =
-    waiting.until > Date.now() ? `Tries again at ${formatTime(waiting.until)}.` : 'Trying again.';
+  const held = !snapshot.paused && waiting?.what === 'all' ? waiting : null;
   return (
-    <p className="mx-auto max-w-bubble select-none text-pretty text-center text-caption text-muted">
-      {waiting.reason} {again}
-    </p>
+    <AnimatePresence initial={false}>
+      {held && (
+        <Unfold key="holdup" arriving className="pt-4">
+          <p className="mx-auto max-w-bubble select-none text-pretty text-center text-caption text-muted">
+            {held.reason}{' '}
+            {held.until > Date.now()
+              ? `Tries again at ${formatTime(held.until)}.`
+              : 'Trying again.'}
+          </p>
+        </Unfold>
+      )}
+    </AnimatePresence>
   );
 }
