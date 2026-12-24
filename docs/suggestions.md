@@ -6,7 +6,7 @@ The user's choices live in Settings > Suggestions and are kept by the sidecar in
 
 ## Prompt predictions
 
-After a reply, the empty composer shows what the user might send next as its placeholder. A small "Tab" hint follows it until Tab has been used once in that window.
+After a reply, the empty composer shows what the user might send next as its placeholder.
 
 - **Tab** puts it in the draft. **Escape** dismisses it. Every other key does what it always does, Shift+Tab and arrow-key history included, and an open menu keeps Tab for itself.
 - It is announced to screen readers as the field's placeholder.
