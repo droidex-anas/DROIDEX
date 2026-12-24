@@ -45,7 +45,7 @@ test('OpenCode Full access asks for Project worker PR comments, including during
   live.summary.autonomy = 'high';
   for (const autoFix of [false, true]) {
     live.turn = {
-      typedTurn: { identity: Symbol(), reportReply: '', autoFix },
+      typedTurn: { identity: Symbol(), prompt: '', reportReply: '', autoFix },
       interrupting: false,
     };
     const pending = openCodePermission(

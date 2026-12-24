@@ -1,0 +1,208 @@
+import { tmpdir } from 'node:os';
+import {
+  ANSWERING_PROVIDERS,
+  type ServerEvent,
+  type SessionSummary,
+  type SuggestionsCommand,
+  type SuggestionSettings,
+} from '@droidex/protocol';
+import { errMsg } from '../errors.js';
+import { pathWithin } from '../filesystemPaths.js';
+import type { ProviderSession } from '../providers/session.js';
+import type { TypedTurn } from '../PrimaryTurnState.js';
+import { userPromptDisplay } from '../sessionTranscriptParser.js';
+import { LearningPass, type LearningPassHost } from './LearningPass.js';
+import { predictionIn, predictionQuestion } from './predictionPrompt.js';
+import { PromptPredictions, type Guess } from './promptPredictions.js';
+import { SuggestionSettingsFile } from './suggestionSettings.js';
+import { SuggestedTasks, workspaceOf, type SuggestedTasksHost } from './tasks/SuggestedTasks.js';
+import { mayHoldSecret } from './tasks/taskSignals.js';
+
+interface OpenChat {
+  summary: SessionSummary;
+  session: ProviderSession;
+}
+
+type AnsweredTurn = Pick<TypedTurn, 'prompt' | 'reportReply'>;
+
+export type SuggestionsHost = Omit<SuggestedTasksHost, 'wants'> &
+  Omit<LearningPassHost, 'mayRead'> & {
+    /** The user has this chat, and its composer, in front of them. */
+    isInFront: (appSessionId: string) => boolean;
+  };
+
+/** Everything DROIDEX takes from the user's chats to suggest or remember, and the switches for it. */
+export class Suggestions {
+  private readonly settings = new SuggestionSettingsFile();
+  // Chats whose composer already holds something.
+  private readonly drafting = new Set<string>();
+  private readonly predictions = new PromptPredictions({
+    isInFront: (appSessionId) => this.host.isInFront(appSessionId),
+    publish: (appSessionId, prediction) => {
+      this.host.emit({ type: 'suggestions.prediction', appSessionId, prediction });
+    },
+  });
+
+  private readonly tasks: SuggestedTasks;
+  private readonly learning: LearningPass;
+
+  constructor(private readonly host: SuggestionsHost) {
+    this.tasks = new SuggestedTasks({
+      ...host,
+      wants: (workspace) => this.settings.current.tasks && !this.isLeftOut(workspace),
+    });
+    this.learning = new LearningPass({
+      ...host,
+      mayRead: (cwd) => !this.isLeftOut(workspaceOf(cwd)),
+    });
+  }
+
+  async handle(command: SuggestionsCommand): Promise<void> {
+    switch (command.type) {
+      case 'suggestions.dismissPrediction':
+        this.predictions.drop(command.appSessionId);
+        return;
+      case 'suggestions.drafting':
+        if (command.drafting) {
+          this.drafting.add(command.appSessionId);
+          this.predictions.drop(command.appSessionId);
+        } else this.drafting.delete(command.appSessionId);
+        return;
+      case 'suggestions.configure': {
+        const { tasks, ...predictions } = command.change;
+        if (tasks !== undefined) await this.changeAndForget({ tasks });
+        if (Object.keys(predictions).length === 0) return;
+        const saved = this.settings.change(predictions);
+        // Those on their way or still to come would ask the model that was just switched off.
+        this.predictions.dropAll();
+        this.announce();
+        await saved;
+        return;
+      }
+      case 'suggestions.leaveOut': {
+        const workspace = workspaceOf(command.cwd);
+        const others = this.settings.current.leftOut.filter((other) => other !== workspace);
+        this.learning.interrupt();
+        this.predictions.dropAll();
+        await this.changeAndForget({ leftOut: command.leftOut ? [...others, workspace] : others });
+        return;
+      }
+      case 'suggestions.showTasks':
+        this.tasks.show(command.cwd);
+        return;
+      case 'suggestions.hideTask':
+        this.tasks.hide(command.cwd, command.key);
+        return;
+      case 'suggestions.restoreTask':
+        this.tasks.restore(command.workspace, command.key);
+        return;
+      case 'suggestions.listHidden':
+        this.tasks.listHidden();
+        return;
+      case 'suggestions.clear':
+        // Every window hears of it, whatever becomes of the history worker's part.
+        await Promise.all([this.tasks.clearRecords(), this.changeAndForget({})]);
+    }
+  }
+
+  /** Found tasks no longer hold, neither here nor in any window's copy. */
+  private async changeAndForget(change: Partial<SuggestionSettings>): Promise<void> {
+    const saved = this.settings.change({ ...change, tasksForgottenAt: Date.now() });
+    this.tasks.forget();
+    this.announce();
+    await saved;
+  }
+
+  /** Each window answers with the draft it holds, so what was known before is dropped. */
+  windowConnected(): void {
+    this.drafting.clear();
+    this.announce();
+  }
+
+  /** Said to every window, after it was told that the app is connected. */
+  connected(): void {
+    this.predictions.showAgain();
+  }
+
+  private announce(): void {
+    this.host.emit({ type: 'suggestions.settings', settings: this.settings.current });
+  }
+
+  /** Any turn, whoever started it, makes the last one's prediction stale. */
+  observe(event: ServerEvent): void {
+    if (event.type === 'session.updated') {
+      if (event.session.streaming) {
+        this.predictions.drop(event.session.appSessionId);
+        this.learning.interrupt();
+      } else this.learning.chatSettled();
+    }
+    if (event.type === 'pr_watch.updated') this.tasks.pullRequestsChanged();
+  }
+
+  /** The user's prompt is on its way, and the turn may take a while to start. */
+  sent(appSessionId: string, typed: string | undefined): void {
+    this.predictions.drop(appSessionId);
+    if (typed) this.learning.typed(appSessionId, typed, Date.now());
+  }
+
+  /** The user opened this chat with a prompt they typed. */
+  opened(appSessionId: string, typed: string): void {
+    this.learning.typed(appSessionId, typed, 0);
+  }
+
+  turnEnded(
+    { summary, session }: OpenChat,
+    isAnswered: boolean,
+    turn: AnsweredTurn | undefined,
+  ): void {
+    const guess = isAnswered ? this.guessFor(summary, turn) : undefined;
+    if (guess) void this.predictions.turnAnswered(summary.appSessionId, guess);
+    this.tasks.turnEnded(summary, session.providerSessionId);
+  }
+
+  close(): void {
+    this.learning.interrupt();
+    this.tasks.close();
+  }
+
+  /** The user came to a chat or left one. */
+  inFrontChanged(): void {
+    this.predictions.inFrontChanged();
+  }
+
+  /** By the model the user chose, or else a small one of the chat's own harness. */
+  private guessFor(chat: SessionSummary, turn: AnsweredTurn | undefined): Guess | undefined {
+    // A Project works through its own chats, and who is typing knows what to say.
+    if (!this.settings.current.predictions || chat.projectTools) return undefined;
+    if (this.drafting.has(chat.appSessionId)) return undefined;
+    const { provider, modelId } = this.settings.current.predictionModel ?? {
+      provider: ANSWERING_PROVIDERS.find((able) => able === chat.provider),
+    };
+    // Not a worktree's own folder: Claude Code tells the model more about one, and Haiku guesses worse.
+    const workspace = workspaceOf(chat.cwd);
+    if (!provider || !turn?.prompt || !turn.reportReply || this.isLeftOut(workspace))
+      return undefined;
+    const prompt = userPromptDisplay(turn.prompt).text;
+    const reply = turn.reportReply;
+    // The model may belong to another company than the chat's own.
+    if (mayHoldSecret(prompt) || mayHoldSecret(reply)) return undefined;
+    const question = {
+      cwd: provider === chat.provider ? workspace : tmpdir(),
+      modelId,
+      ...predictionQuestion(provider, prompt, reply),
+    };
+    return async (signal) => {
+      try {
+        return predictionIn((await this.host.ask(provider, question, signal)).text);
+      } catch (error) {
+        if (!signal.aborted) console.error(`Could not predict a prompt: ${errMsg(error)}`);
+        return undefined;
+      }
+    };
+  }
+
+  /** A repository inside a skipped folder is skipped with it. */
+  private isLeftOut(workspace: string): boolean {
+    return this.settings.current.leftOut.some((skipped) => pathWithin(skipped, workspace));
+  }
+}

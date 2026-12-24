@@ -84,6 +84,9 @@ import type {
   PermissionRequest,
   SessionQuestion,
   NeedsYouItem,
+  HiddenTask,
+  SuggestionSettings,
+  SuggestionsEvent,
   ModelInfo,
   ProviderKind,
   ProviderStatus,
@@ -173,6 +176,7 @@ import { reduceSideChats, type SideChatAction } from './storeSideChats';
 import { reduceQueue, type QueueAction } from './storeQueue';
 import { reduceUtilityPanels, type UtilityPanelsAction } from './storeUtilityPanels';
 import { persistStoreChanges } from './storePersistence';
+import { loadFoundTasks, type FoundTasks } from '../features/suggestions/taskStorage';
 import {
   reduceComposerDraftWrite,
   reduceComposerDraftsHydrate,
@@ -235,6 +239,13 @@ export interface AppState {
   // What chats started by other chats wait on the user for, as the sidecar
   // lists it; each starter shows its own in a Needs You list.
   needsYou: NeedsYouItem[];
+  // Null until the sidecar, which owns them, has sent them.
+  suggestionSettings: SuggestionSettings | null;
+  /** Work the chats of a folder's repository left open. */
+  suggestedTasks: FoundTasks;
+  hiddenTasks: HiddenTask[];
+  // The next prompt guessed for a chat, by app session id.
+  promptPredictions: Partial<Record<string, string>>;
   pullRequestUpdates: Partial<Record<string, ReadonlyMap<string, TimedPullRequestUpdate>>>;
   // Connection
   connection: 'idle' | 'connecting' | 'connected' | 'error';
@@ -559,6 +570,7 @@ export type Action =
   | { type: 'SET_CHAT_METADATA'; chatMetadata: ChatMetadataMap }
   | Extract<ServerEvent, { type: 'chats.organization' }>
   | Extract<ServerEvent, { type: 'needsYou.items' }>
+  | SuggestionsEvent
   // A chat shown through Design opens as a design from then on.
   | { type: 'MARK_DESIGN_CHAT'; appSessionId: string }
   | { type: 'SESSION_FEATURES'; appSessionId: string; features: SessionSummary['features'] }
@@ -735,6 +747,10 @@ function createAutomationEditorRequest(automationId: string): AutomationEditorRe
 export const initialState: AppState = {
   prWatches: {},
   needsYou: [],
+  suggestionSettings: null,
+  suggestedTasks: loadFoundTasks(),
+  hiddenTasks: [],
+  promptPredictions: {},
   pullRequestUpdates: {},
   connection: 'idle',
   sessions: sessionSnapshot?.sessions ?? {},
@@ -1066,6 +1082,7 @@ type InlineReducerAction = ActionOf<
   | 'pr_watch.snapshot'
   | 'pr_watch.updated'
   | 'needsYou.items'
+  | SuggestionsEvent['type']
   | 'OPEN_AUTOMATIONS'
   | 'CLOSE_AUTOMATIONS'
   | 'OPEN_LIBRARY'
@@ -1194,7 +1211,13 @@ function reduceChatOrg(state: AppState, action: Action): AppState | undefined {
 
 function reduceSetConnection(state: AppState, action: ActionOf<'SET_CONNECTION'>): AppState {
   if (action.status === 'connected') {
-    return { ...state, connection: action.status, connectionError: action.message };
+    // A restarted sidecar cannot take back a guess the last one made.
+    return {
+      ...state,
+      promptPredictions: {},
+      connection: action.status,
+      connectionError: action.message,
+    };
   }
   const next = invalidateSelectedChildOpening(state);
   // A lost bridge never answers a fork either; a side chat still starting
@@ -1207,6 +1230,8 @@ function reduceSetConnection(state: AppState, action: ActionOf<'SET_CONNECTION'>
     ...next,
     pendingForks: {},
     sideChats,
+    suggestionSettings: null,
+    promptPredictions: {},
     connection: action.status,
     connectionError: action.message,
     selectedChild: null,
@@ -1465,6 +1490,31 @@ function reduceSessionData(state: AppState, action: Action): AppState | undefine
     }
     case 'needsYou.items':
       return { ...state, needsYou: action.items };
+    case 'suggestions.settings':
+      return {
+        ...state,
+        suggestionSettings: action.settings,
+        suggestedTasks:
+          state.suggestedTasks.forgottenAt === action.settings.tasksForgottenAt
+            ? state.suggestedTasks
+            : { forgottenAt: action.settings.tasksForgottenAt, byFolder: {} },
+      };
+    case 'suggestions.tasks': {
+      const { forgottenAt, byFolder } = state.suggestedTasks;
+      return {
+        ...state,
+        suggestedTasks: { forgottenAt, byFolder: { ...byFolder, [action.cwd]: action.tasks } },
+      };
+    }
+    case 'suggestions.hidden':
+      return { ...state, hiddenTasks: action.tasks };
+    case 'suggestions.prediction':
+      return {
+        ...state,
+        promptPredictions: action.prediction
+          ? { ...state.promptPredictions, [action.appSessionId]: action.prediction }
+          : withoutKey(state.promptPredictions, action.appSessionId),
+      };
 
     case 'SESSIONS_PROCESSES':
       return { ...state, agentProcesses: action.processes };

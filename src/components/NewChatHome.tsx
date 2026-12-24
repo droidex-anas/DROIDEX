@@ -5,6 +5,7 @@
 
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { SPRING } from '../lib/motion';
 import { ProductSwitch } from './composer/ProductSwitch';
 import { SKETCH_INK as INK, SKETCH_MARK as MARK, StarterTiles, type Starter } from './StarterTile';
 import type { NewChatStart } from './chatViewState';
@@ -13,6 +14,8 @@ import { preloadLazySurface } from '../lib/chunkPreloader';
 import { LazyCanvasTabName, LazyRecentCanvases } from '../lib/lazySurfaces';
 import { DESIGN_STARTERS, StarterSketch } from '../features/canvas/designStarters';
 import { NewChatMark } from '../features/new-chat/NewChatMark';
+import { SuggestedTasks } from '../features/suggestions/SuggestedTasks';
+import { useSuggestedTasks } from '../features/suggestions/useSuggestedTasks';
 
 // Each entry seeds the beginning of a prompt (it never sends), so the user
 // just continues typing the specifics.
@@ -149,33 +152,62 @@ function Swap({
   );
 }
 
-/** Above the composer: what this new chat is for, resting on the composer. */
-export function NewChatHeading({ start, folder }: { start: NewChatStart; folder?: string }) {
+/**
+ * Above the composer: what this new chat is for, then the work left open in its
+ * folder, resting on the composer.
+ */
+export function NewChatHeading({
+  start,
+  cwd,
+  folder,
+}: {
+  start: NewChatStart;
+  cwd: string | null;
+  folder?: string;
+}) {
   const [greeting] = useState(() => GREETINGS[Math.floor(Math.random() * GREETINGS.length)]);
+  const { tasks, still } = useSuggestedTasks(start.kind === 'chat' ? cwd : null);
   return (
-    // A short tile scrolls the heading instead of clipping its top.
-    <div className="flex min-h-full flex-col items-center justify-end px-8 pb-8 pt-6 short:pb-4 short:pt-2">
-      <div className="droid-rise">
-        <NewChatMark />
+    <div className="flex h-full flex-col [container-type:size]">
+      {/* A short tile scrolls the heading instead of clipping its top. */}
+      <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
+        <div className="flex min-h-full flex-col justify-end">
+          <motion.div
+            // The composer stays put, so the heading makes room for the tasks.
+            layout="position"
+            layoutDependency={tasks.length}
+            transition={SPRING.panel}
+            className="flex flex-col items-center px-8 pb-8 pt-6 short:pb-4 short:pt-2"
+          >
+            <div className="droid-rise">
+              <NewChatMark />
+            </div>
+            <div className="droid-rise mt-6 w-full short:mt-3" style={{ animationDelay: '90ms' }}>
+              <Swap start={start} align="items-end">
+                <h1 className="max-w-lg text-center text-title text-primary">
+                  {start.kind === 'chat' && greeting(folder)}
+                  {start.kind === 'design' &&
+                    (start.canvasId === null ? (
+                      'What should we design?'
+                    ) : (
+                      <>
+                        New chat on{' '}
+                        <Suspense fallback="this canvas">
+                          <LazyCanvasTabName canvasId={start.canvasId} fallback="this canvas" />
+                        </Suspense>
+                      </>
+                    ))}
+                </h1>
+              </Swap>
+            </div>
+          </motion.div>
+        </div>
       </div>
-      <div className="droid-rise mt-6 w-full short:mt-3" style={{ animationDelay: '90ms' }}>
-        <Swap start={start} align="items-end">
-          <h1 className="max-w-lg text-center text-title text-primary">
-            {start.kind === 'chat' && greeting(folder)}
-            {start.kind === 'design' &&
-              (start.canvasId === null ? (
-                'What should we design?'
-              ) : (
-                <>
-                  New chat on{' '}
-                  <Suspense fallback="this canvas">
-                    <LazyCanvasTabName canvasId={start.canvasId} fallback="this canvas" />
-                  </Suspense>
-                </>
-              ))}
-          </h1>
-        </Swap>
-      </div>
+      {cwd && tasks.length > 0 && (
+        <div className="px-6">
+          <SuggestedTasks cwd={cwd} tasks={tasks} still={still} />
+        </div>
+      )}
     </div>
   );
 }

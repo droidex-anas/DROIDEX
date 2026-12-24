@@ -58,6 +58,7 @@
     "analyze:bundle": "ANALYZE_BUNDLE=true vite build",
     "profile:sidecar": "0x --output-dir reports/profiles -- node --loader tsx/esm sidecar/src/index.ts",
     "perf:replay": "npm --prefix sidecar run perf:replay --",
+    "suggestions:replay": "npm --prefix sidecar run suggestions:replay --",
     "perf:multi-agent": "npm --prefix sidecar run perf:replay -- --scenario multi-agent",
     "perf:long-session": "npm --prefix sidecar run perf:replay -- --scenario long-tail",
     "perf:soak": "npm --prefix sidecar run perf:replay -- --scenario soak",

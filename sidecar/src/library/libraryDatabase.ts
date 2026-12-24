@@ -124,6 +124,25 @@ export class LibraryDatabase {
         updated_at INTEGER NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS memory_refusals (
+        id TEXT PRIMARY KEY,
+        refused TEXT NOT NULL,
+        text TEXT NOT NULL,
+        workspace_key TEXT,
+        refused_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS memory_suggestions (
+        id TEXT PRIMARY KEY,
+        change TEXT NOT NULL,
+        text TEXT NOT NULL,
+        workspace_key TEXT,
+        target_id TEXT,
+        said_json TEXT NOT NULL,
+        offered INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS personal_access_log (
         id TEXT PRIMARY KEY,
         memory_id TEXT NOT NULL,

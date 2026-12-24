@@ -9,10 +9,12 @@ import type {
 import type {
   ProbedProvider,
   ProviderAgentTranscriptSource,
+  ProviderAnswer,
   ProviderForkHandle,
   ProviderForkSource,
   ProviderModelSettings,
   ProviderOpenInput,
+  ProviderQuestion,
   ProviderResumeInput,
   ProviderSession,
   UsageReading,
@@ -62,6 +64,12 @@ export class LazyProvider implements ProbedProvider {
 
   async readUsage(signal: AbortSignal): Promise<UsageReading> {
     return (await this.provider()).readUsage(signal);
+  }
+
+  async ask(question: ProviderQuestion, signal: AbortSignal): Promise<ProviderAnswer> {
+    const provider = await this.provider();
+    if (!provider.ask) throw new Error('This harness cannot answer outside a chat.');
+    return provider.ask(question, signal);
   }
 
   private provider(): Promise<ProbedProvider> {

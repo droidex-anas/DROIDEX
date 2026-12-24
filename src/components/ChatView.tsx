@@ -604,6 +604,7 @@ export default function ChatView({
     conversationContent = (
       <NewChatHeading
         start={newChatStart(state.draftChat)}
+        cwd={state.draftChat?.cwd ?? null}
         {...(draftFolder !== undefined ? { folder: draftFolder } : {})}
       />
     );
@@ -695,7 +696,13 @@ export default function ChatView({
             <div
               ref={scrollRef}
               onScroll={onScroll}
-              className={`scrollbar-gutter-both flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden ${
+              // A new chat's heading scrolls by itself, so this one keeps no gutters
+              // and what rests on the composer shares its edges.
+              className={`${
+                (activeSession ?? startingCompose)
+                  ? 'scrollbar-gutter-both'
+                  : 'scrollbar-gutter-auto'
+              } flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden ${
                 besidePane ? 'scrollbar-while-scrolling' : ''
               }`}
               style={{

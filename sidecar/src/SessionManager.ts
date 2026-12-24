@@ -9,7 +9,7 @@ import { removeTemporaryWorktree } from '../../electron/gitWorktrees.cjs';
 import { relocateClaudeTranscripts } from './providers/claude/claudeTranscriptReanchor.js';
 
 import type { CanvasTurns } from './canvas/canvasTurnContext.js';
-import { resolveCanvasHost } from './canvas/resolveCanvasHost.js';
+import { resolveCanvasHost, type CanvasHostOptions } from './canvas/resolveCanvasHost.js';
 import { ProjectExports, type ProjectExportAdmission } from './canvas/projectExports.js';
 import type { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import type { CanvasCapture } from './canvas/canvasCaptures.js';
@@ -59,7 +59,7 @@ import { errMsg } from './errors.js';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
 import { assertAutomationSelectionSupported, reasoningValue } from './modelCatalog.js';
 import { defaultsModeForSummary, modelDefaultForMode } from './modeDefaults.js';
-import { boundedInt, normalizeAutonomy } from './values.js';
+import { normalizeAutonomy } from './values.js';
 import {
   DroidRuntime,
   type FactoryRuntime,
@@ -158,12 +158,10 @@ import {
 import { ChildSessions } from './ChildSessions.js';
 import { ChildHistoryWatch } from './ChildHistoryWatch.js';
 import type { ChildSettings } from './ChildSessionState.js';
-import { CHILD_RUNTIME_IDLE_RETIREMENT_MS } from './childRuntimeRetirement.js';
-import {
-  SESSION_RUNTIME_IDLE_RETIREMENT_MS,
-  SessionRuntimeRetirement,
-} from './sessionRuntimeRetirement.js';
+import { runtimeLimits } from './sessionRuntimeLimits.js';
+import { SessionRuntimeRetirement } from './sessionRuntimeRetirement.js';
 import { SessionRuntimeWarmUp } from './sessionRuntimeWarmUp.js';
+import { Suggestions } from './suggestions/Suggestions.js';
 import { MissionControlPolicy } from './MissionControlPolicy.js';
 import {
   startupFactoryDefaults,
@@ -245,7 +243,7 @@ type SessionHistory = SessionHistoryBase & {
   reconcileSessionFilePaths(changes: SessionFileChange[]): Promise<number>;
   consumePrunedOutsideDroidCount?(): number;
   ownsChildProviderSession?(providerSessionId: string): boolean;
-};
+} & Partial<Pick<HistoryPersistence, 'revision' | 'openTasks' | 'forgetTasks' | 'typedMessages'>>;
 
 export interface StartableLocalMcpResource {
   start(): Promise<McpServerConfig>;
@@ -280,22 +278,11 @@ export interface SessionManagerDependencies {
   sessionRuntimeIdleMs?: number;
 }
 
-export interface SessionManagerOptions {
+export interface SessionManagerOptions extends CanvasHostOptions {
   loadProjects?: () => Promise<ProjectService>;
   beforeFirstTurn?: SessionLifecycleDependencies['beforeFirstTurn'];
   /** Explicit Factory key handed down by the desktop parent before adoption can resume sessions. */
   initialFactoryApiKey?: string;
-  // The Canvas lease owner turns mint into. The sidecar entry passes the one the
-  // Canvas workspace checks; a harness that opens no workspace gets its own, so
-  // turns still mint and revoke exactly as they do in production.
-  canvasTurns?: CanvasTurns;
-  canvasWorkspace?: () => Promise<CanvasWorkspace>;
-  // Asks the renderer pages showing a canvas for an inspect screenshot.
-  canvasCapture?: CanvasCapture;
-  // Compiles a kit an agent saves before it is written.
-  kitPreviews?: Pick<KitPreviews, 'check'>;
-  // Asks the desktop app's main process to import an image from a chat's project.
-  importProjectImage?: ImportProjectImage;
   onUserPrompt?: (appSessionId: string) => void;
   onSessionAvailable?: (appSessionId: string) => void;
   onScheduledCapacityChanged?: () => void;
@@ -324,35 +311,6 @@ const OUTSIDE_SERVER_NAMES = new Set(
 );
 // The renderer caps chat titles the same way (MAX_CHAT_TITLE_LENGTH).
 const MAX_SESSION_TITLE_LENGTH = 200;
-const MAX_OPEN_CHILD_SESSIONS = boundedInt(
-  process.env.DROID_CONTROL_MAX_OPEN_CHILD_SESSIONS,
-  4,
-  1,
-  24,
-);
-const MAX_LIVE_CHILD_RUNTIMES = boundedInt(
-  process.env.DROID_CONTROL_MAX_LIVE_CHILD_RUNTIMES,
-  MAX_OPEN_CHILD_SESSIONS,
-  1,
-  MAX_OPEN_CHILD_SESSIONS,
-);
-const MAX_QUEUED_CHILD_RUNTIMES = boundedInt(
-  process.env.DROID_CONTROL_MAX_QUEUED_CHILD_RUNTIMES,
-  16,
-  0,
-  64,
-);
-// Production runtime limits. The overrides exist so tests can drive admission,
-// queueing, and retirement without waiting on a clock.
-function runtimeLimits(dependencies: SessionManagerDependencies | undefined) {
-  return {
-    maxLiveRuntimes: dependencies?.maxLiveRuntimes ?? MAX_LIVE_CHILD_RUNTIMES,
-    maxQueuedRuntimes: dependencies?.maxQueuedRuntimes ?? MAX_QUEUED_CHILD_RUNTIMES,
-    childRuntimeIdleMs: dependencies?.childRuntimeIdleMs ?? CHILD_RUNTIME_IDLE_RETIREMENT_MS,
-    sessionRuntimeIdleMs: dependencies?.sessionRuntimeIdleMs ?? SESSION_RUNTIME_IDLE_RETIREMENT_MS,
-  };
-}
-
 const STARTUP_BACKGROUND_WORK_DELAY_MS = 4_000;
 const CATALOG_REFRESH_SHUTDOWN_DRAIN_MS = 500;
 
@@ -432,6 +390,15 @@ export class SessionManager {
     return live && !live.turn.closeMode && !this.shutdownPromise ? live.session : undefined;
   }
 
+  private hasActiveTurns(): boolean {
+    return (
+      this.registry
+        .liveSessionsSnapshot()
+        .some((live) => live.turn.streaming || live.summary.streaming === true) ||
+      this.childSessions.counts().working > 0
+    );
+  }
+
   /** A Project session, including one still being bound to its Project. */
   private isProjectSession(id: string): boolean {
     if (this.projects?.hasSession(id)) return true;
@@ -469,6 +436,37 @@ export class SessionManager {
       this.emitError({ appSessionId, message });
     },
   });
+  private readonly suggestions = new Suggestions({
+    emit: (event) => {
+      this.emit(event);
+    },
+    // Whether or not its runtime was released meanwhile. A voice conversation
+    // covers the composer.
+    isInFront: (appSessionId) =>
+      this.context.backgroundTier() === 'interactive' &&
+      this.isOnScreen(appSessionId) &&
+      !this.sessionVoice.isLive(appSessionId),
+    history: () => this.history,
+    whenHistoryKnown: () => this.sessionFiles.whenBootReconciled(),
+    chats: () => this.registry.listSummaries().sessions,
+    chat: (appSessionId) => this.sessionSummary(appSessionId),
+    organization: (appSessionId) => this.chatOrganization.get(appSessionId),
+    isOwnChat: (chat) =>
+      chat.role === 'primary' &&
+      this.registry.isAppOwned(chat) &&
+      !chat.startedBy &&
+      !this.isProjectSession(chat.appSessionId),
+    pullRequests: () => this.prWatch?.snapshot() ?? [],
+    liveSessionFile: (id) => this.sessionFiles.liveSessionFile(id),
+    learning: () => (this.library?.closed ? undefined : this.library?.learning),
+    isAgentWorking: () => this.hasActiveTurns(),
+    ask: async (provider, question, signal) => {
+      const harness = this.providers[provider];
+      if (!harness.ask) throw new Error(`${provider} cannot answer outside a chat.`);
+      return harness.ask(question, signal);
+    },
+  });
+
   // Its host reaches the collaborators the constructor builds, and only once
   // a session tool is called.
   private readonly sidebarSessions = new SidebarSessions({
@@ -477,8 +475,7 @@ export class SessionManager {
     workspaces: () => this.chatOrganization.workspaces(),
     organization: (appSessionId) => this.chatOrganization.get(appSessionId),
     organize: (appSessionId, change) => this.chatOrganization.organize(appSessionId, change),
-    onScreen: (appSessionId) =>
-      (this.windowOpen?.() ?? true) && !!this.context.onScreenSessions()?.has(appSessionId),
+    onScreen: (appSessionId) => this.isOnScreen(appSessionId),
     pendingApproval: (appSessionId) => this.interactions.pendingApproval(appSessionId),
     pendingQuestion: (appSessionId) => this.interactions.pendingQuestion(appSessionId),
     awaitingAnswer: (appSessionId) => this.interactions.isAwaitingAnswer(appSessionId),
@@ -687,6 +684,7 @@ export class SessionManager {
     });
     this.emit = (event) => {
       publish(event);
+      this.suggestions.observe(event);
       switch (event.type) {
         case 'session.updated':
           if (!event.session.streaming) {
@@ -781,11 +779,7 @@ export class SessionManager {
 
     this.agentProcesses = createAgentProcessMonitor({
       ...deps?.agentProcessHost,
-      hasActiveTurns: () =>
-        this.registry
-          .liveSessionsSnapshot()
-          .some((live) => live.turn.streaming || live.summary.streaming === true) ||
-        this.childSessions.counts().working > 0,
+      hasActiveTurns: () => this.hasActiveTurns(),
       onSnapshotChanged: () => {
         this.adoption.persistLiveSet();
       },
@@ -1020,7 +1014,7 @@ export class SessionManager {
         this.runtimeRetirement.arm();
       },
       nextChildSessionId: this.nextChildSessionId,
-      maxOpenSessions: MAX_OPEN_CHILD_SESSIONS,
+      maxOpenSessions: limits.maxOpenSessions,
       maxLiveRuntimes: limits.maxLiveRuntimes,
       maxQueuedRuntimes: limits.maxQueuedRuntimes,
       childRuntimeIdleMs: limits.childRuntimeIdleMs,
@@ -1148,7 +1142,9 @@ export class SessionManager {
           ? this.projectTools?.refusedTurn(summary.appSessionId, summary.projectTools)
           : undefined;
       },
-      onTurnEnded: ({ summary }, turn, error) => {
+      onTurnEnded: (liveSession, turn, error) => {
+        const { summary } = liveSession;
+        this.suggestions.turnEnded(liveSession, !error && summary.phase !== 'failed', turn);
         this.sidebarSessions.reports.turnEnded(
           summary,
           turn?.reportReply ?? '',
@@ -1158,10 +1154,8 @@ export class SessionManager {
       beforeFirstTurn: options.beforeFirstTurn,
       provider: (kind) => this.providers[kind],
       providerStatus: (kind) => this.providerProbes.status(kind),
-      prepareSessionLaunch: ({ appSessionId, provider, cwd }) =>
-        this.prepareSessionLaunch(appSessionId, provider, cwd),
-      restoreSessionLaunch: ({ appSessionId, provider, cwd }) =>
-        this.restoreSessionLaunch(appSessionId, provider, cwd),
+      prepareSessionLaunch: (launch) => this.library?.prepareLaunch(launch) ?? {},
+      restoreSessionLaunch: (launch) => this.library?.restoreLaunch(launch) ?? {},
       registry: this.registry,
       ensureConnected: () => {
         if (!this.ready) this.connect();
@@ -1456,6 +1450,7 @@ export class SessionManager {
       });
     });
     this.emit({ type: 'connection', status: 'connected' });
+    this.suggestions.connected();
     this.emit({ type: 'runtime.updated', status: this.runtime.status() });
     void this.emitProviderStatus();
     this.providerProbes.scheduleStartup(STARTUP_BACKGROUND_WORK_DELAY_MS);
@@ -1762,10 +1757,12 @@ export class SessionManager {
           attachments: resolved.attachments,
           onUserDelivery: (appSessionId) => {
             this.followAppPermissions(appSessionId, cmd.goal);
+            if (cmd.typed) this.suggestions.opened(appSessionId, cmd.goal);
           },
         });
       },
       'session.send': (cmd) => {
+        this.suggestions.sent(cmd.appSessionId, cmd.typed ? cmd.text : undefined);
         const resolved = resolveTurnAttachments(this.library, cmd.libraryAttachments);
         if (!resolved.ok) {
           this.emitError({
@@ -1951,6 +1948,15 @@ export class SessionManager {
       'computerUse.setOthers': (cmd) => this.computerUse?.setOthers(cmd.level),
       'computerUse.setCursor': (cmd) => this.computerUse?.setCursor(cmd.cursor),
       'computerUse.dismiss': (cmd) => this.computerUse?.dismiss(cmd.bundleId),
+      'suggestions.configure': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.leaveOut': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.drafting': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.dismissPrediction': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.showTasks': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.hideTask': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.restoreTask': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.listHidden': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.clear': (cmd) => this.suggestions.handle(cmd),
       'needsYou.settle': (cmd) => this.sidebarSessions.needsYou.settle(cmd.itemId, cmd),
     };
   }
@@ -2002,12 +2008,17 @@ export class SessionManager {
     const previouslyInteractive = this.context.backgroundTier() === 'interactive';
     this.context.setBackgroundWork(cmd.tier, cmd.focusedAppSessionId, cmd.visibleAppSessionIds);
     this.runtimeRetirement.noteOnScreen(previouslyOnScreen);
+    this.suggestions.inFrontChanged();
     if (cmd.tier === 'interactive' && !previouslyInteractive) this.prWatch?.resume();
     if (cmd.tier !== 'interactive') {
       this.runtimeWarmUp.selected(null);
     } else if (cmd.focusedAppSessionId !== previouslyFocused || !previouslyInteractive) {
       this.runtimeWarmUp.selected(cmd.focusedAppSessionId);
     }
+  }
+
+  private isOnScreen(appSessionId: string): boolean {
+    return (this.windowOpen?.() ?? true) && !!this.context.onScreenSessions()?.has(appSessionId);
   }
 
   private handleUnknownCommand(cmd: unknown): void {
@@ -2033,6 +2044,7 @@ export class SessionManager {
   windowConnected(): void {
     this.emit(this.chatOrganization.event());
     this.emit({ type: 'needsYou.items', items: this.sidebarSessions.needsYou.items() });
+    this.suggestions.windowConnected();
   }
 
   async automationSessionContext(appSessionId: string): Promise<{
@@ -2526,10 +2538,11 @@ export class SessionManager {
       requireUniqueMcpNames(inAppServers.map((server) => server.name));
       return { servers: [], configs: [], inAppServers };
     }
+    const { describedMcpServer } = await import('./onDemandMcpServer.js');
     const servers: StartableLocalMcpResource[] = [
       canvas,
       ...(await this.localAgentToolServers(kind, appSessionId)),
-      ...(libraryServer ? [libraryServer] : []),
+      ...(libraryServer ? [describedMcpServer(libraryServer)] : []),
     ];
     if (attended) {
       servers.push((this.createAutomationMcpResource ?? createAutomationMcpServer)(appSessionId));
@@ -2779,37 +2792,6 @@ export class SessionManager {
     }
   }
 
-  private prepareSessionLaunch(
-    appSessionId: string | undefined,
-    provider: ProviderKind,
-    cwd: string | undefined,
-  ) {
-    if (!this.library) return {};
-    const contextId = appSessionId ?? randomUUID();
-    const ctx = this.library.prepareSessionContext({
-      appSessionId: contextId,
-      workspaceKey: cwd?.trim() ? cwd.trim() : undefined,
-    });
-    return {
-      bindSession: (id: string) => this.library?.bindSessionContext(contextId, id),
-      ...this.library.launchOptions(provider, ctx),
-    };
-  }
-
-  private restoreSessionLaunch(
-    appSessionId: string,
-    provider: ProviderKind,
-    cwd: string | undefined,
-  ) {
-    if (!this.library) return {};
-    const ctx =
-      this.library.getSessionContext(appSessionId) ??
-      this.library.prepareSessionContext({
-        appSessionId,
-        workspaceKey: cwd?.trim() ? cwd.trim() : undefined,
-      });
-    return this.library.launchOptions(provider, ctx);
-  }
   private isCurrentPrimarySession(liveSession: LiveSession): boolean {
     return (
       !this.shutdownStarted &&
@@ -3348,6 +3330,7 @@ export class SessionManager {
   private async performShutdown(): Promise<void> {
     this.spawnedChats.userStopped();
     const closingReports = this.sidebarSessions.close();
+    this.suggestions.close();
     this.startupCatalogDeferral.cancel();
     this.shutdownController.abort();
     this.factorySettingsWatch?.close();

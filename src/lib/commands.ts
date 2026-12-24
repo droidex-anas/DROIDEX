@@ -2,6 +2,7 @@ import { bridge } from './bridge';
 import { getRuntimeHealth, subscribeRuntimeHealth } from './runtimeHealth';
 import { isAppUpdateInstalling } from './appUpdate';
 import type {
+  SuggestionSettings,
   CanvasTurnContext,
   BrowserState,
   ClientCommand,
@@ -145,6 +146,7 @@ export const sendToSession = (
   appSessionId: string,
   text: string,
   options: {
+    typed?: true;
     responseFormat?: ResponseFormat;
     mentions?: ProviderMention[];
     steerId?: string;
@@ -152,12 +154,13 @@ export const sendToSession = (
     libraryAttachments?: LibraryAttachmentRef[];
   } = {},
 ) => {
-  const { responseFormat, mentions, steerId, canvasContext, libraryAttachments } = options;
+  const { typed, responseFormat, mentions, steerId, canvasContext, libraryAttachments } = options;
   requireAgentWorkAvailable();
   bridge.send({
     type: 'session.send',
     appSessionId,
     text,
+    ...(typed ? { typed } : {}),
     ...(mentions?.length ? { mentions } : {}),
     ...(responseFormat ? { responseFormat } : {}),
     ...(steerId ? { steerId } : {}),
@@ -626,6 +629,46 @@ export const settleNeedsYou = (itemId: number, answer: NeedsYouAnswer): Promise<
     if (!bridge.sendIfConnected({ type: 'needsYou.settle', requestId, itemId, ...answer }))
       finish('Reconnect to DROIDEX to answer.');
   });
+};
+
+export const configureSuggestions = (
+  change: Partial<Pick<SuggestionSettings, 'predictions' | 'predictionModel' | 'tasks'>>,
+) => {
+  bridge.send({ type: 'suggestions.configure', change });
+};
+
+export const leaveOutRepository = (cwd: string, leftOut: boolean) => {
+  bridge.send({ type: 'suggestions.leaveOut', cwd, leftOut });
+};
+
+// Both speak of this moment only, so neither waits for a lost connection.
+export const reportDrafting = (appSessionId: string, drafting: boolean) => {
+  bridge.sendIfConnected({ type: 'suggestions.drafting', appSessionId, drafting });
+};
+
+export const dismissPrediction = (appSessionId: string) => {
+  bridge.sendIfConnected({ type: 'suggestions.dismissPrediction', appSessionId });
+};
+
+/** What the new chat screen shows now, so this too is not kept for later. */
+export const showSuggestedTasks = (cwd: string) => {
+  bridge.sendIfConnected({ type: 'suggestions.showTasks', cwd });
+};
+
+export const hideSuggestedTask = (cwd: string, key: string) => {
+  bridge.send({ type: 'suggestions.hideTask', cwd, key });
+};
+
+export const restoreSuggestedTask = (workspace: string, key: string) => {
+  bridge.send({ type: 'suggestions.restoreTask', workspace, key });
+};
+
+export const listHiddenTasks = () => {
+  bridge.sendIfConnected({ type: 'suggestions.listHidden' });
+};
+
+export const clearSuggestedTasks = () => {
+  bridge.send({ type: 'suggestions.clear' });
 };
 
 export const importChatOrganization = (chats: ChatOrganizationMap) => {

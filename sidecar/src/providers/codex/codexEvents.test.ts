@@ -487,7 +487,7 @@ test('High Auto-fix denies additional Codex permissions even during Stop', async
   const live = h.addLiveSession('app');
   live.summary.autonomy = 'high';
   live.turn = {
-    typedTurn: { identity: Symbol(), reportReply: '', autoFix: true },
+    typedTurn: { identity: Symbol(), prompt: '', reportReply: '', autoFix: true },
     interrupting: false,
   };
   const interactions = h.interactions.interactionsFor({ id: 'app' });

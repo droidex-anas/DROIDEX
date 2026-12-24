@@ -220,6 +220,16 @@ export function createLibraryCommandHandler(deps: LibraryBridgeDeps) {
           emitSnapshot(command.requestId);
           return true;
         }
+        case 'library.memory.learning.configure': {
+          library.learning.configure(command.enabled);
+          emitSnapshot(command.requestId);
+          return true;
+        }
+        case 'library.memory.suggestion.answer': {
+          library.learning.suggestions.answer(command.id, command.accept);
+          emitSnapshot(command.requestId);
+          return true;
+        }
         case 'library.memory.delete': {
           library.memory.delete(command.id);
           emitSnapshot(requestId);

@@ -183,9 +183,7 @@ export async function runPrimaryTurn(
         // Once any turn has begun since this one, this turn's end is stale: the
         // source is that turn's, and whoever finishes last closes it.
         if (normalized.done && !liveSession.turn.isCurrentDelegated(delegatedTurn)) continue;
-        const starter = liveSession.summary.startedBy;
-        if (starter?.by === 'chat' && starter.reportBack)
-          liveSession.turn.recordReportEvent(ownership, normalized);
+        liveSession.turn.recordReportEvent(ownership, normalized);
         d.eventFlow.apply(appSessionId, appSessionId, 'primary', normalized);
         if (normalized.transcript?.kind === 'error') {
           reportedError = true;

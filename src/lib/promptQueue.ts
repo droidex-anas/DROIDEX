@@ -13,6 +13,8 @@ import type {
 export interface QueuedPrompt {
   id: string;
   text: string;
+  /** The user typed all of it. */
+  typed?: true;
   skills: string[];
   files: string[];
   /** Catalog rows the harness receives beside the text rather than inside it. */

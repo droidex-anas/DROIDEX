@@ -106,7 +106,7 @@ test('Claude Full access asks for Project worker PR comments, including during A
   const command = 'gh pr comment 2';
   for (const autoFix of [false, true]) {
     live.turn = {
-      typedTurn: { identity: Symbol(), reportReply: '', autoFix },
+      typedTurn: { identity: Symbol(), prompt: '', reportReply: '', autoFix },
       interrupting: false,
     };
     assert.deepEqual(await hook(command), {

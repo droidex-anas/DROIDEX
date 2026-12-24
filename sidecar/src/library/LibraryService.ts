@@ -33,6 +33,7 @@ import {
   LibraryObjectStore,
 } from './libraryObjects.js';
 import { buildMemoryHeader } from './memoryHeader.js';
+import { MemoryLearning } from './memoryLearning.js';
 import { MemoryTidy } from './memoryTidy.js';
 import {
   discoverImportCandidates,
@@ -188,6 +189,12 @@ export interface ResolvedTurnAttachment {
 export interface TurnAttachmentResolution {
   resolved: ResolvedTurnAttachment[];
   missing: Extract<LibraryAttachmentCheckResult, { ok: false }>[];
+}
+
+interface SessionLaunch {
+  appSessionId?: string;
+  provider: ProviderKind;
+  cwd?: string;
 }
 
 interface SearchArtifactsInput {
@@ -368,6 +375,7 @@ export class LibraryService {
   readonly outputsRootDir: string;
   readonly memory: LibraryMemory;
   readonly tidy: MemoryTidy;
+  readonly learning: MemoryLearning;
   private readonly store: LibraryDatabase;
   private readonly objects: LibraryObjectStore;
   readonly userDataDir: string;
@@ -408,6 +416,14 @@ export class LibraryService {
       },
       () => {
         this.notifyChanged({ skipAutoTidy: true });
+      },
+    );
+    this.learning = new MemoryLearning(
+      this.store,
+      this.memory,
+      () => this.tidy.model,
+      () => {
+        this.notifyChanged();
       },
     );
     this.objects = new LibraryObjectStore(join(this.rootDir, 'objects'));
@@ -756,8 +772,34 @@ export class LibraryService {
     };
   }
 
+  /** What a new chat outside any Project launches with. Its id may not be known yet. */
+  prepareLaunch({ appSessionId, provider, cwd }: SessionLaunch) {
+    const contextId = appSessionId ?? randomUUID();
+    const ctx = this.prepareSessionContext({
+      appSessionId: contextId,
+      workspaceKey: cwd?.trim() ? cwd.trim() : undefined,
+    });
+    return {
+      bindSession: (id: string) => {
+        this.bindSessionContext(contextId, id);
+      },
+      ...this.launchOptions(provider, ctx),
+    };
+  }
+
+  /** The same for a chat that opens again, in the folder and scope it had. */
+  restoreLaunch({ appSessionId, provider, cwd }: SessionLaunch & { appSessionId: string }) {
+    const ctx =
+      this.getSessionContext(appSessionId) ??
+      this.prepareSessionContext({
+        appSessionId,
+        workspaceKey: cwd?.trim() ? cwd.trim() : undefined,
+      });
+    return this.launchOptions(provider, ctx);
+  }
+
   /** Library options for a provider launch; the memory header is built fresh each time. */
-  launchOptions(provider: ProviderKind, ctx: SessionContextRecord) {
+  private launchOptions(provider: ProviderKind, ctx: SessionContextRecord) {
     // "No slot, no header": Devin/ACP has no native system prompt slot and must never receive memory headers in user messages.
     const systemPromptAppend =
       provider === 'devin'
@@ -2089,6 +2131,8 @@ export class LibraryService {
     const profile = this.getProfile();
     const personalReads = this.memory.personalReads(50);
     const memoryTidy = this.tidy.state();
+    const memoryLearning = this.learning.state();
+    const memorySuggestions = this.learning.suggestions.offered();
     // Compute header preview from all active memories before slicing snapshot lists.
     const activeMemories = this.memory.list('active');
     const headerPreview = buildMemoryHeader({
@@ -2100,7 +2144,7 @@ export class LibraryService {
     });
 
     const fixedBytes = Buffer.byteLength(
-      JSON.stringify({ profile, personalReads, headerPreview, memoryTidy }),
+      JSON.stringify({ profile, personalReads, headerPreview, memoryTidy, memorySuggestions }),
       'utf8',
     );
     const remainingBudget = Math.max(256 * 1024, SNAPSHOT_TOTAL_BUDGET_BYTES - fixedBytes);
@@ -2217,6 +2261,8 @@ export class LibraryService {
       profile,
       headerPreview,
       memoryTidy,
+      memoryLearning,
+      memorySuggestions,
       artifactTags,
       artifactProjects: this.listArtifactProjects(),
       counts: {
@@ -2234,6 +2280,7 @@ export class LibraryService {
 
   close(): void {
     this.closed = true;
+    this.learning.interrupt();
     this.store.close();
   }
 }

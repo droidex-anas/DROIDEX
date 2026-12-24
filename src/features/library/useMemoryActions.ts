@@ -9,6 +9,7 @@ import type {
 } from '@droidex/protocol';
 import { toast } from '../../lib/toast';
 import {
+  answerMemorySuggestion,
   createLibraryMemory,
   deleteLibraryMemory,
   deleteLibraryMemoryGroup,
@@ -107,6 +108,15 @@ export function useMemoryActions(
     }
   };
 
+  const handleAnswerSuggestion = async (id: string, accept: boolean) => {
+    try {
+      setSnapshot(await answerMemorySuggestion(id, accept));
+      if (accept) toast.success('Memory updated');
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : 'Could not save your answer.');
+    }
+  };
+
   const handleDeleteMemory = async (id: string) => {
     setBusyId(id);
     try {
@@ -153,6 +163,7 @@ export function useMemoryActions(
     handleSaveMemory,
     handleToggleRetire,
     handleUndoAgentChange,
+    handleAnswerSuggestion,
     handleDeleteMemory,
     handleDeleteGroup,
     handleToggleHarnessOnly,
