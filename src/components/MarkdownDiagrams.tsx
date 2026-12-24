@@ -13,7 +13,7 @@ import type { Mermaid } from 'mermaid';
 
 import { useVisibleOnce } from '../hooks/useVisibleOnce';
 import { svgImageAlternative, svgImageSrc } from '../lib/svgMarkup';
-import { appColorScheme } from './appBlockRuntime';
+import { appColorScheme } from '../lib/colorScheme';
 import { CardHeader, CodeCard, CodeCopyButton } from './MarkdownCode';
 import { Button } from './ui/Button';
 import { ImageLightbox } from './media/ImageLightbox';

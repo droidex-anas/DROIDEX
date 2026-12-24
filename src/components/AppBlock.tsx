@@ -3,9 +3,10 @@ import { AppBlockErrorFallback } from './AppBlockErrorFallback';
 import { AppLoadingSurface } from './AppLoadingSurface';
 
 // Apps are rare in a transcript, so the frame, its document, and its runtime
-// load with the first one instead of on the entry.
-const RunningAppFrame = lazy(() =>
-  import('./AppBlockFrame').then((module) => ({ default: module.RunningAppFrame })),
+// load with the first one instead of on the entry. The drawing loads with them,
+// so an App takes its place at once when it is complete.
+const AppFrame = lazy(() =>
+  import('./AppBlockFrame').then((module) => ({ default: module.AppFrame })),
 );
 
 export function AppBlock({
@@ -30,15 +31,17 @@ export function AppBlock({
     );
   }
 
+  const progress = (
+    <AppLoadingSurface
+      title={isBuilding ? 'Building interactive app' : 'Starting interactive app'}
+    />
+  );
   return (
     <div className="my-3 min-w-0">
-      {isBuilding ? (
-        <AppLoadingSurface title="Building interactive app" />
-      ) : (
-        <Suspense fallback={<AppLoadingSurface title="Starting interactive app" />}>
-          <RunningAppFrame key={source} source={source} instanceId={instanceId} />
-        </Suspense>
-      )}
+      <Suspense fallback={progress}>
+        <AppFrame source={source} isBuilding={isBuilding} instanceId={instanceId} />
+        {isBuilding && progress}
+      </Suspense>
     </div>
   );
 }

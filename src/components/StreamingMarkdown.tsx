@@ -1,6 +1,7 @@
 import { memo, useMemo, useRef } from 'react';
 
 import { useSmoothStreamingText } from '../hooks/streamingText';
+import { hasCompleteAppBlock } from '../lib/appBlocks';
 
 import { AppBlock } from './AppBlock';
 import {
@@ -16,6 +17,7 @@ import {
   ingestStreamingMarkdown,
   joinPictureRuns,
   pendingFenceBody,
+  streamingBlockId,
   type StreamingBlock,
   type StreamingDocument,
 } from '../lib/streamingMarkdown';
@@ -81,14 +83,9 @@ const PendingMarkdown = memo(function PendingMarkdown({
 } & MarkdownFenceFlags) {
   // Settlement makes EOF final, including a closing fence without a trailing newline.
   if (live && kind === 'fence') {
-    const body = pendingFenceBody(source);
-    // AppBlock runs whatever is not building, and an unfinished fence must never run.
-    if (flags.allowGeneratedContent && fenceInfo === 'app') {
-      return <AppBlock source={body} isBuilding isCutOff={flags.cutOffAppBlocks} />;
-    }
     return (
       <CodeCard
-        code={body}
+        code={pendingFenceBody(source)}
         className={fenceInfo ? `language-${fenceInfo}` : undefined}
         specMode={specMode}
       />
@@ -101,6 +98,35 @@ const PendingMarkdown = memo(function PendingMarkdown({
     </MarkdownTree>
   );
 });
+
+// An App keeps this one element from its first line to long after its fence has
+// closed, so the drawing of it can hand over to the App itself.
+const StreamedApp = memo(function StreamedApp({
+  source,
+  isOpen,
+  isCutOff,
+}: {
+  source: string;
+  isOpen: boolean;
+  isCutOff: boolean;
+}) {
+  // An unfinished fence must never run, and AppBlock runs whatever is not building.
+  const isComplete = !isOpen && hasCompleteAppBlock(source);
+  const body = pendingFenceBody(source);
+  return (
+    <AppBlock
+      source={isComplete ? body.slice(0, body.trimEnd().lastIndexOf('\n') + 1) : body}
+      isBuilding={isOpen}
+      isCutOff={!isComplete && (isCutOff || !isOpen)}
+    />
+  );
+});
+
+// A fence inside a quote carries the quote's marks on every line, which only the
+// full parse takes off.
+function isStandaloneApp(source: string, fenceInfo: string | undefined): boolean {
+  return fenceInfo === 'app' && /^ {0,3}[`~]/.test(source);
+}
 
 function LiveStreamingMarkdown({
   source,
@@ -115,29 +141,39 @@ function LiveStreamingMarkdown({
 }) {
   const shown = useSmoothStreamingText(source, live);
   const document = useStreamingDocument(shown);
-  return (
-    <div className={markdownShellClass(specMode)}>
-      {document.completedBlocks.map((block) => (
-        <FrozenMarkdownBlock
-          key={block.id}
-          block={block}
-          specMode={specMode}
-          allowGeneratedContent={flags.allowGeneratedContent}
-          cutOffAppBlocks={flags.cutOffAppBlocks}
-        />
-      ))}
-      {document.pendingSource ? (
-        <PendingMarkdown
-          source={document.pendingSource}
-          live={live}
-          kind={document.pendingKind}
-          fenceInfo={document.pendingFenceInfo}
-          specMode={specMode}
-          {...flags}
-        />
-      ) : null}
-    </div>
+  const { pendingSource, pendingFenceInfo } = document;
+  const app = (id: string, appSource: string, isOpen: boolean) => (
+    <StreamedApp key={id} source={appSource} isOpen={isOpen} isCutOff={flags.cutOffAppBlocks} />
   );
+  const blocks = document.completedBlocks.map((block) =>
+    flags.allowGeneratedContent && isStandaloneApp(block.source, block.fenceInfo) ? (
+      app(block.id, block.source, false)
+    ) : (
+      <FrozenMarkdownBlock
+        key={block.id}
+        block={block}
+        specMode={specMode}
+        allowGeneratedContent={flags.allowGeneratedContent}
+        cutOffAppBlocks={flags.cutOffAppBlocks}
+      />
+    ),
+  );
+  if (flags.allowGeneratedContent && isStandaloneApp(pendingSource, pendingFenceInfo)) {
+    blocks.push(app(streamingBlockId(shown.length - pendingSource.length), pendingSource, live));
+  } else if (pendingSource) {
+    blocks.push(
+      <PendingMarkdown
+        key="pending"
+        source={pendingSource}
+        live={live}
+        kind={document.pendingKind}
+        fenceInfo={pendingFenceInfo}
+        specMode={specMode}
+        {...flags}
+      />,
+    );
+  }
+  return <div className={markdownShellClass(specMode)}>{blocks}</div>;
 }
 
 function StreamingMarkdownImpl({
