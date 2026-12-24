@@ -1,6 +1,5 @@
+import { appColorScheme } from '../lib/colorScheme';
 import { DEFAULT_THEME } from '../lib/theme';
-
-export { hasAppBlock, hasCompleteAppBlock, hasIncompleteAppBlock } from '../lib/appBlocks';
 
 // A started App reports its height as soon as it renders. If one never does,
 // the frame is revealed at its default height instead of staying hidden behind
@@ -45,7 +44,6 @@ const MIN_APP_HEIGHT = 1;
 const MAX_APP_HEIGHT = 12_000;
 const MAX_APP_MATH_CHARS = 20_000;
 const MAX_APP_MATH_REQUESTS = 64;
-const MAX_CONCURRENT_APP_MATH_REQUESTS = 2;
 export const MAX_APP_ERROR_CHARS = 500;
 
 export interface AppBlockMathRequest {
@@ -67,7 +65,6 @@ export interface AppBlockTheme {
 export interface AppBridgeGuard {
   acceptHeight: (height: number) => boolean;
   startMath: () => boolean;
-  finishMath: () => void;
   fail: () => void;
 }
 
@@ -76,13 +73,9 @@ export interface AppBridgeSession {
   guard: AppBridgeGuard;
 }
 
-export function createAppBridgeGuard(
-  mathBudget = MAX_APP_MATH_REQUESTS,
-  mathConcurrency = MAX_CONCURRENT_APP_MATH_REQUESTS,
-): AppBridgeGuard {
+export function createAppBridgeGuard(mathBudget = MAX_APP_MATH_REQUESTS): AppBridgeGuard {
   let lastHeight: number | undefined;
   let mathStarted = 0;
-  let mathInFlight = 0;
   let failed = false;
   return {
     acceptHeight(height) {
@@ -92,14 +85,9 @@ export function createAppBridgeGuard(
       return true;
     },
     startMath() {
-      if (failed) return false;
-      if (mathStarted >= mathBudget || mathInFlight >= mathConcurrency) return false;
+      if (failed || mathStarted >= mathBudget) return false;
       mathStarted += 1;
-      mathInFlight += 1;
       return true;
-    },
-    finishMath() {
-      mathInFlight = Math.max(0, mathInFlight - 1);
     },
     fail() {
       failed = true;
@@ -130,63 +118,6 @@ const SAFE_COLOR =
 function safeColor(value: string, fallback: string): string {
   const color = value.trim();
   return SAFE_COLOR.test(color) ? color : fallback;
-}
-
-function colorChannels(color: string): [number, number, number] | undefined {
-  const hex = /^#([\da-f]{3}|[\da-f]{4}|[\da-f]{6}|[\da-f]{8})$/i.exec(color)?.[1];
-  if (hex) {
-    const expanded =
-      hex.length === 3 || hex.length === 4
-        ? `${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}`
-        : hex.slice(0, 6);
-    return [
-      Number.parseInt(expanded.slice(0, 2), 16),
-      Number.parseInt(expanded.slice(2, 4), 16),
-      Number.parseInt(expanded.slice(4, 6), 16),
-    ];
-  }
-
-  const rgb = /^rgba?\((.*)\)$/i.exec(color)?.[1];
-  if (rgb) {
-    const channels = rgb
-      .split(/[,\s/]+/)
-      .filter(Boolean)
-      .slice(0, 3);
-    if (channels.length !== 3) return undefined;
-    const channelValue = (channel: string) =>
-      channel.endsWith('%') ? (Number.parseFloat(channel) / 100) * 255 : Number.parseFloat(channel);
-    return [channelValue(channels[0]), channelValue(channels[1]), channelValue(channels[2])];
-  }
-
-  const hsl = /^hsla?\((.*)\)$/i.exec(color)?.[1];
-  if (!hsl) return undefined;
-  const channels = hsl.split(/[,\s/]+/).filter(Boolean);
-  if (channels.length < 3) return undefined;
-  const hue = ((Number.parseFloat(channels[0]) % 360) + 360) % 360;
-  const saturation = Number.parseFloat(channels[1]) / 100;
-  const lightness = Number.parseFloat(channels[2]) / 100;
-  const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation;
-  const segment = hue / 60;
-  const secondary = chroma * (1 - Math.abs((segment % 2) - 1));
-  const [red, green, blue] =
-    segment < 1
-      ? [chroma, secondary, 0]
-      : segment < 2
-        ? [secondary, chroma, 0]
-        : segment < 3
-          ? [0, chroma, secondary]
-          : segment < 4
-            ? [0, secondary, chroma]
-            : segment < 5
-              ? [secondary, 0, chroma]
-              : [chroma, 0, secondary];
-  const match = lightness - chroma / 2;
-  return [(red + match) * 255, (green + match) * 255, (blue + match) * 255];
-}
-
-export function appColorScheme(color: string): 'light' | 'dark' {
-  const [red, green, blue] = colorChannels(color) ?? [0, 0, 0];
-  return red * 0.299 + green * 0.587 + blue * 0.114 < 128 ? 'dark' : 'light';
 }
 
 export function currentAppBlockTheme(): AppBlockTheme {

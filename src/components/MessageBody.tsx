@@ -1,6 +1,6 @@
 import { lazy, memo, useEffect } from 'react';
 
-import { hasAppBlock, hasIncompleteAppBlock } from './appBlockRuntime';
+import { hasAppBlock, hasIncompleteAppBlock } from '../lib/appBlocks';
 import { splitJsonRender, hasJsonRender } from './jsonRenderSegments';
 import { StreamingMarkdown } from './StreamingMarkdown';
 import { LazyBoundary } from './ui/LazyBoundary';

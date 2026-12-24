@@ -5,13 +5,3 @@ import { Visualize } from '@droidex/icons';
 export function VisualizeIcon({ className }: { className?: string }) {
   return <Visualize className={className} style={{ color: 'var(--visualize-mark)' }} />;
 }
-
-// The mark on a pink-tinted squircle, for app cards where it stands in for an
-// app icon.
-export function VisualizeTile() {
-  return (
-    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-visualize-mark/15">
-      <VisualizeIcon className="size-icon-md" />
-    </span>
-  );
-}

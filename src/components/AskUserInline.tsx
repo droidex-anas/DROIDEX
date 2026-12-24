@@ -340,7 +340,7 @@ export function QuestionCard({
           </div>
         )}
 
-        <div className={cn('flex flex-col gap-0.5 pt-1.5', optionsInset)}>
+        <div className={cn('flex flex-col gap-1 pt-1.5', optionsInset)}>
           {q.options.map((opt, i) => (
             <ChoiceRow
               key={`${opt.label}-${String(i)}`}
@@ -348,7 +348,6 @@ export function QuestionCard({
               label={opt.label}
               description={opt.description}
               picked={held.selected.includes(opt.label)}
-              multiple={multiSelect}
               onClick={() => {
                 pick(opt.label);
               }}
