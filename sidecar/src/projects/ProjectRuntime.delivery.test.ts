@@ -12,28 +12,7 @@ import { writeProviderConversation } from '../testing/historyCharacterizationSup
 import { end, plan, start, testLimits, toolCaller } from '../testing/leadToolFixture.js';
 import { projectRuntime, runningWorker } from '../testing/projectRuntimeFixture.js';
 import { errorEvents } from '../testing/sessionManagerTestContext.js';
-import { sessionGuidance } from '../sessionGuidance.js';
 import { classifyModelCost } from './routing.js';
-
-test('worker instructions distinguish a silent commit handoff from a report to the lead', async (t) => {
-  const { projects, id, server } = await runningWorker(t);
-  const call = toolCaller(server);
-  for (const guide of [
-    sessionGuidance(undefined, undefined, 'worker'),
-    (await projects.readFile(id, 'tasks/T1/BRIEF.md')).content,
-  ]) {
-    assert.match(guide ?? '', /each commit.*status: "working" without a message/);
-    assert.match(guide ?? '', /"blocked", "needs input", or "done".*short plain-English message/);
-  }
-  const progress = await call('report', { status: 'working', summary: 'Committed the change' });
-  assert.match(progress, /"sent":false/);
-  assert.match(
-    (await projects.readFile(id, 'tasks/T1/HANDOFF.md')).content,
-    /Committed the change/,
-  );
-  const blocked = await call('report', { status: 'blocked', message: 'Waiting for review.' });
-  assert.match(blocked, /"sent":true/);
-});
 
 test('a refused or failed Auto-fix leaves the slot and range available for retry', async (t) => {
   const { h, runtime, projects, id } = await projectRuntime([

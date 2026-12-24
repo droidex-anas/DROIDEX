@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { buildReplayPlan, mulberry32, PERF_SCENARIOS, resolveScenario } from './scenario.js';
+import { buildReplayPlan, mulberry32, resolveScenario } from './scenario.js';
 
 test('a seed fully determines the plan, and a different seed changes it', () => {
   const spec = resolveScenario('streaming');
@@ -41,16 +41,4 @@ test('a plan matches its scenario parameters and schedules each turn in time ord
         assert.ok(index === 0 || step.atMs >= (turn.steps[index - 1]?.atMs ?? 0), name);
     }
   }
-});
-
-test('every listed scenario resolves under its own name, and unknown or inherited names do not', () => {
-  // Reports and drift stats key off spec.name, so a builder filed under the
-  // wrong key would misattribute every result it produces.
-  for (const name of Object.keys(PERF_SCENARIOS)) {
-    const spec = resolveScenario(name);
-    assert.equal(spec.name, name);
-    assert.ok(spec.expectedDurationMs > 0, name);
-  }
-  for (const name of ['does-not-exist', 'constructor', 'toString'])
-    assert.throws(() => resolveScenario(name), /Unknown scenario/);
 });

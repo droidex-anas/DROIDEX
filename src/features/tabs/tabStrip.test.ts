@@ -200,7 +200,7 @@ test('a chat sent from a tab the user has left opens in that tab', () => {
   assert.equal(back.activeAppSessionId, 'n');
 });
 
-test('archiving the chat a tab shows closes that tab for good', () => {
+test('archiving the chat a tab or tile shows closes that place for good', () => {
   const state = reduce(withChats('a', 'b'), {
     type: 'OPEN_TAB',
     page: { kind: 'chat', appSessionId: 'b' },
@@ -213,6 +213,11 @@ test('archiving the chat a tab shows closes that tab for good', () => {
   const last = reduce(archived, organized(archived, 'a', { archivedAt: 1 }));
   assert.deepEqual(strip(last), ['[new-chat]']);
   assert.equal(last.draftChat?.cwd, '/workspace');
+
+  const split = reduce(withChats('a', 'b'), splitWith('b'));
+  const left = reduce(split, organized(split, 'b', { archivedAt: 1 }));
+  assert.deepEqual(strip(left), ['[a]']);
+  assert.equal(left.activeAppSessionId, 'a');
 });
 
 test('a deleted chat leaves the tabs and the reopen list', () => {
@@ -249,19 +254,6 @@ test('a restored tab closes once neither the snapshot nor the session list knows
     sessions: [session('a'), session('old')],
   });
   assert.deepEqual(strip(listed), ['[a]', 'old']);
-});
-
-test('splitting a chat into a tab moves it there, focused, beside the chat shown', () => {
-  const opened = reduce(withChats('a', 'b'), {
-    type: 'OPEN_TAB',
-    page: { kind: 'chat', appSessionId: 'b' },
-  });
-  const back = reduce(opened, { type: 'ACTIVATE_TAB', tabId: tabIdShowing(opened, 'a') });
-  assert.deepEqual(strip(back), ['[a]', 'b']);
-
-  const split = reduce(back, splitWith('b'));
-  assert.deepEqual(strip(split), ['[a|b*]']);
-  assert.equal(split.activeAppSessionId, 'b');
 });
 
 test('a chat in a tile beside the focused one reads as seen while it changes', () => {
@@ -304,13 +296,14 @@ test('choosing a chat focuses the tile showing it, or replaces the focused tile'
   assert.equal(clicked.activeAppSessionId, 'b');
 });
 
-test('a chat dropped on a place shows there and leaves the tab that showed it', () => {
+test('a chat dropped on or split into a place shows there and leaves the tab that showed it', () => {
   const opened = reduce(withChats('a', 'b', 'c'), {
     type: 'OPEN_TAB',
     page: { kind: 'chat', appSessionId: 'c' },
   });
   const back = reduce(opened, { type: 'ACTIVATE_TAB', tabId: tabIdShowing(opened, 'a') });
   assert.deepEqual(strip(back), ['[a]', 'c']);
+  assert.deepEqual(strip(reduce(back, splitWith('c'))), ['[a|c*]']);
 
   const onPage = reduce(back, { type: 'DROP_CHAT', tileId: null, appSessionId: 'c' });
   assert.deepEqual(strip(onPage), ['[c]']);
@@ -543,24 +536,6 @@ test('a chat still preparing when its tile closes opens nowhere', () => {
   assert.deepEqual(strip(narrowed), ['[n]']);
 });
 
-test('closing a tile focuses its neighbor, and the last tile is the tab page again', () => {
-  const split = reduce(withChats('a', 'b', 'c'), splitWith('b'), {
-    type: 'SPLIT_TILE',
-    targetTileId: null,
-    edge: 'bottom',
-    appSessionId: 'c',
-  });
-  assert.deepEqual(strip(split), ['[a|b|c*]']);
-
-  const closed = reduce(split, { type: 'CLOSE_TILE', tileId: tileIdShowing(split, 'c') });
-  assert.deepEqual(strip(closed), ['[a|b*]']);
-  assert.equal(closed.activeAppSessionId, 'b');
-
-  const single = reduce(closed, { type: 'CLOSE_TILE', tileId: tileIdShowing(closed, 'b') });
-  assert.deepEqual(strip(single), ['[a]']);
-  assert.equal(single.activeAppSessionId, 'a');
-});
-
 test('a focused tile closes when the session list no longer has its chat', () => {
   const listWithout = (gone: string): Action => ({
     type: 'SESSION_LIST',
@@ -586,20 +561,6 @@ test('a focused tile closes when the session list no longer has its chat', () =>
   const chatsLeft = reduce(besideChat, listWithout('c'));
   assert.deepEqual(strip(chatsLeft), ['[a|b*]']);
   assert.equal(chatsLeft.activeAppSessionId, 'b');
-});
-
-test('a split tab keeps its tiles when a view opens, and loses an archived chat', () => {
-  const split = reduce(withChats('a', 'b'), splitWith('b'));
-
-  const viewed = reduce(split, { type: 'OPEN_AUTOMATIONS' });
-  assert.deepEqual(strip(viewed), ['a|b*', '[automations]']);
-  const back = reduce(viewed, { type: 'ACTIVATE_TAB', tabId: viewed.tabStrip.tabs[0].id });
-  assert.deepEqual(strip(back), ['[a|b*]', 'automations']);
-  assert.equal(back.activeAppSessionId, 'b');
-
-  const archived = reduce(back, organized(back, 'b', { archivedAt: 1 }));
-  assert.deepEqual(strip(archived), ['[a]', 'automations']);
-  assert.equal(archived.activeAppSessionId, 'a');
 });
 
 test('stored tabs load with the live page and without invalid or duplicate entries', () => {

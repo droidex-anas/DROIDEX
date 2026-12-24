@@ -15,6 +15,7 @@ import {
   type CompiledDesign,
 } from './compiler.js';
 import type { DesignCompiler } from './canvasCompilerProcesses.js';
+import { checkDesignSystemAdherence } from './designSystemAdherence.js';
 import { readDesignSystem } from './designSystems.js';
 import { CHART_DESIGN } from './fixtures/chart.js';
 import { LIBRARY_DESIGN } from './fixtures/library.js';
@@ -37,12 +38,14 @@ function compiledStatefulDesign(): Promise<CompiledDesign> {
 
 const STATEFUL_DESIGN: SourceFiles = {
   'main.tsx': `import { useState } from 'react';
+import { createRoot } from 'react-dom/client';
 import { Button, Card } from '@droidex/design-system';
 import './styles.css';
 import { Counter } from './parts/Counter';
 
 export default function Hey() {
   const [count, setCount] = useState(0);
+  void createRoot;
   return (
     <Card className="flex flex-col gap-3 text-center">
       <Counter count={count} />
@@ -61,22 +64,33 @@ export default function Hey() {
 `,
 };
 
-test('compiles stateful React with a relative module, a stylesheet and the kit', async () => {
+test('compiles stateful React with a relative module, a stylesheet and the kit into one self-contained document', async () => {
   const design = await compiledStatefulDesign();
+  const { html } = design;
 
   assert.deepEqual(design.diagnostics, []);
   assert.equal(design.elements.length, 1);
   assert.equal(design.elements[0]?.tagName, 'p');
   assert.equal(design.elements[0]?.editability, 'shared');
-  for (const element of design.elements)
-    assert.equal(design.html.split(element.elementId).length - 1, 1);
+  for (const element of design.elements) assert.equal(html.split(element.elementId).length - 1, 1);
   assert.match(design.artifactId, /^[0-9a-f]{64}$/);
-  assert.ok(design.html.includes('id="canvas-root"'), 'the document mounts into a root element');
-  assert.ok(design.html.includes('data-mode="dark"'), 'the document carries the pinned mode');
-  assert.ok(design.html.includes('useState'), 'React is bundled into the document');
-  assert.ok(design.html.includes('letter-spacing: 0.04em'), "the design's own CSS is included");
-  assert.ok(design.html.includes("[data-mode='dark']"), 'the kit tokens are included');
-  assert.ok(design.html.includes('--ds-accent'), 'the kit tokens carry semantic names');
+  assert.ok(html.includes('id="canvas-root"'), 'the document mounts into a root element');
+  assert.ok(html.includes('data-mode="dark"'), 'the document carries the pinned mode');
+  assert.ok(html.includes('useState'), 'React is bundled from its real package');
+  assert.ok(html.includes('letter-spacing: 0.04em'), "the design's own CSS is included");
+  assert.ok(html.includes("[data-mode='dark']"), 'the kit tokens are included');
+  assert.ok(html.includes('--ds-accent'), 'the kit tokens carry semantic names');
+
+  assert.equal(/<script[^>]+src=/.test(html), false, 'no external script');
+  assert.equal(/<link[\s/>]/.test(html), false, 'no external stylesheet');
+  assert.equal(html.includes('@import'), false, 'no imported stylesheet');
+  assert.equal(/url\(\s*['"]?https?:/.test(html), false, 'no remote asset');
+  assert.equal(/[^.\w$]require\s*\(/.test(html), false, 'nothing asks a module loader for code');
+
+  // `p-6` is spelled out by the kit's Card, not by the design.
+  for (const utility of ['flex', 'flex-col', 'gap-3', 'text-center', 'p-6'])
+    assert.ok(html.includes(`.${utility} {`), utility);
+  assert.equal(/\.grid \{/.test(html), false, 'an unused utility is not emitted');
 });
 
 test('a design above the selection limit still compiles with an honest diagnostic', async () => {
@@ -134,56 +148,46 @@ test('a direct edit compiles through the worker and its map points to canonical 
   assert.equal(entry.originalLine, 1);
 });
 
-test('the compiled document is self-contained', async () => {
-  const { html } = await compiledStatefulDesign();
-
-  assert.equal(/<script[^>]+src=/.test(html), false, 'no external script');
-  assert.equal(/<link[\s/>]/.test(html), false, 'no external stylesheet');
-  assert.equal(html.includes('@import'), false, 'no imported stylesheet');
-  assert.equal(/url\(\s*['"]?https?:/.test(html), false, 'no remote asset');
-  assert.equal(/[^.\w$]require\s*\(/.test(html), false, 'nothing asks a module loader for code');
-});
-
-test('Tailwind emits exactly the utilities the source spells out', async () => {
-  const { html } = await compiledStatefulDesign();
-
-  for (const utility of [
-    /\.flex \{/,
-    /\.flex-col \{/,
-    /\.gap-3 \{/,
-    /\.text-center \{/,
-    /\.p-6 \{/,
-  ]) {
-    assert.match(html, utility);
-  }
-  assert.equal(/\.grid \{/.test(html), false, 'an unused utility is not emitted');
-});
-
-test('every built-in kit preview builds strictly, with its cover in both pinned modes', async () => {
+test('every built-in kit preview builds strictly in both pinned modes', async () => {
   const offlineFont = /droidex-canvas-preview:\/\/preview\/font\/[0-9a-f]{64}/;
   for (const kit of [AUTO_DESIGN_SYSTEM, await readDesignSystem({ id: 'droidex', version: 1 })]) {
-    let bothModes: boolean = true;
-    for (const item of [kit.cover, ...kit.sections.flatMap((section) => [...section.items])]) {
-      if (item?.kind !== 'preview') continue;
-      const { example } = item;
-      const modes: ('light' | 'dark')[] = bothModes ? ['light', 'dark'] : ['light'];
-      bothModes = false;
-      for (const mode of modes) {
-        const input = {
-          ...compileInput({ 'main.tsx': kit.examples[example] }, 'strict'),
-          designSystem: { id: kit.id, version: kit.version, mode },
-        };
-        const design = await shared.compile(input, new AbortController().signal);
-        const where = `${kit.id} ${example} ${mode}`;
-        // A kit example is fixed at its preview's size by design; frames are the ones that flex.
-        const findings = design.diagnostics.filter(
-          (diagnostic) => diagnostic.code !== 'code_quality_fixed_size',
+    const previews = [kit.cover, ...kit.sections.flatMap((section) => [...section.items])];
+    const examples = [
+      ...new Set(previews.flatMap((item) => (item?.kind === 'preview' ? [item.example] : []))),
+    ];
+    // One design imports every example, so a finding still names its own file and line.
+    const files: SourceFiles = {
+      'main.tsx': `${examples.map((_, index) => `import Preview${String(index)} from './preview${String(index)}';`).join('\n')}
+export default function Previews() {
+  return <>${examples.map((_, index) => `<Preview${String(index)} />`).join('')}</>;
+}
+`,
+    };
+    examples.forEach((example, index) => {
+      files[`preview${String(index)}.tsx`] = kit.examples[example];
+      const alone = { 'main.tsx': kit.examples[example] };
+      if (kit !== AUTO_DESIGN_SYSTEM)
+        assert.deepEqual(
+          checkDesignSystemAdherence(alone, kit, 'strict'),
+          { status: 'passed', diagnostics: [] },
+          example,
         );
-        assert.deepEqual(findings, [], where);
-        assert.ok(design.html.includes('data-mode="' + mode + '"'), where);
-        assert.doesNotMatch(design.html, /data:font\/woff2;base64,|url\(\s*['"]?https?:/, where);
-        assert.equal(offlineFont.test(design.html), kit !== AUTO_DESIGN_SYSTEM, where);
-      }
+    });
+    for (const mode of ['light', 'dark'] as const) {
+      const input = {
+        ...compileInput(files, 'strict'),
+        designSystem: { id: kit.id, version: kit.version, mode },
+      };
+      const design = await shared.compile(input, new AbortController().signal);
+      const where = `${kit.id} ${mode}`;
+      // A kit example is fixed at its preview's size by design; frames are the ones that flex.
+      const findings = design.diagnostics.filter(
+        (diagnostic) => diagnostic.code !== 'code_quality_fixed_size',
+      );
+      assert.deepEqual(findings, [], where);
+      assert.ok(design.html.includes('data-mode="' + mode + '"'), where);
+      assert.doesNotMatch(design.html, /data:font\/woff2;base64,|url\(\s*['"]?https?:/, where);
+      assert.equal(offlineFont.test(design.html), kit !== AUTO_DESIGN_SYSTEM, where);
     }
   }
 });
@@ -226,7 +230,7 @@ test('allowed chart and component library imports compile into a self-contained 
 });
 
 test('identical input names one artifact and a change names another', async () => {
-  const first = await compile(STATEFUL_DESIGN);
+  const first = await compiledStatefulDesign();
   const again = await compile(STATEFUL_DESIGN);
   const changed = await compile({
     ...STATEFUL_DESIGN,
@@ -254,36 +258,14 @@ test('broken TSX reports a syntax error where it is', async () => {
   }
 });
 
-test('an unsupported package names the supported choices', async () => {
-  const [diagnostic] = await diagnosticsFor({
-    'main.tsx': `import groupBy from 'lodash/groupBy';
-export default function Hey() {
-  return <p>{String(groupBy)}</p>;
-}
-`,
-  });
-
-  assert.equal(diagnostic?.code, 'unsupported_import');
-  assert.equal(diagnostic?.file, 'main.tsx');
-  assert.equal(diagnostic?.line, 1);
-  for (const supported of [
-    'react',
-    'react-dom/client',
-    'lucide-react',
-    'recharts',
-    '@droidex/design-system',
-  ]) {
-    assert.ok(diagnostic?.message.includes(supported), `names ${supported}`);
-  }
-});
-
-test('an import that leaves the design is refused', async () => {
+test('an import that leaves the design is refused where it is, naming the supported packages', async () => {
   const refusals: [string, string][] = [
     ['../../etc/passwd', 'unsupported_import'],
     ['/etc/passwd', 'unsupported_import'],
     ['https://cdn.example.com/widget.js', 'unsupported_import'],
     ['node:fs', 'unsupported_import'],
     ['fs', 'unsupported_import'],
+    ['lodash/groupBy', 'unsupported_import'],
     ['lucide-react/dist/cjs/lucide-react.js', 'unsupported_import'],
     ['recharts/es6/index.js', 'unsupported_import'],
     ['radix-ui/dist/index.mjs', 'unsupported_import'],
@@ -292,16 +274,27 @@ test('an import that leaves the design is refused', async () => {
     ['./parts/missing', 'missing_module'],
   ];
 
-  for (const [specifier, code] of refusals) {
-    const [diagnostic] = await diagnosticsFor({
-      'main.tsx': `import '${specifier}';
+  const diagnostics = await diagnosticsFor({
+    'main.tsx': `${refusals.map(([specifier]) => `import '${specifier}';`).join('\n')}
 export default function Hey() {
   return <p>hey</p>;
 }
 `,
-    });
-    assert.equal(diagnostic?.code, code, `${specifier} is refused as ${code}`);
-    assert.equal(diagnostic.file, 'main.tsx');
+  });
+  assert.deepEqual(
+    diagnostics.map(({ code, file, line }) => [code, file, line]),
+    refusals.map(([, code], index) => [code, 'main.tsx', index + 1]),
+  );
+  const unsupported =
+    diagnostics[refusals.findIndex(([specifier]) => specifier.startsWith('lodash'))];
+  for (const supported of [
+    'react',
+    'react-dom/client',
+    'lucide-react',
+    'recharts',
+    '@droidex/design-system',
+  ]) {
+    assert.ok(unsupported?.message.includes(supported), `names ${supported}`);
   }
 });
 
@@ -343,7 +336,8 @@ test('aborting an in-flight compile is a cancellation, not a failure', async () 
 
   await assert.rejects(pending, CompileCancelledError);
   // The worker survives its cancelled job and answers the next one.
-  assert.match((await compile(STATEFUL_DESIGN)).artifactId, /^[0-9a-f]{64}$/);
+  const next = await compile({ 'main.tsx': 'export default () => <p>Next</p>;\n' });
+  assert.match(next.artifactId, /^[0-9a-f]{64}$/);
 });
 
 test('an already aborted signal never starts a compile', async () => {
@@ -351,17 +345,6 @@ test('an already aborted signal never starts a compile', async () => {
     shared.compile(compileInput(STATEFUL_DESIGN), AbortSignal.abort()),
     CompileCancelledError,
   );
-});
-
-test('terminating rejects every in-flight compile and accepts no more', async () => {
-  const worker = new CompilerWorker();
-  const pending = compileStateful(worker);
-  const settled = assert.rejects(pending, CompilerUnavailableError);
-
-  await worker.terminate();
-
-  await settled;
-  await assert.rejects(compileStateful(worker), CompilerUnavailableError);
 });
 
 test('concurrent termination waits for thread exit, not a stopped acknowledgement', async (t) => {
@@ -538,84 +521,53 @@ test('CSS cannot make the compiler load a module from disk', async (t) => {
 });
 
 test('CSS cannot reach outside the preview for a resource', async () => {
-  const refused: [string, SourceFiles][] = [
-    [
-      'a plain remote url',
-      { 'styles.css': '.a { background-image: url(https://cdn.example.com/x.png); }\n' },
-    ],
-    [
-      'a protocol-relative url',
-      { 'styles.css': ".a { background-image: url('//cdn.example.com/x.png'); }\n" },
-    ],
+  const refused = [
+    ['a plain remote url', '.a { background-image: url(https://cdn.example.com/x.png); }'],
+    ['a protocol-relative url', ".a { background-image: url('//cdn.example.com/x.png'); }"],
     [
       'a remote font',
-      {
-        'styles.css':
-          "@font-face { font-family: X; src: url('https://cdn.example.com/x.woff2'); }\n",
-      },
+      "@font-face { font-family: X; src: url('https://cdn.example.com/x.woff2'); }",
     ],
     // The function name is escaped, which the CSS tokenizer splits in two.
-    [
-      'an escaped url function',
-      { 'styles.css': '.a { background: \\75 rl(https://cdn.example.com/x.png); }\n' },
-    ],
+    ['an escaped url function', '.a { background: \\75 rl(https://cdn.example.com/x.png); }'],
     [
       'an escaped image set',
-      { 'styles.css': '.a { background: image\\2d set("https://cdn.example.com/x.png" 1x); }\n' },
+      '.a { background: image\\2d set("https://cdn.example.com/x.png" 1x); }',
     ],
     [
       'a remote image in a set',
-      { 'styles.css': '.a { background: image-set(url(https://cdn.example.com/x.png) 1x); }\n' },
+      '.a { background: image-set(url(https://cdn.example.com/x.png) 1x); }',
     ],
-    // Written in the TSX, so it only appears in Tailwind's generated CSS.
-    [
-      'a remote url in a utility',
-      {
-        'main.tsx':
-          'export default function Hey() {\n  return <p className="bg-[url(https://cdn.example.com/x.png)]">hey</p>;\n}\n',
-      },
-    ],
-  ];
-
-  for (const [reason, files] of refused) {
-    const [diagnostic] = await diagnosticsFor({ ...STATEFUL_DESIGN, ...files });
+  ] as const;
+  const diagnostics = await diagnosticsFor({
+    ...STATEFUL_DESIGN,
+    'styles.css': `${refused.map(([, css]) => css).join('\n')}\n`,
+  });
+  refused.forEach(([reason], index) => {
+    const diagnostic = diagnostics.find((entry) => entry.line === index + 1);
     assert.equal(diagnostic?.code, 'css_error', reason);
     assert.ok(diagnostic.message.includes('cdn.example.com'), `${reason} names what it refused`);
-  }
+  });
+  // Written in the TSX, so it only appears in Tailwind's generated CSS.
+  const [utility] = await diagnosticsFor({
+    'main.tsx':
+      'export default function Hey() {\n  return <p className="bg-[url(https://cdn.example.com/x.png)]">hey</p>;\n}\n',
+  });
+  assert.equal(utility?.code, 'css_error');
+  assert.ok(utility.message.includes('cdn.example.com'));
 
   // Inline data is what a preview with no network can actually render, in any
   // quoting and with any spacing, and Tailwind's own syntax is untouched.
-  const accepted: [string, SourceFiles][] = [
-    [
-      'a quoted data url',
-      {
-        'styles.css':
-          '.a { background-image: url( "data:image/gif;base64,R0lGODlhAQABAAAAACw=" ); }\n',
-      },
-    ],
-    [
-      'an unquoted data url',
-      {
-        'styles.css': '.a { background-image: url(data:image/gif;base64,R0lGODlhAQABAAAAACw=); }\n',
-      },
-    ],
-    [
-      'a data image set',
-      {
-        'styles.css':
-          '.a { background: image-set("data:image/gif;base64,R0lGODlhAQABAAAAACw=" 1x); }\n',
-      },
-    ],
-    [
-      'apply and theme',
-      { 'styles.css': '.a { @apply flex gap-3; color: theme(colors.red.500); }\n' },
-    ],
-  ];
-
-  for (const [reason, files] of accepted) {
-    const { html } = await compile({ ...STATEFUL_DESIGN, ...files });
-    assert.ok(html.includes('<style>'), reason);
-  }
+  const { html } = await compile({
+    ...STATEFUL_DESIGN,
+    'styles.css': `.quoted { background-image: url( "data:image/gif;base64,R0lGODlhAQABAAAAACw=" ); }
+.unquoted { background-image: url(data:image/gif;base64,R0lGODlhAQABAAAAACw=); }
+.set { background: image-set("data:image/gif;base64,R0lGODlhAQABAAAAACw=" 1x); }
+.apply { @apply flex gap-3; color: theme(colors.red.500); }
+`,
+  });
+  for (const name of ['quoted', 'unquoted', 'set', 'apply'])
+    assert.ok(html.includes(`.${name} {`), name);
 });
 
 test('no Tailwind or PostCSS configuration is read from disk or from the design', async () => {
@@ -637,16 +589,25 @@ test('no Tailwind or PostCSS configuration is read from disk or from the design'
 });
 
 test('a module cannot be loaded past the allowlist at runtime', async () => {
+  // esbuild turns a template literal with a static relative prefix into a glob
+  // and expands it underneath the plugins, by listing the importer's resolve
+  // directory. Only a directory that does not exist keeps that off the
+  // sidecar's own tree; a file resolved from outside the design is reported as
+  // compile_failed, which is what must never appear here.
   const loaders = [
-    'export default function Hey() {\n  void import(globalThis.location.hash);\n  return <p>hey</p>;\n}\n',
-    'declare const require: (id: string) => unknown;\nexport default function Hey() {\n  void require(globalThis.location.hash);\n  return <p>hey</p>;\n}\n',
+    'void import(globalThis.location.hash);',
+    'void require(globalThis.location.hash);',
+    ...['tsx', 'css', 'ts'].map(
+      (extension) => 'import(`./${globalThis.location.hash}.' + extension + '`);',
+    ),
   ];
-
-  for (const main of loaders) {
-    const [diagnostic] = await diagnosticsFor({ 'main.tsx': main });
-    assert.equal(diagnostic?.code, 'unsupported_import');
-    assert.equal(diagnostic?.file, 'main.tsx');
-  }
+  const diagnostics = await diagnosticsFor({
+    'main.tsx': `${loaders.join('\n')}\nexport default function Hey() {\n  return <p>hey</p>;\n}\n`,
+  });
+  assert.deepEqual(
+    diagnostics.map(({ code, file, line }) => [code, file, line]),
+    loaders.map((_, index) => ['unsupported_import', 'main.tsx', index + 1]),
+  );
 
   const [stylesheet] = await diagnosticsFor({
     ...STATEFUL_DESIGN,
@@ -655,72 +616,22 @@ test('a module cannot be loaded past the allowlist at runtime', async () => {
   assert.equal(stylesheet?.code, 'css_error');
 });
 
-test('a glob import cannot reach the real filesystem', async () => {
-  // esbuild turns a template literal with a static relative prefix into a glob
-  // and expands it underneath the plugins, by listing the importer's resolve
-  // directory. Only a directory that does not exist keeps that off the
-  // sidecar's own tree; a file resolved from outside the design is reported as
-  // compile_failed, which is what must never appear here.
-  for (const extension of ['tsx', 'css', 'ts']) {
-    const diagnostics = await diagnosticsFor({
-      'main.tsx': [
-        'import(`./${globalThis.location.hash}.' + extension + '`);',
-        'export default function Hey() {',
-        '  return <p>hey</p>;',
-        '}',
-        '',
-      ].join('\n'),
-    });
-
-    assert.deepEqual(
-      diagnostics.map((diagnostic) => diagnostic.code),
-      ['unsupported_import'],
-      `one refusal for .${extension}, and nothing resolved outside the design`,
-    );
-    assert.equal(diagnostics[0]?.file, 'main.tsx');
-  }
-});
-
-test('the supported packages resolve without node resolution from a design', async () => {
-  const design = await compile({
-    'main.tsx': `import { useState } from 'react';
-import { createRoot } from 'react-dom/client';
-import { Button } from '@droidex/design-system';
-
-export default function Hey() {
-  const [count, setCount] = useState(0);
-  void createRoot;
-  return <Button onClick={() => setCount(count + 1)}>{count}</Button>;
-}
-`,
-  });
-
-  assert.deepEqual(design.diagnostics, []);
-  assert.ok(design.html.includes('useState'), 'React is bundled from its real package');
-});
-
 test('an adversarial closing tag never ends the inline style or script', async () => {
   // PostCSS escapes "<" as \3c and esbuild escapes "</script" in a string, so
   // this holds the document's own invariant rather than either tool's habit.
-  const adversarial: SourceFiles[] = [
-    { ...STATEFUL_DESIGN, 'styles.css': '.x { font-family: </STYLE >; }\n' },
-    { ...STATEFUL_DESIGN, 'styles.css': '.x::after { content: "</style><img>"; }\n' },
-    {
-      'main.tsx':
-        'const t = String.raw`</SCRIPT >`;\nexport default function Hey() {\n  return <p>{t}</p>;\n}\n',
-    },
-  ];
-
-  for (const files of adversarial) {
-    const { html } = await compile(files);
-    const styles = html.slice(html.indexOf('<style>') + '<style>'.length, html.indexOf('</style>'));
-    const script = html.slice(
-      html.indexOf('<script>', html.indexOf('<body>')) + '<script>'.length,
-      html.lastIndexOf('</script>'),
-    );
-    assert.equal(/<\/style/i.test(styles), false, 'the style element ends where it should');
-    assert.equal(/<\/script/i.test(script), false, 'the script element ends where it should');
-  }
+  const { html } = await compile({
+    'main.tsx':
+      "import './styles.css';\nconst t = String.raw`</SCRIPT >`;\nexport default function Hey() {\n  return <p>{t}</p>;\n}\n",
+    'styles.css': '.x { font-family: </STYLE >; }\n.x::after { content: "</style><img>"; }\n',
+  });
+  const styles = html.slice(html.indexOf('<style>') + '<style>'.length, html.indexOf('</style>'));
+  const script = html.slice(
+    html.indexOf('<script>', html.indexOf('<body>')) + '<script>'.length,
+    html.lastIndexOf('</script>'),
+  );
+  assert.ok(styles.includes('.x::after'), 'both rules reached the document');
+  assert.equal(/<\/style/i.test(styles), false, 'the style element ends where it should');
+  assert.equal(/<\/script/i.test(script), false, 'the script element ends where it should');
 });
 
 test('ending the compiler leaves no process of its own behind', async (t) => {

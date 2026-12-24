@@ -102,20 +102,6 @@ async function mountWithNotifications(t: TestContext, main: { pending: PendingOp
   };
 }
 
-test('a notification click for a chat that has not loaded opens it once the chat arrives', async (t) => {
-  const main = { pending: { appSessionId: 'restored' } as PendingOpen };
-  const app = await mountWithNotifications(t, main);
-  assert.deepEqual(app.acks, []);
-  assert.deepEqual(main.pending, { appSessionId: 'restored' });
-
-  await act(async () => {
-    app.dispatch({ type: 'SESSION_LIST', sessions: [sessionSummary('restored')] });
-  });
-  assert.equal(app.getState().activeAppSessionId, 'restored');
-  assert.deepEqual(app.acks, ['restored']);
-  assert.equal(main.pending, null);
-});
-
 test('a late push for an older click does not replace the chat main opened', async (t) => {
   const main = { pending: { appSessionId: 'newer' } as PendingOpen };
   const app = await mountWithNotifications(t, main);

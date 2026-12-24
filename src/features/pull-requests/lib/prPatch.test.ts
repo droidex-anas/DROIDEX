@@ -38,14 +38,20 @@ test('a real binary section is binary, prose about binary files is not', () => {
       '@@ -1,1 +1,2 @@',
       ' intro',
       '+Binary files are stored with git-lfs.',
+      'diff --git a/blob.bin b/blob.bin',
+      'GIT binary patch',
+      'literal 42',
+      'zcmV+vhJ6zXw$a?FC',
     ].join('\n'),
   );
-  assert.equal(files.length, 2);
+  assert.equal(files.length, 3);
   assert.equal(files[0].file.path, 'logo.png');
   assert.equal(files[0].file.binary, true);
   assert.equal(files[1].file.path, 'README.md');
   assert.equal(files[1].file.binary, false);
   assert.equal(files[1].file.additions, 1);
+  assert.equal(files[2].file.path, 'blob.bin');
+  assert.equal(files[2].file.binary, true);
 });
 
 test('git-quoted paths are decoded before they reach the file list', () => {
@@ -57,14 +63,15 @@ test('git-quoted paths are decoded before they reach the file list', () => {
       '@@ -1,1 +1,2 @@',
       ' keep',
       '+added',
-      'diff --git "a/docs/read me.png" "b/docs/read me.png"',
-      'Binary files "a/docs/read me.png" and "b/docs/read me.png" differ',
+      'diff --git "a/docs/read me 🚀.png" "b/docs/read me 🚀.png"',
+      'Binary files "a/docs/read me 🚀.png" and "b/docs/read me 🚀.png" differ',
     ].join('\n'),
   );
   assert.equal(files.length, 2);
   assert.equal(files[0].file.path, 'src/über.ts');
-  // The quoted header alone carries the path for a binary section.
-  assert.equal(files[1].file.path, 'docs/read me.png');
+  // The quoted header alone carries the path for a binary section, and a
+  // literal surrogate pair in it stays whole.
+  assert.equal(files[1].file.path, 'docs/read me 🚀.png');
   assert.equal(files[1].file.binary, true);
 });
 
@@ -72,6 +79,9 @@ test('metadata-only sections are listed with the status their mode lines report'
   const files = splitPrPatch(
     [
       'diff --git a/run.sh b/run.sh',
+      'old mode 100644',
+      'new mode 100755',
+      'diff --git a/docs/a b/example.txt b/docs/a b/example.txt',
       'old mode 100644',
       'new mode 100755',
       'diff --git a/src/empty.ts b/src/empty.ts',
@@ -95,6 +105,7 @@ test('metadata-only sections are listed with the status their mode lines report'
     files.map((entry) => [entry.file.path, entry.file.status]),
     [
       ['run.sh', 'modified'],
+      ['docs/a b/example.txt', 'modified'],
       ['src/empty.ts', 'added'],
       ['added.png', 'added'],
       ['gone.png', 'deleted'],
@@ -106,48 +117,4 @@ test('metadata-only sections are listed with the status their mode lines report'
 test('empty or header-only patches produce no files', () => {
   assert.deepEqual(splitPrPatch(''), []);
   assert.deepEqual(splitPrPatch('diff --git a/x b/x\n'), []);
-});
-
-test('a GIT binary patch section is binary even though it has no hunks', () => {
-  const files = splitPrPatch(
-    [
-      'diff --git a/logo.png b/logo.png',
-      'index 0ff1ce..baddad 100644',
-      'GIT binary patch',
-      'literal 42',
-      'zcmV+vhJ6zXw$a?FC',
-      '',
-    ].join('\n'),
-  );
-  assert.equal(files.length, 1);
-  assert.equal(files[0].file.path, 'logo.png');
-  assert.equal(files[0].file.binary, true);
-});
-
-test('literal astral characters in a quoted path decode as whole code points', () => {
-  const files = splitPrPatch(
-    [
-      'diff --git "a/emoji 🚀.png" "b/emoji 🚀.png"',
-      '--- "a/emoji 🚀.png"',
-      '+++ "b/emoji 🚀.png"',
-      '@@ -1,1 +1,2 @@',
-      ' keep',
-      '+added',
-    ].join('\n'),
-  );
-  assert.equal(files.length, 1);
-  assert.equal(files[0].file.path, 'emoji 🚀.png');
-});
-
-test('metadata paths containing the destination prefix are not truncated', () => {
-  const files = splitPrPatch(
-    [
-      'diff --git a/docs/a b/example.txt b/docs/a b/example.txt',
-      'old mode 100644',
-      'new mode 100755',
-    ].join('\n'),
-  );
-
-  assert.equal(files.length, 1);
-  assert.equal(files[0].file.path, 'docs/a b/example.txt');
 });

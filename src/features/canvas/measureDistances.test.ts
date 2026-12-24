@@ -39,26 +39,18 @@ test('overlapping boxes measure each selection edge to the nearer edge of the ho
   ]);
 });
 
-test('a box inside another measures its four insets, whichever of the two is selected', () => {
-  const outer = rect(0, 0, 200, 100);
-  const inner = rect(16, 24, 160, 52);
-  const insets = [
-    { axis: 'x', from: 0, to: 16, at: 50 },
-    { axis: 'x', from: 176, to: 200, at: 50 },
-    { axis: 'y', from: 0, to: 24, at: 96 },
-    { axis: 'y', from: 76, to: 100, at: 96 },
-  ];
-  assert.deepEqual(measureBetween(inner, outer), insets);
-  assert.deepEqual(measureBetween(outer, inner), insets);
-});
-
 test('a distance that reads 0 is not measured', () => {
   // Touching boxes have no gap, and a shared edge, or one an eighth off, has no inset.
   assert.deepEqual(measureBetween(rect(0, 0, 100, 100), rect(100, 0, 100, 100)), []);
-  assert.deepEqual(measureBetween(rect(0, 0, 100, 100), rect(0.125, 0, 60, 40)), [
+  const outer = rect(0, 0, 100, 100);
+  const inner = rect(0.125, 0, 60, 40);
+  const insets = [
     { axis: 'x', from: 60.125, to: 100, at: 20 },
     { axis: 'y', from: 40, to: 100, at: 30.125 },
-  ]);
+  ];
+  assert.deepEqual(measureBetween(outer, inner), insets);
+  // A box inside another measures the same insets whichever of the two is selected.
+  assert.deepEqual(measureBetween(inner, outer), insets);
   // Touching boxes set apart across still measure that offset.
   assert.deepEqual(measureBetween(rect(0, 0, 100, 100), rect(100, 20, 100, 100)), [
     { axis: 'y', from: 0, to: 20, at: 100 },

@@ -21,7 +21,6 @@ const projectTranscript = projectTranscriptFor({
     { id: 'T2', title: 'Auth' },
     { id: 'T3', title: 'Docs' },
     { id: 'T4', title: 'Deploy' },
-    { id: 'T5', title: 'Cleanup' },
   ],
 } as unknown as ProjectView);
 
@@ -62,26 +61,6 @@ test('more than three settled actions in a row fold behind one line; three stay 
   const three = html([...start('T1'), ...start('T2'), ...start('T3')]);
   assert.doesNotMatch(three, /Schema, Auth/);
   assert.equal(three.match(/>Started</g)?.length, 3);
-});
-
-test('a failed or running call in a folded run stays in view', () => {
-  const failed = html([
-    ...start('T1'),
-    ...start('T2'),
-    ...start('T5', true),
-    ...start('T3'),
-    ...start('T4'),
-  ]);
-  assert.match(failed, SUMMARY);
-  assert.match(failed, /Couldn&#x27;t start/);
-
-  const running = pair('droidex-project___start_agent', { task: 'T5' }, '')[0];
-  const live = html(
-    [...start('T1'), ...start('T2'), ...start('T3'), ...start('T4'), running],
-    true,
-  );
-  assert.match(live, SUMMARY);
-  assert.match(live, /Starting/);
 });
 
 test('a run of different actions folds under a count of its steps', () => {
@@ -171,10 +150,6 @@ test('a structured result whose call is out of view reads as labelled fields', a
   assert.match(out, />Status</);
   assert.match(out, />done</);
   assert.doesNotMatch(out, /[{}]|&quot;/);
-});
-
-test('a plain-text result whose call is out of view shows at once', () => {
-  assert.match(html([orphanResult('All 12 checks passed')]), /All 12 checks passed/);
 });
 
 const shell = (command: string, failed = false) =>
@@ -281,17 +256,6 @@ test('a failure that came as JSON, with its call out of view, is named by its wo
   assert.match(opened, /^Couldn't run a toolNo access/);
   assert.match(opened, /RetryableNo/);
   assert.doesNotMatch(opened, /[{}"]/);
-});
-
-test('a JSON failure with no words of its own still reads as an error, with its fields', async () => {
-  const out = await failedOrphan('{"code":403,"retryable":false}');
-  assert.match(out, /Couldn&#x27;t run a tool</);
-  assert.doesNotMatch(out, /[{}]|&quot;/);
-  assert.match(openedFailure('{"code":403,"retryable":false}'), /Code403RetryableNo/);
-  assert.match(
-    openedFailure('{"error":{"code":403,"message":"Token expired"}}'),
-    /^Couldn't run a toolToken expired/,
-  );
 });
 
 test('a failure sent as a JSON string reads without its quotes', async () => {

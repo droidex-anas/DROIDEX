@@ -58,53 +58,6 @@ test('a layer moves among its siblings on lines of their own, or inline where th
   );
 });
 
-test('an instance moves into a self-closing element, which opens to hold it', () => {
-  const main = `function Badge({ children }) { return <span>{children}</span>; }
-export default () => (
-  <main>
-    <div className="flex" />
-    <Badge>New</Badge>
-  </main>
-);
-`;
-  assert.equal(
-    moved(main, 'Badge', 'div'),
-    `function Badge({ children }) { return <span>{children}</span>; }
-export default () => (
-  <main>
-    <div className="flex">
-      <Badge>New</Badge>
-    </div>
-  </main>
-);
-`,
-  );
-});
-
-test('a condition moves into another element after its last child', () => {
-  const main = `export default ({ open }) => (
-  <main>
-    <header>
-      <h1>Title</h1>
-    </header>
-    {open && <aside>Open</aside>}
-  </main>
-);
-`;
-  assert.equal(
-    moved(main, 'Condition', 'header'),
-    `export default ({ open }) => (
-  <main>
-    <header>
-      <h1>Title</h1>
-      {open && <aside>Open</aside>}
-    </header>
-  </main>
-);
-`,
-  );
-});
-
 test('a layer and a list move past each other whole', () => {
   const main = `export default ({ items }) => (
   <ul>
@@ -178,20 +131,21 @@ test('a moved layer takes the indentation of its new place, in tabs or spaces, a
   );
 
   // A layer indented unlike its new place takes the place's step, not its own.
+  // An instance moves like any layer, and the element that opens keeps its attributes.
   const mixed = [
-    'export default () => (',
+    'function Badge({ children }) { return <span>{children}</span>; } export default () => (',
     '  <main>',
-    '    <section />',
-    '\t\t<p>End</p>',
+    '    <section className="flex" />',
+    '\t\t<Badge>End</Badge>',
     '  </main>',
     ');',
   ];
   assert.equal(
-    moved(mixed.join('\n'), 'p', 'section'),
+    moved(mixed.join('\n'), 'Badge', 'section'),
     [
       ...mixed.slice(0, 2),
-      '    <section>',
-      '      <p>End</p>',
+      '    <section className="flex">',
+      '      <Badge>End</Badge>',
       '    </section>',
       ...mixed.slice(4),
     ].join('\n'),

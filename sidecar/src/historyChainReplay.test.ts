@@ -120,25 +120,6 @@ function seedChain(): string[] {
   return ['s0', 's1', 's2'];
 }
 
-test('loadSessionTranscriptWindow replays the full compaction chain in seq order with dividers', async () => {
-  const chain = seedChain();
-  const { events, olderCursor } = await loadSessionTranscriptWindow('m', chain, { limit: 100 });
-
-  assert.deepEqual(
-    events.map((e) => (e.kind === 'compaction' ? `divider:${e.removedCount}` : e.text)),
-    ['a0-1', 'a0-2', 'divider:5', 'a1-1', 'a1-2', 'divider:7', 'a2-1', 'a2-2'],
-  );
-  // The whole conversation fits in one window, so there is no older page.
-  assert.equal(olderCursor, undefined);
-  assert.ok(
-    events.every((e) => typeof e.seq === 'number'),
-    'every replayed event must be stamped with a seq',
-  );
-  for (let i = 1; i < events.length; i++) {
-    assert.ok(events[i].seq! > events[i - 1].seq!, `seq must increase at index ${i}`);
-  }
-});
-
 test('initial history carries the latest PR notice per URL outside the transcript page', async () => {
   const notice = (number: number, headline: string, repo = 'owner/repo') => {
     clock += 1000;

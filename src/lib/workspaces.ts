@@ -46,7 +46,7 @@ export interface WorkspaceDiscovery {
   complete: boolean;
 }
 
-export function buildWorkspaceScopes(
+function buildWorkspaceScopes(
   discoveries: readonly {
     cwd: string;
     worktrees: readonly Pick<GitWorktree, 'path' | 'bare' | 'isMain'>[];

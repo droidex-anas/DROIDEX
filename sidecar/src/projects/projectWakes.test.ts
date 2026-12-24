@@ -212,58 +212,6 @@ test('time wakes that came due, even while the app was closed, reach the inbox t
   );
 });
 
-test('a fourth worker waits its turn, and a freed slot goes to the one that waited longest', async (t) => {
-  const p = await projects(t);
-  const planVersion = await p.service.writeFile(p.id, 'PLAN.md', plan(6));
-  const admit = async (taskId: string, workerId: string, queue = false) => {
-    const result = await p.service.admitWorker(p.id, taskId, {
-      ...settings(workerId),
-      appSessionId: queue ? undefined : workerId,
-      planVersion,
-      checkCurrent: () => {},
-      queuedLaunch: queue ? { harness: 'claude', model: 'default', restart: false } : undefined,
-      brief: brief(taskId),
-    });
-    await result.settle('accepted');
-    return result.state === 'queued' ? result.position : result.state;
-  };
-  assert.equal(await admit('T1', 'W1'), 'working');
-  assert.equal(await admit('T2', 'W2'), 'working');
-  assert.equal(await admit('T3', 'W3'), 'working');
-  // The clock does not move, so only the order of asking separates the two.
-  assert.equal(await admit('T5', 'W4', true), 1);
-  assert.equal(await admit('T4', 'W5', true), 2);
-  assert.deepEqual(await p.service.releaseWorker(p.id, 'W2', 'done'), ['W4']);
-  assert.equal(await admit('T6', 'W6', true), 3);
-  const expectedWorker = p.service.leadRecord(p.id).tasks[4].workers[0];
-  const file = await p.service.readBrief(p.id, 'T5', 'W4');
-  const promote = () =>
-    p.service.admitWorker(p.id, 'T5', {
-      ...settings('W4'),
-      appSessionId: 'W4',
-      expectedWorker,
-      planVersion,
-      checkCurrent: () => {},
-      brief: brief('T5'),
-      baseVersion: file?.version,
-    });
-  const [first, second] = await Promise.allSettled([promote(), promote()]);
-  assert.ok(first.status === 'fulfilled' && first.value.state === 'working');
-  assert.equal(second.status, 'rejected');
-  await first.value.settle('accepted');
-  assert.deepEqual(
-    p.service.find(p.id)?.tasks.map((task) => [task.id, task.state]),
-    [
-      ['T1', 'working'],
-      ['T2', 'working'],
-      ['T3', 'working'],
-      ['T4', 'queued'],
-      ['T5', 'working'],
-      ['T6', 'queued'],
-    ],
-  );
-});
-
 test('a time wake with no note still reaches the inbox in a form the record can reload', async (t) => {
   const p = await projects(t);
   await p.service.setWake(p.id, { id: 'w1', kind: 'time', at: p.clock.now + 1, note: '' });

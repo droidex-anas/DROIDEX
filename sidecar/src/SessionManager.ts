@@ -1377,9 +1377,7 @@ export class SessionManager {
         interactionsFor: (id) => this.interactions.interactionsFor({ id }),
         agentName: (id) => this.cursorName(id),
         changed: () => {
-          this.emitComputerUseApps().catch((error: unknown) => {
-            console.error('Could not list the apps for computer use:', error);
-          });
+          this.emitComputerUseApps();
         },
       });
     this.commandHandlers = this.buildCommandHandlers();
@@ -1932,7 +1930,12 @@ export class SessionManager {
           console.error(`Failed to claim imported organized chats: ${errMsg(error)}`);
         });
       },
-      'computerUse.list': () => this.emitComputerUseApps(),
+      'computerUse.list': () => {
+        this.emitComputerUseApps();
+      },
+      'computerUse.listInstalled': async () => {
+        if (this.computerUse) this.emit(await this.computerUse.installed());
+      },
       'computerUse.setLevel': (cmd) => this.computerUse?.setLevel(cmd.app),
       'computerUse.setOthers': (cmd) => this.computerUse?.setOthers(cmd.level),
       'computerUse.setCursor': (cmd) => this.computerUse?.setCursor(cmd.cursor),
@@ -2011,8 +2014,8 @@ export class SessionManager {
     });
   }
 
-  private async emitComputerUseApps(): Promise<void> {
-    if (this.computerUse) this.emit(await this.computerUse.apps());
+  private emitComputerUseApps(): void {
+    if (this.computerUse) this.emit(this.computerUse.apps());
   }
 
   /** A new window starts from the chats' current organization and Needs You. */
