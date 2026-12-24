@@ -6,13 +6,15 @@ The user's choices live in Settings > Suggestions and are kept by the sidecar in
 
 ## Prompt predictions
 
+Off until the user turns it on, because each guess is a request to a model. Suggested tasks are on from the start: they are found on this computer, without a model.
+
 After a reply, the empty composer shows what the user might send next as its placeholder.
 
 - **Tab** puts it in the draft. **Escape** dismisses it. Every other key does what it always does, Shift+Tab and arrow-key history included, and an open menu keeps Tab for itself.
 - It is announced to screen readers as the field's placeholder.
 - It is never part of the transcript, chat history or search.
 
-`sidecar/src/suggestions/Suggestions.ts` decides when to ask. There is one guess per answered turn, and only when the user sent that turn's prompt from a composer, the chat is on screen in the laptop's window, its composer is empty, it is not a Project and no voice conversation covers it. A turn that another chat, a schedule or Auto-fix started gets none, and opening a finished chat asks for nothing. A guess is dropped as soon as a new turn starts, a draft begins, the chat leaves the screen or the switch goes off, even when it is still on its way. Nothing is asked per keystroke; the composer only reports when a draft begins and ends.
+`sidecar/src/suggestions/Suggestions.ts` decides when to ask. There is one guess per answered turn, and only when the user sent that turn's prompt from a composer, the chat is on screen in the laptop's window, its composer is empty, it is not a Project and no voice conversation covers it. A turn that another chat, a schedule or Auto-fix started gets none, and a reply that arrives while its chat is off screen is never asked about, not even when the user opens the chat later. Twenty agents that finish in the background cost nothing. A guess is dropped as soon as a new turn starts, a draft begins, the chat leaves the screen or the switch goes off, even when it is still on its way. Nothing is asked per keystroke; the composer only reports when a draft begins and ends.
 
 A small model makes the guess, asked once, without tools, hooks or `CLAUDE.md` and without leaving a chat behind (`Provider.ask`). It is sent the start of the turn's prompt and the end of the reply to it, never the rest of the chat. No memories are added and no writing style is stored. Nothing is sent from a skipped repository, or when either text looks like it holds a credential.
 

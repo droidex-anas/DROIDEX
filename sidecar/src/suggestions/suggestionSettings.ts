@@ -43,7 +43,8 @@ export class SuggestionSettingsFile {
     } catch (error) {
       const isNew = (error as NodeJS.ErrnoException).code === 'ENOENT';
       return {
-        predictions: isNew,
+        // Each one spends the user's tokens, so they turn it on themselves.
+        predictions: false,
         predictionModel: null,
         tasks: isNew,
         leftOut: [],
