@@ -75,10 +75,11 @@ export function ChatHeader({
       style={{ paddingLeft: leadPx, paddingRight: trailPx }}
     >
       {/* The title's text starts on the content edge and its padding hangs into
-          the gutter, where a tile's drag handle lights up on hover. */}
+          the gutter, where a tile's drag handle lights up on hover. A chat named
+          after its whole first prompt still reads as a name, not a line of text. */}
       <div
         {...(tile ? tileHandleProps(tile.id) : {})}
-        className={`-ml-1 flex h-control-sm min-w-0 items-center gap-1.5 rounded-md px-2 ${
+        className={`-ml-1 flex h-control-sm min-w-0 max-w-sm items-center gap-1.5 rounded-md px-2 ${
           tile
             ? 'no-drag cursor-grab transition-colors hover:bg-elevated active:cursor-grabbing'
             : ''
