@@ -2,6 +2,16 @@
 
 How to build DROIDEX components so they look right, stay consistent and get reused rather than rewritten. The other sections say what things look like; this one says how to build them.
 
+## Building or changing a surface
+
+1. **Find its neighbour.** Open the closest surface that exists and use the same frame, header and rows. A page uses the [shared frame](rules.md#frame), a side pane a [PanelHeader](components/PanelHeader.md), a step of an agent's work a [TranscriptRow](components/TranscriptRow.md).
+2. **Take sizes from the list.** [Sizes](rules.md#sizes) is complete. If something does not fit, change the design, and ask the owner before adding a size, a token or an exception.
+3. **Line it up.** Text, icons and headers start on the [content edge](rules.md#alignment-the-ruler-test), and trailing items end on it.
+4. **Hold it still.** Go through [Keeping still](rules.md#keeping-still) with the surface loading, empty, full and failed.
+5. **Leave one way to do it.** When a surface moves onto a shared part, delete its own version in the same change.
+6. **Look at it.** Run the app in dark and light, wide and narrow, with long names. Put before and after pictures of the same window size in the pull request, from sample data and never from real chats.
+7. **Run the checks.** `npm run lint`, `npm run quality:ui-sizes` and `npm run quality:design-tokens`. Never raise a baseline or add a suppression to pass.
+
 ## Build from primitives
 
 - **One component per pattern.** There is one `Button`, one `Chip`, one `Menu`, one `Picker`, one `Popover`, one `Tooltip`, one `Row`, one `Field`, one `Badge`, all in `src/components/ui/`. A new screen composes these; it doesn't restyle a `<button>` with its own Tailwind string. If a variant is missing, add it to the primitive.

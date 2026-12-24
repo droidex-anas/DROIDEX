@@ -225,6 +225,18 @@ This is the authoritative list. Every surface uses the same sizes. A narrow surf
 | Reading column | transcript rows 736 (`max-w-transcript`); replies fill the row, edge to edge with cards and the composer |
 | Chat card | 560 (`max-w-chat-card`) for a card that reads as meters, not a table (usage limits); full width in a narrower panel |
 
+## Keeping still
+
+Rule 9 in practice. Moving between views, opening a panel or finishing a load changes the content, never the place of what was already there.
+
+- **Views share their frame.** The window strip, the page title and the content edge hold the same position in every view, so switching views moves nothing that both have.
+- **One item or several, same place.** What sits under a tab strip starts at the same height with one tab as with ten. A strip that runs out of room scrolls sideways behind a fade. It never wraps or adds a second row.
+- **Notices float.** An error or an update is a [Toast](components/Toast.md) or floats over its pane. It never pushes the content under it.
+- **Loading takes the final shape.** A skeleton has the size of what replaces it. A pane whose code is already loaded opens at once, with no skeleton.
+- **No flash of another colour.** A surface that paints late, such as a web page, stays covered in its pane's own tone until it has something to show.
+- **A button stays under the pointer.** A control that shows and hides something is in the same spot in both states.
+- **Counts and actions keep their room.** Badges, diff totals and hover actions have their space before they appear.
+
 ## Colour budget
 
 On any one screen:
@@ -252,6 +264,7 @@ The Library's project folders are the exception. A folder's colour says which pr
 
 - **A kit cover is a brand poster.** It is the picture of the kit's feel, not a screen: the brand colours at full strength, one graphic idea from the brand's geometry or mark, a large headline in the kit's own faces and the mark small, with layered blocks or a sticker for depth. It has no app chrome, window, device, buttons or inputs, since the demos show the product. It works in light and dark, fills its 1200 × 480 box and still reads as a thumbnail.
 - **Illustrations are real product screens.** A picker tile, an empty-state picture or a demo inside a document shows the product's own screen as it would ship, cropped hard to what it is about: real words and honest data on the subject, placeholder bars for the rest, no lorem, no plate behind it, no device frame or browser window unless that chrome is the product, and no stock AI decoration. It fills its box exactly, sized in pixels, never to the window.
+- **Seasonal art is a guest.** It sits behind a chat that has not started and only over the plain background, in the app's halftone and the harness's own colour. It is on by default in its season, one button turns it off and the choice is remembered. It takes no focus and no click meant for a control, holds still with reduced motion, rests when the window is not in use, and loads only in its season.
 - **Agent frames look like a serious product.** What the agent draws on the canvas uses real icons and brand marks, the product's own chrome and final copy. No lorem ipsum, placeholder logos, a letter in a coloured square, or "Button" as a label.
 - **Token names read as the standard ones.** A design system shows `accent`, `radius-card`, `shadow-md`, never the `--ds-` prefix it is stored under, and a value that refers to another token reads `{accent}`. The full `var(--ds-…)` is only what Copy reference puts on the clipboard; tooltips and toasts name the token bare too.
 - **A design system is whole.** Every colour has light and dark values, type sizes come with weights and line heights in fonts that load, the key tokens and each primitive carry a usage note, a cover poster carries its feel and a few demos show it applied. Every scale reads in order, smallest first, and the kit has one rules note.
@@ -267,6 +280,7 @@ The Library's project folders are the exception. A folder's colour says which pr
 - [ ] Ruler test: text, icons and headers start on the content edge, and trailing items end on it.
 - [ ] Every hover shape matches its hit area, with no dead gaps between list or menu items.
 - [ ] No visible scrollbars at rest, and nothing shifts when one appears.
+- [ ] Nothing jumps between loading, empty, full and failed, or between one tab and several ([Keeping still](#keeping-still)).
 - [ ] Both themes checked, and every text pair reads (4.5:1).
 - [ ] Works at the smallest window size, with long names truncated rather than wrapping.
 - [ ] Works with reduced motion on.
