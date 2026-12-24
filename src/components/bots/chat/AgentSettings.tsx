@@ -2,7 +2,7 @@ import { useRef, useState, type ReactElement } from 'react';
 import type { BotActivityDetail, BotActivityRow, BotSnapshot } from '@droidex/protocol';
 import { ChevronDown } from '@droidex/icons';
 import { bot } from '../../../features/bot/bot';
-import { AUTONOMY_DESCRIPTIONS, AUTONOMY_LABELS, AUTONOMY_LEVELS } from '../../../lib/autonomy';
+import { AUTONOMY_LABELS, AUTONOMY_LEVELS } from '../../../lib/autonomy';
 import { shortModelName } from '../../ModelIcon';
 import { Button } from '../../ui/Button';
 import { Menu } from '../../ui/Menu';
@@ -15,6 +15,14 @@ import { isOver } from './jobs';
 
 type Child = BotActivityDetail['children'][number];
 type Changes = Parameters<typeof bot.updateChatSettings>[0]['changes'];
+
+/** As the bot's backend lets each through (allowBotStep in sidecar/src/bot/childSteps.ts). */
+const ALLOWS: Record<Child['autonomy'], string> = {
+  off: 'Asks before commands and file changes.',
+  low: 'Edits its own folder. Asks before anything else.',
+  medium: 'Edits its own folder and runs any command. Asks before risky ones.',
+  high: 'Edits outside its folder too. Asks before risky steps.',
+};
 
 const TAKES_CHANGES = new Set<Child['state']>(['running', 'waiting', 'idle']);
 
@@ -94,7 +102,7 @@ export function AgentSettings({ child, snapshot }: { child: Child; snapshot: Bot
             ).map((level) => ({
               value: level,
               label: AUTONOMY_LABELS[level],
-              detail: AUTONOMY_DESCRIPTIONS[level],
+              detail: ALLOWS[level],
             }))}
             busy={saving}
             onPick={(next) => {
@@ -144,7 +152,8 @@ function Choice<Value extends string>({
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={options.length < 2}
-        busy={busy}
+        // Not disabled meanwhile, or the closing menu could not give it back the focus.
+        aria-busy={busy}
         labelClassName="flex min-w-0 items-center gap-1"
         onClick={() => {
           setOpen((was) => !was);
@@ -168,7 +177,7 @@ function Choice<Value extends string>({
             key={option.value}
             checked={option.value === value}
             onSelect={() => {
-              if (option.value !== value) onPick(option.value);
+              if (!busy && option.value !== value) onPick(option.value);
             }}
           >
             {option.icon}
