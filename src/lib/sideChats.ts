@@ -80,28 +80,28 @@ export function settleSideChatStart(
 
 // What a new side chat runs on. A model picked for it wins; otherwise the
 // source's own harness keeps the source's model, and another harness starts on
-// the model its new chats start on.
+// the model its new chats start on. Ultracode is no part of a pick, so it always
+// comes from the source or the other harness.
 export function sideChatSettings(
   source: SessionSummary,
   harness: SideChatHarness | undefined,
   harnessModels: HarnessModels,
 ): SideChatHarness {
-  if (harness?.modelId) return harness;
   const provider = harness?.provider ?? source.provider;
-  // On its own harness the copy takes the source's Ultracode itself.
-  const { modelId, reasoningEffort, ultracode } =
+  const start =
     provider === source.provider
-      ? { ...source, ultracode: undefined }
+      ? source
       : {
           modelId: harnessModels[provider].modelId,
           reasoningEffort: harnessModels[provider].reasoning,
           ultracode: harnessModels[provider].ultracode,
         };
+  const { modelId, reasoningEffort } = harness?.modelId ? harness : start;
   return {
     provider,
     ...(modelId ? { modelId } : {}),
     ...(reasoningEffort ? { reasoningEffort } : {}),
-    ...(ultracode ? { ultracode } : {}),
+    ...(start.ultracode ? { ultracode: true } : {}),
   };
 }
 

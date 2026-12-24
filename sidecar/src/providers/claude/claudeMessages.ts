@@ -11,7 +11,7 @@ export type SteeringQuery = Query & {
 };
 
 export type SettingsQuery = Query & {
-  getSettings(): Promise<{ applied?: { model?: string; ultracodeAvailable?: boolean } }>;
+  getSettings(): Promise<{ applied?: { ultracodeAvailable?: boolean } }>;
 };
 
 // The CLI reports each queued prompt's progress in a frame the SDK does not

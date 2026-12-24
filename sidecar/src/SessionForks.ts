@@ -75,6 +75,8 @@ export class SessionForks {
         forkedAt: Date.now(),
       };
       const provider = command.provider ?? source.provider;
+      if (command.ultracode !== undefined && provider !== 'claude')
+        throw new Error('Ultracode is only supported for Claude Code chats.');
       if (provider === source.provider && !this.isStreaming(source)) {
         copy = await this.copyConversation(command, source, lineage);
       } else {
@@ -354,13 +356,14 @@ function modelSettings(command: SessionForkCommand, source: SessionSummary): Ses
   };
 }
 
-// The Ultracode and fast mode the chat asked for stay with a copy on the same harness, as
-// the copied transcript and settings files already say. Its window belongs to
-// its model, like an effort: a model picked for the copy runs its own default,
-// since it may have no 1M version at all.
+// The Ultracode and fast mode the chat asked for stay with a copy on the same
+// harness, unless the copy was asked for with its own Ultracode choice. Its window
+// belongs to its model, like an effort: a model picked for the copy runs its own
+// default, since it may have no 1M version at all.
 function chatPreferences(command: SessionForkCommand, source: SessionSummary): SessionSummaryPatch {
+  const ultracode = command.ultracode ?? source.ultracode;
   return {
-    ...(source.ultracode !== undefined ? { ultracode: source.ultracode } : {}),
+    ...(ultracode !== undefined ? { ultracode } : {}),
     ...(source.fastMode !== undefined ? { fastMode: source.fastMode } : {}),
     ...(!changesModel(command, source) && source.contextWindowTokens !== undefined
       ? { contextWindowTokens: source.contextWindowTokens }

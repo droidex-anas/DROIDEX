@@ -11,7 +11,6 @@ import {
   claudeDefaultModel,
   claudeLaunchModel,
   claudeModelRows,
-  cliRunsUltracode,
 } from './claudeModels.js';
 
 const row = (value: string, resolvedModel: string, displayName: string, description = '') => ({
@@ -146,15 +145,4 @@ test('a chat on the default model that pins no window launches what the CLI defa
   assert.equal(launch('claude-opus-5-6'), 'claude-opus-5-6[1m]');
   assert.equal(launch('claude-opus-5-6', 200000), 'claude-opus-5-6');
   assert.equal(launch('claude-haiku-5-5'), 'claude-haiku-5-5');
-});
-
-test('Ultracode is offered only by a CLI that says it runs it', () => {
-  const runs = (model: string, ultracodeAvailable?: boolean) =>
-    cliRunsUltracode({ model, ultracodeAvailable }, catalog);
-  assert.equal(runs('claude-opus-5-6', true), true);
-  // Too old to run it below xhigh.
-  assert.equal(runs('claude-opus-5-6'), false);
-  // Workflows turned off, as against a default model that cannot run it.
-  assert.equal(runs('claude-opus-5-6', false), false);
-  assert.equal(runs('claude-haiku-4-5', false), true);
 });

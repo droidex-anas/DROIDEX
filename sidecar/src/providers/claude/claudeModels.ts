@@ -10,6 +10,7 @@ import {
   hasExtendedContext,
   withoutExtendedContext,
 } from './claudeContextWindow.js';
+import type { SettingsQuery } from './claudeMessages.js';
 
 // The catalog row the CLI publishes for "whatever is recommended", rather than
 // for a model of its own.
@@ -174,18 +175,24 @@ export function claudeModelRows(
 }
 
 /**
- * Whether this CLI runs Ultracode at whatever level a chat picks. A CLI too old
- * to separate the two does not report it. One that reports it unavailable means
- * it only when the model it was asked about could run it: with workflows turned
- * off, no model does.
+ * Whether this CLI runs Ultracode at whatever level a chat picks. It answers for
+ * the model it is on, so an idle one is moved to a model that can: a no then means
+ * workflows are turned off. A CLI too old to separate the two reports nothing.
  */
-export function cliRunsUltracode(
-  applied: { model?: string; ultracodeAvailable?: boolean } | undefined,
+export async function cliRunsUltracode(
+  probe: SettingsQuery,
   catalog: ClaudeCatalogRow[],
-): boolean {
-  if (applied?.ultracodeAvailable === undefined) return false;
-  const row = applied.model ? catalogRow(catalog, applied.model) : undefined;
-  return applied.ultracodeAvailable || (row !== undefined && !canRunUltracode(row));
+): Promise<boolean> {
+  const capable = catalog.find(canRunUltracode);
+  if (!capable) return false;
+  try {
+    await probe.setModel(capable.value);
+    const { applied } = await probe.getSettings();
+    return applied?.ultracodeAvailable ?? false;
+  } catch {
+    // The chats still open without Ultracode, so this must not fail the probe.
+    return false;
+  }
 }
 
 // Claude Code runs Ultracode only on the models that reach xhigh.

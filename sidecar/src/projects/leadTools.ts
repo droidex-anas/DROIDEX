@@ -394,8 +394,15 @@ export function leadTools(
     const info = await port.harness(provider, profile);
     current();
     const model = workerModel(provider, info, input.model);
-    const effort = workerEffort(info, model, input.effort);
-    if (input.ultracode && !(info.available && catalogModel(info.models, model)?.supportsUltracode))
+    // A Codex lead started by 1.7.18 or earlier keeps that version's tool fields,
+    // where Claude's Ultracode was the level `ultra`. Remove this when upgrades
+    // from those versions are no longer supported.
+    const { effort: level, ultracode } =
+      provider === 'claude' && input.effort === 'ultra'
+        ? { effort: 'xhigh' as const, ultracode: true }
+        : input;
+    const effort = workerEffort(info, model, level);
+    if (ultracode && !(info.available && catalogModel(info.models, model)?.supportsUltracode))
       throw new Error(`${model} cannot run Ultracode here. Leave ultracode out.`);
     const path = `${workerFolder(id, workerId)}/BRIEF.md`;
     const baseVersion = await projects.briefVersion(projectId, id, workerId);
@@ -412,7 +419,7 @@ export function leadTools(
         queue,
         restart: !!previous,
         effort,
-        ultracode: input.ultracode,
+        ultracode,
       },
       reviewBase,
       title: input.title?.trim(),
@@ -447,7 +454,7 @@ export function leadTools(
       harness: provider,
       model,
       effort,
-      ...(input.ultracode ? { ultracode: true } : {}),
+      ...(ultracode ? { ultracode: true } : {}),
       worktree: result.worktree,
       branch: result.branch,
       ports: result.ports,
@@ -1226,11 +1233,7 @@ function workerEffort(
     throw new Error(
       `${model} has no reasoning level ${asked}. ${
         levels.length ? `Its levels: ${levels.join(', ')}.` : 'It takes none, so leave effort out.'
-      } ${
-        asked === 'ultra' && row.supportsUltracode
-          ? 'For Ultracode, pass ultracode: true.'
-          : `If the user asked for ${asked}, tell them what you use instead.`
-      }`,
+      } If the user asked for ${asked}, tell them what you use instead.`,
     );
   return effortFor(row, asked);
 }

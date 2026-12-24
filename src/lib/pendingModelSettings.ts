@@ -1,8 +1,8 @@
 import type { ContextWindowTokens, ReasoningEffort, SessionSummary } from '@droidex/protocol';
 
 /**
- * A chat's model, effort, Ultracode, fast mode or window change, shown before the sidecar
- * confirms it. `null` clears the model or effort back to the provider's default.
+ * A chat's model, effort, Ultracode, fast mode or window change, shown before the
+ * sidecar confirms it. `null` clears the model or effort back to the provider's default.
  */
 export interface PendingModelSettings {
   modelId?: string | null;
@@ -45,13 +45,7 @@ export function displayedModelSettings(
   summary: ModelSettings,
   pending: PendingModelUpdate | undefined,
 ): ModelSettings {
-  if (!pending)
-    return {
-      modelId: summary.modelId,
-      reasoningEffort: summary.reasoningEffort,
-      ultracode: summary.ultracode,
-    };
-  const { modelId, reasoningEffort, ultracode } = pending.settings;
+  const { modelId, reasoningEffort, ultracode } = pending?.settings ?? {};
   return {
     modelId: modelId === undefined ? summary.modelId : (modelId ?? undefined),
     reasoningEffort:

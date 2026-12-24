@@ -39,9 +39,8 @@ export function ReasoningChip({
   const canPick = offersEffortChoice(model);
   // A chat with no effort of its own runs at its model's default.
   const level = canPick ? (effort ?? model?.defaultReasoningEffort) : undefined;
-  const label = ['Reasoning', level && `: ${level}`, ultracode && ', Ultracode on']
-    .filter(Boolean)
-    .join('');
+  const levelLabel = level ? `Reasoning: ${level}` : 'Reasoning';
+  const label = ultracode ? `${levelLabel}, Ultracode on` : levelLabel;
 
   return (
     <>

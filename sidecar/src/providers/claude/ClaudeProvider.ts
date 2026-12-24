@@ -167,18 +167,14 @@ export class ClaudeProvider implements Provider {
     try {
       const init = await probe.initializationResult();
       const account = accountLabel(init.account);
-      const [models, commands, applied] = await Promise.all([
+      const [models, commands] = await Promise.all([
         probe.supportedModels(),
         probe.supportedCommands(),
-        // A CLI that cannot answer is one that cannot run Ultracode either.
-        probe.getSettings().then(
-          (answer) => answer.applied,
-          () => undefined,
-        ),
       ]);
       const catalog = claudeCatalog(models, init.account.apiProvider);
       const settings = claudeSettings();
       const defaultModel = claudeDefaultModel(models, catalog, settings.model);
+      const runsUltracode = await cliRunsUltracode(probe, catalog);
       this.models = catalog;
       this.defaultModel = defaultModel;
       return {
@@ -189,7 +185,7 @@ export class ClaudeProvider implements Provider {
         ...(defaultModel?.contextWindowTokens !== undefined
           ? { defaultContextWindowTokens: defaultModel.contextWindowTokens }
           : {}),
-        models: claudeModelRows(catalog, settings.effortLevel, cliRunsUltracode(applied, catalog)),
+        models: claudeModelRows(catalog, settings.effortLevel, runsUltracode),
         items: claudeCatalogItems(commands),
       };
     } catch (error) {

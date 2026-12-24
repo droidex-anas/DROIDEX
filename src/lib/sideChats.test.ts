@@ -54,8 +54,12 @@ test('a side chat runs on its source harness and model unless another is picked'
       ultracode: true,
     },
   );
-  const picked = { provider: 'codex' as const, modelId: 'gpt-mini' };
+  const picked = { provider: 'claude' as const, modelId: 'claude-haiku' };
   assert.deepEqual(sideChatSettings(source, picked, harnessModels), picked);
+  assert.deepEqual(sideChatSettings({ ...source, provider: 'codex' }, picked, harnessModels), {
+    ...picked,
+    ultracode: true,
+  });
 });
 
 test('side-chat answers ride after the prompt in a block the sidecar strips on replay', () => {

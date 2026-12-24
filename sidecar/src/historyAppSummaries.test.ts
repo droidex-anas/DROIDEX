@@ -95,36 +95,26 @@ test('chat preferences survive canonical history writes and explicit-off overwri
 });
 
 test('a Claude chat saved on the old ultra level reads as xhigh with Ultracode', () => {
-  const id = 'ultra-chat';
-  const file: SessionSummary = {
-    ...summary(id, join(home, 'workspace-ultra')),
+  const claude: SessionSummary = {
+    ...summary('ultra-chat', join(home, 'workspace-ultra')),
     provider: 'claude',
     reasoningEffort: 'ultra',
   };
   const index = new HistoryIndex();
-  const read = (from: SessionSummary) => {
-    const { reasoningEffort, ultracode } = applyCachedSummary(
-      from,
-      index.summaryPatchesAndHidden().patches,
-    );
-    return { reasoningEffort, ultracode };
+  const read = (session: SessionSummary) => {
+    const { patches } = index.summaryPatchesAndHidden();
+    const { reasoningEffort, ultracode } = applyCachedSummary(session, patches);
+    return [reasoningEffort, ultracode];
   };
   try {
-    assert.deepEqual(read(file), { reasoningEffort: 'xhigh', ultracode: true });
-    persistTestSummaries([file]);
-    assert.deepEqual(read(file), { reasoningEffort: 'xhigh', ultracode: true });
-    // Turned off since, while the older session file still says ultra.
-    persistTestSummaries([{ ...file, reasoningEffort: 'low', ultracode: false }]);
-    assert.deepEqual(read(file), { reasoningEffort: 'low', ultracode: false });
+    assert.deepEqual(read(claude), ['xhigh', true]);
+    // Turned off since, on a chat whose level never changed.
+    persistTestSummaries([{ ...claude, ultracode: false }]);
+    assert.deepEqual(read(claude), ['xhigh', false]);
     // Codex has a level by that name.
-    assert.equal(
-      read({
-        ...file,
-        appSessionId: 'codex-chat',
-        providerSessionId: 'codex-chat',
-        provider: 'codex',
-      }).reasoningEffort,
-      'ultra',
+    assert.deepEqual(
+      read({ ...summary('codex-chat', ''), provider: 'codex', reasoningEffort: 'ultra' }),
+      ['ultra', undefined],
     );
   } finally {
     index.close();
