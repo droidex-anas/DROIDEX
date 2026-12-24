@@ -415,7 +415,8 @@
     mask-image: linear-gradient(to bottom, #000 calc(100% - 3rem), transparent);
   }
 
-  ::selection {
+  ::selection,
+  ::highlight(quoted) {
     background: color-mix(in srgb, var(--accent) 22%, transparent);
   }
 

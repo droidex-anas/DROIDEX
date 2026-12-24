@@ -8,6 +8,8 @@ export interface PastedText {
   text: string;
   /** Taken from the chat to reply to, rather than pasted in. */
   quoted?: boolean;
+  /** What the user answers to this quote in particular. */
+  reply?: string;
 }
 
 const LONG_PASTE_CHARS = 10_000;
@@ -29,21 +31,26 @@ export function isLongPaste(text: string): boolean {
 
 const PASTED_TAG = 'pasted-content';
 const QUOTED_TAG = 'quoted-text';
+const REPLY_TAG = 'reply-to-quote';
 // Where withPastedTexts puts a block: set apart by blank lines, or first, where a
 // lone skill's name can lead it. The same tags anywhere else were typed.
 const PASTED_BLOCK =
-  /(^(?:\/\S+ )?|\n\n)<((?:pasted-content|quoted-text)(?:-\d+)?)>\n([\s\S]*?)\n<\/\2>/g;
+  /(^(?:\/\S+ )?|\n\n)<((?:pasted-content|quoted-text|reply-to-quote)(?:-\d+)?)>\n([\s\S]*?)\n<\/\2>/g;
 
 // A paste that itself holds the closing tag, such as a copied prompt, gets a
 // numbered tag, so its own words can never end the block early.
-function pastedBlock({ text, quoted }: PastedText): string {
-  const name = quoted ? QUOTED_TAG : PASTED_TAG;
+function block(name: string, text: string): string {
   let tag = name;
   for (let n = 2; text.includes(`</${tag}>`); n += 1) tag = `${name}-${String(n)}`;
   return `<${tag}>\n${text}\n</${tag}>`;
 }
 
-/** The prompt as it is sent: the typed words, then each pasted or quoted text whole. */
+function pastedBlock({ text, quoted, reply }: PastedText): string {
+  const carried = block(quoted ? QUOTED_TAG : PASTED_TAG, text);
+  return reply ? `${carried}\n\n${block(REPLY_TAG, reply)}` : carried;
+}
+
+/** The prompt as it is sent: the typed words, then each pasted or quoted text whole, its reply after it. */
 export function withPastedTexts(prompt: string, pastedTexts: readonly PastedText[]): string {
   return [prompt, ...pastedTexts.map(pastedBlock)].filter(Boolean).join('\n\n');
 }
@@ -53,9 +60,15 @@ export function splitPastedTexts(prompt: string): { text: string; pastedTexts: P
   const pastedTexts: PastedText[] = [];
   const text = prompt.replace(
     PASTED_BLOCK,
-    (block: string, lead: string, tag: string, pasted: string, at: number) => {
-      const after = prompt.slice(at + block.length);
-      if (after.trim() !== '' && !after.startsWith('\n\n')) return block;
+    (whole: string, lead: string, tag: string, pasted: string, at: number) => {
+      const after = prompt.slice(at + whole.length);
+      if (after.trim() !== '' && !after.startsWith('\n\n')) return whole;
+      if (tag.startsWith(REPLY_TAG)) {
+        const quote = pastedTexts.at(-1);
+        if (!quote?.quoted) return whole;
+        quote.reply = pasted;
+        return '';
+      }
       pastedTexts.push(
         tag.startsWith(QUOTED_TAG) ? { text: pasted, quoted: true } : { text: pasted },
       );

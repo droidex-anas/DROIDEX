@@ -120,10 +120,10 @@ export function useComposerDraft(key: ComposerDraftKey, quality: ImagePasteQuali
       ],
     }));
   };
-  const updatePastedText = (id: string, text: string) => {
+  const updatePastedText = (id: string, change: Partial<PastedText>) => {
     writeKey((current) => ({
       pastedTexts: current.pastedTexts.map((pasted) =>
-        pasted.id === id ? { ...pasted, text } : pasted,
+        pasted.id === id ? { ...pasted, ...change } : pasted,
       ),
     }));
   };

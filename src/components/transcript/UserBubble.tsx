@@ -97,6 +97,21 @@ function ClampedPrompt({ source, chips }: { source: string; chips: ReactNode }) 
   );
 }
 
+function QuotedText({ text }: { text: string }) {
+  return (
+    <div className="flex items-start gap-2">
+      <Quote aria-label="Quoted" className="mt-0.5 size-icon-sm shrink-0 text-muted" />
+      <div className="min-w-0 flex-1">
+        <ReportClamp id={text}>
+          <QuoteProse text={withVisualsNamed(text)} />
+        </ReportClamp>
+      </div>
+    </div>
+  );
+}
+
+const BUBBLE = 'min-w-0 max-w-full rounded-lg bg-prompt-bubble px-4 py-2.5 text-prose text-primary';
+
 export function UserBubble({
   event,
   onSendNow,
@@ -219,19 +234,20 @@ export function UserBubble({
       )}
       {(hasPrompt || contents.pastedTexts.length > 0 || hasActions) && (
         <div className="relative flex min-w-0 max-w-bubble flex-col items-end gap-2">
-          {quotes.map(({ text }, index) => (
-            <div
-              key={index}
-              className="flex max-w-full items-start gap-2 rounded-lg bg-surface px-3 py-2"
-            >
-              <Quote aria-label="Quoted" className="mt-0.5 size-icon-sm shrink-0 text-muted" />
-              <div className="min-w-0 flex-1">
-                <ReportClamp id={text}>
-                  <QuoteProse text={withVisualsNamed(text)} />
-                </ReportClamp>
+          {quotes.map(({ text, reply }, index) =>
+            reply ? (
+              <div key={index} className={`flex flex-col gap-2 ${BUBBLE}`}>
+                <div className="-mx-1.5 rounded-md bg-text/5 px-2.5 py-1.5">
+                  <QuotedText text={text} />
+                </div>
+                <Markdown authored>{reply}</Markdown>
               </div>
-            </div>
-          ))}
+            ) : (
+              <div key={index} className="max-w-full rounded-lg bg-surface px-3 py-2">
+                <QuotedText text={text} />
+              </div>
+            ),
+          )}
           {pastes.length > 0 && (
             <div className="flex max-w-full flex-wrap justify-end gap-2">
               {pastes.map(({ text }, index) => (
@@ -240,7 +256,7 @@ export function UserBubble({
             </div>
           )}
           {hasPrompt && (
-            <div className="min-w-0 max-w-full rounded-lg bg-prompt-bubble px-4 py-2.5 text-prose text-primary">
+            <div className={BUBBLE}>
               {display.text ? (
                 <InvokedSkills value={invoked}>
                   <ClampedPrompt source={display.text} chips={chips} />

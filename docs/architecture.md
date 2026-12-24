@@ -609,7 +609,8 @@ sending joins them. Files travel as `@path` mentions. A paste of 100 lines or 10
 characters is kept beside the draft (`pastedTexts` in the draft store) and sent whole
 after the words as a `<pasted-content>` block (`src/lib/pastedText.ts`), numbered when the
 text itself holds the closing tag. A quote, a part of the chat the prompt replies to, is
-kept the same way with `quoted` set and travels as a `<quoted-text>` block. Any transcript
+kept the same way with `quoted` set and travels as a `<quoted-text>` block, followed by a
+`<reply-to-quote>` block when the user answered that quote in particular. Any transcript
 under a `ChatDraftContext` can be quoted from (`QuoteSelection.tsx`, `ResponseActions.tsx`),
 and the quote lands in that chat's own draft. Library files travel as `<library-artifact>` tags in the
 visible prompt plus `libraryAttachments`, the exact versions, on the command.

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { ArrowUp } from '@droidex/icons';
 import { Button } from '../ui/Button';
+import { cn } from '../ui/cn';
 
 function fitToContent(el: HTMLTextAreaElement, maxHeight: number) {
   el.style.height = 'auto';
@@ -133,7 +134,7 @@ export function CompactComposer({
   );
 
   return leading ? (
-    <div className={`min-w-0 max-w-full rounded-lg bg-elevated ${className}`}>
+    <div className={cn('min-w-0 max-w-full rounded-lg bg-elevated', className)}>
       {above}
       {textarea}
       <div className="flex items-center gap-2 px-2 pb-2">
@@ -142,7 +143,7 @@ export function CompactComposer({
       </div>
     </div>
   ) : (
-    <div className={`min-w-0 max-w-full rounded-lg bg-elevated ${className}`}>
+    <div className={cn('min-w-0 max-w-full rounded-lg bg-elevated', className)}>
       {above}
       <div className="flex items-end gap-2 py-1.5 pl-3.5 pr-1.5">
         {textarea}

@@ -2316,7 +2316,7 @@ export default function PromptInput({
                 draftKey={draftKey}
                 pastedTexts={pastedTexts}
                 onChangePastedText={(id, text) => {
-                  composerDraft.updatePastedText(id, text);
+                  composerDraft.updatePastedText(id, { text });
                   setRecalled(null);
                 }}
                 onRemovePastedText={composerDraft.removePastedText}
@@ -2353,6 +2353,10 @@ export default function PromptInput({
               <ComposerQuotes
                 key={draftKey}
                 pastedTexts={pastedTexts}
+                onReply={(id, reply) => {
+                  composerDraft.updatePastedText(id, { reply });
+                  editorRef.current?.focus();
+                }}
                 onRemove={(id) => {
                   composerDraft.removePastedText(id);
                   editorRef.current?.focus();

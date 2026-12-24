@@ -28,6 +28,7 @@ import {
 } from './ScheduleControls';
 import type { AutomationDraft, AutomationEditorState } from './types';
 import { Card } from '../../components/ui/Card';
+import type { PastedText } from '../../lib/pastedText';
 import { SectionHeader } from '../../components/ui/SectionHeader';
 
 interface AutomationEditorProps {
@@ -83,6 +84,13 @@ export function AutomationEditor({
 
   const update = <Key extends keyof AutomationDraft>(key: Key, value: AutomationDraft[Key]) => {
     onChange({ draft: { ...draft, [key]: value } });
+  };
+  const updatePastedText = (id: string, change: Partial<PastedText>) => {
+    onChange({
+      pastedTexts: pastedTexts.map((pasted) =>
+        pasted.id === id ? { ...pasted, ...change } : pasted,
+      ),
+    });
   };
   const removePastedText = (id: string) => {
     onChange({ pastedTexts: pastedTexts.filter((pasted) => pasted.id !== id) });
@@ -157,7 +165,13 @@ export function AutomationEditor({
             disabled={saving}
           />
           <div className="-mx-1.5">
-            <ComposerQuotes pastedTexts={pastedTexts} onRemove={removePastedText} />
+            <ComposerQuotes
+              pastedTexts={pastedTexts}
+              onReply={(id, reply) => {
+                updatePastedText(id, { reply });
+              }}
+              onRemove={removePastedText}
+            />
           </div>
           {pastes.length > 0 && (
             <div className="-mx-3 mt-2" role="group" aria-label="Pasted texts">
@@ -167,11 +181,7 @@ export function AutomationEditor({
                     key={id}
                     text={text}
                     onChange={(edited) => {
-                      onChange({
-                        pastedTexts: pastedTexts.map((pasted) =>
-                          pasted.id === id ? { ...pasted, text: edited } : pasted,
-                        ),
-                      });
+                      updatePastedText(id, { text: edited });
                     }}
                     onRemove={() => {
                       removePastedText(id);
