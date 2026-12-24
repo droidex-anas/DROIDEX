@@ -58,7 +58,7 @@ import type {
 import { isAbsolute, resolve } from 'node:path';
 import { errMsg } from './errors.js';
 import { canonicalPath, pathWithin } from './filesystemPaths.js';
-import { reasoningValue } from './modelCatalog.js';
+import { assertAutomationSelectionSupported, reasoningValue } from './modelCatalog.js';
 import { defaultsModeForSummary, modelDefaultForMode } from './modeDefaults.js';
 import { boundedInt, normalizeAutonomy } from './values.js';
 import {
@@ -897,9 +897,21 @@ export class SessionManager {
       },
       requestClosed: (appSessionId, requestId) => {
         this.sidebarSessions.needsYou.settled(appSessionId, requestId);
+        // An open question holds its chat's runtime; the last one settling can free it.
+        this.runtimeRetirement.arm();
       },
       requestAnswered: (appSessionId, requestId) => {
         this.sidebarSessions.needsYou.answeredInChat(appSessionId, requestId);
+      },
+      recordOutcome: (appSessionId, toolUseId, outcome) => {
+        this.timeline.appendQuestionOutcome(appSessionId, toolUseId, outcome);
+      },
+      sendAnswer: (appSessionId, message, fromUser, onUnsent) => {
+        this.lifecycle
+          .sendAnswer(appSessionId, message, fromUser, onUnsent)
+          .catch((error: unknown) => {
+            emitError({ appSessionId, message: errMsg(error) });
+          });
       },
     });
     this.compaction = new SessionCompaction({
@@ -1235,6 +1247,7 @@ export class SessionManager {
       hasAgentProcesses: (id) => this.agentProcesses.hasProcesses(id),
       hasOwnedProcesses: (id) => this.agentProcesses.hasOwnedProcesses(id).catch(() => true),
       hasLiveVoice: (id) => this.sessionVoice.isLive(id),
+      hasOpenQuestion: (id) => this.interactions.hasOpenQuestion(id),
       retire: (id) => this.lifecycle.close(id, 'preserve-pending', { abortIfOwnedProcesses: true }),
       emitError: (appSessionId, message) => {
         emitError({ appSessionId, message });
@@ -3473,24 +3486,4 @@ function requireUniqueMcpNames(names: readonly string[]): void {
 function arrayItems(result: unknown, key: string): unknown[] {
   const value = isRecord(result) ? result[key] : undefined;
   return Array.isArray(value) ? value : [result];
-}
-
-/**
- * Guards an automation's model selection. Custom and BYOK models are absent
- * from the CLI catalog, so an unknown id stays valid and a reasoning level is
- * rejected only when the catalog actually declares the supported levels.
- */
-function assertAutomationSelectionSupported(
-  modelId: string,
-  reasoningEffort: ReasoningEffort,
-  models: ModelInfo[],
-): void {
-  if (!modelId.trim()) throw new Error('Choose a model for this automation.');
-  const model = models.find((candidate) => candidate.id === modelId);
-  const supported = model?.supportedReasoningEfforts;
-  if (model && supported?.length && !supported.includes(reasoningEffort)) {
-    throw new Error(
-      `${model.displayName} does not support ${reasoningEffort} reasoning. Pick one of: ${supported.join(', ')}.`,
-    );
-  }
 }

@@ -38,6 +38,7 @@ function facts(
     hasPendingSettings: false,
     hasAgentProcesses: false,
     hasLiveVoice: false,
+    hasOpenQuestion: false,
     ...patch,
   };
 }
@@ -133,6 +134,7 @@ function ownerHarness(overrides: Partial<SessionRuntimeRetirementDependencies> =
     hasAgentProcesses: () => false,
     hasOwnedProcesses: async () => false,
     hasLiveVoice: () => false,
+    hasOpenQuestion: () => false,
     retire: (appSessionId) => {
       retired.push(appSessionId);
       live.delete(appSessionId);

@@ -1,13 +1,23 @@
 // How DROIDEX's autonomy levels and approval cards meet Codex's approval
 // protocol: the sandbox a thread and a turn run under, the decision sent back
 // for an approval request, and the answers sent back for a mid-turn question.
-import type { Autonomy, PermissionKind, PermissionOutcome } from '@droidex/protocol';
+import type {
+  Autonomy,
+  PermissionKind,
+  PermissionOutcome,
+  QuestionAnswer,
+  SessionQuestion,
+} from '@droidex/protocol';
 import type { ProjectRole } from '../../projects/projectMcpPolicy.js';
-import { nextInteractionRequestId, type ProviderInteractions } from '../interactions.js';
+import {
+  answerText,
+  nextInteractionRequestId,
+  type ProviderInteractions,
+} from '../interactions.js';
 import { objectValue, stringValue } from '../../values.js';
 import { mcpElicitation } from '../mcpElicitation.js';
 import type { AppServerClient, JsonRpcId } from './appServer.js';
-import type { FileUpdateChange } from './codexItems.js';
+import type { FileUpdateChange, ThreadItem } from './codexItems.js';
 
 export type AskForApproval = 'untrusted' | 'on-request' | 'never';
 export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access';
@@ -205,6 +215,36 @@ async function answerQuestions(
     if (id) byId[id] = { answers: [...answer.selected, ...(answer.custom ? [answer.custom] : [])] };
   }
   return byId;
+}
+
+// What Codex asked with `request_user_input_async`. The questions ride on the
+// message that shows them and no request waits for a reply: Codex reads the
+// answer from the user's next message.
+export function askedWhileWorking(
+  item: ThreadItem,
+): { id: string; questions: SessionQuestion['questions'] } | undefined {
+  if (item.type !== 'agentMessage' || !Array.isArray(item.questions)) return undefined;
+  const questions = item.questions.flatMap((asked: unknown, index) => {
+    const { title, options } = objectValue(asked) ?? {};
+    if (typeof title !== 'string') return [];
+    const labels = Array.isArray(options)
+      ? options.filter((option) => typeof option === 'string')
+      : [];
+    return [{ index, question: title, options: labels.map((label) => ({ label })) }];
+  });
+  return questions.length ? { id: item.id, questions } : undefined;
+}
+
+// Several questions can be open at once, so each answer quotes its own. Codex
+// acts on `$skill` and `@plugin` names in a message unless `Re:` opens the quote.
+export function answerWhileWorking(answers: QuestionAnswer[]): string {
+  return answers
+    .map((answer) => {
+      const { question } = answer;
+      const quote = (/[$@]/.test(question) ? `Re: ${question}` : question).replaceAll('\n', '\n> ');
+      return `> ${quote}\n\n${answerText(answer)}`;
+    })
+    .join('\n\n');
 }
 
 // One session's prompt channel: the approval and question requests Codex sends,

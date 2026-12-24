@@ -387,6 +387,7 @@ export default function Sidebar({
           state.pendingPermissions,
           state.pendingQuestions,
           state.pendingSecrets,
+          sessionIsLive(m),
         )}
         renaming={renamingId === m.appSessionId}
         now={now}

@@ -503,7 +503,11 @@ export default function PromptInput({
           ? current.pendingCompose
           : null,
       promptQueue: appSessionId ? current.promptQueue[appSessionId] : undefined,
-      questionPending: Boolean(appSessionId && current.pendingQuestions[appSessionId]?.length),
+      openQuestions: appSessionId ? (current.pendingQuestions[appSessionId]?.length ?? 0) : 0,
+      questionPending: Boolean(
+        appSessionId &&
+        current.pendingQuestions[appSessionId]?.some((asked) => !asked.whileWorking),
+      ),
       skills: current.skills,
       skillsProviderSessionId: current.skillsProviderSessionId,
       specMode: current.specMode,
@@ -1890,15 +1894,17 @@ export default function PromptInput({
     }
   }, [activeSession, state.lastCreatedSessionRequest, state.pendingComposeWhileWaiting, voice]);
 
-  // A question covers the field and holds focus; once it settles the card is
-  // gone, so the caret comes back here unless the user has moved elsewhere.
+  // A question the agent stopped for covers the field. Once any question settles,
+  // the card that held focus is gone, so the caret comes back here unless the
+  // user has moved elsewhere.
   const questionCoversField = state.questionPending && !voiceCoversComposer;
-  const questionCoveredField = useRef(questionCoversField);
+  const openQuestions = voiceCoversComposer ? 0 : state.openQuestions;
+  const previousQuestions = useRef(openQuestions);
   useEffect(() => {
-    const settled = questionCoveredField.current && !questionCoversField;
-    questionCoveredField.current = questionCoversField;
+    const settled = openQuestions < previousQuestions.current && !questionCoversField;
+    previousQuestions.current = openQuestions;
     if (settled && document.activeElement === document.body) editorRef.current?.focus();
-  }, [questionCoversField]);
+  }, [openQuestions, questionCoversField]);
 
   const showSendAction = !canStartVoice || hasContent || isLive || turnStarting;
   // The hint's host swaps (send, stop, spinner) as a turn starts and ends; clear
@@ -2189,7 +2195,12 @@ export default function PromptInput({
         )}
         {/* The full voice surface covers this composer and shows the approvals
             and questions itself, so only one of the two places owns an ask at a time. */}
-        <InlineInteractions appSessionId={appSessionId} plans permissions={!voiceCoversComposer} />
+        <InlineInteractions
+          appSessionId={appSessionId}
+          plans
+          permissions={!voiceCoversComposer}
+          questionsWhileWorking={!voiceCoversComposer}
+        />
 
         {modeBadge}
 

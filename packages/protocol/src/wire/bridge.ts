@@ -213,6 +213,7 @@ const sessionQuestionSchema = z.object({
       options: z.array(z.object({ label: z.string(), description: z.string().optional() })),
     }),
   ),
+  whileWorking: z.literal(true).optional(),
 });
 
 const runtimeSnapshotSchema = z.object({

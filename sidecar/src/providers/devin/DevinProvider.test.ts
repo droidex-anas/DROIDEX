@@ -588,6 +588,8 @@ test('a native child approval stays answerable after the Devin parent turn settl
       events.push(event);
     },
     emitError: (error) => assert.fail(error.message),
+    recordOutcome: () => undefined,
+    sendAnswer: () => undefined,
   });
   h.input.interactions = interactions.interactionsFor({ id: 'app-one' });
   const finished = deferred();
