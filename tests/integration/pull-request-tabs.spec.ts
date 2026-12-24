@@ -28,7 +28,7 @@ async function openPullRequests(page: Page): Promise<void> {
         const command = JSON.parse(message) as { type: string };
         if (command.type === 'connect') emit({ type: 'connection', status: 'connected' });
         if (command.type === 'sessions.list') {
-          emit({ type: 'sessions.list', sessions: [], earlierSessionsByCwd: {} });
+          emit({ type: 'sessions.list', sessions: [] });
         }
       });
     },

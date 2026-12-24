@@ -8,7 +8,7 @@ import type { WorkspaceScope } from '../lib/workspaces';
 import { StoreProvider } from './useStore';
 import { useWorkspaceSessionList } from './useWorkspaceSessionList';
 
-test('only ready scopes subscribe, keeping current scope and reveal choices through reconnects', async (t) => {
+test('only ready scopes subscribe, keeping current scope through reconnects', async (t) => {
   const document = {
     nodeType: 9,
     activeElement: null,
@@ -49,9 +49,8 @@ test('only ready scopes subscribe, keeping current scope and reveal choices thro
   const reconnect = () => {
     for (const listener of reconnects) listener();
   };
-  let reveal!: (cwds: readonly string[]) => void;
   function Harness({ scopes, enabled }: { scopes: WorkspaceScope[]; enabled: boolean }) {
-    reveal = useWorkspaceSessionList(scopes, enabled);
+    useWorkspaceSessionList(scopes, enabled);
     return null;
   }
   const container = {
@@ -78,26 +77,23 @@ test('only ready scopes subscribe, keeping current scope and reveal choices thro
   assert.equal(lists.length, 0);
   await render(scopes, true);
   assert.equal(lists.length, 1);
-  await act(async () => reveal(['/linked']));
   reconnect();
-  assert.equal(lists.length, 3);
-  assert.deepEqual(lists[2], {
+  assert.equal(lists.length, 2);
+  assert.deepEqual(lists[1], {
     type: 'sessions.list',
     workspaceCwds: ['/repo', '/linked'],
     includePlainChats: true,
-    revealEarlierCwds: ['/linked'],
   });
   await render([], true);
   reconnect();
-  assert.equal(lists.length, 5);
-  assert.deepEqual(lists[4], {
+  assert.equal(lists.length, 4);
+  assert.deepEqual(lists[3], {
     type: 'sessions.list',
     workspaceCwds: [],
     includePlainChats: true,
-    revealEarlierCwds: ['/linked'],
   });
   await render(scopes, false);
   reconnect();
-  assert.equal(lists.length, 5);
+  assert.equal(lists.length, 4);
   assert.equal(reconnects.size, 0);
 });

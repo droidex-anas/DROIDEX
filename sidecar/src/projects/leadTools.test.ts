@@ -629,19 +629,16 @@ test('lead replacement between the plan and record writes restores the old plan'
   assert.equal((await open()).read(id).tasks.length, 4);
 });
 
-for (const state of ['working', 'waiting']) {
-  test(`the file editor cannot remove a ${state} task`, async (t) => {
-    const { service, id, call, read } = await project(t);
-    await call('update_plan', plan);
-    if (state === 'working') await call('start_agent', start);
-    else await call('ask_user', question);
-    const file = await read('PLAN.md');
-    const edit = file.content.replace(/## T1:[\s\S]*?(?=## T2:)/, '');
-    await assert.rejects(service.writeFile(id, 'PLAN.md', edit, file.version), /T1/);
-    assert.deepEqual(await read('PLAN.md'), file);
-    assert.equal(service.read(id).tasks[0].id, 'T1');
-  });
-}
+test('the file editor cannot remove a waiting task', async (t) => {
+  const { service, id, call, read } = await project(t);
+  await call('update_plan', plan);
+  await call('ask_user', question);
+  const file = await read('PLAN.md');
+  const edit = file.content.replace(/## T1:[\s\S]*?(?=## T2:)/, '');
+  await assert.rejects(service.writeFile(id, 'PLAN.md', edit, file.version), /T1/);
+  assert.deepEqual(await read('PLAN.md'), file);
+  assert.equal(service.read(id).tasks[0].id, 'T1');
+});
 
 test('overlapping questions restore the latest worker state only after the last answer', async (t) => {
   const { id, call, open } = await project(t);

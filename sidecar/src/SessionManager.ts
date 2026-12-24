@@ -8,13 +8,12 @@ import {
 import { removeTemporaryWorktree } from '../../electron/gitWorktrees.cjs';
 import { relocateClaudeTranscripts } from './providers/claude/claudeTranscriptReanchor.js';
 
-import { CanvasScopes } from './canvas/canvasScopes.js';
-import { CanvasTurns } from './canvas/canvasTurnContext.js';
+import type { CanvasTurns } from './canvas/canvasTurnContext.js';
+import { resolveCanvasHost } from './canvas/resolveCanvasHost.js';
 import { ProjectExports, type ProjectExportAdmission } from './canvas/projectExports.js';
 import type { CanvasWorkspace } from './canvas/CanvasWorkspace.js';
 import type { CanvasCapture } from './canvas/canvasCaptures.js';
 import type { ImportProjectImage } from './canvas/desktopImageChannel.js';
-import { canvasError } from './canvas/canvasError.js';
 import type { KitPreviews } from './canvas/kitPreviews.js';
 import { type McpServerConfig } from '@factory/droid-sdk';
 import type { DroidTool } from '@factory/droid-sdk/node';
@@ -110,6 +109,12 @@ import { captureTurnFiles, SessionFiles } from './library/libraryCapture.js';
 import { resolveTurnAttachments } from './library/libraryTurnAttachments.js';
 import { SessionHistoryQueries } from './SessionHistoryQueries.js';
 import {
+  claimImportedOrganizedChats,
+  claimOrganizedOutsideDroidSessions,
+  indexUnseenChildFile,
+  OutsideDroidNoticeTracker,
+} from './ownedDroidUpgrade.js';
+import {
   startSessionFileWatcher,
   type SessionFileWatcher,
   type SessionFileWatcherOptions,
@@ -135,6 +140,7 @@ import { SessionInteractions } from './SessionInteractions.js';
 import { SessionTimeline } from './SessionTimeline.js';
 import { SessionContext, type LiveOperationTarget } from './SessionContext.js';
 import {
+  compactionBlockReason,
   SessionCompaction,
   type AutomaticCompactionTarget,
   type CompactionResourceKey,
@@ -229,10 +235,16 @@ type SessionHistoryBase = Pick<
 };
 
 type SessionHistory = SessionHistoryBase & {
-  searchSessions(query: string, isStale?: () => boolean): Promise<HistorySearchReply>;
+  searchSessions(
+    query: string,
+    isStale?: () => boolean,
+    minTs?: number,
+  ): Promise<HistorySearchReply>;
   setIndexingIdle(isIdle: boolean): Promise<void>;
   reconcileSessionFiles(): Promise<number>;
   reconcileSessionFilePaths(changes: SessionFileChange[]): Promise<number>;
+  consumePrunedOutsideDroidCount?(): number;
+  ownsChildProviderSession?(providerSessionId: string): boolean;
 };
 
 export interface StartableLocalMcpResource {
@@ -831,7 +843,7 @@ export class SessionManager {
       now: Date.now,
     });
     this.historyQueries = new SessionHistoryQueries({
-      searchSessions: (query, isStale) => this.history.searchSessions(query, isStale),
+      searchSessions: (query, isStale, minTs) => this.history.searchSessions(query, isStale, minTs),
       resolveSummary: (id) => this.registry.resolveSummary(id),
       whenBootReconciled: () => this.sessionFiles.whenBootReconciled(),
       nativeSessionLookup: (options) => this.registry.nativeSessionLookup(options),
@@ -985,7 +997,11 @@ export class SessionManager {
           AGENT_WAKE_NOTICE,
         ),
       onAgentReported: (providerSessionId) => {
+        indexUnseenChildFile(this.sessionFiles, providerSessionId);
         this.childHistoryWatch.transcriptGrew(providerSessionId);
+      },
+      onPendingChildFileNeeded: (providerSessionId, droidProfile) => {
+        indexUnseenChildFile(this.sessionFiles, providerSessionId, droidProfile);
       },
       onParentClosing: (parentAppSessionId) => {
         this.childHistoryWatch.parentClosing(parentAppSessionId);
@@ -1026,6 +1042,12 @@ export class SessionManager {
       history: this.history,
       startWatcher,
       isLiveSession: (providerSessionId) => this.registry.isCurrentLiveProvider(providerSessionId),
+      isWatchedSession: (providerSessionId) =>
+        this.registry.isOwnedProviderSession(providerSessionId) ||
+        this.childSessions.ownsProviderSession(providerSessionId) ||
+        this.history.ownsChildProviderSession?.(providerSessionId) === true,
+      beforeBootReconcile: () =>
+        claimOrganizedOutsideDroidSessions(this.history, this.chatOrganization, this.sessionFiles),
       isShutdownStarted,
       retryPendingLaunchSettings: (providerSessionIds) => {
         this.childSessions.retryPendingLaunchSettings(providerSessionIds);
@@ -1037,12 +1059,16 @@ export class SessionManager {
         this.childHistoryWatch.transcriptGrew(providerSessionId);
       },
       listSummaries: (listOptions) => this.registry.listSummaries(listOptions),
-      emitList: ({ sessions, earlierSessionsByCwd, catalogComplete }) => {
+      emitList: ({ sessions, catalogComplete }) => {
+        const pruned = this.outsideDroidNotice.take(
+          () => this.history.consumePrunedOutsideDroidCount?.() ?? 0,
+          this.chatOrganization,
+        );
         emit({
           type: 'sessions.list',
           sessions,
-          earlierSessionsByCwd,
           ...(catalogComplete === true ? { catalogComplete: true } : {}),
+          ...(pruned > 0 ? { outsideDroidSessionsPruned: pruned } : {}),
         });
       },
     });
@@ -1369,9 +1395,7 @@ export class SessionManager {
         interactionsFor: (id) => this.interactions.interactionsFor({ id }),
         agentName: (id) => this.cursorName(id),
         changed: () => {
-          this.emitComputerUseApps().catch((error: unknown) => {
-            console.error('Could not list the apps for computer use:', error);
-          });
+          this.emitComputerUseApps();
         },
       });
     this.commandHandlers = this.buildCommandHandlers();
@@ -1915,8 +1939,14 @@ export class SessionManager {
       },
       'chats.import': (cmd) => {
         this.chatOrganization.handle(cmd);
+        claimImportedOrganizedChats(this.history, this.chatOrganization, this.sessionFiles);
       },
-      'computerUse.list': () => this.emitComputerUseApps(),
+      'computerUse.list': () => {
+        this.emitComputerUseApps();
+      },
+      'computerUse.listInstalled': async () => {
+        if (this.computerUse) this.emit(await this.computerUse.installed());
+      },
       'computerUse.setLevel': (cmd) => this.computerUse?.setLevel(cmd.app),
       'computerUse.setOthers': (cmd) => this.computerUse?.setOthers(cmd.level),
       'computerUse.setCursor': (cmd) => this.computerUse?.setCursor(cmd.cursor),
@@ -1995,8 +2025,8 @@ export class SessionManager {
     });
   }
 
-  private async emitComputerUseApps(): Promise<void> {
-    if (this.computerUse) this.emit(await this.computerUse.apps());
+  private emitComputerUseApps(): void {
+    if (this.computerUse) this.emit(this.computerUse.apps());
   }
 
   /** A new window starts from the chats' current organization and Needs You. */
@@ -3390,16 +3420,8 @@ export class SessionManager {
     if (firstError !== undefined)
       throw firstError instanceof Error ? firstError : new Error(errMsg(firstError));
   }
-}
 
-function compactionBlockReason(liveSession: LiveSession | undefined): string | undefined {
-  if (liveSession?.createAdmission && !liveSession.createAdmission.canChangeProvider()) {
-    return 'This chat is still opening. Wait for it to finish before compacting.';
-  }
-  if (liveSession?.turn.streaming || liveSession?.compacting || liveSession?.autoCompacting) {
-    return 'Cannot compact while a turn is active. Try again when the model is idle.';
-  }
-  return undefined;
+  private readonly outsideDroidNotice = new OutsideDroidNoticeTracker();
 }
 
 function resolveDependencies(
@@ -3446,30 +3468,6 @@ function resolveDependencies(
     nextChildSessionId,
     startWatcher: startSessionFileWatcher,
     startFactoryWatcher: startFactorySettingsWatcher,
-  };
-}
-
-function resolveCanvasHost(options: SessionManagerOptions) {
-  return {
-    canvasTurns: options.canvasTurns ?? new CanvasTurns(new CanvasScopes(), () => null),
-    canvasWorkspace:
-      options.canvasWorkspace ??
-      (() => Promise.reject(new Error('Canvas storage is unavailable.'))),
-    canvasCapture:
-      options.canvasCapture ??
-      (() =>
-        Promise.reject(
-          canvasError('capture_unavailable', 'No DROIDEX window can capture this design.'),
-        )),
-    kitPreviews: options.kitPreviews ?? {
-      check: () => Promise.reject(new Error('Design system builds are unavailable.')),
-    },
-    importProjectImage:
-      options.importProjectImage ??
-      (() =>
-        Promise.reject(
-          canvasError('storage_failed', 'Importing project images needs the DROIDEX desktop app.'),
-        )),
   };
 }
 

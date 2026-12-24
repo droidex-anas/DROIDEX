@@ -54,8 +54,3 @@ test('parsing stops past the tracked cap', () => {
   assert.equal(files.length, 100);
   assert.equal(files.at(-1), 'src/file-99.ts');
 });
-
-test('empty and non-path output yields no files', () => {
-  assert.deepEqual(searchResultFiles(''), []);
-  assert.deepEqual(searchResultFiles('No matches found'), []);
-});

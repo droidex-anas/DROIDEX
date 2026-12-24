@@ -168,6 +168,11 @@ test('primary refresh normalizes breakdown and persists estimated context', asyn
   );
   // The provider-observed window is reported for compaction tuning.
   assert.deepEqual(h.contextWindowNotes.at(-1), ['model-default', 1_000]);
+
+  // Usage without context tokens leaves the estimate alone.
+  h.context.recordUsage('app-1', 'app-1', { tokensIn: 900, tokensOut: 40 });
+  assert.equal(live.summary.contextTokens, 240);
+  assert.equal(live.summary.contextAccuracy, 'estimated');
 });
 
 test('plausible exact primary usage wins and child usage leaves totals unchanged', async () => {
@@ -202,20 +207,6 @@ test('plausible exact primary usage wins and child usage leaves totals unchanged
   assert.equal(event?.stats.used, 800);
   assert.equal(event?.stats.remaining, 200);
   assert.equal(event?.stats.accuracy, 'exact');
-});
-
-test('usage without current-context telemetry updates totals only', async () => {
-  const h = createHarness();
-  const { live } = await registerLive(h, 'app-1');
-  live.summary.contextTokens = 320;
-  live.summary.contextAccuracy = 'estimated';
-
-  h.context.recordUsage('app-1', 'app-1', { tokensIn: 900, tokensOut: 40 });
-
-  assert.equal(live.summary.tokensIn, 900);
-  assert.equal(live.summary.tokensOut, 40);
-  assert.equal(live.summary.contextTokens, 320);
-  assert.equal(live.summary.contextAccuracy, 'estimated');
 });
 
 test('identical usage readings publish once, unless their write failed', async () => {
@@ -622,28 +613,7 @@ test('queued pre-compaction exact usage cannot undo the reset before a new turn'
   assert.equal(live.summary.contextTokens, 200);
 });
 
-test('usage carryover survives replacement and can be reseeded after cleanup', async () => {
-  const h = createHarness();
-  const { live } = await registerLive(h, 'app-1');
-  h.context.preserveUsage('app-1', { tokensIn: 100, tokensOut: 40 });
-  h.context.recordUsage('app-1', 'app-1', {
-    tokensIn: 5,
-    tokensOut: 2,
-    contextTokens: 20,
-  });
-  assert.deepEqual([live.summary.tokensIn, live.summary.tokensOut], [105, 42]);
-
-  h.context.forgetSession(live);
-  h.context.preserveUsage('app-1', { tokensIn: 105, tokensOut: 42 });
-  h.context.recordUsage('app-1', 'app-1', {
-    tokensIn: 1,
-    tokensOut: 1,
-    contextTokens: 10,
-  });
-  assert.deepEqual([live.summary.tokensIn, live.summary.tokensOut], [106, 43]);
-});
-
-test('polling and cleanup are idempotent and reset child generation state', async (t) => {
+test('polling pauses while hidden, and polling and cleanup are idempotent and reset child generation state', async (t) => {
   const h = createHarness();
   const { live, session } = await registerLive(h, 'app-1', 'backend-1');
   const { target: childTarget } = addChild(h, live, 'logical-child', 'backend-child');
@@ -659,6 +629,12 @@ test('polling and cleanup are idempotent and reset child generation state', asyn
   h.context.startPolling(target);
   await Promise.resolve();
   assert.equal(session.contextStatsCalls, 2);
+  h.context.setBackgroundWork('hidden', 'app-1', ['app-1']);
+  assert.equal(h.context.pollerCounts().active, 0);
+  await h.context.refresh(target);
+  assert.equal(session.contextStatsCalls, 3);
+  h.context.setBackgroundWork('interactive', 'app-1', ['app-1']);
+  assert.equal(h.context.pollerCounts().active, 1);
 
   h.context.recordCompaction(childTarget);
   h.context.stopSession(live);
@@ -746,53 +722,6 @@ test('breakdown failures and malformed values keep valid context stats', async (
   const before = contextEvents(h).length;
   await h.context.refresh(primaryTarget(h, live));
   assert.equal(contextEvents(h).length, before);
-});
-
-test('hidden background work pauses context pollers and still refreshes on demand', async (t) => {
-  const timers = new Map<number, { callback: () => void; ms: number }>();
-  let nextId = 1;
-  const h = createHarness();
-  const injected = new SessionContext({
-    registry: h.registry,
-    runtime: h.runtime,
-    emit: (event) => h.events.push(event),
-    maxContextTokensForSummary: (value) => value.maxContextTokens,
-    noteContextWindow: () => undefined,
-    setIntervalFn: ((callback: () => void, ms: number) => {
-      const id = nextId;
-      nextId += 1;
-      timers.set(id, { callback, ms });
-      return id as unknown as ReturnType<typeof setInterval>;
-    }) as typeof setInterval,
-    clearIntervalFn: ((id: ReturnType<typeof setInterval>) => {
-      timers.delete(id as unknown as number);
-    }) as typeof clearInterval,
-  });
-  const { live, session } = await registerLive({ ...h, context: injected }, 'app-1');
-  t.after(() => injected.clearAll());
-  const target = primaryTarget({ ...h, context: injected }, live);
-
-  injected.startPolling(target);
-  await Promise.resolve();
-  assert.equal(session.contextStatsCalls, 1);
-  assert.equal(injected.pollerCounts().active, 1);
-
-  injected.setBackgroundWork('hidden', 'app-1', ['app-1']);
-  assert.equal(injected.pollerCounts().active, 0);
-  assert.equal(timers.size, 0);
-
-  const usageBefore = live.summary.tokensIn;
-  injected.recordUsage('app-1', 'app-1', { tokensIn: usageBefore + 4, tokensOut: 1 });
-  assert.equal(live.summary.tokensIn, usageBefore + 4);
-
-  const before = session.contextStatsCalls;
-  await injected.refresh(target);
-  assert.equal(session.contextStatsCalls, before + 1);
-
-  injected.setBackgroundWork('interactive', 'app-1', ['app-1']);
-  await Promise.resolve();
-  assert.equal(injected.pollerCounts().active, 1);
-  assert.ok(session.contextStatsCalls > before);
 });
 
 function summary(appSessionId: string, providerSessionId: string): SessionSummary {

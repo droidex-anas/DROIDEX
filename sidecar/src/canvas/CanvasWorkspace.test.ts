@@ -836,7 +836,7 @@ test('close waits for a mutation that is still staging its source', async (t) =>
   await assert.rejects(writing, { code: 'storage_failed' });
 });
 
-test('close rejects queued and new mutations before an admitted durable write settles', async (t) => {
+test('close rejects queued and new mutations before an admitted durable write settles, and any after it', async (t) => {
   const hold = holdManifestWrite('published');
   const { root, deps, workspace } = await openWorkspace(t, { fs: hold.fs });
   hold.arm();
@@ -869,6 +869,9 @@ test('close rejects queued and new mutations before an admitted durable write se
     message: 'The Canvas workspace is closing.',
   });
   const saved = await active;
+  await assert.rejects(workspace.createCanvas('closed-chat', 'create-closed'), {
+    code: 'storage_failed',
+  });
   const reopened = await CanvasWorkspace.open(root, quietBuilds(), deps);
   try {
     assert.deepEqual(
@@ -881,16 +884,4 @@ test('close rejects queued and new mutations before an admitted durable write se
   } finally {
     await reopened.close();
   }
-});
-
-test('a closed workspace refuses further commits', async (t) => {
-  const { workspace, scope, designId } = await withFrame(t);
-  await workspace.close();
-  await assert.rejects(
-    workspace.write(scope, writeInput('late', designId, null, { 'main.tsx': HEY })),
-    {
-      code: 'storage_failed',
-    },
-  );
-  await workspace.close();
 });

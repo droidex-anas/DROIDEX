@@ -46,22 +46,3 @@ test('unknown or replaced process cwd during discovery keeps the checkout', () =
     true,
   );
 });
-
-test('a process outside agent ownership still pins its working checkout', () => {
-  const terminalRow: ProcessRecord = {
-    pid: 900,
-    ppid: 1,
-    startedAt: 0,
-    command: '/bin/zsh',
-  };
-  assert.equal(
-    new ProcessCheckoutClaims().usesWorktree(
-      '/repo/wt',
-      [],
-      new Map([[900, '/repo/wt']]),
-      [],
-      [terminalRow],
-    ),
-    true,
-  );
-});

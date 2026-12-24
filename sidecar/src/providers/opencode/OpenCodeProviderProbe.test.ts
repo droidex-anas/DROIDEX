@@ -3,14 +3,13 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import test from 'node:test';
-import type { AvailableCommand, SessionConfigOption } from '@agentclientprotocol/sdk/unstable';
+import type { AvailableCommand } from '@agentclientprotocol/sdk/unstable';
 import {
   openCodeExecutableCandidates,
   parseOpenCodeVersion,
   resolveOpenCodePath,
   wrapOpenCodeInvocation,
 } from './opencodeExecutable.js';
-import { configModelCatalog, effortMetadata } from '../acp/acpModels.js';
 import { AcpCatalog } from '../acp/acpCatalog.js';
 import { OPENCODE_CATALOG_OPTIONS } from './opencodeSession.js';
 import { openCodeEnvironment } from './opencodePermissionConfig.js';
@@ -175,52 +174,6 @@ test('puts the Windows user install executable before the extensionless fallback
     wrapOpenCodeInvocation('C:\\Program Files\\npm\\opencode.cmd', ['a&b', '100%', 'x^y'])
       .execArgs[3],
     String.raw`"C:\Program^ Files\npm\opencode.cmd ^^^"a^^^&b^^^" ^^^"100^^^%^^^" ^^^"x^^^^y^^^""`,
-  );
-});
-
-test('annotates each ACP model only with its own valid effort scan', () => {
-  const model: SessionConfigOption = {
-    id: 'model',
-    name: 'Model',
-    category: 'model',
-    type: 'select',
-    currentValue: 'openai/gpt-6.1-sol',
-    options: [
-      { value: 'openai/gpt-6.1-sol', name: 'GPT-6.1 Sol' },
-      { value: 'opencode-go/hy3', name: 'Hy3' },
-      { value: 'opencode-go/step-5', name: 'Step 5' },
-    ],
-  };
-  const effort = (currentValue: string, values: string[]): SessionConfigOption => ({
-    id: 'effort',
-    name: 'Effort',
-    category: 'thought_level',
-    type: 'select',
-    currentValue,
-    options: values.map((value) => ({ value, name: value })),
-  });
-  const efforts = new Map([
-    [
-      'openai/gpt-6.1-sol',
-      effortMetadata(effort('default', ['low', 'medium', 'high', 'xhigh', 'max', 'default'])),
-    ],
-    ['opencode-go/hy3', effortMetadata(effort('none', ['none', 'thinking', 'low', 'high']))],
-  ]);
-
-  const catalog = configModelCatalog(model, efforts);
-  assert.equal(catalog.defaultModelId, 'openai/gpt-6.1-sol');
-  assert.deepEqual(
-    catalog.models.map((row) => [
-      row.id,
-      row.isDefault,
-      row.supportedReasoningEfforts,
-      row.defaultReasoningEffort,
-    ]),
-    [
-      ['openai/gpt-6.1-sol', true, ['low', 'medium', 'high', 'xhigh', 'max'], undefined],
-      ['opencode-go/hy3', false, ['none', 'low', 'high'], 'none'],
-      ['opencode-go/step-5', false, undefined, undefined],
-    ],
   );
 });
 

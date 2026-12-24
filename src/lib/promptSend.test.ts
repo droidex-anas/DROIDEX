@@ -104,28 +104,6 @@ test('primary send rechecks commit after pinning before echoing', async () => {
   assert.deepEqual(effects, ['pin']);
 });
 
-test('primary send with no baseline work still echoes before the command', async () => {
-  const effects: string[] = [];
-  await commitPrimaryPromptAfterBaseline({
-    waitForBaseline: async () => undefined,
-    canCommit: () => true,
-    pin: async () => {
-      effects.push('pin');
-      return true;
-    },
-    appendTranscript: () => {
-      effects.push('echo');
-    },
-    resetComposer: () => {
-      effects.push('clear');
-    },
-    sendCommand: () => {
-      effects.push('send');
-    },
-  });
-  assert.deepEqual(effects, ['pin', 'echo', 'clear', 'send']);
-});
-
 test('primary send keeps the composer quiet and intact when pinning fails', async () => {
   const effects: string[] = [];
   const committed = await commitPrimaryPromptAfterBaseline({

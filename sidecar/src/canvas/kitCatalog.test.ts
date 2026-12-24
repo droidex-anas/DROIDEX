@@ -19,6 +19,9 @@ import { AUTO_DESIGN_SYSTEM } from './presets/auto.js';
 pinScratchProfile();
 after(() => stopCanvasRuntime());
 
+const previews = new KitPreviews();
+after(() => previews.close());
+
 function entry(name: string, jsx: string, uses = ['Button']): CatalogEntry {
   return { name, module: 'index.tsx', uses, icons: [], jsx, note: null };
 }
@@ -73,18 +76,14 @@ test('a catalog file outside its bounds is refused, naming what it breaks', () =
   assert.match(parsed.error?.issues[0]?.message ?? '', /catalog\.json is not JSON/);
 });
 
-test("every preset's catalog builds against its kit", async (t) => {
-  const previews = new KitPreviews();
-  t.after(() => previews.close());
+test("every preset's catalog builds against its kit", async () => {
   const droidex = await readDesignSystem({ id: 'droidex', version: 1 });
   const kits = { Auto: AUTO_DESIGN_SYSTEM, DROIDEX: droidex, starter: starterKit() };
   for (const [name, kit] of Object.entries(kits))
     assert.deepEqual(await previews.checkCatalog(kit), [], name);
 });
 
-test('a catalog failure is told as the entry whose lines it is on, and an unexported name as that entry', async (t) => {
-  const previews = new KitPreviews();
-  t.after(() => previews.close());
+test('a catalog failure is told as the entry whose lines it is on, and an unexported name as that entry', async () => {
   const built = await previews.checkCatalog(
     starterWith(
       catalogFile([
@@ -104,26 +103,24 @@ test('a catalog failure is told as the entry whose lines it is on, and an unexpo
   assert.ok(kitFailureSchema.safeParse(long).success);
 
   // Entry is also what the check once named each entry's own component.
-  for (const name of ['Table', 'Entry']) {
-    const unexported = await previews.checkCatalog(
-      starterWith(catalogFile([entry(name, `<${name} />`, [name])])),
-    );
-    assert.deepEqual(unexported, [
-      {
-        entry: name,
-        diagnostic: {
-          code: 'invalid_input',
-          message: `catalog.json, ${name}: ${name} is not exported by the kit. Use a name its index.tsx exports.`,
-          file: KIT_CATALOG_FILE,
-        },
+  const names = ['Table', 'Entry'];
+  const unexported = await previews.checkCatalog(
+    starterWith(catalogFile(names.map((name) => entry(name, `<${name} />`, [name])))),
+  );
+  assert.deepEqual(
+    unexported,
+    names.map((name) => ({
+      entry: name,
+      diagnostic: {
+        code: 'invalid_input',
+        message: `catalog.json, ${name}: ${name} is not exported by the kit. Use a name its index.tsx exports.`,
+        file: KIT_CATALOG_FILE,
       },
-    ]);
-  }
+    })),
+  );
 });
 
-test('an entry stands alone, one JSX element naming only its own uses, icons and bindings, or it is refused by name', async (t) => {
-  const previews = new KitPreviews();
-  t.after(() => previews.close());
+test('an entry stands alone, one JSX element naming only its own uses, icons and bindings, or it is refused by name', async () => {
   const fitting = [
     entry('Button', '<Button>Go</Button>'),
     entry('List', "<ul>{['a', 'b'].map((item) => <li key={item}>{item}</li>)}</ul>", []),
@@ -148,23 +145,21 @@ test('an entry stands alone, one JSX element naming only its own uses, icons and
     ['<div>{this.missing}</div>', [], /cannot use this or new\.target/],
     ['<div />', ['Button'], /Button is in its uses, but its jsx does not use it/],
   ];
-  for (const [jsx, uses, message] of cases) {
-    const failures = await previews.checkCatalog(
-      starterWith(catalogFile([...fitting, entry('Bad', jsx, uses)])),
-    );
-    assert.deepEqual(
-      failures.map(({ entry: name }) => name),
-      ['Bad'],
-      jsx,
-    );
-    assert.match(failures[0].diagnostic.message, /^catalog\.json, Bad: /, jsx);
-    assert.match(failures[0].diagnostic.message, message, jsx);
+  // One catalog, so an entry that closes its own wrapper could reach the ones around it.
+  const bad = cases.map(([jsx, uses], index) => entry(`Bad ${String(index)}`, jsx, uses));
+  const failures = await previews.checkCatalog(starterWith(catalogFile([...fitting, ...bad])));
+  assert.deepEqual(
+    failures.map(({ entry: name }) => name),
+    bad.map(({ name }) => name),
+  );
+  for (const [index, [jsx, , message]] of cases.entries()) {
+    const told = failures[index].diagnostic.message;
+    assert.ok(told.startsWith(`catalog.json, Bad ${String(index)}: `), jsx);
+    assert.match(told, message, jsx);
   }
 });
 
-test("the kit's built exports decide what an entry may use, and a missing name is every entry's that names it", async (t) => {
-  const previews = new KitPreviews();
-  t.after(() => previews.close());
+test("the kit's built exports decide what an entry may use, and a missing name is every entry's that names it", async () => {
   const kit = starterKit();
   const files = {
     ...kit.files,

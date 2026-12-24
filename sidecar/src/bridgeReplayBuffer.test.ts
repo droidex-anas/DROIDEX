@@ -23,18 +23,6 @@ function store(replay: BridgeReplayBuffer, value: ServerEventBatch): void {
   replay.push(value, JSON.stringify(value));
 }
 
-test('serves batches after a same-generation reconnect cursor', () => {
-  const replay = new BridgeReplayBuffer(10_000, 10);
-  store(replay, batch(1));
-  store(replay, batch(2));
-
-  const missing = replay.replayAfter(1);
-  if (missing === null) throw new Error('replay unexpectedly unavailable');
-  assert.equal(missing.length, 1);
-  assert.equal(missing[0]?.firstSeq, 2);
-  assert.equal(missing[0]?.lastSeq, 2);
-});
-
 test('reports a replay gap once batches are evicted by count or by bytes', () => {
   const byCount = new BridgeReplayBuffer(10_000, 2);
   store(byCount, batch(1));

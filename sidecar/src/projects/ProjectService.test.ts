@@ -236,23 +236,12 @@ test('an answer is never lost with its question, whichever save fails', async (t
   }
 });
 
-test('LEAD.md reflects queued wakes before delivery', async (t) => {
-  const p = await projects(t);
-  const { id } = await p.create();
-  const service = await p.service();
-  await service.queueWake(id, { kind: 'report', text: 'Ready' });
-  assert.deepEqual(
-    service.leadRecord(id).inbox.map((wake) => wake.kind),
-    ['message', 'report'],
-  );
-  assert.match((await p.read(id, 'LEAD.md')).content, /^inbox: 2$/m);
-});
-
-test('settling a delivered batch publishes the remaining inbox count in LEAD.md', async (t) => {
+test('LEAD.md counts queued wakes before delivery and what remains once a batch settles', async (t) => {
   const p = await projects(t);
   const { id } = await p.create();
   const service = await p.service();
   await service.queueWake(id, { kind: 'report', text: 'First' });
+  assert.match((await p.read(id, 'LEAD.md')).content, /^inbox: 2$/m);
   const batch = await service.claimLeadWake(id);
   await service.queueWake(id, { kind: 'report', text: 'Second' });
   await service.settleLeadWake(

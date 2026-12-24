@@ -382,7 +382,7 @@ server.on('connection', (socket, request) => {
         send(socket, { type: 'settings.defaults', defaults: {} });
         break;
       case 'sessions.list':
-        send(socket, { type: 'sessions.list', sessions: parents, earlierSessionsByCwd: {} });
+        send(socket, { type: 'sessions.list', sessions: parents });
         break;
       case 'session.loadHistory':
         history(socket, command.appSessionId);

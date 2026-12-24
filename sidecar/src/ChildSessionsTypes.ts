@@ -1,6 +1,6 @@
 import type { FactoryRuntime, SessionInitResult } from './DroidRuntime.js';
 import type { HistoryIndex, PersistedChildSession } from './history.js';
-import type { ClientCommand, ServerEvent, SessionSummary } from '@droidex/protocol';
+import type { ClientCommand, DroidProfile, ServerEvent, SessionSummary } from '@droidex/protocol';
 import type { SessionRegistry } from './SessionRegistry.js';
 import type { SessionTimeline } from './SessionTimeline.js';
 import type { SessionEventFlow } from './SessionEventFlow.js';
@@ -68,6 +68,9 @@ export interface ChildSessionsDependencies {
   onAgentWaveSettled(parentAppSessionId: string, agents: readonly SettledAgent[]): boolean;
   // A harness said something about this agent, so its own record may have grown.
   onAgentReported?(providerSessionId: string): void;
+  // A newly spawned Droid child needs launch settings from a file that may
+  // have landed on disk before its ID was announced to the watcher.
+  onPendingChildFileNeeded?(providerSessionId: string, droidProfile?: DroidProfile): void;
   onParentClosing?(parentAppSessionId: string): void;
   onParentAttached?(parentAppSessionId: string): void;
   resolveDefaultSettings(

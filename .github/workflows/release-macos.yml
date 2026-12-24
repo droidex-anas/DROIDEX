@@ -20,24 +20,14 @@ env:
   DROIDEX_SIGNING_CERT_SHA256: ${{ vars.DROIDEX_SIGNING_CERT_SHA256 }}
 
 jobs:
-  release:
-    name: Verify and publish macOS release
-    runs-on: macos-15
-    timeout-minutes: 60
-    environment: macos-release
+  identity:
+    name: Validate release identity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            sidecar/package-lock.json
-
       - name: Validate release identity
         run: |
           PACKAGE_VERSION="$(node -p "require('./package.json').version")"
@@ -47,27 +37,43 @@ jobs:
           git fetch origin main
           git merge-base --is-ancestor HEAD origin/main
 
+  # The checks run beside the build, and nothing is published until both pass.
+  checks:
+    name: Release checks
+    needs: identity
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    name: Test and package on macOS
+    needs: identity
+    # Everything that needs a Mac shares this one. GitHub often has no second Mac
+    # free, and it cancels a job that waits 15 minutes for one.
+    runs-on: macos-15
+    timeout-minutes: 45
+    environment: macos-release
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            sidecar/package-lock.json
+
       - name: Install locked dependencies
         run: |
           npm ci
           npm ci --prefix sidecar
           npx playwright install chromium
 
-      - name: Run release gates
+      # Linux runs the other release gates.
+      - name: Run the test suites on macOS
         run: |
-          npm run format:check
-          npm run docs:check
-          npm run typecheck
-          npm run sidecar:typecheck
-          npm run electron:check
           npm run test
           npm --prefix sidecar run test
-          npm run quality:file-size
-          npm run quality:tech-debt
-          npm run quality:boundaries
-          npm run quality:deps
-          npm run quality:deadcode
-          npm run quality:duplicates
           npm run security:audit-report
 
       - name: Import stable self-signed release certificate
@@ -123,6 +129,12 @@ jobs:
           echo "Stable self-signed release using pinned certificate SHA-256: $CERTIFICATE_SHA256. Artifact verification also checks its designated requirement." >> "$GITHUB_STEP_SUMMARY"
           rm "$CERTIFICATE_PATH"
 
+      - name: Check that this version can be published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DROIDEX_RELEASE_GH_TOKEN: ${{ secrets.DROIDEX_RELEASE_TOKEN }}
+        run: npm run release:preflight:unsigned -- --before-build
+
       - name: Build macOS artifacts
         env:
           DROIDEX_UNSIGNED_RELEASE_BUILD: '1'
@@ -136,6 +148,12 @@ jobs:
           # anywhere else stay 'local' and are excluded from install counts.
           DROIDEX_DISTRIBUTION_CHANNEL: release
         run: npm run dist:mac
+
+      # The build rewrites tracked images, and the packages must match the tag.
+      - name: Check that the build left the source unchanged
+        run: |
+          git status --porcelain
+          test -z "$(git status --porcelain)"
 
       # Sparkle builds binary deltas against the last few published ZIPs. Users on
       # those versions download only the changed bytes; anyone further behind (or
@@ -165,17 +183,13 @@ jobs:
           npm run sparkle:appcast -- release
           npm run release:verify:mac -- release --write-checksums
 
-      - name: Run unsigned release preflight
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DROIDEX_RELEASE_GH_TOKEN: ${{ secrets.DROIDEX_RELEASE_TOKEN }}
-        run: npm run release:preflight:unsigned
-
       - name: Retain verified artifacts privately
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: droidex-${{ github.ref_name }}-macos
           if-no-files-found: error
+          # Disk images, archives and deltas are already compressed.
+          compression-level: 0
           path: |
             release/droidex-arm64.dmg
             release/droidex-arm64.zip
@@ -185,6 +199,37 @@ jobs:
             release/appcast-x64.xml
             release/*.delta
             release/SHA256SUMS
+
+      - name: Remove release signing certificate and keychain
+        if: always()
+        timeout-minutes: 2
+        run: |
+          # Removing the admin trust setting waits for a password dialog no one can
+          # answer, so it hung the job and lost its logs. The runner is discarded
+          # after the job, and deleting the keychain removes the signing identity.
+          if test -f "$RUNNER_TEMP/droidex-signing.keychain-db"; then
+            security delete-keychain "$RUNNER_TEMP/droidex-signing.keychain-db" ||
+              echo "::warning::Could not delete the runner's temporary signing keychain."
+          fi
+          rm -f "$RUNNER_TEMP/droidex-signing.p12" "$RUNNER_TEMP/droidex-signing.pem"
+
+  publish:
+    name: Publish macOS release
+    needs: [checks, package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: macos-release
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: droidex-${{ github.ref_name }}-macos
+          path: release
+
+      - name: Check the packages against their verified checksums
+        working-directory: release
+        run: shasum --algorithm 256 --check --strict SHA256SUMS
 
       - name: Publish immutable public GitHub release
         env:
@@ -258,16 +303,3 @@ jobs:
               --cleanup-tag \
               --yes
           fi
-
-      - name: Remove release signing certificate and keychain
-        if: always()
-        timeout-minutes: 2
-        run: |
-          # Removing the admin trust setting waits for a password dialog no one can
-          # answer, so it hung the job and lost its logs. The runner is discarded
-          # after the job, and deleting the keychain removes the signing identity.
-          if test -f "$RUNNER_TEMP/droidex-signing.keychain-db"; then
-            security delete-keychain "$RUNNER_TEMP/droidex-signing.keychain-db" ||
-              echo "::warning::Could not delete the runner's temporary signing keychain."
-          fi
-          rm -f "$RUNNER_TEMP/droidex-signing.p12" "$RUNNER_TEMP/droidex-signing.pem"

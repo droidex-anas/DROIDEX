@@ -1,13 +1,22 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ArrowRight, Check, Folder, Spinner } from '@droidex/icons';
-import type { NativeImportProvider, NativeSessionCandidate } from '@droidex/protocol';
+import {
+  parseNativeSessionLookup,
+  type NativeImportProvider,
+  type NativeSessionCandidate,
+  type NativeSessionExactLookup,
+} from '@droidex/protocol';
 import {
   DROID_PROFILE_LOGINS,
   PROVIDER_LABELS,
   PROVIDER_MARKS,
 } from '../features/providers/providerIdentity';
 import { useStoreApi, useStoreDispatch, useStoreSelector } from '../hooks/useStore';
-import { importNativeSession, listNativeSessions } from '../lib/nativeSessionImport';
+import {
+  formatCheckedHarnesses,
+  importNativeSession,
+  listNativeSessions,
+} from '../lib/nativeSessionImport';
 import { formatRelativeTime } from '../lib/time';
 import { toast } from '../lib/toast';
 import { workspaceName } from '../lib/workspaces';
@@ -36,8 +45,12 @@ function candidateKey(candidate: NativeSessionCandidate): string {
   return `${candidate.provider}:${candidate.droidProfile ?? 'main'}:${candidate.nativeSessionId}`;
 }
 
-function footerSummary(loading: boolean, count: number): string {
-  if (loading) return 'Scanning local sessions…';
+function footerSummary(loading: boolean, count: number, isExactLookup: boolean): string {
+  if (loading) return isExactLookup ? 'Looking up session…' : 'Scanning local sessions…';
+  if (isExactLookup) {
+    if (count > 0) return `${String(count)} exact ${count === 1 ? 'match' : 'matches'}`;
+    return 'Direct ID lookup';
+  }
   if (count > 0) return `${String(count)} ${count === 1 ? 'session' : 'sessions'}`;
   return 'Claude Code, Codex, OpenCode, Droid CLI';
 }
@@ -137,6 +150,7 @@ export default function ImportSessionPalette() {
   const [providerFilter, setProviderFilter] = useState<HarnessFilter>('all');
   const [scopeToWorkspace, setScopeToWorkspace] = useState(false);
   const [sessions, setSessions] = useState<NativeSessionCandidate[]>([]);
+  const [exactLookup, setExactLookup] = useState<NativeSessionExactLookup | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [importingKey, setImportingKey] = useState<string | null>(null);
@@ -158,32 +172,40 @@ export default function ImportSessionPalette() {
     if (!isOpen) dismissedRef.current = true;
   }, [isOpen]);
 
-  const scopedCwd = scopeToWorkspace && activeCwd ? activeCwd : undefined;
+  const trimmedQuery = query.trim();
+  const parsedLookup = useMemo(
+    () => (trimmedQuery ? parseNativeSessionLookup(trimmedQuery) : null),
+    [trimmedQuery],
+  );
+  const scopedCwd = !parsedLookup && scopeToWorkspace && activeCwd ? activeCwd : undefined;
 
   useEffect(() => {
     const seq = ++requestSeqRef.current;
-    const trimmed = query.trim();
-    const delay = trimmed ? QUERY_DEBOUNCE_MS : 0;
+    const delay = trimmedQuery && !parsedLookup ? QUERY_DEBOUNCE_MS : 0;
+    const fallbackProvider = providerFilter === 'all' ? undefined : providerFilter;
+    const effectiveProvider = parsedLookup?.provider ?? fallbackProvider;
 
     setLoading(true);
     setError(null);
 
     const timer = globalThis.setTimeout(() => {
       void listNativeSessions({
-        ...(providerFilter !== 'all' ? { provider: providerFilter } : {}),
+        ...(effectiveProvider ? { provider: effectiveProvider } : {}),
         ...(scopedCwd ? { cwd: scopedCwd } : {}),
-        ...(trimmed ? { query: trimmed } : {}),
+        ...(trimmedQuery ? { query: trimmedQuery } : {}),
         limit: LIST_LIMIT,
       })
         .then((next) => {
           if (!mountedRef.current || requestSeqRef.current !== seq) return;
-          setSessions(next);
+          setSessions(next.sessions);
+          setExactLookup(next.exactLookup ?? null);
           setLoading(false);
         })
         .catch((err: unknown) => {
           if (!mountedRef.current || requestSeqRef.current !== seq) return;
           const message = err instanceof Error ? err.message : 'Could not scan local sessions.';
           setSessions([]);
+          setExactLookup(null);
           setError(message);
           setLoading(false);
         });
@@ -192,7 +214,7 @@ export default function ImportSessionPalette() {
     return () => {
       globalThis.clearTimeout(timer);
     };
-  }, [providerFilter, scopedCwd, query, reloadNonce]);
+  }, [providerFilter, scopedCwd, trimmedQuery, parsedLookup, reloadNonce]);
 
   const close = useCallback(() => {
     dismissedRef.current = true;
@@ -283,10 +305,10 @@ export default function ImportSessionPalette() {
       onQueryChange={setQuery}
       onKeyDown={handleKeyDown}
       onResultsWheel={handleWheel}
-      placeholder="Import session from Claude Code, Codex, OpenCode, or Droid…"
+      placeholder="Search or paste a session ID or resume command…"
       inputAriaLabel="Import session"
       enterHint={enterHint}
-      footerRight={footerSummary(loading, sessions.length)}
+      footerRight={footerSummary(loading, sessions.length, parsedLookup !== null)}
       toolbar={toolbar}
     >
       {error && (
@@ -307,15 +329,19 @@ export default function ImportSessionPalette() {
       {!error && loading && sessions.length === 0 && (
         <div className="flex flex-col items-center justify-center gap-2.5 px-4 py-12 text-center">
           <Spinner className="size-icon-md animate-spin text-muted" />
-          <p className="text-body text-muted">Scanning local harness sessions…</p>
+          <p className="text-body text-muted">
+            {parsedLookup ? 'Looking up session…' : 'Scanning local harness sessions…'}
+          </p>
         </div>
       )}
 
       {!error && !loading && sessions.length === 0 && (
         <div className="px-4 py-12 text-center text-body text-muted">
-          {hasFilters
-            ? 'No matching sessions found'
-            : 'No local sessions found in Claude Code, Codex, OpenCode, or Droid CLI'}
+          {exactLookup
+            ? `No session "${exactLookup.nativeSessionId}" found in ${formatCheckedHarnesses(exactLookup.checkedProviders)}`
+            : hasFilters
+              ? 'No matching sessions found'
+              : 'No local sessions found in Claude Code, Codex, OpenCode, or Droid CLI'}
         </div>
       )}
 

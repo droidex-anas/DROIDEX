@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { sessionSummary } from '../../src/test/sessionSummary';
 import type { ClientCommand, ServerEvent } from '@droidex/protocol';
+import { pasteAttachment } from './pasteAttachment';
 
 const appUrl = process.env.DROIDEX_TEST_URL || '/';
 
@@ -307,7 +308,7 @@ test('composer drafts stay with their chats across switching and reload', async 
         const command = JSON.parse(message) as ClientCommand;
         if (command.type === 'connect') emit({ type: 'connection', status: 'connected' });
         if (command.type === 'sessions.list') {
-          emit({ type: 'sessions.list', sessions, earlierSessionsByCwd: {} });
+          emit({ type: 'sessions.list', sessions });
         }
       });
     },
@@ -446,27 +447,7 @@ test('a queued follow-up sends when its attachment finishes after the current tu
 }) => {
   const { composer, submissions, finishFirstTurn } = await startComposerTurn(page);
   const savedAttachment = Promise.withResolvers<string>();
-  let savingAttachment = false;
-  await page.exposeFunction('saveTestAttachment', () => {
-    savingAttachment = true;
-    return savedAttachment.promise;
-  });
-  await composer.evaluate((editor) => {
-    // Stub the desktop save only; the renderer still reads and awaits the pasted file.
-    Object.defineProperty(window, 'droidex', {
-      configurable: true,
-      value: {
-        saveAttachment: () => {
-          Reflect.deleteProperty(window, 'droidex');
-          return Reflect.get(window, 'saveTestAttachment')();
-        },
-      },
-    });
-    const clipboardData = new DataTransfer();
-    clipboardData.items.add(new File(['Review notes'], 'notes.txt', { type: 'text/plain' }));
-    editor.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData }));
-  });
-  await expect.poll(() => savingAttachment).toBe(true);
+  await pasteAttachment(page, () => savedAttachment.promise);
 
   await composer.fill('Read my notes');
   await composer.press('ControlOrMeta+Enter');
