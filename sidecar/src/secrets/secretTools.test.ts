@@ -28,7 +28,6 @@ function setup(decide: (signal: AbortSignal) => Promise<SecretDecision>) {
     channel,
     interactions: harness.interactions,
     projectFolder: () => project,
-    emit: (event) => harness.emitted.push(event),
   });
   const run = tools.find((entry) => entry.name === 'secret_run');
   assert.ok(run);

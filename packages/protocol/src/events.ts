@@ -363,7 +363,7 @@ export type ServerEvent =
     }
   | { type: 'browser.error'; appSessionId?: string; message: string };
 
-export const BRIDGE_PROTOCOL_VERSION = 16 as const;
+export const BRIDGE_PROTOCOL_VERSION = 17 as const;
 
 export interface SequencedServerEvent {
   seq: number;
@@ -392,6 +392,12 @@ export interface InterruptedSessionRecord {
   reason: string;
 }
 
+/** The event that puts a chat's secret card on screen: one to paste, or a run that uses saved ones. */
+export type SecretCardEvent = Extract<
+  ServerEvent,
+  { type: 'secret.requested' | 'secret.run_requested' }
+>;
+
 export interface BridgeRuntimeSnapshot {
   prWatches?: PrWatch[];
   runtime: { mode: 'cli_auth'; droidPath: string; apiKeyConfigured: boolean };
@@ -403,6 +409,7 @@ export interface BridgeRuntimeSnapshot {
   /** What still waits on the user, for a window that missed the event asking it. */
   approvals: PermissionRequest[];
   questions: SessionQuestion[];
+  secrets: SecretCardEvent[];
 }
 
 export interface BridgeResetMessage {
@@ -416,7 +423,8 @@ export interface BridgeSnapshotMessage {
   type: 'bridge.snapshot';
   generation: string;
   lastSeq: number;
-  reason: 'generation_changed' | 'replay_unavailable';
+  /** `no_cursor`: a page that has seen nothing yet, such as one just loaded. */
+  reason: 'generation_changed' | 'replay_unavailable' | 'no_cursor';
   snapshot: BridgeRuntimeSnapshot;
 }
 

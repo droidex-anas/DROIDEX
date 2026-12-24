@@ -103,6 +103,7 @@ export function reduceAgentSettings(state: AppState, action: Action): AppState |
         // The snapshot carries every request still waiting; one it leaves out was answered.
         pendingPermissions: {},
         pendingQuestions: {},
+        pendingSecrets: {},
       };
     }
 
