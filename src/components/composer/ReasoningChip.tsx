@@ -46,6 +46,7 @@ export function ReasoningChip({
     <>
       <Chip
         ref={chipRef}
+        className="shrink-0"
         icon={Brain}
         aria-disabled={!canPick || undefined}
         aria-haspopup="dialog"

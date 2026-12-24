@@ -16,12 +16,13 @@ import type {
 // or sketch; each pick of it is a new reference with an id of its own, so a
 // prompt already queued keeps the snapshots it was sent with. Numbers only
 // grow while a mark, the draft or a queued prompt may still say @N, so an @N
-// already written never comes to mean another mark.
+// already written never comes to mean another mark, and an anchor picked again
+// keeps the number it was given.
 
 const NONE: readonly DesignReference[] = [];
 let marksByChat: Readonly<Record<string, readonly DesignReference[] | undefined>> = {};
-// The last number given out in each chat.
-const lastNumber = new Map<string, number>();
+// The numbers given out in each chat, by anchor id.
+const numbersByChat = new Map<string, Map<string, number>>();
 const listeners = new Set<() => void>();
 // Crops still being taken, by pick id. Main answers every pick, with a crop or
 // without one, so a prompt sent meanwhile can wait for the crops of its marks.
@@ -121,8 +122,9 @@ export async function withDesignShots(
 export function addDesignMark(appSessionId: string, pick: DesignReference): DesignReference {
   const marks = designMarks(appSessionId);
   const existing = marks.find((mark) => mark.anchor.id === pick.anchor.id);
-  const number = existing?.anchor.mark ?? (lastNumber.get(appSessionId) ?? 0) + 1;
-  noteNumber(appSessionId, number);
+  const numbers = numbersOf(appSessionId);
+  const number = numbers.get(pick.anchor.id) ?? Math.max(0, ...numbers.values()) + 1;
+  numbers.set(pick.anchor.id, number);
   const numbered = { ...pick, anchor: { ...pick.anchor, mark: number } };
   set(
     appSessionId,
@@ -156,26 +158,36 @@ export function removeDesignMark(appSessionId: string, anchorId: string): void {
   );
 }
 
-/** Replaces the chat's marks, as when a queued design prompt comes back to the composer. */
+/** Replaces the chat's marks. */
 export function setDesignMarks(appSessionId: string, marks: readonly DesignReference[]): void {
-  for (const mark of marks) noteNumber(appSessionId, mark.anchor.mark ?? 0);
+  const numbers = numbersOf(appSessionId);
+  for (const { anchor } of marks) numbers.set(anchor.id, anchor.mark ?? 0);
   set(appSessionId, marks);
 }
 
-function noteNumber(appSessionId: string, number: number): void {
-  lastNumber.set(appSessionId, Math.max(number, lastNumber.get(appSessionId) ?? 0));
+/** Gives back the marks of a prompt taken back to the composer; one picked again since stays. */
+export function returnDesignMarks(appSessionId: string, marks: readonly DesignReference[]): void {
+  const held = designMarks(appSessionId);
+  const back = marks.filter((mark) => !held.some(({ anchor }) => anchor.id === mark.anchor.id));
+  setDesignMarks(appSessionId, [...held, ...back]);
+}
+
+function numbersOf(appSessionId: string): Map<string, number> {
+  const numbers = numbersByChat.get(appSessionId) ?? new Map<string, number>();
+  numbersByChat.set(appSessionId, numbers);
+  return numbers;
 }
 
 /** Numbers start again at 1, once the chat has no marks and nothing says @N. */
 export function restartDesignMarkNumbers(appSessionId: string): void {
-  if (designMarks(appSessionId).length === 0) lastNumber.delete(appSessionId);
+  if (designMarks(appSessionId).length === 0) numbersByChat.delete(appSessionId);
 }
 
 /** Drops the marks of a chat whose browser has closed or gone away. */
 export function dropDesignMarks(appSessionId: string): void {
   if (!marksByChat[appSessionId]) return;
   set(appSessionId, []);
-  lastNumber.delete(appSessionId);
+  numbersByChat.delete(appSessionId);
 }
 
 /** The chip's name: the component, else the element's name or text, else its tag. */

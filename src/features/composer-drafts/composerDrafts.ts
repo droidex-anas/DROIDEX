@@ -1,7 +1,8 @@
 import type { SkillInfo } from '@droidex/protocol';
-import type { PastedText } from '../../lib/pastedText';
+import { splitPastedTexts, type PastedText } from '../../lib/pastedText';
 
-export type ComposerDraftKey = `chat:${string}` | `draft:${string}`;
+/** A chat's, a new chat's tile, or the source chat of a side chat not started yet. */
+export type ComposerDraftKey = `chat:${string}` | `draft:${string}` | `side:${string}`;
 
 export interface ComposerDraftPath {
   path: string;
@@ -94,6 +95,15 @@ export const EMPTY_COMPOSER_DRAFT: ComposerDraft = {
   visualizeSelected: false,
   nextSequence: 0,
 };
+
+/** A sent or saved prompt's text as a draft holds it: its words, with the pasted and quoted texts apart. */
+export function promptAsDraft(prompt: string): Pick<ComposerDraft, 'text' | 'pastedTexts'> {
+  const { text, pastedTexts } = splitPastedTexts(prompt);
+  return {
+    text,
+    pastedTexts: pastedTexts.map((pasted) => ({ ...pasted, id: crypto.randomUUID() })),
+  };
+}
 
 /** Every character the draft holds as text, typed or pasted. */
 export function composerDraftTextChars(draft: Pick<ComposerDraft, 'text' | 'pastedTexts'>): number {

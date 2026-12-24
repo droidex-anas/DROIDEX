@@ -139,7 +139,7 @@ import { createComposerSeed, type ComposerSeed } from '../lib/composerReset';
 import { pushToast, toast } from '../lib/toast';
 import { type DiffScope } from '../types/vcs';
 import { removeSessionPanel, type UtilityPanelState } from '../lib/utilityPanel';
-import { settleSideChatStart, type SideChatPanel } from '../lib/sideChats';
+import type { SideChatPanel } from '../lib/sideChats';
 import type { FileChange } from '../lib/diff';
 import type { ImagePasteQuality } from '../lib/images';
 import { estimateTranscriptCost, VIEWPORT_TRANSCRIPT_POLICY } from '../lib/transcriptWindow';
@@ -169,7 +169,7 @@ import {
   type SessionInteractionsAction,
 } from './storeSessionInteractions';
 import { reduceOutsideSecrets, type OutsideSecretsAction } from './storeOutsideSecrets';
-import { reduceSideChats, type SideChatAction } from './storeSideChats';
+import { reduceSideChats, withFailedSideChatStart, type SideChatAction } from './storeSideChats';
 import { reduceQueue, type QueueAction } from './storeQueue';
 import { reduceUtilityPanels, type UtilityPanelsAction } from './storeUtilityPanels';
 import { persistStoreChanges } from './storePersistence';
@@ -1132,6 +1132,7 @@ function retireChat(state: AppState, appSessionId: string, deleted: boolean): Ap
   if (!deleted) return closed;
   localSessionsAwaitingCatalog.delete(appSessionId);
   markComposerDraftRemoved(`chat:${appSessionId}`);
+  markComposerDraftRemoved(`side:${appSessionId}`);
   const composerDrafts = withoutChatComposerDrafts(
     closed.composerDrafts,
     (id) => id === appSessionId,
@@ -1194,17 +1195,14 @@ function reduceSetConnection(state: AppState, action: ActionOf<'SET_CONNECTION'>
   if (action.status === 'connected') {
     return { ...state, connection: action.status, connectionError: action.message };
   }
-  const next = invalidateSelectedChildOpening(state);
-  // A lost bridge never answers a fork either; a side chat still starting
-  // hands its question back to the composer.
-  let sideChats = next.sideChats;
-  for (const [clientRef, fork] of Object.entries(next.pendingForks)) {
-    if (fork?.kind === 'side') sideChats = settleSideChatStart(sideChats, clientRef, null);
-  }
+  // A lost bridge never answers a fork either.
+  const next = Object.keys(state.pendingForks).reduce(
+    withFailedSideChatStart,
+    invalidateSelectedChildOpening(state),
+  );
   return {
     ...next,
     pendingForks: {},
-    sideChats,
     connection: action.status,
     connectionError: action.message,
     selectedChild: null,
@@ -1272,7 +1270,7 @@ function reduceSessionCreateFailed(
   action: ActionOf<'SESSION_CREATE_FAILED'>,
 ): AppState {
   return {
-    ...state,
+    ...withFailedSideChatStart(state, action.clientRef),
     // No chat was made, so the canvas this prompt asked for is cancelled.
     canvasChatRequests: withoutCanvasRequests(
       state.canvasChatRequests,
@@ -1280,7 +1278,6 @@ function reduceSessionCreateFailed(
     ),
     pendingCompose: withoutKey(state.pendingCompose, action.clientRef),
     pendingForks: withoutKey(state.pendingForks, action.clientRef),
-    sideChats: settleSideChatStart(state.sideChats, action.clientRef, null),
     lastCreatedSessionRequest:
       state.lastCreatedSessionRequest?.clientRef === action.clientRef
         ? null

@@ -7,24 +7,45 @@ export interface MarkdownAppFence {
   startLine: number;
 }
 
-export function appFencesInMarkdown(markdown: string): MarkdownAppFence[] {
-  const fences: MarkdownAppFence[] = [];
-  let open: { fence: OpenFence; startLine: number } | null = null;
+// Where each app fence stands, by line index, its closing line included.
+function appFenceSpans(
+  lines: readonly string[],
+): { start: number; end: number; closed: boolean }[] {
+  const spans: { start: number; end: number; closed: boolean }[] = [];
+  let open: { fence: OpenFence; start: number } | null = null;
 
-  for (const [index, line] of markdown.split(/\r?\n/).entries()) {
+  for (const [index, line] of lines.entries()) {
     if (open) {
       if (closesFence(line, open.fence)) {
-        if (open.fence.info === 'app') fences.push({ complete: true, startLine: open.startLine });
+        if (open.fence.info === 'app') spans.push({ start: open.start, end: index, closed: true });
         open = null;
       }
       continue;
     }
     const fence = openingFence(line);
-    if (fence) open = { fence, startLine: index + 1 };
+    if (fence) open = { fence, start: index };
   }
 
-  if (open?.fence.info === 'app') fences.push({ complete: false, startLine: open.startLine });
-  return fences;
+  if (open?.fence.info === 'app') {
+    spans.push({ start: open.start, end: lines.length - 1, closed: false });
+  }
+  return spans;
+}
+
+export function appFencesInMarkdown(markdown: string): MarkdownAppFence[] {
+  return appFenceSpans(markdown.split(/\r?\n/)).map(({ start, closed }) => ({
+    complete: closed,
+    startLine: start + 1,
+  }));
+}
+
+/** A quote as it is shown: a visual in it is named, where only its source would be. */
+export function withVisualsNamed(quote: string): string {
+  const lines = quote.split(/\r?\n/);
+  for (const { start, end } of appFenceSpans(lines).reverse()) {
+    lines.splice(start, end - start + 1, lines[start].replace(/(?:`{3}|~{3}).*/, 'Visual'));
+  }
+  return lines.join('\n');
 }
 
 export function hasAppBlock(markdown: string): boolean {

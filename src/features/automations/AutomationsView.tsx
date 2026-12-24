@@ -4,6 +4,7 @@ import { Spinner } from '../../components/ui/Spinner';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { WorkspaceScope } from '../../lib/workspaces';
 import { toast } from '../../lib/toast';
+import { promptAsDraft } from '../composer-drafts/composerDrafts';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Field';
@@ -32,6 +33,7 @@ import {
   automationWorkspaceIssue,
   automationToDraft,
   defaultAutomationDraft,
+  editedAutomationDraft,
   latestRunsByAutomation,
   resolveAutomationModelDefaults,
   validateAutomationDraft,
@@ -184,6 +186,7 @@ export function AutomationsView({
         ),
         ...patch,
       },
+      pastedTexts: [],
     });
   };
 
@@ -195,18 +198,19 @@ export function AutomationsView({
     if (!editor || saving) return;
     // Time-dependent rules (a one-time run that has since passed) can go stale
     // while the drawer stays open, so the draft is checked again before writing.
+    const draft = editedAutomationDraft(editor);
     const issue =
-      validateAutomationDraft(editor.draft, models) ??
-      automationWorkspaceIssue(editor.draft, workspaceScopes, workspaceScopesReady);
+      validateAutomationDraft(draft, models) ??
+      automationWorkspaceIssue(draft, workspaceScopes, workspaceScopesReady);
     if (issue) {
       toast.error(issue);
       return;
     }
     setSaving(true);
     try {
-      if (editor.mode === 'create') await createAutomation(editor.draft);
+      if (editor.mode === 'create') await createAutomation(draft);
       else {
-        await updateAutomation(editor.automation.id, editor.draft);
+        await updateAutomation(editor.automation.id, draft);
       }
       setEditor((current) => (current === editor ? null : current));
       toast.success(editor.mode === 'create' ? 'Automation created.' : 'Automation updated.');
@@ -432,8 +436,8 @@ export function AutomationsView({
                   ? sessions[editor.draft.target.appSessionId]?.title
                   : undefined
               }
-              onChange={(draft) => {
-                setEditor((current) => (current ? { ...current, draft } : current));
+              onChange={(patch) => {
+                setEditor((current) => (current ? { ...current, ...patch } : current));
               }}
               onSave={() => void saveEditor()}
               onClose={() => {
@@ -461,7 +465,8 @@ function editAutomationState(
     draft.modelId ??= defaults.modelId;
     draft.reasoningEffort ??= defaults.reasoningEffort;
   }
-  return { mode: 'edit', automation, draft };
+  const { text, pastedTexts } = promptAsDraft(draft.prompt);
+  return { mode: 'edit', automation, draft: { ...draft, prompt: text }, pastedTexts };
 }
 
 // The snapshot arrives over the bridge: until the scheduler reports ready and

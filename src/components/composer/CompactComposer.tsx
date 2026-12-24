@@ -30,6 +30,7 @@ export function CompactComposer({
   autoFocus,
   textareaRef,
   onEscape,
+  onBackspaceEmpty,
   maxHeight = 160,
   className = 'shadow-sm',
 }: {
@@ -50,6 +51,8 @@ export function CompactComposer({
   autoFocus?: boolean;
   textareaRef?: RefObject<HTMLTextAreaElement | null>;
   onEscape?: () => void;
+  /** Backspace with nothing typed, which can take off what is `above`. */
+  onBackspaceEmpty?: () => void;
   /** How tall the text grows before it scrolls. */
   maxHeight?: number;
   // The box's elevation, which differs between a docked and a floating box.
@@ -98,6 +101,8 @@ export function CompactComposer({
           event.preventDefault();
           event.stopPropagation();
           onEscape();
+        } else if (event.key === 'Backspace' && value === '') {
+          onBackspaceEmpty?.();
         } else if (event.key === 'Enter' && !event.shiftKey) {
           event.preventDefault();
           if (canSend) onSend();

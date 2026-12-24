@@ -57,11 +57,10 @@ import {
 import type { PastedText } from '../lib/pastedText';
 import { promptContents } from '../lib/promptContents';
 import type { QueuedPrompt } from '../lib/promptQueue';
-import { removeDesignMark, setDesignMarks, useDesignMarks } from './browser/designMarks';
+import { removeDesignMark, returnDesignMarks, useDesignMarks } from './browser/designMarks';
 import {
   claimPendingLibraryArtifacts,
   clearSentLibraryArtifacts,
-  clearStagedLibraryArtifacts,
   removeStagedLibraryArtifact,
   setStagedLibraryArtifactErrors,
   stageLibraryArtifacts,
@@ -545,7 +544,6 @@ export default function PromptInput({
     attachedFileItems,
     attachPath,
     removeAttachedPath,
-    replaceAttachedPaths,
     appendAttachedPaths,
     activeSkills,
     setActiveSkills,
@@ -1075,7 +1073,7 @@ export default function PromptInput({
     }
     consumedComposerSeedId.current = composerSeed.id;
     setRecalled(null);
-    // A taken-back steer comes back whole: its chips and replies too.
+    // A prompt taken back comes back whole: its chips and replies too.
     if (composerSeed.prompt) {
       restoreRef.current?.(composerSeed.prompt);
       dispatch({ type: 'CONSUME_COMPOSER_SEED', id: composerSeed.id });
@@ -1562,44 +1560,14 @@ export default function PromptInput({
     return { pastedTexts, artifacts, tools, text: visualizeAsChip(text) };
   };
 
-  const restorePromptToComposer = (p: QueuedPrompt) => {
+  // A prompt taken back, from the queue or as a steer, joins whatever the
+  // composer holds instead of replacing it, so nothing being written is lost.
+  const returnPromptToComposer = (p: QueuedPrompt) => {
     if (!activeSession) return;
-    // The queued prompt carries its own files; drop anything pasted after it
-    // was queued so it doesn't ride along on the edited prompt, and delete
-    // those temp files — no prompt ever referenced them.
-    composerDraft.clearAndDiscardAttachments();
-    const { text, tools, pastedTexts, artifacts } = promptForDraft(p.text);
-    setInput(text);
-    replacePastedTexts(pastedTexts);
-    clearStagedLibraryArtifacts(draftKey);
-    returnLibraryArtifacts(p, artifacts);
-    // Its own attachments come back as chips: images among them render as
-    // thumbnails again, so the restored draft looks like the one that was queued.
-    replaceAttachedPaths(p.files);
-    // Rows come back by identity, so an app or plugin chip returns too and two
-    // skills that share a name are not confused. A prompt queued before rows
-    // carried one falls back to its skill names.
-    const rowKeys = new Set(p.rowKeys);
-    setActiveSkills(
-      chipsBeside(text, [
-        ...tools,
-        ...(rowKeys.size > 0
-          ? catalog.filter((row) => rowKeys.has(catalogRowKey(row)))
-          : invocableSkills.filter((skill) => p.skills.includes(skill.name))),
-      ]),
-    );
-    // Its text already carries Visualize, so a staged one would ask twice.
-    setVisualizeSelected(false);
-    // A design prompt's marks come back as chips; anything staged since goes.
-    setDesignMarks(activeSession.appSessionId, p.design?.references ?? []);
-    references.restore(p);
-    requestAnimationFrame(() => editorRef.current?.focus());
-  };
-
-  // A steer taken back while the composer already holds a draft joins it
-  // instead of replacing it, so two take-backs in a row both come back.
-  const appendPromptToComposer = (p: QueuedPrompt) => {
-    if (!activeSession) return;
+    if (historyIndex !== null) {
+      setInput(draftBeforeHistory.current.text);
+      replacePastedTexts(draftBeforeHistory.current.pastedTexts);
+    }
     const { text, tools, pastedTexts, artifacts } = promptForDraft(p.text);
     addToDraft(text);
     composerDraft.addPastedTexts(pastedTexts);
@@ -1633,6 +1601,7 @@ export default function PromptInput({
       }
       return next;
     });
+    if (p.design) returnDesignMarks(activeSession.appSessionId, p.design.references);
     references.restore(p);
     requestAnimationFrame(() => editorRef.current?.focus());
   };
@@ -1640,10 +1609,13 @@ export default function PromptInput({
   const editQueuedInComposer = (p: QueuedPrompt) => {
     if (!activeSession) return;
     const appSessionId = activeSession.appSessionId;
-    const ownedPaths = p.files.filter(isDurableAttachmentPath);
-    if (ownedPaths.length === 0) {
-      restorePromptToComposer(p);
+    // A seed waits out a send that is under way, so it never joins that prompt.
+    const moveToComposer = () => {
+      dispatch({ type: 'SEED_COMPOSER', appSessionId, text: p.text, focus: true, prompt: p });
       dispatch({ type: 'REMOVE_QUEUED_PROMPT', appSessionId, id: p.id });
+    };
+    if (!p.files.some(isDurableAttachmentPath)) {
+      moveToComposer();
       return;
     }
     if (queueEditInFlight.current.has(p.id)) return;
@@ -1662,8 +1634,7 @@ export default function PromptInput({
           readState: store.getState,
         });
         if (restored !== 'ready') return;
-        restorePromptToComposer(p);
-        dispatch({ type: 'REMOVE_QUEUED_PROMPT', appSessionId, id: p.id });
+        moveToComposer();
       } catch (error: unknown) {
         console.warn('[PromptInput] Could not restore queued prompt attachments:', error);
         toast.error('That queued prompt could not be edited. It is still in the queue.');
@@ -1675,9 +1646,7 @@ export default function PromptInput({
 
   // The seed effect above runs before this declaration in source order, so it
   // reaches the restore through a ref.
-  // A taken-back steer only ever adds to the draft: whatever the composer
-  // holds (text, chips, marks, attachments still encoding) stays.
-  restoreRef.current = appendPromptToComposer;
+  restoreRef.current = returnPromptToComposer;
 
   const reorderQueue = (from: number, to: number) => {
     if (activeSession)
@@ -2498,9 +2467,8 @@ export default function PromptInput({
           </div>
         </div>
 
-        {/* The rest sits in one quiet row under the field that never wraps: the
-            design system and library names give way first, then the autonomy
-            label, never the model's. */}
+        {/* The rest sits in one quiet row under the field that never wraps. The
+            model's name gives way first, so how far the agent may act stays readable. */}
         <div className="flex min-w-0 items-center gap-1 pl-2.5 pt-2 text-label font-normal">
           <AccountMark profile={activeSession?.droidProfile} className="px-2" />
           {autonomyControl}
@@ -2510,7 +2478,10 @@ export default function PromptInput({
             </Suspense>
           )}
           {designTools}
-          <div ref={modelControlsRef} className="ml-auto flex shrink-0 items-center gap-1">
+          <div
+            ref={modelControlsRef}
+            className="flex min-w-36 flex-1 items-center justify-end gap-1"
+          >
             {modelControl ?? modelPicker}
             {!editsRoles && (
               <ReasoningChip

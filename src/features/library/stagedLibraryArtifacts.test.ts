@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ArtifactRecord } from '@droidex/protocol';
 import {
-  clearStagedLibraryArtifacts,
   formatLibraryArtifactsForPrompt,
   pinnedArtifactVersion,
   removeStagedLibraryArtifact,
@@ -28,12 +27,8 @@ function makeArtifact(overrides: Partial<ArtifactRecord> = {}): ArtifactRecord {
   };
 }
 
-test('stageLibraryArtifacts pins exact versions, preserves existing items, and isolates drafts across chats', () => {
-  const chatA = 'chat:A';
-  const chatB = 'chat:B';
-  clearStagedLibraryArtifacts(chatA);
-  clearStagedLibraryArtifacts(chatB);
-
+test('stageLibraryArtifacts pins exact versions and preserves existing items', () => {
+  const chat = 'chat:A';
   const a1 = makeArtifact({ id: 'art-1', title: 'Report', currentVersion: 2 });
   const a2 = makeArtifact({
     id: 'art-2',
@@ -43,8 +38,8 @@ test('stageLibraryArtifacts pins exact versions, preserves existing items, and i
     currentVersion: 1,
   });
 
-  stageLibraryArtifacts(chatB, [{ artifact: a1 }]);
-  stageLibraryArtifacts(chatB, [{ artifact: a2 }]);
+  stageLibraryArtifacts(chat, [{ artifact: a1 }]);
+  stageLibraryArtifacts(chat, [{ artifact: a2 }]);
 
   const refs = toLibraryAttachmentRefs([
     { artifact: a1, version: 2 },
@@ -60,10 +55,8 @@ test('stageLibraryArtifacts pins exact versions, preserves existing items, and i
   assert.equal(pinnedArtifactVersion({ artifact: { ...a1, currentVersion: 5 }, version: 2 }), 2);
 
   // Marking missing files preserves the rest of the draft.
-  setStagedLibraryArtifactErrors(chatB, new Map([['art-1', 'File deleted on disk']]));
-  removeStagedLibraryArtifact(chatB, 'art-1');
-  clearStagedLibraryArtifacts(chatA);
-  clearStagedLibraryArtifacts(chatB);
+  setStagedLibraryArtifactErrors(chat, new Map([['art-1', 'File deleted on disk']]));
+  removeStagedLibraryArtifact(chat, 'art-1');
 });
 
 test('formatLibraryArtifactsForPrompt preserves existing draft text alongside pinned versions', () => {

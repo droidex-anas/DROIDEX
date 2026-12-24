@@ -51,7 +51,7 @@ export function SideChatDetail({
 }) {
   const { appSessionId } = session;
   const dispatch = useStoreDispatch();
-  const draft = useSideChatDraft();
+  const draft = useSideChatDraft(`chat:${appSessionId}`);
   const forkChat = useForkChat();
   const forking = useForkPending(appSessionId);
   useSessionHistory(appSessionId);

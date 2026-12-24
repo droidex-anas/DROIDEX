@@ -6,6 +6,7 @@ import { FileCard } from '../composer/FileCard';
 import { QuoteProse } from '../QuoteProse';
 import { PastedTextChip } from '../composer/PastedTextChip';
 import { ImageStrip } from '../media/ImageStrip';
+import { withVisualsNamed } from '../../lib/appBlocks';
 import { partitionImagePaths } from '../../lib/localImage';
 import { promptDisplayParts, skillLabel, VISUALIZE_SKILL } from '../../lib/composePrompt';
 import { promptContents, promptCopyText } from '../../lib/promptContents';
@@ -226,7 +227,7 @@ export function UserBubble({
               <Quote aria-label="Quoted" className="mt-0.5 size-icon-sm shrink-0 text-muted" />
               <div className="min-w-0 flex-1">
                 <ReportClamp id={text}>
-                  <QuoteProse text={text} />
+                  <QuoteProse text={withVisualsNamed(text)} />
                 </ReportClamp>
               </div>
             </div>

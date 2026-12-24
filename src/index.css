@@ -378,10 +378,11 @@
   /* The same fade down a column, such as the new-chat home's starting points,
      which scroll under its composer. Each edge reaches its full depth within
      the first or last stretch of scroll, so a long column never shows a
-     half-drawn fade. */
+     half-drawn fade. A reversed column scrolls from its end, so it sets
+     `--fade-to` to `to top`. */
   .scroll-fade-y {
     mask-image: linear-gradient(
-      to bottom,
+      var(--fade-to, to bottom),
       transparent,
       #000 var(--fade-start),
       #000 calc(100% - var(--fade-end)),
