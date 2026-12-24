@@ -39,7 +39,7 @@ export function MemorySuggestions({
   };
 
   return (
-    <section className="space-y-1">
+    <section className="-mx-3 space-y-1">
       <h3 className="px-3 pb-1 text-caption font-medium text-muted">Waiting for your yes</h3>
       <ul className="space-y-0.5">
         {suggestions.map((suggestion) => {

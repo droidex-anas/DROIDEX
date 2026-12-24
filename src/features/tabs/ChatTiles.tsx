@@ -356,7 +356,8 @@ export function ChatTiles({
           <div
             key={slot}
             data-tile-id={tile.id}
-            className={`absolute isolate flex-col overflow-hidden ${
+            // Clipped, not hidden: focus inside a tile must never scroll the tile itself.
+            className={`absolute isolate flex-col overflow-clip ${
               underBrowser && !focused ? 'hidden' : 'flex'
             }`}
             style={underBrowser ? FULL_AREA : boxStyle(box)}
