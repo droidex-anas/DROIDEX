@@ -3,8 +3,8 @@ import { useStoreApi, useStoreDispatch } from '../../hooks/useStore';
 import { composerDraftKey, type ComposerDraft, type ComposerDraftPatch } from './composerDrafts';
 import { composerDraftStagingEntry } from './composerDraftStaging';
 
-/** `beside` is the element that was used; its own tile's composer takes the focus. */
-type EditChatDraft = (
+/** `beside` is the element that was used; the composer nearest to it takes the focus. */
+export type EditChatDraft = (
   beside: Element | null,
   update: (draft: ComposerDraft) => ComposerDraftPatch,
 ) => void;
@@ -23,11 +23,25 @@ export function useEditChatDraft(appSessionId: string | null): EditChatDraft {
       // A prompt being sent right now must not take this addition down with it.
       composerDraftStagingEntry(key, nextSequence).revision += 1;
       dispatch({ type: 'COMPOSER_EDIT', key, update });
-      beside
-        ?.closest('[data-tile-id]')
-        ?.querySelector<HTMLElement>('[role="textbox"][aria-label="Prompt"]')
-        ?.focus();
+      nearestComposer(beside)?.focus();
     },
     [appSessionId, dispatch, store],
   );
+}
+
+// Several chats can be on screen, each with its composer beside its transcript.
+function nearestComposer(beside: Element | null): HTMLElement | null {
+  for (let around = beside; around; around = around.parentElement) {
+    const composer = around.querySelector<HTMLElement>('[role="textbox"][aria-label="Prompt"]');
+    if (composer) return composer;
+  }
+  return null;
+}
+
+/** Adds a part of the chat to what the draft replies to; one already there is not added twice. */
+export function withQuote(text: string): (draft: ComposerDraft) => ComposerDraftPatch {
+  return ({ pastedTexts }) =>
+    pastedTexts.some((pasted) => pasted.quoted && pasted.text === text)
+      ? {}
+      : { pastedTexts: [...pastedTexts, { id: crypto.randomUUID(), text, quoted: true }] };
 }

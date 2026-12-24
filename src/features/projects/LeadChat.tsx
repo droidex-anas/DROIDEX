@@ -29,6 +29,7 @@ import { ModelIcon, shortModelName } from '../../components/ModelIcon';
 import PromptInput from '../../components/PromptInput';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Menu } from '../../components/ui/Menu';
+import { ChatDraftContext, useEditChatDraft } from '../composer-drafts/chatDraft';
 import { PROVIDER_LABELS, PROVIDER_MARKS } from '../providers/providerIdentity';
 import { messageProject, setProjectLead, type ProjectLeadChoice } from './projectCommands';
 import { answeredWords, answerRecorded, recordedAnswer } from './givenAnswers';
@@ -75,6 +76,7 @@ export function LeadChat({
   const [wakeDraft, setWakeDraft] = useState('');
   const dispatch = useStoreDispatch();
   const leadChat = lead?.appSessionId;
+  const editDraft = useEditChatDraft(leadChat ?? null);
   useEffect(() => {
     if (!leadChat || !wakeDraft) return;
     dispatch({ type: 'SEED_COMPOSER', appSessionId: leadChat, text: wakeDraft, focus: true });
@@ -201,24 +203,26 @@ export function LeadChat({
         <ProjectUpdateOutputs.Provider value={outputs}>
           <ProjectUserWords.Provider value={answerCard}>
             <LeadThread.Provider value={thread}>
-              <SessionFeed
-                parts={parts}
-                live={live}
-                cwd={lead?.cwd ?? project.cwd}
-                className={`${COLUMN} min-w-0 py-6`}
-                empty="The lead hasn't said anything yet."
-                notes={notes}
-                noteOf={answeredNote}
-                leaves={conversation.answersShown}
-                tail={
-                  <>
-                    {newLeadSilent(project, shownLeads, transcripts) && (
-                      <LeadSwitch lead={project.lead} previous={earlierLeads?.at(-1)} />
-                    )}
-                    {prompts}
-                  </>
-                }
-              />
+              <ChatDraftContext.Provider value={leadChat && !archived ? editDraft : null}>
+                <SessionFeed
+                  parts={parts}
+                  live={live}
+                  cwd={lead?.cwd ?? project.cwd}
+                  className={`${COLUMN} min-w-0 py-6`}
+                  empty="The lead hasn't said anything yet."
+                  notes={notes}
+                  noteOf={answeredNote}
+                  leaves={conversation.answersShown}
+                  tail={
+                    <>
+                      {newLeadSilent(project, shownLeads, transcripts) && (
+                        <LeadSwitch lead={project.lead} previous={earlierLeads?.at(-1)} />
+                      )}
+                      {prompts}
+                    </>
+                  }
+                />
+              </ChatDraftContext.Provider>
             </LeadThread.Provider>
           </ProjectUserWords.Provider>
         </ProjectUpdateOutputs.Provider>

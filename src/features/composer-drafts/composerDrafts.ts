@@ -1,4 +1,5 @@
 import type { SkillInfo } from '@droidex/protocol';
+import type { PastedText } from '../../lib/pastedText';
 
 export type ComposerDraftKey = `chat:${string}` | `draft:${string}`;
 
@@ -15,10 +16,9 @@ export interface ComposerDraftPastedFile extends ComposerDraftImage {
   name: string;
 }
 
-/** A long paste, kept whole beside the draft instead of in it. */
-export interface ComposerDraftPastedText {
+/** A long paste or a quote, kept whole beside the draft instead of in it. */
+export interface ComposerDraftPastedText extends PastedText {
   id: string;
-  text: string;
 }
 
 export interface ComposerDraft {

@@ -23,6 +23,7 @@ export function CompactComposer({
   placeholder,
   label,
   sendLabel,
+  above,
   leading,
   status,
   action,
@@ -39,6 +40,8 @@ export function CompactComposer({
   placeholder: string;
   label: string;
   sendLabel: string;
+  /** What the text goes with, over it in the same box. */
+  above?: ReactNode;
   leading?: ReactNode;
   // Shown before the action, such as why nothing can be sent right now.
   status?: ReactNode;
@@ -126,6 +129,7 @@ export function CompactComposer({
 
   return leading ? (
     <div className={`min-w-0 max-w-full rounded-lg bg-elevated ${className}`}>
+      {above}
       {textarea}
       <div className="flex items-center gap-2 px-2 pb-2">
         <div className="min-w-0 flex-1">{leading}</div>
@@ -133,11 +137,12 @@ export function CompactComposer({
       </div>
     </div>
   ) : (
-    <div
-      className={`flex min-w-0 max-w-full items-end gap-2 rounded-lg bg-elevated py-1.5 pl-3.5 pr-1.5 ${className}`}
-    >
-      {textarea}
-      {trailing}
+    <div className={`min-w-0 max-w-full rounded-lg bg-elevated ${className}`}>
+      {above}
+      <div className="flex items-end gap-2 py-1.5 pl-3.5 pr-1.5">
+        {textarea}
+        {trailing}
+      </div>
     </div>
   );
 }

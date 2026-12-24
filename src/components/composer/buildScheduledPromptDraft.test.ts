@@ -103,14 +103,14 @@ test('unsupported mentions are rejected before app commands', () => {
 
 test('a pasted text is scheduled inside the prompt, while Library files are refused', () => {
   const scheduled = buildScheduledPromptDraft({
-    draft: { ...draft, input: 'Sum this up', pastedTexts: ['one\ntwo'] },
+    draft: { ...draft, input: 'Sum this up', pastedTexts: [{ text: 'one\ntwo' }] },
     paths: [],
     defaults,
     ...schedule,
   });
   assert.deepEqual(splitPastedTexts(scheduled.prompt), {
     text: 'Sum this up',
-    pastedTexts: ['one\ntwo'],
+    pastedTexts: [{ text: 'one\ntwo' }],
   });
   assert.equal(scheduled.title, 'Sum this up');
 

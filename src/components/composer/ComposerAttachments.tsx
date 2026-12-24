@@ -70,6 +70,7 @@ export function ComposerAttachments({
     files.length +
     attachedImagePaths.length +
     attachedDocumentPaths.length;
+  const pastes = pastedTexts.filter((pasted) => !pasted.quoted);
   return (
     <div className="flex flex-col pt-1" key={draftKey}>
       {tileCount > 0 && (
@@ -163,9 +164,9 @@ export function ComposerAttachments({
           ))}
         </ChipRow>
       )}
-      {pastedTexts.length > 0 && (
-        <ChipRow count={pastedTexts.length}>
-          {pastedTexts.map((pasted) => (
+      {pastes.length > 0 && (
+        <ChipRow count={pastes.length}>
+          {pastes.map((pasted) => (
             <PastedTextChip
               key={pasted.id}
               text={pasted.text}

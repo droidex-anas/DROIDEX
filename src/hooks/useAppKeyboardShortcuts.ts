@@ -107,6 +107,8 @@ export function useAppKeyboardShortcuts({
         const grid = activeGrid(tabStrip());
         return grid ? { type: 'CLOSE_TILE', tileId: grid.focusedTileId } : null;
       }),
+      // The transcript that holds the selection answers this one (QuoteSelection).
+      quoteSelection: null,
     };
     const handler = (e: KeyboardEvent) => {
       // A saved binding wins over the fixed chords below, so rebinding an

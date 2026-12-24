@@ -23,6 +23,7 @@ import { discardAttachment, discardImage } from '../../lib/desktop';
 import { isDurableAttachmentPath } from '../../lib/fileKind';
 import { isImagePath } from '../../lib/localImage';
 import type { CropRect, ImagePasteQuality } from '../../lib/images';
+import type { PastedText } from '../../lib/pastedText';
 import { toast } from '../../lib/toast';
 
 const EMPTY_DRAFT = EMPTY_COMPOSER_DRAFT;
@@ -112,17 +113,19 @@ export function useComposerDraft(key: ComposerDraftKey, quality: ImagePasteQuali
     [writeKey],
   );
 
-  const addPastedTexts = (texts: readonly string[]) => {
+  const addPastedTexts = (texts: readonly PastedText[]) => {
     writeKey((current) => ({
       pastedTexts: [
         ...current.pastedTexts,
-        ...texts.map((text) => ({ id: crypto.randomUUID(), text })),
+        ...texts.map((pasted) => ({ ...pasted, id: crypto.randomUUID() })),
       ],
     }));
   };
   const updatePastedText = (id: string, text: string) => {
     writeKey((current) => ({
-      pastedTexts: current.pastedTexts.map((pasted) => (pasted.id === id ? { id, text } : pasted)),
+      pastedTexts: current.pastedTexts.map((pasted) =>
+        pasted.id === id ? { ...pasted, text } : pasted,
+      ),
     }));
   };
   const removePastedText = (id: string) => {
@@ -130,10 +133,10 @@ export function useComposerDraft(key: ComposerDraftKey, quality: ImagePasteQuali
       pastedTexts: current.pastedTexts.filter((pasted) => pasted.id !== id),
     }));
   };
-  const replacePastedTexts = (texts: readonly string[]) => {
-    writeKey(() => ({
-      pastedTexts: texts.map((text) => ({ id: crypto.randomUUID(), text })),
-    }));
+  const replacePastedTexts = (texts: readonly PastedText[]) => {
+    const replaced = texts.map((pasted) => ({ ...pasted, id: crypto.randomUUID() }));
+    writeKey(() => ({ pastedTexts: replaced }));
+    return replaced;
   };
   // One edited since the prompt was taken belongs to the next prompt, and an
   // edit replaces the item, so only the very items that were sent go.
