@@ -5,6 +5,7 @@ import { bot } from '../../../features/bot/bot';
 import { compactPath, pathFileName } from '../../../lib/pathDisplay';
 import { Button } from '../../ui/Button';
 import { Row } from '../../ui/Row';
+import { useEscapeLayer } from '../../ui/useEscapeLayer';
 import { BotGlyph } from '../BotGlyph';
 import { lookOf, nameOf } from '../botView';
 import { OpensMark } from '../kit/BotCard';
@@ -164,15 +165,14 @@ function MemoryNote({
     if (next && next !== text) onSave(next);
     setDraft(null);
   };
+  // Only the edit ends, not the panel around it.
+  useEscapeLayer(draft !== null, () => {
+    setDraft(null);
+  });
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
       event.preventDefault();
       settle();
-    }
-    if (event.key === 'Escape') {
-      // Only the edit ends, not the panel around it.
-      event.stopPropagation();
-      setDraft(null);
     }
   };
   return (
