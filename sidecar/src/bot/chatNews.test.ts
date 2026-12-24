@@ -76,17 +76,19 @@ test('Bot hears of the chats that stopped, unless the user saw them, they went o
   assert.equal(h.heard().length, 2);
 });
 
-test('a chat Bot messaged is told at once and one time, also when it stopped with DROIDEX', async (t) => {
+test('a chat Bot messaged is told at once until it stops with no agents at work, also when it stopped with DROIDEX', async (t) => {
   const h = await follow(t);
   const news = h.open();
   await h.service.followChats('watched', () => undefined);
   await news.watch('a', 'You messaged it.');
   await assert.rejects(news.watch('gone', 'Why'), /No chat or Project/);
-  h.reads.a = 'goes-on';
+  h.reads.a = { line: 'a asks which blue.', hasAgents: true };
   runTurn(news, 'a');
   await h.pass(2_000);
-  // Its own agents still work: it is looked at again, since none may wake it.
-  assert.deepEqual(h.heard(), []);
+  // Its own agents still work and will start it again, so Bot goes on watching it.
+  assert.deepEqual(h.heard(), ['a asks which blue. You watch it: You messaged it.']);
+  await h.pass(ROUND);
+  assert.equal(h.heard().length, 1);
   news.stop();
 
   h.reads.a = { line: 'a stopped.' };
@@ -95,6 +97,14 @@ test('a chat Bot messaged is told at once and one time, also when it stopped wit
   await h.pass(2_000);
   assert.deepEqual(h.heard(), ['a stopped. You watch it: You messaged it.']);
   assert.deepEqual(h.service.readRecord().chatWatches, []);
+
+  // One the user handed to Bot needs no watch.
+  next.stop();
+  await h.service.handleChat('b', true, () => undefined);
+  h.reads.b = { line: 'b stopped.' };
+  await h.open().resume();
+  await h.pass(2_000);
+  assert.equal(h.heard().at(-1), 'b stopped.');
 });
 
 test('a Project Bot started is followed until it cancels, and a question that still waits is told once', async (t) => {

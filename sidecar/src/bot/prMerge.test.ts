@@ -10,6 +10,8 @@ const noInteractions: BotInteractionPort = {
   respondToApproval: () => Promise.resolve(false),
   isQuestionPending: () => false,
   answerQuestion: () => Promise.resolve(false),
+  userChat: () => undefined,
+  note: () => undefined,
   appQuestion: () => undefined,
   followUser: () => undefined,
 };

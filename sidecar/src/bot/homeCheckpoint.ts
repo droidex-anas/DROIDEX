@@ -185,6 +185,9 @@ function watchEntries(bot: BotRecord, withheld: ReadonlySet<string>): string[] {
   const chats = bot.chatWatches.map(
     ({ watchId, chat, reason }) => `- ${watchId}: chat or Project ${chat}. ${reason}`,
   );
+  const handled = bot.handledChats.map(
+    (chat) => `- Chat ${chat}, which the user handed to you with session_handover.`,
+  );
   const watches = bot.watches.flatMap((watch) => {
     if (watch.state !== 'active') return [];
     if (watch.kind === 'pr' && !isGranted(bot, watch.chat)) return [];
@@ -197,7 +200,7 @@ function watchEntries(bot: BotRecord, withheld: ReadonlySet<string>): string[] {
     const owner = commitmentId ? ` for ${commitmentId}` : '';
     return [`- ${watch.watchId}${owner}: ${subject}. ${reason}`];
   });
-  return [...watches, ...chats];
+  return [...watches, ...chats, ...handled];
 }
 
 /** Whether the user still grants the workspace this child was given. */

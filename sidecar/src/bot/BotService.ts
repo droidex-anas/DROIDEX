@@ -2048,6 +2048,18 @@ export class BotService {
     return value;
   }
 
+  /** The user hands a chat of theirs to Bot, or takes it back; false when it already was so. */
+  async handleChat(chat: string, handled: boolean, requireCurrent: () => void): Promise<boolean> {
+    const { value } = await this.mutate((draft) => {
+      requireCurrent();
+      if (draft.handledChats.includes(chat) === handled) return false;
+      const others = draft.handledChats.filter((id) => id !== chat);
+      draft.handledChats = handled ? [...others, chat] : others;
+      return true;
+    });
+    return value;
+  }
+
   /** Whether Home hears of every chat of the user's, or only of those Bot watches. */
   async followChats(follow: 'all' | 'watched', requireCurrent: () => void): Promise<void> {
     await this.mutate((draft) => {
@@ -2061,10 +2073,10 @@ export class BotService {
   async tellChatNews(news: readonly ChatNewsLine[], readAt: number): Promise<void> {
     await this.mutate((draft) => {
       const at = Date.now();
-      for (const { chat, line, isProject } of news) {
+      for (const { chat, line, isProject, hasAgents } of news) {
         const watch = draft.chatWatches.find((item) => item.chat === chat);
         // One set since then waits for what comes next.
-        if (watch && !isProject && watch.since <= readAt)
+        if (watch && !isProject && !hasAgents && watch.since <= readAt)
           draft.chatWatches = draft.chatWatches.filter((item) => item !== watch);
         const text = watch ? `${line} You watch it: ${watch.reason}` : line;
         const item = { id: randomUUID(), source: 'chat', key: `chat:${chat}`, text, at } as const;

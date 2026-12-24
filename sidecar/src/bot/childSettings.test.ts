@@ -168,7 +168,7 @@ test("the user's pins and their own change in the chat stand over what Bot asks 
   await f.delegate({ pins: [{ kind: 'implement', modelId: 'sol' }] });
   f.session.streaming = false;
   await f.message();
-  assert.deepEqual(f.sent, ['sol medium medium']);
+  assert.deepEqual(f.sent, ['sol medium high']);
 
   await f.delegate({ pins: [] });
   const { settingsRevision } = f.child();
@@ -201,7 +201,7 @@ for (const reached of [true, false]) {
     assert.equal(f.child(restored).settings.modelId, reached ? 'luna' : 'sol');
     assert.equal(f.child(restored).pending?.settings.modelId, reached ? undefined : 'luna');
     await f.message(restored);
-    assert.deepEqual(f.sent, ['luna medium medium']);
+    assert.deepEqual(f.sent, ['luna medium high']);
     assert.equal(f.child(restored).settings.modelId, 'luna');
     assert.equal(f.child(restored).pending, undefined);
   });
