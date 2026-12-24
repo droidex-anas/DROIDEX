@@ -134,9 +134,9 @@ export function useComposerDraft(key: ComposerDraftKey, quality: ImagePasteQuali
     }));
   };
   const replacePastedTexts = (texts: readonly PastedText[]) => {
-    writeKey(() => ({
-      pastedTexts: texts.map((pasted) => ({ ...pasted, id: crypto.randomUUID() })),
-    }));
+    const replaced = texts.map((pasted) => ({ ...pasted, id: crypto.randomUUID() }));
+    writeKey(() => ({ pastedTexts: replaced }));
+    return replaced;
   };
   // One edited since the prompt was taken belongs to the next prompt, and an
   // edit replaces the item, so only the very items that were sent go.

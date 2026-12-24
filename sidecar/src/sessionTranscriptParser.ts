@@ -226,6 +226,9 @@ function nonAssistantBlockEvent(
 // would lose the tag and spill the whole block into the bubble.
 const CARRIED_BLOCK_END = /^<\/(?:(?:pasted-content|quoted-text)(?:-\d+)?|library-artifact)>$/m;
 
+/** The tag lines around a pasted text or a quote, which are not part of its words. */
+export const CARRIED_TEXT_TAGS = /^<\/?(?:pasted-content|quoted-text)(?:-\d+)?>$/gm;
+
 // A stored prompt as the chat shows it: plain text, never a runnable App, and
 // without the attached files' paths, the canvas pins, the side-chat answers or
 // the branch, design, app and side-chat framing it was sent with.

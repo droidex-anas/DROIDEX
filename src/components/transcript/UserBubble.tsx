@@ -8,7 +8,7 @@ import { PastedTextChip } from '../composer/PastedTextChip';
 import { ImageStrip } from '../media/ImageStrip';
 import { partitionImagePaths } from '../../lib/localImage';
 import { promptDisplayParts, skillLabel, VISUALIZE_SKILL } from '../../lib/composePrompt';
-import { promptContents } from '../../lib/promptContents';
+import { promptContents, promptCopyText } from '../../lib/promptContents';
 import { userMessageAttachments } from '../../lib/promptMentions';
 import { LazyBoundary } from '../ui/LazyBoundary';
 import { VisualizeIcon } from '../icons/VisualizeIcon';
@@ -132,9 +132,7 @@ export function UserBubble({
   );
   const quotes = contents.pastedTexts.filter((pasted) => pasted.quoted);
   const pastes = contents.pastedTexts.filter((pasted) => !pasted.quoted);
-  const copyText = [contents.text, ...contents.pastedTexts.map((pasted) => pasted.text)]
-    .filter(Boolean)
-    .join('\n\n');
+  const copyText = promptCopyText(contents);
   const { images, files } = partitionImagePaths(message.files);
   const tiledImages = images.length === 1 ? images : [];
   const hasTiles =

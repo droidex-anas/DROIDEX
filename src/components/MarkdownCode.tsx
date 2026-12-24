@@ -279,6 +279,7 @@ export function CodeCard({
           >
             {showGutter && <LineGutter count={lines.length} />}
             <code
+              data-language={/language-(\S+)/.exec(className ?? '')?.[1]}
               className={`font-mono text-code text-primary ${wrapped ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'}`}
             >
               {highlighted ?? <PlainCode code={code} />}
