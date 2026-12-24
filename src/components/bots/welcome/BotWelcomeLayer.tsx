@@ -106,10 +106,24 @@ function FirstMeeting({
   );
 }
 
-/** Waits until you have pressed nothing for a few seconds, so it never comes up under your typing. */
+/** You have words in the field you are in. */
+function isWriting(): boolean {
+  const field = document.activeElement;
+  if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
+    return field.value !== '';
+  // The composers draw their placeholder inside the field.
+  return (
+    field instanceof HTMLElement &&
+    field.isContentEditable &&
+    field.innerText.trim() !== '' &&
+    !field.querySelector('.cm-placeholder')
+  );
+}
+
+/** Waits until you have pressed nothing for a few seconds and are not in the middle of writing. */
 function whenYouPause(then: () => void): () => void {
   const timer = setInterval(() => {
-    if (navigator.userActivation.isActive) return;
+    if (navigator.userActivation.isActive || isWriting()) return;
     clearInterval(timer);
     then();
   }, 1000);
