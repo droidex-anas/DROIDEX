@@ -143,7 +143,9 @@ export function AgentsStep({
                       className="droid-rise flex min-w-0 items-center gap-1.5 text-secondary"
                     >
                       <ActivityStatusGlyph status={line.glyph} decorative />
-                      <span className="truncate">{line.text}</span>
+                      <span title={line.text} className="truncate">
+                        {line.text}
+                      </span>
                     </span>
                   ) : (
                     <span className={index <= looked ? 'shimmer-text' : 'text-quiet'}>

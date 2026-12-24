@@ -157,9 +157,11 @@ export function DocumentViewControls({
             size="sm"
             icon={Columns}
             aria-label={`Page width: ${DOC_WIDTH_LABEL[width]}`}
+            className="[@container(max-width:419px)]:min-w-0"
+            labelClassName="[@container(max-width:419px)]:hidden"
             onClick={onCycleWidth}
           >
-            <span className="hidden md:inline">{DOC_WIDTH_LABEL[width]}</span>
+            {DOC_WIDTH_LABEL[width]}
           </Button>
         </Tooltip>
       )}
@@ -174,9 +176,11 @@ export function DocumentViewControls({
             size="sm"
             icon={Type}
             aria-label={`Font: ${DOC_FONT_LABEL[fontStyle]}`}
+            className="[@container(max-width:419px)]:min-w-0"
+            labelClassName="[@container(max-width:419px)]:hidden"
             onClick={onCycleFontStyle}
           >
-            <span className="hidden sm:inline">{DOC_FONT_LABEL[fontStyle]}</span>
+            {DOC_FONT_LABEL[fontStyle]}
           </Button>
         </Tooltip>
       )}

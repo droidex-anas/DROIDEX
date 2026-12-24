@@ -1,9 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, RefreshCw } from '@droidex/icons';
 import { Spinner } from '../ui/Spinner';
 import { PROVIDER_LABELS } from '../../features/providers/providerIdentity';
 import type { InstallChannel, ProviderKind } from '@droidex/protocol';
 import { ActivityStatusGlyph } from '../ActivityStatusGlyph';
+import { prefersReducedMotion } from '../../lib/motion';
 import { Expand } from '../transcript/primitives';
 import { Button } from '../ui/Button';
 import { AgentTile } from './AgentTile';
@@ -59,6 +60,30 @@ function AgentPanel({
   onSkip: () => void;
   saveApiKey: (key: string) => Promise<void>;
 }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const shown = useRef({ open, outcome: run?.outcome });
+  // A panel that opens, or grows as an install starts, comes into view whole
+  // once it has its full height. The step's own arrival scrolls nothing.
+  useEffect(() => {
+    const outcome = run?.outcome;
+    const changed = shown.current.open !== open || shown.current.outcome !== outcome;
+    shown.current = { open, outcome };
+    const panel = panelRef.current;
+    if (!changed || !open || !panel) return;
+    let current = true;
+    const expanding = panel.querySelector('.expand-rows')?.getAnimations() ?? [];
+    void Promise.allSettled(expanding.map((animation) => animation.finished)).then(() => {
+      if (!current) return;
+      panel.scrollIntoView({
+        block: 'nearest',
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      });
+    });
+    return () => {
+      current = false;
+    };
+  }, [open, run?.outcome]);
+
   const label = PROVIDER_LABELS[agent];
   const skippedNote = skipped ? 'Skipped · ' : '';
   const busy = <Spinner className="size-icon-sm animate-spin" aria-hidden="true" />;
@@ -126,7 +151,7 @@ function AgentPanel({
   }
 
   return (
-    <div className="ob-panel" data-open={open || undefined}>
+    <div ref={panelRef} className="ob-panel" data-open={open || undefined}>
       <button
         type="button"
         className="ob-panel-head"

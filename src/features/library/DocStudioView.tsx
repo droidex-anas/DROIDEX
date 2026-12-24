@@ -318,7 +318,10 @@ export function DocStudioView({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg">
-      <WindowBar lead={closeRef ? null : windowLead} className="justify-between">
+      <WindowBar
+        lead={closeRef ? null : windowLead}
+        className="justify-between [container-type:inline-size]"
+      >
         <div className="flex min-w-0 items-center gap-2">
           <ArtifactWayOut overView={closeRef !== undefined} onBack={handleBack} />
           <span className="max-w-60 truncate text-body-strong text-primary">
