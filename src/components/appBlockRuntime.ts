@@ -212,16 +212,21 @@ export function appBlockEscapeFromMessage(
   );
 }
 
-/** The words a button in the App puts in the composer. */
-export function appBlockPromptFromMessage(
-  data: unknown,
+/** Where the clicks on an App's buttons arrive. The frame sends it before any App script runs. */
+export function appBlockPromptPort(
+  event: MessageEvent,
   instanceId: string,
   bridgeToken: string,
-): string | undefined {
+): MessagePort | undefined {
+  const data: unknown = event.data;
   if (!appBridgeMessageMatches(data, instanceId, bridgeToken)) return undefined;
-  if (!('type' in data) || data.type !== 'droidex:app-prompt') return undefined;
-  if (!('text' in data) || typeof data.text !== 'string') return undefined;
-  return data.text.trim().slice(0, MAX_APP_PROMPT_CHARS) || undefined;
+  return 'type' in data && data.type === 'droidex:prompt-port' ? event.ports[0] : undefined;
+}
+
+/** The words a button in the App puts in the composer. */
+export function appBlockPrompt(words: unknown): string | undefined {
+  if (typeof words !== 'string') return undefined;
+  return words.trim().slice(0, MAX_APP_PROMPT_CHARS) || undefined;
 }
 
 export function appBlockHeightFromMessage(

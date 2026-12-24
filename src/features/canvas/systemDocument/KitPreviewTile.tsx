@@ -105,9 +105,9 @@ export function KitPreviewTile({
         </div>
       </div>
       {isSavedLook && (
-        <Badge aria-hidden className="absolute right-2 top-2">
-          Saved version
-        </Badge>
+        <span aria-hidden className="absolute right-2 top-2 flex rounded-full bg-surface">
+          <Badge>Saved version</Badge>
+        </span>
       )}
     </div>
   );

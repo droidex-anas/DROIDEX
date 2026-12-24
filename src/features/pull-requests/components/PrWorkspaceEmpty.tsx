@@ -3,6 +3,7 @@ import { Button } from '../../../components/ui/Button';
 import { EmptyState } from '../../../components/ui/EmptyState';
 import { Page, PageHeader } from '../../../components/ui/Page';
 import { GithubAuthPromptContent } from '../../../components/environment/GithubSetupCard';
+import { PullRequestsSkeleton } from '../../../components/skeletons/WorkspaceSkeletons';
 import { useGithubAuthCodeCopy } from '../../../hooks/useGithubAuthCodeCopy';
 import { useStoreDispatch } from '../../../hooks/useStore';
 import type { GithubSetupController } from '../../../hooks/useGithubSetup';
@@ -107,15 +108,8 @@ export function PrWorkspaceEmpty({
   setup: GithubSetupController;
 }) {
   const needsSetup = Boolean(setup.availability) && !setup.isReady;
-  // Still checking GitHub: the inbox usually follows, with its title at the
-  // left edge, so a framed title here would jump sideways a moment later.
-  if (cwd && !needsSetup) {
-    return (
-      <div className="flex h-full min-h-0 flex-1 items-center justify-center px-8">
-        <p className="text-body text-muted">Loading pull requests…</p>
-      </div>
-    );
-  }
+  // Still checking GitHub: the inbox usually follows, so its own skeleton stands in.
+  if (cwd && !needsSetup) return <PullRequestsSkeleton />;
   return (
     <Page measure="wide">
       <PageHeader title="Pull requests" />

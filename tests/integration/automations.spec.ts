@@ -576,10 +576,13 @@ test('the unified list bounds mounted rows and edits scheduled prompts without m
     id: 'scheduled-1',
     enabled: false,
   });
-  await list.evaluate((element) => {
-    element.scrollTop = element.scrollHeight;
-  });
-  await expect(page.getByText('Continue review 399', { exact: true })).toBeVisible();
+  await list.hover();
+  await expect(async () => {
+    await page.mouse.wheel(0, 100_000);
+    await expect(page.getByText('Continue review 399', { exact: true })).toBeInViewport({
+      timeout: 250,
+    });
+  }).toPass();
   expect(await list.getByRole('listitem').count()).toBeLessThan(25);
 });
 

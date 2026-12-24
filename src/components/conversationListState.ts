@@ -1,5 +1,6 @@
 import type { Virtualizer } from '@tanstack/react-virtual';
 import type { FeedItem } from './chatFeed';
+import { setRecent } from '../lib/recentValues';
 import { feedRowId } from '../hooks/conversationViewportAnchor';
 
 export const CONVERSATION_LIST_OVERSCAN = 5;
@@ -77,16 +78,12 @@ export function rememberConversationRowSizes(
   for (const [key, value] of itemSizeCache) {
     if (typeof key === 'string' && value > 0) sizes.set(key, value);
   }
-  conversationSizeSnapshots.delete(conversationKey);
-  conversationSizeSnapshots.set(conversationKey, {
-    width: width > 0 ? width : (existing?.width ?? 0),
-    sizes,
-  });
-  while (conversationSizeSnapshots.size > MAX_CACHED_CONVERSATION_SIZES) {
-    const oldest = conversationSizeSnapshots.keys().next().value;
-    if (typeof oldest !== 'string') break;
-    conversationSizeSnapshots.delete(oldest);
-  }
+  setRecent(
+    conversationSizeSnapshots,
+    conversationKey,
+    { width: width > 0 ? width : (existing?.width ?? 0), sizes },
+    MAX_CACHED_CONVERSATION_SIZES,
+  );
 }
 
 export function clearConversationRowSizeCache(): void {

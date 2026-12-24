@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import { ImageOff } from '@droidex/icons';
-import { createRecentValues } from '../../lib/recentValues';
+import { setRecent } from '../../lib/recentValues';
 import { imageSrc, imageThumbSrc, pathBaseName } from '../../lib/localImage';
 import { useProseWorkspaceRoot } from '../transcript/ProseFileLink';
 import { CopyImageButton } from './CopyImageButton';
@@ -8,7 +8,7 @@ import { ImageLightbox } from './ImageLightbox';
 
 // The transcript unmounts rows out of sight, so a picture that was on screen
 // comes back at its own size instead of growing from nothing under the reader.
-const pictureSizes = createRecentValues<{ width: number; height: number }>(200);
+const pictureSizes = new Map<string, { width: number; height: number }>();
 
 // The box the picture had last time: its own width, or what its height cap in
 // rem (max-h-16 or max-h-64) leaves of it.
@@ -89,7 +89,7 @@ export function TranscriptImage({
             className={`block max-w-full object-contain ${small ? 'max-h-16' : 'max-h-64'}`}
             style={heldSize(displaySrc, small ? 4 : 16)}
             onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => {
-              if (width > 0 && height > 0) pictureSizes.set(displaySrc, { width, height });
+              if (width > 0 && height > 0) setRecent(pictureSizes, displaySrc, { width, height });
             }}
             onError={() => {
               setFailedSrc(displaySrc);

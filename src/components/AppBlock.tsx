@@ -37,7 +37,8 @@ export function AppBlock({
     />
   );
   return (
-    <div className="my-3 min-w-0">
+    // The row under the App, for its full screen button, is most of the gap below it.
+    <div className="-mb-3 mt-3 min-w-0">
       <Suspense fallback={progress}>
         <AppFrame source={source} isBuilding={isBuilding} instanceId={instanceId} />
         {isBuilding && progress}

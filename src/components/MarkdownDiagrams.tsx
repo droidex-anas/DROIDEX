@@ -13,7 +13,7 @@ import type { Mermaid } from 'mermaid';
 
 import { useVisibleOnce } from '../hooks/useVisibleOnce';
 import { svgImageAlternative, svgImageSrc } from '../lib/svgMarkup';
-import { createRecentValues } from '../lib/recentValues';
+import { setRecent } from '../lib/recentValues';
 import { appColorScheme } from '../lib/colorScheme';
 import { CardHeader, CodeCard, CodeCopyButton } from './MarkdownCode';
 import { Button } from './ui/Button';
@@ -70,7 +70,7 @@ let mermaidSeq = 0;
 
 // The transcript unmounts rows out of sight, so a diagram drawn before is back
 // in full on its first frame instead of being drawn and faded in again.
-const drawnDiagrams = createRecentValues<string>(100);
+const drawnDiagrams = new Map<string, string>();
 
 function diagramKey(code: string, scheme: ColorScheme): string {
   return `${scheme}\n${code}`;
@@ -202,7 +202,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
         }
       })
       .then(({ svg }) => {
-        drawnDiagrams.set(diagramKey(code, scheme), svg);
+        setRecent(drawnDiagrams, diagramKey(code, scheme), svg);
         if (!cancelled) {
           setRendered({ code, svg });
           setError('');
