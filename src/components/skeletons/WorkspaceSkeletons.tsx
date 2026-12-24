@@ -42,7 +42,7 @@ export function SidebarShellSkeleton() {
     <div
       role="status"
       aria-label="Loading workspace navigation"
-      className="sidebar-frost flex h-full flex-col"
+      className="relative isolate flex h-full flex-col bg-sidebar"
     >
       <div className="skeleton-delayed flex min-h-0 flex-1 flex-col">
         <div

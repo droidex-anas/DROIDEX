@@ -58,11 +58,11 @@ Text colours use `text-primary` rather than `text-text`; the colour itself is al
 - **Design selection** uses `selection` with an `on-selection` label: a selected frame's outline and size badge on the board, and the Beta tag on the Design switch. Selection written as text, such as a selected frame's name, is `selection-label`. [components/Board.md](components/Board.md) specifies the board's chrome.
 - **Brand colours** `brand-ink`, `brand-paper`, `brand-orange` belong to the mark, the app icon, and marketing surfaces. Don't use them for app chrome or state.
 
-Muted and status text are tuned in code against `active`, the surface they read worst on: light `text-muted` #5f5c59, light `success` #1b6943, light `warning` #884f0d, light `danger` #ab2f28, dark `danger` #d6766e. Each keeps its hue and reaches 4.5:1 on `active`.
+Muted and status text are tuned in code against `active`, the surface they read worst on: light `text-muted` #5f5c59, light `success` #1b6943, light `warning` #884f0d, light `danger` #ab2f28, dark `danger` #d97e76. Each keeps its hue and reaches 4.5:1 on `active`.
 
 ## Type
 
-The UI uses the platform system face (`sans`: SF Pro on macOS), code uses bundled JetBrains Mono (`mono`), and the wordmark uses bundled Silkscreen (`pixel`, falling back to JetBrains Mono). Users can switch the UI face (Inter, SF Pro, Geist, Helvetica, Georgia, Mono) and UI size in Appearance. The sizes below are drawn at a UI size of 13px and the app opens at 12px; UI typography, line heights, icons, and control heights scale from it in crisp integer steps. `prose` has its own chat-size setting, 14px by default, and code has another, with `code-sm` tracking it.
+The UI uses the platform system face (`sans`: SF Pro on macOS), code uses bundled JetBrains Mono (`mono`), and the wordmark uses bundled Silkscreen (`pixel`, falling back to JetBrains Mono). Users can switch the UI face (Inter, SF Pro, Geist, Helvetica, Georgia, Mono) and UI size in Appearance. The sizes below are drawn at a UI size of 13px and the app opens at 12px; text scales from it in whole pixels, while icons and controls come in three sizes ([rules.md](rules.md)). The ones below are the middle size. `prose` has its own chat-size setting, 14px by default, and code has another, with `code-sm` tracking it.
 
 - Messages and markdown paragraphs: `prose` (15/24).
 - Rows, menu items and most labels: `body` (13/18). Button labels, row titles and selected items: `body-strong`.
@@ -76,7 +76,7 @@ The UI uses the platform system face (`sans`: SF Pro on macOS), code uses bundle
 
 ### Text by surface
 
-Text doesn't grow or shrink with the window or the surface. Every surface uses the same short list of sizes ([rules.md](rules.md#sizes)), and the user's UI size setting in Appearance scales the type, icon, and control tokens in crisp integer steps while keeping window chrome and layout columns fixed. A narrow surface truncates, wraps or hides meta. It never picks smaller sizes.
+Text doesn't grow or shrink with the window or the surface. Every surface uses the same short list of sizes ([rules.md](rules.md#sizes)), and the user's UI size setting in Appearance scales the type in whole pixels, and steps icons and controls through three sizes, while keeping window chrome and layout columns fixed. A narrow surface truncates, wraps or hides meta. It never picks smaller sizes.
 
 Size changes how the text is set:
 
@@ -91,7 +91,7 @@ The scale is a cleaned-up version of what the code used before. Older sizes map 
 
 ## Spacing, size and radius
 
-- **4px grid.** Gaps are `space-1`, `space-2`, `space-3`, `space-4` and `space-6`, plus the `space-2.5` gap between a row's icon and label. Padding may still use the half steps. Rows are `space-3` × `space-2`; cards pad `space-4`; sections sit `space-6` apart.
+- **4px grid.** Gaps are `space-1`, `space-2`, `space-3`, `space-4` and `space-6`, plus the `space-2.5` gap between a row's icon and label. Padding may still use the half steps. Rows are `control-md` tall with `space-3` side padding; cards pad `space-4`; sections sit `space-6` apart.
 - **Icons** are `icon-md` (16px) by default, `icon-sm` (14px) inside 12–13px text.
 - **Controls** are `control-sm` 28px (icon buttons, chips) and `control-md` 32px (buttons, inputs, menu rows).
 - **Radii.** `radius-md` (8px) is for controls, rows, chips, menu items, shortcut chips and tooltips. `radius-lg` (12px) is for cards, popovers, dialogs, the composer and bubbles. `radius-full` is for the send button, round icon buttons, pills and dots. Marks under 20px (checkbox, favicon, activity cell) keep `radius-xs` (4px), the one open exception.

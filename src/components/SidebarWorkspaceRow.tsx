@@ -75,7 +75,7 @@ export function SidebarWorkspaceRow({
 
   return (
     <div>
-      <div className="group relative flex items-center gap-2 px-3 py-2">
+      <div className="group relative flex min-h-control-md items-center gap-2 px-3">
         <button
           ref={rowButtonRef}
           type="button"

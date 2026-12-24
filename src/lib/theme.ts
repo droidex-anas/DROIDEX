@@ -58,10 +58,10 @@ export const BUILT_IN_THEMES: [ThemePreset, ...ThemePreset[]] = [
     id: DEFAULT_THEME_ID,
     name: 'Default',
     dark: {
-      bg: '#121212',
+      bg: '#0a0a0a',
       fg: '#ededed',
-      surface: '#1b1b1b',
-      border: '#2a2a2a',
+      surface: '#161616',
+      border: '#242424',
       accent: '#f2f2f2',
     },
     light: {
@@ -93,8 +93,8 @@ export const BUILT_IN_THEMES: [ThemePreset, ...ThemePreset[]] = [
       accent: '#1f1f1f',
     },
   },
-  // Two untinted greys, each a clear step lighter than the one before: Default,
-  // Grey, Graphite.
+  // Default is a black page with grey panels. These two are grey throughout,
+  // each a clear step lighter than the one before.
   {
     id: 'neutral',
     name: 'Grey',
@@ -516,28 +516,34 @@ const UI_TYPE_SCALE = {
   overline: { size: 11, line: 14, minSize: 10 },
 } as const satisfies Record<string, TypeScaleSpec>;
 
-// Control and icon sizes at the base UI size (docs/design-system/tokens.json).
-// control-sm caps at 32px so icon buttons always center inside a fixed 36px pane
-// header, and `.window-strip` (index.css) sizes its own from it.
-const UI_SIZE_SCALE = {
-  'control-sm': { base: 28, min: 24, max: 32 },
-  'control-md': { base: 32, min: 28, max: 56 },
-  'control-lg': { base: 36, min: 32, max: 64 },
-  'icon-sm': { base: 14, min: 14, max: 22 },
-  'icon-md': { base: 16, min: 14, max: 24 },
-  'icon-lg': { base: 20, min: 16, max: 32 },
+// Controls and icons come in three sizes rather than growing with every pixel
+// of text, so larger text does not make the whole app larger. The middle one is
+// docs/design-system/tokens.json. control-sm stays within 32px so icon buttons
+// always center inside a fixed 36px pane header, and `.window-strip` (index.css)
+// sizes its own from it.
+const UI_SIZES = {
+  'control-sm': { small: 26, medium: 28, large: 32 },
+  'control-md': { small: 30, medium: 32, large: 36 },
+  'control-lg': { small: 34, medium: 36, large: 40 },
+  'icon-sm': { small: 14, medium: 14, large: 16 },
+  'icon-md': { small: 14, medium: 16, large: 18 },
+  'icon-lg': { small: 18, medium: 20, large: 22 },
 } as const;
+type UiSizeName = keyof typeof UI_SIZES;
 
-/** A control or icon size in pixels, for a list that places rows it has not drawn. */
-export function uiSizePx(name: keyof typeof UI_SIZE_SCALE, uiFontSize: number): number {
-  const { base, min, max } = UI_SIZE_SCALE[name];
-  return roundEven((base * normalizeUiFontSize(uiFontSize)) / UI_FONT_SIZE_BASE_PX, min, max);
+function uiSizeStep(uiFontSize: number): 'small' | 'medium' | 'large' {
+  const size = normalizeUiFontSize(uiFontSize);
+  if (size <= 14) return 'small';
+  return size <= 16 ? 'medium' : 'large';
 }
 
-function roundEven(value: number, min: number, max?: number): number {
-  const even = Math.round(value / 2) * 2;
-  const low = Math.max(min, even);
-  return max === undefined ? low : Math.min(max, low);
+/** A control or icon size in pixels, for a list that places rows it has not drawn. */
+export function uiSizePx(name: UiSizeName, uiFontSize: number): number {
+  return UI_SIZES[name][uiSizeStep(uiFontSize)];
+}
+
+function roundEven(value: number, min: number): number {
+  return Math.max(min, Math.round(value / 2) * 2);
 }
 
 function minLineHeight(fontSize: number, tight?: boolean): number {
@@ -546,9 +552,9 @@ function minLineHeight(fontSize: number, tight?: boolean): number {
 }
 
 /**
- * Derive integer-snapped typography, line-height, icon, and control-size tokens
- * for the active UI, code and chat font sizes. Line heights, icons, and control
- * heights snap to even integers for crisp pixel alignment at every scale.
+ * Derive typography, line-height, icon, and control-size tokens for the active
+ * UI, code and chat font sizes. Fonts are whole pixels, and line heights, icons
+ * and controls are even ones, for crisp alignment at every size.
  */
 export function deriveUiScaleTokens(
   uiFontSize: number,
@@ -582,7 +588,7 @@ export function deriveUiScaleTokens(
   tokens['--font-size-code-sm'] = `${String(codeSmSize)}px`;
   tokens['--line-height-code-sm'] = `${String(codeSmLine)}px`;
 
-  for (const name of Object.keys(UI_SIZE_SCALE) as (keyof typeof UI_SIZE_SCALE)[]) {
+  for (const name of Object.keys(UI_SIZES) as UiSizeName[]) {
     tokens[`--size-${name}`] = `${String(uiSizePx(name, uiFontSize))}px`;
   }
 
@@ -610,8 +616,7 @@ export function applyTheme(theme: ThemeSettings) {
   root.style.setProperty('--ui-font-size', `${String(theme.uiFontSize)}px`);
   root.style.setProperty('--code-font-size', `${String(theme.codeFontSize)}px`);
 
-  // Apply contrast as a filter only below 100% so it never creates a stacking
-  // context that would defeat the sidebar's backdrop blur at the default value.
+  // Contrast is a filter over the whole window, so the default value sets none.
   const rootEl = document.getElementById('root');
   if (rootEl)
     rootEl.style.filter = theme.contrast >= 100 ? '' : `contrast(${String(theme.contrast)}%)`;

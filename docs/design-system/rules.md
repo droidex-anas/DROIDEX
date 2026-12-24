@@ -63,7 +63,7 @@ Leave surfaces that already work without lines alone.
 
 `code` and `code-sm` follow the separate code size setting. `title`, `display`, `subheading`, `body-lg` and `overline` are not for new work. They remain only on screens not yet moved (Library, Design, Mission Control).
 
-The UI font size in Appearance is the size of `body`, 12 by default, and every other size follows it except `prose`, which has the chat font size (14 by default). Check a screen at 12, 14 and 18. macOS already tracks its own face for each size, so the reading styles add no letter spacing.
+The UI font size in Appearance is the size of `body`, 12 by default, and every other text size follows it except `prose`, which has the chat font size (14 by default). Controls and icons come in three sizes, so larger text does not make the whole app larger: small up to 14, the middle sizes written here at 15 and 16, and large from 17. A row is 30px at the small size. Check a screen at 12, 14 and 18. macOS already tracks its own face for each size, so the reading styles add no letter spacing.
 
 Temporary exception: the five size-only `mission-*` aliases preserve legacy Mission Control chrome pixel-for-pixel where its markup relied on browser-normal line height. They are not additional type styles and must not be used outside that existing chrome. They are folded into the sizes above during the Mission Control redesign, when the aliases and this exception are removed.
 
@@ -202,7 +202,7 @@ This is the authoritative list. Every surface uses the same sizes. A narrow surf
 
 | Kind | Sizes |
 | --- | --- |
-| Rows | A sidebar row and any `Row` are `space-3` x `space-2` around one `body` line (32px at the default text size). Sidebar section headings are the same row, in `body` and `text-muted` |
+| Rows | A sidebar row and any `Row` are `control-md` tall with `space-3` side padding around one `body` line, the height of a menu row. Sidebar section headings are the same row, in `body` and `text-muted` |
 | Controls | `control-sm` 28 (icon buttons, chips, compact), `control-md` 32 (buttons, inputs, menu and picker rows) |
 | Text | `caption` and `label` 12, `body` and `body-strong` 13, `prose` 15, `heading` 18 |
 | Icons | `icon-sm` 14, `icon-md` 16 (controls and empty states) |

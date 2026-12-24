@@ -245,7 +245,7 @@ export function deriveThemeTokens(theme: ThemeTokenSource): ThemeTokens {
     '--raised': raised,
     '--raised-hover': withAlpha(theme.fg, RAISED_TINT_ALPHA.hover),
     '--raised-pressed': withAlpha(theme.fg, RAISED_TINT_ALPHA.pressed),
-    ...sidebarTokens(sidebar, scheme, theme.translucentSidebar),
+    '--sidebar': sidebarFill(sidebar, scheme, theme.translucentSidebar),
     // The sidebar tone without vibrancy, for side panels drawn over app content.
     '--sidebar-solid': sidebar,
     '--divider': withAlpha(theme.fg, DIVIDER_ALPHA[scheme].divider),
@@ -353,16 +353,14 @@ export function codeColors(theme: { bg: string; surface: string; fg: string }) {
   };
 }
 
-// When the frosted sidebar is on, the window is transparent (see index.css and
-// Electron vibrancy) and only the sidebar fill lets the wallpaper through.
-// Light surfaces sit over a dark vibrancy material, so a low-opacity fill and a
-// strong saturation boost would bleed through as a muddy tint: light stays
-// mostly opaque with gentle saturation, dark can show more.
-function sidebarTokens(sidebar: string, scheme: Scheme, translucent: boolean): ThemeTokens {
-  if (!translucent) return { '--sidebar': sidebar, '--sidebar-blur': 'none' };
-  return scheme === 'dark'
-    ? { '--sidebar': `${sidebar}99`, '--sidebar-blur': 'blur(6px) saturate(150%)' }
-    : { '--sidebar': `${sidebar}f2`, '--sidebar-blur': 'blur(6px) saturate(108%)' };
+// When the translucent sidebar is on, the window is transparent and macOS blurs
+// the desktop behind it (electron/windowAppearance.cjs), so the fill alone lets
+// it through. A CSS backdrop blur here would never reach the desktop, only the
+// app's own pixels. Light keeps a mostly solid fill, because the material
+// under it can be dark and would show as a muddy tint.
+function sidebarFill(sidebar: string, scheme: Scheme, translucent: boolean): string {
+  if (!translucent) return sidebar;
+  return `${sidebar}${scheme === 'dark' ? '99' : 'f2'}`;
 }
 
 // Muted and secondary text step down from the foreground but never below the

@@ -498,7 +498,7 @@ describe('UI font scaling helpers', () => {
     assert.equal(normalizeCodeFontSize('12'), CODE_FONT_SIZE_BASE_PX);
   });
 
-  it('derives the 13px UI and 12px code baselines exactly as docs/design-system/tokens.json specifies', () => {
+  it('derives the 13px UI and 12px code text, and the middle control sizes, exactly as docs/design-system/tokens.json specifies', () => {
     const spec = JSON.parse(
       readFileSync(new URL('../../docs/design-system/tokens.json', import.meta.url), 'utf8'),
     ) as {
@@ -516,7 +516,7 @@ describe('UI font scaling helpers', () => {
     }
     for (const token of spec.size.tokens) {
       if (!token.name.startsWith('icon-') && !token.name.startsWith('control-')) continue;
-      assert.equal(tokens[`--size-${token.name}`], token.value, token.name);
+      assert.equal(deriveUiScaleTokens(15)[`--size-${token.name}`], token.value, token.name);
     }
   });
 

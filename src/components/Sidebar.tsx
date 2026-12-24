@@ -389,7 +389,7 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
   return (
     <aside
       data-testid="left-navigation"
-      className="sidebar-frost flex h-full flex-col"
+      className="relative isolate flex h-full flex-col bg-sidebar"
       onPointerEnter={preloadSessionContextMenu}
       onFocus={preloadSessionContextMenu}
     >

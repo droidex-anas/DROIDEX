@@ -299,8 +299,8 @@ export const SessionRow = memo(function SessionRow({
   // cancels. A blank commit clears the override (back to the generated title).
   if (renaming) {
     return (
-      <div className="flex items-center gap-2.5 pl-3 pr-2 py-1.5">
-        <span className="w-4 shrink-0" />
+      <div className="flex min-h-control-md items-center gap-2.5 pl-3 pr-2">
+        <span className="w-icon-md shrink-0" />
         <input
           autoFocus
           defaultValue={title}
@@ -507,7 +507,7 @@ export const SessionRow = memo(function SessionRow({
               anchorPoint: { x: e.clientX, y: e.clientY },
             });
           }}
-          className={`flex w-full cursor-pointer ${twoLine ? 'items-start py-2.5' : 'items-center py-2'} gap-2.5 rounded-md px-3 text-left transition-colors ${
+          className={`flex w-full cursor-pointer ${twoLine ? 'items-start py-2.5' : 'min-h-control-md items-center'} gap-2.5 rounded-md px-3 text-left transition-colors ${
             actionable ? '' : fill
           }`}
         >

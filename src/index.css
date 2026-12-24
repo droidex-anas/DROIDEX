@@ -81,16 +81,15 @@
      so the frame before the bundle runs paints the same tokens. */
   :root {
     color-scheme: light dark;
-    --bg: #121212;
-    --surface: #1b1b1b;
-    --elevated: #282828;
-    --field: #282828;
-    --field-raised: #1d1d1d;
-    --active: #353535;
-    --raised: #282828;
-    --sidebar: #1b1b1b;
-    --sidebar-solid: #1b1b1b;
-    --sidebar-blur: none;
+    --bg: #0a0a0a;
+    --surface: #161616;
+    --elevated: #232323;
+    --field: #232323;
+    --field-raised: #171717;
+    --active: #303030;
+    --raised: #232323;
+    --sidebar: #161616;
+    --sidebar-solid: #161616;
     --divider: rgba(237, 237, 237, 0.07);
     --divider-strong: rgba(237, 237, 237, 0.12);
     --text: #ededed;
@@ -107,8 +106,8 @@
     --success-soft: rgba(79, 174, 130, 0.12);
     --warning: #d9913a;
     --warning-soft: rgba(217, 145, 58, 0.12);
-    --danger: #db867f;
-    --danger-soft: rgba(219, 134, 127, 0.12);
+    --danger: #d97e76;
+    --danger-soft: rgba(217, 126, 118, 0.12);
     --update: #005fc8;
     --update-hover: #0054b2;
     --on-update: #ffffff;
@@ -1261,23 +1260,6 @@
 
     flex-shrink: 0;
     height: 44px;
-  }
-
-  /* Frosted sidebar / utility surface: backdrop-filter lives on ::before so
-     content repaints never re-run the blur (design-system/engineering.md). */
-  .sidebar-frost {
-    position: relative;
-    isolation: isolate;
-  }
-
-  .sidebar-frost::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background: var(--sidebar);
-    backdrop-filter: var(--sidebar-blur);
   }
 
   /* An inline link inside text: it reads by colour and underlines on hover,

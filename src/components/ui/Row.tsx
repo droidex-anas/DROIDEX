@@ -73,7 +73,7 @@ export function Row({
       {trailing}
     </>
   );
-  const layout = 'flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left';
+  const layout = 'flex min-h-control-md w-full items-center gap-2.5 rounded-md px-3 text-left';
   if (!onClick) {
     return (
       <div {...rest} className={cn(layout, className)}>
