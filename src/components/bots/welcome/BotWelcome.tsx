@@ -13,8 +13,10 @@ import {
   type BotReaction,
   type BotSnapshot,
 } from '@droidex/protocol';
-import { ArrowLeft } from '@droidex/icons';
+import { ArrowLeft, Play } from '@droidex/icons';
+import { mainRowLeadPx } from '../../../features/tabs/tabStrip';
 import { useOnboarding } from '../../../hooks/useOnboarding';
+import { useStoreSelector } from '../../../hooks/useStore';
 import { wrapTabFocus } from '../../../lib/focusTrap';
 import { EASE_SMOOTH_OUT, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import { WINDOW_CONTROLS_LEAD_PX } from '../../../lib/windowChrome';
@@ -23,8 +25,9 @@ import { Button } from '../../ui/Button';
 import { pushEscapeLayer } from '../../ui/escapeStack';
 import { onTheTeam } from '../accounts';
 import { reactBot } from '../botReactions';
-import { lookOf, nameOf } from '../botView';
+import { hasMet, lookOf, nameOf } from '../botView';
 import { whyNot } from '../chat/act';
+import { setBotUi, useBotUi } from '../chat/botUi';
 import { HOME_AGENTS } from '../kit/botAgents';
 import { Crew } from './Crew';
 import { finishWelcome } from './finishWelcome';
@@ -61,24 +64,39 @@ const CHANGE = {
  */
 export default function BotWelcome({
   snapshot,
+  place,
   awakeAlready,
-  onSkip,
+  leaving = false,
+  onLeave,
+  onLeft,
   onMet,
 }: {
   snapshot: BotSnapshot;
+  /** Over the whole window the first time, else in the bot's own pane beside the sidebar. */
+  place: 'window' | 'pane';
   /** The intro film leaves the bot awake, standing where the first step has it. */
   awakeAlready: boolean;
-  onSkip: () => void;
+  /** You left it for later, and the bot is on its way to the sidebar. */
+  leaving?: boolean;
+  onLeave: () => void;
+  /** The bot is in its row. */
+  onLeft?: () => void;
   onMet: () => void;
 }) {
-  const layout = useWelcomeLayout();
+  const root = useRef<HTMLDivElement>(null);
+  const layout = useWelcomeLayout(root);
+  const inPane = place === 'pane';
+  const leadPx = useStoreSelector(mainRowLeadPx);
+  const met = hasMet(snapshot);
+  /** You opened it from its row, so that is where it comes from. */
+  const [arrives] = useState(inPane && !met);
   const controller = useOnboarding();
   const { statuses } = useAgentSetup(controller);
   const awake = useWaking(awakeAlready);
 
   const [at, setAt] = useState(0);
-  const [name, setName] = useState(() => nameOf(snapshot));
-  const [look, setLook] = useState(() => lookOf(snapshot));
+  const { picked } = useBotUi();
+  const { name, look } = picked ?? { name: nameOf(snapshot), look: lookOf(snapshot) };
   const [logins, setLogins] = useState(snapshot.delegation.logins);
   const [quotaShare, setQuotaShare] = useState(snapshot.delegation.quotaShare);
   const [finishing, setFinishing] = useState(false);
@@ -100,7 +118,7 @@ export default function BotWelcome({
     const reaction = ON_STEP[STEPS[next]];
     if (reaction) reactBot(WELCOME_BOT_ID, reaction);
   };
-  const finish = async () => {
+  const finish = async (hello: boolean) => {
     setFinishing(true);
     say('One moment, I’m settling in.');
     try {
@@ -113,7 +131,9 @@ export default function BotWelcome({
           modelId: home.model?.id,
           reasoningEffort: home.effort,
         },
+        hello,
       });
+      setBotUi({ picked: null });
       onMet();
     } catch (error) {
       setFinishing(false);
@@ -123,7 +143,7 @@ export default function BotWelcome({
   const next = () => {
     if (finishing) return;
     if (at < STEPS.length - 1) go(at + 1);
-    else void finish();
+    else void finish(true);
   };
 
   useEffect(() => {
@@ -157,7 +177,7 @@ export default function BotWelcome({
           <NameInTitle
             name={name}
             onName={(value) => {
-              setName(value);
+              setBotUi({ picked: { name: value, look } });
               const trimmed = value.trim();
               say(trimmed ? `${trimmed}. I like it.` : 'Take your time.');
             }}
@@ -168,8 +188,8 @@ export default function BotWelcome({
       scene = (
         <MeetStep
           look={look}
-          onLook={(picked) => {
-            setLook(picked);
+          onLook={(value) => {
+            setBotUi({ picked: { name, look: value } });
             say('Oh, this feels like me.', { kind: 'nod' });
           }}
         />
@@ -193,14 +213,13 @@ export default function BotWelcome({
       break;
   }
 
-  const root = useRef<HTMLDivElement>(null);
   // Return is the button at the bottom wherever you are, except on a plain
   // button you moved to with the keyboard, which it presses. Switches and
   // choices keep Space for themselves.
   const onKeyDown = (event: KeyboardEvent) => {
     // An open menu has its own keys, and React hands them on to here too.
     if (event.target instanceof Node && !root.current?.contains(event.target)) return;
-    wrapTabFocus(event, root.current);
+    if (!inPane) wrapTabFocus(event, root.current);
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
     const button = event.target instanceof Element ? event.target.closest('button') : null;
     if (button?.matches(':focus-visible:not([role], [aria-pressed])')) return;
@@ -209,19 +228,21 @@ export default function BotWelcome({
   };
 
   return (
-    <LayoutGroup id="bot-chat">
+    // In the pane this stands inside the chat's own group, which would add its id to this one.
+    <LayoutGroup id="bot-chat" inherit={false}>
       <div
         ref={root}
-        role="dialog"
-        aria-modal="true"
+        role={inPane ? 'region' : 'dialog'}
+        aria-modal={!inPane || undefined}
         aria-labelledby="bot-welcome-title"
         onKeyDown={onKeyDown}
-        className="absolute inset-0"
+        className="bot-welcome absolute inset-0"
+        data-leaving={leaving || undefined}
       >
         <header
           data-electron-drag-region
-          style={{ paddingLeft: WINDOW_CONTROLS_LEAD_PX }}
-          className="flex h-9 items-center justify-between pr-1.5"
+          style={{ paddingLeft: inPane ? (leadPx ?? undefined) : WINDOW_CONTROLS_LEAD_PX }}
+          className="relative z-10 flex h-9 items-center justify-between px-1.5"
         >
           {at > 0 ? (
             <Button
@@ -237,9 +258,18 @@ export default function BotWelcome({
           ) : (
             <span />
           )}
-          <Button variant="ghost" size="sm" onClick={onSkip}>
-            Skip
-          </Button>
+          <WayOut
+            met={met}
+            inPane={inPane}
+            finishing={finishing}
+            onSkip={() => {
+              void finish(false);
+            }}
+            onLeave={() => {
+              if (met) setBotUi({ picked: null });
+              onLeave();
+            }}
+          />
         </header>
         <Progress at={at} />
 
@@ -248,12 +278,17 @@ export default function BotWelcome({
           line={awake ? (answer ?? line) : null}
           lean={step === 'thinks' && home ? LEAN_ON_CHOSEN : lean}
           layout={layout}
+          arrives={arrives}
+          onHome={leaving ? onLeft : undefined}
         />
 
         {awake && (
           <motion.div
             className="bot-welcome-stage"
             style={{ zoom: layout.scale }}
+            // The words wait for the bot to be there to say them.
+            initial={{ opacity: arrives ? 0 : 1 }}
+            animate={{ opacity: 1, transition: { duration: 0.3, delay: arrives ? 0.45 : 0 } }}
             exit={{ opacity: 0, transition: TRANSITION.close }}
           >
             <div className="bot-welcome-title" style={{ top: layout.titleTop }}>
@@ -270,7 +305,7 @@ export default function BotWelcome({
                 arrived={arrived}
                 team={team}
                 thinksWith={HOME_AGENTS.find((agent) => agent === home?.login.provider) ?? null}
-                feet={layout.feet}
+                layout={layout}
                 logins={logins}
                 customize={customize}
                 statuses={statuses}
@@ -303,8 +338,54 @@ export default function BotWelcome({
             </motion.div>
           </motion.div>
         )}
+        {awake && at === 0 && !prefersReducedMotion() && (
+          <div className="absolute bottom-3 right-3">
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={Play}
+              onClick={() => {
+                setBotUi({ welcome: 'film' });
+              }}
+            >
+              Watch intro
+            </Button>
+          </div>
+        )}
       </div>
     </LayoutGroup>
+  );
+}
+
+/**
+ * How you leave before the end. For later over the window, and straight into
+ * the chat from its own pane, where you came to talk to it.
+ */
+function WayOut({
+  met,
+  inPane,
+  finishing,
+  onSkip,
+  onLeave,
+}: {
+  met: boolean;
+  inPane: boolean;
+  finishing: boolean;
+  onSkip: () => void;
+  onLeave: () => void;
+}) {
+  let label = 'Not now';
+  if (met) label = 'Close';
+  else if (inPane) label = 'Skip setup';
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      disabled={finishing}
+      onClick={inPane && !met ? onSkip : onLeave}
+    >
+      {label}
+    </Button>
   );
 }
 

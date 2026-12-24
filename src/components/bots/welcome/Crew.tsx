@@ -24,6 +24,7 @@ import { BOT_AGENTS, HOME_AGENTS, type HomeAgent } from '../kit/botAgents';
 import { sideOf, spotAround, spotAway, spotThinking, type Spot } from './crewSpots';
 import type { WelcomeStep } from './steps';
 import { statusWord } from './team';
+import type { WelcomeLayout } from './welcomeLayout';
 
 /** Light things: they land with a small bounce. */
 const WALK = { type: 'spring', stiffness: 260, damping: 21 } as const;
@@ -62,7 +63,7 @@ export function Crew({
   arrived,
   team,
   thinksWith,
-  feet,
+  layout,
   logins,
   customize,
   statuses,
@@ -77,7 +78,7 @@ export function Crew({
   team: ProviderKind[];
   /** The one the bot itself runs on. */
   thinksWith: HomeAgent | null;
-  feet: number;
+  layout: WelcomeLayout;
   logins: BotDelegation['logins'];
   customize: BotSnapshot['customize'];
   statuses: AgentStatuses;
@@ -107,13 +108,13 @@ export function Crew({
   const spot = (index: number): Spot => {
     switch (step) {
       case 'meet':
-        return spotAround(index, false);
+        return spotAround(index, false, layout.reach);
       case 'team':
-        return spotAround(index, index < arrived);
+        return spotAround(index, index < arrived, layout.reach);
       case 'thinks':
-        return spotThinking(index, chosen, feet);
+        return spotThinking(index, chosen, layout);
       case 'yours':
-        return spotAway(index, feet);
+        return spotAway(index, layout.feet);
     }
   };
 

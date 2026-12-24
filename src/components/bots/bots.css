@@ -933,13 +933,24 @@
   }
 }
 
-/* The welcome (welcome/): one stage over the whole app. welcomeLayout.ts says
-   how far down each part stands; these say how wide they are and what fills them. */
+/* The welcome (welcome/): one stage, over the whole app or in the bot's pane.
+   welcomeLayout.ts says how far down each part stands; these say how wide they
+   are and what fills them. */
+.bot-welcome {
+  container: bot-welcome / inline-size;
+}
+/* On its way to the sidebar the bot leaves everything else behind. */
+.bot-welcome[data-leaving] > :not(.bot-welcome-face) {
+  animation: bot-welcome-away 140ms ease-in forwards;
+}
+@keyframes bot-welcome-away {
+  to {
+    opacity: 0;
+  }
+}
 .bot-welcome-face {
   --bot-hop: 0.15; /* its ears stay under what it says */
   position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
 }
 /* Everything but the face, enlarged as one with the window (`zoom`, inline). The
    face stays out of it, because its flight into the chat is measured in px. */
@@ -971,6 +982,18 @@
   left: calc(50% - 11px);
   width: 22px;
   height: 9px;
+}
+/* What the bot says from its row: the tail points back at it. */
+.bot-welcome-waits {
+  translate: 0 -50%;
+}
+.bot-welcome-waits > svg {
+  position: absolute;
+  top: calc(50% - 4.5px);
+  right: calc(100% - 7px);
+  width: 22px;
+  height: 9px;
+  rotate: 90deg;
 }
 .bot-welcome-scene {
   height: 200px;
@@ -1025,6 +1048,18 @@
   display: grid;
   grid-template-columns: repeat(12, 4rem);
   gap: 0.25rem;
+}
+@container bot-welcome (max-width: 54rem) {
+  .bot-welcome-looks {
+    grid-template-columns: repeat(6, 4rem);
+  }
+  .bot-welcome-yours {
+    gap: 0.75rem;
+    padding-inline: 1rem;
+  }
+  .bot-welcome-yours .bot-columns-checks {
+    --bot-column: 7.5rem;
+  }
 }
 .bot-welcome-parts {
   display: flex;

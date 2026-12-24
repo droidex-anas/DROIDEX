@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, type PointerEvent } from 'react';
-import { AnimatePresence, LayoutGroup } from 'framer-motion';
+import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import type { BotSnapshot } from '@droidex/protocol';
 import { bot, useBot } from '../../../features/bot/bot';
 import { useComposerFileDrop } from '../../../hooks/useComposerFileDrop';
@@ -14,13 +14,18 @@ import { BotFace, BotTopRow } from './BotHeader';
 import { BotLinks } from './BotLinks';
 import { BotPanel } from './BotPanel';
 import { BotThread } from './BotThread';
-import { closePanel, useBotUi, type PanelPage } from './botUi';
+import { closePanel, setBotUi, useBotUi, type PanelPage } from './botUi';
 import { CharacterDialog } from './CharacterDialog';
 import { InstructionsDialog } from './InstructionsDialog';
 import { CHAT_DRAFT, useAddFiles } from './draft';
 import { doingOf, threadEntries } from './thread';
+import BotWelcome from '../welcome/BotWelcome';
 
 const BotGallery = lazy(() => import('../kit/BotGallery'));
+
+function stopMeeting() {
+  setBotUi({ meetAgain: false });
+}
 
 /** The bot's chat, filling the main pane: you text it like a person. */
 export default function BotChat() {
@@ -45,8 +50,9 @@ export default function BotChat() {
 }
 
 function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
-  const { panel, dialog, settled, meetAgain } = useBotUi();
+  const { panel, dialog, settled, meetAgain, welcome } = useBotUi();
   const met = useBotStatus().met && !meetAgain;
+  const meetsHere = !met && welcome === null;
   const messages = useBot((state) => state.homeMessages);
   const doing = useBot(doingOf);
   const { activity: jobs, decisions } = snapshot;
@@ -79,6 +85,7 @@ function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
       >
         <div
           {...drop}
+          inert={!met}
           onPointerDown={onChatPress}
           className="bot-pane relative flex min-w-0 flex-1 flex-col"
         >
@@ -99,6 +106,25 @@ function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
         <AnimatePresence>
           {panelOpen && (
             <BotPanel key="panel" snapshot={snapshot} width={panelWidth} overlay={narrow} />
+          )}
+        </AnimatePresence>
+        <AnimatePresence>
+          {meetsHere && (
+            <motion.div
+              key="welcome"
+              initial={false}
+              exit={{ opacity: 0, pointerEvents: 'none' }}
+              transition={{ duration: 0.35 }}
+              className="absolute inset-0 z-30 bg-bg"
+            >
+              <BotWelcome
+                snapshot={snapshot}
+                place="pane"
+                awakeAlready
+                onLeave={stopMeeting}
+                onMet={stopMeeting}
+              />
+            </motion.div>
           )}
         </AnimatePresence>
         {dialog === 'character' && <CharacterDialog snapshot={snapshot} />}

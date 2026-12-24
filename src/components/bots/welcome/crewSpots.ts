@@ -1,5 +1,7 @@
 // Where the agents stand, in drawn px from the middle of the scene's top edge.
 
+import type { WelcomeLayout } from './welcomeLayout';
+
 /** On both sides: the nearest a step in front of the bot, the furthest a step behind. */
 const AROUND = [
   { x: -404, y: -58 },
@@ -26,24 +28,34 @@ export function sideOf(index: number): number {
   return AROUND[index].x / FURTHEST;
 }
 
-/** Around the bot, or on the way there. */
-export function spotAround(index: number, here: boolean): Spot {
-  const { x, y } = AROUND[index];
+/** Around the bot, or on the way there. `reach` is welcomeLayout's, here and below. */
+export function spotAround(index: number, here: boolean, reach: number): Spot {
+  const { y } = AROUND[index];
+  const x = AROUND[index].x * reach;
   return here ? { x, y, scale: 1, opacity: 1 } : { x: x * 1.2, y: y - 40, scale: 1, opacity: 0 };
 }
 
 /** While the bot picks what to think with: the `chosen` one walks up to its side. */
-export function spotThinking(index: number, chosen: number, feet: number): Spot {
+export function spotThinking(
+  index: number,
+  chosen: number,
+  { feet, reach }: Pick<WelcomeLayout, 'feet' | 'reach'>,
+): Spot {
   if (index >= IN_LINE.length) {
     const back = index - IN_LINE.length;
-    return { x: STANDING_BACK[back], y: -feet - 72 - back * 8, scale: 0.5, opacity: 0.35 };
+    return { x: STANDING_BACK[back] * reach, y: -feet - 72 - back * 8, scale: 0.5, opacity: 0.35 };
   }
   const beside = IN_LINE.length - 1;
   let place = index;
   if (index === chosen) place = beside;
   else if (chosen !== -1 && index > chosen) place = index - 1;
   // Their names end on the bot's own ground.
-  return { x: IN_LINE[place], y: -feet - 98, scale: index === chosen ? 1 : 0.75, opacity: 1 };
+  return {
+    x: IN_LINE[place] * reach,
+    y: -feet - 98,
+    scale: index === chosen ? 1 : 0.75,
+    opacity: 1,
+  };
 }
 
 export function spotAway(index: number, feet: number): Spot {
