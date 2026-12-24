@@ -47,8 +47,8 @@ async function findMissing(
 
 function PickMark({ picked }: { picked: boolean }) {
   return (
-    <span aria-hidden="true" className="flex size-icon-md shrink-0 rounded-full bg-text/10">
-      {picked && <PickedMark className="size-icon-md" />}
+    <span aria-hidden="true" className="flex size-icon-md shrink-0 items-center justify-center">
+      {picked ? <PickedMark /> : <span className="size-icon-sm rounded-full bg-text/10" />}
     </span>
   );
 }

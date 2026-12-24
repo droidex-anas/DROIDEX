@@ -121,16 +121,15 @@ export function SecretRequestCard({
                 Save
               </Button>
             </div>
-            {error ? (
+            {error && (
               <p role="alert" className="text-caption text-danger">
                 {error}
               </p>
-            ) : (
-              <p className="break-words text-pretty text-caption text-muted">
-                Kept in your Keychain as {request.label} ({request.name}). The agent can use it but
-                never sees it.
-              </p>
             )}
+            <p className="break-words text-pretty text-caption text-muted">
+              Kept in your Keychain as {request.label} ({request.name}). The agent can use it but
+              never sees it.
+            </p>
           </div>
 
           <div className="-mx-2 flex flex-col">
@@ -167,8 +166,9 @@ export function SecretRequestCard({
           </div>
         </>
       ) : (
-        <p className="pb-1.5 text-pretty text-body text-secondary">
-          Open DROIDEX on your Mac to paste this. Secrets are only typed where they are stored.
+        <p className="break-words pb-1.5 text-pretty text-body text-secondary">
+          Open DROIDEX on your Mac to paste {request.label} ({request.name}). Secrets are only typed
+          where they are stored.
         </p>
       )}
     </Approval>
