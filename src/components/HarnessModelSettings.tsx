@@ -6,7 +6,6 @@ import {
   draftEffortFor,
   isReasoningEffort,
   reasoningAfterModelSwitch,
-  reasoningEffortLabel,
 } from '../lib/reasoningEffort';
 import {
   PROVIDER_LABELS,
@@ -17,6 +16,8 @@ import {
   providerUnavailableReason,
 } from '../features/providers/providerIdentity';
 import type { ModelInfo, ProviderKind, ProviderStatus } from '@droidex/protocol';
+import { UltracodeSwitch } from './UltracodeSwitch';
+import { ultracodeBlockedReason } from '../lib/ultracode';
 import { ModelIcon, resolveModelProvider } from './ModelIcon';
 import { Dropdown } from './settingsKit';
 import { Card } from './ui/Card';
@@ -112,13 +113,11 @@ function HarnessModelRow({
   const effortOptions = [
     {
       value: DEFAULT_VALUE,
-      label: defaultEffort
-        ? `Default (${capitalize(reasoningEffortLabel(defaultEffort, provider))})`
-        : 'Default',
+      label: defaultEffort ? `Default (${capitalize(defaultEffort)})` : 'Default',
     },
     ...efforts.map((effort) => ({
       value: effort,
-      label: capitalize(reasoningEffortLabel(effort, provider)),
+      label: capitalize(effort),
     })),
   ];
 
@@ -133,38 +132,55 @@ function HarnessModelRow({
   };
 
   return (
-    <div className="flex items-center justify-between gap-4 px-4 py-3.5">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <ModelIcon provider={PROVIDER_MARKS[provider]} size={16} />
-        <div className="min-w-0">
-          <div className="text-body text-primary">{label}</div>
-          <div className="mt-0.5 truncate text-caption text-muted">
-            {unavailable ?? `New ${label} chats start here.`}
+    <div className="px-4 py-3.5">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <ModelIcon provider={PROVIDER_MARKS[provider]} size={16} />
+          <div className="min-w-0">
+            <div className="text-body text-primary">{label}</div>
+            <div className="mt-0.5 truncate text-caption text-muted">
+              {unavailable ?? `New ${label} chats start here.`}
+            </div>
           </div>
         </div>
-      </div>
-      {unavailable === null && (
-        <div className="flex shrink-0 items-center gap-2">
-          <Dropdown
-            ariaLabel={`${label} default model`}
-            value={modelId ?? DEFAULT_VALUE}
-            options={modelOptions}
-            placeholder={saved.modelId ?? 'Default'}
-            width="w-56"
-            onChange={selectModel}
-          />
-          {efforts.length > 0 ? (
+        {unavailable === null && (
+          <div className="flex shrink-0 items-center gap-2">
             <Dropdown
-              ariaLabel={`${label} default reasoning effort`}
-              value={reasoning ?? DEFAULT_VALUE}
-              options={effortOptions}
-              width="w-36"
-              onChange={selectEffort}
+              ariaLabel={`${label} default model`}
+              value={modelId ?? DEFAULT_VALUE}
+              options={modelOptions}
+              placeholder={saved.modelId ?? 'Default'}
+              width="w-56"
+              onChange={selectModel}
             />
-          ) : (
-            // Keeps the model column aligned across harnesses.
-            <div className="w-36" aria-hidden />
-          )}
+            {efforts.length > 0 ? (
+              <Dropdown
+                ariaLabel={`${label} default reasoning effort`}
+                value={reasoning ?? DEFAULT_VALUE}
+                options={effortOptions}
+                width="w-36"
+                onChange={selectEffort}
+              />
+            ) : (
+              // Keeps the model column aligned across harnesses.
+              <div className="w-36" aria-hidden />
+            )}
+          </div>
+        )}
+      </div>
+      {unavailable === null && model?.supportsUltracode !== undefined && (
+        <div className="flex gap-2.5 pt-3">
+          {/* Lines the switch up with the harness name, past its mark. */}
+          <div className="w-4 shrink-0" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <UltracodeSwitch
+              on={saved.ultracode ?? false}
+              blockedReason={ultracodeBlockedReason(model, catalog)}
+              onChange={(ultracode) => {
+                onChange({ ultracode });
+              }}
+            />
+          </div>
         </div>
       )}
     </div>

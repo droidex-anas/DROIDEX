@@ -3,7 +3,7 @@ import type { CanvasCommand } from './canvas.js';
 import type { ComputerUseCommand } from './computerUse.js';
 import type { ProjectCommand } from './projects.js';
 import type { AutomationBridgeCommand } from './automations.js';
-import type { LibraryCommand } from './library.js';
+import type { LibraryAttachmentRef, LibraryCommand } from './library.js';
 import type { McpClientCommand } from './mcp.js';
 import type {
   DroidProxyProviderKey,
@@ -85,12 +85,15 @@ export type ClientCommand =
       mentions?: ProviderMention[];
       // What the first prompt pinned, as `session.send` carries it.
       canvasContext?: CanvasTurnContext;
+      // Exact versioned Library files attached to this first turn only.
+      libraryAttachments?: LibraryAttachmentRef[];
       sessionPurpose: SessionPurpose;
       // Omitted means the default provider.
       provider?: ProviderKind;
       interactionMode?: SessionInteractionMode;
       modelId?: string;
       reasoningEffort?: ReasoningEffort;
+      ultracode?: boolean;
       fastMode?: boolean;
       contextWindowTokens?: ContextWindowTokens;
       compactionModel?: string;
@@ -118,6 +121,8 @@ export type ClientCommand =
       // travels beside the text and is never concatenated into it (spec §9);
       // the turn that runs this prompt mints its lease from it.
       canvasContext?: CanvasTurnContext;
+      // Exact versioned Library files attached to this turn only.
+      libraryAttachments?: LibraryAttachmentRef[];
     }
   // Stops the running turn so a steer the model has not taken in yet goes first.
   | { type: 'session.sendNow'; appSessionId: string; steerId: string }
@@ -143,6 +148,8 @@ export type ClientCommand =
       modelId?: string | null;
       // null clears the effort: the model chosen offers none.
       reasoningEffort?: ReasoningEffort | null;
+      // Omitted leaves the chat's Ultracode as it is.
+      ultracode?: boolean;
       // Omitted leaves the chat's fast mode as it is.
       fastMode?: boolean;
       // Omitted leaves the chat's context window as it is.
@@ -172,6 +179,7 @@ export type ClientCommand =
       provider?: ProviderKind;
       modelId?: string;
       reasoningEffort?: ReasoningEffort;
+      ultracode?: boolean;
     }
   | { type: 'session.rename'; appSessionId: string; title: string }
   | {
@@ -339,6 +347,7 @@ export type ClientCommand =
       responseFormat?: ResponseFormat;
       // What the prompt pinned, as `session.send` carries it.
       canvasContext?: CanvasTurnContext;
+      libraryAttachments?: LibraryAttachmentRef[];
     }
   | { type: 'chats.organize'; appSessionId: string; change: ChatOrganizationChange }
   | ComputerUseCommand

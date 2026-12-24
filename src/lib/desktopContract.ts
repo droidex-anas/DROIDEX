@@ -240,7 +240,7 @@ export interface FilesListing {
 }
 
 export interface FilePreviewPayload {
-  category: 'text' | 'image' | 'pdf' | 'docx' | 'xlsx' | 'external';
+  category: 'text' | 'image' | 'pdf' | 'docx' | 'xlsx' | 'video' | 'audio' | 'external';
   totalSize: number;
   ctimeMs: number;
   sizeCapBytes: number;

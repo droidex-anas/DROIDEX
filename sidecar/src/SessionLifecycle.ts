@@ -63,6 +63,7 @@ import {
 import type { ProviderInteractions } from './providers/interactions.js';
 import { requireProviderKind } from './providers/providerKind.js';
 import { modelToRun } from './providers/providerStatus.js';
+import type { ResolvedTurnAttachment } from './library/LibraryService.js';
 import { failedTurnSummary, type PrimaryTurnRequest } from './providers/primaryTurn.js';
 import { UsageLimitError, usageLimitDetails } from './providers/usageLimit.js';
 import {
@@ -93,6 +94,8 @@ const SEND_NOW_INTERRUPT_WAIT_MS = 5_000;
 export type SessionCreateCommand = Extract<ClientCommand, { type: 'session.create' }> & {
   /** Set when the user typed the first prompt. */
   onUserDelivery?: SessionPrompt['onUserDelivery'];
+  /** The Library files the first prompt carries, already resolved to exact versions. */
+  attachments?: readonly ResolvedTurnAttachment[];
 };
 
 export interface SessionBranch {
@@ -184,6 +187,7 @@ export interface SessionPrompt {
   // with the prompt wherever it waits, so a later selection change cannot
   // retarget it, and the turn that runs it mints its lease from this.
   canvasContext?: CanvasTurnContext;
+  attachments?: readonly ResolvedTurnAttachment[];
   delivery?: SteeredReportDelivery;
 }
 
@@ -524,7 +528,7 @@ export class SessionLifecycle {
     defaults: FactoryDefaultSettings;
     compactionModel: string;
     compactionTokenLimit: number;
-  }): Pick<Parameters<Provider['create']>[0], 'droidLaunch' | 'fastMode'> {
+  }): Pick<Parameters<Provider['create']>[0], 'droidLaunch' | 'ultracode' | 'fastMode'> {
     if (input.kind === 'droid') {
       return {
         droidLaunch: droidLaunchSettings({
@@ -539,7 +543,10 @@ export class SessionLifecycle {
       };
     }
     if (input.kind === 'claude' || input.kind === 'codex') {
-      return { fastMode: input.command.fastMode ?? false };
+      return {
+        ultracode: input.command.ultracode,
+        fastMode: input.command.fastMode ?? false,
+      };
     }
     return {};
   }
@@ -817,7 +824,13 @@ export class SessionLifecycle {
       const prompt = branch
         ? sessionPrompt(branch.prompt)
         : {
-            ...sessionPrompt(command.goal, command.mentions, undefined, command.canvasContext),
+            ...sessionPrompt(
+              command.goal,
+              command.mentions,
+              undefined,
+              command.canvasContext,
+              command.attachments,
+            ),
             onUserDelivery: command.onUserDelivery,
           };
       if (startedBy) {
@@ -845,7 +858,7 @@ export class SessionLifecycle {
         });
       } else {
         publish();
-        if (prompt.text.trim() || prompt.mentions?.length)
+        if (prompt.text.trim() || prompt.mentions?.length || prompt.attachments?.length)
           void this.driveInBackground(appSessionId, prompt);
       }
     } catch (error) {
@@ -1046,6 +1059,7 @@ export class SessionLifecycle {
           sessionPurpose: historical.sessionPurpose,
           ...(historical.droidProfile ? { droidProfile: historical.droidProfile } : {}),
           reasoningEffort: historical.reasoningEffort,
+          ultracode: historical.ultracode,
           fastMode: historical.fastMode,
           contextWindowTokens: historical.contextWindowTokens,
           autonomy: historical.autonomy,
@@ -1454,9 +1468,10 @@ export class SessionLifecycle {
     steerId?: string,
     canvasContext?: CanvasTurnContext,
     onUserDelivery?: SessionPrompt['onUserDelivery'],
+    attachments?: readonly ResolvedTurnAttachment[],
   ): Promise<void> {
     await this.sendPrompt(requestedAppSessionId, {
-      ...sessionPrompt(text, mentions, steerId, canvasContext),
+      ...sessionPrompt(text, mentions, steerId, canvasContext, attachments),
       onUserAdmission: this.dependencies.onUserPrompt,
       onUserDelivery,
     });
@@ -1508,6 +1523,9 @@ export class SessionLifecycle {
     prompt: SessionPrompt,
     isCurrent: () => boolean,
   ): boolean {
+    // Prompts carrying structured Library attachments run as the next full turn so
+    // native image/file delivery is preserved rather than downgraded to text-only steer.
+    if (prompt.attachments?.length) return false;
     if (!prompt.steerId || !isCurrent() || !liveSession.turn.streaming) return false;
     if (
       liveSession.compacting ||
@@ -2789,6 +2807,7 @@ export class SessionLifecycle {
       onTurnStart: prompt.onUserDelivery,
       autoFix: prompt.autoFix,
       ...(prompt.mentions ? { mentions: prompt.mentions } : {}),
+      ...(prompt.attachments?.length ? { attachments: prompt.attachments } : {}),
       ...(delivery ? { delivery } : {}),
       ...(prompt.appStarted ? { appStarted: prompt.appStarted } : {}),
       ...(prompt.steerId || prompt.announce ? { announce: true as const } : {}),
@@ -3121,12 +3140,14 @@ function sessionPrompt(
   mentions?: ProviderMention[],
   steerId?: string,
   canvasContext?: CanvasTurnContext,
+  attachments?: readonly ResolvedTurnAttachment[],
 ): SessionPrompt {
   return {
     text,
     ...(mentions?.length ? { mentions } : {}),
     ...(steerId ? { steerId } : {}),
     ...(canvasContext ? { canvasContext } : {}),
+    ...(attachments?.length ? { attachments } : {}),
     order: ++promptOrder,
   };
 }
@@ -3163,6 +3184,10 @@ function validateCreateCommand(command: SessionCreateCommand): {
     throw new Error('Droid does not support fast mode.');
   if (kind !== 'droid' && kind !== 'claude' && kind !== 'codex' && command.fastMode !== undefined)
     throw new Error('Fast mode is supported only for Claude Code and Codex chats.');
+  if (command.ultracode !== undefined && kind !== 'claude')
+    throw new Error('Ultracode is only supported for Claude Code chats.');
+  if (command.reasoningEffort === 'ultra' && kind === 'claude')
+    throw new Error('Claude Code has no reasoning level ultra. Turn on ultracode instead.');
   if (command.contextWindowTokens !== undefined && kind !== 'claude')
     throw new Error('Context window selection is only supported for Claude Code chats.');
   return { autonomy, kind };

@@ -1,6 +1,6 @@
 import { extractFileChange, type FileChange } from '../lib/diff';
 import { agentScreenOf, type AgentScreen } from '../lib/agentScreen';
-import { mergeChildSessionSpawn } from '../lib/childSessions';
+import { mergeChildSessionSpawn } from '../lib/childSessionEvents';
 import { classifyEvent } from '../lib/transcript';
 import { mergeToolCall, toolCallIndexKey } from '../lib/transcriptIngestion';
 import {
@@ -98,6 +98,12 @@ export interface FeedChange {
   pending?: boolean;
 }
 
+/** An image the agent generated: its call, and the result once it is made. */
+export interface GeneratedImage {
+  event: TranscriptEvent;
+  result?: TranscriptEvent;
+}
+
 export type FeedItem =
   // `clamped`: a report written mid-turn that stays out of the turn's fold,
   // shown as a short preview that opens in place.
@@ -112,9 +118,10 @@ export type FeedItem =
   // One contiguous run of Task spawns (a turn's subagent wave); rendered as a
   // single subagents dock card scoped to just these spawns.
   | { type: 'child_sessions'; key: string; events: TranscriptEvent[] }
-  // An image the agent generated: its own card in the assistant's column, never
-  // folded into the tool run, so the generating state is visible while it runs.
-  | { type: 'generated_image'; key: string; event: TranscriptEvent; result?: TranscriptEvent }
+  // Images the agent generated one after another: their own place in the
+  // assistant's column, never folded into the tool run, so the generating state
+  // is visible while it runs.
+  | { type: 'generated_images'; key: string; images: GeneratedImage[] }
   | { type: 'tools'; key: string; events: TranscriptEvent[] }
   // The browser page or Mac app a turn worked in: one card for each of the two,
   // holding the turn's calls there and their results. The calls stay in their
@@ -179,7 +186,6 @@ type SingleEventFeedItem = Extract<
       | 'thinking'
       | 'error'
       | 'diff'
-      | 'generated_image'
       | 'canvas_artifact';
   }
 >;
@@ -193,7 +199,6 @@ const SINGLE_EVENT_TYPES: ReadonlySet<string> = new Set([
   'thinking',
   'error',
   'diff',
-  'generated_image',
   'canvas_artifact',
 ]);
 
@@ -209,8 +214,6 @@ function singleEventExtraKey(item: SingleEventFeedItem): unknown {
       return item.attempts;
     case 'diff':
       return item.pending;
-    case 'generated_image':
-      return item.result;
     case 'canvas_artifact':
       return item.activity.revisionId;
     case 'message':
@@ -254,9 +257,16 @@ function sameScreenItem(
   return a.screen === b.screen && a.ended === b.ended && sameRefs(a.events, b.events);
 }
 
+function sameGeneratedImages(a: readonly GeneratedImage[], b: readonly GeneratedImage[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((image, i) => image.event === b[i].event && image.result === b[i].result)
+  );
+}
+
 type ListFeedItem = Extract<
   GroupFeedItem,
-  { type: 'tools' | 'child_sessions' | 'diffs' | 'screen' }
+  { type: 'tools' | 'child_sessions' | 'diffs' | 'screen' | 'generated_images' }
 >;
 
 function sameListFeedItem(a: ListFeedItem, b: GroupFeedItem): boolean {
@@ -268,6 +278,8 @@ function sameListFeedItem(a: ListFeedItem, b: GroupFeedItem): boolean {
       return b.type === 'diffs' && sameFeedChanges(a.changes, b.changes);
     case 'screen':
       return b.type === 'screen' && sameScreenItem(a, b);
+    case 'generated_images':
+      return b.type === 'generated_images' && sameGeneratedImages(a.images, b.images);
   }
 }
 
@@ -576,9 +588,8 @@ function appendStatusItem(state: FeedBuildState, event: TranscriptEvent): void {
 function appendImageGenerationItem(state: FeedBuildState, event: TranscriptEvent): void {
   const result = state.relations.imageResults.get(callKey(event) ?? '');
   if (result) state.claimed.add(result);
-  const item: FeedItem = { type: 'generated_image', key: event.id, event };
-  if (result) item.result = result;
-  state.items.push(item);
+  const image: GeneratedImage = result ? { event, result } : { event };
+  state.items.push({ type: 'generated_images', key: event.id, images: [image] });
 }
 
 function skipAdjacentResult(

@@ -112,8 +112,8 @@ export function claudeCanUseTool(
     options: CanUseToolOptions,
   ): Promise<PermissionResult | typeof AUTOMATIC_ALLOW> => {
     if (toolName === 'ExitPlanMode')
-      return reviewPlan(appSessionId, input, interactions, isPlanning());
-    if (toolName === 'AskUserQuestion') return askUserQuestion(input, interactions);
+      return reviewPlan(appSessionId, input, options.signal, interactions, isPlanning());
+    if (toolName === 'AskUserQuestion') return askUserQuestion(input, options.signal, interactions);
     // A callback can arrive while the live mode control request is in flight.
     // Auto classifier refusals and Spec still need their existing review path.
     if (allowsAutomatically(toolName, input, options)) return Promise.resolve(AUTOMATIC_ALLOW);
@@ -134,9 +134,6 @@ export function claudeCanUseTool(
         ]);
     }
     if (decision !== INTERRUPTED && !options.signal.aborted) return decision;
-    // The turn ended with the card still open. Settling only the SDK's side
-    // would leave the prompt and its waiter behind, under the next turn.
-    interactions.cancelPending();
     return {
       behavior: 'deny',
       message: 'The turn was stopped before this was answered.',
@@ -153,6 +150,7 @@ export function claudeCanUseTool(
 async function reviewPlan(
   appSessionId: string,
   input: Record<string, unknown>,
+  signal: AbortSignal,
   interactions: ProviderInteractions,
   planning: boolean,
 ): Promise<PermissionResult> {
@@ -171,6 +169,7 @@ async function reviewPlan(
       raw: { toolName: 'ExitPlanMode', input },
     },
     confirmationType: CONFIRMATION_TYPES.spec,
+    signal,
   });
   if (!outcome.startsWith('proceed')) return deny(WAIT_FOR_REVIEW);
   return deny('The user approved the plan. Plan mode is off: start implementing it now.');
@@ -222,11 +221,12 @@ async function approveTool(
 
 async function askUserQuestion(
   input: Record<string, unknown>,
+  signal: AbortSignal,
   interactions: ProviderInteractions,
 ): Promise<PermissionResult> {
   const asked = askedQuestions(input);
   if (asked.length === 0) return deny('No question was asked.');
-  const { cancelled, answers } = await interactions.requestQuestion(asked);
+  const { cancelled, answers } = await interactions.requestQuestion(asked, undefined, signal);
   if (cancelled) return deny('The user dismissed the question.');
   const byQuestion: Record<string, string> = {};
   for (const answer of answers) {

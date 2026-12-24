@@ -4,8 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { prerenderToNodeStream } from 'react-dom/static';
 import { text as streamText } from 'node:stream/consumers';
-import { feedItemPropsEqual, FeedItemView, type FeedItemViewProps } from './chat';
-import { childSessionLineIsRunning } from './transcript/ChildSessionLine';
+import { FeedItemView } from './chat';
 import { fetchSizeBadge, WebFetchCard } from './transcript/webCards';
 import { WebFetchBody } from './transcript/webCardBodies';
 import { UserBubble } from './transcript/UserBubble';
@@ -17,7 +16,7 @@ import { DiffCard } from './DiffView';
 import { buildFeed, sameFeedEvents, type FeedItem } from './chatFeed';
 import { liveStep } from './chatFeedLiveStep';
 import { groupTurns } from './chatFeedTurns';
-import { GeneratedImageCard } from './media/GeneratedImageCard';
+import { GeneratedImages } from './media/GeneratedImages';
 import { EarlierHistoryControl } from './ChatView';
 import {
   createDiffDisclosure,
@@ -56,12 +55,6 @@ function topLevelAnswers(items: FeedItem[]): string[] {
     .map((it) => it.event.text ?? '');
 }
 
-test('parent liveness cannot make paused historical child activity look running', () => {
-  assert.equal(childSessionLineIsRunning({ status: 'paused' }), false);
-  assert.equal(childSessionLineIsRunning({ status: 'completed' }), false);
-  assert.equal(childSessionLineIsRunning({ status: 'running' }), true);
-});
-
 test('a sent prompt shows Visualize and skill chips instead of slash text', () => {
   const html = renderToStaticMarkup(
     createElement(UserBubble, {
@@ -73,6 +66,19 @@ test('a sent prompt shows Visualize and skill chips instead of slash text', () =
   assert.ok(html.includes('review'));
   assert.ok(html.includes('PR #100'));
   assert.ok(html.indexOf('review') < html.indexOf('PR #100'));
+});
+
+test('a pending steer that is only a Library file can still be sent now or taken back', () => {
+  const html = renderToStaticMarkup(
+    createElement(UserBubble, {
+      event: { text: '<library-artifact id="art-1" kind="doc" title="Notes" version="v1" />' },
+      onSendNow: () => undefined,
+      onWithdraw: () => undefined,
+    }),
+  );
+  assert.ok(html.includes('Send now'));
+  assert.ok(html.includes('Take back to edit'));
+  assert.equal(html.includes('Copy prompt'), false);
 });
 
 // ── #14: spec mode must not capture normal chat responses ──
@@ -155,24 +161,6 @@ test('ordinary live prose shows the streaming caret and no Working cue', () => {
   );
 
   assert.match(html, /md-typing/);
-  assert.doesNotMatch(html, /Working/);
-});
-
-test('a running child-session tail without toolUseId still suppresses the Working cue', () => {
-  const spawnEvent = ev({
-    kind: 'tool_call',
-    toolName: 'Task',
-    toolArgs: { subagent_type: 'explorer', description: 'look around' },
-  });
-  const html = renderToStaticMarkup(
-    createElement(MessageFeed, {
-      events: [userMsg('go'), spawnEvent],
-      pending: true,
-      childSessionActivity: (target) =>
-        target.toolUseId === spawnEvent.id ? { status: 'running' } : undefined,
-    }),
-  );
-  assert.match(html, /Running/);
   assert.doesNotMatch(html, /Working/);
 });
 
@@ -522,51 +510,6 @@ test('settled compaction history does not show a live shimmer', () => {
   assert.equal(html.includes('shimmer-text'), false);
 });
 
-test('feedItemPropsEqual re-renders agent lines, and folds holding them, only when agent data changes', () => {
-  const props = (
-    item: FeedItem,
-    overrides: Partial<FeedItemViewProps> = {},
-  ): FeedItemViewProps => ({
-    item,
-    live: false,
-    sessionLive: true,
-    ...overrides,
-  });
-  const spawn = ev({
-    kind: 'tool_call',
-    toolName: 'Task',
-    toolUseId: 't1',
-    toolArgs: { subagent_type: 'explorer' },
-  });
-  const wave: FeedItem = { type: 'child_sessions', key: 'wave', events: [spawn] };
-  const worked: FeedItem = { type: 'worked', key: 'worked', durationMs: 10, items: [wave] };
-  const prose: FeedItem = { type: 'message', key: 'prompt', event: userMsg('prompt') };
-  const running = () => ({ status: 'running' as const });
-  const completed = () => ({ status: 'completed' as const });
-
-  for (const item of [wave, worked]) {
-    assert.equal(
-      feedItemPropsEqual(
-        props(item, { childSessionActivity: running }),
-        props(item, { childSessionActivity: completed }),
-      ),
-      false,
-    );
-  }
-  assert.equal(
-    feedItemPropsEqual(props(worked, { sessionLive: false }), props(worked, { sessionLive: true })),
-    false,
-  );
-  // Prose ignores agent data entirely.
-  assert.equal(
-    feedItemPropsEqual(
-      props(prose, { childSessionActivity: running }),
-      props(prose, { childSessionActivity: completed }),
-    ),
-    true,
-  );
-});
-
 test('live commands show an activity cue at every density until their result lands', () => {
   const call = ev({
     kind: 'tool_call',
@@ -620,16 +563,12 @@ test('Droid GenerateImage stays top-level outside Worked and renders its generat
     buildFeed([userMsg('generate HI'), load, loadResult, genCall]),
     true,
   );
-  const liveImage = liveGrouped.find((item) => item.type === 'generated_image');
-  assert.ok(liveImage && liveImage.type === 'generated_image');
-  assert.equal(liveImage.result, undefined);
+  const liveImage = liveGrouped.find((item) => item.type === 'generated_images');
+  assert.ok(liveImage && liveImage.type === 'generated_images');
+  assert.equal(liveImage.images[0]?.result, undefined);
   assert.equal(liveStep(liveImage), 'Making an image');
   const generatingHtml = renderToStaticMarkup(
-    createElement(GeneratedImageCard, {
-      event: liveImage.event,
-      result: liveImage.result,
-      running: true,
-    }),
+    createElement(GeneratedImages, { images: liveImage.images, live: true }),
   );
   assert.match(generatingHtml, /image-grid-dots/);
   assert.match(generatingHtml, /role="status"/);
@@ -640,19 +579,50 @@ test('Droid GenerateImage stays top-level outside Worked and renders its generat
   );
   assert.deepEqual(
     settled.map((item) => item.type),
-    ['message', 'worked', 'generated_image', 'message'],
+    ['message', 'worked', 'generated_images', 'message'],
   );
   const settledImage = settled[2];
-  assert.ok(settledImage && settledImage.type === 'generated_image');
+  assert.ok(settledImage && settledImage.type === 'generated_images');
   const renderedHtml = renderToStaticMarkup(
-    createElement(GeneratedImageCard, {
-      event: settledImage.event,
-      result: settledImage.result,
-      running: false,
-    }),
+    createElement(GeneratedImages, { images: settledImage.images, live: false }),
   );
   assert.match(renderedHtml, /<img /);
   assert.ok(renderedHtml.includes(encodeURIComponent(saved)));
+});
+
+test('images generated one after another share one row, with one still being made in its place', () => {
+  const call = (id: string, prompt: string) =>
+    ev({ kind: 'tool_call', toolName: 'GenerateImage', toolUseId: id, toolArgs: { prompt } });
+  const result = (id: string) =>
+    ev({ kind: 'tool_result', toolUseId: id, text: `Saved to: /tmp/${id}.png` });
+  const settled = groupTurns(
+    buildFeed([
+      userMsg('three logos'),
+      call('a', 'a fox'),
+      result('a'),
+      ev({ kind: 'thinking', text: 'Next, the owl.' }),
+      call('b', 'an owl'),
+      result('b'),
+      asst('Two logos.'),
+    ]),
+    false,
+  );
+  assert.deepEqual(
+    settled.map((item) => item.type),
+    ['message', 'worked', 'generated_images', 'message'],
+  );
+
+  const live = groupTurns(
+    buildFeed([userMsg('two logos'), call('a', 'a fox'), result('a'), call('b', 'an owl')]),
+    true,
+  ).at(-1);
+  assert.ok(live?.type === 'generated_images');
+  assert.equal(liveStep(live), 'Making an image');
+  const html = renderToStaticMarkup(
+    createElement(GeneratedImages, { images: live.images, live: true }),
+  );
+  assert.match(html, /aria-label="View a fox"/);
+  assert.match(html, /aria-label="Generating an owl"/);
 });
 
 test("a Project lead's prose reply shows the Library outputs it announces", () => {

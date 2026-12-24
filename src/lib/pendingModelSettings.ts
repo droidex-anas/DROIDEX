@@ -1,12 +1,13 @@
 import type { ContextWindowTokens, ReasoningEffort, SessionSummary } from '@droidex/protocol';
 
 /**
- * A chat's model, effort, fast mode or window change, shown before the sidecar
- * confirms it. `null` clears the model or effort back to the provider's default.
+ * A chat's model, effort, Ultracode, fast mode or window change, shown before the
+ * sidecar confirms it. `null` clears the model or effort back to the provider's default.
  */
 export interface PendingModelSettings {
   modelId?: string | null;
   reasoningEffort?: ReasoningEffort | null;
+  ultracode?: boolean;
   fastMode?: boolean;
   contextWindowTokens?: ContextWindowTokens;
 }
@@ -22,7 +23,7 @@ export interface PendingModelUpdate {
   settings: PendingModelSettings;
 }
 
-type ModelSettings = Pick<SessionSummary, 'modelId' | 'reasoningEffort'>;
+type ModelSettings = Pick<SessionSummary, 'modelId' | 'reasoningEffort' | 'ultracode'>;
 
 export function mergePendingModelSettings(
   previous: PendingModelSettings | undefined,
@@ -32,6 +33,7 @@ export function mergePendingModelSettings(
     ...previous,
     ...(next.modelId !== undefined ? { modelId: next.modelId } : {}),
     ...(next.reasoningEffort !== undefined ? { reasoningEffort: next.reasoningEffort } : {}),
+    ...(next.ultracode !== undefined ? { ultracode: next.ultracode } : {}),
     ...(next.fastMode !== undefined ? { fastMode: next.fastMode } : {}),
     ...(next.contextWindowTokens !== undefined
       ? { contextWindowTokens: next.contextWindowTokens }
@@ -43,11 +45,11 @@ export function displayedModelSettings(
   summary: ModelSettings,
   pending: PendingModelUpdate | undefined,
 ): ModelSettings {
-  if (!pending) return { modelId: summary.modelId, reasoningEffort: summary.reasoningEffort };
-  const { modelId, reasoningEffort } = pending.settings;
+  const { modelId, reasoningEffort, ultracode } = pending?.settings ?? {};
   return {
     modelId: modelId === undefined ? summary.modelId : (modelId ?? undefined),
     reasoningEffort:
       reasoningEffort === undefined ? summary.reasoningEffort : (reasoningEffort ?? undefined),
+    ultracode: ultracode ?? summary.ultracode,
   };
 }

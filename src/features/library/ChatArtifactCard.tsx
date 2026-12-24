@@ -1,181 +1,65 @@
-import { useState } from 'react';
-import { StickyNote, Lock, DesignCanvasFilled, ImageOff, Pin, PinOff } from '@droidex/icons';
-import type { ParsedLibraryArtifactRef } from './libraryArtifactTags';
+import { useRef } from 'react';
+import { AttachmentCard } from '../../components/composer/AttachmentCard';
+import { ImageChip } from '../../components/composer/ImageChip';
 import { useStoreSelector } from '../../hooks/useStore';
+import { toast } from '../../lib/toast';
 import { composerDraftKey } from '../composer-drafts/composerDrafts';
 import { activeDraftTileId } from '../tabs/tabNavigation';
-import { useCanvasCover } from '../canvas/canvasCovers';
-import { toast } from '../../lib/toast';
-import { readLibraryArtifact, updateLibraryArtifact } from './libraryClient';
-import { ARTIFACT_KIND_META } from './libraryFormat';
+import { artifactFilename } from './artifactFilename';
+import { sentArtifactVersion, type ParsedLibraryArtifactRef } from './libraryArtifactTags';
+import { readLibraryArtifact } from './libraryClient';
+import { LibraryCardPreview } from './LibraryCardPreview';
 import { openArtifact } from './openedArtifact';
 import { useLibraryObjectUrl } from './useLibrary';
 
 /**
- * Tactile in-chat artifact thumbnail card: calm visual preview on top, crisp title
- * and quiet metadata below, plus a Pin action. Clicking anywhere on
- * the thumbnail or card opens the artifact directly over the chat.
+ * A Library file on a sent message, on the card it wore in the composer. The
+ * card shows the version that was sent; opening it shows the file as it is now.
  */
 export function ChatArtifactCard({ item }: { item: ParsedLibraryArtifactRef }) {
   const activeDraftKey = useStoreSelector((state) =>
     composerDraftKey(state.activeAppSessionId, activeDraftTileId(state)),
   );
-  const [opening, setOpening] = useState(false);
-  const [pinned, setPinned] = useState(false);
   const objectUrl = useLibraryObjectUrl();
+  const opening = useRef(false);
 
-  const openViewer = async () => {
-    if (opening) return;
-    setOpening(true);
+  const open = async () => {
+    if (opening.current) return;
+    opening.current = true;
     try {
       const { artifact } = await readLibraryArtifact(item.id);
-      setPinned(artifact.pinned);
-      openArtifact({
-        artifact,
-        draftKey: activeDraftKey,
-        onUpdated: (updated) => {
-          setPinned(updated.pinned);
-        },
-      });
+      openArtifact({ artifact, draftKey: activeDraftKey });
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : `Could not open ${item.title}.`);
     } finally {
-      setOpening(false);
+      opening.current = false;
     }
   };
 
-  const togglePin = async () => {
-    try {
-      const nextPinned = !pinned;
-      await updateLibraryArtifact({ id: item.id, pinned: nextPinned });
-      setPinned(nextPinned);
-      toast.success(nextPinned ? 'Pinned to Library' : 'Unpinned');
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : 'Could not update pin.');
-    }
-  };
-
-  const kindLabel = ARTIFACT_KIND_META[item.kind].label;
-
-  return (
-    <>
-      <div className="group/card w-72 overflow-hidden rounded-2xl bg-surface shadow-sm transition-colors duration-150 ease-out hover:bg-raised">
-        {/* Clickable visual thumbnail */}
-        <button
-          type="button"
-          onClick={() => {
-            void openViewer();
-          }}
-          aria-label={`View ${item.title}`}
-          className="relative block h-28 w-full cursor-pointer overflow-hidden bg-elevated/75 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus-ring"
-        >
-          <ChatArtifactThumb
-            item={item}
-            imageUrl={item.kind === 'image' ? objectUrl(item.id) : null}
-          />
-        </button>
-
-        {/* Footer matching tactile editorial card */}
-        <div className="flex items-center justify-between gap-3 px-4 py-3">
-          <button
-            type="button"
-            onClick={() => {
-              void openViewer();
-            }}
-            className="min-w-0 flex-1 cursor-pointer text-left focus-visible:outline-none"
-          >
-            <div className="line-clamp-2 text-body-strong leading-snug text-primary transition-colors group-hover/card:text-accent">
-              {item.title}
-            </div>
-            <div className="mt-1 flex items-center gap-1.5 text-caption text-muted">
-              <span>{kindLabel}</span>
-              <span aria-hidden="true">·</span>
-              <Lock className="size-3 shrink-0" aria-hidden="true" />
-              <span>Library</span>
-              {item.version && item.version !== 'v1' && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">{item.version}</span>
-                </>
-              )}
-            </div>
-          </button>
-
-          <div className="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              aria-label={pinned ? `Unpin ${item.title}` : `Pin ${item.title}`}
-              title={pinned ? 'Unpin' : 'Pin'}
-              onClick={() => {
-                void togglePin();
-              }}
-              className={`flex size-8 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-active ${
-                pinned ? 'text-accent' : 'text-secondary hover:text-primary'
-              }`}
-            >
-              {pinned ? (
-                <PinOff className="size-4" aria-hidden="true" />
-              ) : (
-                <Pin className="size-4" aria-hidden="true" />
-              )}
-            </button>
-          </div>
-        </div>
-      </div>
-    </>
-  );
-}
-
-function ChatArtifactThumb({
-  item,
-  imageUrl,
-}: {
-  item: ParsedLibraryArtifactRef;
-  imageUrl: string | null;
-}) {
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  if (item.kind === 'design' && item.canvasId) {
-    return <DesignCoverThumb canvasId={item.canvasId} title={item.title} />;
-  }
-  if (item.kind === 'image' && imageUrl && imageUrl !== failedUrl) {
+  if (item.kind === 'image')
     return (
-      <img
-        src={imageUrl}
-        onError={() => {
-          setFailedUrl(imageUrl);
-        }}
-        alt={item.title}
-        loading="lazy"
-        className="size-full object-cover transition-transform duration-300 ease-smooth-out group-hover/card:scale-103"
+      <ImageChip
+        src={objectUrl(item.id, { version: sentArtifactVersion(item) })}
+        name={item.title}
+        onOpen={() => void open()}
       />
     );
-  }
-  const Placeholder = imageUrl ? ImageOff : StickyNote;
-  return (
-    <div className="flex size-full items-center justify-center text-muted transition-colors group-hover/card:text-secondary">
-      {item.kind === 'design' ? (
-        <DesignCanvasFilled className="size-6 text-muted" aria-hidden="true" />
-      ) : (
-        <Placeholder className="size-6" aria-hidden="true" />
-      )}
-    </div>
-  );
-}
 
-function DesignCoverThumb({ canvasId, title }: { canvasId: string; title: string }) {
-  const cover = useCanvasCover(canvasId);
-  if (cover) {
-    return (
-      <img
-        src={cover}
-        alt={title}
-        className="size-full object-cover object-top transition-transform duration-300 ease-smooth-out group-hover/card:scale-103"
-      />
-    );
-  }
+  const fileName = artifactFilename({ ...item, ext: '' });
   return (
-    <div className="flex size-full items-center justify-center text-muted transition-colors group-hover/card:text-secondary">
-      <DesignCanvasFilled className="size-6 text-muted" aria-hidden="true" />
-    </div>
+    <AttachmentCard
+      name={item.title}
+      iconName={fileName}
+      title={`View ${item.title}`}
+      preview={
+        <LibraryCardPreview
+          kind={item.kind}
+          fileName={fileName}
+          excerpt={item.excerpt}
+          canvasId={item.canvasId}
+        />
+      }
+      onOpen={() => void open()}
+    />
   );
 }

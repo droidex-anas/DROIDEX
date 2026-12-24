@@ -9,6 +9,10 @@ test('the Library fills its width with cards each time it opens', async ({ page 
   const library = page.getByRole('button', { name: 'Library', exact: true });
   const cards = page.getByRole('region', { name: 'Artifacts gallery' }).locator('.grid');
   await library.click();
+  await page
+    .getByRole('radiogroup', { name: 'Layout' })
+    .getByRole('radio', { name: 'Grid' })
+    .click();
   await expect(cards).toBeVisible();
   // Opened again, its list is there from the first frame.
   await page.getByTestId('sidebar-project').click();

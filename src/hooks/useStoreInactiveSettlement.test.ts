@@ -174,7 +174,6 @@ test('an unopened running child settling in the background receives the inactive
   assert.ok(retained.length < childTranscript.length);
   assert.equal(retained.at(-1)?.id, childTranscript.at(-1)?.id);
   assert.equal(next.childHistory.parent['child-a'].isLoaded, false);
-  assert.equal(next.childHistory.parent['child-a'].isViewportPinned, true);
   assert.equal(next.historyLoaded.parent, true);
 });
 
@@ -208,7 +207,6 @@ test('an in-flight older child page survives cold cache eviction contiguously', 
           isLoaded: true,
           isLoadingOlder: false,
           olderCursor: 'before-100',
-          isViewportPinned: true,
         },
       },
     },
@@ -292,7 +290,6 @@ test('a settled child window rejoins cache enforcement after older paging ends',
           isLoaded: true,
           isLoadingOlder: false,
           olderCursor: 'before-100',
-          isViewportPinned: true,
         },
       },
     },

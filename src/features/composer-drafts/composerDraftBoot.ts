@@ -24,6 +24,7 @@ export function mergeHydratedComposerDrafts(
       Object.hasOwn(fields, field) ? existing[field] : draft[field];
     merged[key] = {
       text: pick('text'),
+      pastedTexts: pick('pastedTexts'),
       attachedFiles: pick('attachedFiles'),
       images: pick('images'),
       pastedFiles: pick('pastedFiles'),

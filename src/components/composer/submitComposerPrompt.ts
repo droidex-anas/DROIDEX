@@ -5,6 +5,7 @@ import { commitOwnedAttachments } from './commitOwnedAttachments';
 import type {
   ComposerDraftImage,
   ComposerDraftPastedFile,
+  ComposerDraftPastedText,
 } from '../../features/composer-drafts/composerDrafts';
 import { isAppUpdateInstalling } from '../../lib/appUpdate';
 import {
@@ -32,12 +33,14 @@ import {
   newQueueId,
   type QueuedPrompt,
 } from '../../lib/promptQueue';
+import { withPastedTexts } from '../../lib/pastedText';
 import { commitPrimaryPromptAfterBaseline } from '../../lib/promptSend';
 import { canRunAgents } from '../../lib/runtimeHealth';
 import { sideChatPromptFromCommand } from '../../lib/sideChats';
 import { toast } from '../../lib/toast';
 import {
   browserTranscriptReferencesFromDesignReferences,
+  MAX_LIBRARY_ATTACHMENTS,
   type ProviderKind,
   type SkillInfo,
 } from '@droidex/protocol';
@@ -49,6 +52,7 @@ import {
 } from '../browser/designMarks';
 import {
   formatLibraryArtifactsForPrompt,
+  toLibraryAttachmentRefs,
   type StagedLibraryArtifact,
 } from '../../features/library/stagedLibraryArtifacts';
 import { catalogRowKey, mentionsForRows } from './composerCatalog';
@@ -85,11 +89,13 @@ interface ComposerPromptSubmission {
   harnessCommands: readonly Pick<SkillInfo, 'name' | 'aliases'>[];
   draft: {
     input: string;
+    pastedTexts: readonly ComposerDraftPastedText[];
     visualizeSelected: boolean;
     activeSkills: SkillInfo[];
     invocableSkills: SkillInfo[];
     revision: () => number;
     clearTextAndHistory: () => void;
+    clearPastedTexts: (sent: readonly ComposerDraftPastedText[]) => void;
     resetHistory: () => void;
     reset: () => void;
   };
@@ -107,7 +113,8 @@ interface ComposerPromptSubmission {
     canvasImages: Pick<ReturnType<typeof useCanvasImageReferences>, 'assetIdsFor' | 'remove'>;
     libraryArtifacts?: {
       items: readonly StagedLibraryArtifact[];
-      clear: () => void;
+      clearSent: (sent: readonly StagedLibraryArtifact[]) => void;
+      markMissing: (errors: ReadonlyMap<string, string>) => void;
     };
     closeViewers: () => void;
   };
@@ -148,7 +155,7 @@ export async function submitComposerPrompt({
   dispatch,
   getState,
 }: ComposerPromptSubmission): Promise<void> {
-  const { input, visualizeSelected, activeSkills, invocableSkills } = draft;
+  const { input, pastedTexts, visualizeSelected, activeSkills, invocableSkills } = draft;
   const { images: imageAttachments, documents: fileAttachments, canvasImages } = attachments;
   const { sideChatReplies } = references;
   const { appSessionId } = destination;
@@ -184,6 +191,9 @@ export async function submitComposerPrompt({
     draft.clearTextAndHistory();
     return;
   }
+  // The Canvas is the draft's as well, and the user can open another draft
+  // before this one has settled.
+  const draftCanvas = appSessionId === null ? getState().draftChat?.canvas : undefined;
   // Snapshot the composer revision before the settle wait: text, files, and
   // skills are render-closure snapshots, so anything typed or staged while
   // images finish encoding is not part of this prompt — and must survive
@@ -213,6 +223,7 @@ export async function submitComposerPrompt({
   const allFiles = pathsInSequence([...attachments.stagedFiles(), ...readyFiles, ...readyImages]);
   const hasPayload =
     text ||
+    pastedTexts.length > 0 ||
     visualizeSelected ||
     activeSkills.length > 0 ||
     allFiles.length > 0 ||
@@ -229,7 +240,8 @@ export async function submitComposerPrompt({
         imageAttachments.clearReady(intakeCutoff);
         fileAttachments.clearReady(intakeCutoff);
         canvasImages.remove(sentImageSequences);
-        attachments.libraryArtifacts?.clear();
+        attachments.libraryArtifacts?.clearSent(stagedArtifacts);
+        draft.clearPastedTexts(pastedTexts);
         // Image chips always clear on submit, so a viewer open over one of them
         // would be showing an attachment the composer no longer holds.
         attachments.closeViewers();
@@ -238,7 +250,9 @@ export async function submitComposerPrompt({
     });
   };
 
-  const feedbackDraft = feedbackDraftFromCommand(text);
+  // A typed app command takes a pasted text as more of its own words.
+  const words = text && [text, ...pastedTexts.map((pasted) => pasted.text)].join('\n\n');
+  const feedbackDraft = feedbackDraftFromCommand(words);
   if (feedbackDraft !== null) {
     commands.openFeedback(feedbackDraft);
     clearAfterSubmit();
@@ -246,9 +260,12 @@ export async function submitComposerPrompt({
   }
 
   // Only the words go to the side chat; attachments stay for this chat.
-  const sideChatPrompt = sideChatPromptFromCommand(text);
+  const sideChatPrompt = sideChatPromptFromCommand(words);
   if (sideChatPrompt !== null) {
-    if (commands.openSideChat(sideChatPrompt)) draft.clearTextAndHistory();
+    if (commands.openSideChat(sideChatPrompt)) {
+      draft.clearTextAndHistory();
+      draft.clearPastedTexts(pastedTexts);
+    }
     return;
   }
 
@@ -257,7 +274,7 @@ export async function submitComposerPrompt({
     runsAsCompactCommand(text, {
       visualizeSelected,
       skillCount: activeSkills.length,
-      fileCount: allFiles.length,
+      fileCount: allFiles.length + stagedArtifacts.length + pastedTexts.length,
     });
   if (compacts) {
     if (!visibleSessionCanCompact(visibleTarget)) return;
@@ -267,6 +284,39 @@ export async function submitComposerPrompt({
   }
 
   if (visibleTarget.kind === 'child' && !visibleTarget.canSend) return;
+
+  const libraryAttachments = toLibraryAttachmentRefs(stagedArtifacts);
+  if (libraryAttachments.length > 0) {
+    if (targetChildSessionId) {
+      toast.error(
+        'Library file attachments are only supported in primary chats, not worker or validator child sessions.',
+      );
+      return;
+    }
+    if (libraryAttachments.length > MAX_LIBRARY_ATTACHMENTS) {
+      toast.error(
+        `A message can carry ${String(MAX_LIBRARY_ATTACHMENTS)} Library files, and this one has ${String(libraryAttachments.length)}. Remove some to send it.`,
+      );
+      return;
+    }
+    let problem: string | undefined;
+    try {
+      const { verifyLibraryAttachmentsForSubmit } =
+        await import('../../features/library/libraryClient');
+      const verification = await verifyLibraryAttachmentsForSubmit(libraryAttachments);
+      attachments.libraryArtifacts?.markMissing(
+        verification.ok ? new Map() : verification.missingById,
+      );
+      if (!verification.ok) problem = verification.message;
+    } catch (cause) {
+      problem = cause instanceof Error ? cause.message : 'Could not verify attached Library files.';
+    }
+    if (problem !== undefined) {
+      toast.error(problem);
+      return;
+    }
+    if (updateInterruptedSubmit()) return;
+  }
 
   const promptText = promptTextWithVisualize(text, visualizeSelected);
   const harnessRows = activeSkills.filter((row) => !isAppTool(row));
@@ -279,9 +329,13 @@ export async function submitComposerPrompt({
     !isHarnessCommandPrompt(promptText, harnessCommands)
       ? parseSlashSkillInvocation(promptText, invocableSkills)
       : undefined;
-  const displayText = promptTextWithTools(
-    formatLibraryArtifactsForPrompt(stagedArtifacts, slashSkill?.prompt ?? promptText),
-    activeSkills,
+  // The tagged tools join the user's words, ahead of what the prompt carries.
+  const displayText = formatLibraryArtifactsForPrompt(
+    stagedArtifacts,
+    withPastedTexts(
+      promptTextWithTools(slashSkill?.prompt ?? promptText, activeSkills),
+      pastedTexts.map((pasted) => pasted.text),
+    ),
   );
   const responseFormat = responseFormatForPrompt(displayText, hasAppContext, harnessCommands);
   const skillNames = slashSkill ? [slashSkill.skillName] : harnessRows.map((skill) => skill.name);
@@ -305,16 +359,17 @@ export async function submitComposerPrompt({
         allFiles,
         composed,
         mentions,
+        ...(libraryAttachments.length > 0 ? { libraryAttachments } : {}),
         responseFormat,
         canvasContext,
         canvasKey: references.canvasKey,
+        canvas: draftCanvas,
       },
       target: destination.options,
       turnStarting,
       originHoldId: destination.originHoldId,
       ownedAttachmentPaths,
       dispatch,
-      getDraftState: getState,
       updateInterruptedSubmit,
       clearAfterSubmit,
     });
@@ -327,6 +382,7 @@ export async function submitComposerPrompt({
     skills: skillNames,
     files: allFiles,
     ...(mentions.length > 0 ? { mentions } : {}),
+    ...(stagedArtifacts.length > 0 ? { libraryArtifacts: stagedArtifacts } : {}),
     ...(activeSkills.length > 0 ? { rowKeys: activeSkills.map(catalogRowKey) } : {}),
   });
   const pinOwnedAttachments = () => commitOwnedAttachments(ownedAttachmentPaths);
@@ -399,6 +455,7 @@ export async function submitComposerPrompt({
             responseFormat,
             mentions,
             canvasContext,
+            ...(libraryAttachments.length > 0 ? { libraryAttachments } : {}),
           });
           turnStarting.armTimeout();
         } catch (err) {
@@ -465,6 +522,7 @@ export async function submitComposerPrompt({
           mentions,
           steerId,
           canvasContext,
+          ...(libraryAttachments.length > 0 ? { libraryAttachments } : {}),
         });
       turnStarting.armTimeout();
     } catch (err) {

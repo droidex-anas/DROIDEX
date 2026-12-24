@@ -116,6 +116,7 @@ export class SessionModelSettings {
     if (
       settings.modelId === undefined &&
       settings.reasoningEffort === undefined &&
+      settings.ultracode === undefined &&
       settings.fastMode === undefined &&
       settings.contextWindowTokens === undefined
     )
@@ -148,6 +149,11 @@ export class SessionModelSettings {
           throw new Error(
             'Fast mode is supported only for top-level Claude Code and Codex sessions.',
           );
+        if (
+          settings.ultracode !== undefined &&
+          (summary.provider !== 'claude' || agent !== 'primary')
+        )
+          throw new Error('Ultracode is only supported for Claude Code chats.');
         if (
           settings.contextWindowTokens !== undefined &&
           (summary.provider !== 'claude' || agent !== 'primary')
@@ -480,6 +486,7 @@ export class SessionModelSettings {
             : undefined;
       }
       if (settings.reasoningEffort !== undefined) patch.reasoningEffort = effort;
+      if (settings.ultracode !== undefined) patch.ultracode = settings.ultracode;
       if (settings.fastMode !== undefined) patch.fastMode = settings.fastMode;
       if (settings.contextWindowTokens !== undefined) {
         patch.contextWindowTokens = settings.contextWindowTokens;
@@ -546,6 +553,7 @@ function mergeSettings(
       ? { contextWindowTokens: patch.contextWindowTokens }
       : {}),
     ...(patch.reasoningEffort !== undefined ? { reasoningEffort: patch.reasoningEffort } : {}),
+    ...(patch.ultracode !== undefined ? { ultracode: patch.ultracode } : {}),
     ...(patch.fastMode !== undefined ? { fastMode: patch.fastMode } : {}),
   };
 }
@@ -556,9 +564,10 @@ function withoutCurrentPreferences(
   settings: ProviderModelSettings,
   summary: SessionSummary,
 ): ProviderModelSettings {
-  const { fastMode, contextWindowTokens, ...rest } = settings;
+  const { ultracode, fastMode, contextWindowTokens, ...rest } = settings;
   return {
     ...rest,
+    ...(ultracode !== undefined && ultracode !== (summary.ultracode ?? false) ? { ultracode } : {}),
     ...(fastMode !== undefined && fastMode !== (summary.fastMode ?? false) ? { fastMode } : {}),
     ...(contextWindowTokens !== undefined && contextWindowTokens !== summary.contextWindowTokens
       ? { contextWindowTokens }

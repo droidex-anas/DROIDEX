@@ -2,6 +2,8 @@ import type { McpServerConfig } from '@factory/droid-sdk';
 import type { FactorySession, SessionInitResult } from './DroidRuntime.js';
 import type { PersistedChildSession, PersistedChildSpawnLink } from './history.js';
 import { publishedStreamFidelity } from './childStreamFidelity.js';
+import { isSettledChildStatus } from './childWaveWake.js';
+import type { ChildSessionSignal } from './providers/childSessionSignal.js';
 import type {
   Autonomy,
   ChildActivity,
@@ -22,30 +24,14 @@ export interface ChildSettings {
   reasoningEffort?: ReasoningEffort;
   autonomy?: Autonomy;
 }
-export interface ChildSpawnObservation {
+// A harness's report about one child, placed under its parent.
+export interface ChildSpawnObservation extends Omit<ChildSessionSignal, 'toolUseId' | 'role'> {
   parentAppSessionId: string;
-  providerSessionId?: string;
   role: PersistedChildSession['role'];
   spawnLink?: PersistedChildSession['spawnLink'];
-  label?: string;
-  prompt?: string;
-  modelId?: string;
-  reasoningEffort?: ReasoningEffort;
   // Task children choose their model in Factory. DROIDEX must wait for that
   // provider session's settings instead of substituting parent defaults.
   requiresExactLaunchSettings?: boolean;
-  done?: boolean;
-  // Latest activity observed for this child (a poll's status, plus the last line
-  // it had produced). Live-only: never persisted, since it describes a moment
-  // rather than the session.
-  activity?: ChildActivity;
-  status?: ChildStatus;
-  group?: string;
-  phase?: string;
-  // See ChildSessionSummary.tokensUsed: this child's own spend, live-only.
-  tokensUsed?: number;
-  transcriptAvailable?: boolean;
-  streamFidelity?: StreamFidelity;
 }
 export interface ChildParentLease {
   summary: SessionSummary;
@@ -85,6 +71,8 @@ export interface ChildSessionState {
   prompt?: string;
   group?: string;
   phase?: string;
+  // See ChildSessionSignal.groupRunning. Live-only.
+  groupRunning?: boolean;
   modelId: string;
   reasoningEffort?: ReasoningEffort;
   // Confirmed effective autonomy reported by the child's init result. Runtime-
@@ -95,8 +83,8 @@ export interface ChildSessionState {
   transcriptAvailable: boolean;
   startedAt?: number;
   settledAt?: number;
-  // See ChildSpawnObservation.activity: live-only, so it is absent after a
-  // restart even though the child itself is restored from history.
+  // Live-only, so it is absent after a restart even though the child itself is
+  // restored from history.
   activity?: ChildActivity;
   // This child's own spend, live-only for the same reason.
   tokensUsed?: number;
@@ -118,6 +106,8 @@ export interface ChildSessionState {
   mutationTail?: Promise<void>;
   queued?: boolean;
   queuedRequestId?: string | null;
+  // The stored record as last written, to tell a report that changes it.
+  savedRecord?: string;
 }
 export interface ChildOpenAttempt {
   settled: Promise<void>;
@@ -166,7 +156,7 @@ export function childSettingsFromInit(init: SessionInitResult): ChildSettings {
 export function restoredChildStatus(
   status: PersistedChildSession['status'],
 ): PersistedChildSession['status'] {
-  return status === 'running' || status === 'pending' ? 'paused' : status;
+  return isActiveStatus(status) ? 'paused' : status;
 }
 
 type SharedChildFields = Omit<
@@ -243,16 +233,19 @@ export function newChildState(input: {
   return child;
 }
 
-const isSettledStatus = (status: ChildStatus): boolean =>
-  status === 'completed' || status === 'failed';
+export const isActiveStatus = (status: ChildStatus): boolean =>
+  status === 'pending' || status === 'running';
 
-/** The one door every child status change goes through, so a finished child
-    remembers when it finished and one that runs again forgets. The first stamp
-    wins: a settled child observed as settled again keeps the moment it stopped. */
+/** The one door every child status change goes through, and the only place its
+    clock is set: a child that stops remembers when, and one sent on again starts
+    over, so the time it sat idle never reads as work. A repeated ending keeps
+    the moment it first stopped. */
 export function setChildStatus(child: ChildSessionState, status: ChildStatus, now: number): void {
+  const resumed = isActiveStatus(status) && !isActiveStatus(child.status);
   child.status = status;
-  if (isSettledStatus(status)) child.settledAt ??= now;
-  else child.settledAt = undefined;
+  if (isActiveStatus(status)) child.settledAt = undefined;
+  else child.settledAt ??= now;
+  if (resumed && child.startedAt !== undefined) child.startedAt = now;
 }
 
 interface ApplyObservedChildInput {
@@ -269,19 +262,18 @@ function applyObservedStatus(
   observed: ChildSpawnObservation,
   now: number,
 ): void {
-  // Terminal observations settle through complete(), after metadata is applied.
-  // A state feed can report the same ending more than once; a child that has
-  // already settled must not be walked back through 'running', which would
-  // restart its clock.
-  if (observed.done) {
-    if (!isSettledStatus(child.status)) setChildStatus(child, 'running', now);
+  // An ending settles through complete(), after the metadata is applied. Only an
+  // agent that never started passes through running on the way: walking back one
+  // that had stopped would restart its clock.
+  if (isObservedSettled(observed)) {
+    if (child.status === 'pending') setChildStatus(child, 'running', now);
     return;
   }
-  if (observed.status) {
-    setChildStatus(child, observed.status, now);
-    return;
-  }
-  if (observed.transcriptAvailable !== false) setChildStatus(child, 'running', now);
+  if (observed.status) setChildStatus(child, observed.status, now);
+  // Hearing of an agent for the first time means it runs. Later on, a report that
+  // names no status says nothing about one that has stopped.
+  else if (child.status === 'pending' && observed.transcriptAvailable !== false)
+    setChildStatus(child, 'running', now);
 }
 
 function applyObservedMetadata(
@@ -291,12 +283,9 @@ function applyObservedMetadata(
   spawnLink: PersistedChildSpawnLink | undefined,
   now: number,
 ): void {
-  // Polled labels keep their original casing; state feeds can add a nickname later.
-  child.label =
-    observed.transcriptAvailable === false
-      ? (observed.label ?? child.label)
-      : (child.label ?? observed.label);
+  child.label = observed.label ?? child.label;
   child.group ??= observed.group;
+  child.groupRunning = observed.groupRunning ?? child.groupRunning;
   child.phase = observed.phase ?? child.phase;
   child.prompt = observed.prompt ?? child.prompt;
   if (spawnLink) setChildSpawn(parent, child, spawnLink);
@@ -306,7 +295,7 @@ function applyObservedMetadata(
   // carries false, but it must not erase access to a transcript that exists.
   child.transcriptAvailable = child.transcriptAvailable || (observed.transcriptAvailable ?? true);
   child.streamFidelity = observed.streamFidelity ?? child.streamFidelity;
-  child.startedAt ??= now;
+  if (child.status !== 'pending') child.startedAt = observed.startedAt ?? child.startedAt ?? now;
 }
 
 export function applyObservedChild({
@@ -326,7 +315,8 @@ export function applyObservedChild({
     child.configurationGeneration += 1;
   }
   if (providerSessionId) child.providerSessionId = providerSessionId;
-  if (observed.transcriptAvailable === false && !observed.done) child.closeWhenIdle = false;
+  if (observed.transcriptAvailable === false && !isObservedSettled(observed))
+    child.closeWhenIdle = false;
   applyObservedStatus(child, observed, now);
   applyChildLaunchSettings(child, {
     modelId: observed.modelId,
@@ -382,6 +372,7 @@ export function childSummary(child: ChildSessionState | PersistedChildSession) {
     ...(live?.activity ? { activity: live.activity } : {}),
     ...(live?.tokensUsed === undefined ? {} : { tokensUsed: live.tokensUsed }),
     ...(live?.queued ? { queued: true } : {}),
+    ...(live?.groupRunning ? { groupRunning: true } : {}),
     streamFidelity: publishedStreamFidelity(live?.streamFidelity),
   };
 }
@@ -470,16 +461,19 @@ export function findPendingChildObservation(
   );
 }
 
-function isObservedDone(
-  observation: ChildSpawnObservation,
+export function isObservedSettled<T extends Pick<ChildSpawnObservation, 'status'>>(
+  observation: T | undefined,
+): observation is T & { status: 'completed' | 'failed' } {
+  return observation?.status !== undefined && isSettledChildStatus(observation.status);
+}
+
+// An ending seen before the child could be admitted still stands.
+function mergedStatus(
   pending: ChildSpawnObservation | undefined,
-): boolean {
-  return (
-    observation.status === 'completed' ||
-    observation.status === 'failed' ||
-    observation.done === true ||
-    pending?.done === true
-  );
+  observation: ChildSpawnObservation,
+): ChildStatus | undefined {
+  if (isObservedSettled(pending) && !isObservedSettled(observation)) return pending.status;
+  return observation.status ?? pending?.status;
 }
 
 function mergedLaunchSettings(
@@ -505,10 +499,10 @@ export function mergeChildObservations(
     ...observation,
     providerSessionId: observation.providerSessionId ?? pending?.providerSessionId,
     spawnLink: pending?.spawnLink ?? observation.spawnLink,
-    label: pending?.label ?? observation.label,
+    label: observation.label ?? pending?.label,
     prompt: observation.prompt ?? pending?.prompt,
     ...mergedLaunchSettings(pending, observation),
-    done: isObservedDone(observation, pending),
+    status: mergedStatus(pending, observation),
     activity: observation.activity ?? pending?.activity,
   };
 }
@@ -533,15 +527,14 @@ export function forgetPendingChildObservation(
 }
 
 export function childAcceptsWork(child: ChildSessionState): boolean {
-  return child.status !== 'completed' && child.status !== 'failed' && !child.closeWhenIdle;
+  return !isSettledChildStatus(child.status) && !child.closeWhenIdle;
 }
 
 // Work the parent must not close out from under: a running or queued child, a
 // turn in flight, or a mutation that has not settled.
 export function childHasWorkInFlight(child: ChildSessionState): boolean {
   return (
-    child.status === 'running' ||
-    child.status === 'pending' ||
+    isActiveStatus(child.status) ||
     child.queued === true ||
     child.turn.phase !== 'idle' ||
     child.turn.autoCompacting ||

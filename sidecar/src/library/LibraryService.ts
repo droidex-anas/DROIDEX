@@ -7,12 +7,18 @@ import type {
   ArtifactContentResponse,
   ArtifactDesignLink,
   ArtifactKind,
+  ArtifactSortBy,
+  ArtifactProjectSummary,
+  ArtifactTagCount,
   ArtifactUploads,
   ArtifactRecord,
   ArtifactVersionRecord,
+  LibraryAttachmentCheckResult,
+  LibraryAttachmentRef,
   LibraryHarnessKey,
   LibrarySnapshot,
   LibraryUserProfile,
+  MemoryEntry,
   MemoryHeaderPreview,
   ProviderKind,
 } from '@droidex/protocol';
@@ -90,10 +96,10 @@ export interface SaveArtifactInput {
   note?: string;
 }
 
-// A file the user attached to a chat, as captured from the attachments manifest.
-const UPLOAD_SQL = `(a.author_kind = 'user' AND a.tags_json LIKE '%"attachment"%')`;
-// A file captured from a project's folder.
-const PROJECT_FILE_SQL = `tags_json LIKE '%"project"%'`;
+// A file the user attached to a chat, indexed via denormalized column.
+const UPLOAD_SQL = `a.is_upload = 1`;
+// A file captured from a project's folder, indexed via denormalized column.
+const PROJECT_FILE_SQL = `is_project_file = 1`;
 // One nobody renamed, tagged or pinned since: a team's plan, handoffs and evidence.
 const TEAM_FILE_SQL = `(tags_json = '["project"]' AND pinned = 0 AND EXISTS (
   SELECT 1 FROM library_meta WHERE value = title AND key IN (
@@ -102,10 +108,86 @@ const TEAM_FILE_SQL = `(tags_json = '["project"]' AND pinned = 0 AND EXISTS (
 const PROJECT_SOURCE_PREFIX = 'capture:artifact:';
 // A folded repeat's id points at the card it joined, so chat cards saved with it still open.
 const FOLDED_PREFIX = 'folded:artifact:';
+const UNASSIGNED_PROJECT_FILTER = '__unassigned__';
+// The most rows one search returns, as a project's page grows by "Show more".
+const MAX_SEARCH_ROWS = 2000;
 
 // A capture's state for one path, kept per owner so each Project deletes only its own card.
 function captureFileKey(path: string, projectId?: string): string {
   return `capture:file:${projectId ? `project:${projectId}:` : ''}${path}`;
+}
+
+function projectDeletedPathFromKey(key: string): string | null {
+  if (!key.startsWith('capture:file:project:')) return null;
+  const rest = key.slice('capture:file:project:'.length);
+  const sep = rest.indexOf(':');
+  return sep >= 0 ? rest.slice(sep + 1) : null;
+}
+
+function artifactFlags(
+  authorKind: ArtifactAuthorKind,
+  tags: readonly string[],
+): { isUpload: number; isProjectFile: number } {
+  let isUpload = 0;
+  let isProjectFile = 0;
+  for (const tag of tags) {
+    const lower = tag.toLowerCase();
+    if (lower === 'attachment' && authorKind === 'user') isUpload = 1;
+    if (lower === 'project') isProjectFile = 1;
+  }
+  return { isUpload, isProjectFile };
+}
+
+/** Fast conservative UTF-8 byte estimate that avoids per-row JSON.stringify during snapshot builds. */
+function estimateArtifactBytes(record: ArtifactRecord): number {
+  let chars =
+    260 +
+    record.id.length +
+    record.title.length +
+    record.mimeType.length +
+    record.ext.length +
+    record.previewText.length +
+    (record.contentHash?.length ?? 0) +
+    (record.sourcePath?.length ?? 0) +
+    (record.projectTitle?.length ?? 0) +
+    (record.threadTitle?.length ?? 0) +
+    (record.modelId?.length ?? 0);
+  for (const tag of record.tags) chars += tag.length + 4;
+  if (record.designLink) chars += 120 + record.designLink.frameName.length;
+  if (record.changeLink) chars += 160 + (record.changeLink.summary?.length ?? 0);
+  return chars * 2;
+}
+
+function estimateMemoryBytes(entry: MemoryEntry): number {
+  let chars =
+    240 +
+    entry.id.length +
+    entry.text.length +
+    (entry.whenCondition?.length ?? 0) +
+    (entry.sourceQuote?.length ?? 0) +
+    (entry.sourceLabel?.length ?? 0) +
+    (entry.workspaceKey?.length ?? 0) +
+    (entry.workspaceLabel?.length ?? 0) +
+    (entry.projectTitle?.length ?? 0);
+  for (const topic of entry.topics) chars += topic.length + 4;
+  return chars * 2;
+}
+
+export interface ResolvedTurnAttachment {
+  artifactId: string;
+  version: number;
+  kind: ArtifactKind;
+  title: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  path: string;
+  isImage: boolean;
+}
+
+export interface TurnAttachmentResolution {
+  resolved: ResolvedTurnAttachment[];
+  missing: Extract<LibraryAttachmentCheckResult, { ok: false }>[];
 }
 
 interface SearchArtifactsInput {
@@ -116,6 +198,8 @@ interface SearchArtifactsInput {
   /** False leaves out the files a Project's team keeps for itself. */
   teamFiles?: boolean;
   projectId?: string;
+  tag?: string;
+  sortBy?: ArtifactSortBy;
   provider?: ProviderKind;
   includeArchived?: boolean;
   limit?: number;
@@ -272,6 +356,13 @@ function rowToVersion(row: ArtifactVersionRow): ArtifactVersionRecord {
   };
 }
 
+interface VerifiedCaptureEntry {
+  signature: string;
+  ino: number;
+  hasSessionId: boolean;
+  artifact: ArtifactRecord;
+}
+
 export class LibraryService {
   readonly rootDir: string;
   readonly outputsRootDir: string;
@@ -283,6 +374,13 @@ export class LibraryService {
   closed = false;
   private readonly listeners = new Set<(info?: { skipAutoTidy?: boolean }) => void>();
   private cachedDefaultSnapshot: LibrarySnapshot | null = null;
+  private cachedProfile: LibraryUserProfile | null = null;
+  private readonly metaCache = new Map<string, string | null>();
+  private readonly deletedProjectPaths = new Set<string>();
+  private readonly verifiedCaptures = new Map<string, VerifiedCaptureEntry>();
+  private batchDepth = 0;
+  private batchDirty = false;
+  private batchSkipAutoTidy = true;
 
   constructor(userDataDir: string) {
     this.userDataDir = resolve(userDataDir);
@@ -313,11 +411,68 @@ export class LibraryService {
       },
     );
     this.objects = new LibraryObjectStore(join(this.rootDir, 'objects'));
+    this.warmMetaCache();
     try {
       this.deduplicateDesignArtifacts();
       this.foldProjectRepeats();
     } catch (error) {
       console.warn('Library startup backfill failed:', errMsg(error));
+    }
+  }
+
+  private warmMetaCache(): void {
+    this.metaCache.clear();
+    this.deletedProjectPaths.clear();
+    const rows = this.store
+      .stmt("SELECT key, value FROM library_meta WHERE key GLOB 'capture:*' OR key GLOB 'folded:*'")
+      .all() as unknown as { key: string; value: string }[];
+    for (const row of rows) {
+      this.metaCache.set(row.key, row.value);
+      if (row.value === 'deleted') {
+        const deletedPath = projectDeletedPathFromKey(row.key);
+        if (deletedPath !== null) this.deletedProjectPaths.add(deletedPath);
+      }
+    }
+  }
+
+  private tx<T>(fn: () => T): T {
+    try {
+      return this.store.transaction(fn);
+    } catch (error) {
+      // A rolled-back transaction may have mutated in-memory caches; resync cleanly.
+      this.warmMetaCache();
+      this.verifiedCaptures.clear();
+      this.cachedProfile = null;
+      this.cachedDefaultSnapshot = null;
+      throw error;
+    }
+  }
+
+  /** Batches multiple capture/index writes into one SQLite transaction and one change notification. */
+  inBatch<T>(fn: () => T): T {
+    this.batchDepth += 1;
+    try {
+      return this.tx(fn);
+    } finally {
+      this.batchDepth -= 1;
+      if (this.batchDepth === 0 && this.batchDirty) {
+        const skipAutoTidy = this.batchSkipAutoTidy;
+        this.batchDirty = false;
+        this.batchSkipAutoTidy = true;
+        this.notifyChanged(skipAutoTidy ? { skipAutoTidy: true } : undefined);
+      }
+    }
+  }
+
+  private syncArtifactTags(artifactId: string, tags: readonly string[]): void {
+    this.store.stmt('DELETE FROM artifact_tags WHERE artifact_id = ?').run(artifactId);
+    if (tags.length === 0) return;
+    const insertTag = this.store.stmt(
+      'INSERT OR IGNORE INTO artifact_tags (artifact_id, tag, tag_lower) VALUES (?, ?, ?)',
+    );
+    for (const tag of tags) {
+      const clean = tag.trim();
+      if (clean) insertTag.run(artifactId, clean, clean.toLowerCase());
     }
   }
 
@@ -354,7 +509,7 @@ export class LibraryService {
         'UPDATE artifact_versions SET version = -version WHERE artifact_id = ?',
       );
       const updateKeeper = this.store.db.prepare(
-        'UPDATE artifacts SET version_count = ?, current_version = ?, pinned = ?, tags_json = ? WHERE id = ?',
+        'UPDATE artifacts SET version_count = ?, current_version = ?, pinned = ?, tags_json = ?, is_upload = ?, is_project_file = ? WHERE id = ?',
       );
       const deleteRow = this.store.db.prepare('DELETE FROM artifacts WHERE id = ?');
       const deleteFts = this.store.hasFts5
@@ -383,13 +538,18 @@ export class LibraryService {
         keeper.tags_json = JSON.stringify([
           ...new Set(group.flatMap((row) => parseJson<string[]>(row.tags_json, []))),
         ]);
+        const mergedKeeperTags = parseJson<string[]>(keeper.tags_json, []);
+        const flags = artifactFlags(keeper.author_kind, mergedKeeperTags);
         updateKeeper.run(
           versions.length,
           current,
           Number(group.some((row) => row.pinned)),
           keeper.tags_json,
+          flags.isUpload,
+          flags.isProjectFile,
           keeper.id,
         );
+        this.syncArtifactTags(keeper.id, mergedKeeperTags);
         this.syncArtifactFts(keeper);
         for (const repeat of repeats) {
           if (repeat.source_path) {
@@ -456,11 +616,51 @@ export class LibraryService {
   }
 
   metaValue(key: string): string | undefined {
-    return this.store.getMeta(key);
+    const cached = this.metaCache.get(key);
+    if (cached !== undefined) return cached ?? undefined;
+    const value = this.store.getMeta(key);
+    this.metaCache.set(key, value ?? null);
+    return value;
   }
 
   setMetaKey(key: string, value: string): void {
     this.store.setMeta(key, value);
+    this.metaCache.set(key, value);
+    if (value === 'deleted') {
+      const deletedPath = projectDeletedPathFromKey(key);
+      if (deletedPath !== null) this.deletedProjectPaths.add(deletedPath);
+    }
+  }
+
+  /** Fast O(1) check for already-verified unchanged files in the current process. */
+  getVerifiedCapture(
+    path: string,
+    signature: string,
+    ino: number,
+    origin: ArtifactOrigin,
+  ): { artifact: ArtifactRecord; changed: false } | null {
+    const key = captureFileKey(path, origin.projectId);
+    const entry = this.verifiedCaptures.get(key);
+    if (entry?.signature !== signature || entry.ino !== ino) return null;
+    // If a session attribution arrived after startup discovery, fall through once to attribute it.
+    if (!entry.hasSessionId && origin.appSessionId) return null;
+    return { artifact: entry.artifact, changed: false };
+  }
+
+  recordVerifiedCapture(
+    path: string,
+    signature: string,
+    ino: number,
+    origin: ArtifactOrigin,
+    artifact: ArtifactRecord,
+  ): void {
+    const key = captureFileKey(path, origin.projectId);
+    this.verifiedCaptures.set(key, {
+      signature,
+      ino,
+      hasSessionId: Boolean(artifact.appSessionId),
+      artifact,
+    });
   }
 
   runBackfill(projectTitles: ReadonlyMap<string, string> = new Map()) {
@@ -476,6 +676,11 @@ export class LibraryService {
 
   private notifyChanged(info?: { skipAutoTidy?: boolean }): void {
     this.cachedDefaultSnapshot = null;
+    if (this.batchDepth > 0) {
+      this.batchDirty = true;
+      if (!info?.skipAutoTidy) this.batchSkipAutoTidy = false;
+      return;
+    }
     for (const listener of this.listeners) {
       try {
         listener(info);
@@ -498,8 +703,8 @@ export class LibraryService {
 
   bindSessionContext(contextId: string, appSessionId: string): void {
     if (contextId !== appSessionId)
-      this.store.db
-        .prepare('UPDATE session_context SET app_session_id = ? WHERE app_session_id = ?')
+      this.store
+        .stmt('UPDATE session_context SET app_session_id = ? WHERE app_session_id = ?')
         .run(appSessionId, contextId);
   }
 
@@ -521,8 +726,8 @@ export class LibraryService {
       createdAt: now,
     };
 
-    this.store.db
-      .prepare(
+    this.store
+      .stmt(
         `INSERT OR REPLACE INTO session_context
           (app_session_id, outputs_dir, project_id, workspace_key, created_at)
          VALUES (?, ?, ?, ?, ?)`,
@@ -538,8 +743,8 @@ export class LibraryService {
   }
 
   getSessionContext(appSessionId: string): SessionContextRecord | undefined {
-    const row = this.store.db
-      .prepare('SELECT * FROM session_context WHERE app_session_id = ?')
+    const row = this.store
+      .stmt('SELECT * FROM session_context WHERE app_session_id = ?')
       .get(appSessionId) as SessionContextRow | undefined;
     if (!row) return undefined;
     return {
@@ -577,11 +782,12 @@ export class LibraryService {
   // ── Profile & Settings ──
 
   getProfile(): LibraryUserProfile {
-    const row = this.store.db.prepare('SELECT * FROM user_profile WHERE id = 1').get() as
+    if (this.cachedProfile) return this.cachedProfile;
+    const row = this.store.stmt('SELECT * FROM user_profile WHERE id = 1').get() as
       | UserProfileRow
       | undefined;
     if (!row) {
-      return {
+      this.cachedProfile = {
         preferredName: '',
         howToAddress: '',
         timezone: '',
@@ -590,12 +796,13 @@ export class LibraryService {
         libraryOnlyHarnesses: { ...DEFAULT_LIBRARY_ONLY_HARNESSES },
         updatedAt: 0,
       };
+      return this.cachedProfile;
     }
     const parsedHarnesses = parseJson<Partial<Record<LibraryHarnessKey, boolean>>>(
       row.library_only_harnesses_json,
       {},
     );
-    return {
+    this.cachedProfile = {
       preferredName: row.preferred_name,
       howToAddress: row.how_to_address,
       timezone: row.timezone,
@@ -610,6 +817,7 @@ export class LibraryService {
       ...(row.import_completed_at ? { importCompletedAt: row.import_completed_at } : {}),
       updatedAt: row.updated_at,
     };
+    return this.cachedProfile;
   }
 
   updateProfile(patch: Partial<Omit<LibraryUserProfile, 'updatedAt'>>): LibraryUserProfile {
@@ -646,8 +854,8 @@ export class LibraryService {
           : {}),
       updatedAt: Date.now(),
     };
-    this.store.db
-      .prepare(
+    this.store
+      .stmt(
         `INSERT INTO user_profile
           (id, preferred_name, how_to_address, timezone, role_title, working_style, library_only_harnesses_json, import_completed_at, updated_at)
          VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -671,6 +879,7 @@ export class LibraryService {
         next.importCompletedAt ?? null,
         next.updatedAt,
       );
+    this.cachedProfile = next;
     this.notifyChanged();
     return next;
   }
@@ -735,7 +944,7 @@ export class LibraryService {
     // Locate existing artifact to add a new version if saving to same id, same Canvas frame, or same sourcePath.
     let existing: ArtifactRow | undefined;
     if (input.id) {
-      existing = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(input.id) as
+      existing = this.store.stmt('SELECT * FROM artifacts WHERE id = ?').get(input.id) as
         | ArtifactRow
         | undefined;
     }
@@ -744,8 +953,8 @@ export class LibraryService {
       if (existing?.archived) existing = undefined;
     }
     if (!existing && normalizedSourcePath) {
-      existing = this.store.db
-        .prepare(
+      existing = this.store
+        .stmt(
           'SELECT * FROM artifacts WHERE source_path = ? AND project_id IS ? AND archived = 0 ORDER BY updated_at DESC LIMIT 1',
         )
         .get(normalizedSourcePath, input.projectId ?? null) as ArtifactRow | undefined;
@@ -758,7 +967,7 @@ export class LibraryService {
       .slice(0, 160);
     const authorKind: ArtifactAuthorKind = input.authorKind ?? 'user';
 
-    const saved = this.store.transaction(() => {
+    const saved = this.tx(() => {
       if (existing) {
         // Avoid redundant duplicate version when content hash & design revision are identical.
         const existingDesign = parseJson<ArtifactDesignLink | undefined>(
@@ -780,13 +989,24 @@ export class LibraryService {
           input.tags !== undefined
             ? normalizeTags(input.tags)
             : parseJson<string[]>(existing.tags_json, []);
+        const flags = artifactFlags(existing.author_kind, mergedTags);
 
         if (unchangedBytes || unchangedDesign) {
-          this.store.db
-            .prepare(`UPDATE artifacts SET title = ?, tags_json = ?, updated_at = ? WHERE id = ?`)
-            .run(title || existing.title, JSON.stringify(mergedTags), now, existing.id);
-          const refreshed = this.store.db
-            .prepare('SELECT * FROM artifacts WHERE id = ?')
+          this.store
+            .stmt(
+              `UPDATE artifacts SET title = ?, tags_json = ?, is_upload = ?, is_project_file = ?, updated_at = ? WHERE id = ?`,
+            )
+            .run(
+              title || existing.title,
+              JSON.stringify(mergedTags),
+              flags.isUpload,
+              flags.isProjectFile,
+              now,
+              existing.id,
+            );
+          if (input.tags !== undefined) this.syncArtifactTags(existing.id, mergedTags);
+          const refreshed = this.store
+            .stmt('SELECT * FROM artifacts WHERE id = ?')
             .get(existing.id) as unknown as ArtifactRow;
           this.syncArtifactFts(refreshed);
           return rowToArtifact(refreshed);
@@ -799,10 +1019,8 @@ export class LibraryService {
           if (existing.source_path && existing.source_path !== normalizedSourcePath) {
             this.setMetaKey(`${PROJECT_SOURCE_PREFIX}${existing.source_path}`, existing.id);
           }
-          const current = this.store.db
-            .prepare(
-              'SELECT created_at FROM artifact_versions WHERE artifact_id = ? AND version = ?',
-            )
+          const current = this.store
+            .stmt('SELECT created_at FROM artifact_versions WHERE artifact_id = ? AND version = ?')
             .get(existing.id, existing.current_version);
           if (typeof current?.created_at !== 'number') {
             throw new Error(`Missing current version for Library artifact ${existing.id}.`);
@@ -810,8 +1028,8 @@ export class LibraryService {
           keepCurrent = now < current.created_at;
         }
 
-        this.store.db
-          .prepare(
+        this.store
+          .stmt(
             `INSERT INTO artifact_versions
               (id, artifact_id, version, content_hash, size_bytes, mime_type, ext, preview_text, design_link_json, change_link_json, note, author_kind, app_session_id, provider, model_id, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -836,17 +1054,17 @@ export class LibraryService {
           );
 
         if (keepCurrent) {
-          this.store.db
-            .prepare('UPDATE artifacts SET version_count = ? WHERE id = ?')
+          this.store
+            .stmt('UPDATE artifacts SET version_count = ? WHERE id = ?')
             .run(nextVersion, existing.id);
           return rowToArtifact({ ...existing, version_count: nextVersion });
         }
 
-        this.store.db
-          .prepare(
+        this.store
+          .stmt(
             `UPDATE artifacts SET
               title = ?, mime_type = ?, ext = ?, size_bytes = ?, content_hash = ?,
-              tags_json = ?, preview_text = ?,
+              tags_json = ?, is_upload = ?, is_project_file = ?, preview_text = ?,
               design_link_json = ?, change_link_json = ?,
               version_count = ?, current_version = ?, updated_at = ?,
               app_session_id = ?, provider = ?, model_id = ?, thread_title = ?, project_id = ?, project_title = ?,
@@ -860,6 +1078,8 @@ export class LibraryService {
             sizeBytes,
             stored?.contentHash ?? existing.content_hash,
             JSON.stringify(mergedTags),
+            flags.isUpload,
+            flags.isProjectFile,
             previewText,
             input.designLink ? JSON.stringify(input.designLink) : existing.design_link_json,
             input.changeLink ? JSON.stringify(input.changeLink) : existing.change_link_json,
@@ -875,9 +1095,10 @@ export class LibraryService {
             normalizedSourcePath ?? existing.source_path,
             existing.id,
           );
+        if (input.tags !== undefined) this.syncArtifactTags(existing.id, mergedTags);
 
-        const refreshed = this.store.db
-          .prepare('SELECT * FROM artifacts WHERE id = ?')
+        const refreshed = this.store
+          .stmt('SELECT * FROM artifacts WHERE id = ?')
           .get(existing.id) as unknown as ArtifactRow;
         this.syncArtifactFts(refreshed);
         return rowToArtifact(refreshed);
@@ -885,14 +1106,15 @@ export class LibraryService {
 
       const id = input.id ?? randomUUID();
       const tags = normalizeTags(input.tags);
+      const flags = artifactFlags(authorKind, tags);
       const designJson = input.designLink ? JSON.stringify(input.designLink) : null;
       const changeJson = input.changeLink ? JSON.stringify(input.changeLink) : null;
 
-      this.store.db
-        .prepare(
+      this.store
+        .stmt(
           `INSERT INTO artifacts
-            (id, kind, title, mime_type, ext, size_bytes, content_hash, source_path, author_kind, app_session_id, provider, model_id, project_id, project_title, thread_title, tags_json, preview_text, design_link_json, change_link_json, version_count, current_version, pinned, archived, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 0, 0, ?, ?)`,
+            (id, kind, title, mime_type, ext, size_bytes, content_hash, source_path, author_kind, app_session_id, provider, model_id, project_id, project_title, thread_title, tags_json, preview_text, design_link_json, change_link_json, version_count, current_version, pinned, archived, is_upload, is_project_file, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 0, 0, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -914,12 +1136,14 @@ export class LibraryService {
           previewText,
           designJson,
           changeJson,
+          flags.isUpload,
+          flags.isProjectFile,
           now,
           now,
         );
 
-      this.store.db
-        .prepare(
+      this.store
+        .stmt(
           `INSERT INTO artifact_versions
             (id, artifact_id, version, content_hash, size_bytes, mime_type, ext, preview_text, design_link_json, change_link_json, note, author_kind, app_session_id, provider, model_id, created_at)
            VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -942,8 +1166,9 @@ export class LibraryService {
           now,
         );
 
-      const created = this.store.db
-        .prepare('SELECT * FROM artifacts WHERE id = ?')
+      this.syncArtifactTags(id, tags);
+      const created = this.store
+        .stmt('SELECT * FROM artifacts WHERE id = ?')
         .get(id) as unknown as ArtifactRow;
       this.syncArtifactFts(created);
       return rowToArtifact(created);
@@ -971,17 +1196,24 @@ export class LibraryService {
         ? 'AND project_id IS NULL'
         : '';
     // Archived artifacts keep their paths so unarchiving can resume capture.
-    let row = this.store.db
-      .prepare(
-        `SELECT * FROM artifacts
-         WHERE (source_path = ? OR id = (SELECT value FROM library_meta WHERE key = ?)) ${scope}
-         ORDER BY archived, ${input.projectId ? '(project_id IS NULL), ' : ''}updated_at DESC LIMIT 1`,
-      )
-      .get(
-        path,
-        `${PROJECT_SOURCE_PREFIX}${path}`,
-        ...(input.projectId ? [input.projectId] : []),
-      ) as ArtifactRow | undefined;
+    const mappedId = this.metaValue(`${PROJECT_SOURCE_PREFIX}${path}`);
+    let row = mappedId
+      ? (this.store
+          .stmt(
+            `SELECT * FROM artifacts
+             WHERE (source_path = ? OR id = ?) ${scope}
+             ORDER BY archived, ${input.projectId ? '(project_id IS NULL), ' : ''}updated_at DESC LIMIT 1`,
+          )
+          .get(path, mappedId, ...(input.projectId ? [input.projectId] : [])) as
+          | ArtifactRow
+          | undefined)
+      : (this.store
+          .stmt(
+            `SELECT * FROM artifacts
+             WHERE source_path = ? ${scope}
+             ORDER BY archived, ${input.projectId ? '(project_id IS NULL), ' : ''}updated_at DESC LIMIT 1`,
+          )
+          .get(path, ...(input.projectId ? [input.projectId] : [])) as ArtifactRow | undefined);
     // A startup scan knows no owner, so a card deleted in any scope stays deleted for it.
     if (!row && !input.projectId && !input.appSessionId && this.deletedInProject(path)) return;
     if (!row && projectId) {
@@ -1015,9 +1247,9 @@ export class LibraryService {
         row.thread_title = input.threadTitle ?? null;
         row.project_id = input.projectId ?? row.project_id;
         row.project_title = input.projectTitle ?? row.project_title;
-        this.store.transaction(() => {
-          this.store.db
-            .prepare(
+        this.tx(() => {
+          this.store
+            .stmt(
               'UPDATE artifacts SET app_session_id=?,provider=?,model_id=?,thread_title=?,project_id=?,project_title=?,title=? WHERE id=?',
             )
             .run(
@@ -1030,8 +1262,8 @@ export class LibraryService {
               row.title,
               row.id,
             );
-          this.store.db
-            .prepare(
+          this.store
+            .stmt(
               'UPDATE artifact_versions SET app_session_id=?,provider=?,model_id=? WHERE artifact_id=? AND content_hash=? AND app_session_id IS NULL AND author_kind=?',
             )
             .run(
@@ -1081,12 +1313,7 @@ export class LibraryService {
   }
 
   private deletedInProject(path: string): boolean {
-    const keys = this.store.db
-      .prepare(
-        `SELECT key FROM library_meta WHERE key GLOB 'capture:file:project:*' AND value = 'deleted'`,
-      )
-      .all() as unknown as { key: string }[];
-    return keys.some(({ key }) => key.endsWith(`:${path}`));
+    return this.deletedProjectPaths.has(path);
   }
 
   /**
@@ -1098,8 +1325,8 @@ export class LibraryService {
     ext: string,
     kind: ArtifactKind,
   ): ArtifactRow | undefined {
-    return this.store.db
-      .prepare(
+    return this.store
+      .stmt(
         `SELECT * FROM artifacts
          WHERE project_id = ? AND title = ? AND ext = ? AND kind = ?
            AND archived = 0 AND ${PROJECT_FILE_SQL}
@@ -1113,21 +1340,25 @@ export class LibraryService {
     files?: SessionFiles,
   ): ArtifactRecord[] {
     const dir = this.sessionOutputsDir(meta.appSessionId);
+    const paths = [...filesUnder(dir)];
+    if (paths.length === 0) return [];
     const captured: ArtifactRecord[] = [];
-    for (const path of filesUnder(dir)) {
-      const result = captureFile(
-        this,
-        { root: this.outputsRootDir, path, from: 'output', title: files?.titleFor(path, dir) },
-        meta,
-      );
-      if (result) captured.push(result.artifact);
-    }
+    this.inBatch(() => {
+      for (const path of paths) {
+        const result = captureFile(
+          this,
+          { root: this.outputsRootDir, path, from: 'output', title: files?.titleFor(path, dir) },
+          meta,
+        );
+        if (result) captured.push(result.artifact);
+      }
+    });
     return captured;
   }
 
   outputSessions(): Map<string, ArtifactOrigin> {
-    const rows = this.store.db
-      .prepare('SELECT outputs_dir, app_session_id, project_id FROM session_context')
+    const rows = this.store
+      .stmt('SELECT outputs_dir, app_session_id, project_id FROM session_context')
       .all();
     return new Map(
       rows.map((row) => [
@@ -1141,8 +1372,8 @@ export class LibraryService {
   }
 
   private designRow(input: ArtifactDesignLink) {
-    return this.store.db
-      .prepare(
+    return this.store
+      .stmt(
         `SELECT * FROM artifacts WHERE kind='design' AND json_extract(design_link_json,'$.canvasId')=? AND json_extract(design_link_json,'$.frameId')=? ORDER BY archived LIMIT 1`,
       )
       .get(input.canvasId, input.frameId) as ArtifactRow | undefined;
@@ -1162,8 +1393,8 @@ export class LibraryService {
     const renamed = existing && existing.title !== link?.frameName;
     if (link?.revision === input.revision) {
       if (!existing || renamed || existing.title === input.frameName) return false;
-      this.store.db
-        .prepare('UPDATE artifacts SET title=?,design_link_json=? WHERE id=?')
+      this.store
+        .stmt('UPDATE artifacts SET title=?,design_link_json=? WHERE id=?')
         .run(input.frameName, JSON.stringify(input), existing.id);
       this.syncArtifactFts({ ...existing, title: input.frameName });
       this.notifyChanged();
@@ -1221,14 +1452,14 @@ export class LibraryService {
     restoreVersion?: number;
   }): ArtifactRecord {
     input = { ...input, id: this.liveId(input.id) };
-    const existing = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(input.id) as
+    const existing = this.store.stmt('SELECT * FROM artifacts WHERE id = ?').get(input.id) as
       | ArtifactRow
       | undefined;
     if (!existing) throw new Error('Artifact not found.');
 
     if (input.restoreVersion !== undefined) {
-      const target = this.store.db
-        .prepare('SELECT * FROM artifact_versions WHERE artifact_id = ? AND version = ?')
+      const target = this.store
+        .stmt('SELECT * FROM artifact_versions WHERE artifact_id = ? AND version = ?')
         .get(input.id, input.restoreVersion) as ArtifactVersionRow | undefined;
       if (!target) throw new Error(`Version v${String(input.restoreVersion)} not found.`);
       const targetExt = versionExt(target, existing);
@@ -1268,56 +1499,83 @@ export class LibraryService {
 
     const now = Date.now();
     const nextTitle = input.title !== undefined ? input.title.trim().slice(0, 160) : existing.title;
-    const nextTags =
-      input.tags !== undefined ? JSON.stringify(normalizeTags(input.tags)) : existing.tags_json;
+    const normalizedTags =
+      input.tags !== undefined
+        ? normalizeTags(input.tags)
+        : parseJson<string[]>(existing.tags_json, []);
+    const nextTags = JSON.stringify(normalizedTags);
+    const flags = artifactFlags(existing.author_kind, normalizedTags);
     const nextPinned = input.pinned !== undefined ? (input.pinned ? 1 : 0) : existing.pinned;
     const nextArchived =
       input.archived !== undefined ? (input.archived ? 1 : 0) : existing.archived;
 
-    const updated = this.store.transaction(() => {
-      this.store.db
-        .prepare(
-          `UPDATE artifacts SET title = ?, tags_json = ?, pinned = ?, archived = ?, updated_at = ? WHERE id = ?`,
+    const updated = this.tx(() => {
+      this.store
+        .stmt(
+          `UPDATE artifacts SET title = ?, tags_json = ?, is_upload = ?, is_project_file = ?, pinned = ?, archived = ?, updated_at = ? WHERE id = ?`,
         )
-        .run(nextTitle || existing.title, nextTags, nextPinned, nextArchived, now, existing.id);
-      const row = this.store.db
-        .prepare('SELECT * FROM artifacts WHERE id = ?')
+        .run(
+          nextTitle || existing.title,
+          nextTags,
+          flags.isUpload,
+          flags.isProjectFile,
+          nextPinned,
+          nextArchived,
+          now,
+          existing.id,
+        );
+      if (input.tags !== undefined) this.syncArtifactTags(existing.id, normalizedTags);
+      const row = this.store
+        .stmt('SELECT * FROM artifacts WHERE id = ?')
         .get(existing.id) as unknown as ArtifactRow;
       this.syncArtifactFts(row);
       return rowToArtifact(row);
     });
+    if (existing.source_path) {
+      this.verifiedCaptures.delete(
+        captureFileKey(existing.source_path, existing.project_id ?? undefined),
+      );
+      this.verifiedCaptures.delete(captureFileKey(existing.source_path));
+    }
     this.notifyChanged();
     return updated;
   }
 
   deleteArtifact(id: string): boolean {
-    const deleted = this.store.transaction(() => {
-      const row = this.store.db
-        .prepare('SELECT source_path, project_id, design_link_json FROM artifacts WHERE id = ?')
+    const deleted = this.tx(() => {
+      const row = this.store
+        .stmt('SELECT source_path, project_id, design_link_json FROM artifacts WHERE id = ?')
         .get(id);
       const projectId = typeof row?.project_id === 'string' ? row.project_id : undefined;
-      if (typeof row?.source_path === 'string')
-        this.setMetaKey(captureFileKey(row.source_path, projectId), 'deleted');
-      const sourceKeys = this.store.db
-        .prepare('SELECT key FROM library_meta WHERE key GLOB ? AND value = ?')
+      if (typeof row?.source_path === 'string') {
+        const key = captureFileKey(row.source_path, projectId);
+        this.setMetaKey(key, 'deleted');
+        this.verifiedCaptures.delete(key);
+        this.verifiedCaptures.delete(captureFileKey(row.source_path));
+      }
+      const sourceKeys = this.store
+        .stmt('SELECT key FROM library_meta WHERE key GLOB ? AND value = ?')
         .all(`${PROJECT_SOURCE_PREFIX}*`, id) as unknown as { key: string }[];
       if (sourceKeys.length) {
-        const deleteSource = this.store.db.prepare('DELETE FROM library_meta WHERE key = ?');
+        const deleteSource = this.store.stmt('DELETE FROM library_meta WHERE key = ?');
         for (const { key } of sourceKeys) {
-          this.setMetaKey(
-            captureFileKey(key.slice(PROJECT_SOURCE_PREFIX.length), projectId),
-            'deleted',
-          );
+          const sourcePath = key.slice(PROJECT_SOURCE_PREFIX.length);
+          const capKey = captureFileKey(sourcePath, projectId);
+          this.setMetaKey(capKey, 'deleted');
+          this.verifiedCaptures.delete(capKey);
+          this.verifiedCaptures.delete(captureFileKey(sourcePath));
           deleteSource.run(key);
+          this.metaCache.set(key, null);
         }
       }
       if (typeof row?.design_link_json === 'string') {
         const link = parseJson<ArtifactDesignLink | undefined>(row.design_link_json, undefined);
         if (link) this.setMetaKey(`backfill:canvas:${link.canvasId}:${link.frameId}`, 'deleted');
       }
-      const info = this.store.db.prepare('DELETE FROM artifacts WHERE id = ?').run(id);
+      this.store.stmt('DELETE FROM artifact_tags WHERE artifact_id = ?').run(id);
+      const info = this.store.stmt('DELETE FROM artifacts WHERE id = ?').run(id);
       if (this.store.hasFts5) {
-        this.store.db.prepare('DELETE FROM artifacts_fts WHERE artifact_id = ?').run(id);
+        this.store.stmt('DELETE FROM artifacts_fts WHERE artifact_id = ?').run(id);
       }
       return Number(info.changes) > 0;
     });
@@ -1325,8 +1583,97 @@ export class LibraryService {
     return deleted;
   }
 
+  listArtifactTags(opts?: {
+    projectId?: string;
+    includeArchived?: boolean;
+    limit?: number;
+  }): ArtifactTagCount[] {
+    const limit = Math.min(Math.max(opts?.limit ?? 50, 1), 200);
+    const clauses = [`NOT ${TEAM_FILE_SQL}`];
+    const params: (string | number)[] = [];
+    if (!opts?.includeArchived) clauses.push('a.archived = 0');
+    if (opts?.projectId === UNASSIGNED_PROJECT_FILTER) {
+      clauses.push('a.project_id IS NULL');
+    } else if (opts?.projectId) {
+      clauses.push('a.project_id = ?');
+      params.push(opts.projectId);
+    }
+    const rows = this.store
+      .stmt(
+        `SELECT MIN(t.tag) AS tag, COUNT(*) AS count
+         FROM artifact_tags t
+         INNER JOIN artifacts a ON a.id = t.artifact_id
+         WHERE ${clauses.join(' AND ')}
+         GROUP BY t.tag_lower
+         ORDER BY count DESC, t.tag_lower ASC
+         LIMIT ?`,
+      )
+      .all(...params, limit) as unknown as { tag: string; count: number }[];
+    return rows.map((row) => ({ tag: row.tag, count: row.count }));
+  }
+
+  /** Every project with files to browse in the Library, the most recently updated first. */
+  listArtifactProjects(): ArtifactProjectSummary[] {
+    const groups = this.store
+      .stmt(
+        `SELECT a.project_id AS project_id, MAX(a.project_title) AS project_title, a.kind AS kind,
+                a.is_upload AS is_upload, COUNT(*) AS count,
+                MIN(a.created_at) AS created_at, MAX(a.updated_at) AS updated_at
+         FROM artifacts a
+         WHERE a.archived = 0 AND a.kind != 'change' AND NOT ${TEAM_FILE_SQL}
+         GROUP BY a.project_id, a.kind, a.is_upload`,
+      )
+      .all() as unknown as {
+      project_id: string | null;
+      project_title: string | null;
+      kind: ArtifactKind;
+      is_upload: number;
+      count: number;
+      created_at: number;
+      updated_at: number;
+    }[];
+    // SQLite reads the bare columns beside a lone MAX() from the row that holds it.
+    const covers = this.store
+      .stmt(
+        `SELECT a.project_id AS project_id, a.id AS id, a.current_version AS version, MAX(a.updated_at)
+         FROM artifacts a
+         WHERE a.archived = 0 AND a.kind = 'image' AND NOT ${UPLOAD_SQL}
+           AND NOT ${TEAM_FILE_SQL}
+         GROUP BY a.project_id`,
+      )
+      .all() as unknown as { project_id: string | null; id: string; version: number }[];
+
+    const summaries = new Map<string | null, ArtifactProjectSummary>();
+    for (const group of groups) {
+      let summary = summaries.get(group.project_id);
+      if (!summary) {
+        summary = {
+          ...(group.project_id ? { projectId: group.project_id } : {}),
+          count: 0,
+          kinds: {},
+          createdAt: group.created_at,
+          updatedAt: group.updated_at,
+        };
+        summaries.set(group.project_id, summary);
+      }
+      const listedKind = group.is_upload === 1 ? 'file' : group.kind;
+      summary.kinds[listedKind] = (summary.kinds[listedKind] ?? 0) + group.count;
+      if (group.is_upload === 0) summary.count += group.count;
+      if (group.project_title) summary.projectTitle = group.project_title;
+      summary.createdAt = Math.min(summary.createdAt, group.created_at);
+      summary.updatedAt = Math.max(summary.updatedAt, group.updated_at);
+    }
+    for (const cover of covers) {
+      const summary = summaries.get(cover.project_id);
+      if (summary) summary.cover = { artifactId: cover.id, version: cover.version };
+    }
+    return [...summaries.values()]
+      .filter((summary) => summary.count > 0)
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
   searchArtifacts(input: SearchArtifactsInput = {}): ArtifactRecord[] {
-    const limit = Math.min(Math.max(input.limit ?? 200, 1), 500);
+    const limit = Math.min(Math.max(input.limit ?? 200, 1), MAX_SEARCH_ROWS);
     const baseClauses: string[] = [];
     const baseParams: (string | number)[] = [];
 
@@ -1341,7 +1688,9 @@ export class LibraryService {
     }
     if (input.uploads === 'exclude') baseClauses.push(`NOT ${UPLOAD_SQL}`);
     if (input.teamFiles === false) baseClauses.push(`NOT ${TEAM_FILE_SQL}`);
-    if (input.projectId) {
+    if (input.projectId === UNASSIGNED_PROJECT_FILTER) {
+      baseClauses.push('a.project_id IS NULL');
+    } else if (input.projectId) {
       baseClauses.push('a.project_id = ?');
       baseParams.push(input.projectId);
     }
@@ -1349,6 +1698,24 @@ export class LibraryService {
       baseClauses.push('a.provider = ?');
       baseParams.push(input.provider);
     }
+    const normalizedTag = input.tag?.trim().toLowerCase();
+    if (normalizedTag) {
+      baseClauses.push(
+        'EXISTS (SELECT 1 FROM artifact_tags t WHERE t.artifact_id = a.id AND t.tag_lower = ?)',
+      );
+      baseParams.push(normalizedTag);
+    }
+
+    const sortBy: ArtifactSortBy = input.sortBy ?? 'recent';
+    const orderBy =
+      sortBy === 'oldest'
+        ? 'a.pinned DESC, a.created_at ASC, a.id ASC'
+        : sortBy === 'name'
+          ? 'a.pinned DESC, a.title COLLATE NOCASE ASC, a.updated_at DESC'
+          : sortBy === 'size'
+            ? 'a.pinned DESC, a.size_bytes DESC, a.updated_at DESC'
+            : 'a.pinned DESC, a.updated_at DESC, a.id ASC';
+
     const queryText = input.query?.trim() ?? '';
     const ftsExpr = queryText && this.store.hasFts5 ? buildFtsQuery(queryText) : null;
 
@@ -1358,12 +1725,12 @@ export class LibraryService {
 
       if (ftsExpr) {
         const where = `AND ${clauses.join(' AND ')}`;
-        const rows = this.store.db
-          .prepare(
+        const rows = this.store
+          .stmt(
             `SELECT a.* FROM artifacts a
              INNER JOIN artifacts_fts f ON f.artifact_id = a.id
              WHERE artifacts_fts MATCH ? ${where}
-             ORDER BY a.pinned DESC, a.updated_at DESC
+             ORDER BY ${orderBy}
              LIMIT ?`,
           )
           .all(ftsExpr, ...params, limit) as unknown as ArtifactRow[];
@@ -1379,10 +1746,10 @@ export class LibraryService {
       }
 
       const where = `WHERE ${clauses.join(' AND ')}`;
-      const rows = this.store.db
-        .prepare(
+      const rows = this.store
+        .stmt(
           `SELECT a.* FROM artifacts a ${where}
-           ORDER BY a.pinned DESC, a.updated_at DESC
+           ORDER BY ${orderBy}
            LIMIT ?`,
         )
         .all(...params, limit) as unknown as ArtifactRow[];
@@ -1393,25 +1760,35 @@ export class LibraryService {
     if (!input.includeArchived) return active;
     // Query archived items separately so newer active items cannot crowd out archived matches.
     const archived = querySlice(1);
-    return [...active, ...archived].sort(
-      (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt,
-    );
+    return [...active, ...archived].sort((a, b) => {
+      const pinDiff = Number(b.pinned) - Number(a.pinned);
+      if (pinDiff !== 0) return pinDiff;
+      if (sortBy === 'oldest') return a.createdAt - b.createdAt;
+      if (sortBy === 'name') {
+        return a.title.localeCompare(b.title, undefined, { sensitivity: 'base' });
+      }
+      if (sortBy === 'size') return b.sizeBytes - a.sizeBytes || b.updatedAt - a.updatedAt;
+      return b.updatedAt - a.updatedAt;
+    });
   }
 
   readArtifact(requestedId: string, version?: number): ArtifactContentResponse {
     const id = this.liveId(requestedId);
-    const row = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(id) as
+    const row = this.store.stmt('SELECT * FROM artifacts WHERE id = ?').get(id) as
       | ArtifactRow
       | undefined;
     if (!row) throw new Error('Artifact not found.');
 
-    const versionRows = this.store.db
-      .prepare('SELECT * FROM artifact_versions WHERE artifact_id = ? ORDER BY version DESC')
+    const versionRows = this.store
+      .stmt('SELECT * FROM artifact_versions WHERE artifact_id = ? ORDER BY version DESC')
       .all(id) as unknown as ArtifactVersionRow[];
     const versions = versionRows.map(rowToVersion);
 
     const targetVersionNum = version ?? row.current_version;
     const targetVersionRow = versionRows.find((v) => v.version === targetVersionNum);
+    if (version !== undefined && !targetVersionRow) {
+      throw new Error(`"${row.title}" has no version ${String(version)}.`);
+    }
 
     const hash = targetVersionRow?.content_hash ?? row.content_hash;
     const mimeType = targetVersionRow?.mime_type ?? row.mime_type;
@@ -1456,16 +1833,17 @@ export class LibraryService {
     version?: number,
   ): { path: string; mimeType: string; filename: string } | null {
     const id = this.liveId(requestedId);
-    const row = this.store.db.prepare('SELECT * FROM artifacts WHERE id = ?').get(id) as
+    const row = this.store.stmt('SELECT * FROM artifacts WHERE id = ?').get(id) as
       | ArtifactRow
       | undefined;
     if (!row) return null;
     const targetRow =
       version !== undefined
-        ? (this.store.db
-            .prepare('SELECT * FROM artifact_versions WHERE artifact_id = ? AND version = ?')
+        ? (this.store
+            .stmt('SELECT * FROM artifact_versions WHERE artifact_id = ? AND version = ?')
             .get(id, version) as ArtifactVersionRow | undefined)
         : undefined;
+    if (version !== undefined && !targetRow) return null;
     const hash = targetRow?.content_hash ?? row.content_hash;
     if (!hash) return null;
     const ext = versionExt(targetRow, row);
@@ -1483,12 +1861,148 @@ export class LibraryService {
     };
   }
 
+  /**
+   * Resolves exact Library artifact versions into concrete local files for turn delivery.
+   * Never silently substitutes a different version when an exact version is requested.
+   */
+  resolveAttachmentsForTurn(refs: readonly LibraryAttachmentRef[]): TurnAttachmentResolution {
+    const resolved: ResolvedTurnAttachment[] = [];
+    const missing: Extract<LibraryAttachmentCheckResult, { ok: false }>[] = [];
+    const seen = new Set<string>();
+
+    for (const ref of refs) {
+      const id = this.liveId(ref.artifactId);
+      const dedupeKey = `${id}@${String(ref.version ?? 'current')}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+
+      const row = this.store.stmt('SELECT * FROM artifacts WHERE id = ?').get(id) as
+        | ArtifactRow
+        | undefined;
+      if (!row) {
+        missing.push({
+          artifactId: ref.artifactId,
+          ...(ref.version !== undefined ? { version: ref.version } : {}),
+          ok: false,
+          reason: 'not_found',
+          message: `"${ref.title ?? ref.artifactId}" was removed from Library.`,
+        });
+        continue;
+      }
+
+      const targetVersion = ref.version ?? row.current_version;
+      const versionRow = this.store
+        .stmt('SELECT * FROM artifact_versions WHERE artifact_id = ? AND version = ?')
+        .get(id, targetVersion) as ArtifactVersionRow | undefined;
+      if (ref.version !== undefined && !versionRow) {
+        missing.push({
+          artifactId: ref.artifactId,
+          version: ref.version,
+          title: row.title,
+          ok: false,
+          reason: 'version_not_found',
+          message: `"${row.title}" v${String(ref.version)} is no longer available in Library.`,
+        });
+        continue;
+      }
+
+      const hash = versionRow?.content_hash ?? row.content_hash;
+      const mimeType = versionRow?.mime_type ?? row.mime_type;
+      const ext = versionExt(versionRow, row);
+      const filePath = hash
+        ? versionExtCandidates(versionRow, row).reduce<string | null>(
+            (found, candidateExt) => found ?? this.objects.resolvePath(hash, candidateExt),
+            null,
+          )
+        : null;
+
+      if (!filePath || !existsSync(filePath)) {
+        missing.push({
+          artifactId: ref.artifactId,
+          version: targetVersion,
+          title: row.title,
+          ok: false,
+          reason: 'file_missing',
+          message: `The file for "${row.title}" (v${String(targetVersion)}) is missing from Library storage.`,
+        });
+        continue;
+      }
+
+      const safeBase = row.title.replace(/[^a-zA-Z0-9._ -]/g, '_').trim() || 'attachment';
+      const filename =
+        ext && !safeBase.toLowerCase().endsWith(ext.toLowerCase()) ? `${safeBase}${ext}` : safeBase;
+      const sizeBytes = versionRow?.size_bytes ?? row.size_bytes;
+      const isImage = row.kind === 'image' || mimeType.startsWith('image/');
+
+      resolved.push({
+        artifactId: row.id,
+        version: targetVersion,
+        title: row.title,
+        filename,
+        path: filePath,
+        mimeType,
+        kind: row.kind,
+        sizeBytes,
+        isImage,
+      });
+    }
+
+    return { resolved, missing };
+  }
+
+  /** Checks whether each Library attachment ref resolves cleanly on disk. */
+  checkAttachments(refs: readonly LibraryAttachmentRef[]): LibraryAttachmentCheckResult[] {
+    const { resolved, missing } = this.resolveAttachmentsForTurn(refs);
+    const byKey = new Map<string, LibraryAttachmentCheckResult>();
+    for (const item of resolved) {
+      byKey.set(`${item.artifactId}@${String(item.version)}`, {
+        artifactId: item.artifactId,
+        version: item.version,
+        title: item.title,
+        filename: item.filename,
+        mimeType: item.mimeType,
+        sizeBytes: item.sizeBytes,
+        kind: item.kind,
+        ok: true,
+      });
+    }
+    for (const item of missing) {
+      byKey.set(`${this.liveId(item.artifactId)}@${String(item.version ?? 'current')}`, item);
+    }
+    return refs.map((ref) => {
+      const liveId = this.liveId(ref.artifactId);
+      const exact =
+        byKey.get(`${liveId}@${String(ref.version ?? 'current')}`) ??
+        resolved.find((item) => item.artifactId === liveId);
+      if (exact && 'ok' in exact) return exact;
+      if (exact) {
+        return {
+          artifactId: exact.artifactId,
+          version: exact.version,
+          title: exact.title,
+          filename: exact.filename,
+          mimeType: exact.mimeType,
+          sizeBytes: exact.sizeBytes,
+          kind: exact.kind,
+          ok: true,
+        };
+      }
+      return {
+        artifactId: ref.artifactId,
+        ...(ref.version !== undefined ? { version: ref.version } : {}),
+        ok: false,
+        reason: 'not_found',
+        message: `"${ref.title ?? ref.artifactId}" was not found in Library.`,
+      };
+    });
+  }
+
   private syncArtifactFts(row: ArtifactRow): void {
     if (!this.store.hasFts5) return;
-    this.store.db.prepare('DELETE FROM artifacts_fts WHERE artifact_id = ?').run(row.id);
+    this.store.stmt('DELETE FROM artifacts_fts WHERE artifact_id = ?').run(row.id);
     const tags = parseJson<string[]>(row.tags_json, []).join(' ');
-    this.store.db
-      .prepare(
+    this.store
+      .stmt(
         `INSERT INTO artifacts_fts (artifact_id, title, preview_text, tags_text, project_title, thread_title)
          VALUES (?, ?, ?, ?, ?, ?)`,
       )
@@ -1601,7 +2115,7 @@ export class LibraryService {
         entry.sourceQuote && entry.sourceQuote.length > SNAPSHOT_QUOTE_MAX_CHARS
           ? { ...entry, sourceQuote: entry.sourceQuote.slice(0, SNAPSHOT_QUOTE_MAX_CHARS) }
           : entry;
-      const entryBytes = Buffer.byteLength(JSON.stringify(bounded), 'utf8') + 1;
+      const entryBytes = estimateMemoryBytes(bounded);
       if (memories.length > 0 && memoryBytes + entryBytes > memoryBudget) break;
       memories.push(bounded);
       memoryBytes += entryBytes;
@@ -1611,13 +2125,13 @@ export class LibraryService {
       SNAPSHOT_ARTIFACT_BUDGET_BYTES,
       Math.max(128 * 1024, remainingBudget - memoryBytes),
     );
-    const activeFileRows = this.store.db
-      .prepare(
+    const activeFileRows = this.store
+      .stmt(
         `SELECT * FROM artifacts WHERE archived = 0 AND kind != 'change' AND NOT ${TEAM_FILE_SQL} ORDER BY pinned DESC, updated_at DESC, id LIMIT ?`,
       )
       .all(SNAPSHOT_ARTIFACT_LIMIT) as unknown as ArtifactRow[];
-    const activeChangeRows = this.store.db
-      .prepare(
+    const activeChangeRows = this.store
+      .stmt(
         "SELECT * FROM artifacts WHERE archived = 0 AND kind = 'change' ORDER BY pinned DESC, updated_at DESC, id LIMIT ?",
       )
       .all(SNAPSHOT_ARTIFACT_LIMIT) as unknown as ArtifactRow[];
@@ -1629,7 +2143,7 @@ export class LibraryService {
       if (record.previewText.length > SNAPSHOT_PREVIEW_MAX_CHARS) {
         record.previewText = record.previewText.slice(0, SNAPSHOT_PREVIEW_MAX_CHARS);
       }
-      const entryBytes = Buffer.byteLength(JSON.stringify(record), 'utf8') + 1;
+      const entryBytes = estimateArtifactBytes(record);
       if (artifacts.length > 0 && artifactBytes + entryBytes > byteCeiling) return false;
       artifacts.push(record);
       artifactBytes += entryBytes;
@@ -1663,8 +2177,8 @@ export class LibraryService {
       fileIdx += 1;
     }
     if (artifacts.length < SNAPSHOT_ARTIFACT_LIMIT && artifactBytes < artifactBudget) {
-      const archivedRows = this.store.db
-        .prepare(
+      const archivedRows = this.store
+        .stmt(
           `SELECT * FROM artifacts WHERE archived = 1 AND NOT ${TEAM_FILE_SQL} ORDER BY pinned DESC, updated_at DESC, id LIMIT ?`,
         )
         .all(SNAPSHOT_ARTIFACT_LIMIT - artifacts.length) as unknown as ArtifactRow[];
@@ -1673,8 +2187,8 @@ export class LibraryService {
       }
     }
 
-    const artifactCountRows = this.store.db
-      .prepare(
+    const artifactCountRows = this.store
+      .stmt(
         `SELECT CASE WHEN kind = 'change' THEN 1 ELSE 0 END AS is_change, archived, COUNT(*) AS count FROM artifacts WHERE NOT ${TEAM_FILE_SQL} GROUP BY is_change, archived`,
       )
       .all() as unknown as { is_change: number; archived: number; count: number }[];
@@ -1694,6 +2208,7 @@ export class LibraryService {
       }
     }
     const memoryCounts = this.memory.counts();
+    const artifactTags = this.listArtifactTags({ limit: 40 });
 
     const result: LibrarySnapshot = {
       artifacts,
@@ -1702,6 +2217,8 @@ export class LibraryService {
       profile,
       headerPreview,
       memoryTidy,
+      artifactTags,
+      artifactProjects: this.listArtifactProjects(),
       counts: {
         activeFiles,
         archivedFiles,

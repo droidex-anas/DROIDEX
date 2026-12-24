@@ -3,11 +3,21 @@ import test from 'node:test';
 import { chipRemovedByBackspace, type ComposerChips } from './composerChips';
 
 const chips = (overrides: Partial<ComposerChips> = {}): ComposerChips => ({
+  pastedTextIds: [],
   pastedImageIds: [],
   pastedFileIds: [],
   imagePaths: [],
   documentPaths: [],
   ...overrides,
+});
+
+test('backspace takes the pasted text beside the words before the attachments above it', () => {
+  assert.deepEqual(
+    chipRemovedByBackspace(
+      chips({ pastedTextIds: ['paste-1', 'paste-2'], documentPaths: ['/repo/notes.md'] }),
+    ),
+    { chip: 'pastedText', id: 'paste-2' },
+  );
 });
 
 // The attachment row unwinds from its right edge: files, then images, then

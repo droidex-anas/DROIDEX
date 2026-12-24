@@ -25,7 +25,7 @@ export function DesignMarkChip({
 
   return (
     <span
-      className="group relative flex max-w-56 shrink-0 items-center rounded-lg transition-colors"
+      className="group/chip relative flex max-w-56 shrink-0 items-center rounded-lg transition-colors"
       // A tint of the mark's own colour ties the chip to the mark on the page.
       style={{ backgroundColor: `color-mix(in srgb, ${color} 10%, transparent)` }}
     >

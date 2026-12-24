@@ -30,6 +30,7 @@ const UNSET: z.infer<typeof fileSchema> = { others: 'ask', cursor: 'droidex', ap
 
 export const computerUseCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('computerUse.list') }).strict(),
+  z.object({ type: z.literal('computerUse.listInstalled') }).strict(),
   z.object({ type: z.literal('computerUse.setLevel'), app: appSchema }).strict(),
   z
     .object({ type: z.literal('computerUse.setOthers'), level: z.enum(COMPUTER_USE_LEVELS) })

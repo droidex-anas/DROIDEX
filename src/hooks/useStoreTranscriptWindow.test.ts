@@ -56,7 +56,6 @@ function childHistoryEntry(overrides: Partial<ChildHistoryEntry> = {}): ChildHis
     hasMore: false,
     isLoaded: true,
     isLoadingOlder: false,
-    isViewportPinned: true,
     ...overrides,
   };
 }
@@ -260,7 +259,6 @@ test('selected child history prepends still enforce the emergency transcript bud
           hasMore: true,
           isLoadingOlder: true,
           olderCursor: 'current-child-page',
-          isViewportPinned: false,
         }),
       },
     },
@@ -281,67 +279,6 @@ test('selected child history prepends still enforce the emergency transcript bud
   assert.equal(retained.at(-1)?.id, fullChildTranscript.at(-1)?.id);
   assert.equal(next.childHistory.active['child-a'].status, 'paged');
   assert.equal(next.childHistory.active['child-a'].isLoaded, false);
-});
-
-test('child viewport release preserves parent and sibling rows and invalidates only its cursor', () => {
-  const primary = events('active', 20);
-  const childA = childEvents('child-a', 4_000, 'worker', 0.1);
-  const childB = childEvents('child-b', 30, 'validator', 0.2);
-  const transcript = [...primary, ...childA, ...childB];
-  const state = stateWithTranscript('active', transcript, {
-    selectedChild: { parentAppSessionId: 'active', childSessionId: 'child-a' },
-    childSessions: {
-      active: {
-        'child-a': childSession('active', 'child-a'),
-        'child-b': childSession('active', 'child-b', 'validator'),
-      },
-    },
-    childHistory: {
-      active: {
-        'child-a': childHistoryEntry({
-          status: 'paged',
-          loadedCount: childA.length,
-          hasMore: true,
-          olderCursor: 'child-cursor',
-        }),
-      },
-    },
-  });
-
-  const next = reducer(state, {
-    type: 'CHILD_TRANSCRIPT_RELEASE_VIEWPORT',
-    parentAppSessionId: 'active',
-    childSessionId: 'child-a',
-  });
-
-  assert.deepEqual(
-    next.transcripts.active
-      .filter((event) => event.sourceSessionId === 'primary')
-      .map((event) => event.id),
-    primary.map((event) => event.id),
-  );
-  assert.deepEqual(
-    next.transcripts.active
-      .filter((event) => event.sourceSessionId === 'child-b')
-      .map((event) => event.id),
-    childB.map((event) => event.id),
-  );
-  const retainedChild = next.transcripts.active.filter(
-    (event) => event.sourceSessionId === 'child-a',
-  );
-  assert.ok(retainedChild.length < childA.length);
-  assert.equal(retainedChild.at(-1)?.id, childA.at(-1)?.id);
-  assert.deepEqual(next.childHistory.active['child-a'], {
-    status: 'paged',
-    loadedCount: retainedChild.length,
-    hasMore: true,
-    isLoaded: false,
-    isLoadingOlder: false,
-    isViewportPinned: true,
-  });
-  assert.equal(Object.hasOwn(next.childHistory.active['child-a'], 'olderCursor'), false);
-  assert.equal(transcriptRehydrationLimit(next.childHistory.active['child-a']), 400);
-  assert.equal(next.historyLoaded.active, true);
 });
 
 test('viewport release preserves a scrolled-up or live transcript exactly', () => {
