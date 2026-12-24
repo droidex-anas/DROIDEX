@@ -343,8 +343,10 @@ export default function CommandPalette({
           label="Search time range"
           size="sm"
           options={SIDEBAR_SEARCH_TIME_RANGES}
-          value={timeRange}
+          value={lookup ? 'all' : timeRange}
           onChange={changeTimeRange}
+          // A session ID finds its session whatever its age.
+          disabled={lookup !== null}
         />
       }
     >

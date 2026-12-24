@@ -15,8 +15,8 @@ export function ChoiceLetter({ index, picked = false }: { index: number; picked?
       className={cn(
         'flex size-5 shrink-0 items-center justify-center rounded-md font-sans text-caption font-medium transition-colors duration-150',
         picked
-          ? 'bg-active text-primary'
-          : 'bg-elevated text-secondary group-hover:bg-active group-focus-visible:bg-active',
+          ? 'text-primary'
+          : 'bg-raised-hover text-muted group-hover:text-primary group-focus-visible:text-primary',
       )}
     >
       {LETTERS[index]}
@@ -32,7 +32,7 @@ function ChoiceMark({ picked, multiple }: { picked: boolean; multiple: boolean }
       className={cn(
         'mt-px flex size-4 shrink-0 items-center justify-center transition-colors duration-150',
         multiple ? 'rounded-xs' : 'rounded-full',
-        picked ? 'bg-text text-bg' : 'bg-active text-transparent',
+        picked ? 'bg-text text-bg' : 'bg-raised-pressed text-transparent',
       )}
     >
       <Check className="size-3" />
@@ -62,7 +62,7 @@ export function ChoiceRow({
       data-choice
       aria-pressed={picked}
       className={cn(
-        'group flex w-full min-w-0 items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-raised-hover focus-visible:bg-raised-hover focus-visible:outline-none active:bg-active aria-pressed:bg-active aria-disabled:opacity-50 aria-disabled:hover:bg-transparent',
+        'group flex w-full min-w-0 items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-raised-hover focus-visible:bg-raised-hover focus-visible:outline-none active:bg-raised-pressed aria-pressed:bg-raised-pressed aria-disabled:opacity-50 aria-disabled:hover:bg-transparent',
         className,
       )}
       {...button}
