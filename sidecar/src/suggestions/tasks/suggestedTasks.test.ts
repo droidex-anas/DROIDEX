@@ -155,6 +155,11 @@ async function openSuggestions(home: string, index: string, chats: SessionSummar
     );
     CREATE TABLE settings (scope TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at INTEGER NOT NULL)
   `);
+  // Droid chats that DROIDEX did not open are left out of the index.
+  const own = db.prepare(
+    'INSERT INTO app_sessions (app_session_id, provider_session_id, updated_at) VALUES (?, ?, ?)',
+  );
+  for (const { appSessionId, updatedAt } of chats) own.run(appSessionId, appSessionId, updatedAt);
   db.close();
   const history = new HistoryIndexDatabase(canonical);
   history.reconcileSessionFiles();

@@ -4,11 +4,12 @@ import { listModels } from './codexModels.js';
 
 // Codex describes its tools, skills and plugins to the model on every request.
 // A question needs none of them, and without them it costs about a third. The
-// user's hooks are for their chats, and would be handed the question.
+// user's hooks and notifier are for their chats, and would be handed the question.
 const BARE = {
   web_search: 'disabled',
   project_doc_max_bytes: 0,
   'skills.include_instructions': false,
+  notify: [],
   ...Object.fromEntries(
     [
       'apps',

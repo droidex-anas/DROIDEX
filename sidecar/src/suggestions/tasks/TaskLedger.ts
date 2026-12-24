@@ -103,8 +103,9 @@ export class TaskLedger {
     const { now, commits } = request;
     if (this.gathered?.now !== now) {
       const signals = await this.signalsOf(request, transcripts, outOfTime);
-      this.dropRemovedChats.run();
       if (!signals) return { tasks: [], pending: true };
+      // Not before: it also drops chats the index has yet to reach, which the next call goes on from.
+      this.dropRemovedChats.run();
       const evidence = commits.map((commit) => ({ ...commit, by: 'commit' as const }));
       this.gathered = { now, signals, evidence, chatsRead: new Set() };
     }
@@ -131,20 +132,29 @@ export class TaskLedger {
       chats.filter((chat) => chat.mayNameTasks).map((chat) => [chat.appSessionId, chat]),
     );
     const signals: TaskSignal[] = [];
+    const newest = new Map<string, SearchableSessionFileEntry>();
+    for (const { appSessionId, entry } of transcripts) {
+      const other = newest.get(appSessionId);
+      if (!other || entry.summary.updatedAt > other.summary.updatedAt)
+        newest.set(appSessionId, entry);
+    }
     for (const { appSessionId, entry } of transcripts) {
       const chat = sources.get(appSessionId);
       if (!chat) continue;
+      // A compacted chat went on in another transcript, so only its newest shows how it ended.
+      const holds = ({ kind }: TaskSignal) =>
+        entry === newest.get(appSessionId) || (kind !== 'plan' && kind !== 'broken');
       const indexed = this.indexedBytes.get(entry.providerSessionId)?.indexed_bytes;
       const stamp = [RULES_VERSION, entry.sizeBytes, entry.mtimeMs, indexed].join(':');
       const known = this.savedSignals.get(entry.providerSessionId);
       if (known?.stamp === stamp) {
-        signals.push(...(JSON.parse(String(known.signals)) as TaskSignal[]));
+        signals.push(...(JSON.parse(String(known.signals)) as TaskSignal[]).filter(holds));
         continue;
       }
       if (outOfTime()) return undefined;
       const found = await this.readChat(chat, entry);
       this.saveSignals.run(entry.providerSessionId, stamp, JSON.stringify(found));
-      signals.push(...found);
+      signals.push(...found.filter(holds));
     }
     return signals;
   }

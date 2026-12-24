@@ -188,7 +188,8 @@ export class HistoryIndexDatabase {
     const outOfTime = () => performance.now() - startedAt > TASK_READ_MS;
     const transcripts = this.transcriptsOf(request.chats, searchIndex);
     // What was said last settles most tasks, so those messages skip the indexing queue.
-    if (!(await this.catchUpWith(transcripts, outOfTime))) return { tasks: [], pending: true };
+    if (!(await this.catchUpWith(transcripts, outOfTime, TASK_CATCH_UP_BYTES)))
+      return { tasks: [], pending: true };
     return this.ledger().read(request, transcripts, outOfTime);
   }
 
@@ -216,14 +217,15 @@ export class HistoryIndexDatabase {
     });
   }
 
-  /** Indexes the rest of these transcripts now. False when time ran out first. */
+  /** Indexes what is left of these transcripts, unless it is over `mostBytes`. False when time ran out first. */
   private async catchUpWith(
     transcripts: readonly ChatTranscript[],
     outOfTime: () => boolean,
+    mostBytes = Infinity,
   ): Promise<boolean> {
     try {
       for (const { entry } of transcripts) {
-        while (this.canCatchUp(entry)) {
+        while (this.canCatchUp(entry, mostBytes)) {
           if (outOfTime()) return false;
           await this.catchUp(entry);
         }
@@ -395,12 +397,12 @@ export class HistoryIndexDatabase {
     if (next) await this.runSlice(queue, next[1]);
   }
 
-  private canCatchUp(entry: SearchableSessionFileEntry): boolean {
+  private canCatchUp(entry: SearchableSessionFileEntry, mostBytes: number): boolean {
     const id = entry.providerSessionId;
     return (
       this.recentQueue.has(id) &&
       (this.retryNotBefore.get(id) ?? 0) <= this.now() &&
-      this.requireSearchIndex().unindexedBytes(entry) <= TASK_CATCH_UP_BYTES
+      this.requireSearchIndex().unindexedBytes(entry) <= mostBytes
     );
   }
 
