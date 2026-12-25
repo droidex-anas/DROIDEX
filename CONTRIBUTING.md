@@ -210,7 +210,8 @@ npm run perf:compare
 npm run perf:gates
 ```
 
-The pre-commit hook runs lint-staged, file-size, tech-debt, and typecheck gates,
+The pre-commit hook lints and formats staged files, then runs the file-size,
+tech-debt, typecheck, design-token, and Electron syntax gates that they can affect,
 so most mistakes are caught before you push.
 
 ## Commits
