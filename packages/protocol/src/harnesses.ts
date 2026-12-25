@@ -5,7 +5,15 @@ import type { Autonomy, ReasoningEffort } from './sessions.js';
  * Every harness, in the order the pickers list them. A session is bound to one
  * when it is created and never changes afterwards.
  */
-export const PROVIDER_KINDS = ['droid', 'claude', 'codex', 'devin', 'opencode', 'copilot'] as const;
+export const PROVIDER_KINDS = [
+  'droid',
+  'claude',
+  'codex',
+  'devin',
+  'opencode',
+  'copilot',
+  'grok',
+] as const;
 export type ProviderKind = (typeof PROVIDER_KINDS)[number];
 
 /** One documented way to install a harness's CLI. */
@@ -558,6 +566,68 @@ export const HARNESSES = {
         'permissions',
         'reset-allowed-tools',
       ],
+    },
+  },
+  grok: {
+    name: 'Grok Build',
+    shortName: 'Grok',
+    maker: 'xAI',
+    mark: 'xai',
+    artColor: '#71767b',
+    listOrder: 7,
+    cli: {
+      command: 'grok',
+      pathEnv: 'GROK_PATH',
+      homeBins: ['.grok/bin'],
+      launchArgs: ['agent', 'stdio'],
+      updateArgs: ['update'],
+      installers: [
+        {
+          channel: 'script',
+          label: 'Official installer',
+          url: 'https://x.ai/cli/install.sh',
+          shell: 'bash',
+        },
+        { channel: 'brew', label: 'Homebrew', command: 'brew install --cask grok-build' },
+      ],
+      resume: 'grok --resume ',
+      resumesByOwnId: false,
+    },
+    signIn: {
+      command: 'grok login',
+      account: 'your xAI account',
+      reportsAccount: false,
+      readyAccount: 'xAI account',
+    },
+    usage: { url: 'https://console.x.ai/', planLimits: false },
+    models: { fastMode: false, ultracode: false, contextWindow: false, small: false },
+    autonomy: { asksBeforeEdits: true, specMode: true, notes: {} },
+    answersQuestions: false,
+    voice: false,
+    defersTools: false,
+    designGuidance: 'launch',
+    seedsForks: true,
+    restartsUsage: true,
+    library: null,
+    sessionImport: null,
+    bot: null,
+    projects: null,
+    runtime: {
+      kind: 'acp',
+      minimumVersion: null,
+      modes: { auto: 'default', spec: 'plan' },
+      pinnedOptions: {},
+      // Sent as false, they also override a setting in the user's own Grok config.
+      sessionMeta: { yoloMode: false, autoMode: false },
+      launchEffort: null,
+      storedLogins: ['cached_token', 'xai.api_key'],
+      commandMcpServers: true,
+      clearedEnv: ['GROK_SANDBOX_AUTO_ALLOW_BASH', 'GROK_DEFAULT_PERMISSION_MODE'],
+      toolNameMeta: ['x.ai/tool', 'name'],
+      mcpDispatcher: { name: 'use_tool', tool: 'tool_name', input: 'tool_input' },
+      // Grok cancels the turn when a client does not know it.
+      planRequest: '_x.ai/exit_plan_mode',
+      hiddenCommands: ['always-approve', 'yolo', 'auto', 'plan'],
     },
   },
 } as const satisfies Record<ProviderKind, HarnessDefinition>;
