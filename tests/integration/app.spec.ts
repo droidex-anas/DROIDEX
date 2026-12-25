@@ -375,6 +375,7 @@ test('an announcement waits for a pause, leads to its setting and never comes ba
   const settings: SuggestionSettings = {
     predictions: false,
     predictionModel: null,
+    learnHabits: false,
     tasks: true,
     taskSearch: 'off',
     taskSearchModel: null,
