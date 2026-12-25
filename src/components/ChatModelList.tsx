@@ -7,6 +7,7 @@ import {
   resolveModelProvider,
   shortModelName,
 } from './ModelIcon';
+import { rowFill } from './ui/Row';
 import VirtualModelListbox from './VirtualModelListbox';
 
 /** The chat model picker's list: the virtualized, filtered catalog. */
@@ -80,8 +81,8 @@ function ModelRow({
         onSelect();
       }}
       title={model.displayName}
-      className={`relative flex h-control-md cursor-pointer items-center gap-2.5 rounded-md px-2 select-none ${
-        selected ? 'cursor-default' : 'hover:bg-raised-hover'
+      className={`flex h-control-md items-center gap-2.5 rounded-md px-2 select-none focus-visible:-outline-offset-2 ${
+        selected ? 'relative cursor-default' : `cursor-pointer ${rowFill(false)}`
       }`}
     >
       <span

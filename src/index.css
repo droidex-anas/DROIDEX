@@ -379,7 +379,8 @@
   /* The same fade down a column, such as the new-chat home's starting points,
      which scroll under its composer. Each edge reaches its full depth within
      the first or last stretch of scroll, so a long column never shows a
-     half-drawn fade. A reversed column scrolls from its end, so it sets
+     half-drawn fade. A list of short rows sets a shallower `--fade-depth`, so no
+     whole row looks dimmed. A reversed column scrolls from its end, so it sets
      `--fade-to` to `to top`. */
   .scroll-fade-y {
     mask-image: linear-gradient(
@@ -2003,13 +2004,13 @@
     --fade-start: 0px;
   }
   to {
-    --fade-start: 3rem;
+    --fade-start: var(--fade-depth, 3rem);
   }
 }
 
 @keyframes scroll-fade-bottom {
   from {
-    --fade-end: 3rem;
+    --fade-end: var(--fade-depth, 3rem);
   }
   to {
     --fade-end: 0px;
