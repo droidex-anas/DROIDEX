@@ -122,7 +122,8 @@ export function LibraryView({
     return () => {
       cancelled = true;
     };
-  }, [openArtifactId, selectOpenArtifact, snapshotArtifact]);
+    // An archived artifact is not in the snapshot, so each change reads it again.
+  }, [openArtifactId, selectOpenArtifact, snapshot, snapshotArtifact]);
 
   const openArtifact = openArtifactId
     ? (snapshotArtifact ?? (fallbackArtifact?.id === openArtifactId ? fallbackArtifact : null))

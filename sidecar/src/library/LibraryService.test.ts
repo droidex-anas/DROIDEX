@@ -297,6 +297,10 @@ describe('LibraryService', () => {
       });
       assert.equal(updated.currentVersion, 2);
       assert.equal(updated.versionCount, 2);
+      assert.throws(
+        () => service.updateArtifact({ id: created.id, content: 'stale edit', baseVersion: 1 }),
+        /changed after you opened it/,
+      );
 
       const v1 = service.readArtifact(created.id, 1);
       assert.equal(typeof v1.content, 'string');

@@ -1,10 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 
 import type { FeedItem } from '../../components/chatFeed';
 import { toast } from '../../lib/toast';
-import { TranscriptReachBar } from './TranscriptReachBar';
 import { TranscriptReachChromeContext } from './transcriptReachContext';
 import { useTranscriptReach } from './useTranscriptReach';
+
+const TranscriptReachBar = lazy(() =>
+  import('./TranscriptReachBar').then((m) => ({ default: m.TranscriptReachBar })),
+);
 
 export function TranscriptReachHost({
   items,
@@ -102,15 +114,19 @@ export function TranscriptReachHost({
     <TranscriptReachChromeContext.Provider value={chrome}>
       {children}
       <div className="pointer-events-none absolute right-3 top-2 z-20">
-        <TranscriptReachBar
-          state={state}
-          dispatch={dispatch}
-          countLabel={countLabel}
-          scopeNotice={scopeNotice}
-          onLoadOlder={onLoadOlder}
-          onCopyRange={onCopyRange}
-          copied={copied}
-        />
+        {state.open && (
+          <Suspense fallback={null}>
+            <TranscriptReachBar
+              state={state}
+              dispatch={dispatch}
+              countLabel={countLabel}
+              scopeNotice={scopeNotice}
+              onLoadOlder={onLoadOlder}
+              onCopyRange={onCopyRange}
+              copied={copied}
+            />
+          </Suspense>
+        )}
       </div>
     </TranscriptReachChromeContext.Provider>
   );

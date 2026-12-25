@@ -15,6 +15,7 @@
  * Exported contract (consumed by the renderer via IPC):
  *   listDirectory(rootDir, relativePath?, options?) -> Promise<DirectoryListing>
  *   readPreview(rootDir, relativePath, options?)    -> Promise<FilePreviewPayload>
+ *   writeDocument(rootDir, relativePath, change)    -> Promise<void>
  *   openDefault(rootDir, relativePath, shell)       -> Promise<OpenResult>
  *   revealInFolder(rootDir, relativePath, shell)    -> Promise<OpenResult>
  *   classifyByName(name)                             -> FilePreviewPayload['category']
@@ -23,6 +24,7 @@
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { resolveWithin } = require('./filesPathSecurity.cjs');
 
 const LISTING_CAP_DEFAULT = 1000;
@@ -389,6 +391,59 @@ function containsBinaryProbe(buffer) {
   return false;
 }
 
+const DOCUMENT_EXTENSIONS = new Set(['.md', '.markdown', '.mdx']);
+
+/**
+ * Saves an edited Markdown file, only while it still holds the exact text the
+ * edit started from, so an agent's or an editor's newer copy is never lost.
+ * The new text is written beside the file and renamed over it: a crash leaves
+ * the old copy or the new one, never part of either.
+ */
+async function writeDocument(rootDir, relativePath, { expected, text }) {
+  if (typeof expected !== 'string' || typeof text !== 'string') {
+    throw new Error('expected and text must be strings');
+  }
+  const { target } = await resolveWithin(rootDir, relativePath);
+  if (!DOCUMENT_EXTENSIONS.has(path.extname(target).toLowerCase())) {
+    throw new Error('Only Markdown files can be edited here.');
+  }
+  const next = Buffer.from(text, 'utf8');
+  if (next.length > TEXT_PREVIEW_CAP_BYTES) throw new Error('This file is too large to save.');
+  // The rename below would replace a read-only file, so ask for the file itself.
+  await fsp.access(target, fs.constants.W_OK);
+  const { handle, stat } = await openRegularFile(target, 'file changed before save');
+  const before = Buffer.from(expected, 'utf8');
+  let unchanged;
+  try {
+    unchanged =
+      stat.size === before.length && (await readExactBytes(handle, stat.size)).equals(before);
+  } finally {
+    await handle.close();
+  }
+  if (!unchanged) {
+    throw new Error('This file changed after you opened it.');
+  }
+  const draft = path.join(path.dirname(target), `.${crypto.randomUUID()}.tmp`);
+  try {
+    const output = await fsp.open(draft, 'wx', stat.mode);
+    try {
+      await output.writeFile(next);
+      // The mode given to open is narrowed by the umask.
+      await output.chmod(stat.mode);
+      await output.sync();
+    } finally {
+      await output.close();
+    }
+    const latest = await fsp.lstat(target);
+    if (latest.ino !== stat.ino || latest.mtimeMs !== stat.mtimeMs || latest.size !== stat.size) {
+      throw new Error('This file changed after you opened it.');
+    }
+    await fsp.rename(draft, target);
+  } finally {
+    await fsp.rm(draft, { force: true });
+  }
+}
+
 /**
  * Opens a file in the OS default application. The Electron `shell` object is
  * injected by the caller so this function remains testable without Electron.
@@ -433,6 +488,7 @@ async function revealInFolder(rootDir, relativePath, shell) {
 module.exports = {
   listDirectory,
   readPreview,
+  writeDocument,
   openDefault,
   revealInFolder,
   classifyByName,

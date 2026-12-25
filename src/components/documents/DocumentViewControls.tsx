@@ -4,7 +4,6 @@ import { Button } from '../ui/Button';
 import { Popover } from '../ui/Popover';
 import { Tooltip } from '../ui/Tooltip';
 import { cn } from '../ui/cn';
-import { ITEM_HIGHLIGHT, ITEM_ROW } from '../ui/Menu';
 import {
   DOC_FONT_LABEL,
   DOC_WIDTH_LABEL,
@@ -13,6 +12,7 @@ import {
   type DocScale,
   type MarkdownHeadingItem,
 } from './docPreferences';
+import { HeadingList } from './HeadingList';
 
 interface DocumentViewControlsProps {
   scale: DocScale;
@@ -89,27 +89,13 @@ export function DocumentViewControls({
             {headings.length === 0 ? (
               <p className="px-2 py-2 text-caption text-muted">No headings in this document.</p>
             ) : (
-              <div className="-mr-1.5 max-h-72 overflow-y-auto">
-                {headings.map((item) => (
-                  <button
-                    key={`${String(item.line)}-${item.text}`}
-                    type="button"
-                    onClick={() => {
-                      onSelectHeading(item);
-                      setOutlineOpen(false);
-                    }}
-                    className={cn(
-                      ITEM_ROW,
-                      ITEM_HIGHLIGHT.pointer,
-                      'cursor-pointer text-primary',
-                      item.level === 2 && 'pl-4',
-                      item.level === 3 && 'pl-6',
-                    )}
-                  >
-                    <span className="min-w-0 truncate">{item.text}</span>
-                  </button>
-                ))}
-              </div>
+              <HeadingList
+                headings={headings}
+                onSelect={(heading) => {
+                  onSelectHeading(heading);
+                  setOutlineOpen(false);
+                }}
+              />
             )}
           </Popover>
         </>

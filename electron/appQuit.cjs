@@ -13,6 +13,7 @@ function installAppQuit({
   openMainWindow,
   keepsSidecarWithoutWindows,
   hideWindows,
+  saveDocuments,
   closeServices,
   logError,
 }) {
@@ -51,6 +52,8 @@ function installAppQuit({
       return;
     }
     hideWindows();
+    // The sidecar keeps the Library, so what was just typed goes to it first.
+    await saveDocuments();
     // A Dock click while the sidecar stops opens a window that starts a new one.
     do {
       await sidecar.stop();

@@ -9,8 +9,8 @@ import { artifactFilename } from './artifactFilename';
 import { sentArtifactVersion, type ParsedLibraryArtifactRef } from './libraryArtifactTags';
 import { readLibraryArtifact } from './libraryClient';
 import { LibraryCardPreview } from './LibraryCardPreview';
-import { openArtifact } from './openedArtifact';
 import { useLibraryObjectUrl } from './useLibrary';
+import { useOpenArtifact } from './useOpenArtifact';
 
 /**
  * A Library file on a sent message, on the card it wore in the composer. The
@@ -21,6 +21,7 @@ export function ChatArtifactCard({ item }: { item: ParsedLibraryArtifactRef }) {
     composerDraftKey(state.activeAppSessionId, activeDraftTileId(state)),
   );
   const objectUrl = useLibraryObjectUrl();
+  const openArtifact = useOpenArtifact();
   const opening = useRef(false);
 
   const open = async () => {
