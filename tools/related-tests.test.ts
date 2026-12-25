@@ -36,15 +36,19 @@ test('follows imports, worker files and files a test reads or spawns', (t) => {
   assert.deepEqual(relatedTests(root, ['electron/main.cjs']), ['tools/main.test.ts']);
 });
 
-test('ignores words and sample paths that happen to match a file', (t) => {
+test('ignores words, leading-slash paths, and repo paths inside product code', (t) => {
   const root = repository(t, {
+    'README.md': '',
     'src/App.tsx': '',
     'src/main.ts': '',
     'src/branch.ts': "const base = 'main';",
     'src/branch.test.ts': "import { base } from './branch';",
+    'src/export.ts': "const files = { 'src/App.tsx': '' };",
+    'src/export.test.ts': "import { files } from './export'; const url = '/README.md';",
     'sidecar/src/export.ts': "const files = { 'src/App.tsx': '' };",
     'sidecar/src/export.test.ts': "import { files } from './export'; files['src/App.tsx'];",
   });
   assert.deepEqual(relatedTests(root, ['src/App.tsx']), []);
   assert.deepEqual(relatedTests(root, ['src/main.ts']), []);
+  assert.deepEqual(relatedTests(root, ['README.md']), []);
 });

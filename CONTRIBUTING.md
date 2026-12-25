@@ -179,9 +179,11 @@ npm run build               # Production build
 ```
 
 `npm run test:changed` compares with `origin/main` and follows imports from the
-files you changed. Pass another base with `-- --changed=origin/my-base`. When a
-change reaches more than 40 test files it runs the nearest 40 and leaves the
-rest to CI. `npm run test` and `npm --prefix sidecar run test` run whole suites.
+files you changed. Pass another base with `-- --changed=origin/my-base`. It
+skips the slow Canvas compiler tests locally unless the change touches Canvas,
+its kits, its compiler, or its test fixtures; CI runs them on every pull
+request. When a change reaches more than 40 test files it runs the nearest 40
+and leaves the rest to CI. `npm run test` and `npm --prefix sidecar run test` run whole suites.
 Test runs take turns across every checkout on the machine, and a run that
 crashes gives up its turn.
 

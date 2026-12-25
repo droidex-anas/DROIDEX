@@ -10,7 +10,7 @@
 // recompiled the same modules hundreds of times and took most of the run, so
 // the files are bundled once, with shared chunks, and Node runs the result.
 import { spawn } from 'node:child_process';
-import { globSync, rmSync } from 'node:fs';
+import { globSync, realpathSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { constants, getPriority, setPriority } from 'node:os';
@@ -64,10 +64,10 @@ export const SLOW_CANVAS_TESTS = new Set([
 ]);
 
 const CANVAS_PATH =
-  /^(?:sidecar\/src\/canvas\/|src\/features\/canvas\/|src\/hooks\/useCanvas|electron\/canvas|tools\/(?:export-kit|extract-shadcn-catalog|stage-canvas-runtime|verifyCanvasRuntime|canvas-compiler-probe)\b|packages\/protocol\/src\/(?:wire\/)?(?:canvas|design-system|element-edits|frame-layout|annotations|catalog|figma|library))/;
+  /^(?:sidecar\/src\/canvas\/|sidecar\/src\/testing\/(?:canvas|sampleKit|shadcnLibrary)|src\/features\/canvas\/|src\/hooks\/useCanvas|electron\/canvas|tools\/(?:export-kit|extract-shadcn-catalog|stage-canvas-runtime|verifyCanvasRuntime|canvas-compiler-probe)\b|packages\/protocol\/src\/(?:wire\/)?(?:canvas|design-system|element-edits|frame-layout|annotations|catalog|figma|library))/;
 
-export function selectChangedTests(changed, related, { ci = Boolean(process.env.CI) } = {}) {
-  const touchesCanvas = ci || changed.some((file) => CANVAS_PATH.test(file));
+export function selectChangedTests(changed, related) {
+  const touchesCanvas = changed.some((file) => CANVAS_PATH.test(file));
   const skippedSlow = touchesCanvas
     ? 0
     : related.filter((file) => SLOW_CANVAS_TESTS.has(file)).length;
@@ -256,6 +256,16 @@ async function main() {
   }
 }
 
-if (import.meta.url === pathToFileURL(resolve(process.argv[1] ?? '')).href) {
+function isMainModule() {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return resolve(entry) === fileURLToPath(import.meta.url);
+  }
+}
+
+if (isMainModule()) {
   await main();
 }

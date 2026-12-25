@@ -37,6 +37,7 @@ export function changedFiles(root, base) {
 // product code, is data such as a CSS value or a name to show, not an import.
 function importedFile(files, from, path) {
   if (ALIASES[path]) return ALIASES[path];
+  if (path.startsWith('/')) return undefined;
   const isRelative = /^\.\.?\//.test(path);
   if (!isRelative && !/\.\w+$/.test(path)) return undefined;
   const target = join(dirname(from), path);
