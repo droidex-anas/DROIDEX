@@ -289,16 +289,18 @@ function classifyGhListError(stderr) {
   return { reason: 'gh_error', message: text };
 }
 
-// The viewer's login is stable for an authenticated gh installation. Resolve
-// it once per process instead of paying a network round trip on every inbox
-// poll of every repository. Only the real gh is cached: injected test runners
-// must answer independently, and unresolved/transient answers never cache.
-let cachedViewerLogin;
+// Kept for a minute, so a poll of every repository pays one network round trip
+// and signing in to gh as someone else still shows. Only the real gh is cached:
+// injected test runners must answer independently, and unresolved/transient
+// answers never cache.
+const VIEWER_LOGIN_TTL_MS = 60_000;
+let cachedViewer = null;
 async function resolveViewerLogin(dir, runGh) {
-  if (runGh === gh && cachedViewerLogin !== undefined) return cachedViewerLogin;
+  if (runGh === gh && cachedViewer && Date.now() - cachedViewer.at < VIEWER_LOGIN_TTL_MS)
+    return cachedViewer.login;
   const user = await runGh(dir, ['api', 'user', '--jq', '.login']);
   const login = user.code === 0 ? String(user.stdout || '').trim() || null : null;
-  if (login && runGh === gh) cachedViewerLogin = login;
+  if (login && runGh === gh) cachedViewer = { login, at: Date.now() };
   return login;
 }
 
