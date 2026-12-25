@@ -144,11 +144,6 @@ function createNativeBrowserPage({
       return actions.act(contents, entry, { ...request, action: 'snapshot' });
     }
     if (request.action === 'evaluate') {
-      // A script could read the field and disguise what it found.
-      if (credentials.holdsPassword(contents))
-        throw new Error(
-          'Scripts are off while this page holds a password DROIDEX filled in. Submit the form, or reload the page if it stayed after signing in.',
-        );
       // Waiting on the debugger queue can outlast the browser, its guest or the caller.
       const stillOpen = () => {
         if (findEntryForContents(contents) !== entry) throw new Error('The browser page closed.');
@@ -158,18 +153,20 @@ function createNativeBrowserPage({
       try {
         // The page runs at full speed for the script, shown or not.
         const value = await unthrottled(contents, async () => {
-          const ran = await devTools
-            .evaluate(
-              contents,
-              request.script,
-              () => {
-                stillOpen();
-                if (Date.now() >= request.startBy || request.runEnded())
-                  throw new Error('The browser page did not finish in time.');
-              },
-              () => {
-                navigation = observeNavigation(contents);
-              },
+          const ran = await credentials
+            .runScript(contents, () =>
+              devTools.evaluate(
+                contents,
+                request.script,
+                () => {
+                  stillOpen();
+                  if (Date.now() >= request.startBy || request.runEnded())
+                    throw new Error('The browser page did not finish in time.');
+                },
+                () => {
+                  navigation = observeNavigation(contents);
+                },
+              ),
             )
             .then(
               (result) => ({ result }),

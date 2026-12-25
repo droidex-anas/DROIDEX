@@ -77,7 +77,10 @@ function createNativeBrowserManager(options) {
     emitLoaded: emitNativeBrowserLoaded,
     emitLoadFailed: emitNativeBrowserLoadFailed,
     applyDesignState: (entry) => page.applyDesignState(entry),
-    autofill: (contents) => credentials.autofill(contents),
+    autofill: (contents) =>
+      credentials
+        .autofill(contents)
+        .catch((error) => console.error('[browser] no login was filled: %s', error.message)),
     onCrashed: reportNativeBrowserCrash,
     onInput: options.onBrowserInput,
     listEntries: () => nativeBrowsers.values(),

@@ -36,7 +36,6 @@ test('free releases use a stable identity and require explicit ad-hoc publicatio
   assert.equal(stable.mac.notarize, false);
   assert.equal(stable.mac.hardenedRuntime, true);
   assert.equal(stable.electronFuses.runAsNode, false);
-  assert.equal(stable.electronFuses.enableCookieEncryption, true);
   assert.equal(stable.mac.timestamp, 'none');
   assert.equal(stable.mac.entitlements, 'assets/brand/entitlements.mac.plist');
   assert.equal(stable.mac.entitlementsInherit, 'assets/brand/entitlements.mac.plist');

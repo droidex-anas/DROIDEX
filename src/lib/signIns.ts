@@ -38,3 +38,7 @@ export function useSignInBrowsers(): SignInBrowser[] | null {
 export function browserToImportFrom(browsers: SignInBrowser[]): string {
   return browsers.length === 1 ? browsers[0].name : 'another browser';
 }
+
+export function isOnSite(host: string, site: string): boolean {
+  return host === site || host.endsWith(`.${site}`);
+}

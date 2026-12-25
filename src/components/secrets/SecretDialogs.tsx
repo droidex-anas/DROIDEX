@@ -98,7 +98,7 @@ export function AddSecretDialog({
         <Field
           label="Value"
           error={error ?? undefined}
-          hint="Encrypted with your Keychain. An agent asks you each time it uses it."
+          hint="Encrypted with your Keychain. An agent asks you before it uses it."
         >
           <SecretInput
             ref={valueRef}

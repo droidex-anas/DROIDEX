@@ -296,11 +296,12 @@ page they had taken.
 only on the login's own origin and only after the user said yes on the sign-in
 card, once or always for that site. The agent learns that a form was filled,
 never with what, and `browser_evaluate` is off while the page holds the
-password. In a chat nobody watches (an automation run, a Project worker) no card
-opens, and only a login set to "always" is used. The user can also copy sites' cookies from a Chromium browser
-on the same Mac (`electron/browserSignInImport.cjs`): the browser is then signed
-in there, so an agent using it acts as the user without a card. Both are
-reached only from the app window's own IPC, never by an agent or Remote.
+password. In a chat no window shows (an automation run, a Project worker, Bot) no
+card opens, and only a login set to "always" is used. The user can also copy
+sites' cookies from a Chromium browser on the same Mac
+(`electron/browserSignInImport.cjs`): the browser is then signed in there, so an
+agent using it acts as the user without a card. Both are reached only from the
+app window's own IPC, never by an agent or Remote.
 
 ### Loading the agent tools on demand
 

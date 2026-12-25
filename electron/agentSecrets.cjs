@@ -49,7 +49,6 @@ function createAgentSecrets({ app, safeStorage, notifyChanged, browserLogins }) 
       'Your saved secrets could not be read. To start over, quit DROIDEX and delete agent-secrets.bin from its app data folder.',
   });
   const loaded = vault.loaded;
-  const connections = createSecretConnections({ vault, notifyChanged });
   // requestId -> { kind: 'request', name, label, service, pasted?, clientId?, fromApp?, reply, runEnded }
   //            | { kind: 'run', names, ids, approved, clientId?, reply, runEnded }
   //            | { kind: 'sign-in', browserSessionId, origin, reply, runEnded }
@@ -74,6 +73,8 @@ function createAgentSecrets({ app, safeStorage, notifyChanged, browserLogins }) 
       if (changed) notifyChanged();
     });
   }
+
+  const connections = createSecretConnections({ vault: { loaded, update } });
 
   function updateSecret(id, change) {
     return update((current) => {

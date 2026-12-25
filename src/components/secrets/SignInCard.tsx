@@ -4,7 +4,7 @@ import type { SignInRequest } from '@droidex/protocol';
 import { ImportSignInsDialog } from '../../features/sign-ins/ImportSignInsDialog';
 import { useStoreDispatch } from '../../hooks/useStore';
 import { secretVault } from '../../lib/secrets';
-import { browserToImportFrom, useSignInBrowsers } from '../../lib/signIns';
+import { browserToImportFrom, isOnSite, useSignInBrowsers } from '../../lib/signIns';
 import { Approval } from '../Approval';
 import { Switch } from '../Switch';
 import { Button } from '../ui/Button';
@@ -174,7 +174,7 @@ export function SignInCard({ signIn, agent }: { signIn: SignInRequest; agent: st
               setIsImportOpen(false);
             }}
             onImported={(sites) => {
-              if (sites.some((site) => hostname === site || hostname.endsWith(`.${site}`)))
+              if (sites.some((site) => isOnSite(hostname, site)))
                 void answer('import', () => vault?.signedIn({ requestId, reload: true }));
             }}
           />
@@ -230,7 +230,6 @@ function LoginForm({
         autoCorrect="off"
         autoCapitalize="off"
         spellCheck={false}
-        data-dd-privacy="hidden"
         data-1p-ignore
         // Asked for with a click. A card that just arrived never takes focus.
         autoFocus={isReplacing}

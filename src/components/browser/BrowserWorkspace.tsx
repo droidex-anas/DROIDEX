@@ -22,7 +22,7 @@ import {
 } from './browserViewport';
 import { EmptyState } from '../ui/EmptyState';
 import { PageNotice } from './PageNotice';
-import { BringSignIns } from '../../features/sign-ins/BringSignIns';
+import { ImportSignInsButton } from '../../features/sign-ins/ImportSignInsButton';
 import { NativeBrowserSurface } from './NativeBrowserSurface';
 import { ViewportMenu } from './ViewportMenu';
 import {
@@ -526,7 +526,7 @@ export default function BrowserWorkspace({
             title="Open a page"
             description="Type an address above. The agent sees the same page you do."
           >
-            <BringSignIns />
+            <ImportSignInsButton />
           </EmptyState>
         )}
 

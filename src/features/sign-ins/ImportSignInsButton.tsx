@@ -5,7 +5,7 @@ import { browserToImportFrom, useSignInBrowsers } from '../../lib/signIns';
 import { ImportSignInsDialog } from './ImportSignInsDialog';
 
 /** The empty Browser pane's way to start out signed in. */
-export function BringSignIns() {
+export function ImportSignInsButton() {
   const browsers = useSignInBrowsers();
   const [isOpen, setIsOpen] = useState(false);
   if (!browsers?.length) return null;

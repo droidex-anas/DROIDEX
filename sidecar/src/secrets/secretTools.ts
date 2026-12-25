@@ -24,7 +24,8 @@ import type { ProgramSettings, SecretOwner, SecretsChannel } from './secretsChan
 // The agent never holds a secret's value. It asks for one by name, runs
 // commands that DROIDEX starts with the value injected, and gives programs a
 // stand-in that main swaps for the value on its way out. The user approves each
-// command, and each site a secret is used with, on a card; the approval itself reaches main only from the app window, never over the bridge.
+// command, and each site a secret is used with, on a card; the approval itself
+// reaches main only from the app window, never over the bridge.
 
 export interface SecretToolsHost {
   channel: SecretsChannel;

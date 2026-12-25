@@ -1,13 +1,9 @@
-import type { SessionInteractions } from '../SessionInteractions.js';
 import { secretCards, STILL_WAITING, type CardScope } from '../secrets/secretCards.js';
-import type { SecretsChannel } from '../secrets/secretsChannel.js';
+import type { SecretToolsHost } from '../secrets/secretTools.js';
 import { said } from './browserActionTools.js';
 import type { BrowserSessionManager } from './BrowserSessionManager.js';
 
-export interface SignInHost {
-  channel: SecretsChannel;
-  interactions: Pick<SessionInteractions, 'openSecretCard' | 'showSecretCard' | 'findSecretCard'>;
-}
+export type SignInHost = Pick<SecretToolsHost, 'channel' | 'interactions'>;
 
 const CARD = 'sign-in';
 const FILLED =

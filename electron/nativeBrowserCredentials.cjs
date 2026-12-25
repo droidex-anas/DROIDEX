@@ -17,8 +17,8 @@ function createNativeBrowserCredentials({ app, appName, safeStorage, dialog, get
   // `${browserSessionId} ${origin}` -> { username, password, until }. One that
   // was used or ran out stays, so page reads keep masking it.
   const grants = new Map();
-  // Pages a password was filled into, until they load another document.
-  const holdingPassword = new WeakSet();
+  // guest -> what happened on the page it shows, until it loads another document.
+  const pages = new WeakMap();
   const filledPasswords = new Set();
 
   // Whether to offer saving a login the user typed into a page: 'unset' = never
@@ -43,18 +43,20 @@ function createNativeBrowserCredentials({ app, appName, safeStorage, dialog, get
     }
   }
 
+  // Only a missing file is empty: a failed read must not pass for one, or the
+  // next save would write over the logins it did not see.
   function loadCredentialVault() {
+    let raw;
     try {
-      if (!safeStorage.isEncryptionAvailable()) return [];
-      const raw = fs.readFileSync(CREDENTIAL_VAULT_FILE(), 'utf8');
-      const rows = JSON.parse(raw);
-      if (!Array.isArray(rows)) return [];
-      return rows.filter(
-        (row) => row && typeof row.origin === 'string' && typeof row.enc === 'string',
-      );
-    } catch {
-      return [];
+      raw = fs.readFileSync(CREDENTIAL_VAULT_FILE(), 'utf8');
+    } catch (error) {
+      if (error.code === 'ENOENT') return [];
+      throw error;
     }
+    const rows = JSON.parse(raw);
+    return rows.filter(
+      (row) => row && typeof row.origin === 'string' && typeof row.enc === 'string',
+    );
   }
 
   function saveCredentialVault(rows) {
@@ -171,24 +173,60 @@ function createNativeBrowserCredentials({ app, appName, safeStorage, dialog, get
   // Only a login the user always allows is filled as its page loads: an agent
   // could submit a form that was filled before the user had a say.
   async function autofill(contents) {
-    const origin = contents && originFor(contents.getURL());
+    if (pageOf(contents).isScripted) return;
+    const origin = originFor(contents.getURL());
     const login = origin && findCredential(origin);
-    if (login?.always)
-      await onLoginForm(contents, { origin, login, needsPassword: true }).catch(() => undefined);
+    if (login?.always) await onLoginForm(contents, { origin, login, needsPassword: true });
+  }
+
+  function pageOf(contents) {
+    let page = pages.get(contents);
+    if (!page) {
+      page = { holdsPassword: false, isScripted: false, scriptsRunning: 0 };
+      pages.set(contents, page);
+      contents.on('did-navigate', () => {
+        page.holdsPassword = false;
+        page.isScripted = page.scriptsRunning > 0;
+      });
+    }
+    return page;
+  }
+
+  /**
+   * Runs an agent's script on a page. One could read a password field and
+   * disguise what it found, and what it leaves behind could do so later, so a
+   * page gets either scripts or a login until it loads again.
+   */
+  async function runScript(contents, run) {
+    const page = pageOf(contents);
+    if (page.holdsPassword)
+      throw new Error(
+        'Scripts are off while this page holds a password DROIDEX filled in. Submit the form, or reload the page if it stayed after signing in.',
+      );
+    page.scriptsRunning += 1;
+    page.isScripted = true;
+    try {
+      return await run();
+    } finally {
+      page.scriptsRunning -= 1;
+      // Also of a page that loaded while it ran.
+      page.isScripted = true;
+    }
   }
 
   // The page script fills only while the page is on the login's origin: a call
   // made while a navigation loads runs on whatever page that leads to. With no
   // `login` it only says whether a sign-in form is showing.
   async function onLoginForm(contents, request) {
+    const { login } = request;
+    if (!login) return callPageScript(contents, '__droidexFillCredentials', request);
+    const page = pageOf(contents);
+    const heldPassword = page.holdsPassword;
+    // Set ahead of the fill, so no script starts during one or after one that failed halfway.
+    page.holdsPassword = true;
+    filledPasswords.add(login.password);
     const form = await callPageScript(contents, '__droidexFillCredentials', request);
-    if (form?.filled === 'password') {
-      filledPasswords.add(request.login.password);
-      if (!holdingPassword.has(contents)) {
-        holdingPassword.add(contents);
-        contents.once('did-navigate', () => holdingPassword.delete(contents));
-      }
-    }
+    if (form?.filled !== 'password') page.holdsPassword = heldPassword;
     return form;
   }
 
@@ -215,6 +253,10 @@ function createNativeBrowserCredentials({ app, appName, safeStorage, dialog, get
   async function fillForAgent(contents, browserSessionId, startBy) {
     const origin = originFor(contents.getURL());
     if (!origin) throw new Error('Open the page to sign in to first.');
+    if (pageOf(contents).isScripted)
+      throw new Error(
+        'A script ran on this page, so the page has to load again before a sign-in. Reload it with browser_open, then call this again. There is no need to ask the user first.',
+      );
     const saved = findCredential(origin);
     const grant = grants.get(grantKey(browserSessionId, origin));
     const granted = grant && Date.now() < grant.until ? grant : undefined;
@@ -294,7 +336,7 @@ function createNativeBrowserCredentials({ app, appName, safeStorage, dialog, get
     signInHint,
     fillForAgent,
     savedSecretsFor,
-    holdsPassword: (contents) => holdingPassword.has(contents),
+    runScript,
     /** Every password filled so far: a page can say one after it moved on. */
     filledPasswords: () => [...filledPasswords],
     forgetBrowser,

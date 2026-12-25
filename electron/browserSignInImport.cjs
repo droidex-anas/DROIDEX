@@ -116,7 +116,10 @@ function createBrowserSignInImport({
         .prepare(
           `SELECT host_key AS domain, name, is_httponly AS httpOnly,
                   CAST(last_access_utc AS TEXT) AS usedAt
-             FROM cookies WHERE top_frame_site_key = ''`,
+             FROM cookies
+            WHERE top_frame_site_key = ''
+              AND (has_expires = 0
+                   OR expires_utc > (unixepoch() + ${String(EPOCH_OFFSET_SECONDS)}) * 1000000)`,
         )
         .all(),
     );
@@ -176,7 +179,8 @@ function createBrowserSignInImport({
   async function replaceCookies(store, before, cookies) {
     await removeCookies(store, before);
     let isBrought = false;
-    let isRefused = false;
+    // Its sign-in may have ended, or be one this key does not open.
+    let isRefused = before.some(isSignInCookie) && !cookies.some(({ isSignIn }) => isSignIn);
     for (const { details, isSignIn } of cookies)
       await store.set(details).then(
         () => (isBrought = true),

@@ -36,7 +36,6 @@ export function SecretInput({
       autoCorrect="off"
       autoCapitalize="off"
       spellCheck={false}
-      data-dd-privacy="hidden"
       data-1p-ignore
       onKeyDown={(event) => {
         if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;

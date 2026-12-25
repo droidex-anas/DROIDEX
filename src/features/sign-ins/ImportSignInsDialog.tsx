@@ -15,7 +15,7 @@ import type {
   SignInSite,
   SignInSource,
 } from '../../lib/desktopContract';
-import { browserSignIns, useSignInBrowsers } from '../../lib/signIns';
+import { browserSignIns, isOnSite, useSignInBrowsers } from '../../lib/signIns';
 import { toast } from '../../lib/toast';
 import { rememberSeen } from '../announcements/seenAnnouncements';
 
@@ -64,7 +64,7 @@ export function ImportSignInsDialog({
       }
       const wanted = site
         ? (result.value.find((entry) => entry.site === site) ??
-          result.value.find((entry) => isOn(site, entry.site)))
+          result.value.find((entry) => isOnSite(site, entry.site)))
         : undefined;
       setSites(
         wanted ? [wanted, ...result.value.filter((entry) => entry !== wanted)] : result.value,
@@ -281,5 +281,4 @@ async function askSignIns<Value>(
   return { ok: false, error: 'DROIDEX could not read the sign-ins. Try again.' };
 }
 
-const isOn = (host: string, site: string) => host === site || host.endsWith(`.${site}`);
 const sitesCounted = (count: number) => (count === 1 ? '1 site' : `${String(count)} sites`);

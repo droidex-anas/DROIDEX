@@ -201,7 +201,6 @@ contextBridge.exposeInMainWorld('droidex', {
     status: () => ipcRenderer.invoke('mac-permissions-status'),
     request: (name) => ipcRenderer.invoke('mac-permissions-request', { name }),
   },
-  // Values go straight to main: the bridge forwards them without keeping them, and they never enter the renderer's store.
   signIns: {
     browsers: () => ipcRenderer.invoke('sign-ins-browsers'),
     sites: ({ browser, profile }) => ipcRenderer.invoke('sign-ins-sites', { browser, profile }),
@@ -217,6 +216,7 @@ contextBridge.exposeInMainWorld('droidex', {
       ipcRenderer.invoke('sign-ins-set-always', { origin, always }),
     setOffers: ({ enabled }) => ipcRenderer.invoke('sign-ins-set-offers', { enabled }),
   },
+  // Values go straight to main: the bridge forwards them without keeping them, and they never enter the renderer's store.
   secrets: {
     submit: ({ requestId, value, label }) =>
       ipcRenderer.invoke('secrets-submit', { requestId, value, label }),

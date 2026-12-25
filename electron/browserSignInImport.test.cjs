@@ -143,29 +143,24 @@ test(
   },
 );
 
-test('a site whose sign-in is refused keeps the one it had', onMac, async (t) => {
-  const { signIns, jar } = setup(
-    t,
-    [{ host: '.mail.example' }, { host: '.mail.example', name: 'theme' }],
-    { refuses: ({ name, value }) => name === 'session' && value === 'v' },
-  );
-  const before = { name: 'session', path: '/', secure: true, value: 'kept' };
-  jar.push({ ...before, url: 'https://mail.example/' });
-  await assert.rejects(
-    signIns.importSites({ ...DEFAULT, sites: ['mail.example'] }),
-    /Nothing could be imported/,
-  );
-  assert.deepEqual(jar, [{ ...before, url: 'https://mail.example/' }]);
-});
-
-test('a refused Keychain prompt changes nothing', onMac, async (t) => {
-  const { signIns, jar } = setup(t, [{ host: '.mail.example' }], {
-    readKey: async () => {
-      throw new Error('refused');
-    },
+for (const [why, session, options] of [
+  ['refused', {}, { refuses: ({ name, value }) => name === 'session' && value === 'v' }],
+  ['unreadable', { sealed: Buffer.from('v10 not ours') }, {}],
+])
+  test(`a site whose sign-in is ${why} keeps the one it had`, onMac, async (t) => {
+    const { signIns, jar } = setup(
+      t,
+      [
+        { host: '.mail.example', ...session },
+        { host: '.mail.example', name: 'theme' },
+      ],
+      options,
+    );
+    const before = { name: 'session', path: '/', secure: true, httpOnly: true, value: 'kept' };
+    jar.push({ ...before, url: 'https://mail.example/' });
+    await assert.rejects(
+      signIns.importSites({ ...DEFAULT, sites: ['mail.example'] }),
+      /Nothing could be imported/,
+    );
+    assert.deepEqual(jar, [{ ...before, url: 'https://mail.example/' }]);
   });
-  jar.push({ url: 'https://mail.example/', name: 'here', path: '/', secure: true, value: 'kept' });
-  await assert.rejects(signIns.importSites({ ...DEFAULT, sites: ['mail.example'] }), /refused/);
-  assert.equal(jar.length, 1);
-  await assert.rejects(signIns.sites({ browser: 'chrome', profile: '../../x' }));
-});

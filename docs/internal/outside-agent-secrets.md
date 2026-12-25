@@ -4,9 +4,9 @@ A Claude Code or Codex CLI running in the user's own terminal can use the
 secrets saved in DROIDEX under the same rules as an agent inside the app:
 
 - the agent never sees a value;
-- every run waits for the user to approve the exact command on a DROIDEX card,
-  and every config file for them to approve the exact file (from then on the
-  file holds the value in plain text, which the card says);
+- every run waits for the user to approve the exact command on a DROIDEX card;
+- a program that keeps a key in its config gets a stand-in, once the user has
+  approved the one site the key may be used with;
 - DROIDEX starts the program itself, with no shell, and scrubs the value from
   the output in its common forms and encodings. A program that disguises the
   value some other way can still print it, so approve only programs you trust.

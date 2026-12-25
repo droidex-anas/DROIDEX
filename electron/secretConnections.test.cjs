@@ -15,7 +15,6 @@ async function setup(t, answer) {
     loaded: async () => secrets,
     update: async (change) => {
       secrets = change(secrets);
-      return true;
     },
   };
   const site = http.createServer(answer).listen(0, '127.0.0.1');
@@ -34,7 +33,7 @@ async function setup(t, answer) {
   });
   t.after(() => servers.forEach((server) => server.close().closeAllConnections()));
 
-  const connections = createSecretConnections({ vault, notifyChanged: () => {} });
+  const connections = createSecretConnections({ vault });
   const settings = await connections.connect('1', connections.siteOf('https://api.acme.test/v1'));
   const call = (url = `${settings.baseUrl}/chat`, headers = {}) =>
     fetch(url, {

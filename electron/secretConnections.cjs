@@ -55,7 +55,7 @@ const NOT_FORWARDED = new Set([
 const NOT_RETURNED = new Set(['connection', 'keep-alive', 'content-length', 'transfer-encoding']);
 
 /** `vault` is the saved secrets' file; each secret's connections are kept on its own record. */
-function createSecretConnections({ vault, notifyChanged }) {
+function createSecretConnections({ vault }) {
   let listening = null;
 
   /** The site a base URL names, or a refusal the agent can act on. */
@@ -111,7 +111,6 @@ function createSecretConnections({ vault, notifyChanged }) {
         candidate === secret ? { ...secret, connections } : candidate,
       );
     });
-    notifyChanged();
     return settings;
   }
 
@@ -231,7 +230,6 @@ function createSecretConnections({ vault, notifyChanged }) {
           secret.id === id ? { ...secret, lastUsedAt: Date.now() } : secret,
         ),
       )
-      .then(notifyChanged)
       .catch((error) => console.error('[secrets] %s', error.message));
   }
 

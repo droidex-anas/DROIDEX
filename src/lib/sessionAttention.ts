@@ -7,8 +7,8 @@ import { isSecretApproval } from './secrets';
 // for. Pending requests are keyed by session, so this selector answers it per
 // chat and the sidebar can signal work waiting in a background session. A
 // step waiting to use a secret reads as an approval; a secret to paste or a site
-// to sign in to reads as a question. A question asked while the agent works blocks nothing, so
-// it counts once the turn is over.
+// to sign in to reads as a question. A question asked while the agent works
+// blocks nothing, so it counts once the turn is over.
 export type SessionAttentionKind = 'approval' | 'question';
 
 export function sessionAttention(
