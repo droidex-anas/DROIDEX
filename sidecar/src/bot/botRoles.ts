@@ -19,7 +19,7 @@ const GATED_WRITER =
 const GATED_HOME = 'Its own folder, every step decided by DROIDEX before it runs, no sandbox';
 
 /** How far Bot itself goes without the user, as far as a writer does unless told otherwise. */
-export const HOME_AUTONOMY: Autonomy = 'medium';
+export const HOME_AUTONOMY: Autonomy = 'high';
 
 /**
  * What a role can do on each harness (docs/internal/bot-architecture.md 4.3).

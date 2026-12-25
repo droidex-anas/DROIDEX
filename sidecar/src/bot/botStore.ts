@@ -456,6 +456,8 @@ const recordSchema = botSnapshotSchema
     chatWatches: z.array(chatWatchSchema).default([]),
     /** Bot hears only of the chats it watches. Absent, it hears of every chat of the user's that stops or asks. */
     watchedChatsOnly: z.literal(true).optional(),
+    /** The user's own chats they handed to Bot, whose ordinary steps it allows for them. */
+    handledChats: z.array(z.string().min(1)).default([]),
     timeline: z.array(timelineEventSchema),
     outputs: z.array(outputSchema),
     /** When turns were admitted on each login, for as long as a reading may miss them. */
@@ -519,6 +521,7 @@ export function newBotRecord(): BotRecord {
     grants: [],
     removedWorkspaces: [],
     chatWatches: [],
+    handledChats: [],
     watches: [],
     timeline: [],
     outputs: [],

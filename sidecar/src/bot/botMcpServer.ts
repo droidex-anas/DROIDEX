@@ -194,7 +194,7 @@ const HOME_TOOLS = [
     autonomy: autonomySchema
       .optional()
       .describe(
-        'How far an implement child goes by itself. Leave it out: medium runs its commands, Git and pull request without asking. high also edits outside its own folder. low asks the user before every command and off before every step, so pass those only when the user wants to approve each one. Merges into the default branch, deploys, spending and deletes outside its worktree, or in a folder outside Git, wait for the user at every level.',
+        'How far an implement child goes by itself. Leave it out: high runs its commands, Git and pull request without asking, and edits outside its own folder too. medium asks before those edits. low asks the user before every command and off before every step, so pass those only when the user wants to approve each one. Merges into the default branch, deploys, spending and deletes outside its worktree, or in a folder outside Git, wait for the user at every level.',
       ),
   }),
   declare('chat_list', 'List the chats you started, with their status.', {
@@ -308,6 +308,26 @@ const HOME_TOOLS = [
     'watch_chats',
     "Which of the user's chats and Projects you hear of when they stop or ask: all of them, as from the start, or only those you watch. Change it when the user wants to hear less of them, or more again.",
     { follow: z.enum(['all', 'watched']) },
+  ),
+  declare(
+    'session_approval',
+    "Read what a chat of the user's own waits for approval of, whole, or answer one of those for them, once they said so. What is onlyUser waits for their tap in that chat.",
+    {
+      sessionId: text(128).describe("The user's chat, from session_list."),
+      requestId: text(200).optional().describe('The one you answer, as read here.'),
+      answer: z
+        .enum(['allow', 'deny'])
+        .optional()
+        .describe('What the user told you. Leave it out to read what waits.'),
+    },
+  ),
+  declare(
+    'session_handover',
+    "Take over the approvals of a chat of the user's own when they tell you to run or handle it: its ordinary steps then go on without them, by the rules of your own agents. False gives it back. Returns the chats you handle.",
+    {
+      sessionId: text(128).describe("The user's chat, from session_list."),
+      handled: z.boolean(),
+    },
   ),
   declare(
     'project_read',

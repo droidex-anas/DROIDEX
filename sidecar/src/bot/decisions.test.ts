@@ -69,6 +69,8 @@ function interactions() {
       answeredWith.push(deliveryId);
       return Promise.resolve(isCurrent() && questions.delete(requestId));
     },
+    userChat: () => undefined,
+    note: () => undefined,
     appQuestion: () => undefined,
     followUser: () => undefined,
   };

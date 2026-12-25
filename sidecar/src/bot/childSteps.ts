@@ -21,6 +21,8 @@ interface Own {
   cwd: string;
   branch?: string;
   pr?: string;
+  /** The user said yes to this very step, so what it deletes in the folder is theirs to lose. */
+  isAgreed?: true;
 }
 
 /** A worktree is in a folder made for it alone, any other folder has neighbours, and the tools use the temporary ones. */
@@ -33,7 +35,7 @@ export function botGate(approval: ProviderApprovalRequest, own: Own): ApprovalGa
     ownBranch: own.branch,
     ownPr: own.pr,
     ownFolders: ownFolders(own),
-    inPlace: !own.branch && !isScratchFolder(own.cwd),
+    inPlace: !own.branch && !own.isAgreed && !isScratchFolder(own.cwd),
   });
 }
 
