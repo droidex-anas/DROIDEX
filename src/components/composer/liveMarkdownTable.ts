@@ -4,10 +4,13 @@
 // frame so drag-selecting across cells or copying with Cmd+C uses Chromium's
 // native table selection without fighting separate editing hosts. Clicking a
 // single cell without dragging activates contentEditable on that cell alone for
-// inline editing, and blurring returns it to plain selectable markup.
+// inline editing, and blurring returns it to plain selectable markup. A cell
+// shows its formatting at rest and its markdown while it is edited.
 
+import { markdownLanguage } from '@codemirror/lang-markdown';
 import { WidgetType } from '@codemirror/view';
 import type { EditorView } from '@codemirror/view';
+import { markdownHref } from '../../lib/linkPresentation';
 
 export interface TableRows {
   header: string[];
@@ -53,9 +56,100 @@ function escapeCell(cell: string): string {
     .trim();
 }
 
-function toTableMarkdown(rows: TableRows): string {
-  const line = (cells: string[]) => `| ${cells.map(escapeCell).join(' | ')} |`;
-  return [line(rows.header), rows.delimiter, ...rows.body.map(line)].join('\n');
+function sameTable(a: TableRows, b: TableRows): boolean {
+  const shown = [b.header, ...b.body];
+  const rows = [a.header, ...a.body];
+  return (
+    a.header.length === b.header.length &&
+    rows.length === shown.length &&
+    rows.every((row, at) =>
+      a.header.every(
+        (_, column) => escapeCell(row[column] ?? '') === escapeCell(shown[at][column] ?? ''),
+      ),
+    )
+  );
+}
+
+// The source with only the edited rows rewritten, so one changed cell does not
+// respace a table that was lined up by hand.
+function withRows(source: string, rows: TableRows): string {
+  let row = 0;
+  const cells = [rows.header, null, ...rows.body];
+  return source
+    .split('\n')
+    .map((line) => {
+      if (line.trim() === '') return line;
+      const next = cells[row++];
+      if (!next) return line;
+      const before = splitRow(line);
+      if (next.every((cell, column) => escapeCell(cell) === escapeCell(before[column] ?? '')))
+        return line;
+      const indent = /^\s*/.exec(line)?.[0] ?? '';
+      const cellsOut = [...next, ...before.slice(next.length)];
+      return `${indent}| ${cellsOut.map(escapeCell).join(' | ')} |`;
+    })
+    .join('\n');
+}
+
+const CELL_CLASS: Record<string, string> = {
+  InlineCode: 'inline-code',
+  StrongEmphasis: 'cm-md-strong',
+  Emphasis: 'cm-md-em',
+  Strikethrough: 'cm-md-strike',
+};
+const CELL_MARKS = new Set(['CodeMark', 'EmphasisMark', 'StrikethroughMark', 'LinkMark']);
+
+type InlineNode = ReturnType<typeof markdownLanguage.parser.parse>['topNode'];
+
+function appendInline(parent: HTMLElement, node: InlineNode, text: string): void {
+  let at = node.from;
+  for (let child = node.firstChild; child; child = child.nextSibling) {
+    parent.append(text.slice(at, child.from));
+    at = child.to;
+    if (CELL_MARKS.has(child.name)) continue;
+    const url = child.name === 'URL' ? child : child.name === 'Link' && child.getChild('URL');
+    const address = url ? text.slice(url.from, url.to) : '';
+    const href = markdownHref(address);
+    if (href) {
+      const link = document.createElement('a');
+      link.href = href;
+      link.className = 'cm-md-link';
+      if (child.name === 'Link') {
+        const close = child.getChildren('LinkMark')[1];
+        link.textContent = text.slice(child.from + 1, close.from);
+      } else {
+        link.textContent = address;
+      }
+      parent.append(link);
+      continue;
+    }
+    if (child.name in CELL_CLASS) {
+      const span = document.createElement('span');
+      span.className = CELL_CLASS[child.name];
+      appendInline(span, child, text);
+      parent.append(span);
+      continue;
+    }
+    parent.append(text.slice(child.from, child.to));
+  }
+  parent.append(text.slice(at, node.to));
+}
+
+// What each cell at rest says in markdown, which its drawn text leaves out.
+const cellSources = new WeakMap<Element, string>();
+
+function showCell(cell: HTMLElement, text: string): void {
+  cellSources.set(cell, text);
+  cell.replaceChildren();
+  const block = markdownLanguage.parser.parse(text).topNode.firstChild;
+  // A cell holds inline text only; `- a` or `# a` in one is just those characters.
+  if (block?.name === 'Paragraph' && !block.nextSibling) appendInline(cell, block, text);
+  else cell.textContent = text;
+}
+
+function cellText(cell: Element): string {
+  if (cell.hasAttribute('contenteditable')) return cell.textContent;
+  return cellSources.get(cell) ?? cell.textContent;
 }
 
 function toTableTsv(rows: TableRows): string {
@@ -71,9 +165,7 @@ function toTableTsv(rows: TableRows): string {
 const widgetSpans = new WeakMap<HTMLElement, { from: number; to: number }>();
 
 function readCells(frame: HTMLElement): string[][] {
-  return [...frame.querySelectorAll('table tr')].map((row) =>
-    [...row.children].map((cell) => cell.textContent),
-  );
+  return [...frame.querySelectorAll('table tr')].map((row) => [...row.children].map(cellText));
 }
 
 function rowsFromDom(frame: HTMLElement, delimiter: string): TableRows | null {
@@ -119,7 +211,7 @@ export class TableWidget extends WidgetType {
   // caret mid-word — so the node is kept and only its span is refreshed.
   updateDOM(dom: HTMLElement) {
     const current = rowsFromDom(dom, this.rows.delimiter);
-    if (!current || toTableMarkdown(current) !== this.source) return false;
+    if (!current || !sameTable(this.rows, current)) return false;
     widgetSpans.set(dom, { from: this.from, to: this.to });
     return true;
   }
@@ -129,8 +221,9 @@ export class TableWidget extends WidgetType {
     const span = widgetSpans.get(frame);
     const rows = rowsFromDom(frame, this.rows.delimiter);
     if (!span || !rows) return;
-    const markdown = toTableMarkdown(rows);
-    if (markdown === view.state.doc.sliceString(span.from, span.to)) return;
+    const source = view.state.doc.sliceString(span.from, span.to);
+    const markdown = withRows(source, rows);
+    if (markdown === source) return;
 
     const selection = window.getSelection();
     const caretNode = selection?.anchorNode ?? null;
@@ -183,7 +276,7 @@ export class TableWidget extends WidgetType {
 
     const table = document.createElement('table');
     const fill = (cell: HTMLTableCellElement, text: string) => {
-      cell.textContent = text;
+      showCell(cell, text);
       cell.spellcheck = false;
       return cell;
     };
@@ -208,15 +301,18 @@ export class TableWidget extends WidgetType {
 
     const deactivateCell = (cell: HTMLTableCellElement | null) => {
       if (!cell) return;
-      cell.removeAttribute('contenteditable');
       if (activeCell === cell) activeCell = null;
       this.writeBack(frame, view);
+      const text = cell.textContent;
+      cell.removeAttribute('contenteditable');
+      showCell(cell, text);
     };
 
     const activateCell = (cell: HTMLTableCellElement, selectAll = false) => {
       if (view.state.readOnly) return;
       if (activeCell && activeCell !== cell) deactivateCell(activeCell);
       activeCell = cell;
+      cell.textContent = cellText(cell);
       cell.contentEditable = 'true';
       cell.focus();
       if (selectAll) {
@@ -268,9 +364,17 @@ export class TableWidget extends WidgetType {
       // user dragged to select text across cells, leave native selection alone.
       if (moved >= 5 || hasRangeSelection) return;
       const cell = closestCell(event.target, frame);
+      if (event.target instanceof Element && event.target.closest('a')) return;
       if (cell && cell === start.cell && activeCell !== cell) {
         activateCell(cell);
       }
+    });
+
+    frame.addEventListener('click', (event) => {
+      const link = event.target instanceof Element ? event.target.closest('a') : null;
+      if (!link) return;
+      event.preventDefault();
+      window.open(link.href, '_blank', 'noopener,noreferrer');
     });
 
     frame.addEventListener('focusout', (event) => {

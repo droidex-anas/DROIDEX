@@ -124,6 +124,7 @@ import {
   LazyFilesWorkspace,
   LazyMissionControl,
   LazyPullRequestsView,
+  LazyLibraryDocPane,
   LazyPullRequestPane,
   LazyReviewPanel,
   RightPanelLazySurface,
@@ -1149,6 +1150,40 @@ export default function App() {
                                 appSessionId={activeSession.appSessionId}
                                 cwd={tab.cwd}
                                 number={tab.prNumber}
+                              />
+                            </Suspense>
+                          );
+                        }
+                        if (tab.tool === 'document') {
+                          if (!tab.artifactId) return null;
+                          return (
+                            <Suspense fallback={utilityToolFallback('document')}>
+                              <LazyLibraryDocPane
+                                artifactId={tab.artifactId}
+                                appSessionId={activeSession.appSessionId}
+                                title={tab.label}
+                                expanded={paneExpanded}
+                                onToggleExpanded={() => {
+                                  setExpandedPaneAppSessionId(
+                                    paneExpanded ? null : activeSession.appSessionId,
+                                  );
+                                }}
+                                onRename={(label) => {
+                                  dispatch({
+                                    type: 'UPDATE_UTILITY_TAB',
+                                    tabId: tab.id,
+                                    appSessionId: activeSession.appSessionId,
+                                    label,
+                                  });
+                                }}
+                                onClose={() => {
+                                  setExpandedPaneAppSessionId(null);
+                                  dispatch({
+                                    type: 'CLOSE_UTILITY_TAB',
+                                    tabId: tab.id,
+                                    appSessionId: activeSession.appSessionId,
+                                  });
+                                }}
                               />
                             </Suspense>
                           );

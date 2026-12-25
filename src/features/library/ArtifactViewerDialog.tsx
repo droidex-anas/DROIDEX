@@ -6,14 +6,14 @@ import { ArtifactWorkspaceView } from './ArtifactWorkspaceView';
 import { deleteLibraryArtifact, readLibraryArtifact, updateLibraryArtifact } from './libraryClient';
 import { closeArtifact, type OpenedArtifact } from './openedArtifact';
 import {
+  refreshStagedLibraryArtifact,
   removeStagedLibraryArtifact,
   stageLibraryArtifact,
   stageLibraryArtifactForNextDraft,
-  updateStagedLibraryArtifact,
 } from './stagedLibraryArtifacts';
 
 /* An artifact opened over a chat or a Project. Closing it leaves the reader
-   where they were, and asks first when a doc or sheet has unsaved edits. */
+   where they were, and asks first when a sheet has unsaved edits. */
 export function ArtifactViewerDialog({ opened }: { opened: OpenedArtifact }) {
   const { draftKey, onUpdated } = opened;
   const [artifact, setArtifact] = useState(opened.artifact);
@@ -56,8 +56,7 @@ export function ArtifactViewerDialog({ opened }: { opened: OpenedArtifact }) {
           onBack={close}
           onUpdate={async (patch) => {
             await updateLibraryArtifact(patch);
-            const saved = await refresh();
-            if (draftKey) updateStagedLibraryArtifact(draftKey, saved);
+            refreshStagedLibraryArtifact(await refresh());
           }}
           onDelete={async () => {
             await deleteLibraryArtifact(id);

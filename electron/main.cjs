@@ -39,6 +39,7 @@ if (
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
 const githubVcs = require('./github.cjs');
 const { createTerminalManager } = require('./terminal.cjs');
 const { createTerminalSubscriptionRegistry } = require('./terminalPort.cjs');
@@ -490,6 +491,8 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') quitReason = 'all windows closed';
 });
 
+const DOCUMENT_SAVE_MS = 2000;
+
 installAppQuit({
   app,
   dialog,
@@ -503,6 +506,15 @@ installAppQuit({
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed() && window.isVisible()) window.hide();
     }
+  },
+  saveDocuments: async () => {
+    const window = getMainWindow();
+    if (!isWindowUsable(window)) return;
+    const saved = window.webContents.executeJavaScript('window.droidexSaveDocuments?.()');
+    // A page that cannot answer must not keep the app from quitting.
+    await Promise.race([saved, delay(DOCUMENT_SAVE_MS)]).catch((error) => {
+      console.error('[quit] Could not save open documents', error);
+    });
   },
   closeServices: () => {
     logExit(quitReason ?? 'Quit from the app menu, the Dock, or a signal logged above');

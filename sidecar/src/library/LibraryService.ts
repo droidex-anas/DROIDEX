@@ -22,6 +22,7 @@ import type {
   MemoryHeaderPreview,
   ProviderKind,
 } from '@droidex/protocol';
+import { MAX_LIBRARY_TEXT_BYTES } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
 import { buildFtsQuery, LibraryDatabase, parseJson } from './libraryDatabase.js';
 import { LibraryMemory, workspaceKeyOf } from './LibraryMemory.js';
@@ -50,7 +51,6 @@ import {
   type ArtifactOrigin,
 } from './libraryCapture.js';
 
-const MAX_READ_TEXT_BYTES = 512 * 1024;
 const SNAPSHOT_ARTIFACT_LIMIT = 1000;
 const SNAPSHOT_MEMORY_LIMIT = 1500;
 const SNAPSHOT_PREVIEW_MAX_CHARS = 400;
@@ -1491,6 +1491,7 @@ export class LibraryService {
     pinned?: boolean;
     archived?: boolean;
     note?: string;
+    baseVersion?: number;
     restoreVersion?: number;
   }): ArtifactRecord {
     input = { ...input, id: this.liveId(input.id) };
@@ -1526,6 +1527,9 @@ export class LibraryService {
     }
 
     if (input.content !== undefined) {
+      if (input.baseVersion !== undefined && input.baseVersion !== existing.current_version) {
+        throw new Error('This artifact changed after you opened it.');
+      }
       return this.saveArtifact({
         id: existing.id,
         title: input.title ?? existing.title,
@@ -1851,8 +1855,8 @@ export class LibraryService {
         null,
       );
       if (buf) {
-        if (buf.byteLength > MAX_READ_TEXT_BYTES) {
-          content = buf.subarray(0, MAX_READ_TEXT_BYTES).toString('utf8');
+        if (buf.byteLength > MAX_LIBRARY_TEXT_BYTES) {
+          content = buf.subarray(0, MAX_LIBRARY_TEXT_BYTES).toString('utf8');
           truncated = true;
         } else {
           content = buf.toString('utf8');

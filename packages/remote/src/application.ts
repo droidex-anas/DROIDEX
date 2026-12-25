@@ -73,6 +73,7 @@ export const REMOTE_DESKTOP_METHODS = [
   'filesAuthorizeRoot',
   'filesList',
   'filesPreview',
+  'filesWriteDocument',
   'filesOpen',
   'filesReveal',
   'attachmentPreview',

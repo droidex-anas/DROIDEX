@@ -8,6 +8,7 @@ const path = require('node:path');
 const {
   listDirectory,
   readPreview,
+  writeDocument,
   openDefault,
   revealInFolder,
   classifyByName,
@@ -329,4 +330,25 @@ test('classifyByName routes previewable types to their categories and the rest t
   ]) {
     assert.equal(classifyByName(name), 'external', `expected ${name} to be external`);
   }
+});
+
+test('writeDocument saves over the copy it was edited from and refuses a newer one', async () => {
+  const file = path.join(root, 'sub', 'doc.md');
+  await fsp.writeFile(file, 'one\r\n', { mode: 0o640 });
+  await writeDocument(root, 'sub/doc.md', { expected: 'one\r\n', text: 'two\r\n' });
+  assert.equal(await fsp.readFile(file, 'utf8'), 'two\r\n');
+  assert.equal((await fsp.stat(file)).mode & 0o777, 0o640);
+
+  await assert.rejects(
+    writeDocument(root, 'sub/doc.md', { expected: 'one\r\n', text: 'three' }),
+    /changed after you opened it/,
+  );
+  await assert.rejects(writeDocument(root, 'beta.txt', { expected: 'beta contents\n', text: '' }));
+  await assert.rejects(writeDocument(root, 'escape-link/x.md', { expected: '', text: 'x' }));
+  assert.equal(await fsp.readFile(file, 'utf8'), 'two\r\n');
+  const left = await fsp.readdir(path.join(root, 'sub'));
+  assert.deepEqual(
+    left.filter((name) => name.endsWith('.tmp')),
+    [],
+  );
 });

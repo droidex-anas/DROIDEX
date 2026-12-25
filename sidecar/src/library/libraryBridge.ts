@@ -154,6 +154,7 @@ export function createLibraryCommandHandler(deps: LibraryBridgeDeps) {
             pinned: command.pinned,
             archived: command.archived,
             note: command.note,
+            baseVersion: command.baseVersion,
             restoreVersion: command.restoreVersion,
           });
           emitSnapshot(requestId);

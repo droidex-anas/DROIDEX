@@ -538,6 +538,12 @@ export interface DroidexApi {
   filesAuthorizeRoot: (root: string) => Promise<string>;
   filesList: (accessToken: string, relative: string) => Promise<FilesListing>;
   filesPreview: (accessToken: string, relative: string) => Promise<FilePreviewPayload>;
+  filesWriteDocument: (
+    accessToken: string,
+    relative: string,
+    expected: string,
+    text: string,
+  ) => Promise<void>;
   filesOpen: (accessToken: string, relative: string) => Promise<void>;
   filesReveal: (accessToken: string, relative: string) => Promise<void>;
   attachmentPreview: (path: string) => Promise<FilePreviewPayload>;

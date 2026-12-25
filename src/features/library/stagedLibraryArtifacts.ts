@@ -113,10 +113,12 @@ export function setStagedLibraryArtifactErrors(
   notify();
 }
 
-/** Gives a staged artifact its newer copy; one that is not staged stays out. */
-export function updateStagedLibraryArtifact(targetKey: string, item: StagedLibraryArtifact): void {
-  if (byTarget[targetKey]?.some(({ artifact }) => artifact.id === item.artifact.id))
-    stageLibraryArtifact(targetKey, item);
+/** Gives every draft that has this artifact staged its newer copy. */
+export function refreshStagedLibraryArtifact(item: StagedLibraryArtifact): void {
+  for (const [targetKey, staged] of Object.entries(byTarget)) {
+    if (staged?.some(({ artifact }) => artifact.id === item.artifact.id))
+      stageLibraryArtifact(targetKey, item);
+  }
 }
 
 /** Queues an artifact for the next draft composer that activates (e.g. after START_CHAT). */

@@ -28,6 +28,7 @@ export type UtilityPanelsAction =
       cwd?: string;
       filePath?: string;
       prNumber?: number;
+      artifactId?: string;
       label?: string;
       agentId?: string | null;
       canvasId?: string | null;
@@ -115,6 +116,7 @@ export function reduceUtilityPanels(state: AppState, action: UtilityPanelsAction
           cwd: action.cwd,
           filePath: action.filePath,
           prNumber: action.prNumber,
+          artifactId: action.artifactId,
           label: action.label,
           agentId: action.agentId,
           canvasId: action.canvasId,

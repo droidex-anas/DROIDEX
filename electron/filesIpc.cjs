@@ -184,6 +184,9 @@ function registerFilesIpc({ desktopIpc, filesRootAccess }) {
   desktopIpc.handle('files-preview', ({ accessToken, relative }) => {
     return files.readPreview(filesRootAccess.resolve(accessToken), relative);
   });
+  desktopIpc.handle('files-write-document', ({ accessToken, relative, expected, text }) => {
+    return files.writeDocument(filesRootAccess.resolve(accessToken), relative, { expected, text });
+  });
   desktopIpc.handle('files-open', ({ accessToken, relative }) => {
     return files.openDefault(filesRootAccess.resolve(accessToken), relative, shell);
   });

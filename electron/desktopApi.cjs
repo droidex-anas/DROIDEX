@@ -126,6 +126,8 @@ function createDesktopApi({ invoke, on }) {
     filesAuthorizeRoot: (root) => invoke('files-authorize-root', { root }),
     filesList: (accessToken, relative) => invoke('files-list', { accessToken, relative }),
     filesPreview: (accessToken, relative) => invoke('files-preview', { accessToken, relative }),
+    filesWriteDocument: (accessToken, relative, expected, text) =>
+      invoke('files-write-document', { accessToken, relative, expected, text }),
     filesOpen: (accessToken, relative) => invoke('files-open', { accessToken, relative }),
     filesReveal: (accessToken, relative) => invoke('files-reveal', { accessToken, relative }),
     attachmentPreview: (path) => invoke('attachment-preview', { path }),

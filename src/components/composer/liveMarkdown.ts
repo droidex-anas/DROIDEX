@@ -25,6 +25,7 @@ import {
   caretOf,
   type MarkdownDecorations,
 } from './liveMarkdownDecorations';
+import { markdownHref } from '../../lib/linkPresentation';
 import { liveMarkdownTheme } from './liveMarkdownTheme';
 import { setKnownSkills } from './inlineSkills';
 
@@ -118,9 +119,7 @@ export function linkHrefAt(state: EditorState, pos: number): string | null {
 }
 
 function docHref(state: EditorState, from: number, to: number): string | null {
-  const text = state.doc.sliceString(from, to);
-  if (/^www\./i.test(text)) return `https://${text}`;
-  return /^https?:\/\//i.test(text) || /^mailto:/i.test(text) ? text : null;
+  return markdownHref(state.doc.sliceString(from, to));
 }
 
 // A click opens a link; a drag that selects across one does not. mousedown only

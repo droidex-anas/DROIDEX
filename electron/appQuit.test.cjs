@@ -55,6 +55,7 @@ function harness({ working, answer = 0, window = {} }) {
     openMainWindow: async () => calls.push('open window'),
     keepsSidecarWithoutWindows: () => false,
     hideWindows: () => calls.push('hide windows'),
+    saveDocuments: async () => {},
     closeServices: () => calls.push('close services'),
     logError: () => {},
   });
