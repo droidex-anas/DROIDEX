@@ -71,7 +71,7 @@ jobs:
       - run: node tools/run-tests.mjs frontend
 
   sidecar-shards:
-    name: Sidecar tests (${{ matrix.shard }}/2)
+    name: Sidecar tests (${{ matrix.shard }}/3)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.sidecar != 'false' }}
     runs-on: ubuntu-latest
@@ -79,14 +79,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: ./.github/actions/setup
         with:
           root: false
           sidecar: true
-      - run: node tools/run-tests.mjs sidecar --test-shard=${{ matrix.shard }}/2
+      - run: node tools/run-tests.mjs sidecar --test-shard=${{ matrix.shard }}/3
 
   # Runs whatever changed, because the held-out suite belongs to every change.
   sidecar-tests:
@@ -107,7 +107,7 @@ jobs:
         run: ${{ needs.sidecar-shards.result == 'success' || needs.changes.outputs.sidecar == 'false' }}
 
   integration-shards:
-    name: Integration tests (${{ matrix.shard }}/2)
+    name: Integration tests (${{ matrix.shard }}/4)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.interface != 'false' }}
     runs-on: ubuntu-latest
@@ -115,12 +115,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: ./.github/actions/setup
-      - run: npx playwright install --with-deps --only-shell chromium
-      - run: npm run test:integration -- --shard=${{ matrix.shard }}/2
+      - run: npx playwright install --only-shell chromium
+      - run: npm run test:integration -- --shard=${{ matrix.shard }}/4
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure()
         with:
