@@ -154,7 +154,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           sidecar: true
-      - run: npx eslint --concurrency=4 ${{ matrix.files }}
+      - run: npx eslint ${{ matrix.files }}
 
   quality-checks:
     name: Quality checks
