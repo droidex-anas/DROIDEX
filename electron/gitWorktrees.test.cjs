@@ -166,19 +166,19 @@ test('a temporary worktree never nests inside a persistent worktree of the same 
   });
   assert.equal(temporary.path, path.join(root, '.worktrees', 'task-2', path.basename(root)));
 
-  // A custom location can still place one there; cleanup then never removes it.
-  const nested = await createWorktree(root, {
+  // Git can still move one there; cleanup then never removes it.
+  const created = await createWorktree(root, {
     detached: true,
     name: 'nested',
     base: 'origin/main',
-    location: path.join(persistent.path, path.basename(root)),
   });
-  assert.equal(nested.ok, true);
-  const refused = await removeTemporaryWorktree(root, nested.path, () => {
+  const nested = path.join(persistent.path, path.basename(root));
+  git('worktree', 'move', created.path, nested);
+  const refused = await removeTemporaryWorktree(root, nested, () => {
     assert.fail('a nested temporary must be refused before admission commits');
   });
   assert.equal(refused.reason, 'unsafe');
-  assert.equal(fs.statSync(nested.path).isDirectory(), true);
+  assert.equal(fs.statSync(nested).isDirectory(), true);
 });
 
 test('a finished worktree goes and its branch stays, while one with work Git does not keep is left alone', async (t) => {
