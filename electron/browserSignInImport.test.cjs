@@ -84,7 +84,12 @@ test(
       { readKey: async () => assert.fail('listing must not ask for the key') },
     );
     assert.deepEqual(await signIns.browsers(), [
-      { id: 'chrome', name: 'Chrome', profiles: [{ id: 'Default', name: 'Me' }] },
+      {
+        id: 'chrome',
+        name: 'Chrome',
+        app: 'Google Chrome',
+        profiles: [{ id: 'Default', name: 'Me' }],
+      },
     ]);
     const sites = await signIns.sites(DEFAULT);
     assert.deepEqual(

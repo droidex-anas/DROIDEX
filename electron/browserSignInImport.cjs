@@ -11,13 +11,19 @@ const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { SecretsRefusal } = require('./secretsFile.cjs');
 
-// `folder` is in ~/Library/Application Support; `key` names the Keychain item.
+// `app` is its name in Applications; `folder` is in ~/Library/Application
+// Support; `key` names the Keychain item.
 const BROWSERS = {
-  chrome: { name: 'Chrome', folder: 'Google/Chrome', key: 'Chrome' },
-  arc: { name: 'Arc', folder: 'Arc/User Data', key: 'Arc' },
-  brave: { name: 'Brave', folder: 'BraveSoftware/Brave-Browser', key: 'Brave' },
-  edge: { name: 'Edge', folder: 'Microsoft Edge', key: 'Microsoft Edge' },
-  vivaldi: { name: 'Vivaldi', folder: 'Vivaldi', key: 'Vivaldi' },
+  chrome: { name: 'Chrome', app: 'Google Chrome', folder: 'Google/Chrome', key: 'Chrome' },
+  arc: { name: 'Arc', app: 'Arc', folder: 'Arc/User Data', key: 'Arc' },
+  brave: {
+    name: 'Brave',
+    app: 'Brave Browser',
+    folder: 'BraveSoftware/Brave-Browser',
+    key: 'Brave',
+  },
+  edge: { name: 'Edge', app: 'Microsoft Edge', folder: 'Microsoft Edge', key: 'Microsoft Edge' },
+  vivaldi: { name: 'Vivaldi', app: 'Vivaldi', folder: 'Vivaldi', key: 'Vivaldi' },
 };
 const PROFILE_ID = /^(Default|Profile \d{1,4})$/;
 // Chromium keeps times as microseconds since 1601.
@@ -42,9 +48,10 @@ function createBrowserSignInImport({
   async function browsers() {
     if (process.platform !== 'darwin') return [];
     const found = await Promise.all(
-      Object.entries(BROWSERS).map(async ([id, { name }]) => ({
+      Object.entries(BROWSERS).map(async ([id, { name, app }]) => ({
         id,
         name,
+        app,
         profiles: await profilesOf(id),
       })),
     );

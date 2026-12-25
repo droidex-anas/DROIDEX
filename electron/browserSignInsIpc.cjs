@@ -4,7 +4,7 @@
 
 const { SecretsRefusal, failureMessage } = require('./agentSecrets.cjs');
 
-const MAX_SITES = 500;
+const MAX_SITES = 5_000;
 // A host as a cookie names it, which may be an IPv6 address or have a _ in it.
 const SITE = /^[a-z0-9._:[\]-]{1,253}$/;
 

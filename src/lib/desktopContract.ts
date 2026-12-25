@@ -85,6 +85,8 @@ export interface SignInSource {
 export interface SignInBrowser {
   id: string;
   name: string;
+  /** What its app is called, to find its icon by. */
+  app: string;
   /** The last used first. */
   profiles: { id: string; name: string }[];
 }

@@ -1,14 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Globe, Search } from '@droidex/icons';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Globe } from '@droidex/icons';
 
-import { SiteIcon } from './SiteIcon';
+import { SitePicker } from './SitePicker';
+import { MacAppIcon } from '../../components/MacAppIcon';
 import { Button } from '../../components/ui/Button';
 import { Dialog, DialogActions, DialogBody, DialogTitle } from '../../components/ui/Dialog';
 import { EmptyState } from '../../components/ui/EmptyState';
-import { Input } from '../../components/ui/Field';
-import { Row } from '../../components/ui/Row';
 import { Select } from '../../components/ui/Select';
-import { cn } from '../../components/ui/cn';
 import type {
   SignInBrowser,
   SignInResult,
@@ -18,9 +16,6 @@ import type {
 import { browserSignIns, isOnSite, useSignInBrowsers } from '../../lib/signIns';
 import { toast } from '../../lib/toast';
 import { rememberSeen } from '../announcements/seenAnnouncements';
-
-/** Rows drawn at once; search reaches the rest. */
-const SHOWN = 80;
 
 /**
  * Brings the sign-ins of chosen sites from another browser on this Mac. Nothing
@@ -41,7 +36,6 @@ export function ImportSignInsDialog({
   const [picked, setPicked] = useState<string | null>(null);
   const [sites, setSites] = useState<SignInSite[] | null>(null);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
-  const [query, setQuery] = useState('');
   const [isImporting, setIsImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -76,17 +70,8 @@ export function ImportSignInsDialog({
     };
   }, [source, site]);
 
-  const matches = (sites ?? []).filter((entry) => entry.site.includes(query.trim().toLowerCase()));
-  const shown = matches.slice(0, SHOWN);
+  const isUnreadable = error !== null && sites?.length === 0;
   const count = chosen.size;
-
-  const toggle = (name: string) => {
-    setChosen((current) => {
-      const next = new Set(current);
-      if (!next.delete(name)) next.add(name);
-      return next;
-    });
-  };
 
   const start = async () => {
     if (!source || count === 0 || isImporting) return;
@@ -122,8 +107,7 @@ export function ImportSignInsDialog({
       <DialogTitle>Import your sign-ins</DialogTitle>
       <DialogBody className="flex min-h-0 flex-col gap-4">
         <p className="text-pretty text-body text-secondary">
-          Pick the sites agents may use as you. DROIDEX’s browser will be signed in there, with no
-          password needed.
+          Agents can use the sites you pick as you, without signing in again.
         </p>
 
         {browsers?.length === 0 ? (
@@ -134,73 +118,29 @@ export function ImportSignInsDialog({
           />
         ) : (
           <>
-            <div className="flex items-center gap-2">
-              <Input
-                ref={searchRef}
-                className="min-w-0 flex-1"
-                aria-label="Search sites"
-                placeholder="Search sites"
-                spellCheck={false}
-                autoCorrect="off"
-                autoCapitalize="off"
-                value={query}
+            <Select
+              label="Import from"
+              className="w-full"
+              value={source?.value ?? ''}
+              options={sources}
+              placeholder="Looking…"
+              disabled={isImporting || sources.length === 0}
+              onChange={setPicked}
+            />
+            {!isUnreadable && (
+              <SitePicker
+                sites={sites}
+                chosen={chosen}
+                onChange={setChosen}
                 disabled={isImporting}
-                onChange={(event) => {
-                  setQuery(event.target.value);
-                }}
-                leading={<Search className="mr-2 size-icon-sm text-muted" aria-hidden />}
+                searchRef={searchRef}
               />
-              <Select
-                label="Browser"
-                value={source?.value ?? ''}
-                options={sources}
-                placeholder="Looking…"
-                disabled={isImporting || sources.length === 0}
-                onChange={setPicked}
-              />
-            </div>
-            <div
-              role="group"
-              aria-label="Sites"
-              className="-mx-2 h-72 overflow-y-auto"
-              inert={isImporting}
-            >
-              {sites === null ? (
-                <LoadingSites />
-              ) : (
-                <>
-                  {shown.map((entry) => (
-                    <Row
-                      key={entry.site}
-                      role="checkbox"
-                      aria-checked={chosen.has(entry.site)}
-                      active={chosen.has(entry.site)}
-                      icon={<SiteIcon site={entry.site} />}
-                      label={entry.site}
-                      meta={entry.signedIn ? undefined : 'Probably not signed in'}
-                      trailing={<Tick on={chosen.has(entry.site)} />}
-                      onClick={() => {
-                        toggle(entry.site);
-                      }}
-                    />
-                  ))}
-                  {matches.length > shown.length && (
-                    <p className="px-3 py-2 text-caption tabular-nums text-muted">
-                      {matches.length - shown.length} more. Search to find one.
-                    </p>
-                  )}
-                  {matches.length === 0 && !error && (
-                    <p className="px-3 py-2 text-body text-muted">
-                      {query ? `No site matches “${query}”.` : 'This profile has no sign-ins.'}
-                    </p>
-                  )}
-                </>
-              )}
-            </div>
-            {source && (
-              <p className="text-pretty text-caption text-muted">
-                Your Mac asks for its password next. Choose Allow, not Always Allow, so only this
-                import can read {source.browser}’s sign-ins.
+            )}
+            {source && !isUnreadable && (
+              <p className="text-pretty text-caption text-muted" aria-live="polite">
+                {isImporting
+                  ? `Waiting for your Mac. Enter its password in the prompt from “security”, then choose Allow.`
+                  : `Next, your Mac asks for its password to unlock ${source.browser}’s sign-ins, in a prompt from “security”. Choose Allow, not Always Allow. The import stays on this Mac.`}
               </p>
             )}
           </>
@@ -230,38 +170,21 @@ export function ImportSignInsDialog({
   );
 }
 
-function LoadingSites() {
-  return (
-    <div role="status" aria-label="Loading sites" className="skeleton-delayed">
-      {(['34%', '42%', '28%', '38%'] as const).map((width) => (
-        <div key={width} className="flex h-control-md items-center gap-2 px-3">
-          <div className="skeleton-block size-icon-md shrink-0 rounded-md" aria-hidden />
-          <div className="skeleton-block h-3" style={{ width }} aria-hidden />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function Tick({ on }: { on: boolean }) {
-  return (
-    <Check className={cn('size-icon-sm shrink-0 text-primary', !on && 'invisible')} aria-hidden />
-  );
-}
-
 interface Source {
   value: string;
   label: string;
+  icon: ReactNode;
   /** The browser's name. */
   browser: string;
   from: SignInSource;
 }
 
 // A browser with one profile goes by its own name.
-function sourcesOf({ id, name, profiles }: SignInBrowser): Source[] {
+function sourcesOf({ id, name, app, profiles }: SignInBrowser): Source[] {
   return profiles.map((profile) => ({
     value: `${id}/${profile.id}`,
     label: profiles.length === 1 ? name : `${name} · ${profile.name}`,
+    icon: <MacAppIcon app={{ name: app }} />,
     browser: name,
     from: { browser: id, profile: profile.id },
   }));
