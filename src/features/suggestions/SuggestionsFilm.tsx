@@ -8,7 +8,7 @@ import { SectionHeader } from '../../components/ui/SectionHeader';
 import { EASE_SMOOTH_OUT, SPRING, TRANSITION } from '../../lib/motion';
 import { SuggestionMark } from './SuggestionLines';
 
-type Beat = 'reply' | 'guess' | 'tab' | 'sent' | 'home' | 'reach' | 'brief';
+type Beat = 'reply' | 'guess' | 'tab' | 'sent' | 'home' | 'reach' | 'hover' | 'brief';
 
 const BEATS = [
   ['reply', 1_000],
@@ -16,7 +16,8 @@ const BEATS = [
   ['tab', 1_000],
   ['sent', 2_000],
   ['home', 1_700],
-  ['reach', 1_000],
+  ['reach', 600],
+  ['hover', 500],
   ['brief', 4_400],
 ] as const;
 
@@ -56,7 +57,7 @@ export function SuggestionsFilm() {
 
 function Scene({ beat }: { beat: Beat }) {
   const inChat = beat === 'reply' || beat === 'guess' || beat === 'tab' || beat === 'sent';
-  const offersTasks = beat === 'home' || beat === 'reach';
+  const offersTasks = beat === 'home' || beat === 'reach' || beat === 'hover';
   let place: keyof typeof COMPOSER = 'home';
   if (inChat) place = 'chat';
   else if (beat === 'brief') place = 'brief';
@@ -85,7 +86,7 @@ function Scene({ beat }: { beat: Beat }) {
                       label={task}
                       labelClassName="text-secondary"
                       onClick={() => undefined}
-                      className={cn(beat === 'reach' && index === 0 && 'before:bg-raised-hover')}
+                      className={cn(beat === 'hover' && index === 0 && 'before:bg-raised-hover')}
                     />
                   </motion.div>
                 ))}
@@ -96,7 +97,9 @@ function Scene({ beat }: { beat: Beat }) {
         </div>
         <AnimatePresence>
           {(beat === 'guess' || beat === 'tab') && <TabKey key="tab" pressed={beat === 'tab'} />}
-          {(beat === 'reach' || beat === 'brief') && <Pointer key="pointer" beat={beat} />}
+          {(beat === 'reach' || beat === 'hover' || beat === 'brief') && (
+            <Pointer key="pointer" shown={beat !== 'brief'} />
+          )}
         </AnimatePresence>
       </div>
     </div>
@@ -217,11 +220,11 @@ function TabKey({ pressed }: { pressed: boolean }) {
   );
 }
 
-function Pointer({ beat }: { beat: 'reach' | 'brief' }) {
+function Pointer({ shown }: { shown: boolean }) {
   return (
     <motion.div
       initial={{ opacity: 0, x: 380, y: 300 }}
-      animate={{ opacity: beat === 'reach' ? 1 : 0, x: 196, y: 172 }}
+      animate={{ opacity: shown ? 1 : 0, x: 196, y: 172 }}
       exit={{ opacity: 0 }}
       transition={TRAVEL}
       className="absolute left-0 top-0 text-primary"
