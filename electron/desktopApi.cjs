@@ -39,6 +39,7 @@ function createDesktopApi({ invoke, on }) {
     systemIdleTime: () => invoke('system-idle-time'),
     powerTier: () => invoke('power-tier'),
     onPowerTier: (handler) => on('power-tier', handler),
+    onWindowFocus: (handler) => on('window-focus', handler),
     onMemoryPressure: (handler) => on('memory-pressure', handler),
     readFile: (path) => invoke('read-file', { path }),
     readLocalImage: (url) => invoke('local-image-read', { url }),

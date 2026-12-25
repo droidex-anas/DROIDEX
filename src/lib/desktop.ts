@@ -73,6 +73,12 @@ export function onDesktopPowerTier(
   return api.onPowerTier(handler);
 }
 
+export function onDesktopWindowFocus(handler: (focused: boolean) => void): () => void {
+  const api = desktopApi();
+  if (!api) return () => undefined;
+  return api.onWindowFocus(handler);
+}
+
 export function onDesktopMemoryPressure(handler: (payload: { at: number }) => void): () => void {
   const api = desktopApi();
   if (!api) return () => undefined;
