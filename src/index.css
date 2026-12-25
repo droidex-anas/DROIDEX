@@ -82,20 +82,19 @@
   :root {
     color-scheme: light dark;
     --bg: #0a0a0a;
-    --surface: #111111;
-    --elevated: #1e1e1e;
-    --field: #1e1e1e;
-    --field-raised: #141414;
-    --active: #2b2b2b;
-    --raised: #1e1e1e;
-    --sidebar: #111111;
-    --sidebar-solid: #111111;
-    --sidebar-blur: none;
+    --surface: #161616;
+    --elevated: #232323;
+    --field: #232323;
+    --field-raised: #171717;
+    --active: #303030;
+    --raised: #232323;
+    --sidebar: #161616;
+    --sidebar-solid: #161616;
     --divider: rgba(237, 237, 237, 0.07);
     --divider-strong: rgba(237, 237, 237, 0.12);
     --text: #ededed;
     --text-secondary: #cfcfcf;
-    --text-muted: #bbbbbb;
+    --text-muted: #a7a7a7;
     --text-quiet: #9d9d9d;
     --accent: #f2f2f2;
     --focus-ring: rgba(242, 242, 242, 0.4);
@@ -107,8 +106,8 @@
     --success-soft: rgba(79, 174, 130, 0.12);
     --warning: #d9913a;
     --warning-soft: rgba(217, 145, 58, 0.12);
-    --danger: #d6766e;
-    --danger-soft: rgba(214, 118, 110, 0.12);
+    --danger: #d97e76;
+    --danger-soft: rgba(217, 126, 118, 0.12);
     --update: #005fc8;
     --update-hover: #0054b2;
     --on-update: #ffffff;
@@ -130,7 +129,7 @@
     --presence-teal: #14a8b0;
     --on-presence: #111111;
     --ui-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-    --ui-font-size: 14px;
+    --ui-font-size: 13px;
     --code-font-size: 12px;
     --font-size-hero: 48px;
     --line-height-hero: 52px;
@@ -146,18 +145,18 @@
     --line-height-heading: 22px;
     --font-size-subheading: 16px;
     --line-height-subheading: 20px;
-    --font-size-prose: 15px;
-    --line-height-prose: 24px;
+    --font-size-prose: 14px;
+    --line-height-prose: 22px;
     --font-size-body-lg: 14px;
     --line-height-body-lg: 20px;
     --font-size-body: 13px;
     --line-height-body: 18px;
     --font-size-label: 12px;
     --line-height-label: 16px;
-    --font-size-caption: 11px;
+    --font-size-caption: 12px;
     --line-height-caption: 16px;
-    --font-size-overline: 10px;
-    --line-height-overline: 12px;
+    --font-size-overline: 11px;
+    --line-height-overline: 14px;
     --font-size-code-sm: 11px;
     --line-height-code-sm: 16px;
     --size-control-sm: 28px;
@@ -380,7 +379,8 @@
   /* The same fade down a column, such as the new-chat home's starting points,
      which scroll under its composer. Each edge reaches its full depth within
      the first or last stretch of scroll, so a long column never shows a
-     half-drawn fade. A reversed column scrolls from its end, so it sets
+     half-drawn fade. A list of short rows sets a shallower `--fade-depth`, so no
+     whole row looks dimmed. A reversed column scrolls from its end, so it sets
      `--fade-to` to `to top`. */
   .scroll-fade-y {
     mask-image: linear-gradient(
@@ -1254,7 +1254,7 @@
   }
 
   /* The window's top row in every view (docs/design-system/rules.md "Sizes").
-     Its buttons grow with the UI size until they fill the row, which is as tall
+     Its buttons follow the Spacing setting and always fit the row, which is as tall
      as the space macOS keeps for the traffic lights (electron/mainWindow.cjs). */
   .window-strip {
     --size-control-md: calc(var(--size-control-sm) + 4px);
@@ -1263,21 +1263,19 @@
     height: 44px;
   }
 
-  /* Frosted sidebar / utility surface: backdrop-filter lives on ::before so
-     content repaints never re-run the blur (design-system/engineering.md). */
+  /* The app's sidebar. Translucent, the desktop shows through its fill, so on
+     dark the opaque selected step can match what is behind it: there a selected
+     row is the pressed text tint, which shows on any ground and stays a step
+     above the hover tint. Only the sidebar: the side panel holds sticky headers
+     that need `active` opaque. */
   .sidebar-frost {
     position: relative;
     isolation: isolate;
+    background: var(--sidebar);
   }
 
-  .sidebar-frost::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background: var(--sidebar);
-    backdrop-filter: var(--sidebar-blur);
+  html[data-theme='dark'][data-translucent='true'] .sidebar-frost {
+    --active: var(--raised-pressed);
   }
 
   /* An inline link inside text: it reads by colour and underlines on hover,
@@ -2006,13 +2004,13 @@
     --fade-start: 0px;
   }
   to {
-    --fade-start: 3rem;
+    --fade-start: var(--fade-depth, 3rem);
   }
 }
 
 @keyframes scroll-fade-bottom {
   from {
-    --fade-end: 3rem;
+    --fade-end: var(--fade-depth, 3rem);
   }
   to {
     --fade-end: 0px;

@@ -27,7 +27,6 @@ export default function VoiceTakeoverPopover({
       open={open}
       onClose={onClose}
       anchorRef={anchorRef}
-      placement="bottom-end"
       label="Voice is in use"
       width={272}
     >

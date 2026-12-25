@@ -55,6 +55,7 @@ import { buildDroidInvocation, resolveDroidPath } from './Environment.js';
 import { DROIDEX_SESSION_TAG, sessionFilePath, sessionOrganizationId } from './history.js';
 import { readDroidLogin } from './providers/droid/droidLogin.js';
 import { DroidTurn } from './DroidTurn.js';
+import { escapeVisualize } from './droidVisuals.js';
 import {
   extractBackgroundProcessesSnapshot,
   fresherBackgroundProcesses,
@@ -585,7 +586,7 @@ export class DroidRuntime implements FactoryRuntime {
         owned.host.controller.addUserMessage(
           session.sessionId,
           {
-            text: promptText,
+            text: escapeVisualize(promptText),
             messageId,
             queuePlacement: QueuePlacement.EndOfTurn,
             withdrawable: true,

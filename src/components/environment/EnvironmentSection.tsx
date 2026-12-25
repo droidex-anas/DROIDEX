@@ -94,13 +94,9 @@ export function EnvironmentSection({
         // env is null until the first fetch for this cwd resolves (it is
         // cleared on every cwd switch), so a null env means "loading", not
         // "not a repo"; reserve the four repo-row slots so settling never shifts.
-        <div
-          role="status"
-          aria-label="Loading repository details"
-          className="skeleton-delayed space-y-1 py-1"
-        >
+        <div role="status" aria-label="Loading repository details" className="skeleton-delayed">
           {(['w-24', 'w-32', 'w-28', 'w-20'] as const).map((width) => (
-            <div key={width} className="flex items-center gap-2.5 px-3 py-2 text-body">
+            <div key={width} className="flex min-h-control-md items-center gap-2.5 px-3">
               <div className="skeleton-block size-4 shrink-0" aria-hidden="true" />
               <div className={`skeleton-block h-3 ${width}`} aria-hidden="true" />
             </div>

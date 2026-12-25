@@ -9,6 +9,7 @@ import {
   resolveModelProvider,
   shortModelName,
 } from './ModelIcon';
+import { rowFill } from './ui/Row';
 import VirtualModelListbox from './VirtualModelListbox';
 
 /** Effort choices a row exposes: the model's supported set, or its single fixed default. */
@@ -180,12 +181,12 @@ const ModelRow = memo(function ModelRow({
         if (!disabled) pick(id);
       }}
       title={label}
-      className={`relative flex items-center gap-2.5 h-control-md px-2 rounded-md select-none ${
+      className={`flex items-center gap-2.5 h-control-md rounded-md px-2 select-none focus-visible:-outline-offset-2 ${
         disabled
-          ? 'cursor-not-allowed opacity-50'
+          ? 'relative cursor-not-allowed opacity-50'
           : selected
-            ? 'cursor-default'
-            : 'cursor-pointer hover:bg-raised-hover'
+            ? 'relative cursor-default'
+            : `cursor-pointer ${rowFill(false)}`
       }`}
     >
       <span

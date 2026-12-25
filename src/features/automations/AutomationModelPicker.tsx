@@ -133,6 +133,7 @@ export function AutomationModelPicker({
         anchorRef={buttonRef}
         onClose={close}
         label="Select automation model and reasoning"
+        // A pick changes how wide the button is; its right end stays put.
         placement="bottom-end"
         width={390}
       >

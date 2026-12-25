@@ -18,6 +18,7 @@ import { prAbsoluteTime, prRelativeTime } from '../lib/prTime';
 import { GithubAvatar } from './GithubAvatar';
 import { Collapse } from '../../../components/ui/Collapse';
 import { SectionHeader } from '../../../components/ui/SectionHeader';
+import { rowFill } from '../../../components/ui/Row';
 
 const VISIBLE_CHECKS = 5;
 
@@ -64,7 +65,7 @@ function CheckRow({ check }: { check: PrCheck }) {
       }}
       disabled={!check.link}
       title={check.link ? `Open ${check.name} on GitHub` : detail || check.state}
-      className="flex h-control-md w-full select-none items-center gap-2.5 rounded-md px-2 text-left transition-colors duration-quick enabled:hover:bg-elevated disabled:cursor-default"
+      className={`flex h-control-md w-full select-none items-center gap-2.5 px-2 text-left disabled:cursor-default ${check.link ? rowFill(false) : ''}`}
     >
       <CheckStatusIcon status={bucketToStatus(check.bucket)} size={16} />
       <span className="min-w-0 flex-1 truncate text-body text-primary">{check.name}</span>
@@ -140,7 +141,7 @@ function Checks({
               onClick={() => {
                 setShowAll((value) => !value);
               }}
-              className="flex h-control-md w-full select-none items-center rounded-md px-2 text-left text-body tabular-nums text-muted transition-colors duration-quick hover:bg-elevated hover:text-secondary"
+              className={`flex h-control-md w-full select-none items-center px-2 text-left text-body tabular-nums text-muted transition-colors duration-quick hover:text-secondary ${rowFill(false)}`}
             >
               {showAll ? 'Show fewer' : `Show ${String(rest.length)} more`}
             </button>

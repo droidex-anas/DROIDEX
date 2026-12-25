@@ -6,6 +6,21 @@ import { cn } from './cn';
 // rows in a container with a `px-2` gutter: the row's `px-3` then puts icons,
 // labels and headers on the 20px content edge (rules.md, "Alignment").
 
+/** Where every row's highlight is drawn, in a list, a menu or a picker: a layer
+ *  1px inside the row's top and bottom, so stacked fills sit 2px apart while the
+ *  whole row stays clickable. The focus ring stays inside, where a list's edge
+ *  cannot clip it. */
+export const ROW_LAYER =
+  'relative isolate rounded-md before:absolute before:inset-x-0 before:inset-y-px before:-z-10 before:rounded-md focus-visible:-outline-offset-2';
+
+/** The fill of anything that stands as a row, for rows built by hand because
+ *  they hold more than `Row` does: a tint on hover, a full step when selected. */
+export function rowFill(active: boolean): string {
+  return `${ROW_LAYER} before:transition-colors ${
+    active ? 'before:bg-active' : 'hover:before:bg-raised-hover'
+  }`;
+}
+
 interface RowBaseProps extends Omit<HTMLAttributes<HTMLElement>, 'onClick'> {
   ref?: Ref<HTMLButtonElement>;
   /** A 16px icon. Pass `null` to keep the empty icon column, so labels line up
@@ -73,7 +88,7 @@ export function Row({
       {trailing}
     </>
   );
-  const layout = 'flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left';
+  const layout = 'flex min-h-control-md w-full items-center gap-2.5 rounded-md px-3 text-left';
   if (!onClick) {
     return (
       <div {...rest} className={cn(layout, className)}>
@@ -91,8 +106,8 @@ export function Row({
       onClick={onClick}
       className={cn(
         layout,
-        'group select-none transition-colors duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-40',
-        active ? 'bg-active' : 'enabled:hover:bg-raised-hover',
+        'group select-none disabled:cursor-not-allowed disabled:opacity-40',
+        (active || !disabled) && rowFill(active),
         className,
       )}
     >

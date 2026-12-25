@@ -4,7 +4,7 @@ import { LayoutGroup } from 'framer-motion';
 import type { SessionSummary } from '@droidex/protocol';
 import { CircleCheck } from '@droidex/icons';
 import { ACTIVITY_SECTIONS, type ActivitySection } from '../lib/sidebarActivity';
-import { SidebarSectionHeading } from './SidebarSectionHeading';
+import { SECTION_GAP, SidebarSectionHeading } from './SidebarSectionHeading';
 import { EmptyState } from './ui/EmptyState';
 import { SidebarMovingRow, SidebarSessionList, sidebarOrder } from './SidebarSessionList';
 
@@ -50,7 +50,7 @@ export function SidebarActivity({
   );
   return (
     <LayoutGroup id="sidebar-inbox">
-      <div className="space-y-3">
+      <div className={SECTION_GAP}>
         {groups.every(({ rows }) => rows.length === 0) && (
           <EmptyState
             icon={CircleCheck}

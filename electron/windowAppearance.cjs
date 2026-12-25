@@ -2,9 +2,10 @@ const path = require('node:path');
 const { writeJsonFile } = require('./preferenceFile.cjs');
 
 const PREFERENCE_VERSION = 1;
-const DEFAULT_BACKGROUND_COLOR = '#121212';
+const DEFAULT_BACKGROUND_COLOR = '#0a0a0a';
 const PREFERENCE_FILENAME = 'window-appearance-preferences.json';
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const VIBRANCY = 'under-window';
 
 function preferenceFilePath(userDataDir) {
   return path.join(userDataDir, PREFERENCE_FILENAME);
@@ -112,30 +113,31 @@ function createWindowAppearanceUpdater({ filePath, applyWindowAppearance: apply,
   return update;
 }
 
-// Opaque windows skip macOS NSVisualEffectView / WindowServer backdrop blur
-// completely; vibrancy is attached only when the user opts into a frosted sidebar.
+function windowBackground(appearance, platform) {
+  return platform === 'darwin' && appearance?.translucent
+    ? '#00000000'
+    : normalizeBackgroundColor(appearance?.backgroundColor);
+}
+
+// Whether Chromium clears a window before repainting is fixed when the window is
+// created, and on macOS only a window created with vibrancy gets it. Without it,
+// a sidebar made translucent later keeps its old frames. So every macOS window is
+// created with vibrancy, and applyWindowAppearance removes it from an opaque one,
+// which then pays for no backdrop blur.
 function windowOptionsForAppearance(appearance, platform = process.platform) {
-  const translucent = Boolean(appearance?.translucent);
-  const backgroundColor = normalizeBackgroundColor(appearance?.backgroundColor);
-  if (platform === 'darwin' && translucent) {
-    return {
-      backgroundColor: '#00000000',
-      vibrancy: 'under-window',
-    };
-  }
   return {
-    backgroundColor,
-    vibrancy: undefined,
+    backgroundColor: windowBackground(appearance, platform),
+    vibrancy: platform === 'darwin' ? VIBRANCY : undefined,
   };
 }
 
 function applyWindowAppearance(win, appearance, platform = process.platform) {
   if (!win || typeof win.isDestroyed !== 'function' || win.isDestroyed()) return;
-  const { backgroundColor, vibrancy } = windowOptionsForAppearance(appearance, platform);
+  const backgroundColor = windowBackground(appearance, platform);
   if (platform === 'darwin') {
-    if (vibrancy) {
+    if (appearance?.translucent) {
       win.setBackgroundColor?.(backgroundColor);
-      win.setVibrancy?.(vibrancy);
+      win.setVibrancy?.(VIBRANCY);
     } else {
       win.setVibrancy?.(null);
       win.setBackgroundColor?.(backgroundColor);

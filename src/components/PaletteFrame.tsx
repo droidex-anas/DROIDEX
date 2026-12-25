@@ -27,7 +27,7 @@ export function PaletteFrame({
       )}
       {/* A fixed result height keeps the centred dialog, and so the search
           field, from moving as filtering changes the number of results. */}
-      <div className="h-96 min-h-0 overflow-y-auto px-1.5" onWheel={onWheel}>
+      <div className="h-96 min-h-0 overflow-y-auto pl-1.5" onWheel={onWheel}>
         {children}
       </div>
       <div className="px-4 pb-3 pt-2.5">

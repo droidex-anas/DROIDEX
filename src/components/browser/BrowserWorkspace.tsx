@@ -552,7 +552,6 @@ export default function BrowserWorkspace({
               {browser && !designMode && (
                 <ViewportMenu
                   className="relative ml-auto shrink-0"
-                  menuAlign="end"
                   mode={viewportMode}
                   fitViewport={fitViewport}
                   onSelect={pickViewport}

@@ -34,7 +34,7 @@ export function ChoiceRow({
       data-choice
       checked={picked}
       className={cn(
-        'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring aria-pressed:bg-raised-pressed',
+        'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring aria-pressed:before:bg-raised-pressed',
         className,
       )}
       {...button}

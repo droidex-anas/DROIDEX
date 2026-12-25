@@ -3,7 +3,6 @@
 // closes as every menu does.
 import { useRef, useState, type ReactNode } from 'react';
 import { ChevronDown } from '@droidex/icons';
-import type { Placement } from '@floating-ui/react';
 import { cn } from './cn';
 import { Menu } from './Menu';
 
@@ -23,7 +22,6 @@ export function Select<T extends string>({
   options,
   onChange,
   placeholder = 'Select…',
-  placement = 'bottom-end',
   disabled = false,
   className = 'w-52',
 }: {
@@ -33,7 +31,6 @@ export function Select<T extends string>({
   options: readonly SelectOption<T>[];
   onChange: (value: T) => void;
   placeholder?: string;
-  placement?: Placement;
   /** Shows the value but takes no click or key. */
   disabled?: boolean;
   /** Sets the field's width, where a row of settings does not. */
@@ -95,7 +92,6 @@ export function Select<T extends string>({
         }}
         anchorRef={fieldRef}
         label={label}
-        placement={placement}
         width={width}
       >
         {options.map((option) => {

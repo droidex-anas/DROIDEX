@@ -40,7 +40,6 @@ export function ActionMenu({ label, actions }: { label: string; actions: MenuAct
         anchorRef={anchorRef}
         label={label}
         width={220}
-        placement="bottom-end"
       >
         {actions.map((action) => (
           <Menu.Item

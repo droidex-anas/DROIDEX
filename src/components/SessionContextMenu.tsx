@@ -85,9 +85,6 @@ export default function SessionContextMenu({
       anchorRef={anchorRef}
       anchorPoint={anchorPoint}
       label="Chat actions"
-      // Under the actions button the menu hangs from its right edge, inside
-      // the sidebar; under a right-click it grows from the pointer.
-      placement={anchorPoint ? 'bottom-start' : 'bottom-end'}
       width={MENU_WIDTH}
       // The menu owns the surface, so right-clicking it must not stack the
       // native browser menu over ours.

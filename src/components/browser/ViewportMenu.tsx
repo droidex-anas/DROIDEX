@@ -8,20 +8,17 @@ import { OVER_PAGE_CHIP } from './overPageChip';
 const MODES = Object.keys(VIEWPORT_LABELS) as BrowserViewportMode[];
 
 // The page's size, under the page: Fit follows the pane, a standard size lays
-// the page out at that size and draws it scaled to fit. The parent places it;
-// at the end of a row its menu opens from its right edge.
+// the page out at that size and draws it scaled to fit. The parent places it.
 export function ViewportMenu({
   mode,
   fitViewport,
   onSelect,
   className,
-  menuAlign = 'center',
 }: {
   mode: BrowserViewportMode;
   fitViewport: BrowserViewport;
   onSelect: (mode: BrowserViewportMode) => void;
   className: string;
-  menuAlign?: 'center' | 'end';
 }) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -71,7 +68,7 @@ export function ViewportMenu({
         }}
         anchorRef={buttonRef}
         label="Page size"
-        placement={menuAlign === 'end' ? 'top-end' : 'top'}
+        placement="top-start"
       >
         {MODES.map((choice) => {
           const selected = choice === mode;

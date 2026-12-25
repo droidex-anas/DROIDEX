@@ -7,6 +7,8 @@ import { shallowEqual, useStoreDispatch, useStoreSelector } from '../hooks/useSt
 import type { ThemeConfig } from '../hooks/persistedThemePreferences';
 import {
   applyTheme,
+  CHAT_FONT_SIZE_MAX_PX,
+  CHAT_FONT_SIZE_MIN_PX,
   CODE_FONT_SIZE_MAX_PX,
   CODE_FONT_SIZE_MIN_PX,
   DEFAULT_THEME,
@@ -28,6 +30,12 @@ import { SchemePreview } from './ThemePreview';
 import { Switch } from './Switch';
 import { Card } from './ui/Card';
 import { SectionHeader } from './ui/SectionHeader';
+
+const SPACINGS = [
+  { value: 'compact', label: 'Compact' },
+  { value: 'comfortable', label: 'Comfortable' },
+  { value: 'roomy', label: 'Roomy' },
+] as const;
 
 const APP_ICON_MODES = [
   { value: 'light', label: 'Light' },
@@ -148,12 +156,23 @@ export function AppearanceSection({ found }: { found: readonly string[] }) {
         </SettingRow>
         <SliderRow
           label="UI font size"
-          description="Everything but code"
+          description="Sidebar, menus, buttons and settings"
           value={theme.uiFontSize}
           min={UI_FONT_SIZE_MIN_PX}
           max={UI_FONT_SIZE_MAX_PX}
           onChange={(v) => {
             updateTheme({ uiFontSize: v });
+          }}
+          suffix="px"
+        />
+        <SliderRow
+          label="Chat font size"
+          description="Messages, the composer and documents"
+          value={theme.chatFontSize}
+          min={CHAT_FONT_SIZE_MIN_PX}
+          max={CHAT_FONT_SIZE_MAX_PX}
+          onChange={(v) => {
+            updateTheme({ chatFontSize: v });
           }}
           suffix="px"
         />
@@ -172,6 +191,17 @@ export function AppearanceSection({ found }: { found: readonly string[] }) {
 
       <SectionHeader title="Window" />
       <Card className="mb-8">
+        <SettingRow label="Spacing" description="Rows, buttons and icons, at any font size">
+          <SegmentedControl
+            size="md"
+            label="Spacing"
+            options={SPACINGS}
+            value={theme.spacing}
+            onChange={(spacing) => {
+              updateTheme({ spacing });
+            }}
+          />
+        </SettingRow>
         <SliderRow
           label="Contrast"
           description="How far text and surfaces stand apart"

@@ -166,7 +166,7 @@ export function StartInBar() {
         label="Projects"
         placement="bottom-start"
       >
-        <div className="max-h-64 overflow-y-auto">
+        <div className="-mr-1.5 max-h-64 overflow-y-auto">
           {state.workspaceCwds.map((path) => (
             <Menu.Item
               key={path}

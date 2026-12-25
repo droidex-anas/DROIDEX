@@ -7,7 +7,7 @@ import { AlertTriangle, CirclePause, Queued, Eye, EyeOff, Frame } from '@droidex
 import { Spinner } from '../../../components/ui/Spinner';
 import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../components/ui/cn';
-import { Row } from '../../../components/ui/Row';
+import { Row, rowFill } from '../../../components/ui/Row';
 import { Tooltip } from '../../../components/ui/Tooltip';
 import { canvasActivity } from '../canvasMotion';
 import { FoldCaret, RowGrip } from './ElementRow';
@@ -141,10 +141,8 @@ export function LayerRow({
           event.currentTarget.querySelector('input')?.focus();
         }}
         className={cn(
-          'cursor-default select-none transition-colors duration-150 ease-out',
-          rename && 'field-affix cursor-text bg-field',
-          !rename && selected && 'bg-active',
-          !rename && !selected && 'group-hover:bg-elevated',
+          'cursor-default select-none',
+          rename ? 'field-affix cursor-text bg-field' : rowFill(selected),
         )}
       />
     </div>

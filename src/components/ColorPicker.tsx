@@ -233,14 +233,7 @@ export function ColorPopover({
   children: React.ReactNode;
 }) {
   return (
-    <Popover
-      open
-      onClose={onClose}
-      anchorRef={anchorRef}
-      label="Pick a color"
-      placement="bottom-end"
-      width={260}
-    >
+    <Popover open onClose={onClose} anchorRef={anchorRef} label="Pick a color" width={260}>
       <div className="p-3">{children}</div>
     </Popover>
   );

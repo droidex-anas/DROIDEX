@@ -13,6 +13,7 @@ import {
 } from '../lib/prInbox';
 import type { InboxRepoError } from '../lib/prListState';
 import { FoldChevron, Collapse } from '../../../components/ui/Collapse';
+import { rowFill } from '../../../components/ui/Row';
 import { PrInboxRow } from './PrInboxRow';
 
 function rowIsSelected(
@@ -101,12 +102,12 @@ function StatusGroupSection({
   if (!showHeader) return rows;
 
   return (
-    <div className="space-y-1">
+    <div>
       <button
         type="button"
         aria-expanded={!collapsed}
         onClick={onToggleCollapse}
-        className="group flex w-full select-none items-center gap-2 rounded-lg px-3 py-1.5 text-left text-muted transition-colors duration-quick hover:bg-surface hover:text-secondary"
+        className={`group flex min-h-control-md w-full select-none items-center gap-2 px-3 text-left text-muted transition-colors duration-quick hover:text-secondary ${rowFill(false)}`}
       >
         <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${group.dotClass}`} />
         <span className="text-label text-secondary">{group.label}</span>
@@ -288,7 +289,7 @@ export function PrInboxGroups({
               onClick={() => {
                 onToggleOther(group.cwd);
               }}
-              className="flex w-full select-none items-center gap-2 rounded-lg px-3 py-2 text-left text-muted transition-colors duration-quick hover:bg-surface hover:text-secondary"
+              className={`flex min-h-control-md w-full select-none items-center gap-2 px-3 text-left text-muted transition-colors duration-quick hover:text-secondary ${rowFill(false)}`}
             >
               <ChevronRight
                 aria-hidden="true"

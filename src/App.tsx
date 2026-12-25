@@ -99,6 +99,7 @@ import {
   cancelIdleLazyWarmup,
   preloadLazySurface,
 } from './lib/chunkPreloader';
+import { Announcements } from './features/announcements/Announcements';
 import { OnboardingLazyHost } from './components/onboarding/OnboardingLazyHost';
 import { SettingsLazyHost } from './components/SettingsLazyHost';
 import {
@@ -805,7 +806,12 @@ export default function App() {
         <div className="flex-1 flex min-h-0 relative">
           <ResizableSidebar>
             <div className="relative h-full">
-              <Sidebar workspaceScopes={workspaceScopes} />
+              {/* Unseen under the skeleton, whose fill is see-through when the
+                sidebar is translucent, but still there to click: Settings opens
+                before the app has connected. */}
+              <div className={showShellSkeleton ? 'h-full opacity-0' : 'h-full'}>
+                <Sidebar workspaceScopes={workspaceScopes} />
+              </div>
               <AnimatePresence initial={false}>
                 {showShellSkeleton && (
                   <motion.div
@@ -1292,6 +1298,7 @@ export default function App() {
           <LazyRemoteApprovalPanel />
         </Suspense>
       )}
+      {!embedded && !isRemoteClient() && onboard.ready && <Announcements afterSetup={showWizard} />}
       <AnimatePresence>
         {showWizard && (
           <OnboardingLazyHost

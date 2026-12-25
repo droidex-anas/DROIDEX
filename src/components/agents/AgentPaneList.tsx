@@ -16,6 +16,8 @@ import {
   type AgentRow,
 } from './agentMonitorModel';
 import { useAgentStep } from './useAgentStep';
+import { cn } from '../ui/cn';
+import { rowFill } from '../ui/Row';
 
 /* The Subagents tab's list. A workflow groups its rows under its own phases;
    anything else splits into Active and Done. An agent at work carries what it is
@@ -56,10 +58,10 @@ export function AgentPaneList({
   return (
     <div
       data-testid="agent-pane-list"
-      className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-3"
+      className="relative min-h-0 flex-1 overflow-y-auto pb-3 pl-2 pr-0.5"
     >
       {/* Shares the first group's label row, so the list spends no row on it. */}
-      <div className="absolute right-2 top-3 z-10">
+      <div className="absolute right-0.5 top-3 z-10">
         <AgentPaneExpand expanded={expanded} onToggle={onToggleExpanded} />
       </div>
       <LayoutGroup>
@@ -100,7 +102,7 @@ export function AgentPaneList({
                   onClick={() => {
                     setExpandedSections((current) => new Set(current).add(section.key));
                   }}
-                  className="w-full rounded-lg px-3 py-2 text-left text-body tabular-nums text-muted transition-colors hover:text-secondary"
+                  className={`min-h-control-md w-full px-3 text-left text-body tabular-nums text-muted transition-colors hover:text-secondary ${rowFill(false)}`}
                 >
                   Show {hidden} more
                 </button>
@@ -125,18 +127,22 @@ const AgentListRow = memo(function AgentListRow({
   onOpen: (childSessionId: string) => void;
 }) {
   const detail = stateLine(status, useAgentStep(child));
+  const pending = isPendingChildPlaceholder(child);
   return (
     <button
       ref={pauseAnimationsWhenOffscreen}
       type="button"
       data-testid="agent-pane-row"
       data-child-session-id={child.childSessionId}
-      disabled={isPendingChildPlaceholder(child)}
+      disabled={pending}
       onClick={() => {
         onOpen(child.childSessionId);
       }}
       title={name}
-      className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-elevated/50 disabled:cursor-default disabled:hover:bg-transparent"
+      className={cn(
+        'flex w-full items-center gap-3 px-3 py-2.5 text-left disabled:cursor-default',
+        !pending && rowFill(false),
+      )}
     >
       {/* One harness runs every agent of a chat, so its mark would say nothing
           here: each agent carries its own creature, the one the context panel

@@ -8,6 +8,7 @@ import { Button } from '../../components/ui/Button';
 import { cn } from '../../components/ui/cn';
 import { Dialog, DialogBody, DialogTitle } from '../../components/ui/Dialog';
 import { Input } from '../../components/ui/Field';
+import { rowFill } from '../../components/ui/Row';
 import { canvasClient } from './canvasClient';
 import { canvasMessage } from './client';
 import type { CanvasSummary, LibraryItem } from '@droidex/protocol';
@@ -113,7 +114,8 @@ export function LibraryPicker({
                     void add(item);
                   }}
                   className={cn(
-                    'flex w-full select-none items-center gap-3 rounded-md px-2 py-1.5 text-left transition-colors duration-150 ease-out enabled:hover:bg-elevated disabled:cursor-default',
+                    'flex w-full select-none items-center gap-3 px-2 py-1.5 text-left disabled:cursor-default',
+                    adding === null && rowFill(false),
                     adding !== null && adding !== item.itemId && 'opacity-40',
                   )}
                 >

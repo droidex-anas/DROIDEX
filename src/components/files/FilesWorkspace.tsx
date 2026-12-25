@@ -14,6 +14,7 @@ import { FilePreviewPane } from './FilePreviewPane';
 import { navigateTree } from './treeNavigation';
 import { TRANSITION } from '../../lib/motion';
 import { PanelHeader } from '../ui/PanelHeader';
+import { rowFill } from '../ui/Row';
 
 const FILE_TREE_ID = 'files-workspace-tree';
 
@@ -277,7 +278,7 @@ export function FilesWorkspace({
             <div
               ref={treeRef}
               tabIndex={-1}
-              className="min-h-0 flex-1 overflow-auto px-1 pb-1"
+              className="min-h-0 flex-1 overflow-auto pb-1 pl-2 pr-0.5"
               role="tree"
               aria-label="Session files"
               onFocus={(event) => {
@@ -460,10 +461,8 @@ function FileTreeRow({
         aria-expanded={entry.kind === 'directory' ? expanded : undefined}
         onClick={onClick}
         title={entry.relative}
-        className={`file-tree-row flex h-control-sm w-full select-none items-center gap-2 rounded-md pr-2 text-left text-body transition-colors ${
-          selected
-            ? 'bg-active text-primary'
-            : 'text-secondary hover:bg-elevated hover:text-primary'
+        className={`file-tree-row flex h-control-sm w-full select-none items-center gap-2 pr-2 text-left text-body transition-colors ${rowFill(selected)} ${
+          selected ? 'text-primary' : 'text-secondary hover:text-primary'
         }`}
         style={{ paddingLeft: `${String(6 + entry.depth * 14)}px` }}
       >

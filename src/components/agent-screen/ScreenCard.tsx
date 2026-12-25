@@ -142,7 +142,6 @@ export function ScreenMenu({ label, children }: { label: string; children: React
           setOpen(false);
         }}
         anchorRef={buttonRef}
-        placement="bottom-end"
         label={label}
       >
         {children}

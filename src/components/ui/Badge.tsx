@@ -54,7 +54,7 @@ const COUNT_TONE: Record<CountBadgeTone, string> = {
   recessed: 'bg-surface text-muted',
   active: 'bg-surface text-primary',
   // Something new for the user: the unread dot, with a number in it.
-  new: 'bg-link text-bg',
+  new: 'bg-presence-blue text-on-presence',
 };
 
 const COUNT_SIZE: Record<CountBadgeSize, string> = {

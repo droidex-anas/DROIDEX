@@ -24,13 +24,15 @@ export default function VirtualModelListbox({
   const rows = hasRealModels ? models : [];
   // -1 when the active model is filtered out: nothing is highlighted then.
   const selectedIndex = rows.findIndex((model) => model.id === selectedModelId);
-  const rowHeight = useStoreSelector((state) => uiSizePx('control-md', state.theme.uiFontSize));
+  const rowHeight = useStoreSelector((state) => uiSizePx('control-md', state.theme.spacing));
   const { scrollRef, virtualizer } = useModelListVirtualizer(rows.length, selectedIndex, rowHeight);
 
   return (
     <div
       ref={scrollRef}
-      className="-mx-1 min-h-0 overflow-y-auto overscroll-contain px-1"
+      // The scrollbar stands in the popover's own padding, so the rows end as far
+      // from its edge as they start.
+      className="scroll-fade-y -mr-1.5 [--fade-depth:theme(spacing.3)] min-h-0 overflow-y-auto overscroll-contain"
       style={{ height: VISIBLE_ROWS * rowHeight }}
     >
       <div
@@ -67,8 +69,12 @@ function useModelListVirtualizer(count: number, selectedIndex: number, rowHeight
     getScrollElement: () => scrollRef.current,
     estimateSize: () => rowHeight,
     overscan: 4,
+    // The arrows keep a row in view past the selected one, clear of the edge fade.
+    scrollPaddingStart: rowHeight,
+    scrollPaddingEnd: rowHeight,
     initialRect: { width: 0, height: listHeight },
-    initialOffset: Math.max(0, selectedIndex * rowHeight - listHeight / 2 + rowHeight / 2),
+    // Whole rows above the selected one, so the list never opens on a cut row.
+    initialOffset: Math.max(0, selectedIndex - VISIBLE_ROWS / 2 + 1) * rowHeight,
   });
 
   useEffect(() => {
@@ -84,14 +90,16 @@ function SelectionHighlight({ index, rowHeight }: { index: number; rowHeight: nu
   return (
     <div
       aria-hidden
-      className={`pointer-events-none absolute inset-x-0 top-0 h-control-md rounded-md bg-raised-pressed ${
+      className={`pointer-events-none absolute inset-x-0 top-0 h-control-md py-px ${
         index < 0 ? 'opacity-0' : ''
       }`}
       style={{
         transform: `translateY(${String(Math.max(0, index) * rowHeight)}px)`,
         transition: 'transform .22s cubic-bezier(.16,1,.3,1), opacity .15s',
       }}
-    />
+    >
+      <div className="h-full rounded-md bg-raised-pressed" />
+    </div>
   );
 }
 

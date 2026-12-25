@@ -348,7 +348,6 @@ function NewMenu({ canvasId }: { canvasId: string }) {
           setOpen(false);
         }}
         anchorRef={triggerRef}
-        placement="bottom-end"
         width={220}
         label="New"
       >

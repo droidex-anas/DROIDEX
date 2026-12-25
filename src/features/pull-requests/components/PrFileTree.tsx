@@ -15,6 +15,7 @@ import { Check, ChevronRight, Search, X } from '@droidex/icons';
 import { FileTypeIcon } from '../../../components/FileTypeIcon';
 import { navigateTree } from '../../../components/files/treeNavigation';
 import { Input } from '../../../components/ui/Field';
+import { rowFill } from '../../../components/ui/Row';
 import type { DiffFile } from '../../../types/vcs';
 import {
   flattenPrFileTree,
@@ -127,8 +128,8 @@ function FileTreeRowView({
       onClick={() => {
         onActivate(row);
       }}
-      className={`file-tree-row group flex h-control-sm w-full select-none items-center gap-1 rounded-md pr-2 text-body transition-colors duration-quick ${
-        selected ? 'bg-active text-primary' : 'text-secondary hover:bg-elevated hover:text-primary'
+      className={`file-tree-row group flex h-control-sm w-full select-none items-center gap-1 pr-2 text-body transition-colors duration-quick ${rowFill(selected)} ${
+        selected ? 'text-primary' : 'text-secondary hover:text-primary'
       }`}
       style={{ paddingLeft: `${String(4 + row.depth * 14)}px` }}
     >
@@ -368,7 +369,7 @@ export function PrFileTree({
         ref={treeRef}
         role="tree"
         aria-label="Changed files"
-        className="pr-workspace-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-2"
+        className="pr-workspace-scroll min-h-0 flex-1 overflow-y-auto pb-2 pl-2 pr-0.5"
         tabIndex={-1}
         onFocus={(event) => {
           const row =

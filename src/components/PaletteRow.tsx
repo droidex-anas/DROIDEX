@@ -1,6 +1,7 @@
 import type { ReactNode, Ref } from 'react';
 import { ArrowRight, Spinner } from '@droidex/icons';
 import { cn } from './ui/cn';
+import { ROW_LAYER } from './ui/Row';
 
 // One result in a palette: a mark, a label with what trails it, and any lines
 // under it. The arrow's place is kept on every row, so moving the selection
@@ -40,8 +41,9 @@ export default function PaletteRow({
       onClick={onSelect}
       className={cn(
         // The margin brings the group's heading back with its first row.
-        'flex w-full scroll-mt-8 items-start gap-3 rounded-md px-2.5 py-2 text-left disabled:opacity-50',
-        selected && 'bg-raised-hover',
+        'flex w-full scroll-mt-8 items-start gap-3 px-2.5 py-2 text-left disabled:opacity-50',
+        ROW_LAYER,
+        selected && 'before:bg-raised-hover',
       )}
     >
       <span className="mt-0.5 flex size-icon-md shrink-0 items-center justify-center text-muted">

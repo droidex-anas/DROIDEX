@@ -51,7 +51,7 @@ export function SuggestionLines({ cwd }: { cwd: string | null }) {
         {prompts.slice(0, LINES - tasks.length).map((prompt) => (
           <li key={prompt} className="group animate-fade-in">
             <Row
-              icon={<Mark tone="bg-text/25" />}
+              icon={<SuggestionMark tone="bg-text/25" />}
               label={<LineText>{prompt}</LineText>}
               onClick={pick(prompt)}
             />
@@ -63,7 +63,7 @@ export function SuggestionLines({ cwd }: { cwd: string | null }) {
 }
 
 /** What a line is, before a word of it is read. */
-function Mark({ tone }: { tone: 'bg-link' | 'bg-warning' | 'bg-text/25' }) {
+export function SuggestionMark({ tone }: { tone: 'bg-link' | 'bg-warning' | 'bg-text/25' }) {
   return <span aria-hidden="true" className={`size-1.5 rounded-full ${tone}`} />;
 }
 
@@ -127,7 +127,7 @@ function TaskLine({
   return (
     <li className="group relative animate-fade-in">
       <Row
-        icon={<Mark tone={isStuck(task) ? 'bg-warning' : 'bg-link'} />}
+        icon={<SuggestionMark tone={isStuck(task) ? 'bg-warning' : 'bg-link'} />}
         autoFocus={takesFocus}
         // A narrow list has no room for the reason beside the title.
         title={`${task.title}. ${whyOpen(task)}`}
@@ -142,7 +142,7 @@ function TaskLine({
           </span>
         }
         // The cross at the end stands clear of both.
-        className="pr-9 group-hover:bg-raised-hover"
+        className="pr-9 group-hover:before:bg-raised-hover"
         onClick={onPick}
       />
       <Tooltip label="Don’t suggest again" className="absolute inset-y-0 right-1 flex items-center">

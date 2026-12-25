@@ -286,7 +286,6 @@ function SkippedRepositories() {
         }}
         anchorRef={fieldRef}
         label="Skipped repositories"
-        placement="bottom-end"
       >
         {uniqueRepositoryWorkspaceCwds([...chosen, ...workspaces]).map((repository) => {
           // A folder inside a skipped repository is skipped with it.

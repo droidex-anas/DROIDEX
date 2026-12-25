@@ -1,5 +1,5 @@
 import { lazy, useMemo, type ComponentType, type ReactNode } from 'react';
-import { Component, SideChat, Frame, MousePointer, PenLine, Quote } from '@droidex/icons';
+import { Component, SideChat, Frame, MousePointer, PenLine } from '@droidex/icons';
 import type { BrowserTranscriptReference, TranscriptEvent } from '@droidex/protocol';
 import { APP_TOOL_ICONS } from '../composer/CatalogRowIcon';
 import { FileCard } from '../composer/FileCard';
@@ -99,14 +99,12 @@ function ClampedPrompt({ source, chips }: { source: string; chips: ReactNode }) 
 
 function QuotedText({ text }: { text: string }) {
   return (
-    <div className="flex items-start gap-2">
-      <Quote aria-label="Quoted" className="mt-0.5 size-icon-sm shrink-0 text-muted" />
-      <div className="min-w-0 flex-1">
-        <ReportClamp id={text}>
-          <QuoteProse text={withVisualsNamed(text)} />
-        </ReportClamp>
-      </div>
-    </div>
+    <>
+      <span className="sr-only">Quoted</span>
+      <ReportClamp id={text}>
+        <QuoteProse text={withVisualsNamed(text)} />
+      </ReportClamp>
+    </>
   );
 }
 

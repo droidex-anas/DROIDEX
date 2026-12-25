@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronRight, DesignCanvas } from '@droidex/icons';
 import { Spinner } from '../../components/ui/Spinner';
+import { rowFill } from '../../components/ui/Row';
 import { FigmaLogo } from '../../components/FigmaLogo';
 import { useStoreDispatch } from '../../hooks/useStore';
 import { canvasClient as canvas } from './canvasClient';
@@ -198,7 +199,7 @@ function SavedCanvasList({
         (saved.summaries.length === 0 ? (
           <CanvasNote>Nothing has been designed yet. Create a canvas to start one.</CanvasNote>
         ) : (
-          <ul className="-mx-1.5 flex max-h-56 flex-col gap-0.5 overflow-y-auto">
+          <ul className="-ml-1.5 -mr-3 flex max-h-56 flex-col overflow-y-auto">
             {saved.summaries.map((summary) => (
               <li key={summary.canvasId}>
                 <button
@@ -210,7 +211,7 @@ function SavedCanvasList({
                     // owing that canvas, which is what its recovery replays.
                     void onChoose(summary.canvasId);
                   }}
-                  className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors hover:bg-accent/15 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-focus-ring"
+                  className={`flex min-h-control-md w-full items-center justify-between gap-3 px-3 text-left disabled:opacity-60 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-focus-ring ${rowFill(false)}`}
                 >
                   <span className="truncate text-body text-primary">{summary.name}</span>
                   <span className="shrink-0 text-caption tabular-nums text-muted">

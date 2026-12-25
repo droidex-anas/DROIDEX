@@ -1,5 +1,6 @@
 import type { DroidStreamEvent } from '@factory/droid-sdk';
 
+import { DroidVisuals } from './droidVisuals.js';
 import { normalizeNotification, normalizeStreamEvent, type NormalizedEvent } from './normalize.js';
 import type { SessionRole, TranscriptEvent } from '@droidex/protocol';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
@@ -43,6 +44,7 @@ export class SessionEventFlow {
   private readonly unboundToolDeltas = new Map<string, Map<string, TranscriptEvent[]>>();
   private readonly ordinaryToolIds = new Map<string, Set<string>>();
   private readonly terminalSources = new Map<string, Set<string>>();
+  private readonly visualsBySession = new Map<string, Map<string, DroidVisuals>>();
   // Spawns already reported as unadmitted. Every delta of an unresolved or
   // ambient agent reaches the drop, and one line per row is a flood, not a
   // diagnostic.
@@ -52,6 +54,7 @@ export class SessionEventFlow {
 
   beginTurn(appSessionId: string, sourceProviderSessionId: string): void {
     this.terminalSources.get(appSessionId)?.delete(sourceProviderSessionId);
+    this.visualsBySession.get(appSessionId)?.delete(sourceProviderSessionId);
     if (appSessionId === sourceProviderSessionId) {
       this.clearToolState(appSessionId, 'primary');
       this.canvasBySession.get(appSessionId)?.clearBindings('primary');
@@ -71,9 +74,8 @@ export class SessionEventFlow {
     const normalizeStartedAt = performance.now();
     const normalized = normalizeStreamEvent(appSessionId, sourceProviderSessionId, role, event);
     hotPathMetrics.recordNormalize(performance.now() - normalizeStartedAt);
-    if (normalized) {
-      this.apply(appSessionId, sourceProviderSessionId, role, normalized, childSessionId);
-    }
+    if (normalized)
+      this.applyDroidEvent(appSessionId, sourceProviderSessionId, role, normalized, childSessionId);
   }
 
   applyNotification(
@@ -91,9 +93,23 @@ export class SessionEventFlow {
       notification,
     );
     hotPathMetrics.recordNormalize(performance.now() - normalizeStartedAt);
-    for (const normalized of notifications) {
-      this.apply(appSessionId, sourceProviderSessionId, role, normalized, childSessionId);
-    }
+    for (const normalized of notifications)
+      this.applyDroidEvent(appSessionId, sourceProviderSessionId, role, normalized, childSessionId);
+  }
+
+  private applyDroidEvent(
+    appSessionId: string,
+    sourceProviderSessionId: string,
+    role: SessionRole,
+    normalized: NormalizedEvent,
+    childSessionId?: string,
+  ): void {
+    const bySource = this.visualsBySession.get(appSessionId) ?? new Map<string, DroidVisuals>();
+    this.visualsBySession.set(appSessionId, bySource);
+    const visuals = bySource.get(sourceProviderSessionId) ?? new DroidVisuals();
+    bySource.set(sourceProviderSessionId, visuals);
+    for (const translated of visuals.translate(normalized))
+      this.apply(appSessionId, sourceProviderSessionId, role, translated, childSessionId);
   }
 
   forgetSession(appSessionId: string): void {
@@ -101,6 +117,7 @@ export class SessionEventFlow {
     this.unboundToolDeltas.delete(appSessionId);
     this.ordinaryToolIds.delete(appSessionId);
     this.terminalSources.delete(appSessionId);
+    this.visualsBySession.delete(appSessionId);
     this.warnedSpawns.delete(appSessionId);
   }
 

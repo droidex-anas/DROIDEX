@@ -86,7 +86,7 @@ export function ActivityRowActions({
   const dispatch = useStoreDispatch();
   const permission = useStoreSelector((state) => state.pendingPermissions[appSessionId]?.[0]);
   const questions = useStoreSelector((state) => state.pendingQuestions[appSessionId]);
-  // A hovered row takes the elevated fill a secondary button rests on, so the button steps up.
+  // A hovered row's tint comes close to the fill a secondary button rests on, so the button steps up.
   const filled = active ? undefined : 'group-hover:bg-active';
 
   const clearPermission = (requestId: string) => {
