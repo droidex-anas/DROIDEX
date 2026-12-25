@@ -22,7 +22,7 @@ import {
 import { FakeHistoryIndex, writeProviderConversation } from './historyCharacterizationSupport.js';
 import { sessionSummary } from './sessionSummaryFixture.js';
 
-/* eslint-disable @typescript-eslint/dot-notation -- ProcessEnv requires indexed access under strict TypeScript. */
+/* oxlint-disable typescript/dot-notation -- ProcessEnv requires indexed access under strict TypeScript. */
 
 const INITIAL_MODELS: Protocol.ModelInfo[] = [
   {
