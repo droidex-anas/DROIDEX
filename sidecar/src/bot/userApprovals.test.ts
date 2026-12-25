@@ -36,7 +36,9 @@ function mcpCall(requestId: string, serverName: string, toolName: string): Provi
 }
 
 async function fixture(t: TestContext) {
-  const { service } = await seeded(t);
+  const { service } = await seeded(t, undefined, () => {
+    userApprovals.committed();
+  });
   const waiting = new Map<string, ProviderApprovalRequest>();
   const answers: string[] = [];
   const notes: string[] = [];
@@ -145,6 +147,43 @@ test('a chat handed to Bot goes on with its ordinary steps until it is taken bac
   f.chat.isPlanning = false;
   assert.deepEqual(await handover(false), { handled: [] });
   assert.equal(allows(ordinary), false);
+});
+
+test('a handover for a commitment is held while that is paused, and ends with it', async (t) => {
+  const f = await fixture(t);
+  const [{ commitmentId, revision }] = f.service.readRecord().commitments;
+  const ordinary = step('r1', 'npm test');
+  const handover = { sessionId: mine, handled: true, commitmentId };
+  await f.tools.session_handover(handover);
+  assert.equal(f.userApprovals.allowStep(mine, ordinary), true);
+
+  await f.service.pauseCommitment(commitmentId, revision);
+  assert.equal(f.userApprovals.allowStep(mine, ordinary), false);
+  f.ask(ordinary);
+  await f.service.resumeCommitment(commitmentId, revision + 1);
+  assert.deepEqual(f.answers, ['r1:proceed_once']);
+
+  await f.service.cancelCommitment(commitmentId, revision + 2);
+  assert.equal(f.userApprovals.allowStep(mine, ordinary), false);
+  assert.deepEqual(
+    f.notes.map((note) => note.replace(/^\S+ /, '')),
+    [
+      'now allows ordinary steps here.',
+      'no longer allows steps here.',
+      'now allows ordinary steps here.',
+      'no longer allows steps here.',
+    ],
+  );
+});
+
+test('a chat handed over for good stays so when a commitment Bot follows it for ends', async (t) => {
+  const f = await fixture(t);
+  const [{ commitmentId, revision }] = f.service.readRecord().commitments;
+  await f.service.watchChat(mine, { reason: 'The release needs it.', commitmentId });
+  await f.tools.session_handover({ sessionId: mine, handled: true });
+  await f.service.cancelCommitment(commitmentId, revision);
+  assert.equal(f.userApprovals.allowStep(mine, step('r1', 'npm test')), true);
+  assert.equal(f.notes.length, 1);
 });
 
 test("only the user's own open chats are theirs to hand over, never Bot's or a Project's", () => {

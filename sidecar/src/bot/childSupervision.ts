@@ -16,7 +16,7 @@ import { showEvent } from './timeline.js';
 // ends its turn and says nothing, nor a commitment that nobody works on any more.
 
 const LAST_WORDS_CHARS = 600;
-/** How long an open commitment may wait before Home looks at it: on Home alone, on a child at work, and on a pull request. */
+/** How long an open commitment may wait before Home looks at it: on Home alone, on a child or a chat at work, and on a pull request. */
 const STANDSTILL_MS = 15 * 60_000;
 const SILENCE_MS = 60 * 60_000;
 const QUIET_PR_MS = 3 * 60 * 60_000;
@@ -102,6 +102,7 @@ export function noteStandstills(draft: BotRecord, now: number): void {
     else if (
       standstill?.delivery !== wait.delivery ||
       standstill?.checks !== wait.checks ||
+      standstill?.chats !== wait.chats ||
       item.changedAt > (standstill?.since ?? 0)
     )
       item.standstill = { ...wait, since: now };
@@ -129,7 +130,7 @@ export function tellStandstills(draft: BotRecord, now: number): void {
   }
 }
 
-function describeWait({ delivery, checks }: Standstill): { text: string; shown: string } {
+function describeWait({ delivery, checks, chats }: Standstill): { text: string; shown: string } {
   if (delivery)
     return {
       text: 'A child has worked on this for an hour without a word. Read it with chat_read: leave it if it is moving, and message or stop it if it is stuck.',
@@ -140,25 +141,30 @@ function describeWait({ delivery, checks }: Standstill): { text: string; shown: 
       text: 'Nothing has changed on the pull request of this for three hours. Read it with pr_status: leave it if its checks still run, and have its writer look into it if they are stuck.',
       shown: 'Its pull request has not moved for three hours.',
     };
+  if (chats)
+    return {
+      text: `You follow ${chats} for this and have heard nothing for an hour. Look at it with session_read or project_read: leave it if it is moving, and otherwise take the next step here.`,
+      shown: 'No word for an hour from the chat it follows.',
+    };
   return {
     text: 'Nothing is under way for this, and it is still open. Take its next step, set a time to come back to it with watch_set, ask the user with ask_user, or finish it with item_finish.',
     shown: 'Nothing is under way.',
   };
 }
 
-function deadline({ delivery, checks, since }: Standstill): number {
-  if (delivery) return since + SILENCE_MS;
+function deadline({ delivery, checks, chats, since }: Standstill): number {
+  if (delivery || chats) return since + SILENCE_MS;
   return since + (checks ? QUIET_PR_MS : STANDSTILL_MS);
 }
 
 /**
- * The delivery or the pull request a commitment waits to hear on, or neither
+ * The delivery, the pull request or the user's chats a commitment waits to hear on, or none
  * when nobody but Home can move it. Undefined while something will wake Home for it.
  */
 function waitsOn(
   bot: Readonly<BotRecord>,
   item: BotCommitment,
-): Pick<Standstill, 'delivery' | 'checks'> | undefined {
+): Pick<Standstill, 'delivery' | 'checks' | 'chats'> | undefined {
   const { commitmentId, status } = item;
   if (bot.paused || (status !== 'ready' && status !== 'running')) return undefined;
   const isOwn = (other: { commitmentId?: string }) => other.commitmentId === commitmentId;
@@ -184,7 +190,9 @@ function waitsOn(
       ? [[watch.pr, watch.lastHead, watch.lastCheckStatus, watch.lastChecksDone].join(' ')]
       : [],
   );
-  return quiet.length > 0 ? { checks: quiet.join() } : {};
+  if (quiet.length > 0) return { checks: quiet.join() };
+  const chats = bot.chatWatches.filter(isOwn).map(({ chat }) => chat);
+  return chats.length > 0 ? { chats: chats.join(', ') } : {};
 }
 
 function isHeld({ told }: BotPrWatch): boolean {

@@ -280,6 +280,7 @@ const replies: Record<BotServerEvent['type'], object> = {
           owner: 'chat-1',
         },
       ],
+      chats: [{ chat: 'chat-2', handled: true }],
       decisions: [decision],
     },
   },

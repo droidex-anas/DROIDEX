@@ -114,8 +114,10 @@ export function endPrWatch(
   delete watch.fix;
 }
 
+/** Bot comes back to nothing for it any more, nor follows or handles a chat of the user's for it. */
 export function endCommitmentWatches(draft: BotRecord, commitmentId: string): void {
   removeReminders(draft, (watch) => watch.commitmentId === commitmentId);
+  draft.chatWatches = draft.chatWatches.filter((watch) => watch.commitmentId !== commitmentId);
   for (const watch of draft.watches) {
     if (watch.kind === 'pr' && watch.commitmentId === commitmentId && watch.state === 'active')
       endPrWatch(watch, 'commitment-settled');

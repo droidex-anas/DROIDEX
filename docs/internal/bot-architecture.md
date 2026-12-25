@@ -288,9 +288,9 @@ past what the user set on that child:
 Home is always at `high`.
 
 **The user's own chats.** Bot answers one waiting approval with `session_approval` in a turn
-that answers a message of the user's, and `session_handover` records in `handledChats` that
-they handed it a chat, whose ordinary steps then run by the rules of `high`
-(`userApprovals.ts`). In both the gates below, a plan, a change to an automation and the use
+that answers a message of the user's, and `session_handover` marks the watch on a chat
+`handled` once they handed it over: its ordinary steps then run by the rules of `high`
+(`userApprovals.ts`). A handover for a commitment is held while that is paused and ends with it. In both the gates below, a plan, a change to an automation and the use
 of an app stay the user's tap in that chat. A handed chat also still asks for each call to
 an MCP server, whose arguments the gates do not read, and a Project's approvals are never Bot's. Each answer and each handover
 leaves a line in the chat.
@@ -792,13 +792,17 @@ user" settings block on the next delivered turn when the revision changed.
   then most of it is settled: what the user has seen, answered or set going again is left
   out, and so is a chat that reports to another chat. One whose own agents still work is
   told too, since it may have stopped to ask something.
-- **What Bot started, messaged, watches or was handed it hears at once.** A `chat` watch
-  ends when the chat stops with none of its own agents at work; one on a Project stays until
-  Bot cancels it, and a handed chat is heard until it is taken back. `watch_chats` keeps
+- **What Bot started, messaged, watches or was handed it hears at once.** Bot follows a chat
+  by itself, in the background: the user has no control for it and is not asked. A `chat`
+  watch for a commitment lasts as long as the commitment, which shows it to the user in
+  `chats` of its detail. Without one it ends when the chat stops with none of its own agents
+  at work, and on a Project when Bot cancels it. A handed chat is heard until it is taken back or its commitment ends.
+  News of a chat followed for a commitment reaches Home under that commitment. `watch_chats` keeps
   Home to those alone when the user wants less. Paused, Home hears of these only when it
   resumes, and ordinary news that falls due meanwhile is dropped.
-- **Only the watches and the handed chats are durable.** After a restart each is looked at
-  again; other news from before it is old.
+- **Only the watches are durable**, in `chatWatches`, a handover among them. After a restart
+  each chat that did something since Home last heard of it is looked at again; other news from
+  before it is old.
 - **A Project is run through its lead** (`B/projectTools.ts`). Bot starts one where it may
   start a child, on a harness the user lets it use, and its goal wakes the lead as Bot's
   words, not the user's. The lead follows them, but they approve nothing: a step that waits
@@ -1040,7 +1044,7 @@ content hash differs from the one recorded.
 | `models` | `{ login, search? }` | `{ models, more? }`, each model with its efforts and which is the default |
 | `pr_status` | `{ pr }` | head, required checks at that head, review decision, unresolved threads, mergeable, owner chat |
 | `pr_merge` | `{ commitmentId, pr }` | `{ decisionId }` of the user's card (4.4); refused until the pull request is ready |
-| `watch_set` | `{ watchId?, commitmentId?, kind: 'pr' or 'time' or 'chat', pr?, chat?, at?, repeat?: 'daily' or 'weekdays' or 'weekly' or minutes, until?, reason }`; a PR needs its commitment, and `watchId` changes a `time` watch in place | `{ watchId, at?, repeat?, until? }` or a binding refusal (4.11) |
+| `watch_set` | `{ watchId?, commitmentId?, kind: 'pr' or 'time' or 'chat', pr?, chat?, at?, repeat?: 'daily' or 'weekdays' or 'weekly' or minutes, until?, reason }`; a PR needs its commitment, a watch for a commitment ends with it, and `watchId` changes a `time` watch in place | `{ watchId, at?, repeat?, until? }` or a binding refusal (4.11) |
 | `watch_cancel` | `{ watchId }` | `{ cancelled: true }` |
 | `watch_chats` | `{ follow: 'all' or 'watched' }` | the same; whether Home hears of every chat of the user's (4.14) |
 | `project_read` | `{ projectId? }` | every Project in short, or one with its tasks, workers, plan, what waits for the user and the lead's last words |
@@ -1093,8 +1097,8 @@ was handed. One that ends its turn without it, with none of its own agents still
 work, gives Home one item, and so does one that DROIDEX quit under. `working` is
 progress, not the word it owes. An open commitment that no watch will wake Home for,
 and that waits on neither an item nor the user, gets one item after 15 minutes with
-no child at work, after an hour with one that said nothing, and after three hours
-with a pull request on which nothing changed. The next comes only after some news of
+no child at work, after an hour with a child or a followed chat that said nothing, and after
+three hours with a pull request on which nothing changed. The next comes only after some news of
 it.
 
 **No child waits for CI.** DROIDEX watches a writer's pull request and wakes the

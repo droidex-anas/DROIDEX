@@ -120,6 +120,8 @@ Opening a row: `const release = client.trackActivityDetail(id)`, then `readActiv
 | Change a child's model, effort or autonomy | `updateChatSettings({ expectedRevision: settingsRevision, chat, epoch, changes })` | section 3 |
 | Decide | `settleDecision` | section 4 |
 
+**The user's own chats in a job.** Bot follows chats and Projects of the user's by itself while a job depends on them, and drops them when it ends. A detail lists them in `chats[]`: `{ chat, handled? }`, absent when there are none. `chat` is an `appSessionId` or a Project's id; read its title and state where the sidebar does. `handled` means the user told Bot to run that chat, so Bot allows its ordinary steps. Show them, open them, and give them no buttons: the user has nothing to manage here.
+
 On `stale`, the new row arrives by itself; let the user press again. Cancel stops the children. Pausing one commitment cuts short the turns of its children. Bot does not replace a child the user stopped without asking first, through a decision.
 
 | Status | Suggested word | Meaning |

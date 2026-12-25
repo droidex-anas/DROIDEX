@@ -989,7 +989,10 @@ export class BotRuntime {
   committed(): void {
     this.timer.schedule(this.service.peek(nextBotDeadline));
     // Recovery settles what the last run left first.
-    if (this.recovered && !this.stopped) this.watches.sync();
+    if (this.recovered && !this.stopped) {
+      this.watches.sync();
+      this.userApprovals?.committed();
+    }
     this.decisions?.releaseStale().catch((error: unknown) => {
       console.error('Bot could not release a withdrawn request', error);
     });

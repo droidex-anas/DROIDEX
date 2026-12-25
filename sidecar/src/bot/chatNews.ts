@@ -2,7 +2,7 @@ import type { ServerEvent } from '@droidex/protocol';
 import { clip } from '../clipText.js';
 import { gateAsk, type ProjectService } from '../projects/ProjectService.js';
 import type { SessionManager } from '../SessionManager.js';
-import type { BotService } from './BotService.js';
+import type { BotService, ChatWatchReason } from './BotService.js';
 import type { BotRecord } from './botStore.js';
 import { BotTimer } from './botTimers.js';
 
@@ -35,8 +35,8 @@ export interface ChatNewsLine {
 export interface ChatNewsHost {
   /** What Bot follows this chat as. Undefined for its own chats and for a Project's workers. */
   newsId: (appSessionId: string) => string | undefined;
-  /** What the id Bot names stands for, unless it is gone. */
-  find: (id: string) => { id: string; isProject: boolean } | undefined;
+  /** What the id Bot names stands for, unless it is gone, and when a chat last did something. */
+  find: (id: string) => { id: string; isProject: boolean; activeAt?: number } | undefined;
   /** When a Project last put something to the user. */
   lastAsked: (projectId: string) => number | undefined;
   /** Whether the user has it before them. */
@@ -46,8 +46,8 @@ export interface ChatNewsHost {
 }
 
 /** Whether Bot asked to hear of this chat or Project, or the user handed it to Bot. */
-function isWatched({ chatWatches, handledChats }: Readonly<BotRecord>, id: string): boolean {
-  return handledChats.includes(id) || chatWatches.some(({ chat }) => chat === id);
+function isWatched({ chatWatches }: Readonly<BotRecord>, id: string): boolean {
+  return chatWatches.some(({ chat }) => chat === id);
 }
 
 /**
@@ -55,7 +55,8 @@ function isWatched({ chatWatches, handledChats }: Readonly<BotRecord>, id: strin
  * wait for an answer, as the app's own notifications tell the user. Those the
  * user already dealt with are left out, and those that stop around the same
  * time are told together. One that Bot watches is told at once: a chat until it
- * stops with none of its agents at work, a Project until Bot cancels the watch.
+ * stops with none of its agents at work, a Project until Bot cancels the watch,
+ * and either as long as the commitment it is watched for or the user's handover lasts.
  *
  * What is due is kept in memory: news lost to a restart is old news, and what
  * Bot watches is in the store and looked at again.
@@ -81,15 +82,14 @@ export class ChatNews {
     private readonly host: ChatNewsHost,
   ) {}
 
-  /** At boot, a chat Bot waited for or handles may have stopped with DROIDEX. A Project goes on by itself. */
+  /** At boot, a chat Bot follows may have stopped with DROIDEX. A Project goes on by itself. */
   async resume(): Promise<void> {
-    for (const { watchId, chat } of this.service.peek(({ chatWatches }) => [...chatWatches])) {
+    for (const { watchId, chat, heard } of this.service.peek((bot) => [...bot.chatWatches])) {
       const target = this.host.find(chat);
       if (!target) await this.service.cancelWatch(watchId);
-      else if (!target.isProject) this.note(target.id);
+      else if (!target.isProject && (heard === undefined || (target.activeAt ?? 0) > heard))
+        this.note(target.id);
     }
-    for (const chat of this.service.peek(({ handledChats }) => [...handledChats]))
-      if (this.host.find(chat)) this.note(chat);
   }
 
   stop(): void {
@@ -143,21 +143,26 @@ export class ChatNews {
     }
   }
 
-  /** Bot hears at once of a chat or Project, which may have stopped just now. */
-  async watch(target: string, reason: string, requireCurrent?: () => void): Promise<string> {
-    const found = this.host.find(target);
-    if (!found) throw new Error('No chat or Project of the user has that id. Use session_list.');
-    const watchId = await this.service.watchChat(found.id, reason, requireCurrent);
-    this.told.delete(found.id);
-    if (this.due.has(found.id)) this.note(found.id);
-    return watchId;
+  /** Bot asks to hear at once of a chat or Project, for a commitment until that ends. */
+  watch(target: string, watch: ChatWatchReason, requireCurrent: () => void): Promise<string> {
+    return this.save(target, (id) => this.service.watchChat(id, watch, requireCurrent));
   }
 
-  /** What Bot did to it stands, even when this cannot be saved. */
+  /** Bot did something to it and hears what comes of that. What it did stands, even when this cannot be saved. */
   async follow(target: string, reason: string): Promise<void> {
-    await this.watch(target, reason).catch((error: unknown) => {
+    await this.save(target, (id) => this.service.followChat(id, reason)).catch((error: unknown) => {
       console.error(`Bot could not follow ${target}`, error);
     });
+  }
+
+  private async save<T>(target: string, save: (id: string) => Promise<T>): Promise<T> {
+    const found = this.host.find(target);
+    if (!found) throw new Error('No chat or Project of the user has that id. Use session_list.');
+    const saved = await save(found.id);
+    this.told.delete(found.id);
+    // It may have stopped just now.
+    if (this.due.has(found.id)) this.note(found.id);
+    return saved;
   }
 
   private stopped(chat: string): void {
@@ -289,12 +294,13 @@ export function chatNewsHost(
   return {
     newsId,
     find: (target) => {
-      const isChat = !!manager.sessionSummary(target) && !manager.isChatHidden(target);
+      const summary = manager.sessionSummary(target);
+      const isChat = !!summary && !manager.isChatHidden(target);
       const id = isChat ? newsId(target) : target;
       const project = id === undefined ? undefined : projects()?.find(id);
       if (id === undefined || !(isChat || project) || project?.archivedAt !== undefined)
         return undefined;
-      return { id, isProject: project !== undefined };
+      return { id, isProject: project !== undefined, activeAt: summary?.updatedAt };
     },
     lastAsked: (id) => {
       const waiting = projects()?.find(id)?.waiting ?? [];
