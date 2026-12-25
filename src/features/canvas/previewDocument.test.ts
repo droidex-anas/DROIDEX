@@ -59,7 +59,6 @@ test('every bounded event shape is accepted', () => {
     { event: 'diagnostics', diagnostics: [{ code: 'preview_error', message: 'Boom' }] },
     { event: 'selection', sequence: 1, element: selected },
     { event: 'selection', sequence: 2, element: null },
-    { event: 'interaction', kind: 'click' },
   ];
 
   const snapshot = readPreviewSnapshot(answer({ events, dropped: 3 }), instance);
@@ -145,15 +144,7 @@ test('an over-long text field is cut on a code point boundary, not refused', () 
   assert.equal([...diagnostic.message].length, 170, 'cut between characters, never inside one');
   assert.ok(diagnostic.message.startsWith('界界'));
 
-  // Every other text field is cut the same way.
-  const kind = readPreviewSnapshot(
-    answer({ events: [{ event: 'interaction', kind: '😀'.repeat(200) }] }),
-    instance,
-  )?.events[0];
-  assert.ok(kind?.event === 'interaction');
-  assert.equal(new TextEncoder().encode(kind.kind).length, 512);
-
-  // Except an element's text: the board may write it back whole, so past the
+  // An element's text is not cut: the board may write it back whole, so past the
   // cap it is not offered at all rather than cut.
   const long = readPreviewSnapshot(
     answer({

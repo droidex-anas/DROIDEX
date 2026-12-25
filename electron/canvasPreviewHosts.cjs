@@ -126,12 +126,8 @@ function isAtScale({ pixelWidth, pixelHeight }, width, height, scaleFactor) {
 function validPng(bytes, width, height, scaleFactor) {
   const size = pngSize(bytes);
   if (!size || bytes.length > MAX_CAPTURE_BYTES) return false;
-  const { pixelWidth, pixelHeight } = size;
   return (
-    pixelWidth <= MAX_CAPTURE_DIMENSION_PX &&
-    pixelHeight <= MAX_CAPTURE_DIMENSION_PX &&
-    pixelWidth * pixelHeight <= MAX_CAPTURE_PIXELS &&
-    isAtScale(size, width, height, scaleFactor)
+    fitsCaps(size.pixelWidth, size.pixelHeight, 1) && isAtScale(size, width, height, scaleFactor)
   );
 }
 
@@ -205,9 +201,9 @@ function createCanvasPreviewHosts({ log, clock = realClock, canCapture = () => t
   }
 
   function releaseThumbnail(key) {
-    const thumbnail = thumbnails.get(key);
-    if (!thumbnail) return;
-    cachedBytes -= thumbnail.bytes.length;
+    const bytes = thumbnails.get(key);
+    if (!bytes) return;
+    cachedBytes -= bytes.length;
     thumbnails.delete(key);
   }
 
@@ -218,7 +214,7 @@ function createCanvasPreviewHosts({ log, clock = realClock, canCapture = () => t
 
   function cache(key, bytes) {
     releaseThumbnail(key);
-    thumbnails.set(key, { bytes });
+    thumbnails.set(key, bytes);
     cachedBytes += bytes.length;
     while (cachedBytes > MAX_CACHED_BYTES) {
       const oldest = thumbnails.keys().next().value;
@@ -346,6 +342,10 @@ function createCanvasPreviewHosts({ log, clock = realClock, canCapture = () => t
         };
         const isCurrent = () =>
           !settled && captures.get(requestId)?.settle === settle && guests.get(guestId) === guest;
+        const isRequested = (identity) =>
+          identity?.designId === designId &&
+          identity.revisionId === revisionId &&
+          identity.generation === generation;
         const capture = { guestId, settle, finish };
         captures.set(requestId, capture);
         guest.capture = capture;
@@ -357,15 +357,7 @@ function createCanvasPreviewHosts({ log, clock = realClock, canCapture = () => t
           .then(() => guest.contents.executeJavaScript(PREVIEW_IDENTITY_SCRIPT))
           .then((identity) => {
             if (!isCurrent()) return;
-            if (
-              !identity ||
-              identity.designId !== designId ||
-              identity.revisionId !== revisionId ||
-              identity.generation !== generation
-            ) {
-              complete(captureFailure());
-              return;
-            }
+            if (!isRequested(identity)) return complete(captureFailure());
             return guest.contents.executeJavaScript(DISPLAY_SCALE_SCRIPT);
           })
           .then((displayScale) => {
@@ -389,15 +381,7 @@ function createCanvasPreviewHosts({ log, clock = realClock, canCapture = () => t
               return complete(captureFailure());
             return guest.contents.executeJavaScript(PREVIEW_IDENTITY_SCRIPT).then((identity) => {
               if (!isCurrent()) return;
-              if (
-                !identity ||
-                identity.designId !== designId ||
-                identity.revisionId !== revisionId ||
-                identity.generation !== generation
-              ) {
-                complete(captureFailure());
-                return;
-              }
+              if (!isRequested(identity)) return complete(captureFailure());
               if (key) cache(key, bytes);
               if (isRetained) retain(requestId, bytes);
               complete({ ok: true, mediaType: 'image/png', bytes });
@@ -418,11 +402,11 @@ function createCanvasPreviewHosts({ log, clock = realClock, canCapture = () => t
     readThumbnail(canvasId, designId, revisionId) {
       const key = captureKey(canvasId, designId, revisionId);
       if (!key) return null;
-      const thumbnail = thumbnails.get(key);
-      if (!thumbnail) return null;
+      const bytes = thumbnails.get(key);
+      if (!bytes) return null;
       thumbnails.delete(key);
-      thumbnails.set(key, thumbnail);
-      return thumbnail.bytes;
+      thumbnails.set(key, bytes);
+      return bytes;
     },
   };
 }

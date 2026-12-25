@@ -7,6 +7,16 @@
 const { SVG_REPORTER } = require('./canvasPreviewSvg.cjs');
 
 /**
+ * Bytes one `selection` event may measure. It is the one event the board must
+ * never lose, so it has its own cap, and the reporter cuts long style values
+ * until its answer fits rather than let the intermediate drop it.
+ */
+const MAX_PREVIEW_SELECTION_BYTES = 16384;
+/** Elements one `tree` event may name, and the bytes it may measure; past either the walk stops. */
+const MAX_PREVIEW_TREE_NODES = 400;
+const MAX_PREVIEW_TREE_BYTES = 128 * 1024;
+
+/**
  * The reporter that runs inside the generated frame: readiness once it has
  * painted, its content size, and its own uncaught failures as bounded
  * diagnostics, with a root render that failed before painting marked
@@ -28,18 +38,7 @@ const { SVG_REPORTER } = require('./canvasPreviewSvg.cjs');
  * its command's `from` marked elements in. A kit preview's
  * draft token values arrive as one set that replaces the last, as inline custom
  * properties on the root, which win over the kit's own root and mode rules.
- * The intermediate accepts `interaction` too, which nothing produces yet.
  */
-/**
- * Bytes one `selection` event may measure. It is the one event the board must
- * never lose, so it has its own cap, and the reporter cuts long style values
- * until its answer fits rather than let the intermediate drop it.
- */
-const MAX_PREVIEW_SELECTION_BYTES = 16384;
-/** Elements one `tree` event may name, and the bytes it may measure; past either the walk stops. */
-const MAX_PREVIEW_TREE_NODES = 400;
-const MAX_PREVIEW_TREE_BYTES = 128 * 1024;
-
 const GENERATED_FRAME_REPORTER = `(() => {
   const nonce = '__CANVAS_PREVIEW_NONCE__';
   const post = (event, payload) => {
@@ -207,6 +206,16 @@ const GENERATED_FRAME_REPORTER = `(() => {
     const node = atPath(instancePath);
     return node && node.getAttribute(MARKER) === elementId ? node : null;
   };
+  const markedUnder = (point) => {
+    const hit = document.elementFromPoint(point.x, point.y);
+    return hit && hit.closest('[' + MARKER + ']');
+  };
+  // The node a command names by its path, or by a point.
+  const markedNamed = (command) =>
+    command.instancePath === undefined
+      ? markedUnder(command)
+      : markedAt(command.elementId, command.instancePath);
+  const allMarked = () => Array.from(document.querySelectorAll('[' + MARKER + ']'));
   let selected = null;
   // The command that made the current selection; every report of it echoes
   // this so the board can tell its latest command's answer from a late one.
@@ -358,8 +367,7 @@ const GENERATED_FRAME_REPORTER = `(() => {
     let node = null;
     let spanned = null;
     if (command.at) {
-      const hit = document.elementFromPoint(command.at.x, command.at.y);
-      node = hit && hit.closest('[' + MARKER + ']');
+      node = markedUnder(command.at);
     } else {
       const from = document.caretRangeFromPoint(command.from.x, command.from.y);
       const to = document.caretRangeFromPoint(command.to.x, command.to.y);
@@ -396,7 +404,7 @@ ${SVG_REPORTER}
     let index = 0;
     let used = 0;
     let truncated = false;
-    for (const node of document.querySelectorAll('[' + MARKER + ']')) {
+    for (const node of allMarked()) {
       const instancePath = pathOf(node);
       if (instancePath === null) continue;
       while (holders.length > 0 && !holders[holders.length - 1].contains(node)) holders.pop();
@@ -433,19 +441,16 @@ ${SVG_REPORTER}
     if (command.command === 'setTokens') {
       setTokens(command.tokens);
     } else if (command.command === 'pick') {
-      let node = null;
+      let node;
       if (command.step) {
-        const marked = Array.from(document.querySelectorAll('[' + MARKER + ']'));
+        const marked = allMarked();
         const at = selected ? marked.indexOf(selected.node) : -1;
         const step = command.step === 'next' ? 1 : -1;
         node = command.step === 'first' || at < 0
           ? marked[0]
           : marked[Math.min(Math.max(at + step, 0), marked.length - 1)];
-      } else if (command.instancePath !== undefined) {
-        node = markedAt(command.elementId, command.instancePath);
       } else {
-        const hit = document.elementFromPoint(command.x, command.y);
-        node = hit && hit.closest('[' + MARKER + ']');
+        node = markedNamed(command);
       }
       if (selected && node === selected.node) {
         // The board keeps its draft for the element it already holds, so the
@@ -459,13 +464,7 @@ ${SVG_REPORTER}
         select(node || null, command.properties, {}, null, null, command.sequence);
       }
     } else if (command.command === 'hover') {
-      let node = null;
-      if (command.instancePath !== undefined) {
-        node = markedAt(command.elementId, command.instancePath);
-      } else {
-        const hit = document.elementFromPoint(command.x, command.y);
-        node = hit && hit.closest('[' + MARKER + ']');
-      }
+      const node = markedNamed(command);
       const instancePath = node ? pathOf(node) : null;
       post('hover', {
         sequence: command.sequence,
@@ -483,7 +482,7 @@ ${SVG_REPORTER}
     } else if (command.command === 'probe') {
       post('probe', { sequence: command.sequence, element: probe(command) });
     } else if (command.command === 'locate') {
-      const marked = Array.from(document.querySelectorAll('[' + MARKER + ']'));
+      const marked = allMarked();
       const rects = command.elementIds.map((elementId) => {
         const node = marked.find(
           (each) => each.getAttribute(MARKER) === elementId && paintedBoxes(each).length > 0,
