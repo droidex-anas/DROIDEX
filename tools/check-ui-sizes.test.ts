@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
-
-const checker = fileURLToPath(new URL('./check-ui-sizes.mjs', import.meta.url));
+import { runUiSizesCheck } from './check-ui-sizes.mjs';
 
 test('a change may keep or move an old size but not add one', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'droidex-ui-sizes-'));
@@ -14,7 +12,7 @@ test('a change may keep or move an old size but not add one', (t) => {
     rmSync(root, { recursive: true, force: true });
   });
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root });
-  const check = () => spawnSync(process.execPath, [checker], { cwd: root, encoding: 'utf8' });
+  const check = () => runUiSizesCheck(root);
   const screen = (name: string, body: string) => {
     writeFileSync(join(root, 'src', name), `export const View = () => ${body};\n`);
   };

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import type { ProcessRecord } from './processes/processTree.js';
+import { fastForward } from './testing/fastForward.js';
 import {
   chatCommand,
   createSessionManagerTestContext,
@@ -74,7 +75,7 @@ test('temporary cleanup releases a settled offscreen runtime while attempting re
   }
 });
 
-test('a main-checkout chat cannot reanchor a checkout used by its server', async () => {
+test('a main-checkout chat cannot reanchor a checkout used by its server', async (t) => {
   let table: ProcessRecord[] = [
     { pid: 600, ppid: 1, startedAt: 0, command: 'droid' },
     { pid: 700, ppid: 600, startedAt: 0, command: 'node server.js' },
@@ -107,6 +108,7 @@ test('a main-checkout chat cannot reanchor a checkout used by its server', async
     assert.equal(result.ok, false);
     assert.deepEqual(providerCloses(h), []);
   } finally {
-    await h.dispose();
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+    await fastForward(t, h.dispose());
   }
 });
