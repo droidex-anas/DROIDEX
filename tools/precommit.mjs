@@ -23,7 +23,8 @@ if (
   )
 )
   checks.push('quality:design-tokens');
-if (stages(/^(?:src\/.*\.tsx|tools\/check-ui-sizes\.mjs)$/)) checks.push('quality:ui-sizes');
+if (stages(/^(?:src\/.*\.tsx|tools\/(?:check-ui-sizes\.mjs|eslint\/design-tokens\.mjs))$/))
+  checks.push('quality:ui-sizes');
 
 function run(script) {
   const child = spawn(process.execPath, ['--run', script]);
