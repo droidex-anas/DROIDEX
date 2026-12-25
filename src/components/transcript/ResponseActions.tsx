@@ -1,15 +1,11 @@
-import { lazy, Suspense, useContext, useRef, useState, type ReactNode } from 'react';
-import { ArrowUp, CircleCheckFilled, Copy, GitFork, Quote, X } from '@droidex/icons';
-import { ChatDraftContext, withQuote } from '../../features/composer-drafts/chatDraft';
+import type { ReactNode } from 'react';
+import { ArrowUp, CircleCheckFilled, Copy, GitFork, X } from '@droidex/icons';
 import { useRelativeTimeNow } from '../../hooks/useRelativeTimeNow';
 import { Button } from '../ui/Button';
 import { cn } from '../ui/cn';
 import { Tooltip } from '../ui/Tooltip';
-import type { AnchorPoint } from '../ui/usePopoverPosition';
 import { useCopiedFlash } from './primitives';
 import { formatResponseTime } from './messageTime';
-
-const QuoteReply = lazy(() => import('../composer/QuoteReply'));
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -60,50 +56,6 @@ function CopyButton({ text, label }: { text: string; label: string }) {
         }}
       />
     </Tooltip>
-  );
-}
-
-function QuoteButton({ text }: { text: string }) {
-  const editDraft = useContext(ChatDraftContext);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  // Unset until it is first pressed, so a chat loads no reply box for its rows.
-  const [at, setAt] = useState<AnchorPoint>();
-  const [open, setOpen] = useState(false);
-  if (!editDraft) return null;
-  return (
-    <>
-      <Tooltip label="Quote">
-        <Button
-          ref={buttonRef}
-          variant="ghost"
-          size="sm"
-          icon={Quote}
-          aria-label="Quote response"
-          onClick={(event) => {
-            const { left, bottom } = event.currentTarget.getBoundingClientRect();
-            setAt({ x: left, y: bottom });
-            setOpen(true);
-          }}
-        />
-      </Tooltip>
-      {at && (
-        <Suspense fallback={null}>
-          <QuoteReply
-            open={open}
-            onClose={() => {
-              setOpen(false);
-            }}
-            anchorRef={buttonRef}
-            anchorPoint={at}
-            quote={text}
-            onDone={(reply) => {
-              editDraft(buttonRef.current, withQuote(text, reply));
-              setOpen(false);
-            }}
-          />
-        </Suspense>
-      )}
-    </>
   );
 }
 
@@ -166,7 +118,7 @@ export function PromptActions({
   );
 }
 
-// The settled final response's own row: Copy, Quote, Fork (copies the chat through
+// The settled final response's own row: Copy, Fork (copies the chat through
 // this response), and when it finished.
 export function ResponseActions({
   text,
@@ -186,7 +138,6 @@ export function ResponseActions({
     // Pulled left so the first icon lines up with the response text.
     <div className="-ml-1.5 mt-1.5 flex h-control-sm items-center gap-1">
       <CopyButton text={text} label="Copy response" />
-      <QuoteButton text={text} />
       {onFork ? (
         <Tooltip label={forking ? 'Forking…' : 'Fork into a new chat'}>
           <Button

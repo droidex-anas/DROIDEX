@@ -4,8 +4,6 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useStoreApi, useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { useDocumentVisible } from '../hooks/useDocumentVisible';
 import { pickDirectory } from '../lib/desktop';
-import { dismissSidebarCard, loadSidebarCardSeen } from '../lib/sidebarCards';
-import { SIDEBAR_WELCOME_CARD_ID } from './SidebarWelcomeCard';
 import { BrandMark } from './BrandMark';
 import { ChatPlus, Search, SquarePen } from '@droidex/icons';
 import { Button } from './ui/Button';
@@ -20,6 +18,7 @@ import { SidebarPullRequests } from './SidebarPullRequests';
 import { SidebarActivity } from './SidebarActivity';
 import { useSidebarActivity } from '../hooks/useSidebarActivity';
 import { compareSidebarSessions } from '../lib/sidebarActivity';
+import { SECTION_GAP, SECTION_GAP_BELOW } from './SidebarSectionHeading';
 import { SidebarWorkspaceList } from './SidebarWorkspaceList';
 import {
   chatDisplayTitle,
@@ -51,7 +50,6 @@ import { SidebarFooter } from './SidebarFooter';
 import { SidebarNavigation } from './SidebarNavigation';
 import { SidebarNewProject, SidebarProjects } from '../features/projects/SidebarProjects';
 import { BOT_PREVIEW_ENABLED } from './bots/botPreview';
-import { useRemoteLaunchCard } from '../features/remote/useRemoteLaunchCard';
 import { activeGrid } from '../features/tabs/tabStrip';
 
 const loadSessionContextMenu = () => import('./SessionContextMenu');
@@ -191,18 +189,6 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
   const newChat = () => {
     startChat(resolveNewChatCwd(activeSession, state.draftChat));
   };
-
-  // First-run welcome card above Settings: shows on every launch until the
-  // user dismisses it, then stays hidden for the profile.
-  const [welcomeVisible, setWelcomeVisible] = useState(
-    () => !loadSidebarCardSeen(SIDEBAR_WELCOME_CARD_ID),
-  );
-  const dismissWelcome = () => {
-    setWelcomeVisible(false);
-    dismissSidebarCard(SIDEBAR_WELCOME_CARD_ID);
-  };
-  // Remote's launch card follows the welcome card into the same slot.
-  const remoteLaunch = useRemoteLaunchCard(welcomeVisible);
 
   // The Activity view sorts its sections newest first and shows every one, so
   // the ordering and status filter apply only to the other views.
@@ -422,7 +408,7 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
 
       {/* Navigation rows sit at session-row scale so the sidebar reads as one
               list instead of a banner above it. */}
-      <div className="px-2 pb-4 pt-2 short:pb-1 short:pt-0.5">
+      <div className={`px-2 pt-2 short:pt-0.5 ${SECTION_GAP_BELOW}`}>
         {/* The plus overlays the row's trailing edge, like a session row's menu. */}
         <div className="relative">
           <Row icon={<SquarePen className="size-icon-md" />} label="New chat" onClick={newChat} />
@@ -463,7 +449,7 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
       {/* Projects are a destination of their own, outside what the view
           options below filter; on a short window they scroll in their share. */}
       <div
-        className="scrollbar-while-scrolling shrink-0 overflow-y-auto pb-4 pl-2 pr-0.5 [scrollbar-gutter:stable] empty:hidden short:pb-2"
+        className={`scrollbar-while-scrolling shrink-0 overflow-y-auto pl-2 pr-0.5 [scrollbar-gutter:stable] empty:hidden ${SECTION_GAP_BELOW}`}
         style={{ maxHeight: '40%' }}
       >
         <SidebarProjects />
@@ -489,7 +475,7 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
             translucentSidebar ? 'scroll-fade-y-end' : ''
           }`}
         >
-          <div className="space-y-4 short:space-y-2">
+          <div className={SECTION_GAP}>
             {unreadOnly && unreadCount === 0 && (
               <div className="px-3 pt-2 pb-1 text-caption text-muted">No unread sessions.</div>
             )}
@@ -548,13 +534,7 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
           />
         )}
       </div>
-      <SidebarFooter
-        welcomeVisible={welcomeVisible}
-        onStartChat={newChat}
-        onDismissWelcome={dismissWelcome}
-        remoteLaunchVisible={remoteLaunch.visible}
-        onRetireRemoteLaunch={remoteLaunch.retire}
-      />
+      <SidebarFooter />
 
       {menuTarget && (
         <LazyBoundary

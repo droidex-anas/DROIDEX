@@ -36,6 +36,7 @@ export function adaptEvent(ev: ServerEvent): Action | null {
     case 'suggestions.prediction':
     case 'suggestions.tasks':
     case 'suggestions.hidden':
+    case 'suggestions.lastGuess':
       return ev;
     case 'connection':
       return {

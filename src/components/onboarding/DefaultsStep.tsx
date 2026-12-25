@@ -62,7 +62,6 @@ function EditorPicker({
         }}
         anchorRef={buttonRef}
         label={OPEN_FILES_IN}
-        placement="bottom-end"
       >
         {EDITOR_OPTIONS.map((option) => {
           const available = installed.length === 0 || installed.includes(option.id);

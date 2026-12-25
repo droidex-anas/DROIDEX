@@ -8,6 +8,7 @@ import type { GitWorktree, PullRequest } from '../types/vcs';
 import { PrStateIcon } from './environment/GithubIcons';
 import { Badge } from './ui/Badge';
 import { StatusText } from './ui/StatusText';
+import { rowFill } from './ui/Row';
 
 function ChatStatus({
   session,
@@ -123,7 +124,7 @@ function ConversationList({
           onClick={() => {
             onOpenChat(session.appSessionId);
           }}
-          className="flex min-h-control-md w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-colors duration-150 hover:bg-elevated active:bg-active"
+          className={`flex min-h-control-md w-full items-center gap-2 px-2 text-left ${rowFill(false)}`}
         >
           <span className="min-w-0 flex-1 truncate text-label text-secondary">{session.title}</span>
           <ChatStatus session={session} activeAppSessionId={activeAppSessionId} />

@@ -17,6 +17,7 @@ import { Kbd } from './Kbd';
 import { isTypeaheadKey, navigationIndex, typeaheadIndex } from './menuKeys';
 import { PickedMark } from './PickedMark';
 import { Popover, type PopoverProps } from './Popover';
+import { ROW_LAYER } from './Row';
 
 // How long typed letters keep adding to one type-ahead query.
 const TYPEAHEAD_RESET_MS = 500;
@@ -122,7 +123,7 @@ function MenuRoot({
         width={width}
         onClose={onClose}
         onKeyDown={handleKeyDown}
-        className={cn('overflow-y-auto p-1.5', className)}
+        className={cn('scrollbar-gutter-auto overflow-y-auto p-1.5', className)}
       >
         {children}
       </Popover>
@@ -136,15 +137,15 @@ function enabledItems(list: HTMLElement | null): HTMLElement[] {
 
 // The row every item shares, in a menu, a picker or a row of actions beside
 // them: one height, padding, radius, type and icon column.
-export const ITEM_ROW =
-  'flex min-h-control-md w-full select-none items-center gap-2 rounded-md px-2 py-1.5 text-left text-body outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-40';
+export const ITEM_ROW = `flex min-h-control-md w-full select-none items-center gap-2 px-2 py-1.5 text-left text-body outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-40 ${ROW_LAYER}`;
 
 // The item highlight, by what moves it: keyboard focus in a menu, the active
 // option of a picker, or the pointer and keyboard focus on an action row.
 export const ITEM_HIGHLIGHT = {
-  focus: 'focus:bg-raised-hover',
-  active: 'data-[highlighted]:bg-raised-hover',
-  pointer: 'hover:bg-raised-hover focus-visible:bg-raised-hover aria-expanded:bg-raised-hover',
+  focus: 'focus:before:bg-raised-hover',
+  active: 'data-[highlighted]:before:bg-raised-hover',
+  pointer:
+    'hover:before:bg-raised-hover focus-visible:before:bg-raised-hover aria-expanded:before:bg-raised-hover',
 };
 
 // The band of the window's tone that sets a footer, or a picker's search, apart.
@@ -152,7 +153,7 @@ export const BAND = 'bg-bg/40';
 
 const ITEM_TONE = {
   neutral: `text-primary ${ITEM_HIGHLIGHT.focus}`,
-  danger: 'text-danger focus:bg-danger-soft',
+  danger: 'text-danger focus:before:bg-danger-soft',
 };
 
 // An item's leading icon, its content and, for one choice of a set, the check

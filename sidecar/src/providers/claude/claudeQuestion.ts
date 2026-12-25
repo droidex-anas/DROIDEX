@@ -1,13 +1,16 @@
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { childEnv } from '../../childEnv.js';
 import type { ProviderAnswer, ProviderQuestion } from '../session.js';
+import { claudeEffort } from './claudeOptions.js';
+import { usageRefusal } from './claudeRateLimits.js';
 
 /** Asks once in a Claude Code that has no tools, reads no CLAUDE.md and saves nothing. */
 export async function askClaude(
-  { cwd, modelId, instructions, prompt }: ProviderQuestion & { modelId: string },
+  { cwd, modelId, effort, instructions, prompt }: ProviderQuestion & { modelId: string },
   executable: string,
   signal: AbortSignal,
 ): Promise<ProviderAnswer> {
+  const level = claudeEffort(effort);
   const abort = new AbortController();
   const stop = () => {
     abort.abort();
@@ -24,7 +27,7 @@ export async function askClaude(
         model: modelId,
         systemPrompt: instructions,
         maxTurns: 1,
-        thinking: { type: 'disabled' },
+        ...(level ? { effort: level } : { thinking: { type: 'disabled' } }),
         tools: [],
         mcpServers: {},
         strictMcpConfig: true,
@@ -44,9 +47,7 @@ export async function askClaude(
     for await (const message of messages) {
       if (message.type !== 'result') continue;
       if (message.subtype !== 'success' || message.is_error)
-        throw new Error(
-          message.subtype === 'success' ? message.result : 'Claude Code did not answer.',
-        );
+        throw failureOf(message.subtype === 'success' ? message.result : undefined);
       const { usage } = message;
       return {
         text: message.result,
@@ -62,4 +63,8 @@ export async function askClaude(
     signal.removeEventListener('abort', stop);
     abort.abort();
   }
+}
+
+function failureOf(said = 'Claude Code did not answer.'): Error {
+  return usageRefusal(said, undefined) ?? new Error(said);
 }

@@ -142,16 +142,22 @@ export interface StartedLocalMcpResources {
   configs: McpServerConfig[];
   inAppServers?: SdkMcpServer[];
   ownedMcpServerNames?: readonly string[];
+  /** What the agent is told of these tools: when to use them unasked, or its whole Bot role. */
+  guidance?: string;
   /** Set for a Project session: the role its servers were chosen for. */
   projectRole?: ProjectRole['role'];
   /** Set for a Bot session: the role and tool set its one server was started for. */
   botTools?: BotToolSet;
-  /** Set for a Bot session: the system prompt Bot gives it. */
-  guidance?: string;
   /** Bot child workspace and authority check, after MCP setup and before provider open. */
   validateWorkspace?: (cwd: string) => Promise<void>;
   retainWorkerPorts?: () => Promise<WorkerPortUse | undefined>;
 }
+
+function withGuidance(...parts: (string | undefined)[]): { systemPromptAppend?: string } {
+  const systemPromptAppend = parts.filter(Boolean).join('\n\n');
+  return systemPromptAppend ? { systemPromptAppend } : {};
+}
+
 /**
  * The prompt the app opens a chat with, when only the launch's own
  * beforeFirstTurn work decides it. Its receipt says whether the runtime took it.
@@ -616,9 +622,7 @@ export class SessionLifecycle {
       appDesignSystem: input.appDesignSystem,
       projectRole: mcp.projectRole,
       ...(mcp.botTools ? { botTools: mcp.botTools } : {}),
-      ...(launchContext?.systemPromptAppend
-        ? { systemPromptAppend: launchContext.systemPromptAppend }
-        : {}),
+      ...withGuidance(launchContext?.systemPromptAppend, mcp.guidance),
       extraEnv: input.extraEnv,
       ...(launchContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
       interactionMode: input.interactionMode,
@@ -779,7 +783,7 @@ export class SessionLifecycle {
       // Project and Bot roles receive their own tools and guidance instead of Library memory.
       const launchContext =
         mcp.projectRole || mcp.botTools
-          ? roleLaunchContext(mcp)
+          ? undefined
           : d.prepareSessionLaunch?.({
               appSessionId: requestedAppSessionId,
               provider: launch.kind,
@@ -1149,9 +1153,7 @@ export class SessionLifecycle {
       // A resumed Bot session keeps its launch role's scope.
       ...(mcp.botTools ? { botTools: mcp.botTools } : {}),
       appDesignSystem: input.appDesignSystem,
-      ...(restoredContext?.systemPromptAppend
-        ? { systemPromptAppend: restoredContext.systemPromptAppend }
-        : {}),
+      ...withGuidance(restoredContext?.systemPromptAppend, mcp.guidance),
       extraEnv: input.extraEnv,
       ...(restoredContext?.disableNativeMemory ? { disableNativeMemory: true } : {}),
       ...resumeHandle(historical),
@@ -1328,7 +1330,7 @@ export class SessionLifecycle {
       requireCurrentResume();
       const restoredContext =
         mcp.projectRole || mcp.botTools
-          ? roleLaunchContext(mcp)
+          ? undefined
           : d.restoreSessionLaunch?.({
               appSessionId,
               provider: kind,
@@ -3339,15 +3341,6 @@ function validateCreateCommand(command: SessionCreateCommand): {
   if (command.contextWindowTokens !== undefined && kind !== 'claude')
     throw new Error('Context window selection is only supported for Claude Code chats.');
   return { autonomy, kind };
-}
-
-// A Project or Bot role's only system prompt addition is the guidance its servers came with.
-function roleLaunchContext({
-  guidance,
-}: StartedLocalMcpResources):
-  | ReturnType<NonNullable<SessionLifecycleDependencies['prepareSessionLaunch']>>
-  | undefined {
-  return guidance ? { systemPromptAppend: guidance } : undefined;
 }
 
 function assertTranscriptReadable(transcriptPath: string | undefined): void {

@@ -36,6 +36,7 @@ import { createReviewPreviewRequest } from '../../lib/reviewPreview';
 import { TRANSITION } from '../../lib/motion';
 import { PickedMark } from '../ui/PickedMark';
 import { PanelHeader } from '../ui/PanelHeader';
+import { rowFill } from '../ui/Row';
 
 function ScopeSelector() {
   const dispatch = useStoreDispatch();
@@ -553,7 +554,6 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
             setCommitOpen(false);
           }}
           anchorRef={commitRef}
-          placement="bottom-end"
           label="Commit changes"
           width={320}
         >
@@ -571,7 +571,6 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
             setPrOpen(false);
           }}
           anchorRef={prRef}
-          placement="bottom-end"
           label="Create pull request"
           width={340}
         >
@@ -594,7 +593,6 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
             setMoreOpen(false);
           }}
           anchorRef={moreRef}
-          placement="bottom-end"
           label="Review options"
           width={224}
         >
@@ -669,7 +667,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
                   <span style={{ color: 'var(--diff-del-fg)' }}>−{totalDel}</span>
                 </span>
               </div>
-              <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+              <div className="min-h-0 flex-1 overflow-y-auto pb-2 pl-2 pr-0.5">
                 {review.files.length === 0 ? (
                   review.loadingList ? (
                     <div
@@ -710,7 +708,7 @@ export function ReviewPanel({ cwd, onClose }: { cwd: string; onClose?: () => voi
                         onClick={() => {
                           setRenderLimit((cur) => cur + FILE_RENDER_CAP);
                         }}
-                        className="w-full rounded-md px-3 py-2 text-left text-body tabular-nums text-accent transition-colors hover:bg-elevated"
+                        className={`min-h-control-md w-full px-3 text-left text-body tabular-nums text-accent ${rowFill(false)}`}
                       >
                         Show {Math.min(FILE_RENDER_CAP, review.files.length - renderLimit)} more
                         files…

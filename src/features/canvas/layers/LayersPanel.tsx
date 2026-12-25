@@ -19,6 +19,8 @@ import {
   type RefObject,
 } from 'react';
 import type { AnchorPoint } from '../../../components/ui/usePopoverPosition';
+import { useStoreSelector } from '../../../hooks/useStore';
+import { uiSizePx } from '../../../lib/theme';
 import type { HistoryStep } from '../boardHistory';
 import { historyStep, isLayersKey } from '../boardKeys';
 import { frameStatus } from '../previewLabels';
@@ -40,9 +42,6 @@ import { useLayerList } from './useLayerList';
 import { useLayerRows } from './useLayerRows';
 import { useRenaming } from './useRenaming';
 import { useRestack } from './useRestack';
-
-// Row's padding around one body line.
-const ROW_PX = 34;
 
 type FrameEntry = Extract<LayerEntry, { kind: 'frame' }>;
 
@@ -92,13 +91,15 @@ export function LayersPanel({
   const treeId = useId();
   const { rows, fold, rowOf, reveal, readRest } = useLayerRows(frames, elements.runs);
   const keys = rows.map((row) => row.key);
+  // A Row is one control tall.
+  const rowPx = useStoreSelector((state) => uiSizePx('control-md', state.theme.spacing));
   const { movedTo, activeIndex, moveTo, typeTo } = useKeyboardRow(rows, selectedFrameIds);
   const elementRows = useElementRows(elements, rowOf, reveal, moveTo);
   const boardLight = useBoardLight(board, elements.hover);
   const stack = useRestack(
     list,
     rows.map((row) => (row.kind === 'frame' ? row.key : null)),
-    ROW_PX,
+    rowPx,
     onReorder,
   );
   const editLayer = useLayerEdit({
@@ -112,7 +113,7 @@ export function LayersPanel({
   const move = useElementMove({
     list,
     rows,
-    rowPx: ROW_PX,
+    rowPx,
     onMove: (row, place) => {
       editLayer(row, { kind: 'move', ...place });
     },
@@ -122,7 +123,7 @@ export function LayersPanel({
   const active = activeIndex >= 0 ? rows[activeIndex] : undefined;
   const renaming = useRenaming(keys, onRename, tree, panel);
   const kept = [activeIndex, renaming.index];
-  const { virtualizer, revealRestacked } = useLayerList(tree, keys, ROW_PX, kept, movedTo);
+  const { virtualizer, revealRestacked } = useLayerList(tree, keys, rowPx, kept, movedTo);
   const shownRows = virtualizer.getVirtualItems().map((item) => ({ item, row: rows[item.index] }));
   // A row on show past what its frame's preview has read has the rest read.
   const unreadShown = [
@@ -257,7 +258,7 @@ export function LayersPanel({
           tabIndex={0}
           data-dragging={stack.dragging || move.dragging || undefined}
           data-refused={move.line?.drop.state === 'refused' || undefined}
-          className="canvas-layers-tree min-h-0 flex-1 overflow-y-auto px-2 pb-2"
+          className="canvas-layers-tree min-h-0 flex-1 overflow-y-auto pb-2 pl-2 pr-0.5"
           onKeyDown={onKeyDown}
           onContextMenu={(event) => {
             // The menu key's own event, where the platform sends one, lands on the focused tree.
@@ -364,11 +365,11 @@ export function LayersPanel({
               );
             })}
             {stack.dropGap !== null && (
-              <LayerDropLine top={stack.dropGap * ROW_PX} left={0} refusal={null} />
+              <LayerDropLine top={stack.dropGap * rowPx} left={0} refusal={null} />
             )}
             {move.line && move.line.drop.state !== 'still' && (
               <LayerDropLine
-                top={move.line.gap * ROW_PX}
+                top={move.line.gap * rowPx}
                 left={rowInset(move.line.level)}
                 refusal={move.line.drop.state === 'refused' ? move.line.drop.reason : null}
               />

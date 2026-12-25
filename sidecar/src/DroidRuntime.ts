@@ -63,6 +63,7 @@ import {
 } from './providers/droid/droidLogin.js';
 import { readSessionStart } from './sessionFileHead.js';
 import { DroidTurn } from './DroidTurn.js';
+import { escapeVisualize } from './droidVisuals.js';
 import {
   extractBackgroundProcessesSnapshot,
   fresherBackgroundProcesses,
@@ -112,6 +113,8 @@ export interface CreateRuntimeSessionOptions extends RuntimeHandlers {
   workerReasoningEffort?: ReasoningEffort;
   validatorModelId?: string;
   validatorReasoningEffort?: ReasoningEffort;
+  /** Makes this a session for one question, with no tools and only these instructions. */
+  question?: { instructions: string; settingsPath: string };
 }
 
 export type { FactorySession, SessionInitResult } from './DroidRuntimeSession.js';
@@ -610,7 +613,7 @@ export class DroidRuntime implements FactoryRuntime {
         owned.host.controller.addUserMessage(
           session.sessionId,
           {
-            text: promptText,
+            text: escapeVisualize(promptText),
             messageId,
             queuePlacement: QueuePlacement.EndOfTurn,
             withdrawable: true,
@@ -1296,6 +1299,13 @@ export function createInitializeSessionParams(
   if (options.mcpServers?.length) params.mcpServers = options.mcpServers;
   const missionSettings = missionSettingsFor(options);
   if (missionSettings) params.missionSettings = missionSettings;
+  if (options.question) {
+    params.systemPrompt = options.question.instructions;
+    params.runtimeSettingsPath = options.question.settingsPath;
+    params.disableBuiltinSkills = true;
+    // The list may not be empty, so it names a tool that does not exist.
+    params.restrictToolIds = ['none'];
+  }
 
   return params;
 }

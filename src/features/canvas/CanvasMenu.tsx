@@ -81,15 +81,7 @@ export function CanvasMenu({
         <ChevronDown aria-hidden className="h-3 w-3 shrink-0 text-muted" />
       </button>
 
-      {/* The docked pane clips its overflow, so the picker is portalled and
-          hangs from the trigger's right edge like the pane's own tool menu. */}
-      <Menu
-        open={open}
-        onClose={close}
-        anchorRef={triggerRef}
-        placement="bottom-end"
-        label="Canvas"
-      >
+      <Menu open={open} onClose={close} anchorRef={triggerRef} label="Canvas">
         {canvasId !== null && (
           <CanvasActions
             appSessionId={appSessionId}

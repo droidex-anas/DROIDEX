@@ -147,7 +147,7 @@ export default function WorktreeMenuBody({
 
   return (
     <>
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-1.5">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto py-1.5 pl-1.5">
         <Menu.Label>This session</Menu.Label>
         {current && (
           <div className={ITEM_ROW}>

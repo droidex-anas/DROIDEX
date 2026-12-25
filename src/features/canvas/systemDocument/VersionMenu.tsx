@@ -91,7 +91,7 @@ function VersionRow({
       onSelect={() => {
         onShow(entry.version);
       }}
-      className={cn(isShown && 'bg-elevated/60 dark:bg-active/60')}
+      className={cn(isShown && 'before:bg-raised-pressed')}
     >
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex items-baseline gap-2">

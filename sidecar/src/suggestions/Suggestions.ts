@@ -1,22 +1,31 @@
 import { tmpdir } from 'node:os';
 import {
-  ANSWERING_PROVIDERS,
+  SMALL_MODEL_PROVIDERS,
+  type AnsweringProvider,
+  type LastGuess,
+  type PredictionModel,
+  type ProviderKind,
   type ServerEvent,
   type SessionSummary,
   type SuggestionsCommand,
+  type TranscriptEvent,
   type SuggestionSettings,
 } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
 import { pathWithin } from '../filesystemPaths.js';
+import { classifyHarnessFailure } from '../projects/harnessFailures.js';
 import type { ProviderSession } from '../providers/session.js';
 import type { TypedTurn } from '../PrimaryTurnState.js';
 import { userPromptDisplay } from '../sessionTranscriptParser.js';
 import { LearningPass, type LearningPassHost } from './LearningPass.js';
+import { EVENTS_READ, exchangesIn, type Exchange } from './exchanges.js';
 import { predictionIn, predictionQuestion } from './predictionPrompt.js';
 import { PromptPredictions, type Guess } from './promptPredictions.js';
 import { SuggestionSettingsFile } from './suggestionSettings.js';
+import { IdeaReader, type AskedModel, type IdeaReaderHost } from './tasks/IdeaReader.js';
 import { SuggestedTasks, workspaceOf, type SuggestedTasksHost } from './tasks/SuggestedTasks.js';
 import { mayHoldSecret } from './tasks/taskSignals.js';
+import type { TaskSuggester } from './tasks/taskTools.js';
 
 interface OpenChat {
   summary: SessionSummary;
@@ -26,7 +35,12 @@ interface OpenChat {
 type AnsweredTurn = Pick<TypedTurn, 'prompt' | 'reportReply'>;
 
 export type SuggestionsHost = Omit<SuggestedTasksHost, 'wants'> &
-  Omit<LearningPassHost, 'mayRead'> & {
+  Omit<LearningPassHost, 'mayRead'> &
+  Pick<IdeaReaderHost, 'isAutomationRun'> & {
+    /** The harness is installed and signed in. */
+    isReady: (provider: AnsweringProvider) => boolean;
+    /** The newest events of a chat's transcript, oldest first. */
+    transcriptTail: (appSessionId: string, limit: number) => Promise<TranscriptEvent[]>;
     /** The user has this chat, and its composer, in front of them. */
     isInFront: (appSessionId: string) => boolean;
   };
@@ -41,16 +55,31 @@ export class Suggestions {
     publish: (appSessionId, prediction) => {
       this.host.emit({ type: 'suggestions.prediction', appSessionId, prediction });
     },
+    ended: (guess) => {
+      // Two chats' guesses may end in the other order.
+      if (this.lastGuess && this.lastGuess.askedAt > guess.askedAt) return;
+      this.lastGuess = guess;
+      this.host.emit({ type: 'suggestions.lastGuess', lastGuess: guess });
+    },
   });
+  private lastGuess?: LastGuess;
 
   private readonly tasks: SuggestedTasks;
   private readonly learning: LearningPass;
+  private readonly reader: IdeaReader;
 
   constructor(private readonly host: SuggestionsHost) {
-    this.tasks = new SuggestedTasks({
-      ...host,
-      wants: (workspace) => this.settings.current.tasks && !this.isLeftOut(workspace),
-    });
+    const wants = (workspace: string) => this.settings.current.tasks && !this.isLeftOut(workspace);
+    this.tasks = new SuggestedTasks({ ...host, wants });
+    this.reader = new IdeaReader(
+      {
+        ...host,
+        wants,
+        settings: () => this.settings.current,
+        asks: () => this.modelFor(this.settings.current.taskSearchModel),
+      },
+      this.tasks,
+    );
     this.learning = new LearningPass({
       ...host,
       mayRead: (cwd) => !this.isLeftOut(workspaceOf(cwd)),
@@ -69,8 +98,17 @@ export class Suggestions {
         } else this.drafting.delete(command.appSessionId);
         return;
       case 'suggestions.configure': {
-        const { tasks, ...predictions } = command.change;
+        const { tasks, taskSearch, taskSearchModel, ...predictions } = command.change;
         if (tasks !== undefined) await this.changeAndForget({ tasks });
+        if (taskSearch !== undefined || taskSearchModel !== undefined) {
+          this.reader.stop();
+          const saved = this.settings.change({
+            ...(taskSearch !== undefined && { taskSearch }),
+            ...(taskSearchModel !== undefined && { taskSearchModel }),
+          });
+          this.announce();
+          await saved;
+        }
         if (Object.keys(predictions).length === 0) return;
         const saved = this.settings.change(predictions);
         // Those on their way or still to come would ask the model that was just switched off.
@@ -108,6 +146,7 @@ export class Suggestions {
   /** Found tasks no longer hold, neither here nor in any window's copy. */
   private async changeAndForget(change: Partial<SuggestionSettings>): Promise<void> {
     const saved = this.settings.change({ ...change, tasksForgottenAt: Date.now() });
+    this.reader.stop();
     this.tasks.forget();
     this.announce();
     await saved;
@@ -122,6 +161,8 @@ export class Suggestions {
   /** Said to every window, after it was told that the app is connected. */
   connected(): void {
     this.predictions.showAgain();
+    if (this.lastGuess)
+      this.host.emit({ type: 'suggestions.lastGuess', lastGuess: this.lastGuess });
   }
 
   private announce(): void {
@@ -145,9 +186,11 @@ export class Suggestions {
     if (typed) this.learning.typed(appSessionId, typed, Date.now());
   }
 
-  /** The user opened this chat with a prompt they typed. */
-  opened(appSessionId: string, typed: string): void {
-    this.learning.typed(appSessionId, typed, 0);
+  /** The user opened this chat with this prompt. */
+  opened(appSessionId: string, prompt: string, isTyped = false): void {
+    // An agent's brief is not the user's own words.
+    if (!this.tasks.started(appSessionId, prompt) && isTyped)
+      this.learning.typed(appSessionId, prompt, 0);
   }
 
   turnEnded(
@@ -160,8 +203,15 @@ export class Suggestions {
     this.tasks.turnEnded(summary, session.providerSessionId);
   }
 
+  /** For the agents of chats in this folder, unless the user wants no suggested tasks there. */
+  taskSuggester(cwd: string | undefined): TaskSuggester | undefined {
+    if (!cwd || !this.settings.current.tasks || this.isLeftOut(workspaceOf(cwd))) return undefined;
+    return this.tasks;
+  }
+
   close(): void {
     this.learning.interrupt();
+    this.reader.close();
     this.tasks.close();
   }
 
@@ -170,35 +220,51 @@ export class Suggestions {
     this.predictions.inFrontChanged();
   }
 
-  /** By the model the user chose, or else a small one of the chat's own harness. */
+  /** The one the user chose, or else a small one: of this harness if it has one, or of another that is signed in. */
+  private modelFor(chosen: PredictionModel | null, own?: ProviderKind): AskedModel | undefined {
+    if (chosen) return chosen;
+    const provider =
+      SMALL_MODEL_PROVIDERS.find((able) => able === own) ??
+      SMALL_MODEL_PROVIDERS.find((able) => this.host.isReady(able));
+    return provider && { provider };
+  }
+
   private guessFor(chat: SessionSummary, turn: AnsweredTurn | undefined): Guess | undefined {
     // A Project works through its own chats, and who is typing knows what to say.
     if (!this.settings.current.predictions || chat.projectTools) return undefined;
     if (this.drafting.has(chat.appSessionId)) return undefined;
-    const { provider, modelId } = this.settings.current.predictionModel ?? {
-      provider: ANSWERING_PROVIDERS.find((able) => able === chat.provider),
-    };
+    const model = this.modelFor(this.settings.current.predictionModel, chat.provider);
     // Not a worktree's own folder: Claude Code tells the model more about one, and Haiku guesses worse.
     const workspace = workspaceOf(chat.cwd);
-    if (!provider || !turn?.prompt || !turn.reportReply || this.isLeftOut(workspace))
-      return undefined;
+    if (!model || !turn?.prompt || !turn.reportReply || this.isLeftOut(workspace)) return undefined;
     const prompt = userPromptDisplay(turn.prompt).text;
     const reply = turn.reportReply;
     // The model may belong to another company than the chat's own.
     if (mayHoldSecret(prompt) || mayHoldSecret(reply)) return undefined;
-    const question = {
-      cwd: provider === chat.provider ? workspace : tmpdir(),
-      modelId,
-      ...predictionQuestion(provider, prompt, reply),
-    };
+    const { provider, modelId, effort } = model;
     return async (signal) => {
       try {
+        const question = {
+          cwd: provider === chat.provider ? workspace : tmpdir(),
+          modelId,
+          effort,
+          ...predictionQuestion(provider, { prompt, reply }, await this.earlierIn(chat)),
+        };
         return predictionIn((await this.host.ask(provider, question, signal)).text);
       } catch (error) {
         if (!signal.aborted) console.error(`Could not predict a prompt: ${errMsg(error)}`);
-        return undefined;
+        // The harness's own words stay in the log: Settings must not show any of the chat.
+        const failure = classifyHarnessFailure({ harness: provider, error });
+        const isKnown = failure && failure.kind !== 'unknown';
+        return { outcome: 'failed', ...(isKnown && { reason: failure.summary }) };
       }
     };
+  }
+
+  /** The chat before its last exchange. A guess can do without when its transcript cannot be read. */
+  private async earlierIn({ appSessionId }: SessionSummary): Promise<Exchange[]> {
+    const events = await this.host.transcriptTail(appSessionId, EVENTS_READ).catch(() => []);
+    return exchangesIn(events).slice(0, -1);
   }
 
   /** A repository inside a skipped folder is skipped with it. */

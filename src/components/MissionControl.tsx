@@ -35,9 +35,9 @@ import { createChatFeedProjector } from './chatFeedProjector';
 import type { FeedItem } from './chatFeed';
 import { Dialog, DialogTitle } from './ui/Dialog';
 import { Button } from './ui/Button';
+import { rowFill } from './ui/Row';
 
 const ACCENT = 'var(--accent)';
-const accentMix = (pct: number) => `color-mix(in srgb, var(--accent) ${String(pct)}%, transparent)`;
 const EMPTY_TRANSCRIPT: TranscriptEvent[] = [];
 const EMPTY_PROGRESS: ProgressEntry[] = [];
 const EMPTY_CHILD_SESSIONS: Record<string, ChildSessionSummary> = {};
@@ -154,7 +154,7 @@ function FeaturesColumn({
           <span className="block px-2 mb-1 text-mission-meta font-medium text-muted/70 uppercase tracking-wider">
             {milestone}
           </span>
-          <div className="space-y-px">
+          <div>
             {feats.map((f) => {
               const active = selectedId === f.id;
               const completed = f.status === 'completed';
@@ -165,8 +165,7 @@ function FeaturesColumn({
                   onClick={() => {
                     onSelect(f);
                   }}
-                  className="group relative w-full flex items-center gap-2 text-left pl-3 pr-2 py-1.5 rounded-sm transition-colors"
-                  style={active ? { background: accentMix(7) } : undefined}
+                  className={`group w-full flex min-h-control-md items-center gap-2 text-left pl-3 pr-2 ${rowFill(active)}`}
                 >
                   <span
                     className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-full transition-opacity"

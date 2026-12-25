@@ -478,6 +478,9 @@ export class SessionManager {
     liveSessionFile: (id) => this.sessionFiles.liveSessionFile(id),
     learning: () => (this.library?.closed ? undefined : this.library?.learning),
     isAgentWorking: () => this.hasActiveTurns(),
+    isAutomationRun: isUnattendedAutomationSession,
+    isReady: (provider) => this.providerProbes.status(provider)?.readiness === 'ready',
+    transcriptTail: (appSessionId, limit) => this.timeline.tail(appSessionId, limit, true),
     ask: async (provider, question, signal) => {
       const harness = this.providers[provider];
       if (!harness.ask) throw new Error(`${provider} cannot answer outside a chat.`);
@@ -1445,6 +1448,7 @@ export class SessionManager {
       create: resolved.createMcpResource,
       loadConfiguredMcpServers: (cwd) => this.loadConfiguredMcpServers(cwd),
       projectsKnown: () => this.projectsKnown(),
+      taskSuggester: (cwd) => this.suggestions.taskSuggester(cwd),
       worktrees: {
         managedFolders: () => {
           const owned = this.registry
@@ -1859,7 +1863,7 @@ export class SessionManager {
           attachments: resolved.attachments,
           onUserDelivery: (appSessionId) => {
             this.computerUse.followUser(appSessionId, cmd.goal);
-            if (cmd.typed) this.suggestions.opened(appSessionId, cmd.goal);
+            this.suggestions.opened(appSessionId, cmd.goal, cmd.typed);
           },
         });
       },

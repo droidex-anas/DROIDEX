@@ -16,6 +16,8 @@ its tools, and nothing in it runs until a tool is called.
 | `session_send` | Sends one chat a message, with `images` by absolute path if any, or `answers` to the question `questionId` names | asks | that one chat |
 | `session_stop` | Stops the turn one chat is running and drops its queued messages | asks | that one chat |
 | `session_mark` | Pins, unpins, archives or renames one chat | asks | that one mark on that one chat |
+| `task_suggest` | Leaves the user a task with a full brief, shown under new chats in the repository ([suggestions](suggestions.md)). Absent where suggested tasks are off. | runs | never asks |
+| `task_withdraw` | Takes back a suggested task by its title | runs | never asks |
 | `check_limits` | Checks sign-in, usage windows and reset times for one harness or all of them, including each signed-in Droid login | runs | never asks |
 
 Every tool runs without asking at High. Claude Code at High bypasses its

@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
-import { CirclePause, CirclePlay } from '@droidex/icons';
-import { prefersReducedMotion } from '../../../lib/motion';
-import { Button } from '../../ui/Button';
+import { useEffect } from 'react';
+import type { BotLook } from '@droidex/protocol';
+import { Film } from '../../ui/Film';
 import { BotAvatar } from '../BotAvatar';
 import { reactBot } from '../botReactions';
 import { CURATED_LOOKS } from '../chat/curatedLooks';
@@ -9,59 +8,42 @@ import { SpeechTail } from './SpeechTail';
 import { useSpeaking } from './WelcomeFace';
 
 const ID = 'bot-portrait';
-const SIZE = 236;
-const HOLD_MS = 2400;
+const SIZE = 168;
+const HOLD_MS = 2_400;
 
-/** One of every shape and hue, and what each of them might text you. */
-const LINES = [
-  'Hi, I’m Bot.',
-  'Found the bug.',
-  'All tests are green.',
-  'Shh. Still reviewing.',
-  'Okay to merge?',
-  'Stand-up in ten minutes.',
-];
+type Beat = 'hello' | 'bug' | 'tests' | 'merge' | 'meeting';
 
-/**
- * The bot, sitting for its portrait. It never leaves its spot while its look and
- * everything around it change.
- */
+/** A few of its shapes and hues, and what each of them might text you. */
+const PORTRAITS: Record<Beat, { line: string; look: BotLook }> = {
+  hello: { line: 'Hi, I’m Bot.', look: CURATED_LOOKS[0] },
+  bug: { line: 'Found the bug.', look: CURATED_LOOKS[1] },
+  tests: { line: 'All tests are green.', look: CURATED_LOOKS[2] },
+  merge: { line: 'Okay to merge?', look: CURATED_LOOKS[4] },
+  meeting: { line: 'Stand-up in ten minutes.', look: CURATED_LOOKS[5] },
+};
+const BEATS = (Object.keys(PORTRAITS) as Beat[]).map((beat) => [beat, HOLD_MS] as const);
+
+/** The bot, sitting for its portrait. It never leaves its spot while its look changes. */
 export function BotPortraits() {
-  const [at, setAt] = useState(0);
-  const [still] = useState(prefersReducedMotion);
-  const [paused, setPaused] = useState(still);
-  const talking = useSpeaking(LINES[at]);
-
-  useEffect(() => {
-    if (paused) return;
-    const timer = setTimeout(() => {
-      setAt((at + 1) % LINES.length);
-      reactBot(ID, { kind: 'hop' });
-    }, HOLD_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [at, paused]);
-
   return (
-    <div className="bot-portrait" data-paused={paused || undefined}>
-      <p aria-hidden="true" className="bot-portrait-line text-prose">
-        {LINES[at]}
+    <Film<Beat> beats={BEATS} still="merge">
+      {(beat) => <Portrait {...PORTRAITS[beat]} />}
+    </Film>
+  );
+}
+
+function Portrait({ line, look }: { line: string; look: BotLook }) {
+  const talking = useSpeaking(line);
+  useEffect(() => {
+    reactBot(ID, { kind: 'hop' });
+  }, [line]);
+  return (
+    <div className="flex h-full flex-col items-center justify-between pb-8 pt-10">
+      <p className="bot-portrait-line text-prose">
+        {line}
         <SpeechTail className="bot-welcome-tail" />
       </p>
-      <BotAvatar look={CURATED_LOOKS[at]} mood="idle" size={SIZE} botId={ID} talking={talking} />
-      {!still && (
-        <div className="absolute bottom-3 right-3">
-          <Button
-            size="sm"
-            icon={paused ? CirclePlay : CirclePause}
-            aria-label={paused ? 'Play' : 'Pause'}
-            onClick={() => {
-              setPaused(!paused);
-            }}
-          />
-        </div>
-      )}
+      <BotAvatar look={look} mood="idle" size={SIZE} botId={ID} talking={talking} />
     </div>
   );
 }

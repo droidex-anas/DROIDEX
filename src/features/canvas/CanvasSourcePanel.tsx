@@ -18,6 +18,7 @@ import { X } from '@droidex/icons';
 import { CodeCopyButton } from '../../components/MarkdownCode';
 import { Button } from '../../components/ui/Button';
 import { cn } from '../../components/ui/cn';
+import { rowFill } from '../../components/ui/Row';
 import {
   dirtyPaths,
   isDirty,
@@ -409,7 +410,10 @@ function IssueList({
               onReveal(issue);
             }}
             disabled={issue.path === null}
-            className="flex w-full gap-2 rounded-md px-2 py-1 text-left text-caption tabular-nums text-secondary transition-colors enabled:hover:bg-elevated disabled:cursor-default"
+            className={cn(
+              'flex min-h-control-sm w-full items-center gap-2 px-2 text-left text-caption tabular-nums text-secondary disabled:cursor-default',
+              issue.path !== null && rowFill(false),
+            )}
           >
             <span className="shrink-0 text-danger">
               {issue.path === null

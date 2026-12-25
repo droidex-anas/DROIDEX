@@ -27,6 +27,7 @@ import { Button } from './ui/Button';
 import { PageHeader } from './ui/Page';
 import { Card } from './ui/Card';
 import { SectionHeader } from './ui/SectionHeader';
+import { rowFill } from './ui/Row';
 
 const DROIDPROXY_RELEASES_URL =
   'https://github.com/anand-92/droidproxy/releases/latest/download/DroidProxy-arm64.zip';
@@ -416,7 +417,7 @@ function DroidProxyAccountRow({
   const pending = pendingAccountId === account.id;
   const action = account.disabled ? 'Enable' : 'Disable';
   return (
-    <div className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 transition-colors duration-200 ease-out hover:bg-elevated/60 motion-reduce:transition-none">
+    <div className={`flex min-w-0 items-center gap-2 px-2 py-1.5 ${rowFill(false)}`}>
       <span
         aria-hidden="true"
         className={`h-1.5 w-1.5 shrink-0 rounded-full transition-colors duration-200 motion-reduce:transition-none ${account.disabled ? 'bg-muted/50' : 'bg-warning'}`}

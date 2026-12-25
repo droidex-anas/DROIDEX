@@ -31,6 +31,7 @@ import { Popover } from '../../../components/ui/Popover';
 import { Tooltip } from '../../../components/ui/Tooltip';
 import { cn } from '../../../components/ui/cn';
 import { pushEscapeLayer } from '../../../components/ui/escapeStack';
+import { rowFill } from '../../../components/ui/Row';
 import type { DocumentSection } from '@droidex/protocol';
 import { FilesRow } from './FilesRow';
 import type { KitFile } from './kitFiles';
@@ -131,10 +132,9 @@ function DocumentNav({
                   onJump(entry.id);
                 }}
                 className={cn(
-                  'flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-3 text-left text-body transition-colors',
-                  entry.id === active
-                    ? 'bg-active text-primary'
-                    : 'text-secondary hover:bg-elevated hover:text-primary',
+                  'flex h-control-md w-full cursor-pointer items-center gap-2.5 px-3 text-left text-body transition-colors',
+                  rowFill(entry.id === active),
+                  entry.id === active ? 'text-primary' : 'text-secondary hover:text-primary',
                 )}
               >
                 <Icon aria-hidden="true" className="size-icon-sm shrink-0" />
@@ -176,7 +176,7 @@ export function NavAside({ isShown, ...props }: DocumentNavProps & { isShown: bo
           className="shrink-0 overflow-hidden"
         >
           {/* Full width throughout, so the nav never rewraps on the way. */}
-          <div className="h-full w-56 overflow-y-auto pb-6 pl-2 pr-1 pt-1">
+          <div className="h-full w-56 overflow-y-auto pb-6 pl-2 pr-0.5 pt-1">
             <DocumentNav {...props} />
           </div>
         </motion.aside>
@@ -246,7 +246,7 @@ function AddSectionRow({ onAddSection }: { onAddSection: (title: string) => void
         onClick={() => {
           setTitle('');
         }}
-        className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-3 text-body text-muted transition-colors hover:bg-elevated hover:text-primary"
+        className={`flex h-control-md w-full cursor-pointer items-center gap-2.5 px-3 text-body text-muted transition-colors hover:text-primary ${rowFill(false)}`}
       >
         <Plus aria-hidden="true" className="size-icon-sm shrink-0" />
         Section
@@ -323,8 +323,7 @@ export function SectionsMenu({ labelled, ...props }: DocumentNavProps & { labell
         anchorRef={anchorRef}
         label="Sections"
         width={280}
-        placement="bottom-end"
-        className="max-h-96 overflow-y-auto p-1.5"
+        className="max-h-96 overflow-y-auto py-1.5 pl-1.5"
       >
         <DocumentNav
           {...props}

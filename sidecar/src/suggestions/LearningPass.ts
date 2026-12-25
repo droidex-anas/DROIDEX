@@ -2,25 +2,23 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import type { ProviderKind, SessionSummary } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
-import type { HistoryPersistence } from '../HistoryPersistence.js';
 import {
   LEARNING_INSTRUCTIONS,
   learningPrompt,
   mayTeach,
   supportedChanges,
   type LearnedChange,
-  type TypedMessage,
 } from '../library/learnedMemories.js';
 import { workspaceKeyOf } from '../library/LibraryMemory.js';
 import type { MemoryLearning } from '../library/memoryLearning.js';
 import type { ProviderAnswer, ProviderQuestion } from '../providers/session.js';
 import { LONGEST_TYPED, mayHoldSecret } from './tasks/taskSignals.js';
-import { MOST_MESSAGES, promptHash, type TypedPrompts } from './tasks/typedMessages.js';
+import { promptHash } from './tasks/typedMessages.js';
+import { typedIn, type TypedHistoryHost } from './typedIn.js';
 
-export interface LearningPassHost {
+export interface LearningPassHost extends TypedHistoryHost {
   /** Undefined without a Library to keep what was learned. */
   learning: () => MemoryLearning | undefined;
-  history: () => Partial<Pick<HistoryPersistence, 'typedMessages' | 'reconcileSessionFilePaths'>>;
   whenHistoryKnown: () => Promise<void>;
   chat: (appSessionId: string) => SessionSummary | undefined;
   /** DROIDEX ran the chat for the user themselves, not for a Project. */
@@ -28,7 +26,6 @@ export interface LearningPassHost {
   /** The user has not left this folder's repository out of what DROIDEX reads. */
   mayRead: (cwd: string) => boolean;
   isAgentWorking: () => boolean;
-  liveSessionFile: (providerSessionId: string) => string | undefined;
   ask: (
     provider: ProviderKind,
     question: ProviderQuestion,
@@ -38,6 +35,8 @@ export interface LearningPassHost {
 
 /** The user often answers right away, and then the chat was not finished. */
 const SETTLES_AFTER = 2 * 60 * 1_000;
+/** What one question to a small model has room for. The rest waits for the next one. */
+const MOST_MESSAGES = 12;
 /** A small model needs seconds, so a harness this slow is stuck. */
 const ANSWERS_WITHIN = 90 * 1_000;
 
@@ -128,7 +127,11 @@ export class LearningPass {
     chats: readonly SessionSummary[],
     signal: AbortSignal,
   ): Promise<void> {
-    const messages = await this.read(learning.waiting, chats, signal);
+    const wanted = chats.map(({ appSessionId }) => ({
+      appSessionId,
+      ...learning.waiting[appSessionId],
+    }));
+    const messages = (await typedIn(this.host, chats, wanted, signal))?.slice(0, MOST_MESSAGES);
     const { asks } = learning;
     if (!messages || !asks || isOver(signal) || this.host.isAgentWorking()) return;
     // With one question full, what did not fit in it stays waiting.
@@ -183,27 +186,5 @@ export class LearningPass {
     caughtUp();
     const title = (id: string) => this.host.chat(id)?.title ?? '';
     learning.finish({ ...learning.learn(changes, workspaceKey, title), tokens });
-  }
-
-  /** Undefined when there is no history to read them from, or the pass ended. */
-  private async read(
-    waiting: Readonly<Record<string, TypedPrompts>>,
-    chats: readonly SessionSummary[],
-    signal: AbortSignal,
-  ): Promise<TypedMessage[] | undefined> {
-    const history = this.host.history();
-    // The index reads an open chat's transcript only when told where it is.
-    const open = chats.flatMap(({ providerSessionId }) => {
-      const path = providerSessionId && this.host.liveSessionFile(providerSessionId);
-      return path ? [{ providerSessionId, path }] : [];
-    });
-    if (open.length > 0) await history.reconcileSessionFilePaths?.(open);
-    const wanted = chats.map(({ appSessionId }) => ({ appSessionId, ...waiting[appSessionId] }));
-    while (!isOver(signal)) {
-      const reply = await history.typedMessages?.(wanted);
-      if (!reply) return undefined;
-      if (!reply.pending) return reply.messages;
-    }
-    return undefined;
   }
 }

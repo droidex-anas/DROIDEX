@@ -24,6 +24,7 @@ import {
   type UpdateSessionSettingsResult,
 } from '@factory/droid-sdk/node';
 import { completeTurnFromParsed, discardedRequestIds, parseTurnCompleted } from './DroidTurn.js';
+import { escapeVisualize } from './droidVisuals.js';
 import { extractNotification } from './normalize.js';
 
 interface BackgroundProcessSnapshotItem {
@@ -401,7 +402,7 @@ export class RuntimeDroidSession implements FactorySession {
 
     type AddUserMessageInput = Parameters<DaemonSessionController['addUserMessage']>[1];
     const messageParams: AddUserMessageInput = {
-      text: prompt,
+      text: escapeVisualize(prompt),
       messageId: turnId,
       queuePlacement: QueuePlacement.EndOfTurn,
       ...(options.images?.length ? { images: options.images } : {}),

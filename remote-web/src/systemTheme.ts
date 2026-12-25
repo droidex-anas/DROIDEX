@@ -1,6 +1,8 @@
 import { loadCustomThemes, loadTheme } from '../../src/hooks/persistedThemePreferences';
-import { applyTheme, BUILT_IN_THEMES } from '../../src/lib/theme';
+import { applyTheme, BUILT_IN_THEMES, normalizeChatFontSize } from '../../src/lib/theme';
 import { LAST_HANDLE_KEY } from './deviceStore';
+
+const UI_FONT_SIZE_PX = 15;
 
 export const lightScheme = window.matchMedia('(prefers-color-scheme: light)');
 
@@ -11,7 +13,9 @@ export function applySystemTheme(): void {
     ...colors,
     diffStyle: 'soft',
     uiFont: 'system',
-    uiFontSize: 15,
+    uiFontSize: UI_FONT_SIZE_PX,
+    chatFontSize: normalizeChatFontSize(undefined, UI_FONT_SIZE_PX),
+    spacing: 'comfortable',
     codeFontSize: 13,
     translucentSidebar: false,
     contrast: 100,

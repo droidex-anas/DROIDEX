@@ -2,11 +2,11 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { bot, useBot } from '../../../features/bot/bot';
-import { holdsWords } from '../../../lib/holdsWords';
-import { getLocalStorage } from '../../../lib/localStorage';
+import { rememberSeen, wasSeen } from '../../../features/announcements/seenAnnouncements';
+import { whenYouPause } from '../../../features/announcements/whenYouPause';
 import { SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
 import { closeBotChat, isBotChatOpen, openBotChat, useBotChatOpen } from '../botChatOpen';
-import { readBotStatus, useBotStatus } from '../botStatus';
+import { useBotStatus } from '../botStatus';
 import { cn } from '../../ui/cn';
 import { setBotUi, useBotUi } from '../chat/botUi';
 import { sidebarRow } from './flight';
@@ -15,24 +15,8 @@ import { SpeechTail } from './SpeechTail';
 const loadSteps = () => import('./BotWelcome');
 const BotWelcome = lazy(loadSteps);
 const WelcomeFilm = lazy(() => import('./film/WelcomeFilm'));
-const BotLaunch = lazy(() => import('./BotLaunch'));
 
-const SEEN_KEY = 'droidex-bot-welcome-seen';
-const FILM_SEEN_KEY = 'droidex-bot-film-seen';
-const LAUNCH_SEEN_KEY = 'droidex-bot-launch-seen';
 const NOTE_MS = 4200;
-
-function seen(key: string): boolean {
-  return Boolean(getLocalStorage()?.getItem(key));
-}
-
-function rememberSeen(key: string) {
-  try {
-    getLocalStorage()?.setItem(key, '1');
-  } catch {
-    // Storage is full or denied: it shows again next launch.
-  }
-}
 
 /**
  * The welcome, with the film before its first step. The film plays above the
@@ -60,7 +44,7 @@ function FirstMeeting({
   }, []);
   useEffect(() => {
     if (!film) return;
-    rememberSeen(FILM_SEEN_KEY);
+    rememberSeen('bot-film');
     void loadSteps();
   }, [film]);
   // The step mounts under the film, where nothing can take the focus yet.
@@ -80,7 +64,7 @@ function FirstMeeting({
               onLeave={onLeave}
               onLeft={onLeft}
               onMet={() => {
-                rememberSeen(SEEN_KEY);
+                rememberSeen('bot-welcome');
                 setBotUi({ welcome: null });
               }}
             />
@@ -107,47 +91,29 @@ function FirstMeeting({
   );
 }
 
-/** Waits until you have pressed nothing for a few seconds and are not in the middle of writing. */
-function whenYouPause(then: () => void): () => void {
-  const timer = setInterval(() => {
-    if (navigator.userActivation.isActive || holdsWords(document.activeElement)) return;
-    clearInterval(timer);
-    then();
-  }, 1000);
-  return () => {
-    clearInterval(timer);
-  };
-}
-
-function tellOfLaunch() {
-  if (isBotChatOpen() || readBotStatus().met) return;
-  rememberSeen(LAUNCH_SEEN_KEY);
-  setBotUi({ launch: true });
-}
-
 /**
- * Meeting the bot over the whole app: by itself on the first launch, and
- * whenever you watch its film. Otherwise you meet it in its own pane. If you
- * left it for later, the next launch tells you about it once.
+ * Meeting the bot over the whole app: by itself on the first launch, once you
+ * are not in the middle of something, and whenever you watch its film.
+ * Otherwise you meet it in its own pane.
  */
 export function BotWelcomeLayer() {
   const open = useBotChatOpen();
   const { met } = useBotStatus();
-  const { welcome, launch } = useBotUi();
+  const { welcome } = useBotUi();
   const [leaving, setLeaving] = useState(false);
   const [waits, setWaits] = useState(false);
   const covers = open && welcome !== null && !met;
 
   useEffect(() => {
-    if (readBotStatus().met) return;
-    if (seen(SEEN_KEY)) {
-      if (!seen(LAUNCH_SEEN_KEY)) return whenYouPause(tellOfLaunch);
-      return;
-    }
-    const film = !prefersReducedMotion() && !seen(FILM_SEEN_KEY);
-    setBotUi({ welcome: film ? 'film' : 'steps' });
-    openBotChat();
-  }, []);
+    if (met) rememberSeen('bot-welcome');
+    if (wasSeen('bot-welcome')) return;
+    return whenYouPause(() => {
+      if (isBotChatOpen()) return;
+      const film = !prefersReducedMotion() && !wasSeen('bot-film');
+      setBotUi({ welcome: film ? 'film' : 'steps' });
+      openBotChat();
+    });
+  }, [met]);
 
   // The app behind it is out of reach until it closes, and then gets its focus back.
   useEffect(() => {
@@ -176,7 +142,7 @@ export function BotWelcomeLayer() {
   }, [waits, open]);
 
   const onLeave = () => {
-    rememberSeen(SEEN_KEY);
+    rememberSeen('bot-welcome');
     // What you were doing comes back first, and the bot flies to its row over it.
     setLeaving(true);
     closeBotChat();
@@ -216,7 +182,6 @@ export function BotWelcomeLayer() {
         )}
       </AnimatePresence>
       <AnimatePresence>{waits && !open && <WaitsHere key="waits" />}</AnimatePresence>
-      <Suspense fallback={null}>{launch && <BotLaunch />}</Suspense>
     </>,
     document.body,
   );

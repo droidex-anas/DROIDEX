@@ -2,6 +2,7 @@ import { motion, useReducedMotion } from 'framer-motion';
 
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { PickedMark } from '../../components/ui/PickedMark';
+import { rowFill } from '../../components/ui/Row';
 import type { VoiceNarration } from '@droidex/protocol';
 
 const HARNESS_DEFAULT = '';
@@ -65,7 +66,7 @@ export function VoiceSettingsSheet({
         <div
           role="radiogroup"
           aria-label="Voice"
-          className="max-h-64 overflow-y-auto px-1.5 pb-1.5"
+          className="max-h-64 overflow-y-auto pb-1.5 pl-1.5"
         >
           <VoiceRow
             label={defaultVoice ? `Default · ${capitalize(defaultVoice)}` : 'Harness default'}
@@ -88,7 +89,7 @@ export function VoiceSettingsSheet({
 
         <div className="px-4 py-3">
           <div className="mb-2 text-label text-secondary">While it works</div>
-          <div role="radiogroup" aria-label="While it works" className="flex flex-col gap-1">
+          <div role="radiogroup" aria-label="While it works" className="flex flex-col">
             {NARRATION.map((option) => {
               const selected = option.value === narration;
               return (
@@ -100,11 +101,7 @@ export function VoiceSettingsSheet({
                   onClick={() => {
                     chooseNarration(option.value);
                   }}
-                  className={`flex items-center justify-between gap-3 rounded-md px-2.5 py-2 text-left transition-colors ${
-                    selected
-                      ? 'bg-active dark:bg-surface'
-                      : 'hover:bg-active/60 dark:hover:bg-surface/60'
-                  }`}
+                  className={`flex items-center justify-between gap-3 px-2.5 py-2 text-left ${rowFill(selected)}`}
                 >
                   <span className="min-w-0">
                     <span className="block text-body text-primary">{option.label}</span>
@@ -139,10 +136,8 @@ function VoiceRow({
       role="radio"
       aria-checked={selected}
       onClick={onSelect}
-      className={`flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-2 text-left text-body transition-colors ${
-        selected
-          ? 'bg-active text-primary dark:bg-surface'
-          : 'text-secondary hover:bg-active/60 dark:hover:bg-surface/60 hover:text-primary'
+      className={`flex w-full items-center justify-between min-h-control-md gap-3 px-2.5 text-left text-body transition-colors ${rowFill(selected)} ${
+        selected ? 'text-primary' : 'text-secondary hover:text-primary'
       }`}
     >
       {label}

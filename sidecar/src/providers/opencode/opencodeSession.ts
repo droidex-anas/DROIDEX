@@ -53,6 +53,7 @@ export function createOpenCodeClient(
   version?: string,
   policy: OpenCodePolicy = 'session',
   extraEnv?: Readonly<Record<string, string>>,
+  instructions?: string,
 ): AcpClient {
   const invocation = wrapOpenCodeInvocation(executable, ['acp']);
   return new AcpClient({
@@ -60,7 +61,7 @@ export function createOpenCodeClient(
     cwd,
     command: invocation.execPath,
     args: invocation.execArgs,
-    env: openCodeEnvironment(process.env, policy, extraEnv, version),
+    env: openCodeEnvironment(process.env, policy, extraEnv, version, instructions),
     windowsVerbatimArguments: invocation.windowsVerbatimArguments,
     filterJsonRpcStdout: true,
     clientCapabilities: {

@@ -74,13 +74,7 @@ export function UtilityToolMenu({
   onSelect: (tool: UtilityTool) => void;
 }) {
   return (
-    <Menu
-      open={open}
-      onClose={onClose}
-      anchorRef={anchorRef}
-      placement="bottom-end"
-      label="Open utility tool"
-    >
+    <Menu open={open} onClose={onClose} anchorRef={anchorRef} label="Open utility tool">
       {tools.map((tool) => {
         const option = utilityToolOption(tool);
         return (

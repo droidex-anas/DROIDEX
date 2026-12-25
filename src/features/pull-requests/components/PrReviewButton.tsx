@@ -59,7 +59,6 @@ export function PrReviewButton({
         open={open}
         onClose={close}
         anchorRef={triggerRef}
-        placement="bottom-end"
         label="Review pull request"
         width={288}
       >

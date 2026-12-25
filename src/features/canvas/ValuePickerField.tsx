@@ -19,6 +19,7 @@ import { Input } from '../../components/ui/Field';
 import { Popover } from '../../components/ui/Popover';
 import { cn } from '../../components/ui/cn';
 import { PickedMark } from '../../components/ui/PickedMark';
+import { ITEM_HIGHLIGHT, ITEM_ROW } from '../../components/ui/Menu';
 import { colourFace, sameValue } from './panelValues';
 
 export interface ValueOption {
@@ -260,7 +261,7 @@ export function OptionList({
         id={listId}
         role="listbox"
         aria-label={label}
-        className="scrollbar-on-hover max-h-56 overflow-y-auto"
+        className="scrollbar-on-hover -mr-1.5 max-h-56 overflow-y-auto"
         onMouseLeave={() => {
           onActive(null);
         }}
@@ -278,6 +279,7 @@ export function OptionList({
               role="option"
               tabIndex={-1}
               aria-selected={isCurrent}
+              data-highlighted={index === clamped || undefined}
               onMouseEnter={() => {
                 setActive(index);
                 onActive(option.value);
@@ -285,10 +287,7 @@ export function OptionList({
               onClick={() => {
                 pick(option);
               }}
-              className={cn(
-                'flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-body text-primary',
-                index === clamped && 'bg-active',
-              )}
+              className={cn(ITEM_ROW, 'min-w-0 cursor-pointer text-primary', ITEM_HIGHLIGHT.active)}
             >
               {option.swatch !== undefined && <Swatch colour={option.swatch} />}
               {/* The name keeps its width, and the value takes what is left. */}

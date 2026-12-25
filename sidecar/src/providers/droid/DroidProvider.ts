@@ -12,13 +12,17 @@ import type { StoredMessageLine } from '../../sessionTranscriptParser.js';
 import {
   asksFirst,
   type Provider,
+  type ProviderAnswer,
   type ProviderForkHandle,
   type ProviderForkSource,
   type ProviderOpenInput,
+  type ProviderQuestion,
   type ProviderResumeInput,
   type ProviderSession,
   type UsageReading,
 } from '../session.js';
+import { inQuestionFolder } from '../questionFolder.js';
+import { askDroid } from './droidQuestion.js';
 import { droidInteractionHandlers } from './droidInteractions.js';
 import { readFactoryUsage } from './factoryUsage.js';
 import { DroidProviderSession, droidSessionOf } from './DroidProviderSession.js';
@@ -232,6 +236,10 @@ export class DroidProvider implements Provider {
           copySession(session, title, point.rewindTo),
         );
     return { providerSessionId: copiedId };
+  }
+
+  ask(question: ProviderQuestion, signal: AbortSignal): Promise<ProviderAnswer> {
+    return inQuestionFolder((cwd) => askDroid(this.runtime, { ...question, cwd }, signal));
   }
 
   // An HTTP read, never a session: the account's limits live only on Factory.

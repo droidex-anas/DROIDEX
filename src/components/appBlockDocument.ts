@@ -2,6 +2,7 @@
 // content policy, the host-facing style reset, and the bootstrap script that
 // speaks the bridge protocol. The host side of that protocol lives in
 // appBlockRuntime.
+import { DROID_KIT_SCRIPT, DROID_KIT_STYLES, isDroidVisual, withD3 } from './appBlockDroidKit';
 import { KIT_SCRIPT, KIT_STYLES } from './appBlockKit';
 import { DEFAULT_APP_THEME, MAX_APP_ERROR_CHARS, type AppBlockTheme } from './appBlockRuntime';
 
@@ -35,6 +36,9 @@ function appStyles(theme: AppBlockTheme): string {
   --app-muted: ${theme.muted};
   --app-border: ${theme.border};
   --app-accent: ${theme.accent};
+  --app-success: ${theme.success};
+  --app-warning: ${theme.warning};
+  --app-danger: ${theme.danger};
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -55,7 +59,7 @@ button, input, select, textarea {
   font: inherit;
 }
 ::selection { background: color-mix(in srgb, var(--app-accent) 24%, transparent); }
-${KIT_STYLES}`;
+${KIT_STYLES}${DROID_KIT_STYLES}`;
 }
 
 // The frame's own rules, which an App's styles cannot undo.
@@ -96,7 +100,7 @@ ${appStyles(theme)}</style>
   const instanceId = ${serializedId};
   const bridgeToken = ${serializedBridgeToken};
   let currentTheme = Object.freeze(${JSON.stringify(theme).replaceAll('<', '\\u003c')});
-  const themeColors = ['background', 'surface', 'foreground', 'muted', 'border', 'accent'];
+  const themeColors = Object.keys(currentTheme).filter((key) => key !== 'colorScheme');
   const updateTheme = (theme) => {
     if (!theme || !['light', 'dark'].includes(theme.colorScheme) ||
       !themeColors.every((key) => typeof theme[key] === 'string' && CSS.supports('color', theme[key]))) return;
@@ -383,9 +387,10 @@ ${KIT_SCRIPT}
   }, { once: true });
 })();
 </script>
+${isDroidVisual(source) ? `<script>${DROID_KIT_SCRIPT}</script>` : ''}
 </head>
 <body>
-${source}
+${withD3(source)}
 <style data-droidex-app-host>
 ${HOST_STYLES}</style>
 </body>

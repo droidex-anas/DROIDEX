@@ -18,7 +18,7 @@ import {
 import { Eye, EyeOff, GripVertical, Lock } from '@droidex/icons';
 import { Button } from '../../../components/ui/Button';
 import { cn } from '../../../components/ui/cn';
-import { Row, RowCaret } from '../../../components/ui/Row';
+import { Row, RowCaret, rowFill } from '../../../components/ui/Row';
 import { Tooltip } from '../../../components/ui/Tooltip';
 import type { PreviewNode } from '../previewDocument';
 import type { OutlineNode } from '@droidex/protocol';
@@ -127,8 +127,9 @@ export function ElementRow({
       data-keyboard-row={active || undefined}
       style={{ paddingLeft: rowInset(entry.level) }}
       className={cn(
-        'cursor-default select-none transition-colors duration-150 ease-out',
-        selected ? 'bg-active' : cn('group-hover:bg-elevated', lit && 'bg-elevated'),
+        'cursor-default select-none',
+        rowFill(selected),
+        lit && !selected && 'before:bg-raised-hover',
       )}
     />
   );

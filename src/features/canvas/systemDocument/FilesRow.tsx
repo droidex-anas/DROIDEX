@@ -4,6 +4,7 @@
 import { useRef, useState } from 'react';
 import { File, StickyNote, type IconComponent, Folder, Pictures } from '@droidex/icons';
 import { Menu } from '../../../components/ui/Menu';
+import { rowFill } from '../../../components/ui/Row';
 import type { KitFile } from './kitFiles';
 
 const GROUPS: { kind: KitFile['kind']; label: string; icon: IconComponent }[] = [
@@ -25,7 +26,7 @@ export function FilesRow({ files, onOpen }: { files: KitFile[]; onOpen: (file: K
         onClick={() => {
           setOpen((current) => !current);
         }}
-        className="flex h-8 w-full cursor-pointer items-center gap-2.5 rounded-md px-3 text-left text-body text-muted transition-colors hover:bg-elevated hover:text-primary aria-expanded:bg-elevated aria-expanded:text-primary"
+        className={`flex h-control-md w-full cursor-pointer items-center gap-2.5 px-3 text-left text-body text-muted transition-colors hover:text-primary aria-expanded:text-primary ${rowFill(open)}`}
       >
         <Folder aria-hidden="true" strokeWidth={1.5} className="size-icon-sm shrink-0" />
         <span className="min-w-0 flex-1 truncate">Files</span>

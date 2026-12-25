@@ -6,7 +6,7 @@ import type { SessionSummary } from '@droidex/protocol';
 import type { ChatMetadataMap, ChatPullRequest } from '../lib/chatMetadata';
 import { prKind, prKindLabel } from '../lib/github';
 import { PrStateIcon } from './environment/GithubIcons';
-import { SidebarSectionHeading } from './SidebarSectionHeading';
+import { SECTION_GAP, SidebarSectionHeading } from './SidebarSectionHeading';
 import { SidebarSessionList } from './SidebarSessionList';
 
 // PR urls key the other groups, so this cannot collide with one.
@@ -62,7 +62,7 @@ export function SidebarPullRequests({
     />
   );
   return (
-    <div className="space-y-3">
+    <div className={SECTION_GAP}>
       {groups.size === 0 && (
         <p className="px-3 py-2 text-body text-muted">
           Pull requests are linked automatically from your chats’ worktrees.
@@ -75,7 +75,7 @@ export function SidebarPullRequests({
           <section key={url} aria-label={`PR #${String(pr.number)} ${pr.title}`}>
             <button
               type="button"
-              className="group/heading flex w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-2 text-left text-body-strong text-secondary transition-colors hover:text-primary"
+              className="group/heading flex min-h-control-md w-full cursor-pointer items-center gap-2.5 rounded-md px-3 text-left text-body-strong text-secondary transition-colors hover:text-primary"
               aria-expanded={open}
               onClick={() => {
                 toggle(url);

@@ -248,7 +248,7 @@ export const KIT_SCRIPT = String.raw`
 
     // Agents leave the wrapper out now and then, so the body stands in for it.
     const names = '.row, .card, .stat, [data-chart], [data-prompt]';
-    if (!page.querySelector('.ui, [data-droidex-app-root]') && page.querySelectorAll(names).length > 0)
+    if (!page.querySelector('.ui, [data-droidex-app-root], droid-visualization') && page.querySelectorAll(names).length > 0)
       page.body.classList.add('ui');
 
     for (const table of page.querySelectorAll('.ui table[data-chart]')) {

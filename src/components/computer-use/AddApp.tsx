@@ -40,14 +40,7 @@ export function AddApp({ listed, onAdd }: AddAppProps) {
       >
         Add app
       </Button>
-      <Popover
-        open={open}
-        onClose={close}
-        anchorRef={anchor}
-        label="Add app"
-        placement="bottom-end"
-        width={300}
-      >
+      <Popover open={open} onClose={close} anchorRef={anchor} label="Add app" width={300}>
         <InstalledApps
           listed={listed}
           onAdd={(app) => {

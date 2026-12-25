@@ -74,7 +74,7 @@ const LINK_COLORS = {
 // Semantic status colours are fixed, never accent-derived, so they read as
 // green/amber/red even on a monochrome theme. Each theme darkens (light) or
 // lightens (dark) them only as far as its own surfaces demand.
-const STATUS_COLORS = {
+export const STATUS_COLORS = {
   success: { dark: '#4fae82', light: '#1f7a4d' },
   warning: { dark: '#d9913a', light: '#9a5a0f' },
   danger: { dark: '#cf5d54', light: '#b3312a' },
@@ -206,6 +206,13 @@ const SHADOWS = {
   },
 } as const;
 
+// On a full black window tone barely parts anything, so the ring around the main
+// panel, the composer and every floating layer carries the edge instead.
+const BLACK_WINDOW_SHADOWS = {
+  sm: '0 0 0 1px rgba(255, 255, 255, 0.12), 0 4px 16px rgba(0, 0, 0, 0.28)',
+  lg: '0 0 0 1px rgba(255, 255, 255, 0.14), 0 10px 40px rgba(0, 0, 0, 0.35)',
+} as const;
+
 // How far the hover (`elevated`) and selected (`active`) rungs step from their
 // base, in RGB units. Contrast ratios compress near white, so light rungs step
 // further to read as clearly as dark ones: about 1.13:1 for hover and 1.3:1
@@ -221,9 +228,8 @@ export function deriveThemeTokens(theme: ThemeTokenSource): ThemeTokens {
   const elevated = elevatedSurfaceColor(theme);
   const active = surfaceStep(theme, 'active');
   const raised = raisedSurfaceColor(theme);
-  // A light sidebar sits a shade below the canvas, like paper under a page,
-  // so the near-white reading area stays the brightest region of the window.
-  const sidebar = scheme === 'dark' ? theme.surface : adjustColor(theme.bg, -6);
+  const sidebar = sidebarColor(theme);
+  const shadows = isBlackWindow(theme) ? BLACK_WINDOW_SHADOWS : SHADOWS[scheme];
   // Text and status colours must read on every surface, so they are tuned
   // against the one they read worst on (the top of the ramp, `active`, for
   // every built-in preset).
@@ -261,14 +267,14 @@ export function deriveThemeTokens(theme: ThemeTokenSource): ThemeTokens {
     '--raised': raised,
     '--raised-hover': withAlpha(theme.fg, RAISED_TINT_ALPHA.hover),
     '--raised-pressed': withAlpha(theme.fg, RAISED_TINT_ALPHA.pressed),
-    ...sidebarTokens(sidebar, scheme, theme.translucentSidebar),
+    '--sidebar': sidebarFill(sidebar, scheme, theme.translucentSidebar),
     // The sidebar tone without vibrancy, for side panels drawn over app content.
     '--sidebar-solid': sidebar,
     '--divider': withAlpha(theme.fg, DIVIDER_ALPHA[scheme].divider),
     '--divider-strong': withAlpha(theme.fg, DIVIDER_ALPHA[scheme].strong),
     '--text': theme.fg,
     '--text-secondary': textTone(theme.fg, ground, scheme, 30, secondaryFloor),
-    '--text-muted': textTone(theme.fg, ground, scheme, 50, AA_TEXT),
+    '--text-muted': textTone(theme.fg, ground, scheme, 70, AA_TEXT),
     // Readable but receding, for the agent's thinking. Dark themes leave muted
     // well above AA, so quiet steps further down; light muted already sits at
     // the floor, so there the two match.
@@ -288,8 +294,8 @@ export function deriveThemeTokens(theme: ThemeTokenSource): ThemeTokens {
     '--update': UPDATE_COLORS.base,
     '--update-hover': UPDATE_COLORS.hover,
     '--on-update': UPDATE_COLORS.label,
-    '--shadow-sm': SHADOWS[scheme].sm,
-    '--shadow-lg': SHADOWS[scheme].lg,
+    '--shadow-sm': shadows.sm,
+    '--shadow-lg': shadows.lg,
     '--diff-add-fg': diff.addFg,
     '--diff-add-bg': diff.addBg,
     '--diff-add-gutter': diff.addGutter,
@@ -376,16 +382,14 @@ export function codeColors(theme: { bg: string; surface: string; fg: string }) {
   };
 }
 
-// When the frosted sidebar is on, the window is transparent (see index.css and
-// Electron vibrancy) and only the sidebar fill lets the wallpaper through.
-// Light surfaces sit over a dark vibrancy material, so a low-opacity fill and a
-// strong saturation boost would bleed through as a muddy tint: light stays
-// mostly opaque with gentle saturation, dark can show more.
-function sidebarTokens(sidebar: string, scheme: Scheme, translucent: boolean): ThemeTokens {
-  if (!translucent) return { '--sidebar': sidebar, '--sidebar-blur': 'none' };
-  return scheme === 'dark'
-    ? { '--sidebar': `${sidebar}99`, '--sidebar-blur': 'blur(6px) saturate(150%)' }
-    : { '--sidebar': `${sidebar}f2`, '--sidebar-blur': 'blur(6px) saturate(108%)' };
+// When the translucent sidebar is on, the window is transparent and macOS blurs
+// the desktop behind it (electron/windowAppearance.cjs), so the fill alone lets
+// it through. A CSS backdrop blur here would never reach the desktop, only the
+// app's own pixels. Light keeps a mostly solid fill, because the material
+// under it can be dark and would show as a muddy tint.
+function sidebarFill(sidebar: string, scheme: Scheme, translucent: boolean): string {
+  if (!translucent) return sidebar;
+  return `${sidebar}${scheme === 'dark' ? '99' : 'f2'}`;
 }
 
 // Muted and secondary text step down from the foreground but never below the
@@ -426,6 +430,22 @@ function hardestSurface(fg: string, surfaces: string[]): string {
 
 export function isDarkCanvas(bg: string): boolean {
   return colorLuminance(bg) < 0.4;
+}
+
+// A black page whose panel tone is too close to it to tell the two apart. A
+// panel colour anyone can see keeps its sidebar.
+function isBlackWindow({ bg, surface }: { bg: string; surface: string }): boolean {
+  return bg === '#000000' && contrastRatio(surface, bg) < 1.1;
+}
+
+/**
+ * The left sidebar's fill. A dark one takes the panel tone, except in a black
+ * window, where it is the page. A light one sits a shade below the canvas, like
+ * paper under a page, so the reading area stays the brightest region.
+ */
+export function sidebarColor(theme: { bg: string; surface: string }): string {
+  if (!isDarkCanvas(theme.bg)) return adjustColor(theme.bg, -6);
+  return isBlackWindow(theme) ? theme.bg : theme.surface;
 }
 
 // One rung of the tint ramp (hover, selection, user bubbles, code blocks).

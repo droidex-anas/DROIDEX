@@ -25,8 +25,6 @@ export interface BotUi {
   settled: BotDecisionView[];
   /** Looks you built in the Character dialog, newest first. */
   yours: BotLook[];
-  /** Telling you about the bot, over whatever you have open. */
-  launch: boolean;
   /** What of the welcome covers the whole window. Without it, you meet in the bot's pane. */
   welcome: 'film' | 'steps' | null;
   /** The name and face you picked in the welcome, kept until you finish it. */
@@ -41,7 +39,6 @@ let ui: BotUi = {
   replyTo: null,
   settled: [],
   yours: [],
-  launch: false,
   welcome: null,
   picked: null,
   finishing: false,

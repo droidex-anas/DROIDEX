@@ -30,6 +30,9 @@ function baseGuidance(
 
 // Said once per chat, so it stays short. The names in it are the ones the
 // renderer's appBlockKit.ts styles and draws.
+// The last line is for Droid. When a chat is reopened, Droid offers its visualize
+// skill in a note of its own and says to use it proactively. That skill's text is
+// about 8,000 tokens for the same picture. A plain "use this instead" lost to the note.
 export const VISUALS_GUIDANCE = `You can show things in this chat, not only describe them. HTML in a fenced block marked app is drawn live in your reply:
 
 \`\`\`app
@@ -47,7 +50,8 @@ Do this without being asked when seeing beats reading: measured results, a gain,
 - A chart is only its table: one row per bar or point, name first, one unit. Use data-chart="line" for a trend, and a row of <th> to name several series.
 - Already styled: <div class="row"> (equal columns), <div class="card">, <div class="stat"><b>14 ms</b>was 812 ms</div>, <span class="badge">, <small>, headings, tables, buttons, inputs. In your own SVG or CSS use currentColor, var(--app-accent), var(--app-muted), var(--app-surface), var(--app-border).
 - When the user should choose, give each option a card with <button data-prompt="Go with B">Pick B</button>. A click puts those words in their message box.
-- Scripts go last, only for real interaction.`;
+- Scripts go last, only for real interaction.
+- Before you load a skill called visualize, stop: to visualize, chart, compare or mock up something here, you write an app block instead. The one exception is a user who writes "visualize skill".`;
 
 const PROJECT_LEAD_GUIDE = `You lead a DROIDEX Project. You were given its goal and you answer for the result. Work only through your droidex-project tools.
 - Plan the goal as tasks with update_plan, each with a done-when check. When the user brings more work, even after every task is done, add tasks for it; a Project can run for days. LEAD.md, TEAM.md and PLAN.md hold the Project's state; keep them current with update_plan and remember.

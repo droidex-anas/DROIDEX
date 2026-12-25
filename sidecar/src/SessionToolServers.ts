@@ -39,6 +39,8 @@ import type { StartedLocalMcpResources } from './SessionLifecycle.js';
 import type { SidebarSessions } from './sidebar/SidebarSessions.js';
 import type { SpawnedChats } from './sidebar/spawnedChats.js';
 import type { WorktreeHost } from './sidebar/worktreeTools.js';
+import { TASK_GUIDANCE } from './suggestions/tasks/taskGuidance.js';
+import type { TaskSuggester } from './suggestions/tasks/taskTools.js';
 
 export interface StartableLocalMcpResource {
   start(): Promise<McpServerConfig>;
@@ -73,6 +75,7 @@ export interface SessionToolServersDependencies {
   >;
   loadConfiguredMcpServers: (cwd: string | undefined) => McpServerConfig[];
   projectsKnown: () => Promise<boolean>;
+  taskSuggester: (cwd: string | undefined) => TaskSuggester | undefined;
   worktrees: WorktreeHost;
   isOwnedSession: (id: string) => boolean;
   isBotSession: (id: string) => boolean;
@@ -143,6 +146,7 @@ export class SessionToolServers {
     const ordinary = attended && (ref.purpose === undefined || ref.purpose === 'chat');
     const managesChats =
       ordinary && (await this.d.projectsKnown()) && !this.d.isOwnedSession(ref.id);
+    const tasks = managesChats ? this.d.taskSuggester(cwd) : undefined;
     const canvas = await this.canvasMcpServer(kind, ref);
     const makeSessionsServer = () =>
       createSessionsMcpServer(
@@ -152,7 +156,9 @@ export class SessionToolServers {
         this.d.harnessLimits,
         this.d.secretTools,
         this.d.prWatch,
+        tasks,
       );
+    const guidance = tasks && TASK_GUIDANCE;
     if (kind === 'codex') {
       const inAppServers = [
         ...(managesChats ? [makeSessionsServer()] : []),
@@ -162,7 +168,7 @@ export class SessionToolServers {
         ...(await this.agentToolServers(appSessionId)),
       ];
       requireUniqueMcpNames(inAppServers.map((server) => server.name));
-      return { servers: [], configs: [], inAppServers };
+      return { servers: [], configs: [], inAppServers, guidance };
     }
     const { describedMcpServer } = await import('./onDemandMcpServer.js');
     const servers: StartableLocalMcpResource[] = [
@@ -178,7 +184,7 @@ export class SessionToolServers {
         this.d.create.sessions ? this.d.create.sessions(appSessionId) : makeSessionsServer(),
       );
     }
-    return this.startListeners(servers, this.configuredMcpServers(cwd));
+    return { ...(await this.startListeners(servers, this.configuredMcpServers(cwd))), guidance };
   }
 
   /**

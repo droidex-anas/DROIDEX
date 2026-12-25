@@ -1,6 +1,7 @@
 import { motion, useReducedMotion, type TargetAndTransition, type Transition } from 'framer-motion';
-import { ArrowRight, X } from '@droidex/icons';
+import { Announcement } from '../../components/ui/Announcement';
 import { Button } from '../../components/ui/Button';
+import { useStoreDispatch } from '../../hooks/useStore';
 import { Line, Solid } from './RemoteArt';
 import {
   LAUNCH_BROWSER,
@@ -16,7 +17,6 @@ import {
   LAUNCH_MIRROR_RULES,
   LAUNCH_WIDTH,
 } from './remoteLaunchArtPaths';
-import { TRANSITION } from '../../lib/motion';
 
 const ENTRANCE_SECONDS = 3.8;
 
@@ -126,50 +126,34 @@ function LaunchArt() {
   );
 }
 
-// Announces Remote above the sidebar's Settings row, in the welcome card's
-// slot. Sidebar decides when it shows; the card only renders and reports.
-export function RemoteLaunchCard({
-  onClaim,
-  onDismiss,
-}: {
-  onClaim: () => void;
-  onDismiss: () => void;
-}) {
+export default function RemoteAnnouncement({ onClose }: { onClose: () => void }) {
+  const dispatch = useStoreDispatch();
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: 6, scale: 0.98, height: 0, marginBottom: 0 }}
-      transition={TRANSITION.move}
-      className="mb-2 overflow-hidden"
-    >
-      <section
-        aria-labelledby="remote-launch-title"
-        className="relative overflow-hidden rounded-lg bg-raised shadow-lg"
-      >
-        {/* Short windows drop the art so the chat list above keeps room. */}
-        <div className="bg-elevated/60 px-5 pb-2 pt-5 short:hidden">
+    <Announcement
+      name="Remote"
+      title="DROIDEX, from any browser"
+      lead="Open this laptop’s chats from your phone or another computer, end-to-end encrypted."
+      sky="teal"
+      art={
+        <div className="flex h-full items-center">
           <LaunchArt />
         </div>
-        <div className="px-3.5 pb-3 pt-2.5 short:pt-3">
-          <h2 id="remote-launch-title" className="text-body-strong text-primary">
-            DROIDEX, from any browser
-          </h2>
-          <p className="mt-1 text-body text-muted">
-            Open this laptop’s chats from your phone or another computer, end-to-end encrypted.
-          </p>
-          <Button variant="primary" size="sm" onClick={onClaim} className="mt-2.5">
-            <span className="flex items-center gap-2">
-              Claim your username
-              <ArrowRight className="size-icon-sm" aria-hidden="true" />
-            </span>
-          </Button>
-        </div>
-        {/* Button sets its own `relative`, so the wrapper does the positioning. */}
-        <div className="absolute right-1.5 top-1.5">
-          <Button variant="ghost" size="sm" icon={X} aria-label="Dismiss" onClick={onDismiss} />
-        </div>
-      </section>
-    </motion.div>
+      }
+      action={
+        <Button
+          variant="primary"
+          onClick={() => {
+            onClose();
+            dispatch({
+              type: 'OPEN_SETTINGS',
+              request: { tab: 'Remote', step: 'claim-username' },
+            });
+          }}
+        >
+          Claim your username
+        </Button>
+      }
+      onClose={onClose}
+    />
   );
 }

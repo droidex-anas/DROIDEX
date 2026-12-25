@@ -21,6 +21,7 @@ import type {
 } from '@droidex/protocol';
 import { normalizeAutonomy } from '../../values.js';
 import { AUTONOMY_LEVELS, SessionAutonomy } from '../sessionAutonomy.js';
+import { DroidVisuals } from '../../droidVisuals.js';
 import { errMsg } from '../../errors.js';
 import type { ResolvedTurnAttachment } from '../../library/LibraryService.js';
 import { hotPathMetrics } from '../../telemetry/hotPathMetrics.js';
@@ -234,6 +235,7 @@ export class DroidProviderSession implements ProviderSession {
           },
         };
       }
+      const visuals = new DroidVisuals();
       try {
         for await (const event of this.runtime.streamTurn(this.droid, effectivePrompt, {
           includePartialMessages: true,
@@ -257,7 +259,7 @@ export class DroidProviderSession implements ProviderSession {
             event,
           );
           hotPathMetrics.recordNormalize(performance.now() - normalizeStartedAt);
-          if (normalized) yield normalized;
+          if (normalized) yield* visuals.translate(normalized);
         }
       } catch (error) {
         if (this.pendingSwitch) yield this.reportSwitch(this.pendingSwitch);

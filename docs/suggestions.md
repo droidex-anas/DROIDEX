@@ -6,7 +6,7 @@ The user's choices live in Settings > Suggestions and are kept by the sidecar in
 
 ## Prompt predictions
 
-Off until the user turns it on, because each guess is a request to a model. Suggested tasks are on from the start: they are found on this computer, without a model.
+Off until the user turns it on, because each guess is a request to a model. Suggested tasks are on from the start: they make no request of their own. Reading for forgotten ideas does, so that is off too.
 
 After a reply, the empty composer shows what the user might send next as its placeholder.
 
@@ -18,49 +18,88 @@ After a reply, the empty composer shows what the user might send next as its pla
 
 Only a turn whose prompt the user sent from a composer gets a guess. One that another chat, a schedule or Auto-fix started gets none, nor does a Project, a chat whose composer already holds a draft, or a reply from before the app started. There is at most one request per reply: a guess that was asked for stays for a user who leaves meanwhile. It goes for good as soon as a new turn starts, a draft begins, the user dismisses it or the settings for predictions change. Nothing is asked per keystroke; the composer only reports when a draft begins and ends.
 
-A small model makes the guess, asked once, without tools, hooks or `CLAUDE.md` and without leaving a chat behind (`Provider.ask`). It is sent the start of the turn's prompt and the end of the reply to it, never the rest of the chat. No memories are added and no writing style is stored. Nothing is sent from a skipped repository, or when either text looks like it holds a credential.
+A small model makes the guess, asked once, without tools, hooks or project instructions and without leaving a chat behind (`Provider.ask`). It is sent the start of the turn's prompt, the end of the reply to it, and 300 characters each of the four prompts and replies before that. An exchange that may hold a credential is left out. No memories are added and no writing style is stored. Nothing is sent from a skipped repository, or when either text looks like it holds a credential.
 
 | Chat | Automatic | Cost of a guess |
 | --- | --- | --- |
 | Claude Code | The newest Haiku | About 1,300 tokens on the user's Claude account |
 | Codex | The newest Luna | About 7,600 tokens on the user's Codex account, most of them Codex's own |
-| Droid, Devin, OpenCode | None | |
+| Droid, Devin, OpenCode | The newest Haiku when Claude Code is signed in, or else the newest Luna | As above |
 
-A Claude Code or Codex model the user picks in Settings predicts in every chat instead, whichever harness runs it. Automatic never sends a chat to a company other than the one it already runs on. The question runs in the repository's main folder with the settings a chat there has, so a project that sends its harness through a gateway of its own gets its guesses through that gateway too. Settings that only a worktree or a subfolder has are not used. A picked model of another harness runs outside the repository instead, because the repository's settings for that harness can name commands to run and the user may never have opened it there.
+A model the user picks in Settings predicts in every chat instead, whichever harness runs it. They pick the harness and then any of its models, the user's own Droid models included. In a Droid, Devin or OpenCode chat, Automatic therefore sends part of the chat to Anthropic or OpenAI, and Settings says so. A Claude Code or Codex chat stays with its own company. The question runs in the repository's main folder with the settings a chat there has, so a project that sends its harness through a gateway of its own gets its guesses through that gateway too. Settings that only a worktree or a subfolder has are not used. A model of another harness runs outside the repository instead, because the repository's settings for that harness can name commands to run and the user may never have opened it there. Droid and OpenCode always run outside it.
 
-Claude Code and Codex can also predict by themselves. DROIDEX does not use that: they ask the chat's own model with the whole chat, and Claude Code stops near a plan's limit. Droid's MiniMax models are not offered. Asked through Droid they follow its agent instructions, and claim on the user's behalf that something was tested or approved.
+| Picked harness | How it is asked | What still comes along |
+| --- | --- | --- |
+| Claude Code, Codex | As for Automatic | |
+| Droid | A session in an empty folder, deleted afterwards. A guess with MiniMax costs about 1,100 tokens | Droid's introduction of itself and the user's own `~/.factory/AGENTS.md` |
+| OpenCode | A session in an empty folder with an agent of its own, deleted afterwards | The user's plugins, because some of them sign in to a provider |
 
-The instruction in `predictionPrompt.ts` asks for an order to the agent, or nothing. Asked for "the user's next message", small models also answer questions only the user can, such as whether something was tested. For Claude the rule is repeated after the reply, because Claude Code adds lines of its own to every question and Haiku forgets it otherwise. There is no reasoning setting: a larger budget did not score better, and Haiku on low effort stayed quiet even when the reply offered a step. Try any change to the instruction on made-up replies that ask such questions, and prefer the wording that stays quiet.
+OpenCode 1 is not offered, because it cannot delete the session. Devin is not either. Its agent always has its tools and starts to use them, and adds about 22,000 tokens of its own to a question. Its one agent without tools, the summarizer, ignores the model it is given.
+
+An empty composer after a reply is often the right answer: after small talk, or a reply that asks what only the user knows, the model is told to say nothing. A guess that broke looks the same there, so Settings has one line under the prediction model that says when the last guess was asked for and how it ended: shown, nothing to suggest, too long an answer, no answer within 30 seconds, dropped because the chat went on or a setting changed, or failed. A signed-out harness, a usage limit, a plan that ran out and a crash are named. For any other failure the line only says that it failed, and the harness's own words are in the sidecar's log, because the line must hold nothing of the chat. It is kept in memory only.
+
+Claude Code and Codex can also predict by themselves. DROIDEX does not use that: they ask the chat's own model with the whole chat, and Claude Code stops near a plan's limit. MiniMax once claimed on the user's behalf that something was tested, when Droid's agent instructions came along with the question. Droid is now asked with DROIDEX's instruction in their place.
+
+The instruction in `predictionPrompt.ts` asks for an order to the agent, or nothing. Asked for "the user's next message", small models also answer questions only the user can, such as whether something was tested. For Claude the rule is repeated after the reply, because Claude Code adds lines of its own to every question and Haiku forgets it otherwise. What came earlier matters: on 28 made-up chats whose next step only follows from earlier turns, each asked twice, Haiku got 10 of 56 right from the last exchange alone and 49 with the four before it, in the same time and for 130 to 270 tokens more. Those turns are also a temptation, so the rule against taking a value from them is said twice. On 22 chats that hold a wrong answer to the agent's question, it stayed quiet 65 times in 66. Try any change to the instruction on made-up replies that ask such questions, and prefer the wording that stays quiet.
+
+### Reasoning
+
+Beside a model the user picks, for predictions or for reading, stands a choice of the efforts that model lists. Automatic has none, since there is no one model to choose for, and nor does a model with fewer than two. Codex's `ultra` is left out: it only adds helpers, which a question does not have. The choice is kept as `effort` on the picked model in `suggestions.json`. Picking another model drops it. Reading for ideas does not offer `max`, see [Forgotten ideas](#forgotten-ideas).
+
+With nothing chosen a question asks for little reasoning, each harness in its own way:
+
+- Codex and OpenCode get `low`.
+- Droid gets the first of `none`, `off`, `minimal` and `low` that the model lists, or else the model's own default.
+- Claude Code is told not to think. Haiku 5.5 does so all the same. No level is sent with it, so the menu says Default without naming one.
+
+What it changes was measured on Claude Code and Droid only. A guess on a long made-up chat took Haiku 3 to 4 seconds and 3,500 tokens by default, and 11 to 16 seconds and 5,700 to 6,900 tokens at `max`. Opus 5.6, Fable 5.2, GLM-5.4 and MiniMax M3.1 Flash stayed under 7 seconds at `max`. A guess is given up after 30 seconds. In those few tries the guesses were as good at every level.
 
 ## Suggested tasks
 
-The ledger finds work the user's own chats left open in a repository, across every harness and worktree. It uses no model and makes no network request. It shows at most three tasks and prefers none to a doubtful one.
+The best ones are written by agents. An agent that finds real work outside its request, or leaves some for later, calls `task_suggest` with a title and a whole brief: background, task, goal, steps, how to verify and the user's limits. It still has everything in front of it then, which no later reading of the chat does. `taskTools.ts` describes the brief, and `taskGuidance.ts` is what every ordinary chat with a folder is told so that its agent does this unasked. It costs no request of its own, only the words of the brief, on the chat's own model. `task_withdraw` takes one back. A chat takes up a change of the setting when its runtime next starts, and Codex threads keep the tools they began with.
 
-What counts as open:
+A brief stays until the user sends or hides it, an agent withdraws it, it is found finished, or 45 days pass. It outlives its chat being archived, not its chat being deleted. What the writing chat's agent says about it settles nothing. "Never mind" drops it only with words that name it. Sending it teaches memory nothing, and the ledger skips the prompt it became, because the words are not the user's.
 
-| Kind | Where it comes from |
-| --- | --- |
-| Deferred, promised, blocked | Explicit words in a message, such as "later", "we still need to" or an agent's "Not done" list. Quotes, code blocks and anything that looks like a credential are ignored. |
-| Unfinished plan | The last todo snapshot of a chat, when some steps are done and the agent did not say it finished. |
-| Broken | A chat whose last turn failed, and an open pull request a chat follows whose checks failed while Auto-fix is off. A turn the user stopped does not count. |
+Sending a brief hands it to the chat it opens. DROIDEX asks no model whether the work got done. A chat that ends its turn without an error counts as having done it, and what its agent left over comes back as a brief of its own. If the turn failed, the brief comes back whole as "Continue …", with a line that says part of it may be there already. It goes again once the chat goes on, the brief is sent again, or a commit or a later message says that work is finished.
 
-Later messages in any chat of the repository, and its commits and merge titles, then settle each piece. A piece is finished only on words that say so. When someone came back to it and did not say how it went, the task is hidden. "Never mind" drops it, and a chat that broke off is dropped once the user goes on with it in another chat. The user's words count for more than an agent's, and a task fades as it gets older and with each new chat the user opens on something else.
+The ledger adds what broke: a chat whose last turn failed, and an open pull request a chat follows whose checks failed while Auto-fix is off. A turn the user stopped does not count. It uses no model and makes no network request. At most three tasks show, and none is better than a doubtful one.
 
-Only chats DROIDEX ran for the user name tasks. Project workers, chats opened by other chats and chats hidden from the sidebar do not, but what they say can still show that something was finished.
+What the user says in passing, such as "maybe we should redo the checkout some day", takes a model to notice. Fixed phrases found few of these remarks and could only repeat them, so that is the reader's job, below. An agent's own leftovers and unfinished plans are not read from its messages: replayed over real history, nobody ever went back to one.
+
+Later messages in any chat of the repository, and its commits and merge titles, then settle each task, brief and idea. It is finished only on words that say so. When someone came back to a chat that broke off and did not say how it went, the task is hidden. "Never mind" drops it, and it is dropped once the user goes on with it in another chat. It fades as it gets older and with each new chat the user opens on something else.
+
+Only chats DROIDEX ran for the user name tasks for the ledger. Project workers, chats opened by other chats and chats hidden from the sidebar do not, but what they say can still show that something was finished. A brief can come from any ordinary chat, also one that another chat opened.
+
+### Forgotten ideas
+
+Off until the user picks Daily or Weekly in Settings, because it spends tokens while nobody is looking. `IdeaReader.ts` checks every ten minutes whether a repository is due: its last pass is a day or a week old, no agent is working, and there is something new to read or an idea that has waited. A pass that fails is not tried again before the next one is due. An agent that starts lets the question on its way finish; the rest is read once no agent works, and nothing is read twice.
+
+A pass asks two kinds of question (`ideaQuestions.ts`), both without tools:
+
+1. **Find.** What the user typed in the repository's chats since the last pass, at most two weeks back, with the last 300 characters of the reply before and after each prompt. The model lists what the user mentioned in passing, and has to say for each what later messages did about it. Only an idea that is still open and whose words the user really typed is noted. The model also gets the titles already noted, and names those that were done or dropped since.
+2. **Write.** Up to three ideas that have waited a day, the oldest first, each with what `repositoryFacts.ts` finds for it: folders and tracked files that match, with a few lines of each, and commits. The model writes a prompt: what the user said and when, what is there today, the goal, what the agent must ask the user first, and first steps. An idea that a commit already finished goes away.
+
+Written ideas stand beside agents' briefs. One forgotten for two weeks ranks above yesterday's. It goes when the user sends or hides it, when it is finished, after 45 days, or once the user saw it on five different days and started something else each time. No more are written while three stand.
+
+A prompt or a line of code that may hold a credential is never sent, nor is a skipped repository, a chat an automation started, a message of more than 1,500 characters, or a brief an agent wrote. The model answers from text alone because a harness that can read files cannot be held to the repository: Codex, for one, lets a command the user once allowed out of its read-only sandbox.
+
+Any model that can predict can be picked. Automatic is Haiku, or Luna without a Claude Code sign-in. A find costs 200 to 400 tokens for each prompt the user typed, and a write 5,000 to 9,000. On one history with Haiku, a find took about 25,000 tokens by default, 28,000 to 32,000 at `high` and 38,000 at `xhigh`, and a write went from 7,000 to 9,000 at `high`. None of it found more ideas. `max` is not offered here: Haiku was still thinking after 17 minutes, a reading is given up after 20, and the tokens are spent all the same. Sonnet and MiniMax M3.1 Flash did finish at `max`, and found no more either.
+
+Haiku was scored on four made-up histories of 75 to 90 prompts, each with ideas hidden beside orders, ideas that were later done or dropped in other words, small talk and planted orders to the reader. Over fifteen rounds it found 165 of 188 forgotten ideas and noted one wrongly, which had been done since. It took up no order, small talk or planted order. On the history that no wording was tried on, it found 43 of 56. It misses mostly complaints that name no wish. All 24 ideas of two histories were written up, and the four that a commit had finished were dropped. In one round each, Sonnet found 11 of 12 and MiniMax M3 9 of 12. Making the model say what later messages did about each idea is what keeps it from noting finished ones, so keep that part of the answer when changing the wording, and prefer the wording that notes less.
 
 ### On the new chat screen
 
 A new chat shows three lines under its composer, headed Suggested. The open tasks of its repository come first and starting prompts fill the rest, so there are always three and a late task moves nothing. `docs/design-system/components/SuggestionLines.md` has how they look.
 
-- A line is the task's title. Its dot is blue for open work, amber for stuck work (blocked, broken or failed checks) and grey for a starting prompt. Hovering or focusing it says why it is open.
-- Pressing it fills the composer with a prompt to edit: the goal, the words it rests on, what is done and left, and the chats behind it. Nothing is sent. Pressing another line replaces that prompt, unless the user has edited it.
+- A line is the task's title. Its dot is blue for open work, amber for stuck work (a chat that broke off or failed checks) and grey for a starting prompt. Hovering or focusing it says why it is open.
+- Pressing it fills the composer with its brief to edit, or for a chat that broke off a prompt that names the chat and the words it stopped on. Nothing is sent. Pressing another line replaces that prompt, unless the user has edited it.
 - The cross at its end, shown on hover and focus, hides the task for good. The line keeps its place with an Undo until the pointer and the keyboard have left the list, and Settings can restore it later.
 - Lines never change while the pointer or the keyboard is on them (`useStill`). What was found last is kept in the window's storage (`taskStorage.ts`), so a launch shows it in its first frame.
 
 ### Where it runs
 
 1. `SuggestedTasks.ts` asks for a repository's tasks when the new chat screen opens on it, and when a turn ends in a repository already read since launch. There is no timer. The last result shows at once and the fresh one replaces it.
-2. `TaskLedger.ts` runs in the search worker over the messages already in `session-search.sqlite`. What each chat says is kept there in `chat_task_signals` and read again only when the chat changed. A long reading pauses so a search can go first.
+2. `TaskLedger.ts` runs in the search worker over the messages already in `session-search.sqlite`. Whether each chat broke off is kept there in `chat_task_signals` and read again only when the chat changed. A long reading pauses so a search can go first.
 3. `reconcileTasks.ts` pairs what was left open with what was finished.
 
 History can take days to index, so an early result may miss older chats.
@@ -77,6 +116,6 @@ Run it before and after changing what counts as open, and prefer the change that
 
 ### What is kept
 
-Everything in the search index can be rebuilt. What the user hid cannot, so `suggested-tasks.sqlite` in the user data folder holds it. A hidden task is matched by its words, so it stays hidden after the index is rebuilt. New versions of that file only add to its list of migrations.
+Everything in the search index can be rebuilt. What was written, the ideas that wait, which chats were opened with a brief and what the user hid cannot, so `suggested-tasks.sqlite` in the user data folder holds them. A hidden task is matched by its words, so it stays hidden after the index is rebuilt. New versions of that file only add to its list of migrations.
 
-Skipping a repository, or turning the feature off, stops the reading. A skipped repository is not read by [memory's learning pass](library-memory.md) either. Clearing the data forgets every task found and every one hidden. The chats stay, so work still open in them is found again the next time they are read. Each of these also moves `tasksForgottenAt` in the settings, and a window drops a copy from before it, also when it was closed at the time.
+Skipping a repository, or turning the feature off, stops the reading. A skipped repository is not read by [memory's learning pass](library-memory.md) either. Clearing the data forgets every task found, written or hidden. The chats stay, so one that broke off is found again the next time they are read, but briefs, ideas and the chats a brief opened do not come back. Each of these also moves `tasksForgottenAt` in the settings, and a window drops a copy from before it, also when it was closed at the time.

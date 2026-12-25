@@ -26,6 +26,7 @@ import type { SessionAttentionKind } from '../lib/sessionAttention';
 import { ActivityStatusGlyph, ActivityToggleGlyph } from './ActivityStatusGlyph';
 import { ActivityRowActions, ActivityRowChanges } from './SidebarActivityRow';
 import { TitleSweep } from './ui/TitleSweep';
+import { rowFill } from './ui/Row';
 import { Tooltip } from './ui/Tooltip';
 import { PrStateIcon } from './environment/GithubIcons';
 import { ModelIcon, type Provider } from './ModelIcon';
@@ -245,7 +246,7 @@ export const SessionRow = memo(function SessionRow({
   // wave of agents, which is where both do their work.
   const ultra = working && (agentsAlone || modelUltracode || session.reasoningEffort === 'ultra');
   const settled = activityStatus === 'settled';
-  const fill = active ? 'bg-active' : 'hover:bg-elevated';
+  const fill = rowFill(active);
   const hoverTop = twoLine ? 'calc(10px + var(--line-height-body) / 2)' : undefined;
   const harnessMark = (
     <HarnessMark
@@ -299,8 +300,8 @@ export const SessionRow = memo(function SessionRow({
   // cancels. A blank commit clears the override (back to the generated title).
   if (renaming) {
     return (
-      <div className="flex items-center gap-2.5 pl-3 pr-2 py-1.5">
-        <span className="w-4 shrink-0" />
+      <div className="flex min-h-control-md items-center gap-2.5 pl-3 pr-2">
+        <span className="w-icon-md shrink-0" />
         <input
           autoFocus
           defaultValue={title}
@@ -398,7 +399,7 @@ export const SessionRow = memo(function SessionRow({
     return (
       <span className="relative flex size-icon-sm items-center justify-center">
         <span
-          className={`size-1.5 rounded-full bg-link ${mark ? 'transition-opacity group-hover:opacity-0' : ''}`}
+          className={`size-1.5 rounded-full bg-presence-blue ${mark ? 'transition-opacity group-hover:opacity-0' : ''}`}
         />
         <span className="absolute inset-0 flex items-center justify-center opacity-0 transition-opacity group-hover:opacity-100">
           {mark}
@@ -431,7 +432,7 @@ export const SessionRow = memo(function SessionRow({
           title={title}
           delayMs={80}
           className={`block whitespace-nowrap text-body ${marquee ? 'title-marquee' : 'title-fade-end overflow-hidden'} ${
-            active || unread ? 'text-primary' : 'text-secondary group-hover:text-primary'
+            active || unread ? 'text-primary' : 'text-secondary'
           } ${unread && !active ? 'font-semibold' : ''}`}
         />
       </span>
@@ -445,7 +446,7 @@ export const SessionRow = memo(function SessionRow({
     <div
       ref={setRowRef}
       // A row with buttons takes its fill on the whole block, buttons included.
-      className={`group relative ${actionable ? `rounded-md transition-colors ${fill}` : ''}`}
+      className={`group relative ${actionable ? fill : ''}`}
       onMouseEnter={handleRowEnter}
       // The keyboard reaches a row without the pointer, and its card shows at once.
       onFocus={() => {
@@ -507,7 +508,7 @@ export const SessionRow = memo(function SessionRow({
               anchorPoint: { x: e.clientX, y: e.clientY },
             });
           }}
-          className={`flex w-full cursor-pointer ${twoLine ? 'items-start py-2.5' : 'items-center py-2'} gap-2.5 rounded-md px-3 text-left transition-colors ${
+          className={`flex w-full cursor-pointer ${twoLine ? 'items-start py-2.5' : 'min-h-control-md items-center'} gap-2.5 rounded-md px-3 text-left ${
             actionable ? '' : fill
           }`}
         >
@@ -519,7 +520,7 @@ export const SessionRow = memo(function SessionRow({
             style={twoLine ? { height: 'var(--line-height-body)' } : undefined}
             className={`flex w-icon-md shrink-0 items-center justify-center ${
               ultra ? 'effort-dot-ultra ' : ''
-            }${active ? 'text-primary' : 'text-secondary group-hover:text-primary'}`}
+            }text-muted group-hover:text-secondary`}
           >
             {leadingMark()}
           </span>

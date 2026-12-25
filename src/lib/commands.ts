@@ -2,7 +2,7 @@ import { bridge } from './bridge';
 import { getRuntimeHealth, subscribeRuntimeHealth } from './runtimeHealth';
 import { isAppUpdateInstalling } from './appUpdate';
 import type {
-  SuggestionSettings,
+  SuggestionsCommand,
   CanvasTurnContext,
   BrowserState,
   ClientCommand,
@@ -638,7 +638,7 @@ export const settleNeedsYou = (itemId: number, answer: NeedsYouAnswer): Promise<
 };
 
 export const configureSuggestions = (
-  change: Partial<Pick<SuggestionSettings, 'predictions' | 'predictionModel' | 'tasks'>>,
+  change: Extract<SuggestionsCommand, { type: 'suggestions.configure' }>['change'],
 ) => {
   bridge.send({ type: 'suggestions.configure', change });
 };

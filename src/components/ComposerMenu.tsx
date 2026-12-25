@@ -16,7 +16,7 @@ import { CatalogRowIcon } from './composer/CatalogRowIcon';
 import { frameSizeLabel } from '../features/canvas/canvasGeometry';
 import { catalogLabel, rowScope, type MenuEntry, type MenuItem } from './composer/menuItems';
 import { inlineCardMotion } from './inlineCardMotion';
-import { ITEM_ROW, Menu } from './ui/Menu';
+import { ITEM_HIGHLIGHT, ITEM_ROW, Menu } from './ui/Menu';
 import { Tooltip } from './ui/Tooltip';
 import type { SkillInfo } from '@droidex/protocol';
 
@@ -87,8 +87,8 @@ function Row({
         onRun();
       }}
       onClick={runOnKeyboardClick}
-      data-selected={active || undefined}
-      className={`${ITEM_ROW} min-w-0 text-primary focus-visible:bg-elevated data-[selected]:bg-elevated dark:focus-visible:bg-active dark:data-[selected]:bg-active`}
+      data-highlighted={active || undefined}
+      className={`${ITEM_ROW} min-w-0 text-primary focus-visible:before:bg-raised-hover ${ITEM_HIGHLIGHT.active}`}
     >
       {children}
       {marked && <PickedMark label="Added" />}
@@ -354,7 +354,7 @@ export default function ComposerMenu({
             bottom: placement.bottom,
             maxHeight: placement.maxHeightPx,
           }}
-          className="floating-layer fixed z-popover overflow-y-auto overscroll-contain rounded-lg bg-raised p-1.5 shadow-lg"
+          className="floating-layer fixed z-popover overflow-y-auto overscroll-contain rounded-lg bg-raised py-1.5 pl-1.5 shadow-lg"
         >
           {entries.map((entry, i) => {
             if (entry.kind === 'section') {

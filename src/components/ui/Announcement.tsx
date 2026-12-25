@@ -1,44 +1,51 @@
-import type { ReactNode } from 'react';
-import { X, type IconComponent } from '@droidex/icons';
-import { Badge } from './Badge';
+import { useRef, type CSSProperties, type ReactNode } from 'react';
+import { X } from '@droidex/icons';
+import type { PresenceColor } from '../../lib/themeTokens';
 import { Button } from './Button';
 import { Dialog, DialogTitle } from './Dialog';
+import './announcement.css';
 
 interface AnnouncementProps {
+  /** What it is called in the app, so it can be found again. */
+  name: string;
   title: string;
   /** What it does for you, in a sentence or two. */
   lead: string;
-  /** Three at most. */
-  points: { icon: IconComponent; text: string }[];
-  /** What you can do about it, the primary one first. */
-  actions: ReactNode;
-  /** The thing itself, filling its half up to the edges. */
+  /** The way there: one button. */
+  action: ReactNode;
+  /** The thing itself, over the sky. It is a picture: the words say the same. */
   art: ReactNode;
+  /** The colour of the sky behind it. */
+  sky: PresenceColor;
   onClose: () => void;
 }
 
-/** Shows you something new in DROIDEX. The caller sees to it that it comes only once. */
-export function Announcement({ title, lead, points, actions, art, onClose }: AnnouncementProps) {
+/**
+ * Shows something new in DROIDEX: the thing itself on top, a few words under it.
+ * `Announcements` decides when, and sees to it that it comes only once.
+ */
+export function Announcement({ name, title, lead, action, art, sky, onClose }: AnnouncementProps) {
+  const wordsRef = useRef<HTMLDivElement>(null);
   return (
-    <Dialog size="content" onClose={onClose}>
-      <div className="no-scrollbar relative -m-6 grid min-h-0 overflow-y-auto rounded-lg sm:grid-cols-2 sm:overflow-hidden">
-        <div className="flex min-h-0 flex-col items-start p-8 sm:overflow-y-auto">
-          <Badge tone="accent">New</Badge>
-          <DialogTitle className="mt-4">{title}</DialogTitle>
-          <p className="mt-2 text-pretty text-prose text-secondary">{lead}</p>
-          <ul className="mb-10 mt-8 flex flex-col gap-4">
-            {points.map(({ icon: Icon, text }) => (
-              <li key={text} className="flex gap-3 text-body text-secondary">
-                <Icon className="mt-px size-icon-md shrink-0 text-muted" aria-hidden="true" />
-                <span className="text-pretty">{text}</span>
-              </li>
-            ))}
-          </ul>
-          <div className="mt-auto flex w-full flex-col gap-2">{actions}</div>
+    // It opens by itself, so the focus goes to its words and no stray key presses a button.
+    <Dialog size="form" onClose={onClose} initialFocusRef={wordsRef}>
+      <div className="no-scrollbar relative -m-6 min-h-0 overflow-y-auto rounded-lg">
+        <div
+          className="announcement-sky relative overflow-hidden"
+          style={{ '--sky': `var(--presence-${sky})` } as CSSProperties}
+        >
+          <div className="absolute inset-0">{art}</div>
         </div>
-        <div className="relative order-first min-h-80 sm:order-none">{art}</div>
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 p-6">
+          <div ref={wordsRef} tabIndex={-1} className="min-w-0 flex-1 outline-none">
+            <p className="text-label text-muted">{name}</p>
+            <DialogTitle className="mt-1">{title}</DialogTitle>
+            <p className="mt-2 text-pretty text-body text-secondary">{lead}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">{action}</div>
+        </div>
         {/* Button sets its own `relative`, so the wrapper does the positioning. */}
-        <div className="absolute right-3 top-3">
+        <div className="absolute right-3 top-3 z-10">
           <Button size="sm" icon={X} aria-label="Close" onClick={onClose} />
         </div>
       </div>

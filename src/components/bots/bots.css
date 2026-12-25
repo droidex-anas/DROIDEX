@@ -1214,62 +1214,9 @@
   opacity: 1;
 }
 
-/* The bot's portraits (welcome/BotPortraits.tsx): the horizon and the bot stay
-   exactly where they are while its look, hue and words are cut around them. The
-   bot paints its own backdrop, so both take a new hue in the same frame. */
-.bot-portrait {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  isolation: isolate;
-  overflow: hidden;
-  padding: 28px 0 40px;
-}
-.bot-portrait > .bot {
-  position: static;
-}
-.bot-portrait > .bot > svg,
+/* What it says in its portraits (welcome/BotPortraits.tsx). */
 .bot-portrait-line {
   position: relative;
-  z-index: 1;
-}
-.bot-portrait > .bot::before,
-.bot-portrait > .bot::after {
-  content: '';
-  position: absolute;
-}
-.bot-portrait > .bot::before {
-  inset: 0;
-  background: radial-gradient(
-    120% 70% at 50% 56%,
-    oklch(from var(--bot-hue) calc(l + 0.1) calc(c * 0.8) h),
-    oklch(from var(--bot-hue) calc(l - 0.12) c h)
-  );
-}
-/* The ground: a wide arc, lit where the bot sits, with its shadow on it. */
-.bot-portrait > .bot::after {
-  bottom: 124px;
-  left: -40%;
-  width: 180%;
-  aspect-ratio: 2;
-  border-radius: 50%;
-  translate: 0 100%;
-  background:
-    radial-gradient(
-      100px 18px at 50% 61px,
-      oklch(from var(--bot-hue) calc(l - 0.46) calc(c * 0.7) h / 0.8),
-      transparent
-    ),
-    radial-gradient(
-      60% 40% at 50% 0,
-      oklch(from var(--bot-hue) calc(l - 0.06) c h),
-      oklch(from var(--bot-hue) calc(l - 0.32) calc(c * 0.8) h)
-    );
-}
-.bot-portrait-line {
   border-radius: 18px;
   padding: 8px 14px;
   white-space: nowrap;
@@ -1278,17 +1225,4 @@
 }
 .bot-portrait-line > svg {
   fill: var(--bot-shine);
-}
-.bot-portrait[data-paused] * {
-  animation-play-state: paused !important;
-}
-/* Above the words instead of beside them, it has no room to talk. */
-@media (max-width: 639px) {
-  .bot-portrait {
-    justify-content: flex-end;
-    padding-bottom: 24px;
-  }
-  .bot-portrait-line {
-    display: none;
-  }
 }

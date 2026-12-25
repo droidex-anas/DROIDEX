@@ -14,10 +14,10 @@ const {
   windowOptionsForAppearance,
 } = require('./windowAppearance.cjs');
 
-test('opaque appearance disables macOS vibrancy and uses the theme background', () => {
+test('every macOS window is created with vibrancy so it can turn translucent later', () => {
   assert.deepEqual(
     windowOptionsForAppearance({ translucent: false, backgroundColor: '#f8f7f4' }, 'darwin'),
-    { backgroundColor: '#f8f7f4', vibrancy: undefined },
+    { backgroundColor: '#f8f7f4', vibrancy: 'under-window' },
   );
   assert.deepEqual(
     windowOptionsForAppearance({ translucent: true, backgroundColor: '#0a0a0a' }, 'darwin'),

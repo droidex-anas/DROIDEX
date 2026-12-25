@@ -151,7 +151,6 @@ export function MemoryEditorDialog({
               label="Workspace"
               value={workspaceKey}
               className="w-full"
-              placement="bottom-start"
               placeholder="Choose a workspace…"
               options={workspaceScopes.map((ws) => ({
                 value: ws.cwd,
@@ -168,7 +167,6 @@ export function MemoryEditorDialog({
               label="Team or project"
               value={projectId}
               className="w-full"
-              placement="bottom-start"
               placeholder="Choose a team…"
               options={projects.map((project) => ({
                 value: project.id,

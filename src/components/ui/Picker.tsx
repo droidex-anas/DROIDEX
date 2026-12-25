@@ -202,7 +202,7 @@ function PickerList({ label, className, children, ...rest }: PickerListProps) {
       tabIndex={0}
       {...rest}
       onKeyDown={picker.onKeyDown}
-      className={cn('min-h-0 flex-1 overflow-y-auto p-1.5 outline-none', className)}
+      className={cn('min-h-0 flex-1 overflow-y-auto py-1.5 pl-1.5 outline-none', className)}
     >
       {children}
     </div>

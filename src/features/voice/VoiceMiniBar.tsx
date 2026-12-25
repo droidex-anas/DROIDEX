@@ -160,7 +160,6 @@ export function VoiceMiniBar({ voice, appSessionId }: { voice: Voice; appSession
         open={panel}
         onClose={closePanel}
         anchorRef={barRef}
-        placement="bottom-end"
         label="What was said"
         width={PANEL_WIDTH_PX}
       >
