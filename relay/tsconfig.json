@@ -10,5 +10,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "../packages/remote/src"]
+  "include": ["src", "../packages/remote/src"],
+  "exclude": ["src/**/*.test.ts"]
 }

@@ -24,7 +24,13 @@ const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const SUITES = {
   frontend: {
     cwd: root,
-    globs: ['src/**/*.test.ts', 'tools/**/*.test.ts', 'packages/protocol/src/**/*.test.ts'],
+    globs: [
+      'src/**/*.test.ts',
+      'tools/**/*.test.ts',
+      'packages/protocol/src/**/*.test.ts',
+      'relay/src/**/*.test.ts',
+      'remote-web/src/**/*.test.ts',
+    ],
   },
   sidecar: {
     cwd: join(root, 'sidecar'),

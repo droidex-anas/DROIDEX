@@ -6,5 +6,6 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
   "include": ["src", "../packages/remote/src"],
+  "exclude": ["src/**/*.test.ts"],
   "references": []
 }
