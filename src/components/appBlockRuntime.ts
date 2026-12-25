@@ -1,5 +1,6 @@
 import { appColorScheme } from '../lib/colorScheme';
 import { DEFAULT_THEME } from '../lib/theme';
+import { STATUS_COLORS } from '../lib/themeTokens';
 
 // A started App reports its height as soon as it renders. If one never does,
 // the frame is revealed at its default height instead of staying hidden behind
@@ -61,6 +62,9 @@ export interface AppBlockTheme {
   muted: string;
   border: string;
   accent: string;
+  success: string;
+  warning: string;
+  danger: string;
 }
 
 export interface AppBridgeGuard {
@@ -111,6 +115,9 @@ export const DEFAULT_APP_THEME: AppBlockTheme = {
   muted: '#9a9a9a',
   border: DEFAULT_THEME.dark.border,
   accent: DEFAULT_THEME.dark.accent,
+  success: STATUS_COLORS.success.dark,
+  warning: STATUS_COLORS.warning.dark,
+  danger: STATUS_COLORS.danger.dark,
 };
 
 const SAFE_COLOR =
@@ -135,6 +142,9 @@ export function currentAppBlockTheme(): AppBlockTheme {
     muted: color('--text-secondary', DEFAULT_APP_THEME.muted),
     border: color('--divider', DEFAULT_APP_THEME.border),
     accent: color('--accent', DEFAULT_APP_THEME.accent),
+    success: color('--success', DEFAULT_APP_THEME.success),
+    warning: color('--warning', DEFAULT_APP_THEME.warning),
+    danger: color('--danger', DEFAULT_APP_THEME.danger),
   };
 }
 

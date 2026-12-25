@@ -74,7 +74,7 @@ const LINK_COLORS = {
 // Semantic status colours are fixed, never accent-derived, so they read as
 // green/amber/red even on a monochrome theme. Each theme darkens (light) or
 // lightens (dark) them only as far as its own surfaces demand.
-const STATUS_COLORS = {
+export const STATUS_COLORS = {
   success: { dark: '#4fae82', light: '#1f7a4d' },
   warning: { dark: '#d9913a', light: '#9a5a0f' },
   danger: { dark: '#cf5d54', light: '#b3312a' },
