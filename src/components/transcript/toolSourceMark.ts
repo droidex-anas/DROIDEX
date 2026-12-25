@@ -42,7 +42,7 @@ function sourceKey(name: string): string {
 
 // The one way hosts get in here. Servers a catalog leaves out keep whatever it
 // said about them last, so a project-scoped catalog never blanks a user one.
-export function recordMcpCatalog(servers: readonly McpServerInfo[]): void {
+function recordMcpCatalog(servers: readonly McpServerInfo[]): void {
   let changed = false;
   for (const server of servers) {
     const key = sourceKey(server.name);

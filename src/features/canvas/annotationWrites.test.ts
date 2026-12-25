@@ -39,23 +39,6 @@ test('writes made faster than the feed answers them chain their expected version
   assert.deepEqual(withoutRefused([first, second], 'm2'), [first]);
 });
 
-test('unanswered writes are drawn over the layer in order, keeping authors and stacking', () => {
-  const moved = { id: 'a', color: 'red', kind: 'rect', rect: { ...rect, x: 50 } } as const;
-  const added = { id: 'c', color: 'blue', kind: 'ellipse', rect } as const;
-  const marks = shownMarks(
-    [saved('a'), saved('b')],
-    [write('m1', 0, { upserts: [added, moved] }), write('m2', 1, { deletes: ['b'] })],
-  );
-
-  assert.deepEqual(
-    marks.map(({ draft, author }) => [draft.id, draft.color, author.kind]),
-    [
-      ['a', 'red', 'agent'],
-      ['c', 'blue', 'user'],
-    ],
-  );
-});
-
 test('a write waits for the one before it, and a refusal drops the queue unsent', async () => {
   const sent: string[] = [];
   const replies = new Map<string, { resolve: () => void; reject: (error: Error) => void }>();

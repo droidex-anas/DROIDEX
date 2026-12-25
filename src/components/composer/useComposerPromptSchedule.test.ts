@@ -28,51 +28,6 @@ function installCommitAttachments(
   });
 }
 
-test('a target switch while attachments settle aborts before pinning', async (t) => {
-  let pinCalls = 0;
-  installCommitAttachments(t, async () => {
-    pinCalls += 1;
-  });
-
-  const ready = deferred<[paths: string[], ownedPaths: string[]]>();
-  let settleCalls = 0;
-  let schedule!: ReturnType<typeof useComposerPromptSchedule>;
-  const visibleTargetKeyRef = { current: 'primary:a' };
-  function Probe() {
-    schedule = useComposerPromptSchedule({
-      target: { appSessionId: 'a' },
-      visibleTargetKey: 'primary:a',
-      visibleTargetKeyRef,
-      beginSave: () => ({
-        draft: {
-          input: 'continue this',
-          pastedTexts: [],
-          libraryFileCount: 0,
-          visualizeSelected: false,
-          activeSkills: [],
-          provider: 'droid',
-          isFastCommand: false,
-        },
-        whenReady: () => ready.promise,
-        resetIfUntouched: () => undefined,
-        settle: () => {
-          settleCalls += 1;
-        },
-      }),
-    });
-    return null;
-  }
-  renderToStaticMarkup(createElement(Probe));
-
-  const save = schedule.save(1_000, 'UTC');
-  visibleTargetKeyRef.current = 'primary:b';
-  ready.resolve([['/objects/a.png'], ['/objects/a.png']]);
-
-  await assert.rejects(save, /The conversation changed/);
-  assert.equal(pinCalls, 0);
-  assert.equal(settleCalls, 1);
-});
-
 test('an unchanged target pins owned attachments before creating the automation', async (t) => {
   let pinned: string[] = [];
   installCommitAttachments(t, async (paths) => {

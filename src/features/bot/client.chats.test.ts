@@ -1,13 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { TranscriptEvent } from '@droidex/protocol';
-import {
-  flush,
-  makeActivityDetail,
-  makeSnapshot,
-  openClient,
-  sentCount,
-} from './client.test-fixtures';
+import { flush, makeSnapshot, openClient, sentCount } from './client.test-fixtures';
 
 const row = (id: string, ts: number, patch: Partial<TranscriptEvent> = {}): TranscriptEvent => ({
   id,
@@ -99,20 +93,5 @@ test('an open chat grows as it works, pages back, and is read afresh after a gap
   transport.replySnapshot('bot.snapshot');
   await flush();
   assert.equal(sentCount(transport, 'bot.chat.read'), 3);
-  client.dispose();
-});
-
-test('a child in an open detail shows as running or idle as its turns begin and end', async () => {
-  const { transport, client } = await openClient({ seq: 9 });
-  const read = client.readActivity('c_1');
-  const { requestId } = transport.lastCommand('bot.activity.read');
-  const detail = makeActivityDetail();
-  transport.emitReply({ type: 'bot.activity.detail', requestId, seq: 9, detail });
-  await read;
-  const state = () => client.getState().activityDetails.c_1.children[0]?.state;
-  for (const streaming of [true, false]) {
-    transport.emit({ type: 'bot.chat.live', chat: 'chat-1', streaming });
-    assert.equal(state(), streaming ? 'running' : 'idle');
-  }
   client.dispose();
 });

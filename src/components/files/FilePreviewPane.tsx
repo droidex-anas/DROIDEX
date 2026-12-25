@@ -40,7 +40,7 @@ type PreviewState =
       payload: FilePreviewPayload;
     };
 
-export function normalizePreviewBytes(data: unknown): Uint8Array {
+function normalizePreviewBytes(data: unknown): Uint8Array {
   if (data instanceof Uint8Array) return data;
   if (Array.isArray(data)) return new Uint8Array(data);
   if (data && typeof data === 'object') {
@@ -446,7 +446,7 @@ function ImagePreview({ bytes, fileName }: { bytes: Uint8Array; fileName: string
   );
 }
 
-export function imageMimeType(fileName: string): string {
+function imageMimeType(fileName: string): string {
   switch (extensionOf(fileName)) {
     case 'svg':
       return 'image/svg+xml';
