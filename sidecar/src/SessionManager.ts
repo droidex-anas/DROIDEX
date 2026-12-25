@@ -463,6 +463,7 @@ export class SessionManager {
     learning: () => (this.library?.closed ? undefined : this.library?.learning),
     isAgentWorking: () => this.hasActiveTurns(),
     isReady: (provider) => this.providerProbes.status(provider)?.readiness === 'ready',
+    transcriptTail: (appSessionId, limit) => this.timeline.tail(appSessionId, limit, true),
     ask: async (provider, question, signal) => {
       const harness = this.providers[provider];
       if (!harness.ask) throw new Error(`${provider} cannot answer outside a chat.`);

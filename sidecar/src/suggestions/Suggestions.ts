@@ -7,6 +7,7 @@ import {
   type ServerEvent,
   type SessionSummary,
   type SuggestionsCommand,
+  type TranscriptEvent,
   type SuggestionSettings,
 } from '@droidex/protocol';
 import { errMsg } from '../errors.js';
@@ -15,6 +16,7 @@ import type { ProviderSession } from '../providers/session.js';
 import type { TypedTurn } from '../PrimaryTurnState.js';
 import { userPromptDisplay } from '../sessionTranscriptParser.js';
 import { LearningPass, type LearningPassHost } from './LearningPass.js';
+import { EVENTS_READ, exchangesIn, type Exchange } from './exchanges.js';
 import { predictionIn, predictionQuestion } from './predictionPrompt.js';
 import { PromptPredictions, type Guess } from './promptPredictions.js';
 import { SuggestionSettingsFile } from './suggestionSettings.js';
@@ -34,6 +36,8 @@ export type SuggestionsHost = Omit<SuggestedTasksHost, 'wants'> &
   Omit<LearningPassHost, 'mayRead'> & {
     /** The harness is installed and signed in. */
     isReady: (provider: AnsweringProvider) => boolean;
+    /** The newest events of a chat's transcript, oldest first. */
+    transcriptTail: (appSessionId: string, limit: number) => Promise<TranscriptEvent[]>;
     /** The user has this chat, and its composer, in front of them. */
     isInFront: (appSessionId: string) => boolean;
   };
@@ -229,19 +233,25 @@ export class Suggestions {
     // The model may belong to another company than the chat's own.
     if (mayHoldSecret(prompt) || mayHoldSecret(reply)) return undefined;
     const { provider, modelId } = model;
-    const question = {
-      cwd: provider === chat.provider ? workspace : tmpdir(),
-      modelId,
-      ...predictionQuestion(provider, prompt, reply),
-    };
     return async (signal) => {
       try {
+        const question = {
+          cwd: provider === chat.provider ? workspace : tmpdir(),
+          modelId,
+          ...predictionQuestion(provider, { prompt, reply }, await this.earlierIn(chat)),
+        };
         return predictionIn((await this.host.ask(provider, question, signal)).text);
       } catch (error) {
         if (!signal.aborted) console.error(`Could not predict a prompt: ${errMsg(error)}`);
         return undefined;
       }
     };
+  }
+
+  /** The chat before its last exchange. A guess can do without when its transcript cannot be read. */
+  private async earlierIn({ appSessionId }: SessionSummary): Promise<Exchange[]> {
+    const events = await this.host.transcriptTail(appSessionId, EVENTS_READ).catch(() => []);
+    return exchangesIn(events).slice(0, -1);
   }
 
   /** A repository inside a skipped folder is skipped with it. */
