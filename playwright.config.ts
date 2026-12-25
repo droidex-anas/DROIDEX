@@ -26,6 +26,10 @@ const baseURL = `http://127.0.0.1:${port}`;
 export default defineConfig({
   testDir: './tests/integration',
   globalSetup: './tools/test-lock.mjs',
+  // Every test opens its own page, so one long file need not hold up a shard.
+  fullyParallel: true,
+  // A CI runner has nothing else to do; a laptop keeps Playwright's default of half its cores.
+  workers: process.env.CI ? '100%' : undefined,
   reporter: [['html', { open: 'never' }], ['list']],
   use: {
     baseURL,
