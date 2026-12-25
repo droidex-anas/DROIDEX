@@ -163,12 +163,15 @@ export class Suggestions {
         return;
       case 'suggestions.removeHabit':
         this.habits.remove(command.habit);
+        this.predictions.startOver();
         return;
       case 'suggestions.clearHabits':
         this.habits.clear();
+        this.predictions.startOver();
         return;
       case 'suggestions.clear':
         this.habits.clear();
+        this.predictions.startOver();
         // Every window hears of it, whatever becomes of the history worker's part.
         await Promise.all([this.tasks.clearRecords(), this.changeAndForget({})]);
     }
