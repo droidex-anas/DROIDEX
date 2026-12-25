@@ -4,7 +4,9 @@
 // what makes a target selectable at all.
 
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { after } from 'node:test';
+import type { DesignCompiler } from './canvasCompilerProcesses.js';
+import { CompilerWorker } from './compiler.js';
 import { instrumentSource } from './sourceElements.js';
 import {
   APP,
@@ -16,8 +18,15 @@ import {
   PAGE,
 } from '../testing/canvasBridgeSupport.js';
 
+const sharedCompiler = new CompilerWorker();
+const reuseCompiler = (): DesignCompiler => ({
+  compile: (input, signal) => sharedCompiler.compile(input, signal),
+  terminate: () => Promise.resolve(),
+});
+after(() => sharedCompiler.terminate());
+
 test('a direct element edit commits a new revision, rejects untrusted targets and replays its receipt', async (t) => {
-  const { canvas, canvasId, element } = await editableElement(t);
+  const { canvas, canvasId, element } = await editableElement(t, undefined, reuseCompiler);
   const command = (requestId: string, change: object, selected = element) => ({
     type: 'canvas.editElement',
     requestId,
@@ -97,7 +106,11 @@ test('a direct element edit commits a new revision, rejects untrusted targets an
 
 test('a layer moves in one revision and answers the row it landed on; its retry answers without one', async (t) => {
   const main = 'export default function Hey(){return <main><h1>Hey</h1><p>Hi</p></main>}';
-  const { canvas, canvasId, element } = await editableElement(t, { 'main.tsx': main });
+  const { canvas, canvasId, element } = await editableElement(
+    t,
+    { 'main.tsx': main },
+    reuseCompiler,
+  );
   const build = canvas.builds.stateOf(canvasId, element.designId);
   assert.ok(build.status === 'ready');
   const row = (name: string) => build.outline.nodes.find((node) => node.name === name)?.nodeId;

@@ -266,6 +266,13 @@ export class CompilerWorker {
     );
   }
 
+  /** Controls whether an idle worker keeps the Node event loop alive. */
+  setReferenced(referenced: boolean): void {
+    if (!this.compiler) return;
+    if (referenced) this.compiler.ref();
+    else this.compiler.unref();
+  }
+
   /** Final: rejects all requests, refuses new ones, and awaits the owned thread's exit. */
   terminate(): Promise<void> {
     if (this.termination !== null) return this.termination;
@@ -390,53 +397,97 @@ export class CompilerWorker {
   }
 }
 
-/** What each of `sources` imports and exports, read in a compiler thread that ends with the read. */
+// Keep one warm idle worker across back-to-back module reads, pick writes, and
+// adherence checks while giving concurrent calls separate workers and
+// terminating aborted or failed workers immediately.
+const ONE_SHOT_IDLE_MS = 5_000;
+let idleOneShot: { worker: CompilerWorker; timer: NodeJS.Timeout } | null = null;
+
+function takeIdleOneShot(): CompilerWorker {
+  if (idleOneShot === null) return new CompilerWorker();
+  clearTimeout(idleOneShot.timer);
+  const { worker } = idleOneShot;
+  idleOneShot = null;
+  return worker;
+}
+
+function parkIdleOneShot(worker: CompilerWorker): boolean {
+  if (idleOneShot !== null) return false;
+  worker.setReferenced(false);
+  const timer = setTimeout(() => {
+    if (idleOneShot?.worker === worker) {
+      idleOneShot = null;
+      void worker.terminate();
+    }
+  }, ONE_SHOT_IDLE_MS);
+  timer.unref();
+  idleOneShot = { worker, timer };
+  return true;
+}
+
+async function withOneShotCompiler<T>(
+  run: (compiler: CompilerWorker) => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const worker = takeIdleOneShot();
+  worker.setReferenced(true);
+  let reusable = false;
+  try {
+    const result = await run(worker);
+    reusable = !signal?.aborted;
+    return result;
+  } finally {
+    if (!reusable || !parkIdleOneShot(worker)) {
+      void worker.terminate();
+    }
+  }
+}
+
+/** What each of `sources` imports and exports, read in the parser-owning compiler thread. */
 export async function readModules(
   sources: string[],
   signal?: AbortSignal,
 ): Promise<ModuleDeclarations[]> {
-  const compiler = new CompilerWorker();
   try {
-    return await compiler.readModules(sources, signal ?? new AbortController().signal);
+    return await withOneShotCompiler(
+      (compiler) => compiler.readModules(sources, signal ?? new AbortController().signal),
+      signal,
+    );
   } catch (error) {
     signal?.throwIfAborted();
     if (error instanceof CompilerUnavailableError) throw storageFailure(error.message, error);
     throw error;
-  } finally {
-    await compiler.terminate();
   }
 }
 
-/** The entry's JSX with `picks` written on it, by a compiler thread that ends with the write. */
+/** The entry's JSX with `picks` written on it, by the parser-owning compiler thread. */
 export async function entryWithPicks(
   entry: CatalogEntry,
   picks: readonly PropPick[],
 ): Promise<string> {
   if (picks.length === 0) return entry.jsx;
-  const compiler = new CompilerWorker();
   try {
-    return await compiler.writePicks(entry, picks, new AbortController().signal);
+    return await withOneShotCompiler((compiler) =>
+      compiler.writePicks(entry, picks, new AbortController().signal),
+    );
   } catch (error) {
     if (error instanceof CompilerUnavailableError) throw storageFailure(error.message, error);
     throw error;
-  } finally {
-    await compiler.terminate();
   }
 }
 
-/** What holding `files` to `kit` under the guide rule finds, checked by a compiler process that ends with the check. */
+/** What holding `files` to `kit` under the guide rule finds, checked in the compiler thread. */
 export async function checkAdherence(
   files: SourceFiles,
   kit: DesignSystem,
 ): Promise<CanvasDiagnostic[]> {
-  const compiler = new CompilerWorker();
   try {
-    return await compiler.checkAdherence(files, kit, new AbortController().signal);
+    return await withOneShotCompiler((compiler) =>
+      compiler.checkAdherence(files, kit, new AbortController().signal),
+    );
   } catch (error) {
     if (error instanceof CompilerUnavailableError) throw storageFailure(error.message, error);
     throw error;
-  } finally {
-    await compiler.terminate();
   }
 }
 

@@ -8,6 +8,7 @@ import type {
   ElementRef,
 } from '@droidex/protocol';
 import { CompileCancelledError } from '../canvas/compiler.js';
+import type { DesignCompiler } from '../canvas/canvasCompilerProcesses.js';
 import { CanvasBuilds } from '../canvas/CanvasBuilds.js';
 import { listCanvasAssets } from '../canvas/canvasAssets.js';
 import { createCanvasCommandHandler } from '../canvas/canvasBridge.js';
@@ -265,8 +266,12 @@ export function turnScope(canvasId: string, scopeId: string): CanvasScope {
 export async function editableElement(
   t: TestContext,
   files: Record<string, string> = { 'main.tsx': EDITABLE },
+  compiler?: () => DesignCompiler,
 ): Promise<{ canvas: Harness; canvasId: string; element: ElementRef }> {
-  const builds = new CanvasBuilds({ deadline: fakeDeadlines().deadline });
+  const builds = new CanvasBuilds({
+    ...(compiler ? { compiler } : {}),
+    deadline: fakeDeadlines().deadline,
+  });
   t.after(() => builds.close());
   const { canvas, canvasId, designId } = await frameHarness(t, { builds });
   const ready = new Promise<void>((resolve, reject) => {

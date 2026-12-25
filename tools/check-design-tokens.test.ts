@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { fileURLToPath } from 'node:url';
-
-const checker = fileURLToPath(new URL('./check-design-tokens.mjs', import.meta.url));
+import { runDesignTokensCheck } from './check-design-tokens.mjs';
 
 // Two arbitrary-value violations; the exempt icon file adds one more that must
 // never be counted.
@@ -23,8 +20,7 @@ function createFixture(t: TestContext, baseline: Record<string, Record<string, n
   writeFileSync(join(root, 'tools/design-token-baseline.json'), JSON.stringify(baseline, null, 2) + '\n');
   return {
     root,
-    run: (...args: string[]) =>
-      spawnSync(process.execPath, [checker, '--root', root, ...args], { encoding: 'utf8' }),
+    run: (...args: string[]) => runDesignTokensCheck(['--root', root, ...args]),
   };
 }
 
