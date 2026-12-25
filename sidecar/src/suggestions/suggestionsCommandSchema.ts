@@ -23,6 +23,7 @@ export const suggestionsCommandSchema = z.discriminatedUnion('type', [
       .object({
         predictions: z.boolean(),
         predictionModel: predictionModelSchema,
+        learnHabits: z.boolean(),
         tasks: z.boolean(),
         taskSearch: taskSearchSchema,
         taskSearchModel: predictionModelSchema,
@@ -37,5 +38,8 @@ export const suggestionsCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('suggestions.hideTask'), cwd: folder, key }),
   z.object({ type: z.literal('suggestions.restoreTask'), workspace: folder, key }),
   z.object({ type: z.literal('suggestions.listHidden') }),
+  z.object({ type: z.literal('suggestions.listHabits') }),
+  z.object({ type: z.literal('suggestions.removeHabit'), habit: z.string().min(1).max(256) }),
+  z.object({ type: z.literal('suggestions.clearHabits') }),
   z.object({ type: z.literal('suggestions.clear') }),
 ]);

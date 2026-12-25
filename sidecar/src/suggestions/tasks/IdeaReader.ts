@@ -9,8 +9,7 @@ import type {
 import { errMsg } from '../../errors.js';
 import type { TypedMessage } from '../../library/learnedMemories.js';
 import type { ProviderAnswer, ProviderQuestion } from '../../providers/session.js';
-import { isHidden } from '../../sidebar/chatOrganization.js';
-import { typedIn, type TypedHistoryHost } from '../typedIn.js';
+import { ownChats, typedIn, type TypedHistoryHost } from '../typedIn.js';
 import {
   FIND_INSTRUCTIONS,
   findPrompt,
@@ -138,7 +137,7 @@ export class IdeaReader {
 
   private nextDue(period: number): string | undefined {
     const now = Date.now();
-    const chats = this.ownChats(now - LOOK_BACK);
+    const chats = ownChats(this.host, now - LOOK_BACK);
     return [...new Set(chats.map((chat) => workspaceOf(chat.cwd)))].find((workspace) => {
       const { finishedAt } = this.tasks.ideaReading(workspace);
       if (now - finishedAt < period || !this.host.wants(workspace) || !existsSync(workspace))
@@ -151,24 +150,9 @@ export class IdeaReader {
     });
   }
 
-  /** The user's own chats in a folder, newest first. */
-  private ownChats(since: number): SessionSummary[] {
-    return this.host
-      .chats()
-      .filter(
-        (chat) =>
-          chat.cwd &&
-          chat.workspaceKind !== 'none' &&
-          chat.updatedAt > since &&
-          this.host.isOwnChat(chat) &&
-          !isHidden(this.host.organization(chat.appSessionId)),
-      )
-      .sort((left, right) => right.updatedAt - left.updatedAt);
-  }
-
   /** That harness's settings in the repository can name commands, so only where the user runs it. */
   private cwdFor(workspace: string, { provider }: AskedModel): string {
-    const isUsedThere = this.ownChats(Date.now() - LOOK_BACK).some(
+    const isUsedThere = ownChats(this.host, Date.now() - LOOK_BACK).some(
       (chat) => chat.provider === provider && workspaceOf(chat.cwd) === workspace,
     );
     return isUsedThere ? workspace : tmpdir();
@@ -182,7 +166,7 @@ export class IdeaReader {
   ): Promise<boolean> {
     const since = Math.max(this.tasks.ideaReading(workspace).readTo, Date.now() - READS_BACK);
     const chats: SessionSummary[] = [];
-    for (const chat of this.ownChats(since))
+    for (const chat of ownChats(this.host, since))
       if (
         workspaceOf(chat.cwd) === workspace &&
         !(await this.host.isAutomationRun(chat.appSessionId))
@@ -264,7 +248,7 @@ export class IdeaReader {
       }),
     );
     const isHere = new Set(
-      this.ownChats(0).flatMap((chat) =>
+      ownChats(this.host, 0).flatMap((chat) =>
         workspaceOf(chat.cwd) === workspace ? chat.appSessionId : [],
       ),
     );

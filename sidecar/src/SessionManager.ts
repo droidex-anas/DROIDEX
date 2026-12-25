@@ -2079,6 +2079,9 @@ export class SessionManager {
       'suggestions.hideTask': (cmd) => this.suggestions.handle(cmd),
       'suggestions.restoreTask': (cmd) => this.suggestions.handle(cmd),
       'suggestions.listHidden': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.listHabits': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.removeHabit': (cmd) => this.suggestions.handle(cmd),
+      'suggestions.clearHabits': (cmd) => this.suggestions.handle(cmd),
       'suggestions.clear': (cmd) => this.suggestions.handle(cmd),
     };
   }

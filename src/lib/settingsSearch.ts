@@ -95,6 +95,7 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'predict',
   ]),
   e('Suggestions', 'Prediction model', ['guess', 'small model']),
+  e('Suggestions', 'Learn your habits', ['learned habits', 'writing style']),
   e('Suggestions', 'Suggested tasks', [
     'open tasks',
     'hidden tasks',
