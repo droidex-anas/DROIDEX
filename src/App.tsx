@@ -99,6 +99,7 @@ import {
   cancelIdleLazyWarmup,
   preloadLazySurface,
 } from './lib/chunkPreloader';
+import { Announcements } from './features/announcements/Announcements';
 import { OnboardingLazyHost } from './components/onboarding/OnboardingLazyHost';
 import { SettingsLazyHost } from './components/SettingsLazyHost';
 import {
@@ -1297,6 +1298,7 @@ export default function App() {
           <LazyRemoteApprovalPanel />
         </Suspense>
       )}
+      {!embedded && !isRemoteClient() && onboard.ready && <Announcements afterSetup={showWizard} />}
       <AnimatePresence>
         {showWizard && (
           <OnboardingLazyHost

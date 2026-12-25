@@ -1,5 +1,6 @@
+// An inert part, such as a film of the app's own controls, takes no focus.
 export const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  ':is(button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])):not([inert], [inert] *)';
 
 // aria-modal contract: Tab cycles inside the dialog. Focus on the dialog
 // itself (a click on non-focusable content) or outside it wraps to the edges

@@ -45,6 +45,7 @@ In code this is `usePopoverPosition` (`src/components/ui/usePopoverPosition.ts`)
 - Sheets slide in from the side they belong to and take the full height.
 - Use `radius-lg`, `shadow-lg` and `space-6` padding. Put the title in `heading`, with actions bottom-right: the primary action last, a danger action on the left.
 - Darken the backdrop (`bg` at 60%). Don't blur it.
+- **Something new gets an `Announcement`** ([Announcement](components/Announcement.md)): the thing itself on top, a few words and one button under it. It is the only way the app advertises anything.
 - **Blur on its own layer.** Wherever blur is used, put `backdrop-filter` on a `::before` pseudo-layer behind the content, not on the element itself. The content then repaints without re-running the blur, which keeps animations smooth. The translucent sidebar has no CSS blur: macOS blurs the desktop behind the window, which a backdrop filter cannot see.
 - **Exits need no wrapper.** A `Dialog` fades a copy of its last frame when it unmounts, so it closes the same way however the caller mounts it. Don't wrap it in `AnimatePresence`.
 
