@@ -5,10 +5,16 @@ import { bot, useBot } from '../../../features/bot/bot';
 import { rememberSeen, wasSeen } from '../../../features/announcements/seenAnnouncements';
 import { whenYouPause } from '../../../features/announcements/whenYouPause';
 import { SPRING, TRANSITION, prefersReducedMotion } from '../../../lib/motion';
-import { closeBotChat, isBotChatOpen, openBotChat, useBotChatOpen } from '../botChatOpen';
+import {
+  closeBotChat,
+  coverWithWelcome,
+  isBotChatOpen,
+  openBotChat,
+  useBotChatOpen,
+  useWelcomeCover,
+} from '../botChatOpen';
 import { useBotStatus } from '../botStatus';
 import { cn } from '../../ui/cn';
-import { setBotUi, useBotUi } from '../chat/botUi';
 import { sidebarRow } from './flight';
 import { SpeechTail } from './SpeechTail';
 
@@ -65,7 +71,7 @@ function FirstMeeting({
               onLeft={onLeft}
               onMet={() => {
                 rememberSeen('bot-welcome');
-                setBotUi({ welcome: null });
+                coverWithWelcome(null);
               }}
             />
           )}
@@ -82,7 +88,7 @@ function FirstMeeting({
             onOver={() => {
               setLanded(false);
               setBegun(true);
-              setBotUi({ welcome: 'steps' });
+              coverWithWelcome('steps');
             }}
           />
         )}
@@ -99,7 +105,7 @@ function FirstMeeting({
 export function BotWelcomeLayer() {
   const open = useBotChatOpen();
   const { met } = useBotStatus();
-  const { welcome } = useBotUi();
+  const welcome = useWelcomeCover();
   const [leaving, setLeaving] = useState(false);
   const [waits, setWaits] = useState(false);
   const covers = open && welcome !== null && !met;
@@ -110,7 +116,7 @@ export function BotWelcomeLayer() {
     return whenYouPause(() => {
       if (isBotChatOpen()) return;
       const film = !prefersReducedMotion() && !wasSeen('bot-film');
-      setBotUi({ welcome: film ? 'film' : 'steps' });
+      coverWithWelcome(film ? 'film' : 'steps');
       openBotChat();
     });
   }, [met]);
@@ -149,7 +155,7 @@ export function BotWelcomeLayer() {
   };
   const onLeft = () => {
     setLeaving(false);
-    setBotUi({ welcome: null });
+    coverWithWelcome(null);
     setWaits(true);
   };
 

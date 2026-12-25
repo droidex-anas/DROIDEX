@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import { useStoreApi } from '../../hooks/useStore';
-import { closeBotChat, useBotChatOpen } from './botChatOpen';
-import { readBotUi } from './chat/botUi';
+import { closeBotChat, readWelcomeCover, useBotChatOpen } from './botChatOpen';
 
 /** The sidebar row and the tab of what is behind the bot's chat. */
 const BEHIND =
@@ -25,7 +24,7 @@ export function useBotChatRoute(): boolean {
     };
     let start = where();
     const unsubscribe = store.subscribe(() => {
-      if (readBotUi().welcome) start = where();
+      if (readWelcomeCover()) start = where();
       else if (where().some((value, index) => value !== start[index])) closeBotChat();
     });
     const onPress = (event: MouseEvent) => {

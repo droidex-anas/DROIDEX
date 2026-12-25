@@ -3,17 +3,38 @@ import { useSyncExternalStore } from 'react';
 /** Names the bot's chat among the app's own, on a card or a notification about it. */
 export const BOT_CHAT = 'droidex-bot';
 
-// Whether the bot's chat fills the main pane. Kept apart from the chat itself
-// so the shell can read it without loading the chat.
+/** What of the welcome covers the whole window. Without it, you meet in the bot's pane. */
+type WelcomeCover = 'film' | 'steps' | null;
+
+// Whether the bot's chat fills the main pane, and its welcome the window. Kept
+// apart from both so the shell can read it without loading them.
 let chatOpen = false;
+let welcome: WelcomeCover = null;
 const listeners = new Set<() => void>();
+
+function announce() {
+  listeners.forEach((listener) => {
+    listener();
+  });
+}
 
 function setOpen(open: boolean) {
   if (chatOpen === open) return;
   chatOpen = open;
-  listeners.forEach((listener) => {
-    listener();
-  });
+  announce();
+}
+
+export function coverWithWelcome(cover: WelcomeCover): void {
+  welcome = cover;
+  announce();
+}
+
+export function readWelcomeCover(): WelcomeCover {
+  return welcome;
+}
+
+export function useWelcomeCover(): WelcomeCover {
+  return useSyncExternalStore(onBotChatOpen, readWelcomeCover);
 }
 
 export function openBotChat(): void {

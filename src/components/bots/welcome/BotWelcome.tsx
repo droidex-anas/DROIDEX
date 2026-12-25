@@ -27,6 +27,7 @@ import { onTheTeam } from '../accounts';
 import { reactBot } from '../botReactions';
 import { lookOf, nameOf } from '../botView';
 import { whyNot } from '../chat/act';
+import { coverWithWelcome } from '../botChatOpen';
 import { setBotUi, useBotUi } from '../chat/botUi';
 import { useBotEscape } from '../chat/useBotEscape';
 import { HOME_AGENTS } from '../kit/botAgents';
@@ -339,7 +340,7 @@ export default function BotWelcome({
               size="sm"
               icon={Play}
               onClick={() => {
-                setBotUi({ welcome: 'film' });
+                coverWithWelcome('film');
               }}
             >
               Watch intro

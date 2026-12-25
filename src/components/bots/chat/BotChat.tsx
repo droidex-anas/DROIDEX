@@ -17,6 +17,7 @@ import { BotFace, BotTopRow } from './BotHeader';
 import { BotLinks } from './BotLinks';
 import { BotPanel } from './BotPanel';
 import { BotThread } from './BotThread';
+import { useWelcomeCover } from '../botChatOpen';
 import { closePanel, useBotUi, type PanelPage } from './botUi';
 import { CharacterDialog } from './CharacterDialog';
 import { InstructionsDialog } from './InstructionsDialog';
@@ -75,7 +76,8 @@ function NotHereYet({ failure, onRetry }: { failure: string | null; onRetry: () 
 }
 
 function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
-  const { panel, dialog, pageWindow, settled, welcome } = useBotUi();
+  const { panel, dialog, pageWindow, settled } = useBotUi();
+  const welcome = useWelcomeCover();
   const met = useBotStatus().met;
   const meetsHere = !met && welcome === null;
   const messages = useBot((state) => state.homeMessages);
