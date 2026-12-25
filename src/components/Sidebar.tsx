@@ -427,7 +427,8 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
             />
           </Tooltip>
         </div>
-        <Suspense fallback={null}>
+        {/* Its place is kept, so the rows below stay put when it comes. */}
+        <Suspense fallback={<Row icon={null} label="" aria-hidden="true" />}>
           <SidebarBotRow />
         </Suspense>
         <Row
