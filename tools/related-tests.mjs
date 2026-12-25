@@ -1,6 +1,6 @@
 // Finds the test files a change can affect by walking import paths backwards
-// from the changed files. Any quoted path to a file of the repository counts as an
-// import, so a worker URL, a spawned script or a file read from disk is followed too.
+// from the changed files. Any quoted path counts as an import, so a worker URL, a
+// spawned script or a file read from disk is followed too.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path/posix';
@@ -33,12 +33,22 @@ export function changedFiles(root, base) {
   ];
 }
 
+// Finds the file a quoted path names. A bare word, or a repository path inside
+// product code, is data such as a CSS value or a name to show, not an import.
 function importedFile(files, from, path) {
   if (ALIASES[path]) return ALIASES[path];
+  const isRelative = /^\.\.?\//.test(path);
+  if (!isRelative && !/\.\w+$/.test(path)) return undefined;
   const target = join(dirname(from), path);
   const stem = target.replace(/\.js$/, '');
-  const endings = ['.ts', '.tsx', '.js', '.cjs', '/index.ts', '/index.js'];
-  return [target, ...endings.map((ending) => stem + ending), path].find((file) => files.has(file));
+  const endings = isRelative ? ['.ts', '.tsx', '.js', '.cjs', '/index.ts', '/index.js'] : [];
+  const imported = [target, ...endings.map((ending) => stem + ending)].find((file) =>
+    files.has(file),
+  );
+  if (imported || !TEST_FILE.test(from)) return imported;
+  // Tests also read and spawn files by their path from the folder they run in.
+  const named = join(from.startsWith('sidecar/') ? 'sidecar' : '.', path);
+  return files.has(named) ? named : undefined;
 }
 
 /** Related test files, the most directly affected first. */
