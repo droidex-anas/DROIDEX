@@ -10,6 +10,7 @@ import { toolResultParts } from './toolResultImages.js';
 import { dateMs, numberValue, objectValue, stringValue } from './values.js';
 import { designPromptDisplayFromText } from './browser/designPromptDisplay.js';
 import { appPromptDisplayFromText, hasAppFence } from './appPrompt.js';
+import { droidVisualsAsApps } from './droidVisuals.js';
 import { branchPromptDisplayFromText } from './branchPrompt.js';
 import { promptWithoutTurnAttachments } from './providers/turnAttachments.js';
 import { sideChatPromptDisplayFromText } from './sideChatPrompt.js';
@@ -157,9 +158,12 @@ function assistantBlockEvent(
     return text ? event(base, index, 'thinking', { text }) : null;
   }
   if (type === 'text' || progressNote) {
-    const answer = progressNote
-      ? nonEmpty(stringValue(block.thinking), stringValue(block.text))
-      : nonEmpty(stringValue(block.text));
+    // Only Droid is taught the tag, so other harnesses' replies pass unchanged.
+    const answer = droidVisualsAsApps(
+      progressNote
+        ? nonEmpty(stringValue(block.thinking), stringValue(block.text))
+        : nonEmpty(stringValue(block.text)),
+    );
     const text = fullText ? answer : trimAnswerText(answer);
     if (!text) return null;
     return event(base, index, 'text', { text, ...(forkPointId ? { forkPointId } : {}) });
