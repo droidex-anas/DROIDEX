@@ -1,4 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+
+const SAFE_REQUEST_ID = /^[A-Za-z0-9._-]{1,128}$/;
+
+function resolveRequestId(request: IncomingMessage): string {
+  const raw = request.headers['x-request-id'];
+  const candidate = Array.isArray(raw) ? raw[0] : raw;
+  return candidate && SAFE_REQUEST_ID.test(candidate) ? candidate : randomUUID();
+}
 
 import { sameBridgeToken } from './bridgeToken.js';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
@@ -29,7 +38,11 @@ function serveHealth(
   if (match === 'miss') return false;
   if (match === 'answered') return true;
   const transport = options.transport();
-  response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  response.writeHead(200, {
+    'content-type': 'application/json',
+    'cache-control': 'no-store',
+    'x-request-id': resolveRequestId(request),
+  });
   response.end(
     JSON.stringify({
       ok: true,
@@ -55,7 +68,11 @@ function serveHotPathMetrics(
   // Production idle never arms the 10 ms sampler. Support can opt in for
   // the rest of this process: GET /perf/metrics?token=…&eventLoop=1
   if (url.searchParams.get('eventLoop') === '1') hotPathMetrics.enableEventLoop();
-  response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+  response.writeHead(200, {
+    'content-type': 'application/json',
+    'cache-control': 'no-store',
+    'x-request-id': resolveRequestId(request),
+  });
   response.end(JSON.stringify(hotPathMetrics.snapshot()));
   return true;
 }
