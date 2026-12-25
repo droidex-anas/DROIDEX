@@ -72,6 +72,7 @@ import {
   type SessionTermination,
   type BackgroundProcessesSnapshot,
   type FactorySession,
+  type ResendSignedIn,
   type RuntimeSessionInit,
 } from './DroidRuntimeSession.js';
 import type { SteerOutcome } from './providers/session.js';
@@ -196,6 +197,7 @@ interface DaemonHostOptions {
   scopedEnvironment: boolean;
   daemon: SpawnedDroidDaemon;
   controller: DaemonSessionController;
+  authenticate: () => Promise<void>;
   sessionStateManager: MultiSessionStateManager;
   onUnexpectedExit: (host: DaemonHost, error: Error, closing: Promise<void>) => void;
   onSessionExited: (host: DaemonHost) => void;
@@ -209,6 +211,8 @@ class DaemonHost {
   readonly daemon: SpawnedDroidDaemon;
   readonly controller: DaemonSessionController;
   readonly sessionStateManager: MultiSessionStateManager;
+  private readonly authenticate: () => Promise<void>;
+  signingIn: Promise<void> | undefined;
   private readonly onUnexpectedExit: (
     host: DaemonHost,
     error: Error,
@@ -234,6 +238,7 @@ class DaemonHost {
     this.apiKey = options.apiKey;
     this.daemon = options.daemon;
     this.controller = options.controller;
+    this.authenticate = options.authenticate;
     this.sessionStateManager = options.sessionStateManager;
     this.onUnexpectedExit = options.onUnexpectedExit;
     this.onSessionExited = options.onSessionExited;
@@ -244,6 +249,63 @@ class DaemonHost {
     this.stopExitWatch = this.daemon.onExit((error) => {
       this.handleCrash(error);
     });
+  }
+
+  // Droid can drop a connection's sign-in while the connection stays open. It
+  // refuses the prompt without taking it, so the same prompt is safe to resend.
+  readonly resendSignedIn: ResendSignedIn = async (error, send, isCurrent) => {
+    if (!isSignedOutError(error)) throw error;
+    await this.signInAgain();
+    if (!isCurrent()) throw error;
+    try {
+      await send();
+    } catch (retryError) {
+      throw isSignedOutError(retryError) ? this.failSignIn(retryError) : retryError;
+    }
+  };
+
+  private signInAgain(): Promise<void> {
+    this.signingIn ??= this.authenticate()
+      .then(
+        () => this.reloadSessions(),
+        (error: unknown) => {
+          throw this.failSignIn(error);
+        },
+      )
+      .finally(() => {
+        this.signingIn = undefined;
+      });
+    return this.signingIn;
+  }
+
+  // Losing the sign-in also ended this connection's session notifications, so a
+  // session left unloaded would take prompts and never report its replies.
+  private async reloadSessions(): Promise<void> {
+    const opened = [...this.sessions].filter(([, slot]) => slot.opened);
+    try {
+      await Promise.all(
+        opened.map(([sessionId]) =>
+          this.controller
+            .loadSession({
+              sessionId,
+              sessionSource: { platform: SessionPlatform.Api, delegationSessionId: sessionId },
+            })
+            .catch((error: unknown) => {
+              if (!isSessionNotFoundError(error)) throw error;
+            }),
+        ),
+      );
+    } catch (error) {
+      this.handleCrash(error instanceof Error ? error : new Error(String(error)));
+      throw error;
+    }
+  }
+
+  // Ends this daemon so the next prompt starts one with the current login.
+  private failSignIn(cause: unknown): Error {
+    const error = new Error('Droid is signed out. Sign in to Droid again.', { cause });
+    this.handleCrash(error);
+    return error;
   }
 
   register(sessionId: string, entry: RegisteredSession): boolean {
@@ -609,17 +671,22 @@ export class DroidRuntime implements FactoryRuntime {
     const turn = this.turns.get(session);
     if (!owned || !turn || owned.host.closed) return Promise.resolve(false);
     return turn.steer(
-      ({ text: promptText, messageId }) =>
-        owned.host.controller.addUserMessage(
-          session.sessionId,
-          {
-            text: escapeVisualize(promptText),
+      ({ text: promptText, messageId }) => {
+        const send = () =>
+          owned.host.controller.addUserMessage(
+            session.sessionId,
+            {
+              text: escapeVisualize(promptText),
+              messageId,
+              queuePlacement: QueuePlacement.EndOfTurn,
+              withdrawable: true,
+            },
             messageId,
-            queuePlacement: QueuePlacement.EndOfTurn,
-            withdrawable: true,
-          },
-          messageId,
-        ),
+          );
+        return send().catch((error: unknown) =>
+          owned.host.resendSignedIn(error, send, () => !turn.isStopped),
+        );
+      },
       text,
       steerId,
     );
@@ -648,7 +715,12 @@ export class DroidRuntime implements FactoryRuntime {
 
   interruptTurn(session: FactorySession): Promise<void> {
     const turn = this.turns.get(session);
-    return turn ? turn.interrupt(() => session.interrupt()) : session.interrupt();
+    const interrupt = async () => {
+      // Stop must follow a prompt that is being resent, or that prompt would run on.
+      await this.sessionHosts.get(session)?.host.signingIn?.catch(ignoreError);
+      await session.interrupt();
+    };
+    return turn ? turn.interrupt(interrupt) : interrupt();
   }
 
   async *streamTurn(
@@ -1014,6 +1086,7 @@ export class DroidRuntime implements FactoryRuntime {
       () => {
         this.retireHostIfEmpty(host);
       },
+      host.resendSignedIn,
     );
     this.own(session, host, entry, droidProfile);
     return session;
@@ -1205,6 +1278,14 @@ export class DroidRuntime implements FactoryRuntime {
       scopedEnvironment: Object.keys(extraEnv ?? {}).length > 0,
       daemon,
       controller,
+      authenticate: async () => {
+        // Renews an expired login, which getCredential alone would refuse.
+        if (!apiKey) await this.readLogin(droidProfile);
+        await daemonClient.authenticate({
+          ...(await getCredential()),
+          caller: 'web-app',
+        });
+      },
       sessionStateManager,
       onSessionExited: (host) => {
         this.retireHostIfEmpty(host);
@@ -1243,6 +1324,13 @@ export class DroidRuntime implements FactoryRuntime {
 
     return env;
   }
+}
+
+// A signed-out Droid may answer that the method does not exist.
+function isSignedOutError(error: unknown): boolean {
+  if (!(error instanceof JsonRpcRequestError)) return false;
+  const { code, message } = error.error;
+  return code === -32001 || (code === -32601 && message.includes('daemon.add_user_message'));
 }
 
 function isSessionNotFoundError(error: unknown): boolean {

@@ -218,6 +218,12 @@ interface NotificationSubscription {
   type?: string;
 }
 
+export type ResendSignedIn = (
+  error: unknown,
+  send: () => Promise<unknown>,
+  isCurrent: () => boolean,
+) => Promise<void>;
+
 export class RuntimeDroidSession implements FactorySession {
   private readonly subscriptions = new Set<NotificationSubscription>();
   private readonly activeStreams = new Set<(error?: Error) => void>();
@@ -233,6 +239,7 @@ export class RuntimeDroidSession implements FactorySession {
     initResult: RuntimeSessionInit,
     private readonly onClose?: () => Promise<void>,
     private readonly onAfterClose?: () => void,
+    private readonly resendSignedIn?: ResendSignedIn,
   ) {
     this.latestInitResult = initResult;
   }
@@ -412,11 +419,13 @@ export class RuntimeDroidSession implements FactorySession {
       ...(options.outputFormat ? { outputFormat: options.outputFormat } : {}),
     };
 
-    void this.controller
-      .addUserMessage(this.sessionId, messageParams, turnId)
+    const send = () => this.controller.addUserMessage(this.sessionId, messageParams, turnId);
+    void send()
       .catch((error: unknown) => {
-        fail(error);
-      });
+        if (!this.resendSignedIn) throw error;
+        return this.resendSignedIn(error, send, () => !state.done);
+      })
+      .catch(fail);
 
     try {
       for (;;) {
