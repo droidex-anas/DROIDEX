@@ -22,6 +22,7 @@ function createManager(options: BrowserSessionManagerOptions = {}): BrowserSessi
 }
 
 class FakeRuntime implements BrowserRuntime {
+  readonly handOvers: boolean[] = [];
   clicks: BrowserTarget[] = [];
   hovers: BrowserTarget[] = [];
   selections: { ref: string; value: string }[] = [];
@@ -154,6 +155,10 @@ class FakeRuntime implements BrowserRuntime {
       box: { x: 10, y: 20, width: 80, height: 30 },
       html: '<button>Save</button>',
     };
+  }
+  async handOver(userControl: boolean) {
+    this.handOvers.push(userControl);
+    return { url: 'https://example.com/where-the-user-went' };
   }
   async network() {
     return [];
@@ -419,4 +424,48 @@ test('restore takes up a kept browser under its id and page, and leaves an open 
   ]);
   await closing;
   assert.equal(manager.hasSession('m2'), false);
+});
+
+test('while the user has the page its agent can neither use nor see it, and the user still can', async () => {
+  const updates: BrowserState[] = [];
+  const { manager, runtime } = await opened({ emit: recordUpdates(updates) });
+  await manager.setUserControl('m1', true);
+  const taken = updates.at(-1);
+  assert.equal(taken?.userControl, true);
+  assert.equal(taken.url, 'https://example.com/where-the-user-went');
+
+  const refused = /The user has taken control of this browser/;
+  await assert.rejects(manager.click({ appSessionId: 'm1', ref: 'e1' }), refused);
+  await assert.rejects(async () => manager.readPage('m1'), refused);
+  assert.throws(() => manager.designContext('m1'), refused);
+  const own = { appSessionId: 'm1', url: 'https://example.org/', confirm: false };
+  await assert.rejects(manager.open(own), refused);
+  await assert.rejects(manager.reload('m1', { confirm: false }), refused);
+  assert.equal(runtime.reloads, 0);
+  await manager.reload('m1');
+  assert.equal(runtime.reloads, 1);
+
+  await manager.setUserControl('m1', false);
+  await manager.click({ appSessionId: 'm1', ref: 'e1' });
+  assert.deepEqual(runtime.clicks, [{ ref: 'e1' }]);
+  assert.deepEqual(runtime.handOvers, [true, false]);
+});
+
+test('a page the user had taken is still theirs when the sidecar takes it up again', async () => {
+  let runtime!: FakeRuntime;
+  const manager = createManager({
+    runtimeFactory: (_id, viewport) => (runtime = new FakeRuntime(viewport)),
+  });
+  manager.restore([
+    {
+      appSessionId: 'm1',
+      browserSessionId: 'kept-1',
+      url: 'https://kept.example/',
+      viewport: { width: 1440, height: 900, deviceScaleFactor: 2 },
+      viewportMode: 'fit',
+      userControl: true,
+    },
+  ]);
+  await assert.rejects(async () => manager.readPage('m1'), /The user has taken control/);
+  assert.deepEqual(runtime.handOvers, [true]);
 });

@@ -51,6 +51,8 @@ interface ComposerEditorProps {
   trailPx: number;
   indentPx: number;
   ariaLabel: string;
+  // Read at mount. The composer's own geometry unless the field has another.
+  theme?: Extension;
   // The skills the prompt can name: inline code naming one draws as its chip.
   skills: readonly SkillInfo[];
   onChange: (text: string) => void;
@@ -82,6 +84,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
     trailPx,
     indentPx,
     ariaLabel,
+    theme,
     skills,
     onChange,
     onCaret,
@@ -124,7 +127,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
       state: EditorState.create({
         doc: value,
         extensions: [
-          liveMarkdown(),
+          liveMarkdown(theme),
           inlineSkills(skills),
           caretFollowsInsets(insetTargetsRef.current),
           EditorView.lineWrapping,
@@ -194,7 +197,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
       view.destroy();
       viewRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the imperative editor mounts once and reads event callbacks through propsRef; ariaLabel and the first skill labels are read at mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the imperative editor mounts once and reads event callbacks through propsRef; ariaLabel, theme and the first skill labels are read at mount
   }, []);
 
   useEffect(() => {

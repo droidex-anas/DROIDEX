@@ -75,6 +75,12 @@ export interface TranscriptEvent {
   steered?: boolean;
   // Links the delivered user row to its pending steer, including ordinary-turn fallback.
   steerId?: string;
+  // On a user row the Bot delivered: the delivery's id, written before the
+  // runtime gets the prompt, so a lost receipt is settled by id, never by text.
+  deliveryId?: string;
+  // On a user row that answers a child's question: the Bot answered it, not
+  // the user. Never consent to a permission or a gate.
+  answeredBy?: { kind: 'bot'; homeGeneration: number };
   // Set on a row whose text was said out loud in a voice conversation.
   spoken?: boolean;
   compactType?: 'auto' | 'manual';
@@ -82,8 +88,9 @@ export interface TranscriptEvent {
   // DROIDEX (Factory Droid's own PR auto-fix), shown with the PR, not in the feed.
   pullRequestUpdate?: PullRequestUpdate;
   modelSwitch?: ModelSwitch;
-  // On a 'status' row: the user's own message changed a setting, so the row
-  // stays in sight when its turn folds.
+  // On a 'status' row: something the user asked for changed here, a setting by
+  // their own message or a step that Bot answered for them, so the row stays in
+  // sight when its turn folds.
   newSetting?: true;
   errorKind?: 'usage_limit';
   resetsAt?: number;

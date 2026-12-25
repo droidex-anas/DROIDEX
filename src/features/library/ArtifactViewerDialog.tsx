@@ -15,7 +15,7 @@ import {
 /* An artifact opened over a chat or a Project. Closing it leaves the reader
    where they were, and asks first when a sheet has unsaved edits. */
 export function ArtifactViewerDialog({ opened }: { opened: OpenedArtifact }) {
-  const { draftKey, onUpdated } = opened;
+  const { draftKey, onAddToChat, onUpdated } = opened;
   const [artifact, setArtifact] = useState(opened.artifact);
   const { id } = artifact;
   const close = () => {
@@ -64,7 +64,8 @@ export function ArtifactViewerDialog({ opened }: { opened: OpenedArtifact }) {
           }}
           onAddToChat={(added, content) => {
             const item = { artifact: added, content };
-            if (draftKey) stageLibraryArtifact(draftKey, item);
+            if (onAddToChat) void onAddToChat();
+            else if (draftKey) stageLibraryArtifact(draftKey, item);
             else stageLibraryArtifactForNextDraft(item);
             close();
             toast.success(`Attached "${added.title}"`);

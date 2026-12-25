@@ -15,6 +15,9 @@ const { validBranchName } = require('./gitBranches.cjs');
 const { instanceIdentity, isInstanceId } = require('./instanceIdentity.cjs');
 
 const WORKTREE_ADD_TIMEOUT = 45000;
+// A checkout with its packages installed takes a while to delete, and killing
+// Git halfway leaves it broken.
+const WORKTREE_REMOVE_TIMEOUT = 120000;
 
 const TEMPORARY_WORKTREE_MARKER = 'droidex-temporary';
 
@@ -97,6 +100,7 @@ async function annotateTemporaryWorktrees(entries) {
   return entries;
 }
 
+/** @returns {Promise<{ path: string, head: string, branch: string | null, bare: boolean, locked: boolean, isMain: boolean }[]>} */
 async function worktrees(dir, { live = false } = {}) {
   const root = await repoRootOf(dir);
   if (!root) return [];
@@ -258,7 +262,7 @@ async function createWorktree(dir, options = {}) {
 
 async function removeWorktree(
   dir,
-  { path: target, force = false, deleteBranch = false } = {},
+  { path: target, force = false, deleteBranch = false, timeout } = {},
   beforeRemove,
   checkProcesses,
 ) {
@@ -290,6 +294,7 @@ async function removeWorktree(
     beforeRemove?.();
     await run(root, ['worktree', 'remove', ...(force ? ['--force'] : []), '--', resolvedTarget], {
       killSignal: 'SIGKILL',
+      timeout,
     });
     invalidateReads(root);
     if (!deleteBranch || !match.branch) return { ok: true, branch: match.branch };
@@ -312,24 +317,46 @@ async function removeWorktree(
   }
 }
 
+/**
+ * Whether a linked worktree can go without losing anything, and why not if it cannot.
+ * @returns {Promise<{ merged: boolean, keep: string | null }>}
+ */
+async function finishedWorktree(entry) {
+  const safety = await worktreeCleanupSafety(entry.path);
+  return { merged: safety.integrated, keep: reasonToKeep(entry, safety) };
+}
+
+function reasonToKeep(entry, { clean, integrated, ignoredFiles }) {
+  if (entry.isMain || entry.bare) return 'It is the main checkout.';
+  if (entry.locked) return 'It is locked in Git.';
+  if (!clean) return 'It has uncommitted changes, or Git could not check it.';
+  if (!entry.branch && !integrated) return 'It has commits that are on no branch.';
+  if (!['none', 'disposable'].includes(ignoredFiles))
+    return 'It has files that Git ignores and does not keep, such as a .env.';
+  return null;
+}
+
+// Removes a worktree someone chose to clean up, when nothing in it would be lost.
+async function removeFinishedWorktree(dir, target, beforeRemove, checkProcesses) {
+  // Looking for processes takes a while, so the worktree itself is read after it.
+  const isFree = async () => {
+    if (!(await checkProcesses())) return false;
+    const now = (await worktrees(dir, { live: true })).find((entry) => entry.path === target);
+    return now !== undefined && !(await finishedWorktree(now)).keep;
+  };
+  return removeWorktree(
+    dir,
+    { path: target, timeout: WORKTREE_REMOVE_TIMEOUT },
+    beforeRemove,
+    isFree,
+  );
+}
+
 // The sidecar supplies the final fence: no async work may separate admission
 // commit from spawning Git. These Node-only helpers are bundled into the sidecar.
 async function removeTemporaryWorktree(dir, target, beforeRemove, checkProcesses) {
-  const [registered, safety] = await Promise.all([
-    worktrees(dir, { live: true }),
-    worktreeCleanupSafety(target),
-  ]);
-  const match = registered.find((entry) => entry.path === target);
-  if (
-    !match ||
-    match.isMain ||
-    match.bare ||
-    match.locked ||
-    !match.detached ||
-    !match.droidexTemporary
-  )
-    return { ok: false, reason: 'unsafe' };
-  if (!safety.clean || !safety.integrated || !['none', 'disposable'].includes(safety.ignoredFiles))
+  const match = (await worktrees(dir, { live: true })).find((entry) => entry.path === target);
+  if (!match?.detached || !match.droidexTemporary || (await finishedWorktree(match)).keep)
     return { ok: false, reason: 'unsafe' };
   // Deletion authority and admission fencing enforce one shape invariant:
   // exactly `<root>/.worktrees/<name>/<repo-basename>`. A custom location that
@@ -468,5 +495,7 @@ module.exports = {
   allowedWorktreeTarget,
   createWorktree,
   removeWorktree,
+  finishedWorktree,
+  removeFinishedWorktree,
   removeTemporaryWorktree,
 };

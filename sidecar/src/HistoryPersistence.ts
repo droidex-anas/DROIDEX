@@ -173,6 +173,10 @@ export class HistoryPersistence {
     return this.core.sessionLaunchSettings(providerSessionId);
   }
 
+  sessionNativeBindings(): ReturnType<HistoryIndex['sessionNativeBindings']> {
+    return this.core.sessionNativeBindings();
+  }
+
   listHistoricalSessions(options: HistoricalSummaryFilter = {}): HistoricalSession[] {
     const patches = new Map<string, Partial<SessionSummary>>();
     const hidden = new Set<string>();
@@ -198,11 +202,12 @@ export class HistoryPersistence {
     query: string,
     isStale?: () => boolean,
     minTs?: number,
+    hidden: readonly string[] = [],
   ): Promise<HistorySearchReply> {
     this.pauseBackgroundIndexing();
     if (isStale?.()) return { results: [], indexingIncomplete: false };
     const runtimeAliases = searchAliases(this.runtimeSummaries.values());
-    const reply = await this.withSearchClient((client) => client.search(query, minTs));
+    const reply = await this.withSearchClient((client) => client.search(query, minTs, hidden));
     if (isStale?.()) return { results: [], indexingIncomplete: reply.indexingIncomplete };
     for (const [providerSessionId, appSessionId] of searchAliases(this.runtimeSummaries.values())) {
       runtimeAliases.set(providerSessionId, appSessionId);

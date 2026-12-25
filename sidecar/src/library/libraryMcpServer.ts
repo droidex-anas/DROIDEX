@@ -1,22 +1,48 @@
-import {
-  closeSync,
-  constants as fsConstants,
-  fstatSync,
-  lstatSync,
-  openSync,
-  readlinkSync,
-  readSync,
-  realpathSync,
-} from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { createHash } from 'node:crypto';
+import { isAbsolute } from 'node:path';
 import { createSdkMcpServer } from '@factory/droid-sdk/node';
 import { z } from 'zod';
-import type { ProviderKind } from '@droidex/protocol';
+import type { ArtifactKind, ArtifactRecord, ProviderKind } from '@droidex/protocol';
 import { workspaceKeyOf } from './LibraryMemory.js';
-import type { LibraryService } from './LibraryService.js';
-import { MAX_ARTIFACT_FILE_BYTES } from './libraryCapture.js';
+import type { BotArtifactDestination, LibraryService } from './LibraryService.js';
 import { LIBRARY_MCP_SERVER_NAME } from './libraryMcpPolicy.js';
+import {
+  LibraryAuthorizationError,
+  resolveAndReadAllowedArtifactPath,
+  URL_SCHEME_PATTERN,
+} from './librarySourcePath.js';
 import { isTidySession } from './memoryTidy.js';
+
+export { resolveAndReadAllowedArtifactPath };
+
+export interface BotLibrarySaveRequest {
+  appSessionId?: string;
+  requestedArtifactId?: string;
+  title: string;
+  kind?: ArtifactKind;
+  sourcePath?: string;
+  contentHash?: string;
+  tags?: string[];
+  note?: string;
+}
+
+export interface BotLibraryMcpOptions {
+  /**
+   * Authorizes one Bot `artifact_save` call after source-path containment and
+   * returns the destination passed to `LibraryService.saveArtifact`.
+   */
+  authorizeSave: (
+    request: BotLibrarySaveRequest,
+  ) => BotArtifactDestination | Promise<BotArtifactDestination>;
+  /** Optional hook run after `saveArtifact` commits so Bot can record its receipt. */
+  onSaved?: (
+    artifact: ArtifactRecord,
+    destination: BotArtifactDestination,
+    request: BotLibrarySaveRequest,
+  ) => void | Promise<void>;
+  /** Optional explicit source roots; defaults to session workspace and DROIDEX_OUTPUTS. */
+  allowedSourceRoots?: (appSessionId: string | undefined) => readonly string[];
+}
 
 interface LibrarySessionContextLookup {
   cwd?: string;
@@ -25,6 +51,8 @@ interface LibrarySessionContextLookup {
   modelId?: string;
   projectId?: string;
   projectTitle?: string;
+  /** Finds the memories of every workspace and Project. */
+  everywhere?: boolean;
 }
 
 function agentLabel(sessionTitle: string | undefined): string {
@@ -35,186 +63,6 @@ function jsonReply(value: unknown) {
   return {
     content: [{ type: 'text' as const, text: JSON.stringify(value) }],
   };
-}
-
-// macOS <sys/fcntl.h> O_NOFOLLOW_ANY: atomically rejects symlinks in any path
-// component during open(). Must not be combined with O_NOFOLLOW (returns EINVAL).
-const DARWIN_O_NOFOLLOW_ANY = 0x20000000;
-
-function realOrResolved(path: string): string {
-  const abs = resolve(path);
-  try {
-    return realpathSync(abs);
-  } catch {
-    const trailing: string[] = [];
-    let cursor = abs;
-    for (;;) {
-      const parent = dirname(cursor);
-      if (parent === cursor) return abs;
-      trailing.unshift(basename(cursor));
-      cursor = parent;
-      try {
-        return join(realpathSync(cursor), ...trailing);
-      } catch {
-        // Keep walking up to the nearest existing ancestor.
-      }
-    }
-  }
-}
-
-function isWithinRoot(target: string, root: string): boolean {
-  const rel = relative(root, target);
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
-}
-
-function assertNoSymlinkSegments(targetPath: string, rootPath: string): void {
-  const rel = relative(rootPath, targetPath);
-  if (rel.startsWith('..') || isAbsolute(rel)) {
-    throw new Error('Access denied: artifact source path escaped allowed root.');
-  }
-  let cursor = rootPath;
-  if (lstatSync(cursor).isSymbolicLink()) {
-    throw new Error('Access denied: allowed root cannot be a symbolic link.');
-  }
-  if (!rel) return;
-  for (const segment of rel.split(sep).filter(Boolean)) {
-    cursor = join(cursor, segment);
-    if (lstatSync(cursor).isSymbolicLink()) {
-      throw new Error('Access denied: artifact source path traverses a symbolic link.');
-    }
-  }
-}
-
-function readBoundedFd(fd: number, expectedSize: number): Buffer {
-  const initialCap = Math.min(Math.max(expectedSize, 4096), MAX_ARTIFACT_FILE_BYTES);
-  const chunks: Buffer[] = [];
-  let total = 0;
-  let chunkSize = Math.min(64 * 1024, initialCap + 1);
-  for (;;) {
-    const remaining = MAX_ARTIFACT_FILE_BYTES - total + 1;
-    const buf = Buffer.allocUnsafe(Math.min(chunkSize, remaining));
-    const n = readSync(fd, buf, 0, buf.length, null);
-    if (n === 0) break;
-    total += n;
-    if (total > MAX_ARTIFACT_FILE_BYTES) {
-      throw new Error(
-        `File exceeds the ${String(Math.round(MAX_ARTIFACT_FILE_BYTES / (1024 * 1024)))} MB Library artifact limit.`,
-      );
-    }
-    chunks.push(buf.subarray(0, n));
-    chunkSize = 64 * 1024;
-  }
-  return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, total);
-}
-
-/**
- * Validates that rawPath stays inside an allowed session root and, when bytes
- * are needed, opens and reads from a single symlink-hardened file descriptor
- * (O_NOFOLLOW_ANY on macOS, /proc/self/fd kernel path verification on Linux,
- * plus inode/segment checks) so parent-directory races cannot escape the root.
- */
-export function resolveAndReadAllowedArtifactPath(
-  rawPath: string,
-  allowedRoots: readonly string[],
-  readFileBytes: boolean,
-): { sourcePath: string; bytes?: Buffer } {
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawPath)) {
-    throw new Error('artifact_save path must be a local file path.');
-  }
-  const normalizedRoots = allowedRoots
-    .map((root) => root.trim())
-    .filter(Boolean)
-    .map((root) => realOrResolved(root));
-  if (normalizedRoots.length === 0) {
-    throw new Error(
-      'Cannot access files by path without a session workspace or DROIDEX_OUTPUTS folder. Pass content directly instead.',
-    );
-  }
-
-  const absTarget = resolve(rawPath);
-  if (!readFileBytes) {
-    const resolvedTarget = realOrResolved(absTarget);
-    if (!normalizedRoots.some((root) => isWithinRoot(resolvedTarget, root))) {
-      throw new Error(
-        'Access denied: artifact_save path must stay inside the session workspace or DROIDEX_OUTPUTS folder.',
-      );
-    }
-    return { sourcePath: resolvedTarget };
-  }
-
-  let resolvedTarget: string;
-  try {
-    resolvedTarget = realpathSync(absTarget);
-  } catch {
-    throw new Error('Artifact source path does not exist or cannot be accessed.');
-  }
-  const matchedRoot = normalizedRoots.find((root) => isWithinRoot(resolvedTarget, root));
-  if (!matchedRoot) {
-    throw new Error(
-      'Access denied: artifact_save path must stay inside the session workspace or DROIDEX_OUTPUTS folder.',
-    );
-  }
-
-  const openFlags =
-    process.platform === 'darwin'
-      ? fsConstants.O_RDONLY | fsConstants.O_NONBLOCK | DARWIN_O_NOFOLLOW_ANY
-      : fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK;
-
-  let fd: number;
-  try {
-    fd = openSync(resolvedTarget, openFlags);
-  } catch {
-    throw new Error('Access denied: artifact source path changed or could not be opened safely.');
-  }
-
-  try {
-    const fdStat = fstatSync(fd);
-    if (!fdStat.isFile()) {
-      throw new Error('Artifact source path must be a regular file.');
-    }
-    if (fdStat.size > MAX_ARTIFACT_FILE_BYTES) {
-      throw new Error(
-        `File exceeds the ${String(Math.round(MAX_ARTIFACT_FILE_BYTES / (1024 * 1024)))} MB Library artifact limit.`,
-      );
-    }
-
-    if (process.platform === 'linux') {
-      // On Linux, /proc/self/fd/<fd> resolves directly from the kernel struct file's
-      // dentry, defeating parent-directory symlink swaps even if reverted after open().
-      let fdPath: string;
-      try {
-        fdPath = readlinkSync(`/proc/self/fd/${String(fd)}`);
-      } catch {
-        throw new Error('Access denied: could not verify opened artifact descriptor path.');
-      }
-      if (fdPath.endsWith(' (deleted)') || !isWithinRoot(fdPath, matchedRoot)) {
-        throw new Error('Access denied: opened artifact path escaped the allowed root.');
-      }
-    } else if (process.platform !== 'darwin') {
-      assertNoSymlinkSegments(resolvedTarget, matchedRoot);
-    }
-
-    // Re-verify the opened descriptor's inode still resides inside the allowed root.
-    let verifiedPath: string;
-    let verifiedStat: ReturnType<typeof lstatSync>;
-    try {
-      verifiedPath = realpathSync(resolvedTarget);
-      verifiedStat = lstatSync(verifiedPath);
-    } catch {
-      throw new Error('Access denied: artifact source path changed during validation.');
-    }
-    if (
-      !isWithinRoot(verifiedPath, matchedRoot) ||
-      verifiedStat.dev !== fdStat.dev ||
-      verifiedStat.ino !== fdStat.ino
-    ) {
-      throw new Error('Access denied: artifact source path changed during validation.');
-    }
-    const bytes = readBoundedFd(fd, fdStat.size);
-    return { sourcePath: verifiedPath, bytes };
-  } finally {
-    closeSync(fd);
-  }
 }
 
 const memorySearchShape = {
@@ -343,6 +191,7 @@ export function createLibraryMcpServer(
   sessionRef: () => string | undefined,
   lookupSession: (appSessionId: string) => LibrarySessionContextLookup | undefined,
   clientRef?: string,
+  botMode?: BotLibraryMcpOptions,
 ) {
   const tidying = isTidySession(clientRef);
   const refuseWhileTidying = () => {
@@ -365,8 +214,179 @@ export function createLibraryMcpServer(
       projectId: info?.projectId,
       projectTitle: info?.projectTitle,
       workspaceKey,
+      everywhere: info?.everywhere,
     };
   };
+
+  const artifactSaveTool = {
+    name: 'artifact_save',
+    description:
+      'Save or version a deliverable (markdown doc, table, image, file) into the DROIDEX Library. Re-saving with the same artifactId or path appends a new version.',
+    inputSchema: artifactSaveShape,
+    handler: async (raw: unknown) => {
+      const args = artifactSaveSchema.parse(raw);
+      const rawPath = args.path?.trim();
+      if (args.content === undefined && !rawPath) {
+        throw new Error('Provide either content or path to save an artifact.');
+      }
+      const info = ctx();
+      const sessionOutputsDir = info.appSessionId
+        ? library.getSessionContext(info.appSessionId)?.outputsDir
+        : undefined;
+      const allowedRoots = (
+        botMode?.allowedSourceRoots
+          ? [...botMode.allowedSourceRoots(info.appSessionId)]
+          : [info.workspaceKey, sessionOutputsDir]
+      ).filter((root): root is string => Boolean(root?.trim()));
+
+      if (botMode && rawPath && (URL_SCHEME_PATTERN.test(rawPath) || !isAbsolute(rawPath))) {
+        throw new LibraryAuthorizationError(
+          'outside-root',
+          'Access denied: Bot artifact_save path must be an absolute local file path.',
+        );
+      }
+
+      const validatedSource = rawPath
+        ? resolveAndReadAllowedArtifactPath(rawPath, allowedRoots, args.content === undefined)
+        : undefined;
+      const content = args.content ?? validatedSource?.bytes;
+
+      if (botMode) {
+        if (args.artifactId?.trim().length === 0) {
+          throw new LibraryAuthorizationError(
+            'invalid-destination',
+            'artifactId must be a non-empty identifier when provided.',
+          );
+        }
+        const requestedArtifactId = args.artifactId?.trim();
+        let bytes: Buffer | undefined;
+        if (content !== undefined) {
+          bytes = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
+        }
+        const contentHash = bytes ? createHash('sha256').update(bytes).digest('hex') : undefined;
+        const saveRequest: BotLibrarySaveRequest = {
+          title: args.title,
+          ...(info.appSessionId !== undefined ? { appSessionId: info.appSessionId } : {}),
+          ...(requestedArtifactId !== undefined ? { requestedArtifactId } : {}),
+          ...(args.kind !== undefined ? { kind: args.kind } : {}),
+          ...(validatedSource?.sourcePath !== undefined
+            ? { sourcePath: validatedSource.sourcePath }
+            : {}),
+          ...(contentHash !== undefined ? { contentHash } : {}),
+          ...(args.tags !== undefined ? { tags: args.tags } : {}),
+          ...(args.note !== undefined ? { note: args.note } : {}),
+        };
+        const destination = await botMode.authorizeSave(saveRequest);
+        const effectiveDestination: BotArtifactDestination =
+          destination.allowedSourceRoots === undefined && validatedSource
+            ? { ...destination, allowedSourceRoots: allowedRoots }
+            : destination;
+        const artifact = library.saveArtifact(
+          {
+            id: effectiveDestination.artifactId,
+            title: args.title,
+            authorKind: 'agent',
+            botDestination: effectiveDestination,
+            ...(args.kind !== undefined ? { kind: args.kind } : {}),
+            ...(content !== undefined ? { content } : {}),
+            ...(validatedSource?.sourcePath !== undefined
+              ? { sourcePath: validatedSource.sourcePath }
+              : {}),
+            ...(info.appSessionId !== undefined ? { appSessionId: info.appSessionId } : {}),
+            ...(info.provider !== undefined ? { provider: info.provider } : {}),
+            ...(info.modelId !== undefined ? { modelId: info.modelId } : {}),
+            ...(info.sessionTitle !== undefined ? { threadTitle: info.sessionTitle } : {}),
+            ...(args.tags !== undefined ? { tags: args.tags } : {}),
+            ...(args.note !== undefined ? { note: args.note } : {}),
+          },
+          contentHash,
+        );
+        await botMode.onSaved?.(artifact, effectiveDestination, saveRequest);
+        return jsonReply({
+          saved: true,
+          id: artifact.id,
+          version: artifact.currentVersion,
+          title: artifact.title,
+          kind: artifact.kind,
+        });
+      }
+
+      const artifact = library.saveArtifact({
+        id: args.artifactId,
+        title: args.title,
+        kind: args.kind,
+        content,
+        sourcePath: validatedSource?.sourcePath,
+        authorKind: 'agent',
+        appSessionId: info.appSessionId,
+        provider: info.provider,
+        modelId: info.modelId,
+        projectId: info.projectId,
+        projectTitle: info.projectTitle,
+        threadTitle: info.sessionTitle,
+        tags: args.tags,
+        note: args.note,
+      });
+      return jsonReply({
+        saved: true,
+        id: artifact.id,
+        version: artifact.currentVersion,
+        title: artifact.title,
+        kind: artifact.kind,
+      });
+    },
+  };
+
+  const artifactReadTool = {
+    name: 'artifact_read',
+    description:
+      'Read an artifact from the DROIDEX Library. Returns text (optionally sliced by line numbers) for text/doc/table artifacts, or the local file path for images and binaries.',
+    inputSchema: artifactReadShape,
+    handler: (raw: unknown) => {
+      const args = artifactReadSchema.parse(raw);
+      const response = library.readArtifact(args.id, args.version);
+      if (response.content !== undefined) {
+        const lines = response.content.split('\n');
+        const start = Math.max(1, args.startLine ?? 1);
+        const end = Math.min(lines.length, args.endLine ?? lines.length);
+        const sliced =
+          args.startLine !== undefined || args.endLine !== undefined
+            ? lines.slice(start - 1, end).join('\n')
+            : response.content;
+        return Promise.resolve(
+          jsonReply({
+            id: response.artifact.id,
+            title: response.artifact.title,
+            kind: response.artifact.kind,
+            version: response.version,
+            totalLines: lines.length,
+            content: sliced,
+            truncated: response.truncated ?? false,
+          }),
+        );
+      }
+      return Promise.resolve(
+        jsonReply({
+          id: response.artifact.id,
+          title: response.artifact.title,
+          kind: response.artifact.kind,
+          version: response.version,
+          mimeType: response.artifact.mimeType,
+          objectPath: response.objectPath ?? null,
+          designLink: response.artifact.designLink ?? null,
+          changeLink: response.artifact.changeLink ?? null,
+        }),
+      );
+    },
+  };
+
+  if (botMode) {
+    return createSdkMcpServer({
+      name: LIBRARY_MCP_SERVER_NAME,
+      version: '1.0.0',
+      tools: [artifactSaveTool, artifactReadTool],
+    });
+  }
 
   return createSdkMcpServer({
     name: LIBRARY_MCP_SERVER_NAME,
@@ -387,6 +407,7 @@ export function createLibraryMcpServer(
             personal: args.personal,
             reason: args.reason,
             limit: args.limit,
+            everywhere: info.everywhere,
             projectId: info.projectId,
             workspaceKey: info.workspaceKey,
             appSessionId: info.appSessionId,
@@ -399,6 +420,10 @@ export function createLibraryMcpServer(
               entries: entries.map((e) => ({
                 id: e.id,
                 scope: e.scope,
+                ...(info.everywhere && {
+                  workspace: e.workspaceKey ?? e.workspaceLabel,
+                  project: e.projectTitle,
+                }),
                 kind: e.kind,
                 text: e.text,
                 ...(e.whenCondition ? { when: e.whenCondition } : {}),
@@ -531,54 +556,7 @@ export function createLibraryMcpServer(
           return Promise.resolve(jsonReply({ retired: true, id: entry.id }));
         },
       },
-      {
-        name: 'artifact_save',
-        description:
-          'Save or version a deliverable (markdown doc, table, image, file) into the DROIDEX Library. Re-saving with the same artifactId or path appends a new version.',
-        inputSchema: artifactSaveShape,
-        handler: (raw) => {
-          const args = artifactSaveSchema.parse(raw);
-          const rawPath = args.path?.trim();
-          if (args.content === undefined && !rawPath) {
-            throw new Error('Provide either content or path to save an artifact.');
-          }
-          const info = ctx();
-          const sessionOutputsDir = info.appSessionId
-            ? library.getSessionContext(info.appSessionId)?.outputsDir
-            : undefined;
-          const allowedRoots = [info.workspaceKey, sessionOutputsDir].filter(
-            (root): root is string => Boolean(root?.trim()),
-          );
-          const validatedSource = rawPath
-            ? resolveAndReadAllowedArtifactPath(rawPath, allowedRoots, args.content === undefined)
-            : undefined;
-          const artifact = library.saveArtifact({
-            id: args.artifactId,
-            title: args.title,
-            kind: args.kind,
-            content: args.content ?? validatedSource?.bytes,
-            sourcePath: validatedSource?.sourcePath,
-            authorKind: 'agent',
-            appSessionId: info.appSessionId,
-            provider: info.provider,
-            modelId: info.modelId,
-            projectId: info.projectId,
-            projectTitle: info.projectTitle,
-            threadTitle: info.sessionTitle,
-            tags: args.tags,
-            note: args.note,
-          });
-          return Promise.resolve(
-            jsonReply({
-              saved: true,
-              id: artifact.id,
-              version: artifact.currentVersion,
-              title: artifact.title,
-              kind: artifact.kind,
-            }),
-          );
-        },
-      },
+      artifactSaveTool,
       {
         name: 'artifact_search',
         description:
@@ -609,48 +587,7 @@ export function createLibraryMcpServer(
           );
         },
       },
-      {
-        name: 'artifact_read',
-        description:
-          'Read an artifact from the DROIDEX Library. Returns text (optionally sliced by line numbers) for text/doc/table artifacts, or the local file path for images and binaries.',
-        inputSchema: artifactReadShape,
-        handler: (raw) => {
-          const args = artifactReadSchema.parse(raw);
-          const response = library.readArtifact(args.id, args.version);
-          if (response.content !== undefined) {
-            const lines = response.content.split('\n');
-            const start = Math.max(1, args.startLine ?? 1);
-            const end = Math.min(lines.length, args.endLine ?? lines.length);
-            const sliced =
-              args.startLine !== undefined || args.endLine !== undefined
-                ? lines.slice(start - 1, end).join('\n')
-                : response.content;
-            return Promise.resolve(
-              jsonReply({
-                id: response.artifact.id,
-                title: response.artifact.title,
-                kind: response.artifact.kind,
-                version: response.version,
-                totalLines: lines.length,
-                content: sliced,
-                truncated: response.truncated ?? false,
-              }),
-            );
-          }
-          return Promise.resolve(
-            jsonReply({
-              id: response.artifact.id,
-              title: response.artifact.title,
-              kind: response.artifact.kind,
-              version: response.version,
-              mimeType: response.artifact.mimeType,
-              objectPath: response.objectPath ?? null,
-              designLink: response.artifact.designLink ?? null,
-              changeLink: response.artifact.changeLink ?? null,
-            }),
-          );
-        },
-      },
+      artifactReadTool,
     ],
   });
 }

@@ -5,7 +5,7 @@ import { autoFixPrompt } from '@droidex/protocol';
    chat another chat or an outside agent started, a message sent from one,
    the reports of chats a chat started, Auto-fix's word of what is new on a pull
    request, Project wakes and what a Project lead sends its workers. Each reads as a quiet notice, except the user's own
-   words, which a wake or a lead passes on and which keep the user's bubble. */
+   words, which a wake or a lead passes on and which keep the user's bubble, and the user's Bot's, which read as its texts. */
 
 // Written by the sidecar's SpawnedChats.start, SidebarSessions' messagePrompt,
 // ReportBack and the Project wake prompt (projectMessages.ts); each must stay in step.
@@ -15,6 +15,7 @@ const MESSAGE_PREFIXES = [
   'From DROIDEX, not the user: another chat sent you a message.',
   'From DROIDEX, not the user: an agent outside DROIDEX sent you a message.',
 ];
+const BOT_MESSAGE_PREFIX = "From DROIDEX, not the user: the user's Bot sent you a message.";
 export const PROJECT_WAKE_PREFIX = 'From DROIDEX, not the user: your Project woke you.';
 const PROJECT_WAKE_HEAD = /^(.+?) \(wake ([0-9a-f]{8}-[0-9a-f-]{27})\):$/;
 const REPORT_PREFIX = 'From DROIDEX, not the user: chats you started finished a turn.';
@@ -60,8 +61,8 @@ export interface ChatNotice {
   body: string;
   /** The row's line when the body's opening is not what it says, such as a brief's title, or the whole of a body too short to open. */
   preview?: string;
-  /** Words the user wrote, or one agent's words to another, passed on by DROIDEX. */
-  from?: 'user' | 'agent';
+  /** Words the user wrote, one agent's words to another, or the user's Bot's, passed on by DROIDEX. */
+  from?: 'user' | 'agent' | 'bot';
 }
 
 // Droid's word at session start that some MCP servers did not connect, then one
@@ -113,10 +114,15 @@ export function chatNotices(
   if (autoFix) return [{ lead: `Auto-fix on PR #${autoFix[2]}`, body: '', preview: autoFix[3] }];
   // One message: its head is the second line, and everything after it is the
   // message, however much of it looks like another head.
-  if (MESSAGE_PREFIXES.some((prefix) => text.startsWith(prefix))) {
-    const [, head = '', ...body] = text.split('\n');
+  const fromBot = text.startsWith(BOT_MESSAGE_PREFIX);
+  if (fromBot || MESSAGE_PREFIXES.some((prefix) => text.startsWith(prefix))) {
+    const [, head = '', ...lines] = text.split('\n');
     const lead = (MESSAGE_HEAD.exec(head) ?? OUTSIDE_MESSAGE_HEAD.exec(head))?.[1];
-    return lead ? shown([{ lead, body: body.join('\n') }]) : null;
+    if (!lead) return null;
+    const body = lines.join('\n');
+    return shown([
+      fromBot ? { lead: lead.replace(/^Message from /, ''), body, from: 'bot' } : { lead, body },
+    ]);
   }
   const project = projectNotices?.(text);
   if (project !== undefined) return project;

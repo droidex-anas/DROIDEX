@@ -175,3 +175,65 @@ test('a scheduled delivery withdrawn while its prompt is stored is declined', as
   assert.deepEqual(streamed, []);
   assert.deepEqual(outcomes, ['declined']);
 });
+
+test('a target invalidated while awaiting native ack never writes delivery_accepted', async () => {
+  for (const emitStatusBeforeExit of [true, false]) {
+    const { liveSession, dependencies } = turnUnderTest();
+    liveSession.turn.beginTypedTurn();
+    let current = true;
+    let enteredStream: () => void = () => undefined;
+    const streamEntered = new Promise<void>((resolve) => {
+      enteredStream = resolve;
+    });
+    let releaseStream: () => void = () => undefined;
+    const recordedAcks: string[] = [];
+    const outcomes: string[] = [];
+    dependencies.isCurrent = () => current;
+    dependencies.timeline.announcePrompt = () => Promise.resolve();
+    dependencies.timeline.canRecordDelivery = () => true;
+    dependencies.timeline.recordDeliveryAccepted = (_id, deliveryId) => {
+      recordedAcks.push(deliveryId);
+      return Promise.resolve();
+    };
+    liveSession.session.stream = async function* (_prompt, _mentions, _autoFix, canSend) {
+      assert.equal(canSend?.(), true);
+      enteredStream();
+      await new Promise<void>((resolve) => {
+        releaseStream = resolve;
+      });
+      if (emitStatusBeforeExit) {
+        yield {
+          transcript: {
+            id: 'st-stale',
+            appSessionId: 'app',
+            sourceSessionId: 'app',
+            role: 'primary',
+            ts: Date.now(),
+            kind: 'status',
+            text: 'Local permission notice',
+          },
+        };
+      }
+    };
+
+    const turn = runPrimaryTurn(dependencies, liveSession, {
+      prompt: 'must not ack when stale',
+      announce: true,
+      deliveryId: `del-stale-${emitStatusBeforeExit ? 'status' : 'empty'}`,
+      refuseTurn: () => false,
+      delivery: {
+        deliveryId: `del-stale-${emitStatusBeforeExit ? 'status' : 'empty'}`,
+        isCurrent: () => current,
+        accepted: () => outcomes.push('accepted'),
+        declined: (reason) => outcomes.push(reason),
+      },
+    });
+    await streamEntered;
+    current = false;
+    releaseStream();
+    await turn;
+
+    assert.deepEqual(recordedAcks, []);
+    assert.deepEqual(outcomes, []);
+  }
+});

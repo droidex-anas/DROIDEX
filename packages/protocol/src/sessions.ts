@@ -1,18 +1,16 @@
 import type { z } from 'zod/v3';
+import type { BotStarter, BotToolSet } from './bot.js';
 import type { ProjectToolSet } from './projects.js';
 import type { DroidProfile, ProviderKind } from './providers.js';
-import type {
-  bridgeFeatureSchema,
-  modelSwitchSchema,
-  sessionLineageSchema,
-  usageLimitSchema,
-} from './wire/bridge.js';
+import type { bridgeFeatureSchema, sessionLineageSchema } from './wire/bridge.js';
 import type {
   providerUsageSchema,
   usageExtraSchema,
+  usageLimitSchema,
   usageMeterSchema,
   usageWindowSchema,
 } from './wire/providers.js';
+import type { modelSwitchSchema } from './wire/transcript.js';
 
 export type SessionPhase =
   | 'intake'
@@ -30,7 +28,9 @@ export type FeatureStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled
 
 export type SessionRole = 'primary' | 'worker' | 'validator';
 
-export type SessionPurpose = 'chat' | 'design' | 'mission-control';
+// 'bot' is a Bot Home segment. Bot children are chats started by the Bot.
+export const SESSION_PURPOSES = ['chat', 'design', 'mission-control', 'bot'] as const;
+export type SessionPurpose = (typeof SESSION_PURPOSES)[number];
 
 export type SessionInteractionMode = 'auto' | 'spec' | 'agi';
 
@@ -155,7 +155,9 @@ export const REPORT_WAKE_LIMIT = 10;
 export interface SessionSummary {
   startedBy?: // coPiloted: the user has written in the chat too; its reports say so.
     | { by: 'chat'; appSessionId: string; reportBack: boolean; coPiloted?: true }
-    | { by: 'outside'; clientId: string };
+    | { by: 'outside'; clientId: string }
+    // Descriptive only: the Bot's own record of the child decides what it may do.
+    | BotStarter;
   // Report wakes this starter has received since the user last messaged it.
   // Persisted with the summary so the hold survives a restart; a user message
   // resets it to zero.
@@ -184,6 +186,9 @@ export interface SessionSummary {
   // session, and its version. A Codex thread keeps the dynamic tools it
   // declared on `thread/start`, so one with an older set is never resumed.
   projectTools?: ProjectToolSet;
+  // The Bot role and tool declarations a Bot session was launched with. Like
+  // projectTools, a Codex thread with other declarations is never resumed.
+  botTools?: BotToolSet;
   // A project started this Droid session as one of its threads, which the
   // session's own tags record. Droid keeps every DROIDEX profile's sessions in
   // one place, so history lists a thread only in the profile that started it.

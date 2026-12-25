@@ -36,6 +36,8 @@ export interface SessionRetirementFacts {
   hasPendingSettings: boolean;
   hasAgentProcesses: boolean;
   hasLiveVoice: boolean;
+  /** A Bot chat's question about a Mac app, which nobody can answer once the runtime is gone. */
+  hasAppQuestion: boolean;
   hasOpenQuestion: boolean;
 }
 
@@ -67,6 +69,7 @@ function holdsUserResource(facts: SessionRetirementFacts): boolean {
     facts.hasPendingSettings ||
     facts.hasAgentProcesses ||
     facts.hasLiveVoice ||
+    facts.hasAppQuestion ||
     facts.hasOpenQuestion
   );
 }
@@ -116,6 +119,7 @@ export function adoptedSessionFacts(identity: {
     hasPendingSettings: false,
     hasAgentProcesses: false,
     hasLiveVoice: false,
+    hasAppQuestion: false,
     hasOpenQuestion: false,
   };
 }
@@ -198,6 +202,7 @@ export interface SessionRuntimeRetirementDependencies {
   hasAgentProcesses: (appSessionId: string) => boolean;
   hasOwnedProcesses: (appSessionId: string) => Promise<boolean>;
   hasLiveVoice: (appSessionId: string) => boolean;
+  hasAppQuestion: (appSessionId: string) => boolean;
   hasOpenQuestion: (appSessionId: string) => boolean;
   retire: (appSessionId: string) => Promise<void>;
   emitError: (appSessionId: string, message: string) => void;
@@ -439,6 +444,7 @@ export class SessionRuntimeRetirement {
       hasPendingSettings: d.hasPendingSettings(appSessionId),
       hasAgentProcesses: d.hasAgentProcesses(appSessionId),
       hasLiveVoice: d.hasLiveVoice(appSessionId),
+      hasAppQuestion: d.hasAppQuestion(appSessionId),
       hasOpenQuestion: d.hasOpenQuestion(appSessionId),
     };
   }

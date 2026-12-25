@@ -1,6 +1,7 @@
 import type {
   SessionFileCacheEntry,
   SessionFileLaunchSettings,
+  SessionFileNativeBinding,
   SessionFileReconciliation,
   SessionFileSnapshot,
 } from './sessionFileCache.js';
@@ -40,6 +41,14 @@ export class SessionFileMirror {
   sessionLaunchSettings(providerSessionId: string): SessionFileLaunchSettings | undefined {
     const settings = this.files.get(providerSessionId)?.launchSettings;
     return settings ? { ...settings } : undefined;
+  }
+
+  nativeBindings(): Map<string, SessionFileNativeBinding> {
+    const bindings = new Map<string, SessionFileNativeBinding>();
+    for (const entry of this.files.values()) {
+      if (entry.nativeBinding) bindings.set(entry.providerSessionId, { ...entry.nativeBinding });
+    }
+    return bindings;
   }
 
   applyReconciliation(result: SessionFileReconciliation): boolean {

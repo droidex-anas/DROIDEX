@@ -38,6 +38,7 @@ function facts(
     hasPendingSettings: false,
     hasAgentProcesses: false,
     hasLiveVoice: false,
+    hasAppQuestion: false,
     hasOpenQuestion: false,
     ...patch,
   };
@@ -83,6 +84,7 @@ test('a session on screen, with work, unsaved intent, or a resource in use is ne
     ['browser-open', { hasOpenBrowser: true }],
     ['unapplied-model-choice', { hasPendingSettings: true }],
     ['agent-processes-running', { hasAgentProcesses: true }],
+    ['asking-about-an-app', { hasAppQuestion: true }],
   ];
 
   for (const [label, patch] of blocked) {
@@ -134,6 +136,7 @@ function ownerHarness(overrides: Partial<SessionRuntimeRetirementDependencies> =
     hasAgentProcesses: () => false,
     hasOwnedProcesses: async () => false,
     hasLiveVoice: () => false,
+    hasAppQuestion: () => false,
     hasOpenQuestion: () => false,
     retire: (appSessionId) => {
       retired.push(appSessionId);

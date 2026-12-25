@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { ArtifactRecord, LibraryAttachmentRef } from '@droidex/protocol';
+import { libraryArtifactTag, libraryOnlyPrompt } from './libraryArtifactTags';
 
 export interface StagedLibraryArtifact {
   artifact: ArtifactRecord;
@@ -164,11 +165,6 @@ export function clearSentLibraryArtifacts(
   notify();
 }
 
-/** What a prompt that is only Library files says to the agent; the user never typed it. */
-export function libraryOnlyPrompt(count: number): string {
-  return `Please review and work with the attached Library artifact${count === 1 ? '' : 's'}.`;
-}
-
 /**
  * Formats attached Library artifacts cleanly for the outgoing prompt only
  * (never dumped into the visible composer draft box). They follow the user's
@@ -179,23 +175,8 @@ export function formatLibraryArtifactsForPrompt(
   userText: string,
 ): string {
   if (items.length === 0) return userText;
-  const blocks = items.map((item) => {
-    const { artifact, content } = item;
-    const versionTag = `v${String(pinnedArtifactVersion(item))}`;
-    const attrs = [
-      `id="${artifact.id}"`,
-      `kind="${artifact.kind}"`,
-      `title="${artifact.title.replaceAll('"', "'")}"`,
-      `version="${versionTag}"`,
-      ...(artifact.designLink
-        ? [`canvasId="${artifact.designLink.canvasId}"`, `frameId="${artifact.designLink.frameId}"`]
-        : []),
-    ].join(' ');
-    const excerpt = (content ?? artifact.previewText).trim();
-    const capped = excerpt.length > 2_000 ? `${excerpt.slice(0, 2_000)}\n…` : excerpt;
-    return capped
-      ? `<library-artifact ${attrs}>\n${capped}\n</library-artifact>`
-      : `<library-artifact ${attrs} />`;
-  });
-  return [userText.trim() || libraryOnlyPrompt(items.length), ...blocks].join('\n\n');
+  return [
+    userText.trim() || libraryOnlyPrompt(items.length),
+    ...items.map(libraryArtifactTag),
+  ].join('\n\n');
 }

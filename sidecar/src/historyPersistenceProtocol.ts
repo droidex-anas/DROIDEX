@@ -63,7 +63,7 @@ export type HistoryWorkerRequest =
       changes: SessionFileChange[];
     }
   | { type: 'indexing-idle'; isIdle: boolean }
-  | { type: 'search'; query: string; minTs?: number }
+  | { type: 'search'; query: string; minTs?: number; hidden: readonly string[] }
   | { type: 'open-tasks'; request: TaskLedgerRequest }
   | { type: 'forget-tasks' }
   | { type: 'typed-messages'; chats: TypedPromptsOf[] }

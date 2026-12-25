@@ -32,6 +32,84 @@ test('a provider that answers is announced while its sibling is still probing', 
   assert.deepEqual(announced, ['claude', 'codex']);
 });
 
+test('a check asks at once, waits only for its own provider, and one that failed is asked again', async () => {
+  const asked: ProviderKind[] = [];
+  const probes = new ProviderProbes(
+    new Map<ProviderKind, ProviderProbe>([
+      [
+        'claude',
+        () => {
+          asked.push('claude');
+          return asked.length === 1
+            ? Promise.reject(new Error('spawn failed'))
+            : Promise.resolve({ provider: 'claude', readiness: 'ready', models: [] });
+        },
+      ],
+      ['codex', () => Promise.resolve({ provider: 'codex', readiness: 'ready', models: [] })],
+    ]),
+  );
+  await probes.whenChecked('claude');
+  assert.equal(probes.status('claude'), undefined);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  await probes.whenChecked('claude');
+  assert.equal(probes.status('claude')?.readiness, 'ready');
+  assert.deepEqual(asked, ['claude', 'claude']);
+
+  // OpenCode never answers, and holds nobody else up.
+  const slow = new ProviderProbes(
+    new Map<ProviderKind, ProviderProbe>([
+      ['opencode', () => new Promise(() => undefined)],
+      ['codex', () => Promise.resolve({ provider: 'codex', readiness: 'ready', models: [] })],
+    ]),
+  );
+  await slow.whenChecked('codex');
+  assert.equal(slow.status('codex')?.readiness, 'ready');
+});
+
+const codexSignedOut: ProviderStatus = { provider: 'codex', readiness: 'ready', models: [] };
+const codexSignedIn: ProviderStatus = { ...codexSignedOut, accountLabel: 'ChatGPT Plus' };
+
+test('a sign-in outlasts the catalog its signed-out check is still streaming', async () => {
+  const streams: ((items: SkillInfo[]) => void)[] = [];
+  const probes = new ProviderProbes(
+    new Map<ProviderKind, ProviderProbe>([
+      [
+        'codex',
+        (_signal, publishItems) =>
+          Promise.resolve(streams.push(publishItems) === 1 ? codexSignedOut : codexSignedIn),
+      ],
+    ]),
+  );
+  await probes.refresh();
+  await probes.whenChecked('codex');
+  streams[0]?.([]);
+  assert.deepEqual(probes.status('codex'), codexSignedIn);
+});
+
+test('a check that a refresh replaces waits for the new answer', async () => {
+  const answers: ((status: ProviderStatus) => void)[] = [];
+  const probes = new ProviderProbes(
+    new Map<ProviderKind, ProviderProbe>([
+      ['codex', () => new Promise((resolve) => answers.push(resolve))],
+    ]),
+  );
+  const first = probes.refresh();
+  answers[0]?.(codexSignedOut);
+  await first;
+
+  let checked = false;
+  const check = probes.whenChecked('codex').then(() => {
+    checked = true;
+  });
+  void probes.refresh();
+  answers[1]?.(codexSignedOut);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(checked, false);
+  answers[2]?.(codexSignedIn);
+  await check;
+  assert.deepEqual(probes.status('codex'), codexSignedIn);
+});
+
 test('a refresh during a round is answered by one fresh round after it', async () => {
   const answers: ((status: ProviderStatus) => void)[] = [];
   const probes = new ProviderProbes(

@@ -21,6 +21,8 @@ function baseGuidance(
 ): string | undefined {
   if (projectRole) return PROJECT_GUIDES[projectRole];
   if (sessionPurpose === 'design') return DESIGN_SESSION_GUIDANCE;
+  // Bot's texts are words: a block meant to be drawn would show there as raw code.
+  if (sessionPurpose === 'bot') return undefined;
   return appDesignSystem
     ? `${VISUALS_GUIDANCE}\n\n${designSystemAppGuidance(appDesignSystem)}`
     : VISUALS_GUIDANCE;

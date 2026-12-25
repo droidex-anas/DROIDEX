@@ -26,6 +26,7 @@ import type { CanvasImages } from './canvas/canvasImageRoute.js';
 import type { ProjectExportAdmission } from './canvas/projectExports.js';
 import { serveLazyCanvasRoutes } from './canvas/lazyCanvasHttpRoutes.js';
 import { serveBridgeDiagnostics } from './bridgeDiagnosticRoutes.js';
+import type { RemindersAhead } from './bot/reminders.js';
 import { sameBridgeToken } from './bridgeToken.js';
 import { serveProfileUsage } from './usage/profileRoute.js';
 import type { LibraryService } from './library/LibraryService.js';
@@ -74,6 +75,8 @@ export function startBridgeServer(options: {
     reply?: (message: ServerWireMessage) => void,
   ) => Promise<void>;
   onWindowConnected?: () => void;
+  /** What windows may see of an event, or undefined to keep it from them and their replay. */
+  visibleEvent?: (event: ServerEvent) => ServerEvent | undefined;
   getSnapshot?: (
     reason: BridgeSnapshotMessage['reason'],
   ) => Promise<BridgeRuntimeSnapshot> | BridgeRuntimeSnapshot;
@@ -81,6 +84,8 @@ export function startBridgeServer(options: {
   workingSessionCount?: () => number;
   // Electron keeps a windowless sidecar running for these too.
   reportWakesDue?: () => number;
+  // And warns that these do not reach the user while the app is closed.
+  reminders?: () => RemindersAhead | undefined;
   getProfileUsage?: () => unknown;
   library?: LibraryService;
   onChildHistoryWatch?: (
@@ -128,6 +133,7 @@ export function startBridgeServer(options: {
         },
         workingSessionCount: () => options.workingSessionCount?.() ?? 0,
         reportWakesDue: () => options.reportWakesDue?.() ?? 0,
+        reminders: () => options.reminders?.(),
       })
     )
       return;
@@ -149,7 +155,8 @@ export function startBridgeServer(options: {
 
   function broadcast(event: ServerEvent): void {
     if (closed) return;
-    batcher.enqueue(event);
+    const visible = options.visibleEvent ? options.visibleEvent(event) : event;
+    if (visible) batcher.enqueue(visible);
   }
 
   function sendBatch(
@@ -396,6 +403,8 @@ export function startBridgeServer(options: {
         void runVoiceCommand(command, pageId).catch(reportFailure);
       else {
         const reply = (message: ServerWireMessage) => {
+          // What happened before the answer arrives before it.
+          batcher.flush();
           sendDirectWire(ws, message);
         };
         void options.onCommand(command, pageId, reply).catch(reportFailure);

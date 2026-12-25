@@ -158,7 +158,7 @@ test('a failed settlement is held while live transcript output continues until r
   await persistence.flush();
 
   const invalidSettlement = summary({ phase: 'paused', streaming: false, tokensOut: 2 });
-  Object.defineProperty(invalidSettlement, 'title', { value: undefined });
+  Object.defineProperty(invalidSettlement, 'title', { value: {} });
   assert.equal(persistence.syncSummaries([invalidSettlement]), false);
   await assert.rejects(persistence.flush(), /cannot be bound/);
 
@@ -183,7 +183,7 @@ test('a failed child settlement is held until a later strict boundary recovers d
   await persistence.flush();
 
   const invalidSettlement = child('paused');
-  Object.defineProperty(invalidSettlement, 'modelId', { value: undefined });
+  Object.defineProperty(invalidSettlement, 'modelId', { value: {} });
   assert.equal(persistence.upsertChildSession(invalidSettlement), false);
   await assert.rejects(persistence.flush(), /cannot be bound/);
 

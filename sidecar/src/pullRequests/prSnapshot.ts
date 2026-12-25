@@ -10,6 +10,10 @@ const execFileAsync = promisify(execFile);
 const reading = z.object({
   headRefOid: z.string().optional(),
   baseRefName: z.string().optional(),
+  headRefName: z.string().optional(),
+  headRepository: z.object({ name: z.string() }).nullish(),
+  headRepositoryOwner: z.object({ login: z.string() }).nullish(),
+  isCrossRepository: z.boolean().optional(),
   author: z.object({ login: z.string() }).nullish(),
   number: z.number().int().optional(),
   url: z.string().min(1).optional(),
@@ -17,6 +21,7 @@ const reading = z.object({
   state: z.enum(['OPEN', 'MERGED', 'CLOSED']),
   isDraft: z.boolean().optional(),
   mergeable: z.enum(['MERGEABLE', 'CONFLICTING', 'UNKNOWN']).optional(),
+  mergeStateStatus: z.string().optional(),
   reviewDecision: z.string().nullable(),
   statusCheckRollup: z.array(
     z.union([
@@ -39,7 +44,7 @@ const reading = z.object({
   ),
 });
 
-const FAILED = new Set([
+export const FAILED = new Set([
   'FAILURE',
   'ERROR',
   'TIMED_OUT',
@@ -47,7 +52,7 @@ const FAILED = new Set([
   'ACTION_REQUIRED',
   'STARTUP_FAILURE',
 ]);
-const PENDING = new Set(['PENDING', 'EXPECTED']);
+export const PENDING = new Set(['PENDING', 'EXPECTED']);
 
 export function readPullRequest(json: string) {
   const {
@@ -176,7 +181,7 @@ export function viewPr(run: GhRunner, target?: string, cwd?: string, signal?: Ab
       'view',
       ...(target ? [target] : []),
       '--json',
-      'number,url,title,state,isDraft,mergeable,reviewDecision,statusCheckRollup,author,headRefOid,baseRefName',
+      'number,url,title,state,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,author,headRefOid,baseRefName,headRefName,headRepository,headRepositoryOwner,isCrossRepository',
     ],
     cwd,
     signal,
@@ -256,18 +261,33 @@ export async function readPrSnapshot(run: GhRunner, url: string, signal?: AbortS
   return pr;
 }
 
+/** What `gh pr view` says of a PR on its own, without its conversation. */
+function facts(json: string) {
+  const { statusCheckRollup, headRepository, headRepositoryOwner, ...metadata } = fullReading.parse(
+    JSON.parse(json),
+  );
+  // A fork that was deleted leaves its PR without a head repository.
+  const headRepo =
+    headRepository && headRepositoryOwner
+      ? `github.com/${headRepositoryOwner.login}/${headRepository.name}`.toLowerCase()
+      : undefined;
+  return { ...metadata, headRepo, ...rollup(statusCheckRollup) };
+}
+
+export async function readPrFacts(run: GhRunner, url: string, signal?: AbortSignal) {
+  return facts(await viewPr(run, url, undefined, signal));
+}
+
 export async function enrichPr(
   run: GhRunner,
   cwd: string | undefined,
   json: string,
   signal?: AbortSignal,
 ) {
-  const raw = fullReading.parse(JSON.parse(json));
-  const { statusCheckRollup, ...metadata } = raw;
-  const snapshot = { ...metadata, ...rollup(statusCheckRollup) };
-  if (raw.state !== 'OPEN')
+  const snapshot = facts(json);
+  if (snapshot.state !== 'OPEN')
     return { ...snapshot, headCommittedAt: 0, comments: [], reviews: [], threads: [] };
-  const { hostname, pathname } = new URL(raw.url);
+  const { hostname, pathname } = new URL(snapshot.url);
   const [, owner, repo] = pathname.split('/');
   type Page = z.infer<typeof conversation>['data']['repository']['pullRequest'];
   const comments: Page['comments']['nodes'] = [];
@@ -290,7 +310,7 @@ export async function enrichPr(
         '-f',
         `repo=${repo}`,
         '-F',
-        `number=${String(raw.number)}`,
+        `number=${String(snapshot.number)}`,
         ...Array.from(cursors, ([key, cursor]) => ['-f', `${key}=${cursor}`]).flat(),
       ],
       cwd,
@@ -310,7 +330,7 @@ export async function enrichPr(
     if (!cursors.size) break;
   }
   const other = (c: z.infer<typeof comment>) =>
-    c.author.toLowerCase() !== raw.author.toLowerCase() && !!c.body.trim();
+    c.author.toLowerCase() !== snapshot.author.toLowerCase() && !!c.body.trim();
   const threads = reviewThreads
     .filter((t) => !t.isResolved && !t.isOutdated)
     .flatMap((t) =>
@@ -334,10 +354,25 @@ export async function enrichPr(
 }
 export type PrSnapshot = Awaited<ReturnType<typeof readPrSnapshot>>;
 
+/** What GitHub says of a PR whose branch is out of date, or that its rules still hold back. */
+const HELD_BACK = new Set(['BEHIND', 'BLOCKED']);
+
+/** Whether the PR could be merged now, its checks aside. */
+export function isMergeable(pr: PrSnapshot): boolean {
+  return (
+    pr.state === 'OPEN' &&
+    !pr.isDraft &&
+    pr.mergeable === 'MERGEABLE' &&
+    !HELD_BACK.has(pr.mergeStateStatus ?? '') &&
+    pr.threads.length === 0 &&
+    (!pr.reviewDecision || pr.reviewDecision === 'APPROVED')
+  );
+}
+
 const PROBE_BATCH = 50;
 // A rerun can end with the same counts, so each check's own id tells it apart.
 const PROBE = `fragment Probe on PullRequest{
- state isDraft headRefOid updatedAt mergeable reviewDecision
+ state isDraft headRefOid baseRefName updatedAt mergeable mergeStateStatus reviewDecision
  reviewThreads(last:100){nodes{isResolved isOutdated}}
  commits(last:1){nodes{commit{statusCheckRollup{state contexts(last:100){
  checkRunCountsByState{state count} statusContextCountsByState{state count}
@@ -346,7 +381,12 @@ const PROBE = `fragment Probe on PullRequest{
 const probed = z.object({
   data: z.record(
     z
-      .object({ pullRequest: z.object({ mergeable: z.string() }).passthrough().nullable() })
+      .object({
+        pullRequest: z
+          .object({ mergeable: z.string(), mergeStateStatus: z.string().optional() })
+          .passthrough()
+          .nullable(),
+      })
       .nullable(),
   ),
 });
@@ -368,9 +408,13 @@ export async function probePrs(run: GhRunner, urls: readonly string[], signal?: 
     );
     batch.forEach((url, index) => {
       const pr = data[`p${String(index)}`]?.pullRequest;
-      // GitHub works out mergeability late, so only a conflict is a change.
+      // GitHub works out mergeability late, so only what stops a merge is a change.
       if (!pr) return;
-      const read = JSON.stringify({ ...pr, mergeable: pr.mergeable === 'CONFLICTING' });
+      const read = JSON.stringify({
+        ...pr,
+        mergeable: pr.mergeable === 'CONFLICTING',
+        mergeStateStatus: HELD_BACK.has(pr.mergeStateStatus ?? ''),
+      });
       probes.set(url, createHash('sha1').update(read).digest('base64'));
     });
   }
@@ -420,6 +464,15 @@ export async function attachFailureLogs(
     }
   }
 }
+const MAX_ERROR_CHARS = 2_000;
+
+/** What the program printed as it failed, which says more than its command line. */
+export function whatItSaid(error: unknown): string {
+  const { stderr, stdout, message } = error as { stderr?: string; stdout?: string } & Error;
+  const said = [stderr, stdout, message].map((text) => text?.trim()).find(Boolean) ?? 'It failed.';
+  return said.slice(0, MAX_ERROR_CHARS);
+}
+
 export function pollError(error: unknown): string {
   switch (ghFailure(error)) {
     case 'no-gh':

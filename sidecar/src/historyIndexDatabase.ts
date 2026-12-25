@@ -170,12 +170,19 @@ export class HistoryIndexDatabase {
     return this.sessionFiles.snapshot();
   }
 
-  search(query: string, isStale?: () => boolean, minTs?: number): SessionSearchResult[] {
+  search(
+    query: string,
+    isStale?: () => boolean,
+    minTs?: number,
+    hidden?: readonly string[],
+  ): SessionSearchResult[] {
     this.assertOpen();
     if (this.searchUnavailable) throw this.searchUnavailable;
     this.ensurePlannedAll();
     this.pauseActiveBackfill();
-    const results = isStale?.() ? [] : this.requireSearchIndex().search(query, isStale, minTs);
+    const results = isStale?.()
+      ? []
+      : this.requireSearchIndex().search(query, isStale, minTs, hidden);
     this.scheduleNext();
     return results;
   }

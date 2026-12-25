@@ -4,6 +4,7 @@ import type { ComputerUseCommand } from './computerUse.js';
 import type { SuggestionsCommand } from './suggestions.js';
 import type { ProjectCommand } from './projects.js';
 import type { AutomationBridgeCommand } from './automations.js';
+import type { BotCommand } from './bot.js';
 import type { LibraryAttachmentRef, LibraryCommand } from './library.js';
 import type { McpClientCommand } from './mcp.js';
 import type {
@@ -41,6 +42,7 @@ export type ClientCommand =
   | PrWatchSet
   | { type: 'pr_watch.check' }
   | AutomationBridgeCommand
+  | BotCommand
   | LibraryCommand
   | McpClientCommand
   | { type: 'connect'; apiKey?: string }
@@ -318,6 +320,8 @@ export type ClientCommand =
     }
   | { type: 'browser.close'; appSessionId: string }
   | { type: 'browser.reload'; appSessionId: string }
+  /** The user takes the page to themselves, or gives it back to the chat's agent. */
+  | { type: 'browser.setUserControl'; appSessionId: string; userControl: boolean }
   | {
       // The browsers the app kept from its last run, sent on each connection.
       // The sidecar takes up any it lacks under the same id, leaving the page.
@@ -328,6 +332,8 @@ export type ClientCommand =
         url: string;
         viewport: BrowserViewport;
         viewportMode: BrowserViewportMode;
+        /** The user had taken the page to themselves, and still has it. */
+        userControl?: boolean;
       }[];
     }
   | {

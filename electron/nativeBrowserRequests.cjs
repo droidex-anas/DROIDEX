@@ -10,6 +10,7 @@ const ACTIONS = new Set([
   'goBack',
   'goForward',
   'snapshot',
+  'handOver',
   'readPage',
   'readText',
   'find',
@@ -50,6 +51,8 @@ const TURN_ACTIONS = new Set([
 ]);
 const LATE = 'The browser page did not finish in time.';
 const CLOSED = 'The browser was closed.';
+const HANDED_OVER =
+  'Control of the browser changed hands before this was done, so it may not have happened.';
 const MAX_WAITING_PER_PAGE = 8;
 const LOAD_WAIT_MS = 8_000;
 // Work still running a little past the sidecar's own timeout stops holding its
@@ -62,7 +65,8 @@ const MAX_SIDECAR_TIMEOUT_MS = 120_000;
 function createNativeBrowserRequests({ manager, notifyRenderer }) {
   const waiting = new Map(); // browserSessionId -> requests in flight
   const painting = new Map(); // browserSessionId -> its first paint after waking
-  const queues = new Map(); // browserSessionId -> { over, closed } for the actions queued on it
+  const queues = new Map(); // browserSessionId -> { over, dropped } for the actions queued on it
+  const underWay = new Set(); // the requests not answered yet
 
   // A message from the sidecar; only a well-formed browser request is answered.
   // `runEnded` says whether the sidecar run that sent it has exited or been
@@ -82,8 +86,17 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
     reply({
       type: 'browser.result',
       id: request.requestId,
-      result: await perform({ ...request, receivedAt, startBy, runEnded }, timeoutMs),
+      result: await answerTo({ ...request, receivedAt, startBy, runEnded }, timeoutMs),
     });
+  }
+
+  // What an agent had under way when the page changed hands still ends, but
+  // what it found is the user's: a wait can end on the page they signed in to.
+  async function answerTo(request, timeoutMs) {
+    underWay.add(request);
+    const answer = await perform(request, timeoutMs);
+    underWay.delete(request);
+    return request.isHandedOver ? result(request, false, { error: HANDED_OVER }) : answer;
   }
 
   async function perform(request, timeoutMs) {
@@ -91,13 +104,18 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
       // Answered all the same: a stopping sidecar waits for it to clean up.
       if (request.runEnded()) throw new Error(CLOSED);
       if (request.action === 'close') {
-        // Actions still queued on it never start.
-        const queue = queues.get(request.browserSessionId);
-        if (queue) queue.closed = true;
-        queues.delete(request.browserSessionId);
+        dropQueued(request.browserSessionId, CLOSED);
         manager.close(request.browserSessionId);
         notifyRenderer('native-browser-closed', { browserSessionId: request.browserSessionId });
         return result(request, true);
+      }
+      if (request.action === 'handOver') {
+        const { browserSessionId, userControl } = request;
+        dropQueued(browserSessionId, HANDED_OVER);
+        for (const other of underWay)
+          if (other.browserSessionId === browserSessionId && isAgents(other))
+            other.isHandedOver = true;
+        return result(request, true, { address: manager.handOver(browserSessionId, userControl) });
       }
       if (PAGELESS_ACTIONS.has(request.action)) return await performAction(request);
       return await withAwakePage(request.browserSessionId, timeoutMs, async (woke) => {
@@ -107,10 +125,10 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
           TURN_ACTIONS.has(request.action) || (request.action === 'screenshot' && request.ref);
         if (!takesTurn) return performOnPage(request);
         const releaseBy = request.receivedAt + timeoutMs + DEADLINE_MARGIN_MS;
-        return inTurn(request.browserSessionId, request.startBy, releaseBy, async () => {
-          if (INPUT_ACTIONS.has(request.action)) await painting.get(request.browserSessionId);
-          return manager.during(request.browserSessionId, request, () => performOnPage(request));
-        });
+        const paint = INPUT_ACTIONS.has(request.action) && painting.get(request.browserSessionId);
+        return inTurn(request.browserSessionId, request.startBy, releaseBy, paint, () =>
+          manager.during(request.browserSessionId, request, () => performOnPage(request)),
+        );
       });
     } catch (error) {
       return result(request, false, {
@@ -144,12 +162,12 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
 
   // Actions on one page run one at a time, in the order they came, each only
   // once the one ahead has finished, even past its own deadline, until main
-  // gives up on it (`releaseBy`). One whose caller has given up, or whose
-  // browser was closed, never starts.
-  function inTurn(browserSessionId, startBy, releaseBy, run) {
-    const queue = queues.get(browserSessionId) ?? { over: Promise.resolve(), closed: false };
-    const turn = queue.over.then(() => {
-      if (queue.closed) throw new Error(CLOSED);
+  // gives up on it (`releaseBy`). One whose caller has given up, or that
+  // was dropped, never starts.
+  function inTurn(browserSessionId, startBy, releaseBy, paint, run) {
+    const queue = queues.get(browserSessionId) ?? { over: Promise.resolve(), dropped: '' };
+    const turn = Promise.all([queue.over, paint]).then(() => {
+      if (queue.dropped) throw new Error(queue.dropped);
       if (Date.now() >= startBy) throw new Error(LATE);
       return run();
     });
@@ -172,6 +190,14 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
         queues.delete(browserSessionId);
     });
     return turn;
+  }
+
+  // Actions still queued on the page never start, and the next one waits for
+  // none of them, nor for the one that runs.
+  function dropQueued(browserSessionId, why) {
+    const queue = queues.get(browserSessionId);
+    if (queue) queue.dropped = why;
+    queues.delete(browserSessionId);
   }
 
   // A page that has just woken drops input until it paints again; every input
@@ -281,6 +307,12 @@ function browserRequestFrom(message) {
   if (typeof browserSessionId !== 'string' || !browserSessionId || !ACTIONS.has(action))
     return undefined;
   return request;
+}
+
+// The user opens and reloads the page too, without a `confirm`, and sizes it.
+function isAgents({ action, confirm }) {
+  if (action === 'open' || action === 'reload') return confirm !== undefined;
+  return !['resize', 'handOver', 'close'].includes(action);
 }
 
 // Only what an action reads goes to the page script.

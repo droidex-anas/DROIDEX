@@ -95,9 +95,19 @@ test('the preview guest URL comes from the module that serves it', () => {
 const invokeContract = [
   [
     'notify',
-    ['DROIDEX', 'Finished', { silent: true, appSessionId: 'app-1' }],
+    [
+      'Bot',
+      'Finished',
+      { silent: true, appSessionId: 'app-1', picture: 'data:image/png;base64,Zg==' },
+    ],
     'notify',
-    { title: 'DROIDEX', body: 'Finished', silent: true, appSessionId: 'app-1' },
+    {
+      title: 'Bot',
+      body: 'Finished',
+      silent: true,
+      appSessionId: 'app-1',
+      picture: 'data:image/png;base64,Zg==',
+    },
   ],
   [
     'nativeBrowserReserve',

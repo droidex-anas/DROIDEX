@@ -282,6 +282,8 @@ export interface NotifyOptions {
   silent?: boolean;
   /** Session to open when the user clicks the notification. */
   appSessionId?: string;
+  /** A PNG data URL to show in place of the app's icon. */
+  picture?: string;
 }
 
 export type NotifyResult =

@@ -105,8 +105,9 @@ function createAgentSecretClients({ app, safeStorage, notifyChanged, onRevoked }
     );
     if (!client) return { client: null };
     if (Date.now() - (client.lastUsedAt ?? 0) > LAST_USED_STEP_MS) {
-      // Checked again inside the write, so a burst of calls writes once.
-      update((current) => {
+      // Checked again inside the write, so a burst of calls writes once. Awaited,
+      // so no write is still running after the answer goes back.
+      await update((current) => {
         const record = current.clients.find((candidate) => candidate.id === client.id);
         if (!record || Date.now() - (record.lastUsedAt ?? 0) <= LAST_USED_STEP_MS) return current;
         return {

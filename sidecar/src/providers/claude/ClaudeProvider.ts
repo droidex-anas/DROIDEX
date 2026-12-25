@@ -2,7 +2,6 @@ import {
   forkSession,
   getSessionMessages,
   query,
-  type McpServerConfig as SdkMcpServerConfig,
   type SDKUserMessage,
   type SessionMessage,
 } from '@anthropic-ai/claude-agent-sdk';
@@ -50,8 +49,10 @@ import {
 import type { SettingsQuery } from './claudeMessages.js';
 import { askClaude } from './claudeQuestion.js';
 import { readClaudeUsage } from './claudeRateLimits.js';
-import { ClaudeSession, type ClaudeSessionInput } from './claudeSession.js';
+import { ClaudeSession, type ClaudeMcpServer, type ClaudeSessionInput } from './claudeSession.js';
+import { requireNoManagedExecutables } from './claudeOptions.js';
 import { hasClaudeTranscript } from './claudeTranscriptReanchor.js';
+import { isReadOnlyBot } from '../../bot/botMcpServer.js';
 
 const PROBE_TIMEOUT_MS = 25_000;
 const PROBE_CANCELLED = 'Claude Code was not checked.';
@@ -135,6 +136,7 @@ export class ClaudeProvider implements Provider {
       this.models,
       this.defaultModel,
     );
+    if (isReadOnlyBot(input.botTools)) await requireNoManagedExecutables(input.cwd);
     const session = new ClaudeSession({
       ...input,
       modelId,
@@ -242,17 +244,20 @@ export class ClaudeProvider implements Provider {
   }
 }
 
-// The claude.ai sign-in or configured key the CLI reports. The CLI reports
-// 'none' for a source it does not have, so a blank or 'none' value is no
-// sign-in. That does not block a session: the CLI may reach its models through
-// a gateway its own settings configure, and it reports its own auth failures.
+// The claude.ai sign-in or configured key the CLI reports, or the backend it is
+// signed in to instead, such as Bedrock. The CLI reports 'none' for a source it
+// does not have, so a blank or 'none' value is no sign-in. That does not block
+// a session: the CLI may reach its models through a gateway its own settings
+// configure, and it reports its own auth failures.
 function accountLabel(account: {
   email?: string;
   organization?: string;
   tokenSource?: string;
   apiKeySource?: string;
+  apiProvider?: string;
 }): string | undefined {
-  return [account.email, account.organization, account.tokenSource, account.apiKeySource]
+  const backend = account.apiProvider === 'firstParty' ? undefined : account.apiProvider;
+  return [account.email, account.organization, account.tokenSource, account.apiKeySource, backend]
     .map((value) => value?.trim() ?? '')
     .find((value) => value !== '' && value.toLowerCase() !== 'none');
 }
@@ -311,8 +316,8 @@ async function renamedPrompts(
 // The servers the lifecycle started for this session, in the SDK's own shape.
 // Every Droid config form (stdio, http, sse) has an equivalent, so none is
 // dropped; the SDK keys them by name where Droid carries the name inline.
-function sdkMcpServers(configs: McpServerConfig[] | undefined): Record<string, SdkMcpServerConfig> {
-  const servers: Record<string, SdkMcpServerConfig> = {};
+function sdkMcpServers(configs: McpServerConfig[] | undefined): Record<string, ClaudeMcpServer> {
+  const servers: Record<string, ClaudeMcpServer> = {};
   for (const config of configs ?? []) {
     if (!('command' in config)) {
       servers[config.name] = {
@@ -345,6 +350,7 @@ function claudeSessionInput(
     interactionMode: input.interactionMode ?? 'auto',
     sessionPurpose: input.sessionPurpose,
     projectRole: input.projectRole,
+    botTools: input.botTools,
     appDesignSystem: input.appDesignSystem,
     ...(input.systemPromptAppend ? { systemPromptAppend: input.systemPromptAppend } : {}),
     ...(input.extraEnv ? { extraEnv: input.extraEnv } : {}),
