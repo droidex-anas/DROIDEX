@@ -24,9 +24,9 @@ A small model makes the guess, asked once, without tools, hooks or project instr
 | --- | --- | --- |
 | Claude Code | The newest Haiku | About 1,300 tokens on the user's Claude account |
 | Codex | The newest Luna | About 7,600 tokens on the user's Codex account, most of them Codex's own |
-| Droid, Devin, OpenCode | None | |
+| Droid, Devin, OpenCode | The newest Haiku when Claude Code is signed in, or else the newest Luna | As above |
 
-A model the user picks in Settings predicts in every chat instead, whichever harness runs it. They pick the harness and then any of its models, the user's own Droid models included. Automatic never sends a chat to a company other than the one it already runs on. The question runs in the repository's main folder with the settings a chat there has, so a project that sends its harness through a gateway of its own gets its guesses through that gateway too. Settings that only a worktree or a subfolder has are not used. A picked model of another harness runs outside the repository instead, because the repository's settings for that harness can name commands to run and the user may never have opened it there. Droid and OpenCode always run outside it.
+A model the user picks in Settings predicts in every chat instead, whichever harness runs it. They pick the harness and then any of its models, the user's own Droid models included. In a Droid, Devin or OpenCode chat, Automatic therefore sends part of the chat to Anthropic or OpenAI, and Settings says so. A Claude Code or Codex chat stays with its own company. The question runs in the repository's main folder with the settings a chat there has, so a project that sends its harness through a gateway of its own gets its guesses through that gateway too. Settings that only a worktree or a subfolder has are not used. A model of another harness runs outside the repository instead, because the repository's settings for that harness can name commands to run and the user may never have opened it there. Droid and OpenCode always run outside it.
 
 | Picked harness | How it is asked | What still comes along |
 | --- | --- | --- |

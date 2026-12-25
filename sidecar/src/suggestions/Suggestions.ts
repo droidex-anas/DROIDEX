@@ -2,6 +2,8 @@ import { tmpdir } from 'node:os';
 import {
   SMALL_MODEL_PROVIDERS,
   type AnsweringProvider,
+  type PredictionModel,
+  type ProviderKind,
   type ServerEvent,
   type SessionSummary,
   type SuggestionsCommand,
@@ -60,7 +62,7 @@ export class Suggestions {
         ...host,
         wants,
         settings: () => this.settings.current,
-        asks: () => this.settings.current.taskSearchModel ?? this.smallModel(),
+        asks: () => this.modelFor(this.settings.current.taskSearchModel),
       },
       this.tasks,
     );
@@ -202,28 +204,31 @@ export class Suggestions {
     this.predictions.inFrontChanged();
   }
 
-  /** That of a harness the user is signed in to. */
-  private smallModel(): { provider: AnsweringProvider } | undefined {
-    const provider = SMALL_MODEL_PROVIDERS.find((able) => this.host.isReady(able));
+  /** The one the user chose, or else a small one: of this harness if it has one, or of another that is signed in. */
+  private modelFor(
+    chosen: PredictionModel | null,
+    own?: ProviderKind,
+  ): { provider: AnsweringProvider; modelId?: string } | undefined {
+    if (chosen) return chosen;
+    const provider =
+      SMALL_MODEL_PROVIDERS.find((able) => able === own) ??
+      SMALL_MODEL_PROVIDERS.find((able) => this.host.isReady(able));
     return provider && { provider };
   }
 
-  /** By the model the user chose, or else a small one of the chat's own harness. */
   private guessFor(chat: SessionSummary, turn: AnsweredTurn | undefined): Guess | undefined {
     // A Project works through its own chats, and who is typing knows what to say.
     if (!this.settings.current.predictions || chat.projectTools) return undefined;
     if (this.drafting.has(chat.appSessionId)) return undefined;
-    const { provider, modelId } = this.settings.current.predictionModel ?? {
-      provider: SMALL_MODEL_PROVIDERS.find((able) => able === chat.provider),
-    };
+    const model = this.modelFor(this.settings.current.predictionModel, chat.provider);
     // Not a worktree's own folder: Claude Code tells the model more about one, and Haiku guesses worse.
     const workspace = workspaceOf(chat.cwd);
-    if (!provider || !turn?.prompt || !turn.reportReply || this.isLeftOut(workspace))
-      return undefined;
+    if (!model || !turn?.prompt || !turn.reportReply || this.isLeftOut(workspace)) return undefined;
     const prompt = userPromptDisplay(turn.prompt).text;
     const reply = turn.reportReply;
     // The model may belong to another company than the chat's own.
     if (mayHoldSecret(prompt) || mayHoldSecret(reply)) return undefined;
+    const { provider, modelId } = model;
     const question = {
       cwd: provider === chat.provider ? workspace : tmpdir(),
       modelId,

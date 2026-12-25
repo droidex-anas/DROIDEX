@@ -56,7 +56,7 @@ export function SuggestionsSettings() {
         </SettingRow>
         <SettingRow
           label="Prediction model"
-          description="It is sent your last prompt and the reply, and stays quiet when only you know what comes next. Automatic is Haiku in Claude Code chats and Luna in Codex chats, and predicts nowhere else. One you pick predicts in every chat."
+          description="It is sent your last prompt and the reply, and stays quiet when only you know what comes next. Automatic is Haiku in Claude Code chats and Luna in Codex chats. Every other chat goes to whichever of the two you are signed in to, so to Anthropic or OpenAI."
         >
           <SuggestionModelPicker
             label="Prediction model"
