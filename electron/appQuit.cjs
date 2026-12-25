@@ -66,22 +66,27 @@ function installAppQuit({
       await openMainWindow();
       return;
     }
-    await stopSidecarWhenIdle();
+    await stopSidecarWhenIdle(isAsked);
   }
 
   function needsSidecar() {
     return keepsSidecarWithoutWindows() || Boolean(getMainWindow());
   }
 
-  async function stopSidecarWhenIdle() {
+  async function stopSidecarWhenIdle(hasAsked) {
     if (needsSidecar()) return;
     // A quit need not wait for a report wake: the report survives it. Idling out does.
-    const { working, wakesDue } = await workLeft();
+    const { working, wakesDue, reminders } = await workLeft();
     if (needsSidecar()) return;
     if (working !== 0 || wakesDue !== 0) {
       clearTimeout(idleRecheck);
-      idleRecheck = setTimeout(() => void stopSidecarWhenIdle(), IDLE_RECHECK_MS);
+      idleRecheck = setTimeout(() => void stopSidecarWhenIdle(hasAsked), IDLE_RECHECK_MS);
       idleRecheck.unref?.();
+      return;
+    }
+    // Set after the last window closed, by a turn that was still going.
+    if (reminders && !hasAsked) {
+      await goOnWithoutWindows();
       return;
     }
     await sidecar.stop();

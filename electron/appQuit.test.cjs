@@ -5,7 +5,7 @@ const { installAppQuit } = require('./appQuit.cjs');
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-function harness({ working, reminders, answer = 0, window = {} }) {
+function harness({ working, reminders: left, answer = 0, window = {} }) {
   const calls = [];
   const dialogs = [];
   const stopped = Promise.withResolvers();
@@ -27,10 +27,11 @@ function harness({ working, reminders, answer = 0, window = {} }) {
       processAlive: sidecar.lifecycle !== 'stopped',
     }),
     wakesDue: 0,
+    reminders: left,
     workLeft: async () => {
       if (sidecar.working instanceof Error) throw sidecar.working;
       if (sidecar.lifecycle === 'stopped') return { working: 0, wakesDue: 0 };
-      return { working: sidecar.working, wakesDue: sidecar.wakesDue, reminders };
+      return { working: sidecar.working, wakesDue: sidecar.wakesDue, reminders: sidecar.reminders };
     },
     stop: () => {
       calls.push('stop sidecar');
@@ -200,4 +201,19 @@ test('a reminder still to come asks before DROIDEX closes, by a quit or by its l
   await settle();
   assert.deepEqual(closed.dialogs, ['Anne still has 2 reminders for you']);
   assert.deepEqual(closed.calls, ['open window']);
+});
+
+test('a reminder set after the last window closed asks before the sidecar stops', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { app, sidecar, dialogs, calls } = harness({ working: 1, answer: 1, window: null });
+  app.emit('window-all-closed');
+  await settle();
+  assert.deepEqual(dialogs, []);
+
+  sidecar.working = 0;
+  sidecar.reminders = { from: 'Anne', count: 1, next: Date.now() + 60_000 };
+  t.mock.timers.tick(30_000);
+  await settle();
+  assert.deepEqual(dialogs, ['Anne still has a reminder for you']);
+  assert.deepEqual(calls, ['stop sidecar']);
 });
