@@ -1,20 +1,21 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef } from 'react';
 import type { BotActivityRow, BotSnapshot } from '@droidex/protocol';
 import { bot, useBot } from '../../../features/bot/bot';
 import type { ComposerHandle } from '../../composer/ComposerEditor';
-import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
-import { Card } from '../../ui/Card';
+import { cn } from '../../ui/cn';
 import { useScrolling } from '../../ui/useScrolling';
 import { nameOf } from '../botView';
 import { CriterionRow } from '../kit/OverviewCards';
-import { STATUS } from '../kit/status';
+import { StatusIcon } from '../kit/status';
 import { attempt } from './act';
 import { dayName, formatTime } from './chatTime';
 import { FileRow, fileKey } from './FilesTab';
 import { JobWork } from './JobCard';
+import { JobChats } from './JobChats';
+import { JobPart } from './JobPart';
 import { JobStory, Words } from './JobStory';
-import { standingOf, useJobDetail } from './jobs';
+import { isOver, standingOf, useJobDetail } from './jobs';
 import { MessageField } from './MessageField';
 import { writeMessage } from './thread';
 
@@ -25,7 +26,7 @@ export function JobPage({ id, snapshot }: { id: string; snapshot: BotSnapshot })
   const job = snapshot.activity.find(({ commitmentId }) => commitmentId === id);
   const detail = useJobDetail(id);
   if (!job) return <p className="px-4 pt-2 text-body text-muted">That job is no longer listed.</p>;
-  const { label, tone } = STATUS[standingOf(job, detail, snapshot)];
+  const status = standingOf(job, detail, snapshot);
   return (
     <>
       <div
@@ -34,12 +35,17 @@ export function JobPage({ id, snapshot }: { id: string; snapshot: BotSnapshot })
       >
         <header>
           <h2 className="text-pretty text-heading text-primary">{job.title}</h2>
-          <p className="mt-2 flex items-center gap-2 text-body text-secondary">
-            <Badge tone={tone}>{job.status === 'cancelled' ? 'Cancelled' : label}</Badge>
-            <span className="min-w-0 flex-1 truncate">
-              {job.status === 'verified'
-                ? `${dayName(job.changedAt)} ${formatTime(job.changedAt)}`
-                : job.preview}
+          <p className="mt-2 flex gap-2 text-body text-secondary">
+            <StatusIcon status={status} className="mt-0.5" />
+            <span
+              className={cn('min-w-0 flex-1 text-pretty', status === 'needs-you' && 'text-warning')}
+            >
+              {job.preview}
+              {isOver(job) && (
+                <span className="text-muted">
+                  {` ${dayName(job.changedAt)} ${formatTime(job.changedAt)}`}
+                </span>
+              )}
             </span>
           </p>
           {detail && detail.goal !== job.title && <Words text={detail.goal} className="mt-3" />}
@@ -47,7 +53,7 @@ export function JobPage({ id, snapshot }: { id: string; snapshot: BotSnapshot })
         <JobButtons job={job} />
         {detail && <JobStory detail={detail} snapshot={snapshot} />}
         {job.criteria.length > 0 && (
-          <Part title="Done when">
+          <JobPart title="Done when">
             {job.criteria.map(({ id: criterionId, text, state, fact, addedAfterDispatch }) => (
               <CriterionRow
                 key={criterionId}
@@ -59,26 +65,18 @@ export function JobPage({ id, snapshot }: { id: string; snapshot: BotSnapshot })
                 }}
               />
             ))}
-          </Part>
+          </JobPart>
         )}
         {detail && detail.children.length + detail.pullRequests.length > 0 && (
-          <Part title="On it">
+          <JobPart title="On it">
             <JobWork job={job} detail={detail} snapshot={snapshot} />
-          </Part>
+          </JobPart>
         )}
+        {detail?.chats && <JobChats chats={detail.chats} snapshot={snapshot} />}
         <JobFiles id={id} count={job.outputs.length} />
       </div>
       <Steer job={job} botName={nameOf(snapshot)} />
     </>
-  );
-}
-
-function Part({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section aria-label={title}>
-      <h3 className="pb-2 text-label text-muted">{title}</h3>
-      <Card className="bot-card overflow-hidden py-1.5">{children}</Card>
-    </section>
   );
 }
 
@@ -140,13 +138,13 @@ function JobFiles({ id, count }: { id: string; count: number }) {
   const made = files.filter(({ commitmentId }) => commitmentId === id);
   if (made.length === 0) return null;
   return (
-    <Part title="Files">
+    <JobPart title="Files">
       <div className="px-2">
         {made.map((file) => (
           <FileRow key={fileKey(file.ref)} file={file} />
         ))}
       </div>
-    </Part>
+    </JobPart>
   );
 }
 

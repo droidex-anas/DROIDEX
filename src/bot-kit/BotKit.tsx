@@ -14,11 +14,12 @@ import { Page, PageHeader } from '../components/ui/Page';
 import { Row } from '../components/ui/Row';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { useBot } from '../features/bot/bot';
-import { initialState } from '../hooks/useStore';
+import { initialState, useStoreDispatch } from '../hooks/useStore';
 import { applyTheme, DEFAULT_THEME } from '../lib/theme';
 import { CardsPage } from './CardsPage';
 import { CharacterPage } from './CharacterPage';
 import { ChatPage } from './ChatPage';
+import { SAMPLE_CHATS } from './sampleBot';
 import { SettingsPage } from './SettingsPage';
 
 type Scheme = 'light' | 'dark';
@@ -59,6 +60,10 @@ export function BotKit() {
   useEffect(() => {
     applyTheme({ ...initialState.theme, ...DEFAULT_THEME[scheme] });
   }, [scheme]);
+  const dispatch = useStoreDispatch();
+  useEffect(() => {
+    for (const session of SAMPLE_CHATS) dispatch({ type: 'SESSION_UPDATED', session });
+  }, [dispatch]);
   if (!snapshot) return null;
 
   const { title, description, View } = page;

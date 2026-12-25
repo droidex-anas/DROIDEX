@@ -11,6 +11,7 @@ import {
   type BotReceiptState,
   type BotSnapshot,
   type ProviderKind,
+  type SessionSummary,
 } from '@droidex/protocol';
 import { appearanceOf } from '../components/bots/botView';
 import { CURATED_LOOKS } from '../components/bots/chat/curatedLooks';
@@ -90,8 +91,56 @@ const LOGIN_DETAIL: BotActivityDetail = {
     },
   ],
   pullRequests: [],
+  chats: [{ chat: 'mine-1', handled: true }, { chat: 'mine-3' }, { chat: 'mine-2' }],
   decisions: [],
 };
+
+const CHAT = {
+  sessionPurpose: 'chat',
+  interactionMode: 'auto',
+  role: 'primary',
+  goal: '',
+  cwd: '/code/app',
+  autonomy: 'medium',
+  tokensIn: 0,
+  tokensOut: 0,
+  contextTokens: 0,
+  createdAt: NOW - 5 * HOUR,
+} as const;
+
+/** The user's own chats that the job depends on. */
+export const SAMPLE_CHATS: SessionSummary[] = [
+  {
+    ...CHAT,
+    features: [],
+    appSessionId: 'mine-1',
+    provider: 'claude',
+    title: 'Move the session store to Redis',
+    phase: 'running',
+    streaming: true,
+    updatedAt: NOW - MINUTE,
+  },
+  {
+    ...CHAT,
+    features: [],
+    appSessionId: 'mine-3',
+    provider: 'droid',
+    title: 'Plan the new sign-in page',
+    phase: 'awaiting_plan_approval',
+    streaming: false,
+    updatedAt: NOW - 20 * MINUTE,
+  },
+  {
+    ...CHAT,
+    features: [],
+    appSessionId: 'mine-2',
+    provider: 'codex',
+    title: 'Release notes for 1.8',
+    phase: 'paused',
+    streaming: false,
+    updatedAt: NOW - 2 * HOUR,
+  },
+];
 
 export const QUESTION: BotDecisionView = {
   id: 'd_when',

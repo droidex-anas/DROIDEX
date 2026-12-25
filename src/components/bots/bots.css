@@ -640,6 +640,12 @@
   }
 }
 
+/* A small face over something else is cut out of it along its own outline, ears and all. */
+.bot-sticker {
+  filter: drop-shadow(1.5px 0 var(--surface)) drop-shadow(-1.5px 0 var(--surface))
+    drop-shadow(0 1.5px var(--surface)) drop-shadow(0 -1.5px var(--surface));
+}
+
 /* Folded words fade out where "More" sits at the end of their last line. */
 .bot-words-cut {
   mask:

@@ -3,22 +3,15 @@ import { Chat, Project, Task, type IconComponent } from '@droidex/icons';
 import { useBot } from '../../../features/bot/bot';
 import { ARTIFACT_KIND_META, listedKind } from '../../../features/library/libraryFormat';
 import { useLibrary } from '../../../features/library/useLibrary';
-import { useProject } from '../../../features/projects/client';
-import { projectIsBusy, projectSessionIds } from '../../../features/projects/projectActivity';
-import { PROVIDER_LABELS } from '../../../features/providers/providerIdentity';
-import { useStoreDispatch, useStoreSelector } from '../../../hooks/useStore';
 import type { AppLink } from '../../../lib/appLinks';
-import { chatDisplayTitle } from '../../../lib/chatMetadata';
-import { sessionIsLive } from '../../../lib/sessions';
 import { formatRelativeTime } from '../../../lib/time';
 import { toast } from '../../../lib/toast';
 import { Tooltip } from '../../ui/Tooltip';
-import { closeBotChat } from '../botChatOpen';
-import { HarnessMark } from '../kit/BotCard';
-import { COMMITMENT_STATUS, STATUS, StatusIcon } from '../kit/status';
+import { COMMITMENT_STATUS, StatusIcon } from '../kit/status';
 import { whyNot } from './act';
 import { showPage } from './botUi';
 import { openFromLibrary } from './openFromLibrary';
+import { useUserChat } from './userChat';
 
 interface TagProps {
   id: string;
@@ -32,21 +25,20 @@ export function BotTag({ link, children }: { link: AppLink; children: ReactNode 
   return <Tag id={link.id}>{children}</Tag>;
 }
 
-const TAG = { job: JobTag, file: FileTag, chat: ChatTag, project: ProjectTag };
+const TAG = { job: JobTag, file: FileTag, chat: ChatTag, project: ChatTag };
 
 function JobTag({ id, children }: TagProps) {
   const job = useBot(({ snapshot }) =>
     snapshot?.activity.find(({ commitmentId }) => commitmentId === id),
   );
   if (!job) return children;
-  const status = COMMITMENT_STATUS[job.status];
   return (
     <Tag
       href={`droidex:job/${id}`}
       icon={Task}
-      mark={<StatusIcon status={status} labelled />}
+      mark={<StatusIcon status={COMMITMENT_STATUS[job.status]} />}
       title={job.title}
-      detail={`${STATUS[status].label} · ${job.preview}`}
+      detail={job.preview}
       onOpen={() => {
         showPage({ kind: 'job', id });
       }}
@@ -79,48 +71,19 @@ function FileTag({ id, children }: TagProps) {
   );
 }
 
+/** One of the user's own chats or Projects. */
 function ChatTag({ id, children }: TagProps) {
-  const dispatch = useStoreDispatch();
-  const session = useStoreSelector(({ sessions }) => (id in sessions ? sessions[id] : undefined));
-  const meta = useStoreSelector(({ chatMetadata }) => chatMetadata[id]);
-  if (!session) return children;
-  const { provider, updatedAt } = session;
+  const chat = useUserChat(id);
+  if (!chat) return children;
+  const { kind, title, mark, about, standing, open } = chat;
   return (
     <Tag
-      href={`droidex:chat/${id}`}
-      icon={Chat}
-      mark={<HarnessMark provider={provider} />}
-      title={chatDisplayTitle(session, meta)}
-      detail={`${PROVIDER_LABELS[provider]} · ${sessionIsLive(session) ? 'Working' : formatRelativeTime(updatedAt)}`}
-      onOpen={() => {
-        dispatch({ type: 'SET_ACTIVE_SESSION', id });
-        // It may be the one already open behind this chat, where nothing else would move.
-        closeBotChat();
-      }}
-    >
-      {children}
-    </Tag>
-  );
-}
-
-function ProjectTag({ id, children }: TagProps) {
-  const dispatch = useStoreDispatch();
-  const project = useProject(id);
-  const busy = useStoreSelector(
-    ({ sessions }) => project !== undefined && projectIsBusy(projectSessionIds(project), sessions),
-  );
-  if (!project) return children;
-  return (
-    <Tag
-      href={`droidex:project/${id}`}
-      icon={Project}
-      mark={<Project className="size-icon-md" />}
-      title={project.name}
-      detail={busy ? 'Project · Working' : 'Project'}
-      onOpen={() => {
-        dispatch({ type: 'OPEN_PROJECT', projectId: id });
-        closeBotChat();
-      }}
+      href={`droidex:${kind}/${id}`}
+      icon={kind === 'chat' ? Chat : Project}
+      mark={mark}
+      title={title}
+      detail={`${about} · ${standing}`}
+      onOpen={open}
     >
       {children}
     </Tag>
