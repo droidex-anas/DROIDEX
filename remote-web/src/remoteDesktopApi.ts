@@ -103,6 +103,7 @@ export function createRemoteDesktopApi(
       };
     },
     onMemoryPressure: noSubscription,
+    onWindowFocus: noSubscription,
 
     getRemoteState: laptopOnly('Remote setup'),
     configureRemote: laptopOnly('Remote setup'),
