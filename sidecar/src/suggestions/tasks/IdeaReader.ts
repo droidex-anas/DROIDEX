@@ -28,7 +28,7 @@ import {
   type SuggestedTasksHost,
 } from './SuggestedTasks.js';
 import { mayHoldSecret } from './taskSignals.js';
-import { coverage, sameTask, termsOf } from './taskWords.js';
+import { coverage, namesTask, sameTask, termsOf } from './taskWords.js';
 
 /** Without a model id, the harness's own small one. */
 export type AskedModel = Pick<PredictionModel, 'provider'> & Partial<PredictionModel>;
@@ -104,8 +104,6 @@ export class IdeaReader {
     if (taskSearch === 'off' || !model || this.running) return;
     const workspace = this.nextDue(PERIOD[taskSearch]);
     if (!workspace) return;
-    // What a chat does from here on is for the next pass.
-    const startedAt = Date.now();
     const running = (this.running = new AbortController());
     const signal = AbortSignal.any([running.signal, AbortSignal.timeout(TAKES_AT_MOST)]);
     let tokens = 0;
@@ -122,13 +120,13 @@ export class IdeaReader {
     };
     try {
       await this.host.whenHistoryKnown();
-      await this.findIdeas(workspace, startedAt, ask, signal);
-      await this.writeUp(workspace, ask);
-      this.tasks.saveIdeaReading(workspace, { lookedAt: startedAt });
+      const leftUnread = await this.findIdeas(workspace, ask, signal);
+      await this.writeUp(workspace, leftUnread, ask);
+      this.tasks.saveIdeaReading(workspace, { finishedAt: Date.now() });
     } catch (error) {
       if (running.signal.aborted) return;
       // Not paid for again before the next one is due.
-      this.tasks.saveIdeaReading(workspace, { lookedAt: startedAt });
+      this.tasks.saveIdeaReading(workspace, { finishedAt: Date.now() });
       console.error(`Could not read for ideas: ${errMsg(error)}`);
     } finally {
       this.running = undefined;
@@ -140,10 +138,11 @@ export class IdeaReader {
     const now = Date.now();
     const chats = ownChats(this.host, now - LOOK_BACK);
     return [...new Set(chats.map((chat) => workspaceOf(chat.cwd)))].find((workspace) => {
-      const { lookedAt } = this.tasks.ideaReading(workspace);
-      if (now - lookedAt < period || !this.host.wants(workspace) || !existsSync(workspace))
+      const { finishedAt, readTo } = this.tasks.ideaReading(workspace);
+      if (now - finishedAt < period || !this.host.wants(workspace) || !existsSync(workspace))
         return false;
-      const since = lookedAt || now - READS_BACK;
+      // From what was read, so prompts left unread still count.
+      const since = Math.max(readTo, now - READS_BACK);
       return (
         chats.some((chat) => chat.updatedAt > since && workspaceOf(chat.cwd) === workspace) ||
         this.waiting(workspace).length > 0
@@ -159,13 +158,13 @@ export class IdeaReader {
     return isUsedThere ? workspace : tmpdir();
   }
 
-  /** Notes the ideas in what was typed since last time. */
+  /** Notes the ideas in what was typed since last time, and returns what it leaves for the next pass. */
   private async findIdeas(
     workspace: string,
-    startedAt: number,
     ask: (instructions: string, prompt: string) => Promise<string>,
     signal: AbortSignal,
-  ): Promise<void> {
+  ): Promise<TypedMessage[]> {
+    const startedAt = Date.now();
     const since = Math.max(this.tasks.ideaReading(workspace).readTo, startedAt - READS_BACK);
     const chats: SessionSummary[] = [];
     for (const chat of ownChats(this.host, since))
@@ -178,14 +177,16 @@ export class IdeaReader {
       chats.map(({ appSessionId }) => appSessionId).filter((id) => this.host.isChatWorking(id)),
     );
     const briefed = this.tasks.chatsOpenedWithBrief();
-    const wanted = chats.map(({ appSessionId }) => ({
+    const wanted = chats.map(({ appSessionId, lineage }) => ({
       appSessionId,
       since,
       openedWithBrief: briefed.has(appSessionId),
+      forkedAt: lineage?.forkedAt,
     }));
     const typed = (await typedIn(this.host, chats, wanted, signal)) ?? [];
     signal.throwIfAborted();
-    for (const messages of inReadings(untilUnfinished(typed, working, startedAt))) {
+    const end = firstUnfinished(typed, working, startedAt);
+    for (const messages of inReadings(typed.filter(({ ts }) => ts < end))) {
       const askedAt = Date.now();
       const known = this.tasks.standing(workspace);
       const answer = await ask(
@@ -208,10 +209,14 @@ export class IdeaReader {
       const last = messages[messages.length - 1];
       this.tasks.saveIdeaReading(workspace, { readTo: last.ts + 1 });
     }
+    return typed.filter(({ ts }) => ts >= end);
   }
 
-  /** Ideas that have waited long enough, the longest first. */
-  private waiting(workspace: string): WrittenTask[] {
+  /** Ideas that have waited long enough, the longest first. An agent may be at work on one that `leftUnread` names. */
+  private waiting(workspace: string, leftUnread: readonly TypedMessage[] = []): WrittenTask[] {
+    const unread = leftUnread.map(({ text }) => new Set(termsOf(text)));
+    const isUnderWay = ({ title }: WrittenTask) =>
+      unread.some((terms) => namesTask(terms, termsOf(title)));
     const standing = this.tasks.standing(workspace);
     const written = standing.filter(({ prompt }) => prompt);
     const room = MOST_BRIEFS - written.filter(({ said }) => said !== null).length;
@@ -219,7 +224,8 @@ export class IdeaReader {
     const isWritten = ({ title }: WrittenTask) =>
       written.some((brief) => sameTask(termsOf(brief.title), termsOf(title)));
     return standing
-      .filter((idea) => !idea.prompt && Date.now() - idea.ts >= WAITS && !isWritten(idea))
+      .filter((idea) => !idea.prompt && Date.now() - idea.ts >= WAITS)
+      .filter((idea) => !isWritten(idea) && !isUnderWay(idea))
       .sort((left, right) => left.ts - right.ts)
       .slice(0, Math.max(room, 0));
   }
@@ -227,9 +233,10 @@ export class IdeaReader {
   /** Writes a prompt for the ideas that waited. */
   private async writeUp(
     workspace: string,
+    leftUnread: readonly TypedMessage[],
     ask: (instructions: string, prompt: string) => Promise<string>,
   ): Promise<void> {
-    const ideas = this.waiting(workspace);
+    const ideas = this.waiting(workspace, leftUnread);
     if (ideas.length === 0) return;
     const askedAt = Date.now();
     const commits = (await recentCommits(workspace, askedAt - LOOK_BACK)).filter(
@@ -262,7 +269,7 @@ export class IdeaReader {
       writePrompt(material, pullRequests, commits.slice(0, MOST_COMMITS)),
     );
     // Meanwhile an agent may have written one up or taken it back, or the user hidden it.
-    const stillWaiting = new Set(this.waiting(workspace).map(({ key }) => key));
+    const stillWaiting = new Set(this.waiting(workspace, leftUnread).map(({ key }) => key));
     for (const [place, brief] of writtenIn(answer)) {
       const idea = ideas[place] as WrittenTask | undefined;
       if (!idea || !stillWaiting.has(idea.key)) continue;
@@ -273,21 +280,20 @@ export class IdeaReader {
 }
 
 /**
- * Up to the first prompt an agent still works on, whose reply may yet do what it
- * mentions. The rest is read next time. A turn that has run for a day holds
- * nothing back, or a chat that never rests would stop the reading for good.
+ * When the first prompt was typed that an agent still works on. Its reply may yet do
+ * what it mentions, so it is read next time, with all after it. A turn that has run for
+ * a day holds nothing back, or a chat that never rests would stop the reading for good.
+ * Without such a prompt, when this pass began.
  */
-function untilUnfinished(
+function firstUnfinished(
   messages: readonly TypedMessage[],
   working: ReadonlySet<string>,
   startedAt: number,
-): TypedMessage[] {
+): number {
   const lastTyped = new Map<string, number>();
   for (const { appSessionId, ts } of messages)
     if (working.has(appSessionId) && ts < startedAt) lastTyped.set(appSessionId, ts);
-  const unfinished = [...lastTyped.values()].filter((ts) => ts > startedAt - DAY);
-  const end = Math.min(startedAt, ...unfinished);
-  return messages.filter(({ ts }) => ts < end);
+  return Math.min(startedAt, ...[...lastTyped.values()].filter((ts) => ts > startedAt - DAY));
 }
 
 /** Cut where one question is full, oldest first. */

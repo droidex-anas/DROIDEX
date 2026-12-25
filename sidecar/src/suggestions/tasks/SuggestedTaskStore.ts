@@ -187,21 +187,21 @@ export class SuggestedTaskStore {
     for (const key of keys) remove.run(workspace, key, asOf);
   }
 
-  /** When the reader's last whole pass there began, and up to when it has read. 0 for never. */
-  ideaReading(workspace: string): { lookedAt: number; readTo: number } {
+  /** When the reader last finished there, and up to when it has read. 0 for never. */
+  ideaReading(workspace: string): { finishedAt: number; readTo: number } {
     const row = this.db
       .prepare('SELECT finished_at, read_to FROM idea_readings WHERE workspace = ?')
       .get(workspace);
-    return { lookedAt: Number(row?.finished_at ?? 0), readTo: Number(row?.read_to ?? 0) };
+    return { finishedAt: Number(row?.finished_at ?? 0), readTo: Number(row?.read_to ?? 0) };
   }
 
-  saveIdeaReading(workspace: string, change: { lookedAt?: number; readTo?: number }): void {
-    const { lookedAt, readTo } = { ...this.ideaReading(workspace), ...change };
+  saveIdeaReading(workspace: string, change: { finishedAt?: number; readTo?: number }): void {
+    const { finishedAt, readTo } = { ...this.ideaReading(workspace), ...change };
     this.db
       .prepare(
         'INSERT OR REPLACE INTO idea_readings (workspace, finished_at, read_to) VALUES (?, ?, ?)',
       )
-      .run(workspace, lookedAt, readTo);
+      .run(workspace, finishedAt, readTo);
   }
 
   forgetWritten(): void {

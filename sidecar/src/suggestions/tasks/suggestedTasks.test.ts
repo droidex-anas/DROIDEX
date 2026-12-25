@@ -219,25 +219,32 @@ test('a prompt an agent still works on is left for the next pass', async (t) => 
   const chats = [
     writeChat(home, 'shop', 'Rename the pier page.', { at: now - 2 * DAY }),
     writeChat(home, 'shop', 'Look at the footer.', { at: now - 3_000 }),
-    writeChat(home, 'shop', 'Fix the cart. Maybe add coupons.', { at: now - 2_000 }),
+    writeChat(home, 'shop', 'Fix the cart. Maybe add coupons and vouchers.', { at: now - 2_000 }),
     writeChat(home, 'shop', 'Check the shipping page.', { at: now - 1_000 }),
   ];
+  // Copied while only a subagent of the source still worked. The copy itself is at rest.
+  chats.push({
+    ...writeChat(home, 'shop', 'Fix the cart. Maybe add coupons and vouchers.', {
+      at: now - 2_000,
+    }),
+    lineage: { kind: 'fork', sourceAppSessionId: chats[2].appSessionId, forkedAt: now - 900 },
+  });
   const { tasks, history, close } = await openSuggestions(home, 'index', chats);
   t.after(close);
   // The first has run for so long that it holds nothing back.
   const working = [chats[0].appSessionId, chats[2].appSessionId];
   const read: string[][] = [];
+  const writtenUp: string[][] = [];
   const reader = new IdeaReader(
     {
       ...readerHost(chats, history),
       settings: () => ({ taskSearch: 'daily' }),
       isChatWorking: (id) => working.includes(id),
       ask: (_provider, { prompt }) => {
-        // Its turn ends while the pass runs, and nothing else happens there later.
-        t.mock.timers.tick(1_000);
-        chats[2].updatedAt = Date.now();
-        t.mock.timers.tick(1_000);
-        read.push([...prompt.matchAll(/^User: (.*)$/gm)].map(([, text]) => text));
+        const lines = (name: string) =>
+          [...prompt.matchAll(new RegExp(`^${name}: (.*)$`, 'gm'))].map(([, text]) => text);
+        if (prompt.includes('<message')) read.push(lines('User'));
+        else writtenUp.push(lines('Title'));
         return Promise.resolve({ text: 'NONE', tokens: 1 });
       },
     },
@@ -246,13 +253,24 @@ test('a prompt an agent still works on is left for the next pass', async (t) => 
   t.after(() => {
     reader.close();
   });
-  t.mock.timers.enable({ apis: ['Date'], now: now + 1_000 });
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const [, { appSessionId: chat }] = chats;
+  const older = ['Add coupons', 'Fix the cart', 'Add vouchers', 'Sell gift cards'];
+  for (const [index, title] of older.entries())
+    tasks.addIdea(join(home, 'shop'), { title, said: title, saidAt: now - 9 * DAY + index, chat });
   await reader.look();
   assert.deepEqual(read, [['Rename the pier page.', 'Look at the footer.']]);
+  // Nor is an older idea written up that the unfinished prompt names. It takes no other's place.
+  assert.deepEqual(writtenUp, [['Sell gift cards']]);
 
+  // Nothing happened there since, and no idea waits.
+  for (const title of older) tasks.withdraw(chat, title);
   t.mock.timers.tick(DAY);
   await reader.look();
-  assert.deepEqual(read[1], ['Fix the cart. Maybe add coupons.', 'Check the shipping page.']);
+  assert.deepEqual(read[1], [
+    'Fix the cart. Maybe add coupons and vouchers.',
+    'Check the shipping page.',
+  ]);
 });
 
 const readerHost = (

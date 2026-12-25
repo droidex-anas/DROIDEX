@@ -206,11 +206,11 @@ export class SuggestedTasks implements TaskSuggester {
     return this.store.chatsOpenedWithBrief();
   }
 
-  ideaReading(workspace: string): { lookedAt: number; readTo: number } {
+  ideaReading(workspace: string): { finishedAt: number; readTo: number } {
     return this.store.ideaReading(workspace);
   }
 
-  saveIdeaReading(workspace: string, change: { lookedAt?: number; readTo?: number }): void {
+  saveIdeaReading(workspace: string, change: { finishedAt?: number; readTo?: number }): void {
     this.store.saveIdeaReading(workspace, change);
   }
 
