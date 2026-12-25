@@ -146,6 +146,7 @@ export class SuggestedTasks implements TaskSuggester {
       .sort((left, right) => right.likeness - left.likeness);
     const sent = alike.at(0);
     if (!sent) {
+      if (!this.host.wants(workspace)) return false;
       const shown = this.best(workspace).map(({ key }) => key);
       this.store.passOver(workspace, shown, new Date().toDateString(), PASSED_OVER_FOR);
       this.publish(workspace);
@@ -157,12 +158,18 @@ export class SuggestedTasks implements TaskSuggester {
     return true;
   }
 
-  /** Every brief and idea that stands there. An archived chat's still does; a deleted one's goes with it. */
+  /** Every brief and idea that stands there and is not hidden. An archived chat's still does; a deleted one's goes with it. */
   standing(workspace: string): WrittenTask[] {
     const now = Date.now();
+    const isHiddenTask = this.store.hiddenIn(workspace);
     return this.store
       .writtenTasks(workspace)
-      .filter(({ chat, ts, saidAt }) => now - (saidAt ?? ts) < LOOK_BACK && this.isKept(chat));
+      .filter(
+        ({ key, title, chat, ts, saidAt }) =>
+          now - (saidAt ?? ts) < LOOK_BACK &&
+          this.isKept(chat) &&
+          !isHiddenTask({ key, terms: termsOf(title) }),
+      );
   }
 
   /** Something the user said they want, to be written up once it has waited. */

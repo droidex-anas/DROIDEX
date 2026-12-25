@@ -29,7 +29,7 @@ import {
   type SuggestedTasksHost,
 } from './SuggestedTasks.js';
 import { mayHoldSecret } from './taskSignals.js';
-import { coverage, termsOf } from './taskWords.js';
+import { coverage, sameTask, termsOf } from './taskWords.js';
 
 interface AskedModel {
   provider: AnsweringProvider;
@@ -47,6 +47,8 @@ export interface IdeaReaderHost
   /** The model the user chose, or a small one that is signed in. */
   asks: () => AskedModel | undefined;
   isAgentWorking: () => boolean;
+  /** Nobody typed what a schedule sends. */
+  isAutomationRun: (appSessionId: string) => Promise<boolean>;
   ask: (
     provider: ProviderKind,
     question: ProviderQuestion,
@@ -59,8 +61,8 @@ const DAY = 24 * 60 * MINUTE;
 const LOOKS_EVERY = 10 * MINUTE;
 const TAKES_AT_MOST = 20 * MINUTE;
 const PERIOD = { daily: DAY, weekly: 7 * DAY };
-/** How far back the first reading of a repository goes. */
-const FIRST_READING = 14 * DAY;
+/** How far back a reading goes at most: the first one, or one after a long break. */
+const READS_BACK = 14 * DAY;
 /** The user may still be about to do what they said today. */
 const WAITS = DAY;
 /** What one question holds, in characters. Shorter ones found no more and cost a quarter more. */
@@ -143,7 +145,7 @@ export class IdeaReader {
       const { finishedAt } = this.tasks.ideaReading(workspace);
       if (now - finishedAt < period || !this.host.wants(workspace) || !existsSync(workspace))
         return false;
-      const since = finishedAt || now - FIRST_READING;
+      const since = finishedAt || now - READS_BACK;
       return (
         chats.some((chat) => chat.updatedAt > since && workspaceOf(chat.cwd) === workspace) ||
         this.waiting(workspace).length > 0
@@ -180,8 +182,14 @@ export class IdeaReader {
     ask: (instructions: string, prompt: string) => Promise<string>,
     signal: AbortSignal,
   ): Promise<boolean> {
-    const since = this.tasks.ideaReading(workspace).readTo || Date.now() - FIRST_READING;
-    const chats = this.ownChats(since).filter((chat) => workspaceOf(chat.cwd) === workspace);
+    const since = Math.max(this.tasks.ideaReading(workspace).readTo, Date.now() - READS_BACK);
+    const chats: SessionSummary[] = [];
+    for (const chat of this.ownChats(since))
+      if (
+        workspaceOf(chat.cwd) === workspace &&
+        !(await this.host.isAutomationRun(chat.appSessionId))
+      )
+        chats.push(chat);
     const briefed = this.tasks.chatsOpenedWithBrief();
     const wanted = chats.map(({ appSessionId }) => ({
       appSessionId,
@@ -219,10 +227,14 @@ export class IdeaReader {
 
   /** Ideas that have waited long enough, the longest first. */
   private waiting(workspace: string): WrittenTask[] {
-    const ideas = this.tasks.standing(workspace).filter(({ said }) => said !== null);
-    const room = MOST_BRIEFS - ideas.filter(({ prompt }) => prompt).length;
-    return ideas
-      .filter(({ prompt, ts }) => !prompt && Date.now() - ts >= WAITS)
+    const standing = this.tasks.standing(workspace);
+    const written = standing.filter(({ prompt }) => prompt);
+    const room = MOST_BRIEFS - written.filter(({ said }) => said !== null).length;
+    // An agent may have written the same thing up meanwhile.
+    const isWritten = ({ title }: WrittenTask) =>
+      written.some((brief) => sameTask(termsOf(brief.title), termsOf(title)));
+    return standing
+      .filter((idea) => !idea.prompt && Date.now() - idea.ts >= WAITS && !isWritten(idea))
       .sort((left, right) => left.ts - right.ts)
       .slice(0, Math.max(room, 0));
   }

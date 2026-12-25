@@ -20,7 +20,7 @@ import { EVENTS_READ, exchangesIn, type Exchange } from './exchanges.js';
 import { predictionIn, predictionQuestion } from './predictionPrompt.js';
 import { PromptPredictions, type Guess } from './promptPredictions.js';
 import { SuggestionSettingsFile } from './suggestionSettings.js';
-import { IdeaReader } from './tasks/IdeaReader.js';
+import { IdeaReader, type IdeaReaderHost } from './tasks/IdeaReader.js';
 import { SuggestedTasks, workspaceOf, type SuggestedTasksHost } from './tasks/SuggestedTasks.js';
 import { mayHoldSecret } from './tasks/taskSignals.js';
 import type { TaskSuggester } from './tasks/taskTools.js';
@@ -33,7 +33,8 @@ interface OpenChat {
 type AnsweredTurn = Pick<TypedTurn, 'prompt' | 'reportReply'>;
 
 export type SuggestionsHost = Omit<SuggestedTasksHost, 'wants'> &
-  Omit<LearningPassHost, 'mayRead'> & {
+  Omit<LearningPassHost, 'mayRead'> &
+  Pick<IdeaReaderHost, 'isAutomationRun'> & {
     /** The harness is installed and signed in. */
     isReady: (provider: AnsweringProvider) => boolean;
     /** The newest events of a chat's transcript, oldest first. */

@@ -82,7 +82,7 @@ export function SuggestionsSettings() {
         </SettingRow>
         <SettingRow
           label="Find forgotten ideas"
-          description="A model reads what you typed since last time and writes a prompt for things you mentioned and never went back to. It works while no agent does. A pass uses about 5,000 to 30,000 tokens, and the first one more because it goes back two weeks."
+          description="A model reads what you typed since last time and writes a prompt for things you mentioned and never went back to. It works while no agent does. In each repository a pass uses about 300 tokens for every prompt you typed, and up to 9,000 to write ideas up. The first one goes back two weeks."
         >
           <SegmentedControl
             size="md"
@@ -97,7 +97,7 @@ export function SuggestionsSettings() {
         </SettingRow>
         <SettingRow
           label="Reading model"
-          description="It is sent what you typed, the replies around it and matching lines of code, and gets no tools. Automatic is Haiku, or Luna without a Claude Code sign-in."
+          description="It is sent what you typed and the replies around it, and matching file names, lines of code, commits and pull request titles. It gets no tools. Automatic is Haiku, or Luna without a Claude Code sign-in."
         >
           <SuggestionModelPicker
             label="Reading model"

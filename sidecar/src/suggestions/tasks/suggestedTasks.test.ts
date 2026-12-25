@@ -157,6 +157,7 @@ test('an idea is noted once, waits a day, and goes when it is passed over', asyn
       organization: () => undefined,
       isOwnChat: () => true,
       isAgentWorking: () => isWorking,
+      isAutomationRun: () => Promise.resolve(false),
       pullRequests: () => [],
       ask: (_provider, { prompt }) => {
         asked.push(prompt);

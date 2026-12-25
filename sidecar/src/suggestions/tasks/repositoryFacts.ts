@@ -17,7 +17,7 @@ const NOT_THESE = [
   ':!*.map',
   ':!*.svg',
   ':!*.snap',
-  ':!.env*',
+  ':(exclude,glob)**/.env*',
 ];
 
 /** What a search of the repository's tracked files finds for these lower-case words, the best matches first. */

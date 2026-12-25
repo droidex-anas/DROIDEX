@@ -2,9 +2,10 @@
 export const LONGEST_TYPED = 1_500;
 
 // A known prefix or a long random run is a key, and so may be what follows the
-// word for one or stands before the host in an address. "The password plum42" gives one too.
+// word for one or stands before the host in an address. "The password plum42" gives one too, and so do
+// `DB_PASSWORD=` and `"password":`.
 const SECRET =
-  /\b(?:sk|pk|rk|gh[opsu]|github_pat|xox[a-z]|AKIA|AIza|eyJ)[-_\w]{8,}|\b(?=\w*\d)(?=\w*[a-z])\w{32,}\b|\b(?:password|passwd|passphrase|passcode|secret|token|api[- _]?key|credential)s?(?:\s*(?:[:=]|(?:is|are)\b)|\s+(?:for|to|of|on|in)\s(?:[^.!?\n]|\.(?=\w)){1,40}?\s(?:is|are)\b)|\b(?:password|passwd|passphrase|passcode)s?\s+(?=[^\s\w]?\S*\d)\S{4,}|\blogins?\s*(?:[:=]|(?:is|are)\s+\S+\s*[/:])|:\/\/[^\s/@]*:[^\s/@]+@/i;
+  /\b(?:sk|pk|rk|gh[opsu]|github_pat|xox[a-z]|AKIA|AIza|eyJ)[-_\w]{8,}|\b(?=\w*\d)(?=\w*[a-z])\w{32,}\b|\b(?:password|passwd|passphrase|passcode|secret|token|api[- _]?key|credential)s?(?:\s*(?:[:=]|(?:is|are)\b)|\s+(?:for|to|of|on|in)\s(?:[^.!?\n]|\.(?=\w)){1,40}?\s(?:is|are)\b)|\b(?:password|passwd|passphrase|passcode)s?\s+(?=[^\s\w]?\S*\d)\S{4,}|(?:password|passwd|passphrase|passcode|secret|token|credential|api[- _]?key|_pass|_key)s?["'`]?\s*[:=]|\blogins?\s*(?:[:=]|(?:is|are)\s+\S+\s*[/:])|:\/\/[^\s/@]*:[^\s/@]+@/i;
 
 const KEY =
   /\b(?:(?:sk|pk|rk)[-_]|gh[opsu]_|github_pat_|xox[a-z]-|AKIA|AIza|eyJ)[-_\w]{8,}|:\/\/[^\s/@]*:[^\s/@]+@/;
