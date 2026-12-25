@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { AlignLeft } from '@droidex/icons';
-import { MissingPicture } from '../files/MissingPicture';
+import { Picture, AlignLeft } from '@droidex/icons';
 import { artifactFilename } from '../../features/library/artifactFilename';
 import { promptDisplayText } from '../../lib/composePrompt';
 import { pictureName } from '../../lib/fileKind';
@@ -100,7 +99,7 @@ function PendingImages({
         <span className="block h-full w-full overflow-hidden rounded-md bg-bg/60 shadow-sm">
           {src === null || failed ? (
             <span className="flex h-full w-full items-center justify-center text-muted">
-              <MissingPicture className="size-icon-md" />
+              <Picture className="size-icon-md shrink-0" />
             </span>
           ) : (
             <img

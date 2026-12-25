@@ -6,7 +6,7 @@ import {
   imageSrc,
   isImageFilePath,
 } from '../../lib/localImage';
-import { File, Picture, Pictures } from '@droidex/icons';
+import { File, Picture } from '@droidex/icons';
 import type { TranscriptEvent } from '@droidex/protocol';
 import {
   describeToolCall,
@@ -199,7 +199,7 @@ export interface ExplorationCall {
 
 export function imageRead(count: number) {
   return {
-    icon: count === 1 ? Picture : Pictures,
+    icon: Picture,
     target: count === 1 ? '1 image' : `${String(count)} images`,
   };
 }

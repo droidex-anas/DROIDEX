@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Picture,
   ChatPlus,
   GitBranch,
   GitPullRequest,
@@ -14,7 +15,6 @@ import { ModelIcon } from '../../components/ModelIcon';
 import { PROVIDER_MARKS } from '../providers/providerIdentity';
 import { artifactByline } from './artifactByline';
 import { FileMark } from '../../components/files/FileMark';
-import { MissingPicture } from '../../components/files/MissingPicture';
 import { SheetThumbnail } from '../../components/files/SheetThumbnail';
 import { artifactFilename } from './artifactFilename';
 import { LibraryFileThumb } from './LibraryFileThumb';
@@ -308,7 +308,7 @@ function ImageThumbnail({
     return (
       <div className="flex size-full flex-col items-center justify-center gap-1.5 bg-elevated/45 text-muted">
         {failed ? (
-          <MissingPicture className="size-control-md" />
+          <Picture className="size-control-md shrink-0" />
         ) : (
           <StickyNote className="size-icon-lg" />
         )}

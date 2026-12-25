@@ -60,7 +60,7 @@ Documents sit on the sheet: a page with one corner cut and no fold line. `FileDi
 
 Folders are `Folder` and `FolderOpen`, with filled twins. Both carry the soft tone so that folders stand apart from files in a tree. Use the separate `FolderPlus` action for Add workspace. Its plus sits in the open corner. Keep the existing tree and workspace glyphs unchanged.
 
-Use `StickyNote` for notes and files without a thumbnail. Keep real previews when available. `Picture`, a photo print, means images as a kind, and `Pictures` a group of them. An image that is gone or failed to load is `MissingPicture`, a blank print, with words beside it: never a crossed-out icon.
+Use `StickyNote` for notes and files without a thumbnail. Keep real previews when available. `Picture` is the same sheet over `IMG`. It means images as a kind, and stands in for one that is gone, failed to load or has no known format.
 
 ## Not drawn
 

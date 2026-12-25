@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import {
+  Picture,
   Archive,
   ArchiveRestore,
   ArrowLeft,
@@ -19,7 +20,6 @@ import {
   PinOff,
   Trash,
 } from '@droidex/icons';
-import { MissingPicture } from '../../components/files/MissingPicture';
 import type {
   ArtifactContentResponse,
   ArtifactRecord,
@@ -650,7 +650,7 @@ function ImageFullStage({
   if (!imageUrl || failed) {
     return (
       <div className="flex h-96 flex-col items-center justify-center gap-2 text-muted">
-        <MissingPicture className="size-16" />
+        <Picture className="size-control-md shrink-0" />
         <span className="text-body">Image preview unavailable</span>
       </div>
     );

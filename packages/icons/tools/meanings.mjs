@@ -223,7 +223,6 @@ export const meanings = {
   Worktree: 'A worktree',
 
   // Layout
-  Pictures: 'Multiple images',
   NewTab: 'Open in a new tab',
   Memory: 'Saved memories',
   UnifiedDiff: 'Unified diff view',
