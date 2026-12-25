@@ -17,6 +17,7 @@ import { CodexProvider } from './providers/codex/CodexProvider.js';
 import { codexSession, fakeClient } from './providers/codex/codexTestSupport.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { fastForward } from './testing/fastForward.js';
 import {
   chatCommand,
   createSessionManagerTestContext,
@@ -138,9 +139,11 @@ test(
       await chat.waitForPrompts(1);
       const reading = outside ? call('session_read', { sessionId, wait_seconds: 5 }) : undefined;
       if (outside) await h.waitForIdle();
+      if (!outside) t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
       first.resolve();
       if (!outside) {
-        await owner.waitForPrompts(2);
+        await fastForward(t, owner.waitForPrompts(2));
+        t.mock.timers.reset();
         assert.match(owner.prompts[1], /Ordinary answer/);
       }
       assert.equal((await (reading ?? call('session_read', { sessionId }))).lastReply, answer);
@@ -249,8 +252,9 @@ test(
     notify('turn/started', { turn: { id: 'spoken' } });
     delta('spoken', 'spoken reply');
     await tail.promise;
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
     notify('turn/completed', { turn: { id: 'spoken', status: 'completed' } });
-    await owner.waitForPrompts(2);
+    await fastForward(t, owner.waitForPrompts(2));
     assert.match(
       owner.prompts[1],
       /finished, 1 line:\n(?:spoken reply|typed beginning typed ending)$/,

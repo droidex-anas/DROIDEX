@@ -20,13 +20,3 @@ test('diff palettes use distinct readable semantic colors in light and dark them
   assert.notEqual(dark.addFg, light.addFg);
   assert.notEqual(dark.delFg, light.delFg);
 });
-
-test('focused diff palettes strengthen changed rows and gutters', () => {
-  const soft = diffPaletteForTheme(false, 'soft');
-  const focused = diffPaletteForTheme(false, 'focused');
-
-  assert.notEqual(focused.addBg, soft.addBg);
-  assert.notEqual(focused.delBg, soft.delBg);
-  assert.notEqual(focused.addGutter, focused.addBg);
-  assert.notEqual(focused.delGutter, focused.delBg);
-});

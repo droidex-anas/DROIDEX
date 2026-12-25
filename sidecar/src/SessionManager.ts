@@ -444,10 +444,12 @@ export class SessionManager {
     },
     // Whether or not its runtime was released meanwhile. A voice conversation
     // covers the composer.
-    isInFront: (appSessionId) =>
-      this.context.backgroundTier() === 'interactive' &&
-      this.isOnScreen(appSessionId) &&
-      !this.sessionVoice.isLive(appSessionId),
+    inFront: () =>
+      this.context.backgroundTier() === 'interactive'
+        ? [...(this.context.onScreenSessions() ?? [])].filter(
+            (id) => this.isOnScreen(id) && !this.sessionVoice.isLive(id),
+          )
+        : [],
     history: () => this.history,
     whenHistoryKnown: () => this.sessionFiles.whenBootReconciled(),
     chats: () => this.registry.listSummaries().sessions,
@@ -1135,6 +1137,7 @@ export class SessionManager {
       emit,
       liveChanged: () => {
         this.runtimeRetirement.arm();
+        this.suggestions.inFrontChanged();
       },
       userSpoke: userPrompted,
     });

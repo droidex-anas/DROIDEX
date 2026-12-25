@@ -158,6 +158,7 @@ test('evicts the oldest unfinished rows and continues ingesting completed messag
   const root = await temporaryRoot(t);
   const path = join(root, 'opencode.db');
   const writer = createDatabase(path, 'message');
+  writer.exec('BEGIN');
   for (let row = 1; row <= 1_025; row += 1) {
     insertMessage(
       writer,
@@ -168,6 +169,7 @@ test('evicts the oldest unfinished rows and continues ingesting completed messag
     );
   }
   insertMessage(writer, 'message', 'completed', openCodeMessage(), 2_000);
+  writer.exec('COMMIT');
   const store = new MemoryStore();
   const ingest = new OpenCodeIngest({ store, roots: [root] });
   for (let pass = 0; pass < 300; pass += 1) {
