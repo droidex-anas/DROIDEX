@@ -105,8 +105,6 @@ function createDesktopApi({ invoke, on }) {
     remoteQr: (text) => invoke('remote-qr', text),
     onRemoteState: (handler) => on('remote-state-changed', handler),
     getProfileUsage: () => invoke('profile-usage-get'),
-    usageAnalyticsBootstrap: () => invoke('usage-analytics-bootstrap'),
-    usageAnalyticsFirstLaunchReported: () => invoke('usage-analytics-first-launch-reported'),
     getUsageAnalytics: () => invoke('usage-analytics-preference-get'),
     setUsageAnalytics: (enabled) => invoke('usage-analytics-preference-set', { enabled }),
     getHardwareAcceleration: () => invoke('hardware-acceleration-preference-get'),

@@ -2,9 +2,9 @@ meta:
   product: DROIDEX
   version: 1
   created: 2026-08-04
-  updated: 2026-08-04
+  updated: 2026-12-25
   owner: DROIDEX engineering
-  destinations: [sentry]
+  destinations: [sentry, posthog]
   pii_policy: no direct account identifiers; pseudonymous profile data and crash artifacts
   internal_user_policy: exclude development environment from production views
 
@@ -15,7 +15,13 @@ entities:
     traits: []
 
 groups: []
-events: []
+events:
+  - name: app_active
+    destination: posthog
+    question: How many people use DROIDEX each day, week and month, and how many are new?
+    trigger: once per installation on each local day a window gets focus
+    distinct_id: random installation UUID, not linked to the Sentry profile ID
+    properties: [app_version, platform, architecture, new_install]
 
 operational_signals:
   - name: app sessions
@@ -46,6 +52,7 @@ privacy:
     - product interaction events sent as Sentry messages
   controls:
     - Automatic diagnostics can be disabled in Settings.
+    - Usage counting can be disabled in Settings, which deletes the installation UUID.
     - Preference changes relaunch the app so Sentry initializes once before readiness.
     - Disabling automatic diagnostics deletes the local profile ID.
     - Manual feedback is sent only after explicit submission and uses a report-scoped ID while opted out.

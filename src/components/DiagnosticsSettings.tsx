@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { getAutomaticDiagnostics, setAutomaticDiagnostics } from '../lib/rendererDiagnostics';
-import { getUsageAnalyticsPreference, setUsageAnalyticsPreference } from '../lib/usageAnalytics';
 import { PageHeader } from './ui/Page';
 import { Switch } from './Switch';
 import { Card } from './ui/Card';
@@ -59,23 +58,25 @@ function usePreference(
   return { enabled, isLoading, error, update };
 }
 
+// Outside the desktop app nothing is counted, so the switch reads as off.
+const getUsageAnalytics = async () =>
+  (await window.droidex?.getUsageAnalytics()) ?? { enabled: false };
+const setUsageAnalytics = async (enabled: boolean) =>
+  (await window.droidex?.setUsageAnalytics(enabled)) ?? { enabled: false };
+
 export function DiagnosticsSettings() {
   const diagnostics = usePreference(
     getAutomaticDiagnostics,
     setAutomaticDiagnostics,
     'diagnostics',
   );
-  const analytics = usePreference(
-    getUsageAnalyticsPreference,
-    setUsageAnalyticsPreference,
-    'usage analytics',
-  );
+  const analytics = usePreference(getUsageAnalytics, setUsageAnalytics, 'usage analytics');
 
   return (
     <div>
       <PageHeader
         title="Privacy & diagnostics"
-        description="Control the automatic operational data DROIDEX sends to its private Sentry project."
+        description="Control what DROIDEX sends about itself: crash reports and a daily count of who uses it."
       />
 
       <SectionHeader title="Automatic diagnostics" />
@@ -118,13 +119,13 @@ export function DiagnosticsSettings() {
           <div className="min-w-0">
             <div className="text-body text-primary">Count this installation</div>
             <p className="mt-1 max-w-xl text-body text-muted">
-              Records that the app was opened, so DROIDEX knows how many installations are active.
-              It sends a random installation ID, the app version, your platform and architecture,
-              and which channel the build came from. It never sends your name, email, prompts,
+              Tells DROIDEX once a day that the app was used, so it knows how many people use it. It
+              sends a random installation ID, the app version, your platform and architecture, and
+              whether this is a new installation. It never sends your name, email, prompts,
               messages, file contents, repository names, or paths, and the ID is not derived from
-              your device or account. The analytics service also records the IP address the
-              connection comes from and the approximate location, city and country, it resolves to.
-              Released builds only.
+              your device or account. The counting service, PostHog, sees the IP address the
+              connection comes from, and is told not to look up a location from it. Released builds
+              only.
             </p>
           </div>
           <Switch

@@ -222,9 +222,9 @@ Sentry is operational observability, not product analytics. DROIDEX does not use
 Sentry messages as analytics events and does not track clicks, prompts, commands,
 project names, file paths, browser activity, or session content. Installation
 counting lives in a separate system described in
-[Anonymous installation analytics](#anonymous-installation-analytics); measuring
-feature funnels or retention would need its own privacy review before anything
-beyond those two events is collected.
+[Anonymous usage counting](#anonymous-usage-counting); measuring features or
+funnels would need its own privacy review before anything beyond that one event
+is collected.
 
 Connect the private Sentry project to the source repository using Sentry's
 server-side GitHub integration and an issue alert rule. No GitHub token belongs
@@ -241,180 +241,71 @@ If a deployment causes user impact:
 4. Run the relevant runbook in `docs/runbooks.md`.
 5. File the fix with the failing CI command and observed runtime log excerpt.
 
-## Anonymous installation analytics
+## Anonymous usage counting
 
-DROIDEX counts installations through Datadog RUM. The goal is a defensible
-answer to "how many installations run this?". Nothing here observes features,
-funnels, or content: no feature screen, click, command, setting, harness,
-prompt, or DROID session content is recorded. What is sent is one generic `app`
-view with the RUM session metadata Datadog keeps for it, and two events, both
-emitted by `src/lib/usageAnalytics.ts`:
+DROIDEX counts how many people use it through one PostHog event. No screen,
+click, command, setting, harness, prompt or session content is recorded.
+`electron/usageAnalytics.cjs` owns all of it and sends the event with a plain
+HTTP request, so no analytics SDK ships in the app.
 
 | Event | When | Properties |
 | --- | --- | --- |
-| `app_opened` | Every launch of a packaged, configured build whose user has not opted out, and where `DROIDEX_DISABLE_USAGE_ANALYTICS` is not `1` or `true` | `app_version`, `platform`, `architecture`, `distribution_channel` |
-| `install_first_launch` | Once per installation ID, under the same conditions | the same four, plus `install_origin` |
+| `app_active` | Once per installation on each local day a DROIDEX window gets focus | `app_version`, `platform`, `architecture`, `new_install` |
 
-### The installation identifier
+The event is sent when a window gets focus, not at launch, so an app left open
+for a week counts on the days someone returns to it. A report that fails is
+tried again at the next focus and never delays or stops the app.
 
-`electron/usageAnalytics.cjs` mints a `crypto.randomUUID()` on the first launch
-that reaches it and stores it at `<userData>/usage-analytics.json`. Because
-`userData` is outside the app bundle, the identifier survives restarts and
-in-place updates, so an installation keeps counting as one installation for as
-long as that file is there. It is never derived from hardware, serial numbers,
-MAC addresses, usernames, emails, IP addresses, or any account, so it carries
-nothing that can be reversed into a person or matched against another
-installation. Opting out deletes it and opting back in mints a new one, so the
-count is of installations over time and not of people.
+`new_install` is true on the first event of an installation that started with an
+empty `userData`. It is false for someone who already used DROIDEX and updated
+into a build that counts, or who turned counting off and on again.
 
-`install_origin` separates the two populations that appear the first time an
-instrumented build runs:
+### Identity and privacy
 
-- `new_install` — nothing else was in `userData`, so this is a first run of the
-  app against a fresh profile.
-- `existing_install` — an older DROIDEX had already written to `userData`, so
-  this is an installation that updated into an instrumented build.
+The `distinct_id` is a random UUID in `<userData>/usage-analytics.json`. It
+survives restarts and updates, and is never derived from hardware, a username, an
+account or a network address. It stands for one installation, so one person with
+two Macs counts twice.
 
-Without that flag, the day an instrumented release ships, the entire existing
-user base would look like new installs.
+Each event sets `$process_person_profile` to false, so PostHog keeps no profile,
+and `$geoip_disable` to true, so it looks up no location. PostHog still receives
+the connection's IP address; keep it from being stored under **Settings >
+Project > General > IP data capture configuration**.
 
-### What is deliberately not collected
-
-Session Replay is not merely disabled, the recorder is not shipped: the app
-depends on `@datadog/browser-rum-slim`, which has no replay module, and
-`sessionReplaySampleRate` is `0`. Datadog's automatic instrumentation that could
-observe user content is off (`trackUserInteractions`, `trackResources`,
-`trackLongTasks` are all `false`), `defaultPrivacyLevel` is `mask`, and views
-are started manually. Because a RUM view URL in Electron would otherwise be a
-local file path, `beforeSend` rewrites every URL and referrer to `app://droidex`
-and discards any event that is not one of the two actions or their view.
-`sessionPersistence` is `local-storage` because a packaged build loads the
-renderer with `loadFile()`, so the page runs on a `file://` origin where cookies
-are unavailable and the SDK could not otherwise keep a session. No
-prompt, message, file content, repository name, path, project name, email, or
-username is collected at any point.
-
-### What Datadog adds server-side
-
-Datadog derives two fields from the connection itself, so they arrive with every
-event although the app never sends them: `session.ip`, the client IP, and `geo`,
-resolved from it. No client-side SDK option affects either; they are controlled
-in the Datadog account under **Organization Settings → RUM**, and changing that
-is not retroactive. The Privacy panel names both so its description stays true.
-
-`trackAnonymousUser` is `false`, so the only identifier the app attaches is
-`usr.id`, the installation ID.
-
-### Where it does not run
-
-Telemetry initializes only when `app.isPackaged` is true, so `npm run dev`,
-`npm run electron`, tests, and CI send nothing. A packaged build stays silent
-when any of the three Datadog values is missing, when
-`DROIDEX_DISABLE_USAGE_ANALYTICS=1` is set, or when the user has opted out.
-Maintainer builds are excluded by channel rather than by hand: only the release
-workflow sets `DROIDEX_DISTRIBUTION_CHANNEL=release`, so a local
-`npm run dist:mac` reports `distribution_channel:local` and every query below
-filters on `release`.
-
-Every failure path is silent by design. A missing configuration, an unreadable
-state file, a blocked network, or an SDK that will not load all resolve to "no
-telemetry this launch"; none can prevent or delay startup.
-
-### Consent
-
-`Settings → Privacy & diagnostics → Anonymous usage analytics` is a separate
-opt-out from the existing crash-reporting toggle, because the two collect
-different data for different reasons. It defaults to on, and the copy in the
-panel states exactly what is sent. Turning it off deletes the stored
-installation ID; turning it back on mints a new one, which counts as a new
-installation.
+`Settings > Privacy & diagnostics > Anonymous usage analytics` is on by default
+and separate from the crash report switch. Turning it off stops a report that is
+on its way and deletes the stored ID. `DROIDEX_DISABLE_USAGE_ANALYTICS=1` does
+the same for one launch without deleting anything.
 
 ### Release configuration
 
-Set these for the signed release build. They are configured in the
-`macos-release` environment and consumed by `.github/workflows/release-macos.yml`,
-which passes them to `electron-builder.config.cjs`; that config embeds them in
-the packaged `package.json` under `datadog`, which `readBuildMetadata()` in
-`electron/appPaths.cjs` reads at startup.
+The release workflow reads two variables of the `macos-release` environment, and
+`electron-builder.config.cjs` embeds them in the packaged `package.json`:
 
-| Variable | Kind | Value |
-| --- | --- | --- |
-| `DATADOG_APPLICATION_ID` | secret | RUM application id from the Datadog RUM application |
-| `DATADOG_CLIENT_TOKEN` | secret | RUM **client token** (`pub…`) from the same application |
-| `DATADOG_SITE` | variable | Datadog site — `us5.datadoghq.com` for this project |
-| `DROIDEX_DISTRIBUTION_CHANNEL` | literal | `release`, set by the workflow only |
+| Variable | Value |
+| --- | --- |
+| `POSTHOG_PROJECT_KEY` | The project key (`phc_…`). It can only send events and is public once it ships |
+| `POSTHOG_HOST` | `https://us.i.posthog.com` |
 
-`Kind` says where the release environment holds the value, not how sensitive it
-is. The application id and client token are stored as environment secrets so
-they are not editable from a fork, but both are embedded in the packaged app and
-are public once it ships.
-
-A Datadog **API key** must never be added. It is a server-side credential; a
-desktop app ships to users' machines, so anything embedded in it is public. The
-RUM client token is designed for exactly this exposure: it can only submit RUM
-events to one application and cannot read data or call the Datadog API.
-
-To create the RUM application: in Datadog, go to **Digital Experience → Real
-User Monitoring → Applications → New Application**, choose the **Browser** type,
-name it `droidex`, and copy the application id and client token. Leave Session
-Replay off.
-
-Choose **Browser**, not **Electron**, even though DROIDEX is an Electron app.
-The app uses `@datadog/browser-rum-slim`, which is what Datadog's own guide
-[Monitor Electron Applications Using the Browser SDK][electron-guide]
-prescribes. Datadog's dedicated Electron SDK is alpha, requires Electron 39 or
-newer, and does not replace the Browser SDK — it still needs it in every
-renderer and only bridges the telemetry through the main process.
-
-The app sets `service: droidex` and `env: production` itself, so no further
-configuration is needed in Datadog.
-
-[electron-guide]: https://docs.datadoghq.com/real_user_monitoring/guide/monitor-electron-applications-using-browser-sdk/
+A personal API key (`phx_…`) can read data and must never be added. Only the
+release workflow sets `DROIDEX_DISTRIBUTION_CHANNEL=release`; every other
+package, and every development run, has no key and sends nothing.
 
 ### Reading the numbers
 
-All queries filter `@context.distribution_channel:release` so maintainer builds
-are excluded, and count `@usr.id`, which is the installation ID.
+All of these are Trends on `app_active`, counting unique users:
 
-- **Total unique installations** — RUM Analytics, on `action` events:
+- **Daily, weekly and monthly users**: unique, weekly active and monthly active users.
+- **New installations per day**: the same event filtered on `new_install = true`.
+- **Versions in use**: daily users broken down by `app_version`.
 
-      @action.name:app_opened @context.distribution_channel:release
-      → measure: unique count of @usr.id, over the full retention window
+Someone who opens DROIDEX for the first time counts as one new installation,
+however often they downloaded it. GitHub counts downloads per release file:
 
-- **Daily active installations (DAI)** — the same query as a timeseries with a
-  1-day rollup; **monthly active installations (MAU)** is the same with a
-  30-day rolling window rather than a 30-day rollup, so each point answers "how
-  many distinct installations opened the app in the preceding 30 days".
+    gh api repos/droidex-anas/droidex-releases/releases --paginate
 
-- **New installations per day** — swap the event name:
-
-      @action.name:install_first_launch @context.distribution_channel:release @context.install_origin:new_install
-      → unique count of @usr.id, 1-day rollup
-
-  Splitting by `@context.install_origin` separates first runs against a fresh
-  profile from the existing base migrating onto an instrumented build.
-
-- **Breakdown by version, platform, and architecture** — the total-installations
-  query grouped by `@context.app_version`, `@context.platform`, and
-  `@context.architecture`. Grouped by `app_version` over a rolling window this
-  doubles as update adoption: the share still on an old version is the share
-  that has not updated.
-
-Build these as a single RUM dashboard and link it here once it holds real data.
-
-### Why GitHub release downloads are not the number
-
-The GitHub release API's `download_count` counts asset requests, not people. It
-includes repeated downloads by one person, CI and mirror fetches, bots and
-scanners, resumed or retried transfers, and the update files Sparkle pulls on
-every check. It also cannot tell whether an asset was ever launched. Download
-counts and installation counts are different quantities; do not present one as
-the other.
-
-A public README badge is deliberately not part of this work. Collect and
-validate production telemetry first. A badge, if it is added later, must be fed
-by a server-side endpoint that exposes only the aggregate count — never by
-embedding a Datadog credential in a public page.
+That number includes repeated downloads, bots, and the files Sparkle fetches for
+updates, so do not present it as a number of people.
 
 ## Missing observability
 

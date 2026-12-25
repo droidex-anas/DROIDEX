@@ -18,18 +18,16 @@ const sparkleFeedUrl =
 const sentryDsn = process.env.SENTRY_DSN_FILE
   ? fs.readFileSync(process.env.SENTRY_DSN_FILE, 'utf8').trim()
   : process.env.SENTRY_DSN || '';
-// Datadog RUM credentials. The application id and client token are designed for
-// client-side use and are embedded in the build; the Datadog API key is not read
-// here and must never ship inside the app. An absent value simply means the
-// build reports no usage analytics.
-const datadog = {
-  applicationId: (process.env.DATADOG_APPLICATION_ID || '').trim(),
-  clientToken: (process.env.DATADOG_CLIENT_TOKEN || '').trim(),
-  site: (process.env.DATADOG_SITE || '').trim(),
-  // Only the signed release workflow stamps `release`. Local packaged builds
-  // stay `local` so maintainer machines never count as installations.
-  distributionChannel: process.env.DROIDEX_DISTRIBUTION_CHANNEL === 'release' ? 'release' : 'local',
-};
+// Only the release workflow stamps the release channel. Any other package gets no
+// PostHog key, so the builds of people who work on DROIDEX are never counted.
+// The key can only send events; it is public once the app ships.
+const isReleaseChannel = process.env.DROIDEX_DISTRIBUTION_CHANNEL === 'release';
+const posthog = isReleaseChannel
+  ? {
+      projectKey: (process.env.POSTHOG_PROJECT_KEY || '').trim(),
+      host: (process.env.POSTHOG_HOST || '').trim(),
+    }
+  : {};
 const hasSigningCredentials = Boolean(process.env.CSC_LINK || process.env.APPLE_SIGNING_IDENTITY);
 const selfSignedIdentity = isReleaseBuild ? '' : process.env.DROIDEX_SELF_SIGNED_IDENTITY;
 let identity = process.env.APPLE_SIGNING_IDENTITY || (process.env.CSC_LINK ? undefined : '-');
@@ -73,12 +71,9 @@ if (isReleaseBuild || isUnsignedReleaseBuild) {
   }
 }
 
-if (
-  datadog.distributionChannel === 'release' &&
-  !(datadog.applicationId && datadog.clientToken && datadog.site)
-) {
+if (isReleaseChannel && !(posthog.projectKey.startsWith('phc_') && posthog.host)) {
   throw new Error(
-    'DROIDEX release-channel builds require DATADOG_APPLICATION_ID, DATADOG_CLIENT_TOKEN and DATADOG_SITE for installation counting.',
+    'DROIDEX release-channel builds require POSTHOG_PROJECT_KEY (phc_…) and POSTHOG_HOST for usage counting.',
   );
 }
 
@@ -89,7 +84,7 @@ module.exports = {
   forceCodeSigning: isReleaseBuild || Boolean(selfSignedIdentity),
   extraMetadata: {
     sentryDsn,
-    datadog,
+    posthog,
     sparkleFeedUrl,
     updateInstallMode: isReleaseBuild ? 'automatic' : 'sparkle',
     // Only these may remove the macOS permission entries of older releases (see
