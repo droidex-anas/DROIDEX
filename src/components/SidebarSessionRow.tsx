@@ -90,7 +90,7 @@ function StateDot({ asking, className = '' }: { asking?: ActivityStatus; classNa
     <span className={`flex w-icon-md shrink-0 justify-center ${className}`}>
       <span
         {...(asking && { role: 'img', 'aria-label': ACTIVITY_LABELS[asking] })}
-        className={`size-1.5 rounded-full ${asking ? 'bg-warning' : 'bg-presence-blue'}`}
+        className={`size-1.5 rounded-full ${asking ? 'bg-asking' : 'bg-presence-blue'}`}
       />
     </span>
   );
