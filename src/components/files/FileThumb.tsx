@@ -57,6 +57,9 @@ export function FileThumb({
           onLoad={() => {
             setDrawnSrc(src);
           }}
+          onError={() => {
+            setDrawnSrc(null);
+          }}
         />
       )}
       {drawn && kind === 'video' && (
