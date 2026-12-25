@@ -672,7 +672,7 @@ function requestKey(
     | ['send', string]
     | ['steer', string, string]
     | ['settings', BotHomeSettingsCommand['changes']]
-    | ['stop' | 'pause' | 'resume']
+    | ['stop' | 'pause' | 'resume' | 'restart']
 ): EffectKey {
   return {
     actionId: `home_request:${requestId}`,
@@ -728,6 +728,51 @@ function renewActiveSegment(draft: BotRecord, segment: BotHomeSegment): void {
     draft.segments = draft.segments.filter(({ appSessionId }) => appSessionId !== replaced);
   }
   activateHomeSegment(draft, segment);
+}
+
+type HomeDeliveryOutcome = 'delivered' | 'held' | 'unknown';
+
+function settleDelivery(
+  draft: BotRecord,
+  delivery: BotHomeDelivery,
+  outcome: HomeDeliveryOutcome,
+  retry?: { until: number; reason?: string },
+): void {
+  delete draft.delivery;
+  if (outcome === 'held') {
+    if (delivery.steered) return;
+    endTurn(draft.home);
+    if (retry) holdHome(draft, 'all', retry);
+    return;
+  }
+  const messages = new Set(delivery.messageIds);
+  const items = new Set(delivery.itemIds);
+  const sentItems = draft.inbox.filter(({ id }) => items.has(id));
+  draft.home.queued = draft.home.queued.filter(({ messageId }) => !messages.has(messageId));
+  draft.inbox = draft.inbox.filter(({ id }) => !items.has(id));
+  const taken = new Set(sentItems.map(({ key }) => key));
+  draft.watches = draft.watches.filter(
+    ({ state, watchId }) => state !== 'due' || !taken.has(reminderKey(watchId)),
+  );
+  markDelivery(draft, messages, outcome);
+  if (outcome === 'unknown') {
+    draft.unconfirmedItems.push(...sentItems);
+    if (!delivery.steered) endTurn(draft.home);
+    return;
+  }
+  if (delivery.steered && draft.home.busy) draft.home.answering = delivery.messageIds;
+  if (draft.handoffTo === delivery.segment) delete draft.handoffTo;
+  const lastMessage = delivery.messageIds.at(-1);
+  if (lastMessage !== undefined) {
+    draft.lastUserMessageId = lastMessage;
+  }
+}
+
+/** Has a Home that took over go on with a turn that was cut short, or with open work. */
+function tellToCarryOn(draft: BotRecord, wasCutShort: boolean, why: string): void {
+  if (!wasCutShort && !draft.commitments.some(isOpenCommitment)) return;
+  const text = `${why} Carry on from the checkpoint.`;
+  draft.inbox.push({ id: randomUUID(), source: 'home', text, at: Date.now() });
 }
 
 /** What a client is shown of a record that depends on state the record does not hold. BotRuntime provides it. */
@@ -1754,16 +1799,50 @@ export class BotService {
       // The old Home's holds were about its own runtime and quota.
       releaseHome(draft, 'all');
       releaseHome(draft, 'updates');
-      const open = draft.commitments.some(isOpenCommitment);
-      if (replaces !== undefined && (interrupted || open)) {
-        draft.inbox.push({
-          id: randomUUID(),
-          source: 'home',
-          text: 'The user moved you to another harness or account. Carry on from the checkpoint.',
-          at: Date.now(),
-        });
-      }
+      if (replaces !== undefined)
+        tellToCarryOn(draft, interrupted, 'The user moved you to another harness or account.');
     }, requireCurrent);
+  }
+
+  /**
+   * Puts a fresh segment on the same settings in Home's place, whatever the old
+   * one was at. `arrived` says what became of the delivery that was in flight.
+   * Returns the segment it replaced, and nothing for a repeat.
+   */
+  async restartHome(
+    requestId: string,
+    segmentOn: (login: BotLogin) => BotHomeSegment,
+    arrived?: { deliveryId: string; outcome: HomeDeliveryOutcome },
+  ): Promise<string | undefined> {
+    const key = requestKey(requestId, 'restart');
+    const { value } = await this.mutate((draft) => {
+      if (findIntent(draft, key)) return undefined;
+      const { home, delivery } = draft;
+      if (homeChanging(home))
+        throw new BotMutationError('refused', 'It is moving to other settings. Try again after.');
+      draft.intents.push({ ...key, state: 'delivered' });
+      if (delivery) {
+        const isKnown = delivery.deliveryId === arrived?.deliveryId;
+        settleDelivery(draft, delivery, isKnown ? arrived.outcome : 'unknown');
+      }
+      const { busy, settings, activeAppSessionId: replaced } = home;
+      endTurn(home);
+      releaseHome(draft, 'all');
+      releaseHome(draft, 'updates');
+      if (!settings || replaced === undefined) return undefined;
+      const segment = segmentOn(settings.login);
+      renewActiveSegment(draft, segment);
+      const notice = {
+        kind: 'notice',
+        id: randomUUID(),
+        at: Date.now(),
+        text: 'Restarted',
+      } as const;
+      addHomeMessage(draft, { ...notice, segment: segment.appSessionId });
+      tellToCarryOn(draft, busy, 'The user restarted you.');
+      return replaced;
+    });
+    return value;
   }
 
   /** Replaces a closed segment that can never open again, unless Home has moved on or is taking a turn. */
@@ -1963,40 +2042,12 @@ export class BotService {
    */
   async settleHomeDelivery(
     deliveryId: string,
-    outcome: 'delivered' | 'held' | 'unknown',
+    outcome: HomeDeliveryOutcome,
     retry?: { until: number; reason?: string },
   ): Promise<void> {
     await this.mutate((draft) => {
-      const delivery = draft.delivery;
-      if (delivery?.deliveryId !== deliveryId) return;
-      delete draft.delivery;
-      if (outcome === 'held') {
-        if (delivery.steered) return;
-        endTurn(draft.home);
-        if (retry) holdHome(draft, 'all', retry);
-        return;
-      }
-      const messages = new Set(delivery.messageIds);
-      const items = new Set(delivery.itemIds);
-      const sentItems = draft.inbox.filter(({ id }) => items.has(id));
-      draft.home.queued = draft.home.queued.filter(({ messageId }) => !messages.has(messageId));
-      draft.inbox = draft.inbox.filter(({ id }) => !items.has(id));
-      const taken = new Set(sentItems.map(({ key }) => key));
-      draft.watches = draft.watches.filter(
-        ({ state, watchId }) => state !== 'due' || !taken.has(reminderKey(watchId)),
-      );
-      markDelivery(draft, messages, outcome);
-      if (outcome === 'unknown') {
-        draft.unconfirmedItems.push(...sentItems);
-        if (!delivery.steered) endTurn(draft.home);
-        return;
-      }
-      if (delivery.steered && draft.home.busy) draft.home.answering = delivery.messageIds;
-      if (draft.handoffTo === delivery.segment) delete draft.handoffTo;
-      const lastMessage = delivery.messageIds.at(-1);
-      if (lastMessage !== undefined) {
-        draft.lastUserMessageId = lastMessage;
-      }
+      const { delivery } = draft;
+      if (delivery?.deliveryId === deliveryId) settleDelivery(draft, delivery, outcome, retry);
     });
   }
 

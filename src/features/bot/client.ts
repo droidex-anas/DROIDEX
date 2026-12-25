@@ -881,6 +881,10 @@ export class BotClient {
     return this.sendResultCommand('bot.resume', {});
   }
 
+  restart(): Promise<BotCommandOutcome<{ seq: number }>> {
+    return this.sendResultCommand('bot.restart', {});
+  }
+
   cancelCommitment(
     input: CommandInput<'bot.commitment.cancel'>,
   ): Promise<BotCommandOutcome<{ seq: number }>> {

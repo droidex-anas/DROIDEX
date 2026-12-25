@@ -564,7 +564,7 @@ export class BotHomeSwitch {
   }
 
   /** Not awaited: a runtime slow to close holds nothing up, and it can no longer act for Bot. */
-  private close(segment: string): void {
+  close(segment: string): void {
     void this.persist('close a Home session', async () => {
       await this.host.stop(segment);
       this.turns.closed(segment);

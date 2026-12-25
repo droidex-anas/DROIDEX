@@ -128,6 +128,8 @@ async function run({ runtime, service }: OpenBot, command: BotCommand): Promise<
       return committed(runtime.setPaused(true, requestId));
     case 'bot.resume':
       return committed(runtime.setPaused(false, requestId));
+    case 'bot.restart':
+      return committed(runtime.restart(requestId));
     case 'bot.commitment.cancel':
       return committed(runtime.cancelCommitment(command.commitmentId, command.revision));
     case 'bot.commitment.pause':

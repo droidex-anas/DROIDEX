@@ -1,68 +1,26 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import type { BotHomeSettings, BotSnapshot, ModelInfo } from '@droidex/protocol';
-import type { AutomationDeliveryReceipt } from '../automations/types.js';
 import { mergeModelCatalog } from '../modelCatalog.js';
 import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
 import type { SessionManager } from '../SessionManager.js';
-import { botToolSet } from './botMcpServer.js';
-import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
-import {
-  BotService,
-  DROID_CORE_POOL,
-  type BotHomeSettingsCommand,
-  type BotQuotaReader,
-} from './BotService.js';
+import type { BotHomeHost } from './BotRuntime.js';
+import { DROID_CORE_POOL } from './BotService.js';
 import { BotStore, type BotRecord } from './botStore.js';
 import { heldUntil } from './homeHolds.js';
-import { noChatsOrProjects, withoutContext, homeHostOf } from './watchesTestSupport.js';
-
-const model = (id: string, efforts: ModelInfo['supportedReasoningEfforts']): ModelInfo => ({
-  id,
-  displayName: id,
-  isCustom: false,
-  supportedReasoningEfforts: efforts,
-  defaultReasoningEffort: 'medium',
-});
-const models = {
-  claude: [model('opus', ['medium', 'high']), model('haiku', ['low', 'medium'])],
-  codex: [model('gpt-x', ['medium', 'xhigh'])],
-};
-const OLD_HOME = 'home-old';
-const start: BotHomeSettings = {
-  login: { provider: 'claude' },
-  modelId: 'opus',
-  reasoningEffort: 'high',
-};
-const toCodex = { login: { provider: 'codex' } } as const;
-
-// Store commits, turns and host calls are the progress these tests wait on.
-const waiting: (() => void)[] = [];
-function progressed(): void {
-  for (const resume of waiting.splice(0)) resume();
-}
-async function until(condition: () => boolean): Promise<void> {
-  while (!condition()) await new Promise<void>((resume) => waiting.push(resume));
-}
-function wasHeard(service: BotService): boolean {
-  return service
-    .readRecord()
-    .conversation.some((message) => message.kind === 'user' && message.delivery === 'delivered');
-}
-
-function limits(usedPercent: number) {
-  const row = (harness: string) =>
-    ({
-      harness,
-      signed_in: true,
-      windows: [{ used_pct: usedPercent, resets_at: null, pool: null, observedAt: Date.now() - 1 }],
-    }) as unknown as HarnessLimitRow;
-  return { read: () => Promise.resolve({ harnesses: [row('claude'), row('codex')] }) };
-}
+import { homeHostOf } from './watchesTestSupport.js';
+import {
+  model,
+  models,
+  OLD_HOME,
+  start,
+  toCodex,
+  progressed,
+  until,
+  wasHeard,
+  pass,
+  home,
+} from './homeTestSupport.js';
 
 /** Runs `react` inside each store write, after the record is on disk and before Bot hears it is. */
 function duringSave(t: TestContext, react: (bot: BotRecord) => void): void {
@@ -74,12 +32,6 @@ function duringSave(t: TestContext, react: (bot: BotRecord) => void): void {
   });
 }
 
-/** Moves mocked time on, once the step that just made progress has set its timer. */
-async function pass(t: TestContext, ms: number): Promise<void> {
-  await new Promise((resolve) => setImmediate(resolve));
-  t.mock.timers.tick(ms);
-}
-
 /** Fails the first store write that `matches`. */
 function failSave(t: TestContext, matches: (bot: BotRecord) => boolean): void {
   const save = BotStore.prototype.save;
@@ -89,155 +41,6 @@ function failSave(t: TestContext, matches: (bot: BotRecord) => boolean): void {
     failed = true;
     return Promise.reject(new Error('disk full'));
   });
-}
-
-/** Home on Claude Code unless `settings` say otherwise, with the sessions a host holds and the calls a test steers. */
-async function home(
-  t: TestContext,
-  options: {
-    directory?: string;
-    usedPercent?: number;
-    unopened?: true;
-    settings?: BotHomeSettings;
-    limits?: BotQuotaReader;
-  } = {},
-) {
-  const initial = options.settings ?? start;
-  const directory = options.directory ?? (await mkdtemp(join(tmpdir(), 'droidex-home-switch-')));
-  const wired: { runtime?: BotRuntime } = {};
-  const commits: BotSnapshot['home'][] = [];
-  const service = await BotService.open(
-    directory,
-    (batch) => {
-      for (const event of batch.events) {
-        if (event.kind === 'changed' && event.changes.home) commits.push(event.changes.home);
-      }
-      wired.runtime?.committed();
-      progressed();
-    },
-    options.limits ?? limits(options.usedPercent ?? 5),
-  );
-  if (!options.directory && !options.unopened) {
-    await service.startHomeSegment(
-      { appSessionId: OLD_HOME, login: initial.login, botTools: botToolSet('home'), startedAt: 1 },
-      initial,
-    );
-    await service.placeHome('/bot-home');
-  }
-  const sessions = new Set([OLD_HOME]);
-  const live = new Set([OLD_HOME]);
-  const turns: { segment: string; prompt: string; end: () => void }[] = [];
-  const created: string[] = [];
-  const calls = { stopped: [] as string[], interrupted: [] as string[], resumed: [] as string[] };
-  const settings: unknown[] = [];
-  const accept = (segment: string, prompt: string) => {
-    const settled = new Promise<void>((resolve) => {
-      turns.push({ segment, prompt: withoutContext(prompt), end: resolve });
-    });
-    progressed();
-    return Promise.resolve<AutomationDeliveryReceipt>({ status: 'accepted', settled });
-  };
-  const host: BotHomeHost = {
-    ...noChatsOrProjects,
-    whenSessionsKnown: () => Promise.resolve(),
-    catalog: () => Promise.resolve([]),
-    canRunHome: () => Promise.resolve(true),
-    loginStatus: ({ provider }) =>
-      Promise.resolve(
-        provider === 'claude' || provider === 'codex'
-          ? { readiness: 'ready', models: models[provider] }
-          : undefined,
-      ),
-    homeFolder: () => Promise.resolve('/bot-home'),
-    knownFolders: () => Promise.resolve([]),
-    readAltLogin: () => Promise.resolve({ readiness: 'unauthenticated', models: [] }),
-    reserve: () => () => undefined,
-    exists: (id) => sessions.has(id),
-    isResumable: (id) => sessions.has(id),
-    isLive: (id) => live.has(id),
-    isWorking: () => false,
-    readLatest: () => Promise.resolve({}),
-    readPage: () => Promise.resolve({ rows: [] }),
-    create: (_command, id, launch) => {
-      runtime.serve(id, 'home');
-      sessions.add(id);
-      live.add(id);
-      created.push(id);
-      progressed();
-      const first = launch.firstTurn;
-      first?.dispatched(accept(id, first.prompt() ?? ''));
-      return Promise.resolve(true);
-    },
-    resume: (id) => {
-      calls.resumed.push(id);
-      live.add(id);
-      return Promise.resolve();
-    },
-    updateSettings: (_id, change) => {
-      settings.push(change);
-      return Promise.resolve(true);
-    },
-    setAutonomy: () => Promise.resolve(true),
-    summary: () => undefined,
-    stop: (id) => {
-      calls.stopped.push(id);
-      live.delete(id);
-      progressed();
-      return Promise.resolve();
-    },
-    interrupt: (id) => {
-      calls.interrupted.push(id);
-      turns.findLast(({ segment }) => segment === id)?.end();
-      return Promise.resolve();
-    },
-    deliver: (id, prompt) => {
-      live.add(id);
-      return accept(id, prompt);
-    },
-    steer: () => Promise.resolve('declined'),
-    reconcile: () => Promise.resolve('not-delivered'),
-  };
-  const runtime = new BotRuntime(service, host);
-  wired.runtime = runtime;
-  t.after(async () => {
-    runtime.stop();
-    // Ends behind the commits already queued, so none writes into a removed folder.
-    await service.endHomeTurn();
-    if (!options.directory) await rm(directory, { recursive: true, force: true });
-  });
-  if (!options.directory) await runtime.start();
-  let requests = 0;
-  const update = (changes: BotHomeSettingsCommand['changes'], interrupt = false) => {
-    const { generation, settingsRevision } = service.readRecord().home;
-    return runtime.updateHomeSettings({
-      requestId: `change-${String((requests += 1))}`,
-      expectedGeneration: generation,
-      expectedRevision: settingsRevision,
-      changes,
-      interrupt,
-    });
-  };
-  const settled = () =>
-    until(() =>
-      Object.values(service.readRecord().home.request?.fields ?? {}).every(
-        ({ state }) => state !== 'pending',
-      ),
-    );
-  return {
-    directory,
-    commits,
-    service,
-    runtime,
-    host,
-    sessions,
-    live,
-    turns,
-    created,
-    calls,
-    settings,
-    update,
-    settled,
-  };
 }
 
 test('a model change on the same harness is applied in place, and only an effort the model offers is kept', async (t) => {

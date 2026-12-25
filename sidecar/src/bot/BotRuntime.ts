@@ -545,6 +545,8 @@ export class BotRuntime {
   /** Resolves once the last message given to a running turn is settled in the store. */
   private steered = Promise.resolve();
   private stopped = false;
+  /** Ends the wait for a hand-over that may never come back. */
+  private abandonHandOver?: () => void;
   private readonly children: BotChildLauncher;
   private readonly decisions?: BotDecisions;
   private readonly userApprovals?: UserApprovals;
@@ -672,6 +674,31 @@ export class BotRuntime {
     );
     // It may have ended while that was saved.
     if (this.turn && this.turn.deliveryId === target) await this.host.interrupt(this.turn.segment);
+    return this.service.peek(({ seq }) => seq);
+  }
+
+  /**
+   * `bot.restart`: Home goes on in a fresh session, also when the old one no
+   * longer answers. Everything Bot saved stays, and its children keep working.
+   */
+  async restart(requestId: string = randomUUID()): Promise<number> {
+    await this.start();
+    const { delivery } = this.service.readRecord();
+    const arrived = delivery && (await this.whatArrived(delivery));
+    const replaced = await this.service.restartHome(requestId, newHomeSegment, arrived);
+    if (replaced !== undefined) {
+      if (this.turn?.segment === replaced) this.turn = undefined;
+      this.turnEnded = Promise.resolve();
+      this.steered = Promise.resolve();
+      // What it had half said goes with it.
+      this.reply.finish();
+      this.opening = undefined;
+      this.refusals = 0;
+      this.failures = 0;
+      this.abandonHandOver?.();
+      this.homeSwitch.close(replaced);
+    }
+    this.wake();
     return this.service.peek(({ seq }) => seq);
   }
 
@@ -1197,14 +1224,8 @@ export class BotRuntime {
     await this.host.whenSessionsKnown();
     const { delivery } = this.service.readRecord();
     if (delivery) {
-      // No transcript names a steered one by its delivery.
-      const found = delivery.steered
-        ? 'unknown'
-        : await this.reconcileHome(delivery.segment, delivery.deliveryId);
-      await this.service.settleHomeDelivery(
-        delivery.deliveryId,
-        found === 'not-delivered' ? 'held' : found,
-      );
+      const { deliveryId, outcome } = await this.whatArrived(delivery);
+      await this.service.settleHomeDelivery(deliveryId, outcome);
     }
     await this.service.endHomeTurn();
     await this.homeSwitch.recover();
@@ -1345,7 +1366,17 @@ export class BotRuntime {
     };
     const work = openWork(claim, this.host.isWorking);
     const prompt = this.withContext(claim, segment, work, input.text);
-    const receipt = await this.handOver(claim, segment, prompt, deliveryId, isCurrent);
+    const abandoned = new Promise<AutomationDeliveryReceipt>((resolve) => {
+      this.abandonHandOver = () => {
+        resolve({ status: 'cancelled' });
+      };
+    });
+    const receipt = await Promise.race([
+      this.handOver(claim, segment, prompt, deliveryId, isCurrent),
+      abandoned,
+    ]);
+    // The user restarted Home meanwhile, which settled this delivery.
+    if (this.service.peek(({ delivery }) => delivery?.deliveryId) !== deliveryId) return;
     if (receipt.status !== 'accepted') this.turn = undefined;
     await this.settle(segment, deliveryId, receipt, { settings: settingsKey(claim), work });
   }
@@ -1395,7 +1426,7 @@ export class BotRuntime {
       turn.messageIds = [...turn.messageIds, ...messageIds];
       turn.sourceMessageId = messageIds.at(-1);
       // What it said before came first, and answers nothing of this.
-      this.saveReply(segment, this.reply.finish());
+      if (this.turn === turn) this.saveReply(segment, this.reply.finish());
     }
     await this.service.settleHomeDelivery(
       deliveryId,
@@ -1521,6 +1552,12 @@ export class BotRuntime {
     return (await first.receipt) ?? { status: 'unavailable', error: 'Home did not open.' };
   }
 
+  /** What became of a delivery nobody waits for any more. No transcript names a steered one. */
+  private async whatArrived({ segment, deliveryId, steered }: BotHomeDelivery) {
+    const found = steered ? 'unknown' : await this.reconcileHome(segment, deliveryId);
+    return { deliveryId, outcome: found === 'not-delivered' ? 'held' : found } as const;
+  }
+
   private reconcileHome(segment: string, deliveryId: string) {
     const provider = this.service.peek((bot) => chatProvider(bot, segment));
     return this.host.reconcile(segment, deliveryId, provider);
@@ -1542,6 +1579,7 @@ export class BotRuntime {
         this.turnEnded = receipt.settled
           .catch(() => undefined)
           .then(async () => {
+            if (this.turn?.deliveryId !== deliveryId) return;
             this.turn = undefined;
             await this.service.endHomeTurn();
             this.wake();

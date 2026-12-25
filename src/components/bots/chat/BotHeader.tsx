@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CirclePause, Ellipsis, PanelRight, Play, Square } from '@droidex/icons';
+import { CirclePause, Ellipsis, PanelRight, Play, RotateCcw, Square } from '@droidex/icons';
 import { bot, useBot } from '../../../features/bot/bot';
 import { EASE_SMOOTH_OUT, SPRING } from '../../../lib/motion';
 import { Button } from '../../ui/Button';
+import { Dialog, DialogActions, DialogTitle } from '../../ui/Dialog';
 import { Menu } from '../../ui/Menu';
 import { Tooltip } from '../../ui/Tooltip';
 import { BotAvatar } from '../BotAvatar';
@@ -135,6 +136,7 @@ function ChatMenu() {
   const [open, setOpen] = useState(false);
   const paused = useBot((state) => state.snapshot?.paused ?? false);
   const busy = useBot((state) => state.snapshot?.home.busy ?? false);
+  const [restarting, setRestarting] = useState(false);
   return (
     <>
       <Tooltip label="Chat options" placement="bottom">
@@ -179,7 +181,49 @@ function ChatMenu() {
         >
           {paused ? 'Resume its work' : 'Pause its work'}
         </Menu.Item>
+        <Menu.Item
+          icon={RotateCcw}
+          onSelect={() => {
+            setRestarting(true);
+          }}
+        >
+          Restart…
+        </Menu.Item>
       </Menu>
+      {restarting && (
+        <RestartDialog
+          onClose={() => {
+            setRestarting(false);
+          }}
+        />
+      )}
     </>
+  );
+}
+
+function RestartDialog({ onClose }: { onClose: () => void }) {
+  const { name } = useBotStatus();
+  const restart = useRef<HTMLButtonElement>(null);
+  const onRestart = async () => {
+    onClose();
+    // Opening it again also finds an agent you signed in to since.
+    if (await attempt(bot.restart())) bot.open().catch(() => undefined);
+  };
+  return (
+    <Dialog onClose={onClose} initialFocusRef={restart} aria-describedby="bot-restart-description">
+      <DialogTitle>Restart {name}?</DialogTitle>
+      <p id="bot-restart-description" className="mt-3 text-pretty text-body text-secondary">
+        It stops what it is doing and wakes up fresh. This chat, its memory, jobs and reminders all
+        stay, and its agents keep working.
+      </p>
+      <DialogActions>
+        <Button variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button ref={restart} variant="primary" onClick={() => void onRestart()}>
+          Restart
+        </Button>
+      </DialogActions>
+    </Dialog>
   );
 }

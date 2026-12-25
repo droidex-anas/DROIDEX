@@ -963,6 +963,7 @@ by the ledger.
 | `bot.reminder.cancel { reminderId }` | `bot.result` |
 | `bot.delegation.update`, `bot.rules.update` (each with `expectedRevision`) | `bot.result` |
 | `bot.pause`, `bot.resume` | `bot.result` |
+| `bot.restart` | `bot.result`; Home goes on in a fresh session from its checkpoint, whatever the old one was at. Children keep working. Refused while Home moves to other settings |
 | `bot.commitment.cancel`, `.pause`, `.resume`, `.steer { text }` with `{ commitmentId, revision }` | `bot.result` |
 | `bot.chat.read { chat, before? }` | `bot.chat.page { chat, rows, nextCursor? }`: transcript rows of any chat Bot ever had, open or closed |
 | `bot.chat.updateSettings { expectedRevision, chat, epoch, changes }` | `bot.chat.settings { chat, fields, settingsRevision }`; the same checks as `chat_update_settings` |

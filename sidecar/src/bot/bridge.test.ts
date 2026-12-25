@@ -224,6 +224,7 @@ test('every bot.* command is answered over the bridge, and the commits behind th
   });
   await commit({ type: 'bot.pause' });
   await commit({ type: 'bot.resume' });
+  await commit({ type: 'bot.restart' });
   await commit({ type: 'bot.commitment.pause', commitmentId: 'c_1', revision: revision() });
   await commit({ type: 'bot.commitment.resume', commitmentId: 'c_1', revision: revision() });
   await commit({
@@ -435,6 +436,7 @@ test('no command sent again after a restart changes what Bot saved', async (t) =
     }),
     () => ({ type: 'bot.pause' }),
     () => ({ type: 'bot.resume' }),
+    () => ({ type: 'bot.restart' }),
     () => ({
       type: 'bot.decision.settle',
       decisionId: 'd_base',

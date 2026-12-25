@@ -635,6 +635,7 @@ export const botCommandSchema = z.discriminatedUnion('type', [
     .strict(),
   z.object({ type: z.literal('bot.pause'), ...request }).strict(),
   z.object({ type: z.literal('bot.resume'), ...request }).strict(),
+  z.object({ type: z.literal('bot.restart'), ...request }).strict(),
   z.object({ type: z.literal('bot.commitment.cancel'), ...commitment }).strict(),
   z.object({ type: z.literal('bot.commitment.pause'), ...commitment }).strict(),
   z.object({ type: z.literal('bot.commitment.resume'), ...commitment }).strict(),

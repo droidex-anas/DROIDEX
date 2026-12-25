@@ -198,6 +198,7 @@ const commands: Record<BotCommand['type'], object> = {
   'bot.rules.update': { expectedRevision: 1, rules: [{ gate: 'deploy', text: 'Staging only.' }] },
   'bot.pause': {},
   'bot.resume': {},
+  'bot.restart': {},
   'bot.commitment.cancel': { commitmentId: 'c_1', revision: 4 },
   'bot.commitment.pause': { commitmentId: 'c_1', revision: 4 },
   'bot.commitment.resume': { commitmentId: 'c_1', revision: 4 },
