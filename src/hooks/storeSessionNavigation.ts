@@ -16,7 +16,15 @@ export function closeLiveChat(state: AppState, appSessionId: string): TabAction 
 
 // The tiles beside the focused one are on screen too, so showing them reads them.
 export function withTilesSeen(state: AppState, seenAt: number): AppState {
-  const seen = chatsBesideFocus(state.tabStrip).filter(
+  return withChatsSeen(state, chatsBesideFocus(state.tabStrip), seenAt);
+}
+
+export function withChatsSeen(
+  state: AppState,
+  appSessionIds: readonly string[],
+  seenAt: number,
+): AppState {
+  const seen = appSessionIds.filter(
     (appSessionId) =>
       Object.hasOwn(state.sessions, appSessionId) && state.sessionLastSeen[appSessionId] !== seenAt,
   );
