@@ -345,10 +345,10 @@ test('a held Home turn is retried at its own deadline, even when a background de
 });
 
 test('a delivery a crash left in flight is sent again only when its transcript proves it never arrived', async (t) => {
-  for (const [found, resent] of [
-    ['not-delivered', true],
-    ['unknown', false],
-    ['delivered', false],
+  for (const [found, heard] of [
+    ['not-delivered', /^Ship it$/],
+    ['unknown', undefined],
+    ['delivered', /DROIDEX closed(?!.*Ship it)/s],
   ] as const) {
     const { path, service } = await openService(t);
     const segment = await withSegment(service);
@@ -366,13 +366,13 @@ test('a delivery a crash left in flight is sent again only when its transcript p
     const runtime = new BotRuntime(restarted.service, host);
     await runtime.start();
     const bot = restarted.service.readRecord();
-    if (resent) {
-      await until(() => turns.length === 1);
-      assert.equal(turns[0]?.prompt, 'Ship it');
-      assert.notEqual(turns[0]?.deliveryId, 'lost');
+    if (heard) await until(() => turns.length === 1);
+    assert.ok(
+      turns.every(({ prompt, deliveryId }) => heard?.test(prompt) && deliveryId !== 'lost'),
+    );
+    if (found === 'not-delivered')
       await until(() => restarted.service.readRecord().home.queued.length === 0);
-    } else {
-      assert.deepEqual(turns, []);
+    else {
       assert.deepEqual(bot.home.queued, []);
       // A message that may not have arrived is kept for the user to check, never credited.
       assert.deepEqual(
@@ -845,7 +845,7 @@ test('with nothing signed in, bot.open keeps no login and shows none connected, 
   await turnOff('codex');
   const { home } = await runtime.open();
   assert.equal(home.settings?.login.provider, 'claude');
-  await assert.rejects(turnOff('claude'), /Move Home to another one/);
+  await assert.rejects(turnOff('claude'), /Move it to another one/);
 
   // Home has its harness now, and one signed in to later still becomes available to Bot.
   signedIn.add('codex');

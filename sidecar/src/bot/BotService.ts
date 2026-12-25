@@ -183,13 +183,13 @@ export function admitHomeRequest(
     command.expectedGeneration !== generation ||
     command.expectedRevision !== revision
   ) {
-    throw new BotMutationError('stale', 'Home has changed. Read it and retry.', {
+    throw new BotMutationError('stale', 'Its settings changed in the meantime. Try again.', {
       revision,
       generation,
     });
   }
   if (homeChanging(home)) {
-    throw new BotMutationError('refused', 'Home is still applying the last settings change.');
+    throw new BotMutationError('refused', 'It is still moving to the settings you chose last.');
   }
   return key;
 }
@@ -202,7 +202,7 @@ function requireHomeAccount(
   if (settings && !isLoginEnabled(settings.login, delegation))
     throw new BotMutationError(
       'refused',
-      'Home runs on this account. Move Home to another one before you turn it off.',
+      'It thinks with this account. Move it to another one before you turn this one off.',
     );
 }
 
@@ -767,6 +767,9 @@ function settleDelivery(
     draft.lastUserMessageId = lastMessage;
   }
 }
+
+const GO_ON =
+  'Go on with what it had not finished. Check what it did first, and repeat nothing that was done.';
 
 /** Has a Home that took over go on with a turn that was cut short, or with open work. */
 function tellToCarryOn(draft: BotRecord, wasCutShort: boolean, why: string): void {
@@ -1918,8 +1921,12 @@ export class BotService {
     await this.mutate((draft) => {
       const now = Date.now();
       addFailureNotice(draft, failure, now);
-      const text = `Your last turn failed before it ended: ${failure.text} Go on with what it had not finished. Check what it did first, and repeat nothing that was done.`;
-      tellHome(draft, 'turn', text, now);
+      tellHome(
+        draft,
+        'turn',
+        `Your last turn failed before it ended: ${failure.text} ${GO_ON}`,
+        now,
+      );
       holdHome(draft, 'updates', { until: retryAt, reason: failure.text });
     });
   }
@@ -2070,6 +2077,15 @@ export class BotService {
   async holdInbox(until: number, reason: string): Promise<void> {
     await this.mutate((draft) => {
       holdHome(draft, 'updates', { until, reason });
+    });
+  }
+
+  /** Ends a turn DROIDEX closed in the middle of, and has Home go on with it. */
+  async recoverHomeTurn(): Promise<void> {
+    await this.mutate((draft) => {
+      if (draft.home.busy)
+        tellHome(draft, 'turn', `DROIDEX closed before your last turn ended. ${GO_ON}`, Date.now());
+      endTurn(draft.home);
     });
   }
 

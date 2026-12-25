@@ -255,7 +255,7 @@ export class BotHomeSwitch {
     if (switching) {
       await this.service.rejectHomeSettings(
         request.requestId,
-        'DROIDEX restarted before the new Home was ready.',
+        'DROIDEX closed before the new settings were ready.',
       );
       return;
     }
@@ -345,7 +345,7 @@ export class BotHomeSwitch {
 
   private async target(bot: BotRecord, changes: HomeChanges) {
     const login = changes.login ?? bot.home.settings?.login;
-    if (!login) throw new Error('Choose a harness for Home first.');
+    if (!login) throw new Error('Choose what it thinks with first.');
     const label = labelForLogin(login, false);
     const status = await this.host.loginStatus(login);
     if (status?.readiness !== 'ready') throw new Error(`${label} is not ready or not signed in.`);
@@ -459,12 +459,11 @@ export class BotHomeSwitch {
       if (interrupt) await this.interruptTurn(segment);
       // The change is acknowledged by the running harness, never only remembered for it.
       if (!this.host.isLive(segment)) await this.host.resume(segment);
-      if (!this.host.isLive(segment))
-        throw new Error('Home could not open to change its settings.');
+      if (!this.host.isLive(segment)) throw new Error('It could not open to change its settings.');
       settings = await this.checkListed(target, changes);
       this.unconfirmed = segment;
       if (!(await this.applySettings(segment, settings))) {
-        throw new Error('Home closed while its settings were changing. Try again.');
+        throw new Error('It closed while its settings were changing. Try again.');
       }
     }
     await this.service.confirmHomeSettings(requestId, settings);
@@ -483,7 +482,8 @@ export class BotHomeSwitch {
       let { segment, settings } = await this.openCandidate(target, changes);
       const requireReady = () => {
         if (this.turns.isStopped()) throw new Error('Bot is shutting down.');
-        if (!this.host.isLive(segment.appSessionId)) throw new Error('The new Home closed.');
+        if (!this.host.isLive(segment.appSessionId))
+          throw new Error('It closed before it was ready. Try again.');
         this.requireAllowed(target.login);
       };
       if (interrupt && previous !== undefined) {
@@ -546,7 +546,7 @@ export class BotHomeSwitch {
     } finally {
       release();
     }
-    const unopened = `${labelForLogin(target.login, false)} could not open a new Home.`;
+    const unopened = `It could not start on ${labelForLogin(target.login, false)}.`;
     if (!this.host.isLive(appSessionId)) throw new Error(unopened);
     const settings = await this.checkListed(target, changes);
     const ready = await Promise.race([

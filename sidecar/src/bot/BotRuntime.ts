@@ -119,6 +119,10 @@ const BUSY_RETRY_MS = 5_000;
 const UNAVAILABLE_RETRY_MS = 30_000;
 const LONGEST_RETRY_MS = 15 * 60_000;
 
+/** How often in a row Home may miss a delivery, as while it closes, before the user hears of it. */
+const QUIET_REFUSALS = 2;
+const NO_ANSWER = 'It is not answering. If this goes on, restart it from the menu at the top.';
+
 /** Doubles each time in a row that Home could not open or its turn failed. */
 function backoff(timesInARow: number): number {
   return Math.min(UNAVAILABLE_RETRY_MS * 2 ** (timesInARow - 1), LONGEST_RETRY_MS);
@@ -649,7 +653,7 @@ export class BotRuntime {
   /** `bot.home.read`: the conversation across segments, one page at a time from the newest. */
   homeMessages(before?: string) {
     const page = this.service.peek((bot) => homePage(bot, before));
-    if (!page) throw new BotMutationError('not-found', 'Bot no longer keeps that Home message.');
+    if (!page) throw new BotMutationError('not-found', 'That message is no longer kept.');
     return structuredClone(page);
   }
 
@@ -1227,7 +1231,7 @@ export class BotRuntime {
       const { deliveryId, outcome } = await this.whatArrived(delivery);
       await this.service.settleHomeDelivery(deliveryId, outcome);
     }
-    await this.service.endHomeTurn();
+    await this.service.recoverHomeTurn();
     await this.homeSwitch.recover();
     await this.service.recoverDecisions(this.runId);
     await this.service.retireChildren();
@@ -1527,7 +1531,7 @@ export class BotRuntime {
     isCurrent: () => boolean,
   ): Promise<AutomationDeliveryReceipt> {
     const settings = bot.home.settings;
-    if (!settings) return { status: 'unavailable', error: 'Home has no settings.' };
+    if (!settings) return { status: 'unavailable', error: 'It has nothing to think with yet.' };
     const first: { receipt?: Promise<AutomationDeliveryReceipt> } = {};
     const release = this.host.reserve(segment);
     try {
@@ -1549,7 +1553,7 @@ export class BotRuntime {
     } finally {
       release();
     }
-    return (await first.receipt) ?? { status: 'unavailable', error: 'Home did not open.' };
+    return (await first.receipt) ?? { status: 'unavailable', error: 'It did not open.' };
   }
 
   /** What became of a delivery nobody waits for any more. No transcript names a steered one. */
@@ -1579,7 +1583,8 @@ export class BotRuntime {
         this.turnEnded = receipt.settled
           .catch(() => undefined)
           .then(async () => {
-            if (this.turn?.deliveryId !== deliveryId) return;
+            // One that quitting cuts short stays open in the store, for the next start to go on with.
+            if (this.stopped || this.turn?.deliveryId !== deliveryId) return;
             this.turn = undefined;
             await this.service.endHomeTurn();
             this.wake();
@@ -1592,9 +1597,15 @@ export class BotRuntime {
       case 'unknown': {
         // The runtime may have the prompt, so only a delivery it surely never had is sent again.
         const found = await this.reconcileHome(segment, deliveryId);
-        if (found === 'not-delivered') return hold(BUSY_RETRY_MS);
+        if (found === 'not-delivered') {
+          this.refusals += 1;
+          const times = this.refusals - QUIET_REFUSALS;
+          return times > 0 ? hold(backoff(times), NO_ANSWER) : hold(BUSY_RETRY_MS);
+        }
         await this.service.settleHomeDelivery(deliveryId, found);
-        if (found === 'delivered') await this.service.endHomeTurn();
+        if (found !== 'delivered') return;
+        this.refusals = 0;
+        if (!this.stopped) await this.service.endHomeTurn();
         return;
       }
       case 'busy':
