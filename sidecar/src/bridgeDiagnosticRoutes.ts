@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { sameBridgeToken } from './bridgeToken.js';
+import type { RemindersAhead } from './bot/reminders.js';
 import { hotPathMetrics } from './telemetry/hotPathMetrics.js';
 
 interface BridgeDiagnosticRouteOptions {
@@ -9,6 +10,7 @@ interface BridgeDiagnosticRouteOptions {
   transport: () => { generation: string; lastSeq: number };
   workingSessionCount: () => number;
   reportWakesDue: () => number;
+  reminders: () => RemindersAhead | undefined;
 }
 
 /** Token-gated process diagnostics served beside the bridge websocket. */
@@ -38,6 +40,7 @@ function serveHealth(
       eventLoopDelayMs: hotPathMetrics.eventLoopMeanMs(),
       workingSessions: options.workingSessionCount(),
       reportWakesDue: options.reportWakesDue(),
+      reminders: options.reminders(),
     }),
   );
   return true;

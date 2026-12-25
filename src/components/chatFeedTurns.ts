@@ -28,8 +28,9 @@ function isTurnBoundary(item: FeedItem): item is Extract<FeedItem, { type: 'mess
   return (item.type === 'message' || item.type === 'status') && startsTurn(item.event);
 }
 
-// The harness changed the model under the turn, often on a usage limit, or the
-// user's message changed a setting: the answer after it went by that.
+// The harness changed the model under the turn, often on a usage limit, the
+// user's message changed a setting, or Bot answered a step for them: the answer
+// after it went by that.
 function isChangeToSee(item: FeedItem): boolean {
   if (item.type !== 'status') return false;
   return item.event.newSetting ?? item.event.modelSwitch?.cause !== undefined;

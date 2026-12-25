@@ -49,7 +49,8 @@ export function openPastHistory(directory: string): PastHistory {
       `
       SELECT f.provider_session_id, f.path, f.birthtime_ms, f.mtime_ms, f.size_bytes,
         f.summary_json ->> '$.summary' AS summary, a.app_session_id, a.title, a.cwd,
-        EXISTS (SELECT 1 FROM sessions.settings WHERE scope IN (? || a.app_session_id, ? || a.app_session_id))
+        EXISTS (SELECT 1 FROM sessions.settings
+          WHERE scope IN (? || a.app_session_id, ? || a.app_session_id, ? || a.app_session_id))
           AS is_for_others
       FROM search.session_file_cache AS f
       LEFT JOIN sessions.app_sessions AS a ON a.provider_session_id = f.provider_session_id
@@ -58,7 +59,7 @@ export function openPastHistory(directory: string): PastHistory {
       ORDER BY f.birthtime_ms
     `,
     )
-    .all(SESSION_SETTINGS.projectTools, SESSION_SETTINGS.startedBy);
+    .all(SESSION_SETTINGS.projectTools, SESSION_SETTINGS.startedBy, SESSION_SETTINGS.startedByBot);
   for (const row of rows) {
     const providerSessionId = stringValue(row.provider_session_id);
     const path = stringValue(row.path);

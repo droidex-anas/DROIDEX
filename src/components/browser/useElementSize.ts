@@ -10,10 +10,10 @@ export function useElementSize(ref: RefObject<HTMLElement | null>): Size {
     if (!node) return;
 
     const update = () => {
-      const rect = node.getBoundingClientRect();
+      // As laid out: a dialog scales in, and its end tells no observer.
       const next = {
-        width: Math.max(1, Math.round(rect.width)),
-        height: Math.max(1, Math.round(rect.height)),
+        width: Math.max(1, node.offsetWidth),
+        height: Math.max(1, node.offsetHeight),
       };
       setSize((current) =>
         current.width === next.width && current.height === next.height ? current : next,

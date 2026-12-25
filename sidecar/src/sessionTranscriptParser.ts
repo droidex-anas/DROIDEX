@@ -19,6 +19,7 @@ import { canvasPinsFromPrompt } from './canvas/canvasPinsPrompt.js';
 import { sideChatRepliesFromPrompt } from './sideChatReplies.js';
 import { parseSkillActivation } from './skillSignals.js';
 import type { SessionRole, TranscriptEvent, CanvasActivity } from '@droidex/protocol';
+import { answeredByOf } from './bot/answeredBy.js';
 import { droidPrAutofixNotice, parseStoredNotice } from './sessionNotices.js';
 import { CanvasToolPresentation, canvasToolProvenance } from './canvas/canvasToolPresentation.js';
 import { readCanvasToolBindings } from './canvas/canvasToolBindings.js';
@@ -52,6 +53,8 @@ export interface StoredMessageLine {
   // Where the provider can fork the conversation after this message. Written by
   // DROIDEX's own transcript; a Droid file's message id is already that point.
   forkPointId?: string;
+  // Written on a user prompt row before dispatch so delivery receipts reconcile by id.
+  deliveryId?: string;
 }
 
 export interface StoredSessionStart {
@@ -66,6 +69,11 @@ export interface StoredSessionStart {
   resumeId?: string;
   canvasTools?: string;
   projectTools?: string;
+  // A Bot session's role and tools, and for a Bot child its starter. Home
+  // names its purpose apart from its tools, so a Home that lost them is refused.
+  sessionPurpose?: string;
+  botTools?: string;
+  startedBy?: unknown;
   // Droid only loads a session from the Factory organization it was created in.
   organizationId?: string;
   decompSessionType?: string;
@@ -394,6 +402,8 @@ export function parseSessionLineEvents(
     if (parsed) {
       if (parsed.author === 'user' && line.id?.startsWith(STEER_MESSAGE_PREFIX))
         parsed.steered = true;
+      if (parsed.author === 'user' && typeof line.deliveryId === 'string' && line.deliveryId)
+        Object.assign(parsed, { deliveryId: line.deliveryId }, answeredByOf(line.deliveryId));
       events.push(parsed);
     }
   });

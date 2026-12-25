@@ -10,11 +10,13 @@ import { errMsg } from '../errors.js';
 import type { SessionCaller } from '../sidebar/sessionCaller.js';
 import {
   ciPhase,
+  FIX_TASK,
   isAnswered,
   isCiNews,
   isSettled,
   newsPrompt,
   prNews,
+  REPORT_TASK,
   type PrNews,
 } from './prNews.js';
 import {
@@ -65,6 +67,22 @@ interface Watch {
   heldUntil: number;
 }
 
+/** An owner that fixes a PR itself, and only reads it here. */
+export interface PrObserver {
+  /** The PR as each check finds it, changed or not. */
+  read: (pr: PrSnapshot) => void;
+  unread: (error: unknown) => void;
+}
+
+/** Reads a PR in full, once per check however many follow it. */
+type ReadPr = (url: string) => Promise<PrSnapshot>;
+
+interface Observed {
+  observer: PrObserver;
+  probe?: string;
+  pr?: PrSnapshot;
+}
+
 /**
  * Watches pull requests for the chats that follow them. Each PR has one watch,
  * however many chats follow it, and all of them share one timer and one GitHub
@@ -72,6 +90,8 @@ interface Watch {
  */
 export class PrWatchService {
   private readonly watches = new Map<string, Watch>();
+  /** PRs that Bot fixes, which no chat follows here. */
+  private readonly observed = new Map<string, Observed>();
   /**
    * The PRs with a wake on its way to a chat, or the turn it started running. Kept
    * apart from the watches, since that turn runs on when its watch is stopped.
@@ -119,10 +139,12 @@ export class PrWatchService {
     );
   }
 
-  /** Whether a failing check on the PR will still wake a chat. */
+  /** Whether a failing check on the PR will still wake a chat, or one is fixing it now. */
   watching(prUrl: string): boolean {
-    const watch = this.watches.get(canonicalPrUrl(prUrl));
-    return !!watch && isOpen(watch) && !!watch.saved.autoFix && !watch.saved.autoFix.pausedReason;
+    const url = canonicalPrUrl(prUrl);
+    const watch = this.watches.get(url);
+    const fix = watch && isOpen(watch) ? watch.saved.autoFix : undefined;
+    return this.waking.has(url) || (!!fix && !fix.pausedReason);
   }
 
   async set(
@@ -158,6 +180,8 @@ export class PrWatchService {
     assertCurrent?.();
     if (this.host.cwd(appSessionId) !== cwd)
       throw new Error('The chat closed or moved while its pull request was looked up.');
+    if (mode !== 'notify' && this.observed.has(prUrl))
+      throw new Error('Bot already fixes this pull request.');
     const watch = this.watches.get(prUrl) ?? newWatch(newRecord(prUrl));
     const holder = watch.saved.autoFix?.appSessionId;
     if (mode !== 'notify' && caller !== undefined && holder && holder !== appSessionId)
@@ -171,6 +195,21 @@ export class PrWatchService {
     this.publish(watch);
     await this.check();
     return this.status(appSessionId);
+  }
+
+  /**
+   * Shows an owner its PR at every check, starting now. Returns how to stop. Only
+   * one may fix a PR, so Auto-fix goes off for a chat that turned it on meanwhile.
+   */
+  observe(prUrl: string, observer: PrObserver): () => void {
+    const entry: Observed = { observer };
+    this.observed.set(prUrl, entry);
+    const watch = this.watches.get(prUrl);
+    if (watch?.saved.autoFix) this.disarm(watch, watch.saved.autoFix.appSessionId);
+    void this.check();
+    return () => {
+      if (this.observed.get(prUrl) === entry) this.observed.delete(prUrl);
+    };
   }
 
   /** Reads what changed on every watched PR now. */
@@ -253,21 +292,56 @@ export class PrWatchService {
 
   private async pollOpen(): Promise<void> {
     const open = [...this.watches.values()].filter(isOpen);
-    if (open.length === 0 || this.stop.signal.aborted) return;
+    const observed = [...this.observed];
+    const urls = new Set([...open.map(({ saved }) => saved.prUrl), ...this.observed.keys()]);
+    if (urls.size === 0 || this.stop.signal.aborted) return;
     let probes: Map<string, string>;
     try {
-      const urls = open.map(({ saved }) => saved.prUrl);
-      probes = await probePrs(this.run, urls, this.stop.signal);
+      probes = await probePrs(this.run, [...urls], this.stop.signal);
       this.failedPolls = 0;
     } catch (error) {
       this.failedPolls++;
       for (const watch of open) this.unread(watch, error);
+      for (const [url, entry] of observed)
+        if (this.isObserved(url, entry)) entry.observer.unread(error);
       return;
     }
-    for (const watch of open) await this.read(watch, probes.get(watch.saved.prUrl));
+    const reads = new Map<string, Promise<PrSnapshot>>();
+    const readOnce = (url: string) => {
+      const read = reads.get(url) ?? readPrSnapshot(this.run, url, this.stop.signal);
+      reads.set(url, read);
+      return read;
+    };
+    for (const watch of open) await this.read(watch, probes.get(watch.saved.prUrl), readOnce);
+    for (const [url, entry] of observed) await this.show(url, entry, probes.get(url), readOnce);
   }
 
-  private async read(watch: Watch, probe: string | undefined): Promise<void> {
+  private async show(
+    url: string,
+    entry: Observed,
+    probe: string | undefined,
+    readPr: ReadPr,
+  ): Promise<void> {
+    if (!this.isObserved(url, entry)) return;
+    try {
+      if (probe === undefined) throw new Error(`GitHub did not answer for ${url}.`);
+      // GitHub works out whether a PR can merge only once asked, which the probe leaves out.
+      if (!entry.pr || probe !== entry.probe || entry.pr.mergeable === 'UNKNOWN') {
+        entry.pr = await readPr(url);
+        entry.probe = probe;
+      }
+    } catch (error) {
+      if (this.isObserved(url, entry)) entry.observer.unread(error);
+      return;
+    }
+    if (this.isObserved(url, entry)) entry.observer.read(entry.pr);
+  }
+
+  private isObserved(url: string, entry: Observed): boolean {
+    return !this.stop.signal.aborted && this.observed.get(url) === entry;
+  }
+
+  private async read(watch: Watch, probe: string | undefined, readPr: ReadPr): Promise<void> {
     const { saved } = watch;
     // Without a read in memory, a wake has nothing to say and running checks nothing to time.
     const needsRead = !watch.pr && (!!saved.autoFix || (saved.checks?.pending ?? 0) > 0);
@@ -279,7 +353,7 @@ export class PrWatchService {
       if (probe !== saved.probe || needsRead) {
         // A wake still on its way would now say something out of date.
         watch.pr = undefined;
-        const pr = await readPrSnapshot(this.run, saved.prUrl, this.stop.signal);
+        const pr = await readPr(saved.prUrl);
         if (!this.isCurrent(watch)) return;
         watch.pr = pr;
         saved.probe = probe;
@@ -363,7 +437,11 @@ export class PrWatchService {
     let receipt: AutomationDeliveryReceipt;
     try {
       receipt = isCurrent()
-        ? await this.host.deliver(appSessionId, newsPrompt(pr, due, fix.once), isCurrent)
+        ? await this.host.deliver(
+            appSessionId,
+            newsPrompt(pr, due, fix.once ? REPORT_TASK : FIX_TASK),
+            isCurrent,
+          )
         : { status: 'cancelled' };
     } catch (error) {
       receipt = { status: 'unavailable', error: errMsg(error) };
@@ -404,12 +482,15 @@ export class PrWatchService {
 
   private schedule(): void {
     clearTimeout(this.timer);
-    const open = [...this.watches.values()].filter(isOpen);
-    if (this.stop.signal.aborted || open.length === 0) return;
+    const paces = [
+      ...[...this.watches.values()].filter(isOpen).map((watch) => this.pace(watch)),
+      ...[...this.observed.values()].map(({ pr }) => this.paceObserved(pr)),
+    ];
+    if (this.stop.signal.aborted || paces.length === 0) return;
     const delay =
       this.failedPolls > 0
         ? Math.min(MINUTE * 2 ** this.failedPolls, 15 * MINUTE)
-        : Math.min(...open.map((watch) => this.pace(watch)));
+        : Math.min(...paces);
     this.nextPollAt = this.now() + delay;
     this.timer = setTimeout(() => void this.poll(), delay).unref();
   }
@@ -419,6 +500,11 @@ export class PrWatchService {
     if (pr && ciPhase(pr, this.now()) === 'running') return MINUTE;
     if (!saved.autoFix || saved.autoFix.pausedReason) return 5 * MINUTE;
     return settling && heldUntil <= this.now() ? MINUTE : 3 * MINUTE;
+  }
+
+  private paceObserved(pr: PrSnapshot | undefined): number {
+    const now = this.now();
+    return pr && isSettled(prNews(pr, now), pr, now) ? 3 * MINUTE : MINUTE;
   }
 
   private isCurrent(watch: Watch): boolean {

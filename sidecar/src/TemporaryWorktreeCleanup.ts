@@ -5,6 +5,9 @@ interface Reservation {
   release(): void;
 }
 
+/** A temporary one DROIDEX made, or any whose work Git keeps, once the user wants it gone. */
+export type RemovableWorktree = 'temporary' | 'finished';
+
 interface Dependencies {
   reserve(cwd: string, cancel: () => void): Reservation | undefined;
   remove(
@@ -12,6 +15,7 @@ interface Dependencies {
     cwd: string,
     commit: () => void,
     requireActive: () => void,
+    which: RemovableWorktree,
   ): Promise<{ ok: boolean; reason?: string; reanchored?: boolean }>;
 }
 
@@ -44,6 +48,7 @@ export class TemporaryWorktreeCleanup {
     cwd: string,
     root: string,
     budgetMs: number,
+    which: RemovableWorktree = 'temporary',
   ): Promise<WorktreeCleanupResult> {
     if (this.stopped || this.requests.has(requestId) || budgetMs <= 0) {
       return { status: 'skipped' };
@@ -90,6 +95,7 @@ export class TemporaryWorktreeCleanup {
             clearTimeout(timeout);
           },
           requireActive,
+          which,
         );
         if (result.ok) {
           return { status: result.reanchored === false ? 'removedWithoutReanchor' : 'removed' };

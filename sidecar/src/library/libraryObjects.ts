@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   existsSync,
@@ -82,6 +83,7 @@ export function inferMimeAndExt(
   filenameOrPath?: string,
   explicitMime?: string,
   kind?: ArtifactKind,
+  bytes?: Buffer | null,
 ): { mimeType: string; ext: string } {
   const rawExt = filenameOrPath ? sanitizeExtension(extname(filenameOrPath)) : '';
   if (rawExt && MIME_BY_EXT[rawExt]) {
@@ -103,7 +105,9 @@ export function inferMimeAndExt(
   if (kind === 'image') return { mimeType: 'image/png', ext: rawExt || '.png' };
   if (kind === 'design') return { mimeType: 'application/vnd.droidex.design+json', ext: '.json' };
   if (kind === 'change') return { mimeType: 'application/vnd.droidex.change+json', ext: '.json' };
-  return { mimeType: 'application/octet-stream', ext: rawExt };
+  // The name says nothing, so the bytes do.
+  const isText = bytes && isUtf8(bytes) && !bytes.includes(0);
+  return { mimeType: isText ? 'text/plain' : 'application/octet-stream', ext: rawExt };
 }
 
 export function inferArtifactKind(filenameOrPath?: string, mimeType?: string): ArtifactKind {

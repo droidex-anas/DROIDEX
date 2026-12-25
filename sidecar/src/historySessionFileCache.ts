@@ -1,6 +1,12 @@
 import { existsSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
-import { isProjectToolSet, isRecord } from '@droidex/protocol';
+import {
+  botSessionMetadataValid,
+  isBotStarter,
+  isBotToolSet,
+  isProjectToolSet,
+  isRecord,
+} from '@droidex/protocol';
 import type {
   ContextWindowTokens,
   FactoryDefaultSettings,
@@ -15,11 +21,13 @@ import { scanSessionFileTree, statSessionFile } from './historyDiscovery.js';
 import { decodeProviderSessionIdList } from './historyProviderIds.js';
 import { readJson } from './jsonFiles.js';
 import { reasoningValue } from './modelCatalog.js';
+import { isBotTranscriptStart } from './ownedSession.js';
 import { migrateTranscriptPermissions } from './permissionSemantics.js';
 import { DEFAULT_PROVIDER, providerKind } from './providers/providerKind.js';
 import {
   SessionFileCache,
   type SessionFileLaunchSettings,
+  type SessionFileNativeBinding,
   type SessionFileStat,
   type SessionFileSummary,
 } from './sessionFileCache.js';
@@ -158,12 +166,29 @@ export function summarizeSessionFile(
   const launch = launchSettings(settings);
   const cachedLaunch = launch ? { launchSettings: launch } : {};
   if (!start) return { summary: null, ...cachedLaunch };
-  const classification = classifyStoredSession(start);
   // A Droid file carries no binding, so it reads as Droid without migration.
   const provider = providerKind(start.provider) ?? DEFAULT_PROVIDER;
+  const botOwned = isBotTranscriptStart(start);
+  const resumeId = stringValue(start.resumeId);
+  const droidProfile = provider === 'droid' ? droidProfileForSessionPath(file.path) : undefined;
+  const nativeBinding: SessionFileNativeBinding | undefined =
+    botOwned || resumeId
+      ? {
+          provider,
+          ...(resumeId ? { resumeId } : {}),
+          ...(droidProfile ? { droidProfile } : {}),
+          ...(botOwned ? { botOwned: true as const } : {}),
+        }
+      : undefined;
+  const cachedMeta = {
+    ...cachedLaunch,
+    ...(nativeBinding ? { nativeBinding } : {}),
+  };
+  const classification = classifyStoredSession(start);
+  const bot = botOwnership(start);
   // App-owned transcripts persist the prompt and provider binding before a reply.
   const isDurable = hasCompletedConversation || (provider !== DEFAULT_PROVIDER && hasPrompt);
-  if (!classification || !isDurable) return { summary: null, ...cachedLaunch };
+  if (!classification || !bot || !isDurable) return { summary: null, ...cachedMeta };
   const title = sessionTitle(start, providerSessionId);
   return {
     summary: {
@@ -179,6 +204,7 @@ export function summarizeSessionFile(
         Boolean(isProjectThread),
       ),
       sessionPurpose: classification.sessionPurpose,
+      ...bot,
       interactionMode: classification.interactionMode,
       role: classification.role,
       title,
@@ -197,7 +223,7 @@ export function summarizeSessionFile(
       createdAt: file.birthtimeMs,
       updatedAt: file.mtimeMs,
     },
-    ...cachedLaunch,
+    ...cachedMeta,
   };
 }
 
@@ -207,6 +233,25 @@ function launchSettings(settings: FactoryDefaultSettings): SessionFileLaunchSett
     modelId: settings.modelId,
     ...(settings.reasoningEffort ? { reasoningEffort: settings.reasoningEffort } : {}),
   };
+}
+
+// A Bot session file names its role. One whose record does not add up, read
+// as written, is not listed, so it can never be resumed as a plain chat.
+function botOwnership(
+  start: StoredSessionStart,
+): Partial<Pick<SessionSummary, 'sessionPurpose' | 'startedBy' | 'botTools'>> | null {
+  const { botTools, startedBy } = start;
+  const sessionPurpose: SessionSummary['sessionPurpose'] =
+    start.sessionPurpose === 'bot' ? 'bot' : 'chat';
+  if (sessionPurpose === 'chat' && botTools === undefined && startedBy === undefined) return {};
+  if (startedBy !== undefined && !isBotStarter(startedBy)) return null;
+  if (botTools !== undefined && !isBotToolSet(botTools)) return null;
+  const ownership = {
+    sessionPurpose,
+    ...(startedBy ? { startedBy } : {}),
+    ...(botTools ? { botTools } : {}),
+  };
+  return botSessionMetadataValid(ownership) ? ownership : null;
 }
 
 function classifyStoredSession(

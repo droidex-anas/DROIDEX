@@ -314,9 +314,19 @@ import { join } from 'node:path';
 // initialCssBytes raised from 122_000 to 123_500 on the same merge: main stood
 // at 121_841, 159 bytes under the line, and the cards and image rows add ~690
 // bytes. The merged build measures 122_527, leaving ~1KB of headroom.
+//
+// Raised from 1_581_000 to 1_588_000 and from 123_500 to 128_000 on 2026-12-25
+// for Bot's screens, on top of the cards above. The chat, the welcome, the
+// sidebar's row and usage rings and bots.css all load on their own. What stays
+// on the entry is ~8KB of wiring spread over some twenty files: whether Bot's
+// chat fills the main pane, links to things in the app, Library tags in a
+// message, how a message from Bot is told apart and the dialog frame. The CSS is
+// the Tailwind utilities of those screens, which go into the one stylesheet
+// however lazily their code loads. The build measures 1_584_739 and 126_442,
+// leaving ~3.3KB and ~1.6KB of headroom.
 const BUDGETS = {
-  initialRendererJsBytes: 1_581_000,
-  initialCssBytes: 123_500,
+  initialRendererJsBytes: 1_588_000,
+  initialCssBytes: 128_000,
   largestLazyChunkBytes: 700_000,
   duplicatePackageMaxBytes: 120_000,
 };

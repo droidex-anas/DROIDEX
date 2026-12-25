@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { IconComponent } from '@droidex/icons';
 import { fileKindInfo } from '../../lib/fileKind';
 import { FILE_KIND_ICON } from '../files/fileKindIcon';
 import { Tooltip } from '../ui/Tooltip';
@@ -14,6 +15,7 @@ import { CHIP_SURFACE } from './chipSurface';
 export function AttachmentCard({
   name,
   iconName = name,
+  icon,
   preview,
   title,
   status,
@@ -24,6 +26,8 @@ export function AttachmentCard({
   name: string;
   // The file name the footer icon is chosen from, when `name` is a label.
   iconName?: string;
+  // For what is no file: its icon, instead of one chosen from a name.
+  icon?: IconComponent;
   preview: ReactNode;
   title: string;
   status?: ReactNode;
@@ -32,7 +36,7 @@ export function AttachmentCard({
   onRemove?: () => void;
 }) {
   const { kind } = fileKindInfo(iconName);
-  const Icon = FILE_KIND_ICON[kind];
+  const Icon = icon ?? FILE_KIND_ICON[kind];
   const face = (
     <>
       <span className="relative flex h-20 items-center justify-center overflow-hidden bg-text/5">

@@ -4,8 +4,15 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SessionSummary } from '@droidex/protocol';
-import { persistTestEvent, persistTestSummaries } from './testing/historyPersistenceFixture.js';
+import { isServerEvent } from '@droidex/protocol/wire';
+import {
+  persistTestEvent,
+  persistTestSummaries,
+  readTestSetting,
+} from './testing/historyPersistenceFixture.js';
 import { sessionSummary } from './testing/sessionSummaryFixture.js';
+import { reconciledHistorySessions } from './testing/historyCharacterizationSupport.js';
+import { ProviderTranscriptFile } from './providers/ProviderTranscriptFile.js';
 import { assistantTextDelta } from './testing/fakeFactoryRuntime.js';
 import {
   createSessionManagerTestContext,
@@ -191,6 +198,48 @@ test('a chat keeps its starter across restart and takeover only turns off report
   } finally {
     reopened.close();
   }
+});
+
+test('Bot Home and children restart whole, and a file with half a Bot record is not listed', async () => {
+  const startedBy = { by: 'bot' as const, botId: 'bot-1', commitmentId: 'c_1' };
+  const bot = (appSessionId: string, patch: Partial<SessionSummary>): SessionSummary => ({
+    ...summary(appSessionId, ''),
+    provider: 'codex',
+    ...patch,
+  });
+  const home = bot('bot-home', { sessionPurpose: 'bot', botTools: 'home-0b1c2d3e' });
+  const child = bot('bot-child', { startedBy, botTools: 'writer-3f9a1c2e' });
+  const fileOnly = bot('bot-file-child', { startedBy, botTools: 'reader-3f9a1c2e' });
+  const halfRecord = bot('bot-half', { botTools: 'reader-3f9a1c2e' });
+  const homeWithoutTools = bot('bot-home-no-tools', { sessionPurpose: 'bot' });
+  const homeWithBadStarter = bot('bot-home-bad-starter', {
+    sessionPurpose: 'bot',
+    botTools: 'home-0b1c2d3e',
+    startedBy: { by: 'bot', botId: 'bot-1' } as unknown as SessionSummary['startedBy'],
+  });
+  const broken = [halfRecord, homeWithoutTools, homeWithBadStarter];
+  for (const session of [home, child, fileOnly, ...broken]) {
+    const file = new ProviderTranscriptFile(session.appSessionId, () => session);
+    await file.appendPrompt('Fix the auth test');
+    await file.flush();
+  }
+  persistTestSummaries([home, child]);
+  // A DROIDEX from before Bot reads this scope for every chat, and refuses the whole list over a Bot in it.
+  assert.equal(readTestSetting(`session.started-by:${child.appSessionId}`), undefined);
+
+  const restored = new Map(
+    reconciledHistorySessions().map(({ summary: row }) => [row.appSessionId, row]),
+  );
+  for (const expected of [home, child, fileOnly]) {
+    const row = restored.get(expected.appSessionId);
+    assert.ok(row, expected.appSessionId);
+    assert.deepEqual(
+      [row.sessionPurpose, row.startedBy, row.botTools],
+      [expected.sessionPurpose, expected.startedBy, expected.botTools],
+    );
+    assert.equal(isServerEvent({ type: 'session.updated', session: row }), true);
+  }
+  for (const { appSessionId } of broken) assert.equal(restored.has(appSessionId), false);
 });
 
 test('profile bindings survive restart and provider replacement and cannot switch accounts', () => {

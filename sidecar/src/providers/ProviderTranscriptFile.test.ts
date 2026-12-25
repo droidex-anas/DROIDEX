@@ -5,6 +5,9 @@ import fsPromises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { botAnswerDeliveryId } from '../bot/answeredBy.js';
+import { reconcileDeliveryFromJsonl } from '../sessionAutomationDelivery.js';
+import { createSessionTimelineHarness } from '../testing/sessionTimelineHarness.js';
 import { readFullTranscript } from '../testing/sessionTranscriptSupport.js';
 import { ProviderTranscriptFile } from './ProviderTranscriptFile.js';
 import type { SessionSummary, TranscriptEvent } from '@droidex/protocol';
@@ -79,4 +82,28 @@ test('a write that fails halfway does not break the replies after it', async (t)
   await reopened.flush();
 
   assert.deepEqual(await savedTexts(file), ['two', 'three']);
+});
+
+test("Bot's in-place answer is shown and stored only once handed over", async (t) => {
+  const { file } = transcriptFile(t);
+  const { timeline, emitted } = createSessionTimelineHarness({ liveAppSessionIds: ['chat'] });
+  timeline.useTranscript('chat', file);
+
+  const landed = botAnswerDeliveryId(3);
+  assert.equal(await timeline.recordAnswer('chat', 'Squash.', landed, () => true), true);
+  const missed = botAnswerDeliveryId(3);
+  assert.equal(await timeline.recordAnswer('chat', 'Merge.', missed, () => false), false);
+
+  const rows = emitted.flatMap((event) =>
+    event.type === 'event.appended' && event.event.deliveryId ? [event.event] : [],
+  );
+  assert.deepEqual(
+    rows.map(({ deliveryId }) => deliveryId),
+    [landed],
+  );
+  assert.deepEqual(rows[0].answeredBy, { kind: 'bot', homeGeneration: 3 });
+  assert.equal(rows[0].steered, true, 'an answer stays inside the turn that asked');
+  const stored = await file.read();
+  assert.equal(reconcileDeliveryFromJsonl(stored, landed), 'delivered');
+  assert.equal(reconcileDeliveryFromJsonl(stored, missed), 'not-delivered');
 });

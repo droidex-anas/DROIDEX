@@ -125,6 +125,28 @@ export const PRESENCE_TEXT = {
 
 export type PresenceColor = keyof (typeof PRESENCE_COLORS)['light'];
 
+// A bot's body colours, its eye ink and the shine on its body. Bright
+// mid-tones that carry dark eyes and read on both themes, so they stay the
+// same in light and dark.
+const BOT_COLORS = {
+  orange: '#ff8a4f',
+  teal: '#57c2a6',
+  blue: '#7397ff',
+  violet: '#a98bff',
+  rose: '#f583a4',
+  amber: '#f2b544',
+  ink: '#1f1b17',
+  shine: '#ffffff',
+  // Your side of the bot's chat. Deep enough for white words; amber carries dark ones.
+  'accent-blue': '#0070eb',
+  'accent-orange': '#cc4a00',
+  'accent-teal': '#00806a',
+  'accent-indigo': '#5654d4',
+  'accent-violet': '#8a45d6',
+  'accent-rose': '#d42a63',
+  'accent-amber': '#ffc53d',
+} as const;
+
 // The seven colours a board annotation can be drawn in, by the token names the
 // canvas stores. Muted, so a sketch never shouts over the designs it marks up,
 // yet each keeps AA for text on the board and its raised chrome in every
@@ -286,6 +308,7 @@ export function deriveThemeTokens(theme: ThemeTokenSource): ThemeTokens {
     '--selection-label': SELECTION_COLORS[scheme].label,
     '--on-selection': SELECTION_COLORS[scheme].text,
     ...presenceTokens(scheme),
+    ...botTokens(),
     ...codeTokens(theme),
     ...annotationTokens(theme),
   };
@@ -298,6 +321,12 @@ function presenceTokens(scheme: Scheme): ThemeTokens {
     ),
     '--on-presence': PRESENCE_TEXT[scheme],
   };
+}
+
+function botTokens(): ThemeTokens {
+  return Object.fromEntries(
+    Object.entries(BOT_COLORS).map(([name, color]) => [`--bot-${name}`, color]),
+  );
 }
 
 function codeTokens(theme: { bg: string; surface: string; fg: string }): ThemeTokens {

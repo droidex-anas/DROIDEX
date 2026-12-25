@@ -75,6 +75,14 @@ test('one Always allow covers only the target of a send or stop', () => {
   assert.equal(scope('session_read', { sessionId: 'chat-a' }), undefined);
 });
 
+test('the approval card for a message names every image that goes along', () => {
+  const input = { sessionId: 'chat-a', text: 'Use these.', images: ['/tmp/a.png', '/tmp/b.png'] };
+  assert.equal(
+    sessionsToolDisplay(SESSIONS_MCP_SERVER_NAME, 'session_send', input)?.detail,
+    'Use these.\nImage: /tmp/a.png\nImage: /tmp/b.png',
+  );
+});
+
 test('session-tool approval cards show the task first line instead of the raw brief', () => {
   const input = {
     title: 'Writer',

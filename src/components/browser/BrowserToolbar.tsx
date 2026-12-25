@@ -1,4 +1,4 @@
-import { useMemo, useRef, type RefObject } from 'react';
+import { useMemo, useRef, useState, type RefObject } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowLeft,
@@ -17,6 +17,7 @@ import { describeLink } from '../../lib/linkPresentation';
 import { Button } from '../ui/Button';
 import { PanelHeader } from '../ui/PanelHeader';
 import { Tooltip } from '../ui/Tooltip';
+import { useEscapeLayer } from '../ui/useEscapeLayer';
 import { WorkspaceHeaderButton } from '../WorkspaceHeaderButton';
 import { LinkBadge } from '../transcript/LinkBadge';
 import { browserAddressValue } from './browserUrlSafety';
@@ -151,7 +152,7 @@ export function BrowserToolbar({
 // The omnibox: the site's icon, its address read as host and path, and a lock
 // for https. Editing shows the full address, selected, and a go button; Esc
 // puts back the page's address.
-function AddressBar({
+export function AddressBar({
   inputRef,
   value,
   pageUrl,
@@ -173,6 +174,11 @@ function AddressBar({
     value !== browserAddressValue(pageUrl) && normalizeUrl(value).startsWith(SEARCH_URL);
   // A click that focuses the field selects the address instead of placing the caret.
   const selectOnRelease = useRef(false);
+  const [editing, setEditing] = useState(false);
+  useEscapeLayer(editing, () => {
+    onReset();
+    inputRef.current?.blur();
+  });
 
   return (
     <form
@@ -205,13 +211,10 @@ function AddressBar({
           }}
           onFocus={(event) => {
             event.currentTarget.select();
+            setEditing(true);
           }}
-          onKeyDown={(event) => {
-            // An input method still composing keeps its own Escape.
-            if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            onReset();
-            event.currentTarget.blur();
+          onBlur={() => {
+            setEditing(false);
           }}
           spellCheck={false}
           className="peer absolute inset-0 h-full w-full min-w-0 bg-transparent text-body text-transparent outline-none placeholder:text-muted focus:text-primary"

@@ -1,6 +1,6 @@
 import { ACTIVITY_LABELS, canSettleSession } from '../lib/sidebarActivity';
 import { organizeChat } from '../lib/commands';
-import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStoreApi, useStoreDispatch, useStoreSelector, type AppState } from '../hooks/useStore';
 import { useDocumentVisible } from '../hooks/useDocumentVisible';
 import { pickDirectory } from '../lib/desktop';
@@ -53,6 +53,11 @@ import { activeGrid } from '../features/tabs/tabStrip';
 
 const loadSessionContextMenu = () => import('./SessionContextMenu');
 const SessionContextMenu = lazy(loadSessionContextMenu);
+// The row shows once Bot reports in, so its face and styles stay out of the first load.
+const SidebarBotRow = lazy(async () => {
+  const module = await import('./bots/SidebarBotRow');
+  return { default: module.SidebarBotRow };
+});
 // Reaching into the sidebar fetches the chat menu, so a right-click opens it at once.
 const preloadSessionContextMenu = () => {
   void loadSessionContextMenu().catch(() => undefined);
@@ -422,6 +427,10 @@ export default function Sidebar({ workspaceScopes }: { workspaceScopes: Workspac
             />
           </Tooltip>
         </div>
+        {/* Its place is kept, so the rows below stay put when it comes. */}
+        <Suspense fallback={<Row icon={null} label="" aria-hidden="true" />}>
+          <SidebarBotRow />
+        </Suspense>
         <Row
           icon={<Search className="size-icon-md" />}
           label="Search"

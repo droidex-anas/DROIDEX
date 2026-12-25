@@ -213,7 +213,7 @@ type GateApproval = Pick<ProviderApprovalRequest, 'confirmationType' | 'mcpTools
   request: Pick<ProviderApprovalRequest['request'], 'kind' | 'raw'> & { detail?: string };
 };
 
-function gatePrompts(approval: GateApproval): ApprovalPrompt[] {
+export function gatePrompts(approval: GateApproval): ApprovalPrompt[] {
   const { request, confirmationType, mcpTools } = approval;
   if (userOnly.has(request.kind) || userOnly.has(confirmationType)) return [{}];
   const raw = objectValue(request.raw) ?? {};
@@ -290,10 +290,18 @@ export function worktreeGateContext(worktree: string): GateContext {
 // DROIDEX already watches the PR, and a second watch would hold the turn open for nothing.
 const WATCHES_CI = /\bgh\s+(?:run\s+watch\b|pr\s+checks\b[^|;&\n]*--watch\b)/;
 
+export function isCiWatch(command: string): boolean {
+  return WATCHES_CI.test(command);
+}
+
+export function watchesCi(approval: GateApproval): boolean {
+  return gatePrompts(approval).some(({ command }) => !!command && isCiWatch(command));
+}
+
 export function blockedDuringAutoFix(approval: GateApproval, worktree: string): boolean {
   if (requestsSandboxAccess(approval.request.kind, approval.request.raw)) return true;
+  if (watchesCi(approval)) return true;
   return gatePrompts(approval).some((prompt) => {
-    if (prompt.command && WATCHES_CI.test(prompt.command)) return true;
     const { kind } = classifyGatePrompt(prompt, {
       ...(prompt.command ? worktreeGateContext(worktree) : { worktree }),
       cwd: prompt.cwd,

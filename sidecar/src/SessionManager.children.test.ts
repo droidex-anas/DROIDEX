@@ -576,6 +576,7 @@ test('a visible native Droid child refreshes from its own file while the parent 
   let gate: ReturnType<typeof h.provider.deferNextStream> | undefined;
   try {
     await h.create(chatCommand('native file observation'));
+    await h.waitForIdle();
     const file = writeHistorySession(h.home, 'native-child', [
       message('assistant', 'first', 'first child message', 1),
     ]);

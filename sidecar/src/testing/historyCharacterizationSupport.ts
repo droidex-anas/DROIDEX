@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { droidexHistoryDir } from '../droidexPaths.js';
 
 import type * as Protocol from '@droidex/protocol';
-import type { SessionFileChange } from '../sessionFileCache.js';
+import type { SessionFileChange, SessionFileNativeBinding } from '../sessionFileCache.js';
 import type { SessionManagerDependencies } from '../SessionManager.js';
 import {
   applyCachedSummary,
@@ -19,9 +19,10 @@ import type { HistoricalSummaryFilter } from '../historySummaryFilter.js';
 import type { RecordedCall } from './fakeFactoryRuntime.js';
 import { providerSessionJsonl } from './providerSessionFixtures.js';
 
-export function reconciledHistorySessions(
-  extraOwnedProviderIds?: Iterable<string>,
-): HistoricalSession[] {
+function reconcileTestSessionFiles(extraOwnedProviderIds?: Iterable<string>): {
+  sessions: HistoricalSession[];
+  nativeBindings: Map<string, SessionFileNativeBinding>;
+} {
   const db = new DatabaseSync(':memory:');
   const index = new HistoryIndex();
   const extraIds = extraOwnedProviderIds ? [...extraOwnedProviderIds].filter(Boolean) : [];
@@ -70,13 +71,20 @@ export function reconciledHistorySessions(
     const cache = createHistorySessionFileCache(db, canonical);
     cache.reconcileChanges();
     index.replaceSessionFileSnapshot(cache.snapshot());
-    return index.listHistoricalSessions();
+    return {
+      sessions: index.listHistoricalSessions(),
+      nativeBindings: index.sessionNativeBindings(),
+    };
   } finally {
     if (canonical !== diskCanonical) canonical.close();
     diskCanonical.close();
     index.close();
     db.close();
   }
+}
+
+export function reconciledHistorySessions(): HistoricalSession[] {
+  return reconcileTestSessionFiles().sessions;
 }
 
 type SessionHistoryDependencies = SessionManagerDependencies['history'];
@@ -116,6 +124,8 @@ type PersistedSummaryPatch = Pick<
 export class FakeHistoryIndex implements SessionHistoryDependencies {
   nextCloseError?: Error;
   nextSyncError?: Error;
+  /** Set by a test that looks at what suggested tasks read. */
+  openTasks?: SessionHistoryDependencies['openTasks'];
   recordEventErrorForText?: { text: string; error: Error };
   private readonly summariesByAppId = new Map<string, PersistedSummaryPatch>();
   private readonly childrenByParent = new Map<string, Map<string, PersistedChildSession>>();
@@ -123,6 +133,7 @@ export class FakeHistoryIndex implements SessionHistoryDependencies {
     string,
     Pick<Protocol.FactoryDefaultSettings, 'modelId' | 'reasoningEffort'>
   >();
+  private reconciledNativeBindings = new Map<string, SessionFileNativeBinding>();
 
   constructor(private readonly calls: RecordedCall[]) {}
 
@@ -203,8 +214,15 @@ export class FakeHistoryIndex implements SessionHistoryDependencies {
 
   // Apply the fake's in-memory patches before workspace filtering, just as
   // production applies its persisted patches before filtering cached rows.
+  sessionNativeBindings(): Map<string, SessionFileNativeBinding> {
+    return new Map(this.reconciledNativeBindings);
+  }
+
   listHistoricalSessions(options: HistoricalSummaryFilter = {}): HistoricalSession[] {
-    const rows = reconciledHistorySessions(this.ownedProviderSessionIds());
+    const { sessions: rows, nativeBindings } = reconcileTestSessionFiles(
+      this.ownedProviderSessionIds(),
+    );
+    this.reconciledNativeBindings = nativeBindings;
     if (!options.workspaceCwds && options.includePlainChats === undefined) return rows;
     const { patches } = this.summaryPatchesAndHidden();
     const workspaceCwds = new Set(options.workspaceCwds ?? []);

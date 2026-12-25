@@ -5,11 +5,18 @@ import { PROVIDER_KINDS } from '@droidex/protocol';
 import { z } from 'zod';
 import { RawArgsMcpServer, sessionTool } from './mcpToolUtils.js';
 import type { HarnessLimits } from './providers/harnessLimits.js';
-import { secretTools, type SecretToolsHost } from './secrets/secretTools.js';
+import { outsideRunInput } from './secrets/secretRunner.js';
+import {
+  secretTools,
+  secretToolsFor,
+  type SecretScope,
+  type SecretToolsHost,
+} from './secrets/secretTools.js';
 import { SESSIONS_MCP_SERVER_NAME } from './sessionsMcpPolicy.js';
 import type { OutsideCaller } from './sidebar/sessionCaller.js';
 import { outsideSessionStartTool, sessionStartTool } from './sidebar/sessionStartTool.js';
-import { sidebarTools } from './sidebar/sidebarMcpTools.js';
+import { sidebarHistoryTools, sidebarTools } from './sidebar/sidebarMcpTools.js';
+import { worktreeTools, type WorktreeHost } from './sidebar/worktreeTools.js';
 import type { SidebarSessions } from './sidebar/SidebarSessions.js';
 import type { SpawnedChats } from './sidebar/spawnedChats.js';
 import { taskTools, type TaskSuggester } from './suggestions/tasks/taskTools.js';
@@ -58,19 +65,43 @@ export function createSessionsMcpServer(
     return id;
   };
 
+  return sessionsServer([
+    sessionStartTool(appSessionId, chats),
+    checkLimitsTool(limits),
+    ...sidebarTools(appSessionId, sidebar),
+    ...(watches ? prWatchTools(appSessionId, sidebar, watches) : []),
+    ...secretTools(appSessionId, secrets),
+    ...(tasks ? taskTools(appSessionId, tasks) : []),
+  ]);
+}
+
+/**
+ * What Bot itself gets of the user's chats: all of what they say, with the
+ * sidebar and the Git worktrees to manage. It starts agents with its own
+ * chat_start, which keeps to the accounts the user gave it.
+ */
+export function createBotSessionsMcpServer(
+  appSessionId: () => string,
+  app: {
+    sidebar: SidebarSessions;
+    limits: HarnessLimits;
+    worktrees: WorktreeHost;
+    secrets: Pick<SecretToolsHost, 'channel'> & { scope: () => SecretScope };
+  },
+  sent: (id: string) => Promise<unknown>,
+) {
+  return sessionsServer([
+    checkLimitsTool(app.limits),
+    ...sidebarTools(appSessionId, app.sidebar, sent),
+    ...sidebarHistoryTools(appSessionId, app.sidebar),
+    ...worktreeTools(app.worktrees),
+    ...secretToolsFor(app.secrets.scope, app.secrets.channel, outsideRunInput),
+  ]);
+}
+
+function sessionsServer(tools: DroidTool[]) {
   return new RawArgsMcpServer(
-    {
-      name: SESSIONS_MCP_SERVER_NAME,
-      version: '1.0.0',
-      tools: [
-        sessionStartTool(appSessionId, chats),
-        checkLimitsTool(limits),
-        ...sidebarTools(appSessionId, sidebar),
-        ...(watches ? prWatchTools(appSessionId, sidebar, watches) : []),
-        ...secretTools(appSessionId, secrets),
-        ...(tasks ? taskTools(appSessionId, tasks) : []),
-      ],
-    },
+    { name: SESSIONS_MCP_SERVER_NAME, version: '1.0.0', tools },
     (toolName) => `No DROIDEX session tool is named ${toolName}.`,
   );
 }

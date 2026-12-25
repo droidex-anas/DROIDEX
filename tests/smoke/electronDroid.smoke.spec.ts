@@ -24,6 +24,7 @@ import {
 
 import { resolveDroidPath } from '../../sidecar/src/Environment.ts';
 import { BRIDGE_PROTOCOL_VERSION } from '@droidex/protocol';
+import { skipIntroductions } from './skipIntroductions';
 
 type SmokeResult = { appSessionId: string; assistantText: string };
 type BridgeInfo = { port: number; token: string };
@@ -484,6 +485,7 @@ test('[E1] Authenticated desktop round trip', async () => {
       env: launchEnv,
     });
     const page = await app.firstWindow();
+    await skipIntroductions(page);
     await assertPreloadOnlyBootstrap(page, bootstrapUrl);
     const userData = await app.evaluate(({ app: electronApp }) => electronApp.getPath('userData'));
     assert.equal(isWithin(home, userData), true, 'E1 userData escaped its isolated profile.');

@@ -214,7 +214,7 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function mergeStreamingDelta(
+export function mergeStreamingDelta(
   previous: TranscriptEvent,
   next: TranscriptEvent,
 ): TranscriptEvent | null {

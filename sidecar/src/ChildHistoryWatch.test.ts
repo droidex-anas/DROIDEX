@@ -28,6 +28,7 @@ function createHarness() {
     readGate: Promise.resolve(),
     reads: 0,
     readinessCalls: 0,
+    botParent: false,
   };
   const watch = new ChildHistoryWatch({
     fileHistorySource: (target) => {
@@ -48,6 +49,7 @@ function createHarness() {
       state.readinessCalls += 1;
       return state.readiness;
     },
+    isBotSession: () => state.botParent,
     reportError: (_target, error) => errors.push(error),
   });
   const select = (owner: object, requestId: string, target: ChildIdentity | null = identity) =>
@@ -82,6 +84,22 @@ test('the selected file source refreshes after readiness and coalesces matching 
   h.watch.filesReconciled(null);
   await settle();
   assert.equal(h.state.reads, 2);
+});
+
+test('a watch stops reading once its parent becomes a Bot chat, and a Bot parent never binds', async () => {
+  const h = createHarness();
+  h.select({}, 'ordinary');
+  await settle();
+  assert.equal(h.state.reads, 1);
+  h.state.botParent = true;
+  h.watch.filesReconciled([change('provider-child')]);
+  h.watch.parentAttached('parent');
+  await settle();
+  assert.equal(h.state.reads, 1, 'a watch bound while the parent was ordinary reads no more');
+
+  h.select({}, 'bot');
+  await settle();
+  assert.equal(h.state.reads, 1, 'a watch on a Bot parent never binds');
 });
 
 test('socket ownership and request identity prevent old disconnects and same-target cleanup from stopping a new watch', async () => {

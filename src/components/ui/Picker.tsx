@@ -220,14 +220,20 @@ interface PickerOptionProps extends Omit<
   /** Makes the option one choice of a set, as `Menu.Item checked` does. */
   checked?: boolean;
   disabled?: boolean;
+  /** One glyph in a grid, such as an emoji, instead of a row. */
+  cell?: boolean;
   onSelect: () => void;
 }
+
+const CELL =
+  'flex h-control-md select-none items-center justify-center rounded-md text-heading outline-none';
 
 function PickerOption({
   index,
   icon,
   checked,
   disabled = false,
+  cell = false,
   onSelect,
   className,
   children,
@@ -254,7 +260,12 @@ function PickerOption({
       onClick={() => {
         if (!disabled) onSelect();
       }}
-      className={cn(ITEM_ROW, 'cursor-pointer text-primary', ITEM_HIGHLIGHT.active, className)}
+      className={cn(
+        cell ? CELL : ITEM_ROW,
+        'cursor-pointer text-primary',
+        ITEM_HIGHLIGHT.active,
+        className,
+      )}
     >
       <ItemContent icon={icon} checked={checked}>
         {children}
