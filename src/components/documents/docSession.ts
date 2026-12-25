@@ -118,7 +118,12 @@ export class DocSession {
     const { theirs } = this.state;
     if (!theirs) return;
     this.base = theirs;
-    this.set({ theirs: null, title: theirs.title, text: theirs.text });
+    this.set({
+      theirs: null,
+      title: theirs.title,
+      text: theirs.text,
+      editable: theirs.editable,
+    });
   }
 
   /** Drops the session with its document, which was deleted. */
@@ -170,6 +175,7 @@ export class DocSession {
       editable: copy.editable,
       title: retitled ? title : copy.title,
       text: edited ? text : copy.text,
+      error: edited ? this.state.error : null,
     });
   }
 
