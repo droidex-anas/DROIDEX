@@ -8,6 +8,7 @@ import type { HarnessLimits } from '../providers/harnessLimits.js';
 import { PROJECT_WORKER_GUIDE, WORKER_REPORT_GUIDE } from '../sessionGuidance.js';
 import { openChildForParent } from '../testing/childSettingsTestSupport.js';
 import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
+import { fastForward } from '../testing/fastForward.js';
 import { writeProviderConversation } from '../testing/historyCharacterizationSupport.js';
 import { enableAlt, end, plan, start, testLimits, toolCaller } from '../testing/leadToolFixture.js';
 import {
@@ -240,22 +241,19 @@ test('route distinguishes loading, missing and signed-out harnesses and prices t
 });
 
 test("a closed lead's tools stop working, even once the chat reopens", async (t) => {
-  const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime(
-    [],
-    undefined,
-    10,
-  );
+  const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime();
   t.after(async () => {
     runtime.close();
     await projects.rename(id, 'Release');
     await h.dispose();
   });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const lead = new FakeFactorySession('lead', {}, h.calls);
   h.runtime.createQueue.push(lead);
   historyLoaded.resolve();
   await runtime.start();
   await projects.queueWake(id, { kind: 'message', text: 'Ship it' });
-  await lead.waitForPrompts(1);
+  await fastForward(t, lead.waitForPrompts(1));
   const leadId = projects.find(id)?.lead.appSessionId;
   assert.ok(leadId);
   const list = served.get('lead')?.server.tools.find((tool) => tool.name === 'list_agents');
@@ -282,11 +280,7 @@ test(
   'a Project worker can report after launch and resume, but the closed server cannot write',
   { timeout: 15_000 },
   async (t) => {
-    const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime(
-      [],
-      undefined,
-      10,
-    );
+    const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime();
     t.after(async () => {
       runtime.close();
       await projects.rename(id, 'Release');
@@ -294,13 +288,14 @@ test(
     });
     await initWorktreeRepo(h.home);
 
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
     const lead = new FakeFactorySession('lead', {}, h.calls);
     const worker = new FakeFactorySession('worker', {}, h.calls);
     h.runtime.createQueue.push(lead, worker);
     historyLoaded.resolve();
     await runtime.start();
     await projects.queueWake(id, { kind: 'message', text: 'Ship it' });
-    await lead.waitForPrompts(1);
+    await fastForward(t, lead.waitForPrompts(1));
     const leadServer = served.get('lead')?.server;
     assert.ok(leadServer);
     const callLead = toolCaller(leadServer);
@@ -331,7 +326,7 @@ test(
     await worker.waitForPrompts(1);
     assert.equal(worker.prompts[0], brief);
     // The fake stream is empty. Let the lead receive its wake before reading the handoff.
-    await lead.waitForPrompts(2);
+    await fastForward(t, lead.waitForPrompts(2));
     assert.match(
       lead.prompts[1],
       /T1 \(W1, builder, Droid\) ended its turn without calling report/,
@@ -344,7 +339,7 @@ test(
     const pending = h.manager['interactions']
       .interactionsFor({ id: workerId })
       .requestQuestion(questions);
-    await lead.waitForPrompts(3);
+    await fastForward(t, lead.waitForPrompts(3));
     assert.match(lead.prompts[2], /1\. Which example.*First.*\n2\. Which color/);
     const requested = h.events.findLast((event) => event.type === 'question.requested');
     assert.ok(requested?.type === 'question.requested');
@@ -403,11 +398,7 @@ test(
 );
 
 test('OpenCode and Devin briefs, lead messages and forwarded user captions stay unchanged', async (t) => {
-  const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime(
-    [],
-    undefined,
-    10,
-  );
+  const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime();
   t.after(async () => {
     runtime.close();
     await projects.rename(id, 'Release');
@@ -416,10 +407,11 @@ test('OpenCode and Devin briefs, lead messages and forwarded user captions stay 
   await initWorktreeRepo(h.home);
   historyLoaded.resolve();
   await runtime.start();
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const lead = new FakeFactorySession('lead', {}, h.calls);
   h.runtime.createQueue.push(lead);
   await projects.queueWake(id, { kind: 'message', text: 'Keep the examples.' });
-  await lead.waitForPrompts(1);
+  await fastForward(t, lead.waitForPrompts(1));
   await h.waitForIdle();
   const server = served.get('lead')?.server;
   assert.ok(server);
@@ -467,11 +459,7 @@ test(
   'a terminal report closes the worker and gives its port block to the next queued worker',
   { timeout: 15_000 },
   async (t) => {
-    const { h, runtime, projects, id, historyLoaded, served, problems } = await projectRuntime(
-      [],
-      undefined,
-      10,
-    );
+    const { h, runtime, projects, id, historyLoaded, served, problems } = await projectRuntime();
     t.after(async () => {
       runtime.close();
       await h.dispose();
@@ -481,11 +469,12 @@ test(
     const workers = ['T1', 'T2', 'T3', 'T4', 'T5'].map(
       (id) => new FakeFactorySession(id, {}, h.calls),
     );
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
     h.runtime.createQueue.push(lead, ...workers);
     historyLoaded.resolve();
     await runtime.start();
     await projects.queueWake(id, { kind: 'message', text: 'Ship it' });
-    await lead.waitForPrompts(1);
+    await fastForward(t, lead.waitForPrompts(1));
     const leadServer = served.get('lead')?.server;
     assert.ok(leadServer);
     const callLead = toolCaller(leadServer);

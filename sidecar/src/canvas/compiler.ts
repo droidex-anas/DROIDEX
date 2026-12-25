@@ -397,9 +397,9 @@ export class CompilerWorker {
   }
 }
 
-// Reuse one parser-only worker across back-to-back module reads, pick writes,
-// and adherence checks, retiring it once idle so it neither pays worker startup
-// per call nor holds the parser heap or event loop open indefinitely.
+// Reuse one worker across back-to-back module reads, pick writes, and
+// adherence checks, retiring it once idle so it neither pays worker startup
+// per call nor holds the worker heap or event loop open indefinitely.
 const ONE_SHOT_IDLE_MS = 5_000;
 let oneShot: { worker: CompilerWorker; inFlight: number; idle: NodeJS.Timeout | null } | null =
   null;

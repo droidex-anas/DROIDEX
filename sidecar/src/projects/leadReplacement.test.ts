@@ -4,28 +4,26 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 import { FakeFactorySession } from '../testing/fakeFactoryRuntime.js';
+import { fastForward } from '../testing/fastForward.js';
 import { plan, toolCaller } from '../testing/leadToolFixture.js';
 import { projectRuntime } from '../testing/projectRuntimeFixture.js';
 import { PROJECT_MCP_SERVER_NAME } from './projectMcpPolicy.js';
 
 test('a wake meant for a lead replaced mid-delivery goes to its replacement, not the old chat', async (t) => {
-  const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime(
-    [],
-    undefined,
-    10,
-  );
+  const { h, runtime, projects, id, historyLoaded, served } = await projectRuntime();
   t.after(async () => {
     runtime.close();
     await projects.rename(id, 'Release');
     await h.dispose();
   });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const first = new FakeFactorySession('lead', {}, h.calls);
   const second = new FakeFactorySession('lead-2', {}, h.calls);
   h.runtime.createQueue.push(first, second);
   await projects.queueWake(id, { kind: 'message', text: 'Ship it' });
   historyLoaded.resolve();
   await runtime.start();
-  await first.waitForPrompts(1);
+  await fastForward(t, first.waitForPrompts(1));
   const replaced = projects.find(id)?.lead.appSessionId;
   const server = served.get('lead')?.server;
   assert.ok(server);
@@ -43,7 +41,7 @@ test('a wake meant for a lead replaced mid-delivery goes to its replacement, not
     },
   );
   await projects.queueWake(id, { kind: 'message', text: 'Also the changelog' });
-  await second.waitForPrompts(1);
+  await fastForward(t, second.waitForPrompts(1));
   assert.match(second.prompts[0] ?? '', /Also the changelog/);
   for (const path of ['LEAD.md', 'TEAM.md', 'PLAN.md'])
     assert.ok(second.prompts[0].includes(`${path}\n`), path);
@@ -55,18 +53,19 @@ test('a wake meant for a lead replaced mid-delivery goes to its replacement, not
 });
 
 test("another model on the lead's harness carries on in the lead's chat", async (t) => {
-  const { h, runtime, projects, id, historyLoaded } = await projectRuntime([], undefined, 10);
+  const { h, runtime, projects, id, historyLoaded } = await projectRuntime();
   t.after(async () => {
     runtime.close();
     await projects.rename(id, 'Release');
     await h.dispose();
   });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const lead = new FakeFactorySession('lead', {}, h.calls);
   h.runtime.createQueue.push(lead);
   await projects.queueWake(id, { kind: 'message', text: 'Ship it' });
   historyLoaded.resolve();
   await runtime.start();
-  await lead.waitForPrompts(1);
+  await fastForward(t, lead.waitForPrompts(1));
   const chat = projects.find(id)?.lead.appSessionId;
   assert.ok(chat);
 
@@ -78,13 +77,13 @@ test("another model on the lead's harness carries on in the lead's chat", async 
   });
   assert.equal(h.manager.sessionSummary(chat)?.modelId, 'other-model');
   await projects.queueWake(id, { kind: 'message', text: 'Also the changelog' });
-  await lead.waitForPrompts(2);
+  await fastForward(t, lead.waitForPrompts(2));
   assert.match(lead.prompts[1] ?? '', /Also the changelog/);
   assert.equal(h.runtime.createCalls.length, 1);
 });
 
 test("a lead from a new chat takes over at once, from the Project's files", async (t) => {
-  const { h, runtime, projects, id, historyLoaded } = await projectRuntime([], undefined, 10);
+  const { h, runtime, projects, id, historyLoaded } = await projectRuntime();
   t.after(async () => {
     runtime.close();
     await projects.rename(id, 'Release');
@@ -93,11 +92,12 @@ test("a lead from a new chat takes over at once, from the Project's files", asyn
   const first = new FakeFactorySession('lead', {}, h.calls);
   const second = new FakeFactorySession('lead-2', {}, h.calls);
   h.runtime.createQueue.push(first, second);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const working = first.deferNextStream();
   await projects.queueWake(id, { kind: 'message', text: 'Ship it' });
   historyLoaded.resolve();
   await runtime.start();
-  await first.waitForPrompts(1);
+  await fastForward(t, first.waitForPrompts(1));
   const chat = projects.find(id)?.lead.appSessionId;
   assert.ok(chat);
   // The chat's list of waiting messages shortens one this long; the new lead still gets all of it.
@@ -108,7 +108,7 @@ test("a lead from a new chat takes over at once, from the Project's files", asyn
   // As runtime.setLead hands another harness over; no other wake comes.
   await projects.setLead(id, { provider: 'droid', modelId: 'other-model' });
   working.resolve();
-  await second.waitForPrompts(1);
+  await fastForward(t, second.waitForPrompts(1));
   // What the user typed while the old lead worked reaches the new one, once and in order.
   assert.deepEqual(second.prompts.join().match(/Also the changelog|And the documentation/g), [
     'Also the changelog',
@@ -123,11 +123,7 @@ test("a lead from a new chat takes over at once, from the Project's files", asyn
 });
 
 test('the first wake starts the lead with it as its first prompt, and later wakes reuse the chat', async (t) => {
-  const { h, runtime, projects, id, historyLoaded, problems, served } = await projectRuntime(
-    [],
-    undefined,
-    10,
-  );
+  const { h, runtime, projects, id, historyLoaded, problems, served } = await projectRuntime();
   t.after(async () => {
     runtime.close();
     // Changes run in order, so this lands after any save the queue began.
@@ -137,6 +133,7 @@ test('the first wake starts the lead with it as its first prompt, and later wake
   const lead = new FakeFactorySession('lead', {}, h.calls);
   h.runtime.createQueue.push(lead);
 
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   await projects.queueWake(id, { kind: 'message', text: 'Ship it' });
   const starting = runtime.start();
   // A due wake waits for history: before it loads, a lead that exists looks missing.
@@ -145,7 +142,8 @@ test('the first wake starts the lead with it as its first prompt, and later wake
   historyLoaded.resolve();
   await starting;
 
-  await lead.waitForPrompts(1);
+  await fastForward(t, lead.waitForPrompts(1));
+  t.mock.timers.reset();
   assert.match(lead.prompts[0] ?? '', /Ship it/);
   const leadId = projects.find(id)?.lead.appSessionId;
   assert.ok(leadId);
@@ -168,8 +166,10 @@ test('the first wake starts the lead with it as its first prompt, and later wake
     await client.close();
   }
 
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   await projects.queueWake(id, { kind: 'message', text: 'Also the changelog' });
-  await lead.waitForPrompts(2);
+  await fastForward(t, lead.waitForPrompts(2));
+  t.mock.timers.reset();
   assert.match(lead.prompts[1] ?? '', /Also the changelog/);
   await h.waitForIdle();
   const running = lead.deferNextStream();
@@ -190,7 +190,7 @@ test('the first wake starts the lead with it as its first prompt, and later wake
 });
 
 test('a lead switched away and back ahead of a queued bind retires the stale chat', async (t) => {
-  const { h, runtime, projects, id, historyLoaded } = await projectRuntime([], undefined, 10);
+  const { h, runtime, projects, id, historyLoaded } = await projectRuntime();
   t.after(async () => {
     runtime.close();
     await h.dispose();
@@ -217,7 +217,7 @@ test('a lead switched away and back ahead of a queued bind retires the stale cha
 });
 
 test('withdrawing a wake during the lead write leaves memory and disk unbound', async (t) => {
-  const { h, runtime, projects, id } = await projectRuntime([], undefined, 10);
+  const { h, runtime, projects, id } = await projectRuntime();
   t.after(async () => {
     runtime.close();
     await h.dispose();
@@ -239,7 +239,7 @@ test('withdrawing a wake during the lead write leaves memory and disk unbound', 
 });
 
 test('switching an unbound lead away and back cancels the original catalog lookup', async (t) => {
-  const { h, runtime, projects, id, historyLoaded } = await projectRuntime([], undefined, 10);
+  const { h, runtime, projects, id, historyLoaded } = await projectRuntime();
   t.after(async () => {
     runtime.close();
     await h.dispose();
@@ -258,7 +258,7 @@ test('switching an unbound lead away and back cancels the original catalog looku
 });
 
 test('a second unbound lead selection withdraws a wake awaiting its model catalog', async (t) => {
-  const { h, runtime, projects, id } = await projectRuntime([], undefined, 10);
+  const { h, runtime, projects, id } = await projectRuntime();
   t.after(async () => {
     runtime.close();
     await h.dispose();
@@ -278,7 +278,7 @@ test('a second unbound lead selection withdraws a wake awaiting its model catalo
 });
 
 test('rescue and an unspecified lead use the cheapest model instead of the catalog default', async (t) => {
-  const { h, runtime, id } = await projectRuntime([], undefined, 10);
+  const { h, runtime, id } = await projectRuntime();
   t.after(async () => {
     runtime.close();
     await h.dispose();

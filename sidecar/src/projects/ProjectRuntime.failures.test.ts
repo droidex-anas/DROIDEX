@@ -58,7 +58,7 @@ const plan = {
 
 /** A Project whose lead planned T1 on Codex and T2 on Droid, with both workers running. */
 async function twoHarnessProject(t: TestContext) {
-  const fixture = await projectRuntime([], undefined, 10);
+  const fixture = await projectRuntime();
   const { h, runtime, projects, id, historyLoaded, served } = fixture;
   t.after(async () => {
     runtime.close();
