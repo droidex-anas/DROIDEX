@@ -11,6 +11,8 @@ export interface SuggestionSettings {
   predictions: boolean;
   /** Guesses in every chat. Null uses a small model, of the chat's own harness where it has one. */
   predictionModel: PredictionModel | null;
+  /** Learns the user's habits from what they typed, and sends them along with each guess. */
+  learnHabits: boolean;
   /** Shows work left open in a workspace's chats on its new chat screen. */
   tasks: boolean;
   taskSearch: TaskSearchPeriod;
@@ -83,7 +85,12 @@ export type SuggestionsCommand =
       change: Partial<
         Pick<
           SuggestionSettings,
-          'predictions' | 'predictionModel' | 'tasks' | 'taskSearch' | 'taskSearchModel'
+          | 'predictions'
+          | 'predictionModel'
+          | 'learnHabits'
+          | 'tasks'
+          | 'taskSearch'
+          | 'taskSearchModel'
         >
       >;
     }
@@ -97,6 +104,10 @@ export type SuggestionsCommand =
   | { type: 'suggestions.hideTask'; cwd: string; key: string }
   | { type: 'suggestions.restoreTask'; workspace: string; key: string }
   | { type: 'suggestions.listHidden' }
+  | { type: 'suggestions.listHabits' }
+  /** The habit is not learned again. */
+  | { type: 'suggestions.removeHabit'; habit: string }
+  | { type: 'suggestions.clearHabits' }
   /** Forgets every task found and every task hidden. Chats stay as they are. */
   | { type: 'suggestions.clear' };
 
@@ -112,6 +123,8 @@ export type SuggestionsEvent =
     }
   /** Sent as each guess ends and to a window that connects. Kept in memory only. */
   | { type: 'suggestions.lastGuess'; lastGuess: LastGuess }
+  /** The lines that go along with each guess, for Settings. */
+  | { type: 'suggestions.habits'; habits: string[] }
   /** At most three, best first. */
   | { type: 'suggestions.tasks'; cwd: string; tasks: SuggestedTask[] }
   | { type: 'suggestions.hidden'; tasks: HiddenTask[] };

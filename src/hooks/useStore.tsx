@@ -244,6 +244,8 @@ export interface AppState {
   suggestionSettings: SuggestionSettings | null;
   /** Null until the sidecar has asked for one since it started. */
   lastGuess: LastGuess | null;
+  /** What was learned of how the user works, as Settings last asked for it. */
+  habits: string[];
   /** Work the chats of a folder's repository left open. */
   suggestedTasks: FoundTasks;
   hiddenTasks: HiddenTask[];
@@ -753,6 +755,7 @@ export const initialState: AppState = {
   needsYou: [],
   suggestionSettings: null,
   lastGuess: null,
+  habits: [],
   suggestedTasks: loadFoundTasks(),
   hiddenTasks: [],
   promptPredictions: {},
@@ -1514,6 +1517,8 @@ function reduceSessionData(state: AppState, action: Action): AppState | undefine
       return { ...state, hiddenTasks: action.tasks };
     case 'suggestions.lastGuess':
       return { ...state, lastGuess: action.lastGuess };
+    case 'suggestions.habits':
+      return { ...state, habits: action.habits };
     case 'suggestions.prediction':
       return {
         ...state,
