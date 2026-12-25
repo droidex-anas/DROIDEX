@@ -270,7 +270,7 @@ two Macs counts twice.
 Each event sets `$process_person_profile` to false, so PostHog keeps no profile,
 and `$geoip_disable` to true, so it looks up no location. PostHog still receives
 the connection's IP address; keep it from being stored under **Settings >
-Project > General > IP data capture configuration**.
+Project > Privacy > Discard client IP data**.
 
 `Settings > Privacy & diagnostics > Anonymous usage analytics` is on by default
 and separate from the crash report switch. Turning it off stops a report that is
