@@ -1,6 +1,6 @@
 import type { BotQuotaLine } from '@droidex/protocol';
 import { PROVIDER_MARKS } from '../../features/providers/providerIdentity';
-import { resetsWhen } from '../../lib/usageLimit';
+import { formatResetTime, resetsWhen } from '../../lib/usageLimit';
 import { ModelIcon } from '../ModelIcon';
 import { Tooltip } from '../ui/Tooltip';
 import { cn } from '../ui/cn';
@@ -11,8 +11,18 @@ const NAMES = new Intl.ListFormat('en', { type: 'conjunction' });
 
 const percent = (used: number) => `${String(Math.round(used))}%`;
 
+/** A reading older than this says when it was taken. */
+const OLD_MS = 15 * 60_000;
+
 function resetText({ resetsAt }: BotQuotaLine): string {
   return resetsAt === undefined ? '' : `Resets ${resetsWhen(resetsAt, Date.now())}`;
+}
+
+function noteOf(plan: BotQuotaLine): string {
+  if (plan.usedPercent === undefined) return 'Can’t be read right now';
+  const { observedAt } = plan;
+  const isOld = observedAt !== undefined && Date.now() - observedAt > OLD_MS;
+  return isOld ? `As of ${formatResetTime(observedAt, Date.now())}` : resetText(plan);
 }
 
 /** What is used of each account's plan, and when it starts over. */
@@ -41,10 +51,6 @@ function Account({ account: { provider, label, pools } }: { account: AccountUsag
   const plan = pools[0];
   const core = pools.at(1);
   const atLine = plan.state === 'at-line';
-  const known = plan.usedPercent !== undefined;
-  let note = resetText(plan);
-  if (!known) note = 'Can’t be read right now';
-  else if (plan.state === 'stale') note = 'Not up to date';
   return (
     <li className="flex items-center gap-3 px-2 py-2 tabular-nums">
       <UsageRing used={plan.usedPercent} atLine={atLine} className="size-control-md">
@@ -60,9 +66,9 @@ function Account({ account: { provider, label, pools } }: { account: AccountUsag
           )}
         </p>
         <p className="flex justify-between gap-3 text-caption text-muted">
-          <span className="truncate">{note}</span>
+          <span className="truncate">{noteOf(plan)}</span>
           {core?.usedPercent !== undefined && (
-            <Tooltip label={resetText(core)}>
+            <Tooltip label={noteOf(core)}>
               <span className={cn('shrink-0', core.state === 'at-line' && 'text-warning')}>
                 Core {percent(core.usedPercent)}
               </span>

@@ -7,10 +7,10 @@ import { EmptyState } from '../../ui/EmptyState';
 import { Row } from '../../ui/Row';
 import { nameOf } from '../botView';
 import { OpensMark } from '../kit/BotCard';
-import { COMMITMENT_STATUS, STATUS, StatusIcon, type StatusTone } from '../kit/status';
+import { STATUS, StatusIcon, type StatusTone } from '../kit/status';
 import { showPage } from './botUi';
 import { JobPeek } from './JobPeek';
-import { isOver } from './jobs';
+import { isOver, standingOf, useJobDetail } from './jobs';
 import { ShowEarlier } from './JobStory';
 import { MadeFile } from './MadeFile';
 
@@ -109,7 +109,8 @@ function OwnBrowser({ chat }: { chat: string | undefined }) {
 }
 
 function JobRow({ job, snapshot }: { job: BotActivityRow; snapshot: BotSnapshot }) {
-  const status = COMMITMENT_STATUS[job.status];
+  const detail = useJobDetail(job.commitmentId, job.status === 'running');
+  const status = standingOf(job, detail, snapshot);
   const { label, tone } = STATUS[status];
   const made = job.outputs.findLast((output) => output.kind === 'library');
   return (

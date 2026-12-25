@@ -146,14 +146,14 @@ export function BubbleRow({
   );
 }
 
-/** Your words, as you typed them. */
+/** Your words, as the field showed them. */
 export function TextBubble({
   text,
   ...shell
 }: Omit<BubbleShellProps, 'children' | 'from'> & { text: string }) {
   return (
-    <BubbleShell {...shell} from="you" className="px-3.5 py-2">
-      <p className="whitespace-pre-wrap break-words text-prose">{text}</p>
+    <BubbleShell {...shell} from="you" className="bot-prose px-3.5 py-2">
+      <Markdown authored>{text}</Markdown>
     </BubbleShell>
   );
 }

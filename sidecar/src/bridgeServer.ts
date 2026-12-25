@@ -26,6 +26,7 @@ import type { CanvasImages } from './canvas/canvasImageRoute.js';
 import type { ProjectExportAdmission } from './canvas/projectExports.js';
 import { serveLazyCanvasRoutes } from './canvas/lazyCanvasHttpRoutes.js';
 import { serveBridgeDiagnostics } from './bridgeDiagnosticRoutes.js';
+import type { RemindersAhead } from './bot/reminders.js';
 import { sameBridgeToken } from './bridgeToken.js';
 import { serveProfileUsage } from './usage/profileRoute.js';
 import type { LibraryService } from './library/LibraryService.js';
@@ -81,6 +82,8 @@ export function startBridgeServer(options: {
   workingSessionCount?: () => number;
   // Electron keeps a windowless sidecar running for these too.
   reportWakesDue?: () => number;
+  // And warns that these do not reach the user while the app is closed.
+  reminders?: () => RemindersAhead | undefined;
   getProfileUsage?: () => unknown;
   library?: LibraryService;
   onChildHistoryWatch?: (
@@ -128,6 +131,7 @@ export function startBridgeServer(options: {
         },
         workingSessionCount: () => options.workingSessionCount?.() ?? 0,
         reportWakesDue: () => options.reportWakesDue?.() ?? 0,
+        reminders: () => options.reminders?.(),
       })
     )
       return;

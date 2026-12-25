@@ -70,12 +70,14 @@ export function plushArt({ shape, hue, head }: BotLook, size: number): PlushArt 
     case 'sprout':
       return { ...bare, worn: [picture('sprout', 'sprout', seat.crown)] };
     case 'beanie':
-    case 'cap': {
+    case 'cap':
+    case 'santa-hat': {
       const [left, right, brim] = plush.inside[head];
       const [dx, dy] = seat[head];
       return {
         ...bare,
-        worn: [picture(`${head}-${hue}`, head, seat[head])],
+        // Red on every bot.
+        worn: [picture(head === 'santa-hat' ? head : `${head}-${hue}`, head, seat[head])],
         hat: { left: left + dx, right: right + dx, brim: brim + dy },
       };
     }

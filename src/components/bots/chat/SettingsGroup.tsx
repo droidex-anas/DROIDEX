@@ -16,20 +16,21 @@ export function SettingsGroup({ title, children }: { title?: string; children: R
 export function FoldedList({
   icon,
   label,
-  count,
+  meta,
   note,
   children,
 }: {
   icon: ReactNode;
   label: string;
-  count: number;
+  /** What is in it, in a word: how many, say. */
+  meta: ReactNode;
   /** What the list is, once it is open. */
   note?: string;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   return (
-    // These come last in the tab, so once open the list comes up from below the edge.
+    // One near the end of the tab comes up from below the edge once it is open.
     <div
       onTransitionEnd={({ currentTarget, propertyName }) => {
         if (open && propertyName === 'grid-template-rows')
@@ -39,7 +40,7 @@ export function FoldedList({
       <Row
         icon={icon}
         label={label}
-        meta={count}
+        meta={meta}
         trailing={<FoldChevron open={open} />}
         aria-expanded={open}
         onClick={() => {

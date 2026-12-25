@@ -43,9 +43,11 @@ test('a reminder comes back until the user removes it, and serves no commitment'
   const [next] = h.service.snapshot().reminders;
   assert.equal(next.id, 'w_stretch');
   assert.ok(next.at > Date.now());
+  assert.deepEqual(h.runtime.remindersAhead(), { from: 'Bot', count: 1, next: next.at });
 
   // One that came due while Bot is paused goes with the routine.
   await h.runtime.setPaused(true, 'pause');
+  assert.equal(h.runtime.remindersAhead(), undefined);
   await h.service.fireDue(next.at);
   assert.equal(h.service.readRecord().inbox.length, 1);
   await h.service.cancelReminder(next.id);

@@ -22,6 +22,7 @@ function createManager(options: BrowserSessionManagerOptions = {}): BrowserSessi
 }
 
 class FakeRuntime implements BrowserRuntime {
+  readonly handOvers: boolean[] = [];
   clicks: BrowserTarget[] = [];
   hovers: BrowserTarget[] = [];
   selections: { ref: string; value: string }[] = [];
@@ -155,7 +156,8 @@ class FakeRuntime implements BrowserRuntime {
       html: '<button>Save</button>',
     };
   }
-  async handOver() {
+  async handOver(userControl: boolean) {
+    this.handOvers.push(userControl);
     return { url: 'https://example.com/where-the-user-went' };
   }
   async network() {
@@ -446,4 +448,24 @@ test('while the user has the page its agent can neither use nor see it, and the 
   await manager.setUserControl('m1', false);
   await manager.click({ appSessionId: 'm1', ref: 'e1' });
   assert.deepEqual(runtime.clicks, [{ ref: 'e1' }]);
+  assert.deepEqual(runtime.handOvers, [true, false]);
+});
+
+test('a page the user had taken is still theirs when the sidecar takes it up again', async () => {
+  let runtime!: FakeRuntime;
+  const manager = createManager({
+    runtimeFactory: (_id, viewport) => (runtime = new FakeRuntime(viewport)),
+  });
+  manager.restore([
+    {
+      appSessionId: 'm1',
+      browserSessionId: 'kept-1',
+      url: 'https://kept.example/',
+      viewport: { width: 1440, height: 900, deviceScaleFactor: 2 },
+      viewportMode: 'fit',
+      userControl: true,
+    },
+  ]);
+  await assert.rejects(async () => manager.readPage('m1'), /The user has taken control/);
+  assert.deepEqual(runtime.handOvers, [true]);
 });

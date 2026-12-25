@@ -34,6 +34,10 @@ export function accountName(harnesses: Harnesses, login: BotLogin): string {
   return account?.label ?? PROVIDER_LABELS[login.provider];
 }
 
+/** Whether you set a kind of work aside for this account. */
+export const isFor = (pin: BotDelegation['pins'][number], login: BotLogin) =>
+  pin.login !== undefined && sameLogin(pin.login, login);
+
 /** An account with no entry is on. */
 export function isOn(logins: Logins, login: BotLogin): boolean {
   return logins.find((entry) => sameLogin(entry.login, login))?.enabled ?? true;

@@ -48,9 +48,13 @@ export function DoingBubble({ doing, first }: { doing: Doing; first: boolean }) 
 
 const STEADY_MS = 800;
 
-/** Steps can follow each other in a blink, so a mark changes only for one that lasts. */
+/**
+ * Steps can follow each other in a blink, so a mark changes only for one that
+ * lasts. Its words show at once, and what came before them does not come back.
+ */
 function useSteady(doing: Doing): Doing {
   const [steady, setSteady] = useState(doing);
+  if (doing === 'typing' && steady !== doing) setSteady(doing);
   useEffect(() => {
     const timer = setTimeout(() => {
       setSteady(doing);
@@ -59,7 +63,7 @@ function useSteady(doing: Doing): Doing {
       clearTimeout(timer);
     };
   }, [doing]);
-  return doing === 'typing' ? doing : steady;
+  return steady;
 }
 
 function Three({ className }: { className: string }) {

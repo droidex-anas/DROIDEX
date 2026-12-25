@@ -3,11 +3,12 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Check, CornerDownLeft } from '@droidex/icons';
 import type { BotDecisionView } from '@droidex/protocol';
 import { useStoreSelector } from '../../../hooks/useStore';
+import { holdsWords } from '../../../lib/holdsWords';
 import { Kbd } from '../../ui/Kbd';
 import { cn } from '../../ui/cn';
 import { settle } from './act';
 import { BubbleShell } from './BotBubble';
-import { setBotUi } from './botUi';
+import { setBotUi, useBotUi } from './botUi';
 import { takesAnswer } from './thread';
 
 type Question = Extract<BotDecisionView['subject'], { kind: 'user-choice' }>;
@@ -19,9 +20,9 @@ function answersKey(event: globalThis.KeyboardEvent): boolean {
   if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return false;
   const target = event.target;
   if (!(target instanceof HTMLElement)) return true;
-  if (target.closest('[role="dialog"], [role="menu"]') || target.isContentEditable) return false;
-  if (target instanceof HTMLTextAreaElement) return target.value === '';
-  return !(target instanceof HTMLInputElement || target instanceof HTMLSelectElement);
+  if (target.closest('[role="dialog"], [role="menu"]')) return false;
+  if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement) return false;
+  return !holdsWords(target);
 }
 
 /**
@@ -67,11 +68,15 @@ export function ChoiceBlock({
   );
 
   const settingsOpen = useStoreSelector((state) => state.settingsOpen);
+  // Your own words can start with a number too.
+  const inYourWords = useBotUi().replyTo !== null;
   useEffect(() => {
-    if (!open || !answering || settingsOpen) return;
+    if (!open || !answering || settingsOpen || inYourWords) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       const index = Number(event.key) - 1;
       if (!(index >= 0 && index < options.length) || !answersKey(event)) return;
+      // The welcome covers the chat it is in.
+      if (buttons.current[0]?.closest('[inert]')) return;
       event.preventDefault();
       choose(options[index]);
     };
@@ -79,7 +84,7 @@ export function ChoiceBlock({
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, answering, settingsOpen, options, choose]);
+  }, [open, answering, settingsOpen, inYourWords, options, choose]);
 
   const onArrows = (event: KeyboardEvent) => {
     const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];

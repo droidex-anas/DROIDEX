@@ -45,13 +45,13 @@ export async function openFile(ref: BotFileRef): Promise<void> {
     return;
   }
   try {
+    let { changedSince } = file;
     if (file.ref.kind === 'library') {
-      await openFromLibrary(file.ref.artifactId, file.ref.version);
+      if ((await openFromLibrary(file.ref.artifactId)) !== file.ref.version) changedSince = true;
     } else if (file.root && file.path) {
       await openWorkspaceFile(file.root, file.path);
-      if (file.changedSince)
-        toast.info(`This file has changed since ${readBotStatus().name} made it.`);
     }
+    if (changedSince) toast.info(`This file has changed since ${readBotStatus().name} made it.`);
   } catch (error) {
     toast.error(whyNot(error));
   }
@@ -75,6 +75,7 @@ function useFiles() {
 export function FilesTab() {
   const { name } = useBotStatus();
   const { files, loaded, failure, load } = useFiles();
+  const jobs = useBot((state) => state.snapshot?.activity);
   if (!loaded && !failure) return null;
   if (files.length === 0) {
     return (
@@ -94,7 +95,11 @@ export function FilesTab() {
         <section key={day} aria-label={day}>
           <h3 className="px-3 pb-1 pt-3 text-label text-muted">{day}</h3>
           {entries.map(({ file }) => (
-            <FileRow key={fileKey(file.ref)} file={file} />
+            <FileRow
+              key={fileKey(file.ref)}
+              file={file}
+              madeFor={jobs?.find(({ commitmentId }) => commitmentId === file.commitmentId)?.title}
+            />
           ))}
         </section>
       ))}
@@ -105,7 +110,7 @@ export function FilesTab() {
 const GONE = { missing: 'Gone', revoked: 'Folder turned off' };
 
 /** One file; pressing it opens it where files of its kind open. */
-export function FileRow({ file }: { file: BotFileRow }) {
+export function FileRow({ file, madeFor }: { file: BotFileRow; madeFor?: string }) {
   const { title, availability, createdAt, ref, type } = file;
   const Icon = FILE_ICON[type];
   const here = availability === 'available';
@@ -132,7 +137,7 @@ export function FileRow({ file }: { file: BotFileRow }) {
           {title}
         </span>
         <span className="block truncate text-caption text-muted">
-          {here ? formatTime(createdAt) : GONE[availability]}
+          {[here ? formatTime(createdAt) : GONE[availability], madeFor].filter(Boolean).join(' · ')}
         </span>
       </span>
       {here && <OpensMark />}

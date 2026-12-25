@@ -194,7 +194,7 @@ const HOME_TOOLS = [
     autonomy: autonomySchema
       .optional()
       .describe(
-        'How far an implement child goes by itself. Leave it out: medium runs its commands, Git and pull request without asking. high also edits outside its own folder. low asks the user before every command and off before every step, so pass those only when the user wants to approve each one. Merges into the default branch, deploys, spending and deletes outside its worktree, or in a folder outside Git, wait for the user at every level.',
+        'How far an implement child goes by itself. Leave it out: high runs its commands, Git and pull request without asking, and edits outside its own folder too. medium asks before those edits. low asks the user before every command and off before every step, so pass those only when the user wants to approve each one. Merges into the default branch, deploys, spending and deletes outside its worktree, or in a folder outside Git, wait for the user at every level.',
       ),
   }),
   declare('chat_list', 'List the chats you started, with their status.', {
@@ -253,11 +253,13 @@ const HOME_TOOLS = [
   ),
   declare(
     'watch_set',
-    'Wake at a time: a reminder or routine for the user, something to look at again and again, or a check on your own work. Or hear at once of a chat of the user, the next time it stops or asks, or of a Project, each time until you cancel the watch. One you message or start is watched already. Or follow a pull request for its writer child: failed checks and reviews go to the child, and you hear when it is green, ready, merged, closed or stuck. A PR that a writer opens is watched already.',
+    'Wake at a time: a reminder or routine for the user, something to look at again and again, or a check on your own work. Or follow a chat or Project of the user for a commitment: you hear at once each time it stops or asks, until the commitment ends. Without a commitment you hear of a chat the next time only, and of a Project until you cancel the watch. One you message or start is watched already, though for no commitment until you name it here. Or follow a pull request for its writer child: failed checks and reviews go to the child, and you hear when it is green, ready, merged, closed or stuck. A PR that a writer opens is watched already.',
     {
       commitmentId: commitmentId
         .optional()
-        .describe('Required for a PR. Leave it out of a reminder that serves no commitment.'),
+        .describe(
+          'What the watch serves, and ends with. Required for a PR. Leave it out when there is none.',
+        ),
       kind: z.enum(['pr', 'time', 'chat']),
       pr: text(500).optional(),
       chat: text(128)
@@ -303,11 +305,38 @@ const HOME_TOOLS = [
       ),
     },
   ),
-  declare('watch_cancel', 'Cancel a watch.', { watchId: text(64) }),
+  declare(
+    'watch_cancel',
+    'Cancel a watch. For a chat that you handle this gives the chat back to the user.',
+    { watchId: text(64) },
+  ),
   declare(
     'watch_chats',
     "Which of the user's chats and Projects you hear of when they stop or ask: all of them, as from the start, or only those you watch. Change it when the user wants to hear less of them, or more again.",
     { follow: z.enum(['all', 'watched']) },
+  ),
+  declare(
+    'session_approval',
+    "Read what a chat of the user's own waits for approval of, whole, or answer one of those for them, once they said so. What is onlyUser waits for their tap in that chat.",
+    {
+      sessionId: text(128).describe("The user's chat, from session_list."),
+      requestId: text(200).optional().describe('The one you answer, as read here.'),
+      answer: z
+        .enum(['allow', 'deny'])
+        .optional()
+        .describe('What the user told you. Leave it out to read what waits.'),
+    },
+  ),
+  declare(
+    'session_handover',
+    "Take over the approvals of a chat of the user's own when they tell you to run or handle it: its ordinary steps then go on without them, by the rules of your own agents. False gives it back. Returns the chats you handle.",
+    {
+      sessionId: text(128).describe("The user's chat, from session_list."),
+      handled: z.boolean(),
+      commitmentId: commitmentId
+        .optional()
+        .describe('What you handle it for. The chat goes back to the user once that ends.'),
+    },
   ),
   declare(
     'project_read',

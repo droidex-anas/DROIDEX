@@ -46,7 +46,7 @@ Leave surfaces that already work without lines alone.
 | First-run welcome and closing titles | `hero` | 48 / 52 | 400 | `text` |
 | First-run step titles | `headline` | 30 / 36 | 500 | `text` |
 | Page title (settings, welcome) | `title` | 22 / 28 | 600 | `text` |
-| Markdown h1 | `display` | 24 / 30 | 600 | `text` |
+| Announcement title, markdown h1 | `display` | 24 / 30 | 600 | `text` |
 | Dialog and sheet title, markdown h2–h3 | `heading` | 18 / 22 | 600 | `text` |
 | Card title, empty-state headline, markdown h4 | `subheading` | 16 / 20 | 600 | `text` |
 | Chat messages, markdown body | `prose` | 15 / 24 | 400 | `text` |

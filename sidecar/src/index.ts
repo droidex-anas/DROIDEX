@@ -192,6 +192,7 @@ const server = startBridgeServer({
   },
   workingSessionCount: () => manager.workingSessionCount(),
   reportWakesDue: () => manager.reportWakesDue() + (openBot?.runtime.wakesDue() ?? 0),
+  reminders: () => openBot?.runtime.remindersAhead(),
   getProfileUsage: async () => {
     await usageSessions.queue([], true);
     return await usage.snapshot();

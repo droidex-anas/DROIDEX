@@ -28,12 +28,14 @@ export interface Said {
 interface Draft extends Said {
   /** How many are still being saved, which sending waits for. */
   saving: number;
+  /** Goes up each time the app starts a text for you, which takes you to the field. */
+  started: number;
 }
 
 /** The chat's own draft; a job's goes by the job's id. */
 export const CHAT_DRAFT = 'chat';
 
-const EMPTY: Draft = { text: '', files: [], library: [], saving: 0 };
+const EMPTY: Draft = { text: '', files: [], library: [], saving: 0, started: 0 };
 const drafts = new Map<string, Draft>();
 const listeners = new Set<() => void>();
 
@@ -48,15 +50,22 @@ export function editDraft(id: string, change: Partial<Draft>): void {
   });
 }
 
-/** Puts back what didn't go, unless you are already writing the next one. */
+/** Puts back what didn't go, before anything you wrote since. */
 export function restoreDraft(id: string, { text, files, library }: Said): void {
   const next = readDraft(id);
   const added = new Set(next.library.map(({ artifact }) => artifact.id));
   editDraft(id, {
-    text: next.text || text,
+    text: [text, next.text].filter(Boolean).join('\n'),
     files: [...new Set([...files, ...next.files])],
     library: [...library.filter(({ artifact }) => !added.has(artifact.id)), ...next.library],
   });
+}
+
+/** Starts a text for you to finish, after what you already wrote. */
+export function appendToDraft(id: string, text: string): void {
+  const { text: written, started } = readDraft(id);
+  const before = written.trimEnd();
+  editDraft(id, { text: before ? `${before}\n${text}` : text, started: started + 1 });
 }
 
 function subscribe(listener: () => void): () => void {

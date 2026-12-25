@@ -84,8 +84,8 @@ export interface BrowserRuntime {
   console(): Promise<BrowserConsoleEvent[]>;
   evaluate(script: string): Promise<BrowserActionResult>;
   fillCredentials?(): Promise<BrowserActionResult>;
-  /** Drops the agent's queued actions and says where the page is, as the user may have moved it. */
-  handOver(): Promise<BrowserNativeOkResult['address']>;
+  /** Drops what the agent has under way and says where the page is, as the user may have moved it. */
+  handOver(userControl: boolean): Promise<BrowserNativeOkResult['address']>;
   close(): Promise<void>;
 }
 
@@ -193,12 +193,12 @@ export class BrowserSessionManager {
     return this.applied(session, await session.runtime.goForward(options));
   }
 
-  /** The user takes the page to themselves, or gives it back. What the agent already began still ends. */
+  /** The user takes the page to themselves, or gives it back. What the agent already began still ends, unseen by it. */
   async setUserControl(appSessionId: string, userControl: boolean): Promise<void> {
     const session = this.requireSession(appSessionId);
     session.state = { ...session.state, userControl };
     try {
-      const address = await session.runtime.handOver();
+      const address = await session.runtime.handOver(userControl);
       session.state = { ...session.state, ...address };
     } finally {
       if (this.resolveSession(appSessionId) === session) this.emitUpdated(session.state);
@@ -541,6 +541,10 @@ export class BrowserSessionManager {
         browserSessionId,
         url,
       });
+      if (browser.userControl)
+        this.setUserControl(appSessionId, true).catch((error: unknown) => {
+          console.error(`The page of chat ${appSessionId} could not be kept to the user`, error);
+        });
     }
     return closed;
   }

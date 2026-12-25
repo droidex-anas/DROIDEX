@@ -320,6 +320,8 @@ export type ClientCommand =
         url: string;
         viewport: BrowserViewport;
         viewportMode: BrowserViewportMode;
+        /** The user had taken the page to themselves, and still has it. */
+        userControl?: boolean;
       }[];
     }
   | {

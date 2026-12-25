@@ -5,7 +5,7 @@ const { installAppQuit } = require('./appQuit.cjs');
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-function harness({ working, answer = 0, window = {} }) {
+function harness({ working, reminders, answer = 0, window = {} }) {
   const calls = [];
   const dialogs = [];
   const stopped = Promise.withResolvers();
@@ -26,11 +26,11 @@ function harness({ working, answer = 0, window = {} }) {
       lifecycle: sidecar.lifecycle,
       processAlive: sidecar.lifecycle !== 'stopped',
     }),
-    reportWakes: 0,
-    workingSessionCount: async ({ includeReportWakes = false } = {}) => {
+    wakesDue: 0,
+    workLeft: async () => {
       if (sidecar.working instanceof Error) throw sidecar.working;
-      if (sidecar.lifecycle === 'stopped') return 0;
-      return sidecar.working + (includeReportWakes ? sidecar.reportWakes : 0);
+      if (sidecar.lifecycle === 'stopped') return { working: 0, wakesDue: 0 };
+      return { working: sidecar.working, wakesDue: sidecar.wakesDue, reminders };
     },
     stop: () => {
       calls.push('stop sidecar');
@@ -44,8 +44,8 @@ function harness({ working, answer = 0, window = {} }) {
   installAppQuit({
     app,
     dialog: {
-      showMessageBox: async (_window, options) => {
-        dialogs.push(options.message);
+      showMessageBox: async (...args) => {
+        dialogs.push(args.at(-1).message);
         return { response: answer };
       },
     },
@@ -187,13 +187,28 @@ test('closing the last window on macOS keeps the sidecar until its agents finish
 test('closing the last window on macOS keeps the sidecar for a report about to wake a chat', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { app, sidecar, calls } = harness({ working: 0, window: null });
-  sidecar.reportWakes = 1;
+  sidecar.wakesDue = 1;
   app.emit('window-all-closed');
   await settle();
   assert.deepEqual(calls, []);
 
-  sidecar.reportWakes = 0;
+  sidecar.wakesDue = 0;
   t.mock.timers.tick(30_000);
   await settle();
   assert.deepEqual(calls, ['stop sidecar']);
+});
+
+test('a reminder still to come asks before DROIDEX closes, by a quit or by its last window', async () => {
+  const reminders = { from: 'Anne', count: 2, next: Date.now() + 60_000 };
+  const quit = harness({ working: 0, reminders, answer: 0 });
+  quit.app.quit();
+  await settle();
+  assert.deepEqual(quit.dialogs, ['Anne still has 2 reminders for you']);
+  assert.deepEqual(quit.calls, ['quit', 'open window']);
+
+  const closed = harness({ working: 0, reminders, answer: 0, window: null });
+  closed.app.emit('window-all-closed');
+  await settle();
+  assert.deepEqual(closed.dialogs, ['Anne still has 2 reminders for you']);
+  assert.deepEqual(closed.calls, ['open window']);
 });

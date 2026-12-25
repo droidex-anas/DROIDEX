@@ -145,6 +145,7 @@ export async function fixture(t: TestContext) {
       return Promise.resolve(true);
     },
     deliver: () => assert.fail('The first prompt has already been accepted'),
+    steer: () => Promise.resolve('declined'),
     reconcile: (_id, deliveryId) =>
       Promise.resolve(accepted.has(deliveryId) ? 'delivered' : 'unknown'),
   };

@@ -29,10 +29,14 @@ export interface BotUi {
   gallery: boolean;
   /** Showing the welcome again, for reviewing it. */
   meetAgain: boolean;
+  /** Telling you about the bot, over whatever you have open. */
+  launch: boolean;
   /** What of the welcome covers the whole window. Without it, you meet in the bot's pane. */
   welcome: 'film' | 'steps' | null;
   /** The name and face you picked in the welcome, kept until you finish it. */
   picked: { name: string; look: BotLook } | null;
+  /** The welcome is making your choices real, whether or not it still shows. */
+  finishing: boolean;
 }
 
 let ui: BotUi = {
@@ -43,8 +47,10 @@ let ui: BotUi = {
   yours: [],
   gallery: false,
   meetAgain: false,
+  launch: false,
   welcome: null,
   picked: null,
+  finishing: false,
 };
 const listeners = new Set<() => void>();
 

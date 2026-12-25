@@ -5,7 +5,7 @@
 // editor is the only writer while the user types.
 
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
-import { Compartment, EditorState } from '@codemirror/state';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { EditorView, placeholder as cmPlaceholder } from '@codemirror/view';
 import {
   caretFollowsInsets,
@@ -37,6 +37,8 @@ interface ComposerEditorProps {
   trailPx: number;
   indentPx: number;
   ariaLabel: string;
+  // Read at mount. The composer's own geometry unless the field has another.
+  theme?: Extension;
   // The skills the harness offers: inline code naming one draws as its chip.
   skillNames: readonly string[];
   onChange: (text: string) => void;
@@ -59,6 +61,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
     trailPx,
     indentPx,
     ariaLabel,
+    theme,
     skillNames,
     onChange,
     onCaret,
@@ -89,7 +92,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
       state: EditorState.create({
         doc: value,
         extensions: [
-          liveMarkdown(),
+          liveMarkdown(theme),
           inlineSkills(skillNames),
           caretFollowsInsets(insetTargetsRef.current),
           EditorView.lineWrapping,
@@ -137,7 +140,7 @@ const ComposerEditor = forwardRef<ComposerHandle, ComposerEditorProps>(function 
       view.destroy();
       viewRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the imperative editor mounts once and reads event callbacks through propsRef; ariaLabel and the first skill names are read at mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the imperative editor mounts once and reads event callbacks through propsRef; ariaLabel, theme and the first skill names are read at mount
   }, []);
 
   useEffect(() => {

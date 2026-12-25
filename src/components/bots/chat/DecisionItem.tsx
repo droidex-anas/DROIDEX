@@ -1,14 +1,20 @@
 import { ExternalLink, Monitor } from '@droidex/icons';
 import type { BotDecisionChoice, BotDecisionView, BotSnapshot } from '@droidex/protocol';
 import { PR_STATE_BADGE } from '../../../features/pull-requests/lib/prStateBadge';
+import { shortSha } from '../../../features/pull-requests/lib/prTimeline';
 import { MEANING } from '../../../lib/computerUseLevels';
 import { openExternal } from '../../../lib/onboarding';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
-import { BotCard, BotCardActions, BotCardBody, BotCardHeader } from '../kit/BotCard';
+import { accountName } from '../accounts';
+import { BotGlyph } from '../BotGlyph';
+import { lookOf, nameOf } from '../botView';
+import { BotCard, BotCardActions, BotCardBody, BotCardHeader, HarnessMark } from '../kit/BotCard';
 import { ApprovalCard, type ApprovalAnswer } from '../kit/DecisionCards';
 import { settle } from './act';
+import { BotTag } from './BotTag';
 import { ChoiceBlock } from './ChoiceBlock';
+import { useJobDetail } from './jobs';
 
 type SubjectOf<K extends BotDecisionView['subject']['kind']> = Extract<
   BotDecisionView['subject'],
@@ -40,15 +46,16 @@ export function DecisionItem({
   last: boolean;
   arriving: boolean;
 }) {
-  const { subject, state } = decision;
+  const { subject } = decision;
   if (subject.kind === 'user-choice')
     return (
       <ChoiceBlock decision={decision} subject={subject} answering={answering} {...placement} />
     );
   if (subject.kind === 'merge') return <MergeCard decision={decision} subject={subject} />;
 
-  const job = snapshot.activity.find(({ commitmentId }) => commitmentId === decision.commitmentId);
-  const asks = job ? `For “${job.title}”` : undefined;
+  const from = <Asker chat={subject.chat} jobId={decision.commitmentId} snapshot={snapshot} />;
+  // Your yes came too late to be used.
+  const state = decision.result === 'refused' ? 'stale' : decision.state;
   const title = decision.gate ? GATE_TITLE[decision.gate] : 'Run a command';
   switch (subject.kind) {
     case 'native-permission':
@@ -56,11 +63,11 @@ export function DecisionItem({
         <ApprovalCard
           request={{
             title,
-            action: subject.reason ?? asks ?? 'I need your OK before I run this.',
+            action: subject.reason ?? 'This needs your OK before it runs.',
             command: subject.target,
-            reason: subject.reason && asks,
             state,
           }}
+          from={from}
           answers={answersFor(decision)}
         />
       );
@@ -74,6 +81,7 @@ export function DecisionItem({
             reason: subject.reason,
             state,
           }}
+          from={from}
           answers={answersFor(decision)}
         />
       );
@@ -89,11 +97,43 @@ export function DecisionItem({
             reason: appReason(subject),
             state,
           }}
+          from={from}
           answers={appAnswers(decision, subject)}
         />
       );
     }
   }
+}
+
+/** Who wants it: an agent with the job it is on, or the bot itself. */
+function Asker({
+  chat,
+  jobId,
+  snapshot,
+}: {
+  chat: string;
+  jobId: string | undefined;
+  snapshot: BotSnapshot;
+}) {
+  const detail = useJobDetail(jobId ?? '', jobId !== undefined);
+  if (!jobId)
+    return (
+      <>
+        <BotGlyph look={lookOf(snapshot)} mood="idle" />
+        {nameOf(snapshot)} asks
+      </>
+    );
+  const agent = detail?.children.find((child) => child.chat === chat)?.login;
+  const job = snapshot.activity.find(({ commitmentId }) => commitmentId === jobId);
+  return (
+    <>
+      {agent && <HarnessMark provider={agent.provider} />}
+      <span className="min-w-0">
+        {agent ? `${accountName(snapshot.customize, agent)} asks, for ` : 'For '}
+        <BotTag link={{ kind: 'job', id: jobId }}>{job?.title ?? 'a job'}</BotTag>
+      </span>
+    </>
+  );
 }
 
 function answer(
@@ -176,6 +216,7 @@ function MergeCard({
       />
       <BotCardBody>
         <p className="text-pretty text-body-lg font-medium text-primary">{subject.title}</p>
+        <p className="mt-1 text-body text-muted">At commit {shortSha(subject.head)}</p>
       </BotCardBody>
       <BotCardActions>
         {canAnswer(decision) ? (
@@ -197,6 +238,11 @@ function MergeCard({
             >
               Don’t merge
             </Button>
+            {laterFor(decision).map(({ label, variant, onPick }) => (
+              <Button key={label} variant={variant} disabled={settling} onClick={onPick}>
+                {label}
+              </Button>
+            ))}
           </>
         ) : (
           <Badge tone={merged ? tone : 'neutral'}>{mergeOutcome(decision)}</Badge>

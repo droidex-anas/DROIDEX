@@ -1,18 +1,16 @@
-import {
-  useRef,
-  type ClipboardEvent,
-  type KeyboardEvent,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { lazy, Suspense, useRef, type ReactNode, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { ArrowUp } from '@droidex/icons';
 import { BOT_MESSAGE_LIMIT } from '@droidex/protocol';
+import { toast } from '../../../lib/toast';
 import { commitOwnedAttachments } from '../../composer/commitOwnedAttachments';
+import type { ComposerHandle } from '../../composer/ComposerEditor';
 import { Button } from '../../ui/Button';
 import { AddToMessage } from './AddToMessage';
 import { editDraft, restoreDraft, useAddFiles, useDraft, type Said } from './draft';
 import { DraftFiles } from './MessageFiles';
 
+const MessageEditor = lazy(() => import('./MessageEditor'));
 const NOTHING = { files: [], library: [] } satisfies Partial<Said>;
 
 /**
@@ -26,6 +24,7 @@ export function MessageField({
   wordsAlone = false,
   above,
   field,
+  onReady,
   onSend,
 }: {
   draftId: string;
@@ -35,7 +34,9 @@ export function MessageField({
   wordsAlone?: boolean;
   /** What this goes with, over the words. */
   above?: ReactNode;
-  field: RefObject<HTMLTextAreaElement | null>;
+  field: RefObject<ComposerHandle | null>;
+  /** The field has loaded and can take the focus. */
+  onReady?: () => void;
   /** Whether it went. What didn't go comes back into the field. */
   onSend: (said: Said) => Promise<boolean>;
 }) {
@@ -45,24 +46,27 @@ export function MessageField({
   const { files, library } = wordsAlone ? NOTHING : draft;
   const empty = !draft.text.trim() && files.length + library.length === 0;
 
+  // Words the field did not see you type leave the caret before them.
+  const caretToEnd = () => field.current?.select(Infinity);
+
   const send = async () => {
     if (empty || draft.saving > 0) return;
     const text = draft.text.trim();
+    if (text.length > BOT_MESSAGE_LIMIT) {
+      toast.error(`A message can be up to ${BOT_MESSAGE_LIMIT.toLocaleString()} characters.`);
+      return;
+    }
     editDraft(draftId, wordsAlone ? { text: '' } : { text: '', ...NOTHING });
     if ((await commitOwnedAttachments([...files])) && (await onSend({ text, files, library })))
       return;
-    restoreDraft(draftId, { text, files, library });
+    flushSync(() => {
+      restoreDraft(draftId, { text, files, library });
+    });
+    caretToEnd();
   };
 
-  const onPaste = (event: ClipboardEvent) => {
-    const pasted = Array.from(event.clipboardData.files);
-    if (pasted.length === 0) return;
-    event.preventDefault();
-    addFiles(pasted);
-  };
-
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
     event.preventDefault();
     void send();
   };
@@ -80,20 +84,33 @@ export function MessageField({
       <DraftFiles draftId={draftId} files={files} library={library} />
       <div className="flex items-end gap-1">
         {!wordsAlone && <AddToMessage draftId={draftId} frame={frame} field={field} />}
-        <textarea
-          ref={field}
-          value={draft.text}
-          rows={1}
-          maxLength={BOT_MESSAGE_LIMIT}
-          aria-label={label}
-          placeholder={placeholder}
-          onChange={(event) => {
-            editDraft(draftId, { text: event.target.value });
-          }}
-          onKeyDown={onKeyDown}
-          onPaste={wordsAlone ? undefined : onPaste}
-          className="field-sizing-content max-h-32 min-h-control-md min-w-0 flex-1 resize-none bg-transparent px-2 py-1 text-prose text-primary placeholder:text-muted focus-visible:outline-none"
-        />
+        <div className="min-h-control-md min-w-0 flex-1">
+          <Suspense
+            fallback={
+              <p className="truncate px-2 py-1 text-prose text-muted">
+                {draft.text || placeholder}
+              </p>
+            }
+          >
+            <MessageEditor
+              ref={field}
+              value={draft.text}
+              ariaLabel={label}
+              placeholder={placeholder}
+              onChange={(text) => {
+                editDraft(draftId, { text });
+              }}
+              onKeyDown={onKeyDown}
+              onPasteFiles={(pasted) => {
+                if (!wordsAlone) addFiles(pasted);
+              }}
+              onReady={() => {
+                caretToEnd();
+                onReady?.();
+              }}
+            />
+          </Suspense>
+        </div>
         <Button
           type="submit"
           className="bot-accent-fill"

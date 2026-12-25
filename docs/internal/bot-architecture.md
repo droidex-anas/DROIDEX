@@ -55,7 +55,7 @@ confirms them with the user before the release slice.
 
 | Specification | Beta | Why |
 | --- | --- | --- |
-| Home and children at maximum autonomy | Home works in a folder of its own at `medium` (4.3). Review, investigate and write children change no files and run no commands that do. All but Devin's readers can use the browser, and apps the user allows (4.3). An `implement` child writes code on any harness, at the autonomy Bot picks for it, `medium` when it names none (4.3) | The user sees what a child may do and can hold it lower. Merges, deploys and other gated steps wait for the user at every level. |
+| Home and children at maximum autonomy | Home works in a folder of its own at `high` (4.3). Review, investigate and write children change no files and run no commands that do. All but Devin's readers can use the browser, and apps the user allows (4.3). An `implement` child writes code on any harness, at the autonomy Bot picks for it, `high` when it names none (4.3) | The user sees what a child may do and can hold it lower. Merges, deploys and other gated steps wait for the user at every level. |
 | Budget | A quota stop line (4.10); daily spend caps and reservations deferred | A reading is an aggregate per account; no harness reports per-turn cost in advance. |
 | Rename from Home or Customize | Customize only; in Home, Bot points to Customize | Settings change only through authenticated bridge commands (4.4). |
 | Taking over a chat the user started | Deferred; a child starts from its branch or pull request with `from` | A chat's owner decides who may message, stop and answer for it, and that must never change under the user. |
@@ -217,7 +217,7 @@ running commands, and DROIDEX decides each step before it runs.
 
 | Role | Claude Code | Codex | Effects it can cause |
 | --- | --- | --- | --- |
-| Home | Read, edit, shell and web tools (`BOT_HOME_TOOLS`), `strictMcpConfig`, no settings files; every step asks DROIDEX | `workspace-write` in its own folder, no network, `on-request`, live web search; `outsideServersOff(config, true)`; Home declarations | Bot tools, each checked by the sidecar before its effect, at `medium` below in its own folder, the browser, and apps the user allows |
+| Home | Read, edit, shell and web tools (`BOT_HOME_TOOLS`), `strictMcpConfig`, no settings files; every step asks DROIDEX | `workspace-write` in its own folder, no network, `on-request`, live web search; `outsideServersOff(config, true)`; Home declarations | Bot tools, each checked by the sidecar before its effect, at `high` below in its own folder, the browser, and apps the user allows |
 | Read-only child (`review`, `investigate`, `write`) | `tools: ['Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'ToolSearch']`, `strictMcpConfig`, no settings files | `rescue` scope: `read-only`, `never`, live web search; `outsideServersOff(config, true)` | Child tools and scoped Library save, the browser, and apps the user allows |
 | Writer child (`implement`) | Read, edit, shell and web tools, `strictMcpConfig`, no settings files; every step asks DROIDEX | `workspace-write` where it works, no network, `on-request`; `outsideServersOff(config, true)` | By its autonomy, below, plus the browser and apps the user allows |
 
@@ -282,10 +282,18 @@ past what the user set on that child:
 | --- | --- |
 | `off` | Nothing that writes or runs. Not on Devin, which edits without asking |
 | `low` | Edits in its worktree and the folder made for that, or in the plain folder it works in, and in the temporary folders |
-| `medium` | Also every command, Git and pull requests included, and what leaves Codex's sandbox. The default |
-| `high` | Also edits elsewhere |
+| `medium` | Also every command, Git and pull requests included, and what leaves Codex's sandbox |
+| `high` | Also edits elsewhere. The default |
 
-Home is always at `medium`.
+Home is always at `high`.
+
+**The user's own chats.** Bot answers one waiting approval with `session_approval` in a turn
+that answers a message of the user's, and `session_handover` marks the watch on a chat
+`handled` once they handed it over: its ordinary steps then run by the rules of `high`
+(`userApprovals.ts`). A handover for a commitment is held while that is paused and ends with it. In both the gates below, a plan, a change to an automation and the use
+of an app stay the user's tap in that chat. A handed chat also still asks for each call to
+an MCP server, whose arguments the gates do not read, and a Project's approvals are never Bot's. Each answer and each handover
+leaves a line in the chat.
 
 DROIDEX judges a child's steps by a new level at once, also while its harness has yet
 to take it, and a raised one lets through what already waits on the user. A Codex child
@@ -782,13 +790,19 @@ user" settings block on the next delivered turn when the revision changed.
   not transcripts.
 - **Ordinary news waits 5 to 10 minutes and comes together**, one Home turn for all of it. By
   then most of it is settled: what the user has seen, answered or set going again is left
-  out, and so is a chat whose own agents still work or that reports to another chat.
-- **What Bot started, messaged or watches it hears at once.** A `chat` watch ends with the
-  next word of the chat; one on a Project stays until Bot cancels it. `watch_chats` keeps
+  out, and so is a chat that reports to another chat. One whose own agents still work is
+  told too, since it may have stopped to ask something.
+- **What Bot started, messaged, watches or was handed it hears at once.** Bot follows a chat
+  by itself, in the background: the user has no control for it and is not asked. A `chat`
+  watch for a commitment lasts as long as the commitment, which shows it to the user in
+  `chats` of its detail. Without one it ends when the chat stops with none of its own agents
+  at work, and on a Project when Bot cancels it. A handed chat is heard until it is taken back or its commitment ends.
+  News of a chat followed for a commitment reaches Home under that commitment. `watch_chats` keeps
   Home to those alone when the user wants less. Paused, Home hears of these only when it
   resumes, and ordinary news that falls due meanwhile is dropped.
-- **Nothing here is durable but the watches.** After a restart a watched chat is looked at
-  again; other news from before it is old.
+- **Only the watches are durable**, in `chatWatches`, a handover among them. After a restart
+  each chat that did something since Home last heard of it is looked at again; other news from
+  before it is old.
 - **A Project is run through its lead** (`B/projectTools.ts`). Bot starts one where it may
   start a child, on a harness the user lets it use, and its goal wakes the lead as Bot's
   words, not the user's. The lead follows them, but they approve nothing: a step that waits
@@ -1030,7 +1044,7 @@ content hash differs from the one recorded.
 | `models` | `{ login, search? }` | `{ models, more? }`, each model with its efforts and which is the default |
 | `pr_status` | `{ pr }` | head, required checks at that head, review decision, unresolved threads, mergeable, owner chat |
 | `pr_merge` | `{ commitmentId, pr }` | `{ decisionId }` of the user's card (4.4); refused until the pull request is ready |
-| `watch_set` | `{ watchId?, commitmentId?, kind: 'pr' or 'time' or 'chat', pr?, chat?, at?, repeat?: 'daily' or 'weekdays' or 'weekly' or minutes, until?, reason }`; a PR needs its commitment, and `watchId` changes a `time` watch in place | `{ watchId, at?, repeat?, until? }` or a binding refusal (4.11) |
+| `watch_set` | `{ watchId?, commitmentId?, kind: 'pr' or 'time' or 'chat', pr?, chat?, at?, repeat?: 'daily' or 'weekdays' or 'weekly' or minutes, until?, reason }`; a PR needs its commitment, a watch for a commitment ends with it, and `watchId` changes a `time` watch in place | `{ watchId, at?, repeat?, until? }` or a binding refusal (4.11) |
 | `watch_cancel` | `{ watchId }` | `{ cancelled: true }` |
 | `watch_chats` | `{ follow: 'all' or 'watched' }` | the same; whether Home hears of every chat of the user's (4.14) |
 | `project_read` | `{ projectId? }` | every Project in short, or one with its tasks, workers, plan, what waits for the user and the lead's last words |
@@ -1083,8 +1097,8 @@ was handed. One that ends its turn without it, with none of its own agents still
 work, gives Home one item, and so does one that DROIDEX quit under. `working` is
 progress, not the word it owes. An open commitment that no watch will wake Home for,
 and that waits on neither an item nor the user, gets one item after 15 minutes with
-no child at work, after an hour with one that said nothing, and after three hours
-with a pull request on which nothing changed. The next comes only after some news of
+no child at work, after an hour with a child or a followed chat that said nothing, and after
+three hours with a pull request on which nothing changed. The next comes only after some news of
 it.
 
 **No child waits for CI.** DROIDEX watches a writer's pull request and wakes the

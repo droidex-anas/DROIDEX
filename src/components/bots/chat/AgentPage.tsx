@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Globe } from '@droidex/icons';
+import { Copy, GitBranch, Globe } from '@droidex/icons';
 import type { BotSnapshot, TranscriptEvent } from '@droidex/protocol';
 import { bot, useBot } from '../../../features/bot/bot';
 import type { BotChat } from '../../../features/bot/chats';
 import { shallowEqual, useStoreSelector } from '../../../hooks/useStore';
 import { useFollowLatest } from '../../../hooks/useFollowLatest';
+import { toast } from '../../../lib/toast';
 import { MessageFeed } from '../../MessageFeed';
 import { Button } from '../../ui/Button';
 import { Row } from '../../ui/Row';
@@ -67,6 +68,7 @@ export function AgentPage({
             onStop={job && stopOf(job, child)}
           />
           {changeable && <AgentSettings child={child} snapshot={snapshot} />}
+          {child.branch && <Branch name={child.branch} />}
           {browsing && (
             <Row
               icon={<Globe />}
@@ -123,5 +125,30 @@ export function AgentPage({
         )}
       </div>
     </>
+  );
+}
+
+/** The branch it works on, there to take to your own terminal. */
+function Branch({ name }: { name: string }) {
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(name);
+      toast.success('Branch name copied');
+    } catch (error) {
+      toast.error(whyNot(error));
+    }
+  };
+  return (
+    <Row
+      icon={<GitBranch />}
+      label={name}
+      trailing={<Copy aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />}
+      title={name}
+      aria-label={`Copy the branch name ${name}`}
+      onClick={() => {
+        void copy();
+      }}
+      className="px-5"
+    />
   );
 }

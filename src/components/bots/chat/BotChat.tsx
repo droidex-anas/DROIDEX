@@ -89,7 +89,7 @@ function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
           onPointerDown={onChatPress}
           className="bot-pane relative flex min-w-0 flex-1 flex-col"
         >
-          <BotTopRow />
+          <BotTopRow covered={narrow && panelOpen} />
           {/* The chat runs up under the bot's face and fades out before the window's edge. */}
           <div
             aria-hidden="true"

@@ -69,6 +69,7 @@ import {
   chatProvider,
   isActiveChildIntent,
   type BotInboxItem,
+  type BotHomeDelivery,
   type BotRecord,
 } from './botStore.js';
 import { explainAdmissionRefusal, refusalText, type BotLoginAvailability } from './botRouter.js';
@@ -88,6 +89,7 @@ import {
   checkDelegation,
   harnessView,
   readHarnessState,
+  withKnownUsage,
   type HarnessReading,
 } from './customize.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
@@ -103,8 +105,9 @@ import {
 } from './homeSwitch.js';
 import { designStarter, type StartDesign } from './designTool.js';
 import type { OpenProjects } from './projectTools.js';
-import { localTime } from './reminders.js';
+import { localTime, remindersAhead, type RemindersAhead } from './reminders.js';
 import { activityDetail, activityRows, fileRows, openFile } from './views.js';
+import { UserApprovals } from './userApprovals.js';
 import { BotWatches, type BotPrWatchService, type BotWatchOptions } from './watches.js';
 
 /** Home runs on the first of these that is signed in, in this order. */
@@ -200,6 +203,15 @@ export interface BotHomeHost {
     deliveryId: string,
     prepare?: ScheduledTurnOptions['prepare'],
   ) => Promise<AutomationDeliveryReceipt>;
+  /**
+   * Gives a prompt to the turn it is running. `taken` once the model has it;
+   * after `declined` it surely does not, and the turn may take no more.
+   */
+  steer: (
+    appSessionId: string,
+    prompt: string,
+    isCurrent: () => boolean,
+  ) => Promise<'taken' | 'declined' | 'unknown'>;
   /** Settles a delivery from what the chat's own harness, `provider`, keeps of it. */
   reconcile: (
     appSessionId: string,
@@ -301,6 +313,25 @@ export function sessionManagerHomeHost(
     interrupt: (id) => manager.lifecycle.interrupt(id),
     deliver: (id, prompt, isCurrent, deliveryId, prepare) =>
       manager.lifecycle.deliverScheduled(id, prompt, isCurrent, { deliveryId, prepare }),
+    steer: (id, prompt, isCurrent) =>
+      new Promise((resolve, reject) => {
+        let outcome: 'declined' | 'unknown' = 'declined';
+        manager.lifecycle
+          .steerRunningTurn(id, prompt, isCurrent, false, {
+            accepted: () => {
+              outcome = 'unknown';
+            },
+            declined: () => {
+              outcome = 'declined';
+            },
+            acknowledged: () => {
+              resolve('taken');
+            },
+          })
+          .then(() => {
+            resolve(outcome);
+          }, reject);
+      }),
     // Droid's own transcript does not show whether a prompt arrived, so DROIDEX keeps a record of its own.
     reconcile: (id, deliveryId, provider) =>
       provider === 'droid'
@@ -379,6 +410,15 @@ export function sessionManagerInteractions(manager: SessionManager): BotInteract
     pendingApprovals: (id) => interactions.pendingApprovals(id),
     respondToApproval: (id, requestId, outcome) =>
       interactions.respondToApproval(id, requestId, outcome, true),
+    userChat: (id) => {
+      const chat = manager.registry.getLive(id)?.summary;
+      if (!chat || chat.projectTools || manager.isBotSession(id) || manager.isChatHidden(id))
+        return undefined;
+      return { cwd: chat.cwd, isPlanning: chat.interactionMode === 'spec' };
+    },
+    note: (id, text) => {
+      manager.timeline.appendStatus(id, text);
+    },
     isQuestionPending: (id, requestId) => interactions.isQuestionPending(id, requestId),
     answerQuestion: (id, requestId, answers, deliveryId, isCurrent) =>
       manager.timeline.recordAnswer(
@@ -471,6 +511,8 @@ interface HomeTurn {
   /** The user's messages this turn answers; none for a background turn. */
   messageIds: readonly string[];
   sourceMessageId?: string;
+  /** It turned a message down, so what the user sends now waits for the next turn. */
+  declinedSteer?: true;
   /** The user's last edit of Bot's memory that this turn knows. */
   memoryRevision: number;
 }
@@ -497,9 +539,12 @@ export class BotRuntime {
   private failures = 0;
   /** Resolves once the last accepted Home turn has ended in the store. */
   private turnEnded = Promise.resolve();
+  /** Resolves once the last message given to a running turn is settled in the store. */
+  private steered = Promise.resolve();
   private stopped = false;
   private readonly children: BotChildLauncher;
   private readonly decisions?: BotDecisions;
+  private readonly userApprovals?: UserApprovals;
   private readonly watches: BotWatches;
   private readonly homeSwitch: BotHomeSwitch;
   /** The user's own chats and Projects, as far as Bot hears of them. */
@@ -540,10 +585,12 @@ export class BotRuntime {
     service.projections.projectFiles = (bot) => fileRows(bot, library);
     service.projections.projectHarnesses = (delegation) =>
       this.harnesses && harnessView(this.harnesses, delegation);
-    if (interactions)
+    if (interactions) {
       this.decisions = new BotDecisions(service, interactions, this.runId, (subject, isCurrent) =>
         this.watches.mergePr(subject, isCurrent),
       );
+      this.userApprovals = new UserApprovals(service, interactions);
+    }
     this.homeSwitch = new BotHomeSwitch(service, host, {
       handedOver: async () => {
         await this.draining;
@@ -652,7 +699,8 @@ export class BotRuntime {
 
   /** `bot.snapshot`: the record, with the harnesses and quota as their owners report them now. */
   async snapshot(catalog = this.host.catalog()): Promise<BotSnapshot> {
-    this.harnesses = await readHarnessState(this.host, this.service, await catalog);
+    const reading = await readHarnessState(this.host, this.service, await catalog);
+    this.harnesses = withKnownUsage(reading, this.harnesses);
     return this.service.snapshot();
   }
 
@@ -798,9 +846,12 @@ export class BotRuntime {
     return seq;
   }
 
-  /** Whether a step of Home or a writer child runs without the user, by its autonomy (Section 4.3). */
+  /** Whether a step of Home or a writer child runs without the user, by its autonomy (Section 4.3), or one of a chat they handed to Bot. */
   allowStep(chat: string, approval: ProviderApprovalRequest): boolean {
-    return this.decisions?.allowStep(chat, approval) ?? false;
+    return (
+      this.decisions?.allowStep(chat, approval) === true ||
+      this.userApprovals?.allowStep(chat, approval) === true
+    );
   }
 
   /** Before a writer child's step waits on the user, a grant the user issued may let it run once. */
@@ -935,7 +986,10 @@ export class BotRuntime {
   committed(): void {
     this.timer.schedule(this.service.peek(nextBotDeadline));
     // Recovery settles what the last run left first.
-    if (this.recovered && !this.stopped) this.watches.sync();
+    if (this.recovered && !this.stopped) {
+      this.watches.sync();
+      this.userApprovals?.committed();
+    }
     this.decisions?.releaseStale().catch((error: unknown) => {
       console.error('Bot could not release a withdrawn request', error);
     });
@@ -953,11 +1007,17 @@ export class BotRuntime {
   async settled(): Promise<void> {
     await this.draining;
     await this.turnEnded;
+    await this.steered;
   }
 
   /** Whether Bot still has something to do by itself, which a sidecar without windows stays for. */
   wakesDue(): number {
     return this.service.peek(nextBotDeadline) === undefined ? 0 : 1;
+  }
+
+  /** What the user would miss with DROIDEX closed. */
+  remindersAhead(): RemindersAhead | undefined {
+    return this.service.peek(remindersAhead);
   }
 
   /** What a Bot session opens with. Only Home's active segment or its candidate replacement opens. */
@@ -982,6 +1042,7 @@ export class BotRuntime {
         children: this.children,
         host: this.host,
         decisions: this.decisions,
+        userApprovals: this.userApprovals,
         watches: this.watches,
         news: this.news,
         library: this.library,
@@ -1133,7 +1194,10 @@ export class BotRuntime {
     await this.host.whenSessionsKnown();
     const { delivery } = this.service.readRecord();
     if (delivery) {
-      const found = await this.reconcileHome(delivery.segment, delivery.deliveryId);
+      // No transcript names a steered one by its delivery.
+      const found = delivery.steered
+        ? 'unknown'
+        : await this.reconcileHome(delivery.segment, delivery.deliveryId);
       await this.service.settleHomeDelivery(
         delivery.deliveryId,
         found === 'not-delivered' ? 'held' : found,
@@ -1225,7 +1289,10 @@ export class BotRuntime {
   private async deliverNext(): Promise<void> {
     if (!this.recovered) return;
     await this.service.fireDue(Date.now());
-    if (this.turn) return;
+    if (this.turn) {
+      await this.steerTurn(this.turn);
+      return;
+    }
     if (!(await this.homeSwitch.prepareSegment())) return;
     await this.homeSwitch.placeHome();
     const bot = this.service.readRecord();
@@ -1278,6 +1345,59 @@ export class BotRuntime {
     const receipt = await this.handOver(claim, segment, prompt, deliveryId, isCurrent);
     if (receipt.status !== 'accepted') this.turn = undefined;
     await this.settle(segment, deliveryId, receipt, { settings: settingsKey(claim), work });
+  }
+
+  /** What the user sends while Home works goes into that turn, which takes it between two steps. */
+  private async steerTurn(turn: HomeTurn): Promise<void> {
+    const bot = this.service.readRecord();
+    if (turn.declinedSteer || bot.delivery || bot.home.queued.length === 0) return;
+    const input = nextHomeInput(bot, Date.now());
+    if (!input) return;
+    const { messageIds, itemIds } = input;
+    const { segment } = turn;
+    const deliveryId = randomUUID();
+    const claim = { deliveryId, segment, messageIds, itemIds, steered: true as const };
+    // Not claimed as the turn ends or Home is about to move: the next turn takes it.
+    if (!(await this.service.claimHomeDelivery(claim))) return;
+    // Not awaited: the turn may work for long before it takes this, and Stop waits for the drain.
+    this.steered = this.steer(turn, claim, input.text)
+      .catch((error: unknown) => {
+        console.error('Bot could not settle a message for its running turn', error);
+      })
+      .finally(() => {
+        this.wake();
+      });
+  }
+
+  private async steer(
+    turn: HomeTurn,
+    { deliveryId, segment, messageIds, itemIds }: BotHomeDelivery,
+    text: string,
+  ): Promise<void> {
+    const isCurrent = () =>
+      !this.stopped &&
+      this.turn === turn &&
+      // What the user took back meanwhile goes to Home no more.
+      this.service.peek(({ inbox }) => itemIds.every((id) => inbox.some((item) => item.id === id)));
+    const outcome = await this.host.steer(segment, text, isCurrent).catch((error: unknown) => {
+      console.error('Bot could not hand its running turn a message', error);
+      return 'unknown' as const;
+    });
+    if (outcome === 'declined') {
+      turn.declinedSteer = true;
+      await this.service.settleHomeDelivery(deliveryId, 'held');
+      return;
+    }
+    if (outcome === 'taken') {
+      turn.messageIds = [...turn.messageIds, ...messageIds];
+      turn.sourceMessageId = messageIds.at(-1);
+      // What it said before came first, and answers nothing of this.
+      this.saveReply(segment, this.reply.finish());
+    }
+    await this.service.settleHomeDelivery(
+      deliveryId,
+      outcome === 'taken' ? 'delivered' : 'unknown',
+    );
   }
 
   /** A hand-over that throws may have reached the runtime, so its transcript decides. */

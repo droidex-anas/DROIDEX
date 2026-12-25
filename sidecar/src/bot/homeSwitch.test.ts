@@ -194,6 +194,7 @@ async function home(
       live.add(id);
       return accept(id, prompt);
     },
+    steer: () => Promise.resolve('declined'),
     reconcile: () => Promise.resolve('not-delivered'),
   };
   const runtime = new BotRuntime(service, host);

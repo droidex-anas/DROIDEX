@@ -92,8 +92,10 @@ test('a new chat behind the scenes shows only when it runs on another model or a
 test('it shows what each turn is at, and types only words meant for you', () => {
   const doing = (...rows: Partial<TranscriptEvent>[]) =>
     doingOf({
-      snapshot: makeSnapshot({ home: { ...makeSnapshot().home, busy: true }, decisions: [] }),
-      homeMessages: [you('ask', 1)],
+      snapshot: makeSnapshot({
+        home: { ...makeSnapshot().home, busy: true, answering: ['ask'] },
+        decisions: [],
+      }),
       homeLive: rows.map((row) => ({ ...writing(''), ...row })),
     });
   assert.equal(doing(), 'thinking');
@@ -105,16 +107,17 @@ test('it shows what each turn is at, and types only words meant for you', () => 
   assert.equal(doing({ kind: 'tool_call', toolName: 'Bash' }, ...between), 'working');
 });
 
-test('it thinks only over what you said, not after its own words or once the turn is over', () => {
-  const thinks = (homeMessages: BotHomeMessage[], busy = true) =>
+test('it thinks only over what you said, not after its own words or in a turn of its own', () => {
+  const thinks = (answering?: string[]) =>
     doingOf({
-      snapshot: makeSnapshot({ home: { ...makeSnapshot().home, busy }, decisions: [] }),
-      homeMessages,
+      snapshot: makeSnapshot({
+        home: { ...makeSnapshot().home, busy: true, answering },
+        decisions: [],
+      }),
       homeLive: [],
     });
-  assert.equal(thinks([you('ask', 1)]), 'thinking');
-  assert.equal(thinks([you('ask', 1), itself('reply', 2)]), null);
-  assert.equal(thinks([you('ask', 1)], false), null);
+  assert.equal(thinks(['ask']), 'thinking');
+  assert.equal(thinks(), null);
 });
 
 test('a message carries what it answers and what came along, and reads back apart from them', () => {

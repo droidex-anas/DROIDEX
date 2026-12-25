@@ -152,7 +152,26 @@ test('a page is where it stayed, not where a link would have led', async () => {
   const guest = mountGuest('tab');
   await manager.open('tab', 'https://app.test/');
   guest.emit('will-navigate', { preventDefault() {} }, 'https://app.test/next');
-  assert.equal(manager.addressOf('tab').url, 'https://app.test/');
+  assert.equal(manager.handOver('tab', true).url, 'https://app.test/');
+});
+
+test('what the page logs while the user has it is never the agent’s', async () => {
+  const { manager, mountGuest } = createBrowser();
+  const guest = mountGuest('tab');
+  await manager.open('tab', 'https://app.test/');
+  const log = (message) => guest.emit('console-message', { level: 'info', message });
+  log('before');
+  manager.handOver('tab', true);
+  log('signed in as the user');
+  manager.handOver('tab', false);
+  log('after');
+
+  const read = { action: 'console', browserSessionId: 'tab', startBy: Infinity };
+  const { consoleEvents } = await manager.runAgentAction(read);
+  assert.deepEqual(
+    consoleEvents.map(({ message }) => message),
+    ['before', 'after'],
+  );
 });
 
 test('a page action still waiting on a load does nothing once the browser closes', async () => {

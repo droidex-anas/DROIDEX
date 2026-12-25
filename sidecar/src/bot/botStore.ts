@@ -25,6 +25,7 @@ import {
 } from '@droidex/protocol/wire';
 import { z } from 'zod/v3';
 import { writeFileAtomically } from '../projects/atomicWrite.js';
+import { objectValue } from '../values.js';
 import {
   artifactOriginSchema,
   evidenceTargetSchema,
@@ -90,12 +91,13 @@ const commitmentSchema = botActivityRowSchema
     finish: finishReceiptSchema.optional(),
     /** The user message `sourceMessageId` names, kept because Home's own queue moves on. */
     source: z.object({ text: z.string(), at: counter }).strict().optional(),
-    /** Since when it waits, on a child's delivery, on pull requests as they were read, or on Home alone, and whether Home was told. */
+    /** Since when it waits, on a child's delivery, on pull requests as they were read, on chats of the user's, or on Home alone, and whether Home was told. */
     standstill: z
       .object({
         since: counter,
         delivery: z.string().optional(),
         checks: z.string().optional(),
+        chats: z.string().optional(),
         told: z.literal(true).optional(),
       })
       .strict()
@@ -341,7 +343,11 @@ const timeWatchSchema = z
 
 const watchSchema = z.discriminatedUnion('kind', [prWatchSchema, timeWatchSchema]);
 
-/** A chat of the user's that Bot waits to hear of once, or a Project it follows. */
+/**
+ * A chat or Project of the user's that Bot follows, once for each commitment
+ * that needs it and once for none. A Project stays, and so does a chat it
+ * follows for a commitment or handles; any other goes once it stops.
+ */
 const chatWatchSchema = z
   .object({
     watchId: z.string().min(1),
@@ -350,6 +356,12 @@ const chatWatchSchema = z
     reason: z.string().min(1),
     /** When Bot last asked. */
     since: counter,
+    /** What Bot follows it for, and ends with it. */
+    commitmentId: z.string().regex(BOT_COMMITMENT_ID).optional(),
+    /** The user handed the chat to Bot for this, or for good, and Bot allows its ordinary steps for them. */
+    handled: z.literal(true).optional(),
+    /** When Home last heard how it stopped, unless Bot asked again since. */
+    heard: counter.optional(),
   })
   .strict();
 
@@ -357,6 +369,12 @@ export type BotPrFix = z.infer<typeof prFixSchema>;
 export type BotPrNotice = (typeof PR_NOTICES)[number];
 export type BotPrWatch = z.infer<typeof prWatchSchema>;
 export type BotWatch = z.infer<typeof watchSchema>;
+export type BotChatWatch = z.infer<typeof chatWatchSchema>;
+
+/** A watch on a chat the user hands to Bot, or with a `reason` of Bot's own. */
+export function newChatWatch(chat: string, reason = 'The user handed it to you.'): BotChatWatch {
+  return { watchId: `w_${randomUUID().slice(0, 12)}`, chat, reason, since: Date.now() };
+}
 
 /** One Home conversation. Only the active segment ever opens; the others are history. */
 const segmentSchema = z
@@ -395,6 +413,8 @@ const homeDeliverySchema = z
     segment: z.string().min(1),
     messageIds: z.array(z.string()),
     itemIds: z.array(z.string()),
+    /** Goes into the turn under way, not a turn of its own. */
+    steered: z.literal(true).optional(),
   })
   .strict();
 
@@ -529,6 +549,22 @@ export function newBotRecord(): BotRecord {
   };
 }
 
+/**
+ * The first builds that let Bot handle a chat kept those chats in a list of
+ * their own. Only previews of Bot wrote it, so this goes before Bot is released.
+ */
+function withHandledChats(data: unknown): unknown {
+  const bot = objectValue(objectValue(data)?.bot);
+  if (!Array.isArray(bot?.handledChats)) return data;
+  const { handledChats, chatWatches, ...rest } = bot;
+  const handled = new Set<unknown>(handledChats);
+  const watches = (Array.isArray(chatWatches) ? chatWatches : []).filter(
+    (watch) => !handled.has(objectValue(watch)?.chat),
+  );
+  for (const chat of handled) watches.push({ ...newChatWatch(String(chat)), handled: true });
+  return { version: VERSION, bot: { ...rest, chatWatches: watches } };
+}
+
 /** The committed file is the only recovery source. Interrupted temporary writes are ignored. */
 export class BotStore {
   readonly path: string;
@@ -549,7 +585,7 @@ export class BotStore {
       const data: unknown = JSON.parse(content);
       const { version } = versionSchema.parse(data);
       if (version !== VERSION) throw new Error(`Unsupported Bot store version ${String(version)}`);
-      return documentSchema.parse(data).bot;
+      return documentSchema.parse(withHandledChats(data)).bot;
     } catch (cause) {
       throw new Error(
         `Cannot load Bot store at ${this.path}. Preserve the file and restore a valid copy or use a DROIDEX version that supports it. ${cause instanceof Error ? cause.message : ''}`,

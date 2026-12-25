@@ -4,6 +4,7 @@ import { ArrowUp } from '@droidex/icons';
 import { Button } from '../../../ui/Button';
 import { pushEscapeLayer } from '../../../ui/escapeStack';
 import { useWelcomeLayout, type WelcomeLayout } from '../welcomeLayout';
+import { useFilmSound } from './useFilmSound';
 
 /** In the order they play. The film stops at `send` and `merge`, looping, until you press. */
 const CLIPS = ['to-send', 'send', 'to-merge', 'merge', 'to-end'] as const;
@@ -64,6 +65,7 @@ export default function WelcomeFilm({
   const [at, setAt] = useState(0);
   const givesWay = useStepBotDrawn(landed);
   const videos = useRef<(HTMLVideoElement | null)[]>([]);
+  const { muted, hush, play } = useFilmSound();
   const clip = CLIPS[at];
   const waiting = clip === 'send' || clip === 'merge';
   const press = () => {
@@ -118,6 +120,10 @@ export default function WelcomeFilm({
             playsInline
             preload="auto"
             aria-hidden="true"
+            onPlaying={(event) => {
+              void play('music', event.currentTarget);
+              void play(name, event.currentTarget);
+            }}
             onEnded={index === CLIPS.length - 1 ? onLanded : press}
             onError={onOver}
             onTransitionEnd={(event) => {
@@ -140,7 +146,16 @@ export default function WelcomeFilm({
         </FilmButton>
       </div>
       {!landed && (
-        <div className="absolute bottom-3 right-3">
+        <div className="absolute bottom-3 right-3 flex">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              hush(!muted);
+            }}
+          >
+            {muted ? 'Unmute' : 'Mute'}
+          </Button>
           <Button variant="ghost" size="sm" onClick={onOver}>
             Skip intro
           </Button>

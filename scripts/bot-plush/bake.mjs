@@ -4,7 +4,7 @@
 /* global btoa, document, window -- page.evaluate() runs in the browser */
 import { Buffer } from 'node:buffer';
 import console from 'node:console';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +55,10 @@ const geometries = [
   {
     name: 'sprout',
     pictures: [{ name: 'sprout', look: { ...plain, head: 'sprout' }, part: 'worn' }],
+  },
+  {
+    name: 'santa-hat',
+    pictures: [{ name: 'santa-hat', look: { ...plain, head: 'santa-hat' }, part: 'worn' }],
   },
   ...Object.keys(SHAPES).map((shape) => ({
     name: `band-${shape}`,
@@ -122,11 +126,12 @@ await page.evaluate(async () => {
 });
 
 const only = process.argv.slice(2);
-const boxes = {};
+const places = join(OUT, 'plush.json');
+const boxes =
+  only.length > 0 ? JSON.parse(await readFile(places, 'utf8')).box : { large: {}, small: {} };
 let total = 0;
 for (const [size, { scale, samples, quality }] of Object.entries(SIZES)) {
   await mkdir(join(OUT, size), { recursive: true });
-  boxes[size] = {};
   for (const { name, pictures } of geometries) {
     if (only.length > 0 && !only.includes(name)) continue;
     const { files, box } = await page.evaluate((shot) => window.bake(shot), {
@@ -145,10 +150,7 @@ for (const [size, { scale, samples, quality }] of Object.entries(SIZES)) {
 }
 await browser.close();
 
-if (only.length === 0) {
-  const seat = Object.fromEntries(Object.keys(SHAPES).map((shape) => [shape, seats(shape)]));
-  const places = JSON.stringify({ box: boxes, seat, inside: hatInsides() });
-  const file = join(OUT, 'plush.json');
-  await writeFile(file, await format(places, { ...(await resolveConfig(file)), parser: 'json' }));
-}
+const seat = Object.fromEntries(Object.keys(SHAPES).map((shape) => [shape, seats(shape)]));
+const json = JSON.stringify({ box: boxes, seat, inside: hatInsides() });
+await writeFile(places, await format(json, { ...(await resolveConfig(places)), parser: 'json' }));
 console.log(`${Math.round(total / 1024)} KB`);

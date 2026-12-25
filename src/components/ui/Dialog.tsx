@@ -125,6 +125,20 @@ export function Dialog({
     };
   }, []);
 
+  // Removing the control that has the focus drops it on the page behind, where
+  // the panel hears no keys, so the next Tab is brought back into the top one.
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (document.activeElement !== document.body) return;
+      const top = Array.from(document.querySelectorAll('[aria-modal="true"]')).at(-1);
+      if (top === panelRef.current) wrapTabFocus(event, panelRef.current);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
   // React bubbles keys from the popovers this dialog opens through the panel;
   // those portal outside it and trap their own Tab.
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -196,10 +210,25 @@ function placeExitCopy(layer: HTMLElement): HTMLElement {
   return copy;
 }
 
-export function DialogTitle({ className, ...rest }: HTMLAttributes<HTMLHeadingElement>) {
+export function DialogTitle({
+  large = false,
+  className,
+  ...rest
+}: HTMLAttributes<HTMLHeadingElement> & {
+  /** For a dialog that introduces something rather than asks. */
+  large?: boolean;
+}) {
   const id = useContext(TitleIdContext);
   return (
-    <h2 id={id} {...rest} className={cn('text-balance text-heading text-primary', className)} />
+    <h2
+      id={id}
+      {...rest}
+      className={cn(
+        'text-balance text-primary',
+        large ? 'text-display' : 'text-heading',
+        className,
+      )}
+    />
   );
 }
 

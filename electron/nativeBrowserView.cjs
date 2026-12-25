@@ -64,7 +64,7 @@ function createNativeBrowserViewFactory({
     const entry = [...listEntries()].find(
       (candidate) => candidate.contents?.id === details.webContentsId,
     );
-    if (!entry) return;
+    if (!entry || entry.isUsers) return;
     entry.networkEvents.push({
       timestamp: Date.now(),
       method: String(details.method || 'GET').slice(0, 16),
@@ -91,6 +91,8 @@ function createNativeBrowserViewFactory({
       contents: null,
       crashed: false,
       shown: false,
+      // The user has the page to themselves, so nothing it does is kept for the agent.
+      isUsers: false,
       targetUrl: null,
       setup: null,
       failedRestoreUrl: null,
@@ -135,7 +137,12 @@ function createNativeBrowserViewFactory({
     });
     contents.on('console-message', (details) => {
       // Electron's own notices about the guest are not the page's.
-      if (!current() || String(details.sourceId ?? '').startsWith('node:electron/')) return;
+      if (
+        !current() ||
+        entry.isUsers ||
+        String(details.sourceId ?? '').startsWith('node:electron/')
+      )
+        return;
       const message = normalizeBrowserConsoleMessage(details);
       // When errors came in, kept apart from the log, which a read empties.
       if (message.level === CONSOLE_LEVELS.error) {

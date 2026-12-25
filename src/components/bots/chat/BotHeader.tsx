@@ -1,6 +1,15 @@
 import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CirclePause, Ellipsis, Layers, PanelRight, Play, Square, Sun } from '@droidex/icons';
+import {
+  CirclePause,
+  Ellipsis,
+  Layers,
+  PanelRight,
+  Picture,
+  Play,
+  Square,
+  Sun,
+} from '@droidex/icons';
 import { bot, useBot } from '../../../features/bot/bot';
 import { EASE_SMOOTH_OUT, SPRING } from '../../../lib/motion';
 import { Button } from '../../ui/Button';
@@ -23,12 +32,14 @@ export const FACE_FLIGHT = { type: 'spring', stiffness: 190, damping: 25 } as co
  * controls end where DROIDEX's do, and the panel toggle keeps its place when
  * the panel opens under it.
  */
-export function BotTopRow() {
+export function BotTopRow({ covered }: { covered: boolean }) {
   const { met } = useBotStatus();
   const { panel } = useBotUi();
   return (
     <div
       data-electron-drag-region
+      // Under the panel, which has the same corner.
+      inert={covered}
       className="absolute inset-x-0 top-0 z-20 flex h-9 items-center justify-end gap-1 pr-1.5"
     >
       <ChatMenu />
@@ -183,6 +194,14 @@ function ChatMenu() {
           }}
         >
           Show the welcome
+        </Menu.Item>
+        <Menu.Item
+          icon={Picture}
+          onSelect={() => {
+            setBotUi({ launch: true });
+          }}
+        >
+          Show the banner
         </Menu.Item>
         <Menu.Item
           icon={Layers}

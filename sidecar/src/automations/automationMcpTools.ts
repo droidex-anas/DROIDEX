@@ -182,9 +182,11 @@ export function createAutomationMcpTools(options: { appSessionId: () => string; 
               'Use only when this chat is in High autonomy and the user clearly requested direct creation or already confirmed every detail.',
               'Otherwise use automation_propose. Do not call both tools for the same request.',
             ]),
-        'Omitted title, workspace, model, reasoning, autonomy, and timezone inherit or derive from this chat.',
+        `Omitted title, workspace, model, reasoning, ${options.forBot ? '' : 'autonomy, '}and timezone inherit or derive from this chat.`,
       ].join(' '),
-      sharedInput,
+      options.forBot
+        ? { ...sharedInput, autonomy: autonomySchema.optional().describe('Omit for medium.') }
+        : sharedInput,
       safeTool(async (input: ConversationalAutomationInput) => {
         const automation = await getAutomationManager().createFromSession(
           completeToolInput(input),

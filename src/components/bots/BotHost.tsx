@@ -22,6 +22,8 @@ import { BotWelcomeLayer } from './welcome/BotWelcomeLayer';
 
 const READ_KEY = 'droidex-bot-read-up-to';
 const USAGE_AGE_MS = 5 * 60_000;
+/** The first reading can miss an agent that is still starting, so the second comes sooner. */
+const FIRST_USAGE_AGE_MS = 60_000;
 
 /**
  * The bot while its chat is closed: finds out whether this DROIDEX runs one,
@@ -126,9 +128,11 @@ function followStatus(): () => void {
 /** Your plans are used elsewhere too, so what the sidebar shows is read again now and then. */
 function keepUsageFresh(): () => void {
   let readAt = Date.now();
+  let age = FIRST_USAGE_AGE_MS;
   const again = () => {
-    if (!bot.getState().snapshot || document.hidden || Date.now() - readAt < USAGE_AGE_MS) return;
+    if (!bot.getState().snapshot || document.hidden || Date.now() - readAt < age) return;
     readAt = Date.now();
+    age = USAGE_AGE_MS;
     bot.refresh().catch(() => undefined);
   };
   const timer = setInterval(again, 60_000);

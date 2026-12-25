@@ -2,19 +2,21 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createNativeBrowserRequests } = require('./nativeBrowserRequests.cjs');
 
-test('taking the page drops the agent’s waiting actions, and the user waits for none of them', async () => {
+test('taking the page drops what the agent waits for or has under way, and the user waits for none of it', async () => {
   const ran = [];
   let paint;
+  let read;
   const manager = {
     during: (_id, _request, run) => run(),
     waitForPaint: () => new Promise((resolve) => (paint = resolve)),
-    addressOf: () => ({ url: 'https://example.com/' }),
+    handOver: () => ({ url: 'https://example.com/' }),
     waitForPage: async () => {},
     abandonWork() {},
     nextLoad: async () => undefined,
     reload: async () => ran.push('reload'),
     runAgentAction: async ({ action }) => {
       ran.push(action);
+      if (action === 'readPage') await new Promise((resolve) => (read = resolve));
       return { ok: true, snapshot: { url: 'https://example.com/', scroll: { x: 0, y: 0 } } };
     },
   };
@@ -32,12 +34,13 @@ test('taking the page drops the agent’s waiting actions, and the user waits fo
   };
 
   // The click waits for the woken page to paint, the script behind it.
-  const agents = [ask('click'), ask('evaluate')];
+  const agents = [ask('click'), ask('evaluate'), ask('readPage')];
   await new Promise(setImmediate);
   assert.deepEqual((await ask('handOver')).address, { url: 'https://example.com/' });
   assert.equal((await ask('reload')).ok, true);
 
   paint();
+  read();
   for (const { error } of await Promise.all(agents)) assert.match(error, /changed hands/);
-  assert.deepEqual(ran, ['reload', 'snapshot']);
+  assert.deepEqual(ran, ['readPage', 'reload', 'snapshot']);
 });

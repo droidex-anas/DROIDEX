@@ -58,6 +58,8 @@ export function palette(hue) {
     visor: ramp(visor, turn * 0.4, { shade: 0.6, light: 0.12 }),
     // Olive, not mint, so it grows out of any of the six.
     leaf: ramp({ L: 0.66, C: 0.118, h: 122 * RAD }, 6, { shade: 0.6, light: 0.13 }),
+    red: ramp({ L: 0.55, C: 0.2, h: 26 * RAD }, -4, { shade: 0.58, light: 0.09 }),
+    snow: ramp({ L: 0.93, C: 0.012, h: 80 * RAD }, 0, { shade: 0.72, light: 0.05 }),
     ink: [
       [0.15, 0.004, 0.006],
       [0.31, 0.005, 0.009],

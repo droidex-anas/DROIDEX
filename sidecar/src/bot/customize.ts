@@ -15,13 +15,15 @@ import {
 import { errMsg } from '../errors.js';
 import { canonicalPath } from '../filesystemPaths.js';
 import type { HarnessLimitRow } from '../providers/harnessLimits.js';
+import { STANDARD_POOL } from '../providers/droid/factoryUsage.js';
 import { harnessNames } from '../providers/providerKind.js';
-import { evaluateLoginQuota, labelForLogin, supportsEffort } from './botRouter.js';
+import { bindingWindowOf, evaluateLoginQuota, labelForLogin, supportsEffort } from './botRouter.js';
 import { harnessRoles, isLoginEnabled, sameLogin } from './botRoles.js';
 import type { BotHomeHost } from './BotRuntime.js';
 import { folderKind } from './childFolder.js';
 import {
   BotMutationError,
+  DROID_CORE_POOL,
   loginKey,
   type BotDelegationUpdate,
   type BotDroidPool,
@@ -33,7 +35,7 @@ import {
 // Bot, read from its owners each time, and the check a delegation passes before
 // it becomes the policy that launches, routing and admission read.
 
-/** How long a login's usage may hold up Customize. One that takes longer shows as stale. */
+/** How long a login's usage may hold up Customize. One that takes longer shows what was last known. */
 const QUOTA_READ_MS = 4_000;
 /** How long an Alt login may take to list its models before a save is refused, within the app's wait for an answer. */
 const ALT_READ_MS = 10_000;
@@ -103,9 +105,8 @@ export async function readHarnessState(
   catalog: readonly ProviderStatus[],
 ): Promise<HarnessReading> {
   const harnesses = await readHarnesses(host, catalog);
-  const connected = harnesses.flatMap(({ accounts }) => accounts.filter((item) => !item.reason));
   const usage = await Promise.all(
-    connected.map(async ({ login }) => ({
+    connectedLogins(harnesses).map(async (login) => ({
       login,
       row: await within(service.readQuota(login), QUOTA_READ_MS),
     })),
@@ -113,14 +114,44 @@ export async function readHarnessState(
   return { harnesses, usage, readAt: Date.now() };
 }
 
+function connectedLogins(harnesses: readonly Harness[]): BotLogin[] {
+  return harnesses.flatMap(({ accounts }) =>
+    accounts.filter(({ reason }) => !reason).map(({ login }) => login),
+  );
+}
+
+/**
+ * `reading`, with what was last known of each login whose usage it could not
+ * read. One that is not connected keeps it too, for when it is back.
+ */
+export function withKnownUsage(
+  reading: HarnessReading,
+  last: HarnessReading | undefined,
+): HarnessReading {
+  const usage = reading.harnesses.flatMap(({ accounts }) =>
+    accounts.map(({ login }) => {
+      const row = usageOf(reading, login);
+      const isRead = row && (row.windows.length > 0 || row.unavailable !== undefined);
+      return { login, row: isRead ? row : ((last && usageOf(last, login)) ?? row) };
+    }),
+  );
+  return { ...reading, usage };
+}
+
+function usageOf({ usage }: HarnessReading, login: BotLogin): HarnessLimitRow | undefined {
+  return usage.find((entry) => sameLogin(entry.login, login))?.row;
+}
+
 /** Customize's harness options and quota lines, as `delegation` leaves them. */
 export function harnessView(
-  { harnesses, usage, readAt }: HarnessReading,
+  reading: HarnessReading,
   delegation: BotDelegationUpdate,
 ): BotHarnessView {
+  const { harnesses, readAt } = reading;
   return {
     customize: harnesses.map(harnessOption),
-    quota: usage.flatMap(({ login, row }) => {
+    quota: connectedLogins(harnesses).flatMap((login) => {
+      const row = usageOf(reading, login);
       const pools = login.provider === 'droid' ? (['standard', 'core'] as const) : [undefined];
       return pools.map((pool) => quotaLine(login, pool, row, delegation, readAt));
     }),
@@ -161,14 +192,35 @@ function quotaLine(
     now: readAt,
   });
   const line = { login, ...(pool && { pool }), state: quotaState(reading) };
-  if (reading.eligible && reading.usage === 'unmetered') return line;
-  const { usedPercent, resetsAt, observedAt } = reading;
+  if (line.state === 'unmetered') return line;
+  const isStopped = !reading.eligible && line.state === 'at-line';
+  const { usedPercent, resetsAt, observedAt } = isStopped
+    ? reading
+    : fullestWindow(row, pool, readAt);
   return {
     ...line,
     ...(usedPercent !== undefined && { usedPercent }),
     ...(resetsAt !== undefined && { resetsAt }),
     ...(observedAt !== undefined && { observedAt }),
   };
+}
+
+/** The limit closest to running out. One that has started over since says nothing of now. */
+function fullestWindow(
+  row: HarnessLimitRow | undefined,
+  pool: BotDroidPool | undefined,
+  now: number,
+): Pick<BotQuotaLine, 'usedPercent' | 'resetsAt' | 'observedAt'> {
+  const poolName = pool === 'core' ? DROID_CORE_POOL : STANDARD_POOL;
+  const current = (row?.windows ?? [])
+    .filter((window) => !pool || window.pool === null || window.pool === poolName)
+    .map(({ used_pct: usedPercent, resets_at, observedAt }) => ({
+      usedPercent,
+      resetsAt: resets_at === null ? undefined : Date.parse(resets_at),
+      observedAt,
+    }))
+    .filter(({ resetsAt }) => resetsAt === undefined || resetsAt > now);
+  return bindingWindowOf(current) ?? {};
 }
 
 function quotaState(reading: ReturnType<typeof evaluateLoginQuota>): BotQuotaLine['state'] {

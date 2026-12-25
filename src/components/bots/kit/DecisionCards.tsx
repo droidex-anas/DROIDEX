@@ -1,7 +1,7 @@
 // The moments that are yours: a pull request to merge, an action behind a
 // gate, a rule the bot wants to remember.
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { BotDecisionState, BotLook } from '@droidex/protocol';
 import { Memory, ShieldCheck, type IconComponent } from '@droidex/icons';
 import { PR_STATE_BADGE } from '../../../features/pull-requests/lib/prStateBadge';
@@ -140,18 +140,22 @@ export interface ApprovalAnswer {
 /** An action the bot can't take without you: what it is, the exact command, and your answer. */
 export function ApprovalCard({
   request,
+  from,
   answers,
   icon: Icon = ShieldCheck,
 }: {
   request: ApprovalRequest;
+  /** Who asks. */
+  from?: ReactNode;
   /** The one to take first, then the ways out. None once it is settled. */
   answers: ApprovalAnswer[];
   icon?: IconComponent;
 }) {
   const { state, title, action, command, reason } = request;
   const open = answers.length > 0;
-  // One whose chat has gone can still be answered: the yes counts for the next try.
-  const { label, tone } = DECISION_BADGE[open && state === 'stale' ? 'open' : state];
+  // One nobody waits on anymore can still be answered: the yes counts for the next try.
+  const late = open && state === 'stale';
+  const { label, tone } = DECISION_BADGE[late ? 'open' : state];
   return (
     <BotCard label={`${title}: ${action}`}>
       <BotCardHeader
@@ -165,6 +169,7 @@ export function ApprovalCard({
         meta={<Badge tone={tone}>{label}</Badge>}
       />
       <BotCardBody>
+        {from && <div className="mb-2 flex gap-2 text-body text-secondary">{from}</div>}
         <p className="whitespace-pre-line text-pretty break-words text-body-lg text-primary">
           {action}
         </p>
@@ -175,6 +180,12 @@ export function ApprovalCard({
         )}
         {reason && (
           <p className="mt-2 whitespace-pre-line text-pretty text-body text-muted">{reason}</p>
+        )}
+        {late && (
+          <p className="mt-2 text-pretty text-body text-muted">
+            It went on without your answer. A yes still counts for the next 30 minutes, once and for
+            this exact command.
+          </p>
         )}
       </BotCardBody>
       {open && (

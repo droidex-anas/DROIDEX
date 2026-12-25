@@ -35,6 +35,7 @@ In code this is `usePopoverPosition` (`src/components/ui/usePopoverPosition.ts`)
 - Sheets slide in from the side they belong to and take the full height.
 - Use `radius-2xl`, `shadow-lg` and `space-6` padding. Put the title in `heading`, with actions bottom-right: the primary action last, a danger action on the left.
 - Darken the backdrop (`bg` at 60%). Don't blur it.
+- **Something new gets an `Announcement`** (`src/components/ui/Announcement.tsx`): what it does for you on the left, the thing itself on the right, and one button that takes you there. It shows once, never on top of your typing, and closing it is final. Moving art has a pause button and holds still under reduced motion.
 - **Blur on its own layer.** Wherever blur is used (the frosted sidebar, a translucent toolbar), put `backdrop-filter` on a `::before` pseudo-layer behind the content, not on the element itself. The content then repaints without re-running the blur, which keeps animations smooth.
 - **Exits need no wrapper.** A `Dialog` fades a copy of its last frame when it unmounts, so it closes the same way however the caller mounts it. Don't wrap it in `AnimatePresence`.
 

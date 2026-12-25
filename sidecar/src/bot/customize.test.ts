@@ -39,6 +39,31 @@ test('a snapshot shows quota under the policy it returns, even one saved while u
   );
 });
 
+test('what is used stays shown while a new reading cannot be had', async (t) => {
+  const { runtime, host, limits } = await setupWatchHarness(t);
+  const [row] = (await limits.read()).harnesses;
+  const shownAs = async (reading: object) => {
+    limits.read = () => Promise.resolve({ harnesses: [{ ...row, ...reading }] }) as never;
+    const { quota } = await runtime.snapshot();
+    return quota.map(({ state, usedPercent }) => ({ state, usedPercent }));
+  };
+  const window = { used_pct: 40, resets_at: null, pool: null };
+  const old = { ...window, observedAt: Date.now() - 120_000 };
+  const asBefore = [{ state: 'stale', usedPercent: 40 }];
+  assert.deepEqual(await shownAs({ windows: [old] }), asBefore);
+  assert.deepEqual(await shownAs({ windows: [] }), asBefore, 'its harness did not answer');
+  assert.deepEqual(await shownAs({ windows: [], signed_in: false }), asBefore, 'it is offline');
+  assert.deepEqual(await shownAs({ windows: [window] }), asBefore, 'it came without its time');
+
+  const over = { ...window, used_pct: 90, resets_at: new Date(Date.now() - 1_000).toISOString() };
+  assert.deepEqual(await shownAs({ windows: [window, over] }), asBefore, 'one has started over');
+
+  const [status] = await host.host.catalog();
+  const { quota } = await runtime.snapshot(Promise.resolve([{ ...status, readiness: 'error' }]));
+  assert.deepEqual(quota, [], 'its harness dropped out');
+  assert.deepEqual(await shownAs({ windows: [] }), asBefore, 'and is back without its usage');
+});
+
 test('taking a grant away waits on no harness or usage read', async (t) => {
   const { runtime, service, host, setOnLimitsRead } = await setupWatchHarness(t);
   const pin = { kind: 'review', modelId: 'gpt-5' } as const;

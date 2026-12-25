@@ -331,12 +331,15 @@ function createNativeBrowserManager(options) {
     };
   }
 
-  // Where a page is, asleep or not, without waiting for it.
-  function addressOf(browserSessionId) {
-    const entry = nativeBrowsers.get(urls.normalizeNativeBrowserSessionId(browserSessionId));
+  // The user takes the page to themselves, or gives it back. Answers where it
+  // is, asleep or not, without waiting for it.
+  function handOver(browserSessionId, userControl) {
+    const entry = ensureNativeBrowserEntry(browserSessionId);
+    entry.isUsers = userControl;
+    interruptions.handedOver(entry);
     const contents = liveContents(entry);
     // The target may be a page it never got to; the page it shows is where it is.
-    const url = urls.restorableUrlForEntry(entry, contents?.getURL()) ?? entry?.targetUrl;
+    const url = urls.restorableUrlForEntry(entry, contents?.getURL()) ?? entry.targetUrl;
     if (!url) return undefined;
     return { url, title: contents?.getTitle(), ...historyOf(entry) };
   }
@@ -444,7 +447,7 @@ function createNativeBrowserManager(options) {
     reload: reloadNativeBrowser,
     reloadFocused: reloadFocusedNativeBrowser,
     waitForPage: waitForGuest,
-    addressOf,
+    handOver,
     nextLoad: nextNativeBrowserLoad,
     goBack: (browserSessionId, before) =>
       navigateNativeBrowserHistory(browserSessionId, 'back', before),

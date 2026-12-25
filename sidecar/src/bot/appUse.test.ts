@@ -88,6 +88,8 @@ async function setup(t: TestContext) {
       h.interactions.respondToApproval(id, requestId, outcome),
     isQuestionPending: () => false,
     answerQuestion: () => Promise.resolve(false),
+    userChat: () => undefined,
+    note: () => undefined,
     appQuestion: (requestId) => apps.question(requestId),
     followUser: (text, show) => {
       closing.push(

@@ -166,6 +166,14 @@ function Worn({ head, top, id }: { head: BotHeadExtra; top: number; id: string }
           <circle cx={24} cy={top - 3.4} r={2.8} fill="currentColor" stroke="none" />
         </>
       );
+    case 'santa-hat':
+      return (
+        <>
+          <path clipPath={inside} d={svg`M0 ${top + 9.5}H48`} />
+          <path d={svg`M21 ${top + 0.5}C22.5 ${top - 5} 28 ${top - 7} 32.5 ${top - 4}`} />
+          <circle cx={34.5} cy={top - 1.6} r={3.1} fill="currentColor" stroke="none" />
+        </>
+      );
     case 'cap':
       return (
         <>

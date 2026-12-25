@@ -37,6 +37,7 @@ export const HEADS = [
   'headphones',
   'antenna',
   'sprout',
+  'santa-hat',
 ];
 export const FACES = [null, 'round-glasses', 'square-glasses', 'blush'];
 
@@ -175,7 +176,11 @@ function onSkin(shape, x, flatY, spin) {
   return { at: [x, y, z], basis: [...right, ...cross(out, right), ...out] };
 }
 
-const HAT_SIZE = { beanie: [13.6, 10.6, 13], cap: [12.6, 9, 12.2] };
+const HAT_SIZE = {
+  beanie: [13.6, 10.6, 13],
+  cap: [12.6, 9, 12.2],
+  'santa-hat': [13.6, 10.6, 13],
+};
 
 /**
  * Where a shape wears things, as the app needs it: how far each part moves from
@@ -205,6 +210,7 @@ export function seats(shape) {
     'cat-ears': move(0, crownAt(shape) - crownAt('orb') - slope),
     beanie: hat('beanie'),
     cap: hat('cap'),
+    'santa-hat': hat('santa-hat'),
     'left-cup': move(bodyRadius('orb', -1, 0) - bodyRadius(shape, -1, 0), 0),
     'right-cup': move(bodyRadius(shape, 1, 0) - bodyRadius('orb', 1, 0), 0),
   };
@@ -221,7 +227,11 @@ export function hatInsides() {
     const brim = 24 - y * Math.cos(CAMERA_ELEVATION * RAD) + rim;
     return [24 + x - half, 24 + x + half, brim].map((v) => Math.round(v * 100) / 100);
   };
-  return { beanie: inside('beanie', 0.9), cap: inside('cap', -0.9) };
+  return {
+    beanie: inside('beanie', 0.9),
+    cap: inside('cap', -0.9),
+    'santa-hat': inside('santa-hat', 0.9),
+  };
 }
 
 /** pixelsPerUnit lets the face grow bolder when the whole bot is a few pixels wide. */
@@ -245,7 +255,7 @@ export function rig(look, givenPose = {}, pixelsPerUnit = 10) {
   const mouth = onFace(0, EYE_LINE - 7.5);
   const lens = Math.max(eye.x, look.face === 'square-glasses' ? 5.75 : 5.5);
   const glasses = onFace(0, EYE_LINE);
-  const hatSize = HAT_SIZE[look.head === 'cap' ? 'cap' : 'beanie'];
+  const hatSize = HAT_SIZE[look.head] ?? HAT_SIZE.beanie;
   const colours = palette(look.hue);
 
   return {
@@ -287,6 +297,8 @@ export function rig(look, givenPose = {}, pixelsPerUnit = 10) {
     uRampVisor: colours.visor.flat(),
     uRampInk: colours.ink.flat(),
     uRampLeaf: colours.leaf.flat(),
+    uRampRed: colours.red.flat(),
+    uRampSnow: colours.snow.flat(),
     uBlush: colours.blush,
     uBlushStrength: colours.blushStrength,
   };

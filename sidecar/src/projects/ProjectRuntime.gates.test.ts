@@ -766,7 +766,8 @@ test('a started worker missing from history after a restart keeps its start for 
           state: 'working',
           appSessionId: 'worker-T1',
           assignmentId: 'assignment-1',
-          ports: '54170-54179',
+          // Below the ports an OS hands out for connections, which another test may hold.
+          ports: '24170-24179',
           pendingStart: { briefVersion: 'v1' },
         },
       ],
@@ -788,9 +789,9 @@ test('a started worker missing from history after a restart keeps its start for 
   const use = await worker?.retainWorkerPorts?.();
   assert.ok(use);
   assert.deepEqual(use.extraEnv, {
-    DROIDEX_PORT_RANGE: '54170-54179',
-    DROIDEX_PORT_START: '54170',
-    DROIDEX_PORT_END: '54179',
+    DROIDEX_PORT_RANGE: '24170-24179',
+    DROIDEX_PORT_START: '24170',
+    DROIDEX_PORT_END: '24179',
   });
   use.release();
   const record = projects.find(id);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { BotActivityRow, BotSnapshot } from '@droidex/protocol';
 import { bot, useBot } from '../../../features/bot/bot';
+import type { ComposerHandle } from '../../composer/ComposerEditor';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
@@ -47,10 +48,15 @@ export function JobPage({ id, snapshot }: { id: string; snapshot: BotSnapshot })
         {detail && <JobStory detail={detail} snapshot={snapshot} />}
         {job.criteria.length > 0 && (
           <Part title="Done when">
-            {job.criteria.map(({ id: criterionId, text, state, fact }) => (
+            {job.criteria.map(({ id: criterionId, text, state, fact, addedAfterDispatch }) => (
               <CriterionRow
                 key={criterionId}
-                criterion={{ id: criterionId, text, state, fact: fact?.summary }}
+                criterion={{
+                  id: criterionId,
+                  text,
+                  state,
+                  fact: fact?.summary ?? (addedAfterDispatch && 'Added after the work began'),
+                }}
               />
             ))}
           </Part>
@@ -146,7 +152,7 @@ function JobFiles({ id, count }: { id: string; count: number }) {
 
 /** A word to the bot about this job, wherever the conversation is by now. */
 function Steer({ job, botName }: { job: BotActivityRow; botName: string }) {
-  const field = useRef<HTMLTextAreaElement>(null);
+  const field = useRef<ComposerHandle>(null);
   const target = targetOf(job, 'steer');
   if (!target) return null;
   return (

@@ -45,19 +45,19 @@ uniform vec2 uStalk;
 uniform float uSquash;
 uniform vec3 uTurn;
 uniform vec2 uMove;
-uniform vec3 uRampBody[3], uRampDeep[3], uRampVisor[3], uRampInk[3], uRampLeaf[3];
+uniform vec3 uRampBody[3], uRampDeep[3], uRampVisor[3], uRampInk[3], uRampLeaf[3], uRampRed[3], uRampSnow[3];
 uniform vec3 uBlush;
 uniform float uBlushStrength;
 uniform int uPart;        // which part to draw, see PARTS in render.js
 
 out vec4 outColour;
 
-const int BUNNY = 1, CAT = 2, BEANIE = 3, CAP = 4, HEADPHONES = 5, ANTENNA = 6, SPROUT = 7;
+const int BUNNY = 1, CAT = 2, BEANIE = 3, CAP = 4, HEADPHONES = 5, ANTENNA = 6, SPROUT = 7, SANTA_HAT = 8;
 const int ROUND_GLASSES = 1, SQUARE_GLASSES = 2, BLUSH = 3;
 
 const int WHOLE = 0, BARE = 1, WORN = 2, BAND = 3, LEFT_CUP = 4, RIGHT_CUP = 5;
 
-const int BODY = 0, DEEP = 1, INK = 2, VISOR = 3, BRIM = 4, LEAF = 5, BEAD = 6; // BEAD + 1 is the right eye
+const int BODY = 0, DEEP = 1, INK = 2, VISOR = 3, BRIM = 4, LEAF = 5, RED = 6, SNOW = 7, BEAD = 8; // BEAD + 1 is the right eye
 
 const float LENS = 260.0;                       // camera distance: a long lens
 const vec3 KEY = vec3(-0.500, 0.680, 0.536);
@@ -96,6 +96,12 @@ float roundCone(vec3 p, float r1, float r2, float h) {
   if (k < 0.0) return length(q) - r1;
   if (k > a * h) return length(q - vec2(0.0, h)) - r2;
   return dot(q, vec2(a, b)) - r1;
+}
+// A capsule that thins from one end to the other.
+float taper(vec3 p, vec3 a, vec3 b, float ra, float rb) {
+  vec3 pa = p - a, ba = b - a;
+  float h = sat(dot(pa, ba) / dot(ba, ba));
+  return length(pa - ba * h) - mix(ra, rb, h);
 }
 float roundBox(vec2 p, vec2 b, float r) {
   vec2 q = abs(p) - b + r;
@@ -292,6 +298,21 @@ void cap(inout Part best, vec3 p) {
   add(best, brim * 0.8, 0.16 * uPile, VISOR, q + 61.0);
 }
 
+// Soft felt that stands up from a round crown, then flops over under its pompom.
+void santaHat(inout Part best, vec3 p) {
+  vec3 q = hatSpace(p, 0.10, -0.05);
+  vec3 r = uHatSize;
+  const vec3 waist = vec3(0.9, 8.2, -0.4), bend = vec3(5.2, 13.8, 0.2), tip = vec3(11.9, 12.6, 1.8);
+  float cone = smin(taper(q, vec3(0.0, 1.0, 0.0), waist, 11.2, 7.6), taper(q, waist, bend, 7.6, 4.9), 3.0);
+  cone = smin(cone, taper(q, bend, tip, 4.9, 2.4), 1.6);
+  float felt = smin(dome(q, r * vec3(0.97, 0.86, 0.97), 1.3), max(cone, -q.y), 3.0);
+  add(best, felt * 0.8, 0.42 * uPile, RED, q + 61.0);
+  float ring = (length(q.xz / r.xz) - 1.0) * min(r.x, r.z);
+  float brim = roundBox(vec2(ring - 0.2, q.y - 0.5), vec2(1.7, 2.6), 1.7);
+  add(best, brim * 0.8, 1.15 * uPile, SNOW, q + 61.0);
+  add(best, (length(q - tip - vec3(2.4, -1.4, 0.4)) - 3.1) * 0.8, 1.3 * uPile, SNOW, q + 17.0);
+}
+
 // The headband follows the head: straight over the hollows, round over the lobes.
 float bandRadius(float turned) {
   float at = clamp(turned, 0.0, 1.0) * 16.0;
@@ -394,13 +415,14 @@ float mouthEdge(vec3 q) {
 }
 
 bool ears() { return uHead == BUNNY || uHead == CAT; }
+bool hat() { return uHead == BEANIE || uHead == CAP || uHead == SANTA_HAT; }
 
 bool bodyAway = false; // set while a worn part looks for its own shadow on the body
 
 Part map(vec3 world) {
   vec3 p = toBody(world);
   float d = bodyDistance(p);
-  if (uHead == BEANIE || uHead == CAP) d = underHat(d, p);
+  if (hat()) d = underHat(d, p);
   float pile = 1.18 * uPile;
   Part best;
 
@@ -448,7 +470,7 @@ Part map(vec3 world) {
   if (brows < 9.0) add(best, brows, 0.30 * uPile, VISOR, p);
 
   // Nothing worn on the head reaches below this line, so most of the body can skip it.
-  float hem = uHead == BEANIE || uHead == CAP ? uHat.y + uHatMove.x - 7.0 : uCrown - 11.0;
+  float hem = hat() ? uHat.y + uHatMove.x - 7.0 : uCrown - 11.0;
   if (uPart == BARE) return best;
   if (uHead == HEADPHONES) headphones(best, p);
   else if (hem - p.y > best.d) {}
@@ -456,6 +478,7 @@ Part map(vec3 world) {
   else if (uHead == CAT) { catEar(best, p, -1.0); catEar(best, p, 1.0); }
   else if (uHead == BEANIE) beanie(best, p);
   else if (uHead == CAP) cap(best, p);
+  else if (uHead == SANTA_HAT) santaHat(best, p);
   else if (uHead == ANTENNA) antenna(best, p);
   else if (uHead == SPROUT) sprout(best, p);
 
@@ -648,6 +671,8 @@ vec3 shade(Hit hit, vec3 p, vec3 rd, float dither) {
   else if (m.mat == BRIM) lab = alongRamp(uRampDeep, light) * vec3(0.90, 0.95, 0.95);
   else if (m.mat == VISOR) lab = alongRamp(uRampVisor, light);
   else if (m.mat == LEAF) lab = alongRamp(uRampLeaf, light);
+  else if (m.mat == RED) lab = alongRamp(uRampRed, light);
+  else if (m.mat == SNOW) lab = alongRamp(uRampSnow, light);
   else lab = mix(alongRamp(uRampBody, light), alongRamp(uRampDeep, light), 0.6 * m.inner);
 
   lab.x += hair;
@@ -708,7 +733,7 @@ void main() {
     // Another head may fall away sooner than this one, so nothing is left hanging near its edge.
     shade_ *= smoothstep(0.35, 0.75, -dot(hit.n, rd));
     if (shade_ <= 0.0) { outColour = vec4(0.0); return; }
-    bool anyHue = uPart == BAND || uHead == SPROUT;
+    bool anyHue = uPart == BAND || uHead == SPROUT || uHead == SANTA_HAT;
     outColour = vec4((anyHue ? vec3(0.012, 0.008, 0.006) : 0.5 * toLinear(uRampBody[0])) * shade_, shade_);
     return;
   }

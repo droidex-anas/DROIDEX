@@ -1,11 +1,10 @@
-import { useEffect, useState, type KeyboardEvent } from 'react';
-import { Brain, Folder, Notebook, X } from '@droidex/icons';
-import { BOT_MEMORY_ITEM_LIMIT, type BotSnapshot } from '@droidex/protocol';
+import { useEffect } from 'react';
+import { Folder, Notebook, X } from '@droidex/icons';
+import type { BotSnapshot } from '@droidex/protocol';
 import { bot } from '../../../features/bot/bot';
 import { compactPath, pathFileName } from '../../../lib/pathDisplay';
 import { Button } from '../../ui/Button';
 import { Row } from '../../ui/Row';
-import { useEscapeLayer } from '../../ui/useEscapeLayer';
 import { BotGlyph } from '../BotGlyph';
 import { lookOf, nameOf } from '../botView';
 import { OpensMark } from '../kit/BotCard';
@@ -13,6 +12,7 @@ import { AccentPicker } from './AccentPicker';
 import { attempt, saveDelegation } from './act';
 import { openDialog } from './botUi';
 import { DelegationSettings } from './DelegationSettings';
+import { Notes } from './Notes';
 import { Reminders } from './Reminders';
 import { FoldedList, SettingsGroup } from './SettingsGroup';
 import { ThinksWith } from './ThinksWith';
@@ -47,11 +47,9 @@ export function CustomizeTab({ snapshot }: { snapshot: BotSnapshot }) {
       <AccentPicker snapshot={snapshot} />
       <ThinksWith snapshot={snapshot} />
       <DelegationSettings snapshot={snapshot} />
-      {snapshot.reminders.length > 0 && <Reminders reminders={snapshot.reminders} />}
-      <SettingsGroup>
-        {folders.length > 0 && <Folders folders={folders} name={nameOf(snapshot)} />}
-        {snapshot.memory.items.length > 0 && <MemoryNotes memory={snapshot.memory} />}
-      </SettingsGroup>
+      <Reminders snapshot={snapshot} />
+      <Notes snapshot={snapshot} />
+      {folders.length > 0 && <Folders folders={folders} name={nameOf(snapshot)} />}
     </div>
   );
 }
@@ -62,7 +60,7 @@ function Folders({ folders, name }: { folders: string[]; name: string }) {
     <FoldedList
       icon={<Folder />}
       label="Folders"
-      count={folders.length}
+      meta={folders.length}
       note={`Where ${name} works. Remove one and it stays out until you ask for it there.`}
     >
       {folders.map((folder) => (
@@ -83,97 +81,5 @@ function Folders({ folders, name }: { folders: string[]; name: string }) {
         </li>
       ))}
     </FoldedList>
-  );
-}
-
-/** What the bot wrote down about you. Each is yours to correct or take back. */
-function MemoryNotes({ memory }: { memory: BotSnapshot['memory'] }) {
-  const save = (items: { id: string; text: string }[]) =>
-    attempt(
-      bot.updateMemory({
-        expectedRevision: memory.revision,
-        items: items.map(({ id, text }) => ({ id, text })),
-      }),
-    );
-  return (
-    <FoldedList icon={<Brain />} label="Remembers" count={memory.items.length}>
-      {memory.items.map((note) => (
-        <MemoryNote
-          key={note.id}
-          text={note.text}
-          onSave={(text) => {
-            void save(memory.items.map((one) => (one.id === note.id ? { ...one, text } : one)));
-          }}
-          onForget={() => {
-            void save(memory.items.filter(({ id }) => id !== note.id));
-          }}
-        />
-      ))}
-    </FoldedList>
-  );
-}
-
-function MemoryNote({
-  text,
-  onSave,
-  onForget,
-}: {
-  text: string;
-  onSave: (text: string) => void;
-  onForget: () => void;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const settle = () => {
-    const next = draft?.trim();
-    if (next && next !== text) onSave(next);
-    setDraft(null);
-  };
-  // Only the edit ends, not the panel around it.
-  useEscapeLayer(draft !== null, () => {
-    setDraft(null);
-  });
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      settle();
-    }
-  };
-  return (
-    <li className="group flex items-start gap-1 rounded-md pl-9 pr-1.5 transition-colors duration-quick focus-within:bg-elevated hover:bg-elevated">
-      {draft === null ? (
-        <button
-          type="button"
-          title="Change it"
-          onClick={() => {
-            setDraft(text);
-          }}
-          className="min-w-0 flex-1 cursor-text break-words py-2 text-left text-body text-secondary outline-none group-focus-within:text-primary group-hover:text-primary"
-        >
-          {text}
-        </button>
-      ) : (
-        <textarea
-          autoFocus
-          value={draft}
-          rows={1}
-          maxLength={BOT_MEMORY_ITEM_LIMIT}
-          aria-label="What it remembers"
-          onChange={(event) => {
-            setDraft(event.target.value);
-          }}
-          onBlur={settle}
-          onKeyDown={onKeyDown}
-          className="field-sizing-content min-w-0 flex-1 resize-none bg-transparent py-2 text-body text-primary focus-visible:outline-none"
-        />
-      )}
-      <Button
-        variant="ghost"
-        size="sm"
-        icon={X}
-        aria-label={`Forget: ${text}`}
-        onClick={onForget}
-        className="mt-1"
-      />
-    </li>
   );
 }

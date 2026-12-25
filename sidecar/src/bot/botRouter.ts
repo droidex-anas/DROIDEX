@@ -300,10 +300,10 @@ function earliestFutureReset(
   return soonest;
 }
 
-function bindingWindowOf(
-  windows: readonly { usedPercent: number; resetsAt?: number }[],
-): { usedPercent: number; resetsAt?: number } | undefined {
-  let binding: { usedPercent: number; resetsAt?: number } | undefined;
+export function bindingWindowOf<T extends { usedPercent: number; resetsAt?: number }>(
+  windows: readonly T[],
+): T | undefined {
+  let binding: T | undefined;
   for (const window of windows) {
     if (!binding) {
       binding = window;

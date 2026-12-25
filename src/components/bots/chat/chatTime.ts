@@ -1,8 +1,13 @@
 // How the bot's chat and panel say when something happened, as Messages does.
 
 const TIME = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
-const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
+export const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: 'long' });
 const DATE = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+const FULL_DATE = new Intl.DateTimeFormat(undefined, {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+});
 
 export function formatTime(at: number): string {
   return TIME.format(at);
@@ -26,6 +31,14 @@ export function comingTime(at: number, now = Date.now()): string {
   if (daysAhead <= 0) return `Today ${formatTime(at)}`;
   if (daysAhead === 1) return `Tomorrow ${formatTime(at)}`;
   return `${(daysAhead < 7 ? WEEKDAY : DATE).format(at)} ${formatTime(at)}`;
+}
+
+/** A day of the calendar: "Today", "Tomorrow", then "Friday, December 26". */
+export function dayTitle(day: Date, now = Date.now()): string {
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  const daysAhead = Math.round((day.getTime() - today) / 86_400_000);
+  if (daysAhead === 0) return 'Today';
+  return daysAhead === 1 ? 'Tomorrow' : FULL_DATE.format(day);
 }
 
 /** Newest first, under the day each happened. */

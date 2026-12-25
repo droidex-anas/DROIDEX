@@ -5,7 +5,12 @@ import { canonicalPrRepo } from '../pullRequests/prRepo.js';
 import type { BotToolHandler } from './botMcpServer.js';
 import type { BotRouteInput } from './botRouter.js';
 import type { BotHomeHost } from './BotRuntime.js';
-import { UserStopError, type BotService } from './BotService.js';
+import {
+  UserStopError,
+  type BotService,
+  type ChatHandover,
+  type ChatWatchReason,
+} from './BotService.js';
 import type { BotChildLaunch, BotCommitment } from './botStore.js';
 import type { ChatNews } from './chatNews.js';
 import { FolderGrantError } from './childFolder.js';
@@ -20,6 +25,12 @@ import { finishItem, type EvidenceSources, type FinishInput } from './evidence.j
 import type { EvidenceTarget } from './evidenceSchema.js';
 import { askToMerge, type MergeInput } from './prMerge.js';
 import { projectToolHandlers } from './projectTools.js';
+import {
+  sessionApproval,
+  sessionHandover,
+  type SessionApprovalInput,
+  type UserApprovals,
+} from './userApprovals.js';
 import type { BotWatches, WatchSetInput } from './watches.js';
 
 // Home's tool handlers. Inputs arrive already checked against the declarations
@@ -34,6 +45,7 @@ export interface HomeToolContext extends EvidenceSources {
     ChildStatusHost &
     Pick<BotHomeHost, 'projects' | 'leadSaid' | 'startDesign'>;
   decisions?: BotDecisions;
+  userApprovals?: UserApprovals;
   watches?: BotWatches;
   news?: ChatNews;
   cancelItem?: (id: string, revision: number, requireHome: () => void) => Promise<unknown>;
@@ -54,10 +66,9 @@ export interface HomeToolContext extends EvidenceSources {
     | undefined;
 }
 
-interface ChatWatchInput {
+interface ChatWatchInput extends ChatWatchReason {
   kind: 'chat';
   chat?: string;
-  reason: string;
 }
 
 interface CriterionInput {
@@ -141,6 +152,18 @@ export function homeToolHandlers(context: HomeToolContext): Record<string, BotTo
       await context.service.followChats(follow, context.requireCurrent);
       return { follow };
     },
+    session_approval: (input, requireRuntime) =>
+      sessionApproval(
+        context,
+        input as unknown as SessionApprovalInput,
+        itemTurn(context, requireRuntime),
+      ),
+    session_handover: (input, requireRuntime) =>
+      sessionHandover(
+        context,
+        input as unknown as ChatHandover & { sessionId: string },
+        itemTurn(context, requireRuntime),
+      ),
     ...projectToolHandlers(context, (requireRuntime) => itemTurn(context, requireRuntime)),
     design_start: (input, requireRuntime) =>
       startDesign(context, input as unknown as DesignInput, itemTurn(context, requireRuntime)),
@@ -240,9 +263,9 @@ async function setWatchTool(context: HomeToolContext, input: WatchSetInput | Cha
   if (!context.watches || !turn) throw new Error('Set a watch from an active Home turn.');
   const requireTurn = itemTurn(context);
   if (input.kind !== 'chat') return context.watches.setWatch(input, turn.deliveryId, requireTurn);
-  const { kind, chat, reason } = input;
+  const { kind, chat, ...watch } = input;
   if (!context.news || !chat) throw new Error('Pass chat, the id of the chat or Project.');
-  return { watchId: await context.news.watch(chat, reason, requireTurn), kind, chat };
+  return { watchId: await context.news.watch(chat, watch, requireTurn), kind, chat };
 }
 
 async function cancelWatchTool(context: HomeToolContext, input: { watchId: string }) {

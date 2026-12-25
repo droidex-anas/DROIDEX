@@ -2,7 +2,7 @@ import type { ServerEvent } from '@droidex/protocol';
 import { clip } from '../clipText.js';
 import { gateAsk, type ProjectService } from '../projects/ProjectService.js';
 import type { SessionManager } from '../SessionManager.js';
-import type { BotService } from './BotService.js';
+import type { BotService, ChatWatchReason } from './BotService.js';
 import type { BotRecord } from './botStore.js';
 import { BotTimer } from './botTimers.js';
 
@@ -10,14 +10,15 @@ import { BotTimer } from './botTimers.js';
 const ROUND_MS = 5 * 60_000;
 /** A chat Bot waits for is told once it has settled, since a queued message can start it again at once. */
 const SETTLE_MS = 2_000;
-/** How much of either end of what was said a line carries. */
-const LINE_END_CHARS = 200;
+/** How much of what was said a line carries: how it opens, and more of its end, where the questions are. */
+const LINE_START_CHARS = 200;
+const LINE_END_CHARS = 600;
 
 /** The first turn of the clock after `at` on which Bot hears of the user's chats. */
 const roundAfter = (at: number) => (Math.floor(at / ROUND_MS) + 1) * ROUND_MS;
 
-/** What Bot reads of a chat or Project that stopped: `goes-on` when its agents still work, nothing when it does itself or is gone. */
-type News = { line: string; asks?: string } | 'goes-on' | undefined;
+/** What Bot reads of a chat or Project that stopped: `goes-on` when a Project's workers still work, nothing when it does itself or is gone. */
+type News = { line: string; asks?: string; hasAgents?: boolean } | 'goes-on' | undefined;
 
 export interface ChatNewsLine {
   /** Its appSessionId, or the Project's id. */
@@ -26,14 +27,16 @@ export interface ChatNewsLine {
   isProject: boolean;
   /** Names the questions a Project waits on. */
   asks?: string;
+  /** The chat's own agents still work and will start it again, so a watch on it stays. */
+  hasAgents?: boolean;
 }
 
 /** The user's chats and Projects, as SessionManager provides them. A lead's chat stands for its Project. */
 export interface ChatNewsHost {
   /** What Bot follows this chat as. Undefined for its own chats and for a Project's workers. */
   newsId: (appSessionId: string) => string | undefined;
-  /** What the id Bot names stands for, unless it is gone. */
-  find: (id: string) => { id: string; isProject: boolean } | undefined;
+  /** What the id Bot names stands for, unless it is gone, and when a chat last did something. */
+  find: (id: string) => { id: string; isProject: boolean; activeAt?: number } | undefined;
   /** When a Project last put something to the user. */
   lastAsked: (projectId: string) => number | undefined;
   /** Whether the user has it before them. */
@@ -42,7 +45,7 @@ export interface ChatNewsHost {
   read: (id: string, isAwaited: boolean) => Promise<News>;
 }
 
-/** Whether Bot asked to hear of this chat or Project. */
+/** Whether Bot asked to hear of this chat or Project, or the user handed it to Bot. */
 function isWatched({ chatWatches }: Readonly<BotRecord>, id: string): boolean {
   return chatWatches.some(({ chat }) => chat === id);
 }
@@ -51,8 +54,9 @@ function isWatched({ chatWatches }: Readonly<BotRecord>, id: string): boolean {
  * Tells Home, a line each, of the user's chats and Projects that stopped or
  * wait for an answer, as the app's own notifications tell the user. Those the
  * user already dealt with are left out, and those that stop around the same
- * time are told together. One that Bot watches is told at once: a chat one time,
- * a Project until Bot cancels the watch.
+ * time are told together. One that Bot watches is told at once: a chat until it
+ * stops with none of its agents at work, a Project until Bot cancels the watch,
+ * and either as long as the commitment it is watched for or the user's handover lasts.
  *
  * What is due is kept in memory: news lost to a restart is old news, and what
  * Bot watches is in the store and looked at again.
@@ -63,6 +67,8 @@ export class ChatNews {
   private readonly due = new Map<string, number>();
   /** What each Project asked when Home last heard of it, unless Bot watched or messaged it since. */
   private readonly told = new Map<string, string | undefined>();
+  /** The chats told of while their own agents worked, until they start again. */
+  private readonly besideAgents = new Set<string>();
   /** The newest question of each Project that was noted. */
   private readonly asked = new Map<string, number>();
   private readonly timer = new BotTimer(() => {
@@ -76,12 +82,13 @@ export class ChatNews {
     private readonly host: ChatNewsHost,
   ) {}
 
-  /** At boot, a chat Bot waited for may have stopped with DROIDEX. A Project goes on by itself. */
+  /** At boot, a chat Bot follows may have stopped with DROIDEX. A Project goes on by itself. */
   async resume(): Promise<void> {
-    for (const { watchId, chat } of this.service.peek(({ chatWatches }) => [...chatWatches])) {
+    for (const { watchId, chat, heard } of this.service.peek((bot) => [...bot.chatWatches])) {
       const target = this.host.find(chat);
       if (!target) await this.service.cancelWatch(watchId);
-      else if (!target.isProject) this.note(target.id);
+      else if (!target.isProject && (heard === undefined || (target.activeAt ?? 0) > heard))
+        this.note(target.id);
     }
   }
 
@@ -97,6 +104,7 @@ export class ChatNews {
         else if (!this.working.has(appSessionId)) {
           this.working.add(appSessionId);
           this.due.delete(appSessionId);
+          this.besideAgents.delete(appSessionId);
         }
         return;
       }
@@ -135,21 +143,26 @@ export class ChatNews {
     }
   }
 
-  /** Bot hears at once of a chat or Project, which may have stopped just now. */
-  async watch(target: string, reason: string, requireCurrent?: () => void): Promise<string> {
-    const found = this.host.find(target);
-    if (!found) throw new Error('No chat or Project of the user has that id. Use session_list.');
-    const watchId = await this.service.watchChat(found.id, reason, requireCurrent);
-    this.told.delete(found.id);
-    if (this.due.has(found.id)) this.note(found.id);
-    return watchId;
+  /** Bot asks to hear at once of a chat or Project, for a commitment until that ends. */
+  watch(target: string, watch: ChatWatchReason, requireCurrent: () => void): Promise<string> {
+    return this.save(target, (id) => this.service.watchChat(id, watch, requireCurrent));
   }
 
-  /** What Bot did to it stands, even when this cannot be saved. */
+  /** Bot did something to it and hears what comes of that. What it did stands, even when this cannot be saved. */
   async follow(target: string, reason: string): Promise<void> {
-    await this.watch(target, reason).catch((error: unknown) => {
+    await this.save(target, (id) => this.service.followChat(id, reason)).catch((error: unknown) => {
       console.error(`Bot could not follow ${target}`, error);
     });
+  }
+
+  private async save<T>(target: string, save: (id: string) => Promise<T>): Promise<T> {
+    const found = this.host.find(target);
+    if (!found) throw new Error('No chat or Project of the user has that id. Use session_list.');
+    const saved = await save(found.id);
+    this.told.delete(found.id);
+    // It may have stopped just now.
+    if (this.due.has(found.id)) this.note(found.id);
+    return saved;
   }
 
   private stopped(chat: string): void {
@@ -208,6 +221,12 @@ export class ChatNews {
     const news = await this.host.read(id, isAwaited);
     if (news === 'goes-on') this.noteAt(id, roundAfter(Date.now()));
     if (news === 'goes-on' || !news) return [];
+    if (news.hasAgents) {
+      // They may end without waking it, so it is looked at again but told only once.
+      this.noteAt(id, roundAfter(Date.now()));
+      if (this.besideAgents.has(id)) return [];
+      this.besideAgents.add(id);
+    } else this.besideAgents.delete(id);
     // A Project's lead stops many times while the same question waits.
     if (news.asks !== undefined && this.told.get(id) === news.asks) return [];
     return [{ chat: id, ...news, isProject: this.host.find(id)?.isProject === true }];
@@ -252,11 +271,13 @@ export function chatNewsHost(
     const { title, status, label, permission, question } = chat;
     const subject = `Chat "${title}" (${id})`;
     if (status === 'ready') {
-      if (chats.isWorking(id)) return 'goes-on';
       const starter = manager.sessionSummary(id)?.startedBy;
       const reportsElsewhere = starter?.by === 'chat' && starter.reportBack;
       if (reportsElsewhere && !isAwaited) return undefined;
-      return newsLine(subject, 'Its turn ended', await chats.chatSaid(id));
+      // It may wait for an answer beside them, so their work holds nothing back.
+      const hasAgents = chats.isWorking(id);
+      const state = hasAgents ? 'Its turn ended, its own agents go on' : 'Its turn ended';
+      return { ...newsLine(subject, state, await chats.chatSaid(id)), hasAgents };
     }
     // What it asks to run may hold a secret: Bot reads that in the chat, where it decides to.
     const asks = permission
@@ -273,12 +294,13 @@ export function chatNewsHost(
   return {
     newsId,
     find: (target) => {
-      const isChat = !!manager.sessionSummary(target) && !manager.isChatHidden(target);
+      const summary = manager.sessionSummary(target);
+      const isChat = !!summary && !manager.isChatHidden(target);
       const id = isChat ? newsId(target) : target;
       const project = id === undefined ? undefined : projects()?.find(id);
       if (id === undefined || !(isChat || project) || project?.archivedAt !== undefined)
         return undefined;
-      return { id, isProject: project !== undefined };
+      return { id, isProject: project !== undefined, activeAt: summary?.updatedAt };
     },
     lastAsked: (id) => {
       const waiting = projects()?.find(id)?.waiting ?? [];
@@ -299,6 +321,6 @@ function newsLine(subject: string, state: string, words: string): { line: string
 
 /** What came of it, and what it asks: a long reply opens with the one and ends with the other. */
 function bothEnds(text: string): string {
-  if (text.length <= 2 * LINE_END_CHARS) return text;
-  return `${clip(text, LINE_END_CHARS)} … ${text.slice(-LINE_END_CHARS)}`;
+  if (text.length <= LINE_START_CHARS + LINE_END_CHARS) return text;
+  return `${clip(text, LINE_START_CHARS)} … ${text.slice(-LINE_END_CHARS)}`;
 }

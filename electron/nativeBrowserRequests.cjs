@@ -51,7 +51,8 @@ const TURN_ACTIONS = new Set([
 ]);
 const LATE = 'The browser page did not finish in time.';
 const CLOSED = 'The browser was closed.';
-const HANDED_OVER = 'Control of the browser changed hands before this could start.';
+const HANDED_OVER =
+  'Control of the browser changed hands before this was done, so it may not have happened.';
 const MAX_WAITING_PER_PAGE = 8;
 const LOAD_WAIT_MS = 8_000;
 // Work still running a little past the sidecar's own timeout stops holding its
@@ -65,6 +66,7 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
   const waiting = new Map(); // browserSessionId -> requests in flight
   const painting = new Map(); // browserSessionId -> its first paint after waking
   const queues = new Map(); // browserSessionId -> { over, dropped } for the actions queued on it
+  const underWay = new Set(); // the requests not answered yet
 
   // A message from the sidecar; only a well-formed browser request is answered.
   // `runEnded` says whether the sidecar run that sent it has exited or been
@@ -84,8 +86,17 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
     reply({
       type: 'browser.result',
       id: request.requestId,
-      result: await perform({ ...request, receivedAt, startBy, runEnded }, timeoutMs),
+      result: await answerTo({ ...request, receivedAt, startBy, runEnded }, timeoutMs),
     });
+  }
+
+  // What an agent had under way when the page changed hands still ends, but
+  // what it found is the user's: a wait can end on the page they signed in to.
+  async function answerTo(request, timeoutMs) {
+    underWay.add(request);
+    const answer = await perform(request, timeoutMs);
+    underWay.delete(request);
+    return request.isHandedOver ? result(request, false, { error: HANDED_OVER }) : answer;
   }
 
   async function perform(request, timeoutMs) {
@@ -99,8 +110,12 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
         return result(request, true);
       }
       if (request.action === 'handOver') {
-        dropQueued(request.browserSessionId, HANDED_OVER);
-        return result(request, true, { address: manager.addressOf(request.browserSessionId) });
+        const { browserSessionId, userControl } = request;
+        dropQueued(browserSessionId, HANDED_OVER);
+        for (const other of underWay)
+          if (other.browserSessionId === browserSessionId && isAgents(other))
+            other.isHandedOver = true;
+        return result(request, true, { address: manager.handOver(browserSessionId, userControl) });
       }
       if (PAGELESS_ACTIONS.has(request.action)) return await performAction(request);
       return await withAwakePage(request.browserSessionId, timeoutMs, async (woke) => {
@@ -292,6 +307,12 @@ function browserRequestFrom(message) {
   if (typeof browserSessionId !== 'string' || !browserSessionId || !ACTIONS.has(action))
     return undefined;
   return request;
+}
+
+// The user opens and reloads the page too, without a `confirm`, and sizes it.
+function isAgents({ action, confirm }) {
+  if (action === 'open' || action === 'reload') return confirm !== undefined;
+  return !['resize', 'handOver', 'close'].includes(action);
 }
 
 // Only what an action reads goes to the page script.

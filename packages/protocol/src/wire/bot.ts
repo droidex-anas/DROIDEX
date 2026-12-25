@@ -115,6 +115,8 @@ const botHomeSchema = z.object({
   request: botHomeSettingsRequestSchema.optional(),
   switching: z.object({ target: botHomeSettingsSchema, interrupt: z.boolean() }).optional(),
   busy: z.boolean(),
+  /** The user's messages the turn under way is for, until Bot's first words in it. */
+  answering: z.array(wireId).optional(),
   queued: z.array(z.object({ messageId: wireId, text: z.string(), at })),
   /** Why Home takes nothing now, or only the user's messages, and when it tries again. */
   waiting: z
@@ -434,6 +436,17 @@ export const botActivityDetailSchema = botActivityRowSchema.extend({
       owner: chat.optional(),
     }),
   ),
+  /** The user's own chats and Projects Bot follows for it now. Bot picks and drops them by itself. */
+  chats: z
+    .array(
+      z.object({
+        /** Its appSessionId, or the Project's id. */
+        chat,
+        /** The user handed it to Bot, which allows its ordinary steps for them. */
+        handled: z.literal(true).optional(),
+      }),
+    )
+    .optional(),
   decisions: z.array(botDecisionViewSchema),
 });
 
