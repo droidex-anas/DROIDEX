@@ -104,6 +104,23 @@ export function threadEntries({
   return entries;
 }
 
+/**
+ * Your texts that say how far they got, as in Messages: the latest while it
+ * waits, and the last one the bot has read until it texts back.
+ */
+export function withReceipt(entries: readonly ThreadEntry[]): string[] {
+  const yours = entries.filter((entry) => entry.kind === 'yours');
+  const latest = yours.at(-1);
+  const read = yours.findLast(({ message }) => message.delivery === 'delivered');
+  const receipts: string[] = [];
+  if (read) {
+    const since = read.message.readAt ?? read.at;
+    if (!entries.some(({ kind, at }) => kind === 'bots' && at > since)) receipts.push(read.id);
+  }
+  if (latest?.message.delivery === 'queued') receipts.push(latest.id);
+  return receipts;
+}
+
 /** Whether a live row is words for you, and not the start of the reply that says nothing. */
 function isForYou(row: TranscriptEvent): boolean {
   const text = row.kind === 'text' && row.author !== 'user' ? (row.text ?? '').trim() : '';

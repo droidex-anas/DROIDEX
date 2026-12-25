@@ -12,7 +12,7 @@ import {
   makeDecision,
   makeSnapshot,
 } from '../../../features/bot/client.test-fixtures';
-import { doingOf, readMessage, threadEntries, wordsOf, writeMessage } from './thread';
+import { doingOf, readMessage, threadEntries, withReceipt, wordsOf, writeMessage } from './thread';
 
 const you = (id: string, at: number, patch = {}): BotHomeMessage => ({
   kind: 'user',
@@ -49,6 +49,19 @@ test('a job follows the message that asked for it, whatever was said since', () 
     'c_1',
     'reply',
   ]);
+});
+
+test('a text says it was delivered, then read, until the bot texts back', () => {
+  const receipts = (...messages: BotHomeMessage[]) =>
+    withReceipt(threadEntries({ ...nothing, messages }));
+  const read = you('read', 1, { readAt: 4 });
+  const waiting = you('waiting', 5, { delivery: 'queued' });
+  assert.deepEqual(receipts(read), ['read']);
+  assert.deepEqual(receipts(read, waiting), ['read', 'waiting']);
+  assert.deepEqual(receipts(read, itself('reply', 6)), []);
+  assert.deepEqual(receipts(read, waiting, itself('reply', 6)), ['waiting']);
+  // Said before it got to this one, so it answers something else.
+  assert.deepEqual(receipts(read, itself('earlier', 3)), ['read']);
 });
 
 test('an open question stays last; one you answered or put off stays where that happened', () => {

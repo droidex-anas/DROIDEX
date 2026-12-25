@@ -29,6 +29,12 @@ export function dayName(at: number, now = Date.now()): string {
   return DATE.format(at);
 }
 
+/** When a text was read: "2:03 PM" today, then "Yesterday", a weekday or a date. */
+export function readTime(at: number): string {
+  const day = dayName(at);
+  return day === 'Today' ? formatTime(at) : day;
+}
+
 /** When something still to come happens: "Today 6:00 PM", "Thursday 9:00 AM", then a date. */
 export function comingTime(at: number, now = Date.now()): string {
   const daysAhead = daysBetween(now, at);

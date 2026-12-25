@@ -22,7 +22,13 @@ import { JobCard } from './JobCard';
 import { SentFiles } from './MessageFiles';
 import { LivePage } from './LivePage';
 import { NotDelivered, Receipt } from './Receipt';
-import { readMessage, takesAnswer, type AsideMessage, type ThreadEntry } from './thread';
+import {
+  readMessage,
+  takesAnswer,
+  withReceipt,
+  type AsideMessage,
+  type ThreadEntry,
+} from './thread';
 import { DoingBubble } from './DoingBubble';
 import { Unfold } from './Unfold';
 
@@ -99,11 +105,8 @@ export function BotThread({
   const loadOlder = useOlder(scrollRef);
 
   const runs = toRuns(entries);
-  const yours = entries.filter((entry) => entry.kind === 'yours');
-  const lastYou = yours.at(-1);
-  // As in Messages: "Delivered" under your latest, "Read" under the last one it has taken in.
-  const lastRead = yours.findLast(({ message }) => message.delivery === 'delivered');
-  const receipts = [lastYou?.id, lastRead?.id];
+  const lastYou = entries.findLast((entry) => entry.kind === 'yours');
+  const receipts = withReceipt(entries);
   // Only the newest open question takes the number keys, so one press answers one question.
   const answering = entries.findLast(
     (entry) => entry.kind === 'decision' && takesAnswer(entry.decision),
@@ -272,7 +275,7 @@ function RunView({
   openedAt: number;
   answering: string | undefined;
   /** Your texts that say how far they got. */
-  receipts: readonly (string | undefined)[];
+  receipts: readonly string[];
 }) {
   const { look, mood } = useBotStatus();
   const now = run.entries.at(-1);
@@ -346,6 +349,9 @@ function RunView({
     </section>
   );
 }
+
+/** A text lands first, and then says that it did. */
+const RECEIPT_AFTER_S = 0.3;
 
 const isCard = ({ kind }: ThreadEntry) => kind === 'job' || kind === 'decision' || kind === 'page';
 
@@ -428,9 +434,9 @@ function EntryView({
               )}
             </div>
           </BubbleRow>
-          <AnimatePresence initial={false}>
+          <AnimatePresence initial={placement.arriving}>
             {receipt && (
-              <Unfold key="receipt" arriving>
+              <Unfold key="receipt" arriving after={RECEIPT_AFTER_S}>
                 <Receipt message={message} />
               </Unfold>
             )}

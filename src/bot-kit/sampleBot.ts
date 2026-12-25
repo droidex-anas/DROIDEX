@@ -283,7 +283,10 @@ function change(changes: Partial<BotSnapshot>) {
   return Promise.resolve({ ok: true as const, seq: 0 });
 }
 
-function changeMessage(id: string, changes: { delivery?: BotReceiptState; reaction?: string }) {
+function changeMessage(
+  id: string,
+  changes: { delivery?: BotReceiptState; readAt?: number; reaction?: string },
+) {
   publish({
     homeMessages: state.homeMessages.map((message) =>
       message.id === id ? { ...message, ...changes } : message,
@@ -307,10 +310,10 @@ const STEPS = [
 
 /** Reads it, thinks, looks something up, works and texts back, slow enough to see each. */
 async function answer(id: string) {
-  await pause(500);
+  await pause(900);
   const sent = state.homeMessages.find((message) => message.id === id);
   if (sent?.kind !== 'user' || sent.delivery === 'cancelled') return;
-  changeMessage(id, { delivery: 'delivered' });
+  changeMessage(id, { delivery: 'delivered', readAt: Date.now() });
   void change({ home: { ...snapshotNow().home, busy: true, answering: [id], queued: [] } });
   await pause(2600);
   for (const step of STEPS) {

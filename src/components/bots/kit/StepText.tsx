@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { EASE_SMOOTH_OUT, prefersReducedMotion } from '../../../lib/motion';
 import { cn } from '../../ui/cn';
@@ -7,11 +8,14 @@ export function StepText({
   text,
   live,
   className,
+  children = text,
 }: {
   text: string;
   /** Still going, so the words shimmer. */
   live: boolean;
   className?: string;
+  /** The words as they are set, when not plainly. */
+  children?: ReactNode;
 }) {
   const roll = prefersReducedMotion() ? 0 : 6;
   return (
@@ -25,7 +29,7 @@ export function StepText({
           transition={{ duration: 0.22, ease: EASE_SMOOTH_OUT }}
           className={cn('block truncate', live && 'bot-step shimmer-text')}
         >
-          {text}
+          {children}
         </motion.span>
       </AnimatePresence>
     </span>
