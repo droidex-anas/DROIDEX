@@ -16,6 +16,7 @@ import {
 } from './primitives.js';
 import { PROJECT_TOOL_SETS } from '../projects.js';
 import { ANSWERING_PROVIDERS } from '../providers.js';
+import { TASK_SEARCHES } from '../suggestions.js';
 import {
   projectFileResultSchema,
   projectFilesResultSchema,
@@ -885,6 +886,10 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
         .object({ provider: z.enum(ANSWERING_PROVIDERS), modelId: z.string() })
         .nullable(),
       tasks: z.boolean(),
+      taskSearch: z.enum(TASK_SEARCHES),
+      taskSearchModel: z
+        .object({ provider: z.enum(ANSWERING_PROVIDERS), modelId: z.string() })
+        .nullable(),
       leftOut: z.array(z.string()),
       tasksForgottenAt: z.number(),
     }),

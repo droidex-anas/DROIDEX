@@ -26,6 +26,7 @@ import type {
   SessionFileSnapshot,
 } from './sessionFileCache.js';
 import {
+  briefTimesOf,
   TaskLedger,
   type ChatTranscript,
   type TaskLedgerReply,
@@ -201,7 +202,9 @@ export class HistoryIndexDatabase {
     const transcripts = this.transcriptsOf(chats, this.requireSearchIndex());
     if (!(await this.catchUpWith(transcripts, outOfTime))) return { messages: [], pending: true };
     const typed = new Map(chats.map((chat) => [chat.appSessionId, chat]));
-    const messages = await readTypedMessages(transcripts, typed, this.indexedMessages());
+    const indexed = this.indexedMessages();
+    const briefTimes = briefTimesOf(chats, transcripts, indexed);
+    const messages = await readTypedMessages(transcripts, typed, indexed, briefTimes);
     return { messages, pending: false };
   }
 

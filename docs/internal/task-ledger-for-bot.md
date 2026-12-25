@@ -7,9 +7,10 @@ Bot does not read the ledger yet. This is the shape it can build on, so it needs
 | Field | Meaning |
 | --- | --- |
 | `key` | The same for the same words, also after the index is rebuilt. |
-| `kind` | `deferred`, `plan`, `promise`, `blocker` or `broken`. |
-| `title`, `quote` | What it is, and the words that say it is open. |
-| `done`, `left` | Its pieces. |
+| `kind` | `deferred` for a brief, `broken` for a chat or pull request that stopped. |
+| `title`, `quote` | What it is, and the user's words for it if there are any. |
+| `prompt` | The brief, when one was written. |
+| `left` | A pull request's failing checks. |
 | `sources` | Chat id, turn id and time of each message behind it. The first one names it. |
 | `updatedAt`, `confidence` | When it last moved, and how it ranks. Never show the number. |
 

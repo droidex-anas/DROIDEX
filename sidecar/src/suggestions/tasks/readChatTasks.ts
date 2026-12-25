@@ -7,11 +7,9 @@ import {
 } from '../../sessionTranscriptParser.js';
 import type { IndexedMessage } from './indexedMessages.js';
 import { shortened, type TaskSignal } from './reconcileTasks.js';
-import { mayHoldSecret, saidTasks, sentencesOf } from './taskSignals.js';
+import { mayHoldSecret, sentencesOf } from './taskSignals.js';
 
-// Reads one stored chat for work it left open. The search index says which
-// messages are worth a look; their full text and the way the last turn ended
-// are read from the transcript itself.
+// Reads one stored chat for work that broke off, and any message as it was written.
 
 interface StoredChat {
   appSessionId: string;
@@ -24,31 +22,18 @@ interface StoredChat {
   briefTimes: ReadonlySet<number>;
 }
 
-const MAY_SAY_SO =
-  /\b(?:later|next|afterwards|eventually|some ?day|at some point|still|forget|remind|leave|left|skip\w*|park\w*|defer\w*|postpone\w*|blocked|to-?do|undone|follow-?ups?|not (?:yet )?(?:covered|done|built|implemented|included|wired|started|finished)|after (?:this|that)|in (?:a|another|the next) )/i;
 const LONGEST_TITLE = 60;
 const LINE_BYTES = 256 * 1024;
 const TAIL_BYTES = 512 * 1024;
 
-export async function readChatTasks(
-  chat: StoredChat,
-  messages: readonly IndexedMessage[],
-): Promise<TaskSignal[]> {
+/** The task a chat leaves when its last turn stopped on an error. */
+export async function readChatTasks(chat: StoredChat): Promise<TaskSignal[]> {
   const file = await open(chat.path, 'r');
   try {
-    const signals: TaskSignal[] = [];
-    for (const message of messages) {
-      if (message.author !== 'user' || chat.briefTimes.has(message.ts)) continue;
-      if (appWrote(message) || !MAY_SAY_SO.test(message.text)) continue;
-      const event = await messageAt(file, chat, message);
-      if (!event?.text) continue;
-      for (const { kind, subject, quote } of saidTasks(event.text))
-        signals.push(signalOf(chat, event, { kind, subject, quote }));
-    }
     const start = Math.max(0, chat.sizeBytes - TAIL_BYTES);
     const lines = (await read(file, start, chat.sizeBytes - start)).split('\n');
     // The first line of a tail starts midway.
-    return [...signals, ...brokenOff(chat, start > 0 ? lines.slice(1) : lines)];
+    return brokenOff(chat, start > 0 ? lines.slice(1) : lines);
   } finally {
     await file.close();
   }
@@ -101,22 +86,17 @@ function brokenOff(chat: StoredChat, lines: readonly string[]): TaskSignal[] {
   const isQuotable = !chat.briefTimes.has(prompt.ts) && !mayHoldSecret(prompt.text);
   const quote = isQuotable ? (sentencesOf(prompt.text).at(0) ?? '') : '';
   const title = `Continue “${shortTitle(chat.title)}”`;
-  return [signalOf(chat, prompt, { kind: 'broken', subject: chat.title, title, quote })];
-}
-
-function signalOf(
-  chat: StoredChat,
-  event: TranscriptEvent,
-  said: Pick<TaskSignal, 'kind' | 'subject' | 'quote' | 'title'>,
-): TaskSignal {
-  return {
-    ...said,
-    quote: shortened(said.quote),
-    author: 'user',
-    ts: event.ts,
-    chat: chat.appSessionId,
-    turnId: event.id,
-  };
+  return [
+    {
+      author: 'user',
+      subject: chat.title,
+      title,
+      quote: shortened(quote),
+      ts: prompt.ts,
+      chat: chat.appSessionId,
+      turnId: prompt.id,
+    },
+  ];
 }
 
 // A chat nobody named is called by its first prompt, which may open with an id

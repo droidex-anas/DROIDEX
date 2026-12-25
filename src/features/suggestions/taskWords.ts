@@ -21,8 +21,9 @@ function day(ts: number): string {
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-/** Why the task is there, such as "Deferred in Pairing fixes". */
+/** Why the task is there, such as "Suggested in Pairing fixes". */
 export function whyOpen({ kind, prompt, saidBy, sources: [source] }: SuggestedTask): string {
+  if (prompt && saidBy === 'user') return `You mentioned it ${day(source.ts)} in ${source.title}`;
   return `${prompt ? 'Suggested in' : whyKept(kind, saidBy)} ${source.title}`;
 }
 

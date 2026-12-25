@@ -9,6 +9,7 @@ import { Collapse, FoldChevron } from '../../components/ui/Collapse';
 import { Menu } from '../../components/ui/Menu';
 import { PageHeader } from '../../components/ui/Page';
 import { SectionHeader } from '../../components/ui/SectionHeader';
+import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { useEscapeLayer } from '../../components/ui/useEscapeLayer';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import {
@@ -19,7 +20,13 @@ import {
   restoreSuggestedTask,
 } from '../../lib/commands';
 import { pathWithin, uniqueRepositoryWorkspaceCwds, workspaceName } from '../../lib/workspaces';
-import { PredictionModelPicker } from './PredictionModelPicker';
+import { SuggestionModelPicker } from './SuggestionModelPicker';
+
+const TASK_SEARCH_OPTIONS = [
+  { value: 'off', label: 'Off' },
+  { value: 'daily', label: 'Daily' },
+  { value: 'weekly', label: 'Weekly' },
+] as const;
 
 export function SuggestionsSettings() {
   const settings = useStoreSelector((state) => state.suggestionSettings);
@@ -51,9 +58,13 @@ export function SuggestionsSettings() {
           label="Prediction model"
           description="It is sent your last prompt and the reply, and stays quiet when only you know what comes next. Automatic is Haiku in Claude Code chats and Luna in Codex chats, and predicts nowhere else. One you pick predicts in every chat."
         >
-          <PredictionModelPicker
+          <SuggestionModelPicker
+            label="Prediction model"
             chosen={settings?.predictionModel ?? null}
             disabled={!settings?.predictions}
+            onChoose={(predictionModel) => {
+              configureSuggestions({ predictionModel });
+            }}
           />
         </SettingRow>
         <SettingRow
@@ -66,6 +77,34 @@ export function SuggestionsSettings() {
             disabled={!settings}
             onChange={(tasks) => {
               configureSuggestions({ tasks });
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Find forgotten ideas"
+          description="A model reads what you typed since last time and writes a prompt for things you mentioned and never went back to. It works while no agent does. A pass uses about 5,000 to 30,000 tokens, and the first one more because it goes back two weeks."
+        >
+          <SegmentedControl
+            size="md"
+            label="Find forgotten ideas"
+            value={settings?.taskSearch ?? 'off'}
+            options={TASK_SEARCH_OPTIONS}
+            disabled={!settings?.tasks}
+            onChange={(taskSearch) => {
+              configureSuggestions({ taskSearch });
+            }}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Reading model"
+          description="It is sent what you typed, the replies around it and matching lines of code, and gets no tools. Automatic is Haiku, or Luna without a Claude Code sign-in."
+        >
+          <SuggestionModelPicker
+            label="Reading model"
+            chosen={settings?.taskSearchModel ?? null}
+            disabled={!settings?.tasks || settings.taskSearch === 'off'}
+            onChoose={(taskSearchModel) => {
+              configureSuggestions({ taskSearchModel });
             }}
           />
         </SettingRow>

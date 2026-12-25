@@ -1,38 +1,31 @@
 import { createHash } from 'node:crypto';
-import type { SuggestedTaskKind } from '@droidex/protocol';
 import { sentencesOf } from './taskSignals.js';
-import {
-  coverage,
-  partsOf,
-  sameTask,
-  startsWithVerb,
-  termsOf,
-  type TaskPart,
-} from './taskWords.js';
+import { coverage, sameTask, termsOf } from './taskWords.js';
 
-/** Older laptops also send plans and promises, which this one no longer reads. */
-export type OpenKind = Exclude<SuggestedTaskKind, 'plan' | 'promise'>;
-
-/** A task an agent wrote a whole brief for. */
+/** A task somebody wrote a whole brief for: the agent of a chat, or the reader from an idea of the user's. */
 export interface WrittenTask {
   key: string;
   title: string;
+  /** Empty while an idea waits to be written up. */
   prompt: string;
-  /** The chat that wrote it. */
+  /** The chat it comes from. */
   chat: string;
   ts: number;
+  /** The user's own words for it, when it began as an idea of theirs. */
+  said: string | null;
+  saidAt: number | null;
 }
 
-/** One place that says some work is unfinished. */
+/** One piece of unfinished work, as it was named at the time. */
 export interface TaskSignal {
-  kind: OpenKind;
+  /** Whose work it is to drop: an agent's brief takes more than one word of it. */
   author: 'user' | 'agent';
-  /** Set when the subject is a chat or pull request's own name rather than words for the work. */
-  title?: string;
+  title: string;
+  /** The words that later messages are held against. */
   subject: string;
   quote: string;
   ts: number;
-  /** The chat and turn that say it; a pull request's checks have no turn. */
+  /** The chat and turn that say it. */
   chat: string;
   turnId?: string;
 }
@@ -49,32 +42,22 @@ export interface OpenTask {
   /** The same words give the same key after the history index is rebuilt. */
   key: string;
   terms: string[];
-  kind: OpenKind;
+  kind: 'deferred' | 'broken';
   title: string;
   quote: string;
-  /** The brief an agent wrote for it. */
+  /** The brief written for it. */
   prompt?: string;
   saidBy?: TaskSignal['author'];
-  done: string[];
+  /** A pull request's failing checks. */
   left: string[];
   sources: { chat: string; turnId?: string; ts: number }[];
   updatedAt: number;
   confidence: number;
 }
 
-const CONFIDENCE: Record<OpenKind, number> = {
-  broken: 0.85,
-  deferred: 0.65,
-  blocker: 0.6,
-};
-const USER_SAID_IT = 0.2;
+// A turn that failed weeks ago was left for a reason.
+const LOST_PER_DAY = 0.04;
 const SAID_AGAIN = 0.05;
-// A turn that failed weeks ago was left for a reason; put-off work stays put off.
-const LOST_PER_DAY: Record<OpenKind, number> = {
-  broken: 0.04,
-  deferred: 0.01,
-  blocker: 0.01,
-};
 // The user went on to something else, so it is less likely to be what comes next.
 const LOST_PER_CHAT_OPENED = 0.03;
 const WORTH_SHOWING = 0.45;
@@ -94,11 +77,11 @@ interface SearchableEvidence extends TaskEvidence {
   callsOff: boolean;
 }
 
-type Standing = { state: 'open' } | { state: 'done'; by: TaskEvidence } | { state: 'unsure' };
+type Standing = 'open' | 'done' | 'unsure';
 
 /**
- * What is still open, best first. A piece counts as finished only on words that
- * say so, and anything that leaves it unclear hides the task.
+ * The chats that broke off and were not gone on with, best first. One counts as
+ * finished only on words that say so, and anything that leaves it unclear hides it.
  */
 export function openTasks(
   signals: readonly TaskSignal[],
@@ -137,13 +120,20 @@ const searchable = (evidence: readonly TaskEvidence[]): SearchableEvidence[] =>
     }))
     .sort((left, right) => left.ts - right.ts);
 
-/** How long agent briefs count: one is ready to start, so other new chats take nothing from it. */
-export const confidenceInBrief = (ts: number, now: number): number =>
-  0.95 - ((now - ts) / DAY) * 0.01;
+/** An agent's brief is ready to start, so other new chats take nothing from it. */
+const confidenceInBrief = (ts: number, now: number): number => 0.95 - ((now - ts) / DAY) * 0.01;
+
+// An idea forgotten for two weeks is worth more than one from this morning.
+const confidenceInIdea = (saidAt: number, now: number): number =>
+  0.8 + Math.min((now - saidAt) / DAY, 14) * 0.01;
+
+export const confidenceInWritten = ({ ts, saidAt }: WrittenTask, now: number): number =>
+  saidAt === null ? confidenceInBrief(ts, now) : confidenceInIdea(saidAt, now);
+
+export type KnownTask = Pick<WrittenTask, 'key' | 'title' | 'chat' | 'ts'>;
 
 /** What a written task is called, in the form everything said later is held against. */
-export const signalFor = ({ title, chat, ts }: Omit<WrittenTask, 'prompt'>): TaskSignal => ({
-  kind: 'deferred',
+export const signalFor = ({ title, chat, ts }: KnownTask): TaskSignal => ({
   author: 'agent',
   title,
   // The pull request it follows up on is often merged right after.
@@ -158,7 +148,7 @@ export const signalFor = ({ title, chat, ts }: Omit<WrittenTask, 'prompt'>): Tas
  * wrote one also talks about it, and withdraws it itself, so its words settle nothing.
  */
 export function settledTasks(
-  written: readonly Omit<WrittenTask, 'prompt'>[],
+  written: readonly KnownTask[],
   evidence: readonly TaskEvidence[],
 ): string[] {
   const later = searchable(evidence);
@@ -167,9 +157,8 @@ export function settledTasks(
     const after = later.filter(
       ({ ts, chat, by }) => ts > task.ts && (chat !== task.chat || by === 'user'),
     );
-    const [part] = partsNamedBy(signal);
     const isSettled =
-      calledOff(signal, part.terms, after) || standingOf(part, signal, after).state === 'done';
+      calledOff(signal, termsOf(signal.subject), after) || standingOf(signal, after) === 'done';
     return isSettled ? [task.key] : [];
   });
 }
@@ -182,33 +171,20 @@ function openTask(
 ): OpenTask | undefined {
   const after = later.filter((item) => item.ts > signal.ts);
   if (calledOff(signal, terms, after)) return undefined;
-  if (signal.kind === 'broken' && after.some((item) => goesOnElsewhere(signal, item)))
-    return undefined;
-  const parts = partsNamedBy(signal);
-  const standings = parts.map((part) => standingOf(part, signal, after));
-  if (standings.some(({ state }) => state === 'unsure')) return undefined;
-  const left = parts.filter((_, index) => standings[index].state === 'open');
-  if (left.length === 0) return undefined;
-  const finished = standings.flatMap((standing) =>
-    standing.state === 'done' ? [standing.by] : [],
-  );
-  const sources = [{ chat: signal.chat, turnId: signal.turnId, ts: signal.ts }];
-  for (const { chat, ts } of finished)
-    if (chat && !sources.some((source) => source.chat === chat))
-      sources.push({ chat, turnId: undefined, ts });
-  const updatedAt = Math.max(signal.ts, ...finished.map(({ ts }) => ts));
+  if (after.some((item) => goesOnElsewhere(signal, item))) return undefined;
+  if (standingOf(signal, after) !== 'open') return undefined;
+  const { title, quote, author, chat, turnId, ts } = signal;
   return {
     key: taskKey(terms),
     terms,
-    kind: signal.kind,
-    title: signal.title ?? titleOf(signal.subject, parts, left),
-    quote: signal.quote,
-    saidBy: signal.author,
-    done: parts.filter((part) => !left.includes(part)).map(({ text }) => text),
-    left: left.map(({ text }) => text),
-    sources,
-    updatedAt,
-    confidence: confidenceIn(signal.kind, signal.author, updatedAt, now),
+    kind: 'broken',
+    title,
+    quote,
+    saidBy: author,
+    left: [],
+    sources: [{ chat, turnId, ts }],
+    updatedAt: ts,
+    confidence: confidenceInBroken(ts, now),
   };
 }
 
@@ -227,15 +203,8 @@ const LONGEST_QUOTE = 200;
 export const shortened = (quote: string): string =>
   quote.length > LONGEST_QUOTE ? `${quote.slice(0, LONGEST_QUOTE)}…` : quote;
 
-export const confidenceIn = (
-  kind: OpenKind,
-  author: TaskSignal['author'],
-  updatedAt: number,
-  now: number,
-): number =>
-  CONFIDENCE[kind] +
-  (author === 'user' ? USER_SAID_IT : 0) -
-  ((now - updatedAt) / DAY) * LOST_PER_DAY[kind];
+export const confidenceInBroken = (updatedAt: number, now: number): number =>
+  1.05 - ((now - updatedAt) / DAY) * LOST_PER_DAY;
 
 function addSource(task: OpenTask, signal: TaskSignal): void {
   task.updatedAt = Math.max(task.updatedAt, signal.ts);
@@ -244,44 +213,35 @@ function addSource(task: OpenTask, signal: TaskSignal): void {
   task.confidence += SAID_AGAIN;
 }
 
-const partsNamedBy = (signal: TaskSignal): TaskPart[] =>
-  signal.title
-    ? [{ text: signal.subject, terms: termsOf(signal.subject) }]
-    : partsOf(signal.subject);
-
-// Whether any sentence in it can be about this piece: that takes most of its
+// Whether any sentence in it can be about these terms: that takes most of its
 // words, and stems are the start of theirs. It passes over most messages cheaply.
-function mayMention({ terms }: TaskPart, searchable: string): boolean {
+function mayMention(terms: readonly string[], searchable: string): boolean {
   let missable = Math.floor(terms.length * (1 - ABOUT_IT));
   return terms.every((term) => searchable.includes(term) || missable-- > 0);
 }
 
 /** Tells the messages that could settle one of these apart from the many that cannot. */
 export function couldSettle(signals: readonly TaskSignal[]): (item: TaskEvidence) => boolean {
-  const parts = signals.flatMap(partsNamedBy);
+  const named = signals.map(({ subject }) => termsOf(subject));
   return ({ by, text }) => {
     if (by === 'user') return true;
     const searchable = text.toLowerCase();
-    return parts.some((part) => mayMention(part, searchable));
+    return named.some((terms) => mayMention(terms, searchable));
   };
 }
 
-function standingOf(
-  part: TaskPart,
-  signal: TaskSignal,
-  after: readonly SearchableEvidence[],
-): Standing {
-  let standing: Standing = { state: 'open' };
+function standingOf(signal: TaskSignal, after: readonly SearchableEvidence[]): Standing {
+  const terms = termsOf(signal.subject);
+  let standing: Standing = 'open';
   for (const item of after) {
-    if (item.by === 'commit' && samePullRequest(part.text, item.text))
-      return { state: 'done', by: item };
-    if (!mayMention(part, item.searchable)) continue;
+    if (item.by === 'commit' && samePullRequest(signal.subject, item.text)) return 'done';
+    if (!mayMention(terms, item.searchable)) continue;
     for (const sentence of clausesOf(item.text)) {
-      if (coverage(part.terms, new Set(termsOf(sentence))) < ABOUT_IT) continue;
-      if (item.by === 'commit' || saysFinished(sentence)) return { state: 'done', by: item };
+      if (coverage(terms, new Set(termsOf(sentence))) < ABOUT_IT) continue;
+      if (item.by === 'commit' || saysFinished(sentence)) return 'done';
       // The user took it up again, or it came up elsewhere with no word on how it went.
-      if (NOT_FINISHED.test(sentence)) standing = { state: 'open' };
-      else if (item.by === 'user' || item.chat !== signal.chat) standing = { state: 'unsure' };
+      if (NOT_FINISHED.test(sentence)) standing = 'open';
+      else if (item.by === 'user' || item.chat !== signal.chat) standing = 'unsure';
     }
   }
   return standing;
@@ -325,21 +285,6 @@ function calledOff(
   }
   return false;
 }
-
-// A piece of work is named as it was. "Finish" is for one that is partly done.
-function titleOf(subject: string, parts: readonly TaskPart[], left: readonly TaskPart[]): string {
-  if (left.length === parts.length) return capitalised(subject);
-  const words = left.map(({ text }) => text).join(' and ');
-  if (startsWithVerb(words)) return capitalised(words);
-  // "Pairing" opens a sentence in the quote and sits inside one here; names keep their capital.
-  const opener = /^[A-Z][a-z]+(?= )/.exec(words)?.[0];
-  return `Finish ${opener && !NAMES.test(opener) ? opener.toLowerCase() + words.slice(opener.length) : words}`;
-}
-
-const NAMES =
-  /^(?:Android|Apple|Chrome|Claude|Codex|Devin|Droid|Droidex|Electron|Figma|Google|Linear|Linux|Mac|Notion|Python|React|Safari|Slack|Swift|Windows)$/;
-
-const capitalised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 export const taskKey = (terms: readonly string[]): string =>
   createHash('sha256')

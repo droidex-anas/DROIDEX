@@ -1,6 +1,7 @@
 import { tmpdir } from 'node:os';
 import {
   SMALL_MODEL_PROVIDERS,
+  type AnsweringProvider,
   type ServerEvent,
   type SessionSummary,
   type SuggestionsCommand,
@@ -15,6 +16,7 @@ import { LearningPass, type LearningPassHost } from './LearningPass.js';
 import { predictionIn, predictionQuestion } from './predictionPrompt.js';
 import { PromptPredictions, type Guess } from './promptPredictions.js';
 import { SuggestionSettingsFile } from './suggestionSettings.js';
+import { IdeaReader } from './tasks/IdeaReader.js';
 import { SuggestedTasks, workspaceOf, type SuggestedTasksHost } from './tasks/SuggestedTasks.js';
 import { mayHoldSecret } from './tasks/taskSignals.js';
 import type { TaskSuggester } from './tasks/taskTools.js';
@@ -28,6 +30,8 @@ type AnsweredTurn = Pick<TypedTurn, 'prompt' | 'reportReply'>;
 
 export type SuggestionsHost = Omit<SuggestedTasksHost, 'wants'> &
   Omit<LearningPassHost, 'mayRead'> & {
+    /** The harness is installed and signed in. */
+    isReady: (provider: AnsweringProvider) => boolean;
     /** The user has this chat, and its composer, in front of them. */
     isInFront: (appSessionId: string) => boolean;
   };
@@ -46,12 +50,20 @@ export class Suggestions {
 
   private readonly tasks: SuggestedTasks;
   private readonly learning: LearningPass;
+  private readonly reader: IdeaReader;
 
   constructor(private readonly host: SuggestionsHost) {
-    this.tasks = new SuggestedTasks({
-      ...host,
-      wants: (workspace) => this.settings.current.tasks && !this.isLeftOut(workspace),
-    });
+    const wants = (workspace: string) => this.settings.current.tasks && !this.isLeftOut(workspace);
+    this.tasks = new SuggestedTasks({ ...host, wants });
+    this.reader = new IdeaReader(
+      {
+        ...host,
+        wants,
+        settings: () => this.settings.current,
+        asks: () => this.settings.current.taskSearchModel ?? this.smallModel(),
+      },
+      this.tasks,
+    );
     this.learning = new LearningPass({
       ...host,
       mayRead: (cwd) => !this.isLeftOut(workspaceOf(cwd)),
@@ -70,8 +82,17 @@ export class Suggestions {
         } else this.drafting.delete(command.appSessionId);
         return;
       case 'suggestions.configure': {
-        const { tasks, ...predictions } = command.change;
+        const { tasks, taskSearch, taskSearchModel, ...predictions } = command.change;
         if (tasks !== undefined) await this.changeAndForget({ tasks });
+        if (taskSearch !== undefined || taskSearchModel !== undefined) {
+          this.reader.stop();
+          const saved = this.settings.change({
+            ...(taskSearch !== undefined && { taskSearch }),
+            ...(taskSearchModel !== undefined && { taskSearchModel }),
+          });
+          this.announce();
+          await saved;
+        }
         if (Object.keys(predictions).length === 0) return;
         const saved = this.settings.change(predictions);
         // Those on their way or still to come would ask the model that was just switched off.
@@ -109,6 +130,7 @@ export class Suggestions {
   /** Found tasks no longer hold, neither here nor in any window's copy. */
   private async changeAndForget(change: Partial<SuggestionSettings>): Promise<void> {
     const saved = this.settings.change({ ...change, tasksForgottenAt: Date.now() });
+    this.reader.stop();
     this.tasks.forget();
     this.announce();
     await saved;
@@ -171,12 +193,19 @@ export class Suggestions {
 
   close(): void {
     this.learning.interrupt();
+    this.reader.close();
     this.tasks.close();
   }
 
   /** The user came to a chat or left one. */
   inFrontChanged(): void {
     this.predictions.inFrontChanged();
+  }
+
+  /** That of a harness the user is signed in to. */
+  private smallModel(): { provider: AnsweringProvider } | undefined {
+    const provider = SMALL_MODEL_PROVIDERS.find((able) => this.host.isReady(able));
+    return provider && { provider };
   }
 
   /** By the model the user chose, or else a small one of the chat's own harness. */

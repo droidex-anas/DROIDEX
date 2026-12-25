@@ -13,7 +13,7 @@ import ModelPicker from '../../components/ModelPicker';
 import { Button } from '../../components/ui/Button';
 import { Popover } from '../../components/ui/Popover';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
-import { configureSuggestions, listModels, refreshProviders } from '../../lib/commands';
+import { listModels, refreshProviders } from '../../lib/commands';
 import {
   PROVIDER_LABELS,
   PROVIDER_MARKS,
@@ -23,21 +23,25 @@ import {
 const canAnswer = (provider: ProviderKind): provider is AnsweringProvider =>
   ANSWERING_PROVIDERS.some((able) => able === provider);
 
-/** Why a harness cannot be asked for predictions, if it cannot. */
+/** Why a harness cannot be asked, if it cannot. */
 function whyNot({ provider, version }: ProviderStatus): string | undefined {
   if (!canAnswer(provider)) return 'Cannot answer without tools';
   // It has no way to delete the session a question leaves behind.
-  if (provider === 'opencode' && version?.startsWith('1.')) return 'Predictions need OpenCode 2';
+  if (provider === 'opencode' && version?.startsWith('1.')) return 'Needs OpenCode 2';
   return undefined;
 }
 
-/** Which harness and model predicts, in the picker a chat's model chip opens. */
-export function PredictionModelPicker({
+/** Which harness and model is asked, in the picker a chat's model chip opens. */
+export function SuggestionModelPicker({
+  label,
   chosen,
   disabled,
+  onChoose,
 }: {
+  label: string;
   chosen: PredictionModel | null;
   disabled: boolean;
+  onChoose: (model: PredictionModel | null) => void;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -83,8 +87,8 @@ export function PredictionModelPicker({
     setBrowsed(undefined);
     setHighlighted(undefined);
   };
-  const choose = (predictionModel: PredictionModel | null) => {
-    configureSuggestions({ predictionModel });
+  const choose = (model: PredictionModel | null) => {
+    onChoose(model);
     close();
   };
 
@@ -94,7 +98,7 @@ export function PredictionModelPicker({
         ref={anchor}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`Prediction model: ${picked ? `${PROVIDER_LABELS[picked.provider]}, ` : ''}${name}`}
+        aria-label={`${label}: ${picked ? `${PROVIDER_LABELS[picked.provider]}, ` : ''}${name}`}
         disabled={disabled}
         onClick={() => {
           if (open) close();
@@ -107,13 +111,7 @@ export function PredictionModelPicker({
           <ChevronDown aria-hidden="true" className="size-icon-sm shrink-0 text-muted" />
         </span>
       </Button>
-      <Popover
-        open={open}
-        onClose={close}
-        anchorRef={anchor}
-        label="Prediction model"
-        placement="bottom-end"
-      >
+      <Popover open={open} onClose={close} anchorRef={anchor} label={label} placement="bottom-end">
         <ModelPicker
           provider={provider}
           statuses={offered}

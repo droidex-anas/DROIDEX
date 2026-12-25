@@ -15,7 +15,7 @@ import { failingPullRequestTasks } from './pullRequestTasks.js';
 import { recentCommits } from './recentCommits.js';
 import { shortTitle } from './readChatTasks.js';
 import { holdsKey } from './taskSignals.js';
-import { confidenceInBrief, taskKey, type OpenTask, type WrittenTask } from './reconcileTasks.js';
+import { confidenceInWritten, taskKey, type OpenTask, type WrittenTask } from './reconcileTasks.js';
 import { SuggestedTaskStore } from './SuggestedTaskStore.js';
 import type { TaskSuggester, WrittenBrief } from './taskTools.js';
 import { coverage, sameTask, termsOf, wordsOf } from './taskWords.js';
@@ -64,14 +64,17 @@ export function topTasks<Task>(tasks: readonly Task[], chatOf: (task: Task) => s
   return [...new Set([...firstOfEachChat.values(), ...tasks])].slice(0, SHOWN);
 }
 
+/** An idea the user saw on this many days, and started something else each time, is not wanted. */
+const PASSED_OVER_FOR = 5;
+
 // A brief sent with a few words changed is still that brief.
 const SENT_AS_WRITTEN = 0.75;
 
 /**
- * Suggested tasks: what agents wrote up for the user to start, and the work a
- * repository's chats leave open, across every harness and worktree. It reads
- * when a new chat opens and when a turn ends in a repository already read, and
- * never on a timer.
+ * Suggested tasks: what agents wrote up for the user to start, ideas of the
+ * user's that `IdeaReader` wrote up, and chats that broke off, across every
+ * harness and worktree of a repository. It reads when a new chat opens and when
+ * a turn ends in a repository already read, and never on a timer.
  */
 export class SuggestedTasks implements TaskSuggester {
   private openedStore?: SuggestedTaskStore;
@@ -104,7 +107,14 @@ export class SuggestedTasks implements TaskSuggester {
       throw new Error('This holds what looks like a key. Leave it out and say where it is kept.');
     if (this.store.hiddenIn(workspace)({ key: taskKey(terms), terms }))
       throw new Error('The user chose not to be suggested this again.');
-    this.store.write(workspace, { title, prompt, chat: appSessionId, ts: Date.now() });
+    this.store.write(workspace, {
+      title,
+      prompt,
+      chat: appSessionId,
+      ts: Date.now(),
+      said: null,
+      saidAt: null,
+    });
     this.publish(workspace);
     return { suggested: title };
   }
@@ -135,11 +145,56 @@ export class SuggestedTasks implements TaskSuggester {
       })
       .sort((left, right) => right.likeness - left.likeness);
     const sent = alike.at(0);
-    if (!sent) return false;
+    if (!sent) {
+      const shown = this.best(workspace).map(({ key }) => key);
+      this.store.passOver(workspace, shown, new Date().toDateString(), PASSED_OVER_FOR);
+      this.publish(workspace);
+      return false;
+    }
     this.store.settle(workspace, [sent.key]);
     this.store.rememberSent(appSessionId);
     this.publish(workspace);
     return true;
+  }
+
+  /** Every brief and idea that stands there. An archived chat's still does; a deleted one's goes with it. */
+  standing(workspace: string): WrittenTask[] {
+    const now = Date.now();
+    return this.store
+      .writtenTasks(workspace)
+      .filter(({ chat, ts, saidAt }) => now - (saidAt ?? ts) < LOOK_BACK && this.isKept(chat));
+  }
+
+  /** Something the user said they want, to be written up once it has waited. */
+  addIdea(workspace: string, idea: { title: string; said: string; saidAt: number; chat: string }) {
+    const terms = termsOf(idea.title);
+    const isKnown = this.standing(workspace).some(({ title }) => sameTask(termsOf(title), terms));
+    if (terms.length === 0 || isKnown) return;
+    if (this.store.hiddenIn(workspace)({ key: taskKey(terms), terms })) return;
+    this.store.write(workspace, { ...idea, prompt: '', ts: idea.saidAt });
+  }
+
+  writeUp(workspace: string, idea: WrittenTask, prompt: string): void {
+    this.store.write(workspace, { ...idea, prompt, ts: Date.now() });
+    this.publish(workspace);
+  }
+
+  /** These were found finished or called off, as they stood then. */
+  settle(workspace: string, keys: readonly string[], asOf: number): void {
+    this.store.settle(workspace, keys, asOf);
+    this.publish(workspace);
+  }
+
+  chatsOpenedWithBrief(): Set<string> {
+    return this.store.chatsOpenedWithBrief();
+  }
+
+  ideaReading(workspace: string): { finishedAt: number; readTo: number } {
+    return this.store.ideaReading(workspace);
+  }
+
+  saveIdeaReading(workspace: string, change: { finishedAt?: number; readTo?: number }): void {
+    this.store.saveIdeaReading(workspace, change);
   }
 
   private workspaceFor(appSessionId: string): string {
@@ -228,8 +283,8 @@ export class SuggestedTasks implements TaskSuggester {
       // The first chat names the task, so nothing is left of it once that chat is gone.
       if (!first || isHiddenTask(task)) return [];
       const sources = [first, ...others.filter((source) => source !== undefined)];
-      const { key, kind, title, quote, prompt, saidBy, done, left, updatedAt } = task;
-      return [{ key, kind, title, quote, prompt, saidBy, done, left, sources, updatedAt }];
+      const { key, kind, title, quote, prompt, saidBy, left, updatedAt } = task;
+      return [{ key, kind, title, quote, prompt, saidBy, done: [], left, sources, updatedAt }];
     });
     return topTasks(visible, ({ sources }) => sources[0].appSessionId);
   }
@@ -241,11 +296,10 @@ export class SuggestedTasks implements TaskSuggester {
       const chat = this.host.chat(appSessionId);
       return !!chat?.cwd && workspaceOf(chat.cwd) === workspace;
     });
-    const written = this.store
-      .writtenTasks(workspace)
-      .filter(({ chat, ts }) => now - ts < LOOK_BACK && this.isKept(chat))
+    const written = this.standing(workspace)
+      .filter(({ prompt }) => prompt)
       .map((task) => openBrief(task, now));
-    // The brief says all the user's own words do, and more.
+    // The brief says all that a chat's name does, and more.
     const others = this.store
       .openTasks(workspace)
       .filter((task) => !written.some((brief) => sameTask(brief.terms, task.terms)));
@@ -254,7 +308,6 @@ export class SuggestedTasks implements TaskSuggester {
     );
   }
 
-  /** An archived chat's brief still stands; a deleted one's goes with it. */
   private isKept(appSessionId: string): boolean {
     return (
       this.host.chat(appSessionId) !== undefined &&
@@ -387,17 +440,16 @@ export class SuggestedTasks implements TaskSuggester {
   }
 }
 
-const openBrief = ({ key, title, prompt, chat, ts }: WrittenTask, now: number): OpenTask => ({
-  key,
-  terms: termsOf(title),
+const openBrief = (task: WrittenTask, now: number): OpenTask => ({
+  key: task.key,
+  terms: termsOf(task.title),
   kind: 'deferred',
-  title,
-  quote: '',
-  prompt,
-  saidBy: 'agent',
-  done: [],
+  title: task.title,
+  quote: task.said ?? '',
+  prompt: task.prompt,
+  saidBy: task.said === null ? 'agent' : 'user',
   left: [],
-  sources: [{ chat, ts }],
-  updatedAt: ts,
-  confidence: confidenceInBrief(ts, now),
+  sources: [{ chat: task.chat, ts: task.saidAt ?? task.ts }],
+  updatedAt: task.ts,
+  confidence: confidenceInWritten(task, now),
 });

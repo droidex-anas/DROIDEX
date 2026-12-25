@@ -1,4 +1,4 @@
-import { ANSWERING_PROVIDERS } from '@droidex/protocol';
+import { ANSWERING_PROVIDERS, TASK_SEARCHES } from '@droidex/protocol';
 import { z } from 'zod';
 
 const appSessionId = z.string().min(1).max(256);
@@ -9,6 +9,8 @@ export const predictionModelSchema = z
   .object({ provider: z.enum(ANSWERING_PROVIDERS), modelId: z.string().min(1).max(256) })
   .nullable();
 
+export const taskSearchSchema = z.enum(TASK_SEARCHES);
+
 export const suggestionsCommandSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('suggestions.configure'),
@@ -17,6 +19,8 @@ export const suggestionsCommandSchema = z.discriminatedUnion('type', [
         predictions: z.boolean(),
         predictionModel: predictionModelSchema,
         tasks: z.boolean(),
+        taskSearch: taskSearchSchema,
+        taskSearchModel: predictionModelSchema,
       })
       .partial()
       .strict(),

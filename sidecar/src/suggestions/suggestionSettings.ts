@@ -4,12 +4,15 @@ import { z } from 'zod';
 import type { SuggestionSettings } from '@droidex/protocol';
 import { droidexUserDataDir } from '../droidexPaths.js';
 import { writeFileAtomically } from '../projects/atomicWrite.js';
-import { predictionModelSchema } from './suggestionsCommandSchema.js';
+import { predictionModelSchema, taskSearchSchema } from './suggestionsCommandSchema.js';
 
 const settingsSchema = z.object({
   predictions: z.boolean(),
   predictionModel: predictionModelSchema,
   tasks: z.boolean(),
+  // A file from before these existed has neither.
+  taskSearch: taskSearchSchema.default('off'),
+  taskSearchModel: predictionModelSchema.default(null),
   leftOut: z.array(z.string()),
   tasksForgottenAt: z.number(),
 });
@@ -47,6 +50,8 @@ export class SuggestionSettingsFile {
         predictions: false,
         predictionModel: null,
         tasks: isNew,
+        taskSearch: 'off',
+        taskSearchModel: null,
         leftOut: [],
         tasksForgottenAt: 0,
       };

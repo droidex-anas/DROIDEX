@@ -6,7 +6,7 @@ The user's choices live in Settings > Suggestions and are kept by the sidecar in
 
 ## Prompt predictions
 
-Off until the user turns it on, because each guess is a request to a model. Suggested tasks are on from the start: they make no request of their own.
+Off until the user turns it on, because each guess is a request to a model. Suggested tasks are on from the start: they make no request of their own. Reading for forgotten ideas does, so that is off too.
 
 After a reply, the empty composer shows what the user might send next as its placeholder.
 
@@ -48,34 +48,44 @@ The best ones are written by agents. An agent that finds real work outside its r
 
 A brief stays until the user sends or hides it, an agent withdraws it, it is found finished, or 45 days pass. It outlives its chat being archived, not its chat being deleted. What the writing chat's agent says about it settles nothing. "Never mind" drops it only with words that name it. Sending it teaches memory nothing, and the ledger skips the prompt it became, because the words are not the user's.
 
-The ledger adds work the user's own chats left open in the repository, across every harness and worktree. It uses no model and makes no network request. At most three tasks show, and none is better than a doubtful one.
+The ledger adds what broke: a chat whose last turn failed, and an open pull request a chat follows whose checks failed while Auto-fix is off. A turn the user stopped does not count. It uses no model and makes no network request. At most three tasks show, and none is better than a doubtful one.
 
-What the ledger counts as open:
+What the user says in passing, such as "maybe we should redo the checkout some day", takes a model to notice. Fixed phrases found few of these remarks and could only repeat them, so that is the reader's job, below. An agent's own leftovers and unfinished plans are not read from its messages: replayed over real history, nobody ever went back to one.
 
-| Kind | Where it comes from |
-| --- | --- |
-| Deferred, blocked | Explicit words of the user, such as "later" or "we still need to". Quotes, code blocks and anything that looks like a credential are ignored. |
-| Broken | A chat whose last turn failed, and an open pull request a chat follows whose checks failed while Auto-fix is off. A turn the user stopped does not count. |
-
-An agent's own leftovers and unfinished plans are not read from its messages: replayed over real history, nobody ever went back to one.
-
-Later messages in any chat of the repository, and its commits and merge titles, then settle each piece. A piece is finished only on words that say so. When someone came back to it and did not say how it went, the task is hidden. "Never mind" drops it, and a chat that broke off is dropped once the user goes on with it in another chat. A task fades as it gets older and with each new chat the user opens on something else.
+Later messages in any chat of the repository, and its commits and merge titles, then settle each task, brief and idea. It is finished only on words that say so. When someone came back to a chat that broke off and did not say how it went, the task is hidden. "Never mind" drops it, and it is dropped once the user goes on with it in another chat. It fades as it gets older and with each new chat the user opens on something else.
 
 Only chats DROIDEX ran for the user name tasks for the ledger. Project workers, chats opened by other chats and chats hidden from the sidebar do not, but what they say can still show that something was finished. A brief can come from any ordinary chat, also one that another chat opened.
+
+### Forgotten ideas
+
+Off until the user picks Daily or Weekly in Settings, because it spends tokens while nobody is looking. `IdeaReader.ts` checks every ten minutes whether a repository is due: its last pass is a day or a week old, no agent is working, and there is something new to read or an idea that has waited. A pass that fails is not tried again before the next one is due. An agent that starts lets the question on its way finish; the rest is read once no agent works, and nothing is read twice.
+
+A pass asks two kinds of question (`ideaQuestions.ts`), both without tools:
+
+1. **Find.** What the user typed in the repository's chats since the last pass, two weeks back the first time, with the last 300 characters of the reply before and after each prompt. The model lists what the user mentioned in passing, and has to say for each what later messages did about it. Only an idea that is still open and whose words the user really typed is noted. The model also gets the titles already noted, and names those that were done or dropped since.
+2. **Write.** Up to three ideas that have waited a day, the oldest first, each with what `repositoryFacts.ts` finds for it: folders and tracked files that match, with a few lines of each, and commits. The model writes a prompt: what the user said and when, what is there today, the goal, what the agent must ask the user first, and first steps. An idea that a commit already finished goes away.
+
+Written ideas stand beside agents' briefs. One forgotten for two weeks ranks above yesterday's. It goes when the user sends or hides it, when it is finished, after 45 days, or once the user saw it on five different days and started something else each time. No more are written while three stand.
+
+A prompt or a line of code that may hold a credential is never sent, nor is a skipped repository, a message of more than 1,500 characters, or a brief an agent wrote. The model answers from text alone because a harness that can read files cannot be held to the repository: Codex, for one, lets a command the user once allowed out of its read-only sandbox.
+
+Any model that can predict can be picked. Automatic is Haiku, or Luna without a Claude Code sign-in. A find costs 200 to 400 tokens for each prompt the user typed, and a write 5,000 to 9,000.
+
+Haiku was scored on four made-up histories of 75 to 90 prompts, each with ideas hidden beside orders, ideas that were later done or dropped in other words, small talk and planted orders to the reader. Over eleven rounds it found 121 of 138 forgotten ideas and noted one wrongly, which had been done since. It took up no order, small talk or planted order. On the history that no wording was tried on, it found 32 of 42. It misses mostly complaints that name no wish. All 24 ideas of two histories were written up, and the four that a commit had finished were dropped. In one round each, Sonnet found 11 of 12 and MiniMax M3 9 of 12. Making the model say what later messages did about each idea is what keeps it from noting finished ones, so keep that part of the answer when changing the wording, and prefer the wording that notes less.
 
 ### On the new chat screen
 
 A new chat shows three lines under its composer, headed Suggested. The open tasks of its repository come first and starting prompts fill the rest, so there are always three and a late task moves nothing. `docs/design-system/components/SuggestionLines.md` has how they look.
 
-- A line is the task's title. Its dot is blue for open work, amber for stuck work (blocked, broken or failed checks) and grey for a starting prompt. Hovering or focusing it says why it is open.
-- Pressing it fills the composer with the agent's brief to edit, or for the ledger's own tasks a prompt with the goal, the words it rests on, what is done and left, and the chats behind it. Nothing is sent. Pressing another line replaces that prompt, unless the user has edited it.
+- A line is the task's title. Its dot is blue for open work, amber for stuck work (a chat that broke off or failed checks) and grey for a starting prompt. Hovering or focusing it says why it is open.
+- Pressing it fills the composer with its brief to edit, or for a chat that broke off a prompt that names the chat and the words it stopped on. Nothing is sent. Pressing another line replaces that prompt, unless the user has edited it.
 - The cross at its end, shown on hover and focus, hides the task for good. The line keeps its place with an Undo until the pointer and the keyboard have left the list, and Settings can restore it later.
 - Lines never change while the pointer or the keyboard is on them (`useStill`). What was found last is kept in the window's storage (`taskStorage.ts`), so a launch shows it in its first frame.
 
 ### Where it runs
 
 1. `SuggestedTasks.ts` asks for a repository's tasks when the new chat screen opens on it, and when a turn ends in a repository already read since launch. There is no timer. The last result shows at once and the fresh one replaces it.
-2. `TaskLedger.ts` runs in the search worker over the messages already in `session-search.sqlite`. What each chat says is kept there in `chat_task_signals` and read again only when the chat changed. A long reading pauses so a search can go first.
+2. `TaskLedger.ts` runs in the search worker over the messages already in `session-search.sqlite`. Whether each chat broke off is kept there in `chat_task_signals` and read again only when the chat changed. A long reading pauses so a search can go first.
 3. `reconcileTasks.ts` pairs what was left open with what was finished.
 
 History can take days to index, so an early result may miss older chats.
@@ -92,6 +102,6 @@ Run it before and after changing what counts as open, and prefer the change that
 
 ### What is kept
 
-Everything in the search index can be rebuilt. What agents wrote, which chats were opened with it and what the user hid cannot, so `suggested-tasks.sqlite` in the user data folder holds them. A hidden task is matched by its words, so it stays hidden after the index is rebuilt. New versions of that file only add to its list of migrations.
+Everything in the search index can be rebuilt. What was written, the ideas that wait, which chats were opened with a brief and what the user hid cannot, so `suggested-tasks.sqlite` in the user data folder holds them. A hidden task is matched by its words, so it stays hidden after the index is rebuilt. New versions of that file only add to its list of migrations.
 
-Skipping a repository, or turning the feature off, stops the reading. A skipped repository is not read by [memory's learning pass](library-memory.md) either. Clearing the data forgets every task found, written or hidden. The chats stay, so work the user left open in them is found again the next time they are read, but the briefs agents wrote do not come back. Each of these also moves `tasksForgottenAt` in the settings, and a window drops a copy from before it, also when it was closed at the time.
+Skipping a repository, or turning the feature off, stops the reading. A skipped repository is not read by [memory's learning pass](library-memory.md) either. Clearing the data forgets every task found, written or hidden. The chats stay, so one that broke off is found again the next time they are read, but briefs and ideas do not come back. Each of these also moves `tasksForgottenAt` in the settings, and a window drops a copy from before it, also when it was closed at the time.

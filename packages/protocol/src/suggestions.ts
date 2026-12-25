@@ -1,12 +1,20 @@
 import type { AnsweringProvider } from './providers.js';
 
+/** How often a model looks for tasks by itself in a repository the user works in. */
+export const TASK_SEARCHES = ['off', 'daily', 'weekly'] as const;
+
+export type TaskSearchPeriod = (typeof TASK_SEARCHES)[number];
+
 export interface SuggestionSettings {
   /** Shows a predicted next prompt in an open chat's empty composer. */
   predictions: boolean;
-  /** Guesses in every chat. Null uses a small model of the chat's own harness, where it has one. */
+  /** Guesses in every chat. Null uses a small model, of the chat's own harness where it has one. */
   predictionModel: PredictionModel | null;
   /** Shows work left open in a workspace's chats on its new chat screen. */
   tasks: boolean;
+  taskSearch: TaskSearchPeriod;
+  /** Null is a small model of a harness that is signed in. */
+  taskSearchModel: PredictionModel | null;
   /** Repository folders whose chats are never read, nor sent to the prediction model. */
   leftOut: string[];
   /** When all found tasks were last forgotten. A window's copy from before then no longer holds. */
@@ -58,7 +66,12 @@ export interface HiddenTask {
 export type SuggestionsCommand =
   | {
       type: 'suggestions.configure';
-      change: Partial<Pick<SuggestionSettings, 'predictions' | 'predictionModel' | 'tasks'>>;
+      change: Partial<
+        Pick<
+          SuggestionSettings,
+          'predictions' | 'predictionModel' | 'tasks' | 'taskSearch' | 'taskSearchModel'
+        >
+      >;
     }
   /** Stops reading the chats of this folder's repository, or reads them again. */
   | { type: 'suggestions.leaveOut'; cwd: string; leftOut: boolean }

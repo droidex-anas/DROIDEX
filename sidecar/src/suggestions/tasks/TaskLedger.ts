@@ -7,10 +7,10 @@ import {
   openTasks,
   settledTasks,
   signalFor,
+  type KnownTask,
   type OpenTask,
   type TaskEvidence,
   type TaskSignal,
-  type WrittenTask,
 } from './reconcileTasks.js';
 
 interface LedgerChat {
@@ -23,11 +23,11 @@ interface LedgerChat {
 }
 
 export interface TaskLedgerRequest {
-  /** Every chat of one workspace. Only the user's own that they would go back to can name a task. */
+  /** Every chat of one workspace. Only the user's own that they would go back to can be one. */
   chats: LedgerChat[];
   commits: { ts: number; text: string }[];
-  /** What agents suggested here, to learn which of it was finished since. */
-  written: Omit<WrittenTask, 'prompt'>[];
+  /** Briefs and ideas that stand here, to learn which were finished since. */
+  written: KnownTask[];
   now: number;
 }
 
@@ -63,8 +63,26 @@ export function openings<First extends IndexedMessage & { chat: string }>(
     });
 }
 
+/**
+ * When each brief was sent. A compacted chat has it only in its first transcript,
+ * and a fork repeats it, so it is known by its time rather than its place.
+ */
+export function briefTimesOf(
+  chats: readonly { appSessionId: string; openedWithBrief?: boolean }[],
+  transcripts: readonly ChatTranscript[],
+  messages: IndexedMessages,
+): Set<number> {
+  const briefed = new Set(chats.flatMap((chat) => (chat.openedWithBrief ? chat.appSessionId : [])));
+  const times = new Map<string, number>();
+  for (const { appSessionId: chat, entry } of transcripts) {
+    const first = briefed.has(chat) && messages.first(entry.providerSessionId);
+    if (first) times.set(chat, Math.min(first.ts, times.get(chat) ?? first.ts));
+  }
+  return new Set(times.values());
+}
+
 // Bump it when the rules change, so every chat is read again.
-const RULES_VERSION = 3;
+const RULES_VERSION = 4;
 
 /**
  * The work each workspace leaves open, built in the search worker from the
@@ -117,7 +135,7 @@ export class TaskLedger {
     outOfTime: () => boolean,
   ): Promise<TaskLedgerReply> {
     const { now, commits, written } = request;
-    const briefTimes = this.briefTimes(request.chats, transcripts);
+    const briefTimes = briefTimesOf(request.chats, transcripts, this.messages);
     if (this.gathered?.now !== now) {
       const signals = await this.signalsOf(request, transcripts, briefTimes, outOfTime);
       if (!signals) return { tasks: [], settled: [], pending: true };
@@ -144,25 +162,6 @@ export class TaskLedger {
     };
   }
 
-  /**
-   * When each brief was sent. A compacted chat has it only in its first transcript,
-   * and a fork repeats it, so it is known by its time rather than its place.
-   */
-  private briefTimes(
-    chats: readonly LedgerChat[],
-    transcripts: readonly ChatTranscript[],
-  ): Set<number> {
-    const briefed = new Set(
-      chats.flatMap((chat) => (chat.openedWithBrief ? chat.appSessionId : [])),
-    );
-    const times = new Map<string, number>();
-    for (const { appSessionId: chat, entry } of transcripts) {
-      const first = briefed.has(chat) && this.messages.first(entry.providerSessionId);
-      if (first) times.set(chat, Math.min(first.ts, times.get(chat) ?? first.ts));
-    }
-    return new Set(times.values());
-  }
-
   /** What the chats leave open, or undefined when time ran out first. */
   private async signalsOf(
     { chats }: TaskLedgerRequest,
@@ -180,12 +179,10 @@ export class TaskLedger {
       if (!other || entry.summary.updatedAt > other.summary.updatedAt)
         newest.set(appSessionId, entry);
     }
-    for (const { appSessionId, entry } of transcripts) {
+    // A compacted chat went on in another transcript, so only its newest shows how it ended.
+    for (const [appSessionId, entry] of newest) {
       const chat = sources.get(appSessionId);
       if (!chat) continue;
-      // A compacted chat went on in another transcript, so only its newest shows how it ended.
-      const holds = ({ kind }: TaskSignal) =>
-        entry === newest.get(appSessionId) || kind !== 'broken';
       const indexed = this.indexedBytes.get(entry.providerSessionId)?.indexed_bytes;
       const { openedWithBrief = false } = chat;
       const stamp = [RULES_VERSION, entry.sizeBytes, entry.mtimeMs, indexed, openedWithBrief].join(
@@ -193,13 +190,13 @@ export class TaskLedger {
       );
       const known = this.savedSignals.get(entry.providerSessionId);
       if (known?.stamp === stamp) {
-        signals.push(...(JSON.parse(String(known.signals)) as TaskSignal[]).filter(holds));
+        signals.push(...(JSON.parse(String(known.signals)) as TaskSignal[]));
         continue;
       }
       if (outOfTime()) return undefined;
       const found = await this.readChat(chat, entry, briefTimes);
       this.saveSignals.run(entry.providerSessionId, stamp, JSON.stringify(found));
-      signals.push(...found.filter(holds));
+      signals.push(...found);
     }
     return signals;
   }
@@ -238,14 +235,12 @@ export class TaskLedger {
     { providerSessionId, path, sizeBytes }: SearchableSessionFileEntry,
     briefTimes: ReadonlySet<number>,
   ): Promise<TaskSignal[]> {
-    const messages = [...this.messages.of(providerSessionId, 0)];
+    const first = this.messages.first(providerSessionId);
     // A chat DROIDEX opened with its own prompt does someone else's task.
-    if (messages.length > 0 && appWrote(messages[0])) return [];
+    if (first && appWrote(first)) return [];
+    const chat = { appSessionId, providerSessionId, path, sizeBytes, title, briefTimes };
     try {
-      return await readChatTasks(
-        { appSessionId, providerSessionId, path, sizeBytes, title, briefTimes },
-        messages,
-      );
+      return await readChatTasks(chat);
     } catch (error) {
       // The chat's file went away after the index last looked.
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
