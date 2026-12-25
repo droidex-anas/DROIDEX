@@ -430,6 +430,7 @@ export function updateLibraryArtifact(input: {
   pinned?: boolean;
   archived?: boolean;
   note?: string;
+  baseVersion?: number;
   restoreVersion?: number;
 }): Promise<LibrarySnapshot> {
   return requestLibrary(

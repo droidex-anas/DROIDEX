@@ -7,7 +7,8 @@ export type UtilityTool =
   | 'agents'
   | 'background'
   | 'side'
-  | 'pull-request';
+  | 'pull-request'
+  | 'document';
 
 export interface UtilityTab {
   id: string;
@@ -18,6 +19,8 @@ export interface UtilityTab {
   filePath?: string;
   // The pull-request pane: the number it shows in the tab's cwd repository.
   prNumber?: number;
+  // The document pane: the Library doc it shows.
+  artifactId?: string;
   // The agents pane: the agent it is showing, absent or null while it shows the list.
   agentId?: string | null;
   // A named Canvas Open views this canvas without changing the chat attachment.
@@ -65,7 +68,13 @@ const SINGLETON_TOOLS = new Set<UtilityTool>([
 
 // The tools whose pane can take the whole content row.
 export function isExpandableTool(tool: UtilityTool | undefined): boolean {
-  return tool === 'browser' || tool === 'canvas' || tool === 'agents' || tool === 'side';
+  return (
+    tool === 'browser' ||
+    tool === 'canvas' ||
+    tool === 'agents' ||
+    tool === 'side' ||
+    tool === 'document'
+  );
 }
 
 export function utilityPanelForSession(
@@ -80,7 +89,9 @@ export function openUtilityTool(
   panel: UtilityPanelState | undefined,
   tool: UtilityTool,
   createId: () => string,
-  details: Partial<Pick<UtilityTab, 'terminalId' | 'cwd' | 'filePath' | 'prNumber' | TargetKey>> & {
+  details: Partial<
+    Pick<UtilityTab, 'terminalId' | 'cwd' | 'filePath' | 'prNumber' | 'artifactId' | TargetKey>
+  > & {
     label?: string;
   } = {},
 ): UtilityPanelState {
@@ -258,6 +269,10 @@ export function sanitizeUtilityPanels(value: unknown): Record<string, UtilityPan
       };
       if (typeof rawTab.terminalId === 'string') tab.terminalId = rawTab.terminalId;
       if (typeof rawTab.filePath === 'string') tab.filePath = rawTab.filePath;
+      if (tool === 'document') {
+        if (typeof rawTab.artifactId !== 'string' || !rawTab.artifactId) continue;
+        tab.artifactId = rawTab.artifactId;
+      }
       if (tool === 'pull-request') {
         // The pane is meaningless without its target, so a tab that lost the
         // repository or the number is dropped rather than restored broken.
@@ -297,6 +312,7 @@ export function persistUtilityPanels(
         .map((tab) => {
           const saved: UtilityTab = { id: tab.id, tool: tab.tool, label: tab.label };
           if (tab.filePath !== undefined) saved.filePath = tab.filePath;
+          if (tab.artifactId !== undefined) saved.artifactId = tab.artifactId;
           if (tab.tool === 'pull-request') {
             if (tab.cwd !== undefined) saved.cwd = tab.cwd;
             if (tab.prNumber !== undefined) saved.prNumber = tab.prNumber;
@@ -363,7 +379,8 @@ function isUtilityTool(value: unknown): value is UtilityTool {
     value === 'canvas' ||
     value === 'background' ||
     value === 'side' ||
-    value === 'pull-request'
+    value === 'pull-request' ||
+    value === 'document'
   );
 }
 

@@ -65,3 +65,9 @@ export function linkTextIsUrl(text: string, href: string): boolean {
   const target = href.trim().replace(/\/$/, '');
   return shown === target || `https://${shown}` === target || `http://${shown}` === target;
 }
+
+/** What a link's address in Markdown opens; null for one that is not a web or mail address. */
+export function markdownHref(address: string): string | null {
+  if (/^www\./i.test(address)) return `https://${address}`;
+  return /^(https?:\/\/|mailto:)/i.test(address) ? address : null;
+}

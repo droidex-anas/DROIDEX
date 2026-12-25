@@ -46,6 +46,7 @@ export const LAZY_SURFACE_LOADERS = {
     () => import('../features/pull-requests/PullRequestPane'),
     'PullRequestPane',
   ),
+  document: named(() => import('../features/library/LibraryDocPane'), 'LibraryDocPane'),
   automations: named(() => import('../features/automations/AutomationsRoute'), 'AutomationsRoute'),
   project: named(() => import('../features/projects/ProjectRoute'), 'ProjectRoute'),
   library: async () => {
@@ -98,6 +99,7 @@ export const LazyOnboardingWizard = lazy(LAZY_SURFACE_LOADERS.onboarding);
 export const LazyMissionControl = lazy(LAZY_SURFACE_LOADERS.missionControl);
 export const LazyPullRequestsView = lazy(LAZY_SURFACE_LOADERS.pullRequests);
 export const LazyPullRequestPane = lazy(LAZY_SURFACE_LOADERS.pullRequestPane);
+export const LazyLibraryDocPane = lazy(LAZY_SURFACE_LOADERS.document);
 export const LazyAutomationsRoute = lazy(LAZY_SURFACE_LOADERS.automations);
 export const LazyProjectRoute = lazy(LAZY_SURFACE_LOADERS.project);
 export const LazyLibraryRoute = lazy(LAZY_SURFACE_LOADERS.library);
@@ -212,6 +214,7 @@ export function utilityToolFallback(tool: UtilityTool) {
     case 'background':
     case 'side':
     case 'pull-request':
+    case 'document':
       return <UtilityPaneSkeleton />;
   }
 }
