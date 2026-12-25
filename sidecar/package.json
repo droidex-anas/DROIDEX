@@ -17,9 +17,9 @@
     "test:ci": "mkdir -p ../reports && node --import tsx --import ./src/testing/isolatedTestEnv.ts --test --experimental-test-coverage --test-coverage-lines=74 --test-coverage-branches=69 --test-coverage-functions=56 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=../reports/sidecar-tests.xml \"src/**/*.test.ts\" \"regression/**/*.test.ts\"",
     "perf:replay": "tsx src/perf/cli.ts",
     "suggestions:replay": "tsx src/suggestions/replay/cli.ts",
-    "typecheck": "tsc --noEmit",
-    "typecheck:incremental": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/sidecar.tsbuildinfo",
-    "typecheck:strict": "tsc -p tsconfig.strict.json --noEmit",
+    "typecheck": "node node_modules/@typescript/native/bin/tsc --noEmit",
+    "typecheck:incremental": "node node_modules/@typescript/native/bin/tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/sidecar.tsbuildinfo",
+    "typecheck:strict": "node node_modules/@typescript/native/bin/tsc -p tsconfig.strict.json --noEmit",
     "test:regression": "node --import tsx --import ./src/testing/isolatedTestEnv.ts --test --test-reporter=spec \"regression/**/*.test.ts\"",
     "build:remote": "esbuild src/remote/host.ts --bundle --tsconfig=tsconfig.json --platform=node --format=esm --banner:js=\"import{createRequire as __cr}from'module';const require=__cr(import.meta.url);\" --outfile=dist/remoteHost.mjs"
   },
@@ -51,6 +51,7 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/ws": "^8.5.12",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "ajv": "^8.20.0",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0"
