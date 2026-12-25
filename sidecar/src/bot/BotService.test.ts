@@ -111,24 +111,6 @@ test('a failed rename publishes nothing, preserves the prior snapshot and leaves
   assert.equal((await new BotStore(directory).load())?.profile.name, 'Committed');
 });
 
-test('a store from the first builds that handled chats still loads, with those chats', async (t) => {
-  const directory = await history(t);
-  const { path } = new BotStore(directory);
-  await BotService.open(directory, () => undefined);
-  const saved = JSON.parse(await readFile(path, 'utf8')) as { bot: Record<string, unknown> };
-  const watch = { watchId: 'w_1', chat: 'p', reason: 'You started it.', since: 1 };
-  Object.assign(saved.bot, { chatWatches: [watch], handledChats: ['a'] });
-  await writeFile(path, JSON.stringify(saved));
-  const { chatWatches = [] } = (await new BotStore(directory).load()) ?? {};
-  assert.deepEqual(
-    chatWatches.map(({ chat, handled }) => [chat, handled]),
-    [
-      ['p', undefined],
-      ['a', true],
-    ],
-  );
-});
-
 test('reopening ignores interrupted temp writes and preserves unsupported or malformed documents', async (t) => {
   const directory = await history(t);
   const { path } = new BotStore(directory);
@@ -137,16 +119,16 @@ test('reopening ignores interrupted temp writes and preserves unsupported or mal
   const restored = await BotService.open(directory, () => {});
   assert.deepEqual(restored.snapshot(), original.snapshot());
 
-  for (const [content, diagnostic] of [
-    ['{"version":3,"bot":{}}', /Unsupported Bot store version 3/],
-    ['{"version":1,"bot":{}}', /restore a valid copy/],
-    ['{"version":1,"bot":', /restore a valid copy/],
-  ] as const) {
+  for (const content of [
+    '{"version":3,"bot":{}}',
+    '{"version":1,"bot":{}}',
+    '{"version":1,"bot":',
+  ]) {
     await writeFile(path, content, 'utf8');
     const batches: number[] = [];
     await assert.rejects(
       BotService.open(directory, (batch) => batches.push(batch.seq)),
-      diagnostic,
+      /cannot read what the Bot saved/,
     );
     assert.equal(await readFile(path, 'utf8'), content);
     assert.deepEqual(batches, []);

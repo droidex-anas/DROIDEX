@@ -5,7 +5,10 @@ import { bot, useBot } from '../../../features/bot/bot';
 import { useComposerFileDrop } from '../../../hooks/useComposerFileDrop';
 import { useWidth } from '../../../hooks/useWidth';
 import { toast } from '../../../lib/toast';
+import { Button } from '../../ui/Button';
+import { EmptyState } from '../../ui/EmptyState';
 import { accentStyle } from '../accents';
+import { BotAvatar } from '../BotAvatar';
 import { useBotStatus } from '../botStatus';
 import { accentOf } from '../botView';
 import { whyNot } from './act';
@@ -22,18 +25,50 @@ import { useLivePage } from './LivePage';
 import { doingOf, threadEntries } from './thread';
 import BotWelcome from '../welcome/BotWelcome';
 
+/** The first time, this also has Bot pick what it runs on. */
+function open() {
+  bot.open().catch((error: unknown) => {
+    // With nothing to show yet, the chat itself says so.
+    if (bot.getState().snapshot) toast.error(whyNot(error));
+  });
+}
+
 /** The bot's chat, filling the main pane: you text it like a person. */
 export default function BotChat() {
   const snapshot = useBot((state) => state.snapshot);
+  const failure = useBot(({ status, error }) => (status === 'error' ? error : null));
 
-  // The first time, this also has Bot pick what it runs on.
-  useEffect(() => {
-    bot.open().catch((error: unknown) => {
-      toast.error(whyNot(error));
-    });
-  }, []);
+  useEffect(open, []);
 
-  return snapshot && <Conversation snapshot={snapshot} />;
+  return snapshot ? (
+    <Conversation snapshot={snapshot} />
+  ) : (
+    <NotHereYet failure={failure} onRetry={open} />
+  );
+}
+
+/** While it loads, which can take a moment after launch, and when it could not. */
+function NotHereYet({ failure, onRetry }: { failure: string | null; onRetry: () => void }) {
+  const { name, look } = useBotStatus();
+  const face = <BotAvatar look={look} mood={failure ? 'stuck' : 'thinking'} size={72} />;
+  return (
+    <div className="flex h-full min-w-0 flex-1 items-center justify-center px-6">
+      {failure ? (
+        <EmptyState
+          illustration={face}
+          title={`${name} could not start`}
+          description={failure}
+          className="max-w-md"
+        >
+          <Button onClick={onRetry}>Try again</Button>
+        </EmptyState>
+      ) : (
+        <div role="status" aria-label={`Loading ${name}`}>
+          {face}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
