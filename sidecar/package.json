@@ -18,6 +18,7 @@
     "perf:replay": "tsx src/perf/cli.ts",
     "suggestions:replay": "tsx src/suggestions/replay/cli.ts",
     "typecheck": "tsc --noEmit",
+    "typecheck:incremental": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/sidecar.tsbuildinfo",
     "typecheck:strict": "tsc -p tsconfig.strict.json --noEmit",
     "test:regression": "node --import tsx --import ./src/testing/isolatedTestEnv.ts --test --test-reporter=spec \"regression/**/*.test.ts\"",
     "build:remote": "esbuild src/remote/host.ts --bundle --tsconfig=tsconfig.json --platform=node --format=esm --banner:js=\"import{createRequire as __cr}from'module';const require=__cr(import.meta.url);\" --outfile=dist/remoteHost.mjs"

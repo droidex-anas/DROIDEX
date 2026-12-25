@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { fileURLToPath } from 'node:url';
-
-const checker = fileURLToPath(new URL('./check-ui-sizes.mjs', import.meta.url));
+import { runUiSizesCheck } from './check-ui-sizes.mjs';
 
 /** A repository whose first commit holds one screen with an old size. */
 function repository(t: TestContext) {
@@ -18,7 +16,7 @@ function repository(t: TestContext) {
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
       cwd: root,
     });
-  const check = () => spawnSync(process.execPath, [checker], { cwd: root, encoding: 'utf8' });
+  const check = () => runUiSizesCheck(root);
   const screen = (name: string, body: string) => {
     writeFileSync(join(root, 'src', name), `export const View = () => ${body};\n`);
   };

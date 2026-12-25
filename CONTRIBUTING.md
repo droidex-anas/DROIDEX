@@ -179,9 +179,11 @@ npm run build               # Production build
 ```
 
 `npm run test:changed` compares with `origin/main` and follows imports from the
-files you changed. Pass another base with `-- --changed=origin/my-base`. When a
-change reaches more than 40 test files it runs the nearest 40 and leaves the
-rest to CI. `npm run test` and `npm --prefix sidecar run test` run whole suites.
+files you changed. Pass another base with `-- --changed=origin/my-base`. It
+skips the slow Canvas compiler tests locally unless the change touches Canvas,
+its kits, its compiler, or its test fixtures; CI runs them on every pull
+request. When a change reaches more than 40 test files it runs the nearest 40
+and leaves the rest to CI. `npm run test` and `npm --prefix sidecar run test` run whole suites.
 Test runs take turns across every checkout on the machine, and a run that
 crashes gives up its turn.
 
@@ -210,7 +212,8 @@ npm run perf:compare
 npm run perf:gates
 ```
 
-The pre-commit hook runs lint-staged, file-size, tech-debt, and typecheck gates,
+The pre-commit hook lints and formats staged files, then runs the file-size,
+tech-debt, typecheck, design-token, and Electron syntax gates that they can affect,
 so most mistakes are caught before you push.
 
 ## Commits

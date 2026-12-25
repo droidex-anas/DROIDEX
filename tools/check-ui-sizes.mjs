@@ -9,7 +9,9 @@
 
 import { Linter } from 'eslint';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import tseslint from 'typescript-eslint';
 import { EXEMPT_FILES } from './eslint/design-tokens.mjs';
 
@@ -86,54 +88,78 @@ function sizesIn(file, source) {
   return found;
 }
 
-function git(...args) {
-  return execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-}
+export function runUiSizesCheck(cwd = process.cwd(), baseRef) {
+  const git = (...args) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 
-const defaultBase =
-  git('for-each-ref', '--format=%(refname)', 'refs/remotes/origin/main').trim() || 'HEAD';
-// A merge being committed already holds what it brings in from the base, so that is not new here.
-const merging = existsSync(git('rev-parse', '--git-path', 'MERGE_HEAD').trim());
-const tips = merging ? ['HEAD', 'MERGE_HEAD'] : ['HEAD'];
-const base = git('merge-base', process.argv[2] ?? defaultBase, ...tips).trim();
-const list = (...args) =>
-  git(...args)
-    .split('\0')
-    .filter((file) => file.endsWith('.tsx') && !/\.(?:test|spec)\.tsx$/.test(file))
-    .filter((file) => !EXEMPT_FILES.includes(file));
-const changed = (filter) =>
-  list('diff', '--name-only', '-z', '--no-renames', `--diff-filter=${filter}`, base, '--', 'src');
-const before = changed('a');
-const after = [
-  ...changed('d'),
-  ...list('ls-files', '-z', '--others', '--exclude-standard', '--', 'src'),
-];
+  const defaultBase =
+    git('for-each-ref', '--format=%(refname)', 'refs/remotes/origin/main').trim() || 'HEAD';
+  // A merge being committed already holds what it brings in from the base, so that is not new here.
+  const merging = existsSync(resolve(cwd, git('rev-parse', '--git-path', 'MERGE_HEAD').trim()));
+  const tips = merging ? ['HEAD', 'MERGE_HEAD'] : ['HEAD'];
+  const base = git('merge-base', baseRef ?? defaultBase, ...tips).trim();
+  const list = (...args) =>
+    git(...args)
+      .split('\0')
+      .filter((file) => file.endsWith('.tsx') && !/\.(?:test|spec)\.tsx$/.test(file))
+      .filter((file) => !EXEMPT_FILES.includes(file));
+  const changed = (filter) =>
+    list('diff', '--name-only', '-z', '--no-renames', `--diff-filter=${filter}`, base, '--', 'src');
+  const before = changed('a');
+  const after = [
+    ...changed('d'),
+    ...list('ls-files', '-z', '--others', '--exclude-standard', '--', 'src'),
+  ];
 
-// Counted over the whole change, so code can move between files with the sizes it has.
-const total = new Map();
-const had = new Map();
-for (const file of before) {
-  for (const [size, lines] of sizesIn(file, git('show', `${base}:${file}`))) {
-    total.set(size, (total.get(size) ?? 0) - lines.length);
-    had.set(`${file} ${size}`, lines.length);
-  }
-}
-const grew = [];
-for (const file of after) {
-  for (const [size, lines] of sizesIn(file, readFileSync(file, 'utf8'))) {
-    total.set(size, (total.get(size) ?? 0) + lines.length);
-    if (lines.length > (had.get(`${file} ${size}`) ?? 0)) {
-      grew.push({ size, line: `${file}:${lines.join(',')}  ${size}` });
+  // Counted over the whole change, so code can move between files with the sizes it has.
+  const total = new Map();
+  const had = new Map();
+  for (const file of before) {
+    for (const [size, lines] of sizesIn(file, git('show', `${base}:${file}`))) {
+      total.set(size, (total.get(size) ?? 0) - lines.length);
+      had.set(`${file} ${size}`, lines.length);
     }
   }
-}
-const added = grew.filter(({ size }) => total.get(size) > 0).map(({ line }) => line);
+  const grew = [];
+  for (const file of after) {
+    for (const [size, lines] of sizesIn(file, readFileSync(join(cwd, file), 'utf8'))) {
+      total.set(size, (total.get(size) ?? 0) + lines.length);
+      if (lines.length > (had.get(`${file} ${size}`) ?? 0)) {
+        grew.push({ size, line: `${file}:${lines.join(',')}  ${size}` });
+      }
+    }
+  }
+  const added = grew.filter(({ size }) => total.get(size) > 0).map(({ line }) => line);
 
-if (added.length > 0) {
-  console.error(
-    `New sizes outside the system (docs/design-system/rules.md "Sizes"):\n${added.join('\n')}\n` +
-      'Use the nearest size there. A size that truly cannot fit is a design decision to raise, not one to add here.',
-  );
-  process.exit(1);
+  if (added.length > 0) {
+    return {
+      status: 1,
+      stdout: '',
+      stderr:
+        `New sizes outside the system (docs/design-system/rules.md "Sizes"):\n${added.join('\n')}\n` +
+        'Use the nearest size there. A size that truly cannot fit is a design decision to raise, not one to add here.\n',
+    };
+  }
+  return {
+    status: 0,
+    stdout: `No new sizes outside the system in ${String(after.length)} changed files.\n`,
+    stderr: '',
+  };
 }
-console.log(`No new sizes outside the system in ${String(after.length)} changed files.`);
+
+function isMainModule() {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return resolve(entry) === fileURLToPath(import.meta.url);
+  }
+}
+
+if (isMainModule()) {
+  const { status, stdout, stderr } = runUiSizesCheck(process.cwd(), process.argv[2]);
+  if (stdout) process.stdout.write(stdout);
+  if (stderr) process.stderr.write(stderr);
+  process.exit(status);
+}

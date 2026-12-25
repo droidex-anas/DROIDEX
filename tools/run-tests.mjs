@@ -10,7 +10,7 @@
 // recompiled the same modules hundreds of times and took most of the run, so
 // the files are bundled once, with shared chunks, and Node runs the result.
 import { spawn } from 'node:child_process';
-import { globSync, rmSync } from 'node:fs';
+import { globSync, realpathSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { constants, getPriority, setPriority } from 'node:os';
@@ -38,6 +38,49 @@ const SUITES = {
 // A change to a shared type or primitive reaches most of a suite. Past this
 // many files the nearest tests run here and CI runs the rest.
 const MAX_RELATED = 40;
+
+// Canvas test files with real design/kit builds (>= 1 s per test measured on
+// main 393bf2bc). Skipped by --changed unless the change touches Canvas, its
+// kits, or its compiler; CI runs them on every pull request.
+export const SLOW_CANVAS_TESTS = new Set([
+  'sidecar/src/canvas/canvasExport.test.ts',
+  'sidecar/src/canvas/compiler.test.ts',
+  'sidecar/src/canvas/designSystemLibrary.test.ts',
+  'sidecar/src/canvas/projectLibraryExport.test.ts',
+  'sidecar/src/canvas/canvasMcpAppTools.test.ts',
+  'sidecar/src/canvas/canvasElementEdit.test.ts',
+  'sidecar/src/canvas/kitPreviews.test.ts',
+  'sidecar/src/canvas/kitCatalog.test.ts',
+  'sidecar/src/canvas/designSystemCommands.test.ts',
+  'sidecar/src/canvas/canvasMcpDesignSystemSave.test.ts',
+  'sidecar/src/canvas/designSystemAdherence.test.ts',
+  'sidecar/src/canvas/kitTailwindTheme.test.ts',
+  'sidecar/src/canvas/canvasMcpFrameTools.test.ts',
+  'sidecar/src/canvas/designSystems.test.ts',
+  'sidecar/src/canvas/figmaJsx.test.ts',
+  'sidecar/src/canvas/designSystemApp.test.ts',
+  'sidecar/src/canvas/svgJsx.test.ts',
+  'sidecar/src/canvas/kitAssets.test.ts',
+]);
+
+const CANVAS_PATH =
+  /^(?:sidecar\/src\/canvas\/|sidecar\/src\/testing\/(?:canvas|sampleKit|shadcnLibrary)|src\/features\/canvas\/|src\/hooks\/useCanvas|electron\/canvas|tools\/(?:export-kit|extract-shadcn-catalog|stage-canvas-runtime|verifyCanvasRuntime|canvas-compiler-probe)\b|packages\/protocol\/src\/(?:wire\/)?(?:canvas|design-system|element-edits|frame-layout|annotations|catalog|figma|library))/;
+
+export function selectChangedTests(changed, related) {
+  const touchesCanvas = changed.some((file) => CANVAS_PATH.test(file));
+  const skippedSlow = touchesCanvas
+    ? 0
+    : related.filter((file) => SLOW_CANVAS_TESTS.has(file)).length;
+  const candidates =
+    skippedSlow > 0 ? related.filter((file) => !SLOW_CANVAS_TESTS.has(file)) : related;
+  const nearest = candidates.slice(0, MAX_RELATED);
+  return {
+    nearest,
+    rest: candidates.length - nearest.length,
+    total: candidates.length,
+    skippedSlow,
+  };
+}
 
 // Ends a file that hangs, which would otherwise hold the machine's test lock.
 const FILE_TIMEOUT_MS = 180_000;
@@ -153,55 +196,76 @@ async function run({ suite, files }, nodeFlags) {
   });
 }
 
-const args = process.argv.slice(2);
-const nodeFlags = args.filter((arg) => arg.startsWith('--test-'));
-const changed = args.findLast((arg) => arg === '--changed' || arg.startsWith('--changed='));
-const names = args.filter((arg) => !arg.startsWith('--'));
+async function main() {
+  const args = process.argv.slice(2);
+  const nodeFlags = args.filter((arg) => arg.startsWith('--test-'));
+  const changed = args.findLast((arg) => arg === '--changed' || arg.startsWith('--changed='));
+  const names = args.filter((arg) => !arg.startsWith('--'));
 
-const groups = names
-  .filter((name) => SUITES[name])
-  .map((name) => ({ suite: SUITES[name], files: suiteFiles(SUITES[name]) }));
-groups.push(...groupBySuite(names.filter((name) => !SUITES[name])));
+  const groups = names
+    .filter((name) => SUITES[name])
+    .map((name) => ({ suite: SUITES[name], files: suiteFiles(SUITES[name]) }));
+  groups.push(...groupBySuite(names.filter((name) => !SUITES[name])));
 
-if (changed) {
-  const base = changed.split('=')[1] ?? 'origin/main';
-  const related = relatedTests(root, changedFiles(root, base));
-  const nearest = related.slice(0, MAX_RELATED);
-  const rest = related.length - nearest.length;
-  console.log(
-    `${nearest.length} test files related to changes since ${base}` +
-      (rest > 0 ? `, the nearest of ${related.length}. CI runs the other ${rest}.` : '.'),
-  );
-  groups.push(...groupBySuite(nearest));
-  nodeFlags.unshift('--test-concurrency=2', '--test-reporter=dot');
+  if (changed) {
+    const base = changed.split('=')[1] ?? 'origin/main';
+    const changedList = changedFiles(root, base);
+    const { nearest, rest, total, skippedSlow } = selectChangedTests(
+      changedList,
+      relatedTests(root, changedList),
+    );
+    console.log(
+      `${nearest.length} test files related to changes since ${base}` +
+        (rest > 0 ? `, the nearest of ${total}. CI runs the other ${rest}.` : '.'),
+    );
+    if (skippedSlow > 0) {
+      console.log(
+        `Skipped ${skippedSlow} slow Canvas design test ${skippedSlow === 1 ? 'file' : 'files'} locally; CI runs them.`,
+      );
+    }
+    groups.push(...groupBySuite(nearest));
+    nodeFlags.unshift('--test-concurrency=2', '--test-reporter=dot');
+  }
+
+  const unknown = names.filter((name) => !SUITES[name] && groupBySuite([name]).length === 0);
+  if (unknown.length > 0) {
+    console.error(`Not a suite or a test file: ${unknown.join(', ')}`);
+    process.exit(1);
+  }
+  if (groups.length === 0 && !changed) {
+    console.error('Name a suite (frontend, sidecar, electron), test files, or --changed.');
+    process.exit(1);
+  }
+
+  if (groups.length > 0) {
+    await takeTestLock();
+    // Stay out of the way of the editor, the app and other agents.
+    const { PRIORITY_BELOW_NORMAL } = constants.priority;
+    if (getPriority() < PRIORITY_BELOW_NORMAL) setPriority(PRIORITY_BELOW_NORMAL);
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
+      process.on(signal, () => {
+        stopped = true;
+        process.exitCode = 1;
+        // Node's test runner ends its own children on this signal, but not on SIGHUP.
+        child?.kill('SIGTERM');
+      });
+  }
+  for (const group of groups) {
+    if (stopped) break;
+    if (!(await run(group, nodeFlags))) process.exitCode = 1;
+  }
 }
 
-const unknown = names.filter(
-  (name) => !SUITES[name] && groupBySuite([name]).length === 0,
-);
-if (unknown.length > 0) {
-  console.error(`Not a suite or a test file: ${unknown.join(', ')}`);
-  process.exit(1);
-}
-if (groups.length === 0 && !changed) {
-  console.error('Name a suite (frontend, sidecar, electron), test files, or --changed.');
-  process.exit(1);
+function isMainModule() {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return resolve(entry) === fileURLToPath(import.meta.url);
+  }
 }
 
-if (groups.length > 0) {
-  await takeTestLock();
-  // Stay out of the way of the editor, the app and other agents.
-  const { PRIORITY_BELOW_NORMAL } = constants.priority;
-  if (getPriority() < PRIORITY_BELOW_NORMAL) setPriority(PRIORITY_BELOW_NORMAL);
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'])
-    process.on(signal, () => {
-      stopped = true;
-      process.exitCode = 1;
-      // Node's test runner ends its own children on this signal, but not on SIGHUP.
-      child?.kill('SIGTERM');
-    });
-}
-for (const group of groups) {
-  if (stopped) break;
-  if (!(await run(group, nodeFlags))) process.exitCode = 1;
+if (isMainModule()) {
+  await main();
 }

@@ -24,12 +24,13 @@
     "release:verify:mac": "node tools/verify-macos-release.mjs",
     "electron": "npm run electron:dev",
     "electron:dev": "npm run sidecar:build && node electron/dev.cjs",
-    "electron:check": "for f in electron/*.cjs; do node --check \"$f\" || exit 1; done",
+    "electron:check": "node tools/check-electron-syntax.mjs",
     "electron:boot-smoke": "node tools/electron-boot-smoke.mjs",
     "electron:rebuild": "electron-rebuild -f -w node-pty",
     "sidecar:build": "npm --prefix sidecar run build",
     "sidecar:test": "npm --prefix sidecar run test",
     "sidecar:typecheck": "npm --prefix sidecar run typecheck",
+    "sidecar:typecheck:incremental": "npm --prefix sidecar run typecheck:incremental",
     "test": "node tools/run-tests.mjs frontend electron",
     "test:changed": "node tools/run-tests.mjs --changed",
     "test:ci": "mkdir -p reports && node --import tsx --import ./tools/ignore-stylesheets.mjs --test --experimental-test-coverage --test-coverage-exclude=\"sidecar/**\" --test-coverage-lines=75 --test-coverage-branches=70 --test-coverage-functions=55 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=reports/frontend-tests.xml \"src/**/*.test.ts\" \"tools/**/*.test.ts\" \"packages/protocol/src/**/*.test.ts\"",
@@ -39,6 +40,7 @@
     "test:smoke:electron-canvas": "npm run build && playwright test --config=playwright.canvas-smoke.config.ts",
     "test:smoke:electron-droid": "npm run build && RUN_AUTHENTICATED_DROID_SMOKE=1 playwright test --config=playwright.droid-smoke.config.ts",
     "typecheck": "tsc --noEmit",
+    "typecheck:incremental": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/app.tsbuildinfo",
     "typecheck:strict": "tsc -p tsconfig.strict.json --noEmit",
     "typecheck:strict:core": "tsc -p tsconfig.strict-core.json --noEmit",
     "sidecar:typecheck:strict": "npm --prefix sidecar run typecheck:strict",
@@ -71,7 +73,7 @@
     "perf:canvas": "tsx tests/perf/canvas/run.ts",
     "gui-bench:seed": "tsx tools/gui-bench-seed.ts",
     "gui-bench:run": "tsx tools/gui-bench-run.ts",
-    "precommit": "lint-staged && npm run quality:file-size && npm run quality:tech-debt && (! git diff --cached --name-only -- 'src/**/*.tsx' | grep -q . || (npm run quality:design-tokens && npm run quality:ui-sizes)) && npm run typecheck && npm run sidecar:typecheck && npm run electron:check",
+    "precommit": "node tools/precommit.mjs",
     "prepare": "husky",
     "kits:export": "node tools/export-kit.mjs",
     "docs:generate": "node tools/generate-docs.mjs",
@@ -158,10 +160,15 @@
     "yaml": "^2.9.0"
   },
   "lint-staged": {
-    "*.{ts,tsx,js,cjs,mjs}": [
-      "eslint --fix"
+    "sidecar/**/*.{ts,tsx,js,cjs,mjs}": [
+      "eslint --fix",
+      "prettier --write"
     ],
-    "*.{ts,tsx,js,cjs,mjs,json,css,md,html,yml,yaml}": [
+    "!(sidecar/**).{ts,tsx,js,cjs,mjs}": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "*.{json,css,md,html,yml,yaml}": [
       "prettier --write"
     ]
   },
