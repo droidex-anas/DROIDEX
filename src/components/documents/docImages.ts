@@ -38,7 +38,7 @@ function buildImages(state: EditorState): DecorationSet {
       // A document opens with its caret at the start, which edits nothing yet.
       const editing = !state.readOnly && selTo > 0 && selFrom <= to && selTo >= from;
       if (editing) return;
-      const src = state.doc.sliceString(url.from, url.to);
+      const src = state.doc.sliceString(url.from, url.to).replace(/^<(.*)>$/, '$1');
       if (!/^https?:\/\//i.test(src)) return;
       const alt = /^!\[([^\]]*)/.exec(state.doc.sliceString(from, to))?.[1] ?? '';
       ranges.push(Decoration.replace({ widget: new DocImage(src, alt) }).range(from, to));

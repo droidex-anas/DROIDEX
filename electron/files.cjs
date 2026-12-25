@@ -412,19 +412,18 @@ async function writeDocument(rootDir, relativePath, { expected, text }) {
   // The rename below would replace a read-only file, so ask for the file itself.
   await fsp.access(target, fs.constants.W_OK);
   const { handle, stat } = await openRegularFile(target, 'file changed before save');
-  let current;
+  const before = Buffer.from(expected, 'utf8');
+  let unchanged;
   try {
-    current = await readExactBytes(handle, stat.size);
+    unchanged =
+      stat.size === before.length && (await readExactBytes(handle, stat.size)).equals(before);
   } finally {
     await handle.close();
   }
-  if (!current.equals(Buffer.from(expected, 'utf8'))) {
+  if (!unchanged) {
     throw new Error('This file changed after you opened it.');
   }
-  const draft = path.join(
-    path.dirname(target),
-    `.${path.basename(target)}.${crypto.randomUUID()}.tmp`,
-  );
+  const draft = path.join(path.dirname(target), `.${crypto.randomUUID()}.tmp`);
   try {
     const output = await fsp.open(draft, 'wx', stat.mode);
     try {

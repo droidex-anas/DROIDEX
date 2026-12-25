@@ -80,7 +80,7 @@ export function DocStudioView({
   const [session] = useState(() =>
     openDocSession(`library:${id}`, libraryDocSource(id), libraryDocCopy(detail)),
   );
-  const { title, text } = useDocState(session);
+  const { title, text, theirs } = useDocState(session);
   const windowLead = useStoreSelector(viewRowLeadPx);
   const moreRef = useRef<HTMLButtonElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -88,6 +88,8 @@ export function DocStudioView({
   const [earlier, setEarlier] = useState<{ version: ArtifactVersionRecord; copy: DocCopy } | null>(
     null,
   );
+  // A conflict is settled on the page itself, so an older copy steps aside for it.
+  const shownEarlier = theirs ? null : earlier;
   const showRequest = useRef(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   useEscapeLayer(confirmDelete, () => {
@@ -122,6 +124,7 @@ export function DocStudioView({
       return;
     }
     const older = await readLibraryArtifact(id, version.version);
+    if (older.truncated) throw new Error('This version is too large to show here.');
     if (request === showRequest.current) setEarlier({ version, copy: libraryDocCopy(older) });
   };
 
@@ -268,7 +271,7 @@ export function DocStudioView({
         anchorRef={moreRef}
         versions={detail.versions}
         current={detail.version}
-        shown={earlier?.version.version ?? detail.version}
+        shown={shownEarlier?.version.version ?? detail.version}
         onShow={(version) => {
           reportFailure(show(version));
         }}
@@ -315,12 +318,12 @@ export function DocStudioView({
         </div>
       )}
 
-      {earlier && (
+      {shownEarlier && (
         <div
           role="status"
           className="flex shrink-0 flex-wrap items-center justify-between gap-2 bg-elevated px-3 py-2"
         >
-          <span className="text-body text-primary">{versionMoment(earlier.version)}</span>
+          <span className="text-body text-primary">{versionMoment(shownEarlier.version)}</span>
           <div className="flex items-center gap-2">
             <Button
               variant="ghost"
@@ -336,7 +339,7 @@ export function DocStudioView({
               variant="primary"
               size="sm"
               onClick={() => {
-                reportFailure(restore(earlier.version));
+                reportFailure(restore(shownEarlier.version));
               }}
             >
               Restore
@@ -346,7 +349,7 @@ export function DocStudioView({
       )}
 
       <div className="min-h-0 flex-1">
-        <DocPage session={session} titled earlier={earlier?.copy} />
+        <DocPage session={session} titled earlier={shownEarlier?.copy} />
       </div>
     </div>
   );

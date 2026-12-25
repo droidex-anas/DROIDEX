@@ -21,11 +21,12 @@ export function libraryDocSource(id: string): DocSource {
     write: async ({ title, text }, base) => {
       if (new Blob([text]).size > MAX_LIBRARY_TEXT_BYTES)
         throw new Error('This doc is too large to save.');
-      await updateLibraryArtifact(
-        text === base.text
-          ? { id, title }
-          : { id, title, content: text, baseVersion: Number(base.stamp) },
-      );
+      await updateLibraryArtifact({
+        id,
+        // Sent only when changed: another one may have been given since.
+        ...(title !== base.title && { title }),
+        ...(text !== base.text && { content: text, baseVersion: Number(base.stamp) }),
+      });
       const saved = await readWhole(id);
       refreshStagedLibraryArtifact(saved);
       return libraryDocCopy(saved);

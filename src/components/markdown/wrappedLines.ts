@@ -30,7 +30,11 @@ class Space extends WidgetType {
   }
 }
 
-class Wrap extends RangeValue {}
+class Wrap extends RangeValue {
+  // Text typed at either end stays outside.
+  override startSide = 1;
+  override endSide = -1;
+}
 const wrap = new Wrap();
 const joined = Decoration.replace({ widget: new Space() });
 
@@ -119,7 +123,10 @@ export const wrappedLines = StateField.define<WrappedLines>({
     if (!tr.docChanged && syntaxTree(tr.startState) === syntaxTree(tr.state)) return current;
     return read(
       tr.state,
-      current.wraps.map(tr.changes),
+      current.wraps.map(tr.changes).update({
+        // Something typed over the break is text to show.
+        filter: (from, to) => /^\n[\s>]*$/.test(tr.state.sliceDoc(from, to)),
+      }),
       Math.min(tr.changes.mapPos(current.readTo, 1), tr.state.doc.length),
     );
   },

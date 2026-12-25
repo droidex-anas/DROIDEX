@@ -107,7 +107,8 @@ function appendInline(parent: HTMLElement, node: InlineNode, text: string): void
     parent.append(text.slice(at, child.from));
     at = child.to;
     if (CELL_MARKS.has(child.name)) continue;
-    const url = child.name === 'URL' ? child : child.name === 'Link' && child.getChild('URL');
+    const linked = child.name === 'Link' || child.name === 'Autolink';
+    const url = child.name === 'URL' ? child : linked && child.getChild('URL');
     const address = url ? text.slice(url.from, url.to) : '';
     const href = markdownHref(address);
     if (href) {
