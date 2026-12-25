@@ -1,10 +1,11 @@
 # DROIDEX
 
-**One desktop app for all your coding agents.**
+**A Mac app for coding agents, with a Bot you text to get work done and a canvas to design on.**
 
-Run Factory Droid, Claude Code, Codex, and Devin side by side, and keep every chat,
-terminal, browser session, diff, and pull request attached to the work that
-produced it.
+DROIDEX runs Claude Code, Codex, Factory Droid, Devin and OpenCode in one
+window, on the accounts you already have. Work with an agent directly, or tell
+Bot what you need and let it run the agents for you. When the work is a screen,
+design it on the canvas in the same app.
 
 [![Latest release](https://img.shields.io/github/v/release/droidex-anas/droidex-releases?label=download&color=orange)](https://github.com/droidex-anas/droidex-releases/releases/latest)
 [![macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)](https://github.com/droidex-anas/droidex-releases/releases/latest)
@@ -14,121 +15,105 @@ produced it.
 · [Website](https://droidex.vercel.app)
 · [Contributing](CONTRIBUTING.md)
 
-## Why DROIDEX
+## Bot
 
-Agents are getting better. The workflow around them is still messy. One task
-lives in a chat, another is running in a terminal, the diff is somewhere else,
-and the pull request sits in a browser tab.
+Bot is a chat at the top of your sidebar. You text it the way you'd text a
+colleague:
 
-DROIDEX puts all of it in one place. It is built around your project and the
-work happening inside it, not around one model or one chat window.
+> The login page breaks on Safari. Can you get it fixed and tell me when there's
+> a pull request?
 
-## What you can do
+It picks an agent, starts it in a chat of its own, checks what came back, and
+texts you the result. You can keep writing while it works. The chats it starts
+are ordinary DROIDEX chats, so open one whenever you want to see what the agent
+actually did.
 
-**Use every agent from one app.** Start sessions with Factory Droid, Claude
-Code, Codex, or Devin using the CLIs and accounts you already have. Each session keeps
-the agent it started with, so switching projects never switches tools under you.
+Bot asks before it merges, deploys, deletes, spends money, or sends anything
+outside DROIDEX. The question shows up in the chat and you press an answer.
 
-Devin runs through the Devin CLI's ACP connection (`devin acp`), using your
-existing CLI sign-in, not an API key. Setup offers the official script or
-`brew install --cask devin-cli`; sign in in a terminal with `devin auth login`.
-Devin chats can lead Projects and run project threads. They support streaming,
-tools, approvals, Stop, model selection, planning, resume, and native subagent
-views. Copies start idle with bounded transcript context, including copies from
-a selected answer; that context is sent once with the first prompt. Steering waits
-until the current turn finishes. Account usage meters are not supported. Devin accepts edits in both
-Supervised and Auto-accept edits: it has no mode that asks before edits.
+You can also hand it one of your own chats and go do something else. It answers
+the agent's questions, allows the routine steps, and writes down every step it
+allowed in that chat.
 
-**Run work in parallel without losing track.** The sidebar sorts conversations
-by what they need from you: waiting for input, still working, ready to review,
-or done. When an agent spins up subagents, open an agent in the side pane to
-read its prompts, thinking, tools, and replies alongside the main conversation.
-Claude and Codex agents stream into that same view; Droid Task transcripts
-update from their saved files while the pane is open. Saved messages remain available when
-you reopen the chat.
+When it needs a website, the page appears live in the conversation. Take control
+to sign in or click around yourself. Bot can't see what you do there, and carries
+on when you give the page back.
 
-**See exactly what the agent did.** Tool activity reads like a summary, not a
-wall of logs. Every file the agent changed opens in Review with the diff it
-produced, and one click takes you to the live Git changes.
+It keeps notes on how you like things done and sets reminders when you ask. Both
+are in its panel, where you can change or delete them. You also choose its name,
+face, personality and hat. Yes, there are hats.
 
-**Give your agent a real browser.** DROIDEX includes a built-in browser that
-every agent can drive. It can open pages, click, drag, fill in forms, answer what
-a page asks, take screenshots, and read the console and network, so it can check
-its own work in a running app. A card in the chat shows the live page and the
-agent's cursor; open it to watch larger, or open the page in the Browser pane.
+Bot thinks with Claude Code, Codex or Droid and uses that plan's allowance, up to
+a limit you set. It works while DROIDEX is open and your Mac is awake.
 
-**Let agents use your Mac apps.** Every agent can also work in the apps on your
-Mac, in the background, while your pointer and your front window stay yours. You
-decide what they may do in each app: ask first, read only, click, or full access,
-in **Settings → Computer use** or by saying "you can always use Notes" in the
-chat. Agents never get to use DROIDEX itself, your passwords, or the permission
-prompts of macOS. Type `@` in the composer to ask for the browser or computer use
-by name.
+## Design canvas
 
-**Keep terminals and files next to the chat.** Terminals, a file browser, and
-previews live in the same window as the conversation that needs them.
+Switch to **Design** and describe a screen. The agent builds it on a board as
+frames of running React, so you can press the buttons and open the menus while
+you decide whether you like it.
 
-**Design working interfaces on a canvas.** Switch to **Design** and describe
-what you want. Droid, Claude Code, and Codex work as design engineers, creating
-named interactive frames with the selected design system. Your project stays
-available as context; generated interfaces belong on the canvas unless you ask
-for repository changes.
+You don't have to explain every small change in words. Click an element and set
+its text, spacing, type or colour yourself, and the edit is saved to the frame's
+source. Draw an arrow or leave a note on the board and the agent reads it. If you
+would rather work in the code, each frame's source is one click away.
 
-**Stay on top of pull requests.** For GitHub repositories, DROIDEX shows pull
-requests, checks, and review comments inside the app. It links chats to their
-pull requests automatically and lets you group the sidebar by pull request.
+Paste a Figma link to bring in a frame you already have. Pick a design system for
+the canvas, or ask for one made from your project, and new frames use its colours,
+type and components.
 
-**Schedule work for later.** Send a prompt to a conversation at a set time, or
-set up automations that start new chats, all from one list.
+The agent can read your project while it designs, but your repository stays as it
+is unless you ask for changes there. When a frame is ready, export it into the
+project as source files, or save it as an image.
 
-**Talk instead of type.** Voice mode lets you speak to your agent without
-leaving the conversation.
+## The rest of the app
 
-**Keep your laptop in charge from your phone.** Remote gives you an encrypted
-view of tasks, messages and approvals. Pair with an authenticator and approve
-the device locally, with no remote account or VPN. [Set up Remote](docs/remote.md).
+**Chats.** Each chat keeps the agent it started with. The sidebar shows which ones
+are working, which are done, and which are waiting for you. If an agent starts
+subagents, you can read their work beside the main chat.
 
-**See and share your coding activity.** Profile keeps token activity, DROIDEX
-session count, streaks, and harness/model rankings in a local SQLite ledger.
-Publish an optional signed profile at `https://droidex.vercel.app/public/yourname`
-without publishing conversations, files, paths, costs, or device data.
+**Review.** Every file an agent changed opens with its diff. For GitHub
+repositories, pull requests, checks and review comments are in the app too, linked
+to the chats they came from.
+
+**Browser and Mac apps.** Agents can open pages, click, fill in forms, take
+screenshots and read the console to check their own work. They can also use the
+apps on your Mac in the background, with your pointer left alone. You set what
+they may do in each app under **Settings → Computer use**.
+
+**Files, documents and terminals.** They open next to the chat. Documents and
+Markdown files are one editable page that saves as you type.
+
+**Projects.** Give DROIDEX a bigger goal and a lead agent plans it, hands tasks to
+workers, and checks what they deliver. [How Projects work](docs/projects.md).
+
+**Library and memory.** What your agents make is kept with its versions. Tell one
+agent how you like things done and the others know it as well.
+[Library and memory](docs/library-memory.md).
+
+**Automations and voice.** Schedule a prompt, or have a new chat start on its own.
+Talk instead of typing when you feel like it. [Automations](docs/automations.md).
+
+**Remote.** Follow chats and approve requests from your phone over an encrypted
+connection, with no extra account and no VPN. [Set up Remote](docs/remote.md).
+
+**Profile.** See your token use and streaks, and publish them at
+`https://droidex.vercel.app/public/yourname` if you want to. Conversations, files,
+paths and costs are never part of it.
 
 ## Supported agents
 
-| Agent | Setup |
+| Agent | What you need |
 | --- | --- |
-| Factory Droid | DROIDEX can install it for you during onboarding |
-| Claude Code | Uses the Claude Code CLI already installed on your Mac, with its own sign-in or key |
-| Codex | Uses the Codex CLI already installed on your Mac, or the one inside the ChatGPT app |
+| Claude Code | The Claude Code CLI, with its own sign-in or key |
+| Codex | The Codex CLI, or the one inside the ChatGPT app |
+| Factory Droid | The Droid CLI |
+| Devin | The Devin CLI, signed in with `devin auth login` |
+| OpenCode | The OpenCode CLI, signed in with `opencode auth login` |
 
-If an agent is missing, DROIDEX tells you in the agent picker instead of failing
-mid-task. Each CLI handles its own sign-in; **Settings → Setup & updates** shows
-whether it is signed in.
-
-### Use subscriptions with Droid
-
-On an Apple silicon Mac, open **Settings → DroidProxy** to install DroidProxy,
-connect a supported subscription through its browser sign-in, and add its models
-to Droid's model picker. DROIDEX verifies the download checksum and leaves the
-macOS app approval to you. If macOS blocks the first launch, approve DroidProxy
-in **System Settings → Privacy & Security**, then open it again.
-
-The page shows accounts already connected in the running DroidProxy app. Click
-a connected provider heading to expand or collapse its accounts. Connect
-opens browser sign-in for Claude, Codex, Gemini, Kimi, Grok, and Meta when the
-running app supports it. Junie and Copilot use DroidProxy's own connection
-flow; **Open to connect** opens that app, and the account list refreshes when
-you return to DROIDEX. If multiple DroidProxy copies are installed, **Open app**
-targets the copy serving the local proxy.
-
-For accounts backed by DroidProxy auth files, **Enable** and **Disable** change
-that account's routing state in both apps. The last enabled account for a
-provider stays on, matching DroidProxy's own control.
-
-**Apply** updates `~/.factory/settings.json` with a backup and refreshes the
-model picker. If you disable every provider, **Remove proxy models** clears the
-previously applied entries. DroidProxy runs locally and must be open to serve
-those models.
+You need at least one. First-run setup can install the ones you're missing, and
+**Settings → Setup & updates** shows which are signed in.
+[Agent setup notes](docs/agents.md) covers Devin and using your subscriptions with
+Droid.
 
 ## Install
 
@@ -141,7 +126,7 @@ those models.
 DROIDEX checks for updates through Sparkle and tells you when a new version is
 ready. Nothing downloads or installs until you approve it.
 
-## Privacy
+## Privacy and diagnostics
 
 Your projects, terminals, and conversation history stay on your Mac. Agents
 talk to their own providers using your own accounts, and GitHub features use
@@ -205,7 +190,11 @@ the [architecture overview](docs/architecture.md).
 ## Documentation
 
 - [Architecture overview](docs/architecture.md)
+- [Agent setup notes](docs/agents.md)
+- [Projects](docs/projects.md)
+- [Library and memory](docs/library-memory.md)
 - [Automations](docs/automations.md)
+- [Remote](docs/remote.md)
 - [Command reference](docs/generated/project-reference.md)
 - [Runbooks](docs/runbooks.md)
 - [Release guide](docs/releasing.md)
