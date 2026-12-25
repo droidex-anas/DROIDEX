@@ -6,7 +6,7 @@ Pictures shown together: the images of one message, the screenshots a tool retur
 - **Row**: longer than the chat, it scrolls sideways with no scrollbar and a faded edge on the side with more.
 - **Count**: with two or more, an "N images" pill sits on the bottom right corner and opens them all.
 - **Keyboard**: the row is one Tab stop. ← and → move along it, Home and End jump to its ends, Enter opens the picture.
-- **Viewer**: any tile or the count opens the full window on all of them. ← and → step through, the toolbar says "2 of 6", Escape closes, and focus returns to the picture that was on screen.
+- **Viewer**: any tile or the count opens all of them in the [File tab](FileViewer.md) beside the chat, at that picture.
 - **In Markdown**: pictures written one after another become one row. One picture alone keeps its full width, and pictures among words stay in their sentence.
 
-Implemented by `ImageStrip` and `ImageLightbox` in `src/components/media/`. `remarkImageRuns` in `src/lib/` gathers the pictures of a reply.
+Implemented by `ImageStrip` in `src/components/media/`. `remarkImageRuns` in `src/lib/` gathers the pictures of a reply.

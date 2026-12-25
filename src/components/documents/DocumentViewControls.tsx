@@ -27,7 +27,6 @@ interface DocumentViewControlsProps {
   onCycleFontStyle?: () => void;
   headings?: readonly MarkdownHeadingItem[];
   onSelectHeading?: (heading: MarkdownHeadingItem) => void;
-  showWidth?: boolean;
   showFontStyle?: boolean;
   showOutline?: boolean;
   tooltipPlacement?: 'top' | 'bottom';
@@ -47,7 +46,6 @@ export function DocumentViewControls({
   onCycleFontStyle,
   headings = [],
   onSelectHeading,
-  showWidth = true,
   showFontStyle = false,
   showOutline = false,
   tooltipPlacement = 'bottom',
@@ -136,24 +134,22 @@ export function DocumentViewControls({
         </Tooltip>
       </div>
 
-      {showWidth && (
-        <Tooltip
-          label={`Page width: ${DOC_WIDTH_LABEL[width]} (click to cycle)`}
-          placement={tooltipPlacement}
+      <Tooltip
+        label={`Page width: ${DOC_WIDTH_LABEL[width]} (click to cycle)`}
+        placement={tooltipPlacement}
+      >
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={Columns}
+          aria-label={`Page width: ${DOC_WIDTH_LABEL[width]}`}
+          className="[@container(max-width:419px)]:min-w-0"
+          labelClassName="[@container(max-width:419px)]:hidden"
+          onClick={onCycleWidth}
         >
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={Columns}
-            aria-label={`Page width: ${DOC_WIDTH_LABEL[width]}`}
-            className="[@container(max-width:419px)]:min-w-0"
-            labelClassName="[@container(max-width:419px)]:hidden"
-            onClick={onCycleWidth}
-          >
-            {DOC_WIDTH_LABEL[width]}
-          </Button>
-        </Tooltip>
-      )}
+          {DOC_WIDTH_LABEL[width]}
+        </Button>
+      </Tooltip>
 
       {showFontStyle && onCycleFontStyle && (
         <Tooltip

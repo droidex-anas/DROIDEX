@@ -2,6 +2,7 @@ import {
   Background,
   Browser,
   Changes,
+  File,
   Files,
   GitPullRequest,
   DesignCanvas,
@@ -78,6 +79,14 @@ const DOCUMENT_TOOL_OPTION: UtilityToolOption = {
   shortcut: '',
 };
 
+// Opened from an attachment or a picture in a chat, which it shows beside it.
+const FILE_TOOL_OPTION: UtilityToolOption = {
+  tool: 'file',
+  label: 'File',
+  icon: File,
+  shortcut: '',
+};
+
 export function utilityToolOption(tool: UtilityTool): UtilityToolOption {
   if (tool === 'agents') return AGENTS_TOOL_OPTION;
   if (tool === 'background') return BACKGROUND_TOOL_OPTION;
@@ -85,5 +94,6 @@ export function utilityToolOption(tool: UtilityTool): UtilityToolOption {
   if (tool === 'canvas') return CANVAS_TOOL_OPTION;
   if (tool === 'pull-request') return PULL_REQUEST_TOOL_OPTION;
   if (tool === 'document') return DOCUMENT_TOOL_OPTION;
+  if (tool === 'file') return FILE_TOOL_OPTION;
   return UTILITY_TOOL_OPTIONS.find((option) => option.tool === tool) ?? UTILITY_TOOL_OPTIONS[0];
 }

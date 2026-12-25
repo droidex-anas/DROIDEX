@@ -54,7 +54,6 @@ export function DocumentViewer({ markdown, notice, className }: DocumentViewerPr
           headings={headings}
           onSelectHeading={handleSelectHeading}
           showOutline
-          showWidth
           showFontStyle
           tooltipPlacement="bottom"
         />

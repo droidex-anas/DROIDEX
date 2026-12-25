@@ -183,7 +183,7 @@ export function attachmentFilePath(
 }
 
 // Mirrors PREVIEWED_FILE in electron/appProtocols.cjs.
-const PREVIEWED_FILE = /\.(?:pdf|docx?|rtf|pptx?|txt|md|markdown|log|mp4|mov|m4v)$/i;
+const PREVIEWED_FILE = /\.(?:pdf|docx?|rtf|pptx?|mp4|mov|m4v)$/i;
 
 /** A document's first page or a video's poster, drawn by the desktop's OS previewer. */
 export function fileThumbSrc(reference: string, workspaceRoot?: string | null): string | null {

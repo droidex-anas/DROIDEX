@@ -545,7 +545,9 @@ export interface DroidexApi {
   ) => Promise<void>;
   filesOpen: (accessToken: string, relative: string) => Promise<void>;
   filesReveal: (accessToken: string, relative: string) => Promise<void>;
-  attachmentPreview: (path: string) => Promise<FilePreviewPayload>;
+  attachmentPreview: (path: string, maxBytes?: number) => Promise<FilePreviewPayload>;
+  /** How a text file begins, for its card; null when it is not text. */
+  attachmentExcerpt: (path: string) => Promise<string | null>;
   attachmentReveal: (path: string) => Promise<void>;
   nativeBrowserReserve: (
     browserSessionId: string,

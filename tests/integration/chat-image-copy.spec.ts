@@ -15,7 +15,7 @@ declare global {
 // Chat copy uses the displayed original URL, never a text URL fallback. The
 // browser integration host has no OS clipboard, so the fake desktop boundary
 // records exactly what the renderer handed main.
-test('copy controls and Cmd/Ctrl+C copy a transcript image in the lightbox', async ({ page }) => {
+test('copy controls and Cmd/Ctrl+C copy a transcript image beside the chat', async ({ page }) => {
   await page.route(PIXEL_URL, async (route) => {
     await route.fulfill({
       contentType: 'image/png',
@@ -53,9 +53,9 @@ test('copy controls and Cmd/Ctrl+C copy a transcript image in the lightbox', asy
   await expect.poll(() => page.evaluate(() => window.copiedImages)).toEqual([PIXEL_URL]);
 
   await openImage.click();
-  const dialog = page.getByRole('dialog', { name: 'Image: pixel' });
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Copy image', exact: true }).click();
+  const pane = page.getByRole('region', { name: 'pixel' });
+  await expect(pane).toBeVisible();
+  await pane.getByRole('button', { name: 'Copy image', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.copiedImages.length)).toBe(2);
 
   const primary = await page.evaluate(() =>

@@ -8,10 +8,8 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
-  type ReactNode,
   type Ref,
 } from 'react';
 import {
@@ -48,9 +46,7 @@ import { Tooltip } from '../ui/Tooltip';
 import { cn } from '../ui/cn';
 import { newerCopy, unwrapSelection, wrappedLines } from './wrappedLines';
 
-const utf8 = new TextEncoder();
-
-export type MarkdownEditorVariant = 'editorial' | 'document' | 'field' | 'bare';
+export type MarkdownEditorVariant = 'editorial' | 'field' | 'bare';
 export type MarkdownEditorToolbar = 'none' | 'compact';
 
 export interface MarkdownCaretPoint {
@@ -74,19 +70,15 @@ export interface MarkdownEditorProps {
   placeholder?: string;
   variant?: MarkdownEditorVariant;
   toolbar?: MarkdownEditorToolbar;
-  /** Optional controls rendered on the trailing edge of the top toolbar. */
-  toolbarTrailing?: ReactNode;
   readOnly?: boolean;
   disabled?: boolean;
   autoFocus?: boolean;
   caretAt?: MarkdownCaretPoint | null;
-  /** Optional minimum height in pixels for `field` or `document` variants. */
+  /** Optional minimum height in pixels for the `field` variant. */
   minHeightPx?: number;
   /** Optional maximum height in pixels before the editor scrolls internally. */
   maxHeightPx?: number;
-  maxBytes?: number;
   maxChars?: number;
-  showWordCount?: boolean;
   extraExtensions?: Extension[];
   className?: string;
   editorClassName?: string;
@@ -255,24 +247,6 @@ function createVariantTheme(
       },
     });
   }
-  if (variant === 'document') {
-    return EditorView.theme({
-      '&': {
-        fontSize: 'var(--font-size-prose)',
-        minHeight: `${String(minHeightPx ?? 320)}px`,
-        ...(maxHeightPx ? { maxHeight: `${String(maxHeightPx)}px` } : {}),
-      },
-      '.cm-scroller': {
-        lineHeight: '1.68',
-        overflow: maxHeightPx ? 'auto' : 'visible',
-      },
-      '.cm-content': {
-        padding: '18px 20px 32px 20px',
-        minHeight: `${String(minHeightPx ?? 320)}px`,
-      },
-      '.cm-line': { padding: '2px 0' },
-    });
-  }
   return EditorView.theme({
     '&': {
       fontSize: 'var(--font-size-body)',
@@ -362,10 +336,6 @@ export function countWords(text: string): number {
   return trimmed.split(/\s+/).length;
 }
 
-function formatBytes(bytes: number): string {
-  return bytes % 1024 === 0 ? `${String(bytes / 1024)} KiB` : `${String(bytes)} B`;
-}
-
 export function MarkdownEditor({
   ref,
   value: given,
@@ -374,16 +344,13 @@ export function MarkdownEditor({
   placeholder = 'Start writing…',
   variant = 'field',
   toolbar = 'none',
-  toolbarTrailing,
   readOnly = false,
   disabled = false,
   autoFocus = false,
   caretAt = null,
   minHeightPx,
   maxHeightPx,
-  maxBytes,
   maxChars,
-  showWordCount = false,
   extraExtensions,
   className,
   editorClassName,
@@ -588,66 +555,42 @@ export function MarkdownEditor({
   }, [variant, minHeightPx, maxHeightPx]);
 
   const showTopToolbar = toolbar === 'compact' && !effectiveReadOnly;
-  const showStats = showWordCount || maxBytes !== undefined || maxChars !== undefined;
 
   const shellClass =
     variant === 'bare' || variant === 'editorial'
       ? cn('relative flex flex-col', className)
       : cn(
-          'relative flex flex-col overflow-clip transition-colors duration-150 ease-out',
-          variant === 'document' ? 'rounded-lg bg-surface' : 'rounded-lg bg-field',
+          'relative flex flex-col overflow-clip rounded-lg bg-field transition-colors duration-150 ease-out',
           disabled && 'cursor-not-allowed opacity-50',
-          focused && variant === 'field' && 'bg-active/60',
+          focused && 'bg-active/60',
           className,
         );
 
   return (
     <div className={shellClass} data-focused={focused || undefined}>
-      {showTopToolbar && (
-        <MarkdownTopToolbar
-          label={label}
-          variant={variant}
-          marks={marks}
-          onFormat={applyFormat}
-          trailing={toolbarTrailing}
-        />
-      )}
+      {showTopToolbar && <MarkdownTopToolbar label={label} marks={marks} onFormat={applyFormat} />}
 
       <div ref={hostRef} className={cn('min-w-0 flex-1 text-primary', editorClassName)} />
 
-      {showStats && (
-        <MarkdownStatsBar
-          value={value}
-          showWordCount={showWordCount}
-          maxBytes={maxBytes}
-          maxChars={maxChars}
-        />
-      )}
+      {maxChars !== undefined && <CharacterCount length={value.length} max={maxChars} />}
     </div>
   );
 }
 
 function MarkdownTopToolbar({
   label,
-  variant,
   marks,
   onFormat,
-  trailing,
 }: {
   label: string;
-  variant: MarkdownEditorVariant;
   marks: ActiveMarks;
   onFormat: (action: DraftFormatAction) => void;
-  trailing?: ReactNode;
 }) {
   return (
     <div
       role="toolbar"
       aria-label={`${label} formatting`}
-      className={cn(
-        'sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 backdrop-blur-sm',
-        variant === 'document' ? 'bg-surface/95' : 'bg-elevated/90',
-      )}
+      className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 backdrop-blur-sm bg-elevated/90"
     >
       <div className="flex flex-wrap items-center gap-1">
         {COMPACT_GROUPS.map((group, groupIndex) => (
@@ -686,55 +629,19 @@ function MarkdownTopToolbar({
           </div>
         ))}
       </div>
-      {trailing && <div className="flex shrink-0 items-center gap-2">{trailing}</div>}
     </div>
   );
 }
 
-function MarkdownStatsBar({
-  value,
-  showWordCount,
-  maxBytes,
-  maxChars,
-}: {
-  value: string;
-  showWordCount: boolean;
-  maxBytes?: number;
-  maxChars?: number;
-}) {
-  const stats = useMemo(() => {
-    const byteCount = maxBytes !== undefined ? utf8.encode(value).byteLength : 0;
-    const charCount = value.length;
-    const wordCount = showWordCount ? countWords(value) : 0;
-    const overBytes = maxBytes !== undefined && byteCount > maxBytes;
-    const overChars = maxChars !== undefined && charCount > maxChars;
-    return { byteCount, charCount, wordCount, overBytes, overChars };
-  }, [value, maxBytes, maxChars, showWordCount]);
-
+function CharacterCount({ length, max }: { length: number; max: number }) {
   return (
     <div
       className={cn(
-        'flex items-center justify-end gap-3 px-3 py-1.5 text-caption tabular-nums',
-        stats.overBytes || stats.overChars ? 'text-danger' : 'text-muted',
+        'flex justify-end px-3 py-1.5 text-caption tabular-nums',
+        length > max ? 'text-danger' : 'text-muted',
       )}
     >
-      {showWordCount && (
-        <span>
-          {stats.wordCount} {stats.wordCount === 1 ? 'word' : 'words'}
-        </span>
-      )}
-      {maxChars !== undefined && (
-        <span>
-          {stats.charCount.toLocaleString()} / {maxChars.toLocaleString()} chars
-        </span>
-      )}
-      {maxBytes !== undefined && (
-        <span>
-          {stats.overBytes
-            ? `${String(stats.byteCount - maxBytes)} B over ${formatBytes(maxBytes)} limit`
-            : `${formatBytes(stats.byteCount)} / ${formatBytes(maxBytes)}`}
-        </span>
-      )}
+      {length.toLocaleString()} / {max.toLocaleString()} chars
     </div>
   );
 }

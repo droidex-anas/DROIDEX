@@ -22,7 +22,7 @@ function kitStoreRoot(app) {
 // slow share would stall the app. Only types Quick Look draws from the contents
 // are listed (it answers for any other with that type's icon). Mirrors
 // PREVIEWED_FILE in src/lib/localImage.ts.
-const PREVIEWED_FILE = /\.(?:pdf|docx?|rtf|pptx?|txt|md|markdown|log|mp4|mov|m4v)$/i;
+const PREVIEWED_FILE = /\.(?:pdf|docx?|rtf|pptx?|mp4|mov|m4v)$/i;
 
 // Mutable workspace files stay no-store because their URL does not change when
 // their bytes do. Content-addressed attachments are immutable. The scheme is

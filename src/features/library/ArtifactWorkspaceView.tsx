@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import {
+  Picture,
   Archive,
   ArchiveRestore,
   ArrowLeft,
@@ -15,7 +16,6 @@ import {
   ExternalLink,
   GitBranch,
   GitPullRequest,
-  ImageOff,
   Pin,
   PinOff,
   Trash,
@@ -650,7 +650,7 @@ function ImageFullStage({
   if (!imageUrl || failed) {
     return (
       <div className="flex h-96 flex-col items-center justify-center gap-2 text-muted">
-        <ImageOff className="size-10" aria-hidden="true" />
+        <Picture className="size-control-md shrink-0" />
         <span className="text-body">Image preview unavailable</span>
       </div>
     );
