@@ -240,6 +240,7 @@ function createNativeBrowserRequests({ manager, notifyRenderer }) {
       text: outcome.text,
       matches: outcome.matches,
       scrolled: outcome.scrolled,
+      signIn: outcome.signIn,
       image: outcome.image,
       mimeType: outcome.mimeType,
       error: outcome.error,

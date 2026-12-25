@@ -57,11 +57,29 @@ export function quoted(arg: string): string {
   return `'${visible.replaceAll("'", `'\\''`)}'`;
 }
 
+/** Names in a sentence: "A, B and C". */
+export function listed(names: string[]): string {
+  if (names.length <= 1) return names.join('');
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
 /** One line naming what a waiting secret card asks of the user, for lists and inboxes. */
 export function secretAsk(secret: PendingSecret): string {
-  return secret.kind === 'request'
-    ? `Needs ${SECRET_SERVICE_NOUN[secret.service]} · ${secret.reason}`
-    : `Run ${secret.argv.map(quoted).join(' ')} with ${[...secret.secrets, ...(secret.stdin ? [secret.stdin] : [])].join(', ')}`;
+  switch (secret.kind) {
+    case 'request':
+      return `Needs ${SECRET_SERVICE_NOUN[secret.service]} · ${secret.reason}`;
+    case 'run':
+      return `Run ${secret.argv.map(quoted).join(' ')} with ${[...secret.secrets, ...(secret.stdin ? [secret.stdin] : [])].join(', ')}`;
+    case 'connection':
+      return `Use ${secret.name} with ${secret.host}`;
+    case 'sign-in':
+      return `Sign in to ${new URL(secret.origin).host}`;
+  }
+}
+
+/** Whether the card asks for a yes to one step rather than for something to be typed. */
+export function isSecretApproval(card: { kind: PendingSecret['kind'] }): boolean {
+  return card.kind === 'run' || card.kind === 'connection';
 }
 
 /**

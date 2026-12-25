@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { createAgentSecrets } = require('./agentSecrets.cjs');
@@ -21,6 +22,7 @@ function setup(t, { backend = 'keychain' } = {}) {
   };
   const toRenderer = [];
   const agentSecrets = createAgentSecrets({
+    browserLogins: () => ({ revoke: () => undefined }),
     app: { getPath: () => userData },
     safeStorage,
     notifyChanged: () => toRenderer.push('secrets-changed'),
@@ -88,7 +90,7 @@ test('a run gets the values once, only after the user approves it, and nothing e
   const early = await env.sidecar({ kind: 'take-values', requestId: 'run-1' });
   assert.equal(early.ok, false);
 
-  assert.deepEqual(await env.renderer('secrets-approve-run', { requestId: 'run-1' }), { ok: true });
+  assert.deepEqual(await env.renderer('secrets-approve', { requestId: 'run-1' }), { ok: true });
   const taken = await env.sidecar({ kind: 'take-values', requestId: 'run-1' });
   assert.deepEqual(taken.result, { values: { GITHUB_TOKEN: CANARY } });
   assert.equal((await env.sidecar({ kind: 'take-values', requestId: 'run-1' })).ok, false);
@@ -108,6 +110,42 @@ test('a run gets the values once, only after the user approves it, and nothing e
   assert.ok(!JSON.stringify(env.toRenderer).includes(CANARY), 'a value reached the renderer');
   const vault = fs.readFileSync(path.join(env.userData, 'agent-secrets.bin'));
   assert.ok(!vault.toString().includes(CANARY), 'the vault was written unencrypted');
+});
+
+test('a key connects to a site only after the user allows it, and deleting the site ends it', async (t) => {
+  t.mock.method(http.Server.prototype, 'listen', function (_port, _host, listening) {
+    this.address = () => ({ port: 4100 });
+    listening();
+    return this;
+  });
+  const env = setup(t);
+  await saveSecret(env, 'ACME_KEY');
+  const open = (requestId) =>
+    env.sidecar({
+      kind: 'open-connection',
+      requestId,
+      appSessionId: 'a',
+      name: 'ACME_KEY',
+      url: 'https://api.acme.test/v1',
+    });
+  assert.equal((await open('use-1')).result.settings, null);
+  assert.equal((await env.sidecar({ kind: 'take-connection', requestId: 'use-1' })).ok, false);
+
+  assert.deepEqual(await env.renderer('secrets-approve', { requestId: 'use-1' }), { ok: true });
+  const taken = await env.sidecar({ kind: 'take-connection', requestId: 'use-1' });
+  assert.equal(taken.result.settings.baseUrl, 'http://127.0.0.1:4100/api.acme.test/v1');
+  assert.deepEqual((await open('use-2')).result.settings, taken.result.settings);
+
+  const [{ id, usedWith }] = await env.agentSecrets.list();
+  await env.renderer('secrets-disconnect', { id, origin: usedWith[0] });
+  assert.equal((await open('use-3')).result.settings, null);
+
+  // Approved for one secret, never for another saved under its name since.
+  await env.renderer('secrets-approve', { requestId: 'use-3' });
+  await env.renderer('secrets-remove', { id });
+  await saveSecret(env, 'ACME_KEY', 'paste-again');
+  assert.equal((await env.sidecar({ kind: 'take-connection', requestId: 'use-3' })).ok, false);
+  assert.doesNotMatch(JSON.stringify([env.toSidecar, env.toRenderer]), new RegExp(CANARY));
 });
 
 test('nothing is stored when the keychain falls back to basic_text', async (t) => {
@@ -329,7 +367,7 @@ test('connecting Codex puts its token only in config.toml, for secrets and chats
     cwd: '/tmp',
   };
   assert.equal((await env.sidecar(run)).ok, true);
-  assert.equal((await env.renderer('secrets-approve-run', { requestId: 'outside-run' })).ok, true);
+  assert.equal((await env.renderer('secrets-approve', { requestId: 'outside-run' })).ok, true);
 
   assert.equal((await env.renderer('secrets-clients-disconnect', { harness: 'codex' })).ok, true);
   assert.equal((await env.sidecar({ kind: 'take-values', requestId: 'outside-run' })).ok, false);

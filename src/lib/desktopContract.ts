@@ -23,6 +23,7 @@ import type {
   OwnedAsset,
   RevisionRef,
   SecretRequest,
+  SecretService,
   SecretSummary,
   OutsideAgentHarness,
   OutsideAgentSummary,
@@ -73,6 +74,36 @@ export type MacPermission = 'accessibility' | 'screenRecording' | 'fullDiskAcces
 
 /** Errors are sentences to show the user. */
 export type SecretResult = { ok: true } | { ok: false; error: string };
+
+export type SignInResult<Value = void> = { ok: true; value: Value } | { ok: false; error: string };
+
+/** One profile of a browser on this Mac. */
+export interface SignInSource {
+  browser: string;
+  profile: string;
+}
+
+export interface SignInBrowser {
+  id: string;
+  name: string;
+  /** The last used first. */
+  profiles: { id: string; name: string }[];
+}
+
+export interface SignInSite {
+  site: string;
+  /** It has a cookie of the kind that keeps someone signed in. */
+  signedIn: boolean;
+  usedAt: number;
+}
+
+/** A saved login, without its password. */
+export interface SavedLogin {
+  origin: string;
+  username: string;
+  /** Agents may use it on its site without asking. */
+  always: boolean;
+}
 
 /** The agents outside DROIDEX that may use saved secrets. */
 export interface OutsideAgentsListing {
@@ -510,15 +541,34 @@ export interface DroidexApi {
    * Absent in a paired browser: secrets are handled only in the laptop's own window.
    */
   secrets?: {
-    submit: (args: { requestId: string; value: string; label?: string }) => Promise<SecretResult>;
+    /** Without `value`, saves the one the user had already pasted in the chat. */
+    submit: (args: { requestId: string; value?: string; label?: string }) => Promise<SecretResult>;
     useSaved: (args: { requestId: string; secretId: string }) => Promise<SecretResult>;
     decline: (args: { requestId: string }) => Promise<SecretResult>;
-    approveRun: (args: { requestId: string }) => Promise<SecretResult>;
+    /** Lets a command run with saved secrets, or programs use one with a site. */
+    approve: (args: { requestId: string }) => Promise<SecretResult>;
+    signIn: (args: {
+      requestId: string;
+      username: string;
+      password: string;
+      save: boolean;
+    }) => Promise<SecretResult>;
+    useSavedLogin: (args: { requestId: string; always: boolean }) => Promise<SecretResult>;
+    /** The browser is signed in without a login; `reload` when that takes loading the page again. */
+    signedIn: (args: { requestId: string; reload: boolean }) => Promise<SecretResult>;
+    add: (args: {
+      name: string;
+      label: string;
+      service: SecretService;
+      value: string;
+    }) => Promise<SecretResult>;
     /** Opens the paste card for the Figma token the canvas imports with. */
     askFigma: () => Promise<Omit<SecretRequest, 'appSessionId'>>;
     list: () => Promise<SecretSummary[]>;
     replace: (args: { id: string; value: string }) => Promise<SecretResult>;
     rename: (args: { id: string; label: string }) => Promise<SecretResult>;
+    /** Stops programs from using a secret with a site they were allowed to. */
+    disconnect: (args: { id: string; origin: string }) => Promise<SecretResult>;
     check: (args: { id: string }) => Promise<SecretResult>;
     remove: (args: { id: string }) => Promise<SecretResult>;
     onChanged: (listener: () => void) => () => void;
@@ -533,6 +583,29 @@ export interface DroidexApi {
       }) => Promise<SecretResult>;
       movePort: () => Promise<SecretResult>;
     };
+  };
+  /**
+   * What DROIDEX's own browser is signed in with. No password or cookie is ever
+   * returned. Absent in a paired browser, like `secrets`.
+   */
+  signIns?: {
+    /** Browsers on this Mac whose sign-ins can be imported; none on other systems. */
+    browsers: () => Promise<SignInResult<SignInBrowser[]>>;
+    sites: (args: SignInSource) => Promise<SignInResult<SignInSite[]>>;
+    /** Resolves with the sites that were imported. macOS asks the user first. */
+    importSites: (
+      args: SignInSource & { sites: string[] },
+    ) => Promise<SignInResult<{ sites: string[] }>>;
+    signedIn: () => Promise<SignInResult<string[]>>;
+    /** Signs the browser out of a site by removing its cookies. */
+    forget: (args: { site: string }) => Promise<SignInResult>;
+    logins: () => Promise<SignInResult<{ logins: SavedLogin[]; offers: boolean }>>;
+    /** Saves a login before any agent needs it; `site` is the address the user typed. */
+    addLogin: (args: { site: string; username: string; password: string }) => Promise<SignInResult>;
+    removeLogin: (args: { origin: string }) => Promise<SignInResult>;
+    setAlways: (args: { origin: string; always: boolean }) => Promise<SignInResult>;
+    /** Whether to offer saving a login the user types into a page. */
+    setOffers: (args: { enabled: boolean }) => Promise<SignInResult>;
   };
   terminalUnsubscribe: (id: string) => Promise<void>;
   filesAuthorizeRoot: (root: string) => Promise<string>;

@@ -49,6 +49,7 @@ function createBrowserActions({
           startBy: request.startBy,
           runEnded: request.runEnded,
           scrolled: undefined,
+          signIn: undefined,
         };
         // The action's own input ends before it reports, even when a navigation
         // settles first, so nothing of it lands under the next one.
@@ -77,7 +78,7 @@ function createBrowserActions({
         // An action that started a navigation reports the page it led to.
         if (navigation.started()) await navigation.wait();
         const outcome = await result(request, contents, entry, since, urlBefore);
-        return { ...outcome, scrolled: step.scrolled };
+        return { ...outcome, scrolled: step.scrolled, signIn: step.signIn };
       });
     } finally {
       navigation.dispose();
@@ -102,7 +103,12 @@ function createBrowserActions({
         return fill(contents, entry, request, step);
       case 'fillCredentials':
         startInput(step);
-        return credentials.fillForAgent(contents, step.startBy);
+        step.signIn = await credentials.fillForAgent(
+          contents,
+          entry.browserSessionId,
+          step.startBy,
+        );
+        return;
       default:
         throw new Error(`Unsupported browser action: ${request.action}`);
     }

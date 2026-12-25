@@ -371,7 +371,7 @@ test('an outside send reads the access the user gives its agent when it reaches 
   grant.cap = 'medium';
   await assert.rejects(sidebar.send(outside, 'target', 'Again'), {
     message:
-      "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Secrets → Agents outside DROIDEX.",
+      "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Passwords & keys → Agents outside DROIDEX.",
   });
   // The turn the chat already took goes on.
   assert.deepEqual(calls, ['deliver target']);
@@ -389,7 +389,7 @@ test('an outside read waiting on a chat returns nothing once the user takes its 
   sidebar.changed('target');
   await assert.rejects(waiting, {
     message:
-      "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Secrets → Agents outside DROIDEX.",
+      "The user hasn't let Claude Code use DROIDEX chats. They can allow it in Settings → Passwords & keys → Agents outside DROIDEX.",
   });
 });
 

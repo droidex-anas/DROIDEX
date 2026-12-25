@@ -1,14 +1,20 @@
 import type {
   PermissionRequest,
+  SecretConnection,
   SecretRequest,
   SecretRun,
   SessionQuestion,
   SessionSummary,
+  SignInRequest,
 } from '@droidex/protocol';
 import type { Action, AppState } from './useStore';
 
-/** A secret request or secret run waiting on the user, in the order they arrived. */
-export type PendingSecret = (SecretRequest & { kind: 'request' }) | (SecretRun & { kind: 'run' });
+/** A secret card waiting on the user, in the order they arrived. */
+export type PendingSecret =
+  | (SecretRequest & { kind: 'request' })
+  | (SecretRun & { kind: 'run' })
+  | (SecretConnection & { kind: 'connection' })
+  | (SignInRequest & { kind: 'sign-in' });
 
 export type SessionInteractionsAction =
   | { type: 'SPEC_SET'; appSessionId: string; path?: string; title: string; content: string }

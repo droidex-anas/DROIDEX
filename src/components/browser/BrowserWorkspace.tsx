@@ -22,6 +22,7 @@ import {
 } from './browserViewport';
 import { EmptyState } from '../ui/EmptyState';
 import { PageNotice } from './PageNotice';
+import { BringSignIns } from '../../features/sign-ins/BringSignIns';
 import { NativeBrowserSurface } from './NativeBrowserSurface';
 import { ViewportMenu } from './ViewportMenu';
 import {
@@ -524,7 +525,9 @@ export default function BrowserWorkspace({
             icon={Globe}
             title="Open a page"
             description="Type an address above. The agent sees the same page you do."
-          />
+          >
+            <BringSignIns />
+          </EmptyState>
         )}
 
         {/* Design mode's pill takes the size menu's place while it is on. */}

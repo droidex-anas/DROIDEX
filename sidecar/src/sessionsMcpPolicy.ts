@@ -15,6 +15,7 @@ const TOOL_TITLES = new Map([
   ['session_mark', 'Organize a DROIDEX chat'],
   ['secret_request', 'Ask for a secret'],
   ['secret_run', 'Run a command with a secret'],
+  ['secret_connect', 'Let programs use a secret'],
   ['secret_list', 'List saved secrets'],
   ['task_suggest', 'Suggest a task'],
   ['task_withdraw', 'Take back a suggested task'],
@@ -31,15 +32,17 @@ const PR_WATCH_TITLES = new Map([
 // task does nothing until the user sends it.
 // Starting a chat spends real work under its own autonomy, and messaging,
 // or stopping a chat the user follows acts on their work, so those ask
-// unless this chat runs at High. secret_run and secret_request raise DROIDEX's
-// own card when they need the user, which no autonomy level skips, so a second
-// prompt in front of it adds nothing; secret_list returns names, never values.
+// unless this chat runs at High. secret_run, secret_connect and
+// secret_request raise DROIDEX's own card when they need the user, which no
+// autonomy level skips, so a second prompt in front of it adds nothing;
+// secret_list returns names, never values.
 const ALWAYS_ALLOWED = new Set([
   'check_limits',
   'session_list',
   'session_read',
   'secret_request',
   'secret_run',
+  'secret_connect',
   'secret_list',
   'task_suggest',
   'task_withdraw',

@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createBrowserMcpServer } from './browserMcpServer.js';
+import type { SignInHost } from './browserSignIn.js';
 import type { BrowserSessionManager } from './BrowserSessionManager.js';
+
+const noSignIns = {} as SignInHost;
 
 test('browser MCP server exposes agent-facing names and typed inputs', () => {
   const server = createBrowserMcpServer(
     {} as BrowserSessionManager,
     () => 'm1',
     () => null,
+    noSignIns,
   );
 
   assert.equal(server.name, 'droidex-browser');
@@ -56,6 +60,7 @@ test('browser MCP handlers return visible tool errors', async () => {
     manager,
     () => 'm1',
     () => null,
+    noSignIns,
   );
   const designMode = server.tools.find((tool) => tool.name === 'design-mode');
 
@@ -91,6 +96,7 @@ test('a browser the agent opens starts on Fit, and browser_open goes back, forwa
     manager,
     () => 'm1',
     () => null,
+    noSignIns,
   ).tools.find((tool) => tool.name === 'browser_open');
 
   const opened = await browserOpen?.handler({ url: 'https://example.com' });

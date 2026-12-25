@@ -202,17 +202,41 @@ contextBridge.exposeInMainWorld('droidex', {
     request: (name) => ipcRenderer.invoke('mac-permissions-request', { name }),
   },
   // Values go straight to main: the bridge forwards them without keeping them, and they never enter the renderer's store.
+  signIns: {
+    browsers: () => ipcRenderer.invoke('sign-ins-browsers'),
+    sites: ({ browser, profile }) => ipcRenderer.invoke('sign-ins-sites', { browser, profile }),
+    importSites: ({ browser, profile, sites }) =>
+      ipcRenderer.invoke('sign-ins-import', { browser, profile, sites }),
+    signedIn: () => ipcRenderer.invoke('sign-ins-signed-in'),
+    forget: ({ site }) => ipcRenderer.invoke('sign-ins-forget', { site }),
+    logins: () => ipcRenderer.invoke('sign-ins-logins'),
+    addLogin: ({ site, username, password }) =>
+      ipcRenderer.invoke('sign-ins-add-login', { site, username, password }),
+    removeLogin: ({ origin }) => ipcRenderer.invoke('sign-ins-remove-login', { origin }),
+    setAlways: ({ origin, always }) =>
+      ipcRenderer.invoke('sign-ins-set-always', { origin, always }),
+    setOffers: ({ enabled }) => ipcRenderer.invoke('sign-ins-set-offers', { enabled }),
+  },
   secrets: {
     submit: ({ requestId, value, label }) =>
       ipcRenderer.invoke('secrets-submit', { requestId, value, label }),
     useSaved: ({ requestId, secretId }) =>
       ipcRenderer.invoke('secrets-use-saved', { requestId, secretId }),
     decline: ({ requestId }) => ipcRenderer.invoke('secrets-decline', { requestId }),
-    approveRun: ({ requestId }) => ipcRenderer.invoke('secrets-approve-run', { requestId }),
+    approve: ({ requestId }) => ipcRenderer.invoke('secrets-approve', { requestId }),
+    signIn: ({ requestId, username, password, save }) =>
+      ipcRenderer.invoke('secrets-sign-in', { requestId, username, password, save }),
+    useSavedLogin: ({ requestId, always }) =>
+      ipcRenderer.invoke('secrets-use-saved-login', { requestId, always }),
+    signedIn: ({ requestId, reload }) =>
+      ipcRenderer.invoke('secrets-signed-in', { requestId, reload }),
+    add: ({ name, label, service, value }) =>
+      ipcRenderer.invoke('secrets-add', { name, label, service, value }),
     askFigma: () => ipcRenderer.invoke('secrets-ask-figma'),
     list: () => ipcRenderer.invoke('secrets-list'),
     replace: ({ id, value }) => ipcRenderer.invoke('secrets-replace', { id, value }),
     rename: ({ id, label }) => ipcRenderer.invoke('secrets-rename', { id, label }),
+    disconnect: ({ id, origin }) => ipcRenderer.invoke('secrets-disconnect', { id, origin }),
     check: ({ id }) => ipcRenderer.invoke('secrets-check', { id }),
     remove: ({ id }) => ipcRenderer.invoke('secrets-remove', { id }),
     onChanged: (listener) => on('secrets-changed', () => listener()),

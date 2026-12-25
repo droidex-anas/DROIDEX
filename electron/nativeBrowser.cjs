@@ -17,7 +17,10 @@ const { createNativeBrowserViewFactory } = require('./nativeBrowserView.cjs');
 // A single persistent partition keeps cookies, localStorage, and registered
 // passkeys alive across reloads, dev-server restarts, and app restarts so the
 // user does not have to sign in again every time.
-const BROWSER_PARTITION = 'persist:droidex-browser';
+// A development build cannot read the installed app's encrypted cookies and
+// would drop them, so on a shared profile it keeps its own.
+const partitionFor = (app) =>
+  app.isPackaged ? 'persist:droidex-browser' : 'persist:droidex-browser-dev';
 const VIEWPORT_MODES = ['fit', 'desktop', 'laptop', 'tablet', 'mobile'];
 const SLOW_LOAD_MS = 3_000;
 
@@ -27,6 +30,7 @@ const SLOW_LOAD_MS = 3_000;
 // guest (or the app renderer reloads), the entry remembers its URL and the next
 // guest bound to the session loads it again.
 function createNativeBrowserManager(options) {
+  const partition = partitionFor(options.app);
   const nativeBrowsers = new Map();
   const loadWaiters = new Map(); // browserSessionId -> Set<(loaded) => void>
   const urls = createNativeBrowserUrlPolicy({
@@ -41,7 +45,7 @@ function createNativeBrowserManager(options) {
     getMainWindow: options.getMainWindow,
   });
   const guests = createBrowserGuests({
-    partition: BROWSER_PARTITION,
+    partition,
     preloadPath: options.preloadPath,
     onBound: bindNativeBrowserGuest,
   });
@@ -62,7 +66,7 @@ function createNativeBrowserManager(options) {
   });
   const views = createNativeBrowserViewFactory({
     session: options.session,
-    partition: BROWSER_PARTITION,
+    partition,
     normalizeBrowserConsoleMessage,
     redactBrowserDiagnosticUrl,
     urls,
@@ -256,6 +260,7 @@ function createNativeBrowserManager(options) {
     preview.watch(entry.browserSessionId, false);
     guests.release(entry.browserSessionId);
     entry.contents = null;
+    credentials.forgetBrowser(entry.browserSessionId);
     nativeBrowsers.delete(entry.browserSessionId);
   }
 
@@ -446,6 +451,8 @@ function createNativeBrowserManager(options) {
     forgetWatchers: preview.forget,
     captureDesignSelection: page.captureDesignSelection,
     handleCredentialCapture: credentials.handleCapture,
+    logins: credentials.logins,
+    cookieStore: () => options.session.fromPartition(partition).cookies,
     sessionIdForWebContents: guests.sessionIdFor,
     closeAll: closeAllNativeBrowsers,
     resourceCounts: () => {

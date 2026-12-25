@@ -103,8 +103,11 @@ module.exports = {
   // An agent with a shell must not be able to start this app as anything but
   // itself: no plain-Node mode, no Node options or inspector, and no code but
   // the validated app.asar. Each would run the agent's code under the app's
-  // Keychain identity, which unlocks every saved secret.
+  // Keychain identity, which unlocks every saved secret. Cookies are encrypted
+  // with that identity too, or the browser's sign-ins would lie on disk as
+  // plain text. That one cannot be turned off again: the cookies would be lost.
   electronFuses: {
+    enableCookieEncryption: true,
     runAsNode: false,
     enableNodeOptionsEnvironmentVariable: false,
     enableNodeCliInspectArguments: false,

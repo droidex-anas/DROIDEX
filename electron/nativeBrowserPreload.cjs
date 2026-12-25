@@ -461,30 +461,60 @@ function onFormSubmit(event) {
   }
 }
 
-function fillCredentials(payload) {
+// Fills the sign-in form that is showing, or with no `login` only says whether
+// one is. A site that asks for the username first gets just that.
+function fillCredentials({ origin, login, startBy, needsPassword }) {
   try {
-    if (!payload || payload.origin !== location.origin)
-      return { ok: false, filled: false, error: 'The page changed before the login was filled.' };
+    if (origin !== location.origin)
+      return { ok: false, error: 'The page changed before the login was filled.' };
     // Checked again around each focus: the page's handlers can take their time.
     const inTime = () => {
-      if (payload.startBy && Date.now() >= payload.startBy)
+      if (startBy && Date.now() >= startBy)
         throw new Error('The browser page did not finish in time.');
     };
     inTime();
-    const username = typeof payload.username === 'string' ? payload.username : '';
-    const password = typeof payload.password === 'string' ? payload.password : '';
-    if (!password) return { ok: false, filled: false };
     const passwordField = firstVisible(document.querySelectorAll('input[type="password"]'));
-    if (!passwordField) return { ok: false, filled: false };
-    if (username) {
-      const userField = usernameFieldFor(passwordField);
-      if (userField) setFieldValue(userField, username, inTime);
-    }
-    setFieldValue(passwordField, password, inTime);
-    return { ok: true, filled: true };
+    const userField = passwordField
+      ? usernameFieldFor(passwordField)
+      : !needsPassword && usernameFieldAlone();
+    if (!passwordField && !userField) return { ok: false };
+    if (!login) return { ok: true, isEmpty: !passwordField?.value };
+    if (login.username && userField) setFieldValue(userField, login.username, inTime);
+    if (passwordField) setFieldValue(passwordField, login.password, inTime);
+    return { ok: true, filled: passwordField ? 'password' : 'username' };
   } catch (err) {
-    return { ok: false, filled: false, error: err instanceof Error ? err.message : String(err) };
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+// The first step of a two-step sign-in: a visible field that says it takes a
+// username, as browsers and sites mark them.
+function usernameFieldAlone() {
+  const fields = [...document.querySelectorAll('input')].filter(
+    (field) =>
+      ['email', 'text', 'tel', ''].includes((field.getAttribute('type') || '').toLowerCase()) &&
+      !field.readOnly &&
+      !field.disabled &&
+      isVisible(field),
+  );
+  const says = (field, names, pattern) =>
+    names.some((name) => pattern.test(field.getAttribute(name) || ''));
+  // An email field on its own is as often a newsletter's.
+  const isSignInPage = /\blog.?in\b|\bsign.?in\b|\bo?auth\b|\bsso\b/i.test(
+    `${location.hostname}${location.pathname} ${document.title}`,
+  );
+  return (
+    fields.find((field) => says(field, ['autocomplete'], /\b(username|webauthn)\b/i)) ??
+    fields.find((field) =>
+      says(field, ['name', 'id', 'aria-label', 'placeholder'], /user.?name|log.?in|identifier/i),
+    ) ??
+    fields.find(
+      (field) =>
+        isSignInPage &&
+        (field.getAttribute('type') === 'email' ||
+          says(field, ['autocomplete', 'name', 'id', 'aria-label', 'placeholder'], /e-?mail/i)),
+    )
+  );
 }
 
 function usernameFieldFor(passwordField) {

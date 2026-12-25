@@ -17,7 +17,7 @@ export const MCP_SERVER_DESCRIPTIONS = new Map([
   ],
   [
     SESSIONS_MCP_SERVER_NAME,
-    'DROIDEX app tools: start, list, read, message or stop ordinary sidebar chats, suggest a task to the user for later, request reports and check harness usage limits.',
+    'DROIDEX app tools: start, list, read, message or stop ordinary sidebar chats, suggest a task to the user for later, request reports, check harness usage limits, and use the API keys, tokens and passwords the user saved in DROIDEX.',
   ],
   [
     CANVAS_MCP_SERVER_NAME,

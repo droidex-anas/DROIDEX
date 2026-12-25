@@ -163,6 +163,7 @@ import { runtimeLimits } from './sessionRuntimeLimits.js';
 import { SessionRuntimeRetirement } from './sessionRuntimeRetirement.js';
 import { SessionRuntimeWarmUp } from './sessionRuntimeWarmUp.js';
 import { Suggestions } from './suggestions/Suggestions.js';
+import { SECRETS_GUIDANCE } from './secrets/secretsGuidance.js';
 import { TASK_GUIDANCE } from './suggestions/tasks/taskGuidance.js';
 import { MissionControlPolicy } from './MissionControlPolicy.js';
 import {
@@ -708,6 +709,12 @@ export class SessionManager {
           break;
         case 'secret.run_requested':
           this.sidebarSessions.changed(event.run.appSessionId);
+          break;
+        case 'secret.connection_requested':
+          this.sidebarSessions.changed(event.connection.appSessionId);
+          break;
+        case 'secret.sign_in_requested':
+          this.sidebarSessions.changed(event.signIn.appSessionId);
           break;
       }
     };
@@ -2534,14 +2541,16 @@ export class SessionManager {
         this.prWatch,
         tasks,
       );
-    const guidance = tasks && TASK_GUIDANCE;
+    const guidance = managesChats
+      ? [SECRETS_GUIDANCE, tasks && TASK_GUIDANCE].filter(Boolean).join('\n\n')
+      : undefined;
     if (kind === 'codex') {
       const inAppServers = [
         ...(managesChats ? [makeSessionsServer()] : []),
         ...(attended ? [createAutomationMcpServer(appSessionId)] : []),
         ...(libraryServer ? [libraryServer] : []),
         canvas,
-        ...(await this.agentToolServers(appSessionId)),
+        ...(await this.agentToolServers(appSessionId, attended)),
       ];
       requireUniqueMcpNames(inAppServers.map((server) => server.name));
       return { servers: [], configs: [], inAppServers, guidance };
@@ -2549,7 +2558,7 @@ export class SessionManager {
     const { describedMcpServer } = await import('./onDemandMcpServer.js');
     const servers: StartableLocalMcpResource[] = [
       canvas,
-      ...(await this.localAgentToolServers(kind, appSessionId)),
+      ...(await this.localAgentToolServers(kind, appSessionId, attended)),
       ...(libraryServer ? [describedMcpServer(libraryServer)] : []),
     ];
     if (attended) {
@@ -2584,22 +2593,30 @@ export class SessionManager {
     }
     const appSessionId = () => ref.id;
     const canvas = await this.canvasMcpServer(kind, ref);
+    // The Project view does not show a worker's cards, so its sign-ins never ask.
     if (kind === 'codex')
       return {
         servers: [],
         configs: [],
-        inAppServers: [project, canvas, ...(await this.agentToolServers(appSessionId))],
+        inAppServers: [project, canvas, ...(await this.agentToolServers(appSessionId, false))],
         projectRole: role,
       };
-    const servers = [project, canvas, ...(await this.localAgentToolServers(kind, appSessionId))];
+    const servers = [
+      project,
+      canvas,
+      ...(await this.localAgentToolServers(kind, appSessionId, false)),
+    ];
     return {
       ...(await this.startListeners(servers, this.configuredMcpServers(cwd))),
       projectRole: role,
     };
   }
 
-  /** The browser and computer use: the same tools, whatever harness the chat runs on. */
-  private async agentToolServers(appSessionId: () => string) {
+  /**
+   * The browser and computer use: the same tools, whatever harness the chat runs
+   * on. Only a chat someone watches can put a sign-in card in front of the user.
+   */
+  private async agentToolServers(appSessionId: () => string, isWatched: boolean) {
     const [{ createBrowserMcpServer }, { createComputerUseMcpServer }] = await Promise.all([
       import('./browser/browserMcpServer.js'),
       import('./computerUse/computerUseMcpServer.js'),
@@ -2607,8 +2624,11 @@ export class SessionManager {
     return [
       ...(this.browserSessionManager
         ? [
-            createBrowserMcpServer(this.browserSessionManager, appSessionId, (id) =>
-              this.projectFolder(id),
+            createBrowserMcpServer(
+              this.browserSessionManager,
+              appSessionId,
+              (id) => this.projectFolder(id),
+              isWatched ? this.secretTools : undefined,
             ),
           ]
         : []),
@@ -2619,9 +2639,10 @@ export class SessionManager {
   private async localAgentToolServers(
     kind: ProviderKind,
     appSessionId: () => string,
+    isWatched: boolean,
   ): Promise<StartableLocalMcpResource[]> {
     if (this.createLocalMcpResource) return [this.createLocalMcpResource(appSessionId)];
-    const servers = await this.agentToolServers(appSessionId);
+    const servers = await this.agentToolServers(appSessionId, isWatched);
     const { lightMcpServer } = await import('./onDemandMcpServer.js');
     return servers.map((server) => lightMcpServer(kind, server));
   }

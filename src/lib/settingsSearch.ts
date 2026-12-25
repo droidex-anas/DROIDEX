@@ -22,7 +22,7 @@ export type SettingsTab =
   | 'Privacy & diagnostics'
   | 'Computer use'
   | 'MCP servers'
-  | 'Secrets'
+  | 'Passwords & keys'
   | 'DroidProxy'
   | 'Worktrees'
   | 'Archived chats';
@@ -317,8 +317,9 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'control my mac',
   ]),
   e('MCP servers', 'MCP servers', ['mcp', 'tools server', 'model context protocol']),
-  e('Secrets', 'Secrets', [
+  e('Passwords & keys', 'Passwords & keys', [
     'secrets',
+    'logins',
     'tokens',
     'api keys',
     'passwords',
@@ -328,6 +329,14 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'figma',
     'figma token',
     'personal access token',
+  ]),
+  e('Passwords & keys', 'Signed-in sites', [
+    'cookies',
+    'import cookies',
+    'chrome',
+    'arc',
+    'brave',
+    'browser sign in',
   ]),
   e('DroidProxy', 'DroidProxy', ['droidproxy', 'proxy', 'localhost:8317']),
   e('DroidProxy', 'Subscriptions', [

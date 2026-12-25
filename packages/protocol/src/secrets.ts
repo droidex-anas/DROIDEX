@@ -4,7 +4,8 @@
 // DROIDEX can name one, and every run that uses one waits for the user.
 // Nothing in this file carries a secret's value: values live only in Electron
 // main and cross to the sidecar on its private process channel for one
-// approved run.
+// approved run. A program that needs a key in its config gets a stand-in, and
+// main puts the value on its requests itself.
 
 export const SECRET_SERVICES = [
   'github',
@@ -32,6 +33,8 @@ export interface SecretSummary {
   lastUsedAt?: number;
   checkedAt?: number;
   expiresAt?: number;
+  /** Sites the user lets programs use it with, as origins. */
+  usedWith: string[];
 }
 
 /** An agent asking for a secret; drawn as the paste card. */
@@ -47,6 +50,11 @@ export interface SecretRequest {
   reason: string;
   /** Saved secrets the user can pick instead of pasting, same service first. */
   saved: SecretSummary[];
+  /**
+   * Set when the agent passed on a value it says the user pasted, which main
+   * holds until they say yes: its last characters, for the user to recognize.
+   */
+  pastedEnding?: string;
 }
 
 /** An agent asking to run one command with secrets; drawn as the run card. */
@@ -65,15 +73,40 @@ export interface SecretRun {
   warnings: string[];
 }
 
-/** `granted` carries the name the agent should use: a picked saved secret keeps its own. */
+/** An agent asking to let programs use a saved secret with one site; drawn as the connection card. */
+export interface SecretConnection {
+  appSessionId: string;
+  requestId: string;
+  name: string;
+  /** The only site the value would ever be sent to, as main reads it. */
+  host: string;
+  warnings: string[];
+}
+
+/** An agent stopped at a site's sign-in form in DROIDEX's browser; drawn as the sign-in card. */
+export interface SignInRequest {
+  appSessionId: string;
+  requestId: string;
+  /** The page's own origin, as main reads it; never the agent's word for it. */
+  origin: string;
+  /** A login for this site is already saved. */
+  saved: boolean;
+}
+
+/**
+ * `granted` carries the name the agent should use: a picked saved secret keeps
+ * its own. `signed-in` means there is nothing left to fill: the user signed in on
+ * the page, or imported their sign-in from another browser, which takes a reload.
+ */
 export type SecretDecision =
   | { kind: 'granted'; name: string }
   | { kind: 'declined' }
-  | { kind: 'approved' };
+  | { kind: 'approved' }
+  | { kind: 'signed-in'; reload: boolean };
 
 // ---- Agents outside DROIDEX ----
 // A Claude Code or Codex CLI in the user's own terminal, connected in
-// Settings → Secrets, uses the same tools on a loopback endpoint. Its cards
+// Settings → Passwords & keys, uses the same tools on a loopback endpoint. Its cards
 // belong to no chat: they are drawn in their own sheet, named by the client
 // the user created.
 
@@ -112,7 +145,8 @@ export interface OutsideAgentSummary {
   chatToolsInstalled: boolean;
 }
 
-/** A request or run an outside agent is waiting on. */
+/** What an outside agent is waiting on. */
 export type OutsideSecretCard =
   | ({ kind: 'request'; agent: OutsideAgent } & Omit<SecretRequest, 'appSessionId'>)
-  | ({ kind: 'run'; agent: OutsideAgent } & Omit<SecretRun, 'appSessionId'>);
+  | ({ kind: 'run'; agent: OutsideAgent } & Omit<SecretRun, 'appSessionId'>)
+  | ({ kind: 'connection'; agent: OutsideAgent } & Omit<SecretConnection, 'appSessionId'>);

@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const { checkSecret, isCheckable } = require('./agentSecretChecks.cjs');
 const { createAgentSecretClients } = require('./agentSecretClients.cjs');
+const { createSecretConnections } = require('./secretConnections.cjs');
 const { createSecretsFile, keychainProblem, SecretsRefusal } = require('./secretsFile.cjs');
 
 const SERVICES = new Set(['github', 'openai', 'anthropic', 'npm', 'factory', 'figma', 'other']);
@@ -37,7 +38,8 @@ function isSavedRecord(record) {
   );
 }
 
-function createAgentSecrets({ app, safeStorage, notifyChanged }) {
+/** `browserLogins()` is the browser's own store of logins, made after this one. */
+function createAgentSecrets({ app, safeStorage, notifyChanged, browserLogins }) {
   const vault = createSecretsFile({
     filePath: () => path.join(app.getPath('userData'), 'agent-secrets.bin'),
     safeStorage,
@@ -47,8 +49,11 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
       'Your saved secrets could not be read. To start over, quit DROIDEX and delete agent-secrets.bin from its app data folder.',
   });
   const loaded = vault.loaded;
-  // requestId -> { kind: 'request', name, label, service, clientId?, fromApp?, reply, runEnded }
-  //            | { kind: 'run', names, approved, clientId?, reply, runEnded }
+  const connections = createSecretConnections({ vault, notifyChanged });
+  // requestId -> { kind: 'request', name, label, service, pasted?, clientId?, fromApp?, reply, runEnded }
+  //            | { kind: 'run', names, ids, approved, clientId?, reply, runEnded }
+  //            | { kind: 'sign-in', browserSessionId, origin, reply, runEnded }
+  //            | { kind: 'connection', secretId, site, approved, clientId?, reply, runEnded }
   // clientId marks an entry opened by an agent outside DROIDEX; fromApp, one
   // DROIDEX opened for itself, whose saved value it reads in main.
   const pending = new Map();
@@ -101,7 +106,8 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
   // Goes back to the run that registered the entry, which `pendingEntry` has
   // just confirmed is still the current one.
   function decide(requestId, entry, decision) {
-    if (decision.kind !== 'approved') pending.delete(requestId);
+    // An approved run is kept until it takes its values.
+    if (!entry.approved) pending.delete(requestId);
     entry.reply({ type: 'secrets.decision', requestId, decision });
   }
 
@@ -127,9 +133,16 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
         return openRequest(op, reply, runEnded);
       case 'open-run':
         return openRun(op, reply, runEnded);
+      case 'open-connection':
+        return openConnection(op, reply, runEnded);
+      case 'take-connection':
+        return takeConnection(op.requestId);
+      case 'open-sign-in':
+        return openSignIn(op, reply, runEnded);
       case 'take-values':
         return takeValues(op.requestId);
       case 'cancel':
+        browserLogins().revoke(op.requestId);
         pending.delete(op.requestId);
         return {};
       case 'list':
@@ -162,13 +175,14 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
   }
 
   function openRequest(op, reply, runEnded) {
-    const { requestId, name, label, service } = op;
+    const { requestId, name, label, service, pasted } = op;
     if (
       !NAME_PATTERN.test(name) ||
       !SERVICES.has(service) ||
       typeof label !== 'string' ||
       !label.trim() ||
-      label.length > MAX_LABEL_LENGTH
+      label.length > MAX_LABEL_LENGTH ||
+      (pasted !== undefined && typeof pasted !== 'string')
     ) {
       throw new SecretsRefusal('Invalid secret request.');
     }
@@ -177,6 +191,7 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
       name,
       label: label.trim(),
       service,
+      pasted,
       clientId: op.clientId,
       reply,
       runEnded,
@@ -186,7 +201,13 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
         ...current.filter((secret) => secret.service === service),
         ...current.filter((secret) => secret.service !== service),
       ].map(summary);
-      if (!current.some((secret) => secret.name === name)) return { exists: false, saved };
+      const secret = current.find((candidate) => candidate.name === name);
+      if (!secret) return { exists: false, saved };
+      // The same answer whether or not the value matches, which would confirm a guess.
+      if (pasted !== undefined)
+        throw new SecretsRefusal(
+          `${name} is already saved. Use it by name, or choose another name for the value the user pasted.`,
+        );
       pending.delete(requestId);
       return { exists: true, saved };
     });
@@ -194,13 +215,58 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
 
   function openRun(op, reply, runEnded) {
     const names = [...new Set(op.stdin === undefined ? op.secrets : [...op.secrets, op.stdin])];
-    const entry = { kind: 'run', names, approved: false, clientId: op.clientId, reply, runEnded };
+    const entry = {
+      kind: 'run',
+      names,
+      ids: [],
+      approved: false,
+      clientId: op.clientId,
+      reply,
+      runEnded,
+    };
     return opening(op.requestId, entry, (current) => {
       const missing = names.filter((name) => !current.some((secret) => secret.name === name));
       if (missing.length)
         throw new SecretsRefusal(`No saved secret is named ${missing.join(', ')}.`);
+      // What the user approves is these secrets, not whatever has their names by then.
+      entry.ids = current.filter(({ name }) => names.includes(name)).map(({ id }) => id);
       return {};
     });
+  }
+
+  function openConnection(op, reply, runEnded) {
+    const { requestId, name } = op;
+    const site = connections.siteOf(op.url);
+    const entry = {
+      kind: 'connection',
+      secretId: null,
+      site,
+      approved: false,
+      clientId: op.clientId,
+      reply,
+      runEnded,
+    };
+    return opening(requestId, entry, (current) => {
+      const secret = current.find((candidate) => candidate.name === name);
+      if (!secret) throw new SecretsRefusal(`No saved secret is named ${name}.`);
+      entry.secretId = secret.id;
+      const settings = connections.existing(secret, site);
+      if (settings) pending.delete(requestId);
+      return { settings, host: site.host, service: secret.service };
+    });
+  }
+
+  async function takeConnection(requestId) {
+    const entry = pendingEntry(requestId);
+    if (entry?.kind !== 'connection' || !entry.approved)
+      throw new SecretsRefusal('This use was not approved.');
+    pending.delete(requestId);
+    return { settings: await connections.connect(entry.secretId, entry.site) };
+  }
+
+  function openSignIn({ requestId, browserSessionId, origin }, reply, runEnded) {
+    const entry = { kind: 'sign-in', browserSessionId, origin, reply, runEnded };
+    return opening(requestId, entry, () => ({}));
   }
 
   async function takeValues(requestId) {
@@ -214,7 +280,9 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
     await update((current) => {
       const usedAt = Date.now();
       for (const name of entry.names) {
-        const secret = current.find((candidate) => candidate.name === name);
+        const secret = current.find(
+          (candidate) => candidate.name === name && entry.ids.includes(candidate.id),
+        );
         if (!secret) throw new SecretsRefusal(`${name} is no longer saved.`);
         values[name] = secret.value;
       }
@@ -263,8 +331,19 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
 
   // ---- The user's answers and the Settings page ----
 
-  async function submit({ requestId, value, label }) {
+  function withNew(current, { id, name, label, service, value }) {
+    if (current.some((secret) => secret.name === name))
+      throw new SecretsRefusal(`A secret named ${name} is already saved. Use it instead.`);
+    const at = Date.now();
+    const status = 'unchecked';
+    return [...current, { id, name, label, service, value, createdAt: at, updatedAt: at, status }];
+  }
+
+  /** Without a value, saves the one the user had already pasted in the chat. */
+  async function submit({ requestId, value: typed, label }) {
     const entry = waiting(requestId, 'request');
+    const value = typed ?? entry.pasted;
+    if (value === undefined) throw new SecretsRefusal('Paste a value first.');
     const id = crypto.randomUUID();
     const at = Date.now();
     let checked = id;
@@ -274,7 +353,7 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
         // A secret an agent saved under this name for something else stays as it is.
         if (current[index].service !== entry.service) {
           throw new SecretsRefusal(
-            `${entry.name} is already saved for another use. Delete it in Settings › Secrets, then connect again.`,
+            `${entry.name} is already saved for another use. Delete it in Settings › Passwords & keys, then connect again.`,
           );
         }
         checked = current[index].id;
@@ -289,20 +368,8 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
         };
         return next;
       }
-      if (index >= 0) {
-        throw new SecretsRefusal(`A secret named ${entry.name} is already saved. Use it instead.`);
-      }
-      const secret = {
-        id,
-        name: entry.name,
-        label: label ?? entry.label,
-        service: entry.service,
-        value,
-        createdAt: at,
-        updatedAt: at,
-        status: 'unchecked',
-      };
-      return [...current, secret];
+      const { name, service } = entry;
+      return withNew(current, { id, name, service, value, label: label ?? entry.label });
     });
     // Cancelled while it was written: the secret stays saved, nobody is told.
     if (pendingEntry(requestId) === entry)
@@ -322,10 +389,39 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
     decide(requestId, waiting(requestId), { kind: 'declined' });
   }
 
-  function approveRun({ requestId }) {
-    const entry = waiting(requestId, 'run');
+  function approve({ requestId }) {
+    const entry = waiting(requestId);
+    if (entry.kind !== 'run' && entry.kind !== 'connection') throw new SecretsRefusal(NOT_WAITING);
     entry.approved = true;
     decide(requestId, entry, { kind: 'approved' });
+  }
+
+  function signIn({ requestId, username, password, save }) {
+    const entry = waiting(requestId, 'sign-in');
+    if (save) browserLogins().save(entry.origin, { username, password });
+    browserLogins().allow({ ...entry, requestId }, { username, password });
+    decide(requestId, entry, { kind: 'approved' });
+  }
+
+  function useSavedLogin({ requestId, always }) {
+    const entry = waiting(requestId, 'sign-in');
+    if (always) browserLogins().setAlways({ origin: entry.origin, always });
+    browserLogins().allow({ ...entry, requestId });
+    decide(requestId, entry, { kind: 'approved' });
+  }
+
+  /** The user signed in on the page, or imported their sign-in, which takes a reload. */
+  function signedIn({ requestId, reload }) {
+    decide(requestId, waiting(requestId, 'sign-in'), { kind: 'signed-in', reload });
+  }
+
+  /** A key the user adds themselves, before any agent asks for it. */
+  async function add(secret) {
+    if (!NAME_PATTERN.test(secret.name) || !SERVICES.has(secret.service))
+      throw new SecretsRefusal('Use capital letters, digits and _ for the name, such as API_KEY.');
+    const id = crypto.randomUUID();
+    await update((current) => withNew(current, { ...secret, id }));
+    checkInBackground(id);
   }
 
   async function list() {
@@ -347,6 +443,14 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
   function rename({ id, label }) {
     // Not a new value, so updatedAt (which picks the newest token) stays.
     return updateSecret(id, (secret) => ({ ...secret, label }));
+  }
+
+  /** Turns off what `connect` allowed: programs that use the key with this site stop working. */
+  function disconnect({ id, origin }) {
+    return updateSecret(id, (secret) => ({
+      ...secret,
+      connections: secret.connections?.filter((connection) => connection.origin !== origin),
+    }));
   }
 
   function remove({ id }) {
@@ -401,16 +505,22 @@ function createAgentSecrets({ app, safeStorage, notifyChanged }) {
     submit,
     useSaved,
     decline,
-    approveRun,
+    approve,
+    signIn,
+    useSavedLogin,
+    signedIn,
     list,
+    add,
     replace,
     rename,
+    disconnect,
     remove,
     check,
     available,
     askFromApp,
     valueFor,
     clients,
+    startConnections: connections.start,
   };
 }
 
@@ -427,6 +537,7 @@ function summary(secret) {
     lastUsedAt: secret.lastUsedAt,
     checkedAt: secret.checkedAt,
     expiresAt: secret.expiresAt,
+    usedWith: (secret.connections ?? []).map(({ origin }) => origin),
   };
 }
 

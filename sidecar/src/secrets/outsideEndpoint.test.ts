@@ -122,6 +122,7 @@ test('only a connected client, from outside a browser, reaches the tools', async
     result: { tools: { name: string }[] };
   };
   assert.deepEqual(listed.result.tools.map((entry) => entry.name).sort(), [
+    'secret_connect',
     'secret_list',
     'secret_request',
     'secret_run',
@@ -154,7 +155,7 @@ test('/sessions serves the session tools as the client, only as far as its chat 
 
   assert.equal(
     await text(await chats(listChats)),
-    "The user hasn't let CLI use DROIDEX chats. They can allow it in Settings → Secrets → Agents outside DROIDEX.",
+    "The user hasn't let CLI use DROIDEX chats. They can allow it in Settings → Passwords & keys → Agents outside DROIDEX.",
   );
   assert.equal(callers.length, 0);
 

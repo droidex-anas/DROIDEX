@@ -1,5 +1,6 @@
 import type {
   BrowserBox,
+  BrowserSignIn,
   BrowserViewport,
   BrowserViewportMode,
   DesignReference,
@@ -78,6 +79,8 @@ export interface BrowserActionResult {
   text: string;
   /** For a scroll in a direction, whether anything moved. */
   scrolled?: boolean | undefined;
+  /** For a login to fill, the site the user has to be asked about first. */
+  signIn?: BrowserSignIn | undefined;
 }
 
 /** The part of a long text to read. */

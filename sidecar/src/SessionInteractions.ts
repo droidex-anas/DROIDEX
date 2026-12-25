@@ -415,7 +415,7 @@ export class SessionInteractions {
             ) ||
             shouldAutoApproveCanvasTool(tool.serverName, tool.toolName) ||
             (liveSession.summary.interactionMode !== 'spec' &&
-              (shouldAutoApproveBrowserTool(tool.serverName, autonomy) ||
+              (shouldAutoApproveBrowserTool(tool.serverName, tool.toolName, autonomy) ||
                 shouldAutoApproveComputerUse(tool.serverName, tool.toolName))) ||
             shouldAutoApproveLoadTools(tool.serverName, tool.toolName) ||
             (projectRole

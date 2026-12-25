@@ -4,7 +4,9 @@ A Claude Code or Codex CLI running in the user's own terminal can use the
 secrets saved in DROIDEX under the same rules as an agent inside the app:
 
 - the agent never sees a value;
-- every run waits for the user to approve the exact command on a DROIDEX card;
+- every run waits for the user to approve the exact command on a DROIDEX card,
+  and every config file for them to approve the exact file (from then on the
+  file holds the value in plain text, which the card says);
 - DROIDEX starts the program itself, with no shell, and scrubs the value from
   the output in its common forms and encodings. A program that disguises the
   value some other way can still print it, so approve only programs you trust.
@@ -17,8 +19,8 @@ app window's IPC, never over the bridge or the new endpoint.
 terminal: claude / codex
    │  MCP over HTTP, Authorization: Bearer <client token>
    ▼
-sidecar: outside endpoint, 127.0.0.1:<port>/mcp  ── same three tools,
-   │                                                same planSecretRun / runSecretCommand
+sidecar: outside endpoint, 127.0.0.1:<port>/mcp  ── same four tools,
+   │                                                same plan, approve and run code
    │  private process channel
    ▼
 main: vault, client records, pending entries ◄── app window IPC: approve / decline / paste
@@ -31,7 +33,7 @@ Loopback MCP over streamable HTTP, served by the sidecar
 a port saved with the agents, so the harness config keeps working across
 restarts. The port is kept while any agent is connected and picked again when
 the first agent connects after all were disconnected. It serves exactly
-`secret_request`, `secret_run` and `secret_list`.
+`secret_request`, `secret_run`, `secret_connect` and `secret_list`.
 
 - Listens only while at least one agent is connected.
 - Every request needs a valid bearer token; a missing or wrong one gets a bare
@@ -46,7 +48,7 @@ own binary (the `RunAsNode` fuse is off).
 
 ## Connecting
 
-Settings → Secrets → "Agents outside DROIDEX" has one row per harness.
+Settings → Passwords & keys → "Agents outside DROIDEX" has one row per harness.
 **Connect** sets it up in one click (`electron/outsideAgentSetup.cjs`):
 
 - **Claude Code**: main runs `claude mcp add --scope user --transport http

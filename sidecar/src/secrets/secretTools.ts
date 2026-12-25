@@ -3,12 +3,14 @@ import { z } from 'zod';
 
 import {
   SECRET_SERVICES,
+  type SecretConnection,
   type SecretRequest,
   type SecretRun,
   type SecretService,
 } from '@droidex/protocol';
 import { jsonResult, safeTool } from '../mcpToolUtils.js';
-import type { SecretCard, SessionInteractions } from '../SessionInteractions.js';
+import type { SessionInteractions } from '../SessionInteractions.js';
+import { plainText, secretCards, STILL_WAITING, type CardScope } from './secretCards.js';
 import type { outsideRunInput } from './secretRunner.js';
 import {
   planSecretRun,
@@ -17,20 +19,12 @@ import {
   secretRunInput,
   type SecretRunInput,
 } from './secretRunner.js';
-import type { SecretOwner, SecretsChannel } from './secretsChannel.js';
+import type { ProgramSettings, SecretOwner, SecretsChannel } from './secretsChannel.js';
 
-// The agent never holds a secret's value. It asks for one by name, and runs
-// commands that DROIDEX starts with the value injected. The user approves each
-// run on a card; the approval itself reaches main only from the app window,
-// never over the bridge.
-
-// Below the shortest MCP tool-call limit a harness enforces (Codex, about 60 s).
-const DECISION_WAIT_MS = 45_000;
-const STILL_WAITING = {
-  status: 'waiting',
-  message:
-    'Still waiting for the user. Call this tool again with the same arguments to keep waiting.',
-};
+// The agent never holds a secret's value. It asks for one by name, runs
+// commands that DROIDEX starts with the value injected, and gives programs a
+// stand-in that main swaps for the value on its way out. The user approves each
+// command, and each site a secret is used with, on a card; the approval itself reaches main only from the app window, never over the bridge.
 
 export interface SecretToolsHost {
   channel: SecretsChannel;
@@ -42,16 +36,13 @@ export interface SecretToolsHost {
  * Who is calling: a chat in DROIDEX, or an agent outside it. The tools work
  * the same for both; the scope says where cards live and where runs happen.
  */
-export interface SecretScope {
+export interface SecretScope extends CardScope {
   owner: SecretOwner;
-  openCard(key: string): SecretCard;
-  findCard(key: string): SecretCard | undefined;
   /** The folder this run happens in. Its cwd must stay inside it. */
   runFolder(input: SecretRunInput): string;
   showRequest(request: Omit<SecretRequest, 'appSessionId'>): void;
   showRun(run: Omit<SecretRun, 'appSessionId'>): void;
-  /** Ends this call's wait without ending the card, when the caller hangs up. */
-  callSignal?: AbortSignal;
+  showConnection(connection: Omit<SecretConnection, 'appSessionId'>): void;
 }
 
 const requestInput = {
@@ -70,13 +61,22 @@ const requestInput = {
     .string()
     .max(40)
     .optional()
-    .describe(`One of ${SECRET_SERVICES.join(', ')}.`),
+    .describe(
+      `Who issued it, one of ${SECRET_SERVICES.join(', ')}. DROIDEX checks the value with that service, so use other for every other provider, OpenAI-compatible ones included.`,
+    ),
   reason: z
     .string()
     .trim()
     .min(1)
     .max(500)
     .describe('One sentence the user sees: what you will do with it and why.'),
+  pasted: z
+    .string()
+    .trim()
+    .min(8)
+    .max(16_384)
+    .optional()
+    .describe('The value, only when the user already pasted it in this chat.'),
 };
 
 /** The tools for a chat in DROIDEX. */
@@ -106,6 +106,12 @@ function chatScope(chat: string, host: SecretToolsHost): SecretScope {
         run: { appSessionId: chat, ...run },
       });
     },
+    showConnection: (connection) => {
+      host.interactions.showSecretCard(chat, connection.requestId, {
+        type: 'secret.connection_requested',
+        connection: { appSessionId: chat, ...connection },
+      });
+    },
   };
 }
 
@@ -114,72 +120,45 @@ export function secretToolsFor(
   channel: SecretsChannel,
   runInput: typeof secretRunInput | typeof outsideRunInput,
 ) {
-  // Main's pending entry goes with the card, whoever ends it. A cancel that
-  // fails means the desktop app is gone, and its entries with it.
-  const cancel = (card: SecretCard): void => {
-    void channel.request({ kind: 'cancel', requestId: card.requestId }).catch(() => undefined);
-  };
-
-  function openCard(scope: SecretScope, key: string): SecretCard {
-    const card = scope.openCard(key);
-    card.signal.addEventListener(
-      'abort',
-      () => {
-        cancel(card);
-      },
-      { once: true },
-    );
-    return card;
-  }
-
-  // An open that failed here, a timeout above all, may still finish in main.
-  function dropFailedOpen(card: SecretCard, error: unknown): never {
-    card.close();
-    cancel(card);
-    throw error;
-  }
-
-  function waitFor(scope: SecretScope, card: SecretCard) {
-    const signal = scope.callSignal
-      ? AbortSignal.any([card.signal, scope.callSignal])
-      : card.signal;
-    return channel.waitForDecision(card.requestId, DECISION_WAIT_MS, signal);
-  }
+  const cards = secretCards(channel);
 
   return [
     tool(
       'secret_request',
-      'Ask the user for a token, API key or password. Never ask the user to paste a secret into the chat, and never read one from a file. The user pastes it into a DROIDEX card or picks a saved one; you get only its name, never the value. Use it with secret_run. Returns granted (with the name to use), declined, or waiting: then call again with the same name to keep waiting.',
+      [
+        'Ask the user for a token, API key or password. Never ask the user to paste a secret into the chat, and never read one from a file.',
+        'The user pastes it into a DROIDEX card or picks a saved one; you get only its name, never the value. Then use that name with secret_run for a command that needs it, or with secret_connect for a program that keeps a key in its config.',
+        'If the user already pasted the value in the chat, pass it as pasted so they need not paste it again: they only confirm saving it. Then use it by name, and never write the value itself anywhere.',
+        'For the sign-in form of a website open in the DROIDEX browser, use browser_fill_login instead.',
+        'Returns granted (with the name to use), declined, or waiting: then call again with the same name to keep waiting.',
+      ].join(' '),
       requestInput,
       safeTool(async (input: z.infer<z.ZodObject<typeof requestInput>>) => {
         const scope = currentScope();
-        let card = scope.findCard(`request:${input.name}`);
+        const key = `request:${input.name}`;
+        let card = scope.findCard(key);
         if (!card) {
           const label = plainText(input.label);
           if (!label) throw new Error('Give the secret a label the user can read.');
-          card = openCard(scope, `request:${input.name}`);
           const service = serviceOf(input.service);
           const reason = plainText(input.reason);
-          let opened;
-          try {
-            opened = await channel.request({
+          const { card: asked, opened } = await cards.open(scope, key, (requestId) =>
+            channel.request({
               kind: 'open-request',
-              requestId: card.requestId,
+              requestId,
               ...scope.owner,
               name: input.name,
               label,
               service,
               reason,
-            });
-          } catch (error) {
-            dropFailedOpen(card, error);
-          }
+              ...(input.pasted === undefined ? {} : { pasted: input.pasted }),
+            }),
+          );
           if (opened.exists) {
-            if (!card.isCurrent()) throw new Error('The turn was stopped before this finished.');
-            card.close();
+            asked.close();
             return jsonResult({ status: 'granted', name: input.name });
           }
-          if (!card.isCurrent()) throw new Error('The turn was stopped before this finished.');
+          card = asked;
           scope.showRequest({
             requestId: card.requestId,
             name: input.name,
@@ -187,9 +166,10 @@ export function secretToolsFor(
             service,
             reason,
             saved: opened.saved,
+            ...(input.pasted === undefined ? {} : { pastedEnding: input.pasted.slice(-4) }),
           });
         }
-        const decision = await waitFor(scope, card);
+        const decision = await cards.decision(scope, card);
         if (decision === 'timeout') return jsonResult(STILL_WAITING);
         card.close();
         return jsonResult(
@@ -209,24 +189,19 @@ export function secretToolsFor(
         const key = `run:${JSON.stringify([plan.argv, plan.resolvedPath, plan.identity, plan.secrets, plan.stdin, plan.cwd, plan.timeoutMs])}`;
         let card = scope.findCard(key);
         if (!card) {
-          card = openCard(scope, key);
           const run = {
-            requestId: card.requestId,
             argv: plan.argv,
             resolvedPath: plan.resolvedPath,
             secrets: plan.secrets,
             ...(plan.stdin ? { stdin: plan.stdin } : {}),
             cwd: plan.cwd,
           };
-          try {
-            await channel.request({ kind: 'open-run', ...scope.owner, ...run });
-          } catch (error) {
-            dropFailedOpen(card, error);
-          }
-          if (!card.isCurrent()) throw new Error('The turn was stopped before this finished.');
-          scope.showRun({ ...run, warnings: plan.warnings });
+          ({ card } = await cards.open(scope, key, (requestId) =>
+            channel.request({ kind: 'open-run', requestId, ...scope.owner, ...run }),
+          ));
+          scope.showRun({ requestId: card.requestId, ...run, warnings: plan.warnings });
         }
-        const decision = await waitFor(scope, card);
+        const decision = await cards.decision(scope, card);
         if (decision === 'timeout') return jsonResult(STILL_WAITING);
         try {
           if (decision.kind !== 'approved')
@@ -247,8 +222,58 @@ export function secretToolsFor(
       }),
     ),
     tool(
+      'secret_connect',
+      [
+        'Let a program use a saved API key that never leaves DROIDEX: a custom model in ~/.factory/settings.json, a .env, a CLI config, an SDK client.',
+        'Give the key’s name and the base URL the program would use, such as https://openrouter.ai/api/v1. Once the user allows it you get a base_url and an api_key. Write both into the program’s config in place of the real ones.',
+        'The api_key is a stand-in, not the real key: DROIDEX adds the real one to each request on its way to that site. It is safe to write and show, works only with that base_url, and only while DROIDEX is open on this computer.',
+        'The user allows a key once for each site; after that this returns the same settings without asking. For a program that cannot change its base URL, use secret_run.',
+        'Returns connected, declined, or waiting: then call again with the same arguments to keep waiting.',
+      ].join(' '),
+      {
+        name: secretName.describe('The saved secret, by the name secret_list gives.'),
+        url: z.string().min(1).max(2048).describe('The real base URL of the API, https only.'),
+      },
+      safeTool(async (input: { name: string; url: string }) => {
+        const scope = currentScope();
+        const key = `connect:${JSON.stringify([input.name, input.url])}`;
+        let card = scope.findCard(key);
+        if (!card) {
+          const { card: asked, opened } = await cards.open(scope, key, (requestId) =>
+            channel.request({ kind: 'open-connection', requestId, ...scope.owner, ...input }),
+          );
+          if (opened.settings) {
+            asked.close();
+            return connected(opened.settings);
+          }
+          card = asked;
+          const { host, service } = opened;
+          scope.showConnection({
+            requestId: card.requestId,
+            name: input.name,
+            host,
+            warnings: serviceWarnings(input.name, service, host),
+          });
+        }
+        const decision = await cards.decision(scope, card);
+        if (decision === 'timeout') return jsonResult(STILL_WAITING);
+        try {
+          if (decision.kind !== 'approved')
+            return jsonResult({ status: 'declined', message: 'The user declined this.' });
+          card.setRunning();
+          const { settings } = await channel.request({
+            kind: 'take-connection',
+            requestId: card.requestId,
+          });
+          return connected(settings);
+        } finally {
+          card.close();
+        }
+      }),
+    ),
+    tool(
       'secret_list',
-      'List the secrets saved in DROIDEX that secret_run can use: name, label, service and status. Never values.',
+      'List the secrets saved in DROIDEX that secret_run and secret_connect can use: name, label, service and status. Never values.',
       {},
       safeTool(async () => {
         const { secrets } = await channel.request({ kind: 'list' });
@@ -265,12 +290,26 @@ export function secretToolsFor(
   ];
 }
 
-function serviceOf(value: string | undefined): SecretService {
-  return SECRET_SERVICES.find((service) => service === value) ?? 'other';
+function connected({ baseUrl, apiKey }: ProgramSettings) {
+  return jsonResult({ status: 'connected', base_url: baseUrl, api_key: apiKey });
 }
 
-// The agent's words go on a card as plain text: no control or format
-// characters that could break the line or reorder what the user reads.
-function plainText(value: string): string {
-  return value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').trim();
+const SERVICE_DOMAIN: Partial<Record<SecretService, string>> = {
+  github: 'github.com',
+  openai: 'openai.com',
+  anthropic: 'anthropic.com',
+  npm: 'npmjs.org',
+  factory: 'factory.ai',
+  figma: 'figma.com',
+};
+
+/** Says so when a key saved for one service would go to another site. */
+function serviceWarnings(name: string, service: SecretService, host: string): string[] {
+  const domain = SERVICE_DOMAIN[service];
+  if (domain === undefined || host === domain || host.endsWith(`.${domain}`)) return [];
+  return [`${name} is saved as a key for ${domain}, not for ${host}.`];
+}
+
+function serviceOf(value: string | undefined): SecretService {
+  return SECRET_SERVICES.find((service) => service === value) ?? 'other';
 }

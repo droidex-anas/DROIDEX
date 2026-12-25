@@ -7,6 +7,7 @@ const { HARNESS_NAMES, CHAT_ACCESS } = require('./agentSecretClients.cjs');
 
 const MIN_VALUE_LENGTH = 8;
 const MAX_VALUE_LENGTH = 16_384;
+const MAX_LOGIN_LENGTH = 1_024;
 const MAX_LABEL_LENGTH = 80;
 
 function registerAgentSecretsIpc({ ipcMain, assertRenderer, agentSecrets }) {
@@ -28,7 +29,7 @@ function registerAgentSecretsIpc({ ipcMain, assertRenderer, agentSecrets }) {
     'secrets-submit',
     (payload) => ({
       requestId: id(payload, 'requestId'),
-      value: value(payload),
+      value: payload.value === undefined ? undefined : value(payload),
       label: payload.label === undefined ? undefined : label(payload),
     }),
     agentSecrets.submit,
@@ -44,9 +45,39 @@ function registerAgentSecretsIpc({ ipcMain, assertRenderer, agentSecrets }) {
     agentSecrets.decline,
   );
   handleAction(
-    'secrets-approve-run',
+    'secrets-approve',
     (payload) => ({ requestId: id(payload, 'requestId') }),
-    agentSecrets.approveRun,
+    agentSecrets.approve,
+  );
+  handleAction(
+    'secrets-sign-in',
+    (payload) => ({
+      requestId: id(payload, 'requestId'),
+      username: loginText(payload.username, 'username'),
+      password: loginText(payload.password, 'password'),
+      save: payload.save === true,
+    }),
+    agentSecrets.signIn,
+  );
+  handleAction(
+    'secrets-use-saved-login',
+    (payload) => ({ requestId: id(payload, 'requestId'), always: payload.always === true }),
+    agentSecrets.useSavedLogin,
+  );
+  handleAction(
+    'secrets-signed-in',
+    (payload) => ({ requestId: id(payload, 'requestId'), reload: payload.reload === true }),
+    agentSecrets.signedIn,
+  );
+  handleAction(
+    'secrets-add',
+    (payload) => ({
+      name: payload.name,
+      label: label(payload),
+      service: payload.service,
+      value: value(payload),
+    }),
+    agentSecrets.add,
   );
   handleAction(
     'secrets-replace',
@@ -57,6 +88,11 @@ function registerAgentSecretsIpc({ ipcMain, assertRenderer, agentSecrets }) {
     'secrets-rename',
     (payload) => ({ id: id(payload, 'id'), label: label(payload) }),
     agentSecrets.rename,
+  );
+  handleAction(
+    'secrets-disconnect',
+    (payload) => ({ id: id(payload, 'id'), origin: id(payload, 'origin') }),
+    agentSecrets.disconnect,
   );
   handleAction('secrets-check', (payload) => ({ id: id(payload, 'id') }), agentSecrets.check);
   handleAction('secrets-remove', (payload) => ({ id: id(payload, 'id') }), agentSecrets.remove);
@@ -117,6 +153,12 @@ function value(payload) {
     throw new SecretsRefusal('Paste a value between 8 and 16,384 characters long.');
   }
   if (text.includes('\0')) throw new SecretsRefusal('The value cannot contain a null character.');
+  return text;
+}
+
+function loginText(text, field) {
+  if (typeof text !== 'string' || !text || text.length > MAX_LOGIN_LENGTH || text.includes('\0'))
+    throw new SecretsRefusal(`Enter the ${field}.`);
   return text;
 }
 

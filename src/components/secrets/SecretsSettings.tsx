@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence } from 'framer-motion';
 import { CircleAlert, Ellipsis, KeyRound } from '@droidex/icons';
 import type { SecretSummary } from '@droidex/protocol';
-import { SECRET_SERVICE_NAME, SECRET_STATUS, secretVault } from '../../lib/secrets';
+import { listed, SECRET_SERVICE_NAME, SECRET_STATUS, secretVault } from '../../lib/secrets';
 import { formatRelativeTime } from '../../lib/time';
 import { StatusText } from '../ui/StatusText';
 import { Button } from '../ui/Button';
@@ -10,7 +10,14 @@ import { Card } from '../ui/Card';
 import { EmptyState } from '../ui/EmptyState';
 import { Menu } from '../ui/Menu';
 import { PageHeader } from '../ui/Page';
-import { DeleteSecretDialog, RenameSecretDialog, ReplaceSecretDialog } from './SecretDialogs';
+import { SectionHeader } from '../ui/SectionHeader';
+import { BrowserSignInsSettings } from '../../features/sign-ins/BrowserSignInsSettings';
+import {
+  AddSecretDialog,
+  DeleteSecretDialog,
+  RenameSecretDialog,
+  ReplaceSecretDialog,
+} from './SecretDialogs';
 import { OutsideAgentsSettings } from './OutsideAgentsSettings';
 import { useVaultAction } from './useVaultAction';
 
@@ -18,9 +25,12 @@ import { useVaultAction } from './useVaultAction';
 // Keep in step with ENDPOINTS in electron/agentSecretChecks.cjs.
 const CHECKABLE = new Set<SecretSummary['service']>(['github', 'openai', 'anthropic', 'npm']);
 
-type Editing = { kind: 'replace' | 'rename' | 'delete'; secret: SecretSummary } | null;
+type Editing =
+  | { kind: 'add' }
+  | { kind: 'replace' | 'rename' | 'delete'; secret: SecretSummary }
+  | null;
 
-/** Settings › Secrets: what the vault holds and whether it still works. Values never reach this page. */
+/** Settings › Passwords & keys: what agents may use, and whether it still works. Values never reach this page. */
 export function SecretsSettings() {
   const [vault] = useState(secretVault);
   const [secrets, setSecrets] = useState<SecretSummary[] | null>(null);
@@ -36,7 +46,7 @@ export function SecretsSettings() {
       vault.list().catch(() => null),
     ]);
     if (!available.ok) setUnavailable(available.error);
-    else setUnavailable(listed ? null : 'DROIDEX could not read your saved secrets.');
+    else setUnavailable(listed ? null : 'DROIDEX could not read your saved keys.');
     setSecrets(listed ?? []);
   }, [vault]);
 
@@ -74,7 +84,7 @@ export function SecretsSettings() {
   let content: ReactNode;
   if (secrets === null) {
     content = (
-      <Card role="status" aria-label="Loading secrets" className="skeleton-delayed">
+      <Card role="status" aria-label="Loading keys" className="skeleton-delayed">
         {(['34%', '42%'] as const).map((width) => (
           <div key={width} className="flex items-center gap-2.5 px-4 py-3.5">
             <div className="skeleton-block size-4 shrink-0 rounded-md" aria-hidden />
@@ -90,8 +100,8 @@ export function SecretsSettings() {
     content = unavailable ? null : (
       <EmptyState
         icon={KeyRound}
-        title="No secrets yet"
-        description="When an agent needs a token, it asks in the chat. What you paste is kept here, encrypted in your Keychain."
+        title="No keys yet"
+        description="Add one, or wait until an agent asks for it in the chat. Either way it is kept here, encrypted with your Keychain."
       />
     );
   } else {
@@ -113,6 +123,12 @@ export function SecretsSettings() {
             onEdit={(kind) => {
               setEditing({ kind, secret });
             }}
+            onDisconnect={(origin) => {
+              void checkAction.run(secret.id, () => {
+                setLastChecked(secret.id);
+                return vault?.disconnect({ id: secret.id, origin });
+              });
+            }}
           />
         ))}
       </Card>
@@ -122,21 +138,31 @@ export function SecretsSettings() {
   return (
     <div>
       <PageHeader
-        title="Secrets"
-        description="Tokens and keys agents use without ever seeing them. Every command that uses one waits for your OK in the chat."
+        title="Passwords & keys"
+        description="What agents can use on your behalf. They ask you first, unless you say otherwise."
       />
 
-      {secrets !== null && secrets.length > 0 && (
-        <div className="mb-5 flex items-center gap-2 text-caption tabular-nums text-muted">
-          <span>{secrets.length} saved</span>
-          {failing ? (
-            <>
-              <span>·</span>
-              <span className="text-danger">{failing} not working</span>
-            </>
-          ) : null}
-        </div>
-      )}
+      <SectionHeader
+        title={
+          <>
+            Keys
+            {failing ? <span className="text-danger"> · {failing} not working</span> : null}
+          </>
+        }
+        description="API keys and tokens for the tools agents set up and run. Agents ask you first and don’t see the value."
+        action={
+          !unavailable && (
+            <Button
+              size="sm"
+              onClick={() => {
+                setEditing({ kind: 'add' });
+              }}
+            >
+              Add key
+            </Button>
+          )
+        }
+      />
 
       {unavailable && (
         <div className="mb-4 flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2.5 text-body text-primary">
@@ -147,9 +173,13 @@ export function SecretsSettings() {
 
       {content}
 
+      <BrowserSignInsSettings />
       <OutsideAgentsSettings />
 
       <AnimatePresence>
+        {editing?.kind === 'add' && (
+          <AddSecretDialog onClose={close} onAdd={(secret) => vault?.add(secret)} />
+        )}
         {editing?.kind === 'replace' && (
           <ReplaceSecretDialog
             secret={editing.secret}
@@ -182,12 +212,14 @@ function SecretRow({
   checkError,
   onCheck,
   onEdit,
+  onDisconnect,
 }: {
   secret: SecretSummary;
   checking: boolean;
   checkError: string | null;
   onCheck: (() => void) | undefined;
   onEdit: (kind: 'replace' | 'rename' | 'delete') => void;
+  onDisconnect: (origin: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const moreRef = useRef<HTMLButtonElement>(null);
@@ -195,7 +227,8 @@ function SecretRow({
   const now = Date.now();
   const details = [
     secret.name,
-    SECRET_SERVICE_NAME[secret.service],
+    secret.service === 'other' ? undefined : SECRET_SERVICE_NAME[secret.service],
+    secret.usedWith.length > 0 && `works with ${listed(secret.usedWith.map(hostOf))}`,
     secret.lastUsedAt ? usedAgo(formatRelativeTime(secret.lastUsedAt, now)) : 'never used',
     secret.expiresAt && secret.status !== 'expired'
       ? `expires ${new Date(secret.expiresAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`
@@ -216,9 +249,12 @@ function SecretRow({
           </div>
         )}
       </div>
-      <StatusText tone={checking ? 'neutral' : status.tone}>
-        {checking ? 'Checking…' : status.label}
-      </StatusText>
+      {/* Of a key DROIDEX cannot check, "Not checked" would read as a problem. */}
+      {onCheck && (
+        <StatusText tone={checking ? 'neutral' : status.tone}>
+          {checking ? 'Checking…' : status.label}
+        </StatusText>
+      )}
       <Button
         ref={moreRef}
         variant="ghost"
@@ -257,6 +293,16 @@ function SecretRow({
         >
           Rename
         </Menu.Item>
+        {secret.usedWith.map((origin) => (
+          <Menu.Item
+            key={origin}
+            onSelect={() => {
+              onDisconnect(origin);
+            }}
+          >
+            Stop use with {hostOf(origin)}
+          </Menu.Item>
+        ))}
         <Menu.Divider />
         <Menu.Item
           danger
@@ -269,6 +315,10 @@ function SecretRow({
       </Menu>
     </div>
   );
+}
+
+function hostOf(origin: string): string {
+  return new URL(origin).host;
 }
 
 function usedAgo(relative: string): string {

@@ -228,6 +228,7 @@ const savedSecretSchema = z.object({
   label: z.string(),
   service: secretServiceSchema,
   status: secretStatusSchema,
+  usedWith: z.array(z.string()),
 });
 
 const secretRequestBase = {
@@ -237,6 +238,7 @@ const secretRequestBase = {
   service: secretServiceSchema,
   reason: z.string(),
   saved: z.array(savedSecretSchema),
+  pastedEnding: z.string().optional(),
 };
 
 const secretRequestSchema = z.object({
@@ -259,9 +261,33 @@ const secretRunSchema = z.object({
   ...secretRunBase,
 });
 
+const secretConnectionBase = {
+  requestId: z.string(),
+  name: z.string(),
+  host: z.string(),
+  warnings: z.array(z.string()),
+};
+
+const secretConnectionSchema = z.object({
+  appSessionId: z.string(),
+  ...secretConnectionBase,
+});
+
+const signInRequestSchema = z.object({
+  appSessionId: z.string(),
+  requestId: z.string(),
+  origin: z.string(),
+  saved: z.boolean(),
+});
+
 const secretCardEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('secret.requested'), request: secretRequestSchema }),
   z.object({ type: z.literal('secret.run_requested'), run: secretRunSchema }),
+  z.object({
+    type: z.literal('secret.connection_requested'),
+    connection: secretConnectionSchema,
+  }),
+  z.object({ type: z.literal('secret.sign_in_requested'), signIn: signInRequestSchema }),
 ]);
 
 const runtimeSnapshotSchema = z.object({
@@ -509,6 +535,11 @@ const outsideAgentSchema = z.object({ id: z.string(), name: z.string() });
 const outsideSecretCardSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('request'), agent: outsideAgentSchema, ...secretRequestBase }),
   z.object({ kind: z.literal('run'), agent: outsideAgentSchema, ...secretRunBase }),
+  z.object({
+    kind: z.literal('connection'),
+    agent: outsideAgentSchema,
+    ...secretConnectionBase,
+  }),
 ]);
 
 const contextStatsSchema = z.object({
@@ -764,6 +795,8 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'question.requested': z.object({ question: sessionQuestionSchema }),
   'secret.requested': z.object({ request: secretRequestSchema }),
   'secret.run_requested': z.object({ run: secretRunSchema }),
+  'secret.connection_requested': z.object({ connection: secretConnectionSchema }),
+  'secret.sign_in_requested': z.object({ signIn: signInRequestSchema }),
   'secret.outside_opened': z.object({ card: outsideSecretCardSchema }),
   'secret.outside_closed': z.object({ requestId: z.string() }),
   'interaction.cancelled': appAndRequestId.extend({ answeredByUser: z.literal(true).optional() }),

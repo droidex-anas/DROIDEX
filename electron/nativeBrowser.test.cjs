@@ -27,7 +27,7 @@ function createBrowser() {
     },
   };
   const manager = createNativeBrowserManager({
-    app: {},
+    app: { isPackaged: true },
     appName: 'DROIDEX',
     session,
     dialog: {},

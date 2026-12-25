@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { OutsideSecretCard } from '@droidex/protocol';
 import { useStoreDispatch, useStoreSelector } from '../../hooks/useStore';
 import { Dialog, DialogTitle } from '../ui/Dialog';
+import { SecretConnectionCard } from './SecretConnectionCard';
 import { SecretRequestCard } from './SecretRequestCard';
 import { SecretRunCard } from './SecretRunCard';
 
@@ -40,9 +41,12 @@ export default function OutsideSecretsSheet() {
 
 function OutsideCard({ card }: { card: OutsideSecretCard }) {
   const agent = card.agent.name;
-  return card.kind === 'request' ? (
-    <SecretRequestCard request={card} agent={agent} />
-  ) : (
-    <SecretRunCard run={card} agent={agent} />
-  );
+  switch (card.kind) {
+    case 'request':
+      return <SecretRequestCard request={card} agent={agent} />;
+    case 'run':
+      return <SecretRunCard run={card} agent={agent} />;
+    case 'connection':
+      return <SecretConnectionCard connection={card} agent={agent} />;
+  }
 }

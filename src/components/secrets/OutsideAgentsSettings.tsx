@@ -20,7 +20,7 @@ import { Select, type SelectOption } from '../ui/Select';
 import { useVaultAction } from './useVaultAction';
 
 /**
- * Settings › Secrets › Agents outside DROIDEX: Claude Code and Codex in the
+ * Settings › Passwords & keys › Agents outside DROIDEX: Claude Code and Codex in the
  * user's own terminal. Connect puts DROIDEX into that tool's own settings;
  * every run it asks for still waits for the user's OK here.
  */
@@ -53,7 +53,7 @@ export function OutsideAgentsSettings() {
   const header = (
     <SectionHeader
       title="Agents outside DROIDEX"
-      description="Claude Code and Codex in your terminal can use these secrets too. They never see a value, and every command waits for your OK here."
+      description="Claude Code and Codex in your terminal can use these keys too. They ask you here first and don’t see the value."
     />
   );
   if (!listing) {

@@ -1,6 +1,8 @@
 import type { PermissionKind } from '@droidex/protocol';
+import type { PendingSecret } from '../hooks/storeSessionInteractions';
 import type { AppState } from '../hooks/useStore';
 import { notificationSnippet } from './finishNotifications';
+import { isSecretApproval } from './secrets';
 
 /** Something an agent cannot go on without: an approval, an answer or a secret. */
 export interface WaitingRequest {
@@ -28,6 +30,19 @@ const APPROVAL: Record<PermissionKind, string> = {
   mission_plan: 'The plan is ready for you to review.',
 };
 
+function secretBody(card: PendingSecret): string {
+  switch (card.kind) {
+    case 'request':
+      return `Asks for ${card.name}.`;
+    case 'run':
+      return 'Needs your approval to run a command with a saved secret.';
+    case 'connection':
+      return 'Needs your approval to use a saved key with a site.';
+    case 'sign-in':
+      return 'Needs you to sign in to a website.';
+  }
+}
+
 export function waitingRequests(state: WaitingSource): WaitingRequest[] {
   const permissions = Object.values(state.pendingPermissions).flatMap((list = []) =>
     list.map(({ appSessionId, requestId, kind }) => ({
@@ -50,11 +65,8 @@ export function waitingRequests(state: WaitingSource): WaitingRequest[] {
     list.map((card) => ({
       appSessionId: card.appSessionId,
       requestId: card.requestId,
-      status: card.kind === 'run' ? ('approval' as const) : ('input' as const),
-      body:
-        card.kind === 'run'
-          ? 'Needs your approval to run a command with a saved secret.'
-          : `Asks for ${card.name}.`,
+      status: isSecretApproval(card) ? ('approval' as const) : ('input' as const),
+      body: secretBody(card),
     })),
   );
   return [...permissions, ...questions, ...secrets];

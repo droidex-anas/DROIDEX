@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff } from '@droidex/icons';
-import type { SecretSummary } from '@droidex/protocol';
+import { useRef, useState } from 'react';
+import { SECRET_SERVICES, type SecretService, type SecretSummary } from '@droidex/protocol';
 import { Button } from '../ui/Button';
 import { Dialog, DialogActions, DialogBody, DialogTitle } from '../ui/Dialog';
 import { Field, Input } from '../ui/Field';
 import type { SecretResult } from '../../lib/desktopContract';
 import { SECRET_MIN_LENGTH } from '../../lib/secrets';
+import { SecretInput } from './SecretInput';
 import { useVaultAction } from './useVaultAction';
 
 // Every dialog here stays open on a refusal and says why, and closes once the
@@ -18,7 +18,118 @@ function useDialogAction(onDone: () => void) {
   return { ...action, busy: action.busy !== null, run };
 }
 
-/** A new value for a saved secret. Like the paste card, the value never enters React state. */
+/** The name agents use for a key called this: "OpenRouter key" is OPENROUTER_KEY. */
+function nameFor(label: string): string {
+  return label
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^[^A-Z]+|_+$/g, '')
+    .slice(0, 64);
+}
+
+function serviceFor(name: string): SecretService {
+  return SECRET_SERVICES.find((service) => name.includes(service.toUpperCase())) ?? 'other';
+}
+
+/** Saves a key before any agent asks for it. */
+export function AddSecretDialog({
+  onAdd,
+  onClose,
+}: {
+  onAdd: (
+    secret: Pick<SecretSummary, 'name' | 'label' | 'service'> & { value: string },
+  ) => Promise<SecretResult> | undefined;
+  onClose: () => void;
+}) {
+  const labelRef = useRef<HTMLInputElement>(null);
+  const valueRef = useRef<HTMLInputElement>(null);
+  const [label, setLabel] = useState('');
+  const [typedName, setTypedName] = useState<string | null>(null);
+  const [length, setLength] = useState(0);
+  const { busy, error, setError, run } = useDialogAction(onClose);
+  const name = typedName ?? nameFor(label);
+  const isReady = label.trim() !== '' && name.length > 1 && length >= SECRET_MIN_LENGTH;
+
+  const save = () =>
+    run(() =>
+      isReady
+        ? onAdd({
+            name,
+            label: label.trim(),
+            service: serviceFor(name),
+            value: valueRef.current?.value.trim() ?? '',
+          })
+        : undefined,
+    );
+
+  return (
+    <Dialog onClose={onClose} dismissible={!busy} initialFocusRef={labelRef}>
+      <DialogTitle>Add a key</DialogTitle>
+      <DialogBody className="flex flex-col gap-4">
+        <Field label="What it is for">
+          <Input
+            ref={labelRef}
+            value={label}
+            maxLength={80}
+            placeholder="OpenRouter key"
+            disabled={busy}
+            onChange={(event) => {
+              setLabel(event.target.value);
+              setError(null);
+            }}
+          />
+        </Field>
+        <Field label="Name agents use" hint="Capital letters, digits and underscores.">
+          <Input
+            value={name}
+            maxLength={64}
+            placeholder="OPENROUTER_KEY"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            disabled={busy}
+            onChange={(event) => {
+              setTypedName(event.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_'));
+              setError(null);
+            }}
+          />
+        </Field>
+        <Field
+          label="Value"
+          error={error ?? undefined}
+          hint="Encrypted with your Keychain. An agent asks you each time it uses it."
+        >
+          <SecretInput
+            ref={valueRef}
+            disabled={busy}
+            onInput={(event) => {
+              setLength(event.currentTarget.value.trim().length);
+              setError(null);
+            }}
+            onEnter={() => void save()}
+          />
+        </Field>
+      </DialogBody>
+      <DialogActions>
+        <Button variant="ghost" onClick={onClose} disabled={busy}>
+          Cancel
+        </Button>
+        <Button
+          variant="primary"
+          loading={busy}
+          busy={busy}
+          disabled={!isReady}
+          onClick={() => void save()}
+        >
+          Add
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/** A new value for a saved secret. */
 export function ReplaceSecretDialog({
   secret,
   onReplace,
@@ -30,15 +141,7 @@ export function ReplaceSecretDialog({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [length, setLength] = useState(0);
-  const [revealed, setRevealed] = useState(false);
   const { busy, error, setError, run } = useDialogAction(onClose);
-
-  useEffect(() => {
-    const input = inputRef.current;
-    return () => {
-      if (input) input.value = '';
-    };
-  }, []);
 
   const save = () =>
     run(() => {
@@ -65,38 +168,14 @@ export function ReplaceSecretDialog({
           error={error ?? undefined}
           hint="Kept in your Keychain. Agents can use it but never see it."
         >
-          <Input
+          <SecretInput
             ref={inputRef}
-            type={revealed ? 'text' : 'password'}
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            data-dd-privacy="hidden"
-            data-1p-ignore
             disabled={busy}
             onInput={(event) => {
               setLength(event.currentTarget.value.trim().length);
               setError(null);
             }}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              void save();
-            }}
-            actions={
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={revealed ? EyeOff : Eye}
-                aria-label="Show value"
-                aria-pressed={revealed}
-                onClick={() => {
-                  setRevealed((current) => !current);
-                  inputRef.current?.focus();
-                }}
-              />
-            }
+            onEnter={() => void save()}
           />
         </Field>
       </DialogBody>
@@ -135,7 +214,7 @@ export function RenameSecretDialog({
 
   return (
     <Dialog onClose={onClose} dismissible={!busy}>
-      <DialogTitle>Rename secret</DialogTitle>
+      <DialogTitle>Rename key</DialogTitle>
       <DialogBody>
         <Field label="Name" error={error ?? undefined} hint={`Agents still use ${secret.name}.`}>
           <Input
