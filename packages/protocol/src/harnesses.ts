@@ -5,7 +5,7 @@ import type { Autonomy, ReasoningEffort } from './sessions.js';
  * Every harness, in the order the pickers list them. A session is bound to one
  * when it is created and never changes afterwards.
  */
-export const PROVIDER_KINDS = ['droid', 'claude', 'codex', 'devin', 'opencode'] as const;
+export const PROVIDER_KINDS = ['droid', 'claude', 'codex', 'devin', 'opencode', 'copilot'] as const;
 export type ProviderKind = (typeof PROVIDER_KINDS)[number];
 
 /** One documented way to install a harness's CLI. */
@@ -481,5 +481,83 @@ export const HARNESSES = {
     },
     projects: { rescue: true, runsInWorktree: false },
     runtime: { kind: 'own' },
+  },
+  copilot: {
+    name: 'GitHub Copilot CLI',
+    shortName: 'Copilot',
+    maker: 'GitHub',
+    mark: 'copilot-cli',
+    artColor: '#8534f3',
+    listOrder: 6,
+    cli: {
+      command: 'copilot',
+      pathEnv: 'COPILOT_CLI_PATH',
+      homeBins: [],
+      launchArgs: ['--acp', '--stdio'],
+      updateArgs: ['update'],
+      installers: [
+        {
+          channel: 'script',
+          label: 'Official installer',
+          url: 'https://gh.io/copilot-install',
+          shell: 'bash',
+        },
+        { channel: 'brew', label: 'Homebrew', command: 'brew install --cask copilot-cli' },
+        { channel: 'npm', label: 'npm', command: 'npm install -g @github/copilot' },
+      ],
+      resume: 'copilot --resume=',
+      resumesByOwnId: false,
+    },
+    signIn: {
+      command: 'copilot login',
+      account: 'your GitHub account',
+      reportsAccount: false,
+      readyAccount: 'GitHub account',
+    },
+    usage: { url: 'https://github.com/settings/copilot', planLimits: false },
+    models: { fastMode: false, ultracode: false, contextWindow: false, small: false },
+    autonomy: { asksBeforeEdits: true, specMode: true, notes: {} },
+    answersQuestions: false,
+    voice: false,
+    defersTools: false,
+    designGuidance: 'launch',
+    seedsForks: true,
+    restartsUsage: true,
+    library: null,
+    sessionImport: null,
+    bot: null,
+    projects: null,
+    runtime: {
+      kind: 'acp',
+      // Before it, turning allow_all off was reported but not applied to every approval.
+      minimumVersion: '1.0.81',
+      modes: {
+        auto: 'https://agentclientprotocol.com/protocol/session-modes#agent',
+        spec: 'https://agentclientprotocol.com/protocol/session-modes#plan',
+      },
+      pinnedOptions: { allow_all: 'off' },
+      sessionMeta: null,
+      launchEffort: {
+        flag: '--reasoning-effort',
+        levels: ['low', 'medium', 'high', 'xhigh', 'max'],
+      },
+      // Its only method opens a sign-in.
+      storedLogins: [],
+      // It accepts them in `session/new` and never starts them.
+      commandMcpServers: false,
+      // The same as launching with --allow-all, which turning allow_all off leaves in place.
+      clearedEnv: ['COPILOT_ALLOW_ALL'],
+      toolNameMeta: null,
+      mcpDispatcher: null,
+      planRequest: null,
+      hiddenCommands: [
+        'allow-all',
+        'yolo',
+        'autopilot',
+        'plan',
+        'permissions',
+        'reset-allowed-tools',
+      ],
+    },
   },
 } as const satisfies Record<ProviderKind, HarnessDefinition>;
