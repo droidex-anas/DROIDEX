@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { prerenderToNodeStream } from 'react-dom/static';
 import { Markdown, MarkdownTree, markdownFenceOptions } from './Markdown';
 import { SpecRenderer } from './SpecRenderer';
-import { ChatGitHubRepoContext } from './linkActions';
+import { AppLinkContext, ChatGitHubRepoContext } from './linkActions';
 import { resetMarkdownOutputCacheForTest } from '../lib/markdownOutputCache';
 
 test('disabled generated content renders svg and app fences as escaped code', () => {
@@ -82,6 +82,18 @@ test('formatted spec headings keep a usable text slug', () => {
 
   assert.match(html, /id="the-app-surface-color"/);
   assert.doesNotMatch(html, /id=""/);
+});
+
+test('a picture on disk loads from a path with spaces, as the Library keeps its files', () => {
+  const picture = (name: string) =>
+    renderToStaticMarkup(
+      createElement(Markdown, null, `![Shot](</Users/me/Application Support/${name}>)`),
+    );
+  const folder = 'droidex-img://local/\\?p=%2FUsers%2Fme%2FApplication%20Support%2F';
+  assert.match(picture('a b.png'), new RegExp(`src="${folder}a%20b\\.png`));
+  assert.match(picture('100%.png'), new RegExp(`src="${folder}100%25\\.png`));
+  // What follows a ? only busts a cache.
+  assert.match(picture('a.png?v=2'), new RegExp(`src="${folder}a\\.png&amp;w=512"`));
 });
 
 test('a linked image renders one image control without a wrapping anchor', () => {
@@ -386,4 +398,24 @@ test('pull request numbers link to the chat repository and stay text without one
   const plain = render(null);
   assert.deepEqual(hrefs(plain), ['https://github.com/owner/repo/pull/838']);
   assert.match(plain, /<code class="inline-code">#826<\/code> and #837 after/);
+});
+
+test('a link to something in DROIDEX is drawn by who can open it, and is only its words elsewhere', () => {
+  const markdown = createElement(
+    Markdown,
+    null,
+    '[Fix the login](droidex:job/c_1), [not this](droidex:other/1)',
+  );
+  assert.doesNotMatch(renderToStaticMarkup(markdown), /droidex:|<a[^>]*>Fix the login/);
+  const drawn = renderToStaticMarkup(
+    createElement(
+      AppLinkContext.Provider,
+      {
+        value: ({ link, children }) =>
+          createElement('b', null, link.kind, ' ', link.id, ' ', children),
+      },
+      markdown,
+    ),
+  );
+  assert.match(drawn, /<b>job c_1 Fix the login<\/b>/);
 });

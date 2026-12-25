@@ -6,6 +6,7 @@ import {
   PR_WATCH_MODES,
   githubPrUrl,
 } from '@droidex/protocol';
+import { botCommandSchema } from '@droidex/protocol/wire';
 import { assertValidInteractionResponse } from './interactionResponses.js';
 import { assertValidResponseFormat } from './appPrompt.js';
 import { computerUseCommandSchema } from './computerUse/appLevels.js';
@@ -39,6 +40,15 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
   if ('type' in command && command.type === 'needsYou.settle') needsYouSettleSchema.parse(command);
   if ('type' in command && String(command.type).startsWith('suggestions.'))
     suggestionsCommandSchema.parse(command);
+  assertValidBotCommand(command);
+  // Only the Bot opens its Home segments.
+  if (
+    'type' in command &&
+    command.type === 'session.create' &&
+    'sessionPurpose' in command &&
+    command.sessionPurpose === 'bot'
+  )
+    throw new Error('Bot sessions are opened by the Bot, not by session.create.');
   assertValidSteerId(command);
   assertValidInteractionResponse(command);
   assertValidChatPreferences(command);
@@ -55,6 +65,17 @@ export async function assertValidBridgeCommand(command: unknown): Promise<void> 
   assertValidSearchCommand(command);
   assertValidNativeImportCommand(command);
   assertValidLibraryAttachments(command);
+}
+
+function assertValidBotCommand(command: object): void {
+  if (!('type' in command) || typeof command.type !== 'string') return;
+  if (!command.type.startsWith('bot.')) return;
+  const { error } = botCommandSchema.safeParse(command);
+  if (!error) return;
+  const fields = error.issues.map(({ path }) => path.join('.')).filter(Boolean);
+  throw new Error(
+    `Invalid ${command.type} command${fields.length > 0 ? `: check ${fields.join(', ')}` : ''}.`,
+  );
 }
 
 // Optional on a send; queue actions name the steer they are for.

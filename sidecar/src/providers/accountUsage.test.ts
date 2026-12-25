@@ -52,3 +52,73 @@ test('a push replaces only its own window, and a failed read keeps the last good
     ],
   );
 });
+
+test('cached Claude readings never re-stamp updatedAt and omit verified timestamps from limits()', async () => {
+  let clock = 100_000;
+  let reads = 0;
+  let answer: () => Promise<UsageReading> = () => Promise.resolve({ meters: [fiveHour, weekly] });
+  const emitted: ProviderUsage[] = [];
+  const usage = new AccountUsage(
+    {
+      liveSession: () => undefined,
+      readWithoutSession: () => {
+        reads += 1;
+        return answer();
+      },
+      emit: (event) => {
+        if (event.type === 'usage.updated') emitted.push(event.usage);
+      },
+    },
+    () => clock,
+  );
+
+  // Fresh read stamps updatedAt.
+  await usage.refresh('claude', { panelOpen: true, immediate: true });
+  const fresh = await usage.limits('claude');
+  assert.equal(reads, 1);
+  assert.deepEqual(
+    fresh?.meters.map((meter) => (meter as { updatedAt?: number }).updatedAt),
+    [100_000, 100_000],
+  );
+
+  // Immediate refresh within Claude's 60s cache window keeps the prior verified timestamp.
+  clock += 5_000;
+  await usage.refresh('claude', { panelOpen: true, immediate: true });
+  const withinCache = await usage.limits('claude');
+  assert.equal(reads, 1);
+  assert.deepEqual(
+    withinCache?.meters.map((meter) => (meter as { updatedAt?: number }).updatedAt),
+    [100_000, 100_000],
+  );
+
+  // A partial/cached Claude response (covers set) after 60s preserves old emitted updatedAt and omits verified updatedAt in limits().
+  clock += 60_000;
+  answer = () =>
+    Promise.resolve({
+      meters: [fiveHour, weekly],
+      covers: ['five_hour', 'seven_day'],
+    });
+  await usage.refresh('claude', { panelOpen: true, immediate: true });
+  assert.equal(reads, 2);
+  assert.deepEqual(
+    emitted.at(-1)?.meters.map((meter) => meter.updatedAt),
+    [100_000, 100_000],
+  );
+  const cachedLimits = await usage.limits('claude');
+  assert.deepEqual(
+    cachedLimits?.meters.map((meter) => (meter as { updatedAt?: number }).updatedAt),
+    [undefined, undefined],
+  );
+
+  // A subsequent fresh server read (covers absent) restores verified updatedAt.
+  clock += 2_000;
+  answer = () => Promise.resolve({ meters: [fiveHour, weekly] });
+  await usage.refresh('claude', { panelOpen: true, immediate: true });
+  const restored = await usage.limits('claude');
+  assert.equal(reads, 3);
+  assert.deepEqual(
+    restored?.meters.map((meter) => (meter as { updatedAt?: number }).updatedAt),
+    [167_000, 167_000],
+  );
+  usage.close();
+});

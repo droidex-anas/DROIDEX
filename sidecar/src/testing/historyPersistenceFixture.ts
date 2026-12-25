@@ -41,6 +41,17 @@ export function persistTestChild(child: PersistedChildSession): void {
   persistTestBatch({ events: [], summaries: [], children: [child], estimatedBytes: 0 });
 }
 
+export function readTestSetting(scope: string): unknown {
+  const db = new DatabaseSync(join(homedir(), '.factory', 'droidex', SESSION_INDEX_FILENAME), {
+    readOnly: true,
+  });
+  try {
+    return db.prepare('SELECT value_json FROM settings WHERE scope = ?').get(scope)?.value_json;
+  } finally {
+    db.close();
+  }
+}
+
 function persistTestBatch(batch: HistoryPersistenceBatch): void {
   const path = join(homedir(), '.factory', 'droidex', SESSION_INDEX_FILENAME);
   assertCanonicalHistorySchema(path);

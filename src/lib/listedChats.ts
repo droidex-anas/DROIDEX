@@ -2,10 +2,19 @@ import type { SessionSummary } from '@droidex/protocol';
 import { isSideChat } from './sideChats';
 
 // The sidebar, its search and its counts list only the chats the user runs.
-// A side chat lives beside its source, and a Project's lead and workers live
-// in its Project, so none is listed.
+// A side chat lives beside its source, a Project's lead and workers live in
+// its Project, and Bot Home and the chats Bot starts live in Bot, so none is
+// listed. Any one Bot mark hides a chat, so a restored one missing the rest
+// stays hidden too.
 export function isListedChat(session: SessionSummary): boolean {
-  return !isSideChat(session) && !session.projectTools && !session.projectThread;
+  return (
+    !isSideChat(session) &&
+    !session.projectTools &&
+    !session.projectThread &&
+    session.sessionPurpose !== 'bot' &&
+    session.startedBy?.by !== 'bot' &&
+    !session.botTools
+  );
 }
 
 /** A Project's lead, whichever version of the lead's tools it started with. */

@@ -1,10 +1,12 @@
 import type { AutomationAttachments } from './automationAttachments.js';
 import {
+  assertBotMayRun,
   assertEnabledScheduleHasNextRun,
   assertModelSelection,
   createAutomationRecord,
   normalizeAutomationInput,
 } from './automationInput.js';
+import { movedPath } from '../filesystemPaths.js';
 import { nextRunAfterUpdate } from './automationScheduler.js';
 import { storeHasRunSession } from './automationStore.js';
 import type { AutomationSessionContext } from './sessionContexts.js';
@@ -78,25 +80,30 @@ export class AutomationCatalog {
 
   /**
    * Creates an automation on behalf of a chat, inheriting the settings the
-   * caller left out. Only a High autonomy interactive chat may skip the user's
-   * review; an unattended run cannot spawn another automation.
+   * caller left out. Only Bot and a High autonomy interactive chat may skip the
+   * user's review; an unattended run cannot spawn another automation.
    */
-  async createFromSession(input: AutomationInput, sourceAppSessionId: string): Promise<Automation> {
+  async createFromSession(
+    input: AutomationInput,
+    sourceAppSessionId: string,
+    byBot: boolean,
+  ): Promise<Automation> {
     return this.options.commit(async () => {
       if (storeHasRunSession(this.options.store(), sourceAppSessionId)) {
         throw new Error('Unattended automation runs cannot create DROIDEX automations.');
       }
       const context = await this.options.sessionContext(sourceAppSessionId);
-      if (
-        storeHasRunSession(this.options.store(), sourceAppSessionId) ||
-        context?.autonomy !== 'high'
-      ) {
+      if (storeHasRunSession(this.options.store(), sourceAppSessionId)) {
+        throw new Error('Unattended automation runs cannot create DROIDEX automations.');
+      }
+      if (!context || (!byBot && context.autonomy !== 'high')) {
         throw new Error(
-          context?.autonomy === 'high'
-            ? 'Unattended automation runs cannot create DROIDEX automations.'
-            : 'Direct automation creation requires High autonomy. Use automation_propose so the user can review and confirm the DROIDEX card.',
+          'Direct automation creation requires High autonomy. Use automation_propose so the user can review and confirm the DROIDEX card.',
         );
       }
+      // Bot itself runs at High, which only the user may give an automation.
+      const autonomy = input.autonomy ?? (byBot ? 'medium' : context.autonomy);
+      if (byBot) assertBotMayRun({ ...input, autonomy });
       return this.createRecord({
         ...input,
         workspaceCwd: input.workspaceCwd === undefined ? context.cwd : input.workspaceCwd,
@@ -105,12 +112,12 @@ export class AutomationCatalog {
         modelId: input.modelId === undefined ? context.modelId : input.modelId,
         reasoningEffort:
           input.reasoningEffort === undefined ? context.reasoningEffort : input.reasoningEffort,
-        autonomy: input.autonomy ?? context.autonomy,
+        autonomy,
       });
     });
   }
 
-  async update(id: string, patch: AutomationPatch): Promise<Automation> {
+  async update(id: string, patch: AutomationPatch, byBot: boolean): Promise<Automation> {
     return this.options.commit(async () => {
       const current = this.require(id);
       const normalized = normalizeAutomationInput({
@@ -128,6 +135,7 @@ export class AutomationCatalog {
           patch.reasoningEffort === undefined ? current.reasoningEffort : patch.reasoningEffort,
         autonomy: patch.autonomy ?? current.autonomy,
       });
+      if (byBot) for (const version of [current, normalized]) assertBotMayRun(version);
       if (normalized.enabled && normalized.target.kind === 'new-session') {
         assertModelSelection(normalized);
         await this.options.validateSelection(normalized.modelId, normalized.reasoningEffort);
@@ -162,6 +170,15 @@ export class AutomationCatalog {
       }
       this.replace(id, next);
       return structuredClone(next);
+    });
+  }
+
+  /** Keeps the automations that run in a folder, or in one inside it, with it as it moves. */
+  async moveFolder(from: string, to: string): Promise<void> {
+    await this.options.commit(() => {
+      for (const automation of this.records)
+        if (automation.workspaceCwd !== null)
+          automation.workspaceCwd = movedPath(automation.workspaceCwd, from, to);
     });
   }
 

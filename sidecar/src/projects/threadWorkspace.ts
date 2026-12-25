@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { lstat, mkdir, realpath } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import {
   addWorktree,
   ensureWorktreeDirectoryIgnored,
@@ -36,6 +37,106 @@ export interface ThreadWorkspace {
 }
 
 const OUTSIDE_REPOSITORY = 'A thread worktree must stay inside the project repository.';
+
+export interface ReservedThreadWorkspace extends ThreadWorkspace {
+  root: string;
+}
+
+export function threadWorkspaceTarget(root: string, id: string, baseCommit: string) {
+  const name = `bot-${id}`;
+  return {
+    root,
+    cwd: join(root, '.worktrees', name, basename(root)),
+    branch: `thread/${name}`,
+    baseCommit,
+  };
+}
+
+/** Only a checkout registered to this repository on the reserved branch may be adopted. */
+export async function hasThreadWorkspace(target: ReservedThreadWorkspace): Promise<boolean> {
+  const { root, cwd, branch } = target;
+  if ((await realpath(root)) !== root || (await repositoryRoot(root)) !== root)
+    throw new Error('The reserved repository moved. Check the workspace before starting again.');
+  await requireRealDirectoryPath(root, cwd, OUTSIDE_REPOSITORY);
+  const entry = await lstat(cwd).catch((error: unknown) => {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
+    throw error;
+  });
+  if (!entry) return false;
+  const registered = await git(root, ['worktree', 'list', '--porcelain', '-z']);
+  const branchRef = `refs/heads/${branch}`;
+  if (
+    !registered.split('\0\0').some((record) => {
+      const [path, , ref, ...flags] = record.split('\0');
+      return (
+        path === `worktree ${cwd}` &&
+        ref === `branch ${branchRef}` &&
+        !flags.some((flag) => flag.startsWith('prunable') || flag.startsWith('locked'))
+      );
+    }) ||
+    (await repositoryRoot(cwd)) !== cwd ||
+    (await git(cwd, ['symbolic-ref', 'HEAD'])) !== branchRef ||
+    (await git(cwd, ['rev-parse', '--path-format=absolute', '--git-common-dir'])) !==
+      (await git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']))
+  ) {
+    throw new Error(
+      `The reserved worktree is occupied, locked, or is no longer on ${branch}. Restore the exact checkout before retrying.`,
+    );
+  }
+  return true;
+}
+
+export async function openThreadWorkspace(
+  target: ReservedThreadWorkspace,
+  requireCurrent: () => void,
+) {
+  if (await hasThreadWorkspace(target)) {
+    requireCurrent();
+    return;
+  }
+  const { root, cwd, branch, baseCommit } = target;
+  requireCurrent();
+  await ensureWorktreeDirectoryIgnored(root);
+  await requireRealDirectoryPath(root, cwd, OUTSIDE_REPOSITORY);
+  requireCurrent();
+  const branchRef = `refs/heads/${branch}`;
+  const existingCommit = await git(root, ['rev-parse', '--verify', '--quiet', branchRef]).catch(
+    (error: unknown) => {
+      if (error instanceof Error && 'code' in error && error.code === 1) return '';
+      throw error;
+    },
+  );
+  requireCurrent();
+  const args = ['-c', 'core.hooksPath=/dev/null', 'worktree', 'add'];
+  if (existingCommit) {
+    const registered = await git(root, ['worktree', 'list', '--porcelain', '-z']);
+    requireCurrent();
+    const checkedOut = registered
+      .split('\0\0')
+      .some((record) => record.split('\0').includes(`branch ${branchRef}`));
+    if (checkedOut) {
+      throw new Error(
+        `The reserved branch ${branch} is already checked out elsewhere. Restore the exact checkout before retrying.`,
+      );
+    }
+    if (existingCommit !== baseCommit) {
+      throw new Error(
+        `The reserved branch ${branch} already exists at a different commit. Restore or remove it before retrying.`,
+      );
+    }
+    // An interrupted `worktree add -b` removes the partial checkout but keeps the branch at baseCommit.
+    args.push(cwd, branch);
+  } else {
+    // A reserved branch must be new. Git refuses collisions instead of renumbering it.
+    args.push('-b', branch, cwd, baseCommit);
+  }
+  await mkdir(dirname(cwd), { recursive: true });
+  requireCurrent();
+  // Opening an unattended checkout must not run the repository's post-checkout hook.
+  await git(root, args, 90_000);
+  requireCurrent();
+  if (!(await hasThreadWorkspace(target))) throw new Error('The reserved worktree disappeared.');
+}
 
 export async function createThreadWorkspace(
   request: ThreadWorkspaceRequest,

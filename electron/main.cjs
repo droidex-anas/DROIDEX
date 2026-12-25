@@ -39,6 +39,7 @@ if (
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
 const githubVcs = require('./github.cjs');
 const { createTerminalManager } = require('./terminal.cjs');
 const { createTerminalSubscriptionRegistry } = require('./terminalPort.cjs');
@@ -212,7 +213,10 @@ const appUpdater = createAppUpdater({
   installMode: buildMetadata.updateInstallMode,
   sparkleFeedUrl: buildMetadata.sparkleFeedUrl,
   sparkleUpdater: () => require('@droidex/sparkle-updater'),
-  prepareToInstall: () => sidecarSupervisor.stop(),
+  prepareToInstall: async () => {
+    await saveDocuments();
+    await sidecarSupervisor.stop();
+  },
   logError: (message, error) => console.error('[update] %s:', message, error),
 });
 const canvasPreviewHosts = createCanvasPreviewHosts({
@@ -500,6 +504,8 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') quitReason = 'all windows closed';
 });
 
+const DOCUMENT_SAVE_MS = 2000;
+
 installAppQuit({
   app,
   dialog,
@@ -514,6 +520,7 @@ installAppQuit({
       if (!window.isDestroyed() && window.isVisible()) window.hide();
     }
   },
+  saveDocuments,
   closeServices: () => {
     logExit(quitReason ?? 'Quit from the app menu, the Dock, or a signal logged above');
     void remoteAccess.close().catch(() => console.error('[remote] Could not flush local state'));
@@ -562,6 +569,16 @@ function logExit(reason) {
     Math.round(process.uptime()),
     reason,
   );
+}
+
+async function saveDocuments() {
+  const window = getMainWindow();
+  if (!isWindowUsable(window)) return;
+  const saved = window.webContents.executeJavaScript('window.droidexSaveDocuments?.()');
+  // A page that cannot answer must not keep the app from quitting.
+  await Promise.race([saved, delay(DOCUMENT_SAVE_MS)]).catch((error) => {
+    console.error('[quit] Could not save open documents', error);
+  });
 }
 
 function relaunchApp() {

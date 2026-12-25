@@ -3,7 +3,7 @@ import type { TranscriptEvent } from '@droidex/protocol';
 import { generatedImagePaths, imageSrc, imageThumbSrc } from '../../lib/localImage';
 import { toolArgString } from '../../lib/tools';
 import { CopyImageButton } from './CopyImageButton';
-import { ImageLightbox } from './ImageLightbox';
+import { openFiles } from '../../lib/openedFiles';
 
 /**
  * An image the agent generated, as one square card in the assistant's column.
@@ -23,7 +23,6 @@ export function GeneratedImageCard({
   result?: TranscriptEvent;
   running?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
   // Keyed by src: a card that failed to load one file must not stay failed when
   // a later render points it at another, and can fall back to the next source.
   const [failedSrcs, setFailedSrcs] = useState<string[]>([]);
@@ -66,45 +65,34 @@ export function GeneratedImageCard({
   }
 
   return (
-    <>
-      <div className="group relative my-1.5 aspect-square w-chat-card max-w-full">
-        <button
-          onClick={() => {
-            setOpen(true);
-          }}
-          title={`View ${label}`}
-          className="block h-full w-full overflow-hidden rounded-lg bg-elevated"
-        >
-          <img
-            src={displaySrc}
-            alt={label}
-            draggable={false}
-            loading="lazy"
-            decoding="async"
-            className="h-full w-full object-contain"
-            onError={() => {
-              if (displaySrc === src) {
-                setFailedSrcs((prev) => (prev.includes(src) ? prev : [...prev, src]));
-              } else {
-                setFailedThumbSrc(displaySrc);
-              }
-            }}
-          />
-        </button>
-        <span className="absolute right-2 top-2 opacity-0 transition-opacity duration-150 ease-out group-focus-within:opacity-100 group-hover:opacity-100">
-          <CopyImageButton src={src} label={label} />
-        </span>
-      </div>
-      {open && (
-        <ImageLightbox
-          src={src}
-          label={label}
-          onClose={() => {
-            setOpen(false);
+    <div className="group relative my-1.5 aspect-square w-chat-card max-w-full">
+      <button
+        onClick={() => {
+          openFiles({ kind: 'images', images: [{ reference: src, src, label }], index: 0 });
+        }}
+        title={`View ${label}`}
+        className="block h-full w-full overflow-hidden rounded-lg bg-elevated"
+      >
+        <img
+          src={displaySrc}
+          alt={label}
+          draggable={false}
+          loading="lazy"
+          decoding="async"
+          className="h-full w-full object-contain"
+          onError={() => {
+            if (displaySrc === src) {
+              setFailedSrcs((prev) => (prev.includes(src) ? prev : [...prev, src]));
+            } else {
+              setFailedThumbSrc(displaySrc);
+            }
           }}
         />
-      )}
-    </>
+      </button>
+      <span className="absolute right-2 top-2 opacity-0 transition-opacity duration-150 ease-out group-focus-within:opacity-100 group-hover:opacity-100">
+        <CopyImageButton src={src} label={label} />
+      </span>
+    </div>
   );
 }
 

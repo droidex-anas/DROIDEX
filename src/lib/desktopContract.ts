@@ -313,6 +313,8 @@ export interface NotifyOptions {
   silent?: boolean;
   /** Session to open when the user clicks the notification. */
   appSessionId?: string;
+  /** A PNG data URL to show in place of the app's icon. */
+  picture?: string;
 }
 
 export type NotifyResult =
@@ -611,9 +613,17 @@ export interface DroidexApi {
   filesAuthorizeRoot: (root: string) => Promise<string>;
   filesList: (accessToken: string, relative: string) => Promise<FilesListing>;
   filesPreview: (accessToken: string, relative: string) => Promise<FilePreviewPayload>;
+  filesWriteDocument: (
+    accessToken: string,
+    relative: string,
+    expected: string,
+    text: string,
+  ) => Promise<void>;
   filesOpen: (accessToken: string, relative: string) => Promise<void>;
   filesReveal: (accessToken: string, relative: string) => Promise<void>;
-  attachmentPreview: (path: string) => Promise<FilePreviewPayload>;
+  attachmentPreview: (path: string, maxBytes?: number) => Promise<FilePreviewPayload>;
+  /** How a text file begins, for its card; null when it is not text. */
+  attachmentExcerpt: (path: string) => Promise<string | null>;
   attachmentReveal: (path: string) => Promise<void>;
   nativeBrowserReserve: (
     browserSessionId: string,

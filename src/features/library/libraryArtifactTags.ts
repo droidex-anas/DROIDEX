@@ -1,11 +1,13 @@
-import type { ArtifactKind } from '@droidex/protocol';
-import { libraryOnlyPrompt } from './stagedLibraryArtifacts';
+import { artifactFilename, untitledExt } from './artifactFilename';
+import type { ArtifactKind, ArtifactRecord } from '@droidex/protocol';
 
 export interface ParsedLibraryArtifactRef {
   id: string;
   kind: ArtifactKind;
   title: string;
   version: string;
+  /** Its extension, when its title and kind do not already say it. */
+  ext?: string;
   canvasId?: string;
   frameId?: string;
   /** How the file began when it was sent. */
@@ -15,6 +17,50 @@ export interface ParsedLibraryArtifactRef {
 const ARTIFACT_BLOCK_RE = /<library-artifact\s+([^>]*?)(?:\/>|>([\s\S]*?)<\/library-artifact>)/g;
 const ATTR_RE = /(\w+)="([^"]*)"/g;
 const VALID_KINDS = new Set<ArtifactKind>(['doc', 'table', 'image', 'design', 'file', 'change']);
+
+const EXCERPT_CHARS = 2_000;
+
+/** What a prompt that is only Library files says to the agent; the user never typed it. */
+export function libraryOnlyPrompt(count: number): string {
+  return `Please review and work with the attached Library artifact${count === 1 ? '' : 's'}.`;
+}
+
+/**
+ * An artifact as a message carries it: with its text, or where to read it whole
+ * for an agent that opens files. extractLibraryArtifactTags reads it back.
+ */
+export function libraryArtifactTag({
+  artifact,
+  version = artifact.currentVersion,
+  content = artifact.previewText,
+  path,
+}: {
+  artifact: ArtifactRecord;
+  version?: number;
+  content?: string;
+  path?: string;
+}): string {
+  // A quote or a bracket in the title would end the tag early.
+  const title = artifact.title.replaceAll('"', "'").replaceAll('<', '‹').replaceAll('>', '›');
+  const attrs = [
+    `id="${artifact.id}"`,
+    `kind="${artifact.kind}"`,
+    `title="${title}"`,
+    `version="v${String(version)}"`,
+    ...(artifactFilename(artifact) === artifactFilename({ ...artifact, ext: '' })
+      ? []
+      : [`ext="${untitledExt(artifact)}"`]),
+    ...(artifact.designLink
+      ? [`canvasId="${artifact.designLink.canvasId}"`, `frameId="${artifact.designLink.frameId}"`]
+      : []),
+    ...(path ? [`path="${path}"`] : []),
+  ].join(' ');
+  const text = path ? '' : content.trim();
+  const excerpt = text.length > EXCERPT_CHARS ? `${text.slice(0, EXCERPT_CHARS)}\n…` : text;
+  return excerpt
+    ? `<library-artifact ${attrs}>\n${excerpt}\n</library-artifact>`
+    : `<library-artifact ${attrs} />`;
+}
 
 /** Extracts `<library-artifact ...>` blocks from a user message so they render as rich cards. */
 export function extractLibraryArtifactTags(text: string): {
@@ -45,6 +91,7 @@ export function extractLibraryArtifactTags(text: string): {
         title: titleText || 'Library artifact',
         version: versionText || 'v1',
         excerpt: (body ?? '').trim(),
+        ...(attrs.ext ? { ext: attrs.ext } : {}),
         ...(attrs.canvasId ? { canvasId: attrs.canvasId } : {}),
         ...(attrs.frameId ? { frameId: attrs.frameId } : {}),
       });

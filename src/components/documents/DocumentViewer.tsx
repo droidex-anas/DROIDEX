@@ -1,6 +1,5 @@
-// Shared read-only editorial Markdown document viewer. Uses the exact same
-// typography scale, page width, font family, and heading outline controls as
-// Library's DocStudioView so sidebar previews and Library docs feel identical.
+// Read-only Markdown viewer for what cannot be edited in place: attachments and
+// files too large to open whole. Editable documents use DocPage.
 
 import { useMemo, useRef } from 'react';
 import { Markdown } from '../Markdown';
@@ -55,7 +54,6 @@ export function DocumentViewer({ markdown, notice, className }: DocumentViewerPr
           headings={headings}
           onSelectHeading={handleSelectHeading}
           showOutline
-          showWidth
           showFontStyle
           tooltipPlacement="bottom"
         />

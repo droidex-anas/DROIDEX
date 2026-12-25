@@ -1,10 +1,7 @@
 import {
-  Archive,
   Css,
   Docker,
   Dotenv,
-  File,
-  FileText,
   Folder,
   FolderOpen,
   Html,
@@ -13,16 +10,15 @@ import {
   Json,
   Markdown,
   Npm,
-  Picture,
   Python,
   ReactMark,
   Rust,
   Shell,
   SlidersHorizontal,
-  Table,
   TypeScript,
 } from '@droidex/icons';
 import type { AriaAttributes } from 'react';
+import { FileMark } from './files/FileMark';
 import { resolveFilePresentation, type FilePresentationKind } from '../lib/filePresentation';
 
 interface FileTypeIconProps extends Pick<AriaAttributes, 'aria-hidden' | 'aria-label'> {
@@ -32,9 +28,9 @@ interface FileTypeIconProps extends Pick<AriaAttributes, 'aria-hidden' | 'aria-l
   className?: string;
 }
 
-// A file wears the mark of its language in one quiet tone; a kind with no mark
-// of its own uses a DROIDEX glyph.
-const KINDS: Record<FilePresentationKind, [IconComponent, string]> = {
+// A file wears the mark of its language in one quiet tone; any other wears the
+// DROIDEX mark of its format.
+const LANGUAGES: Partial<Record<FilePresentationKind, [IconComponent, string]>> = {
   react: [ReactMark, 'text-accent'],
   typescript: [TypeScript, 'text-accent'],
   javascript: [JavaScript, 'text-warning'],
@@ -49,12 +45,6 @@ const KINDS: Record<FilePresentationKind, [IconComponent, string]> = {
   package: [Npm, 'text-danger'],
   env: [Dotenv, 'text-warning'],
   config: [SlidersHorizontal, 'text-muted'],
-  image: [Picture, 'text-accent'],
-  pdf: [FileText, 'text-danger'],
-  document: [FileText, 'text-accent'],
-  spreadsheet: [Table, 'text-success'],
-  archive: [Archive, 'text-warning'],
-  unknown: [File, 'text-muted'],
 };
 
 export function FileTypeIcon({
@@ -65,16 +55,16 @@ export function FileTypeIcon({
   'aria-hidden': ariaHidden = true,
   'aria-label': ariaLabel,
 }: FileTypeIconProps) {
-  const [KindIcon, tone] = KINDS[resolveFilePresentation(filename).kind];
-  const Icon = isDirectory ? (expanded ? FolderOpen : Folder) : KindIcon;
-  const sizeClasses = className ? '' : 'h-4 w-4';
+  const [Icon, tone] = isDirectory
+    ? [expanded ? FolderOpen : Folder, 'text-muted']
+    : (LANGUAGES[resolveFilePresentation(filename).kind] ?? [null, '']);
+  const classes = `${className ?? 'size-icon-md'} shrink-0 ${tone}`;
+  const label = {
+    'aria-hidden': ariaHidden,
+    'aria-label': ariaHidden ? undefined : (ariaLabel ?? filename),
+    role: ariaHidden ? undefined : 'img',
+  };
+  if (!Icon) return <FileMark name={filename} className={classes} {...label} />;
 
-  return (
-    <Icon
-      className={`${sizeClasses} shrink-0 ${isDirectory ? 'text-muted' : tone} ${className ?? ''}`.trim()}
-      aria-hidden={ariaHidden}
-      aria-label={ariaHidden ? undefined : (ariaLabel ?? filename)}
-      role={ariaHidden ? undefined : 'img'}
-    />
-  );
+  return <Icon className={classes} {...label} />;
 }

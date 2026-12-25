@@ -184,15 +184,22 @@ function registerFilesIpc({ desktopIpc, filesRootAccess }) {
   desktopIpc.handle('files-preview', ({ accessToken, relative }) => {
     return files.readPreview(filesRootAccess.resolve(accessToken), relative);
   });
+  desktopIpc.handle('files-write-document', ({ accessToken, relative, expected, text }) => {
+    return files.writeDocument(filesRootAccess.resolve(accessToken), relative, { expected, text });
+  });
   desktopIpc.handle('files-open', ({ accessToken, relative }) => {
     return files.openDefault(filesRootAccess.resolve(accessToken), relative, shell);
   });
   // An attachment can sit outside every workspace (the attachment store, a
   // picked file), so it previews from its own folder; read-file already reads
   // any path the renderer names. There is deliberately no open-with-default-app.
-  desktopIpc.handle('attachment-preview', ({ path: filePath }) => {
+  desktopIpc.handle('attachment-preview', ({ path: filePath, maxBytes }) => {
     if (!path.isAbsolute(filePath)) throw new Error('Attachment path must be absolute');
-    return files.readPreview(path.dirname(filePath), path.basename(filePath));
+    return files.readPreview(path.dirname(filePath), path.basename(filePath), { maxBytes });
+  });
+  desktopIpc.handle('attachment-excerpt', ({ path: filePath }) => {
+    if (!path.isAbsolute(filePath)) throw new Error('Attachment path must be absolute');
+    return files.readExcerpt(filePath);
   });
   desktopIpc.handle('attachment-reveal', ({ path: filePath }) => {
     if (!path.isAbsolute(filePath)) throw new Error('Attachment path must be absolute');

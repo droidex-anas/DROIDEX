@@ -352,21 +352,17 @@ export function CompactingIndicator() {
 }
 
 export function TranscriptNotice({ event }: { event: TranscriptEvent }) {
+  // A chat Bot runs is not among the listed ones, so nothing here knows its harness.
+  const provider = useStoreSelector((state) =>
+    event.appSessionId in state.sessions ? state.sessions[event.appSessionId].provider : undefined,
+  );
   const models = useStoreSelector((state) =>
-    event.modelSwitch
-      ? providerModelCatalog(
-          state.sessions[event.appSessionId].provider,
-          state.models,
-          state.providerStatuses,
-        )
+    event.modelSwitch && provider
+      ? providerModelCatalog(provider, state.models, state.providerStatuses)
       : undefined,
   );
   // A switch the harness made by itself names the harness that made it.
-  const harness = useStoreSelector((state) =>
-    event.modelSwitch?.cause
-      ? PROVIDER_LABELS[state.sessions[event.appSessionId].provider]
-      : undefined,
-  );
+  const harness = event.modelSwitch?.cause && provider && PROVIDER_LABELS[provider];
   const name = (id: string) => catalogModel(models ?? [], id)?.displayName ?? id;
   let text: string | undefined;
   if (event.modelSwitch) {

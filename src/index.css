@@ -128,6 +128,21 @@
     --presence-amber: #ec7700;
     --presence-teal: #14a8b0;
     --on-presence: #111111;
+    --bot-orange: #ff8a4f;
+    --bot-teal: #57c2a6;
+    --bot-blue: #7397ff;
+    --bot-violet: #a98bff;
+    --bot-rose: #f583a4;
+    --bot-amber: #f2b544;
+    --bot-ink: #1f1b17;
+    --bot-shine: #ffffff;
+    --bot-accent-blue: #0070eb;
+    --bot-accent-orange: #cc4a00;
+    --bot-accent-teal: #00806a;
+    --bot-accent-indigo: #5654d4;
+    --bot-accent-violet: #8a45d6;
+    --bot-accent-rose: #d42a63;
+    --bot-accent-amber: #ffc53d;
     --ui-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
     --ui-font-size: 13px;
     --code-font-size: 12px;
@@ -1248,8 +1263,10 @@
 
   /* Chromium's 6px scrollbars take layout width, even though the track is
      transparent. Reserve it in vertical scrollers so content does not shift
-     when overflow starts; utility-layer gutter classes can refine or opt out. */
-  :where(.overflow-y-auto, .overflow-auto):not(.no-scrollbar) {
+     when overflow starts; utility-layer gutter classes can refine or opt out.
+     All of it is in :where(), since Tailwind repeats this rule after those
+     classes for a responsive one such as `sm:overflow-y-auto`. */
+  :where(.overflow-y-auto, .overflow-auto):where(:not(.no-scrollbar)) {
     scrollbar-gutter: stable;
   }
 
@@ -1986,6 +2003,11 @@
   syntax: '<length>';
   inherits: false;
   initial-value: 0px;
+}
+
+/* The page of a dialog comes once the dialog has opened around it. */
+.browser-page-in-dialog {
+  animation: fadeIn 0.16s ease-out 0.16s both;
 }
 
 @keyframes scroll-fade-x {

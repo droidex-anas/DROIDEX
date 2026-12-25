@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { LastGuess } from '@droidex/protocol';
+import { SMALL_MODEL_PROVIDERS, type LastGuess } from '@droidex/protocol';
 import { ChevronDown } from '@droidex/icons';
 import { SettingRow } from '../../components/settingsKit';
 import { Switch } from '../../components/Switch';
@@ -15,10 +15,13 @@ import { SegmentedControl } from '../../components/ui/SegmentedControl';
 import { useEscapeLayer } from '../../components/ui/useEscapeLayer';
 import { shallowEqual, useStoreSelector } from '../../hooks/useStore';
 import {
+  clearHabits,
   clearSuggestedTasks,
   configureSuggestions,
   leaveOutRepository,
+  listHabits,
   listHiddenTasks,
+  removeHabit,
   restoreSuggestedTask,
 } from '../../lib/commands';
 import { pathWithin, uniqueRepositoryWorkspaceCwds, workspaceName } from '../../lib/workspaces';
@@ -32,6 +35,15 @@ const TASK_SEARCH_OPTIONS = [
 
 export function SuggestionsSettings() {
   const settings = useStoreSelector((state) => state.suggestionSettings);
+  const lacksAutomatic = useStoreSelector(({ providerStatuses }) =>
+    // One that has not reported yet may still be ready.
+    SMALL_MODEL_PROVIDERS.every((able) =>
+      providerStatuses.some(
+        ({ provider, readiness }) => provider === able && readiness !== 'ready',
+      ),
+    ),
+  );
+  const reads = settings?.tasks && settings.taskSearch !== 'off';
   return (
     <>
       <PageHeader
@@ -64,7 +76,8 @@ export function SuggestionsSettings() {
               comes next. Automatic is Haiku in Claude Code chats and Luna in Codex chats. Every
               other chat goes to whichever of the two you are signed in to, so to Anthropic or
               OpenAI. High reasoning makes a guess slower.
-              {settings?.predictions && <LastGuessLine />}
+              {settings?.predictions &&
+                (lacksAutomatic && !settings.predictionModel ? <NoAutomatic /> : <LastGuessLine />)}
             </>
           }
         >
@@ -77,6 +90,20 @@ export function SuggestionsSettings() {
             }}
           />
         </SettingRow>
+        <SettingRow
+          label="Learn your habits"
+          description="At most once a day, the prediction model reads what you typed after recent replies and writes down what you tend to ask for and how you write. The lines stay on this Mac and go along with each guess to the prediction model."
+        >
+          <Switch
+            label="Learn your habits"
+            checked={settings?.learnHabits ?? false}
+            disabled={!settings?.predictions}
+            onChange={(learnHabits) => {
+              configureSuggestions({ learnHabits });
+            }}
+          />
+        </SettingRow>
+        {settings?.predictions && settings.learnHabits && <LearnedHabits />}
         <SettingRow
           label="Suggested tasks"
           description="A new chat shows work earlier chats left open in that repository. Agents write each one up as they find it, which adds a little to their replies. Applies to agents started after you change it."
@@ -107,12 +134,19 @@ export function SuggestionsSettings() {
         </SettingRow>
         <SettingRow
           label="Reading model"
-          description="It is sent what you typed and the replies around it, and matching file names, lines of code, commits and pull request titles. It gets no tools. Automatic is Haiku, or Luna without a Claude Code sign-in."
+          description={
+            <>
+              It is sent what you typed and the replies around it, and matching file names, lines of
+              code, commits and pull request titles. It gets no tools. Automatic is Haiku, or Luna
+              without a Claude Code sign-in.
+              {reads && lacksAutomatic && !settings.taskSearchModel && <NoAutomatic />}
+            </>
+          }
         >
           <SuggestionModelPicker
             label="Reading model"
             chosen={settings?.taskSearchModel ?? null}
-            disabled={!settings?.tasks || settings.taskSearch === 'off'}
+            disabled={!reads}
             // Haiku was still thinking after 17 minutes, and a reading is given up after 20.
             leftOutEffort="max"
             onChoose={(taskSearchModel) => {
@@ -127,12 +161,20 @@ export function SuggestionsSettings() {
         <HiddenTasks />
         <SettingRow
           label="Clear suggestion data"
-          description="Forgets the tasks agents wrote, what was found and what you hid. Your chats stay."
+          description="Forgets the tasks agents wrote, what was found, what you hid and the habits learned. Your chats stay."
         >
           <ClearButton disabled={!settings} />
         </SettingRow>
       </Card>
     </>
+  );
+}
+
+function NoAutomatic() {
+  return (
+    <span className="mt-1 block">
+      Automatic needs Claude Code or Codex, and neither is ready. Pick a model instead.
+    </span>
   );
 }
 
@@ -156,6 +198,78 @@ function LastGuessLine() {
   return <span className="mt-1 block">{line}</span>;
 }
 
+function LearnedHabits() {
+  const habits = useStoreSelector((state) => state.habits);
+  const isConnected = useStoreSelector((state) => state.connection === 'connected');
+  const [isOpen, setIsOpen] = useState(false);
+  const foldRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (isConnected) listHabits();
+  }, [isConnected]);
+  // The row pressed goes away, and with the last one the list's own button does too.
+  const change = (send: () => void, left: number) => () => {
+    send();
+    (left > 0 ? foldRef : listRef).current?.focus();
+  };
+  return (
+    <div ref={listRef} tabIndex={-1}>
+      {habits.length === 0 ? (
+        <SettingRow
+          label="Learned habits"
+          description="None yet. It takes ten prompts you type after a reply, and up to a day."
+        />
+      ) : (
+        <>
+          <SettingRow
+            label="Learned habits"
+            description="Remove a line that is wrong, and the model is told not to write it again."
+          >
+            <Button
+              ref={foldRef}
+              aria-expanded={isOpen}
+              aria-label={`Learned habits: ${String(habits.length)}`}
+              className="group"
+              onClick={() => {
+                setIsOpen(!isOpen);
+              }}
+            >
+              <span className="flex items-center gap-2 tabular-nums">
+                {habits.length}
+                <FoldChevron open={isOpen} />
+              </span>
+            </Button>
+          </SettingRow>
+          <Collapse open={isOpen}>
+            {habits.map((habit) => (
+              <SettingRow key={habit} label={habit}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Remove: ${habit}`}
+                  onClick={change(() => {
+                    removeHabit(habit);
+                  }, habits.length - 1)}
+                >
+                  Remove
+                </Button>
+              </SettingRow>
+            ))}
+            <SettingRow
+              label="Forget all of them"
+              description="New ones are learned only from what you type from then on."
+            >
+              <Button variant="ghost" size="sm" onClick={change(clearHabits, 0)}>
+                Forget all
+              </Button>
+            </SettingRow>
+          </Collapse>
+        </>
+      )}
+    </div>
+  );
+}
+
 function SkippedRepositories() {
   const { skipped, workspaces } = useStoreSelector(
     (state) => ({
@@ -173,7 +287,7 @@ function SkippedRepositories() {
   return (
     <SettingRow
       label="Skipped repositories"
-      description="Their chats are not read for tasks or memory, nor sent for predictions."
+      description="Their chats are not read for tasks, habits or memory, nor sent for predictions."
     >
       <Button
         ref={fieldRef}

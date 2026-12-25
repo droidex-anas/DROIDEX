@@ -1,16 +1,9 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type RefObject,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { Bell, GitPullRequest, PanelRight, Project } from '@droidex/icons';
 import type { ArtifactRecord, ProjectView, ProjectWorkerView } from '@droidex/protocol';
 import { useStoreSelector } from '../../hooks/useStore';
+import { useWidth } from '../../hooks/useWidth';
 import { getLocalStorage } from '../../lib/localStorage';
 import { autoFixedPrs, type PrWatches } from '../../lib/prWatches';
 import { Badge } from '../../components/ui/Badge';
@@ -276,25 +269,6 @@ function viewKey(view: PanelView): string {
   if (view.kind === 'diff') return `diff:${view.workerId}:${view.path}`;
   if (view.kind === 'outputs') return 'outputs';
   return `artifact:${view.artifactId}`;
-}
-
-/** An element's width as laid out, or 0 before its first layout. */
-function useWidth(ref: RefObject<HTMLElement | null>): number {
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const node = ref.current;
-    if (!node) return;
-    const update = () => {
-      setWidth(Math.round(node.getBoundingClientRect().width));
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(node);
-    return () => {
-      observer.disconnect();
-    };
-  }, [ref]);
-  return width;
 }
 
 function storedPanelWidth(): number {

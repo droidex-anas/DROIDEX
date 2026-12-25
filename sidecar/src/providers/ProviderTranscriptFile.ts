@@ -18,6 +18,7 @@ import type { ContextWindowTokens, SessionSummary, TranscriptEvent } from '@droi
 import type { StoredMessageLine, StoredSessionStart } from '../sessionTranscriptParser.js';
 import { STEER_MESSAGE_PREFIX } from '../sessionTranscriptParser.js';
 import { storedNoticeLine } from '../sessionNotices.js';
+import { mergeStreamingDelta } from '../streamingDeltaCoalescer.js';
 import { ProviderTranscriptAnchors } from './ProviderTranscriptAnchors.js';
 
 // The head line: a StoredSessionStart plus the settings readSessionModelSettings
@@ -64,6 +65,8 @@ interface PendingMessage {
   id: string;
   ts: number;
   blocks: ContentBlock[];
+  /** The same message as the window was sent it, each run of text as one event. */
+  events: TranscriptEvent[];
   forkPointId?: string;
 }
 
@@ -93,7 +96,7 @@ export class ProviderTranscriptFile {
 
   // A turn's prompt. The renderer already showed it, so it is persisted here
   // rather than replayed as a live event.
-  appendPrompt(text: string, steered = false): Promise<void> {
+  appendPrompt(text: string, steered = false, deliveryId?: string): Promise<void> {
     if (!text) return this.writes;
     const ts = Date.now();
     return this.sealThenWrite(
@@ -102,8 +105,19 @@ export class ProviderTranscriptFile {
         [{ type: 'text', text }],
         `${steered ? STEER_MESSAGE_PREFIX : 'prompt-'}${this.nextPromptId(ts)}`,
         ts,
+        { deliveryId },
       ),
     );
+  }
+
+  // Correlated acceptance marker for a receipted delivery, ignored by UI replay.
+  appendDeliveryAccepted(deliveryId: string): Promise<void> {
+    if (!deliveryId) return this.writes;
+    return this.writeLine({
+      type: 'delivery_accepted',
+      deliveryId,
+      timestamp: new Date().toISOString(),
+    });
   }
 
   append(event: TranscriptEvent): void | Promise<void> {
@@ -116,6 +130,7 @@ export class ProviderTranscriptFile {
           [{ type: 'text', text: event.text ?? '' }],
           event.steered ? `${STEER_MESSAGE_PREFIX}${event.id}` : event.id,
           event.ts,
+          { deliveryId: event.deliveryId },
         ),
       );
     }
@@ -124,15 +139,18 @@ export class ProviderTranscriptFile {
     if (notice) return this.sealThenWrite(notice);
     const block = assistantBlock(event);
     if (block) {
-      this.pending ??= { id: event.id, ts: event.ts, blocks: [] };
+      this.pending ??= { id: event.id, ts: event.ts, blocks: [], events: [] };
       if (event.forkPointId) this.pending.forkPointId = event.forkPointId;
       addBlock(this.pending.blocks, block);
+      addEvent(this.pending.events, event);
       return;
     }
     const result = toolResultBlock(event);
     if (!result) return;
     // A result belongs after the call that produced it.
-    return this.sealThenWrite(messageLine('user', [result], event.id, event.ts, event.forkPointId));
+    return this.sealThenWrite(
+      messageLine('user', [result], event.id, event.ts, { forkPointId: event.forkPointId }),
+    );
   }
 
   // Called when a turn settles and when the session closes. Settles once
@@ -151,6 +169,11 @@ export class ProviderTranscriptFile {
   // streaming stays open, so a reader never splits it into two stored lines.
   written(): Promise<void> {
     return this.writes;
+  }
+
+  /** The message still streaming, which no stored line holds yet. */
+  openEvents(): readonly TranscriptEvent[] {
+    return this.pending?.events ?? [];
   }
 
   read(): Promise<string> {
@@ -180,7 +203,9 @@ export class ProviderTranscriptFile {
     if (!message) return undefined;
     this.pending = null;
     return this.writeLine(
-      messageLine('assistant', message.blocks, message.id, message.ts, message.forkPointId),
+      messageLine('assistant', message.blocks, message.id, message.ts, {
+        forkPointId: message.forkPointId,
+      }),
     );
   }
 
@@ -252,6 +277,18 @@ function addBlock(blocks: ContentBlock[], block: ContentBlock): void {
   } else blocks.push(block);
 }
 
+function addEvent(events: TranscriptEvent[], event: TranscriptEvent): void {
+  const messageId = event.textUpdate?.messageId;
+  // One message's text is one row, also when it goes on after a tool call.
+  const index = messageId
+    ? events.findLastIndex((e) => e.kind === event.kind && e.textUpdate?.messageId === messageId)
+    : events.length - 1;
+  const previous = events.at(index);
+  const merged = index >= 0 && previous && mergeStreamingDelta(previous, event);
+  if (merged) events[index] = merged;
+  else events.push(event);
+}
+
 async function hasContent(path: string): Promise<boolean> {
   try {
     return (await stat(path)).size > 0;
@@ -285,14 +322,15 @@ function messageLine(
   content: ContentBlock[],
   id: string,
   ts: number,
-  forkPointId?: string,
+  meta?: { forkPointId?: string; deliveryId?: string },
 ): StoredMessageLine {
   return {
     type: 'message',
     id,
     timestamp: new Date(ts).toISOString(),
     message: { role, content },
-    ...(forkPointId ? { forkPointId } : {}),
+    ...(meta?.forkPointId ? { forkPointId: meta.forkPointId } : {}),
+    ...(meta?.deliveryId ? { deliveryId: meta.deliveryId } : {}),
   };
 }
 
@@ -411,6 +449,9 @@ function headLine(summary: SessionSummary): ProviderSessionStart {
     ...(summary.resumeId ? { resumeId: summary.resumeId } : {}),
     ...(summary.canvasTools ? { canvasTools: summary.canvasTools } : {}),
     ...(summary.projectTools ? { projectTools: summary.projectTools } : {}),
+    ...(summary.sessionPurpose === 'bot' ? { sessionPurpose: 'bot' } : {}),
+    ...(summary.botTools ? { botTools: summary.botTools } : {}),
+    ...(summary.startedBy?.by === 'bot' ? { startedBy: summary.startedBy } : {}),
     ...(summary.modelId ? { modelId: summary.modelId } : {}),
     ...(summary.reasoningEffort ? { reasoningEffort: summary.reasoningEffort } : {}),
     ...(summary.ultracode !== undefined ? { ultracode: summary.ultracode } : {}),

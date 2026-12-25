@@ -39,6 +39,7 @@ import type { ChildAccess } from './hooks/storeChildSession';
 import Sidebar from './components/Sidebar';
 import EditorOpenMenu from './components/EditorOpenMenu';
 import Toaster from './components/ui/Toaster';
+import { OpenedFilesHost } from './components/files/OpenedFilesHost';
 import { ArtifactViewer } from './features/library/ArtifactViewer';
 import { OutsideSecrets } from './components/secrets/OutsideSecrets';
 import { Button } from './components/ui/Button';
@@ -121,9 +122,12 @@ import {
   ImportSessionLazySurface,
   LazyAgentsWorkspace,
   LazyBackgroundWorkspace,
+  LazyBotChat,
   LazyFilesWorkspace,
   LazyMissionControl,
   LazyPullRequestsView,
+  LazyFilePane,
+  LazyLibraryDocPane,
   LazyPullRequestPane,
   LazyReviewPanel,
   RightPanelLazySurface,
@@ -134,12 +138,14 @@ import {
   utilityToolFallback,
 } from './lib/lazySurfaces';
 import { noteComposerNotApplicable, noteFirstMeaningfulShellPaint } from './lib/rendererPerf';
+import { useBotChatRoute } from './components/bots/useBotChatRoute';
 
 const LazyRemoteApprovalPanel = lazy(() =>
   import('./components/RemoteApprovalPanel').then((module) => ({
     default: module.RemoteApprovalPanel,
   })),
 );
+const LazyBotHost = lazy(() => import('./components/bots/BotHost'));
 
 function ContextListIcon({ className }: { className?: string }) {
   return (
@@ -239,6 +245,7 @@ export default function App() {
   const dispatch = useStoreDispatch();
   const store = useStoreApi();
   const state = useStoreSelector(selectShellState, equalShellState);
+  const botChatOpen = useBotChatRoute();
   const closeImportSession = useCallback(() => {
     dispatch({ type: 'CLOSE_IMPORT_SESSION' });
   }, [dispatch]);
@@ -346,7 +353,8 @@ export default function App() {
   // the visit and it comes back with the chat.
   const fullContentRoute =
     !embedded &&
-    (state.mainView === 'pull-requests' ||
+    (botChatOpen ||
+      state.mainView === 'pull-requests' ||
       state.mainView === 'automations' ||
       state.mainView === 'project' ||
       state.mainView === 'library');
@@ -860,7 +868,11 @@ export default function App() {
                       : `relative min-h-0 flex-1 ${chatObscured ? 'pointer-events-none' : ''}`
                   }`}
                 >
-                  {!embedded && state.mainView === 'pull-requests' ? (
+                  {!embedded && botChatOpen ? (
+                    <Suspense fallback={null}>
+                      <LazyBotChat />
+                    </Suspense>
+                  ) : !embedded && state.mainView === 'pull-requests' ? (
                     <Suspense fallback={<PullRequestsSkeleton />}>
                       <LazyPullRequestsView />
                     </Suspense>
@@ -1153,6 +1165,64 @@ export default function App() {
                             </Suspense>
                           );
                         }
+                        if (tab.tool === 'document') {
+                          if (!tab.artifactId) return null;
+                          return (
+                            <Suspense fallback={utilityToolFallback('document')}>
+                              <LazyLibraryDocPane
+                                artifactId={tab.artifactId}
+                                appSessionId={activeSession.appSessionId}
+                                title={tab.label}
+                                expanded={paneExpanded}
+                                onToggleExpanded={() => {
+                                  setExpandedPaneAppSessionId(
+                                    paneExpanded ? null : activeSession.appSessionId,
+                                  );
+                                }}
+                                onRename={(label) => {
+                                  dispatch({
+                                    type: 'UPDATE_UTILITY_TAB',
+                                    tabId: tab.id,
+                                    appSessionId: activeSession.appSessionId,
+                                    label,
+                                  });
+                                }}
+                                onClose={() => {
+                                  setExpandedPaneAppSessionId(null);
+                                  dispatch({
+                                    type: 'CLOSE_UTILITY_TAB',
+                                    tabId: tab.id,
+                                    appSessionId: activeSession.appSessionId,
+                                  });
+                                }}
+                              />
+                            </Suspense>
+                          );
+                        }
+                        if (tab.tool === 'file') {
+                          if (!tab.opened) return null;
+                          return (
+                            <Suspense fallback={utilityToolFallback('file')}>
+                              <LazyFilePane
+                                opened={tab.opened}
+                                expanded={paneExpanded}
+                                onToggleExpanded={() => {
+                                  setExpandedPaneAppSessionId(
+                                    paneExpanded ? null : activeSession.appSessionId,
+                                  );
+                                }}
+                                onRename={(label) => {
+                                  dispatch({
+                                    type: 'UPDATE_UTILITY_TAB',
+                                    tabId: tab.id,
+                                    appSessionId: activeSession.appSessionId,
+                                    label,
+                                  });
+                                }}
+                              />
+                            </Suspense>
+                          );
+                        }
                         if (tab.tool === 'terminal') {
                           return (
                             <Suspense fallback={utilityToolFallback('terminal')}>
@@ -1283,8 +1353,15 @@ export default function App() {
           ))}
         {!embedded && <OutsideSecrets />}
         <ArtifactViewer />
+        <OpenedFilesHost />
 
         <AnimatePresence>{state.settingsOpen && <SettingsLazyHost />}</AnimatePresence>
+
+        {!embedded && (
+          <Suspense fallback={null}>
+            <LazyBotHost welcome={onboard.ready && !showWizard && !isRemoteClient()} />
+          </Suspense>
+        )}
 
         {/* Every chat's browser page. Last, so the pane's slot is laid out before
           the pages anchored to it. */}

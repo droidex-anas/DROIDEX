@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { foldable } from '@codemirror/language';
+import { ensureSyntaxTree, foldable } from '@codemirror/language';
 import { EditorState, type StateCommand, type Transaction } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
 import { buildMarkdownDecorations } from './liveMarkdownDecorations';
@@ -14,11 +14,15 @@ import {
 } from './liveMarkdown';
 
 function editorState(doc: string, caret = doc.length): EditorState {
-  return EditorState.create({
+  const state = EditorState.create({
     doc,
     selection: { anchor: caret },
     extensions: liveMarkdown(),
   });
+  // A new state parses for 20 ms at most, which a busy machine can overrun. The
+  // editor redraws once the rest is parsed; here an empty update takes it over.
+  assert.ok(ensureSyntaxTree(state, doc.length, 10_000));
+  return state.update({}).state;
 }
 
 function scanDecorations(state: EditorState) {

@@ -23,6 +23,10 @@ export interface BrowserBox {
 export interface BrowserState {
   browserSessionId: string;
   appSessionId?: string;
+  /** The page of a chat of Bot, which no session list names. */
+  bot?: true;
+  /** The user has the page to themselves: its agent can neither use nor see it until they give it back. */
+  userControl?: boolean;
   url: string;
   title?: string;
   viewport: BrowserViewport;
@@ -101,6 +105,7 @@ export type BrowserNativeActionPayload =
   | {
       action: 'snapshot' | 'changes' | 'network' | 'console' | 'close' | 'fillCredentials';
     }
+  | { action: 'handOver'; userControl: boolean }
   | { action: 'resize'; viewport: BrowserViewport; viewportMode: BrowserViewportMode }
   | { action: 'colorScheme'; colorScheme: BrowserColorScheme }
   | { action: 'awaitViewport'; viewport: BrowserViewport }
@@ -178,6 +183,8 @@ export interface BrowserSignIn {
 export type BrowserNativeOkResult = BrowserNativeResultEnvelope & {
   ok: true;
   snapshot?: BrowserNativeSnapshot;
+  /** For handOver, where main knows the page to be, asleep or not. */
+  address?: Omit<BrowserNativeSnapshot, 'scroll'>;
   inspection?: BrowserElementInspection;
   networkEvents?: BrowserNetworkEvent[];
   consoleEvents?: BrowserConsoleEvent[];

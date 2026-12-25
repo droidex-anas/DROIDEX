@@ -20,6 +20,7 @@ import {
   BRIDGE_PROTOCOL_VERSION,
   type ServerWireMessage,
 } from '@droidex/protocol';
+import { skipIntroductions } from './skipIntroductions';
 
 const PREVIEW_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; worker-src 'none'; img-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
@@ -297,6 +298,7 @@ export async function withCanvasHost(
     if (!rootPid) throw new Error('Electron launched without a PID');
     childPids = descendants(rootPid);
     const page = await app.firstWindow();
+    await skipIntroductions(page);
     await bounded(
       page.evaluate(async () => {
         if (!window.droidex) throw new Error('Missing preload');

@@ -8,20 +8,19 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
-  type ReactNode,
   type Ref,
 } from 'react';
 import {
   Compartment,
   EditorState,
   StateField,
+  Transaction,
   type Extension,
   type Range,
 } from '@codemirror/state';
-import { insertNewline, redo, undo } from '@codemirror/commands';
+import { insertNewline } from '@codemirror/commands';
 import {
   Decoration,
   type DecorationSet,
@@ -32,19 +31,12 @@ import {
 import {
   Bold,
   Code,
-  Heading1,
-  Heading2,
-  Heading3,
   Italic,
   Link,
   List,
   ListOrdered,
   ListTodo,
-  Quote,
-  RotateCcw,
   SquareCode,
-  Table,
-  Undo,
   type IconComponent,
 } from '@droidex/icons';
 import { insertNewlineContinueMarkup, liveMarkdown } from '../composer/liveMarkdown';
@@ -52,11 +44,10 @@ import { markdownStyles } from '../composer/liveMarkdownTheme';
 import { applyDraftFormat, type DraftFormatAction } from '../../lib/composerFormatting';
 import { Tooltip } from '../ui/Tooltip';
 import { cn } from '../ui/cn';
+import { newerCopy, unwrapSelection, wrappedLines } from './wrappedLines';
 
-const utf8 = new TextEncoder();
-
-export type MarkdownEditorVariant = 'editorial' | 'document' | 'field' | 'bare';
-export type MarkdownEditorToolbar = 'none' | 'compact' | 'full' | 'floating';
+export type MarkdownEditorVariant = 'editorial' | 'field' | 'bare';
+export type MarkdownEditorToolbar = 'none' | 'compact';
 
 export interface MarkdownCaretPoint {
   x: number;
@@ -79,19 +70,15 @@ export interface MarkdownEditorProps {
   placeholder?: string;
   variant?: MarkdownEditorVariant;
   toolbar?: MarkdownEditorToolbar;
-  /** Optional controls rendered on the trailing edge of the top toolbar. */
-  toolbarTrailing?: ReactNode;
   readOnly?: boolean;
   disabled?: boolean;
   autoFocus?: boolean;
   caretAt?: MarkdownCaretPoint | null;
-  /** Optional minimum height in pixels for `field` or `document` variants. */
+  /** Optional minimum height in pixels for the `field` variant. */
   minHeightPx?: number;
   /** Optional maximum height in pixels before the editor scrolls internally. */
   maxHeightPx?: number;
-  maxBytes?: number;
   maxChars?: number;
-  showWordCount?: boolean;
   extraExtensions?: Extension[];
   className?: string;
   editorClassName?: string;
@@ -220,7 +207,7 @@ function createVariantTheme(
       },
       '.cm-line': { padding: '2px 0' },
       '.cm-md-h1': {
-        fontSize: 'calc(var(--font-size-heading) * var(--doc-scale, 1))',
+        fontSize: 'calc(var(--font-size-title) * var(--doc-scale, 1))',
         fontWeight: '600',
         lineHeight: '1.25',
         letterSpacing: '-0.02em',
@@ -228,7 +215,7 @@ function createVariantTheme(
         paddingBottom: '4px',
       },
       '.cm-md-h2': {
-        fontSize: 'calc(var(--font-size-prose) * var(--doc-scale, 1))',
+        fontSize: 'calc(var(--font-size-heading) * var(--doc-scale, 1))',
         fontWeight: '600',
         lineHeight: '1.3',
         letterSpacing: '-0.015em',
@@ -236,7 +223,7 @@ function createVariantTheme(
         paddingBottom: '2px',
       },
       '.cm-md-h3': {
-        fontSize: 'calc(var(--font-size-prose) * var(--doc-scale, 1))',
+        fontSize: 'calc(var(--font-size-subheading) * var(--doc-scale, 1))',
         fontWeight: '600',
         lineHeight: '1.38',
         paddingTop: '10px',
@@ -260,24 +247,6 @@ function createVariantTheme(
       },
     });
   }
-  if (variant === 'document') {
-    return EditorView.theme({
-      '&': {
-        fontSize: 'var(--font-size-prose)',
-        minHeight: `${String(minHeightPx ?? 320)}px`,
-        ...(maxHeightPx ? { maxHeight: `${String(maxHeightPx)}px` } : {}),
-      },
-      '.cm-scroller': {
-        lineHeight: '1.68',
-        overflow: maxHeightPx ? 'auto' : 'visible',
-      },
-      '.cm-content': {
-        padding: '18px 20px 32px 20px',
-        minHeight: `${String(minHeightPx ?? 320)}px`,
-      },
-      '.cm-line': { padding: '2px 0' },
-    });
-  }
   return EditorView.theme({
     '&': {
       fontSize: 'var(--font-size-body)',
@@ -296,13 +265,40 @@ function createVariantTheme(
   });
 }
 
+const BLOCK_ACTIONS = new Set<DraftFormatAction>([
+  'heading1',
+  'heading2',
+  'heading3',
+  'bulletList',
+  'numberedList',
+  'taskList',
+  'quote',
+]);
+
+// Only the part that differs, so the caret, the scroll and the lines around it hold still.
+function changedPart(current: string, next: string) {
+  let from = 0;
+  while (from < current.length && current[from] === next[from]) from += 1;
+  let to = current.length;
+  let end = next.length;
+  while (to > from && end > from && current[to - 1] === next[end - 1]) {
+    to -= 1;
+    end -= 1;
+  }
+  return { from, to, insert: next.slice(from, end) };
+}
+
 function dispatchFormat(view: EditorView, action: DraftFormatAction): boolean {
   if (view.state.readOnly) return false;
+  // A heading, list or quote takes the whole paragraph, not the wrapped line the caret is in.
+  if (BLOCK_ACTIONS.has(action)) {
+    view.dispatch({ changes: unwrapSelection(view.state), userEvent: 'input.format' });
+  }
   const doc = view.state.doc.toString();
   const { from, to } = view.state.selection.main;
   const edited = applyDraftFormat(doc, from, to, action);
   view.dispatch({
-    changes: { from: 0, to: doc.length, insert: edited.text },
+    changes: changedPart(doc, edited.text),
     selection: { anchor: edited.selectionStart, head: edited.selectionEnd },
     scrollIntoView: true,
     userEvent: 'input.format',
@@ -334,76 +330,27 @@ const COMPACT_GROUPS: ToolbarItem[][] = [
   ],
 ];
 
-const FULL_GROUPS: ToolbarItem[][] = [
-  [
-    {
-      action: 'heading1',
-      icon: Heading1,
-      label: 'Heading 1',
-      shortcut: '⌘⌥1',
-      markKey: 'heading1',
-    },
-    {
-      action: 'heading2',
-      icon: Heading2,
-      label: 'Heading 2',
-      shortcut: '⌘⌥2',
-      markKey: 'heading2',
-    },
-    {
-      action: 'heading3',
-      icon: Heading3,
-      label: 'Heading 3',
-      shortcut: '⌘⌥3',
-      markKey: 'heading3',
-    },
-  ],
-  [
-    { action: 'bold', icon: Bold, label: 'Bold', shortcut: '⌘B' },
-    { action: 'italic', icon: Italic, label: 'Italic', shortcut: '⌘I' },
-    { action: 'inlineCode', icon: Code, label: 'Inline code', shortcut: '⌘E' },
-    { action: 'link', icon: Link, label: 'Link', shortcut: '⌘K' },
-  ],
-  [
-    { action: 'bulletList', icon: List, label: 'Bulleted list', markKey: 'bulletList' },
-    { action: 'numberedList', icon: ListOrdered, label: 'Numbered list', markKey: 'numberedList' },
-    { action: 'taskList', icon: ListTodo, label: 'Task list', markKey: 'taskList' },
-    { action: 'quote', icon: Quote, label: 'Quote', markKey: 'quote' },
-  ],
-  [
-    { action: 'codeBlock', icon: SquareCode, label: 'Code block' },
-    { action: 'table', icon: Table, label: 'Insert table' },
-  ],
-];
-
-function countWords(text: string): number {
+export function countWords(text: string): number {
   const trimmed = text.trim();
   if (!trimmed) return 0;
   return trimmed.split(/\s+/).length;
 }
 
-function formatBytes(bytes: number): string {
-  return bytes % 1024 === 0 ? `${String(bytes / 1024)} KiB` : `${String(bytes)} B`;
-}
-
 export function MarkdownEditor({
   ref,
-  value,
+  value: given,
   onChange,
   label,
   placeholder = 'Start writing…',
   variant = 'field',
   toolbar = 'none',
-  toolbarTrailing,
   readOnly = false,
   disabled = false,
   autoFocus = false,
   caretAt = null,
   minHeightPx,
   maxHeightPx,
-  maxBytes,
   maxChars,
-  showWordCount = false,
   extraExtensions,
   className,
   editorClassName,
@@ -412,6 +359,8 @@ export function MarkdownEditor({
   onFocus,
   onBlur,
 }: MarkdownEditorProps) {
+  // CodeMirror ends every line with \n, so any other ending would never match its text.
+  const value = given.replace(/\r\n?/g, '\n');
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const [focused, setFocused] = useState(false);
@@ -485,7 +434,7 @@ export function MarkdownEditor({
               return true;
             },
           }),
-          ...(variant === 'editorial' ? [editorialHeadingField] : []),
+          ...(variant === 'editorial' ? [editorialHeadingField, wrappedLines] : []),
           EditorView.lineWrapping,
           placeholderComp.current.of(cmPlaceholder(placeholder)),
           labelComp.current.of(EditorView.contentAttributes.of({ 'aria-label': label })),
@@ -569,10 +518,10 @@ export function MarkdownEditor({
     if (!view) return;
     const current = view.state.doc.toString();
     if (current === value) return;
-    const anchor = Math.min(view.state.selection.main.anchor, value.length);
+    // Undo takes back what was typed here, never what someone else wrote.
     view.dispatch({
-      changes: { from: 0, to: current.length, insert: value },
-      selection: { anchor },
+      changes: changedPart(current, value),
+      annotations: [newerCopy.of(true), Transaction.addToHistory.of(false)],
     });
   }, [value]);
 
@@ -605,196 +554,46 @@ export function MarkdownEditor({
     });
   }, [variant, minHeightPx, maxHeightPx]);
 
-  const showTopToolbar = (toolbar === 'compact' || toolbar === 'full') && !effectiveReadOnly;
-  const showFloatingToolbar = toolbar === 'floating' && !effectiveReadOnly;
-  const showStats = showWordCount || maxBytes !== undefined || maxChars !== undefined;
-
-  const handleUndo = () => {
-    const view = viewRef.current;
-    if (!view) return;
-    undo(view);
-    view.focus();
-  };
-
-  const handleRedo = () => {
-    const view = viewRef.current;
-    if (!view) return;
-    redo(view);
-    view.focus();
-  };
+  const showTopToolbar = toolbar === 'compact' && !effectiveReadOnly;
 
   const shellClass =
     variant === 'bare' || variant === 'editorial'
       ? cn('relative flex flex-col', className)
       : cn(
-          'relative flex flex-col overflow-clip transition-colors duration-150 ease-out',
-          variant === 'document' ? 'rounded-lg bg-surface' : 'rounded-lg bg-field',
+          'relative flex flex-col overflow-clip rounded-lg bg-field transition-colors duration-150 ease-out',
           disabled && 'cursor-not-allowed opacity-50',
-          focused && variant === 'field' && 'bg-active/60',
+          focused && 'bg-active/60',
           className,
         );
 
   return (
     <div className={shellClass} data-focused={focused || undefined}>
-      {showTopToolbar && (
-        <MarkdownTopToolbar
-          label={label}
-          toolbar={toolbar}
-          variant={variant}
-          marks={marks}
-          onFormat={applyFormat}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          trailing={toolbarTrailing}
-        />
-      )}
+      {showTopToolbar && <MarkdownTopToolbar label={label} marks={marks} onFormat={applyFormat} />}
 
       <div ref={hostRef} className={cn('min-w-0 flex-1 text-primary', editorClassName)} />
 
-      {showFloatingToolbar && (
-        <FloatingEditorialToolbar
-          label={label}
-          marks={marks}
-          onFormat={applyFormat}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-        />
-      )}
-
-      {showStats && (
-        <MarkdownStatsBar
-          value={value}
-          showWordCount={showWordCount}
-          maxBytes={maxBytes}
-          maxChars={maxChars}
-        />
-      )}
-    </div>
-  );
-}
-
-/**
- * Minimal frosted glass floating pill toolbar anchored cleanly at the bottom
- * of an editorial document surface — keeps the document canvas distraction-free.
- */
-function FloatingEditorialToolbar({
-  label,
-  marks,
-  onFormat,
-  onUndo,
-  onRedo,
-}: {
-  label: string;
-  marks: ActiveMarks;
-  onFormat: (action: DraftFormatAction) => void;
-  onUndo: () => void;
-  onRedo: () => void;
-}) {
-  return (
-    <div className="pointer-events-none sticky bottom-4 z-20 mt-4 flex justify-center">
-      <div
-        role="toolbar"
-        aria-label={`${label} formatting`}
-        className="pointer-events-auto inline-flex flex-wrap items-center gap-1 rounded-full bg-raised/90 px-2 py-1 shadow-lg frosted-sm"
-      >
-        {FULL_GROUPS.map((group, groupIndex) => (
-          <div key={groupIndex} className="flex items-center gap-1">
-            {groupIndex > 0 && <span className="mx-1 h-4 w-px bg-divider" aria-hidden="true" />}
-            {group.map((item) => {
-              const Icon = item.icon;
-              const active = item.markKey ? marks[item.markKey] : false;
-              const tip = item.shortcut ? `${item.label} (${item.shortcut})` : item.label;
-              return (
-                <Tooltip key={item.action} label={tip} placement="top">
-                  <button
-                    type="button"
-                    aria-label={item.label}
-                    aria-pressed={item.markKey ? active : undefined}
-                    onMouseDown={(event) => {
-                      event.preventDefault();
-                    }}
-                    onClick={() => {
-                      onFormat(item.action);
-                    }}
-                    className={cn(
-                      'flex size-control-sm cursor-pointer items-center justify-center rounded-full transition-colors duration-150 ease-out',
-                      active
-                        ? 'bg-active text-primary'
-                        : 'text-secondary hover:bg-active/70 hover:text-primary',
-                    )}
-                  >
-                    <Icon className="size-icon-sm" aria-hidden="true" />
-                  </button>
-                </Tooltip>
-              );
-            })}
-          </div>
-        ))}
-        <div className="flex items-center gap-1">
-          <span className="mx-1 h-4 w-px bg-divider" aria-hidden="true" />
-          <Tooltip label="Undo (⌘Z)" placement="top">
-            <button
-              type="button"
-              aria-label="Undo"
-              onMouseDown={(event) => {
-                event.preventDefault();
-              }}
-              onClick={onUndo}
-              className="flex size-control-sm cursor-pointer items-center justify-center rounded-full text-secondary transition-colors duration-150 ease-out hover:bg-active/70 hover:text-primary"
-            >
-              <Undo className="size-icon-sm" aria-hidden="true" />
-            </button>
-          </Tooltip>
-          <Tooltip label="Redo (⇧⌘Z)" placement="top">
-            <button
-              type="button"
-              aria-label="Redo"
-              onMouseDown={(event) => {
-                event.preventDefault();
-              }}
-              onClick={onRedo}
-              className="flex size-control-sm cursor-pointer items-center justify-center rounded-full text-secondary transition-colors duration-150 ease-out hover:bg-active/70 hover:text-primary"
-            >
-              <RotateCcw className="size-icon-sm -scale-x-100" aria-hidden="true" />
-            </button>
-          </Tooltip>
-        </div>
-      </div>
+      {maxChars !== undefined && <CharacterCount length={value.length} max={maxChars} />}
     </div>
   );
 }
 
 function MarkdownTopToolbar({
   label,
-  toolbar,
-  variant,
   marks,
   onFormat,
-  onUndo,
-  onRedo,
-  trailing,
 }: {
   label: string;
-  toolbar: 'compact' | 'full';
-  variant: MarkdownEditorVariant;
   marks: ActiveMarks;
   onFormat: (action: DraftFormatAction) => void;
-  onUndo: () => void;
-  onRedo: () => void;
-  trailing?: ReactNode;
 }) {
-  const groups = toolbar === 'full' ? FULL_GROUPS : COMPACT_GROUPS;
   return (
     <div
       role="toolbar"
       aria-label={`${label} formatting`}
-      className={cn(
-        'sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 backdrop-blur-sm',
-        variant === 'document' ? 'bg-surface/95' : 'bg-elevated/90',
-      )}
+      className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 backdrop-blur-sm bg-elevated/90"
     >
       <div className="flex flex-wrap items-center gap-1">
-        {groups.map((group, groupIndex) => (
+        {COMPACT_GROUPS.map((group, groupIndex) => (
           <div
             key={groupIndex}
             className={cn('flex items-center gap-1', groupIndex > 0 && 'pl-1.5')}
@@ -829,86 +628,20 @@ function MarkdownTopToolbar({
             })}
           </div>
         ))}
-        {toolbar === 'full' && (
-          <div className="flex items-center gap-1 pl-1.5">
-            <Tooltip label="Undo (⌘Z)" placement="bottom">
-              <button
-                type="button"
-                aria-label="Undo"
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                }}
-                onClick={onUndo}
-                className="flex size-control-sm cursor-pointer items-center justify-center rounded-md text-muted transition-colors duration-150 ease-out hover:bg-active/70 hover:text-primary"
-              >
-                <Undo className="size-icon-sm" aria-hidden="true" />
-              </button>
-            </Tooltip>
-            <Tooltip label="Redo (⇧⌘Z)" placement="bottom">
-              <button
-                type="button"
-                aria-label="Redo"
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                }}
-                onClick={onRedo}
-                className="flex size-control-sm cursor-pointer items-center justify-center rounded-md text-muted transition-colors duration-150 ease-out hover:bg-active/70 hover:text-primary"
-              >
-                <RotateCcw className="size-icon-sm -scale-x-100" aria-hidden="true" />
-              </button>
-            </Tooltip>
-          </div>
-        )}
       </div>
-      {trailing && <div className="flex shrink-0 items-center gap-2">{trailing}</div>}
     </div>
   );
 }
 
-function MarkdownStatsBar({
-  value,
-  showWordCount,
-  maxBytes,
-  maxChars,
-}: {
-  value: string;
-  showWordCount: boolean;
-  maxBytes?: number;
-  maxChars?: number;
-}) {
-  const stats = useMemo(() => {
-    const byteCount = maxBytes !== undefined ? utf8.encode(value).byteLength : 0;
-    const charCount = value.length;
-    const wordCount = showWordCount ? countWords(value) : 0;
-    const overBytes = maxBytes !== undefined && byteCount > maxBytes;
-    const overChars = maxChars !== undefined && charCount > maxChars;
-    return { byteCount, charCount, wordCount, overBytes, overChars };
-  }, [value, maxBytes, maxChars, showWordCount]);
-
+function CharacterCount({ length, max }: { length: number; max: number }) {
   return (
     <div
       className={cn(
-        'flex items-center justify-end gap-3 px-3 py-1.5 text-caption tabular-nums',
-        stats.overBytes || stats.overChars ? 'text-danger' : 'text-muted',
+        'flex justify-end px-3 py-1.5 text-caption tabular-nums',
+        length > max ? 'text-danger' : 'text-muted',
       )}
     >
-      {showWordCount && (
-        <span>
-          {stats.wordCount} {stats.wordCount === 1 ? 'word' : 'words'}
-        </span>
-      )}
-      {maxChars !== undefined && (
-        <span>
-          {stats.charCount.toLocaleString()} / {maxChars.toLocaleString()} chars
-        </span>
-      )}
-      {maxBytes !== undefined && (
-        <span>
-          {stats.overBytes
-            ? `${String(stats.byteCount - maxBytes)} B over ${formatBytes(maxBytes)} limit`
-            : `${formatBytes(stats.byteCount)} / ${formatBytes(maxBytes)}`}
-        </span>
-      )}
+      {length.toLocaleString()} / {max.toLocaleString()} chars
     </div>
   );
 }

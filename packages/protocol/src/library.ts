@@ -3,6 +3,9 @@ import type { ProviderKind } from './providers.js';
 /** How many Library files one prompt may carry. */
 export const MAX_LIBRARY_ATTACHMENTS = 50;
 
+/** Text past this is left out of an artifact's content, which is then `truncated`. */
+export const MAX_LIBRARY_TEXT_BYTES = 512 * 1024;
+
 export type ArtifactKind = 'doc' | 'table' | 'image' | 'design' | 'file' | 'change';
 
 export type ArtifactAuthorKind = 'user' | 'agent';
@@ -362,6 +365,8 @@ export type LibraryCommand =
       pinned?: boolean;
       archived?: boolean;
       note?: string;
+      /** The version `content` was edited from; refused when a newer one is stored. */
+      baseVersion?: number;
       restoreVersion?: number;
     }
   | {

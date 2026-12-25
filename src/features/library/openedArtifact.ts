@@ -5,6 +5,8 @@ export interface OpenedArtifact {
   artifact: ArtifactRecord;
   /** The composer Add to chat attaches it to; without one, the next new chat. */
   draftKey: string | null;
+  /** Where Add to chat puts it instead, for a chat with a composer of its own. */
+  onAddToChat?: () => Promise<void>;
   /** Called with each newer copy the Library has while it is open. */
   onUpdated?: (artifact: ArtifactRecord) => void;
 }

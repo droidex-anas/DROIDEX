@@ -24,6 +24,13 @@ import { waitingRequests, type WaitingRequest } from '../lib/waitingRequests';
 import { OUTSIDE_SECRETS_NOTIFICATION } from '../lib/secrets';
 import { readProjects, subscribeProjects } from '../features/projects/client';
 import { projectChatIds } from '../features/projects/projectActivity';
+import {
+  BOT_CHAT,
+  closeBotChat,
+  isBotChatOpen,
+  onBotChatOpen,
+  openBotChat,
+} from '../components/bots/botChatOpen';
 
 // A chat that finishes, fails or starts to wait on the user raises a card in the
 // window, or an OS banner while the window is in the background. A banner's click
@@ -37,17 +44,28 @@ function isProjectChat(session: SessionSummary): boolean {
 
 // A Project chat's banner opens its Project, which needs the Projects list.
 function canOpen(state: AppState, appSessionId: string): boolean {
+  if (appSessionId === BOT_CHAT) return true;
   if (!Object.hasOwn(state.sessions, appSessionId)) return false;
   return !isProjectChat(state.sessions[appSessionId]) || readProjects().loaded;
 }
 
-// Settings covers the chat without changing which one is open.
-function isChatSeen(state: AppState, appSessionId: string): boolean {
-  return !state.settingsOpen && isChatInView(state, appSessionId);
+// Settings and the Bot's chat cover the chat without changing which one is open.
+export function isChatSeen(state: AppState, appSessionId: string): boolean {
+  if (state.settingsOpen) return false;
+  if (appSessionId === BOT_CHAT) return isBotChatOpen();
+  return !isBotChatOpen() && isChatInView(state, appSessionId);
 }
 
-function openChat(state: AppState, dispatch: (action: Action) => void, appSessionId: string): void {
-  if (isProjectChat(state.sessions[appSessionId])) {
+export function openChat(
+  state: AppState,
+  dispatch: (action: Action) => void,
+  appSessionId: string,
+): void {
+  // It covers whatever is open behind it, even the very chat this opens.
+  if (appSessionId !== BOT_CHAT) closeBotChat();
+  if (appSessionId === BOT_CHAT) {
+    openBotChat();
+  } else if (isProjectChat(state.sessions[appSessionId])) {
     // A chat replaced or deleted since has no Project to open.
     const project = readProjects().projects.find((entry) =>
       projectChatIds(entry).includes(appSessionId),
@@ -169,7 +187,7 @@ export function useFinishNotifications(enabled: boolean): void {
         if (decision.kind === 'card') {
           pushChatCard(decision.title, {
             appSessionId,
-            provider: session.provider,
+            from: { provider: session.provider },
             body: decision.body,
             // A usage limit is a wait for its reset, not something that broke.
             ...(session.phase === 'failed' && !session.usageLimit
@@ -207,7 +225,10 @@ export function useFinishNotifications(enabled: boolean): void {
     let seen = store.getState();
     let waiting = waitingRequests(seen);
 
-    return store.subscribe(() => {
+    const stopBot = onBotChatOpen(() => {
+      dismissChatCards(({ appSessionId }) => isChatSeen(store.getState(), appSessionId));
+    });
+    const stopStore = store.subscribe(() => {
       const state = store.getState();
       let arrived: WaitingRequest[] = [];
       if (
@@ -225,11 +246,12 @@ export function useFinishNotifications(enabled: boolean): void {
       dismissChatCards(
         ({ appSessionId, status }) =>
           isChatSeen(state, appSessionId) ||
-          !Object.hasOwn(state.sessions, appSessionId) ||
-          (status === 'failed'
-            ? state.sessions[appSessionId].phase !== 'failed'
-            : status !== undefined &&
-              !waiting.some((request) => request.appSessionId === appSessionId)),
+          (appSessionId !== BOT_CHAT &&
+            (!Object.hasOwn(state.sessions, appSessionId) ||
+              (status === 'failed'
+                ? state.sessions[appSessionId].phase !== 'failed'
+                : status !== undefined &&
+                  !waiting.some((request) => request.appSessionId === appSessionId)))),
       );
 
       for (const { appSessionId, requestId, status, body } of arrived) {
@@ -247,7 +269,7 @@ export function useFinishNotifications(enabled: boolean): void {
             appSessionId,
             status,
             body,
-            provider: session.provider,
+            from: { provider: session.provider },
             open: () => {
               openChat(store.getState(), dispatch, appSessionId);
             },
@@ -259,5 +281,9 @@ export function useFinishNotifications(enabled: boolean): void {
         }
       }
     });
+    return () => {
+      stopBot();
+      stopStore();
+    };
   }, [enabled, dispatch, store]);
 }

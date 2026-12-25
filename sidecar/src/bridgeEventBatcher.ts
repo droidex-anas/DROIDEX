@@ -310,6 +310,7 @@ export class BridgeEventBatcher<Timer = ReturnType<typeof setTimeout>> {
 
 function telemetryReplacementKey(event: ServerEvent): string | null {
   if (event.type === 'session.updated') return `session:${event.session.appSessionId}`;
+  if (event.type === 'bot.chat.live' && !event.row) return `bot:${event.chat}`;
   if (event.type === 'context.updated') {
     const child = event.childSessionId ?? '';
     const childLength = event.childSessionId === undefined ? -1 : child.length;

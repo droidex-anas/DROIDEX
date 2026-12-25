@@ -10,12 +10,13 @@ export function repositoryHome(cwd: string): string {
   for (let folder = start; ; folder = dirname(folder)) {
     const dotGit = join(folder, '.git');
     if (existsSync(dotGit)) {
-      if (statSync(dotGit).isDirectory()) return realpathSync(folder);
+      const checkout = realpathSync(folder);
+      if (statSync(dotGit).isDirectory()) return checkout;
       // A worktree's .git is a file naming its place inside the repository's .git.
       const worktreeOf = /^gitdir: (.+)[\\/]\.git[\\/]worktrees[\\/]/.exec(
         readFileSync(dotGit, 'utf8'),
       );
-      return worktreeOf?.[1] ?? realpathSync(folder);
+      return worktreeOf ? resolve(checkout, worktreeOf[1]) : checkout;
     }
     if (dirname(folder) === folder) return start;
   }

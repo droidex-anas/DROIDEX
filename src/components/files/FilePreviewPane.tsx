@@ -3,21 +3,21 @@ import { ExternalLink, FolderOpen } from '@droidex/icons';
 import { Highlight } from 'prism-react-renderer';
 import { readFilePreview } from '../../lib/desktop';
 import type { FilePreviewPayload } from '../../lib/desktopContract';
-import { fileKindInfo } from '../../lib/fileKind';
 import { resolveFilePresentation } from '../../lib/filePresentation';
 import { parseDelimitedText, previewErrorMessage } from '../../lib/filePreview';
 import { formatFileSize } from '../../lib/fileSize';
 import { pathFileName } from '../../lib/pathDisplay';
 import { DocumentViewer } from '../documents/DocumentViewer';
 import { downloadBlobImage } from '../media/downloadImage';
-import { ImageLightbox } from '../media/ImageLightbox';
 import { CODE_THEME, HIGHLIGHT_CHAR_LIMIT } from '../codeTheme';
 import { Button } from '../ui/Button';
 import { DocxPreview } from './DocxPreview';
-import { FILE_KIND_ICON } from './fileKindIcon';
+import { FileMark } from './FileMark';
+import { ImageStage } from './ImageStage';
+import { MarkdownFilePage } from './MarkdownFilePage';
 import { MediaPreview } from './MediaPreview';
 import { PdfPreview } from './PdfPreview';
-import { PreviewBusyChip, PreviewLoading, PreviewProblem } from './PreviewStatus';
+import { PreviewLoading, PreviewProblem } from './PreviewStatus';
 import { PreviewTable, TABLE_COL_LIMIT, TABLE_ROW_LIMIT } from './PreviewTable';
 import { XlsxPreview } from './XlsxPreview';
 
@@ -149,6 +149,7 @@ export function FilePreviewPane({
         key={JSON.stringify([accessToken, relative])}
         payload={current.payload}
         fileName={pathFileName(relative)}
+        file={current}
         onOpenExternal={onOpenExternal}
         onReveal={onReveal}
       />
@@ -186,11 +187,14 @@ function PreviewFrame({ children }: { children: ReactNode }) {
 export function FilePreviewBody({
   payload,
   fileName,
+  file,
   onOpenExternal,
   onReveal,
 }: {
   payload: FilePreviewPayload;
   fileName: string;
+  // Where the file is in the workspace; Markdown there can be edited.
+  file?: { accessToken: string; relative: string };
   // Absent for attachments: opening a file the renderer named in its default
   // app is not something the viewer offers, and its header shows the folder.
   onOpenExternal?: () => void;
@@ -213,7 +217,7 @@ export function FilePreviewBody({
 
   switch (payload.category) {
     case 'text':
-      return <TextPreview text={payload.text ?? ''} fileName={fileName} />;
+      return <TextPreview text={payload.text ?? ''} fileName={fileName} file={file} />;
     case 'image':
       return <ImagePreview bytes={bytes} fileName={fileName} />;
     case 'pdf':
@@ -255,10 +259,9 @@ function FallbackNotice({
   onOpenExternal?: () => void;
   onReveal?: () => void;
 }) {
-  const Icon = FILE_KIND_ICON[fileKindInfo(fileName).kind];
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
-      <Icon className="size-7 text-muted" />
+      <FileMark name={fileName} large />
       <div className="space-y-1">
         <p className="text-prose font-semibold text-balance text-primary">
           {payload.oversize ? 'This file is too large to preview' : 'No preview for this file'}
@@ -287,7 +290,15 @@ function FallbackNotice({
   );
 }
 
-function TextPreview({ text, fileName }: { text: string; fileName: string }) {
+function TextPreview({
+  text,
+  fileName,
+  file,
+}: {
+  text: string;
+  fileName: string;
+  file?: { accessToken: string; relative: string };
+}) {
   const ext = extensionOf(fileName);
   const isMarkdown = MARKDOWN_EXTENSIONS.has(ext);
   const isTabular = TABULAR_EXTENSIONS.has(ext);
@@ -302,6 +313,17 @@ function TextPreview({ text, fileName }: { text: string; fileName: string }) {
         delimiter={ext === 'tsv' ? '\t' : ','}
         truncated={truncated}
         originalLength={text.length}
+      />
+    );
+  }
+
+  if (isMarkdown && file && !truncated) {
+    return (
+      <MarkdownFilePage
+        accessToken={file.accessToken}
+        relative={file.relative}
+        fileName={fileName}
+        text={text}
       />
     );
   }
@@ -400,69 +422,27 @@ function CsvPreview({
 
 function ImagePreview({ bytes, fileName }: { bytes: Uint8Array; fileName: string }) {
   const [url, setUrl] = useState('');
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const [viewerOpen, setViewerOpen] = useState(false);
   const blob = useMemo(
     () => new Blob([bytes as unknown as BlobPart], { type: imageMimeType(fileName) }),
     [bytes, fileName],
   );
   const download = useCallback(() => downloadBlobImage(blob, fileName), [blob, fileName]);
   useEffect(() => {
-    setUrl('');
-    setStatus('loading');
-    if (!bytes.length) {
-      setStatus('error');
-      return;
-    }
     const blobUrl = URL.createObjectURL(blob);
     setUrl(blobUrl);
     return () => {
       URL.revokeObjectURL(blobUrl);
     };
-  }, [blob, bytes]);
-  if (status === 'error') {
-    return <PreviewProblem title="Couldn't render this image" />;
-  }
-  if (!url) {
-    return <PreviewLoading label="Loading image…" />;
-  }
+  }, [blob]);
+  if (!bytes.length) return <PreviewProblem title="Couldn't open this image" />;
+  if (!url) return null;
   return (
-    <div className="relative flex h-full items-center justify-center p-4">
-      {status === 'loading' && <PreviewBusyChip label="Decoding…" />}
-      <button
-        type="button"
-        title={`Open ${fileName}`}
-        aria-label={`Open ${fileName}`}
-        className="block max-h-full max-w-full overflow-hidden"
-        onClick={() => {
-          setViewerOpen(true);
-        }}
-      >
-        {/* The checkerboard sits behind the image only, where it shows transparency. */}
-        <img
-          src={url}
-          alt={`Preview of ${fileName}`}
-          className={`image-checkerboard block max-h-full max-w-full rounded-md object-contain shadow-sm ${status === 'ready' ? 'animate-fade-in motion-reduce:animate-none' : 'opacity-0'}`}
-          onLoad={() => {
-            setStatus('ready');
-          }}
-          onError={() => {
-            setStatus('error');
-          }}
-        />
-      </button>
-      {viewerOpen && (
-        <ImageLightbox
-          src={url}
-          label={fileName}
-          vector={extensionOf(fileName) === 'svg'}
-          onDownload={download}
-          onClose={() => {
-            setViewerOpen(false);
-          }}
-        />
-      )}
-    </div>
+    <ImageStage
+      src={url}
+      label={fileName}
+      vector={extensionOf(fileName) === 'svg'}
+      onDownload={download}
+    />
   );
 }
 

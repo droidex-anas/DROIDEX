@@ -9,6 +9,7 @@
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "vite",
+    "bot-kit": "vite --port 5390 --open /bot-kit.html",
     "build": "tsc && vite build && npm run sidecar:build && npm run electron:check",
     "build:renderer": "vite build",
     "assets:build": "node tools/render-brand-assets.mjs",
@@ -91,7 +92,7 @@
     "@sentry/electron": "^7.16.0",
     "electron-updater": "^6.8.9",
     "node-pty": "^1.1.0",
-    "zod": "^4.1.11"
+    "zod": "^4.6.6"
   },
   "optionalDependencies": {
     "@droidex/sparkle-updater": "file:native/sparkle-updater"

@@ -527,12 +527,18 @@ export const restoreBrowsersCommand = (
     url: browser.url,
     viewport: browser.viewport,
     viewportMode: browser.viewportMode,
+    userControl: browser.userControl,
   }));
   return kept.length > 0 ? { type: 'browser.restore', browsers: kept } : null;
 };
 
 export const reloadBrowser = (appSessionId: string) => {
   bridge.send({ type: 'browser.reload', appSessionId });
+};
+
+/** Takes a chat's page to yourself, or gives it back. Only ever from the user's own press. */
+export const setBrowserControl = (appSessionId: string, userControl: boolean) => {
+  bridge.send({ type: 'browser.setUserControl', appSessionId, userControl });
 };
 
 export const resizeBrowserViewport = (input: CommandInput<'browser.resizeViewport'>) => {
@@ -665,6 +671,18 @@ export const restoreSuggestedTask = (workspace: string, key: string) => {
 
 export const listHiddenTasks = () => {
   bridge.sendIfConnected({ type: 'suggestions.listHidden' });
+};
+
+export const listHabits = () => {
+  bridge.sendIfConnected({ type: 'suggestions.listHabits' });
+};
+
+export const removeHabit = (habit: string) => {
+  bridge.send({ type: 'suggestions.removeHabit', habit });
+};
+
+export const clearHabits = () => {
+  bridge.send({ type: 'suggestions.clearHabits' });
 };
 
 export const clearSuggestedTasks = () => {

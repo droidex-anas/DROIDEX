@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import { artifactFilename } from '../../features/library/artifactFilename';
 import { LibraryCardPreview } from '../../features/library/LibraryCardPreview';
 import { readLibraryArtifact } from '../../features/library/libraryClient';
-import { openArtifact } from '../../features/library/openedArtifact';
 import {
   pinnedArtifactVersion,
   removeStagedLibraryArtifact,
@@ -10,6 +9,7 @@ import {
   type StagedLibraryArtifact,
 } from '../../features/library/stagedLibraryArtifacts';
 import { useLibraryObjectUrl } from '../../features/library/useLibrary';
+import { useOpenArtifact } from '../../features/library/useOpenArtifact';
 import { toast } from '../../lib/toast';
 import { AttachmentCard } from './AttachmentCard';
 import { ImageChip } from './ImageChip';
@@ -22,6 +22,7 @@ export default function StagedLibraryChips({
   items: readonly StagedLibraryArtifact[];
 }) {
   const objectUrl = useLibraryObjectUrl();
+  const openArtifact = useOpenArtifact();
   // The draft on screen, so a file read for one the user has left never opens over another.
   const shownDraft = useRef<string>(null);
   useEffect(() => {
@@ -86,6 +87,8 @@ export default function StagedLibraryChips({
             removeTitle={`Remove ${artifact.title}`}
             preview={
               <LibraryCardPreview
+                id={artifact.id}
+                version={pinnedArtifactVersion(item)}
                 kind={artifact.kind}
                 fileName={fileName}
                 excerpt={artifact.previewText}

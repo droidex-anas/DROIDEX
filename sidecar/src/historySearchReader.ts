@@ -61,12 +61,18 @@ export class HistorySearchReader {
     `);
   }
 
-  search(query: string, isStale?: () => boolean, minTs?: number): SessionSearchResult[] {
+  search(
+    query: string,
+    isStale?: () => boolean,
+    minTs?: number,
+    hidden: readonly string[] = [],
+  ): SessionSearchResult[] {
     const queryLower = query.trim().toLowerCase();
     if (Array.from(queryLower).length < MIN_FTS_QUERY_LENGTH || isStale?.()) return [];
     const matchQuery = buildTrigramMatchQuery(queryLower);
     if (!matchQuery) return [];
-    const grouped = this.collectMatches(matchQuery, queryLower, isStale, minTs);
+    const rows = this.matchesSince(matchQuery, minTs);
+    const grouped = this.collectMatches(rows, queryLower, new Set(hidden), isStale);
     if (!grouped) return [];
     return formatSearchResults(grouped);
   }
@@ -76,21 +82,22 @@ export class HistorySearchReader {
     return this.currentCanonicalIdentities().get(providerSessionId)?.appSessionId;
   }
 
+  private matchesSince(matchQuery: string, minTs: number | undefined): Iterable<unknown> {
+    return minTs !== undefined && Number.isFinite(minTs) && minTs > 0
+      ? this.searchMatchesSince.iterate(matchQuery, minTs)
+      : this.searchMatches.iterate(matchQuery);
+  }
+
   private collectMatches(
-    matchQuery: string,
+    rows: Iterable<unknown>,
     queryLower: string,
+    hidden: ReadonlySet<string>,
     isStale?: () => boolean,
-    minTs?: number,
   ): Map<string, GroupedSearchResult> | null {
     const identities = this.currentCanonicalIdentities();
     const grouped = new Map<string, GroupedSearchResult>();
     const finishedProviders = new Set<string>();
     let activeProvider: string | null = null;
-    const rows =
-      minTs !== undefined && Number.isFinite(minTs) && minTs > 0
-        ? this.searchMatchesSince.iterate(matchQuery, minTs)
-        : this.searchMatches.iterate(matchQuery);
-
     for (const rawRow of rows) {
       if (isStale?.()) return null;
       const parsed = isRecord(rawRow) ? parseSearchMatchHeader(rawRow) : null;
@@ -106,7 +113,8 @@ export class HistorySearchReader {
         break;
       }
       activeProvider = parsed.providerSessionId;
-      this.addSearchRow(grouped, identities, parsed, queryLower);
+      if (!isHidden(parsed.providerSessionId, identities, hidden))
+        this.addSearchRow(grouped, identities, parsed, queryLower);
     }
     return grouped;
   }
@@ -155,6 +163,16 @@ export class HistorySearchReader {
     this.cachedIdentities = identities;
     return identities;
   }
+}
+
+/** A session ordinary search leaves out, such as a Bot chat, by its provider or app id. */
+function isHidden(
+  providerSessionId: string,
+  identities: Map<string, CanonicalSessionIdentity>,
+  hidden: ReadonlySet<string>,
+): boolean {
+  const appSessionId = identities.get(providerSessionId)?.appSessionId ?? providerSessionId;
+  return hidden.has(providerSessionId) || hidden.has(appSessionId);
 }
 
 function shouldStopAfterProvider(

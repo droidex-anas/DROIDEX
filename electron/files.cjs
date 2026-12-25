@@ -15,6 +15,8 @@
  * Exported contract (consumed by the renderer via IPC):
  *   listDirectory(rootDir, relativePath?, options?) -> Promise<DirectoryListing>
  *   readPreview(rootDir, relativePath, options?)    -> Promise<FilePreviewPayload>
+ *   readExcerpt(filePath)                           -> Promise<string | null>
+ *   writeDocument(rootDir, relativePath, change)    -> Promise<void>
  *   openDefault(rootDir, relativePath, shell)       -> Promise<OpenResult>
  *   revealInFolder(rootDir, relativePath, shell)    -> Promise<OpenResult>
  *   classifyByName(name)                             -> FilePreviewPayload['category']
@@ -23,11 +25,13 @@
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { resolveWithin } = require('./filesPathSecurity.cjs');
 
 const LISTING_CAP_DEFAULT = 1000;
 const LISTING_CAP_MAX = 5000;
 const TEXT_PREVIEW_CAP_BYTES = 5 * 1024 * 1024; // 5 MiB
+const TEXT_EXCERPT_BYTES = 4 * 1024;
 const BINARY_PREVIEW_CAP_BYTES = 25 * 1024 * 1024; // 25 MiB
 // The player decodes a recording as it plays, so it can be larger than a file
 // the renderer has to parse whole.
@@ -309,14 +313,14 @@ async function openRegularFile(target, changedMessage) {
  * and no payload, so the UI can prompt the user to open externally rather than
  * silently truncating.
  */
-async function readPreview(rootDir, relativePath) {
+async function readPreview(rootDir, relativePath, { maxBytes = Infinity } = {}) {
   const resolved = await resolveWithin(rootDir, relativePath);
   const { handle, stat } = await openRegularFile(resolved.target, 'file changed during preview');
   try {
     const name = path.basename(resolved.target);
     const category = classifyByName(name);
     const totalSize = stat.size;
-    const sizeCapBytes = previewSizeCap(category);
+    const sizeCapBytes = Math.min(previewSizeCap(category), maxBytes);
 
     if (category === 'external') {
       return {
@@ -381,12 +385,79 @@ async function readPreview(rootDir, relativePath) {
   }
 }
 
+/** How a text file begins, for a card that shows no more than that; null when it is not text. */
+async function readExcerpt(filePath) {
+  const { handle, stat } = await openRegularFile(
+    await fsp.realpath(filePath),
+    'file changed during preview',
+  );
+  try {
+    const buffer = await readExactBytes(handle, Math.min(stat.size, TEXT_EXCERPT_BYTES));
+    return containsBinaryProbe(buffer) ? null : buffer.toString('utf8');
+  } finally {
+    await handle.close();
+  }
+}
+
 function containsBinaryProbe(buffer) {
   const len = Math.min(buffer.length, TEXT_BINARY_PROBE_BYTES);
   for (let i = 0; i < len; i += 1) {
     if (buffer[i] === 0) return true;
   }
   return false;
+}
+
+const DOCUMENT_EXTENSIONS = new Set(['.md', '.markdown', '.mdx']);
+
+/**
+ * Saves an edited Markdown file, only while it still holds the exact text the
+ * edit started from, so an agent's or an editor's newer copy is never lost.
+ * The new text is written beside the file and renamed over it: a crash leaves
+ * the old copy or the new one, never part of either.
+ */
+async function writeDocument(rootDir, relativePath, { expected, text }) {
+  if (typeof expected !== 'string' || typeof text !== 'string') {
+    throw new Error('expected and text must be strings');
+  }
+  const { target } = await resolveWithin(rootDir, relativePath);
+  if (!DOCUMENT_EXTENSIONS.has(path.extname(target).toLowerCase())) {
+    throw new Error('Only Markdown files can be edited here.');
+  }
+  const next = Buffer.from(text, 'utf8');
+  if (next.length > TEXT_PREVIEW_CAP_BYTES) throw new Error('This file is too large to save.');
+  // The rename below would replace a read-only file, so ask for the file itself.
+  await fsp.access(target, fs.constants.W_OK);
+  const { handle, stat } = await openRegularFile(target, 'file changed before save');
+  const before = Buffer.from(expected, 'utf8');
+  let unchanged;
+  try {
+    unchanged =
+      stat.size === before.length && (await readExactBytes(handle, stat.size)).equals(before);
+  } finally {
+    await handle.close();
+  }
+  if (!unchanged) {
+    throw new Error('This file changed after you opened it.');
+  }
+  const draft = path.join(path.dirname(target), `.${crypto.randomUUID()}.tmp`);
+  try {
+    const output = await fsp.open(draft, 'wx', stat.mode);
+    try {
+      await output.writeFile(next);
+      // The mode given to open is narrowed by the umask.
+      await output.chmod(stat.mode);
+      await output.sync();
+    } finally {
+      await output.close();
+    }
+    const latest = await fsp.lstat(target);
+    if (latest.ino !== stat.ino || latest.mtimeMs !== stat.mtimeMs || latest.size !== stat.size) {
+      throw new Error('This file changed after you opened it.');
+    }
+    await fsp.rename(draft, target);
+  } finally {
+    await fsp.rm(draft, { force: true });
+  }
 }
 
 /**
@@ -432,7 +503,9 @@ async function revealInFolder(rootDir, relativePath, shell) {
 
 module.exports = {
   listDirectory,
+  readExcerpt,
   readPreview,
+  writeDocument,
   openDefault,
   revealInFolder,
   classifyByName,

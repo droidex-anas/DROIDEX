@@ -117,6 +117,9 @@ export const OUTSIDE_SECRETS_SERVER = 'droidex-secrets';
 export const OUTSIDE_CHATS_SERVER = 'droidex-chats';
 export type OutsideAgentHarness = (typeof OUTSIDE_AGENT_HARNESSES)[number];
 
+/** Bot asks as an outside agent does, since no window lists its own chat. */
+export const BOT_AGENT_ID = 'bot';
+
 /** Who asked: the connection, and the harness's name. */
 export interface OutsideAgent {
   id: string;

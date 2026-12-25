@@ -5,6 +5,7 @@ export function copySessionFileEntry(entry: SessionFileCacheEntry): SessionFileC
     ...entry,
     summary: entry.summary ? structuredClone(entry.summary) : null,
     ...(entry.launchSettings ? { launchSettings: { ...entry.launchSettings } } : {}),
+    ...(entry.nativeBinding ? { nativeBinding: { ...entry.nativeBinding } } : {}),
   };
 }
 
@@ -39,7 +40,8 @@ export function sameSessionFileEntries(
       existing.sizeBytes !== entry.sizeBytes ||
       existing.settingsMtimeMs !== entry.settingsMtimeMs ||
       JSON.stringify(existing.summary) !== JSON.stringify(entry.summary) ||
-      JSON.stringify(existing.launchSettings) !== JSON.stringify(entry.launchSettings)
+      JSON.stringify(existing.launchSettings) !== JSON.stringify(entry.launchSettings) ||
+      JSON.stringify(existing.nativeBinding) !== JSON.stringify(entry.nativeBinding)
     )
       return false;
   }

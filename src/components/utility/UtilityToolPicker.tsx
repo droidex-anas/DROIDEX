@@ -15,6 +15,8 @@ const TOOL_SURFACES: Record<UtilityTool, LazySurface> = {
   background: 'background',
   side: 'sideChats',
   'pull-request': 'pullRequestPane',
+  document: 'document',
+  file: 'file',
 };
 
 function preloadHandlers(tool: UtilityTool) {

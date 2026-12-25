@@ -9,6 +9,7 @@ import {
   requireDroidSession,
 } from './providers/droid/DroidProviderSession.js';
 import type { ProviderInteractions } from './providers/interactions.js';
+import { asksFirst } from './providers/session.js';
 import type { LiveOperationTarget, SessionContext, UsageOffset } from './SessionContext.js';
 import type { LiveSession } from './SessionLifecycle.js';
 import type { SessionRegistry } from './SessionRegistry.js';
@@ -210,7 +211,10 @@ export class SessionCompactionExecution {
         this.dependencies.runtime,
         liveSession.summary.autonomy,
         liveSession.summary.droidProfile,
-        projectToolRole(liveSession.summary),
+        asksFirst({
+          projectRole: projectToolRole(liveSession.summary),
+          botTools: liveSession.summary.botTools,
+        }),
       );
       const autonomy = liveSession.summary.autonomy;
       await provider.setAutonomy(autonomy);

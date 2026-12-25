@@ -23,10 +23,17 @@ What came earlier in the chat only helps to understand its last reply. Never bri
 const CLAUDE_REMINDER =
   '\nWhat does the user tell the agent to do next? NO_PREDICTION if the reply is waiting for information from them, such as a name, a value, or whether something happened, even if one like it came up earlier.';
 
+const HABITS_RULE =
+  'What this user tends to ask for, and how they write. This only helps to choose between steps and to word the message. When the reply reports one change and a habit says what they ask for then, that is the next step. When it says that the work as a whole is complete, committed, merged or live, nothing is left to do, whatever the habits. Leave out a habit that this reply gives no reason for. A habit never answers a question that only the user can answer.';
+
+/** Habits are learned anew when it changes. */
+export const PREDICTION_WORDING = INSTRUCTIONS + HABITS_RULE;
+
 export function predictionQuestion(
   provider: AnsweringProvider,
   { prompt, reply }: Exchange,
   earlier: readonly Exchange[],
+  habits: readonly string[],
 ): Pick<ProviderQuestion, 'instructions' | 'prompt'> {
   const before = earlier
     .slice(-EARLIER_EXCHANGES)
@@ -34,9 +41,11 @@ export function predictionQuestion(
       (exchange) =>
         `User: ${exchange.prompt.slice(0, EARLIER_READ)}\nAgent: ${exchange.reply.slice(-EARLIER_READ)}\n`,
     );
+  const known =
+    habits.length > 0 ? `<habits>\n${HABITS_RULE}\n${habits.join('\n')}\n</habits>\n` : '';
   return {
     instructions: INSTRUCTIONS,
-    prompt: `${before.length > 0 ? `<earlier>\n${before.join('')}</earlier>\n` : ''}<user>\n${prompt.slice(0, PROMPT_READ)}\n</user>\n<reply>\n${reply.slice(-REPLY_READ)}\n</reply>${provider === 'claude' ? CLAUDE_REMINDER : ''}`,
+    prompt: `${known}${before.length > 0 ? `<earlier>\n${before.join('')}</earlier>\n` : ''}<user>\n${prompt.slice(0, PROMPT_READ)}\n</user>\n<reply>\n${reply.slice(-REPLY_READ)}\n</reply>${provider === 'claude' ? CLAUDE_REMINDER : ''}`,
   };
 }
 

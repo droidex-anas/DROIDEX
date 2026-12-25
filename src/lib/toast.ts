@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { ProviderKind } from '@droidex/protocol';
 
 export type ToastVariant = 'success' | 'error' | 'warning' | 'loading' | 'info';
@@ -22,7 +23,8 @@ export interface ToastItem {
 
 export interface ChatNotice {
   appSessionId: string;
-  provider: ProviderKind;
+  /** Whose mark it carries: the harness's, or a face of its own. */
+  from: { provider: ProviderKind } | { face: ReactNode };
   body: string;
   /** Why the chat needs the user. Such a card stays; one without it says the chat finished. */
   status?: 'approval' | 'input' | 'plan' | 'failed';
@@ -78,11 +80,15 @@ function scheduleDismiss(id: number, ms: number): void {
   );
 }
 
-export function dismissToast(id: number): void {
+function forgetCountdown(id: number): void {
   clearTimeout(timers.get(id));
   timers.delete(id);
   remaining.delete(id);
   startedAt.delete(id);
+}
+
+export function dismissToast(id: number): void {
+  forgetCountdown(id);
   toasts = toasts.filter((t) => t.id !== id);
   emit();
 }
@@ -128,18 +134,23 @@ export function pushToast(
   return id;
 }
 
-/** One card per chat, newest last. A finished chat's card never takes the place of one that needs the user. */
+/**
+ * One card per chat, newest last; news from a chat that has one changes it where
+ * it is. A finished chat's card never takes the place of one that needs the user.
+ */
 export function pushChatCard(title: string, chat: ChatNotice): void {
-  dismissChatCards((shown) => shown.appSessionId === chat.appSessionId);
   const cards = toasts.filter((t) => t.chat);
-  if (cards.length >= MAX_CHAT_CARDS) {
+  const shown = cards.find((t) => t.chat?.appSessionId === chat.appSessionId);
+  if (!shown && cards.length >= MAX_CHAT_CARDS) {
     const finished = cards.find((t) => !t.chat?.status);
     if (!finished && !chat.status) return;
     dismissToast((finished ?? cards[0]).id);
   }
-  const id = nextId++;
+  const id = shown?.id ?? nextId++;
   const ttl = chat.status ? 0 : CHAT_CARD_TTL_MS;
-  toasts = [...toasts, { id, message: title, variant: 'info', ttl, chat }];
+  const card: ToastItem = { id, message: title, variant: 'info', ttl, chat };
+  toasts = shown ? toasts.map((t) => (t.id === id ? card : t)) : [...toasts, card];
+  forgetCountdown(id);
   emit();
   if (ttl > 0) scheduleDismiss(id, ttl);
 }

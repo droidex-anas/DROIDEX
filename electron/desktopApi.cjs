@@ -27,6 +27,7 @@ function createDesktopApi({ invoke, on }) {
         body,
         silent: options?.silent === true,
         appSessionId: typeof options?.appSessionId === 'string' ? options.appSessionId : undefined,
+        picture: typeof options?.picture === 'string' ? options.picture : undefined,
       }),
     onNotificationActivate: (handler) => on('notification-activate', handler),
     readPendingNotificationSession: () => invoke('notification-read-pending'),
@@ -126,9 +127,12 @@ function createDesktopApi({ invoke, on }) {
     filesAuthorizeRoot: (root) => invoke('files-authorize-root', { root }),
     filesList: (accessToken, relative) => invoke('files-list', { accessToken, relative }),
     filesPreview: (accessToken, relative) => invoke('files-preview', { accessToken, relative }),
+    filesWriteDocument: (accessToken, relative, expected, text) =>
+      invoke('files-write-document', { accessToken, relative, expected, text }),
     filesOpen: (accessToken, relative) => invoke('files-open', { accessToken, relative }),
     filesReveal: (accessToken, relative) => invoke('files-reveal', { accessToken, relative }),
-    attachmentPreview: (path) => invoke('attachment-preview', { path }),
+    attachmentPreview: (path, maxBytes) => invoke('attachment-preview', { path, maxBytes }),
+    attachmentExcerpt: (path) => invoke('attachment-excerpt', { path }),
     attachmentReveal: (path) => invoke('attachment-reveal', { path }),
 
     nativeBrowserReserve: (browserSessionId, savedUrl, savedMode) =>

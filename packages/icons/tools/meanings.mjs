@@ -84,7 +84,6 @@ export const meanings = {
   Flame: 'A streak',
   Globe: 'A web address',
   Hash: 'An identifier or number',
-  ImageOff: 'A picture that failed to load',
   KeyRound: 'An API key',
   Lock: 'Locked or private',
   Moon: 'Dark theme',
@@ -94,6 +93,7 @@ export const meanings = {
   MousePointerSquareDashed: 'Pick an element on the page',
   ThumbsUp: 'Good response',
   ThumbsDown: 'Bad response',
+  SmilePlus: 'React to a message',
   Zap: 'Fast mode',
 
   // Actions
@@ -223,7 +223,6 @@ export const meanings = {
   Worktree: 'A worktree',
 
   // Layout
-  Pictures: 'Multiple images',
   NewTab: 'Open in a new tab',
   Memory: 'Saved memories',
   UnifiedDiff: 'Unified diff view',

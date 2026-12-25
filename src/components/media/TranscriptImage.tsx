@@ -1,10 +1,10 @@
+import { Picture } from '@droidex/icons';
 import { useState, type CSSProperties } from 'react';
-import { ImageOff } from '@droidex/icons';
 import { setRecent } from '../../lib/recentValues';
 import { imageSrc, imageThumbSrc, pathBaseName } from '../../lib/localImage';
 import { useProseWorkspaceRoot } from '../transcript/ProseFileLink';
 import { CopyImageButton } from './CopyImageButton';
-import { ImageLightbox } from './ImageLightbox';
+import { openFiles } from '../../lib/openedFiles';
 
 // The transcript unmounts rows out of sight, so a picture that was on screen
 // comes back at its own size instead of growing from nothing under the reader.
@@ -51,7 +51,6 @@ export function TranscriptImage({
   // A file overwritten since it was last shown loads at another size than the one
   // held for it. A new size renders again, so its box follows.
   const [, setLoadedSize] = useState('');
-  const [open, setOpen] = useState(false);
   // Markdown images frequently carry an empty alt, so fall back to the file name.
   const altLabel = alt?.trim() ?? '';
   const baseName = pathBaseName(reference);
@@ -65,57 +64,46 @@ export function TranscriptImage({
         title={title ?? reference}
         className="my-1 inline-flex max-w-full items-center gap-2 rounded-md bg-elevated/50 px-2 py-1 text-label text-muted"
       >
-        <ImageOff className="size-icon-sm shrink-0" />
+        <Picture className="size-icon-md shrink-0" />
         <span className="truncate">{label}</span>
       </span>
     );
   }
 
   return (
-    <>
-      <span
-        className={`group relative inline-block max-w-full ${small ? 'my-1 align-middle' : 'my-1.5'}`}
+    <span
+      className={`group relative inline-block max-w-full ${small ? 'my-1 align-middle' : 'my-1.5'}`}
+    >
+      <button
+        onClick={() => {
+          openFiles({ kind: 'images', images: [{ reference, src, label }], index: 0 });
+        }}
+        title={title ?? `View ${label}`}
+        className="block max-w-full overflow-hidden rounded-lg bg-bg/40 transition-colors duration-150 ease-out hover:bg-elevated/40"
       >
-        <button
-          onClick={() => {
-            setOpen(true);
+        <img
+          src={displaySrc}
+          alt={label}
+          draggable={false}
+          loading="lazy"
+          decoding="async"
+          className={`block max-w-full object-contain ${small ? 'max-h-16' : 'max-h-64'}`}
+          style={heldSize(displaySrc, small ? 4 : 16)}
+          onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => {
+            if (width === 0 || height === 0) return;
+            setRecent(pictureSizes, displaySrc, { width, height });
+            setLoadedSize(`${displaySrc} ${String(width)}x${String(height)}`);
           }}
-          title={title ?? `View ${label}`}
-          className="block max-w-full overflow-hidden rounded-lg bg-bg/40 transition-colors duration-150 ease-out hover:bg-elevated/40"
-        >
-          <img
-            src={displaySrc}
-            alt={label}
-            draggable={false}
-            loading="lazy"
-            decoding="async"
-            className={`block max-w-full object-contain ${small ? 'max-h-16' : 'max-h-64'}`}
-            style={heldSize(displaySrc, small ? 4 : 16)}
-            onLoad={({ currentTarget: { naturalWidth: width, naturalHeight: height } }) => {
-              if (width === 0 || height === 0) return;
-              setRecent(pictureSizes, displaySrc, { width, height });
-              setLoadedSize(`${displaySrc} ${String(width)}x${String(height)}`);
-            }}
-            onError={() => {
-              setFailedSrc(displaySrc);
-            }}
-          />
-        </button>
-        {!small && (
-          <span className="absolute right-2 top-2 opacity-0 transition-opacity duration-150 ease-out group-focus-within:opacity-100 group-hover:opacity-100">
-            <CopyImageButton src={src} label={label} />
-          </span>
-        )}
-      </span>
-      {open && (
-        <ImageLightbox
-          src={src}
-          label={label}
-          onClose={() => {
-            setOpen(false);
+          onError={() => {
+            setFailedSrc(displaySrc);
           }}
         />
+      </button>
+      {!small && (
+        <span className="absolute right-2 top-2 opacity-0 transition-opacity duration-150 ease-out group-focus-within:opacity-100 group-hover:opacity-100">
+          <CopyImageButton src={src} label={label} />
+        </span>
       )}
-    </>
+    </span>
   );
 }

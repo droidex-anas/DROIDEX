@@ -146,6 +146,7 @@ export function PendingSteers({ appSessionId }: { appSessionId: string }) {
             <ChatNotices notices={notices} />
             <PromptActions
               text={notices.map((notice) => notice.body).join('\n\n')}
+              received={notices[0]?.from === 'bot'}
               onSendNow={sendNow}
               onWithdraw={onWithdraw}
             />

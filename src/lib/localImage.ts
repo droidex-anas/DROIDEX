@@ -102,7 +102,8 @@ export function localImageFilePath(reference: string): string | null {
   return null;
 }
 
-function decodeUriPath(path: string): string {
+/** A URI-encoded path as the disk has it; one that is not encoded right stays as it is. */
+export function decodeUriPath(path: string): string {
   try {
     return decodeURIComponent(path);
   } catch {
@@ -182,7 +183,7 @@ export function attachmentFilePath(
 }
 
 // Mirrors PREVIEWED_FILE in electron/appProtocols.cjs.
-const PREVIEWED_FILE = /\.(?:pdf|docx?|rtf|pptx?|txt|md|markdown|log|mp4|mov|m4v)$/i;
+const PREVIEWED_FILE = /\.(?:pdf|docx?|rtf|pptx?|mp4|mov|m4v)$/i;
 
 /** A document's first page or a video's poster, drawn by the desktop's OS previewer. */
 export function fileThumbSrc(reference: string, workspaceRoot?: string | null): string | null {

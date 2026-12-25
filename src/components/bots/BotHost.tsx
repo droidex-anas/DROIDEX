@@ -1,0 +1,187 @@
+import { useEffect } from 'react';
+import type { BotSnapshot } from '@droidex/protocol';
+import { bot, useBot } from '../../features/bot/bot';
+import { BotClientError, type BotClientState } from '../../features/bot/client';
+import { useStoreSelector } from '../../hooks/useStore';
+import { preloadLazySurface } from '../../lib/chunkPreloader';
+import { isAppInForeground } from '../../lib/finishNotifications';
+import { getLocalStorage } from '../../lib/localStorage';
+import { accountUsage, type AccountUsage } from './accounts';
+import { isBotChatOpen, onBotChatOpen } from './botChatOpen';
+import { BotNewsTeller } from './BotNewsTeller';
+import { publishBotStatus, readBotStatus, useBotStatus } from './botStatus';
+import { reactBot } from './botReactions';
+import { gladUntil, hasMet, lookOf, moodOf, nameOf } from './botView';
+import { BOT_ID, readBotUi, setBotUi } from './chat/botUi';
+import { sameLook } from './chat/curatedLooks';
+import { rememberBot } from './lastKnown';
+import { doingOf, isOnPage, STEADY_MS, type Doing } from './chat/doing';
+import { BotWelcomeLayer } from './welcome/BotWelcomeLayer';
+
+const READ_KEY = 'droidex-bot-read-up-to';
+const USAGE_AGE_MS = 5 * 60_000;
+/** The first reading can miss an agent that is still starting, so the second comes sooner. */
+const FIRST_USAGE_AGE_MS = 60_000;
+
+/**
+ * The bot while its chat is closed: loads it, keeps its sidebar row current,
+ * and tells you what it said when you are away.
+ */
+export default function BotHost({ welcome }: { welcome: boolean }) {
+  const { loaded, met, name, look } = useBotStatus();
+  useLoadBot();
+  useEffect(rememberBot, [met, name, look]);
+  useEffect(followStatus, []);
+  useEffect(keepUsageFresh, []);
+  // Its chat is at hand before you first press its row.
+  useEffect(() => {
+    if (loaded) preloadLazySurface('botChat');
+  }, [loaded]);
+  if (!loaded) return null;
+  return (
+    <>
+      <BotNewsTeller />
+      {welcome && <BotWelcomeLayer />}
+    </>
+  );
+}
+
+/** If it cannot start, its chat says why. */
+function useLoadBot() {
+  const connected = useStoreSelector((state) => state.connection === 'connected');
+  const found = useBot((state) => state.snapshot !== null);
+  useEffect(() => {
+    if (!connected || found) return;
+    let looking = true;
+    // It answers once every harness has been checked, which can outlast a request.
+    const look = () => {
+      bot.refresh().catch((error: unknown) => {
+        if (looking && error instanceof BotClientError && error.code === 'timeout') look();
+      });
+    };
+    look();
+    return () => {
+      looking = false;
+    };
+  }, [connected, found]);
+  useEffect(() => {
+    if (found) bot.readHome().catch(() => undefined);
+  }, [found]);
+}
+
+function readUpTo(): number {
+  return Number(getLocalStorage()?.getItem(READ_KEY) ?? 0);
+}
+
+function markRead(at: number) {
+  try {
+    getLocalStorage()?.setItem(READ_KEY, String(at));
+  } catch {
+    // Storage is full or denied: it counts as unread again next launch.
+  }
+}
+
+/** Once at a page, it is at it until the turn ends: words of its own in between do not end that. */
+function followPage(state: BotClientState) {
+  const { browsing } = readBotUi();
+  if (!state.snapshot?.home.busy) {
+    if (browsing?.live) setBotUi({ browsing: { ...browsing, live: false } });
+  } else if (!browsing?.live && isOnPage(state))
+    setBotUi({ browsing: { since: Date.now(), live: true } });
+}
+
+function followStatus(): () => void {
+  let quota: BotSnapshot['quota'] | undefined;
+  let usage: AccountUsage[] = [];
+  let seen = bot.getState();
+  let doing = doingOf(seen);
+  let later: number | undefined;
+  let cheered = 0;
+  const publish = () => {
+    const { snapshot, homeMessages } = seen;
+    if (!snapshot) return;
+    if (snapshot.quota !== quota) {
+      quota = snapshot.quota;
+      usage = accountUsage(snapshot);
+    }
+    const its = homeMessages.filter((message) => message.kind === 'bot');
+    const latest = its.at(-1)?.at ?? 0;
+    const read = readUpTo();
+    if (isBotChatOpen() && isAppInForeground() && latest > read) markRead(latest);
+    const previous = readBotStatus();
+    const look = lookOf(snapshot);
+    const mood = moodOf(snapshot, doing);
+    window.clearTimeout(later);
+    if (mood === 'done') {
+      const until = gladUntil(snapshot);
+      if (previous.loaded && until > cheered) reactBot(BOT_ID, { kind: 'hop' });
+      cheered = until;
+      later = window.setTimeout(publish, until - Date.now());
+    }
+    publishBotStatus({
+      loaded: true,
+      met: hasMet(snapshot),
+      name: nameOf(snapshot),
+      chat: snapshot.home.activeAppSessionId,
+      // The same face keeps its identity, so nothing that draws it starts over.
+      look: sameLook(look, previous.look) ? previous.look : look,
+      mood,
+      unread: isBotChatOpen() ? 0 : its.filter(({ at }) => at > read).length,
+      usage,
+      share: snapshot.delegation.quotaShare,
+    });
+  };
+  publish();
+  let wanted = doing;
+  let settle: number | undefined;
+  const follow = (next: Doing | null) => {
+    // The rows of one step stream by, and must not start its wait over.
+    if (next === wanted) return;
+    wanted = next;
+    window.clearTimeout(settle);
+    const show = () => {
+      doing = next;
+      publish();
+    };
+    if (doing && next && next !== 'typing') settle = window.setTimeout(show, STEADY_MS);
+    else show();
+  };
+  const stops = [
+    bot.subscribe(() => {
+      const { snapshot, homeMessages } = seen;
+      seen = bot.getState();
+      follow(doingOf(seen));
+      followPage(seen);
+      // Its live rows change nothing else of this.
+      if (seen.snapshot !== snapshot || seen.homeMessages !== homeMessages) publish();
+    }),
+    onBotChatOpen(publish),
+  ];
+  window.addEventListener('focus', publish);
+  return () => {
+    stops.forEach((stop) => {
+      stop();
+    });
+    window.removeEventListener('focus', publish);
+    window.clearTimeout(later);
+    window.clearTimeout(settle);
+  };
+}
+
+/** Your plans are used elsewhere too, so what the sidebar shows is read again now and then. */
+function keepUsageFresh(): () => void {
+  let readAt = Date.now();
+  let age = FIRST_USAGE_AGE_MS;
+  const again = () => {
+    if (!readBotStatus().met || document.hidden || Date.now() - readAt < age) return;
+    readAt = Date.now();
+    age = USAGE_AGE_MS;
+    bot.refresh().catch(() => undefined);
+  };
+  const timer = setInterval(again, 60_000);
+  window.addEventListener('focus', again);
+  return () => {
+    clearInterval(timer);
+    window.removeEventListener('focus', again);
+  };
+}

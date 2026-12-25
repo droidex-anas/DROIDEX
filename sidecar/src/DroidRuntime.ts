@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
@@ -5,8 +6,10 @@ import {
   lstatSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
@@ -53,7 +56,12 @@ import { droidHome } from './droidProfiles.js';
 import { spawnDroidDaemon, type SpawnedDroidDaemon } from './DroidTransport.js';
 import { buildDroidInvocation, resolveDroidPath } from './Environment.js';
 import { DROIDEX_SESSION_TAG, sessionFilePath, sessionOrganizationId } from './history.js';
-import { readDroidLogin } from './providers/droid/droidLogin.js';
+import {
+  ExpiredDroidLoginError,
+  readDroidLogin,
+  type DroidLogin,
+} from './providers/droid/droidLogin.js';
+import { readSessionStart } from './sessionFileHead.js';
 import { DroidTurn } from './DroidTurn.js';
 import { escapeVisualize } from './droidVisuals.js';
 import {
@@ -64,6 +72,7 @@ import {
   type SessionTermination,
   type BackgroundProcessesSnapshot,
   type FactorySession,
+  type ResendSignedIn,
   type RuntimeSessionInit,
 } from './DroidRuntimeSession.js';
 import type { SteerOutcome } from './providers/session.js';
@@ -79,6 +88,11 @@ export interface RuntimeHandlers {
   systemPromptAppend?: string;
   extraEnv?: Readonly<Record<string, string>>;
   droidProfile?: DroidProfile;
+  /**
+   * A Bot session's folder. The session opens only if Droid will open it in
+   * this folder and its daemon does not trust it (droidBotContainment.ts).
+   */
+  fencedFolder?: string;
 }
 
 export interface CreateRuntimeSessionOptions extends RuntimeHandlers {
@@ -112,6 +126,18 @@ export interface RuntimeStatus {
   apiKeyConfigured: boolean;
 }
 
+// How long a login that Droid could not renew is left before Droid starts for it again.
+const LOGIN_RENEWAL_RETRY_MS = 5 * 60_000;
+
+/** What a login can run, as its daemon lists it. */
+export interface LoginModels {
+  models: readonly Record<string, unknown>[];
+  /** The model a new chat starts on. */
+  defaultModelId?: string;
+  /** The Droid Core model work moves to once Standard runs out. */
+  defaultCoreModelId?: string;
+}
+
 export interface FactoryRuntime {
   connect(apiKey?: string): void;
   status(): RuntimeStatus;
@@ -120,6 +146,8 @@ export interface FactoryRuntime {
   createSession(options: CreateRuntimeSessionOptions): Promise<FactorySession>;
   loadSession(providerSessionId: string, handlers?: RuntimeHandlers): Promise<FactorySession>;
   readContextBreakdown(session: FactorySession): Promise<unknown>;
+  readLogin(droidProfile?: DroidProfile): Promise<DroidLogin>;
+  readLoginModels(droidProfile: DroidProfile): Promise<LoginModels>;
   processIdOf(session: FactorySession): number | undefined;
   isProcessAlive(session: FactorySession): boolean;
   // Hears the daemon end outside close(), after which every request fails.
@@ -169,6 +197,7 @@ interface DaemonHostOptions {
   scopedEnvironment: boolean;
   daemon: SpawnedDroidDaemon;
   controller: DaemonSessionController;
+  authenticate: () => Promise<void>;
   sessionStateManager: MultiSessionStateManager;
   onUnexpectedExit: (host: DaemonHost, error: Error, closing: Promise<void>) => void;
   onSessionExited: (host: DaemonHost) => void;
@@ -182,6 +211,8 @@ class DaemonHost {
   readonly daemon: SpawnedDroidDaemon;
   readonly controller: DaemonSessionController;
   readonly sessionStateManager: MultiSessionStateManager;
+  private readonly authenticate: () => Promise<void>;
+  signingIn: Promise<void> | undefined;
   private readonly onUnexpectedExit: (
     host: DaemonHost,
     error: Error,
@@ -207,6 +238,7 @@ class DaemonHost {
     this.apiKey = options.apiKey;
     this.daemon = options.daemon;
     this.controller = options.controller;
+    this.authenticate = options.authenticate;
     this.sessionStateManager = options.sessionStateManager;
     this.onUnexpectedExit = options.onUnexpectedExit;
     this.onSessionExited = options.onSessionExited;
@@ -219,9 +251,61 @@ class DaemonHost {
     });
   }
 
-  async sessionToken(): Promise<string> {
-    if (this.apiKey) return this.apiKey;
-    return (await readDroidLogin(this.home)).accessToken;
+  // Droid can drop a connection's sign-in while the connection stays open. It
+  // refuses the prompt without taking it, so the same prompt is safe to resend.
+  readonly resendSignedIn: ResendSignedIn = async (error, send, isCurrent) => {
+    if (!isSignedOutError(error)) throw error;
+    await this.signInAgain();
+    if (!isCurrent()) throw error;
+    try {
+      await send();
+    } catch (retryError) {
+      throw isSignedOutError(retryError) ? this.failSignIn(retryError) : retryError;
+    }
+  };
+
+  private signInAgain(): Promise<void> {
+    this.signingIn ??= this.authenticate()
+      .then(
+        () => this.reloadSessions(),
+        (error: unknown) => {
+          throw this.failSignIn(error);
+        },
+      )
+      .finally(() => {
+        this.signingIn = undefined;
+      });
+    return this.signingIn;
+  }
+
+  // Losing the sign-in also ended this connection's session notifications, so a
+  // session left unloaded would take prompts and never report its replies.
+  private async reloadSessions(): Promise<void> {
+    const opened = [...this.sessions].filter(([, slot]) => slot.opened);
+    try {
+      await Promise.all(
+        opened.map(([sessionId]) =>
+          this.controller
+            .loadSession({
+              sessionId,
+              sessionSource: { platform: SessionPlatform.Api, delegationSessionId: sessionId },
+            })
+            .catch((error: unknown) => {
+              if (!isSessionNotFoundError(error)) throw error;
+            }),
+        ),
+      );
+    } catch (error) {
+      this.handleCrash(error instanceof Error ? error : new Error(String(error)));
+      throw error;
+    }
+  }
+
+  // Ends this daemon so the next prompt starts one with the current login.
+  private failSignIn(cause: unknown): Error {
+    const error = new Error('Droid is signed out. Sign in to Droid again.', { cause });
+    this.handleCrash(error);
+    return error;
   }
 
   register(sessionId: string, entry: RegisteredSession): boolean {
@@ -563,6 +647,11 @@ export class DroidRuntime implements FactoryRuntime {
   private readonly retiringDaemons = new Set<Promise<DaemonHost>>();
   private readonly retiredHosts = new Set<DaemonHost>();
   private readonly closingHosts = new Set<Promise<void>>();
+  private readonly loginRenewals = new Map<string, { at: number; login: Promise<DroidLogin> }>();
+  private readonly loginModels = new Map<
+    DroidProfile,
+    { login: string; models: Promise<LoginModels> }
+  >();
   private readonly sessionHosts = new WeakMap<
     object,
     { host: DaemonHost; entry: RegisteredSession }
@@ -582,17 +671,22 @@ export class DroidRuntime implements FactoryRuntime {
     const turn = this.turns.get(session);
     if (!owned || !turn || owned.host.closed) return Promise.resolve(false);
     return turn.steer(
-      ({ text: promptText, messageId }) =>
-        owned.host.controller.addUserMessage(
-          session.sessionId,
-          {
-            text: escapeVisualize(promptText),
+      ({ text: promptText, messageId }) => {
+        const send = () =>
+          owned.host.controller.addUserMessage(
+            session.sessionId,
+            {
+              text: escapeVisualize(promptText),
+              messageId,
+              queuePlacement: QueuePlacement.EndOfTurn,
+              withdrawable: true,
+            },
             messageId,
-            queuePlacement: QueuePlacement.EndOfTurn,
-            withdrawable: true,
-          },
-          messageId,
-        ),
+          );
+        return send().catch((error: unknown) =>
+          owned.host.resendSignedIn(error, send, () => !turn.isStopped),
+        );
+      },
       text,
       steerId,
     );
@@ -621,7 +715,12 @@ export class DroidRuntime implements FactoryRuntime {
 
   interruptTurn(session: FactorySession): Promise<void> {
     const turn = this.turns.get(session);
-    return turn ? turn.interrupt(() => session.interrupt()) : session.interrupt();
+    const interrupt = async () => {
+      // Stop must follow a prompt that is being resent, or that prompt would run on.
+      await this.sessionHosts.get(session)?.host.signingIn?.catch(ignoreError);
+      await session.interrupt();
+    };
+    return turn ? turn.interrupt(interrupt) : interrupt();
   }
 
   async *streamTurn(
@@ -714,6 +813,81 @@ export class DroidRuntime implements FactoryRuntime {
     }
   }
 
+  /** An account's login, which Droid renews first when its token ran out. */
+  async readLogin(droidProfile?: DroidProfile): Promise<DroidLogin> {
+    const home = droidHome(droidProfile);
+    try {
+      return await readDroidLogin(home);
+    } catch (error) {
+      if (!(error instanceof ExpiredDroidLoginError) || this.disposed) throw error;
+    }
+    const last = this.loginRenewals.get(home);
+    if (last && Date.now() - last.at < LOGIN_RENEWAL_RETRY_MS) return last.login;
+    const login = this.renewLogin(home, droidProfile);
+    this.loginRenewals.set(home, { at: Date.now(), login });
+    return login;
+  }
+
+  // Droid renews its login as it starts, before it says it is ready.
+  private async renewLogin(home: string, droidProfile?: DroidProfile): Promise<DroidLogin> {
+    const { execPath, execArgs } = buildDroidInvocation([]);
+    try {
+      const daemon = await spawnDroidDaemon({
+        droidExecPath: execPath,
+        droidExecExtraArgs: execArgs,
+        env: this.env(droidProfile),
+      });
+      await daemon.close();
+    } catch (error) {
+      // The stored login still says whether it ran out.
+      console.error('Droid could not start to renew a login', error);
+    }
+    return readDroidLogin(home);
+  }
+
+  /**
+   * What an Alt login can run. Kept while its stored login and settings stay the
+   * same, because the daemon that answers takes seconds to start.
+   */
+  async readLoginModels(droidProfile: DroidProfile): Promise<LoginModels> {
+    const login = loginState(droidHome(droidProfile), await this.readLogin(droidProfile));
+    const kept = this.loginModels.get(droidProfile);
+    if (kept?.login === login) return kept.models;
+    // One read at a time, so none reuses a daemon that connected on the earlier login.
+    const models = Promise.resolve(kept?.models)
+      .catch(ignoreError)
+      .then(() => this.listLoginModels(droidProfile, login));
+    const reading = { login, models };
+    this.loginModels.set(droidProfile, reading);
+    try {
+      return await models;
+    } catch (error) {
+      if (this.loginModels.get(droidProfile) === reading) this.loginModels.delete(droidProfile);
+      throw error;
+    }
+  }
+
+  // Asked of a daemon of its own: a chat's may have connected on an earlier
+  // login, and a scratch session would leave a transcript. Its environment is
+  // what keeps it apart from the chats' and closes it once it has answered.
+  // Only the daemon knows Factory's default Core model and which models the
+  // login's organization turned off.
+  private async listLoginModels(droidProfile: DroidProfile, login: string): Promise<LoginModels> {
+    const host = await this.getDaemon(droidProfile, { FACTORY_REQUIRE_FOLDER_TRUST: '1' });
+    try {
+      const settings = await host.controller.getDefaultSettings();
+      if (loginState(host.home, await readDroidLogin(host.home)) !== login)
+        throw new Error("This account's Droid login changed while its models were read. Retry.");
+      return {
+        models: (settings.availableModels ?? []).filter((model) => !model.disabled),
+        defaultModelId: settings.newSessionModelId ?? settings.modelId,
+        defaultCoreModelId: settings.droidCoreModel ?? settings.droidCoreModelFallback,
+      };
+    } finally {
+      this.retireHostIfEmpty(host);
+    }
+  }
+
   // Sessions multiplex on a shared daemon process; returning undefined prevents
   // per-session process monitors from killing other sessions on close.
   processIdOf(): number | undefined {
@@ -788,7 +962,7 @@ export class DroidRuntime implements FactoryRuntime {
     host.endAdmission();
 
     try {
-      const token = await host.sessionToken();
+      const token = host.apiKey ?? (await this.readLogin(options.droidProfile)).accessToken;
       if (isFirstHandle) host.sessionStateManager.markSessionLoading(sessionId, LOCAL_MACHINE_ID);
       const init = (await host.controller.initializeSession({
         ...params,
@@ -822,7 +996,7 @@ export class DroidRuntime implements FactoryRuntime {
   }
 
   async loadSession(sessionId: string, handlers: RuntimeHandlers = {}): Promise<FactorySession> {
-    const host = await this.acquireHostForSession(handlers);
+    const host = await this.acquireHostForSession(handlers, sessionId);
     const entry: RegisteredSession = {
       interactive: Boolean(handlers.permissionHandler ?? handlers.askUserHandler),
       permissionHandler: handlers.permissionHandler,
@@ -912,6 +1086,7 @@ export class DroidRuntime implements FactoryRuntime {
       () => {
         this.retireHostIfEmpty(host);
       },
+      host.resendSignedIn,
     );
     this.own(session, host, entry, droidProfile);
     return session;
@@ -938,10 +1113,10 @@ export class DroidRuntime implements FactoryRuntime {
     void this.closeHostIfEmpty(host);
   }
 
-  private async acquireHostForSession({
-    droidProfile,
-    extraEnv,
-  }: RuntimeHandlers): Promise<DaemonHost> {
+  private async acquireHostForSession(
+    { droidProfile, extraEnv, fencedFolder }: RuntimeHandlers,
+    loadSessionId?: string,
+  ): Promise<DaemonHost> {
     // The Library output path is supplied in Droid's session prompt.
     const daemonEnv = { ...extraEnv };
     delete daemonEnv.DROIDEX_OUTPUTS;
@@ -950,7 +1125,32 @@ export class DroidRuntime implements FactoryRuntime {
       if (this.disposed) throw new Error('Droid runtime has shut down.');
       if (host.closed) continue;
       host.beginAdmission();
+      if (fencedFolder) await this.requireFencedFolder(host, fencedFolder, loadSessionId);
       return host;
+    }
+  }
+
+  // Asked before the session starts, about the folder Droid will really open:
+  // a load reopens the folder its own transcript started in, whatever the app
+  // recorded. A Bot daemon trusts no folder unless org policy says so.
+  private async requireFencedFolder(
+    host: DaemonHost,
+    expected: string,
+    loadSessionId: string | undefined,
+  ): Promise<void> {
+    try {
+      const folder = loadSessionId ? nativeSessionCwd(host.home, loadSessionId) : expected;
+      if (!folder || !sameFolder(folder, expected))
+        throw new Error(`Droid would not open this Bot chat in ${expected}, so it was not opened.`);
+      const trust = await host.controller.checkFolderTrust(folder);
+      if (trust.isTrusted)
+        throw new Error(
+          `Droid trusts ${trust.trustRootPath} and would run its hooks and MCP servers, so this Bot chat was not opened.`,
+        );
+    } catch (error) {
+      host.endAdmission();
+      this.retireHostIfEmpty(host);
+      throw error;
     }
   }
 
@@ -1005,6 +1205,7 @@ export class DroidRuntime implements FactoryRuntime {
   ): Promise<DaemonHost> {
     const home = droidProfile ? droidHome(droidProfile) : homedir();
     const apiKey = droidProfile ? undefined : this.explicitApiKey || undefined;
+    if (extraEnv?.FACTORY_REQUIRE_FOLDER_TRUST) await requireDroidRunsBot();
     const { execPath, execArgs } = buildDroidInvocation([]);
 
     const daemon = await spawnDroidDaemon({
@@ -1017,9 +1218,14 @@ export class DroidRuntime implements FactoryRuntime {
       throw new Error('Droid runtime has shut down.');
     }
 
+    // Kept because the SDK calls a login it was not given an unexpected connection error.
+    let loginError: unknown;
     const getCredential = async (): Promise<DaemonAuthenticationCredential> => {
       if (apiKey) return { apiKey };
-      const login = await readDroidLogin(home);
+      const login = await readDroidLogin(home).catch((error: unknown) => {
+        loginError = error;
+        throw error;
+      });
       return {
         token: login.accessToken,
         activeOrganizationId: login.organizationId,
@@ -1056,7 +1262,7 @@ export class DroidRuntime implements FactoryRuntime {
       controller.destroy();
       sessionStateManager.clear();
       await daemon.close().catch(ignoreError);
-      throw error;
+      throw loginError ?? error;
     }
     if (this.isDisposed()) {
       controller.destroy();
@@ -1072,6 +1278,14 @@ export class DroidRuntime implements FactoryRuntime {
       scopedEnvironment: Object.keys(extraEnv ?? {}).length > 0,
       daemon,
       controller,
+      authenticate: async () => {
+        // Renews an expired login, which getCredential alone would refuse.
+        if (!apiKey) await this.readLogin(droidProfile);
+        await daemonClient.authenticate({
+          ...(await getCredential()),
+          caller: 'web-app',
+        });
+      },
       sessionStateManager,
       onSessionExited: (host) => {
         this.retireHostIfEmpty(host);
@@ -1110,6 +1324,13 @@ export class DroidRuntime implements FactoryRuntime {
 
     return env;
   }
+}
+
+// A signed-out Droid may answer that the method does not exist.
+function isSignedOutError(error: unknown): boolean {
+  if (!(error instanceof JsonRpcRequestError)) return false;
+  const { code, message } = error.error;
+  return code === -32001 || (code === -32601 && message.includes('daemon.add_user_message'));
 }
 
 function isSessionNotFoundError(error: unknown): boolean {
@@ -1309,6 +1530,55 @@ function ensurePersistedSystemPromptAppend(home: string, sessionId: string, appe
     }
   } catch {
     // Best-effort backfill: never block session loading on missing or read-only files.
+  }
+}
+
+// The first Droid checked to skip an untrusted folder's hooks and MCP servers
+// and to hold a session to its restricted tools across loads.
+const FOLDER_TRUST_DROID = '1.38.0';
+
+/** Whether the installed Droid can hold a Bot chat to its folder and tools. */
+export async function droidRunsBot(): Promise<boolean> {
+  const { execPath, execArgs } = buildDroidInvocation(['--version']);
+  const stdout = await new Promise<string | undefined>((done) => {
+    execFile(execPath, execArgs, { timeout: 8000, env: childEnv() }, (error, out) => {
+      done(error ? undefined : out);
+    });
+  });
+  const [, core, prerelease] = /(\d+\.\d+\.\d+)(-\S+)?/.exec(stdout ?? '') ?? [];
+  if (!core) return false;
+  const order = core.localeCompare(FOLDER_TRUST_DROID, 'en', { numeric: true });
+  // A prerelease sorts below its own stable version, so 1.38.0-rc.1 is too old.
+  return order > 0 || (order === 0 && !prerelease);
+}
+
+async function requireDroidRunsBot(): Promise<void> {
+  if (!(await droidRunsBot()))
+    throw new Error(
+      `A Bot chat on Droid needs Droid ${FOLDER_TRUST_DROID} or later. Update Droid and retry.`,
+    );
+}
+
+// What a daemon answers from: the stored login, and the settings that name its default models.
+function loginState(home: string, login: DroidLogin): string {
+  const settings = resolve(home, '.factory', 'settings.json');
+  return JSON.stringify([login, existsSync(settings) ? readFileSync(settings, 'utf8') : '']);
+}
+
+function nativeSessionCwd(home: string, sessionId: string): string | undefined {
+  const path = findProfileSessionFile(resolve(home, '.factory', 'sessions'), sessionId);
+  try {
+    return path ? readSessionStart(path, statSync(path).size).cwd : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sameFolder(left: string, right: string): boolean {
+  try {
+    return realpathSync(left) === realpathSync(right);
+  } catch {
+    return false;
   }
 }
 

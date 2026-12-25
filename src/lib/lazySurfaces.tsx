@@ -46,6 +46,8 @@ export const LAZY_SURFACE_LOADERS = {
     () => import('../features/pull-requests/PullRequestPane'),
     'PullRequestPane',
   ),
+  document: named(() => import('../features/library/LibraryDocPane'), 'LibraryDocPane'),
+  file: named(() => import('../components/files/FilePane'), 'FilePane'),
   automations: named(() => import('../features/automations/AutomationsRoute'), 'AutomationsRoute'),
   project: named(() => import('../features/projects/ProjectRoute'), 'ProjectRoute'),
   library: async () => {
@@ -53,6 +55,7 @@ export const LAZY_SURFACE_LOADERS = {
     mod.prewarmLibrarySnapshot();
     return { default: mod.LibraryRoute };
   },
+  botChat: () => import('../components/bots/chat/BotChat'),
   review: named(() => import('../components/environment/ReviewPanel'), 'ReviewPanel'),
   rightPanel: () => import('../components/RightPanel'),
   browser: named(
@@ -97,9 +100,12 @@ export const LazyOnboardingWizard = lazy(LAZY_SURFACE_LOADERS.onboarding);
 export const LazyMissionControl = lazy(LAZY_SURFACE_LOADERS.missionControl);
 export const LazyPullRequestsView = lazy(LAZY_SURFACE_LOADERS.pullRequests);
 export const LazyPullRequestPane = lazy(LAZY_SURFACE_LOADERS.pullRequestPane);
+export const LazyLibraryDocPane = lazy(LAZY_SURFACE_LOADERS.document);
+export const LazyFilePane = lazy(LAZY_SURFACE_LOADERS.file);
 export const LazyAutomationsRoute = lazy(LAZY_SURFACE_LOADERS.automations);
 export const LazyProjectRoute = lazy(LAZY_SURFACE_LOADERS.project);
 export const LazyLibraryRoute = lazy(LAZY_SURFACE_LOADERS.library);
+export const LazyBotChat = lazy(LAZY_SURFACE_LOADERS.botChat);
 export const LazyReviewPanel = lazy(LAZY_SURFACE_LOADERS.review);
 const LazyRightPanel = lazy(LAZY_SURFACE_LOADERS.rightPanel);
 
@@ -210,6 +216,8 @@ export function utilityToolFallback(tool: UtilityTool) {
     case 'background':
     case 'side':
     case 'pull-request':
+    case 'document':
+    case 'file':
       return <UtilityPaneSkeleton />;
   }
 }

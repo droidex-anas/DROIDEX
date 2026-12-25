@@ -9,6 +9,7 @@ import type {
   ClientCommand,
   BrowserConsoleEvent,
   BrowserElementInspection,
+  BrowserNativeOkResult,
   BrowserNetworkEvent,
   BrowserViewport,
   BrowserSignIn,
@@ -84,6 +85,8 @@ export interface BrowserRuntime {
   console(): Promise<BrowserConsoleEvent[]>;
   evaluate(script: string): Promise<BrowserActionResult>;
   fillCredentials?(): Promise<BrowserActionResult>;
+  /** Drops what the agent has under way and says where the page is, as the user may have moved it. */
+  handOver(userControl: boolean): Promise<BrowserNativeOkResult['address']>;
   close(): Promise<void>;
 }
 
@@ -133,6 +136,8 @@ const DEFAULT_BROWSER_VIEWPORT = STANDARD_VIEWPORTS.desktop;
 // many all chats keep together, the chat that sent least recently going first.
 const SENT_REFERENCES_KEPT = 50;
 const SENT_REFERENCES_KEPT_IN_ALL = 200;
+const USER_HAS_CONTROL =
+  'The user has taken control of this browser, so you can neither use nor see its page until they give it back. Go on with what does not need it, or end your turn and say what you still have to do there.';
 
 export class BrowserSessionManager {
   private readonly sessions = new Map<string, ManagedBrowserSession>();
@@ -156,6 +161,7 @@ export class BrowserSessionManager {
     confirm?: boolean;
   }): Promise<BrowserOutcome> {
     const session = this.sessionFor(input.appSessionId, input.viewport, input.viewportMode);
+    if (isAgents(input)) refuseUnderUserControl(session);
     const url = normalizeBrowserUrl(input.url);
     if (input.viewport || input.viewportMode) {
       // The size's name goes too: Tablet and Phone make the page a touch device.
@@ -176,17 +182,30 @@ export class BrowserSessionManager {
 
   async reload(appSessionId: string, options?: BrowserConfirm): Promise<BrowserOutcome> {
     const session = this.requireSession(appSessionId);
+    if (isAgents(options)) refuseUnderUserControl(session);
     return this.applied(session, await session.runtime.reload(options));
   }
 
   async goBack(appSessionId: string, options?: BrowserConfirm): Promise<BrowserOutcome> {
-    const session = this.requireSession(appSessionId);
+    const session = this.agentSession(appSessionId);
     return this.applied(session, await session.runtime.goBack(options));
   }
 
   async goForward(appSessionId: string, options?: BrowserConfirm): Promise<BrowserOutcome> {
-    const session = this.requireSession(appSessionId);
+    const session = this.agentSession(appSessionId);
     return this.applied(session, await session.runtime.goForward(options));
+  }
+
+  /** The user takes the page to themselves, or gives it back. What the agent already began still ends, unseen by it. */
+  async setUserControl(appSessionId: string, userControl: boolean): Promise<void> {
+    const session = this.requireSession(appSessionId);
+    session.state = { ...session.state, userControl };
+    try {
+      const address = await session.runtime.handOver(userControl);
+      session.state = { ...session.state, ...address };
+    } finally {
+      if (this.resolveSession(appSessionId) === session) this.emitUpdated(session.state);
+    }
   }
 
   resizeViewport(input: {
@@ -226,7 +245,7 @@ export class BrowserSessionManager {
 
   /** Asks the page for its light or dark scheme, or the app's with auto. */
   async useColorScheme(appSessionId: string, colorScheme: BrowserColorScheme): Promise<void> {
-    const session = this.requireSession(appSessionId);
+    const session = this.agentSession(appSessionId);
     await session.runtime.setColorScheme(colorScheme);
     this.assertCurrent(session);
   }
@@ -235,7 +254,7 @@ export class BrowserSessionManager {
   // A standard size answers once the page has taken it; the pane applies it a
   // frame or two after the state goes out.
   async useViewport(appSessionId: string, mode: BrowserViewportMode): Promise<BrowserState> {
-    const session = this.requireSession(appSessionId);
+    const session = this.agentSession(appSessionId);
     if (mode === 'fit')
       return this.resizeViewport({
         appSessionId,
@@ -258,7 +277,7 @@ export class BrowserSessionManager {
   async click(
     input: { appSessionId: string } & BrowserPoint & BrowserClickOptions,
   ): Promise<BrowserOutcome> {
-    const session = this.requireSession(input.appSessionId);
+    const session = this.agentSession(input.appSessionId);
     const target = targetFrom(input);
     const { button, count, modifiers, confirm } = input;
     return this.applied(
@@ -273,7 +292,7 @@ export class BrowserSessionManager {
     to: BrowserPoint,
     options: BrowserConfirm = {},
   ): Promise<BrowserOutcome> {
-    const session = this.requireSession(appSessionId);
+    const session = this.agentSession(appSessionId);
     return this.applied(
       session,
       await session.runtime.drag(targetFrom(from), targetFrom(to), options),
@@ -281,7 +300,7 @@ export class BrowserSessionManager {
   }
 
   async hover(input: { appSessionId: string } & BrowserPoint): Promise<BrowserOutcome> {
-    const session = this.requireSession(input.appSessionId);
+    const session = this.agentSession(input.appSessionId);
     const target = targetFrom(input);
     return this.applied(session, await session.runtime.hover(target));
   }
@@ -292,32 +311,32 @@ export class BrowserSessionManager {
     value: string,
     options: BrowserFillOptions = {},
   ): Promise<BrowserOutcome> {
-    const session = this.requireSession(appSessionId);
+    const session = this.agentSession(appSessionId);
     return this.applied(session, await session.runtime.fill(ref, value, options));
   }
 
   readPage(appSessionId: string, options: BrowserReadOptions = {}): Promise<string> {
-    return this.requireSession(appSessionId).runtime.readPage(options);
+    return this.agentSession(appSessionId).runtime.readPage(options);
   }
 
   async readText(appSessionId: string, range?: BrowserTextRange): Promise<string> {
-    return this.requireSession(appSessionId).runtime.readText(range);
+    return this.agentSession(appSessionId).runtime.readText(range);
   }
 
   async find(appSessionId: string, query: string): Promise<string> {
-    return (await this.requireSession(appSessionId).runtime.find(query)).text;
+    return (await this.agentSession(appSessionId).runtime.find(query)).text;
   }
 
   // What the page's text and controls show that they did not when the agent
   // last looked.
   async changes(appSessionId: string): Promise<string> {
-    return this.requireSession(appSessionId).runtime.changes();
+    return this.agentSession(appSessionId).runtime.changes();
   }
 
   // Checked in the desktop app, where the page is, until it holds or the
   // wait runs out.
   async wait(appSessionId: string, condition: BrowserWaitCondition): Promise<BrowserOutcome> {
-    const session = this.requireSession(appSessionId);
+    const session = this.agentSession(appSessionId);
     return this.applied(session, await session.runtime.wait(condition));
   }
 
@@ -326,7 +345,7 @@ export class BrowserSessionManager {
     text: string,
     options: BrowserTypeOptions = {},
   ): Promise<BrowserOutcome> {
-    const session = this.requireSession(appSessionId);
+    const session = this.agentSession(appSessionId);
     return this.applied(session, await session.runtime.type(text, options));
   }
 
@@ -335,7 +354,7 @@ export class BrowserSessionManager {
     key: string,
     options: BrowserPressOptions = {},
   ): Promise<BrowserOutcome> {
-    const session = this.requireSession(appSessionId);
+    const session = this.agentSession(appSessionId);
     return this.applied(session, await session.runtime.press(key, options));
   }
 
@@ -345,7 +364,7 @@ export class BrowserSessionManager {
     appSessionId: string,
     input: { direction?: ScrollDirection; pixels?: number; ref?: string },
   ): Promise<BrowserOutcome> {
-    const session = this.requireSession(appSessionId);
+    const session = this.agentSession(appSessionId);
     if (!input.ref && !input.direction) throw new Error('Pass a direction, a ref, or both.');
     const target: BrowserTarget = input.ref
       ? { ref: input.ref }
@@ -363,7 +382,7 @@ export class BrowserSessionManager {
     appSessionId: string,
     input: { ref?: string; selector?: string },
   ): Promise<BrowserElementInspection> {
-    const session = this.requireSession(appSessionId);
+    const session = this.agentSession(appSessionId);
     if (input.ref) return session.runtime.inspect({ ref: input.ref });
     const selector = input.selector?.trim();
     if (!selector) throw new Error('Browser inspection requires a ref or selector.');
@@ -372,22 +391,22 @@ export class BrowserSessionManager {
 
   /** The requests that finished since the last read. */
   async network(appSessionId: string): Promise<BrowserNetworkEvent[]> {
-    return this.requireSession(appSessionId).runtime.network();
+    return this.agentSession(appSessionId).runtime.network();
   }
 
   /** The console messages since the last read. */
   async console(appSessionId: string): Promise<BrowserConsoleEvent[]> {
-    return this.requireSession(appSessionId).runtime.console();
+    return this.agentSession(appSessionId).runtime.console();
   }
 
   /** Runs script in the current web page. */
   async evaluate(appSessionId: string, script: string): Promise<BrowserOutcome> {
-    const session = this.requireSession(appSessionId);
+    const session = this.agentSession(appSessionId);
     return this.applied(session, await session.runtime.evaluate(script));
   }
 
   async fillCredentials(appSessionId: string): Promise<BrowserOutcome> {
-    const session = this.requireSession(appSessionId);
+    const session = this.agentSession(appSessionId);
     if (!session.runtime.fillCredentials) {
       throw new Error('Credential autofill is only available in the live DROIDEX browser.');
     }
@@ -399,7 +418,7 @@ export class BrowserSessionManager {
     appSessionId: string,
     options: BrowserScreenshotOptions = {},
   ): Promise<BrowserScreenshot & { path: string }> {
-    const session = this.requireSession(appSessionId);
+    const session = this.agentSession(appSessionId);
     const shot = await session.runtime.screenshot(options);
     // A picture of a browser closed or replaced while it was taken is not the page's.
     this.assertCurrent(session);
@@ -490,11 +509,15 @@ export class BrowserSessionManager {
     return this.resolveSession(appSessionId)?.state;
   }
 
+  states(): BrowserState[] {
+    return [...this.sessions.values()].map(({ state }) => state);
+  }
+
   designContext(appSessionId: string): {
     state: BrowserState;
     references: StoredDesignReference[];
   } {
-    const session = this.requireSession(appSessionId);
+    const session = this.agentSession(appSessionId);
     return {
       state: session.state,
       references: [...session.references.values()],
@@ -521,6 +544,10 @@ export class BrowserSessionManager {
         browserSessionId,
         url,
       });
+      if (browser.userControl)
+        this.setUserControl(appSessionId, true).catch((error: unknown) => {
+          console.error(`The page of chat ${appSessionId} could not be kept to the user`, error);
+        });
     }
     return closed;
   }
@@ -597,6 +624,13 @@ export class BrowserSessionManager {
   private requireSession(appSessionId: string): ManagedBrowserSession {
     const session = this.resolveSession(appSessionId);
     if (!session) throw new Error('No page is open in this chat yet; open one with browser_open.');
+    return session;
+  }
+
+  /** The chat's page for its agent, which has none while the user has it. */
+  private agentSession(appSessionId: string): ManagedBrowserSession {
+    const session = this.requireSession(appSessionId);
+    refuseUnderUserControl(session);
     return session;
   }
 
@@ -693,6 +727,15 @@ export class BrowserSessionManager {
   private emitUpdated(state: BrowserState): void {
     this.options.emit?.({ type: 'browser.updated', state });
   }
+}
+
+/** Only an agent's own navigation says how to answer what the page asks. */
+function isAgents({ confirm }: BrowserConfirm = {}): boolean {
+  return confirm !== undefined;
+}
+
+function refuseUnderUserControl({ state }: ManagedBrowserSession): void {
+  if (state.userControl) throw new Error(USER_HAS_CONTROL);
 }
 
 function nonEmpty(value: unknown): value is string {

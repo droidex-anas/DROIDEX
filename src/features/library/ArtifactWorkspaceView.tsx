@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import {
+  Picture,
   Archive,
   ArchiveRestore,
   ArrowLeft,
@@ -15,7 +16,6 @@ import {
   ExternalLink,
   GitBranch,
   GitPullRequest,
-  ImageOff,
   Pin,
   PinOff,
   Trash,
@@ -33,6 +33,7 @@ import { coverRevision, useCanvasCover } from '../canvas/canvasCovers';
 import { DesignPreview } from '../canvas/DesignPreview';
 import { useCanvases } from '../canvas/useCanvases';
 import { useOpenCanvas } from '../canvas/useOpenCanvas';
+import { DocPageSkeleton } from '../../components/documents/DocPage';
 import { PreviewBusyChip, PreviewProblem } from '../../components/files/PreviewStatus';
 import { Button } from '../../components/ui/Button';
 import { Menu } from '../../components/ui/Menu';
@@ -57,7 +58,7 @@ import { WorkbookPreview } from './WorkbookPreview';
 
 interface ArtifactWorkspaceViewProps {
   artifact: ArtifactRecord;
-  /** Given by a dialog that shows this over another view: asks to close, unsaved edits first. */
+  /** Given by a dialog that shows this over another view: asks to close, a sheet's unsaved edits first. */
   closeRef?: Ref<() => void>;
   onBack: () => void;
   onUpdate: (patch: {
@@ -145,6 +146,7 @@ export function ArtifactWorkspaceView({
       </div>
     );
   }
+  if (waiting && artifact.kind === 'doc') return <DocPageSkeleton title={artifact.title} />;
   if (waiting) return <PreviewBusyChip label="Opening artifact…" />;
 
   const downloadUrl = objectUrl(artifact.id, { download: true });
@@ -159,9 +161,9 @@ export function ArtifactWorkspaceView({
         key={artifact.id}
         artifact={artifact}
         detail={currentDetail}
-        closeRef={closeRef}
+        frame={closeRef ? 'dialog' : 'library'}
         onBack={onBack}
-        onSave={onUpdate}
+        onUpdate={onUpdate}
         onDelete={onDelete}
         onAddToChat={onAddToChat}
         downloadUrl={downloadUrl}
@@ -648,7 +650,7 @@ function ImageFullStage({
   if (!imageUrl || failed) {
     return (
       <div className="flex h-96 flex-col items-center justify-center gap-2 text-muted">
-        <ImageOff className="size-10" aria-hidden="true" />
+        <Picture className="size-control-md shrink-0" />
         <span className="text-body">Image preview unavailable</span>
       </div>
     );

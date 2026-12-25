@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import {
+  Picture,
   ChatPlus,
   GitBranch,
   GitPullRequest,
-  ImageOff,
   StickyNote,
   DesignCanvasFilled,
   Pin,
@@ -14,7 +14,10 @@ import type { ArtifactRecord } from '@droidex/protocol';
 import { ModelIcon } from '../../components/ModelIcon';
 import { PROVIDER_MARKS } from '../providers/providerIdentity';
 import { artifactByline } from './artifactByline';
-import { SheetThumbnail, WorkbookPreview } from './WorkbookPreview';
+import { FileMark } from '../../components/files/FileMark';
+import { SheetThumbnail } from '../../components/files/SheetThumbnail';
+import { artifactFilename } from './artifactFilename';
+import { LibraryFileThumb } from './LibraryFileThumb';
 import { useCanvasCover } from '../canvas/canvasCovers';
 import { Button } from '../../components/ui/Button';
 import { Tooltip } from '../../components/ui/Tooltip';
@@ -168,7 +171,17 @@ export function ArtifactCard({
           className="min-w-0 flex-1 cursor-pointer rounded-sm px-0.5 text-left focus-visible:bg-elevated"
         >
           <span className="flex min-w-0 items-center gap-2">
-            <KindIcon className="size-icon-sm shrink-0 text-muted" aria-label={kindMeta.label} />
+            {artifact.kind === 'design' || artifact.kind === 'change' ? (
+              <KindIcon className="size-icon-md shrink-0 text-muted" aria-label={kindMeta.label} />
+            ) : (
+              <FileMark
+                name={artifactFilename(artifact)}
+                className="size-icon-md"
+                role="img"
+                aria-hidden={undefined}
+                aria-label={kindMeta.label}
+              />
+            )}
             <span className="truncate text-body-strong text-primary group-hover:text-accent">
               {artifact.title}
             </span>
@@ -190,7 +203,8 @@ export function ArtifactCard({
   );
 }
 
-function ArtifactThumbnailStage({
+/** An artifact's picture: what it says or looks like, filling the box it is in. */
+export function ArtifactThumbnailStage({
   artifact,
   objectUrl,
 }: {
@@ -208,9 +222,7 @@ function ArtifactThumbnailStage({
         />
       );
     case 'table': {
-      if (artifact.ext === '.xlsx')
-        return <WorkbookPreview key={artifact.currentVersion} url={objectUrl} compact />;
-      if (isWorkbook(artifact.ext)) return <TypeTile artifact={artifact} />;
+      if (isWorkbook(artifact.ext)) return <FileStage artifact={artifact} />;
       const { headers, rows } = parseDelimitedTable(artifact.previewText, {
         maxRows: 6,
         maxCols: 4,
@@ -228,7 +240,7 @@ function ArtifactThumbnailStage({
     case 'change':
       return <ChangeThumbnail artifact={artifact} />;
     case 'file':
-      return <TypeTile artifact={artifact} />;
+      return <FileStage artifact={artifact} />;
     case 'doc':
       return <DocThumbnail artifact={artifact} />;
   }
@@ -241,7 +253,7 @@ function DocThumbnail({ artifact }: { artifact: ArtifactRecord }) {
     .replace(/[*_`~]/g, '')
     .trim();
   if (lines[0]?.toLowerCase() === title.toLowerCase()) lines.shift();
-  if (!lines.length) return <TypeTile artifact={artifact} />;
+  if (!lines.length) return <FileStage artifact={artifact} />;
 
   return (
     <div className="relative size-full overflow-hidden bg-surface p-3 text-left">
@@ -295,7 +307,11 @@ function ImageThumbnail({
   if (!imageUrl || failed) {
     return (
       <div className="flex size-full flex-col items-center justify-center gap-1.5 bg-elevated/45 text-muted">
-        {failed ? <ImageOff className="size-icon-lg" /> : <StickyNote className="size-icon-lg" />}
+        {failed ? (
+          <Picture className="size-control-md shrink-0" />
+        ) : (
+          <StickyNote className="size-icon-lg" />
+        )}
         <span className="text-caption">{ext.replace(/^\./, '') || 'image'}</span>
       </div>
     );
@@ -334,15 +350,15 @@ function ChangeThumbnail({ artifact }: { artifact: ArtifactRecord }) {
   );
 }
 
-// A file's source (HTML, a script, a PDF's bytes) is not what it looks like,
-// so a file shows what it is rather than a wall of markup.
-function TypeTile({ artifact }: { artifact: ArtifactRecord }) {
-  const Icon = ARTIFACT_KIND_META[listedKind(artifact)].icon;
-  const ext = artifact.ext.replace(/^\./, '');
+function FileStage({ artifact }: { artifact: ArtifactRecord }) {
   return (
-    <div className="flex size-full flex-col items-center justify-center gap-1.5 bg-surface text-muted">
-      <Icon className="size-icon-lg" aria-hidden="true" />
-      {ext ? <span className="text-caption">.{ext}</span> : null}
+    <div className="relative flex size-full items-center justify-center bg-surface">
+      <LibraryFileThumb
+        id={artifact.id}
+        version={artifact.currentVersion}
+        fileName={artifactFilename(artifact)}
+        excerpt={artifact.previewText}
+      />
     </div>
   );
 }

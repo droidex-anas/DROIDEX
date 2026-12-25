@@ -6,6 +6,7 @@ import {
   type RequestPermissionResponse,
 } from '@agentclientprotocol/sdk/unstable';
 import type { Autonomy, SessionInteractionMode } from '@droidex/protocol';
+import { isReadOnlyBot } from '../../bot/botMcpServer.js';
 import { designSystemAppGuidance, PROJECT_GUIDES } from '../../sessionGuidance.js';
 import type { AcpCatalogOptions } from '../acp/acpCatalog.js';
 import { AcpClient } from '../acp/acpClient.js';
@@ -80,6 +81,12 @@ export function createOpenCodeClient(
   });
 }
 
+function permissionPolicy({ projectRole, botTools }: AcpSessionInput): OpenCodePolicy {
+  if (projectRole === 'lead') return 'projectLead';
+  if (projectRole === 'rescue') return 'projectRescue';
+  return isReadOnlyBot(botTools) ? 'botReader' : 'session';
+}
+
 export class OpenCodeSession extends AcpSession {
   private currentAutonomy: Autonomy;
 
@@ -118,12 +125,12 @@ export class OpenCodeSession extends AcpSession {
             },
           },
           version,
-          input.projectRole === 'lead'
-            ? 'projectLead'
-            : input.projectRole === 'rescue'
-              ? 'projectRescue'
-              : 'session',
-          input.extraEnv,
+          permissionPolicy(input),
+          // A Bot child can start from anyone's pull request, and this checkout's plugins would
+          // run before DROIDEX sees a step.
+          input.botTools
+            ? { ...input.extraEnv, OPENCODE_DISABLE_PROJECT_CONFIG: '1' }
+            : input.extraEnv,
         ),
     );
     this.currentAutonomy = input.autonomy ?? 'low';

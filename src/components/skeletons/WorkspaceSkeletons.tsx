@@ -54,7 +54,7 @@ export function SidebarShellSkeleton() {
           <SkeletonLine width="4.5rem" height="h-3.5" />
         </div>
         <div className={`px-2 pt-2 short:pt-0.5 ${SECTION_GAP_BELOW}`}>
-          <SkeletonSidebarRows widths={['42%', '32%', '58%', '52%', '34%', '28%']} />
+          <SkeletonSidebarRows widths={['42%', '18%', '32%', '58%', '52%', '34%', '28%']} />
         </div>
         <div className="flex min-h-control-md items-center px-5">
           <SkeletonLine width="34%" height="h-2.5" />

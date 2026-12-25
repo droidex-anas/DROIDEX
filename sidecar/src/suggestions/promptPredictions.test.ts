@@ -9,16 +9,17 @@ function chat({ isInFront }: { isInFront: boolean }) {
     answer: (prediction?: Awaited<ReturnType<Guess>>) => void;
   }[] = [];
   const ended: string[] = [];
-  const state = { isInFront };
-  const predictions = new PromptPredictions({
-    isInFront: () => state.isInFront,
-    publish: (_chat, prediction) => published.push(prediction),
-    ended: ({ outcome }) => ended.push(outcome),
-  });
   const guess: Guess = (signal) =>
     new Promise((answer) => {
       asked.push({ signal, answer });
     });
+  const state = { isInFront };
+  const predictions = new PromptPredictions({
+    inFront: () => (state.isInFront ? ['chat'] : []),
+    readBack: () => guess,
+    publish: (_chat, prediction) => published.push(prediction),
+    ended: ({ outcome }) => ended.push(outcome),
+  });
   return { published, asked, ended, state, predictions, guess };
 }
 
@@ -64,6 +65,29 @@ test('a reply nobody saw is asked about once, when the user comes to its chat', 
   t.mock.timers.tick(1_000);
   assert.equal(asked.length, 1, 'leaving before the guess arrives does not ask twice');
   assert.deepEqual(published, ['Run the tests.']);
+});
+
+test('a reply from before the app started or a setting changed is asked about once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { published, asked, predictions } = chat({ isInFront: true });
+  const comeBack = async () => {
+    predictions.inFrontChanged();
+    t.mock.timers.tick(1_000);
+    asked.at(-1)?.answer('Run the tests.');
+    await new Promise(setImmediate);
+  };
+  await comeBack();
+  await comeBack();
+  assert.equal(asked.length, 1);
+
+  predictions.startOver();
+  await comeBack();
+  assert.deepEqual(published, ['Run the tests.', null, 'Run the tests.']);
+
+  predictions.drop('chat');
+  predictions.startOver();
+  await comeBack();
+  assert.equal(asked.length, 2, 'one the user dismissed stays away');
 });
 
 test('each guess ends as what happened to it', async (t) => {

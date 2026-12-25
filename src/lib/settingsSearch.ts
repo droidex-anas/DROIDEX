@@ -94,6 +94,8 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'tab',
     'predict',
   ]),
+  e('Suggestions', 'Prediction model', ['guess', 'small model']),
+  e('Suggestions', 'Learn your habits', ['learned habits', 'writing style']),
   e('Suggestions', 'Suggested tasks', [
     'open tasks',
     'hidden tasks',
@@ -101,6 +103,8 @@ const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     'repositories',
     'clear suggestion data',
   ]),
+  e('Suggestions', 'Find forgotten ideas', ['unfinished', 'daily', 'weekly']),
+  e('Suggestions', 'Reading model'),
 
   // ── Appearance ───────────────────────────────────────────────────────────
   e('Appearance', 'Color scheme', ['light', 'dark', 'system', 'look', 'mode', 'appearance']),

@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { BotService } from './BotService.js';
+import { homeToolHandlers } from './botTools.js';
+
+const criterion = { text: 'Required checks pass at the fix head', evidence: 'ci' as const };
+const save = { title: 'Fix the auth test', goal: 'Auth test passes', scope: 'auth only' };
+
+test('item_save makes one commitment per turn and title, and criteria only grow once work starts', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'droidex-bot-tools-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const service = await BotService.open(directory, () => undefined);
+  const home: { turn?: { deliveryId: string; sourceMessageId?: string; memoryRevision: number } } =
+    {};
+  const tools = homeToolHandlers({
+    service,
+    requireCurrent: () => undefined,
+    turn: () => home.turn,
+  });
+  const itemSave = tools.item_save;
+  assert.ok(itemSave);
+
+  await assert.rejects(itemSave({ ...save, criteria: [criterion] }), /after they ask/);
+
+  home.turn = { deliveryId: 'delivery-1', sourceMessageId: 'message-1', memoryRevision: 0 };
+  const first = await itemSave({ ...save, criteria: [criterion] });
+  // The model repeating the call in the same turn gets the same commitment.
+  assert.deepEqual(await itemSave({ ...save, criteria: [criterion] }), first);
+  await assert.rejects(
+    itemSave({ ...save, goal: 'Something else', criteria: [criterion] }),
+    /different input/,
+  );
+  const [saved] = service.readRecord().commitments;
+  assert.equal(saved?.sourceMessageId, 'message-1');
+  assert.equal(service.readRecord().commitments.length, 1);
+
+  // A child started: the criteria the user agreed to are fixed.
+  assert.ok(saved);
+  const { revision, ...rest } = saved;
+  await service.saveCommitment(revision, { ...rest, criteriaFrozenAt: 1 });
+  const added = { text: 'A review is saved to the Library', evidence: 'review' as const };
+  const id = saved.commitmentId;
+  const blocked = await itemSave({ ...save, id, expectedRevision: 1, criteria: [added] });
+  const [decision] = service.readRecord().decisions;
+  assert.ok(decision);
+  assert.equal(decision.subject.kind, 'user-choice');
+  assert.deepEqual(blocked, {
+    id,
+    revision: 2,
+    status: 'needs-user',
+    decisionId: decision.id,
+    next: 'The original criteria remain in force until the user approves this exact change. Resubmit it with the current revision after approval.',
+  });
+  assert.deepEqual(service.readRecord().commitments[0]?.criteria, saved.criteria);
+  await itemSave({ ...save, id, expectedRevision: 2, criteria: [criterion, added] });
+  const criteria = service.readRecord().commitments[0]?.criteria;
+  assert.equal(criteria?.[0]?.id, saved.criteria[0]?.id);
+  assert.equal(criteria?.[1]?.addedAfterDispatch, true);
+});

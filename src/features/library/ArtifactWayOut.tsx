@@ -5,18 +5,10 @@ import { BackButton } from '../../components/ui/BackButton';
 
 /** The way out of an opened artifact: back to the Library, or closed when it lies over another view. */
 export function ArtifactWayOut({ overView, onBack }: { overView: boolean; onBack: () => void }) {
-  if (overView)
-    return (
-      <Tooltip label="Close" placement="bottom">
-        <Button variant="ghost" size="sm" icon={X} aria-label="Close" onClick={onBack} />
-      </Tooltip>
-    );
+  if (!overView) return <BackButton to="Library" className="-ml-1.5" onClick={onBack} />;
   return (
-    <>
-      <BackButton to="Library" named onClick={onBack} />
-      <span className="select-none text-caption text-muted/60" aria-hidden="true">
-        /
-      </span>
-    </>
+    <Tooltip label="Close" placement="bottom">
+      <Button variant="ghost" size="sm" icon={X} aria-label="Close" onClick={onBack} />
+    </Tooltip>
   );
 }

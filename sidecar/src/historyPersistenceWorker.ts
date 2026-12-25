@@ -102,6 +102,7 @@ async function handle(envelope: HistoryWorkerEnvelope, searchEpoch: number): Pro
           request.query,
           () => searchEpoch !== latestSearchEpoch || closed,
           request.minTs,
+          request.hidden,
         );
         reply(replyPort, {
           ok: true,

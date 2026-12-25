@@ -1,41 +1,32 @@
 import type { ArtifactKind } from '@droidex/protocol';
 import { DesignCanvasFilled, GitPullRequest } from '@droidex/icons';
-import { FileTypeIcon } from '../../components/FileTypeIcon';
 import { useCanvasCover } from '../canvas/canvasCovers';
-import { cleanMarkdownExcerpt } from './libraryFormat';
+import { LibraryFileThumb } from './LibraryFileThumb';
 
-/** What an attached Library file shows on its card: how a doc begins, a design's cover, else its icon. */
+/** What an attached Library file shows on its card: its file's picture, or a design's cover. */
 export function LibraryCardPreview({
+  id,
+  version,
   kind,
   fileName,
   excerpt,
   canvasId,
 }: {
+  id: string;
+  version: number | undefined;
   kind: ArtifactKind;
   fileName: string;
   excerpt: string;
   canvasId: string | undefined;
 }) {
-  if (kind === 'doc') {
-    const lines = cleanMarkdownExcerpt(excerpt, 4);
-    if (lines.length > 0) {
-      return (
-        <span className="flex size-full flex-col justify-start gap-0.5 overflow-hidden p-2.5 text-left text-caption leading-tight text-secondary">
-          {lines.map((line, i) => (
-            <span key={i} className="truncate">
-              {line}
-            </span>
-          ))}
-        </span>
-      );
-    }
-  }
   if (kind === 'design' && canvasId) return <DesignCover canvasId={canvasId} />;
   if (kind === 'design') return <DesignMark />;
   if (kind === 'change') {
     return <GitPullRequest className="size-icon-lg text-muted" aria-hidden="true" />;
   }
-  return <FileTypeIcon filename={fileName} className="size-icon-lg" />;
+  return (
+    <LibraryFileThumb id={id} version={version} fileName={fileName} excerpt={excerpt} compact />
+  );
 }
 
 function DesignCover({ canvasId }: { canvasId: string }) {

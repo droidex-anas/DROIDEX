@@ -80,5 +80,5 @@ async function signInUnasked(
 ): Promise<string> {
   const outcome = await manager.fillCredentials(appSessionId);
   if (!outcome.signIn) return said({ done: FILLED, outcome });
-  return `Nobody can be asked for a login here. Go on without signing in, and say in your result that ${outcome.signIn.origin} needs it. The user can sign in there once in DROIDEX's browser, or set its saved login to "Always" in Settings › Passwords & keys.`;
+  return `No login for ${outcome.signIn.origin} can be filled in here without the user. If you can ask them, ask them to sign in on the page in DROIDEX's browser, or to set its saved login to "Always" in Settings › Passwords & keys. Otherwise go on without signing in, and say in your result that the site needs it.`;
 }

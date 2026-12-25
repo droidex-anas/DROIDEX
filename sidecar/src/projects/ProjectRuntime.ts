@@ -2227,11 +2227,16 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   /**
-   * The user's tap on one of a failure item's choices, or their own words,
-   * which go to the lead. Either holds the item, so a tap and words from
+   * The user's tap on one of a failure item's choices, or words of theirs or
+   * Bot's, which go to the lead. Either holds the item, so a tap and words from
    * another window cannot both act on it.
    */
-  async answerFailure(projectId: string, waitingId: string, answer: string): Promise<void> {
+  async answerFailure(
+    projectId: string,
+    waitingId: string,
+    answer: string,
+    from?: 'bot',
+  ): Promise<void> {
     const item = this.projects.leadRecord(projectId).waiting.find(({ id }) => id === waitingId);
     if (item?.kind !== 'failure' || !item.choices)
       throw new Error('That is no longer waiting on you.');
@@ -2241,7 +2246,7 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
     this.tapping.add(waitingId);
     try {
       if (choice) await this.carryOut(projectId, item, choice);
-      else await this.projects.answer(projectId, waitingId, answer);
+      else await this.projects.answer(projectId, waitingId, answer, from);
     } finally {
       this.tapping.delete(waitingId);
     }

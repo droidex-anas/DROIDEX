@@ -36,7 +36,7 @@ export function createSessionTimelineHarness(options: SessionTimelineHarnessOpti
     hydrateMission: () => Promise.resolve({ progress: [], transcripts: [] }),
     resolveChain: (_appSessionId, providerSessionId) => [providerSessionId],
     transcriptWindow: () => Promise.resolve({ events: [] }),
-    openTranscriptTail: () => Promise.resolve([]),
+    openTranscriptWindow: () => Promise.resolve({ events: [] }),
     ...options.loaders,
   };
   const registry: SessionTimelineRegistry = {
