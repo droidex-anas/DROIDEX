@@ -4,10 +4,8 @@ import type { BotReminder } from '@droidex/protocol';
 
 const MINUTE_MS = 60_000;
 
-/** Where weeks start for you: 0 is Sunday. TypeScript does not know this part of Intl yet. */
-const locale = new Intl.Locale(navigator.language) as Intl.Locale & {
-  getWeekInfo?: () => { firstDay: number };
-};
+/** Where weeks start for you: 0 is Sunday. Firefox does not have this part of Intl. */
+const locale: Partial<Intl.Locale> = new Intl.Locale(navigator.language);
 const FIRST_WEEKDAY = (locale.getWeekInfo?.().firstDay ?? 7) % 7;
 
 export function startOfDay(at: number): Date {
