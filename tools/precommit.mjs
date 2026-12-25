@@ -15,8 +15,15 @@ if (lint.status !== 0) process.exit(1);
 const checks = ['quality:file-size', 'quality:tech-debt'];
 if (stages(/\.(?:[cm]?[jt]sx?|json)$/))
   checks.push('typecheck:incremental', 'sidecar:typecheck:incremental');
-if (stages(/^electron\/.*\.cjs$/)) checks.push('electron:check');
-if (stages(/^src\/.*\.tsx$/)) checks.push('quality:design-tokens', 'quality:ui-sizes');
+if (stages(/^(?:electron\/.*\.cjs|tools\/check-electron-syntax\.mjs)$/))
+  checks.push('electron:check');
+if (
+  stages(
+    /^(?:src\/.*\.tsx|tools\/(?:check-design-tokens\.mjs|design-token-baseline\.json|eslint\/design-tokens\.mjs))$/,
+  )
+)
+  checks.push('quality:design-tokens');
+if (stages(/^(?:src\/.*\.tsx|tools\/check-ui-sizes\.mjs)$/)) checks.push('quality:ui-sizes');
 
 function run(script) {
   const child = spawn(process.execPath, ['--run', script]);
