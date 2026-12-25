@@ -7,7 +7,7 @@ export interface ParsedLibraryArtifactRef {
   title: string;
   version: string;
   /** Its extension, when its title and kind do not already say it. */
-  ext: string;
+  ext?: string;
   canvasId?: string;
   frameId?: string;
   /** How the file began when it was sent. */
@@ -46,8 +46,8 @@ export function extractLibraryArtifactTags(text: string): {
         kind: rawKind && VALID_KINDS.has(rawKind) ? rawKind : 'doc',
         title: titleText || 'Library artifact',
         version: versionText || 'v1',
-        ext: attrs.ext ?? '',
         excerpt: (body ?? '').trim(),
+        ...(attrs.ext ? { ext: attrs.ext } : {}),
         ...(attrs.canvasId ? { canvasId: attrs.canvasId } : {}),
         ...(attrs.frameId ? { frameId: attrs.frameId } : {}),
       });

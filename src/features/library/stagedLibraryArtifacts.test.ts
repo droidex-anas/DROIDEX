@@ -14,6 +14,7 @@ function makeArtifact(overrides: Partial<ArtifactRecord> = {}): ArtifactRecord {
   return {
     id: overrides.id ?? 'art-1',
     title: overrides.title ?? 'Design doc',
+    ext: overrides.ext ?? '',
     kind: overrides.kind ?? 'doc',
     mimeType: overrides.mimeType ?? 'text/markdown',
     sizeBytes: overrides.sizeBytes ?? 120,

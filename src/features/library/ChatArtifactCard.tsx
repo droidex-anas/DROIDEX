@@ -46,7 +46,7 @@ export function ChatArtifactCard({ item }: { item: ParsedLibraryArtifactRef }) {
       />
     );
 
-  const fileName = artifactFilename(item);
+  const fileName = artifactFilename({ ...item, ext: item.ext ?? '' });
   return (
     <AttachmentCard
       name={item.title}
