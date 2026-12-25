@@ -23,8 +23,11 @@ function day(ts: number): string {
 
 /** Why the task is there, such as "Suggested in Pairing fixes". */
 export function whyOpen({ kind, prompt, saidBy, sources: [source] }: SuggestedTask): string {
-  if (prompt && saidBy === 'user') return `You mentioned it ${day(source.ts)} in ${source.title}`;
-  return `${prompt ? 'Suggested in' : whyKept(kind, saidBy)} ${source.title}`;
+  // A brief whose chat broke off is there for that, whoever it came from.
+  if (!prompt || kind === 'broken') return `${whyKept(kind, saidBy)} ${source.title}`;
+  return saidBy === 'user'
+    ? `You mentioned it ${day(source.ts)} in ${source.title}`
+    : `Suggested in ${source.title}`;
 }
 
 function whyKept(kind: SuggestedTaskKind, saidBy: SuggestedTask['saidBy']): string {
@@ -37,7 +40,7 @@ function whyKept(kind: SuggestedTaskKind, saidBy: SuggestedTask['saidBy']): stri
 const list = (items: readonly string[]): string =>
   new Intl.ListFormat('en', { type: 'conjunction' }).format(items);
 
-/** A prompt to edit before it is sent: an agent's own brief, or else the goal, the words it rests on, and where things stand. */
+/** A prompt to edit before it is sent: a whole brief, or else the goal, the words it rests on, and where things stand. */
 export function taskPrompt(task: SuggestedTask): string {
   if (task.prompt) return task.prompt;
   const { title, quote, saidBy, done, left, sources } = task;

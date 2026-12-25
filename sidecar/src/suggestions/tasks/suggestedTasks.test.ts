@@ -98,17 +98,26 @@ test('a brief stays until it is sent, withdrawn or finished in another chat', as
   tasks.suggest(author, retry);
   tasks.suggest(author, { title: brief.title, prompt: sent });
   const sentAt = Date.now() + 1_000;
-  const opened = writeChat(home, 'shop', sent, { at: sentAt });
+  const opened = writeChat(home, 'shop', sent, { at: sentAt, failed: true, longTurn: true });
   const fork = writeChat(home, 'shop', sent, { at: sentAt });
   chats.push(opened, fork);
   assert.equal(tasks.started(opened.appSessionId, sent), true);
   index([opened, fork]);
   tasks.forget();
   await read(join(home, 'shop'));
-  assert.deepEqual(
-    shown().map(({ title }) => title),
-    [retry.title],
-  );
+  // Its chat broke off, so it is back, whole, until it is sent again or a commit names it.
+  const titles = () => shown().map(({ title }) => title);
+  assert.deepEqual(titles().sort(), [retry.title, `Continue “${brief.title}”`]);
+  const back = shown().find(({ kind }) => kind === 'broken')?.prompt ?? '';
+  assert.ok(back.startsWith(sent));
+  const again = writeChat(home, 'shop', back, { at: sentAt + 1_000 });
+  chats.push(again);
+  assert.equal(tasks.started(again.appSessionId, back), true);
+  assert.deepEqual(titles(), [retry.title]);
+  index([again]);
+  tasks.forget();
+  await read(join(home, 'shop'));
+  assert.deepEqual(titles(), [retry.title]);
   tasks.withdraw(other, retry.title);
 
   tasks.suggest(author, brief);
@@ -231,7 +240,7 @@ function writeChat(
   home: string,
   folder: string,
   prompt: string,
-  { at = Date.now() - DAY, failed = false } = {},
+  { at = Date.now() - DAY, failed = false, longTurn = false } = {},
 ): SessionSummary {
   const id = `chat-${String((written += 1))}`;
   const cwd = join(home, folder);
@@ -248,6 +257,8 @@ function writeChat(
     { type: 'session_start', cwd, sessionTitle: id, settings: { interactionMode: 'auto' } },
     message('user', prompt, at),
     message('assistant', 'Noted.', at + 1),
+    // More than is read from the end of a transcript.
+    ...(longTurn ? [{ type: 'tool_output', text: 'x'.repeat(600 * 1024) }] : []),
     ...(failed ? [{ type: 'agent_turn_outcome', reason: 'error' }] : []),
   ];
   writeFileSync(

@@ -82,7 +82,7 @@ export function briefTimesOf(
 }
 
 // Bump it when the rules change, so every chat is read again.
-const RULES_VERSION = 4;
+const RULES_VERSION = 5;
 
 /**
  * The work each workspace leaves open, built in the search worker from the
@@ -238,7 +238,17 @@ export class TaskLedger {
     const first = this.messages.first(providerSessionId);
     // A chat DROIDEX opened with its own prompt does someone else's task.
     if (first && appWrote(first)) return [];
-    const chat = { appSessionId, providerSessionId, path, sizeBytes, title, briefTimes };
+    const lastPrompt = () =>
+      [...this.messages.of(providerSessionId, 0)].findLast(({ author }) => author === 'user');
+    const chat = {
+      appSessionId,
+      providerSessionId,
+      path,
+      sizeBytes,
+      title,
+      briefTimes,
+      lastPrompt,
+    };
     try {
       return await readChatTasks(chat);
     } catch (error) {

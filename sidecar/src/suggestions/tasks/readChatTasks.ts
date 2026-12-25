@@ -20,6 +20,8 @@ interface StoredChat {
   title: string;
   /** When agents' briefs were sent, whose words are not the user's own. */
   briefTimes: ReadonlySet<number>;
+  /** For a last turn so long that its prompt lies before the part that is read. */
+  lastPrompt: () => IndexedMessage | undefined;
 }
 
 const LONGEST_TITLE = 60;
@@ -68,7 +70,7 @@ const EXPECTED_ENDINGS = new Set(['completed', 'cancelled', 'permission_rejected
 
 /** A chat whose last turn stopped on an error, named by the prompt that opened that turn. */
 function brokenOff(chat: StoredChat, lines: readonly string[]): TaskSignal[] {
-  let prompt: TranscriptEvent | undefined;
+  let inTail: TranscriptEvent | undefined;
   let failed = false;
   for (const line of lines) {
     const outcome = /^\{"type":"agent_turn_outcome".*?"reason":"(\w+)"/.exec(line)?.[1];
@@ -77,11 +79,13 @@ function brokenOff(chat: StoredChat, lines: readonly string[]): TaskSignal[] {
       if (event.kind === 'error') failed = true;
       else if (event.kind === 'text' && event.text) {
         failed = false;
-        if (event.author === 'user') prompt = event;
+        if (event.author === 'user') inTail = event;
       }
     }
   }
-  if (!failed || !prompt?.text || mayHoldSecret(chat.title)) return [];
+  if (!failed || mayHoldSecret(chat.title)) return [];
+  const prompt = inTail ?? chat.lastPrompt();
+  if (!prompt?.text) return [];
   if (appWrote({ author: 'user', text: prompt.text })) return [];
   const isQuotable = !chat.briefTimes.has(prompt.ts) && !mayHoldSecret(prompt.text);
   const quote = isQuotable ? (sentencesOf(prompt.text).at(0) ?? '') : '';
@@ -94,7 +98,7 @@ function brokenOff(chat: StoredChat, lines: readonly string[]): TaskSignal[] {
       quote: shortened(quote),
       ts: prompt.ts,
       chat: chat.appSessionId,
-      turnId: prompt.id,
+      turnId: inTail?.id,
     },
   ];
 }

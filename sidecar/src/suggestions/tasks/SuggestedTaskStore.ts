@@ -50,8 +50,13 @@ const MIGRATIONS = [
     finished_at INTEGER NOT NULL DEFAULT 0,
     read_to INTEGER NOT NULL DEFAULT 0
   );
+  ALTER TABLE chats_opened_with_brief ADD COLUMN workspace TEXT;
+  ALTER TABLE chats_opened_with_brief ADD COLUMN title TEXT;
+  ALTER TABLE chats_opened_with_brief ADD COLUMN prompt TEXT;
   `,
 ];
+
+type Brief = Pick<WrittenTask, 'title' | 'prompt'>;
 
 // Every word counts: "Add tests for pairing" and "Fix tests for pairing" are two briefs.
 const briefKey = (title: string): string => taskKey([wordsOf(title).join(' ')]);
@@ -134,9 +139,39 @@ export class SuggestedTaskStore {
     return Number(changes) > 0;
   }
 
-  /** The prompt that opened this chat is an agent's brief, not the user's own words. */
-  rememberSent(chat: string): void {
-    this.db.prepare('INSERT OR IGNORE INTO chats_opened_with_brief (chat) VALUES (?)').run(chat);
+  /**
+   * The prompt that opened this chat is a brief, not the user's own words. Sent
+   * again, the brief belongs to the new chat, and the earlier one has no say in it.
+   */
+  rememberSent(workspace: string, chat: string, { title, prompt }: Brief): void {
+    this.db
+      .prepare(
+        `UPDATE chats_opened_with_brief SET title = NULL, prompt = NULL
+         WHERE workspace = ? AND title = ?`,
+      )
+      .run(workspace, title);
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO chats_opened_with_brief (chat, workspace, title, prompt)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .run(chat, workspace, title, prompt);
+  }
+
+  /** The briefs that were sent, by the chat that has each now. */
+  sentBriefs(workspace: string): Map<string, Brief> {
+    const rows = this.db
+      .prepare(
+        `SELECT chat, title, prompt FROM chats_opened_with_brief
+         WHERE workspace = ? AND title IS NOT NULL`,
+      )
+      .all(workspace);
+    return new Map(
+      rows.map((row) => [
+        String(row.chat),
+        { title: String(row.title), prompt: String(row.prompt) },
+      ]),
+    );
   }
 
   chatsOpenedWithBrief(): Set<string> {
@@ -171,6 +206,7 @@ export class SuggestedTaskStore {
 
   forgetWritten(): void {
     this.db.exec('DELETE FROM written_tasks');
+    this.db.exec('UPDATE chats_opened_with_brief SET title = NULL, prompt = NULL');
   }
 
   hide(workspace: string, { key, terms, title }: Pick<OpenTask, 'key' | 'terms' | 'title'>): void {

@@ -70,6 +70,10 @@ const PASSED_OVER_FOR = 5;
 // A brief sent with a few words changed is still that brief.
 const SENT_AS_WRITTEN = 0.75;
 
+// What a brief says to the next agent when the chat it was sent in broke off.
+const BROKE_OFF =
+  'An earlier chat began this and stopped on an error, so part of it may be there already. Check its branch and changes first, then finish what is left.';
+
 /**
  * Suggested tasks: what agents wrote up for the user to start, ideas of the
  * user's that `IdeaReader` wrote up, and chats that broke off, across every
@@ -127,21 +131,27 @@ export class SuggestedTasks implements TaskSuggester {
     return { withdrawn: title };
   }
 
-  /** The user opened a chat with this prompt. True when it is a brief, which is then no longer open. */
+  /**
+   * The user opened a chat with this prompt. True when it is a brief, which that
+   * chat then has: it is open again only if the chat breaks off.
+   */
   started(appSessionId: string, prompt: string): boolean {
     const cwd = this.host.chat(appSessionId)?.cwd;
     if (!cwd) return false;
     const workspace = workspaceOf(cwd);
     const saidTerms = new Set(termsOf(prompt));
     const said = wordsOf(prompt);
-    const alike = this.store
-      .writtenTasks(workspace)
+    const briefs = [
+      ...this.store.writtenTasks(workspace),
+      ...this.store.sentBriefs(workspace).values(),
+    ];
+    const alike = briefs
       .filter((task) => coverage(termsOf(task.prompt), saidTerms) >= SENT_AS_WRITTEN)
       // Two briefs can differ in one small word, so the closest is told by all of them, both ways.
-      .map((task) => {
-        const words = wordsOf(task.prompt);
+      .map((brief) => {
+        const words = wordsOf(brief.prompt);
         const likeness = coverage(words, new Set(said)) * coverage(said, new Set(words));
-        return { key: task.key, likeness };
+        return { brief, likeness };
       })
       .sort((left, right) => right.likeness - left.likeness);
     const sent = alike.at(0);
@@ -152,8 +162,8 @@ export class SuggestedTasks implements TaskSuggester {
       this.publish(workspace);
       return false;
     }
-    this.store.settle(workspace, [sent.key]);
-    this.store.rememberSent(appSessionId);
+    this.store.withdraw(workspace, sent.brief.title);
+    this.store.rememberSent(workspace, appSessionId, sent.brief);
     this.publish(workspace);
     return true;
   }
@@ -285,7 +295,7 @@ export class SuggestedTasks implements TaskSuggester {
     const isHiddenTask = this.store.hiddenIn(workspace);
     const visible = this.found(workspace).flatMap((task): SuggestedTask[] => {
       const [first, ...others] = task.sources.map((source) =>
-        task.prompt ? this.sourceOf(source) : this.visibleSource(workspace, source),
+        task.kind === 'deferred' ? this.sourceOf(source) : this.visibleSource(workspace, source),
       );
       // The first chat names the task, so nothing is left of it once that chat is gone.
       if (!first || isHiddenTask(task)) return [];
@@ -306,10 +316,19 @@ export class SuggestedTasks implements TaskSuggester {
     const written = this.standing(workspace)
       .filter(({ prompt }) => prompt)
       .map((task) => openBrief(task, now));
+    const opened = this.store.chatsOpenedWithBrief();
+    const sent = this.store.sentBriefs(workspace);
     // The brief says all that a chat's name does, and more.
     const others = this.store
       .openTasks(workspace)
-      .filter((task) => !written.some((brief) => sameTask(brief.terms, task.terms)));
+      .filter((task) => !written.some((brief) => sameTask(brief.terms, task.terms)))
+      .flatMap((task) => {
+        const [{ chat }] = task.sources;
+        const brief = sent.get(chat);
+        if (brief) return { ...task, prompt: `${brief.prompt}\n\n${BROKE_OFF}` };
+        // Its brief was sent again since the last reading, and is another chat's now.
+        return opened.has(chat) ? [] : task;
+      });
     return [...failing, ...written, ...others].sort(
       (left, right) => right.confidence - left.confidence,
     );
@@ -431,17 +450,25 @@ export class SuggestedTasks implements TaskSuggester {
       homes.set(cwd, home);
       return home;
     };
-    const sent = this.store.chatsOpenedWithBrief();
+    const opened = this.store.chatsOpenedWithBrief();
+    const sent = this.store.sentBriefs(workspace);
     return this.host
       .chats()
       .filter(
         (chat) => chat.cwd && now - chat.updatedAt < LOOK_BACK && homeOf(chat.cwd) === workspace,
       )
       .map((chat) => {
-        const { appSessionId, title, streaming } = chat;
+        const { appSessionId, streaming } = chat;
         const isOwn = this.host.isOwnChat(chat);
-        const mayNameTasks = isOwn && !streaming && !isHidden(this.host.organization(appSessionId));
-        const openedWithBrief = sent.has(appSessionId);
+        const openedWithBrief = opened.has(appSessionId);
+        const brief = sent.get(appSessionId);
+        const mayNameTasks =
+          isOwn &&
+          !streaming &&
+          !isHidden(this.host.organization(appSessionId)) &&
+          (!openedWithBrief || brief !== undefined);
+        // Commits and later messages name the work, not the words its brief opens with.
+        const title = brief?.title ?? chat.title;
         return { appSessionId, title, isOwn, mayNameTasks, openedWithBrief };
       });
   }
