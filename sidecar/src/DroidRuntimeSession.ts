@@ -77,7 +77,6 @@ type ListMcpToolsResult = Awaited<ReturnType<DaemonSessionController['listMcpToo
 type ListCommandsResult = Awaited<ReturnType<DaemonSessionController['listCommands']>>;
 type AddMcpServerResult = Awaited<ReturnType<DaemonSessionController['addMcpServer']>>;
 type RemoveMcpServerResult = Awaited<ReturnType<DaemonSessionController['removeMcpServer']>>;
-type ToggleMcpServerResult = Awaited<ReturnType<DaemonSessionController['toggleMcpServer']>>;
 type AuthenticateMcpServerResult = Awaited<
   ReturnType<DaemonSessionController['authenticateMcpServer']>
 >;
@@ -138,9 +137,8 @@ export interface FactorySession {
   removeMcpServer(
     params: Omit<Parameters<DaemonSessionController['removeMcpServer']>[0], 'sessionId'>,
   ): Promise<RemoveMcpServerResult>;
-  toggleMcpServer(
-    params: Omit<Parameters<DaemonSessionController['toggleMcpServer']>[0], 'sessionId'>,
-  ): Promise<ToggleMcpServerResult>;
+  /** What Droid counts in the context so far, by MCP server among others. */
+  getContextBreakdown(): Promise<unknown>;
   authenticateMcpServer(
     params: Omit<Parameters<DaemonSessionController['authenticateMcpServer']>[0], 'sessionId'>,
   ): Promise<unknown>;
@@ -578,10 +576,8 @@ export class RuntimeDroidSession implements FactorySession {
     return this.controller.removeMcpServer({ ...params, sessionId: this.sessionId });
   }
 
-  toggleMcpServer(
-    params: Omit<Parameters<DaemonSessionController['toggleMcpServer']>[0], 'sessionId'>,
-  ): Promise<ToggleMcpServerResult> {
-    return this.controller.toggleMcpServer({ ...params, sessionId: this.sessionId });
+  getContextBreakdown(): Promise<unknown> {
+    return this.controller.getContextBreakdown(this.sessionId);
   }
 
   authenticateMcpServer(

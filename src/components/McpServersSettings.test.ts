@@ -3,98 +3,86 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import type { McpServerInfo, McpStatusSummary, McpToolInfo } from '@droidex/protocol';
+import type { McpServerInfo } from '@droidex/protocol';
+import { startTokens, tokenCount } from '../features/mcp-servers/mcpServers.js';
 import { McpServersSection } from './McpServersSettings.js';
 
-const summary: McpStatusSummary = {
-  total: 2,
-  connected: 1,
-  connecting: 0,
-  failed: 0,
-  disabled: 1,
+const base = { source: 'user', isManaged: false, status: 'connected' } as const;
+const canvas: McpServerInfo = {
+  ...base,
+  name: 'droidex-canvas',
+  owner: 'droidex',
+  loads: [
+    { harness: 'droid', enabled: true, startTokens: 190 },
+    { harness: 'claude', enabled: false, startTokens: 404 },
+  ],
 };
-
-const servers: McpServerInfo[] = [
-  {
-    name: 'sentry',
-    status: 'connected',
-    source: 'user',
-    isManaged: false,
-    serverType: 'http',
-    toolCount: 1,
-    hasAuthTokens: true,
-  },
-  {
-    name: 'team-db',
-    status: 'disabled',
-    source: 'project',
-    isManaged: false,
-    serverType: 'stdio',
-  },
-];
-
-const tools: McpToolInfo[] = [
-  {
-    serverName: 'sentry',
-    name: 'search_issues',
-    description: 'Search issues',
-    isEnabled: true,
-    isReadOnly: true,
-  },
-];
+const project: McpServerInfo = {
+  ...base,
+  name: 'droidex-project',
+  owner: 'droidex',
+  fixed: 'Only in Projects, which cannot run without it.',
+  loads: [],
+};
+const github: McpServerInfo = {
+  ...base,
+  name: 'github',
+  owner: 'claude',
+  origin: '~/.claude.json',
+  toolCount: 46,
+  loads: [{ harness: 'claude', enabled: true, startTokens: 904 }],
+};
+const servers = [github, project, canvas];
 
 function render(overrides: Partial<Parameters<typeof McpServersSection>[0]> = {}): string {
   return renderToStaticMarkup(
     createElement(McpServersSection, {
       servers,
-      tools,
-      summary,
+      groups: [
+        { owner: 'droidex', state: 'ready' },
+        { owner: 'claude', state: 'ready' },
+        { owner: 'codex', state: 'failed', message: 'Codex did not answer in time.' },
+        { owner: 'opencode', state: 'missing' },
+      ],
+      chatsBehind: 0,
       isLoading: false,
       isMutating: false,
-      error: undefined,
+      isRestarting: false,
       onRefresh: () => undefined,
       onAdd: () => undefined,
-      onRemove: () => undefined,
-      onToggle: () => undefined,
-      onAuthenticate: () => undefined,
+      onRestart: () => undefined,
+      actions: {
+        onSwitch: () => undefined,
+        onRemove: () => undefined,
+        onAuthenticate: () => undefined,
+      },
       ...overrides,
     }),
   );
 }
 
-test('MCP settings exposes Droid status, scope, tool counts, and add controls', () => {
+test('the page lists DROIDEX first, then each harness, and says where a server is from', () => {
   const html = render();
-
-  assert.match(html, /MCP servers/);
-  assert.match(html, /1 connected/);
-  assert.match(html, /sentry/);
-  assert.match(html, /User/);
-  assert.match(html, /1 tool/);
-  assert.doesNotMatch(html, /search_issues/);
-  assert.match(html, /team-db/);
-  assert.match(html, /Project/);
-  assert.match(html, /Add server/);
+  assert.ok(html.indexOf('Canvas') < html.indexOf('github'));
+  assert.match(html, /~\/\.claude\.json · 46 tools/);
+  assert.match(html, /Codex did not answer in time\./);
+  assert.doesNotMatch(html, /OpenCode/);
 });
 
-test('only user-owned MCP servers expose removal', () => {
-  const html = render();
-  const sentry = html.slice(html.indexOf('sentry'), html.indexOf('team-db'));
-  const project = html.slice(html.indexOf('team-db'));
-
-  assert.match(sentry, /Remove/);
-  assert.match(sentry, /aria-label="Remove sentry"/);
-  assert.doesNotMatch(project, /Remove/);
+test('a server no chat can go without has its reason and no switch', () => {
+  const html = render({ servers: [project] });
+  assert.match(html, /Only in Projects, which cannot run without it\./);
+  assert.doesNotMatch(html, /role="switch"/);
 });
 
-test('MCP settings has honest loading, failure, and empty states', () => {
-  assert.match(render({ isLoading: true, servers: [], tools: [] }), /Loading MCP servers/);
-  assert.match(render({ error: 'Droid is unavailable' }), /Droid is unavailable/);
-  assert.match(
-    render({
-      servers: [],
-      tools: [],
-      summary: { ...summary, total: 0, connected: 0, disabled: 0 },
-    }),
-    /No MCP servers configured/,
-  );
+test('open chats with their old servers can be restarted', () => {
+  assert.doesNotMatch(render(), /Restart/);
+  assert.match(render({ chatsBehind: 2 }), /2 open chats still have their old servers/);
+});
+
+test('a total leaves out what is off and marks what it cannot count', () => {
+  assert.deepEqual(startTokens(servers, 'claude'), { now: 904, before: 1308, isComplete: true });
+  const unsized: McpServerInfo = { ...github, loads: [{ harness: 'claude', enabled: true }] };
+  const { now, isComplete } = startTokens([unsized, canvas], 'claude');
+  assert.equal(tokenCount(now, { isComplete }), '≈ 0+');
 });

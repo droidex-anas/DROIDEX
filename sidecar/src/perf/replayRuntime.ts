@@ -139,8 +139,8 @@ export class ReplayFactorySession implements FactorySession {
   readonly addMcpServer: FactorySession['addMcpServer'] = () => Promise.resolve({ success: true });
   readonly removeMcpServer: FactorySession['removeMcpServer'] = () =>
     Promise.resolve({ success: true });
-  readonly toggleMcpServer: FactorySession['toggleMcpServer'] = () =>
-    Promise.resolve({ success: true });
+  readonly getContextBreakdown: FactorySession['getContextBreakdown'] = () =>
+    Promise.resolve(undefined);
   readonly authenticateMcpServer: FactorySession['authenticateMcpServer'] = () =>
     Promise.resolve({ success: true });
 }

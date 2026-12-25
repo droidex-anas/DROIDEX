@@ -41,6 +41,8 @@ import type { ProjectExports } from './canvas/projectExports.js';
 import type { FactorySession } from './DroidRuntime.js';
 import { droidexUserDataDir } from './droidexPaths.js';
 import { isBotTranscriptFile, sessionFilePath } from './history.js';
+import { hasCanvas, hasLibrary, withoutSwitchedOff } from './chatMcpServers.js';
+import { mcpSwitches } from './mcpSwitches.js';
 import { MANAGED_BY_BOT } from './ownedSession.js';
 import { isCurrentBotToolSet } from './bot/botMcpServer.js';
 
@@ -151,6 +153,7 @@ export interface StartedLocalMcpResources {
   /** Bot child workspace and authority check, after MCP setup and before provider open. */
   validateWorkspace?: (cwd: string) => Promise<void>;
   retainWorkerPorts?: () => Promise<WorkerPortUse | undefined>;
+  mcpChange?: number;
 }
 
 function withGuidance(...parts: (string | undefined)[]): { systemPromptAppend?: string } {
@@ -256,6 +259,8 @@ export interface LiveSession {
   // turn ends so a lease never outlives the turn that pinned it.
   canvasTurn?: CanvasTurnLeases;
   restartBeforeNextTurn?: boolean;
+  /** Which change to its harness's MCP switches it opened with. */
+  readonly mcpChange?: number;
   providerClosePromise?: Promise<void>;
   createAdmission?: SessionCreateAdmission;
   mcpServers: LocalMcpResource[];
@@ -417,7 +422,7 @@ export class SessionLifecycle {
   // but has not started its turn compares the count it was accepted at, so a
   // Stop takes it back even while there is no runtime to interrupt.
   private readonly stops = new Map<string, number>();
-  // A chat relaunching on a new context window: the prompts waiting for it, in
+  // A chat relaunching with new settings: the prompts waiting for it, in
   // the order they were sent, since it has no runtime to queue them on, and the
   // usage limit it is held on, which its reopened summary carries.
   private readonly relaunches = new Map<
@@ -425,7 +430,39 @@ export class SessionLifecycle {
     { waiting: SessionPrompt[]; usageLimit: SessionSummary['usageLimit'] }
   >();
 
-  constructor(private readonly dependencies: SessionLifecycleDependencies) {}
+  constructor(private readonly dependencies: SessionLifecycleDependencies) {
+    mcpSwitches.chats = {
+      // Codex takes these in-app, so listing them opens no listener.
+      ownServers: (cwd) =>
+        dependencies.startLocalMcpServers({ id: '', isCurrent: () => false }, 'codex', cwd),
+      behind: () => this.chatsBehindMcpSwitches().length,
+      restartBehind: () => {
+        for (const chat of this.chatsBehindMcpSwitches()) chat.restartBeforeNextTurn = true;
+      },
+    };
+  }
+
+  private chatsBehindMcpSwitches(): LiveSession[] {
+    return this.dependencies.registry
+      .liveSessionsSnapshot()
+      .filter(
+        ({ summary, mcpChange, restartBeforeNextTurn }) =>
+          !summary.botTools &&
+          !restartBeforeNextTurn &&
+          mcpChange !== undefined &&
+          mcpChange < mcpSwitches.changesTo(requireProviderKind(summary.provider)),
+      );
+  }
+
+  private async startMcp(
+    ref: Parameters<SessionLifecycleDependencies['startLocalMcpServers']>[0],
+    kind: ProviderKind,
+    cwd: string | undefined,
+  ): Promise<StartedLocalMcpResources> {
+    const mcpChange = mcpSwitches.changesTo(kind);
+    const mcp = await this.dependencies.startLocalMcpServers(ref, kind, cwd);
+    return { ...(await withoutSwitchedOff(mcp, kind, ref.purpose)), mcpChange };
+  }
 
   // Fork admission carries the same fencing as every other open: refused
   // outright into committed or foreign-owned removal, and its cwd pins the
@@ -772,9 +809,12 @@ export class SessionLifecycle {
         throw new Error('A Bot chat opens only with its role and current Bot tools.');
       const launch = await this.prepareCreateLaunch(command, botTools);
       const runtimeCwd = await sessionRuntimeCwd(appCwd);
-      const appDesignSystem = appCwd ? await readDesignSystemManifest(appCwd) : undefined;
+      const appDesignSystem =
+        appCwd && hasCanvas(launch.kind, command.sessionPurpose)
+          ? await readDesignSystemManifest(appCwd)
+          : undefined;
       this.requireOpenAdmission();
-      const mcp = await d.startLocalMcpServers(ref, launch.kind, appCwd);
+      const mcp = await this.startMcp(ref, launch.kind, appCwd);
       pendingMcpServers = mcp.servers;
       if (mcp.validateWorkspace) await mcp.validateWorkspace(appCwd);
       this.requireOpenAdmission();
@@ -782,7 +822,7 @@ export class SessionLifecycle {
       this.requireOpenAdmission();
       // Project and Bot roles receive their own tools and guidance instead of Library memory.
       const launchContext =
-        mcp.projectRole || mcp.botTools
+        mcp.projectRole || mcp.botTools || !hasLibrary(launch.kind)
           ? undefined
           : d.prepareSessionLaunch?.({
               appSessionId: requestedAppSessionId,
@@ -1306,7 +1346,7 @@ export class SessionLifecycle {
       // A chat saved as a family ("opus") or on the default takes its exact version here.
       if (historical && kind === 'claude')
         Object.assign(historical, modelToRun(d.providerStatus?.(kind), historical));
-      const mcp = await d.startLocalMcpServers(ref, kind, historical?.cwd);
+      const mcp = await this.startMcp(ref, kind, historical?.cwd);
       pendingMcpServers = mcp.servers;
       if (mcp.validateWorkspace) await mcp.validateWorkspace(historical?.cwd ?? '');
       const projectTools = mcp.projectRole && projectToolSet(mcp.projectRole);
@@ -1322,14 +1362,15 @@ export class SessionLifecycle {
       if (historical && projectToolRole(historical) === 'worker' && !projectTools)
         throw new Error('This Project worker is no longer active.');
       const runtimeCwd = await sessionRuntimeCwd(historical?.cwd ?? '');
-      const appDesignSystem = historical?.cwd
-        ? await readDesignSystemManifest(historical.cwd)
-        : undefined;
+      const appDesignSystem =
+        historical?.cwd && hasCanvas(kind, historical.sessionPurpose)
+          ? await readDesignSystemManifest(historical.cwd)
+          : undefined;
       requireCurrentResume();
       workerPorts = await mcp.retainWorkerPorts?.();
       requireCurrentResume();
       const restoredContext =
-        mcp.projectRole || mcp.botTools
+        mcp.projectRole || mcp.botTools || !hasLibrary(kind)
           ? undefined
           : d.restoreSessionLaunch?.({
               appSessionId,
@@ -3184,7 +3225,7 @@ export class SessionLifecycle {
     else await this.runTurn(liveSession, first);
   }
 
-  // A chat whose context window changed runs on a new process. The runtime is
+  // A chat whose context window or MCP servers changed runs on a new process. The runtime is
   // released and reopened the way an idle one is. The prompt that found it
   // stale, what was queued behind it and what is sent meanwhile wait here in
   // order, because for that long the chat has no runtime to queue them on.
@@ -3225,7 +3266,7 @@ export class SessionLifecycle {
       const lost = waiting.length > 0 ? `, so ${unsent(waiting.length)} not sent` : '';
       d.emitError({
         appSessionId,
-        message: `The chat could not restart on its new context window${reason}${lost}.`,
+        message: `The chat could not restart with its new settings${reason}${lost}.`,
       });
       return;
     }
@@ -3371,6 +3412,7 @@ function createLiveSession(
     turn: new PrimaryTurnState(),
     mcpServers: mcp.servers,
     mcpConfigs: mcp.configs,
+    ...(mcp.mcpChange === undefined ? {} : { mcpChange: mcp.mcpChange }),
     autoCompacting: false,
   };
 }

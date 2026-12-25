@@ -64,13 +64,14 @@ async function initialize(client: AppServerClient): Promise<InitializeResponse> 
 }
 
 // A process for one read, which the signal ends.
-async function withClient<T>(
+export async function withClient<T>(
   signal: AbortSignal,
   use: (client: AppServerClient) => Promise<T>,
+  cwd = tmpdir(),
 ): Promise<T> {
   const executable = requireCodexExecutable();
   signal.throwIfAborted();
-  const client = new AppServerClient(executable, tmpdir());
+  const client = new AppServerClient(executable, cwd);
   const stop = () => {
     void client.close();
   };

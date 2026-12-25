@@ -1,6 +1,7 @@
 import { OUTSIDE_CHATS_SERVER, OUTSIDE_SECRETS_SERVER } from '@droidex/protocol';
 import { BOT_AGENT_SERVERS, BOT_MCP_SERVER_NAME } from '../../bot/botMcpServer.js';
 import { childEnv } from '../../childEnv.js';
+import { mcpSwitches } from '../../mcpSwitches.js';
 import { PROJECT_MCP_SERVER_NAME } from '../../projects/projectMcpPolicy.js';
 
 type Effect = 'allow' | 'ask' | 'deny';
@@ -74,12 +75,6 @@ function inheritedRules(value: unknown): Rule[] {
 const SESSION_CONFIG = {
   // OpenCode's todowrite tool is off unless asked for; its list is the plan card.
   experimental: { todo: true },
-  // The servers agents outside DROIDEX reach it through stay off in its own
-  // chats, wherever the user's OpenCode config defines them.
-  mcp: {
-    [OUTSIDE_SECRETS_SERVER]: { enabled: false },
-    [OUTSIDE_CHATS_SERVER]: { enabled: false },
-  },
 };
 
 type JsonObject = Record<string, unknown>;
@@ -118,6 +113,28 @@ function v1Permissions(rules: Rule[], inherited: unknown) {
   return permissions;
 }
 
+/**
+ * Turns off the servers agents outside DROIDEX reach it through, and the ones
+ * switched off for OpenCode, wherever the user's config defines them. OpenCode
+ * 1.x merges a lone flag into the entry it knows. Later versions ignore an
+ * incomplete entry, so there a whole one takes its place.
+ */
+function serversOff(inherited: unknown, v1: boolean): JsonObject {
+  const servers: JsonObject = isJsonObject(inherited) ? { ...inherited } : {};
+  const names = [
+    OUTSIDE_SECRETS_SERVER,
+    OUTSIDE_CHATS_SERVER,
+    ...mcpSwitches.offFor('opencode').map(({ name }) => name),
+  ];
+  for (const name of names) {
+    const known = servers[name];
+    servers[name] = v1
+      ? { ...(isJsonObject(known) ? known : {}), enabled: false }
+      : { type: 'local', command: ['true'], enabled: false };
+  }
+  return servers;
+}
+
 /** The environment to hand an OpenCode ACP process. */
 export function openCodeEnvironment(
   base: NodeJS.ProcessEnv = process.env,
@@ -137,6 +154,7 @@ export function openCodeEnvironment(
   config.default_agent = 'build';
   const rules = policies[policy];
   const v1 = /^[01]\.\d+\.\d+/.test(version ?? '');
+  config.mcp = serversOff(config.mcp, v1);
   const agentKey = v1 ? 'agent' : 'agents';
   if (v1) {
     delete config.permissions;

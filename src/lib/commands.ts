@@ -12,6 +12,7 @@ import type {
   InstallChannel,
   LibraryAttachmentRef,
   McpServerInput,
+  McpSwitchTarget,
   NeedsYouAnswer,
   PermissionOutcome,
   QuestionAnswer,
@@ -123,13 +124,22 @@ export const addMcpServer = (requestId: string, server: McpServerInput, cwd?: st
 export const removeMcpServer = (requestId: string, serverName: string, cwd?: string) => {
   bridge.send({ type: 'mcp.remove', requestId, serverName, ...(cwd ? { cwd } : {}) });
 };
-export const toggleMcpServer = (
+/** Every harness's servers, answered as each harness replies. */
+export const listEveryMcpServer = (requestId: string, refresh: boolean, cwd?: string) => {
+  bridge.send({
+    type: 'mcp.list',
+    requestId,
+    overview: true,
+    refresh,
+    ...(cwd ? { cwd } : {}),
+  });
+};
+export const switchMcpServers = (
   requestId: string,
-  serverName: string,
-  enabled: boolean,
+  change: { targets: McpSwitchTarget[]; enabled: boolean; restartOpenChats?: boolean },
   cwd?: string,
 ) => {
-  bridge.send({ type: 'mcp.toggle', requestId, serverName, enabled, ...(cwd ? { cwd } : {}) });
+  bridge.send({ type: 'mcp.toggle', requestId, ...change, ...(cwd ? { cwd } : {}) });
 };
 export const authenticateMcpServer = (requestId: string, serverName: string, cwd?: string) => {
   bridge.send({ type: 'mcp.authenticate', requestId, serverName, ...(cwd ? { cwd } : {}) });

@@ -37,6 +37,7 @@ interface OpenCodeCommandOptions {
   env: Record<string, string>;
   signal: AbortSignal;
   timeout: number;
+  cwd?: string;
 }
 
 export class OpenCodeProvider implements ProbedProvider {
@@ -197,7 +198,7 @@ export class OpenCodeProvider implements ProbedProvider {
   }
 }
 
-async function execOpenCode(
+export async function execOpenCode(
   executable: string,
   args: string[],
   options: OpenCodeCommandOptions,

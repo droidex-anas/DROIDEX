@@ -28,6 +28,7 @@ import {
   applyBackgroundPriority,
   backgroundInvocation,
 } from '../../processes/subprocessPriority.js';
+import { mcpSwitches } from '../../mcpSwitches.js';
 import { sessionGuidance } from '../../sessionGuidance.js';
 import {
   BOT_HOME_TOOLS,
@@ -63,6 +64,7 @@ export function sessionOptions(
     settings: {
       ultracode: input.ultracode ?? false,
       fastMode: input.fastMode ?? false,
+      deniedMcpServers: deniedServers(input.mcpServers),
     },
     ...(input.resumeId && !input.resumeUnsaved
       ? { resume: input.resumeId }
@@ -146,6 +148,29 @@ export function sessionOptions(
     // HOME is never overridden: on macOS it also relocates the login keychain,
     // and the CLI then reports the user as signed out.
   };
+}
+
+/**
+ * The servers of the user's own Claude Code settings this chat goes without: the
+ * ones an agent outside DROIDEX reaches it through, and the ones switched off.
+ * Claude hides a second server at the same address, so an address is denied as
+ * well, unless a server this chat was given lives there.
+ */
+function deniedServers(
+  given: ClaudeSessionInput['mcpServers'],
+): NonNullable<Settings['deniedMcpServers']> {
+  const isGiven = (url: string) =>
+    Object.values(given).some((server) => 'url' in server && server.url.startsWith(url));
+  return [
+    { serverName: OUTSIDE_SECRETS_SERVER },
+    { serverName: OUTSIDE_CHATS_SERVER },
+    ...mcpSwitches
+      .offFor('claude')
+      .flatMap(({ name, url }) => [
+        { serverName: name },
+        ...(url && !isGiven(url) ? [{ serverUrl: `${url}*` }] : []),
+      ]),
+  ];
 }
 
 const BOT_BUILT_IN_TOOLS = {

@@ -21,6 +21,7 @@ import {
   type AcpSessionConfig,
   type AcpSessionInput,
 } from '../acp/acpSession.js';
+import { devinMcpOff } from './devinMcpOff.js';
 import { authenticateDevin } from './devinCredentials.js';
 import { devinPermission } from './devinPermissions.js';
 import { devinChildId, DevinSubagents } from './devinSubagents.js';
@@ -63,12 +64,14 @@ export function createDevinClient(
   handlers: Pick<AcpClientHandlers, 'update' | 'permission'>,
   extraEnv?: Readonly<Record<string, string>>,
 ): AcpClient {
+  const env = childEnv();
+  const mcpOff = devinMcpOff(env);
   return new AcpClient({
     label: 'Devin',
     cwd,
     command: executable,
-    args: ['acp'],
-    env: extraEnv ? { ...childEnv(), ...extraEnv } : childEnv(),
+    args: [...mcpOff.args, 'acp'],
+    env: { ...env, ...extraEnv, ...mcpOff.env },
     clientCapabilities: {
       terminal: true,
       _meta: { 'cognition.ai/messageGrouping': true, 'cognition.ai/subagentSupport': true },

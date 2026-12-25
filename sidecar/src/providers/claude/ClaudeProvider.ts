@@ -402,7 +402,7 @@ function idleQuery(
 // A prompt that never yields: the CLI initializes and then waits, so the probe
 // costs a process and no tokens.
 // eslint-disable-next-line require-yield -- yielding here would send a prompt, which is the one thing a probe must not do.
-async function* idlePrompt(signal: AbortSignal): AsyncGenerator<SDKUserMessage> {
+export async function* idlePrompt(signal: AbortSignal): AsyncGenerator<SDKUserMessage> {
   await new Promise<void>((resolve) => {
     if (signal.aborted) {
       resolve();
