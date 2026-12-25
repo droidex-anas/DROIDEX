@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import type { BotSnapshot } from '@droidex/protocol';
 import { bot, useBot } from '../../features/bot/bot';
-import { BotClientError } from '../../features/bot/client';
+import { BotClientError, type BotClientState } from '../../features/bot/client';
 import { useStoreSelector } from '../../hooks/useStore';
 import { preloadLazySurface } from '../../lib/chunkPreloader';
 import { isAppInForeground } from '../../lib/finishNotifications';
@@ -12,10 +12,10 @@ import { BotNewsTeller } from './BotNewsTeller';
 import { publishBotStatus, readBotStatus, useBotStatus } from './botStatus';
 import { reactBot } from './botReactions';
 import { gladUntil, hasMet, lookOf, moodOf, nameOf } from './botView';
-import { BOT_ID } from './chat/botUi';
+import { BOT_ID, readBotUi, setBotUi } from './chat/botUi';
 import { sameLook } from './chat/curatedLooks';
 import { rememberBot } from './lastKnown';
-import { doingOf, STEADY_MS, type Doing } from './chat/thread';
+import { doingOf, isOnPage, STEADY_MS, type Doing } from './chat/doing';
 import { BotWelcomeLayer } from './welcome/BotWelcomeLayer';
 
 const READ_KEY = 'droidex-bot-read-up-to';
@@ -81,6 +81,15 @@ function markRead(at: number) {
   }
 }
 
+/** Once at a page, it is at it until the turn ends: words of its own in between do not end that. */
+function followPage(state: BotClientState) {
+  const { browsing } = readBotUi();
+  if (!state.snapshot?.home.busy) {
+    if (browsing?.live) setBotUi({ browsing: { ...browsing, live: false } });
+  } else if (!browsing?.live && isOnPage(state))
+    setBotUi({ browsing: { since: Date.now(), live: true } });
+}
+
 function followStatus(): () => void {
   let quota: BotSnapshot['quota'] | undefined;
   let usage: AccountUsage[] = [];
@@ -142,6 +151,7 @@ function followStatus(): () => void {
       const { snapshot, homeMessages } = seen;
       seen = bot.getState();
       follow(doingOf(seen));
+      followPage(seen);
       // Its live rows change nothing else of this.
       if (seen.snapshot !== snapshot || seen.homeMessages !== homeMessages) publish();
     }),

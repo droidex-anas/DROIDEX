@@ -12,7 +12,8 @@ import {
   makeDecision,
   makeSnapshot,
 } from '../../../features/bot/client.test-fixtures';
-import { doingOf, readMessage, threadEntries, withReceipt, wordsOf, writeMessage } from './thread';
+import { doingOf } from './doing';
+import { readMessage, threadEntries, withReceipt, wordsOf, writeMessage } from './thread';
 
 const you = (id: string, at: number, patch = {}): BotHomeMessage => ({
   kind: 'user',
@@ -49,6 +50,12 @@ test('a job follows the message that asked for it, whatever was said since', () 
     'c_1',
     'reply',
   ]);
+});
+
+test('its page stays in the chat where it went there, above what was said after', () => {
+  const messages = [you('ask', 1), itself('done', 9)];
+  const page = { chat: 'home-1', since: 4 };
+  assert.deepEqual(ids({ messages, page, doing: 'typing' }), ['ask', 'page:4', 'done', 'doing']);
 });
 
 test('a text says it was delivered, then read, until the bot texts back', () => {

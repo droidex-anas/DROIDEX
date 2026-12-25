@@ -48,12 +48,14 @@ export function BotComposer({
   const draft = useDraft(CHAT_DRAFT);
   const field = useRef<ComposerHandle>(null);
   const [ready, setReady] = useState(false);
-  const { replyTo, panel } = useBotUi();
+  const { replyTo, panel, pageWindow } = useBotUi();
   const answering = find(entries, replyTo);
   const name = nameOf(snapshot);
   const ownChat = snapshot.home.activeAppSessionId;
   // The page itself says so while it is open.
-  const pageShown = panel.open && panel.page.kind === 'browser' && panel.page.chat === ownChat;
+  const pageShown =
+    pageWindow === ownChat ||
+    (panel.open && panel.page.kind === 'browser' && panel.page.chat === ownChat);
   const holdsPage = useHoldsPage(ownChat) && !pageShown;
   const asked = answering?.kind === 'decision';
   const suggestions =

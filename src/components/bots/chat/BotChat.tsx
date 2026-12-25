@@ -21,8 +21,11 @@ import { closePanel, useBotUi, type PanelPage } from './botUi';
 import { CharacterDialog } from './CharacterDialog';
 import { InstructionsDialog } from './InstructionsDialog';
 import { CHAT_DRAFT, useAddFiles } from './draft';
-import { useLivePage } from './LivePage';
-import { doingOf, threadEntries } from './thread';
+import { useOpenPage } from './LivePage';
+import { closePageWindow } from './pageControl';
+import { PageWindow } from './PageWindow';
+import { doingOf } from './doing';
+import { threadEntries } from './thread';
 import BotWelcome from '../welcome/BotWelcome';
 
 /** The first time, this also has Bot pick what it runs on. */
@@ -72,17 +75,20 @@ function NotHereYet({ failure, onRetry }: { failure: string | null; onRetry: () 
 }
 
 function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
-  const { panel, dialog, settled, welcome } = useBotUi();
+  const { panel, dialog, pageWindow, settled, welcome } = useBotUi();
   const met = useBotStatus().met;
   const meetsHere = !met && welcome === null;
   const messages = useBot((state) => state.homeMessages);
   const doing = useBot(doingOf);
-  const page = useLivePage(snapshot.home.activeAppSessionId);
+  const page = useOpenPage(snapshot.home.activeAppSessionId);
   const { activity: jobs, decisions } = snapshot;
   const entries = useMemo(
     () => threadEntries({ messages, jobs, decisions, settled, page, doing }),
     [messages, jobs, decisions, settled, page, doing],
   );
+
+  // Left from under it, such as by a notification, the window does not wait for your return.
+  useEffect(() => closePageWindow, []);
 
   const drop = useComposerFileDrop(useAddFiles(CHAT_DRAFT));
   const root = useRef<HTMLDivElement>(null);
@@ -146,6 +152,7 @@ function Conversation({ snapshot }: { snapshot: BotSnapshot }) {
         </AnimatePresence>
         {dialog === 'character' && <CharacterDialog snapshot={snapshot} />}
         {dialog === 'instructions' && <InstructionsDialog snapshot={snapshot} />}
+        {pageWindow && <PageWindow chat={pageWindow} snapshot={snapshot} />}
       </div>
     </LayoutGroup>
   );

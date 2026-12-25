@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { CirclePause, Globe } from '@droidex/icons';
 import type { BotSnapshot } from '@droidex/protocol';
 import { bot, useBot } from '../../../features/bot/bot';
-import { setBrowserControl } from '../../../lib/commands';
 import { SPRING, TRANSITION } from '../../../lib/motion';
 import { resetsWhen } from '../../../lib/usageLimit';
 import { Button } from '../../ui/Button';
@@ -13,6 +12,7 @@ import { nameOf } from '../botView';
 import { HOME_AGENTS } from '../kit/botAgents';
 import { attempt } from './act';
 import { setPanel } from './botUi';
+import { handBackPage } from './pageControl';
 import { ShareControl } from './DelegationSettings';
 
 /** No agent it can run on is signed in. */
@@ -47,16 +47,16 @@ export function Held({ snapshot, holdsPage }: { snapshot: BotSnapshot; holdsPage
         key="page"
         icon={<Globe className="size-icon-md shrink-0 text-secondary" aria-hidden="true" />}
         title={`You have ${name}’s browser`}
-        detail={`${name} can’t see or use it until you give it back.`}
+        detail={`${name} can’t see or use it until you hand it back.`}
       >
         <Button
           variant="raised"
           shape="round"
           onClick={() => {
-            if (home.activeAppSessionId) setBrowserControl(home.activeAppSessionId, false);
+            if (home.activeAppSessionId) handBackPage(home.activeAppSessionId);
           }}
         >
-          Give back
+          Hand back
         </Button>
       </Notice>
     );

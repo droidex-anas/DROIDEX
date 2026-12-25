@@ -14,7 +14,7 @@ import { BOT_CHAT } from './botChatOpen';
 import { newsSince } from './botNews';
 import { readBotStatus, useBotStatus } from './botStatus';
 import { BOT_ID } from './chat/botUi';
-import { isOpen } from './chat/thread';
+import { isOpen } from './chat/doing';
 import { facePicture } from './facePicture';
 
 /** Past 48px the avatar takes the large pictures, which a notification has no use for. */

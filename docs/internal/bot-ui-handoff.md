@@ -186,7 +186,7 @@ Virtualize Home (up to 1,000 messages), child transcripts, Activity and Files.
 
 ## 3. How Home behaves
 
-**Delivery** (`user.delivery`): `queued` is saved and not yet given to Bot; it goes by itself and can still be withdrawn. While Bot works, it goes into the running turn, which takes it between two steps; until then it stays `queued`, though it has left `home.queued` and can no longer be withdrawn. `delivered` means the model has it. `unknown` means it may or may not have arrived: it is never sent again, so the user checks and sends it anew. A withdrawn one is `cancelled`. Show `not-delivered`, `refused` and `failed` as not delivered.
+**Delivery** (`user.delivery`): `queued` is saved and not yet given to Bot; it goes by itself and can still be withdrawn. While Bot works, it goes into the running turn, which takes it between two steps; until then it stays `queued`, though it has left `home.queued` and can no longer be withdrawn. `delivered` means the model has it, since `readAt`. `unknown` means it may or may not have arrived: it is never sent again, so the user checks and sends it anew. A withdrawn one is `cancelled`. Show `not-delivered`, `refused` and `failed` as not delivered.
 
 **Its browser page.** The user can take the page to themselves and give it back:
 
@@ -194,7 +194,7 @@ Virtualize Home (up to 1,000 messages), child transcripts, Activity and Files.
 bridge.send({ type: 'browser.setUserControl', appSessionId: chat, userControl: true }); // or false
 ```
 
-- `state.browsers[chat].userControl` says who has it. Show Take control while it is not true and Give back control while it is, and say in the panel that Bot can neither use nor see the page meanwhile.
+- `state.browsers[chat].userControl` says who has it. Show Take control while it is not true and Hand back while it is, and say that Bot can neither use nor see the page meanwhile.
 - Bot stays off the page until it is given back, so the user can sign in unseen. Giving it back, or closing it, has Bot go on with what waited for it. Send `false` only on the user's own click, never when the panel closes.
 - The page takes the user's clicks and keys with or without control. Taking it keeps Bot out: a read or step of Bot's that was under way answers that the page changed hands and brings nothing back, and what the page logs or loads meanwhile is never Bot's to read. A sidecar restart leaves the page with the user.
 - The page sleeps by itself while nobody uses or shows it, and wakes when the panel shows it or Bot uses it, so there is no command to wake it. `isBrowserPageAwake(useBrowserHost(), browserSessionId)` in `src/lib/browserHost.ts` says which it is.
@@ -335,5 +335,5 @@ Customize keeps a place beside the harness accounts for connectors such as mail 
 20. Save a folder outside Git: it is kept. Save one inside a repository, or the home folder: the error names it.
 21. Set the usage line below current use: the line reads as reached, and a message to Bot still goes.
 22. Restart the sidecar with the screens open: they recover without duplicates.
-23. Take control of Bot's browser page: Bot says it cannot use it. Sign in, give it back: Bot goes on by itself. Close the panel in between: the app still says who has the page.
+23. Take control of Bot's browser page: Bot says it cannot use it. Sign in, give it back: Bot goes on by itself. Close the window in between: the app still says who has the page.
 24. Everything works by keyboard, in light and dark, and status is carried by words as well as color.

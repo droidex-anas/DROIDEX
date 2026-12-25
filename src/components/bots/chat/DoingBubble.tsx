@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Search } from '@droidex/icons';
 import { SPRING, TRANSITION } from '../../../lib/motion';
 import { BubbleShell } from './BotBubble';
-import { STEADY_MS, type Doing } from './thread';
+import { STEADY_MS, type Doing } from './doing';
 
 export const DOING_LABEL: Record<Doing, string> = {
   thinking: 'Thinking',

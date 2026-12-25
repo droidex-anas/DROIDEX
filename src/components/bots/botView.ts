@@ -9,7 +9,7 @@ import {
 import { shortModelName } from '../ModelIcon';
 import { ACCENTS, type Accent } from './accents';
 import { harnessOf, shareReached } from './accounts';
-import { holdsTurn, isOpen, type Doing } from './chat/thread';
+import { holdsTurn, isOpen, type Doing } from './chat/doing';
 import { OWN_LOOK } from './ownLook';
 
 /** `profile.appearance` is a free string; the bot's look and the chat's accent are kept in it as JSON. */

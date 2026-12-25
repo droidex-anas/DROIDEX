@@ -1,5 +1,6 @@
 import type { BotSnapshot } from '@droidex/protocol';
-import { isOpen, type ThreadEntry } from './thread';
+import { isOpen } from './doing';
+import type { ThreadEntry } from './thread';
 
 const JUST_DONE_MS = 30 * 60 * 1000;
 const GETTING_STARTED = [

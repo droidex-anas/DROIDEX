@@ -1,7 +1,7 @@
 import type { BotClientState } from '../../features/bot/client';
 import { notificationSnippet } from '../../lib/finishNotifications';
 import { markdownToPlainText } from '../../lib/markdownText';
-import { isOpen } from './chat/thread';
+import { isOpen } from './chat/doing';
 
 /** Something from the bot that you have not seen yet. */
 export interface BotNews {

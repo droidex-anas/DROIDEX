@@ -11,7 +11,7 @@ import { LinkBadge } from '../../transcript/LinkBadge';
 import { Button } from '../../ui/Button';
 import { cn } from '../../ui/cn';
 import { BotAvatar } from '../BotAvatar';
-import { BotCard, RowText, Tile } from './BotCard';
+import { BotCard } from './BotCard';
 import type { BotBrowser } from './contract';
 import { MoodMark } from './MoodMark';
 import { StepText } from './StepText';
@@ -47,45 +47,55 @@ export function BrowserStage({
   );
 }
 
-/**
- * In the chat while it is on a page: the site, the page as it is right now, what
- * it is doing there, and the two ways in.
- */
+/** Who is at a page: the bot, nobody, or you, who took it from the bot. */
+export type PageState = 'live' | 'open' | 'yours';
+
+const PAGE_STATE: Record<PageState, { word: string; dot: string }> = {
+  live: { word: 'Live', dot: 'bot-live-dot bg-success' },
+  open: { word: 'Still open', dot: 'bg-muted' },
+  yours: { word: 'You have it', dot: 'bg-accent' },
+};
+
+/** In the chat from when it goes to a page: the site, the page as it looks, and the two ways in. */
 export function BrowserCard({
   url,
-  step,
+  state,
   page,
   onOpen,
   onTakeControl,
+  onHandBack,
 }: {
   url: string;
-  /** What it does on the page, such as "Clicking Sign in". */
-  step: string | null;
+  state: PageState;
   page: ReactNode;
   onOpen: () => void;
   onTakeControl: () => void;
+  onHandBack: () => void;
 }) {
   const link = describeLink(url);
   const site = link?.host.replace(/^www\./, '') ?? 'A page';
+  const { word, dot } = PAGE_STATE[state];
   return (
     <BotCard label={`In its browser: ${site}`} flush>
-      <header className="flex items-center gap-3 px-5 py-3">
-        <Tile>
-          {link ? (
-            <LinkBadge key={link.host} link={link} className="size-icon-md" />
-          ) : (
-            <Globe className="size-icon-md" aria-hidden="true" />
-          )}
-        </Tile>
-        <RowText
-          title={site}
-          detail={
-            <span className="flex items-center gap-2 text-secondary">
-              <span className="bot-live-dot size-2 rounded-full bg-success" aria-hidden="true" />
-              Live
-            </span>
+      <header className="px-5 py-3">
+        <HeaderLine
+          mark={
+            link ? (
+              <LinkBadge key={link.host} link={link} className="size-icon-md" />
+            ) : (
+              <Globe className="size-icon-md text-secondary" aria-hidden="true" />
+            )
           }
-        />
+          className="text-prose font-medium text-primary"
+        >
+          {site}
+        </HeaderLine>
+        <HeaderLine
+          mark={<span className={cn('size-2 rounded-full', dot)} aria-hidden="true" />}
+          className="text-body text-secondary"
+        >
+          {word}
+        </HeaderLine>
       </header>
       <div className="relative aspect-browser overflow-hidden bg-elevated">
         {page}
@@ -97,12 +107,35 @@ export function BrowserCard({
           className="absolute inset-0 cursor-pointer"
         />
       </div>
-      <footer className="flex flex-wrap items-center justify-end gap-2 py-2.5 pl-5 pr-3">
-        <StepText text={step ?? ''} live className="flex-1 text-body text-secondary" />
+      <footer className="flex flex-wrap items-center justify-end gap-2 p-3">
         <Button onClick={onOpen}>Open browser</Button>
-        <Button onClick={onTakeControl}>Take control</Button>
+        {state === 'yours' ? (
+          <Button variant="primary" onClick={onHandBack}>
+            Hand back
+          </Button>
+        ) : (
+          <Button onClick={onTakeControl}>Take control</Button>
+        )}
       </footer>
     </BotCard>
+  );
+}
+
+/** A mark and a line of text; the marks of both lines share one centre. */
+function HeaderLine({
+  mark,
+  className,
+  children,
+}: {
+  mark: ReactNode;
+  className: string;
+  children: string;
+}) {
+  return (
+    <p className={cn('flex items-center gap-3', className)}>
+      <span className="flex w-icon-md shrink-0 justify-center">{mark}</span>
+      <span className="min-w-0 truncate">{children}</span>
+    </p>
   );
 }
 

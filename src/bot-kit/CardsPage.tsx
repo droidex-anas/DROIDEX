@@ -8,7 +8,9 @@ import {
   BrowserAway,
   BrowserCard,
   BrowserStage,
+  type PageState,
 } from '../components/bots/kit/BrowserCards';
+import { BrowserWindow } from '../components/bots/kit/BrowserWindow';
 import type {
   ApprovalRequest,
   BotBrowser,
@@ -459,8 +461,14 @@ const BROWSER_MOODS = (Object.keys(BROWSER_STATES) as BrowserMood[]).map((mood) 
   return { value: mood, label: word.charAt(0).toUpperCase() + word.slice(1) };
 });
 
+const PAGE_STATE: Partial<Record<BrowserMood, PageState>> = { needs_you: 'yours', done: 'open' };
+
 function BrowserStates({ who }: { who: Who }) {
   const [mood, setMood] = useState<BrowserMood>('working');
+  const [taken, setTaken] = useState(false);
+  const putAway = () => {
+    setTaken(false);
+  };
   const { step, cursor, page } = BROWSER_STATES[mood];
   const browser: BotBrowser = {
     url: 'https://preview.fernway.test/signup',
@@ -483,11 +491,25 @@ function BrowserStates({ who }: { who: Who }) {
       <Specimen name="BrowserCard" from="bots/kit/BrowserCards.tsx">
         <BrowserCard
           url={browser.url}
-          step={step}
+          state={PAGE_STATE[mood] ?? 'live'}
           page={<BrowserStage browser={browser} page={<SamplePage page={page} />} />}
           onOpen={nothing}
-          onTakeControl={nothing}
+          onTakeControl={() => {
+            setTaken(true);
+          }}
+          onHandBack={nothing}
         />
+        {taken && (
+          <BrowserWindow
+            name={who.name}
+            address={<p className="flex-1 truncate text-body text-secondary">{browser.url}</p>}
+            canGoBack={false}
+            onBack={nothing}
+            page={<SamplePage page={page} />}
+            onClose={putAway}
+            onHandBack={putAway}
+          />
+        )}
       </Specimen>
       <Specimen name="BrowserAway" from="bots/kit/BrowserCards.tsx" unused>
         <BrowserAway

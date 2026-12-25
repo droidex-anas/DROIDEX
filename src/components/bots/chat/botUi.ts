@@ -19,6 +19,10 @@ export type PanelPage =
 export interface BotUi {
   panel: { open: boolean; tab: PanelTab; page: PanelPage };
   dialog: 'character' | 'instructions' | null;
+  /** The chat whose page you took, while it is open in a window of its own. */
+  pageWindow: string | null;
+  /** When the bot last went to a page, and whether it is still at it. */
+  browsing: { since: number; live: boolean } | null;
   /** What your next text answers: a message, or a question in your own words. */
   replyTo: string | null;
   /** What you answered since the window opened, so it stays where you answered it. */
@@ -36,6 +40,8 @@ export interface BotUi {
 let ui: BotUi = {
   panel: { open: false, tab: 'activity', page: { kind: 'about' } },
   dialog: null,
+  pageWindow: null,
+  browsing: null,
   replyTo: null,
   settled: [],
   yours: [],
