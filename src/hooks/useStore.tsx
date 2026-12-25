@@ -730,6 +730,7 @@ export type SettingsRequest =
   | { tab: 'Remote'; step: 'claim-username' }
   | { tab: 'Worktrees' }
   | { tab: 'MCP servers' }
+  | { tab: 'Suggestions' }
   | { tab: 'Computer use' };
 
 export interface AutomationEditorRequest {

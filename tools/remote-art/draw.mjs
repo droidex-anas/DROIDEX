@@ -204,7 +204,7 @@ export const LINK = {
   );
 }
 
-// The sidebar launch card: the laptop mirrored into a browser window that
+// The Remote announcement: the laptop mirrored into a browser window that
 // floats beside it, joined over the lock.
 async function drawLaunch() {
   const W = 264;
@@ -272,7 +272,7 @@ async function drawLaunch() {
 
   await write(
     'src/features/remote/remoteLaunchArtPaths.ts',
-    `// Isometric paths for the Remote launch card (azimuth 45°, elevation 30°).
+    `// Isometric paths for the Remote announcement (azimuth 45°, elevation 30°).
 import type { SolidPaths } from './remoteArtPaths';
 
 export const LAUNCH_WIDTH = ${W};

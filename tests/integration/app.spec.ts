@@ -26,7 +26,11 @@ const session: SessionSummary = {
 
 // The one session the chat list needs, over a mocked bridge: the sidebar draws
 // from the session list, which only a connected sidecar provides.
-async function sessionBridge(page: Page, sessions: SessionSummary[]): Promise<void> {
+async function sessionBridge(
+  page: Page,
+  sessions: SessionSummary[],
+  onConnect: ServerEvent[] = [],
+): Promise<void> {
   await page.routeWebSocket(
     (url) => url.searchParams.has('bridgeProtocol'),
     (socket) => {
@@ -47,7 +51,10 @@ async function sessionBridge(page: Page, sessions: SessionSummary[]): Promise<vo
         if (typeof message !== 'string') return;
         const command: unknown = JSON.parse(message);
         if (typeof command !== 'object' || command === null || !('type' in command)) return;
-        if (command.type === 'connect') emit({ type: 'connection', status: 'connected' });
+        if (command.type === 'connect') {
+          emit({ type: 'connection', status: 'connected' });
+          onConnect.forEach(emit);
+        }
         if (command.type === 'sessions.list') {
           emit({ type: 'sessions.list', sessions });
         }
@@ -352,22 +359,50 @@ test('the sidebar context menus open at the pointer and from the row button', as
   await expect(menu).toHaveCount(0);
 });
 
-// The footer (welcome card and Settings) sits below the chat list rather than
-// over it, so the first rows stay visible even at the minimum window size.
-test('the sidebar welcome card never covers the first chat rows', async ({ page }) => {
-  await sessionBridge(page, []);
-  await page.setViewportSize({ width: 1000, height: 600 });
-  await page.goto(appUrl);
-
-  await expect(page.getByText('Welcome to DROIDEX', { exact: true })).toBeVisible();
-  const emptyRow = page.getByText('No chats yet.', { exact: true });
-  await expect(emptyRow).toBeVisible();
-  const isOnTop = await emptyRow.evaluate((row) => {
-    const box = row.getBoundingClientRect();
-    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-    return hit !== null && row.contains(hit);
+test('an announcement waits for a pause, leads to its setting and never comes back', async ({
+  page,
+}) => {
+  // Every look Playwright takes at the page counts as the user pressing something.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userActivation', { value: { isActive: true } });
   });
-  expect(isOnTop).toBe(true);
+  const pause = () =>
+    page.evaluate(() => {
+      Object.assign(navigator.userActivation, { isActive: false });
+    });
+  const settings = {
+    predictions: false,
+    predictionModel: null,
+    tasks: true,
+    leftOut: [],
+    tasksForgottenAt: 0,
+  };
+  await page.clock.install();
+  await sessionBridge(page, [], [{ type: 'suggestions.settings', settings }]);
+  await page.goto(appUrl);
+  const announcement = page.getByRole('dialog', { name: 'Your next prompt, already written' });
+  const composer = page.getByRole('textbox', { name: 'Prompt' });
+
+  await composer.fill('Half a thought');
+  await pause();
+  await page.clock.runFor(10_000);
+  await expect(announcement).toHaveCount(0);
+
+  await composer.fill('');
+  await page.clock.runFor(10_000);
+  await expect(announcement).toBeVisible();
+  // Tab passes over the controls the film is drawn with.
+  await page.keyboard.press('Tab');
+  await expect(announcement.getByRole('button', { name: 'Pause' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('switch', { name: 'Prompt predictions' })).toBeVisible();
+
+  await page.reload();
+  await expect(composer).toBeVisible();
+  await pause();
+  await page.clock.runFor(10_000);
+  await expect(announcement).toHaveCount(0);
 });
 
 test('slash feedback returns a durable copyable report receipt', async ({ page, context }) => {
