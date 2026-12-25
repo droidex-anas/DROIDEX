@@ -1,4 +1,5 @@
-import { lazy, Suspense, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import type { BotMood } from '@droidex/protocol';
 import { CountBadge } from '../ui/Badge';
 import { cn } from '../ui/cn';
 import { Row } from '../ui/Row';
@@ -17,6 +18,36 @@ const BotAvatar = lazy(() =>
 /** Larger than the icons around it, over a slot of their size, so its name lines up with theirs. */
 const FACE_PX = 24;
 
+/** Moods that can last for hours. */
+const LASTING = new Set<BotMood>(['waiting', 'needs_you', 'stuck', 'done', 'asleep']);
+/** Every loop of these moods ends here, back in the pose it rests in. */
+const ACTS_MS = 6000;
+const RESTS_MS = 18_000;
+
+/**
+ * Whether its face moves now. The row is on screen all day and every frame
+ * paints it again, so a lasting mood acts for a moment and then rests.
+ */
+function useActs(mood: BotMood): boolean {
+  const [acts, setActs] = useState(true);
+  useEffect(() => {
+    setActs(true);
+  }, [mood]);
+  useEffect(() => {
+    if (!LASTING.has(mood)) return;
+    const timer = setTimeout(
+      () => {
+        setActs(!acts);
+      },
+      acts ? ACTS_MS : RESTS_MS,
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [mood, acts]);
+  return acts && LASTING.has(mood);
+}
+
 /**
  * The bot's own row, right under New chat: its face, its name, and one cue (a dot until you meet, how many texts you haven't
  * read, or what it is up to).
@@ -24,6 +55,7 @@ const FACE_PX = 24;
 export function SidebarBotRow() {
   const chat = useBotStatus();
   const open = useBotChatOpen();
+  const acts = useActs(chat.on ? chat.mood : 'idle');
   const unread = chat.unread > 0;
   if (!chat.on) return null;
 
@@ -48,6 +80,7 @@ export function SidebarBotRow() {
   return (
     <Row
       data-bot-row
+      data-acts={acts || undefined}
       icon={
         <Suspense fallback={null}>
           <BotAvatar look={chat.look} mood={chat.mood} size={FACE_PX} botId={BOT_ID} />

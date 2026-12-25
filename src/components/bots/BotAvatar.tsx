@@ -187,8 +187,8 @@ function SleepingZs({ top }: { top: number }) {
   return (
     <g
       fill="var(--text-secondary)"
-      fontSize={7}
-      fontWeight={600}
+      fontSize={11}
+      fontWeight={700}
       fontFamily="var(--ui-font-family)"
     >
       <text className="bot-z" x={38} y={top + 5}>
