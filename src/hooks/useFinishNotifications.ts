@@ -11,11 +11,11 @@ import { isDocumentVisible, subscribeVisibilityChange } from './useDocumentVisib
 import {
   collectFinishedSessions,
   decideFinishNotification,
-  isAppInForeground,
   latestAssistantSnippet,
   loadFinishNotificationSettings,
   noticePlace,
 } from '../lib/finishNotifications';
+import { isAppInForeground } from '../lib/appFocus';
 import { dismissChatCards, pushChatCard } from '../lib/toast';
 import { useStoreApi, useStoreDispatch, type Action, type AppState } from './useStore';
 import { isChatInView } from '../features/tabs/tabStrip';

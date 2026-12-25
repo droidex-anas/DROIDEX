@@ -403,6 +403,8 @@ export interface DroidexApi {
   systemIdleTime: () => Promise<number>;
   powerTier: () => Promise<DesktopPowerTierSnapshot>;
   onPowerTier: (handler: (snapshot: DesktopPowerTierSnapshot) => void) => () => void;
+  /** Whether the window has the keyboard, be it in the app or in a page it shows. */
+  onWindowFocus: (handler: (focused: boolean) => void) => () => void;
   onMemoryPressure: (handler: (payload: { at: number }) => void) => () => void;
   readFile: (path: string) => Promise<string>;
   /** The bytes behind a droidex-img URL, for a Remote browser that cannot load the scheme. */

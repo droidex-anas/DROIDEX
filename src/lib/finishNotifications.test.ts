@@ -6,7 +6,6 @@ import {
   collectFinishedSessions,
   decideFinishNotification,
   DEFAULT_FINISH_NOTIFICATION_SETTINGS,
-  isAppInForeground,
   latestAssistantSnippet,
   loadFinishNotificationSettings,
   normalizeFinishNotificationSettings,
@@ -14,6 +13,7 @@ import {
   saveFinishNotificationSettings,
 } from './finishNotifications';
 import { sessionSummary } from '../test/sessionSummary';
+import { isAppInForeground } from './appFocus';
 
 const session = (over: Partial<SessionSummary> = {}) =>
   sessionSummary('s1', { title: 'Refactor notifications', workspaceKind: 'none', ...over });

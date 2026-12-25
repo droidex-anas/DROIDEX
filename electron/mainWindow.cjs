@@ -150,6 +150,10 @@ function createMainWindowController({
     // and the renderer can receive IPC (critical when coming back from Safari).
     mainWindow.on('focus', () => {
       deliverPendingNotificationOpen();
+      createdWindow.webContents.send('window-focus', true);
+    });
+    mainWindow.on('blur', () => {
+      if (isWindowUsable(createdWindow)) createdWindow.webContents.send('window-focus', false);
     });
     mainWindow.on('show', () => {
       deliverPendingNotificationOpen();

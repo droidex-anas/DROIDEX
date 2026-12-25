@@ -76,6 +76,7 @@ export default {
         'warning-soft': v('--warning-soft'),
         danger: v('--danger'),
         'danger-soft': v('--danger-soft'),
+        asking: v('--asking'),
         'focus-ring': v('--focus-ring'),
         update: v('--update'),
         'update-hover': v('--update-hover'),

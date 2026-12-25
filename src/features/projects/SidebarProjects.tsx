@@ -210,7 +210,7 @@ export function SidebarProjects() {
                 <Project className="size-icon-md" />
                 <span
                   aria-hidden
-                  className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-warning"
+                  className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-asking"
                 />
               </span>
             ) : busy ? (

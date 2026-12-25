@@ -3,11 +3,8 @@ import { bot } from '../../features/bot/bot';
 import { isChatSeen, openChat } from '../../hooks/useFinishNotifications';
 import { useStoreApi, useStoreDispatch } from '../../hooks/useStore';
 import { notify } from '../../lib/desktop';
-import {
-  isAppInForeground,
-  loadFinishNotificationSettings,
-  noticePlace,
-} from '../../lib/finishNotifications';
+import { isAppInForeground } from '../../lib/appFocus';
+import { loadFinishNotificationSettings, noticePlace } from '../../lib/finishNotifications';
 import { dismissChatCards, pushChatCard } from '../../lib/toast';
 import { BotAvatar } from './BotAvatar';
 import { BOT_CHAT } from './botChatOpen';

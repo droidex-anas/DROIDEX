@@ -101,19 +101,6 @@ export function latestAssistantSnippet(
   return '';
 }
 
-/** Renderer-side foreground check (visibility + focus). */
-export function isAppInForeground(
-  doc: Pick<Document, 'visibilityState' | 'hasFocus'> | null | undefined = typeof document !==
-  'undefined'
-    ? document
-    : undefined,
-): boolean {
-  if (!doc) return false;
-  if (doc.visibilityState === 'hidden') return false;
-  if (typeof doc.hasFocus === 'function') return doc.hasFocus();
-  return true;
-}
-
 /** Where a chat's news goes, or null where it is not wanted or already on screen. */
 export function noticePlace(
   settings: FinishNotificationSettings,

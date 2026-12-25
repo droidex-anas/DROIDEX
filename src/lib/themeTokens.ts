@@ -80,6 +80,11 @@ export const STATUS_COLORS = {
   danger: { dark: '#cf5d54', light: '#b3312a' },
 } as const;
 
+// The dot on a chat or project that is asking the user for something. It has to
+// look yellow, which `warning` cannot on light: that is a text colour, and AA
+// darkens it to brown. Light takes the deepest shade that is still yellow.
+const ASKING_COLORS = { dark: '#facc15', light: '#e6b000' } as const;
+
 // A design board's selection reads by hue in both schemes, as a design tool's
 // does: the neutral accent is near-white or near-black, so an accent outline
 // around a frame reads as a hard box rather than "this one is selected".
@@ -291,6 +296,7 @@ export function deriveThemeTokens(theme: ThemeTokenSource): ThemeTokens {
     '--warning-soft': withAlpha(warning, SOFT_FILL_ALPHA[scheme]),
     '--danger': danger,
     '--danger-soft': withAlpha(danger, SOFT_FILL_ALPHA[scheme]),
+    '--asking': ASKING_COLORS[scheme],
     '--update': UPDATE_COLORS.base,
     '--update-hover': UPDATE_COLORS.hover,
     '--on-update': UPDATE_COLORS.label,
