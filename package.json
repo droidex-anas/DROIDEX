@@ -23,7 +23,7 @@
     "release:verify:mac": "node tools/verify-macos-release.mjs",
     "electron": "npm run electron:dev",
     "electron:dev": "npm run sidecar:build && node electron/dev.cjs",
-    "electron:check": "for f in electron/*.cjs; do node --check \"$f\" || exit 1; done",
+    "electron:check": "node tools/check-electron-syntax.mjs",
     "electron:boot-smoke": "node tools/electron-boot-smoke.mjs",
     "electron:rebuild": "electron-rebuild -f -w node-pty",
     "sidecar:build": "npm --prefix sidecar run build",
@@ -72,7 +72,7 @@
     "perf:canvas": "tsx tests/perf/canvas/run.ts",
     "gui-bench:seed": "tsx tools/gui-bench-seed.ts",
     "gui-bench:run": "tsx tools/gui-bench-run.ts",
-    "precommit": "lint-staged && npm run quality:file-size && npm run quality:tech-debt && (! git diff --cached --name-only -- 'src/**/*.tsx' | grep -q . || (npm run quality:design-tokens && npm run quality:ui-sizes)) && npm run typecheck:incremental && npm run sidecar:typecheck:incremental && npm run electron:check",
+    "precommit": "node tools/precommit.mjs",
     "prepare": "husky",
     "kits:export": "node tools/export-kit.mjs",
     "docs:generate": "node tools/generate-docs.mjs",
@@ -159,10 +159,15 @@
     "yaml": "^2.9.0"
   },
   "lint-staged": {
-    "*.{ts,tsx,js,cjs,mjs}": [
-      "eslint --fix"
+    "sidecar/**/*.{ts,tsx,js,cjs,mjs}": [
+      "eslint --fix",
+      "prettier --write"
     ],
-    "*.{ts,tsx,js,cjs,mjs,json,css,md,html,yml,yaml}": [
+    "{*,!(sidecar)/**/*}.{ts,tsx,js,cjs,mjs}": [
+      "eslint --fix",
+      "prettier --write"
+    ],
+    "*.{json,css,md,html,yml,yaml}": [
       "prettier --write"
     ]
   },
