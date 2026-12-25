@@ -62,8 +62,13 @@ function NotesPage({ snapshot, onClose }: { snapshot: BotSnapshot; onClose: () =
     });
     return (await attempt(command)) !== null;
   };
+  // A line saves as you leave it, which it cannot once it is gone with the page.
+  const close = () => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    onClose();
+  };
   return (
-    <Dialog size="content" onClose={onClose} className="relative">
+    <Dialog size="content" onClose={close} className="relative">
       <div className="-m-6 flex min-h-96 flex-col overflow-y-auto px-14 pb-14 pt-12">
         <BotAvatar look={lookOf(snapshot)} mood="idle" size={64} badge={false} />
         <DialogTitle className="mt-4">What I know about you</DialogTitle>
@@ -94,7 +99,7 @@ function NotesPage({ snapshot, onClose }: { snapshot: BotSnapshot; onClose: () =
       </div>
       {/* Button sets its own `relative`, so the wrapper does the positioning. */}
       <div className="absolute right-3 top-3">
-        <Button variant="ghost" size="sm" icon={X} aria-label="Close" onClick={onClose} />
+        <Button variant="ghost" size="sm" icon={X} aria-label="Close" onClick={close} />
       </div>
     </Dialog>
   );
