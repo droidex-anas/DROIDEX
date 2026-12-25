@@ -273,6 +273,48 @@ test('a prompt an agent still works on is left for the next pass', async (t) => 
   ]);
 });
 
+test('an idea the user starts on while the reader asks is not written up', async (t) => {
+  const home = homeFor(t);
+  const shop = join(home, 'shop');
+  const chats = [writeChat(home, 'shop', 'Look at the footer.')];
+  const { tasks, history, index, close } = await openSuggestions(home, 'index', chats);
+  t.after(close);
+  const start = (prompt: string) => {
+    const chat = writeChat(home, 'shop', prompt, { at: Date.now() });
+    chats.push(chat);
+    index([chat]);
+  };
+  const [{ appSessionId: chat }] = chats;
+  for (const title of ['Add vouchers', 'Sell gift cards', 'Print receipts'])
+    tasks.addIdea(shop, { title, said: title, saidAt: Date.now() - 3 * DAY, chat });
+  const reader = new IdeaReader(
+    {
+      ...readerHost(chats, history),
+      settings: () => ({ taskSearch: 'daily' }),
+      ask: (_provider, { prompt }) => {
+        if (prompt.includes('<message')) {
+          start('Please add the vouchers.');
+          return Promise.resolve({ text: 'NONE', tokens: 1 });
+        }
+        start('Sell gift cards in the shop.');
+        const titles = [...prompt.matchAll(/^Title: (.*)$/gm)].map(([, title]) => title);
+        const text = titles.map((title, at) => `<task idea="${String(at + 1)}">${title}</task>`);
+        return Promise.resolve({ text: text.join(''), tokens: 1 });
+      },
+    },
+    tasks,
+  );
+  t.after(() => {
+    reader.close();
+  });
+  await reader.look();
+  const writtenUp = tasks.standing(shop).filter(({ prompt }) => prompt);
+  assert.deepEqual(
+    writtenUp.map(({ title }) => title),
+    ['Print receipts'],
+  );
+});
+
 const readerHost = (
   chats: SessionSummary[],
   history: ReturnType<IdeaReaderHost['history']>,
