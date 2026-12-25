@@ -180,6 +180,8 @@ const botDelegationInputSchema = z
       z.object({ login: botLoginSchema, depth: z.enum(BOT_DEPTHS), modelId: wireId }).strict(),
     ),
     workspaces: z.array(absolutePath),
+    /** Bot need not ask before it works in another folder. An update without it leaves it as it is. */
+    anyFolder: z.boolean().optional(),
     /** Harnesses with no usage meters may run unattended work. */
     unmetered: z.boolean(),
     /** Paid extra usage past a plan's limit may be spent. */
@@ -357,7 +359,10 @@ const botCriterionSchema = z.object({
   text: z.string(),
   evidence: z.enum(BOT_EVIDENCE_KINDS),
   state: z.enum(BOT_EVIDENCE_STATES),
-  /** The fact the sidecar read and what it is bound to: a head SHA, `artifactId@version` or a decision id. */
+  /**
+   * The fact the sidecar read and what it is bound to: a head SHA, `artifactId@version` or a decision
+   * id. `own-check` is what Bot saw when it checked the result itself, in its words.
+   */
   fact: z
     .object({ evidenceId: wireId, boundTo: z.string(), summary: z.string(), readAt: at })
     .optional(),
@@ -386,6 +391,8 @@ export const botActivityRowSchema = z.object({
   title: z.string(),
   sourceMessageId: wireId,
   status: z.enum(BOT_COMMITMENT_STATUSES),
+  /** An agent works on it now, while `running` only says that its work has begun. */
+  working: z.boolean().optional(),
   /** Written by the sidecar from events, never by the model. */
   preview: z.string(),
   criteria: z.array(botCriterionSchema),
@@ -427,6 +434,10 @@ export const botActivityDetailSchema = botActivityRowSchema.extend({
       branch: nonEmptyStr.optional(),
     }),
   ),
+  /** The children lined up for it. Each starts by itself once those in `after` are done, and is in `children` from then on. */
+  planned: z
+    .array(z.object({ chat, title: z.string(), kind: childKindSchema, after: z.array(chat) }))
+    .optional(),
   pullRequests: z.array(
     z.object({
       url: z.string().regex(githubPrUrl),
@@ -552,7 +563,16 @@ export const botCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('bot.snapshot'), ...request }).strict(),
   z.object({ type: z.literal('bot.home.read'), ...request, before: wireId.optional() }).strict(),
   z
-    .object({ type: z.literal('bot.home.send'), ...request, text: text(BOT_MESSAGE_LIMIT) })
+    .object({
+      type: z.literal('bot.home.send'),
+      ...request,
+      text: text(BOT_MESSAGE_LIMIT),
+      /** The suggested task this message hands to Bot, which reads its brief too. */
+      task: z
+        .object({ workspace: absolutePath, key: text(64) })
+        .strict()
+        .optional(),
+    })
     .strict(),
   /** Takes back a message Home has not been given yet. */
   z.object({ type: z.literal('bot.home.withdraw'), ...request, messageId: wireId }).strict(),

@@ -3241,7 +3241,8 @@ export class SessionLifecycle {
     return true;
   }
 
-  private stopCount(id: string): number {
+  /** How many Stops this chat has had, so a caller can tell whether one landed meanwhile. */
+  stopCount(id: string): number {
     return this.stops.get(this.chatKey(id)) ?? 0;
   }
 

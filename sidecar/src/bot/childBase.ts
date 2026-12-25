@@ -62,18 +62,21 @@ export async function prBase(root: string, readPr: ReadPr): Promise<ChildBase> {
 
 /**
  * A branch, or without one what the user's checkout is on. Origin's copy is used
- * when it only adds to the local one. The user's checkout is never moved.
+ * when it only adds to the local one, and always for a branch named `origin/…`.
+ * The user's checkout is never moved.
  */
 export async function branchBase(
   root: string,
   from: string | undefined,
   children: readonly BotChildLaunch[],
 ): Promise<ChildBase> {
-  const branch = from ?? (await git(root, ['branch', '--show-current']));
+  const ofOrigin = /^origin\/(.+)$/.exec(from ?? '')?.[1];
+  const named = ofOrigin ?? from;
+  const branch = named ?? (await git(root, ['branch', '--show-current']));
   const start = async (commit: string, name: string) => ({
     commit,
     name: `${name} at ${short(commit)}`,
-    branch: from,
+    branch: named,
     since: from === undefined ? commit : await workBegan(root, commit, branch, children),
   });
   if (branch) {
@@ -82,13 +85,13 @@ export async function branchBase(
     // Offline, or before the branch is pushed, the local copy is all there is.
     await fetchRefs(root, [remoteRefspec(branch)]).catch(() => undefined);
     const [local, remote] = await Promise.all([
-      resolveCommit(root, `refs/heads/${branch}`),
+      ofOrigin ? undefined : resolveCommit(root, `refs/heads/${branch}`),
       resolveCommit(root, remoteRef(branch)),
     ]);
     if (remote && remote !== local && (!local || (await isAncestor(root, local, remote))))
       return start(remote, `origin’s ${branch}`);
     if (local) return start(local, branch);
-    if (from !== undefined) throw new Error(`This repository has no branch ${branch}.`);
+    if (from !== undefined) throw new Error(`This repository has no branch ${from}.`);
   }
   const head = await resolveCommit(root);
   if (!head) throw new Error('The granted checkout has no commit to start from.');

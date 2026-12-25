@@ -76,6 +76,8 @@ export interface SessionToolServersDependencies {
   loadConfiguredMcpServers: (cwd: string | undefined) => McpServerConfig[];
   projectsKnown: () => Promise<boolean>;
   taskSuggester: (cwd: string | undefined) => TaskSuggester | undefined;
+  /** For Bot, which names the folder with each task. */
+  suggestedTasks: TaskSuggester;
   worktrees: WorktreeHost;
   isOwnedSession: (id: string) => boolean;
   isBotSession: (id: string) => boolean;
@@ -255,28 +257,26 @@ export class SessionToolServers {
         this.d.projectsKnown(),
       ]);
     const appSessionId = () => ref.id;
-    return [
-      ...(projectsKnown
-        ? [
-            createBotSessionsMcpServer(
-              appSessionId,
-              {
-                sidebar: this.d.sidebarSessions,
-                limits: this.d.harnessLimits,
-                worktrees: this.d.worktrees,
-                secrets: {
-                  channel: this.d.secretTools.channel,
-                  scope: () =>
-                    this.botCards.scopeFor(
-                      { id: BOT_AGENT_ID, name: home.name() },
-                      { appSessionId: ref.id },
-                    ),
-                },
-              },
-              home.sent,
+    const sessions = createBotSessionsMcpServer(
+      appSessionId,
+      {
+        sidebar: this.d.sidebarSessions,
+        limits: this.d.harnessLimits,
+        worktrees: this.d.worktrees,
+        secrets: {
+          channel: this.d.secretTools.channel,
+          scope: () =>
+            this.botCards.scopeFor(
+              { id: BOT_AGENT_ID, name: home.name() },
+              { appSessionId: ref.id },
             ),
-          ]
-        : []),
+        },
+        tasks: this.d.suggestedTasks,
+      },
+      home.sent,
+    );
+    return [
+      ...(projectsKnown ? [sessions] : []),
       ...(library ? [library] : []),
       createAutomationMcpServer(appSessionId, { forBot: true }),
     ];

@@ -23,6 +23,9 @@ async function setup(t: TestContext) {
   const github = { merge: () => Promise.resolve(''), method: () => Promise.resolve('SQUASH\n') };
   const run = (args: string[]) => {
     if (args[0] === 'repo') return github.method();
+    if (args.includes('url')) return Promise.resolve(h.prUrl);
+    if (args.includes('repos/o/r/pulls/42'))
+      return Promise.resolve(JSON.stringify([h.view.baseRefName, 'main', 'task']));
     if (args[1] === 'merge') {
       merges.push(args);
       return github.merge();
@@ -32,23 +35,27 @@ async function setup(t: TestContext) {
     return Promise.resolve(JSON.stringify([headRefOid, baseRefName, title, state]));
   };
   const watches = new BotWatches(h.service, h.host.host, h.prWatch, () => undefined, { run });
+  const decisions = new BotDecisions(
+    h.service,
+    noInteractions,
+    1,
+    (subject, requireCurrent) => watches.mergePr(subject, requireCurrent),
+    run,
+  );
   let turn = 0;
-  const ask = async () => {
+  const prMerge = () => {
     const { pr_merge } = homeToolHandlers({
       service: h.service,
       watches,
+      decisions,
       requireCurrent: () => undefined,
       turn: () => ({ deliveryId: `turn-${String(turn)}`, memoryRevision: 0 }),
     });
-    const { decisionId } = (await pr_merge?.({ commitmentId: 'c_1', pr: h.prUrl })) as {
-      decisionId: string;
-    };
-    return decisionId;
+    return pr_merge({ commitmentId: 'c_1', pr: h.prUrl });
   };
+  const ask = async () => ((await prMerge()) as { decisionId: string }).decisionId;
   const settle = (id: string, kind: 'approve' | 'deny') =>
-    new BotDecisions(h.service, noInteractions, 1, (subject, requireCurrent) =>
-      watches.mergePr(subject, requireCurrent),
-    ).settle(id, decision(id).revision, { kind }, `event-${id}`);
+    decisions.settle(id, decision(id).revision, { kind }, `event-${id}`);
   const decision = (id: string) => {
     const found = h.service.peek(({ decisions }) => decisions.find((item) => item.id === id));
     assert.ok(found);
@@ -58,7 +65,7 @@ async function setup(t: TestContext) {
   const nextTurn = () => {
     turn += 1;
   };
-  return { ...h, merges, github, ask, settle, decision, heard, nextTurn };
+  return { ...h, merges, github, prMerge, ask, settle, decision, heard, nextTurn };
 }
 
 test('a pull request merges only once the user approves it, at the head their card shows', async (t) => {
@@ -101,7 +108,7 @@ test('a merge the user denies never runs, and one that GitHub refuses or keeps w
         return Promise.reject(new Error('Head branch was modified.'));
       },
       'merge-unconfirmed',
-      /not as the card showed it/,
+      /with another head or base/,
     ],
   ] as const;
   for (const [merge, result, said] of outcomes) {
@@ -118,9 +125,10 @@ test('an approval merges nothing once the pull request or the work behind it cha
   const retargeted = await h.ask();
   h.view.baseRefName = 'release';
   assert.equal((await h.settle(retargeted, 'approve')).result, 'not-merged');
-  assert.match(h.heard() ?? '', /changed after the user saw the card/);
+  assert.match(h.heard() ?? '', /changed before it could merge/);
 
   h.nextTurn();
+  h.view.baseRefName = 'main';
   const cancelled = await h.ask();
   h.github.method = async () => {
     const [{ revision } = { revision: 0 }] = h.service.peek(({ commitments }) => commitments);
@@ -129,6 +137,33 @@ test('an approval merges nothing once the pull request or the work behind it cha
   };
   assert.equal((await h.settle(cancelled, 'approve')).result, 'not-merged');
   assert.deepEqual(h.merges, []);
+});
+
+test('a pull request into another branch than a default one merges at once, and only once', async (t) => {
+  const h = await setup(t);
+  const card = await h.ask();
+  h.view.baseRefName = 'integration/bot';
+  h.view.mergeable = 'CONFLICTING';
+  await assert.rejects(h.prMerge(), /not ready to merge/);
+  h.view.mergeable = 'MERGEABLE';
+  h.github.merge = () => {
+    h.view.state = 'MERGED';
+    return Promise.resolve('');
+  };
+  assert.deepEqual(await h.prMerge(), { result: 'merged' });
+  assert.deepEqual(await h.prMerge(), { result: 'merged' });
+  assert.deepEqual(h.merges, [
+    ['pr', 'merge', h.prUrl, '--squash', '--match-head-commit', 'aaaa1111'],
+  ]);
+  assert.equal(h.decision(card).state, 'expired');
+});
+
+test('the card for a merge goes once the user merged it on GitHub themselves', async (t) => {
+  const h = await setup(t);
+  const card = await h.ask();
+  h.view.state = 'MERGED';
+  assert.deepEqual(await h.prMerge(), { result: 'merged' });
+  assert.equal(h.decision(card).state, 'expired');
 });
 
 test('a merge that a crash cut off is never tried again, and Home is told to look', async (t) => {

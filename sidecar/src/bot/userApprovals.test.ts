@@ -5,7 +5,7 @@ import type { SessionManager } from '../SessionManager.js';
 import { sessionManagerInteractions } from './BotRuntime.js';
 import { homeToolHandlers } from './botTools.js';
 import type { BotInteractionPort } from './decisions.js';
-import { seeded } from './decisionsTestSupport.js';
+import { github, seeded } from './decisionsTestSupport.js';
 import { UserApprovals } from './userApprovals.js';
 
 const mine = 'chat-of-mine';
@@ -59,7 +59,7 @@ async function fixture(t: TestContext) {
     followUser: () => undefined,
   };
   const turn = { deliveryId: 'turn-1', memoryRevision: 0, messageIds: ['yes allow it'] };
-  const userApprovals = new UserApprovals(service, port);
+  const userApprovals = new UserApprovals(service, port, github);
   const tools = homeToolHandlers({
     service,
     userApprovals,
@@ -74,7 +74,8 @@ async function fixture(t: TestContext) {
 
 test('Bot answers the one request the user said yes to, and leaves a line in their chat', async (t) => {
   const f = await fixture(t);
-  f.ask(step('r1', 'git status'), step('r2', 'rm -rf dist'), step('r3', 'gh pr merge 7 --squash'));
+  f.ask(step('r1', 'git status'), step('r2', 'rm -rf dist'), step('r3', 'gh pr merge 8 --squash'));
+  f.ask(step('r6', 'gh pr merge 7 --squash'));
   const { waiting } = (await f.tools.session_approval({ sessionId: mine })) as {
     waiting: { requestId: string; detail: string; onlyUser: boolean }[];
   };
@@ -83,7 +84,8 @@ test('Bot answers the one request the user said yes to, and leaves a line in the
     [
       ['git status', false],
       ['rm -rf dist', false],
-      ['gh pr merge 7 --squash', true],
+      ['gh pr merge 8 --squash', true],
+      ['gh pr merge 7 --squash', false],
     ],
   );
   const answer = (requestId: string, sessionId = mine) =>
@@ -133,10 +135,11 @@ test('a chat handed to Bot goes on with its ordinary steps until it is taken bac
   const merge = step('r2', 'git push origin main');
   const allows = (asked: ProviderApprovalRequest) => f.userApprovals.allowStep(mine, asked);
   assert.equal(allows(ordinary), false);
-  f.ask(ordinary, merge);
+  f.ask(ordinary, merge, step('r4', 'gh pr merge 7'), step('r5', 'gh pr merge 8'));
   const handover = (handled: boolean) => f.tools.session_handover({ sessionId: mine, handled });
   assert.deepEqual(await handover(true), { handled: [mine] });
-  assert.deepEqual(f.answers, ['r1:proceed_once']);
+  await f.userApprovals.allowWaiting(mine);
+  assert.deepEqual(f.answers, ['r1:proceed_once', 'r4:proceed_once']);
   assert.deepEqual([allows(ordinary), allows(merge)], [true, false]);
 
   // Of a call to a server of the user's, only its name is known.

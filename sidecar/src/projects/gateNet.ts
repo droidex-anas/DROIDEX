@@ -19,6 +19,15 @@ export interface GatePrompt {
   toolName?: string;
 }
 
+/** A pull request a command merges, named as gh reads it in `cwd`. Without `pr` it is that of the branch there. */
+export interface PullRequestMerge {
+  pr?: string;
+  repo?: string;
+  cwd?: string;
+  /** Only while this is the branch it merges, since the merge deletes that too. */
+  head?: string;
+}
+
 export interface GateContext {
   worktree: string;
   cwd?: string;
@@ -39,6 +48,11 @@ export interface GateContext {
   homeDir?: string;
   /** What the command itself set before this part of it. */
   variables?: ReadonlyMap<string, string>;
+  /**
+   * Notes each pull request the command merges, instead of a gate, so that its
+   * base branch can be looked up. What could make that another one still gates.
+   */
+  mergeNotes?: { merges: PullRequestMerge[]; mayHaveSwitched: boolean };
 }
 
 const reasons = {
@@ -128,6 +142,7 @@ function shellSequenceGate(
       else if (kind) return kind;
     }
     const command = unwrap(words, context, cwd);
+    if (context.mergeNotes && misleadsLookup(written, command)) return 'merge-to-main';
     context = withVariables(words, command, piped, context, cwd);
     if (!command) continue;
     const { tool, args, cwd: commandCwd } = command;
@@ -147,8 +162,10 @@ function shellSequenceGate(
       if (script) kind = shellSequenceGate(shellCommands(script), context, commandCwd);
     } else {
       const run = commandRunBy(tool, args, piped.length > 0 ? piped : ['.']);
+      // It runs on more than the paths that stand for them, so a merge there is not noted.
+      const runContext = { ...context, mergeNotes: undefined };
       kind =
-        (run && shellSequenceGate([{ words: run, nested: [] }], context, commandCwd)) ??
+        (run && shellSequenceGate([{ words: run, nested: [] }], runContext, commandCwd)) ??
         classifyCommand(tool, args, context, commandCwd);
       if (tool === 'git' && checksOutDefault(args, context))
         context = { ...context, branchForDir: () => 'main' };
@@ -157,6 +174,24 @@ function shellSequenceGate(
     else if (kind) return kind;
   }
   if (sending) return 'send-outside';
+}
+
+const ghTarget = /^(?:GH_(?:REPO|HOST)|GIT_DIR)\b/;
+
+/** Whether a step can make a merge in the same command another than the one looked up before it runs. */
+function misleadsLookup(written: string[], command: ReturnType<typeof unwrap>): boolean {
+  if (written.some((word) => ghTarget.test(word))) return true;
+  const { tool, args } = command ?? { tool: '', args: [] };
+  // The folder is followed through `cd` alone.
+  if (tool === 'pushd' || tool === 'popd') return true;
+  if (tool !== 'gh') return false;
+  const [action, sub] = operands(args, ['-R', '--repo']);
+  const operation = `${action} ${sub}`;
+  if (operation === 'pr edit') return args.some((arg) => /^(?:-B|--base)/.test(arg));
+  if (['pr create', 'pr new', 'repo edit', 'repo set-default'].includes(operation)) return true;
+  // Read as written, since a loop's variable stands for only one of its items.
+  const merges = operation === 'pr merge' || args.some((arg) => arg.endsWith('/merge'));
+  return merges && written.some((word) => word.includes('$'));
 }
 
 /** Fills in the variables whose value is known. Any other stays as written. */
@@ -506,12 +541,22 @@ function git(args: string[], context: GateContext, cwd: string): PromptGate | un
   }
   const action = args[i++];
   const flags = args.slice(i);
+  if (context.mergeNotes && (action === 'checkout' || action === 'switch'))
+    context.mergeNotes.mayHaveSwitched = true;
   if (action === 'reset' && flags.includes('--hard')) {
     // On another branch it could drop commits that only that branch holds.
     const branch = branchAt(context, cwd) ?? context.ownBranch;
     if (!branch || branch !== context.ownBranch || outside('.', context, cwd)) return 'delete';
   }
   if (losesShared(action, flags)) return 'delete';
+  if (action === 'worktree' && flags[0] === 'remove') {
+    // Git keeps edits it holds without --force, though not the files Git ignores. It
+    // takes the end of another worktree's path for its name, unless it is told a path.
+    const paths = operands(flags.slice(1));
+    const isSafe = (path: string) =>
+      /^(?:~?\/|\.\.?(?:\/|$))[^$`]*$/.test(path) && !losesFiles(path, context, cwd);
+    if (paths.length === 0 || !paths.every(isSafe)) return 'delete';
+  }
   if (dropsEdits(action, flags, cwd) && losesFiles('.', context, cwd)) return 'delete';
   if (action === 'merge' && !flags.includes('--abort')) {
     const branch = branchAt(context, cwd);
@@ -552,8 +597,6 @@ function losesShared(action: string, flags: string[]): boolean {
       return flags.some((flag) => /^-[a-zA-Z]*[DMCf]/.test(flag) || flag === '--force');
     case 'stash':
       return flags[0] === 'drop' || flags[0] === 'clear';
-    case 'worktree':
-      return flags[0] === 'remove';
     case 'update-ref':
       return flags.includes('-d');
     default:
@@ -587,7 +630,7 @@ function checksOutDefault(args: string[], context: GateContext): boolean {
 
 function branchAt(context: GateContext, cwd: string) {
   const branch = context.branchForDir?.(cwd);
-  if (branch || resolve(cwd) !== resolve(context.worktree)) return branch;
+  if (branch || canonicalPath(cwd) !== canonicalPath(context.worktree)) return branch;
   return context.currentBranch;
 }
 
@@ -602,7 +645,9 @@ function pushGate(args: string[], context: GateContext, cwd: string): PromptGate
   const defaults = defaultBranches(context);
   const targets = (refs.length ? refs : ['HEAD']).map((ref) => {
     const target = ref.slice(ref.lastIndexOf(':') + 1).replace(/^\+?(?:refs\/heads\/)?/, '');
-    return target === 'HEAD' ? branchAt(context, cwd)?.replace(/^refs\/heads\//, '') : target;
+    return target === 'HEAD' || target === '@'
+      ? branchAt(context, cwd)?.replace(/^refs\/heads\//, '')
+      : target;
   });
   const rewrites =
     flags.has('--force') ||
@@ -618,21 +663,23 @@ function pushGate(args: string[], context: GateContext, cwd: string): PromptGate
   ) {
     return 'merge-to-main';
   }
-  if (flags.has('--delete') || flags.has('-d') || refs.some((ref) => /^\+?:\S/.test(ref))) {
-    return 'delete';
-  }
+  const deletes = flags.has('--delete') || flags.has('-d');
+  const deleted = targets.filter((_, i) => deletes || /^\+?:\S/.test(refs[i]));
+  if (deleted.some((branch) => !branch || branch !== context.ownBranch)) return 'delete';
   if (remote === 'heroku') return 'deploy';
   if (targets.some((branch) => branch && defaults.includes(branch))) return 'merge-to-main';
 }
 
 const methodOptions = ['-X', '--method', '--request'];
 
-function githubGate(args: string[], context: GateContext): PromptGate | undefined {
+function githubGate(args: string[], context: GateContext, cwd: string): PromptGate | undefined {
   const [action, sub] = operands(args, ['-R', '--repo']);
-  if (action === 'api') return githubApi(args.slice(args.indexOf(action) + 1), context);
+  if (action === 'api') return githubApi(args.slice(args.indexOf(action) + 1), context, cwd);
   const operation = `${action} ${sub}`;
   if (['pr comment', 'pr review'].includes(operation) && namesOwnPr(args, context)) return;
-  if (operation === 'pr merge') return 'merge-to-main';
+  if (operation === 'pr merge') return mergeGate(args, context, cwd);
+  if (context.mergeNotes && (operation === 'pr checkout' || action === 'co'))
+    context.mergeNotes.mayHaveSwitched = true;
   if (['release create', 'release edit', 'workflow run'].includes(operation)) return 'deploy';
   if (['repo delete', 'release delete'].includes(operation)) return 'delete';
   if (['issue create', 'issue comment', 'pr comment', 'pr review'].includes(operation)) {
@@ -663,27 +710,42 @@ function isOwnPr(name: string, { ownPr }: GateContext): boolean {
 
 const prThreads = /^\/?repos(\/[^/]+\/[^/]+)\/pulls\/(\d+)\/(?:comments|reviews)(?:\/|$)/;
 
-const mergeStrategy = '(?: --(?:merge|squash|rebase))?';
-// The merge itself is spelled out, so no quoting or substitution can hide in it.
-const mergeFirst = new RegExp(
-  `^gh pr merge${mergeStrategy} ([1-9]\\d*)${mergeStrategy}(?: 2>&1)?(?: \\| tail -\\d+)?(?: *(?:&&|;)(.+))?$`,
-  's',
+const mergeSwitches = '-m --merge -s --squash -r --rebase'.split(' ');
+const mergeValues = '-R --repo --match-head-commit -t --subject -b --body -F --body-file'.split(
+  ' ',
 );
 
-/**
- * The pull request number of a plain `gh pr merge <number>`, with a merge
- * strategy at most. What follows it after `&&` or `;` must need no gate of its
- * own. Any other flag, target or shell syntax stays a gate.
- */
-export function pullRequestMergeTarget(command: string, context: GateContext): string | undefined {
-  const [, number, rest] = mergeFirst.exec(command.trim()) ?? [];
-  if (rest && classifyGatePrompt({ command: rest }, context).kind !== 'none') return;
-  return number;
+/** Notes the pull request that `gh pr merge` merges. An option that does more than merge it needs an answer. */
+function mergeGate(
+  args: string[],
+  { mergeNotes, ownBranch }: GateContext,
+  cwd: string,
+): PromptGate | undefined {
+  if (!mergeNotes) return 'merge-to-main';
+  const names: string[] = [];
+  let repo: string | undefined;
+  let head: string | undefined;
+  for (const arg of cliArguments(args, mergeValues, true)) {
+    if ('operand' in arg) names.push(arg.operand);
+    else if (arg.flag === '-R' || arg.flag === '--repo') repo = arg.value;
+    else if (arg.flag === '-d' || arg.flag === '--delete-branch') {
+      if (!ownBranch) return 'delete';
+      head = ownBranch;
+    } else if (![...mergeSwitches, ...mergeValues].includes(arg.flag)) return 'merge-to-main';
+  }
+  const [, , pr, ...others] = names;
+  if (others.length > 0 || (!pr && mergeNotes.mayHaveSwitched)) return 'merge-to-main';
+  mergeNotes.merges.push({ pr, repo, cwd, ...(head && { head }) });
+  // `--delete-branch` leaves the merged branch.
+  mergeNotes.mayHaveSwitched = true;
 }
 
-function githubApi(args: string[], context: GateContext): PromptGate | undefined {
+const prMerge = /^\/?repos\/([^/{]+\/[^/{]+)\/pulls\/(\d+)\/merge$/;
+
+function githubApi(args: string[], context: GateContext, cwd: string): PromptGate | undefined {
   const fields = ['-f', '-F', '--field', '--raw-field', '--input'];
   let endpoint: string | undefined;
+  let host: string | undefined;
   let explicitMethod: string | undefined;
   let hasFields = false;
   let query: string | undefined;
@@ -701,6 +763,7 @@ function githubApi(args: string[], context: GateContext): PromptGate | undefined
     '--cache',
   ])) {
     if ('operand' in arg) endpoint ??= arg.operand;
+    else if (arg.flag === '--hostname') host = arg.value;
     else if (methodOptions.includes(arg.flag)) explicitMethod = arg.value?.toUpperCase();
     else if (fields.includes(arg.flag)) {
       hasFields = true;
@@ -714,8 +777,13 @@ function githubApi(args: string[], context: GateContext): PromptGate | undefined
   const method = explicitMethod ?? (hasFields ? 'POST' : 'GET');
   if (method === 'GET' || method === 'HEAD') return;
   const path = endpoint?.split('?')[0].replace(/\/$/, '') ?? '';
-  if (/\/(merges|pulls\/\d+\/merge)$/.test(path)) return 'merge-to-main';
-  if (method === 'POST' && path.endsWith('/pulls')) return;
+  if (/\/(merges|pulls\/\d+\/merge)$/.test(path)) {
+    const [, merged, pr] = prMerge.exec(path) ?? [];
+    if (!pr || !context.mergeNotes) return 'merge-to-main';
+    context.mergeNotes.merges.push({ pr, repo: host ? `${host}/${merged}` : merged, cwd });
+    return;
+  }
+  if (method === 'POST' && path.endsWith('/pulls')) return context.mergeNotes && 'merge-to-main';
   const [, repo, number] = prThreads.exec(path) ?? [];
   // gh fills in `{owner}/{repo}` from the checkout.
   if (number && isOwnPr(`${repo.includes('{') ? '' : repo}/pull/${number}`, context)) return;
@@ -871,7 +939,7 @@ function classifyCommand(
   cwd: string,
 ): PromptGate | undefined {
   if (tool === 'git') return git(args, context, cwd);
-  if (tool === 'gh') return githubGate(args, context);
+  if (tool === 'gh') return githubGate(args, context, cwd);
   if (tool === 'vercel') {
     let action: string | undefined;
     for (const arg of cliArguments(args, ['--token', '-t', '--scope', '-S', '--cwd'])) {

@@ -163,6 +163,7 @@ export async function home(
       return accept(id, prompt);
     },
     steer: () => Promise.resolve('declined'),
+    stopCount: () => 0,
     reconcile: () => Promise.resolve('not-delivered'),
   };
   const runtime = new BotRuntime(service, host);

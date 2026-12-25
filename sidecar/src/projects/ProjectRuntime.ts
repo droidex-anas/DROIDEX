@@ -23,6 +23,7 @@ import { droidHome, enabledDroidProfiles } from '../droidProfiles.js';
 import { isApprovalOutcome } from '../permissionOutcomes.js';
 import { git } from '../gitWorktrees.js';
 import type { LibraryService } from '../library/LibraryService.js';
+import { ghRunner, type GhRunner } from '../pullRequests/prSnapshot.js';
 import type { PrWatchPort } from '../pullRequests/prWatchTools.js';
 import type { PrWatchService } from '../pullRequests/PrWatchService.js';
 import { sessionFilePath } from '../history.js';
@@ -34,15 +35,16 @@ import { parseTranscriptLines } from '../sessionTranscript.js';
 import { failureOffer, moveChoices } from './failureOffers.js';
 import { parseBrief, parsePlan, parseTeamRouting, PROJECT_PROSE_GUIDE } from './formats.js';
 import {
+  approvalMerges,
   checkedOutBranch,
   classifyApproval,
   singleShellCommand,
   withoutOwnFolder,
   type ApprovalGate,
 } from './gateApproval.js';
-import { defaultBranches, pullRequestMergeTarget } from './gateNet.js';
 import { classifyHarnessFailure, type HarnessFailure } from './harnessFailures.js';
 import { launchWorker, staleReason, workerModel, type LeadToolPort } from './leadTools.js';
+import { mergesElsewhere } from './mergeBases.js';
 import { parsePortRange, portRangeEnv, PortRanges, type PortRange } from './portRanges.js';
 import type { ProjectRole } from './projectMcpPolicy.js';
 import { createProjectMcpServer } from './projectMcpServer.js';
@@ -172,6 +174,8 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   private readonly restartedLeads = new Set<string>();
   /** Retain an idle turn until its tools and any resulting lead wake settle. */
   private readonly workerTurns = new Map<string, WorkerTurn>();
+
+  private readonly gh: GhRunner = ghRunner();
 
   constructor(
     private readonly projects: ProjectService,
@@ -813,28 +817,14 @@ export class ProjectRuntime implements LeadPort, ProjectSessionTools {
   }
 
   /**
-   * Whether a `gh pr merge`, alone or before steps no gate holds, targets a
-   * branch other than `main`, `master` or the repository's default, such as the
-   * Project's integration branch, so it needs no user. Undefined when there is
-   * nothing to look up, so every other gate opens at once.
+   * Whether a gate holds a step only for its merges into branches other than a
+   * default one, such as the Project's integration branch, so it needs no user.
+   * Undefined when there is nothing to look up, so every other gate opens at once.
    */
   private mergesIntoOtherBranch(approval: ProviderApprovalRequest): Promise<boolean> | undefined {
-    const { appSessionId } = approval.request;
-    const worker = this.findWorker(appSessionId);
-    const provider = this.sessions.get(appSessionId)?.provider;
-    if (!worker || !provider) return;
-    const command = singleShellCommand(approval, { worktree: worker.worktree, provider });
-    const context = this.gateContext(worker);
-    const target = command && pullRequestMergeTarget(command, context);
-    if (!target || !context.defaultBranch) return;
-    return this.pullRequests.view(target, worker.worktree).then(
-      (pr) => {
-        const base = pr.status === 'ok' && 'baseRefName' in pr ? pr.baseRefName : undefined;
-        return !!base && !defaultBranches(context).includes(base);
-      },
-      // A failed lookup leaves the merge with the user.
-      () => false,
-    );
+    const worker = this.findWorker(approval.request.appSessionId);
+    const merges = worker && approvalMerges(approval, this.gateContext(worker));
+    return merges?.length ? mergesElsewhere(this.gh, merges) : undefined;
   }
 
   private wakeForWorkerPrompt(appSessionId: string, requestId: string, text: string): void {

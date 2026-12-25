@@ -19,7 +19,7 @@ import { sidebarHistoryTools, sidebarTools } from './sidebar/sidebarMcpTools.js'
 import { worktreeTools, type WorktreeHost } from './sidebar/worktreeTools.js';
 import type { SidebarSessions } from './sidebar/SidebarSessions.js';
 import type { SpawnedChats } from './sidebar/spawnedChats.js';
-import { taskTools, type TaskSuggester } from './suggestions/tasks/taskTools.js';
+import { botTaskTools, taskTools, type TaskSuggester } from './suggestions/tasks/taskTools.js';
 
 function checkLimitsTool(limits: HarnessLimits) {
   return sessionTool(
@@ -87,6 +87,7 @@ export function createBotSessionsMcpServer(
     limits: HarnessLimits;
     worktrees: WorktreeHost;
     secrets: Pick<SecretToolsHost, 'channel'> & { scope: () => SecretScope };
+    tasks: TaskSuggester;
   },
   sent: (id: string) => Promise<unknown>,
 ) {
@@ -96,6 +97,7 @@ export function createBotSessionsMcpServer(
     ...sidebarHistoryTools(appSessionId, app.sidebar),
     ...worktreeTools(app.worktrees),
     ...secretToolsFor(app.secrets.scope, app.secrets.channel, outsideRunInput),
+    ...botTaskTools(appSessionId, app.tasks),
   ]);
 }
 

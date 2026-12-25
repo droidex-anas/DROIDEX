@@ -526,6 +526,26 @@ const chatOrganizationSchema = z.object({
   deletedAt: finiteNum.optional(),
 });
 
+const suggestedTaskSchema = z.object({
+  key: z.string(),
+  kind: z.enum(['deferred', 'plan', 'promise', 'blocker', 'broken']),
+  title: z.string(),
+  quote: z.string(),
+  prompt: z.string().optional(),
+  saidBy: z.enum(['user', 'agent']).optional(),
+  done: z.array(z.string()),
+  left: z.array(z.string()),
+  sources: z.array(
+    z.object({
+      appSessionId: z.string(),
+      title: z.string(),
+      turnId: z.string().optional(),
+      ts: finiteNum,
+    }),
+  ),
+  updatedAt: finiteNum,
+});
+
 const appSessionIdOnly = z.object({ appSessionId: z.string() });
 const appAndRequestId = z.object({ appSessionId: z.string(), requestId: z.string() });
 const appAndMessage = z.object({ appSessionId: z.string(), message: z.string() });
@@ -791,6 +811,8 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
   'suggestions.settings': z.object({
     settings: z.object({
       predictions: z.boolean(),
+      // An older laptop sends none, which is off.
+      botPredictions: z.boolean().optional(),
       predictionModel: z
         .object({
           provider: z.enum(ANSWERING_PROVIDERS),
@@ -824,29 +846,9 @@ const serverEventTable: Record<ServerEvent['type'], z.ZodTypeAny> = {
     }),
   }),
   'suggestions.habits': z.object({ habits: z.array(z.string()) }),
-  'suggestions.tasks': z.object({
-    cwd: z.string(),
-    tasks: z.array(
-      z.object({
-        key: z.string(),
-        kind: z.enum(['deferred', 'plan', 'promise', 'blocker', 'broken']),
-        title: z.string(),
-        quote: z.string(),
-        prompt: z.string().optional(),
-        saidBy: z.enum(['user', 'agent']).optional(),
-        done: z.array(z.string()),
-        left: z.array(z.string()),
-        sources: z.array(
-          z.object({
-            appSessionId: z.string(),
-            title: z.string(),
-            turnId: z.string().optional(),
-            ts: finiteNum,
-          }),
-        ),
-        updatedAt: finiteNum,
-      }),
-    ),
+  'suggestions.tasks': z.object({ cwd: z.string(), tasks: z.array(suggestedTaskSchema) }),
+  'suggestions.botTasks': z.object({
+    tasks: z.array(suggestedTaskSchema.extend({ workspace: z.string() })),
   }),
   'suggestions.hidden': z.object({
     tasks: z.array(

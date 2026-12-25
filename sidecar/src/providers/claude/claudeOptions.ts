@@ -20,6 +20,7 @@ import { claudeContextEnv } from './claudeContextWindow.js';
 import {
   CLAUDE_SESSIONS_TOOL_HOOKS,
   claudeAutoFixHook,
+  type CommandFolders,
   claudeCanUseTool,
   claudePermissionMode,
 } from './claudePermissions.js';
@@ -46,6 +47,7 @@ export function sessionOptions(
   getAutonomy: () => Autonomy,
 ): Options {
   const effort = claudeEffort(input.reasoningEffort);
+  const folders: CommandFolders = new Map();
   const guidance = sessionGuidance(
     input.sessionPurpose,
     input.appDesignSystem,
@@ -96,7 +98,13 @@ export function sessionOptions(
     // permissionMode. Raising autonomy to high mid-session switches the mode
     // with setPermissionMode, which the CLI refuses without this.
     allowDangerouslySkipPermissions: true,
-    canUseTool: claudeCanUseTool(input.appSessionId, input.interactions, isPlanning, getAutonomy),
+    canUseTool: claudeCanUseTool(
+      input.appSessionId,
+      input.interactions,
+      isPlanning,
+      getAutonomy,
+      folders,
+    ),
     onElicitation: (request, options) =>
       mcpElicitation(
         { ...request, mode: request.mode ?? 'form' },
@@ -105,7 +113,7 @@ export function sessionOptions(
       ),
     hooks: {
       PreToolUse: [
-        claudeAutoFixHook(input.interactions),
+        claudeAutoFixHook(input.interactions, folders),
         ...(CLAUDE_SESSIONS_TOOL_HOOKS?.PreToolUse ?? []),
         ...(input.canvasActiveScope ? [claudeCanvasHook(input.canvasActiveScope)] : []),
       ],

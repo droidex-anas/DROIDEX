@@ -14,7 +14,7 @@ import { BotRuntime } from './BotRuntime.js';
 import { DROID_CORE_POOL } from './BotService.js';
 import { BotStore } from './botStore.js';
 import type { ChildStartInput } from './childLaunch.js';
-import { fixture, onlyLogins } from './childLaunchTestSupport.js';
+import { fixture, launched, onlyLogins } from './childLaunchTestSupport.js';
 
 async function routingFixture(t: TestContext) {
   const f = await fixture(t);
@@ -100,9 +100,9 @@ test('route previews the same configured model and deep effort sent by automatic
   assert.equal(candidates[0].modelId, 'opus');
   assert.equal(candidates[0].reasoningEffort, 'high');
   assert.deepEqual(f.service.readRecord().admission.admittedAt, {});
-  const launched = await start.handler({ ...f.input });
-  assert.ok(typeof launched === 'object');
-  assert.equal(launched.isError, undefined, JSON.stringify(launched.content));
+  const outcome = await start.handler({ ...f.input });
+  assert.ok(typeof outcome === 'object');
+  assert.equal(outcome.isError, undefined, JSON.stringify(outcome.content));
   assert.ok(f.service.readRecord().admission.admittedAt.claude);
 });
 
@@ -117,8 +117,8 @@ test('chat_start tries the next route when the leading login loses quota at admi
     f.quota,
     provider === 'claude' && ++claudeReads > 1 ? exhausted : f.claudeQuota,
   ]);
-  const launched = await f.launcher().start(f.input, () => undefined);
-  assert.equal(launched.harness, 'codex');
+  const outcome = await launched(f.launcher().start(f.input, () => undefined));
+  assert.equal(outcome.harness, 'codex');
   assert.ok(claudeReads >= 2, 'The leading candidate must reach admission');
   assert.equal(f.service.readRecord().intents.length, 1);
   assert.equal(f.accepted.size, 1);
@@ -146,10 +146,10 @@ test('chat_start honours user pins and explains quota refusal instead of changin
   );
   assert.equal(f.service.readRecord().intents.length, 0);
   f.claudeQuota.windows[0].used_pct = 10;
-  const launched = await f.launcher().start(f.input, () => undefined);
-  assert.deepEqual(launched.login, f.claude);
-  assert.equal(launched.model, 'opus');
-  assert.equal(launched.effort, 'low');
+  const outcome = await launched(f.launcher().start(f.input, () => undefined));
+  assert.deepEqual(outcome.login, f.claude);
+  assert.equal(outcome.model, 'opus');
+  assert.equal(outcome.effort, 'low');
 });
 
 async function droidRoutingFixture(t: TestContext) {
@@ -200,9 +200,9 @@ test('chat_start refreshes an expired Core window even with fresh Standard quota
     ),
   };
   f.setQuotaReader((_provider, immediate) => [immediate ? f.droidQuota : expiredCore]);
-  const launched = await f.launcher().start(f.input, () => undefined);
-  assert.equal(launched.model, 'core');
-  assert.equal(launched.delivery, 'delivered');
+  const outcome = await launched(f.launcher().start(f.input, () => undefined));
+  assert.equal(outcome.model, 'core');
+  assert.equal(outcome.delivery, 'delivered');
 });
 
 test('a queued Droid Core launch recovers on its saved pool when catalog metadata changes', async (t) => {
@@ -259,7 +259,8 @@ test('a failed child reservation write leaves its metered quota sample available
   const restored = await f.open();
   assert.equal(restored.readRecord().intents.length, 0);
   assert.deepEqual(restored.readRecord().admission.admittedAt, {});
-  assert.equal((await f.launcher(restored).start(input, () => undefined)).delivery, 'delivered');
+  const outcome = await launched(f.launcher(restored).start(input, () => undefined));
+  assert.equal(outcome.delivery, 'delivered');
 });
 
 test('parallel child launches on one login share a reading only while it has room for both', async (t) => {
@@ -299,7 +300,7 @@ test('a reserved child still accepts its first turn after Home ends and unrelate
   await f.delegation({ quotaShare: 85 });
   homeCurrent = false;
   accept.resolve();
-  assert.equal((await started).delivery, 'delivered');
+  assert.equal((await launched(started)).delivery, 'delivered');
   assert.equal(f.accepted.size, 1);
 });
 
@@ -452,15 +453,16 @@ test('recovery refuses a worktree on a different branch', async (t) => {
   assert.equal(await git(child.workspace.cwd, ['branch', '--show-current']), 'other');
 });
 
-test('concurrent retries share a child and conflicting briefs are refused', async (t) => {
+test('concurrent retries share a child, and other work on the commitment gets its own', async (t) => {
   const f = await fixture(t);
   const launcher = f.launcher();
   const start = (input: ChildStartInput) => launcher.start(input, () => undefined);
   const first = start(f.input);
   const second = start(f.input);
-  assert.throws(() => start({ ...f.input, brief: 'Different work' }), /different brief/);
+  const other = start({ ...f.input, brief: 'Different work' });
   assert.deepEqual(await first, await second);
-  assert.equal(f.accepted.size, 1);
+  assert.notEqual((await other).chat, (await first).chat);
+  assert.equal(f.accepted.size, 2);
 });
 
 test('owned child tools deduplicate progress and scope exact Library versions to the commitment', async (t) => {
@@ -539,7 +541,7 @@ test('owned child tools deduplicate progress and scope exact Library versions to
   assert.throws(() => runtime.serve(chat, 'reader'), /workspace grant/);
 });
 
-test('chat_read exposes reserved launch inputs, reworded retries do not duplicate, and chat_stop enables replacement', async (t) => {
+test('chat_read gives the inputs that retry a reserved launch, and chat_stop ends it with all it asked', async (t) => {
   const f = await fixture(t);
   let turn = { deliveryId: 'delivery-1', sourceMessageId: 'user-1', memoryRevision: 0 };
   const handlers = homeToolHandlers({
@@ -572,32 +574,14 @@ test('chat_read exposes reserved launch inputs, reworded retries do not duplicat
 
   turn = { deliveryId: 'delivery-2', sourceMessageId: 'user-2', memoryRevision: 0 };
   f.quota.signed_in = true;
-  // Rewording doneWhen or brief must not create a second child for the same assignment.
-  await assert.rejects(
-    handlers.chat_start({ ...f.input, doneWhen: 'Reworded stopping condition.' }),
-    new RegExp(`${child.appSessionId}.*chat_read.*chat_stop`),
-  );
-  await assert.rejects(
-    handlers.chat_start({ ...f.input, brief: 'Reworded brief.' }),
-    new RegExp(`${child.appSessionId}.*chat_read.*chat_stop`),
-  );
-  assert.equal(f.service.readRecord().intents.length, 1);
-
   // Retrying with the exact reserved inputs from chat_read launches the reserved child.
-  const launched = await handlers.chat_start({
+  const retried = await handlers.chat_start({
     commitmentId: readQueued.commitmentId,
     workspace: readQueued.workspace,
     kind: readQueued.kind,
     ...(readQueued.start as object),
   });
-  assert.equal((launched as { chat: string }).chat, child.appSessionId);
-  assert.equal(f.accepted.size, 1);
-
-  // A live (delivered) child also blocks a duplicate launch for the same assignment.
-  await assert.rejects(
-    handlers.chat_start({ ...f.input, doneWhen: 'Another pass on the same assignment.' }),
-    new RegExp(`${child.appSessionId}.*delivered`),
-  );
+  assert.equal((retried as { chat: string }).chat, child.appSessionId);
   assert.equal(f.accepted.size, 1);
 
   // Open a pending child decision so we verify chat_stop expires it and revokes the child binding.
@@ -623,16 +607,6 @@ test('chat_read exposes reserved launch inputs, reworded retries do not duplicat
   assert.equal(f.service.readRecord().decisions[0]?.state, 'expired');
   assert.equal(f.service.readRecord().commitments[0]?.preview, 'An agent was stopped.');
   assert.throws(() => runtime.serve(child.appSessionId, 'reader'), /no longer active/);
-
-  // After chat_stop cancels the previous child, a replacement with new inputs starts cleanly.
-  const replacement = (await handlers.chat_start({
-    ...f.input,
-    doneWhen: 'Revised draft is saved.',
-    brief: 'Rewrite release notes with migration guide.',
-  })) as { chat: string; delivery: string };
-  assert.notEqual(replacement.chat, child.appSessionId);
-  assert.equal(replacement.delivery, 'delivered');
-  assert.equal(f.accepted.size, 2);
 });
 
 test('recovery isolates a failing blocked-launch notice so subsequent queued launches still recover', async (t) => {

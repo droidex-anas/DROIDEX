@@ -50,6 +50,8 @@ const decisionSchema = botDecisionViewSchema
     callbackGone: z.literal(true).optional(),
     /** The user paused the work while this approval was still being applied, so it allows nothing. */
     voided: z.literal(true).optional(),
+    /** Home decides this step of its child, which no gate holds, so the user is not asked. */
+    forHome: z.literal(true).optional(),
     /** The exact shell command a native request asked to run, which an approval of it may grant once. */
     command: z.string().min(1).optional(),
     settlement: botDecisionViewSchema.shape.settlement
@@ -76,7 +78,7 @@ const decisionSchema = botDecisionViewSchema
 export type BotDecision = z.infer<typeof decisionSchema>;
 
 const commitmentSchema = botActivityRowSchema
-  .omit({ actions: true })
+  .omit({ actions: true, working: true })
   .extend({
     goal: z.string(),
     scope: z.string(),
@@ -90,14 +92,15 @@ const commitmentSchema = botActivityRowSchema
     finish: finishReceiptSchema.optional(),
     /** The user message `sourceMessageId` names, kept because Home's own queue moves on. */
     source: z.object({ text: z.string(), at: counter }).strict().optional(),
-    /** Since when it waits, on a child's delivery, on pull requests as they were read, on chats of the user's, or on Home alone, and whether Home was told. */
+    /** Since when it waits, on a child's delivery, on pull requests as they were read, on chats of the user's, or on Home alone, and how often Home was told. */
     standstill: z
       .object({
         since: counter,
         delivery: z.string().optional(),
         checks: z.string().optional(),
         chats: z.string().optional(),
-        told: z.literal(true).optional(),
+        // Saved as `true` while Home was told only once.
+        told: z.union([counter, z.literal(true).transform(() => 1)]).optional(),
       })
       .strict()
       .optional(),
@@ -171,6 +174,8 @@ const childLaunchSchema = z
     base: z.object({ name: z.string(), since: z.string().optional() }).strict(),
     /** The branch of origin a writer adds to, when Home had it continue one. */
     continues: z.string().optional(),
+    /** The children it came after in the line. */
+    after: z.array(z.string().uuid()).optional(),
     title: z.string(),
     prompt: z.string(),
     /** The user stopped this child, so no other takes its role until they allow a replacement. */
@@ -183,6 +188,36 @@ const childLaunchSchema = z
   });
 
 export type BotChildLaunch = z.infer<typeof childLaunchSchema>;
+
+/** A child Home lined up, which has no session, route or worktree before it starts. */
+const linedUpChildSchema = z
+  .object({
+    /** The chat it becomes. */
+    chat: z.string().uuid(),
+    /** What Home asked for. */
+    input: childLaunchSchema
+      .innerType()
+      .pick({
+        commitmentId: true,
+        title: true,
+        brief: true,
+        doneWhen: true,
+        from: true,
+        kind: true,
+        depth: true,
+        route: true,
+      })
+      .extend({
+        workspace: z.string(),
+        continue: z.boolean().optional(),
+        autonomy: autonomySchema.optional(),
+      }),
+    /** The children it comes after. */
+    after: z.array(z.string().uuid()).min(1),
+  })
+  .strict();
+
+export type BotLinedUpChild = z.infer<typeof linedUpChildSchema>;
 
 const intentSchema = z
   .object({
@@ -419,6 +454,18 @@ const homeDeliverySchema = z
 
 export type BotHomeDelivery = z.infer<typeof homeDeliverySchema>;
 
+/** The suggested task a message of the user's hands over. They do not see its brief beside their words. */
+const handedTaskSchema = z
+  .object({
+    messageId: z.string().min(1),
+    workspace: z.string().min(1),
+    key: z.string().min(1),
+    brief: z.string().min(1),
+  })
+  .strict();
+
+export type BotHandedTask = z.infer<typeof handedTaskSchema>;
+
 /** What happened on a commitment and no other part of the record keeps. views.ts adds the rest. */
 const timelineEventSchema = z
   .object({
@@ -464,6 +511,8 @@ const recordSchema = botSnapshotSchema
     commitments: z.array(commitmentSchema),
     decisions: z.array(decisionSchema),
     intents: z.array(intentSchema),
+    /** In the order Home lined them up. lineup.ts keeps it. */
+    lineup: z.array(linedUpChildSchema).default([]),
     /** `userRevision` counts the user's own edits, which a running Home has not seen. */
     memory: botSnapshotSchema.shape.memory.extend({ userRevision: counter }),
     grants: z.array(grantSchema),
@@ -484,6 +533,8 @@ const recordSchema = botSnapshotSchema
     handoffTo: z.string().min(1).optional(),
     /** The Home conversation as the user reads it. homeConversation.ts keeps it. */
     conversation: z.array(botHomeMessageSchema),
+    /** Each as long as the conversation has its message. */
+    handedTasks: z.array(handedTaskSchema).default([]),
     inbox: z.array(inboxItemSchema),
     delivery: homeDeliverySchema.optional(),
     /** Background items Home may or may not have heard. They are never sent again. */
@@ -533,6 +584,7 @@ export function newBotRecord(): BotRecord {
     commitments: [],
     decisions: [],
     intents: [],
+    lineup: [],
     grants: [],
     removedWorkspaces: [],
     chatWatches: [],
@@ -542,6 +594,7 @@ export function newBotRecord(): BotRecord {
     admission: { admittedAt: {} },
     segments: [],
     conversation: [],
+    handedTasks: [],
     inbox: [],
     unconfirmedItems: [],
     holds: {},

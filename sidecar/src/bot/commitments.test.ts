@@ -281,10 +281,12 @@ test('Home is told its open work and what moves it, and again only once that cha
     await waitFor(() => prompts.length > turn && !service.readRecord().home.busy);
     return prompts[turn];
   };
-  assert.match(await next('Hello'), /c_1 "Ship PR" \(running\): nothing is moving it/);
+  assert.match(await next('Hello'), /c_1 "Ship PR" \(running\): nobody works on it now/);
   assert.doesNotMatch(await next('How is it going?'), /open work/);
   await reserveChild(WRITER_CHAT, 'implement', 'bot/ship');
   assert.match(await next('And now?'), new RegExp(`implement child ${WRITER_CHAT} on codex is`));
+  host.live.delete(WRITER_CHAT);
+  assert.match(await next('Still?'), /nobody works on it now/);
   await runtime.cancelCommitment('c_1', commitment(service).revision);
   assert.match(await next('Never mind it.'), /You have no open work now/);
 });

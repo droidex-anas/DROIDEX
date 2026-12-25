@@ -45,6 +45,13 @@ export const codexWithoutLimits: HarnessLimitRow = {
   note: null,
 };
 
+/** What came of a start that is not left in the line. */
+export async function launched(starting: ReturnType<BotChildLauncher['start']>) {
+  const outcome = await starting;
+  assert.ok('delivery' in outcome, 'It was lined up');
+  return outcome;
+}
+
 /** Bot with one granted repository, one commitment and Codex to start its children on. */
 export async function fixture(t: TestContext) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'droidex-bot-child-')));
@@ -146,6 +153,7 @@ export async function fixture(t: TestContext) {
     },
     deliver: () => assert.fail('The first prompt has already been accepted'),
     steer: () => Promise.resolve('declined'),
+    stopCount: () => 0,
     reconcile: (_id, deliveryId) =>
       Promise.resolve(accepted.has(deliveryId) ? 'delivered' : 'unknown'),
   };
@@ -160,7 +168,7 @@ export async function fixture(t: TestContext) {
       host.reserve = reserve;
     };
   };
-  const start = (bot?: BotService) => launcher(bot).start(input, () => undefined);
+  const start = (bot?: BotService) => launched(launcher(bot).start(input, () => undefined));
   const recover = async () => {
     const restored = await open();
     const errors: unknown[] = [];

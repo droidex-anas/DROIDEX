@@ -44,6 +44,7 @@ import type {
 } from '../SessionLifecycle.js';
 import type { SessionManager } from '../SessionManager.js';
 import { transcriptEnding } from '../sidebar/transcriptEnding.js';
+import type { Suggestions } from '../suggestions/Suggestions.js';
 import { botToolSet, type BotSessionServe } from './botMcpServer.js';
 import {
   childGuidance,
@@ -81,6 +82,7 @@ import { BotChildLauncher, checkChildWorkspace } from './childLaunch.js';
 import { childInScope, mayWork, requireChildDispatch, requireChildScope } from './childScope.js';
 import { awaitedDelivery, lastDelivery } from './childDeliveries.js';
 import { recoverChildMessages } from './childMessages.js';
+import { RestingChildren } from './childRest.js';
 import { followChildSettings, startedChild, updateChildSettings } from './childSettings.js';
 import { latestSteps } from './childStatus.js';
 import { childToolHandlers } from './childTools.js';
@@ -94,8 +96,9 @@ import {
 } from './customize.js';
 import { BotDecisions, type BotInteractionPort } from './decisions.js';
 import { homeCheckpoint, openWork } from './homeCheckpoint.js';
-import { HomeReply, homePage } from './homeConversation.js';
+import { briefOf, HomeReply, homePage } from './homeConversation.js';
 import { heldUntil } from './homeHolds.js';
+import { handedOver, homeReply } from './homeSuggestions.js';
 import {
   BotHomeSwitch,
   homeCommand,
@@ -139,6 +142,8 @@ interface HomeKnows {
   settings: string;
   work?: string;
 }
+
+type SuggestedTaskRef = NonNullable<Extract<BotCommand, { type: 'bot.home.send' }>['task']>;
 
 /** The sessions Home runs on, as SessionManager provides them. */
 export interface BotHomeHost {
@@ -200,6 +205,10 @@ export interface BotHomeHost {
   stop: (appSessionId: string) => Promise<void>;
   /** Ends a running turn so a message can go now. */
   interrupt: (appSessionId: string) => Promise<void>;
+  /** How many Stops the chat has had, the user's and Bot's, which shows whether one landed meanwhile. */
+  stopCount: (appSessionId: string) => number;
+  /** The guess in Bot's composer and the tasks in its panel. */
+  suggestions?: Pick<Suggestions, 'botChanged' | 'tasks'>;
   deliver: (
     appSessionId: string,
     prompt: string,
@@ -315,6 +324,8 @@ export function sessionManagerHomeHost(
       }
     },
     interrupt: (id) => manager.lifecycle.interrupt(id),
+    stopCount: (id) => manager.lifecycle.stopCount(id),
+    suggestions: manager.suggestions,
     deliver: (id, prompt, isCurrent, deliveryId, prepare) =>
       manager.lifecycle.deliverScheduled(id, prompt, isCurrent, { deliveryId, prepare }),
     steer: (id, prompt, isCurrent) =>
@@ -497,7 +508,12 @@ function nextHomeInput(bot: BotRecord, now: number) {
   if (bot.home.queued.length > 0) {
     const heldUp = bot.holds.updates?.reason !== undefined && heldUntil(bot, 'updates') > now;
     const items = heldUp ? bot.inbox : bot.inbox.filter(isControlNotice);
-    const words = userTurn(bot.home.queued);
+    const words = userTurn(
+      bot.home.queued.map(({ messageId, text }) => {
+        const brief = briefOf(bot, messageId);
+        return { text: brief === undefined ? text : `${fromDroidex(brief)}\n\n${text}` };
+      }),
+    );
     return {
       messageIds: bot.home.queued.map(({ messageId }) => messageId),
       itemIds: items.map(({ id }) => id),
@@ -555,6 +571,7 @@ export class BotRuntime {
   private readonly decisions?: BotDecisions;
   private readonly userApprovals?: UserApprovals;
   private readonly watches: BotWatches;
+  private readonly resting: RestingChildren;
   private readonly homeSwitch: BotHomeSwitch;
   /** The user's own chats and Projects, as far as Bot hears of them. */
   readonly news: ChatNews;
@@ -573,6 +590,7 @@ export class BotRuntime {
     prWatch?: BotPrWatchService,
     watchOptions?: BotWatchOptions,
   ) {
+    this.resting = new RestingChildren(service, (chat) => host.isWorking(chat));
     this.watches = new BotWatches(
       service,
       host,
@@ -595,10 +613,14 @@ export class BotRuntime {
     service.projections.projectHarnesses = (delegation) =>
       this.harnesses && harnessView(this.harnesses, delegation);
     if (interactions) {
-      this.decisions = new BotDecisions(service, interactions, this.runId, (subject, isCurrent) =>
-        this.watches.mergePr(subject, isCurrent),
+      this.decisions = new BotDecisions(
+        service,
+        interactions,
+        this.runId,
+        (subject, isCurrent) => this.watches.mergePr(subject, isCurrent),
+        watchOptions?.run,
       );
-      this.userApprovals = new UserApprovals(service, interactions);
+      this.userApprovals = new UserApprovals(service, interactions, watchOptions?.run);
     }
     this.homeSwitch = new BotHomeSwitch(service, host, {
       handedOver: async () => {
@@ -642,12 +664,24 @@ export class BotRuntime {
    * background item, even over the quota line. The user typed it, so what it says
    * about using an app from now on counts, once.
    */
-  async send(text: string, requestId?: string): Promise<string> {
-    const { messageId, isNew } = await this.service.queueHomeMessage(text, requestId);
-    if (isNew)
+  async send(text: string, requestId?: string, task?: SuggestedTaskRef): Promise<string> {
+    const tasks = this.host.suggestions?.tasks;
+    const found = task && tasks?.find(task.workspace, task.key);
+    const handed = task && { ...task, brief: found && handedOver(task.workspace, found) };
+    const { messageId, isNew } = await this.service.queueHomeMessage(text, requestId, handed);
+    if (isNew) {
       this.interactions?.followUser(text, (change) => this.service.recordNewSetting(change));
+      if (task) tasks?.hide(task.workspace, task.key);
+    }
     this.wake();
     return messageId;
+  }
+
+  /** `bot.home.withdraw`: takes back a message no turn was given, and suggests the task it handed over again. */
+  async withdraw(messageId: string): Promise<number> {
+    const { seq, task } = await this.service.withdrawHomeMessage(messageId);
+    if (task) this.host.suggestions?.tasks.restore(task.workspace, task.key);
+    return seq;
   }
 
   /** `bot.home.read`: the conversation across segments, one page at a time from the newest. */
@@ -900,6 +934,9 @@ export class BotRuntime {
     if (this.stopped) return;
     this.news.observe(event);
     this.observePage(event);
+    if (event.type === 'session.closed') this.resting.atRest(event.appSessionId);
+    if (event.type === 'session.updated' && !event.session.streaming)
+      this.resting.atRest(event.session.appSessionId);
     if (!decisions) return;
     const failed = (error: unknown) => {
       console.error('Bot could not route a child request', error);
@@ -908,6 +945,7 @@ export class BotRuntime {
       case 'approval.requested': {
         const { appSessionId, requestId } = event.request;
         decisions.approvalRequested(appSessionId, requestId).catch(failed);
+        this.userApprovals?.allowWaiting(appSessionId, requestId).catch(failed);
         return;
       }
       case 'question.requested':
@@ -1023,6 +1061,10 @@ export class BotRuntime {
     if (this.recovered && !this.stopped) {
       this.watches.sync();
       this.userApprovals?.committed();
+      this.host.suggestions?.botChanged(this.service.peek(homeReply));
+      this.children.startDue(async (chat, reason) => {
+        if (!this.stopped) await this.service.lineBroke(chat, reason);
+      });
     }
     this.decisions?.releaseStale().catch((error: unknown) => {
       console.error('Bot could not release a withdrawn request', error);
@@ -1034,6 +1076,7 @@ export class BotRuntime {
     this.stopped = true;
     this.timer.stop();
     this.watches.stop();
+    this.resting.stop();
     this.news.stop();
   }
 
@@ -1136,6 +1179,7 @@ export class BotRuntime {
         service: this.service,
         library: this.library,
         watches: this.watches,
+        decisions: this.decisions,
         child,
         requireCurrent,
         checkWorkspace,
@@ -1316,7 +1360,7 @@ export class BotRuntime {
 
   private async deliverNext(): Promise<void> {
     if (!this.recovered) return;
-    await this.service.fireDue(Date.now());
+    await this.service.fireDue(Date.now(), this.host.isWorking);
     if (this.turn) {
       await this.steerTurn(this.turn);
       return;
@@ -1507,10 +1551,9 @@ export class BotRuntime {
   ): string {
     const told = this.host.isLive(segment) ? this.told.get(segment) : undefined;
     const isFirst =
-      bot.segments.length === 1 &&
       bot.commitments.length === 0 &&
       bot.memory.items.length === 0 &&
-      !this.host.exists(segment);
+      !bot.conversation.some(({ kind }) => kind === 'bot');
     return [
       fromDroidex(`It is ${localTime(Date.now())}.`),
       isFirst ? FIRST_MEETING : undefined,

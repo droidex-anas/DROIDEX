@@ -19,11 +19,11 @@ import { startDesign, type DesignInput } from './designTool.js';
 import { messageChild, type ChildMessageContext, type ChildMessageInput } from './childMessages.js';
 import { updateChildSettings, type ChildSettingsInput } from './childSettings.js';
 import { listChildren, readChild, type ChildStatusHost } from './childStatus.js';
-import { ALLOW_FOLDER, ALLOW_REPLACEMENT } from './commitments.js';
-import { decisionIdFor, type BotDecisions } from './decisions.js';
+import { ALLOW_ANY_FOLDER, ALLOW_FOLDER, ALLOW_REPLACEMENT } from './commitments.js';
+import { awaitsUser, decisionIdFor, type BotDecisions } from './decisions.js';
 import { finishItem, type EvidenceSources, type FinishInput } from './evidence.js';
 import type { EvidenceTarget } from './evidenceSchema.js';
-import { askToMerge, type MergeInput } from './prMerge.js';
+import { mergeOrAsk, type MergeInput } from './prMerge.js';
 import { projectToolHandlers } from './projectTools.js';
 import {
   sessionApproval,
@@ -251,10 +251,7 @@ async function mergeTool(
   const turn = readTurn();
   if (!watches || !turn) throw new Error('Ask to merge from an active Home turn.');
   requireOpen(service, input.commitmentId);
-  return {
-    decisionId: await askToMerge(service, watches, input, turn.deliveryId, requireTurn),
-    next: 'The card is up. What came of it arrives as an update.',
-  };
+  return mergeOrAsk({ service, watches }, input, turn.deliveryId, requireTurn);
 }
 
 async function setWatchTool(context: HomeToolContext, input: WatchSetInput | ChatWatchInput) {
@@ -437,7 +434,7 @@ async function askForFolder(
       subject: {
         kind: 'user-choice',
         question: `May Bot work in ${folder}?`,
-        options: ['Keep Bot out', ALLOW_FOLDER],
+        options: ['Keep Bot out', ALLOW_FOLDER, ALLOW_ANY_FOLDER],
       },
     },
     requireCurrent,
@@ -552,9 +549,12 @@ async function saveItem(
 
   const id = input.id;
   const current = service.readRecord().commitments.find((item) => item.commitmentId === id);
-  if (!current) throw new Error(`There is no commitment ${id}; item_list shows yours.`);
+  if (!current)
+    throw new Error(
+      `There is no commitment ${id}. Leave out id to make a new one, and take the id of one you have from item_list.`,
+    );
   if (input.expectedRevision === undefined) {
-    throw new Error(`Pass expectedRevision from item_list to revise ${id}.`);
+    throw new Error(`Pass expectedRevision ${String(current.revision)} to revise ${id}.`);
   }
   if (CLOSED.has(current.status)) {
     throw new Error(`${id} is ${current.status}; save a new commitment for new work.`);
@@ -562,19 +562,22 @@ async function saveItem(
   if (current.revision !== input.expectedRevision)
     throw new Error('The commitment changed; read item_list before revising it.');
   const { criteria, removed } = reviseCriteria(current, input.criteria);
+  // What the user just said may change it. In any other turn the change is theirs to approve.
   if (
+    !context.turn()?.messageIds?.length &&
     current.criteriaFrozenAt !== undefined &&
     (removed.length || goal !== current.goal || scope !== current.scope)
   ) {
-    const describeCriterion = ({ text, evidence, target }: CriterionInput) =>
-      [text, evidence, target?.pr, target?.prState].filter(Boolean).join(' | ');
+    const added = criteria.filter((criterion) => !current.criteria.includes(criterion));
     const question = [
-      'Work already started. Should Bot keep the original commitment or apply this proposed change?',
-      ...removed.map((criterion) => `Original criterion: ${describeCriterion(criterion)}`),
-      `Proposed title: ${title}`,
-      `Proposed outcome: ${goal}`,
-      `Proposed scope: ${scope}`,
-      ...input.criteria.map((criterion) => `Proposed criterion: ${describeCriterion(criterion)}`),
+      `Work on "${current.title}" has started. May Bot change it?`,
+      [
+        ...(title === current.title ? [] : [`New title: ${title}`]),
+        ...(goal === current.goal ? [] : [`New goal: ${goal}`]),
+        ...(scope === current.scope ? [] : [`New scope: ${scope}`]),
+        ...(removed.length ? [`No longer checked: ${criteriaList(removed)}`] : []),
+        ...(added.length ? [`Checked from now on: ${criteriaList(added)}`] : []),
+      ].join('; '),
     ].join('\n');
     if (question.length > 4_000)
       throw new Error('Shorten the proposed change so the user can review it in full.');
@@ -638,7 +641,30 @@ async function saveItem(
     },
     requireCurrent,
   );
+  await withdrawChangeCards(service, id);
   return savedResult(service, id);
+}
+
+function criteriaList(criteria: readonly CriterionInput[]): string {
+  return criteria
+    .map(({ text, evidence, target }) => {
+      const proof = [evidence, target?.pr, target?.prState].filter(Boolean).join(', ');
+      return `${text} (${proof})`;
+    })
+    .join(', ');
+}
+
+/** A card about a change compares it with the commitment as it was, so it ends with the next revision. */
+async function withdrawChangeCards(service: BotService, id: string): Promise<void> {
+  const cards = service.peek((bot) =>
+    bot.decisions.filter(
+      (decision) =>
+        decision.commitmentId === id &&
+        decision.criteriaChange &&
+        awaitsUser(decision, bot.policyRevision),
+    ),
+  );
+  for (const card of cards) await service.withdrawDecision(card.id);
 }
 
 function savedResult(service: BotService, commitmentId: string) {

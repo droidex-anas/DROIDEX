@@ -1,6 +1,6 @@
 # Suggestions
 
-In beta. DROIDEX can suggest what to type next in an open chat, and which unfinished work to go back to on the new chat screen. A suggestion only fills the composer. Nothing is sent until the user sends it, and no suggestion answers an approval, a merge, a deploy or a Needs you card.
+In beta. DROIDEX can suggest what to type next in an open chat, and which unfinished work to go back to on the new chat screen. It does both for [Bot](#bot) too. A suggestion only fills the composer. Nothing is sent until the user sends it, and no suggestion answers an approval, a merge, a deploy or a Needs you card.
 
 The user's choices live in Settings > Suggestions and are kept by the sidecar in `suggestions.json` in the user data folder, because turning one off stops its work and not only its display. A file that cannot be read turns suggestions off.
 
@@ -60,7 +60,7 @@ What it changes was measured on Claude Code and Droid only. A guess on a long ma
 
 Guesses come closer when the model knows that this user wants tests before a commit, or writes in German without capitals. `HabitLearner.ts` learns that from what the user typed after replies in the last 30 days, and writes at most six lines. They go along with each guess, with the rule that they only help to choose between steps and to word the message.
 
-- It is off until the user turns on its own switch, and works only while predictions are on. Settings lists the lines. The model is told not to write a removed one again, and the same line is refused. After Forget all only later typing counts.
+- It is off until the user turns on its own switch, and works only while predictions are on, in chats or in Bot's. Settings lists the lines. The model is told not to write a removed one again, and the same line is refused. After Forget all only later typing counts.
 - It looks every ten minutes, also while agents work, and learns at most once a day, once there are ten new moments. After an update that changes a wording in `predictionPrompt.ts` or `habitQuestion.ts`, the older moments count as new.
 - It asks the prediction model one question, with the last 300 characters of each reply and the first 300 of what was typed, for the newest 40 moments. That took 1,900 to 6,800 tokens for 9 to 14 of them.
 - Each time it starts over, so a habit the user gave up goes away.
@@ -80,6 +80,32 @@ Haiku was scored on seven made-up users, among them one with mixed habits, one w
 | Quiet when only the user knows, or the work is complete | 717 of 730 | 726 of 730 |
 
 Made-up habits are stronger than real ones, so expect less in use. Lines cost about 250 tokens a guess. An earlier wording made the model ask for a pull request on work that was complete, so score finished chats too when changing it.
+
+## Bot
+
+Bot's chat and its panel use the same service, with the same model, limits and records.
+
+### The next message to Bot
+
+Guesses in Bot's chat have a switch of their own, `botPredictions`, off until the user turns it on. The model is the one picked for predictions, and Automatic goes by the harness that runs Bot. The composer works as in any chat, and the window knows Bot's chat by Home's active session.
+
+What differs is where a guess comes from. Bot moves between sessions, and a transcript of one also holds what DROIDEX told it. So `sidecar/src/bot/homeSuggestions.ts` reads the conversation Bot keeps, with only what the user and Bot wrote, and adds a line for each of its latest eight jobs that is open or was finished within a day: the title, where it stands, and the question it waits on or the last thing that happened. The question runs outside any repository.
+
+- A guess is about what Bot said last. That includes what it writes by itself, such as that a job is done, since a question may come with it.
+- It is asked for once Bot is at rest. Bot often works again without a word, and such a turn neither drops the guess nor asks for another.
+- It goes for good when the user dismisses it, sends something or restarts Bot, and when Bot moves to another session or one of its turns fails.
+- There is none when the words sent along may be about a skipped repository: one of an open job, or of a job that changed since a day before the oldest message sent. What Bot says of a chat of the user's that it follows there cannot be told apart.
+- What is typed to Bot teaches no habits, but the user's habits go along.
+
+`predictionPrompt.ts` has the wording for Bot beside the rest: the same instruction, and `WORK_RULE` for the jobs. On the made-up conversations of 26 December 2026, Claude Haiku named the next step in 16 of 16 and stayed quiet in 14 of 14, at 1,634 tokens and 2.3 seconds a guess; MiniMax M3 on Droid got 7 of 8 and 7 of 7. `npm run suggestions:replay -- --bot claude` sends the made-up conversations of `replay/botReplies.ts` to a model, prints each guess and counts how often it named the next step and how often it stayed quiet. `--model` picks one, which Droid and OpenCode need, and `--times` asks all of them more than once. It uses the account that harness is signed in to. When Bot's guesses go wrong in use, add a made-up case like it, then keep the wording that does best on all of them.
+
+### Tasks in Bot's panel
+
+Bot's panel shows the five best tasks of all repositories, by the same ranking, at most one of each chat before any second one. There is no switch beside the one for suggested tasks. What was found last shows at once, and the three repositories the user was in last are read again. Hiding and restoring work as on the new chat screen, with the task's repository.
+
+Bot leaves tasks too. Its `task_suggest` and `task_withdraw` name the folder, and the brief shows in Bot's panel and on that repository's new chat screen, with Bot's name as its source. None of the agents that work for Bot has these tools: they report to Bot, which decides.
+
+Starting a task from the panel gives it to Bot. `bot.home.send` names the task beside the user's words, and Bot reads the brief with that message, marked as coming from DROIDEX. The conversation shows only what the user wrote. The task is hidden then, and comes back if the user takes the message back before Bot has read it. Settings can restore it too. Bot keeps the brief with the message until a job came of it, so moving to another session loses nothing.
 
 ## Suggested tasks
 
@@ -133,7 +159,7 @@ History can take days to index, so an early result may miss older chats.
 
 ### How good it is
 
-`npm run suggestions:replay` goes back to each time the user opened a new chat in the last 45 days (`-- --days 30` for another span) and asks the real ledger what it would have shown then. Every message, plan, error and commit from later on is withheld, and used only to see what became of the suggestions. It reads the history without being able to change it, runs on this computer, and prints counts only.
+For tasks, `npm run suggestions:replay` goes back to each time the user opened a new chat in the last 45 days (`-- --days 30` for another span) and asks the real ledger what it would have shown then. Every message, plan, error and commit from later on is withheld, and used only to see what became of the suggestions. It reads the history without being able to change it, runs on this computer, and prints counts only.
 
 - **Asked for next** looks at the prompt that opened the new chat, and **asked for within a week** at every prompt in the week after, once that week is over. Both look for the task's own words, or for the user going on with a chat that broke off. The same wish in other words is missed, and a prompt that names the task only to turn it down counts.
 - **May have been finished** uses looser words than the ledger does. It is there to be checked by hand, not a verdict.

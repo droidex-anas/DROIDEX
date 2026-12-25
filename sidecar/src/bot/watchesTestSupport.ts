@@ -193,6 +193,7 @@ export function fakeHost(
       return Promise.resolve();
     },
     interrupt: () => Promise.resolve(),
+    stopCount: () => 0,
     deliver: async (id, prompt, isCurrent, deliveryId, prepare) => {
       if (!isCurrent()) return { status: 'cancelled' };
       const error = await prepare?.();

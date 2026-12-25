@@ -35,24 +35,29 @@ import {
   type BotLoginAvailability,
   type BotRouteInput,
 } from './botRouter.js';
-import { loginKey, UserStopError, type BotService } from './BotService.js';
+import { loginKey, UserStopError, writerOnFilesOf, type BotService } from './BotService.js';
 import { autonomyRefusal, childRole, isLoginEnabled, sameLogin } from './botRoles.js';
 import {
+  activeChild,
   isActiveChildIntent,
   type BotChildLaunch,
   type BotIntent,
+  type BotLinedUpChild,
   type BotPrWatch,
   type BotRecord,
 } from './botStore.js';
 import { childBrief } from './botGuidance.js';
 import { branchBase, continuedBranch, namesPr, prBase, pushBranch } from './childBase.js';
-import { folderKind, FolderGrantError, isScratchFolder } from './childFolder.js';
+import { folderKind, FolderGrantError, isNamedByUser, isScratchFolder } from './childFolder.js';
 import { requireChildDispatch, requireChildScope } from './childScope.js';
 import { unreleasedUserStop } from './commitments.js';
+import { dueChildren, requireInLine, stillAhead, takesChildren, workBefore } from './lineup.js';
 import type { BotWatches } from './watches.js';
 
 export interface ChildStartInput {
   commitmentId: string;
+  /** What this child does, when that is not the whole of the commitment. */
+  title?: string;
   brief: string;
   doneWhen: string;
   /** The folder it works in, or whose repository it gets a worktree of. */
@@ -66,10 +71,14 @@ export interface ChildStartInput {
   route: 'auto' | BotHomeSettings;
   /** How far a writer goes by itself. A reader only reads, so it has none to choose. */
   autonomy?: Autonomy;
+  /** The children of the commitment that have to be done before it starts. */
+  after?: string[];
 }
 
 type LaunchKey = Pick<BotIntent, 'actionId' | 'fingerprint'>;
 type Workplace = Pick<BotChildLaunch, 'workspace' | 'base' | 'continues'>;
+type LinedUpWork = Omit<BotLinedUpChild['input'], 'title'>;
+type Started = ReturnType<typeof result> | ReturnType<typeof linedUp>;
 
 export async function checkChildWorkspace(child: BotChildLaunch): Promise<void> {
   await checkWorkspaceGrant(child);
@@ -109,7 +118,13 @@ function result(child: BotChildLaunch, delivery: BotIntent['state']) {
     branch: pushBranch(child),
     startsAt: child.base.name,
     delivery,
+    next: 'If later work in this commitment waits for this child, line it up now: chat_start with this chat in after.',
   };
+}
+
+/** What Home learns of a child that waits for its turn. */
+function linedUp({ chat, input }: BotLinedUpChild, stillWaitsFor: string[]) {
+  return { chat, role: childRole(input.kind), state: 'lined-up' as const, stillWaitsFor };
 }
 
 /** The pull request the work is on, for a child whose findings or fixes have to name it. */
@@ -155,8 +170,55 @@ function normalizeRoute(route: ChildStartInput['route']): ChildStartInput['route
       };
 }
 
-function assignmentKey(commitmentId: string, workspace: string, kind: BotChildKind): string {
-  return digest([commitmentId, workspace, kind]);
+/** Names a piece of work, so that asking for it again finds the child that has it. */
+function workKey({ autonomy, route, ...input }: LinedUpWork): string {
+  return digest([
+    input.commitmentId,
+    input.workspace,
+    input.from,
+    input.continue === true,
+    input.kind,
+    input.depth,
+    input.doneWhen,
+    input.brief,
+    normalizeRoute(route),
+    autonomy ?? defaultAutonomy(input.kind),
+  ]);
+}
+
+/** The same work at another place in the line is asked for again, which its child will not do twice. */
+function requireSamePlace(
+  known: BotChildLaunch | BotLinedUpChild | undefined,
+  after: string[],
+): void {
+  if (!known || after.length === 0 || isDeepStrictEqual(new Set(known.after), new Set(after)))
+    return;
+  throw new Error(
+    `Child ${'chat' in known ? known.chat : known.appSessionId} already has exactly this work. To have it done again, say in the brief what this one is for.`,
+  );
+}
+
+/** Whether a commitment still asks for the same work, under the same delegation. */
+function isSameAssignment(
+  before: Readonly<BotRecord>,
+  now: Readonly<BotRecord>,
+  commitmentId: string,
+): boolean {
+  const [was, is] = [before, now].map(({ commitments }) =>
+    commitments.find((item) => item.commitmentId === commitmentId),
+  );
+  return (
+    is !== undefined &&
+    is.goal === was?.goal &&
+    is.scope === was.scope &&
+    isDeepStrictEqual(is.criteria, was.criteria) &&
+    takesChildren(is.status) &&
+    now.policyRevision === before.policyRevision
+  );
+}
+
+function defaultAutonomy(kind: BotChildKind): Autonomy {
+  return kind === 'implement' ? 'high' : 'off';
 }
 
 function implementationHarness(intents: readonly BotIntent[], commitmentId: string) {
@@ -176,10 +238,10 @@ function implementationHarness(intents: readonly BotIntent[], commitmentId: stri
 const LISTED_MODELS = 50;
 
 export class BotChildLauncher {
-  private readonly launching = new Map<
-    string,
-    { fingerprint: string; outcome: Promise<ReturnType<typeof result>> }
-  >();
+  /** The starts under way, by the work they are for. */
+  private readonly launching = new Map<string, Promise<Started>>();
+  /** The lined-up children being started. */
+  private readonly starting = new Set<string>();
 
   constructor(
     private readonly service: BotService,
@@ -321,63 +383,33 @@ export class BotChildLauncher {
     return Object.fromEntries(logins);
   }
 
-  start(request: ChildStartInput, requireHome: () => void) {
+  start({ after = [], ...request }: ChildStartInput, requireHome: () => void): Promise<Started> {
     if (!isAbsolute(request.workspace)) throw new Error('Name the folder by its full path.');
     // Granted, kept and compared by the one path the disk gives it.
     const input = { ...request, workspace: canonicalPath(request.workspace) };
     const route = normalizeRoute(input.route);
-    const { autonomy = input.kind === 'implement' ? 'high' : 'off' } = input;
-    const assignment = assignmentKey(input.commitmentId, input.workspace, input.kind);
-    const fingerprint = digest([
-      input.commitmentId,
-      input.workspace,
-      input.from,
-      input.continue === true,
-      input.kind,
-      input.depth,
-      input.doneWhen,
-      input.brief,
-      route,
-      autonomy,
-    ]);
-    return this.once(assignment, fingerprint, async () => {
+    const { autonomy = defaultAutonomy(input.kind) } = input;
+    const fingerprint = workKey(input);
+    return this.once(fingerprint, async () => {
       this.requireRunning();
       requireHome();
       const bot = this.service.readRecord();
       const existing = bot.intents.find(
-        (intent) =>
-          isActiveChildIntent(intent) &&
-          intent.child?.commitmentId === input.commitmentId &&
-          intent.child.workspaceGrant === input.workspace &&
-          intent.child.kind === input.kind,
+        (intent) => isActiveChildIntent(intent) && intent.fingerprint === fingerprint,
       );
-      if (existing?.child) {
-        if (existing.fingerprint !== fingerprint) {
-          throw new Error(
-            `Child ${existing.child.appSessionId} (${existing.state}) is already active for this commitment, workspace and role with a different brief, stopping condition, base, depth, route or autonomy. Inspect it with chat_read to retry with its exact inputs, or cancel it with chat_stop before starting a replacement.`,
-          );
-        }
-        return this.launch(existing, requireHome);
-      }
+      const waiting = bot.lineup.find((entry) => workKey(entry.input) === fingerprint);
+      requireSamePlace(existing?.child, after);
+      requireSamePlace(waiting, after);
+      if (existing) return this.launch(existing, requireHome);
 
       const item = bot.commitments.find(({ commitmentId }) => commitmentId === input.commitmentId);
-      // A commitment waiting on the user's decision can still delegate its other work.
-      if (!item || !['ready', 'running', 'needs-user'].includes(item.status))
+      if (!item || !takesChildren(item.status))
         throw new Error('Start a child from a ready or running commitment.');
       const requireAssignment = () => {
         this.requireRunning();
         requireHome();
         this.service.peek((record) => {
-          const current = record.commitments.find(
-            ({ commitmentId }) => commitmentId === item.commitmentId,
-          );
-          if (
-            current?.goal !== item.goal ||
-            current.scope !== item.scope ||
-            !isDeepStrictEqual(current.criteria, item.criteria) ||
-            !['ready', 'running', 'needs-user'].includes(current.status) ||
-            record.policyRevision !== bot.policyRevision
-          )
+          if (!isSameAssignment(bot, record, item.commitmentId))
             throw new Error(
               'The assignment or delegation changed. Re-read the commitment before starting a child.',
             );
@@ -395,7 +427,17 @@ export class BotChildLauncher {
       requireAssignment();
       const folder = await this.enterFolder(input.workspace, requireAssignment);
       requireAssignment();
-      const appSessionId = randomUUID();
+      const appSessionId = waiting?.chat ?? randomUUID();
+      const { title = item.title } = input;
+      const ahead = this.service.peek((record) => {
+        requireInLine(record, item.commitmentId, after);
+        return stillAhead(record, after);
+      });
+      if (ahead.length > 0) {
+        const entry = waiting ?? { chat: appSessionId, input: { ...input, title }, after };
+        if (!waiting) await this.service.lineUpChild(entry, requireAssignment);
+        return linedUp(entry, ahead);
+      }
       const { workspace, base, continues } =
         folder === 'plain'
           ? workInPlace(input)
@@ -405,7 +447,7 @@ export class BotChildLauncher {
       const child: Omit<BotChildLaunch, 'settings' | 'pool'> = {
         appSessionId,
         commitmentId: item.commitmentId,
-        title: item.title,
+        title,
         kind: input.kind,
         depth: input.depth,
         route,
@@ -413,6 +455,7 @@ export class BotChildLauncher {
         doneWhen: input.doneWhen,
         ...(from !== undefined && { from }),
         ...(continues !== undefined && { continues }),
+        ...(after.length > 0 && { after }),
         base,
         autonomy,
         settingsRevision: 0,
@@ -425,15 +468,62 @@ export class BotChildLauncher {
           item,
           { ...input, base, workspace, continues },
           pullRequestOf(bot, { from, workspace }),
+          workBefore(bot, after),
         ),
       };
+      const previous = this.service.peek((record) => writerOnFilesOf(record, child))?.appSessionId;
       const reserved = await this.reserveRoute(
         { actionId: `chat_start:${appSessionId}`, fingerprint },
         child,
         requireAssignment,
       );
+      // It took the files over from one that is done with them.
+      if (previous !== undefined && !this.service.peek((record) => activeChild(record, previous)))
+        await this.host.stop(previous);
       return this.launch(reserved, requireHome, appSessionId);
     });
+  }
+
+  /** Starts each lined-up child whose turn it is. `onBlocked` hears of one that could not start. */
+  startDue(onBlocked: (chat: string, reason: string) => Promise<void>): void {
+    const due = this.service.peek(dueChildren);
+    if (due.length === 0) return;
+    const before = this.service.readRecord();
+    for (const { chat, input, after } of due) {
+      if (this.starting.has(chat)) continue;
+      this.starting.add(chat);
+      // The user paused it or changed what it may do meanwhile, so it keeps its place.
+      const isHeld = () =>
+        this.service.peek(
+          (bot) =>
+            bot.lineup.some((entry) => entry.chat === chat) &&
+            (bot.paused || !isSameAssignment(before, bot, input.commitmentId)),
+        );
+      const requireWanted = () => {
+        const isWanted = this.service.peek(
+          ({ intents, lineup }) =>
+            lineup.some((entry) => entry.chat === chat) ||
+            intents.some(({ child }) => child?.appSessionId === chat),
+        );
+        if (!isWanted) throw new Error('It was taken out of the line.');
+      };
+      const starting = async () => {
+        const started = await this.start({ ...input, after }, requireWanted);
+        if ('delivery' in started && ['not-delivered', 'cancelled'].includes(started.delivery))
+          throw new Error('Its brief did not arrive.');
+      };
+      void starting()
+        .catch(async (error: unknown) => {
+          if (!isHeld()) await onBlocked(chat, errMsg(error));
+        })
+        .catch((error: unknown) => {
+          console.error(`Bot could not record that child ${chat} did not start`, error);
+        })
+        .finally(() => {
+          this.starting.delete(chat);
+          if (isHeld()) this.startDue(onBlocked);
+        });
+    }
   }
 
   /** What the folder is, once Bot may work there. Throws when that is still the user's to say. */
@@ -442,7 +532,8 @@ export class BotChildLauncher {
     // Home may name a new one, since none of the user's files are there.
     if (isScratch) await mkdir(folder, { recursive: true });
     const kind = await folderKind(folder);
-    const { delegation, removedWorkspaces } = this.service.readRecord();
+    const bot = this.service.readRecord();
+    const { delegation, removedWorkspaces } = bot;
     if (delegation.workspaces.includes(folder)) return kind;
     // A worktree is a way back into a repository the user took from Bot.
     const isRemoved = [folder, canonicalPath(repositoryHome(folder))].some((path) =>
@@ -451,6 +542,8 @@ export class BotChildLauncher {
     const mayEnter =
       !isRemoved &&
       (isScratch ||
+        delegation.anyFolder === true ||
+        isNamedByUser(bot, folder) ||
         (await this.host.knownFolders()).some((path) => canonicalPath(path) === folder));
     if (!mayEnter) throw new FolderGrantError(folder);
     await this.service.allowFolder(folder, requireCurrent);
@@ -553,9 +646,8 @@ export class BotChildLauncher {
       } catch {
         return;
       }
-      const assignment = assignmentKey(child.commitmentId, child.workspaceGrant, child.kind);
       try {
-        await this.once(assignment, intent.fingerprint, () => this.launch(intent));
+        await this.once(intent.fingerprint, () => this.launch(intent));
       } catch (error) {
         const stillQueued = this.service.peek(
           ({ intents }) =>
@@ -574,27 +666,13 @@ export class BotChildLauncher {
     }
   }
 
-  private once(
-    assignment: string,
-    fingerprint: string,
-    run: () => Promise<ReturnType<typeof result>>,
-  ) {
-    const active = this.launching.get(assignment);
-    if (active) {
-      if (active.fingerprint !== fingerprint)
-        throw new Error(
-          'A child launch for this commitment, workspace and role is already in flight with a different brief, stopping condition, base, depth, route or autonomy.',
-        );
-      return active.outcome;
-    }
+  private once(fingerprint: string, run: () => Promise<Started>): Promise<Started> {
+    const active = this.launching.get(fingerprint);
+    if (active) return active;
     const outcome = Promise.resolve()
       .then(run)
-      .finally(() => {
-        if (this.launching.get(assignment)?.outcome === outcome) {
-          this.launching.delete(assignment);
-        }
-      });
-    this.launching.set(assignment, { fingerprint, outcome });
+      .finally(() => this.launching.delete(fingerprint));
+    this.launching.set(fingerprint, outcome);
     return outcome;
   }
 

@@ -98,6 +98,23 @@ test('an Activity row offers each exact action, and its detail follows the child
   botActivityDetailSchema.strict().parse(reported);
 });
 
+test('a row says whether an agent works on it, and offers a pause only while something is under way', async (t) => {
+  const h = await writing(t);
+  const shown = () => {
+    const { working, actions, children } = h.detail();
+    const pauses = actions.some(({ command }) => command === 'bot.commitment.pause');
+    return { working, pauses, child: children[0]?.state };
+  };
+  assert.deepEqual(shown(), { working: true, pauses: true, child: 'running' });
+  await h.call('ask', { question: 'Which base branch?' });
+  h.host.live.delete(WRITER_CHAT);
+  assert.deepEqual(shown(), { working: false, pauses: true, child: 'waiting' });
+  await h.report({ status: 'blocked' });
+  assert.equal(shown().child, 'waiting', 'it still needs the answer');
+  await h.report();
+  assert.deepEqual(shown(), { working: false, pauses: false, child: 'idle' });
+});
+
 test('each commit is one batch at the next seq, and a change no commitment holds still refreshes its row', async (t) => {
   const h = await writing(t);
   const start = h.service.snapshot().seq;
@@ -288,7 +305,9 @@ test('a step a child went on without waits on the user until its work is done', 
     appQuestion: () => undefined,
   };
   const noMerge = () => Promise.reject(new Error('Nothing here merges.'));
-  const decisions = new BotDecisions(service, port as BotInteractionPort, 1, noMerge);
+  const decisions = new BotDecisions(service, port as BotInteractionPort, 1, noMerge, () =>
+    Promise.reject(new Error('No GitHub here.')),
+  );
   await decisions.approvalRequested(WRITER_CHAT, 'r1');
   await decisions.requestClosed(WRITER_CHAT, 'r1');
   await report({ status: 'blocked' });

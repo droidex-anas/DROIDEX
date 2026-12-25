@@ -1,11 +1,12 @@
 import { existsSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { droidexHistoryDir, droidexUserDataDir } from '../droidexPaths.js';
 import { canonicalPath, pathWithin } from '../filesystemPaths.js';
 import { repositoryRoot } from '../gitWorktrees.js';
 import { repositoryHome } from '../repositoryHome.js';
 import { isPathInside } from '../usage/isPathInside.js';
+import type { BotRecord } from './botStore.js';
 
 // The folders a child may work in, each named by its canonical path.
 
@@ -23,6 +24,19 @@ export class FolderGrantError extends Error {
 export function isScratchFolder(folder: string): boolean {
   return [canonicalPath(tmpdir()), canonicalPath('/tmp'), botFolder()].some((parent) =>
     isPathInside(parent, folder),
+  );
+}
+
+/** Whether the user wrote this very folder to Bot, so that a card would only ask what they said. */
+export function isNamedByUser({ conversation }: Readonly<BotRecord>, folder: string): boolean {
+  const home = homedir();
+  const paths = [folder, ...(isPathInside(home, folder) ? [`~${folder.slice(home.length)}`] : [])];
+  const isWhole = (rest: string) => !/^(?:[\w-]|[./]+[\w-])/.test(rest);
+  return conversation.some(
+    (message) =>
+      message.kind === 'user' &&
+      message.delivery !== 'cancelled' &&
+      paths.some((path) => message.text.split(path).slice(1).some(isWhole)),
   );
 }
 
