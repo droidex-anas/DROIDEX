@@ -24,7 +24,7 @@ meaning, including “API key” and “pairing code”.
 | Repository                         | `Worktree`, `GitBranch`, `GitCommit`, `GitPullRequestCreate`, `Laptop`, `Environment` |
 | Add workspace                      | `FolderPlus`                                                                          |
 | Activity and scheduling            | `Activity`, `Background`, `History`, `Automation`                                     |
-| Images                             | `Picture`, `ImageDown`                                                    |
+| Images                             | `Picture`, `ImageDown`                                                                |
 | Notes and files without thumbnails | `StickyNote`                                                                          |
 | Links and clipboard                | `Link`, `ExternalLink`, `Copy`, `Check`                                               |
 | Canvas                             | `Layers`, `Frame`, `Container`, `FormControl`, `Condition`, `LineBreak`               |
