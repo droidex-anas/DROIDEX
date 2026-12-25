@@ -10,7 +10,7 @@ const settingsSchema = z.object({
   predictions: z.boolean(),
   predictionModel: predictionModelSchema,
   // A file from before these existed has none of them.
-  learnHabits: z.boolean().default(true),
+  learnHabits: z.boolean().default(false),
   tasks: z.boolean(),
   taskSearch: taskSearchSchema.default('off'),
   taskSearchModel: predictionModelSchema.default(null),
@@ -50,7 +50,7 @@ export class SuggestionSettingsFile {
         // Each one spends the user's tokens, so they turn it on themselves.
         predictions: false,
         predictionModel: null,
-        learnHabits: isNew,
+        learnHabits: false,
         tasks: isNew,
         taskSearch: 'off',
         taskSearchModel: null,

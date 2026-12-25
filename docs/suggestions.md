@@ -58,7 +58,7 @@ What it changes was measured on Claude Code and Droid only. A guess on a long ma
 
 Guesses come closer when the model knows that this user wants tests before a commit, or writes in German without capitals. `HabitLearner.ts` learns that from what the user typed after replies in the last 30 days, and writes at most six lines. They go along with each guess, with the rule that they only help to choose between steps and to word the message.
 
-- It is on while predictions are, and has its own switch. Settings lists the lines. The model is told not to write a removed one again, and the same line is refused. After Forget all only later typing counts.
+- It is off until the user turns on its own switch, and works only while predictions are on. Settings lists the lines. The model is told not to write a removed one again, and the same line is refused. After Forget all only later typing counts.
 - It looks every ten minutes, does nothing while an agent works, and learns at most once a day, once there are ten new moments. After an update that changes a wording in `predictionPrompt.ts` or `habitQuestion.ts`, the older moments count as new.
 - It asks the prediction model one question, with the last 300 characters of each reply and the first 300 of what was typed, for the newest 40 moments. That took 1,900 to 6,800 tokens for 9 to 14 of them.
 - Each time it starts over, so a habit the user gave up goes away.
