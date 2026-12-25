@@ -488,13 +488,7 @@ async function reconcileDraftAttachments(
     const persistedRetained = new Set();
     for (const name of retained) if (manifest.objects[name]) persistedRetained.add(name);
     rememberBootRetainedDrafts(storeDir, persistedRetained);
-    let entries = [];
-    try {
-      entries = await fsp.readdir(objects, { withFileTypes: true });
-    } catch (error) {
-      if (error && error.code === 'ENOENT') return { deleted: 0 };
-      throw error;
-    }
+    const entries = await fsp.readdir(objects, { withFileTypes: true });
     let deleted = 0;
     const deletedNames = [];
     for (const dirent of entries) {

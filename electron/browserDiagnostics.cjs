@@ -100,7 +100,7 @@ function redactBrowserDiagnosticText(value) {
   const bounded = text.length > 4000 ? stripped.replace(URL_CUT_IN_HOST, '') : stripped;
   // Then values named like secrets, a quoted one whole; then what is left of
   // each URL, like any other URL.
-  return redactUnquotedAssignments(redactQuotedAssignments(redactAuthenticationSchemes(bounded)))
+  return redactAssignments(redactAssignments(redactAuthenticationSchemes(bounded), true), false)
     .replace(URL_IN_TEXT, (url) => redactBrowserDiagnosticUrl(url))
     .slice(0, 1000);
 }
@@ -148,14 +148,6 @@ function authenticationSchemeAt(value, index) {
   }
   while (isAuthenticationTokenChar(value[cursor])) cursor += 1;
   return cursor > tokenStart ? { tokenStart, tokenEnd: cursor } : null;
-}
-
-function redactQuotedAssignments(value) {
-  return redactAssignments(value, true);
-}
-
-function redactUnquotedAssignments(value) {
-  return redactAssignments(value, false);
 }
 
 function redactAssignments(value, quoted) {

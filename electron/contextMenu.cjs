@@ -79,7 +79,7 @@ function trimSeparators(template) {
       item.type !== 'separator' || (index > 0 && template[index - 1].type !== 'separator'),
   );
   while (items.length > 0 && items[items.length - 1].type === 'separator') items.pop();
-  return items[0]?.type === 'separator' ? items.slice(1) : items;
+  return items;
 }
 
 function createContextMenuTemplate(params, options) {
