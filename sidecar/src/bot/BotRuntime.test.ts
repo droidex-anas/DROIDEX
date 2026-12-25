@@ -25,6 +25,7 @@ import { botToolSet, startBotSessionMcp } from './botMcpServer.js';
 import { BotRuntime, type BotHomeHost } from './BotRuntime.js';
 import { BotService } from './BotService.js';
 import {
+  createWaiter,
   fakeHost as quietHost,
   startAutomations,
   withoutContext,
@@ -74,16 +75,7 @@ const limits = {
 };
 
 // Every store commit and every turn the host takes is progress the tests wait on.
-const waiting: (() => void)[] = [];
-function progressed(): void {
-  for (const resume of waiting.splice(0)) resume();
-}
-
-async function until(condition: () => boolean): Promise<void> {
-  while (!condition()) {
-    await new Promise<void>((resume) => waiting.push(resume));
-  }
-}
+const { progressed, waitFor: until } = createWaiter();
 
 async function openService(t: TestContext, directory?: string) {
   const path = directory ?? (await mkdtemp(join(tmpdir(), 'droidex-bot-runtime-')));

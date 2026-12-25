@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BotRuntime } from './BotRuntime.js';
-import { OLD_HOME, home, progressed, toCodex, until, wasHeard } from './homeTestSupport.js';
+import { COALESCE_MS } from './botStore.js';
+import { OLD_HOME, home, pass, progressed, toCodex, until, wasHeard } from './homeTestSupport.js';
 
 test('a restart ends the turn under way, and a fresh session carries on from the checkpoint', async (t) => {
   const { service, runtime, turns, calls } = await home(t);
@@ -62,11 +63,13 @@ test('a turn that quitting DROIDEX cut short is gone on with at the next start',
   turns[0]?.end();
   await runtime.settled();
 
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
   const next = new BotRuntime(service, host);
   t.after(() => {
     next.stop();
   });
   await next.start();
+  await pass(t, COALESCE_MS);
   await until(() => turns.length === 2);
   assert.match(turns[1]?.prompt ?? '', /DROIDEX closed before your last turn ended/);
 });
